@@ -514,15 +514,15 @@ describe('IntegrationsPage', () => {
 			// Nothing is disconnected until the person confirms, and the question sits on the row.
 			expect(mockDisconnect).not.toHaveBeenCalled()
 			expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+			// Google Calendar takes several accounts, so the question names the account.
 			expect(
-				screen.getByText('Disconnect Google Calendar? Agents lose access.'),
+				screen.getByText('Disconnect Google Calendar (magnus@example.com)? Agents lose access.'),
 			).toBeInTheDocument()
 
 			await user.click(
-				within(screen.getByRole('group', { name: 'Disconnect Google Calendar' })).getByRole(
-					'button',
-					{ name: 'Disconnect' },
-				),
+				within(
+					screen.getByRole('group', { name: 'Disconnect Google Calendar (magnus@example.com)' }),
+				).getByRole('button', { name: 'Disconnect' }),
 			)
 			expect(mockDisconnect).toHaveBeenCalledTimes(1)
 			expect(mockDisconnect).toHaveBeenCalledWith('gc-1', expect.anything())
