@@ -176,6 +176,8 @@ public enum IntegrationCatalog {
 		"uniconta": Entry(category: .accounting, addedOn: "2026-11-22"),
 		"vanta": Entry(category: .analytics, addedOn: "2026-11-24"),
 		"wix": Entry(category: .design, addedOn: "2026-11-24"),
+		"wordpress-self-hosted": Entry(
+			category: .docsAndData, addedOn: "2026-11-25", description: "Posts and pages on your own site"),
 		"xero": Entry(category: .salesAndPayments, addedOn: "2026-11-22"),
 		"zendesk": Entry(category: .docsAndData, addedOn: "2026-11-22"),
 		"zoom": Entry(category: .chatAndSocial, addedOn: "2026-11-20"),
