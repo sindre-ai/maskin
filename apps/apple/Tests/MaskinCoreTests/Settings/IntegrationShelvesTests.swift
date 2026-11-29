@@ -43,7 +43,7 @@ struct IntegrationCatalogTests {
 	@Test("new is what shipped in the last 30 days, newest first")
 	func newProviders() {
 		let ids = IntegrationCatalog.newProviderIDs(now: nov25)
-		#expect(ids.first == "brevo")
+		#expect(ids.first == "wordpress-self-hosted")
 		#expect(ids.contains("zoom"))
 		#expect(!ids.contains("slack"))
 		#expect(IntegrationCatalog.newProviderIDs(now: dec30).isEmpty)
