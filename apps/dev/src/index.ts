@@ -52,6 +52,7 @@ import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
 import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
+import { runSeededSkillSyncOnBoot } from './lib/seeded-skill-boot'
 import { getStripeClient } from './lib/stripe'
 import { isWorkspaceMember } from './lib/workspace-auth'
 import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
@@ -93,6 +94,7 @@ import { configureSessionLifecycle } from './services/session-lifecycle'
 import { SessionManager } from './services/session-manager'
 import { SessionRetryScheduler } from './services/session-retry-scheduler'
 import { SessionSelfHealJob } from './services/session-self-heal-job'
+import { StageTaskCreator } from './services/stage-tasks'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
 import {
 	VoiceSessionTimeoutSweeper,
@@ -320,6 +322,11 @@ commentDispatcher.start()
 // else or a decision card expires. Does nothing unless the workspace has the driver-wake flag.
 const driverWaker = new DriverWaker(db, notifyBridge)
 driverWaker.start()
+
+// Creates a flow stage's standard tasks (metadata.stage_tasks on the flow) when an object enters the
+// stage. Does nothing for a flow with no list for the stage.
+const stageTaskCreator = new StageTaskCreator(db, notifyBridge)
+stageTaskCreator.start()
 
 // Finds objects with an overdue or missing next step and wakes their driver. Only looks at
 // workspaces with the next-step-sweep flag, and is record-only there until the workspace has been
@@ -559,6 +566,11 @@ void runDefaultHeartbeatBackfillOnBoot(db)
 // database, and never blocks or fails startup.
 void runDraftApprovalSkillBackfillOnBoot(db, agentStorage)
 
+// Keeps the seeded Chief of Staff skills in step with the code: gives each existing workspace the
+// skill once, then carries later edits of the seeded text into copies nobody has changed. Runs on
+// every boot with nothing to switch on, and never blocks or fails startup.
+void runSeededSkillSyncOnBoot(db, agentStorage)
+
 const loopVersionPusher = new LoopVersionPusher(db, agentStorage, undefined, storageProvider)
 loopVersionPusher.start()
 logger.info('Loop version pusher started')
@@ -703,6 +715,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	logger.info(`Received ${signal}, shutting down`)
 	sessionDispatchQueue.stop()
 	driverWaker.stop()
+	stageTaskCreator.stop()
 	nextStepSweep.stop()
 	decisionDefaultWake.stop()
 	stopMcpRateLimit()

@@ -63,7 +63,7 @@ import { sortBy } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ChevronDown, Plus, Search } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/integrations')({
 	component: IntegrationsPage,
@@ -72,10 +72,13 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/integration
 	// carries the pending row whose installation choices are awaiting a pick,
 	// `error` reports a failed handshake, and `return_to` is the chat the connect
 	// started from, so the page can send the user back once they have picked.
+	// `provider` is the link an agent writes to send someone to one integration
+	// (?provider=dinero); a name that matches nothing leaves the page as it is.
 	validateSearch: (search: Record<string, unknown>) => ({
 		select_github: typeof search.select_github === 'string' ? search.select_github : undefined,
 		error: typeof search.error === 'string' ? search.error : undefined,
 		return_to: typeof search.return_to === 'string' ? search.return_to : undefined,
+		provider: typeof search.provider === 'string' ? search.provider : undefined,
 	}),
 })
 
@@ -119,6 +122,7 @@ function IntegrationsPage() {
 		select_github: selectGithubId,
 		return_to: rawReturnTo,
 		error: errorCode,
+		provider: providerParam,
 	} = Route.useSearch()
 	const returnTo = safeReturnPath(rawReturnTo, workspaceId)
 	const navigate = useNavigate({ from: Route.fullPath })
@@ -188,6 +192,19 @@ function IntegrationsPage() {
 	const isHuman = getStoredActor()?.type === 'human'
 
 	const tools = visibleProviders.filter((p) => p.name !== 'custom-mcp')
+	// A link naming a provider scrolls to its row and outlines it. The page has no tabs, so the
+	// row is shown where the provider sits: in Your integrations (opened in full) when connected,
+	// otherwise in its All integrations group, or in the results when a search or pill is on.
+	const linkedName = providerParam?.trim().toLowerCase()
+	const linkedProvider = linkedName
+		? tools.find((p) => p.name.toLowerCase() === linkedName)
+		: undefined
+	const linkedConnected = !!linkedProvider && activeByProvider.has(linkedProvider.name)
+	// A linked tool that would sit behind Show all opens the list in full, once. The person can
+	// still pick Show fewer afterwards.
+	useEffect(() => {
+		if (linkedConnected) setShowAll(true)
+	}, [linkedConnected])
 	const matching = tools.filter(
 		(p) => matchesPill(p.name, pill) && matchesSearch(p.displayName, needle),
 	)
@@ -409,14 +426,23 @@ function IntegrationsPage() {
 											</p>
 										</div>
 									)}
-									{shownYours.map((provider) => (
-										<ProviderConnectRow
-											key={provider.name}
-											provider={provider}
-											installations={activeByProvider.get(provider.name) ?? []}
-											workspaceId={workspaceId}
-										/>
-									))}
+									{shownYours.map((provider) => {
+										const linked = provider.name === linkedProvider?.name
+										const row = (
+											<ProviderConnectRow
+												key={provider.name}
+												provider={provider}
+												installations={activeByProvider.get(provider.name) ?? []}
+												workspaceId={workspaceId}
+												focused={linked}
+											/>
+										)
+										return linked ? (
+											<LinkedProviderMark key={provider.name}>{row}</LinkedProviderMark>
+										) : (
+											row
+										)
+									})}
 									{!collapsed && (
 										<ToolsSection
 											workspaceId={workspaceId}
@@ -452,7 +478,12 @@ function IntegrationsPage() {
 										title={needle ? `Results for “${query.trim()}”` : pillLabel}
 										count={availableMatching.length}
 									>
-										<RowGrid providers={availableMatching} workspaceId={workspaceId} showCategory />
+										<RowGrid
+											providers={availableMatching}
+											workspaceId={workspaceId}
+											showCategory
+											linkedName={linkedProvider?.name}
+										/>
 									</Shelf>
 								)
 							) : (
@@ -477,7 +508,11 @@ function IntegrationsPage() {
 															{group.providers.length}
 														</span>
 													</h3>
-													<RowGrid providers={group.providers} workspaceId={workspaceId} />
+													<RowGrid
+														providers={group.providers}
+														workspaceId={workspaceId}
+														linkedName={linkedProvider?.name}
+													/>
 												</div>
 											))}
 										</div>
@@ -535,23 +570,45 @@ function RowGrid({
 	providers,
 	workspaceId,
 	showCategory = false,
+	linkedName,
 }: {
 	providers: ProviderInfo[]
 	workspaceId: string
 	showCategory?: boolean
+	/** The tool a settings link named; its row is scrolled to and outlined. Only the shelves that
+	 *  list every tool once (All integrations, results) pass it, so the mark appears once. */
+	linkedName?: string
 }) {
 	return (
 		<div className="grid grid-cols-1 gap-x-8 @[620px]:grid-cols-2">
-			{providers.map((provider) => (
-				<ProviderConnectRow
-					key={provider.name}
-					provider={provider}
-					installations={[]}
-					workspaceId={workspaceId}
-					layout="row"
-					showCategory={showCategory}
-				/>
-			))}
+			{providers.map((provider) => {
+				const linked = provider.name === linkedName
+				const row = (
+					<ProviderConnectRow
+						key={provider.name}
+						provider={provider}
+						installations={[]}
+						workspaceId={workspaceId}
+						layout="row"
+						showCategory={showCategory}
+						focused={linked}
+					/>
+				)
+				return linked ? <LinkedProviderMark key={provider.name}>{row}</LinkedProviderMark> : row
+			})}
+		</div>
+	)
+}
+
+/** Marks the provider a link named: scrolls it into view once and outlines it. */
+function LinkedProviderMark({ children }: { children: ReactNode }) {
+	const ref = useRef<HTMLDivElement>(null)
+	useEffect(() => {
+		ref.current?.scrollIntoView?.({ block: 'center' })
+	}, [])
+	return (
+		<div ref={ref} data-linked-provider className="rounded-2xl ring-2 ring-brand/50">
+			{children}
 		</div>
 	)
 }

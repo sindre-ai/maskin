@@ -35,6 +35,7 @@ import {
 	cardHeadline,
 	classifyCardKind,
 	decisionOf,
+	sendsWithoutMessage,
 } from '@/lib/foryou-card-kind'
 import { bylineName, heldNote, isObjectlessCard } from '@/lib/foryou-feed'
 import { markImpressed } from '@/lib/foryou-impressions'
@@ -69,6 +70,8 @@ interface FeedCardProps {
 	/** Called once the reply is on the server, with the text that was sent. */
 	onReplied: (text: string) => void
 	onMarkRead: () => void
+	/** The feed's own scroll container, so the docked footer's shadow observer roots on it, not the window. */
+	scrollRootRef?: React.RefObject<HTMLDivElement | null>
 }
 
 /**
@@ -93,6 +96,7 @@ export function FeedCard({
 	onMarkRead,
 	onDraftAction,
 	onDraftsDone,
+	scrollRootRef,
 }: FeedCardProps) {
 	const objectId = item.entity_id
 	// A card with no object (the morning budget card): nothing to open, no thread to reply in.
@@ -156,8 +160,42 @@ export function FeedCard({
 	// decide and shows only the composer.
 	const options: readonly CardAction[] = useMemo(() => cardActions(item), [item])
 
+	// The answers dock to the bottom edge of the feed while the card is on screen
+	// (see the options render below). A zero-height sentinel just after them sits
+	// out of view exactly while the footer is docked, so the shadow that marks the
+	// dock comes and goes off that sentinel. Rooted on the feed's scroller, not the
+	// window, because the feed is its own scroll container and the footer docks to
+	// it; when the card fits or has reached its end the sentinel is in view and the
+	// bar is back in flow with no shadow.
+	const dockSentinelRef = useRef<HTMLDivElement>(null)
+	const [docked, setDocked] = useState(false)
+	useEffect(() => {
+		// Only an expanded card renders the answers (and the sentinel); a collapsed
+		// row that expands later must attach the observer then, hence `expanded`.
+		// Without a scroller ref (standalone renders) there is no dock to measure,
+		// so skip the observer entirely rather than fall back to the window.
+		if (!expanded || options.length === 0) return
+		const root = scrollRootRef?.current
+		if (!root) return
+		const sentinel = dockSentinelRef.current
+		if (!sentinel) return
+		const observer = new IntersectionObserver(
+			(entries) => {
+				const entry = entries[0]
+				if (entry) setDocked(!entry.isIntersecting)
+			},
+			{ root, threshold: 0 },
+		)
+		observer.observe(sentinel)
+		return () => observer.disconnect()
+	}, [expanded, options, scrollRootRef])
+
 	// A card with nothing to tap still gives the reader a way to act on it.
 	const openTheTask = !objectless && options.length === 0
+	// A card that asks to send something must show the message. When the agent attached none, say
+	// so and point at the task, so the card is never only a question and buttons.
+	const messageMissing = !objectless && sendsWithoutMessage(item)
+	const noun = object?.type === 'task' ? 'task' : 'item'
 	// The message box names who a reply goes to, so it needs an author. Without one it would say
 	// "the agent", which is not an answer.
 	const showComposer = !objectless && Boolean(senderId)
@@ -283,45 +321,56 @@ export function FeedCard({
 						className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground hover:underline"
 					>
 						<ObjectIcon size={13} aria-hidden className="shrink-0" />
-						<span className="min-w-0 truncate">{object?.title?.trim() || 'Open'}</span>
+						{/* Keyed to the card's own width, not the window's: at 768 the sidebar takes
+						    248px, so the card is narrower there than at 640. Narrow gets two lines;
+						    a wide card keeps one ellipsised line. */}
+						<span className="min-w-0 line-clamp-2 @lg:line-clamp-1">
+							{object?.title?.trim() || 'Open'}
+						</span>
 					</Link>
 				)}
-				<div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-					<ActorAvatar
-						id={senderId ?? undefined}
-						name={sender?.name ?? 'Agent'}
-						type={sender?.type ?? 'agent'}
-						size="sm"
-					/>
-					<span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">
-						{bylineName(sender?.name)}
-					</span>
-					{!objectless && (
-						<TimelineHistory workspaceId={workspaceId} objectId={objectId} item={item} />
-					)}
-					{status && <StatusBadge status={status} variant="word" className="text-[11px]" />}
-					<RelativeTime
-						date={item.latest_activity_at}
-						compact
-						compactDayLimit={7}
-						className="shrink-0 font-mono text-[10px] font-medium uppercase tabular-nums text-muted-foreground"
-					/>
-					<MarkReadButton
-						cardKind={cardKind}
-						cardId={objectId}
-						onMarkRead={onMarkRead}
-						alwaysVisible
-					/>
-					{onToggleExpanded && (
-						<button
-							type="button"
-							aria-label="Collapse"
-							onClick={onToggleExpanded}
-							className="grid size-[22px] shrink-0 self-center place-items-center rounded-sm text-muted-foreground hover:bg-secondary hover:text-foreground"
-						>
-							<ChevronUp size={11} aria-hidden />
-						</button>
-					)}
+				{/* Who wrote it, then its controls. Stacked on a narrow card so the name stays whole
+				    and the controls get their own line instead of crowding the byline. */}
+				<div className="flex flex-col gap-y-1.5 @lg:flex-row @lg:flex-wrap @lg:items-center @lg:gap-x-2.5">
+					<div className="flex min-w-0 items-center gap-2.5 @lg:flex-1">
+						<ActorAvatar
+							id={senderId ?? undefined}
+							name={sender?.name ?? 'Agent'}
+							type={sender?.type ?? 'agent'}
+							size="sm"
+						/>
+						<span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">
+							{bylineName(sender?.name)}
+						</span>
+					</div>
+					<div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+						{!objectless && (
+							<TimelineHistory workspaceId={workspaceId} objectId={objectId} item={item} />
+						)}
+						{status && <StatusBadge status={status} variant="word" className="text-[11px]" />}
+						<RelativeTime
+							date={item.latest_activity_at}
+							compact
+							compactDayLimit={7}
+							className="shrink-0 font-mono text-[10px] font-medium uppercase tabular-nums text-muted-foreground"
+						/>
+						<MarkReadButton
+							cardKind={cardKind}
+							cardId={objectId}
+							onMarkRead={onMarkRead}
+							alwaysVisible
+						/>
+						{onToggleExpanded && (
+							<button
+								type="button"
+								aria-label="Collapse"
+								onClick={onToggleExpanded}
+								className="grid size-[22px] shrink-0 self-center place-items-center rounded-sm text-muted-foreground hover:bg-secondary hover:text-foreground"
+							>
+								<ChevronUp size={11} aria-hidden />
+							</button>
+						)}
+					</div>
 				</div>
 
 				{/* The headline is the object itself; in List view clicking it folds
@@ -382,15 +431,56 @@ export function FeedCard({
 					)
 				)}
 
+				{messageMissing && (
+					<div
+						data-testid="message-not-attached"
+						className="flex flex-col items-start gap-3 text-[14px] leading-[1.5] text-foreground"
+					>
+						<p>{`The message is not attached. Open the ${noun} to read it.`}</p>
+						<Button
+							asChild
+							variant="outline"
+							className="h-11 w-full rounded-xl text-[14px] sm:w-auto"
+						>
+							<Link to="/$workspaceId/objects/$objectId" params={{ workspaceId, objectId }}>
+								{`Open the ${noun}`}
+							</Link>
+						</Button>
+					</div>
+				)}
+
 				{options.length > 0 && (
-					<DecisionOptions
-						variant="row"
-						hideTagWhenAlone
-						defaultLine={defaultOnSilenceLine(decision)}
-						options={options}
-						pendingId={pendingId}
-						onChoose={(option) => chooseOption(option)}
-					/>
+					<>
+						{/* The answers are the card's footer, pinned to the bottom edge of the
+						    feed while the card is on screen and back in flow after the draft at
+						    the card's end. Nothing is reordered and the draft stays whole. The
+						    card frame is overflow-clip (not overflow-hidden) so sticky resolves
+						    against the feed scroller instead of the card. -bottom-14 cancels the
+						    scroller's own pb-14, so the bar sits flush with the feed's bottom
+						    edge; bottom-0 leaves it floating 56px above it. */}
+						{/* biome-ignore lint/a11y/useSemanticElements: a docked bar of answer buttons is a group, not a form fieldset */}
+						<div
+							role="group"
+							aria-label="Answer this decision"
+							data-testid="foryou-decision-dock"
+							data-docked={docked ? 'true' : 'false'}
+							className="sticky -bottom-14 z-10 -mx-[22px] border-t border-border bg-card px-[22px] pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-3 transition-shadow duration-150 ease-brand data-[docked=true]:shadow-md"
+						>
+							<DecisionOptions
+								variant="row"
+								hideTagWhenAlone
+								defaultLine={defaultOnSilenceLine(decision)}
+								options={options}
+								pendingId={pendingId}
+								onChoose={(option) => chooseOption(option)}
+							/>
+						</div>
+						{/* Zero-height marker, out of view while the footer is docked. The
+						    negative margin cancels the column's gap on both sides of it, so
+						    adding it does not push the card's bottom away from the answers
+						    whether or not a composer follows. */}
+						<div ref={dockSentinelRef} aria-hidden className="h-0 -mb-3" />
+					</>
 				)}
 
 				{openTheTask && (
@@ -499,7 +589,9 @@ function CardShell({
 			ref={shellRef}
 			data-testid="foryou-feed-card"
 			className={cn(
-				'overflow-hidden rounded-[20px] border border-border bg-card',
+				// The card is its own container: the sidebar and page padding decide how much
+				// room it really has, so the header keys off the card's width, not the window's.
+				'@container overflow-clip rounded-[20px] border border-border bg-card',
 				expanded ? 'shadow-sm' : 'shadow-xs',
 			)}
 		>

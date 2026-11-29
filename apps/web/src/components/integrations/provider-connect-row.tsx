@@ -9,9 +9,11 @@ import {
 	LinkGithubDialog,
 	OwnAppDialog,
 	SkjaldConnectDialog,
+	WordPressConnectDialog,
 } from '@/components/integrations/provider-dialogs'
 import { ProviderLogo } from '@/components/integrations/provider-logo'
 import { ResendConnectDialog } from '@/components/integrations/resend/resend-connect-dialog'
+import { DineroIntegrationPanel } from '@/components/settings/dinero-integration-panel'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -59,6 +61,7 @@ export function ProviderRow({
 	onRequestSkjaldConnect,
 	onRequestResendConnect,
 	onRequestDeepdotsConnect,
+	onRequestWordPressConnect,
 	onRequestOwnApp,
 	ownAppSaved = false,
 	linkableCount,
@@ -69,6 +72,7 @@ export function ProviderRow({
 	introState,
 	layout = 'card',
 	showCategory = false,
+	focused = false,
 }: {
 	provider: ProviderInfo
 	integration?: IntegrationResponse
@@ -83,6 +87,8 @@ export function ProviderRow({
 	onRequestResendConnect?: () => void
 	/** Deepdots signs in with an email and password, so Connect opens a two-field form. */
 	onRequestDeepdotsConnect?: () => void
+	/** A self-hosted WordPress site signs in with its address and an application password. */
+	onRequestWordPressConnect?: () => void
 	/** The tool signs in with the workspace's own app (customerApp). Opens the paste form. */
 	onRequestOwnApp?: () => void
 	/** The workspace already saved that app, so Connect goes straight to the sign-in. */
@@ -102,6 +108,8 @@ export function ProviderRow({
 	layout?: 'card' | 'row'
 	/** In the shelf row, a tool with no written description shows its category on the second line. */
 	showCategory?: boolean
+	/** A link named this provider: open the card and its agent access so the person lands on it. */
+	focused?: boolean
 }) {
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
@@ -132,6 +140,10 @@ export function ProviderRow({
 		}
 		if (provider.name === 'deepdots' && onRequestDeepdotsConnect) {
 			onRequestDeepdotsConnect()
+			return
+		}
+		if (provider.name === 'wordpress-self-hosted' && onRequestWordPressConnect) {
+			onRequestWordPressConnect()
 			return
 		}
 		if (onRequestOwnApp && !ownAppSaved) {
@@ -237,6 +249,7 @@ export function ProviderRow({
 			layout={layout}
 			compact={introState !== undefined}
 			chat={variant === 'chat'}
+			defaultOpen={focused}
 			subtitle={introSubtitle ?? connectedLabel}
 			tone={
 				needsReconnect || (introState && introNeedsReconnect)
@@ -356,7 +369,14 @@ export function ProviderRow({
 			footer={
 				// Who can use it is managed in Settings, not from the chat card.
 				isConnected && variant === 'settings' ? (
-					<AgentAccess integration={integration} workspaceId={workspaceId} />
+					<>
+						<AgentAccess
+							integration={integration}
+							workspaceId={workspaceId}
+							defaultOpen={focused}
+						/>
+						{provider.name === 'dinero' && <DineroIntegrationPanel workspaceId={workspaceId} />}
+					</>
 				) : undefined
 			}
 		/>
@@ -372,6 +392,7 @@ export function GroupedProviderRow({
 	onRequestSkjaldConnect,
 	returnTo,
 	variant = 'settings',
+	focused = false,
 }: {
 	provider: ProviderInfo
 	installations: IntegrationResponse[]
@@ -383,11 +404,13 @@ export function GroupedProviderRow({
 	/** Where the connect flow should land afterwards; absent means Settings → Integrations. */
 	returnTo?: string
 	variant?: 'settings' | 'chat'
+	/** A link named this provider: start expanded, with each install's agent access open. */
+	focused?: boolean
 }) {
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
-	const [expanded, setExpanded] = useState(false)
+	const [expanded, setExpanded] = useState(focused)
 	const count = installations.length
 
 	// LinkedIn installs are per-member: the row carries `actorId`, and the only
@@ -547,6 +570,7 @@ export function GroupedProviderRow({
 							disconnecting={disconnect.isPending}
 							onReconnect={() => connect.mutate({ provider: provider.name, returnTo })}
 							reconnecting={connect.isPending}
+							agentAccessOpen={focused}
 						/>
 					))}
 					<div className="flex flex-col gap-2 px-4 py-3 md:flex-row md:flex-wrap">
@@ -601,6 +625,7 @@ function NestedInstallationRow({
 	disconnecting,
 	onReconnect,
 	reconnecting,
+	agentAccessOpen = false,
 }: {
 	integration: IntegrationResponse
 	/** True for providers whose installs belong to a member, not the workspace. */
@@ -621,6 +646,8 @@ function NestedInstallationRow({
 	/** Runs the provider's normal sign-in, which updates this row in place. */
 	onReconnect: () => void
 	reconnecting: boolean
+	/** Start with the agent access panel open. */
+	agentAccessOpen?: boolean
 }) {
 	const canWrite = useCanWrite()
 	// Same rule as the single row: a token that predates a scope the provider now asks for
@@ -680,7 +707,11 @@ function NestedInstallationRow({
 				onDisconnect={onDisconnect}
 			/>
 			<div className="basis-full">
-				<AgentAccess integration={integration} workspaceId={workspaceId} />
+				<AgentAccess
+					integration={integration}
+					workspaceId={workspaceId}
+					defaultOpen={agentAccessOpen}
+				/>
 			</div>
 		</div>
 	)
@@ -769,6 +800,7 @@ export function ProviderConnectRow({
 	introState,
 	layout,
 	showCategory,
+	focused,
 }: {
 	provider: ProviderInfo
 	/** This provider's active integrations in the workspace. */
@@ -783,6 +815,8 @@ export function ProviderConnectRow({
 	layout?: 'card' | 'row'
 	/** In the shelf row, show the category when the tool has no description; see ProviderRow. */
 	showCategory?: boolean
+	/** A link named this provider; see ProviderRow. */
+	focused?: boolean
 }) {
 	const [apiKeyOpen, setApiKeyOpen] = useState(false)
 	const [apiKey, setApiKey] = useState('')
@@ -790,6 +824,7 @@ export function ProviderConnectRow({
 	const [linkGithubOpen, setLinkGithubOpen] = useState(false)
 	const [resendOpen, setResendOpen] = useState(false)
 	const [deepdotsOpen, setDeepdotsOpen] = useState(false)
+	const [wordpressOpen, setWordpressOpen] = useState(false)
 
 	// GitHub only installs its App once per org, so a workspace that wants an org
 	// someone already connected elsewhere binds to the existing installation.
@@ -814,6 +849,7 @@ export function ProviderConnectRow({
 					onRequestSkjaldConnect={openSkjald}
 					returnTo={returnTo}
 					variant={variant}
+					focused={focused}
 				/>
 			) : (
 				// A tool whose vendor wants the customer's own sign-in app: Connect asks for it first.
@@ -840,6 +876,9 @@ export function ProviderConnectRow({
 							onRequestDeepdotsConnect={
 								provider.name === 'deepdots' ? () => setDeepdotsOpen(true) : undefined
 							}
+							onRequestWordPressConnect={
+								provider.name === 'wordpress-self-hosted' ? () => setWordpressOpen(true) : undefined
+							}
 							{...ownApp}
 							linkableCount={linkableCount}
 							onRequestLink={() => setLinkGithubOpen(true)}
@@ -849,6 +888,7 @@ export function ProviderConnectRow({
 							introState={introState}
 							layout={layout}
 							showCategory={showCategory}
+							focused={focused}
 						/>
 					)}
 				/>
@@ -886,6 +926,13 @@ export function ProviderConnectRow({
 					workspaceId={workspaceId}
 					open={deepdotsOpen}
 					onClose={() => setDeepdotsOpen(false)}
+				/>
+			)}
+			{provider.name === 'wordpress-self-hosted' && (
+				<WordPressConnectDialog
+					workspaceId={workspaceId}
+					open={wordpressOpen}
+					onClose={() => setWordpressOpen(false)}
 				/>
 			)}
 			{provider.name === 'resend' && (

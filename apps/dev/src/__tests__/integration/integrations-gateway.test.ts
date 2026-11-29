@@ -11,6 +11,8 @@ vi.mock('../../lib/analytics/integration-events', async (importOriginal) => ({
 
 import { encrypt } from '../../lib/crypto'
 import { createApiError } from '../../lib/errors'
+import { clearGoogleTokenCheckThrottle } from '../../lib/integrations/google-token-check'
+import { logger } from '../../lib/logger'
 import integrationsGatewayRoutes, {
 	clearGatewayAnnotationCache,
 } from '../../routes/integrations-gateway'
@@ -93,6 +95,7 @@ let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
 	toolCalledMock.mockClear()
 	clearGatewayAnnotationCache()
+	clearGoogleTokenCheckThrottle()
 	fetchMock = vi.fn(
 		async (_url: string, _init?: RequestInit) =>
 			new Response(
@@ -275,6 +278,84 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 		const res = await post(appFor(s.reader.id), s.ws.id, call('list_issues'))
 		expect(res.status).toBe(429)
 		expect(await res.text()).toBe('upstream says no')
+	})
+
+	it('says so in a 502 when the provider refuses the token, even if the 401 carries a tool list', async () => {
+		const s = await setup()
+		fetchMock.mockResolvedValueOnce(
+			new Response(
+				JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'list_issues' }] } }),
+				{ status: 401, headers: { 'content-type': 'application/json' } },
+			),
+		)
+		const res = await post(appFor(s.reader.id), s.ws.id, {
+			jsonrpc: '2.0',
+			id: 1,
+			method: 'tools/list',
+		})
+		expect(res.status).toBe(502)
+		const text = JSON.stringify(await res.json())
+		expect(text).toContain('refused the sign-in')
+		expect(text).toContain('Settings')
+		expect(text).not.toContain('list_issues')
+		expect(text).not.toContain(PROVIDER_TOKEN)
+	})
+
+	it('logs what Google says about the token when Gmail refuses it, never the token, once a minute', async () => {
+		const s = await setup()
+		const gmailToken = 'fake-gmail-token-0123456789'
+		await db.insert(integrations).values({
+			workspaceId: s.ws.id,
+			provider: 'gmail',
+			status: 'active',
+			credentials: encrypt(JSON.stringify({ accessToken: gmailToken })),
+			createdBy: s.human,
+		})
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+		fetchMock.mockImplementation(async (url: string) =>
+			url.includes('tokeninfo')
+				? new Response(
+						JSON.stringify({
+							azp: 'client-123.apps.googleusercontent.com',
+							scope:
+								'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.modify',
+							expires_in: '2400',
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } },
+					)
+				: new Response('{}', { status: 401 }),
+		)
+		const body = { jsonrpc: '2.0', id: 1, method: 'tools/list' }
+
+		const res = await post(appFor(s.reader.id), s.ws.id, body, 'gmail')
+		expect(res.status).toBe(502)
+		const refusals = () =>
+			warn.mock.calls.filter(([msg]) => msg.includes('refused the provider token'))
+		expect(refusals()[0][1]).toMatchObject({
+			provider: 'gmail',
+			googleTokenCheck: {
+				checked: true,
+				valid: true,
+				clientId: 'client-123.apps.googleusercontent.com',
+				scopes: [
+					'https://www.googleapis.com/auth/gmail.readonly',
+					'https://www.googleapis.com/auth/gmail.modify',
+				],
+				secondsLeft: 2400,
+			},
+		})
+		const checkCalls = () =>
+			fetchMock.mock.calls.filter(([url]) => String(url).includes('tokeninfo'))
+		expect(checkCalls()).toHaveLength(1)
+		// The token goes in the POST body, never the URL.
+		expect(String(checkCalls()[0][0])).not.toContain(gmailToken)
+
+		// A retry inside the minute is refused again but does not call Google a second time.
+		await post(appFor(s.reader.id), s.ws.id, body, 'gmail')
+		expect(checkCalls()).toHaveLength(1)
+		expect(refusals()[1][1]).toMatchObject({ googleTokenCheck: { reason: 'rate_limited' } })
+		expect(JSON.stringify(warn.mock.calls)).not.toContain(gmailToken)
+		warn.mockRestore()
 	})
 
 	it('answers 502 with a plain message when the provider cannot be reached', async () => {
@@ -804,6 +885,38 @@ describe('Dinero is limited to a fixed list of tools through the gateway (Integr
 		}
 	})
 
+	it('answers get_vat_report from the review log without calling Dinero', async () => {
+		const s = await dinero()
+		const call = (args: Record<string, unknown>) => ({
+			jsonrpc: '2.0',
+			id: 1,
+			method: 'tools/call',
+			params: { name: 'get_vat_report', arguments: args },
+		})
+		const ok = await toolText(
+			await post(s.app, s.ws.id, call({ from: '2026-10-01', to: '2026-10-31' }), 'dinero'),
+		)
+		expect(ok.isError).toBe(false)
+		const body = JSON.parse(ok.content[0].text) as {
+			report: { from: string; lines: unknown[]; notice: string }
+			check: { findings: unknown[]; clean_kinds: string[]; notice: string }
+		}
+		expect(body.report.from).toBe('2026-10-01')
+		expect(body.report.lines).toEqual([])
+		expect(body.check.findings).toEqual([])
+		expect(body.check.clean_kinds).toEqual(['foreign_supplier', 'odd_rate', 'private_cost'])
+		expect(body.check.notice).toContain('files nothing')
+
+		const bad = await toolText(
+			await post(s.app, s.ws.id, call({ from: 'soon', to: '2026-10-31' }), 'dinero'),
+		)
+		expect(bad.isError).toBe(true)
+		expect(fetchMock).not.toHaveBeenCalled()
+		// It reads and never writes: no Dinero action is logged for it.
+		const logged = await db.select().from(events).where(eq(events.workspaceId, s.ws.id))
+		expect(logged.filter((e) => e.action === 'dinero_action')).toEqual([])
+	})
+
 	it('saves an invoice or credit note as a draft only, and refuses a call that asks to book or send', async () => {
 		const s = await dinero()
 		const sales = (name: string, args: Record<string, unknown>) => ({
@@ -920,6 +1033,7 @@ describe('Dinero is limited to a fixed list of tools through the gateway (Integr
 			'list_posted_entries',
 			'update_purchase_voucher_draft',
 			'delete_finance_voucher_draft',
+			'get_vat_report',
 		])
 	})
 })
@@ -1062,12 +1176,18 @@ describe('Dinero booking is stamped and logged through the gateway (Integration)
 			'list_posted_entries',
 			'update_purchase_voucher_draft',
 			'delete_finance_voucher_draft',
+			'get_vat_report',
 		])
-		const writes = result.tools.slice(1).filter((t) => t.name !== 'list_posted_entries')
+		const writes = result.tools
+			.slice(1)
+			.filter((t) => t.name !== 'list_posted_entries' && t.name !== 'get_vat_report')
 		expect(writes.every((t) => t.annotations.readOnlyHint === false)).toBe(true)
 		expect(
 			result.tools.find((t) => t.name === 'list_posted_entries')?.annotations.readOnlyHint,
 		).toBe(true)
+		expect(result.tools.find((t) => t.name === 'get_vat_report')?.annotations.readOnlyHint).toBe(
+			true,
+		)
 	})
 
 	it('refuses a bridge call with no version stamp, before Dinero', async () => {
