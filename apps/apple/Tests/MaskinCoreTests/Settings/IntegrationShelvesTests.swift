@@ -64,8 +64,8 @@ struct IntegrationCatalogTests {
 
 	@Test("a written line is kept for the tools that have one")
 	func descriptions() {
-		#expect(IntegrationCatalog.description(for: "slack") == "Channels and triggers")
-		#expect(IntegrationCatalog.description(for: "box") == nil)
+		#expect(IntegrationCatalog.description(for: "slack") == "Read channels, post messages and start work from them")
+		#expect(IntegrationCatalog.description(for: "business-central") == nil)
 	}
 
 	@Test("a tool the catalog does not know sits under Docs & data")
