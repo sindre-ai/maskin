@@ -190,27 +190,6 @@ describe('LinkedIn send tools for an agent set to always allow', () => {
 		expect(stubs.sendConnectionRequest).toHaveBeenCalledTimes(1)
 	})
 
-	it('sends an InMail as given, with the same credit rules, and needs an idempotency key', async () => {
-		const stubs = stubClient()
-		const { call } = await connect()
-
-		const missingKey = await call('send_inmail', {
-			recipient_provider_id: 'ACoRecipient',
-			body: 'Hi Ada, a question about your work.',
-		})
-		const sent = await call('send_inmail', {
-			recipient_provider_id: 'ACoRecipient',
-			body: 'Hi Ada, a question about your work.',
-			idempotency_key: 'k-direct-inmail',
-		})
-
-		expect(missingKey.isError).toBe(true)
-		expect(textOf(missingKey)).toContain('idempotency_key')
-		expect(sent.isError).toBeFalsy()
-		expect(stubs.sendMessage).toHaveBeenCalledTimes(1)
-		expect(stubs.sendMessage.mock.calls[0]?.[0]).toMatchObject({ inmail: true })
-	})
-
 	it('sends directly when no setting was ever saved, because a workspace starts by sending', async () => {
 		const stubs = stubClient()
 		const { call } = await connect(null)

@@ -446,7 +446,7 @@ describe('LinkedIn send tools with object_id', () => {
 		expect(sendMessage).toHaveBeenCalledTimes(1)
 	})
 
-	it('refuses raw attachments on send_message and names the object path', async () => {
+	it('refuses raw attachments on send_message', async () => {
 		const { client, sendMessage } = stubClient()
 		__setLinkedInClientForTests(() => client)
 		const { cfg, mcp } = await connect()
@@ -463,7 +463,7 @@ describe('LinkedIn send tools with object_id', () => {
 
 		expect(result.isError).toBe(true)
 		expect(textOf(result)).toContain('INVALID_INPUT')
-		expect(textOf(result)).toContain('attachment_file_id')
+		expect(textOf(result)).toContain('no longer sent')
 		expect(sendMessage).not.toHaveBeenCalled()
 	})
 

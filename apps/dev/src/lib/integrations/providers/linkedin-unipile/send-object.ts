@@ -106,7 +106,7 @@ export async function sendApprovedLinkedInObject(
 	if (!input.inmail && preview.kind === 'linkedin_inmail') {
 		throw new LinkedInIntegrationError(
 			'INVALID_INPUT',
-			'An InMail draft is sent with send_inmail, not with send_message or reply.',
+			'LinkedIn InMails are retired and can no longer be sent. Send a plain message with send_message or reply.',
 		)
 	}
 	if (preview.missing.length > 0) {
