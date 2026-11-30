@@ -35,7 +35,7 @@ describe('Accounting loop definition', () => {
 		expect(ACCOUNTING_LOOP.slug).toBe('accounting-loop')
 		expect(ACCOUNTING_LOOP.name).toBe('Accounting')
 		expect(ACCOUNTING_LOOP.useCase).toBe('Finance')
-		expect(ACCOUNTING_LOOP.version).toBe('1.5.0')
+		expect(ACCOUNTING_LOOP.version).toBe('1.8.0')
 		expect(ACCOUNTING_LOOP.description.length).toBeGreaterThan(0)
 	})
 
@@ -88,14 +88,17 @@ describe('Accounting loop definition', () => {
 		expect(connect?.body).not.toMatch(/custom tool/)
 	})
 
-	it('ships one actor, four triggers and four skills, no duplicates', () => {
+	it('ships one actor, six triggers and seven skills, no duplicates', () => {
 		expect(ACCOUNTING_LOOP_ACTOR_IDS).toEqual([ACCOUNTING_LOOP_ACTOR_BOOKKEEPER])
-		expect(ACCOUNTING_LOOP_TRIGGER_IDS.length).toBe(4)
-		expect(ACCOUNTING_LOOP_SKILL_IDS.length).toBe(4)
+		expect(ACCOUNTING_LOOP_TRIGGER_IDS.length).toBe(6)
+		expect(ACCOUNTING_LOOP_SKILL_IDS.length).toBe(7)
 		expect(new Set(ACCOUNTING_LOOP_SKILL_IDS).size).toBe(ACCOUNTING_LOOP_SKILL_IDS.length)
 		expect(ACCOUNTING_LOOP_SKILL_IDS.map((id) => getSkillData(id).name).sort()).toEqual([
 			'accounting-connection-check',
+			'accounting-daily-receipt-check',
+			'accounting-monthly-close',
 			'accounting-rule-check',
+			'accounting-tax-instalment-check',
 			'bookkeeping-draft-method',
 			'vat-return-check',
 		])
@@ -134,7 +137,7 @@ describe('Accounting loop definition', () => {
 		expect(prompt).toContain('only when every child task is done or discarded')
 		expect(prompt).toContain('report it once')
 		expect(prompt).toContain('only if today is Monday (UTC)')
-		expect(prompt).toContain('On any other day you are done: stay silent.')
+		expect(prompt).toContain('On any other day you are done after the daily receipt check.')
 		expect(prompt.indexOf('Accounting setup checklist')).toBeLessThan(
 			prompt.indexOf('only if today is Monday (UTC)'),
 		)
@@ -541,6 +544,343 @@ describe('Accounting loop definition', () => {
 		it('stops and names the owner when the report tool is not there', () => {
 			expect(skill()).toMatch(/If the tool is not among your tools, say so in the first line/)
 			expect(skill()).toMatch(/Dinero connected by sign-in/)
+		})
+	})
+
+	// The daily receipt check rides the existing 06:00 daily trigger as another branch, so an
+	// install runs one daily session, not two.
+	describe('daily receipt check', () => {
+		const skill = () =>
+			skillTexts().find((t) => t.startsWith('---\nname: accounting-daily-receipt-check')) ?? ''
+
+		it('rides the 06:00 daily trigger and ships no second daily cron', () => {
+			const dailies = ACCOUNTING_LOOP_TRIGGER_IDS.map((id) => getTriggerData(id)).filter(
+				(t) =>
+					t.type === 'cron' &&
+					(t.config as { expression?: string })?.expression?.startsWith('30 6'),
+			)
+			expect(dailies).toEqual([])
+			const prompt = triggerByName('Daily check (06:00 UTC)').actionPrompt ?? ''
+			expect(prompt).toMatch(/skill accounting-daily-receipt-check/)
+			expect(prompt).toMatch(/posts no comment and the daily check is over/)
+			// The daily check ending must not end the run: on a Monday the weekly checks come after it.
+			expect(prompt).not.toMatch(/ends the session/)
+			expect(prompt).toMatch(/The daily check ending never ends this run/)
+			expect(prompt).toMatch(/only if today is Monday \(UTC\)/)
+		})
+
+		it('drafts new files, skips handled ones and does not draft twice', () => {
+			const text = skill()
+			expect(text).toMatch(/tag receipt/)
+			expect(text).toMatch(/neither the tag handled nor the tag held/)
+			expect(text).toMatch(/get_purchase_drafts_for_file/)
+			expect(text).toMatch(/Do not save a second draft/)
+			expect(text).toMatch(/update_file with tags set to its current tags plus handled/)
+		})
+
+		it('names payments with no receipt from the bank lines, vouchers and files', () => {
+			const text = skill()
+			expect(text).toMatch(/SearchBankTransactions for the last 30 days/)
+			expect(text).toMatch(/list_vouchers/)
+			expect(text).toMatch(/list_voucher_file_cards/)
+			expect(text).toMatch(/within 7 days/)
+		})
+
+		it('counts a draft saved on an earlier day as covering its payment on day 2', () => {
+			const text = skill()
+			// list_vouchers returns booked entries only, so day 1 drafts are found through the handled files.
+			expect(text).toMatch(/list_vouchers does not return drafts/)
+			expect(text).toMatch(
+				/for every file with the tag receipt and the tag handled[^.]*call get_purchase_drafts_for_file/,
+			)
+			expect(text).toMatch(/A draft saved on an earlier day covers its payment today/)
+			expect(text).toMatch(/a booked voucher, or a draft found in step 3/)
+			expect(text).not.toMatch(/count the drafts you saved in step 3/)
+		})
+
+		it('allows at most three reminders for each payment', () => {
+			const text = skill()
+			expect(text).toMatch(/fewer than 3/)
+			expect(text).toMatch(/A payment that has had 3 is left alone/)
+			expect(text).toMatch(/Reminder N of 3/)
+		})
+
+		it('is silent when nothing is new and nothing is missing, and books nothing', () => {
+			const text = skill()
+			expect(text).toMatch(/Silent when there is nothing to say/)
+			expect(text).toMatch(/If you saved nothing and no reminder is due, post nothing/)
+			expect(text).toMatch(/Draft only\. Nothing is booked, changed, paid, sent or deleted/)
+			expect(text).toMatch(/end the daily check without a comment/)
+			expect(text).toMatch(/not the run that called you/)
+			expect(text).not.toMatch(/end the session/)
+		})
+
+		it('names the chat first and email or command only if switched on', () => {
+			const text = skill()
+			expect(text).toMatch(/send the receipt in the flow's chat/)
+			expect(text).toMatch(
+				/Name email or command only if the owner has told you those routes are switched on/,
+			)
+			expect(text).not.toMatch(/in the chat, by email or by command/)
+			expect(ACCOUNTING_LOOP.description).toMatch(
+				/email or command where those routes are switched on/,
+			)
+		})
+
+		it('is named in the Bookkeeper prompt and in the listing text', () => {
+			expect(actorTexts().join('\n')).toMatch(/skill accounting-daily-receipt-check/)
+			expect(ACCOUNTING_LOOP.description).toMatch(/Every day it also drafts the receipt files/)
+		})
+
+		it('has the draft method mark each handled file', () => {
+			const method =
+				skillTexts().find((t) => t.startsWith('---\nname: bookkeeping-draft-method')) ?? ''
+			expect(method).toMatch(/Mark the receipt file/)
+			expect(method).toMatch(/plus handled/)
+		})
+	})
+
+	// The monthly close: one cron trigger on the 3rd, on in a fresh install, run by the Bookkeeper.
+	// It checks last month against the bank, drafts accruals, draft-checks the VAT and writes one
+	// close note. It never posts, files or pays.
+	describe('monthly close', () => {
+		const close = () =>
+			skillTexts().find((t) => t.startsWith('---\nname: accounting-monthly-close')) ?? ''
+		const closeTrigger = () =>
+			ACCOUNTING_LOOP_TRIGGER_IDS.map((id) => getTriggerData(id)).find((t) =>
+				t.name.startsWith('Monthly close'),
+			)
+
+		it('runs on the 3rd at 07:00 UTC, on in a fresh install, for the Bookkeeper', () => {
+			const trigger = closeTrigger()
+			expect(trigger?.type).toBe('cron')
+			expect(trigger?.config).toMatchObject({ expression: '0 7 3 * *' })
+			expect(trigger?.name).toMatch(/UTC/)
+			expect(trigger?.enabled).toBe(true)
+			expect(trigger?.targetActorId).toBe(ACCOUNTING_LOOP_ACTOR_BOOKKEEPER)
+			expect(trigger?.actionPrompt).toContain('flow named Accounting')
+			expect(trigger?.actionPrompt).toContain('accounting-monthly-close')
+		})
+
+		it('does nothing when the session starts more than an hour late', () => {
+			expect(closeTrigger()?.actionPrompt).toMatch(
+				/more than 1 hour after 07:00 UTC on the 3rd, do nothing and end with one line/,
+			)
+		})
+
+		it('runs the six steps in order', () => {
+			const text = close()
+			const order = [
+				'## Step 1: bank',
+				'## Step 2: missing documents',
+				'## Step 3: sales',
+				'## Step 4: accruals and prepaid costs',
+				'## Step 5: VAT draft check',
+				'## Step 6: the close note',
+			].map((h) => text.indexOf(h))
+			for (const i of order) expect(i).toBeGreaterThan(-1)
+			expect([...order].sort((a, b) => a - b)).toEqual(order)
+			expect(text).toMatch(/unmatched lines older than 30 days/i)
+		})
+
+		it('writes one close note with open items, each with an owner and a date', () => {
+			const text = close()
+			expect(text).toMatch(/named exactly Monthly close, a space, and the month as YYYY-MM/)
+			expect(text).toMatch(/never make a second one/)
+			expect(text).toContain('| item | what is open | owner | by when |')
+			expect(text).toMatch(/named owner/)
+			expect(text).toMatch(/real date, never soon/)
+		})
+
+		it('never fills a gap with an estimate and shows both amounts', () => {
+			const text = close()
+			expect(text).toMatch(/Never fill a gap with an estimate/)
+			expect(text).toMatch(/rebuild the figure from the vouchers/i)
+			expect(text).toMatch(/show both amounts: with VAT and without/)
+			expect(text).toContain('| amount with VAT | amount without VAT |')
+			expect(text).toMatch(/Never use one from memory/)
+		})
+
+		it('draft-checks the VAT for the six problems and ties each finding to a source', () => {
+			const text = close()
+			for (const re of [
+				/rate or VAT type that does not fit/,
+				/foreign supplier with no reverse charge/,
+				/private cost with VAT claimed/,
+				/same invoice booked twice/,
+				/recurring cost that stopped/,
+				/credit note with no VAT reversal/,
+			])
+				expect(text).toMatch(re)
+			expect(text).toContain('accounting-rule-check')
+			expect(text).toMatch(/Confidence is confirmed or unconfirmed/)
+		})
+
+		it('stays silent when nothing is open and nothing differed', () => {
+			expect(close()).toMatch(/write the note and post no comment/)
+		})
+
+		it('never posts, files or pays, and never says anything was', () => {
+			const all = [close(), closeTrigger()?.actionPrompt ?? ''].join('\n')
+			expect(close()).toMatch(/It never posts, files, pays, signs or sends anything/)
+			expect(closeTrigger()?.actionPrompt).toMatch(/never post, file, pay, sign or send anything/)
+			expect(all).not.toMatch(
+				/\b(has|have|had|was|were|is|are|been|get|gets) (been )?(posted|filed|paid|signed|submitted|booked)\b/i,
+			)
+		})
+
+		it('uses only Dinero tools that are on the allowed list', () => {
+			const allowed = new Set([
+				'CreatePurchaseVoucher',
+				'upload_file',
+				'list_organizations',
+				'list_accounting_years',
+				'get_chart_of_accounts',
+				'list_purchase_accounts',
+				'list_vat_types',
+				'list_contacts',
+				'get_contact',
+				'GetContactByName',
+				'list_vouchers',
+				'get_purchase_voucher',
+				'list_files',
+				'list_voucher_file_cards',
+				'get_purchase_drafts_for_file',
+				'SearchBankTransactions',
+			])
+			const named =
+				close().match(/\b(?:list_[a-z_]+|get_[a-z_]+|SearchBankTransactions|Create[A-Za-z]+)\b/g) ??
+				[]
+			expect(named.length).toBeGreaterThan(0)
+			for (const name of named) expect(allowed.has(name)).toBe(true)
+		})
+
+		it('tells the Bookkeeper about the close', () => {
+			expect(actorTexts().join('\n')).toMatch(
+				/# Monthly close\nOn the 3rd of each month, load the skill accounting-monthly-close/,
+			)
+			expect(ACCOUNTING_LOOP.description).toMatch(/On the 3rd of each month it also closes/)
+		})
+	})
+
+	// The tax instalment check: reads the rules at Skat, compares the amounts with the year's result
+	// so far and drafts a recommendation in kroner. The owner changes an amount or pays, never the flow.
+	describe('tax instalment check', () => {
+		const skill = () =>
+			skillTexts().find((t) => t.startsWith('---\nname: accounting-tax-instalment-check')) ?? ''
+		const trigger = () =>
+			ACCOUNTING_LOOP_TRIGGER_IDS.map((id) => getTriggerData(id)).find((t) =>
+				t.name.startsWith('Tax instalment check'),
+			)
+
+		it('runs on the 10th of January, March and November, in UTC, run by the Bookkeeper', () => {
+			const t = trigger()
+			expect(t?.type).toBe('cron')
+			expect(t?.config).toMatchObject({ expression: '0 7 10 1,3,11 *' })
+			expect(t?.name).toMatch(/UTC/)
+			expect(t?.targetActorId).toBe(ACCOUNTING_LOOP_ACTOR_BOOKKEEPER)
+			expect(t?.enabled).toBe(true)
+			expect(t?.actionPrompt).toContain('flow named Accounting')
+			expect(t?.actionPrompt).toMatch(/more than 1 hour after its scheduled time, do nothing/)
+		})
+
+		it('stays silent in March and November unless an instalment is due within 14 days', () => {
+			const prompt = trigger()?.actionPrompt ?? ''
+			expect(prompt).toMatch(/In January always make the recommendation/)
+			expect(prompt).toMatch(
+				/March and November make it only if an instalment falls due within 14 days/,
+			)
+			expect(skill()).toMatch(
+				/March and November make it only if an instalment falls due within 14 days/,
+			)
+		})
+
+		it('ends silently when the connection fails, leaving the owner note to the weekly check', () => {
+			const prompt = trigger()?.actionPrompt ?? ''
+			expect(prompt).toMatch(/If the connection fails, end the session without a comment/)
+			expect(prompt).toMatch(/weekly connection check already tells the owner/)
+		})
+
+		it('reads the rules at Skat and cites the page, never from memory', () => {
+			const text = skill()
+			expect(text).toMatch(/Rules are read, not remembered/)
+			expect(text).toMatch(
+				/Never state an instalment date, an amount rule, a rate or a limit from memory/,
+			)
+			expect(text).toMatch(/with the page address and the day you read it/)
+			expect(text).toContain('skat.dk')
+			expect(actorTexts().join('\n')).toMatch(/Never state a date, a rate or a limit from memory/)
+		})
+
+		it('asks for the amounts set in a comment on the flow object, since a scheduled run has no chat', () => {
+			const text = skill()
+			expect(text).toMatch(
+				/On the scheduled check there is no chat, so ask in the comment on the flow object/,
+			)
+			expect(text).toMatch(/Until the owner answers, write the amounts as unknown/)
+		})
+
+		it('drafts a recommendation in kroner in a fixed table, one file per month', () => {
+			const text = skill()
+			expect(text).toContain(
+				'| instalment | due date | amount set in kroner | paid | suggested amount in kroner | change in kroner |',
+			)
+			expect(text).toMatch(/raise, lower or keep/)
+			expect(text).toMatch(/All money in kroner/)
+			expect(text).toMatch(/Make one recommendation per month/)
+			expect(text).toMatch(
+				/named exactly Tax instalment check followed by the accounting year's name/,
+			)
+			expect(text).toMatch(/list_files \(the flow's own file tool, never Dinero's list_files/)
+			expect(text).toMatch(/create_file/)
+		})
+
+		it('says the accounting result is not the taxable income and never invents a figure', () => {
+			const text = skill()
+			expect(text).toMatch(/accounting result is not the taxable income/)
+			expect(text).toMatch(/Never guess an amount/)
+			expect(text).toMatch(/Count booked vouchers only/)
+			expect(text).toMatch(/Never fill the gap with an estimate/)
+			expect(text).toMatch(/Do not project the rest of the year yourself/)
+		})
+
+		it('leaves changing an amount and paying to the owner, and never says it was done', () => {
+			const all = [skill(), trigger()?.actionPrompt ?? '', ...actorTexts()].join('\n')
+			expect(skill()).toMatch(/the owner changes an amount or pays, at Skat, themselves/)
+			expect(skill()).toMatch(/Draft only/)
+			expect(trigger()?.actionPrompt).toMatch(/changing an amount or paying is always the owner's/)
+			expect(skill()).toMatch(/never book, change, approve, pay, send, sign or file/i)
+			expect(all).not.toMatch(
+				/\b(has|have|had|was|were|is|are|been|get|gets) (been )?(paid|changed|filed|signed|submitted)\b/i,
+			)
+			expect(skill()).toMatch(/5\. Recommendation\./)
+			expect(skill()).toMatch(/6\. What the owner does\./)
+		})
+
+		it('uses only Dinero tools that are on the allowed list', () => {
+			const allowed = new Set([
+				'CreatePurchaseVoucher',
+				'upload_file',
+				'list_organizations',
+				'list_accounting_years',
+				'get_chart_of_accounts',
+				'list_purchase_accounts',
+				'list_vat_types',
+				'list_contacts',
+				'get_contact',
+				'GetContactByName',
+				'list_vouchers',
+				'get_purchase_voucher',
+				'list_files',
+				'list_voucher_file_cards',
+				'get_purchase_drafts_for_file',
+				'SearchBankTransactions',
+			])
+			const named =
+				skill().match(/\b(?:list_[a-z_]+|get_[a-z_]+|SearchBankTransactions|Create[A-Za-z]+)\b/g) ??
+				[]
+			expect(named.length).toBeGreaterThan(0)
+			for (const name of named) expect(allowed.has(name)).toBe(true)
 		})
 	})
 
