@@ -363,7 +363,7 @@ export const tools = {
 	// ─── Objects ─────────────────────────────────────────────
 	create_objects: {
 		description:
-			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical.',
+			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			nodes: z
@@ -475,7 +475,7 @@ export const tools = {
 	},
 	update_objects: {
 		description:
-			'Update objects and/or create relationships between existing objects; send `updates`, `edges` or both. Call get_workspace_schema first for valid metadata fields and relationship types. To edit part of a long body send `append` or `replace` ({find, with, all?}) instead of `content`; a missing or ambiguous `replace` writes nothing and says why. Attach or detach files with `attach_file_ids` (upload first with create_file) and `detach_file_ids`. In human-facing text use titles, not UUIDs. When you move a draft or task to done because something was sent, update every page that lists it (drafts page, target list, contact) in the same turn; if a human says they sent something themselves, log it on the contact and the task.',
+			'Update objects and/or create relationships between existing objects; send `updates`, `edges` or both. Call get_workspace_schema first for valid metadata fields and relationship types. To edit part of a long body send `append` or `replace` ({find, with, all?}) instead of `content`; a missing or ambiguous `replace` writes nothing and says why. Attach or detach files with `attach_file_ids` (upload first with create_file) and `detach_file_ids`. In human-facing text use titles, not UUIDs. When you move a draft or task to done because something was sent, update every page that lists it (drafts page, target list, contact) in the same turn; if a human says they sent something themselves, log it on the contact and the task. Example: update_objects({ updates: [{ id, status: "done" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			updates: z
