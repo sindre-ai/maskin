@@ -3691,6 +3691,8 @@ const REJECT_UNKNOWN_KEYS_TOOLS = new Map([
 	['get_objects', ''],
 	['list_files', ''],
 	['get_file', ''],
+	['update_loop', 'Nothing was written.'],
+	['update_trigger', 'Nothing was written.'],
 ])
 
 // Misspellings agents really send (PostHog, 14 days to 12 Nov 2026), shown in the
@@ -3714,6 +3716,20 @@ const UNKNOWN_KEY_HINTS: Record<string, Record<string, string>> = {
 	},
 	list_files: { query: 'q', search: 'q' },
 	get_file: { file_id: 'id' },
+	// PostHog tool-call arg_keys, 14 days to 30 Nov 2026: a handful of calls each.
+	update_loop: {
+		trigger_ids: 'add_trigger_ids',
+		triggerIds: 'add_trigger_ids',
+		steps: 'add_steps or add_trigger_ids',
+		loop_id: 'id',
+	},
+	update_trigger: {
+		loop_id: 'add_trigger_ids on update_loop',
+		trigger_id: 'id',
+		schedule: 'config.expression',
+		expression: 'config.expression',
+		status: 'enabled',
+	},
 }
 
 // A list_relationships call with none of these would list every relationship in

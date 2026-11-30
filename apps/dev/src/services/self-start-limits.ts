@@ -958,7 +958,7 @@ export async function assertScheduledWorkWithinCap(
 		const pending = await countPendingTriggersFromSelfStartedRuns(db, params)
 		if (pending >= MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS) {
 			throw new HTTPException(429, {
-				message: `This run started on its own and already left ${pending} scheduled triggers waiting. The limit is ${MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS}. Ask a person to create more, or let one fire first.`,
+				message: `This run started on its own and already left ${pending} scheduled triggers waiting. The limit is ${MAX_PENDING_TRIGGERS_FROM_SELF_STARTED_RUNS}. To repair a dead trigger instead, repoint it with update_trigger and attach it with update_loop add_trigger_ids: that creates no new trigger, so it is not capped. Otherwise ask a person to create more, or let one fire first.`,
 			})
 		}
 	}
