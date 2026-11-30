@@ -90,3 +90,81 @@ describe('relationship, graph and file reads reject unknown parameter names', ()
 		expect(out.text).toContain('Nothing was written.')
 	})
 })
+
+// 30 Nov 2026: a repaired trigger could not be attached to its Loop because
+// update_loop with trigger_ids succeeded and did nothing, and update_trigger
+// with loop_id did the same. Both tools now refuse a name they do not take.
+describe('loop and trigger updates reject unknown parameter names', () => {
+	let harness: AliasHarness
+
+	beforeAll(async () => {
+		harness = await startAliasHarness({
+			respond: ({ method, path }) => {
+				if (method === 'GET' && path.startsWith('/api/objects/')) {
+					return { id: U1, type: 'loop', status: 'live', metadata: { trigger_ids: [] } }
+				}
+				if (method === 'GET' && path.startsWith('/api/triggers/')) {
+					return { id: U1, name: 'a trigger', config: {}, enabled: true }
+				}
+				if (method === 'PATCH' && path.startsWith('/api/triggers/')) {
+					return { id: U1, name: 'a trigger', config: {}, enabled: true }
+				}
+				return undefined
+			},
+		})
+	})
+	afterAll(async () => {
+		await harness.close()
+	})
+
+	it('update_loop: trigger_ids fails and names add_trigger_ids, with no API call', async () => {
+		const out = await harness.call('update_loop', { id: U1, trigger_ids: [U1] })
+		expect(out.isError).toBe(true)
+		expect(out.text).toContain('Unrecognised argument name: trigger_ids (use add_trigger_ids)')
+		expect(out.text).toContain('Accepted names: workspace_id, id, name')
+		expect(out.text).toContain('add_trigger_ids')
+		expect(out.text).toContain('Nothing was written.')
+		expect(out.requests).toHaveLength(0)
+	})
+
+	it.each([
+		['steps', 'steps (use add_steps or add_trigger_ids)'],
+		['triggerIds', 'triggerIds (use add_trigger_ids)'],
+		['loop_id', 'loop_id (use id)'],
+	])('update_loop: %s fails and names the accepted spelling', async (key, expected) => {
+		const out = await harness.call('update_loop', { id: U1, [key]: [] })
+		expect(out.isError).toBe(true)
+		expect(out.text).toContain(`Unrecognised argument name: ${expected}`)
+		expect(out.requests).toHaveLength(0)
+	})
+
+	it('update_trigger: loop_id points at update_loop add_trigger_ids', async () => {
+		const out = await harness.call('update_trigger', { id: U1, loop_id: U1 })
+		expect(out.isError).toBe(true)
+		expect(out.text).toContain('loop_id (use add_trigger_ids on update_loop)')
+		expect(out.text).toContain('Nothing was written.')
+		expect(out.requests).toHaveLength(0)
+	})
+
+	it.each([
+		['trigger_id', 'trigger_id (use id)'],
+		['schedule', 'schedule (use config.expression)'],
+		['expression', 'expression (use config.expression)'],
+		['status', 'status (use enabled)'],
+	])('update_trigger: %s fails and names the accepted spelling', async (key, expected) => {
+		const out = await harness.call('update_trigger', { id: U1, [key]: 'x' })
+		expect(out.isError).toBe(true)
+		expect(out.text).toContain(`Unrecognised argument name: ${expected}`)
+		expect(out.requests).toHaveLength(0)
+	})
+
+	it('still accepts add_trigger_ids on update_loop and the documented trigger fields', async () => {
+		const loop = await harness.call('update_loop', { id: U1, add_trigger_ids: [U1] })
+		expect(loop.text).not.toContain('Unrecognised argument')
+		expect(loop.requests.length).toBeGreaterThan(0)
+
+		const trigger = await harness.call('update_trigger', { id: U1, name: 'renamed' })
+		expect(trigger.text).not.toContain('Unrecognised argument')
+		expect(trigger.requests.length).toBeGreaterThan(0)
+	})
+})
