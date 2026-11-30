@@ -3,8 +3,10 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { splitStatements } from '@maskin/db/migrate-utils'
 import {
+	events,
 	actors,
 	objects,
+	relationships,
 	sessionLogs,
 	sessions,
 	triggers,
@@ -16,6 +18,7 @@ import {
 	ensureWorkspaceMember,
 	insertActor,
 	insertObject,
+	insertRelationship,
 	insertSession,
 	insertSessionLog,
 	insertTrigger,
@@ -82,7 +85,38 @@ describe('migration 0179_remove_driver_agent (Integration)', () => {
 			driver: survivors[0].id,
 		})
 
+		// History the agents wrote. Events and relationships are cleared in one pass for all
+		// target agents, so cover more than one agent and a survivor whose rows must stay.
+		const addEvent = async (actorId: string) => {
+			const [row] = await db
+				.insert(events)
+				.values({
+					workspaceId: ws.id,
+					actorId,
+					action: 'created',
+					entityType: 'task',
+					entityId: driven.id,
+				})
+				.returning({ id: events.id })
+			return row
+		}
+		const targetEvents = await Promise.all(targets.map((a) => addEvent(a.id)))
+		const survivorEvent = await addEvent(survivors[0].id)
+		const targetEdge = await insertRelationship(db, targets[1].id)
+		const survivorEdge = await insertRelationship(db, survivors[0].id)
+
 		await runMigration()
+
+		const remainingEvents = await db
+			.select({ id: events.id })
+			.from(events)
+			.where(inArray(events.id, [...targetEvents.map((e) => e.id), survivorEvent.id]))
+		expect(remainingEvents).toEqual([{ id: survivorEvent.id }])
+		const remainingEdges = await db
+			.select({ id: relationships.id })
+			.from(relationships)
+			.where(inArray(relationships.id, [targetEdge.id, survivorEdge.id]))
+		expect(remainingEdges).toEqual([{ id: survivorEdge.id }])
 
 		const remainingActors = await db
 			.select({ id: actors.id, name: actors.name })
