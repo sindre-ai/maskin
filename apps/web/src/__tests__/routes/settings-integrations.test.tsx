@@ -550,16 +550,26 @@ describe('IntegrationsPage', () => {
 			expect(mockDisconnect).not.toHaveBeenCalled()
 		})
 
-		it('shows the category, not an event count, when a tool has no description', async () => {
+		it('shows the written line under a tool, and the category when a tool has none', async () => {
 			mockUseIntegrations.mockReturnValue({ data: [], isLoading: false })
-			mockUseProviders.mockReturnValue({ data: [googleCalendarProvider], isLoading: false })
+			mockUseProviders.mockReturnValue({
+				data: [
+					googleCalendarProvider,
+					{ ...googleCalendarProvider, name: 'business-central', displayName: 'Business Central' },
+				],
+				isLoading: false,
+			})
 
 			render(<IntegrationsPage />)
 
-			// Popular shows the category under a tool with no written description.
+			// Popular shows the written line, never an event count.
 			expect(
-				within(screen.getByRole('region', { name: 'Popular' })).getByText('Email & calendar'),
+				within(screen.getByRole('region', { name: 'Popular' })).getByText(
+					'Read calendars, find free time and create events',
+				),
 			).toBeInTheDocument()
+			// Business Central has no written line yet, so its row keeps the category.
+			expect(allIntegrations().getByText('Accounting')).toBeInTheDocument()
 			expect(screen.queryByText(/event types available/)).not.toBeInTheDocument()
 		})
 	})
@@ -980,7 +990,9 @@ describe('IntegrationsPage', () => {
 			render(<IntegrationsPage />)
 			await expandCard('Slack')
 
-			expect(screen.getByText('Channels and triggers')).toBeInTheDocument()
+			expect(
+				screen.getByText('Read channels, post messages and start work from them'),
+			).toBeInTheDocument()
 			expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
 			expect(
 				screen.queryByText(/Slack agents need history access to read channel backlog/),

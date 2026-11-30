@@ -31,12 +31,14 @@ test.describe('Settings — Integrations page', () => {
 			await page.waitForTimeout(300)
 
 			// A fresh account has nothing connected, so the unconnected providers are all in the
-			// shelves below. Google Calendar has no event types defined yet (T2/T3), so its row shows
-			// its category rather than "0 event types available". Assert the positive side so a
+			// shelves below. Google Calendar now has a written description, so its row shows that
+			// line rather than "0 event types available". Assert the positive side so a
 			// blank/crashed page doesn't pass vacuously.
 			const popular = page.getByRole('region', { name: 'Popular' })
 			await expect(popular.getByText('Google Calendar')).toBeVisible()
-			await expect(popular.getByText('Email & calendar').first()).toBeVisible()
+			await expect(
+				popular.getByText('Read calendars, find free time and create events'),
+			).toBeVisible()
 			await expect(page.locator('text=0 event types available')).not.toBeVisible()
 		})
 	}

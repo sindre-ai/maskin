@@ -103,85 +103,141 @@ public enum IntegrationCatalog {
 	public static let newWindowDays = 30
 
 	static let entries: [String: Entry] = [
-		"apollo": Entry(category: .salesAndPayments, addedOn: "2026-11-22"),
-		"asana": Entry(category: .docsAndData, addedOn: "2026-11-22"),
-		"attio": Entry(category: .salesAndPayments),
-		"box": Entry(category: .files, addedOn: "2026-11-22"),
-		"brevo": Entry(category: .salesAndPayments, addedOn: "2026-11-24"),
-		"brex": Entry(category: .salesAndPayments, addedOn: "2026-11-24"),
+		"apollo": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-22", description: "Find and enrich contacts, then add them to sequences"),
+		"asana": Entry(
+			category: .docsAndData, addedOn: "2026-11-22", description: "Read and update tasks and projects"),
+		"attio": Entry(category: .salesAndPayments, description: "Look up and update contacts, companies and deals"),
+		"box": Entry(
+			category: .files, addedOn: "2026-11-22", description: "Find, read and upload files in shared folders"),
+		"brevo": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-24", description: "Manage email and SMS campaigns and contact lists"),
+		"brex": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-24", description: "See card spend and expenses by team"),
 		"business-central": Entry(category: .accounting, addedOn: "2026-11-24"),
-		"calendly": Entry(category: .emailAndCalendar, addedOn: "2026-11-22"),
-		"clay": Entry(category: .salesAndPayments, addedOn: "2026-11-22"),
-		"cloudflare": Entry(category: .code, addedOn: "2026-11-21"),
-		"coda": Entry(category: .docsAndData, addedOn: "2026-11-24"),
-		"datadog": Entry(category: .analytics, addedOn: "2026-11-21"),
-		"deel": Entry(category: .salesAndPayments, addedOn: "2026-11-24"),
-		"dinero": Entry(category: .accounting, addedOn: "2026-11-22"),
-		"docusign": Entry(category: .docsAndData, addedOn: "2026-11-22"),
-		"drata": Entry(category: .analytics, addedOn: "2026-11-24"),
-		"dropbox": Entry(category: .docsAndData, addedOn: "2026-11-22"),
-		"fathom": Entry(category: .chatAndSocial, addedOn: "2026-11-21"),
-		"figma": Entry(category: .docsAndData, addedOn: "2026-11-22"),
-		"fireflies": Entry(category: .chatAndSocial, addedOn: "2026-11-21"),
-		"framer": Entry(category: .design, addedOn: "2026-11-24"),
-		"freshbooks": Entry(category: .salesAndPayments, addedOn: "2026-11-24"),
-		"github": Entry(category: .code, featured: 4, description: "Pull requests"),
-		"gmail": Entry(category: .emailAndCalendar, vendor: .google, featured: 1, description: "Drafts and sending"),
-		"gong": Entry(category: .salesAndPayments, addedOn: "2026-11-22"),
-		"google-calendar": Entry(category: .emailAndCalendar, vendor: .google, featured: 2),
-		"google-drive": Entry(category: .files, vendor: .google, featured: 5, description: "Files"),
-		"google-meet": Entry(category: .chatAndSocial, vendor: .google),
-		"google-search-console": Entry(category: .analytics, vendor: .google),
-		"granola": Entry(category: .chatAndSocial, addedOn: "2026-11-21"),
-		"greenhouse": Entry(category: .salesAndPayments, addedOn: "2026-11-24"),
-		"gusto": Entry(category: .salesAndPayments, addedOn: "2026-11-24"),
-		"hex": Entry(category: .analytics, addedOn: "2026-11-21"),
-		"hubspot": Entry(category: .salesAndPayments, featured: 8, addedOn: "2026-11-22"),
-		"intercom": Entry(category: .chatAndSocial, addedOn: "2026-11-22"),
-		"klaviyo": Entry(category: .salesAndPayments, addedOn: "2026-11-24"),
-		"lattice": Entry(category: .docsAndData, addedOn: "2026-11-22"),
-		"linear": Entry(category: .code, featured: 7, description: "Issues"),
-		"linkedin-unipile": Entry(category: .chatAndSocial, description: "Posting and outreach"),
-		"looker": Entry(category: .analytics, addedOn: "2026-11-22"),
-		"mailchimp": Entry(category: .salesAndPayments, addedOn: "2026-11-24"),
-		"make": Entry(category: .docsAndData, addedOn: "2026-11-22"),
-		"mercury": Entry(category: .salesAndPayments, addedOn: "2026-11-24"),
-		"microsoft": Entry(category: .chatAndSocial, vendor: .microsoft, description: "Teams transcripts"),
-		"miro": Entry(category: .design),
-		"monday": Entry(category: .docsAndData, addedOn: "2026-11-22"),
-		"mural": Entry(category: .design, addedOn: "2026-11-24"),
-		"neon": Entry(category: .docsAndData, addedOn: "2026-11-21"),
-		"netlify": Entry(category: .code, addedOn: "2026-11-21"),
-		"new-relic": Entry(category: .analytics, addedOn: "2026-11-21"),
-		"notion": Entry(category: .docsAndData, featured: 6),
-		"numina": Entry(category: .accounting, addedOn: "2026-11-22"),
-		"otter": Entry(category: .chatAndSocial, addedOn: "2026-11-21"),
-		"outreach": Entry(category: .salesAndPayments, addedOn: "2026-11-22"),
-		"pagerduty": Entry(category: .analytics, addedOn: "2026-11-21"),
-		"pipedrive": Entry(category: .salesAndPayments, addedOn: "2026-11-22"),
-		"planetscale": Entry(category: .docsAndData, addedOn: "2026-11-21"),
-		"posthog": Entry(category: .analytics, description: "Product analytics"),
-		"power-bi": Entry(category: .analytics, vendor: .microsoft, addedOn: "2026-11-22"),
-		"ramp": Entry(category: .salesAndPayments, addedOn: "2026-11-22"),
-		"resend": Entry(category: .emailAndCalendar, description: "Email sending"),
-		"retool": Entry(category: .docsAndData, addedOn: "2026-11-21"),
-		"salesforce": Entry(category: .salesAndPayments, addedOn: "2026-11-22"),
-		"skjald": Entry(category: .docsAndData),
-		"slack": Entry(category: .chatAndSocial, featured: 3, description: "Channels and triggers"),
-		"squarespace": Entry(category: .docsAndData, addedOn: "2026-11-22"),
-		"stripe": Entry(category: .salesAndPayments),
-		"supabase": Entry(category: .docsAndData, addedOn: "2026-11-21"),
-		"trello": Entry(category: .docsAndData, addedOn: "2026-11-24"),
-		"ubersuggest": Entry(category: .analytics),
-		"uniconta": Entry(category: .accounting, addedOn: "2026-11-22"),
-		"vanta": Entry(category: .analytics, addedOn: "2026-11-24"),
-		"wix": Entry(category: .design, addedOn: "2026-11-24"),
+		"calendly": Entry(
+			category: .emailAndCalendar, addedOn: "2026-11-22", description: "Check availability and read booked meetings"),
+		"clay": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-22", description: "Enrich lead lists with company and contact data"),
+		"cloudflare": Entry(
+			category: .code, addedOn: "2026-11-21", description: "Manage sites, DNS records and edge workers"),
+		"coda": Entry(category: .docsAndData, addedOn: "2026-11-24", description: "Read and write docs and tables"),
+		"datadog": Entry(
+			category: .analytics, addedOn: "2026-11-21", description: "Search logs, metrics and monitor alerts"),
+		"deel": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-24", description: "Look up contracts, contractors and payments"),
+		"dinero": Entry(
+			category: .accounting, addedOn: "2026-11-22", description: "Read your books and draft bookkeeping entries"),
+		"docusign": Entry(
+			category: .docsAndData, addedOn: "2026-11-22", description: "Send documents for signature and track their status"),
+		"drata": Entry(
+			category: .analytics, addedOn: "2026-11-24", description: "Check compliance controls and evidence"),
+		"dropbox": Entry(
+			category: .docsAndData, addedOn: "2026-11-22", description: "Find, read and save files and folders"),
+		"fathom": Entry(
+			category: .chatAndSocial, addedOn: "2026-11-21", description: "Read meeting recordings, summaries and action items"),
+		"figma": Entry(category: .docsAndData, addedOn: "2026-11-22", description: "Read design files and comments"),
+		"fireflies": Entry(
+			category: .chatAndSocial, addedOn: "2026-11-21", description: "Search meeting transcripts and summaries"),
+		"framer": Entry(
+			category: .design, addedOn: "2026-11-24", description: "Read and update pages on your Framer site"),
+		"freshbooks": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-24", description: "Create invoices and track expenses and payments"),
+		"github": Entry(category: .code, featured: 4, description: "Read code, open pull requests and manage issues"),
+		"gmail": Entry(
+			category: .emailAndCalendar, vendor: .google, featured: 1, description: "Search email, read threads and write drafts"),
+		"gong": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-22", description: "Search sales calls and read their summaries"),
+		"google-calendar": Entry(
+			category: .emailAndCalendar, vendor: .google, featured: 2, description: "Read calendars, find free time and create events"),
+		"google-drive": Entry(
+			category: .files, vendor: .google, featured: 5, description: "Find, read and write files and docs"),
+		"google-meet": Entry(
+			category: .chatAndSocial, vendor: .google, description: "Create meetings and read their transcripts"),
+		"google-search-console": Entry(
+			category: .analytics, vendor: .google, description: "See search traffic, top pages and indexing status"),
+		"granola": Entry(
+			category: .chatAndSocial, addedOn: "2026-11-21", description: "Read meeting notes and transcripts"),
+		"greenhouse": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-24", description: "Read jobs, candidates and hiring stages"),
+		"gusto": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-24", description: "Read payroll runs, employees and time off"),
+		"hex": Entry(
+			category: .analytics, addedOn: "2026-11-21", description: "Run data notebooks and read their results"),
+		"hubspot": Entry(
+			category: .salesAndPayments, featured: 8, addedOn: "2026-11-22", description: "Read and update contacts, companies and deals"),
+		"intercom": Entry(
+			category: .chatAndSocial, addedOn: "2026-11-22", description: "Read customer chats and reply to them"),
+		"klaviyo": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-24", description: "Manage customer lists and email campaigns"),
+		"lattice": Entry(
+			category: .docsAndData, addedOn: "2026-11-22", description: "Read reviews, goals and team feedback"),
+		"linear": Entry(category: .code, featured: 7, description: "Read and update issues and projects"),
+		"linkedin-unipile": Entry(
+			category: .chatAndSocial, description: "Post, message and look up people on LinkedIn"),
+		"looker": Entry(category: .analytics, addedOn: "2026-11-22", description: "Run reports and read dashboards"),
+		"mailchimp": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-24", description: "Manage audiences and email campaigns"),
+		"make": Entry(
+			category: .docsAndData, addedOn: "2026-11-22", description: "Start automations and read their runs"),
+		"mercury": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-24", description: "Read bank balances and transactions"),
+		"microsoft": Entry(category: .chatAndSocial, vendor: .microsoft, description: "Read Teams meeting transcripts"),
+		"miro": Entry(category: .design, description: "Read and add to whiteboards"),
+		"monday": Entry(category: .docsAndData, addedOn: "2026-11-22", description: "Read and update boards and items"),
+		"mural": Entry(category: .design, addedOn: "2026-11-24", description: "Read and add to shared boards"),
+		"neon": Entry(
+			category: .docsAndData, addedOn: "2026-11-21", description: "Query and manage Postgres databases"),
+		"netlify": Entry(category: .code, addedOn: "2026-11-21", description: "Check deploys and manage sites"),
+		"new-relic": Entry(
+			category: .analytics, addedOn: "2026-11-21", description: "Search app performance data and alerts"),
+		"notion": Entry(category: .docsAndData, featured: 6, description: "Search, read and write pages and databases"),
+		"numina": Entry(
+			category: .accounting, addedOn: "2026-11-22", description: "Read the ledger and draft entries and invoices"),
+		"otter": Entry(
+			category: .chatAndSocial, addedOn: "2026-11-21", description: "Read meeting transcripts and summaries"),
+		"outreach": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-22", description: "Read prospects and sequences and add people to them"),
+		"pagerduty": Entry(
+			category: .analytics, addedOn: "2026-11-21", description: "See incidents and who is on call"),
+		"pipedrive": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-22", description: "Read and update deals, people and pipelines"),
+		"planetscale": Entry(
+			category: .docsAndData, addedOn: "2026-11-21", description: "Query and manage MySQL databases"),
+		"posthog": Entry(category: .analytics, description: "Query product usage, events and funnels"),
+		"power-bi": Entry(
+			category: .analytics, vendor: .microsoft, addedOn: "2026-11-22", description: "Read reports and dashboards"),
+		"ramp": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-22", description: "Read card spend and expense reports"),
+		"resend": Entry(category: .emailAndCalendar, description: "Send email and manage contacts and domains"),
+		"retool": Entry(
+			category: .docsAndData, addedOn: "2026-11-21", description: "Read and update data in your internal apps"),
+		"salesforce": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-22", description: "Read and update accounts, contacts and deals"),
+		"skjald": Entry(category: .docsAndData, description: "Bring finished Skjald meeting notes into your workspace"),
+		"slack": Entry(
+			category: .chatAndSocial, featured: 3, description: "Read channels, post messages and start work from them"),
+		"squarespace": Entry(
+			category: .docsAndData, addedOn: "2026-11-22", description: "Read and update site pages and orders"),
+		"stripe": Entry(category: .salesAndPayments, description: "Read payments, customers and invoices"),
+		"supabase": Entry(
+			category: .docsAndData, addedOn: "2026-11-21", description: "Query databases and manage projects"),
+		"trello": Entry(category: .docsAndData, addedOn: "2026-11-24", description: "Read and update boards and cards"),
+		"ubersuggest": Entry(category: .analytics, description: "Research keywords, backlinks and competitor SEO"),
+		"uniconta": Entry(
+			category: .accounting, addedOn: "2026-11-22", description: "Read the ledger and bookkeeping entries"),
+		"vanta": Entry(category: .analytics, addedOn: "2026-11-24", description: "Check compliance tests and evidence"),
+		"wix": Entry(category: .design, addedOn: "2026-11-24", description: "Read and update site pages and orders"),
 		"wordpress-self-hosted": Entry(
 			category: .docsAndData, addedOn: "2026-11-25", description: "Posts and pages on your own site"),
-		"xero": Entry(category: .salesAndPayments, addedOn: "2026-11-22"),
-		"zendesk": Entry(category: .docsAndData, addedOn: "2026-11-22"),
-		"zoom": Entry(category: .chatAndSocial, addedOn: "2026-11-20"),
-		"zoominfo": Entry(category: .salesAndPayments, addedOn: "2026-11-22"),
+		"xero": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-22", description: "Read invoices and bills and draft new ones"),
+		"zendesk": Entry(
+			category: .docsAndData, addedOn: "2026-11-22", description: "Read support tickets and reply to them"),
+		"zoom": Entry(
+			category: .chatAndSocial, addedOn: "2026-11-20", description: "Read meeting recordings and transcripts"),
+		"zoominfo": Entry(
+			category: .salesAndPayments, addedOn: "2026-11-22", description: "Look up companies and contacts to build lead lists"),
 	]
 
 	public static func vendor(for providerID: String) -> IntegrationVendor? {
