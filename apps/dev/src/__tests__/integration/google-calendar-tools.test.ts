@@ -77,7 +77,7 @@ const EVENTS = {
 }
 
 /** Answers Google by path and records every call as "METHOD path". */
-function stubCalendar() {
+function stubCalendar(options: { emptyEvents?: boolean } = {}) {
 	const calls: Array<{ method: string; url: string; token: string }> = []
 	fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
 		const url = String(input)
@@ -85,7 +85,11 @@ function stubCalendar() {
 		calls.push({ method: init?.method ?? 'GET', url, token: headers.Authorization ?? '' })
 		const path = url.replace('https://www.googleapis.com/calendar/v3', '')
 		if (path.startsWith('/users/me/calendarList')) return json(200, CALENDAR_LIST)
-		if (path.startsWith('/calendars/')) return json(200, EVENTS)
+		if (path.startsWith('/calendars/')) {
+			// An empty reply (204 No Content) is an empty result, not an error.
+			if (options.emptyEvents) return new Response(null, { status: 204 })
+			return json(200, EVENTS)
+		}
 		return json(404, { error: { message: 'Not Found' } })
 	})
 	return calls
@@ -290,6 +294,21 @@ describe('GET /api/integrations/google-calendar/events', () => {
 		expect(url.searchParams.get('timeMax')).toBe('2026-12-08T00:00:00.000Z')
 		expect(url.searchParams.get('maxResults')).toBe('5')
 		expect(url.searchParams.get('q')).toBe('board')
+	})
+
+	it('returns an empty event list, not an error, when Google answers 204 for a search with no matches', async () => {
+		const calls = stubCalendar({ emptyEvents: true })
+		const { events } = await setup(one('read'))
+
+		const res = await events('?q=no-such-meeting')
+
+		expect(res.status).toBe(200)
+		const body = (await res.json()) as { events: unknown[]; next_page_token: string | null }
+		expect(body.events).toEqual([])
+		expect(body.next_page_token).toBeNull()
+		// The query still went out, so an empty result cannot be confused with a dropped search.
+		const url = new URL(calls[0]?.url ?? '')
+		expect(url.searchParams.get('q')).toBe('no-such-meeting')
 	})
 
 	it('refuses a calendar id that could change the Google URL', async () => {

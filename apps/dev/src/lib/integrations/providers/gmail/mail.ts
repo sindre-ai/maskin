@@ -74,7 +74,15 @@ async function gmailCall<T>(
 	} catch {
 		throw new GmailMailError('UNAVAILABLE', 'The connection to Gmail failed. Try again.')
 	}
-	if (res.ok) return (await res.json()) as T
+	if (res.ok) {
+		// Gmail answers a search that matches nothing with 204 No Content and no body. That is an
+		// empty result, not a failure: return an empty object so the caller's `?? []` fallbacks
+		// produce an empty list instead of throwing on the missing JSON.
+		if (res.status === 204) return {} as T
+		const text = await res.text()
+		if (text === '') return {} as T
+		return JSON.parse(text) as T
+	}
 
 	let detail = res.statusText
 	try {

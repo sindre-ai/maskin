@@ -58,7 +58,15 @@ async function calendarCall<T>(
 	} catch {
 		throw new CalendarError('UNAVAILABLE', 'The connection to Google Calendar failed. Try again.')
 	}
-	if (res.ok) return (await res.json()) as T
+	if (res.ok) {
+		// A reply with no body (204 No Content when there is nothing to list) is an empty
+		// result, not a failure: return an empty object so the caller's `?? []` fallbacks
+		// produce an empty list instead of throwing on the missing JSON.
+		if (res.status === 204) return {} as T
+		const text = await res.text()
+		if (text === '') return {} as T
+		return JSON.parse(text) as T
+	}
 
 	let detail = res.statusText
 	try {

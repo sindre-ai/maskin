@@ -99,7 +99,7 @@ const THREAD_META = {
 }
 
 /** Answers Gmail by path and records every call as "METHOD path" with its token. */
-function stubGmail() {
+function stubGmail(options: { emptySearch?: boolean } = {}) {
 	const calls: Array<{ method: string; url: string; token: string; body?: unknown }> = []
 	fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
 		const url = String(input)
@@ -118,7 +118,11 @@ function stubGmail() {
 		}
 		if (path.startsWith('/threads/thr1?format=full')) return json(200, THREAD_FULL)
 		if (path.startsWith('/threads/thr1?')) return json(200, THREAD_META)
-		if (path.startsWith('/threads?')) return json(200, { threads: [{ id: 'thr1' }] })
+		if (path.startsWith('/threads?')) {
+			// Gmail answers a search with no matches with 204 No Content and no body.
+			if (options.emptySearch) return new Response(null, { status: 204 })
+			return json(200, { threads: [{ id: 'thr1' }] })
+		}
 		return json(404, { error: { message: 'Not Found' } })
 	})
 	return calls
@@ -227,6 +231,19 @@ describe('GET /api/integrations/gmail/search', () => {
 		expect(list?.url).toContain('q=from%3Amette+is%3Aunread')
 		expect(list?.url).toContain('maxResults=5')
 		expect(calls.every((c) => c.method === 'GET')).toBe(true)
+	})
+
+	it('returns an empty thread list, not an error, when Gmail answers 204 for a search with no matches', async () => {
+		const calls = stubGmail({ emptySearch: true })
+		const { search } = await setup(one('read'))
+
+		const res = await search('?q=no-such-thing')
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toEqual({ threads: [], next_page_token: null })
+		// The query still went out, so an empty result cannot be confused with a dropped search.
+		const list = calls.find((c) => c.url.includes('/threads?'))
+		expect(list?.url).toContain('q=no-such-thing')
 	})
 
 	it('refuses an agent with no Gmail access and asks Gmail nothing', async () => {
