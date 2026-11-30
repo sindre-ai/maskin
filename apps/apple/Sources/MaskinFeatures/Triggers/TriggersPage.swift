@@ -12,6 +12,8 @@ struct TriggersPage: View {
 	@State private var store: TriggersStore
 	@State private var selected: String?
 	@State private var showNew = false
+	@State private var search = ""
+	@State private var status: TriggersStore.StatusFilter = .all
 
 	init(environment: AppEnvironment, workspaceID: String) {
 		self.environment = environment
@@ -34,7 +36,18 @@ struct TriggersPage: View {
 				default: PageStatus(text: "Loading triggers")
 				}
 			} else {
-				PageCard(rows: store.triggers.map(row))
+				Picker("Status", selection: $status) {
+					ForEach(TriggersStore.StatusFilter.allCases) { option in
+						Text("\(option.rawValue) \(store.count(option))").tag(option)
+					}
+				}
+				.pickerStyle(.segmented)
+				let shown = store.sections(query: search, status: status).flatMap(\.items)
+				if shown.isEmpty {
+					PageStatus(text: "No triggers match")
+				} else {
+					PageCard(rows: shown.map(row))
+				}
 				PageFootnote(text: "A trigger starts a flow on its own. Pause one and the flow keeps running by hand.")
 			}
 			Button("New trigger") { showNew = true }.buttonStyle(.primaryAction)
@@ -49,6 +62,7 @@ struct TriggersPage: View {
 		.sheet(isPresented: $showNew) {
 			NewTriggerSheet(store: store) { created in selected = created.id }
 		}
+		.searchable(text: $search, prompt: "Search triggers")
 		.task { await store.start() }
 		.refreshable { await store.refresh() }
 		.onDisappear { store.stop() }
