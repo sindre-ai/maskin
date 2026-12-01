@@ -199,7 +199,7 @@ describe('waitingQuestionMessage', () => {
 	})
 
 	it('only looks at the newest question, and skips a helper question', () => {
-		const helper = ask(3, { metadata: { question: { ...QUESTION, reply_to_session: 's' } } })
+		const helper = ask(3, { metadata: { question: { ...QUESTION, reply_to_session: true } } })
 		expect(waitingQuestionMessage([ask(1), helper], new Map(), none)?.id).toBe(1)
 		expect(
 			waitingQuestionMessage(
