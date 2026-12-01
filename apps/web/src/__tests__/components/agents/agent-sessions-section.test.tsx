@@ -228,8 +228,8 @@ describe('AgentSessionsSection', () => {
 		expect(screen.getByText('Publish the roundup')).toBeInTheDocument()
 
 		// The calm row names the state in plain words: Running, Done, Failed.
-		expect(screen.getByText('Running')).toBeInTheDocument()
-		// "Done" is also a filter chip on the Sessions tab, so it is found twice.
+		// "Running" and "Done" are also filter chips on the Sessions tab, so each is found twice.
+		expect(screen.getAllByText('Running')).toHaveLength(2)
 		expect(screen.getAllByText('Done')).toHaveLength(2)
 	})
 
@@ -342,7 +342,8 @@ describe('AgentSessionsSection', () => {
 
 		expect(screen.getAllByRole('listitem')).toHaveLength(1)
 		expect(screen.getByText('First run')).toBeInTheDocument()
-		expect(screen.getByText('Running')).toBeInTheDocument()
+		// The row word plus the Running filter chip.
+		expect(screen.getAllByText('Running')).toHaveLength(2)
 	})
 
 	// Mockup 2443 — the `s.b1` control beside Restart.
