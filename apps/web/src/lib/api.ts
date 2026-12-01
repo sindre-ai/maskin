@@ -63,6 +63,7 @@ import type {
 	ObjectPreview,
 	SendPermissionKind,
 	SendPermissionMode,
+	SessionActiveRow,
 	SessionStatsRow,
 	TeachRequest,
 	TeachResponse,
@@ -1318,6 +1319,8 @@ export const api = {
 			return request<SessionUsageResponse>(`/sessions/usage?${qs}`, { workspaceId })
 		},
 		stats: (workspaceId: string) => request<SessionStatsRow[]>('/sessions/stats', { workspaceId }),
+		active: (workspaceId: string) =>
+			request<SessionActiveRow[]>('/sessions/active', { workspaceId }),
 	},
 
 	events: {

@@ -414,6 +414,50 @@ describe('Sessions Routes', () => {
 		})
 	})
 
+	describe('GET /api/sessions/active', () => {
+		it('answers on its own path and returns the five fields, not the full session', async () => {
+			const s1 = buildSession({
+				workspaceId: wsId,
+				status: 'queued',
+				currentActivity: 'Waiting for capacity',
+			})
+			const { app, mockResults } = createSessionTestApp(sessionsRoutes, '/api/sessions')
+			mockResults.select = [s1]
+
+			const res = await app.request(jsonGet('/api/sessions/active', { 'x-workspace-id': wsId }))
+
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			expect(body).toEqual([
+				{
+					id: s1.id,
+					actorId: s1.actorId,
+					status: 'queued',
+					currentActivity: 'Waiting for capacity',
+					startedAt: s1.startedAt.toISOString(),
+				},
+			])
+		})
+
+		it('returns an empty list when nothing is active', async () => {
+			const { app, mockResults } = createSessionTestApp(sessionsRoutes, '/api/sessions')
+			mockResults.select = []
+
+			const res = await app.request(jsonGet('/api/sessions/active', { 'x-workspace-id': wsId }))
+
+			expect(res.status).toBe(200)
+			expect(await res.json()).toEqual([])
+		})
+
+		it('rejects a request with no workspace', async () => {
+			const { app } = createSessionTestApp(sessionsRoutes, '/api/sessions')
+
+			const res = await app.request(jsonGet('/api/sessions/active'))
+
+			expect(res.status).toBeGreaterThanOrEqual(400)
+		})
+	})
+
 	describe('GET /api/sessions/:id', () => {
 		it('returns 200 when session found', async () => {
 			const session = buildOwnSession()

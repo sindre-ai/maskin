@@ -65,6 +65,19 @@ export function useWorkspaceSessionStats(workspaceId: string) {
 }
 
 /**
+ * The sessions that are still doing work (pending, queued, starting, running, snapshotting), in
+ * one small request that is bounded by live sessions, not by history. The Agents page reads it
+ * to show who is working before the rest of its data has loaded.
+ */
+export function useActiveWorkspaceSessions(workspaceId: string, enabled = true) {
+	return useQuery({
+		queryKey: queryKeys.sessions.active(workspaceId),
+		queryFn: () => api.sessions.active(workspaceId),
+		enabled: !!workspaceId && enabled,
+	})
+}
+
+/**
  * Every session for one agent, filtered server-side by `actor_id`. Agent
  * detail must NOT derive its status or session list from the unpaged
  * workspace-wide list: that returns only the 100 newest sessions across all

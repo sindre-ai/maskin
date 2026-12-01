@@ -121,6 +121,20 @@ export function trackBetArchived(p: BaseProps & { entity_type: 'bet' }): void {
 // `plan` and `trial_state` are categories read from the cached billing state at the
 // moment the session starts (never an amount); they are left out when that state has
 // not loaded yet.
+// The Agents page has its roster on screen with every agent's status settled. `duration_ms` runs
+// from entering the route to that moment. `agent_status_live` says whether the page took working
+// agents from the small active-sessions request (flag on) or from the recent-sessions list.
+// PostHog adds `$pathname` itself.
+export function trackAgentsRosterRendered(p: {
+	duration_ms: number
+	workspace_id: string
+	agent_count: number
+	active_count: number
+	agent_status_live: boolean
+}): void {
+	trackEvent('agents_roster_rendered', p)
+}
+
 export function trackAgentSessionStarted(
 	p: BaseProps & { entity_type: 'session'; plan?: string; trial_state?: string },
 ): void {
