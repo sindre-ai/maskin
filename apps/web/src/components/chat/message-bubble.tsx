@@ -66,6 +66,7 @@ import {
 } from 'lucide-react'
 import { Fragment, type Ref, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { WaitingCard } from './activity-card'
 import { ComputerRequestCard } from './computer-request-card'
 import { EditMessageCard } from './edit-message-card'
 import { FailedTurnNotice, isPermanentFailure } from './failed-turn-notice'
@@ -105,6 +106,8 @@ interface MessageBubbleProps {
 	 *  session — render the persistent vertical --brand bar to the bubble's
 	 *  right and the spawn chip below it. */
 	spawnInfo?: MessageSpawnInfo
+	/** The agent is idle on this question: it is drawn as the Waiting for you card instead of bare options. */
+	waitingCard?: boolean
 	/** Linked objects another message in the chat holds the card for: they are chips here. */
 	shownLinkedObjectIds?: ReadonlySet<string>
 	/** Linked drafts edited since an earlier message showed them: their card here is tagged Updated. */
@@ -141,6 +144,7 @@ export function MessageBubble({
 	message,
 	activity,
 	questionAnswer,
+	waitingCard,
 	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
@@ -632,7 +636,9 @@ export function MessageBubble({
 				    (`isQuestionTwin`) is only for readers that have no card. When the message also
 				    links a draft that can still be approved, the question is a note in the draft's
 				    card instead (`draftQuestion`), so the person is asked once. */}
-				{message.metadata?.question && !draftQuestion ? (
+				{message.metadata?.question && !draftQuestion && waitingCard ? (
+					<WaitingCard workspaceId={workspaceId} message={message} />
+				) : message.metadata?.question && !draftQuestion ? (
 					<QuestionOptions
 						conversationId={message.conversationId}
 						workspaceId={workspaceId}
