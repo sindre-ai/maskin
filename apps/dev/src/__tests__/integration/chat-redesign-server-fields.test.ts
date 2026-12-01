@@ -264,6 +264,52 @@ describe('new thread replies', () => {
 		expect(reads.filter((r) => r.actorId === w.alice.id)).toHaveLength(1)
 	})
 
+	it('count only threads the person joined: wrote the root, replied, or was mentioned', async () => {
+		const w = await setup()
+		const carol = await insertActor(db, { type: 'human', name: 'Carol' })
+		await db
+			.insert(workspaceMembers)
+			.values({ workspaceId: w.workspace.id, actorId: carol.id, role: 'member' })
+		const c = await chat(w, [w.alice.id, w.bob.id, carol.id])
+
+		// Joined by writing the root: Bob's reply is new to Alice.
+		const started = await say(c.id, w.alice.id)
+		await say(c.id, w.bob.id, { threadRootId: started.id })
+		// Joined by replying: Carol wrote Bob's root, Alice replied, so Carol's later reply is new.
+		const repliedIn = await say(c.id, w.bob.id)
+		await say(c.id, w.alice.id, { threadRootId: repliedIn.id })
+		await say(c.id, carol.id, { threadRootId: repliedIn.id })
+		// Joined by being mentioned in a reply: Bob and Carol talk, Alice is named once.
+		const mentionedIn = await say(c.id, w.bob.id)
+		await say(c.id, carol.id, {
+			threadRootId: mentionedIn.id,
+			metadata: { mentions: [w.alice.id] },
+		})
+		await say(c.id, carol.id, { threadRootId: mentionedIn.id })
+		// Never joined: two replies between Bob and Carol, Alice is not in it.
+		const neverJoined = await say(c.id, w.bob.id)
+		await say(c.id, carol.id, { threadRootId: neverJoined.id })
+		await say(c.id, w.bob.id, { threadRootId: neverJoined.id })
+
+		const rowFor = async (who: string) =>
+			(
+				await json<{ conversations: { id: string; unread_thread_replies: number }[] }>(
+					await call(w, who, 'GET', ''),
+				)
+			).conversations.find((x) => x.id === c.id)
+		// 1 (started) + 1 (replied in, Carol's reply) + 2 (mentioned in) + 0 (never joined).
+		expect((await rowFor(w.alice.id))?.unread_thread_replies).toBe(4)
+
+		const detail = await json<{ unread_thread_replies: number }>(
+			await call(w, w.alice.id, 'GET', `/${c.id}`),
+		)
+		expect(detail.unread_thread_replies).toBe(4)
+
+		// Carol joined three threads (repliedIn, mentionedIn, neverJoined) and not Alice's: Alice's reply
+		// and Bob's second reply are new to her, and Alice's thread adds nothing.
+		expect((await rowFor(carol.id))?.unread_thread_replies).toBe(2)
+	})
+
 	it('list the threads of one chat only', async () => {
 		const w = await setup()
 		const a = await chat(w, [w.alice.id, w.bob.id])
