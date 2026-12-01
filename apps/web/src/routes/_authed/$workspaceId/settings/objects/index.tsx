@@ -42,7 +42,13 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/objects/')(
 	validateSearch: (search: Record<string, unknown>): { type?: string; proposal?: string } => ({
 		type: typeof search.type === 'string' ? search.type : undefined,
 		// An item type an agent proposed in chat, as JSON. It opens the Add type dialog, prefilled.
-		proposal: typeof search.proposal === 'string' ? search.proposal : undefined,
+		// The router has already turned the JSON into an object by now, so turn it back into text.
+		proposal:
+			typeof search.proposal === 'string'
+				? search.proposal
+				: search.proposal && typeof search.proposal === 'object'
+					? JSON.stringify(search.proposal)
+					: undefined,
 	}),
 	component: ObjectsPage,
 	errorComponent: ({ error }) => <RouteError error={error} />,
