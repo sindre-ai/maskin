@@ -607,7 +607,7 @@ async function applyEvent(
 					// subscription's period back; a different subscription replaces it.
 					...periodAfterEvent(
 						next,
-						usablePeriod(sub.current_period_start, sub.current_period_end),
+						subscriptionPeriod(sub, stripeEnv),
 						next.stripe_subscription_id === sub.id,
 					),
 					...(seats !== null ? { seats } : {}),
@@ -764,6 +764,11 @@ async function applyEvent(
 					plan_after: next.plan ?? null,
 					status_before: current.status ?? null,
 					status_after: next.status ?? null,
+					// Numbers only, so a stored period that differs from Stripe shows without a hand check.
+					period_start_before: numberOrNull(current.period_start),
+					period_start_after: numberOrNull(next.period_start),
+					period_end_before: numberOrNull(current.period_end),
+					period_end_after: numberOrNull(next.period_end),
 				},
 			})
 		}
@@ -787,20 +792,71 @@ function usablePeriod(start: unknown, end: unknown): BillingPeriod | null {
 	return end > start ? { start, end } : null
 }
 
+function numberOrNull(value: unknown): number | null {
+	return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+/**
+ * The fields of an invoice line or subscription item this file reads, in both Stripe shapes. The
+ * webhook endpoint sends the shape of its own API version (2019-10-17 today: a `plan`, no `price`,
+ * the period on the subscription), the code client is pinned to a newer one (a `price`), and the
+ * newest versions nest the price under `pricing` and the period on the items. All are read, so an
+ * endpoint version change does not switch the behaviour.
+ */
+interface PeriodCarrier {
+	proration?: boolean | null
+	period?: { start?: unknown; end?: unknown } | null
+	current_period_start?: unknown
+	current_period_end?: unknown
+	price?: { id?: string | null } | null
+	plan?: { id?: string | null } | null
+	pricing?: { price_details?: { price?: string | null } | null } | null
+	subscription?: string | { id?: string } | null
+	parent?: {
+		subscription_item_details?: { proration?: boolean | null; subscription?: string | null } | null
+		subscription_details?: { subscription?: string | null } | null
+	} | null
+}
+
+function priceIdOf(row: PeriodCarrier): string | null {
+	return row.price?.id ?? row.plan?.id ?? row.pricing?.price_details?.price ?? null
+}
+
+function subscriptionIdOf(row: PeriodCarrier | undefined | null): string | null {
+	const direct = row?.subscription
+	if (typeof direct === 'string') return direct
+	if (direct && typeof direct === 'object' && typeof direct.id === 'string') return direct.id
+	return row?.parent?.subscription_item_details?.subscription ?? null
+}
+
+/** The period of a subscription: its plan item first, then the subscription's own fields. */
+function subscriptionPeriod(sub: Stripe.Subscription, env: StripeEnv): BillingPeriod | null {
+	const planItem = (sub.items?.data ?? []).find((item) => {
+		const priceId = priceIdOf(item as unknown as PeriodCarrier)
+		return priceId !== null && planForPriceId(priceId, env) !== null
+	}) as unknown as PeriodCarrier | undefined
+	return (
+		usablePeriod(planItem?.current_period_start, planItem?.current_period_end) ??
+		usablePeriod(sub.current_period_start, sub.current_period_end)
+	)
+}
+
 /**
  * The period an invoice bills for the plan, read from its plan line. Never the
  * invoice-level fields: those describe the period just ended on a renewal, and are
- * a single instant on the first invoice. Proration lines and the LinkedIn add-on's
- * line are skipped, and an invoice that belongs to another subscription than the
- * one stored gives nothing.
+ * a single instant on the first invoice. Only a line at a plan price counts, so
+ * proration lines and the LinkedIn add-on's line are skipped. An invoice that belongs
+ * to another subscription than the one stored, or one with no plan line, gives nothing:
+ * the subscription event owns the period then.
  */
 function planLinePeriod(
 	invoice: Stripe.Invoice,
 	storedSubscriptionId: string | null | undefined,
 	env: StripeEnv,
 ): BillingPeriod | null {
+	const header = invoice as unknown as PeriodCarrier
 	const invoiceSubscriptionId =
-		typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id
+		subscriptionIdOf(header) ?? header.parent?.subscription_details?.subscription ?? null
 	if (
 		storedSubscriptionId &&
 		invoiceSubscriptionId &&
@@ -808,11 +864,13 @@ function planLinePeriod(
 	) {
 		return null
 	}
-	const lines = (invoice.lines?.data ?? []).filter(
-		(line) => !line.proration && !isLinkedInAddonPrice(line.price?.id ?? null, env),
-	)
-	// Only a line at a plan price counts. With none, the subscription event owns the period.
-	const planLine = lines.find((line) => line.price?.id && planForPriceId(line.price.id, env))
+	const lines = (invoice.lines?.data ?? []) as unknown as PeriodCarrier[]
+	const planLine = lines.find((line) => {
+		if (line.proration || line.parent?.subscription_item_details?.proration) return false
+		const priceId = priceIdOf(line)
+		if (priceId === null || isLinkedInAddonPrice(priceId, env)) return false
+		return planForPriceId(priceId, env) !== null
+	})
 	return usablePeriod(planLine?.period?.start, planLine?.period?.end)
 }
 
