@@ -436,7 +436,14 @@ export const conversationListItemResponseSchema = z.object({
 	// as objectResponseSchema's is_subscribed/unread_count/subscriber_count.
 	pinned: z.boolean(),
 	archived: z.boolean(),
+	// True while the caller has muted the chat. Only the caller's own mark is ever read.
+	muted: z.boolean(),
 	unread_count: z.number(),
+	// Replies the caller has not seen in this chat's threads (the sum of each thread's own new
+	// count). Zero when every thread is read.
+	unread_thread_replies: z.number(),
+	// The message pinned at the top of the chat for everyone in it, or null.
+	pinnedMessageId: z.number().nullable(),
 	snippet: z.string().nullable(),
 	// Who wrote the snippet. The list row prefixes the preview with the sender
 	// ("Forge: …", "You: …") — without it a row of agent chatter reads as if
@@ -489,6 +496,7 @@ export const conversationParticipantStateResponseSchema = z.object({
 	pinned: z.boolean(),
 	archived: z.boolean(),
 	later: z.boolean(),
+	muted: z.boolean(),
 	last_read_message_id: z.number().nullable(),
 })
 

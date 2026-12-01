@@ -6,7 +6,7 @@ import {
 	workspaceMembers,
 } from '@maskin/db/schema'
 import type { MessageDelivery, MessageMetadata } from '@maskin/shared'
-import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import {
@@ -58,6 +58,7 @@ export async function findDirectChat(
 		JOIN conversation_participants a
 			ON a.conversation_id = c.id AND a.actor_id = ${args.agentId} AND a.left_at IS NULL
 		WHERE c.workspace_id = ${args.workspaceId}
+			AND c.deleted_at IS NULL
 			AND c.direct_pair_key = ${directPairKey(args.humanId, args.agentId)}
 			AND (
 				SELECT count(*) FROM conversation_participants p
@@ -153,6 +154,7 @@ export async function ensureHumanDirectChats(
 			.where(
 				and(
 					eq(conversations.workspaceId, args.workspaceId),
+					isNull(conversations.deletedAt),
 					inArray(
 						conversations.directPairKey,
 						keyed.map((k) => k.key),
@@ -220,6 +222,8 @@ export async function findOrCreateDirectChat(
 				and(
 					eq(conversations.workspaceId, args.workspaceId),
 					eq(conversations.directPairKey, pairKey),
+					// A deleted DM does not count: the pair gets a new one.
+					isNull(conversations.deletedAt),
 				),
 			)
 			.limit(1)
