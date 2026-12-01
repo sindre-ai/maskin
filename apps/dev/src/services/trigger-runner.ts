@@ -5,6 +5,7 @@ import {
 	nextSteps,
 	notifications,
 	objects,
+	relationships,
 	sessions,
 	triggerCooldowns,
 	triggerDispatches,
@@ -955,6 +956,31 @@ export class TriggerRunner {
 			return objectContext
 		}
 
+		// Flows the event's object sits in, read once per event and only when a trigger
+		// being matched names `loop_ids`. The edge runs flow -> item, so the item is the
+		// target. Read at handling time: an edge added after the event is not seen.
+		let loopIds: string[] | undefined
+		const getLoopIds = async (): Promise<string[]> => {
+			if (loopIds !== undefined) return loopIds
+			if (!event.entity_id || !UUID_RE.test(event.entity_id)) {
+				loopIds = []
+				return loopIds
+			}
+			const rows = await this.db
+				.select({ sourceId: relationships.sourceId })
+				.from(relationships)
+				.where(
+					and(
+						eq(relationships.targetId, event.entity_id),
+						eq(relationships.type, 'in_loop'),
+						eq(relationships.sourceType, 'object'),
+						eq(relationships.targetType, 'object'),
+					),
+				)
+			loopIds = rows.map((r) => r.sourceId)
+			return loopIds
+		}
+
 		// Build the record the matcher walks for `filter` and `conditions`. For
 		// object-update events the natural root is the hydrated `current` row
 		// (so `filter.status` works). For `commented` events the natural root
@@ -966,8 +992,13 @@ export class TriggerRunner {
 		// the commented item's driver reads like it does on updated events.
 		// For every other event action the root stays the
 		// raw data payload — no shape change.
+		//
+		// `withLoopIds` adds the virtual key `loop_ids` on object-update events: the
+		// ids of every flow the object has an `in_loop` edge from. Only callers whose
+		// trigger names that key ask for it, so other triggers pay no extra query.
 		const buildFilterRoot = async (
 			data: Record<string, unknown>,
+			opts: { withLoopIds?: boolean } = {},
 		): Promise<Record<string, unknown>> => {
 			if (event.action === 'commented') {
 				const ctx = await getObjectContext()
@@ -983,7 +1014,11 @@ export class TriggerRunner {
 			const isObjectUpdate = event.action === 'updated' || event.action === 'status_changed'
 			if (isObjectUpdate) {
 				const ctx = await getObjectContext()
-				return (ctx.current ?? data) as Record<string, unknown>
+				const root = (ctx.current ?? data) as Record<string, unknown>
+				if (!opts.withLoopIds) return root
+				// Left off when the object is in no flow, so `is_not_set` reads as "in no flow".
+				const ids = await getLoopIds()
+				return ids.length > 0 ? { ...root, loop_ids: ids } : root
 			}
 			return data
 		}
@@ -1044,7 +1079,9 @@ export class TriggerRunner {
 			if (Array.isArray(config.conditions) && config.conditions.length > 0) {
 				const data = await getEventData()
 				if (!data) continue
-				const conditionRoot = await buildFilterRoot(data)
+				const conditionRoot = await buildFilterRoot(data, {
+					withLoopIds: namesLoopIds(config.conditions),
+				})
 				if (!evaluateConditions(config.conditions, conditionRoot)) continue
 			}
 
@@ -2065,6 +2102,23 @@ export function getObjectFromData(data: Record<string, unknown> | null | undefin
 
 	// created events have the full object directly
 	return { current: data as ObjectData }
+}
+
+/** Virtual key on object-update events: ids of the flows the object sits in. */
+export const LOOP_IDS_KEY = 'loop_ids'
+
+/**
+ * True when a trigger's `conditions` name the virtual `loop_ids` key, so the
+ * runner knows to load the object's flow membership before matching. Conditions
+ * only: a `filter` entry is strict equality, which never matches a list.
+ */
+export function namesLoopIds(conditions: unknown): boolean {
+	return (
+		Array.isArray(conditions) &&
+		conditions.some(
+			(c) => !!c && typeof c === 'object' && (c as TriggerCondition).field === LOOP_IDS_KEY,
+		)
+	)
 }
 
 export interface TriggerCondition {
