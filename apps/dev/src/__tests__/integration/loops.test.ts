@@ -1455,6 +1455,37 @@ describe('Loops read API integration', () => {
 			expect(body.loops.find((l) => l.id === loop.id)?.medianTimeToCloseMs).toBe(4000)
 		})
 
+		it('reads close times from every event batch when the closed members span several batches', async () => {
+			const loop = await insertObject(db, workspaceId, actorId, {
+				type: 'loop',
+				status: 'pilot',
+				title: 'Many closed members',
+			})
+			const createdAt = new Date('2026-01-01T00:00:00.000Z')
+			// 401 closed members is three event batches (200, 200, 1). Each closed 2s after it
+			// joined, but updated_at says 9s, so a batch that went missing would show as 9s.
+			const rows: Array<ReturnType<typeof statusChange>> = []
+			for (let i = 0; i < 401; i++) {
+				const task = await linkTask(loop.id, {
+					status: 'done',
+					title: `Closed ${i}`,
+					createdAt,
+					updatedAt: new Date(createdAt.getTime() + 9000),
+				})
+				rows.push(statusChange(task.id, 'done', new Date(createdAt.getTime() + 2000)))
+			}
+			await db.insert(events).values(rows)
+
+			const app = makeApp(actorId)
+			const res = await app.request(jsonGet('/api/loops', { 'x-workspace-id': workspaceId }))
+			const body = (await res.json()) as {
+				loops: Array<{ id: string; closedCount: number; medianTimeToCloseMs: number | null }>
+			}
+			const row = body.loops.find((l) => l.id === loop.id)
+			expect(row?.closedCount).toBe(401)
+			expect(row?.medianTimeToCloseMs).toBe(2000)
+		}, 60_000)
+
 		it('measures time to close from when the member joined the loop, not from when the object was created', async () => {
 			const loop = await insertObject(db, workspaceId, actorId, {
 				type: 'loop',
