@@ -46,7 +46,6 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { ConversationAvatarStack } from './conversation-avatar-stack'
 import { ParticipantsPopover } from './participants-popover'
 
 interface ThreadHeaderProps {
@@ -265,8 +264,6 @@ export function ThreadHeader({
 						size="md"
 						className="size-[34px]"
 					/>
-				) : redesign ? (
-					<ConversationAvatarStack participants={others.length > 0 ? others : participants} />
 				) : (
 					<span
 						aria-hidden
