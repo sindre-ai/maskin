@@ -1122,7 +1122,7 @@ app.openapi(getActorRoute, (async (c) => {
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 
 	if (!(await actorsShareWorkspace(db, actorId, id, workspaceId))) {
-		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
+		return c.json(createApiError('NOT_FOUND', `Actor not found: ${id}`), 404)
 	}
 
 	const [[actor], skills, [membership]] = await Promise.all([

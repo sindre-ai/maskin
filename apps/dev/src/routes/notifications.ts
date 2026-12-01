@@ -20,6 +20,7 @@ import {
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
 import { serialize, serializeArray } from '../lib/serialize'
+import { findUnknownActorIds } from '../lib/unknown-actor-ids'
 import {
 	ViewerReadOnlyError,
 	assertWorkspaceWriterRole,
@@ -160,6 +161,18 @@ app.openapi(createNotificationRoute, async (c) => {
 					.limit(1)
 			: []
 		if (!target) {
+			// A mistyped id is not a membership problem: say which id matches no actor.
+			if (
+				body.target_actor_id &&
+				(await findUnknownActorIds(db, [body.target_actor_id])).size > 0
+			) {
+				return c.json(
+					createApiError('BAD_REQUEST', `Unknown actor id: ${body.target_actor_id}`, [
+						{ field: 'target_actor_id', message: `Unknown actor id: ${body.target_actor_id}` },
+					]),
+					400,
+				)
+			}
 			return c.json(
 				createApiError('BAD_REQUEST', 'target_actor_id must be a human member of this workspace'),
 				400,

@@ -120,6 +120,24 @@ describe('For You curation permissions', () => {
 				),
 			)
 			expect(res.status).toBe(400)
+			const body = (await res.json()) as { error: { message: string } }
+			expect(body.error.message).toBe('target_actor_id must be a human member of this workspace')
+		})
+
+		it('names a target id that matches no actor as unknown, not as a non-member', async () => {
+			const unknownId = crypto.randomUUID()
+			const res = await appAs(cosId, 'agent').request(
+				jsonRequest(
+					'POST',
+					'/api/notifications',
+					createBody({ target_actor_id: unknownId }),
+					headers,
+				),
+			)
+			expect(res.status).toBe(400)
+			const body = (await res.json()) as { error: { message: string } }
+			expect(body.error.message).toBe(`Unknown actor id: ${unknownId}`)
+			expect(JSON.stringify(body)).not.toContain('member')
 		})
 
 		it('rejects an agent as the target', async () => {

@@ -73,6 +73,7 @@ import {
 import { serialize } from '../lib/serialize'
 import { serializeMessage } from '../lib/serialize-message'
 import { forgetConversationParticipants } from '../lib/session-frame-cache'
+import { findUnknownActorIds } from '../lib/unknown-actor-ids'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 import {
 	type ChatErrorReason,
@@ -202,6 +203,29 @@ async function loadWorkspaceMemberIds(
 			),
 		)
 	return new Set(rows.map((r) => r.actorId))
+}
+
+/**
+ * Error body for actor ids that are not workspace members. An id that matches
+ * no actor is named as unknown (a typo), apart from a real actor outside the
+ * workspace, so a bad id is not mistaken for a broken account.
+ */
+async function notMemberError(
+	db: Database,
+	invalid: string[],
+	field: string,
+	notMemberMessage: string,
+) {
+	const unknown = await findUnknownActorIds(db, invalid)
+	const unknownIds = invalid.filter((id) => unknown.has(id))
+	return createApiError(
+		'BAD_REQUEST',
+		unknownIds.length > 0 ? `Unknown actor id: ${unknownIds.join(', ')}` : notMemberMessage,
+		invalid.map((id) => ({
+			field,
+			message: unknown.has(id) ? `Unknown actor id: ${id}` : `Not a member: ${id}`,
+		})),
+	)
 }
 
 async function loadUnreadCounts(
@@ -488,10 +512,11 @@ app.openapi(createConversationRoute, (async (c) => {
 	const invalid = participantIds.filter((id) => !memberIds.has(id))
 	if (invalid.length > 0) {
 		return c.json(
-			createApiError(
-				'BAD_REQUEST',
+			await notMemberError(
+				db,
+				invalid,
+				'participant_actor_ids',
 				'One or more participants are not members of this workspace',
-				invalid.map((id) => ({ field: 'participant_actor_ids', message: `Not a member: ${id}` })),
 			),
 			400,
 		)
@@ -1310,10 +1335,11 @@ app.openapi(addParticipantsRoute, (async (c) => {
 	const invalid = body.actor_ids.filter((actorId) => !memberIds.has(actorId))
 	if (invalid.length > 0) {
 		return c.json(
-			createApiError(
-				'BAD_REQUEST',
+			await notMemberError(
+				db,
+				invalid,
+				'actor_ids',
 				'One or more actors are not members of this workspace',
-				invalid.map((actorId) => ({ field: 'actor_ids', message: `Not a member: ${actorId}` })),
 			),
 			400,
 		)
