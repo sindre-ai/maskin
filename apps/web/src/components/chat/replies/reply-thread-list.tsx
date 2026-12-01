@@ -24,11 +24,11 @@ export function ReplyThreadList({
 	conversationId?: string
 }) {
 	const redesign = useChatHeaderThreads()
-	const { data, isLoading, isError, refetch } = useReplyThreads(workspaceId)
+	// For one chat the server lists every thread there, including ones the person is not in.
+	const { data, isLoading, isError, refetch } = useReplyThreads(workspaceId, { conversationId })
 	const all = data?.threads ?? []
-	const inChat = conversationId ? all.filter((t) => t.conversationId === conversationId) : all
 	// Unread first only in the redesign; today's list is newest activity first, as the server sends it.
-	const threads = redesign ? sortThreadsUnreadFirst(inChat) : inChat
+	const threads = redesign ? sortThreadsUnreadFirst(all) : all
 
 	return (
 		<div data-testid="reply-thread-list" className={cn('flex min-h-0 flex-1 flex-col', className)}>

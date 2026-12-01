@@ -209,13 +209,13 @@ function ConversationThreadPage() {
 	const threads = useConversationThreads(workspaceId, conversationId)
 	const redesign = useChatHeaderThreads()
 	// Reply threads in this chat that have replies the person has not seen: the header button's dot.
-	const { data: replyThreadData } = useReplyThreads(workspaceId, { enabled: redesign })
+	const { data: replyThreadData } = useReplyThreads(workspaceId, {
+		enabled: redesign,
+		conversationId,
+	})
 	const unreadReplyThreads = useMemo(
-		() =>
-			unreadThreadCount(
-				(replyThreadData?.threads ?? []).filter((t) => t.conversationId === conversationId),
-			),
-		[replyThreadData, conversationId],
+		() => unreadThreadCount(replyThreadData?.threads ?? []),
+		[replyThreadData],
 	)
 	const computersCount = (conversation?.participants ?? []).filter(
 		(p) => p.actorType === 'agent',

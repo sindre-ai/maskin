@@ -235,6 +235,7 @@ export function ThreadHeader({
 
 	return (
 		<div
+			data-testid="thread-header"
 			className={cn(
 				'flex shrink-0 items-center gap-x-3 pr-4 pl-[var(--chat-gut)] md:pr-6',
 				// One 56px row at every width; the title and the people button wrap inside it, not the row.

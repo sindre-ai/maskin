@@ -2,8 +2,11 @@ import {
 	defaultReplyRecipient,
 	isTimelineMessage,
 	replyPillLabel,
+	sortThreadsUnreadFirst,
 	threadParticipantIds,
 	threadRootOfQueryKey,
+	threadStateLabel,
+	unreadThreadCount,
 } from '@/lib/message-threads'
 import { queryKeys } from '@/lib/query-keys'
 import { describe, expect, it } from 'vitest'
@@ -104,5 +107,49 @@ describe('replyPillLabel', () => {
 		[{ replyCount: 5, unreadCount: 2 }, '2 new replies'],
 	])('%j reads %s', (summary, label) => {
 		expect(replyPillLabel(summary)).toBe(label)
+	})
+})
+
+describe('threadStateLabel', () => {
+	it('counts only the new replies, with the time, when some are unread', () => {
+		expect(threadStateLabel({ replyCount: 5, unreadCount: 2 }, '14:52')).toBe(
+			'2 new replies \u00b7 14:52',
+		)
+		expect(threadStateLabel({ replyCount: 5, unreadCount: 1 }, '13:40')).toBe(
+			'1 new reply \u00b7 13:40',
+		)
+	})
+
+	it('counts every reply and says last when none are unread', () => {
+		expect(threadStateLabel({ replyCount: 3, unreadCount: 0 }, '14:52')).toBe(
+			'3 replies \u00b7 last 14:52',
+		)
+		expect(threadStateLabel({ replyCount: 1, unreadCount: 0 }, null)).toBe('1 reply')
+	})
+})
+
+describe('unreadThreadCount and sortThreadsUnreadFirst', () => {
+	const thread = (id: string, unreadCount: number, lastReplyAt: string) => ({
+		id,
+		thread: { unreadCount, lastReplyAt },
+	})
+	const threads = [
+		thread('old-read', 0, '2026-12-01T09:00:00Z'),
+		thread('new-read', 0, '2026-12-01T12:00:00Z'),
+		thread('old-unread', 2, '2026-12-01T08:00:00Z'),
+		thread('new-unread', 1, '2026-12-01T11:00:00Z'),
+	]
+
+	it('counts the threads with news, not the replies', () => {
+		expect(unreadThreadCount(threads)).toBe(2)
+	})
+
+	it('puts unread threads first, then the rest by last reply, newest first', () => {
+		expect(sortThreadsUnreadFirst(threads).map((t) => t.id)).toEqual([
+			'new-unread',
+			'old-unread',
+			'new-read',
+			'old-read',
+		])
 	})
 })
