@@ -12,7 +12,9 @@ import { createMcpServer } from '../server'
 // about 1,100 fewer after trimming it.
 // Raised 27 Nov 2026 for the two native Google Calendar read tools: 224,364 bytes after trimming
 // their wording.
-const WIRE_TOOL_LIST_BUDGET = 225_000
+// Raised 1 Dec 2026 by 500 for the loop_ids trigger condition added to create_trigger and
+// update_trigger (PR 3995): 225,186 bytes after trimming its wording.
+const WIRE_TOOL_LIST_BUDGET = 225_500
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {
