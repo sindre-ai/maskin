@@ -67,3 +67,91 @@ export function plainActivityLine(steps: ActivityStep[]): string {
 	}
 	return WORKING
 }
+
+/**
+ * The state line on the activity card: what the agent is doing now, from the latest step. Unlike
+ * `plainActivityLine`, a thought is the latest step and says so instead of falling back to an
+ * older step. Falls back to "Working" only when no step has a plain line.
+ */
+export function plainStateLine(steps: ActivityStep[]): string {
+	for (let i = steps.length - 1; i >= 0; i--) {
+		const step = steps[i]
+		if (step.kind === 'thinking') return 'Thinking'
+		const label = plainStepLabel(step)
+		if (label) return label
+	}
+	return WORKING
+}
+
+/** Row sentences for the card's Steps list, keyed by the tool they describe. */
+const STEP_SENTENCES: Record<string, string> = {
+	post_conversation_message: 'Wrote a reply',
+	Read: 'Read a file',
+	Glob: 'Looked through files',
+	Grep: 'Looked through files',
+	Edit: 'Edited a file',
+	Write: 'Edited a file',
+	WebSearch: 'Searched the web',
+	WebFetch: 'Searched the web',
+	TodoWrite: 'Made a plan',
+	AskUserQuestion: 'Asked you a question',
+	ask_user_question: 'Asked you a question',
+	Bash: 'Ran a command',
+}
+
+export type StepIcon =
+	| 'thought'
+	| 'read'
+	| 'edit'
+	| 'lookup'
+	| 'save'
+	| 'web'
+	| 'command'
+	| 'ask'
+	| 'reply'
+	| 'plan'
+	| 'tool'
+	| 'error'
+
+const SENTENCE_ICONS: Record<string, StepIcon> = {
+	Thought: 'thought',
+	'Read a file': 'read',
+	'Looked through files': 'read',
+	'Edited a file': 'edit',
+	'Looked things up': 'lookup',
+	'Saved changes': 'save',
+	'Searched the web': 'web',
+	'Ran a command': 'command',
+	'Asked you a question': 'ask',
+	'Wrote a reply': 'reply',
+	'Made a plan': 'plan',
+}
+
+/**
+ * One plain sentence and an icon for a step in the Steps list. Never the raw tool name: a tool with
+ * no friendly sentence reads "Used a tool". `user` steps are messages from a person, not agent
+ * work, so they have no row (null).
+ */
+export function plainStepRow(step: ActivityStep): { sentence: string; icon: StepIcon } | null {
+	switch (step.kind) {
+		case 'user':
+			return null
+		case 'thinking':
+			return { sentence: 'Thought', icon: 'thought' }
+		case 'text':
+			return { sentence: 'Wrote a reply', icon: 'reply' }
+		case 'error':
+			return { sentence: step.text, icon: 'error' }
+		case 'tool_use': {
+			const tool = baseToolName(step.tool ?? '')
+			const sentence =
+				STEP_SENTENCES[tool] ??
+				(tool.startsWith('get_') || tool.startsWith('list_') || tool.startsWith('search_')
+					? 'Looked things up'
+					: tool.startsWith('create_') || tool.startsWith('update_')
+						? 'Saved changes'
+						: 'Used a tool')
+			return { sentence, icon: SENTENCE_ICONS[sentence] ?? 'tool' }
+		}
+	}
+}

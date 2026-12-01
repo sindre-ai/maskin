@@ -1,5 +1,10 @@
 import type { ActivityStep } from '@/components/agents/session-log-transcript'
-import { plainActivityLine, plainStepLabel } from '@/lib/plain-activity'
+import {
+	plainActivityLine,
+	plainStateLine,
+	plainStepLabel,
+	plainStepRow,
+} from '@/lib/plain-activity'
 import { describe, expect, it } from 'vitest'
 
 const tool = (name: string): ActivityStep => ({
@@ -48,5 +53,34 @@ describe('plainActivityLine', () => {
 	it('reads "Working" when no step has a plain line', () => {
 		expect(plainActivityLine([tool('Bash')])).toBe('Working')
 		expect(plainActivityLine([])).toBe('Working')
+	})
+})
+
+describe('plainStateLine', () => {
+	it('says Thinking when the latest step is a thought, not an older tool', () => {
+		expect(plainStateLine([tool('Read'), { id: 't', kind: 'thinking', text: 'Thinking…' }])).toBe(
+			'Thinking',
+		)
+	})
+
+	it('says Planning for the plan tool and falls back to Working', () => {
+		expect(plainStateLine([tool('TodoWrite')])).toBe('Planning')
+		expect(plainStateLine([])).toBe('Working')
+	})
+})
+
+describe('plainStepRow', () => {
+	it('never returns a raw tool name', () => {
+		expect(plainStepRow(tool('mcp__maskin__get_objects'))?.sentence).toBe('Looked things up')
+		expect(plainStepRow(tool('Bash'))?.sentence).toBe('Ran a command')
+		expect(plainStepRow(tool('AskUserQuestion'))?.sentence).toBe('Asked you a question')
+		expect(plainStepRow(tool('SomeUnknownTool'))?.sentence).toBe('Used a tool')
+	})
+
+	it("gives a thought one line with no text behind it, and skips a person's message", () => {
+		expect(plainStepRow({ id: 't', kind: 'thinking', text: 'secret reasoning' })?.sentence).toBe(
+			'Thought',
+		)
+		expect(plainStepRow({ id: 'u', kind: 'user', text: 'hi' })).toBeNull()
 	})
 })

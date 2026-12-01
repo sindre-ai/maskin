@@ -17,6 +17,7 @@ import {
 	useConversationActivity,
 } from '@/hooks/use-conversation-activity'
 import { useConversationThreads } from '@/hooks/use-conversation-threads'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLinkedCardPlacements } from '@/hooks/use-linked-card-placements'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
 import { dropPlainTail, parseIntroView } from '@/lib/agent-intro'
@@ -187,6 +188,29 @@ export function ThreadMessages({
 	const helperQuestionIds = new Set(
 		messages.filter((m) => m.metadata?.question?.reply_to_session).map((m) => m.id),
 	)
+	// With the activity card on, an agent that asked a question and has gone idle reads as
+	// Waiting for you: the newest open question holds the card, unless that agent is still
+	// working on something else. MessageActivity reads the same flag for the live and ended rows.
+	const activityCard = useFeatureFlag('chat-activity-v2')
+	const liveActorIds = new Set<string>()
+	for (const turns of [...byTriggerMessageId.values(), fallback]) {
+		for (const turn of turns) if (turn.inProgress) liveActorIds.add(turn.actorId)
+	}
+	let waitingQuestionId: number | null = null
+	if (activityCard) {
+		for (let i = messages.length - 1; i >= 0; i--) {
+			const m = messages[i]
+			if (!m?.metadata?.question || m.metadata.question.reply_to_session) continue
+			if (
+				m.actorType === 'agent' &&
+				!answeredQuestionIds.has(m.id) &&
+				!liveActorIds.has(m.actorId)
+			) {
+				waitingQuestionId = m.id
+			}
+			break
+		}
+	}
 	// Turns the person redid in this view, with what had already failed at that
 	// moment. Those failed notices leave the timeline so the new attempt takes
 	// their place; a later failure of the new attempt stays visible.
@@ -594,6 +618,7 @@ export function ThreadMessages({
 										workspaceId={workspaceId}
 										message={bubbleMessage}
 										questionAnswer={answeredQuestionIds.get(message.id)}
+										waitingCard={message.id === waitingQuestionId}
 										spawnInfo={spawnByMessageId.get(message.id)}
 										onRetried={handleRetried}
 										editRequestNonce={

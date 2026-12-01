@@ -297,6 +297,16 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
+	/**
+	 * Gates the one activity card in a web chat (bet
+	 * [One clear activity card in chat](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/ac4b8cf5-6be1-412f-86d1-91d4429820c5)):
+	 * a live turn, a waiting question, a failed or stopped turn and the finished "Worked" line
+	 * all draw as one card. Frontend only: MessageActivity reads it once and swaps the whole row,
+	 * and the thread reads it once to put an unanswered question on the card. Off means the chat
+	 * looks as it does today. Also read by the analytics module only to tag the Stop and resend
+	 * events with chat_activity_card. Retire once the card is on for everyone.
+	 */
+	CHAT_ACTIVITY_V2: 'chat-activity-v2',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

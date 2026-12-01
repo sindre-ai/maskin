@@ -45,6 +45,10 @@ export interface MessageTurnActivity {
 	 * to know that.
 	 */
 	interrupted?: boolean
+	/** True when `interrupted` is a person pressing Stop, so the card can say "You stopped {agent}". */
+	stopped?: boolean
+	/** True when `interrupted` is the 2-hour backstop ending the session mid-turn. */
+	timedOut?: boolean
 	/**
 	 * The agent's end-of-turn output, read straight from this turn's `result`
 	 * envelope, shown only until the persisted `final_output` message arrives.
@@ -319,6 +323,7 @@ export function useConversationActivity(
 					],
 					inProgress: false,
 					interrupted: true,
+					stopped: true,
 				}
 			: {
 					sessionId: session.id,
@@ -403,6 +408,7 @@ export function useConversationActivity(
 			],
 			inProgress: false,
 			interrupted: true,
+			timedOut: true,
 		}
 		if (typeof messageId === 'number') {
 			const list = byTriggerMessageId.get(messageId) ?? []
