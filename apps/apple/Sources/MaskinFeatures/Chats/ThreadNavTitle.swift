@@ -14,6 +14,11 @@ enum ThreadNavStatus: Equatable {
 		case .live(let s), .quiet(let s): s
 		}
 	}
+
+	var isLive: Bool {
+		if case .live = self { return true }
+		return false
+	}
 }
 
 /// Pure rules for the nav bar, so the variants can be checked without rendering.
@@ -60,6 +65,18 @@ enum ThreadNav {
 		return nil
 	}
 
+	/// The people button's text under the title (flag chat-header-threads): the others by name, two at
+	/// most then "+N"; "You and Developer" in a chat of two, so it does not repeat the title.
+	static func peopleLine(participants: [ChatParticipant], currentActorID: String) -> String {
+		let others = participants.filter { $0.id != currentActorID }
+		switch others.count {
+		case 0: return "Just you"
+		case 1: return "You and \(others[0].name)"
+		case 2: return others.map(\.name).joined(separator: ", ")
+		default: return "\(others.prefix(2).map(\.name).joined(separator: ", ")) +\(others.count - 2)"
+		}
+	}
+
 	/// Group chats (3+ members) show the member stack on the right; 1:1 shows no avatar.
 	static func showsMemberStack(participants: [ChatParticipant], flow: ChatFlowContext?) -> Bool {
 		flow != nil || participants.count >= 3
@@ -70,15 +87,25 @@ enum ThreadNav {
 struct ThreadNavTitle: View {
 	let title: String
 	var status: ThreadNavStatus?
+	/// A pin after the title when the chat is pinned (flag chat-header-threads).
+	var pinned = false
 	var onTap: (() -> Void)?
 	/// What a tap does, for VoiceOver; defaults to opening the flow.
 	var hint: String?
 
 	var body: some View {
 		let content = VStack(spacing: 0) {
-			Text(title)
-				.font(MaskinTypeface.sans(MaskinFontSize.t16, weight: .bold, relativeTo: .headline))
-				.foregroundStyle(MaskinColor.ink).lineLimit(1)
+			HStack(spacing: MaskinSpace.s2) {
+				Text(title)
+					.font(MaskinTypeface.sans(MaskinFontSize.t16, weight: .bold, relativeTo: .headline))
+					.foregroundStyle(MaskinColor.ink).lineLimit(1)
+				if pinned {
+					Image(systemName: "pin.fill")
+						.maskinSymbol(MaskinFontSize.t11, weight: .semibold)
+						.foregroundStyle(MaskinColor.ink4)
+						.accessibilityLabel("Pinned")
+				}
+			}
 			if let status {
 				Text(status.text)
 					.font(MaskinTypeface.sans(MaskinFontSize.t12, relativeTo: .caption))
@@ -102,6 +129,38 @@ struct ThreadNavTitle: View {
 		switch status {
 		case .live: MaskinColor.sigInk
 		case .quiet: MaskinColor.ink5
+		}
+	}
+}
+
+/// The line under the title in the redesigned header (flag chat-header-threads): a people button that
+/// looks like one (an icon and the names), then who is working. Tapping the people opens People.
+struct ThreadMetaLine: View {
+	let people: String
+	var status: ThreadNavStatus?
+	let onPeople: () -> Void
+
+	var body: some View {
+		HStack(spacing: MaskinSpace.s3) {
+			Button(action: onPeople) {
+				HStack(spacing: MaskinSpace.s2) {
+					Image(systemName: "person.2").maskinSymbol(MaskinFontSize.t11, weight: .semibold)
+					Text(people).lineLimit(1)
+				}
+				.font(MaskinTypeface.sans(MaskinFontSize.t12, weight: .medium, relativeTo: .caption))
+				.foregroundStyle(MaskinColor.ink3)
+				.contentShape(Rectangle())
+			}
+			.buttonStyle(.maskinPressed)
+			.accessibilityLabel("People: \(people)")
+			.accessibilityHint("Opens People")
+			if let status {
+				Text("\u{00B7} \(status.text)")
+					.font(MaskinTypeface.sans(MaskinFontSize.t12, relativeTo: .caption))
+					.foregroundStyle(status.isLive ? MaskinColor.sigInk : MaskinColor.ink5)
+					.lineLimit(1)
+					.fixedSize()
+			}
 		}
 	}
 }

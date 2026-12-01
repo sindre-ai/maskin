@@ -11,10 +11,16 @@ struct SlashSuggestions: View {
 	let onPick: (SlashItem) -> Void
 	let onCreate: (SlashCreateType) -> Void
 
-	private let shape = RoundedRectangle(cornerRadius: MaskinRadius.card2xl, style: .continuous)
+	/// The redesigned picker (flag chat-header-threads): a 12pt radius, 44pt rows and a heading per kind.
+	@Environment(\.chatHeaderThreads) private var redesign
+
+	private var shape: RoundedRectangle {
+		RoundedRectangle(cornerRadius: redesign ? MaskinRadius.card : MaskinRadius.card2xl, style: .continuous)
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
+			if redesign, !items.isEmpty { heading(isRecent ? "Recent items" : "Items") }
 			ForEach(items) { item in
 				row(symbol: "doc.text", title: item.title, subtitle: item.subtitle(isRecent: isRecent)) {
 					onPick(item)
@@ -22,6 +28,7 @@ struct SlashSuggestions: View {
 				.accessibilityLabel("Link \(item.title), \(item.typeLabel)")
 				separator
 			}
+			if redesign { heading("Create new") }
 			ForEach(Array(SlashCreateType.allCases.enumerated()), id: \.element.id) { index, type in
 				row(symbol: type.symbol, title: type.label, subtitle: type.summary) { onCreate(type) }
 					.accessibilityLabel("Create new \(type.label)")
@@ -33,6 +40,15 @@ struct SlashSuggestions: View {
 		.overlay(shape.strokeBorder(MaskinSurface.line, lineWidth: 1))
 		.shadow(color: MaskinColor.overlayDim.opacity(0.3), radius: MaskinSpace.s8, y: MaskinSpace.s4)
 		.accessibilityElement(children: .contain)
+	}
+
+	private func heading(_ title: String) -> some View {
+		Text(title)
+			.font(MaskinTypeface.sans(MaskinFontSize.t12, weight: .semibold, relativeTo: .caption))
+			.foregroundStyle(MaskinColor.ink4)
+			.padding(.horizontal, MaskinSpace.s8)
+			.padding(.top, MaskinSpace.s4)
+			.padding(.bottom, MaskinSpace.s2)
 	}
 
 	private var separator: some View { Rectangle().fill(MaskinSurface.separator).frame(height: 1) }
@@ -54,7 +70,7 @@ struct SlashSuggestions: View {
 				Spacer(minLength: 0)
 			}
 			.padding(.horizontal, MaskinSpace.s8)
-			.frame(minHeight: MaskinSpace.touchMin + MaskinSpace.s2)
+			.frame(minHeight: redesign ? MaskinSpace.touchMin : MaskinSpace.touchMin + MaskinSpace.s2)
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)

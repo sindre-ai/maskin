@@ -37,6 +37,9 @@ public final class ConversationsStore {
 	public private(set) var actors: [ChatActor] = []
 	/// Threads you are in, newest activity first (the Threads screen and its chip count).
 	public private(set) var threads: [ThreadListItem] = []
+	/// The last read of the threads failed, so `threads` may be out of date (the Threads for this
+	/// chat list says so and offers Try again).
+	public private(set) var threadsFailed = false
 	@ObservationIgnored private var refreshingThreads = false
 	public var threadSections: ThreadListSections { ThreadListSections(threads) }
 	/// Last mutation error (pin/archive/read), surfaced by the screen as a transient notice.
@@ -468,7 +471,12 @@ public final class ConversationsStore {
 		guard !refreshingThreads else { return }
 		refreshingThreads = true
 		defer { refreshingThreads = false }
-		if let rows = try? await api.threads(limit: 50) { threads = rows }
+		if let rows = try? await api.threads(limit: 50) {
+			threads = rows
+			threadsFailed = false
+		} else {
+			threadsFailed = true
+		}
 	}
 
 	public func refreshActors() async {

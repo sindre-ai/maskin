@@ -11,6 +11,8 @@ public enum FeatureFlagID {
 	public static let createViewWithAgent = "create-view-with-agent"
 	/// Agents in the top row of the iOS share sheet.
 	public static let iosShareSuggestions = "ios-share-suggestions"
+	/// The redesigned chat header, thread unread state and picker style, on web and iPhone.
+	public static let chatHeaderThreads = "chat-header-threads"
 }
 
 /// Network seam for the resolved flags (`GET /api/feature-flags`).
