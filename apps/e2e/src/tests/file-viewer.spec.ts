@@ -83,7 +83,10 @@ test.describe('File viewer stage — shell, controls, and solid surfaces', () =>
 			// not same-origin — the isolation contract.
 			const preview = page.getByTitle(`Preview of ${file.name}`)
 			await expect(preview).toBeVisible({ timeout: 10000 })
-			await expect(preview).toHaveAttribute('sandbox', 'allow-scripts')
+			await expect(preview).toHaveAttribute(
+				'sandbox',
+				'allow-scripts allow-popups allow-popups-to-escape-sandbox',
+			)
 
 			// All three controls are visible and genuinely clickable at touch
 			// viewports — Playwright's click hit-tests, so a hover-only or
