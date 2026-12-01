@@ -5,18 +5,20 @@ import UniformTypeIdentifiers
 /// What the `+` offers. Spec 7 §1 → Attach: Photo or video · Camera · Scan document · File · Object · Person or agent.
 /// "Paste image" joins the list only while the clipboard holds a picture: the system Paste on the field
 /// takes an image too, and this row stays as a second way in. The row is the system paste button, so iOS
-/// never asks "Allow Paste" for it. "Show formatting" / "Hide formatting" is
-/// the last row: it opens or closes the formatting row above the bar.
+/// never asks "Allow Paste" for it. "Show formatting" / "Hide formatting" opens or closes the
+/// formatting row above the bar. "Live conversation" is the last row, only where a live conversation can start
+/// (the waveform button left the box: the box holds the plus, the text and one button).
 enum ComposerAttachAction: String, CaseIterable, Identifiable {
-	case photo, camera, scan, file, object, person, paste, showFormatting, hideFormatting
+	case photo, camera, scan, file, object, person, paste, showFormatting, hideFormatting, live
 
 	var id: String { rawValue }
 
 	/// The rows the `+` shows, in order. Camera needs a device camera, Paste image needs a picture on
-	/// the clipboard, Scan document needs the system document scanner, and the last row flips with the
-	/// formatting row's state.
+	/// the clipboard, Scan document needs the system document scanner, the formatting row flips with the
+	/// formatting row's state, and Live conversation closes the list where a live conversation can start.
 	static func available(
-		hasCamera: Bool, canScan: Bool = false, clipboardHasImage: Bool, showsFormatting: Bool
+		hasCamera: Bool, canScan: Bool = false, clipboardHasImage: Bool, showsFormatting: Bool,
+		offersLive: Bool = false
 	) -> [ComposerAttachAction] {
 		var actions: [ComposerAttachAction] = [.photo]
 		if hasCamera { actions.append(.camera) }
@@ -24,6 +26,7 @@ enum ComposerAttachAction: String, CaseIterable, Identifiable {
 		actions += [.file, .object, .person]
 		if clipboardHasImage { actions.append(.paste) }
 		actions.append(showsFormatting ? .hideFormatting : .showFormatting)
+		if offersLive { actions.append(.live) }
 		return actions
 	}
 
@@ -38,6 +41,7 @@ enum ComposerAttachAction: String, CaseIterable, Identifiable {
 		case .paste: "Paste image"
 		case .showFormatting: "Show formatting"
 		case .hideFormatting: "Hide formatting"
+		case .live: "Live conversation"
 		}
 	}
 
@@ -51,6 +55,7 @@ enum ComposerAttachAction: String, CaseIterable, Identifiable {
 		case .person: "person"
 		case .paste: "doc.on.clipboard"
 		case .showFormatting, .hideFormatting: "textformat"
+		case .live: "waveform"
 		}
 	}
 }
