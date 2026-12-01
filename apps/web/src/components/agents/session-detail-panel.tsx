@@ -321,8 +321,8 @@ interface SessionDetailPanelProps {
 function SessionStatusBadge({ status }: { status: string }) {
 	// Bucketing matches AgentSessionsSection.deriveState so the pill on the agent
 	// page and the pill in this detail sheet render the same label for the same
-	// session: Running for running, starting and snapshotting, Queued for pending
-	// and queued (see deriveAgentDisplay). Running takes the same in_progress
+	// session: Running for running and snapshotting, Queued for pending, queued
+	// and starting (see deriveAgentDisplay). Running takes the same in_progress
 	// plate as the agent pill.
 	const config: Record<string, { icon: React.ElementType; label: string; className: string }> = {
 		completed: {
@@ -346,9 +346,9 @@ function SessionStatusBadge({ status }: { status: string }) {
 			className: 'bg-status-in_progress-bg text-status-in_progress-text',
 		},
 		starting: {
-			icon: Spinner,
-			label: 'Running',
-			className: 'bg-status-in_progress-bg text-status-in_progress-text',
+			icon: Clock,
+			label: 'Queued',
+			className: 'bg-status-todo-bg text-status-todo-text',
 		},
 		pending: {
 			icon: Clock,
