@@ -18,6 +18,9 @@
  *   - one wake per object, reason and hour;
  *   - wakes for one driver and object that arrive close together, or while a run of that driver is
  *     on the object, are merged into one session;
+ *   - status_changed and task_ready wakes for one driver on different objects that arrive close
+ *     together are folded into the first one's session, which lists every changed object. An agent
+ *     that moves a batch of objects wakes its driver once, not once per object;
  *   - a run another mechanism already started on the object (an event trigger, the comment
  *     dispatcher) is not doubled. The wake is dropped and counted as such;
  *   - the session goes through startSession(), so the cap, back-off and daily budget in
@@ -76,6 +79,12 @@ const DECISION_SCAN_FIRST_LOOKBACK_MS = 60 * 60_000
 /** A card older than this is not looked at. Cards expire within days. */
 const DECISION_CARD_MAX_AGE_MS = 14 * 24 * 60 * 60_000
 const MAX_CHANGED_OBJECTS_IN_PROMPT = 5
+
+/**
+ * Reasons where the changed object is the driven object. Several of these for one driver, held at
+ * the same time, become one session. child_tasks_closed and blocker_cleared stay per parent object.
+ */
+const FOLDED_REASONS: ReadonlySet<DriverWakeReason> = new Set(['status_changed', 'task_ready'])
 
 /** A task in this status is ready for its owner to start. */
 export const TASK_READY_STATUS = 'todo'
@@ -183,6 +192,11 @@ export function buildWakePrompt(input: WakePromptInput): string {
 	]
 	for (const { reason, changed } of input.reasons) {
 		lines.push(`- ${REASON_TEXT[reason]}`)
+		if (FOLDED_REASONS.has(reason) && changed.length > 1) {
+			lines.push(
+				`  ${changed.length} objects you drive changed together${changed.length > MAX_CHANGED_OBJECTS_IN_PROMPT ? ` (the first ${MAX_CHANGED_OBJECTS_IN_PROMPT} are listed)` : ''}. Look at each one.`,
+			)
+		}
 		for (const c of changed.slice(0, MAX_CHANGED_OBJECTS_IN_PROMPT)) {
 			lines.push(`  Changed: ${c.title ?? '(untitled)'} (${c.type}, now ${c.status}), ID: ${c.id}`)
 		}
@@ -582,8 +596,26 @@ export class DriverWaker {
 
 	// ── Holding and merging ─────────────────────────────────────────────────
 
+	/**
+	 * The held wake a new one folds into: another object of the same driver already waiting to settle
+	 * for the same reason. Null when there is none, or the reason stays per object.
+	 */
+	private foldTarget(req: WakeRequest): string | null {
+		if (!FOLDED_REASONS.has(req.reason)) return null
+		for (const [key, held] of this.held) {
+			if (
+				held.workspaceId === req.workspaceId &&
+				held.driverId === req.driverId &&
+				held.reasons.has(req.reason)
+			)
+				return key
+		}
+		return null
+	}
+
 	private hold(req: WakeRequest): void {
-		const key = keyOf(req.driverId, req.objectId)
+		const own = keyOf(req.driverId, req.objectId)
+		const key = this.held.has(own) ? own : (this.foldTarget(req) ?? own)
 		let held = this.held.get(key)
 		if (!held) {
 			held = {
@@ -775,7 +807,8 @@ export class DriverWaker {
 	 * Whether the driver was woken on the object for any of `reasons` since `after`. Two records
 	 * say yes: the driver_woken row, and the session itself, which carries the reasons in its config.
 	 * The session is written by startSession in one step, so a wake whose row failed to save still
-	 * counts, and a start that threw (nothing written) counts for nothing.
+	 * counts, and a start that threw (nothing written) counts for nothing. For the reasons that fold,
+	 * a session that lists the object among its changed objects counts as well as one started on it.
 	 */
 	private async wokeSince(
 		db: Database | Transaction,
@@ -798,6 +831,10 @@ export class DriverWaker {
 			)
 			.limit(1)
 		if (row) return true
+		const config = sql`(${sessions.config})::jsonb->'driver_wake'`
+		const onObject = eq(sessions.initiatedFromObjectId, held.objectId)
+		// A session that folded this object in lists it among its changed objects.
+		const listsObject = sql`${config}->'changed_object_ids' @> ${JSON.stringify([held.objectId])}::jsonb`
 		const [session] = await db
 			.select({ id: sessions.id })
 			.from(sessions)
@@ -805,12 +842,11 @@ export class DriverWaker {
 				and(
 					eq(sessions.workspaceId, held.workspaceId),
 					eq(sessions.actorId, held.driverId),
-					eq(sessions.initiatedFromObjectId, held.objectId),
 					gte(sessions.createdAt, after),
 					or(
 						...reasons.map(
 							(r) =>
-								sql`(${sessions.config})::jsonb->'driver_wake'->'reasons' @> ${JSON.stringify([r])}::jsonb`,
+								sql`${config}->'reasons' @> ${JSON.stringify([r])}::jsonb AND (${FOLDED_REASONS.has(r) ? or(onObject, listsObject) : onObject})`,
 						),
 					),
 				),

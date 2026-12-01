@@ -360,6 +360,86 @@ describe('DriverWaker', () => {
 		})
 	})
 
+	describe('sibling objects of one driver', () => {
+		// Three tasks of the same driver, each moved by another agent inside the settle window.
+		async function moveThree() {
+			const tasks = [
+				await makeObject('task', 'in_review'),
+				await makeObject('task', 'in_review'),
+				await makeObject('task', 'in_review'),
+			]
+			for (const t of tasks) await moved(t.id, 'task', 'in_review', 'in_progress', otherAgentId)
+			return tasks
+		}
+
+		it('starts one session for three objects moved in the settle window, naming all three', async () => {
+			const [first, second, third] = await moveThree()
+
+			for (const t of [first, second, third]) await flushAll(driverId, t?.id as string)
+
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			const call = startSessionMock.mock.calls[0]?.[0]
+			expect(call?.initiatedFromObjectId).toBe(first?.id)
+			expect(call?.config).toMatchObject({
+				driver_wake: {
+					reasons: ['status_changed'],
+					changed_object_ids: expect.arrayContaining([first?.id, second?.id, third?.id]),
+				},
+			})
+			for (const t of [first, second, third]) expect(call?.actionPrompt).toContain(t?.id)
+		})
+
+		it('keeps the parent objects of child_tasks_closed apart', async () => {
+			const betA = await makeObject('bet', 'active')
+			const betB = await makeObject('bet', 'active')
+			const a = await makeObject('task', 'in_review', otherAgentId)
+			const b = await makeObject('task', 'in_review', otherAgentId)
+			await link(betA.id, a.id, 'breaks_into')
+			await link(betB.id, b.id, 'breaks_into')
+
+			await moved(a.id, 'task', 'in_review', 'done', otherAgentId)
+			await moved(b.id, 'task', 'in_review', 'done', otherAgentId)
+			await flushAll(driverId, betA.id)
+			await flushAll(driverId, betB.id)
+
+			expect(startSessionMock).toHaveBeenCalledTimes(2)
+		})
+
+		it('wakes the driver for a change on another object after the first session ended', async () => {
+			const [first] = await moveThree()
+			await flushAll(driverId, first?.id as string)
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			await db
+				.update(sessions)
+				.set({ status: 'completed', completedAt: new Date() })
+				.where(eq(sessions.initiatedFromObjectId, first?.id as string))
+
+			const later = await makeObject('task', 'in_review')
+			await moved(later.id, 'task', 'in_review', 'in_progress', otherAgentId)
+			await flushAll(driverId, later.id)
+
+			expect(startSessionMock).toHaveBeenCalledTimes(2)
+			expect(startSessionMock.mock.calls[1]?.[0].initiatedFromObjectId).toBe(later.id)
+		})
+
+		it('does not start a second session for a folded object within the hour', async () => {
+			const [first, second] = await moveThree()
+			await flushAll(driverId, first?.id as string)
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			await db
+				.update(sessions)
+				.set({ status: 'completed', completedAt: new Date() })
+				.where(eq(sessions.initiatedFromObjectId, first?.id as string))
+
+			// The folded object has no wake row and no session on it, only a place in the first session's list.
+			await moved(second?.id as string, 'task', 'in_progress', 'in_review', otherAgentId)
+			await flushAll(driverId, second?.id as string)
+
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			expect(wokenEvents()).toEqual([expect.objectContaining({ drop_reason: 'rate_limited' })])
+		})
+	})
+
 	it('keeps a wake while the driver has a run on the object, and sends it when the run ends', async () => {
 		const task = await makeObject('task', 'in_review')
 		const live = await insertSession(db, workspaceId, driverId, driverId, {
