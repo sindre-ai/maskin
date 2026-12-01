@@ -813,8 +813,12 @@ describe('AgentsIndexView — active set', () => {
 	it('shows a placeholder, not Idle, for every agent while the active set is pending', () => {
 		mount([agentAda(), agentBrian()], [], undefined, undefined, null, { statusPending: true })
 		expect(screen.getAllByRole('status', { name: 'Loading status' })).toHaveLength(2)
-		expect(screen.queryByText('Idle')).not.toBeInTheDocument()
-		expect(screen.queryByText('Working')).not.toBeInTheDocument()
+		// The status filter chips also read Idle and Working, so look inside each agent's row.
+		for (const name of ['Ada', 'Brian']) {
+			const row = screen.getByText(name).closest('li') as HTMLElement
+			expect(within(row).queryByText('Idle')).not.toBeInTheDocument()
+			expect(within(row).queryByText('Working')).not.toBeInTheDocument()
+		}
 	})
 
 	it('takes working from the active set, even for an agent missing from the recent list', () => {
