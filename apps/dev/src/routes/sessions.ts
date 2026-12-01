@@ -22,6 +22,7 @@ import {
 	formatMcpServerRequestAsMarkdown,
 	formatQuestionsAsMarkdown,
 	getSessionQuerySchema,
+	sessionActiveResponseSchema,
 	sessionActivityQuerySchema,
 	sessionActivityResponseSchema,
 	sessionAskSchema,
@@ -699,6 +700,69 @@ async function loadSessionStats(
 		latest_session_at: r.latestSessionAt ? new Date(r.latestSessionAt).toISOString() : null,
 	}))
 }
+
+// GET /active - The sessions that are still doing work, for the Agents page's first paint.
+// One small request: it is bounded by the number of live sessions, not by history, so it needs no
+// paging. Registered before /{id} so the static `active` segment wins the match.
+// A session is active while the agent is working or about to: the full set, so a queued agent is
+// never read as idle.
+const ACTIVE_NOW_STATUSES = ['pending', 'queued', 'starting', 'running', 'snapshotting']
+// A safety cap only; a workspace never has this many live sessions at once.
+const ACTIVE_NOW_MAX_ROWS = 200
+
+const activeSessionsRoute = createRoute({
+	method: 'get',
+	path: '/active',
+	tags: ['Sessions'],
+	summary: 'Sessions that are pending, queued, starting, running or snapshotting',
+	request: { headers: workspaceIdHeader },
+	responses: {
+		200: {
+			content: { 'application/json': { schema: sessionActiveResponseSchema } },
+			description: 'Active sessions the caller can read, newest first. Not paged.',
+		},
+	},
+})
+
+app.openapi(activeSessionsRoute, (async (c) => {
+	const db = c.get('db')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const conditions = [
+		eq(sessions.workspaceId, workspaceId),
+		inArray(sessions.status, ACTIVE_NOW_STATUSES),
+	]
+	// Same read rule as the list, so a viewer never sees a session they cannot open.
+	const visibility = await sessionListVisibility(
+		db,
+		workspaceId,
+		c.get('actorId'),
+		c.get('workspaceRole'),
+	)
+	if (visibility) conditions.push(visibility)
+
+	const rows = await db
+		.select({
+			id: sessions.id,
+			actorId: sessions.actorId,
+			status: sessions.status,
+			currentActivity: sessions.currentActivity,
+			startedAt: sessions.startedAt,
+		})
+		.from(sessions)
+		.where(and(...conditions))
+		.orderBy(desc(sessions.createdAt), desc(sessions.id))
+		.limit(ACTIVE_NOW_MAX_ROWS)
+
+	return c.json(
+		rows.map((r) => ({
+			id: r.id,
+			actorId: r.actorId,
+			status: r.status,
+			currentActivity: r.currentActivity,
+			startedAt: r.startedAt ? new Date(r.startedAt).toISOString() : null,
+		})),
+	)
+}) as RouteHandler<typeof activeSessionsRoute, Env>)
 
 // GET /:id - Get session detail
 const getSessionResponseSchema = sessionResponseSchema.extend({

@@ -22,6 +22,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { sortByRank, usePageSearchRank } from '@/hooks/use-page-search-rank'
@@ -46,7 +47,7 @@ import {
 } from '@/lib/agents-index-filters'
 import type { ActorListItem, DisplaySettingsBody, SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import type { SessionStatsRow } from '@maskin/shared'
+import type { SessionActiveRow, SessionStatsRow } from '@maskin/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Ellipsis } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -95,6 +96,8 @@ interface AgentRow {
 	last30dCostUsd: number
 	/** The agent's first tag (A to Z), or the no-team label. */
 	team: string
+	/** True while the active set has not answered: the row shows a neutral placeholder, not Idle. */
+	statusPending: boolean
 }
 
 export function AgentsIndexView({
@@ -102,6 +105,8 @@ export function AgentsIndexView({
 	agents,
 	sessions,
 	stats,
+	activeSessions,
+	statusPending = false,
 	query,
 	onQueryChange,
 }: {
@@ -111,6 +116,13 @@ export function AgentsIndexView({
 	sessions: SessionResponse[]
 	/** Per-agent counts and cost over the whole history; the recent list stands in until it loads. */
 	stats?: SessionStatsRow[]
+	/**
+	 * The sessions still doing work, once they are known. When given they decide who is working:
+	 * the recent list can only say who is not.
+	 */
+	activeSessions?: SessionActiveRow[]
+	/** True while `activeSessions` is on its way: status shows a placeholder instead of Idle. */
+	statusPending?: boolean
 	/** Search text; the input itself sits beside the page title (see PageSearchInput). */
 	query: string
 	onQueryChange: (value: string) => void
@@ -172,6 +184,11 @@ export function AgentsIndexView({
 
 	const statsByAgent = useMemo(() => new Map((stats ?? []).map((s) => [s.actor_id, s])), [stats])
 
+	const activeActorIds = useMemo(
+		() => (activeSessions ? new Set(activeSessions.map((s) => s.actorId)) : undefined),
+		[activeSessions],
+	)
+
 	const teamByAgent = useMemo(() => buildTeamByAgentId(agents), [agents])
 
 	const rows = useMemo<AgentRow[]>(
@@ -180,9 +197,17 @@ export function AgentsIndexView({
 				const agentStats = statsByAgent.get(agent.id)
 				// Live status comes from the recent list; an agent with nothing in it falls back to the
 				// stats (active run, or a failed latest run) so older history still shows.
-				const sessionStatus = sessionsByAgent.has(agent.id)
+				const listStatus = sessionsByAgent.has(agent.id)
 					? deriveAgentStatus(agent.id, sessionsByAgent)
 					: deriveAgentStatusFromStats(agentStats)
+				// The active set is authoritative for who is working; the list keeps failed vs idle.
+				const sessionStatus = activeActorIds
+					? activeActorIds.has(agent.id)
+						? 'working'
+						: listStatus === 'working'
+							? 'idle'
+							: listStatus
+					: listStatus
 				const counts = stats
 					? statsToCounts(agentStats)
 					: summarizeAgentSessions(sessionsByAgent.get(agent.id))
@@ -195,9 +220,10 @@ export function AgentsIndexView({
 					totalCostUsd: counts.totalCostUsd,
 					last30dCostUsd: counts.last30dCostUsd,
 					team: teamByAgent.get(agent.id) ?? NO_TEAM,
+					statusPending,
 				}
 			}),
-		[agents, sessionsByAgent, statsByAgent, stats, teamByAgent],
+		[agents, sessionsByAgent, statsByAgent, stats, teamByAgent, activeActorIds, statusPending],
 	)
 
 	const activeStatuses = useMemo(
@@ -349,9 +375,11 @@ export function AgentsIndexView({
 	// that chip is the active filter (mockup 2290–2293).
 	const statusCounts = useMemo(() => {
 		const counts: Record<StatusBucket, number> = { working: 0, idle: 0, failed: 0 }
+		// Nothing can be counted as working or idle until the active set answers.
+		if (statusPending) return counts
 		for (const row of rows) counts[portraitStatusToFilter(row.portrait)]++
 		return counts
-	}, [rows])
+	}, [rows, statusPending])
 
 	// One chip per team that has agents, counted before any filter so a chip's
 	// number stays put while it is the active one.
@@ -665,7 +693,8 @@ function AgentRowItem({
 	const { agent, portrait, latestSession } = row
 	const navigate = useNavigate()
 	const outcome = agent.description?.split('\n')[0]?.trim() || 'No outcome set yet'
-	const latest = describeFocus(portrait, latestSession)
+	// "Standing by" would say Idle: leave the Latest text blank until the status is known.
+	const latest = row.statusPending ? '' : describeFocus(portrait, latestSession)
 
 	return (
 		// A hairline under every row; the whole row is the click target (mockup 15).
@@ -680,7 +709,7 @@ function AgentRowItem({
 					type={agent.type}
 					size="md"
 					id={agent.id}
-					status={agentAvatarStatus(portrait)}
+					status={row.statusPending ? undefined : agentAvatarStatus(portrait)}
 					className="size-8 shrink-0"
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
@@ -732,7 +761,11 @@ function AgentRowItem({
 					</span>
 				)}
 				<span className="shrink-0 text-[13px] md:w-[100px]">
-					<AgentStatusPill status={portrait} pulse neutral />
+					{row.statusPending ? (
+						<Skeleton className="h-5 w-16" role="status" aria-label="Loading status" />
+					) : (
+						<AgentStatusPill status={portrait} pulse neutral />
+					)}
 				</span>
 			</Link>
 			<DropdownMenu>

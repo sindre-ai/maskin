@@ -1,7 +1,7 @@
 import { AgentsIndexView } from '@/components/agents/agents-index-view'
 import { PageHeaderProvider, usePageHeader } from '@/lib/page-header-context'
 import { queryKeys } from '@/lib/query-keys'
-import type { SessionStatsRow } from '@maskin/shared'
+import type { SessionActiveRow, SessionStatsRow } from '@maskin/shared'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -115,6 +115,11 @@ const brianRunningSession = () =>
 type SavedDisplay = Record<string, unknown> | null
 const SAVED_STATUS_GROUPING: SavedDisplay = { groupBy: 'status' }
 
+type ActiveProps = {
+	activeSessions?: SessionActiveRow[]
+	statusPending?: boolean
+}
+
 function mount(
 	agents: ReturnType<typeof buildActorListItem>[],
 	sessions: ReturnType<typeof buildSessionResponse>[],
@@ -122,6 +127,7 @@ function mount(
 	tags?: TagsById,
 	// 'api' leaves the cache empty so hydration reads the mocked API.
 	saved: SavedDisplay | 'api' = SAVED_STATUS_GROUPING,
+	activeProps: ActiveProps = {},
 ) {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -142,6 +148,7 @@ function mount(
 					agents={agents.map((a) => ({ ...a, tags: tags?.[a.id] ?? a.tags }))}
 					sessions={sessions}
 					stats={stats}
+					{...activeProps}
 				/>
 			</PageHeaderProvider>
 		</QueryClientProvider>,
@@ -162,11 +169,13 @@ function TitleRow() {
 }
 
 // The route owns the search text; the input itself sits in the title row.
-function WithQuery(props: {
-	agents: ReturnType<typeof buildActorListItem>[]
-	sessions: ReturnType<typeof buildSessionResponse>[]
-	stats?: SessionStatsRow[]
-}) {
+function WithQuery(
+	props: {
+		agents: ReturnType<typeof buildActorListItem>[]
+		sessions: ReturnType<typeof buildSessionResponse>[]
+		stats?: SessionStatsRow[]
+	} & ActiveProps,
+) {
 	const [query, setQuery] = useState('')
 	return <AgentsIndexView workspaceId="ws-1" {...props} query={query} onQueryChange={setQuery} />
 }
@@ -789,5 +798,47 @@ describe('AgentsIndexView — row Call button', () => {
 	it('has no Voice filter chip', () => {
 		mount([agentAda(), agentBrian()], [])
 		expect(screen.queryByRole('button', { name: /^Voice/ })).not.toBeInTheDocument()
+	})
+})
+
+describe('AgentsIndexView — active set', () => {
+	const activeRow = (actorId: string, status = 'running'): SessionActiveRow => ({
+		id: `active-${actorId}`,
+		actorId,
+		status,
+		currentActivity: null,
+		startedAt: null,
+	})
+
+	it('shows a placeholder, not Idle, for every agent while the active set is pending', () => {
+		mount([agentAda(), agentBrian()], [], undefined, undefined, null, { statusPending: true })
+		expect(screen.getAllByRole('status', { name: 'Loading status' })).toHaveLength(2)
+		expect(screen.queryByText('Idle')).not.toBeInTheDocument()
+		expect(screen.queryByText('Working')).not.toBeInTheDocument()
+	})
+
+	it('takes working from the active set, even for an agent missing from the recent list', () => {
+		mount([agentAda(), agentBrian()], [], undefined, undefined, null, {
+			activeSessions: [activeRow('agent-brian', 'queued')],
+		})
+		expect(screen.queryByRole('status', { name: 'Loading status' })).not.toBeInTheDocument()
+		const brian = screen.getByText('Brian').closest('li') as HTMLElement
+		expect(within(brian).getByText('Working')).toBeInTheDocument()
+		const ada = screen.getByText('Ada').closest('li') as HTMLElement
+		expect(within(ada).getByText('Idle')).toBeInTheDocument()
+	})
+
+	it('reads an empty active set as everyone idle, over a stale running row in the list', () => {
+		mount([agentBrian()], [brianRunningSession()], undefined, undefined, null, {
+			activeSessions: [],
+		})
+		const brian = screen.getByText('Brian').closest('li') as HTMLElement
+		expect(within(brian).getByText('Idle')).toBeInTheDocument()
+	})
+
+	it('falls back to the recent list when no active set is given', () => {
+		mount([agentBrian()], [brianRunningSession()], undefined, undefined, null)
+		const brian = screen.getByText('Brian').closest('li') as HTMLElement
+		expect(within(brian).getByText('Working')).toBeInTheDocument()
 	})
 })

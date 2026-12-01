@@ -10,11 +10,18 @@ import { Button } from '@/components/ui/button'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useWorkspaceSessionStats, useWorkspaceSessions } from '@/hooks/use-sessions'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
+import {
+	useActiveWorkspaceSessions,
+	useWorkspaceSessionStats,
+	useWorkspaceSessions,
+} from '@/hooks/use-sessions'
+import { getActiveAgentSessions } from '@/lib/agent-status'
+import { trackAgentsRosterRendered } from '@/lib/analytics'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
 import { Users } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 export const Route = createFileRoute('/_authed/$workspaceId/agents/')({
 	component: AgentsRoute,
@@ -36,6 +43,11 @@ function AgentsRoute() {
 	// neither grows with the size of the session history.
 	const { data: sessions, isLoading: recentLoading } = useWorkspaceSessions(workspaceId)
 	const { data: stats } = useWorkspaceSessionStats(workspaceId)
+	// The one read of agent-status-live. On: the roster paints from the agents alone and takes
+	// who is working from one small request for the active sessions. Off: it waits for the list.
+	const statusLive = useFeatureFlag('agent-status-live')
+	const active = useActiveWorkspaceSessions(workspaceId, statusLive)
+	const statusPending = statusLive && active.isPending
 	const [createPickerOpen, setCreatePickerOpen] = useState(false)
 	const canWrite = useCanWrite()
 	const [query, setQuery] = useState('')
@@ -52,7 +64,27 @@ function AgentsRoute() {
 
 	const agents = useMemo(() => (actors ?? []).filter((a) => a.type === 'agent'), [actors])
 
-	if (isLoading || recentLoading) {
+	// Once per visit: the roster is on screen and every status is settled.
+	const enteredAt = useRef(performance.now())
+	const rosterReported = useRef(false)
+	const statusSettled = statusLive ? !active.isPending : !recentLoading
+	useEffect(() => {
+		if (rosterReported.current || isLoading || !actors || !statusSettled) return
+		rosterReported.current = true
+		const agentIds = new Set(agents.map((a) => a.id))
+		const workingIds = active.data
+			? new Set(active.data.map((s) => s.actorId))
+			: new Set(getActiveAgentSessions(sessions ?? []).map((s) => s.actorId))
+		trackAgentsRosterRendered({
+			duration_ms: Math.round(performance.now() - enteredAt.current),
+			workspace_id: workspaceId,
+			agent_count: agents.length,
+			active_count: [...workingIds].filter((id) => agentIds.has(id)).length,
+			agent_status_live: statusLive,
+		})
+	}, [isLoading, actors, statusSettled, agents, active.data, sessions, workspaceId, statusLive])
+
+	if (isLoading || (!statusLive && recentLoading)) {
 		return (
 			<div>
 				<PageHeader title="Agents" />
@@ -105,6 +137,8 @@ function AgentsRoute() {
 					agents={agents}
 					sessions={sessions ?? []}
 					stats={stats}
+					activeSessions={statusLive ? active.data : undefined}
+					statusPending={statusPending}
 					query={query}
 					onQueryChange={setQuery}
 				/>
