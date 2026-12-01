@@ -855,6 +855,9 @@ export const api = {
 
 	loops: {
 		list: (workspaceId: string) => request<ListLoopsResponse>('/loops', { workspaceId }),
+		/** One flow, worked out on its own: the server skips the stats of every other flow. */
+		get: (id: string, workspaceId: string) =>
+			request<ListLoopsResponse>(`/loops?id=${encodeURIComponent(id)}`, { workspaceId }),
 		activity: (id: string, workspaceId: string) =>
 			request<{ events: EventResponse[] }>(`/loops/${id}/activity`, { workspaceId }),
 	},

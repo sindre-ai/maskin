@@ -11,12 +11,14 @@ export function useLoops(workspaceId: string, options?: { enabled?: boolean }) {
 	})
 }
 
+/** One flow, fetched on its own so the page does not wait on every flow in the workspace. */
 export function useLoop(id: string, workspaceId: string) {
-	const { data: loops, ...rest } = useLoops(workspaceId)
-	return {
-		...rest,
-		data: loops?.find((l) => l.id === id),
-	}
+	return useQuery({
+		queryKey: queryKeys.loops.detail(workspaceId, id),
+		queryFn: () => api.loops.get(id, workspaceId),
+		select: (data) => data.loops.find((l) => l.id === id),
+		enabled: !!id && !!workspaceId,
+	})
 }
 
 export function useLoopActivity(

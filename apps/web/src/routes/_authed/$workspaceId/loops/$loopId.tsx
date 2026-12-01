@@ -448,21 +448,24 @@ function LoopDetailRoute() {
 
 	const handleUpdateTags = useCallback(
 		async (tags: string[]) => {
-			// Show the tag at once: the page reads it from the flows list, which only
-			// refreshes after the save and the reload that follows it.
-			const key = queryKeys.loops.all(workspaceId)
-			await queryClient.cancelQueries({ queryKey: key })
-			const previous = queryClient.getQueryData<{ loops: LoopSummary[] }>(key)
-			if (previous) {
-				queryClient.setQueryData(key, {
-					...previous,
-					loops: previous.loops.map((l) => (l.id === loopId ? { ...l, tags } : l)),
-				})
-			}
+			// Show the tag at once: the page reads it from the flow's own query and the
+			// flows list, which only refresh after the save and the reload that follows it.
+			const listKey = queryKeys.loops.all(workspaceId)
+			const detailKey = queryKeys.loops.detail(workspaceId, loopId)
+			await queryClient.cancelQueries({ queryKey: listKey })
+			const previousList = queryClient.getQueryData<{ loops: LoopSummary[] }>(listKey)
+			const previousDetail = queryClient.getQueryData<{ loops: LoopSummary[] }>(detailKey)
+			const withTags = (data: { loops: LoopSummary[] }) => ({
+				...data,
+				loops: data.loops.map((l) => (l.id === loopId ? { ...l, tags } : l)),
+			})
+			if (previousList) queryClient.setQueryData(listKey, withTags(previousList))
+			if (previousDetail) queryClient.setQueryData(detailKey, withTags(previousDetail))
 			try {
 				await updateObject.mutateAsync({ id: loopId, data: { metadata: { tags } } })
 			} catch {
-				if (previous) queryClient.setQueryData(key, previous)
+				if (previousList) queryClient.setQueryData(listKey, previousList)
+				if (previousDetail) queryClient.setQueryData(detailKey, previousDetail)
 				toast.error('Could not save your changes')
 			}
 		},
