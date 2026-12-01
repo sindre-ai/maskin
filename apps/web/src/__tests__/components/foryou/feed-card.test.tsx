@@ -107,6 +107,23 @@ function buildItem(overrides: Partial<UnreadItem> = {}): UnreadItem {
 	}
 }
 
+// "Merge now" reaches real people here, so the agent marked it destructive: a send option.
+const sendingItem = buildItem({
+	latest_mention: buildMention({
+		decision: buildDecision({
+			options: [
+				{ label: 'Hold', consequences: ['Nothing ships', 'Asks again next cycle'] },
+				{
+					label: 'Merge now',
+					recommended: true,
+					destructive: true,
+					consequences: ['Ships with tonight deploy', 'No rollback once migrations run'],
+				},
+			],
+		}),
+	}),
+})
+
 function renderCard(overrides: Partial<React.ComponentProps<typeof FeedCard>> = {}) {
 	const props: React.ComponentProps<typeof FeedCard> = {
 		workspaceId: 'ws-1',
@@ -440,7 +457,7 @@ describe('FeedCard — card with no object', () => {
 
 describe('FeedCard — decided state', () => {
 	it('shows the receipt for the option that was taken, with nothing to take back', () => {
-		renderCard({ decided: { id: 'merge_now', label: 'Merge now' } })
+		renderCard({ item: sendingItem, decided: { id: 'merge_now', label: 'Merge now' } })
 
 		const receipt = screen.getByTestId('decision-receipt')
 		expect(receipt).toHaveTextContent('Merge now')
@@ -448,6 +465,15 @@ describe('FeedCard — decided state', () => {
 		expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
 		// The card's own controls are gone once it has been answered.
 		expect(screen.queryByRole('button', { name: 'Send back' })).not.toBeInTheDocument()
+	})
+
+	it('records an option that is not a send instead of claiming it was sent', () => {
+		renderCard({ item: sendingItem, decided: { id: 'hold', label: 'Hold' } })
+
+		const receipt = screen.getByTestId('decision-receipt')
+		expect(receipt).toHaveTextContent('Hold')
+		expect(receipt).toHaveTextContent('Recorded')
+		expect(receipt).not.toHaveTextContent('Sent to')
 	})
 })
 
@@ -490,7 +516,13 @@ describe('FeedCard — mention author vs object driver', () => {
 	})
 
 	it('threads the receipt back to the mention author, not the object driver', () => {
-		renderCard({ item: magnusDriven, decided: { id: 'merge_now', label: 'Merge now' } })
+		renderCard({
+			item: buildItem({
+				object: magnusDriven.object,
+				latest_mention: sendingItem.latest_mention,
+			}),
+			decided: { id: 'merge_now', label: 'Merge now' },
+		})
 		const receipt = screen.getByTestId('decision-receipt')
 		expect(receipt).toHaveTextContent('Sent to Code Reviewer')
 		expect(receipt).not.toHaveTextContent('Sent to Magnus')
