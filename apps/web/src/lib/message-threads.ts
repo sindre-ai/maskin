@@ -67,3 +67,61 @@ export function replyPillLabel(
 	const count = unread ? summary.unreadCount : summary.replyCount
 	return `${count} ${unread ? 'new ' : ''}${count === 1 ? 'reply' : 'replies'}`
 }
+
+/** The reply count a person has not seen, or the total when nothing is new. */
+function replyCountWord(count: number): string {
+	return `${count} ${count === 1 ? 'reply' : 'replies'}`
+}
+
+/**
+ * The pill and the Threads list row say the same thing: "2 new replies · 14:52" when some are
+ * unread (the number is the replies not yet seen), "3 replies · last 14:52" when none are. `time`
+ * is the clock text of the last reply, already formatted; without one the time part is left out.
+ */
+export function threadStateLabel(
+	summary: Pick<ReplyThreadSummary, 'replyCount' | 'unreadCount'>,
+	time?: string | null,
+	options: { lastWord?: boolean } = {},
+): string {
+	const unread = summary.unreadCount > 0
+	const head = unread
+		? `${summary.unreadCount} new ${summary.unreadCount === 1 ? 'reply' : 'replies'}`
+		: replyCountWord(summary.replyCount)
+	if (!time) return head
+	return unread || options.lastWord === false
+		? `${head} \u00b7 ${time}`
+		: `${head} \u00b7 last ${time}`
+}
+
+/** Replies the person has not seen across a set of threads, as the number of threads with news. */
+export function unreadThreadCount(
+	threads: readonly { thread: Pick<ReplyThreadSummary, 'unreadCount'> }[],
+): number {
+	return threads.filter((t) => t.thread.unreadCount > 0).length
+}
+
+/** Unread threads first, then the rest by last reply, newest first. Stable for equal keys. */
+export function sortThreadsUnreadFirst<
+	T extends { thread: Pick<ReplyThreadSummary, 'unreadCount' | 'lastReplyAt'> },
+>(threads: readonly T[]): T[] {
+	return threads
+		.map((t, index) => ({ t, index }))
+		.sort((a, b) => {
+			const ua = a.t.thread.unreadCount > 0 ? 1 : 0
+			const ub = b.t.thread.unreadCount > 0 ? 1 : 0
+			if (ua !== ub) return ub - ua
+			const ta = a.t.thread.lastReplyAt ? Date.parse(a.t.thread.lastReplyAt) : 0
+			const tb = b.t.thread.lastReplyAt ? Date.parse(b.t.thread.lastReplyAt) : 0
+			if (ta !== tb) return tb - ta
+			return a.index - b.index
+		})
+		.map((x) => x.t)
+}
+
+/** "14:52" for a timestamp: the wall clock the message bubbles use, in the browser's locale. */
+export function clockLabel(iso: string | null | undefined): string | null {
+	if (!iso) return null
+	const date = new Date(iso)
+	if (Number.isNaN(date.getTime())) return null
+	return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+}

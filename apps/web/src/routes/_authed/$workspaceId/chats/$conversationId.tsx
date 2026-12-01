@@ -26,6 +26,7 @@ import {
 	flattenMessagesOldestFirst,
 	useConversation,
 	useConversationMessages,
+	useReplyThreads,
 	useSendMessage,
 } from '@/hooks/use-conversation'
 import { useSessionBudgetStopToast } from '@/hooks/use-conversation-activity'
@@ -39,7 +40,9 @@ import { useMarkConversationRead } from '@/hooks/use-mark-conversation-read'
 import { useIsDesktopViewport, useIsWideDesktopViewport } from '@/hooks/use-mobile'
 import { useOriginDeepLinkScroll } from '@/hooks/use-origin-deep-link-scroll'
 import type { MessageMetadata } from '@/lib/api'
+import { useChatHeaderThreads } from '@/lib/chat-header-threads'
 import { cn } from '@/lib/cn'
+import { unreadThreadCount } from '@/lib/message-threads'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -55,18 +58,20 @@ const chatSearchSchema = z.object({
 	msg: z.coerce.number().int().positive().optional(),
 	// `?thread=<root message id>` opens that message's reply thread in the right rail.
 	thread: z.coerce.number().int().positive().optional(),
-	// `?overview=items|background|computers` keeps the Overview drawer open on a tab across reload
+	// `?overview=threads|items|background|computers` keeps the Overview drawer open on a tab across reload
 	// and share (chat-page-v2). Anything else is dropped.
-	overview: z.enum(['items', 'background', 'computers']).optional().catch(undefined),
+	overview: z.enum(['items', 'background', 'computers', 'threads']).optional().catch(undefined),
 })
 
 const OVERVIEW_TAB_OF_PARAM = {
+	threads: 'replies',
 	items: 'produced',
 	background: 'threads',
 	computers: 'computers',
 } as const satisfies Record<string, OverviewTab>
 
 const OVERVIEW_PARAM_OF_TAB = {
+	replies: 'threads',
 	produced: 'items',
 	threads: 'background',
 	computers: 'computers',
@@ -202,6 +207,16 @@ function ConversationThreadPage() {
 		navigate({ to: '.', search: (prev) => ({ ...prev, overview: next }), replace: true })
 	}, [pageV2, overviewTab])
 	const threads = useConversationThreads(workspaceId, conversationId)
+	const redesign = useChatHeaderThreads()
+	// Reply threads in this chat that have replies the person has not seen: the header button's dot.
+	const { data: replyThreadData } = useReplyThreads(workspaceId, { enabled: redesign })
+	const unreadReplyThreads = useMemo(
+		() =>
+			unreadThreadCount(
+				(replyThreadData?.threads ?? []).filter((t) => t.conversationId === conversationId),
+			),
+		[replyThreadData, conversationId],
+	)
 	const computersCount = (conversation?.participants ?? []).filter(
 		(p) => p.actorType === 'agent',
 	).length
@@ -255,9 +270,11 @@ function ConversationThreadPage() {
 
 	const toggleOverview = useCallback(() => {
 		closeRepliesRef.current()
-		// Items is the drawer's first tab on the new page; the old drawer opens on its Threads tab.
-		setOverview((prev) => (prev ? null : { tab: pageV2 ? 'produced' : 'threads', sessionId: null }))
-	}, [pageV2])
+		// The first tab is Threads (chat-header-threads), then Items on the new page, else Background.
+		setOverview((prev) =>
+			prev ? null : { tab: redesign ? 'replies' : pageV2 ? 'produced' : 'threads', sessionId: null },
+		)
+	}, [pageV2, redesign])
 	const openReplies = useCallback(
 		(rootId: number) => {
 			setOverview(null)
@@ -377,6 +394,7 @@ function ConversationThreadPage() {
 			tab={overview.tab}
 			onTabChange={(tab) => setOverview({ tab, sessionId: null })}
 			threadsCount={threads.length}
+			unreadReplyThreads={unreadReplyThreads}
 			computersCount={computersCount}
 			openSessionId={overview.sessionId}
 			onOpenSession={(sessionId) => setOverview({ tab: 'threads', sessionId })}
@@ -440,6 +458,7 @@ function ConversationThreadPage() {
 								conversationId={conversationId}
 								overviewOpen={overview !== null}
 								overviewHasNew={overviewHasNew}
+								unreadThreadCount={unreadReplyThreads}
 								onToggleOverview={toggleOverview}
 								onSearch={pageV2 ? () => setSearching(true) : undefined}
 								v2={pageV2}

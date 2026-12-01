@@ -5,6 +5,7 @@ import {
 	useKeyboardInset,
 } from '@/components/shared/floating-menu'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { useChatHeaderThreads } from '@/lib/chat-header-threads'
 import { cn } from '@/lib/cn'
 import type {
 	EmojiItem,
@@ -39,6 +40,7 @@ export function EmojiMenuPanel({
 	onPick,
 	onDismiss,
 }: EmojiMenuPanelProps) {
+	const redesign = useChatHeaderThreads()
 	const mobile = isMobileViewport()
 	const keyboardInset = useKeyboardInset(mobile)
 	const anchor = useMemo(
@@ -56,7 +58,7 @@ export function EmojiMenuPanel({
 			onValueChange={onSelectedChange}
 			label="Emoji"
 		>
-			<div className={HEADER_CLASS}>
+			<div className={cn(HEADER_CLASS, redesign && 'text-xs')}>
 				Emoji matching <span className="text-foreground">:{query}</span>
 			</div>
 			<Command.List
@@ -73,6 +75,7 @@ export function EmojiMenuPanel({
 						className={cn(
 							ROW_CLASS,
 							'gap-2.5 text-[13px]',
+							redesign && !mobile && 'min-h-9 text-sm',
 							mobile && 'flex-col justify-center gap-1 p-2 text-center',
 						)}
 						onSelect={() => onPick(item)}
@@ -133,7 +136,8 @@ export function EmojiMenuPanel({
 				align="start"
 				sideOffset={6}
 				collisionPadding={8}
-				className="w-[262px] rounded-xl p-1.5 shadow-lg"
+				// The shared picker width and padding when the redesign is on (the @ and / pickers).
+				className={cn('rounded-xl shadow-lg', redesign ? 'w-80 p-1' : 'w-[262px] p-1.5')}
 				onMouseDown={keepEditorFocus}
 				onOpenAutoFocus={(e) => e.preventDefault()}
 				onCloseAutoFocus={(e) => e.preventDefault()}
