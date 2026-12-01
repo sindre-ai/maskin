@@ -268,7 +268,7 @@ export function ImageViewer({
 					// Focus the viewer itself, not its first button: that would open the button's tooltip.
 					onOpenAutoFocus={(e) => {
 						e.preventDefault()
-						e.currentTarget.focus()
+						;(e.currentTarget as HTMLElement | null)?.focus()
 					}}
 					onCloseAutoFocus={(e) => {
 						if (!returnFocusRef?.current) return

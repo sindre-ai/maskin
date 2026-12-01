@@ -131,6 +131,12 @@ export function NeededTools({
 						<Link
 							to="/$workspaceId/settings/integrations"
 							params={{ workspaceId }}
+							search={{
+								select_github: undefined,
+								error: undefined,
+								return_to: undefined,
+								provider: undefined,
+							}}
 							className="font-semibold text-foreground hover:underline"
 						>
 							Change this in Integrations settings
