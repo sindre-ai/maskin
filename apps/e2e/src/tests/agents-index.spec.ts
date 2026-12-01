@@ -207,7 +207,7 @@ test.describe('Agents index', () => {
 			await expect(page.getByRole('link', { name: /Ada Atom/ })).toBeVisible({ timeout: 10_000 })
 
 			// The note explaining the group rides beside the count at every width.
-			const note = page.getByText('Standing by for their next run')
+			const note = page.getByText('Standing by, or waiting for a runner')
 			for (const scheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme: scheme })
 				await expect(note).toBeVisible()
