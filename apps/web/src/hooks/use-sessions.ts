@@ -1,4 +1,4 @@
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
+import { isActive } from '@/lib/agent-status'
 import { trackAgentSessionStarted } from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type {
@@ -205,7 +205,7 @@ export function useActiveSessionsForConversation(
 		// transcript passes `poll`; the rest read the shared cache.
 		refetchInterval: poll
 			? (query) =>
-					query.state.data?.some((s) => ACTIVE_STATUSES.has(s.status))
+					query.state.data?.some((s) => isActive(s.status))
 						? ACTIVE_CONVERSATION_POLL_MS
 						: IDLE_CONVERSATION_POLL_MS
 			: false,

@@ -19,7 +19,7 @@ import { useUpdateConversation, useUpdateConversationMe } from '@/hooks/use-conv
 import { useLoop } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
+import { isRunning } from '@/lib/agent-status'
 import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -197,9 +197,8 @@ export function ThreadHeader({
 		: names.join(', ')
 	const agentCount = participants.filter((p) => p.actorType === 'agent').length
 	const tileLabel = String(agentCount || participants.length)
-	const working = new Set(
-		(sessions ?? []).filter((x) => ACTIVE_STATUSES.has(x.status)).map((x) => x.actorId),
-	).size
+	const working = new Set((sessions ?? []).filter((x) => isRunning(x.status)).map((x) => x.actorId))
+		.size
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
 
