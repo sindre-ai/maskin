@@ -1,6 +1,7 @@
 import { COMPUTER_DONE_MESSAGE } from '@/components/chat/computer-request-card'
 import { ExpandableDesktop } from '@/components/desktop/expandable-desktop'
 import { EmptyState } from '@/components/shared/empty-state'
+import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { Button } from '@/components/ui/button'
 import {
 	flattenMessagesOldestFirst,
@@ -37,8 +38,14 @@ export function ComputersPane({
 	workspaceId,
 	conversationId,
 	className,
-}: { workspaceId: string; conversationId: string; className?: string }) {
-	const { data: conversation } = useConversation(conversationId, workspaceId)
+	v2 = false,
+}: { workspaceId: string; conversationId: string; className?: string; v2?: boolean }) {
+	const {
+		data: conversation,
+		isLoading,
+		isError,
+		refetch,
+	} = useConversation(conversationId, workspaceId)
 	const { data } = useConversationMessages(conversationId, workspaceId)
 	const sendMessage = useSendMessage(conversationId, workspaceId)
 	const pending = useMemo(() => pendingComputerTasks(flattenMessagesOldestFirst(data)), [data])
@@ -49,7 +56,18 @@ export function ComputersPane({
 			className={cn('flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4', className)}
 			aria-label="Computers"
 		>
-			{agents.length === 0 ? (
+			{v2 && isLoading ? (
+				<output className="block" aria-label="Loading computers">
+					<ListSkeleton rows={3} />
+				</output>
+			) : v2 && isError && !conversation ? (
+				<div className="flex flex-col items-start gap-2">
+					<p className="text-[13px] text-muted-foreground">Couldn't load computers.</p>
+					<Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
+						Try again
+					</Button>
+				</div>
+			) : agents.length === 0 ? (
 				<EmptyState
 					title="No computers yet"
 					description="When an agent joins this chat, its computer shows up here."
