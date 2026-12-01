@@ -68,6 +68,7 @@ import {
 } from '../lib/analytics/knowledge-events'
 import { trackObjectCreated } from '../lib/analytics/object-events'
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
+import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
 import { getDoneWhen } from '../lib/done-when'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
 import { recordEvent, recordEvents } from '../lib/events/record-event'
@@ -726,6 +727,19 @@ app.openapi(createObjectRoute, async (c) => {
 					],
 					`Update the existing object (PATCH /api/objects/${duplicate.id}) or link them with a 'duplicates' relationship instead of creating a new one.`,
 				),
+				409,
+			)
+		}
+	}
+
+	if (body.type === 'contact') {
+		const duplicate = await findContactDuplicate(db, workspaceId, body.metadata)
+		if (duplicate) {
+			return c.json(
+				contactDuplicateConflict(duplicate, {
+					field: 'metadata.linkedin_url',
+					received: (body.metadata as Record<string, unknown>).linkedin_url,
+				}),
 				409,
 			)
 		}
