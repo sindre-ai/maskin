@@ -3,7 +3,8 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// The chat's Overview, from the ... menu: Items (what messages link to), Background (every
+/// The chat's Overview, from the ... menu: Items (what messages link to, then what the chat's
+/// runs made that no message links to), Background (every
 /// session the chat handed work to, grouped by where it stands) and Computers (each agent's
 /// computer, with what it waits for you to do). The web's right-hand Overview drawer, as a sheet.
 struct OverviewSheet: View {
@@ -25,9 +26,14 @@ struct OverviewSheet: View {
 
 	private var agents: [ChatParticipant] { store.participants.filter { $0.kind == .agent } }
 
+	/// What the chat's runs made that no message links to: a linked one shows once, as its card.
+	private var produced: [ChatProducedItem] {
+		ChatProduced.unlinked(store.producedItems, linkedKeys: Set(entries.map(\.id)))
+	}
+
 	private func count(_ tab: OverviewTab) -> Int {
 		switch tab {
-		case .items: entries.count
+		case .items: entries.count + produced.count
 		case .background: ChatBackground.count(background)
 		case .computers: agents.count
 		}
@@ -46,7 +52,9 @@ struct OverviewSheet: View {
 				.padding(.vertical, MaskinSpace.s5)
 				switch tab {
 				case .items:
-					LinkedItemsContent(entries: entries, onJump: onJump, onApproved: onApproved)
+					LinkedItemsContent(
+						entries: entries, produced: produced, isLoadingProduced: store.isLoadingProduced,
+						onJump: onJump, onApproved: onApproved)
 				case .background:
 					BackgroundTab(sections: background)
 				case .computers:
@@ -71,6 +79,7 @@ struct OverviewSheet: View {
 		// The shell presents an object or a file from above everything, and cannot while this sheet
 		// is up: close it first.
 		.environment(\.linkedOpen, { target in openAfterClosing(target) })
+		.task { await store.refreshProduced() }
 	}
 
 	private func openAfterClosing(_ target: LinkedTarget) {

@@ -46,6 +46,9 @@ public final class ChatStore {
 	public private(set) var workspaceActors: [ChatActor] = []
 	/// Agent runs for this conversation, newest first.
 	public private(set) var agentSessions: [ChatAgentSession] = []
+	/// What those runs made or changed (the Overview's Items tab), read when the Overview opens.
+	public private(set) var producedItems: [ChatProducedItem] = []
+	public private(set) var isLoadingProduced = false
 	/// Set right after a send until a reply lands or the spawn grace runs out.
 	public private(set) var awaitingReplySince: Date?
 	public var notice: String?
@@ -879,6 +882,25 @@ public final class ChatStore {
 			self?.traceLoads -= 1
 		}
 		onSessionsRefreshed?(agentSessions)
+	}
+
+	/// Reads what this chat's runs made or changed, as the web's Items tab does. A failed read keeps
+	/// what was shown before.
+	public func refreshProduced() async {
+		await refreshSessions()
+		guard let window = ChatProduced.window(of: agentSessions) else {
+			producedItems = []
+			return
+		}
+		isLoadingProduced = true
+		defer { isLoadingProduced = false }
+		// The server stores times to the millisecond and the request carries whole seconds.
+		let before = window.before.map { $0.addingTimeInterval(1) }
+		guard
+			let events = try? await api.sessionEvents(
+				after: window.after.addingTimeInterval(-1), before: before, maxEvents: ChatProduced.maxEvents)
+		else { return }
+		producedItems = ChatProduced.items(in: events, sessions: agentSessions)
 	}
 
 	// MARK: - Send

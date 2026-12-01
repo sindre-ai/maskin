@@ -412,10 +412,12 @@ public struct ChatAgentSession: Identifiable, Equatable, Sendable {
 	public var updatedAt: Date?
 	/// The conversation message that spawned this session, when the backend recorded it.
 	public var messageID: Int?
+	/// When the run finished; nil while it has not.
+	public var completedAt: Date?
 
 	public init(
 		id: String, actorID: String, status: Status, currentActivity: String? = nil,
-		startedAt: Date? = nil, updatedAt: Date? = nil, messageID: Int? = nil
+		startedAt: Date? = nil, updatedAt: Date? = nil, messageID: Int? = nil, completedAt: Date? = nil
 	) {
 		self.id = id
 		self.actorID = actorID
@@ -424,6 +426,7 @@ public struct ChatAgentSession: Identifiable, Equatable, Sendable {
 		self.startedAt = startedAt
 		self.updatedAt = updatedAt
 		self.messageID = messageID
+		self.completedAt = completedAt
 	}
 }
 
