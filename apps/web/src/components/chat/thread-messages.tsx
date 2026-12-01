@@ -34,7 +34,10 @@ import {
 import { groupHandoffsByNextMessage } from '@/lib/handed-off-strip'
 import { extractLinkedObjectIds, splitOwnLinks } from '@/lib/linked-objects'
 import { isTimelineMessage } from '@/lib/message-threads'
-import { answeredQuestionIds as answeredQuestionIdsFor } from '@/lib/question-answers'
+import {
+	answeredQuestionIds as answeredQuestionIdsFor,
+	waitingQuestionMessage,
+} from '@/lib/question-answers'
 import { starterPromptsForAgents } from '@/lib/starter-prompts'
 import { parseVoiceReceipt } from '@/lib/voice-receipts'
 import {
@@ -196,21 +199,9 @@ export function ThreadMessages({
 	for (const turns of [...byTriggerMessageId.values(), fallback]) {
 		for (const turn of turns) if (turn.inProgress) liveActorIds.add(turn.actorId)
 	}
-	let waitingQuestionId: number | null = null
-	if (activityCard) {
-		for (let i = messages.length - 1; i >= 0; i--) {
-			const m = messages[i]
-			if (!m?.metadata?.question || m.metadata.question.reply_to_session) continue
-			if (
-				m.actorType === 'agent' &&
-				!answeredQuestionIds.has(m.id) &&
-				!liveActorIds.has(m.actorId)
-			) {
-				waitingQuestionId = m.id
-			}
-			break
-		}
-	}
+	const waitingQuestionId = activityCard
+		? (waitingQuestionMessage(messages, answeredQuestionIds, liveActorIds)?.id ?? null)
+		: null
 	// Turns the person redid in this view, with what had already failed at that
 	// moment. Those failed notices leave the timeline so the new attempt takes
 	// their place; a later failure of the new attempt stays visible.
@@ -225,6 +216,13 @@ export function ThreadMessages({
 			new Map(prev).set(key, snapshotRedo(messages, byTriggerMessageId.get(key) ?? [])),
 		)
 	}
+	// What a failed card's Try again needs: the message that started the turn, and what to do once
+	// the agent was asked again (the same redo the message's own retry button does).
+	const retryFor = (trigger: MessageResponse) => ({
+		conversationId,
+		messageId: redoKey(trigger),
+		onRetried: () => handleRetried(trigger),
+	})
 	const visibleMessages = timeline.filter((m) => {
 		if (supersededFailedIds.has(m.id)) return false
 		// A helper's result handed to the agent that started it: the agent gets it, the
@@ -641,6 +639,7 @@ export function ThreadMessages({
 												workspaceId={workspaceId}
 												turn={turn}
 												layout="inline"
+												retry={retryFor(message)}
 											/>
 										))}
 									/>
@@ -685,6 +684,7 @@ export function ThreadMessages({
 										key={`${turn.sessionId}-below-${turnIndex}`}
 										workspaceId={workspaceId}
 										turn={turn}
+										retry={retryFor(message)}
 									/>
 								))}
 								{voiceBoundaries.get(message.id)?.end ? (

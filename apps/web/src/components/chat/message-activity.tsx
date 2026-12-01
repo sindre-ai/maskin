@@ -1,5 +1,5 @@
 import type { ActivityStep } from '@/components/agents/session-log-transcript'
-import { ActivityCard } from '@/components/chat/activity-card'
+import { ActivityCard, type RetryTarget } from '@/components/chat/activity-card'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
@@ -27,6 +27,8 @@ interface MessageActivityProps {
 	 * message, directly under its name, for a turn that has already finished.
 	 */
 	layout?: 'block' | 'inline'
+	/** Passed to the activity card (flag chat-activity-v2) so a failed turn can offer Try again. */
+	retry?: RetryTarget
 }
 
 /**

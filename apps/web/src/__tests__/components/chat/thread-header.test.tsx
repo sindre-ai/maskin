@@ -17,6 +17,7 @@ const {
 	mockUseConversationMessages,
 	mockUseLoop,
 	mockUseActors,
+	mockUseActiveSessions,
 } = vi.hoisted(() => ({
 	mockNavigate: vi.fn(),
 	mockToastSuccess: vi.fn(),
@@ -27,6 +28,7 @@ const {
 	mockUseConversationMessages: vi.fn(),
 	mockUseLoop: vi.fn(),
 	mockUseActors: vi.fn(),
+	mockUseActiveSessions: vi.fn(),
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -68,6 +70,20 @@ vi.mock('@/hooks/use-conversation', async () => {
 		useConversationMessages: (...args: unknown[]) => mockUseConversationMessages(...args),
 	}
 })
+
+vi.mock('@/hooks/use-sessions', async () => ({
+	...(await vi.importActual<typeof import('@/hooks/use-sessions')>('@/hooks/use-sessions')),
+	useActiveSessionsForConversation: (...args: unknown[]) => mockUseActiveSessions(...args),
+}))
+
+// No turns: the header only needs to know that nothing is mid-turn.
+vi.mock('@/hooks/use-conversation-activity', () => ({
+	useConversationActivity: () => ({
+		byTriggerMessageId: new Map(),
+		byReplyMessageId: new Map(),
+		fallback: [],
+	}),
+}))
 
 vi.mock('@/hooks/use-actors', () => ({
 	useActors: (...args: unknown[]) => mockUseActors(...args),
@@ -185,7 +201,40 @@ describe('ThreadHeader — v4 actions', () => {
 		mockUseLoop.mockReturnValue({ data: undefined })
 		mockUseActors.mockReset()
 		mockUseActors.mockReturnValue({ data: [] })
+		mockUseActiveSessions.mockReset()
+		mockUseActiveSessions.mockReturnValue({ data: [] })
 		mockUseConversationMessages.mockReturnValue({ data: messagesPages([]) })
+	})
+
+	describe('Status', () => {
+		const running = [{ id: 's1', actorId: 'agent-1', status: 'running' }]
+		const asked = buildMessage({
+			id: 2,
+			actorId: 'agent-1',
+			actorName: 'Billing Agent',
+			actorType: 'agent',
+			metadata: { question: { questions: [] } } as never,
+		})
+
+		it('says Waiting for you, not 1 working, while an agent waits on a question', () => {
+			mockUseConversation.mockReturnValue({ data: buildConversation() })
+			mockUseActiveSessions.mockReturnValue({ data: running })
+			mockUseConversationMessages.mockReturnValue({ data: messagesPages([asked]) })
+			renderHeader()
+			expect(screen.getByText('Waiting for you')).toBeInTheDocument()
+			expect(screen.queryByText(/working/)).not.toBeInTheDocument()
+		})
+
+		it('still says 1 working when the agent has no open question', () => {
+			mockUseConversation.mockReturnValue({ data: buildConversation() })
+			mockUseActiveSessions.mockReturnValue({ data: running })
+			mockUseConversationMessages.mockReturnValue({
+				data: messagesPages([buildMessage({ id: 2, actorId: 'agent-1', actorType: 'agent' })]),
+			})
+			renderHeader()
+			expect(screen.getByText('1 working')).toBeInTheDocument()
+			expect(screen.queryByText('Waiting for you')).not.toBeInTheDocument()
+		})
 	})
 
 	describe('Loop chip', () => {

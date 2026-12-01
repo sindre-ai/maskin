@@ -13,6 +13,12 @@ vi.mock('@/hooks/use-sessions', () => ({
 	useStopSession: () => ({ mutate: stopMutate, isPending: false }),
 }))
 
+const retryMutate = vi.fn()
+vi.mock('@/hooks/use-conversation', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/hooks/use-conversation')>()),
+	useRetryMessage: () => ({ mutate: retryMutate, isPending: false }),
+}))
+
 const trackStop = vi.fn()
 vi.mock('@/lib/analytics', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@/lib/analytics')>()),
@@ -129,19 +135,75 @@ describe('ActivityCard', () => {
 		expect(container).toBeEmptyDOMElement()
 	})
 
-	it('says the agent could not finish, with the reason, and no Steps or Stop', () => {
+	it('puts the Steps toggle before Stop on one row of a live card', () => {
+		render(
+			<ActivityCard workspaceId="ws-1" turn={buildTurn({ inProgress: true, steps: readSteps })} />,
+			{ wrapper: TestWrapper },
+		)
+		const steps = screen.getByRole('button', { name: 'Steps · 3' })
+		const stop = screen.getByRole('button', { name: 'Stop Workspace Coach' })
+		expect(steps.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		expect(steps.parentElement).toBe(stop.closest('div.flex'))
+	})
+
+	const failedTurn = buildTurn({
+		failed: true,
+		steps: [{ id: 'e', kind: 'error', text: 'Credit balance exhausted' }],
+	})
+
+	it('says the agent could not finish, with the reason, a closed Steps and no Stop', () => {
+		render(<ActivityCard workspaceId="ws-1" turn={failedTurn} />, { wrapper: TestWrapper })
+		expect(screen.getByRole('alert')).toHaveTextContent('Workspace Coach couldn’t finish.')
+		expect(screen.getByText('Credit balance exhausted')).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /Stop/ })).not.toBeInTheDocument()
+		expect(screen.queryByLabelText('Steps')).not.toBeInTheDocument()
+	})
+
+	it('lists a failed step as Hit an error, never the raw error text', () => {
+		render(<ActivityCard workspaceId="ws-1" turn={failedTurn} />, { wrapper: TestWrapper })
+		fireEvent.click(screen.getByRole('button', { name: 'Steps · 1' }))
+		const list = screen.getByLabelText('Steps')
+		expect(list).toHaveTextContent('Hit an error')
+		expect(list).not.toHaveTextContent('Credit balance exhausted')
+	})
+
+	it('asks the agent again from Try again on a failed card', () => {
+		const onRetried = vi.fn()
+		retryMutate.mockImplementation((_vars, opts) => opts.onSuccess())
+		render(
+			<ActivityCard
+				workspaceId="ws-1"
+				turn={failedTurn}
+				retry={{ conversationId: 'conv-1', messageId: 7, onRetried }}
+			/>,
+			{ wrapper: TestWrapper },
+		)
+		fireEvent.click(screen.getByRole('button', { name: 'Try Workspace Coach again' }))
+		expect(retryMutate).toHaveBeenCalledWith(
+			{ messageId: 7, agentId: 'agent-1' },
+			expect.objectContaining({ onSuccess: onRetried }),
+		)
+		expect(onRetried).toHaveBeenCalled()
+	})
+
+	it('has no Try again without a message to answer, or on a stopped card', () => {
+		const { unmount } = render(<ActivityCard workspaceId="ws-1" turn={failedTurn} />, {
+			wrapper: TestWrapper,
+		})
+		expect(screen.queryByRole('button', { name: /again/ })).not.toBeInTheDocument()
+		unmount()
 		render(
 			<ActivityCard
 				workspaceId="ws-1"
 				turn={buildTurn({
-					failed: true,
-					steps: [{ id: 'e', kind: 'error', text: 'Credit balance exhausted' }],
+					interrupted: true,
+					stopped: true,
+					steps: [{ id: 's', kind: 'error', text: 'x' }],
 				})}
+				retry={{ conversationId: 'conv-1', messageId: 7, onRetried: vi.fn() }}
 			/>,
 			{ wrapper: TestWrapper },
 		)
-		expect(screen.getByRole('alert')).toHaveTextContent("Workspace Coach couldn't finish.")
-		expect(screen.getByText('Credit balance exhausted')).toBeInTheDocument()
 		expect(screen.queryByRole('button')).not.toBeInTheDocument()
 	})
 

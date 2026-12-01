@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useRetryMessage } from '@/hooks/use-conversation'
 import type { MessageTurnActivity } from '@/hooks/use-conversation-activity'
 import { useDuration } from '@/hooks/use-duration'
 import { useSession, useStopSession } from '@/hooks/use-sessions'
@@ -25,12 +26,13 @@ import {
 	MessageCircleQuestion,
 	MessageSquare,
 	Pencil,
+	RotateCcw,
 	Save,
 	Search,
 	Terminal,
 	Wrench,
 } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 // Behind the flag chat-activity-v2. MessageActivity reads the flag once and picks this card or the
 // row it replaces; nothing here reads it.
@@ -40,6 +42,15 @@ interface ActivityCardProps {
 	turn: MessageTurnActivity
 	/** `block` sits under the message that triggered it with its own avatar; `inline` is the finished line inside a reply. */
 	layout?: 'block' | 'inline'
+	/** The message that started this turn, so a failed card can ask the agent again. No message, no Try again. */
+	retry?: RetryTarget
+}
+
+export interface RetryTarget {
+	conversationId: string
+	messageId: number
+	/** Called once the agent was asked again, so the failed card makes room for the new attempt. */
+	onRetried: () => void
 }
 
 const STEP_ICONS: Record<StepIcon, typeof Brain> = {
@@ -57,14 +68,14 @@ const STEP_ICONS: Record<StepIcon, typeof Brain> = {
 	error: AlertTriangle,
 }
 
-const CARD = 'min-w-0 flex-1 rounded-lg border bg-card px-3 py-2 md:max-w-[660px]'
+const CARD = 'min-w-0 flex-1 rounded-xl border bg-card px-3 py-3 md:max-w-[660px]'
 
 /**
  * One agent's turn as a single card: what it is doing (once), a Steps list, and for a turn that is
  * over one plain line. Five states: working, failed, stopped, finished, and (through
  * `WaitingCard`) waiting for you.
  */
-export function ActivityCard({ workspaceId, turn, layout = 'block' }: ActivityCardProps) {
+export function ActivityCard({ workspaceId, turn, layout = 'block', retry }: ActivityCardProps) {
 	const { data: actor } = useActor(turn.actorId)
 	const name = actor?.name ?? 'Agent'
 	const rows = stepRows(turn.steps)
@@ -78,8 +89,11 @@ export function ActivityCard({ workspaceId, turn, layout = 'block' }: ActivityCa
 				turn={turn}
 				name={name}
 				tone="error"
-				headline={`${name} couldn't finish.`}
+				headline={`${name} couldn’t finish.`}
 				detail={turn.steps[0]?.text || 'The session could not be started.'}
+				rows={rows}
+				workspaceId={workspaceId}
+				retry={retry}
 			/>
 		)
 	}
@@ -90,6 +104,7 @@ export function ActivityCard({ workspaceId, turn, layout = 'block' }: ActivityCa
 				name={name}
 				headline={`You stopped ${name}.`}
 				detail="Send another message to continue."
+				workspaceId={workspaceId}
 			/>
 		)
 	}
@@ -99,6 +114,7 @@ export function ActivityCard({ workspaceId, turn, layout = 'block' }: ActivityCa
 				turn={turn}
 				name={name}
 				detail="Send another message to continue. The next one starts a fresh session with the recent history."
+				workspaceId={workspaceId}
 			/>
 		)
 	}
@@ -108,6 +124,7 @@ export function ActivityCard({ workspaceId, turn, layout = 'block' }: ActivityCa
 				turn={turn}
 				name={name}
 				detail="Couldn't load what the agent is doing. Trying again."
+				workspaceId={workspaceId}
 			/>
 		)
 	}
@@ -155,16 +172,27 @@ function LiveCard({
 			<div className={cn(CARD, 'border-border-subtle')}>
 				<div className="flex items-center gap-2">
 					<Avatar actorId={turn.actorId} name={name} ring="pulse" className="md:hidden" />
-					<span className="min-w-0 truncate text-[12.5px] font-bold text-foreground">{name}</span>
-					<div className="ml-auto flex shrink-0 items-center gap-2">
-						{elapsed ? (
-							<span className="font-mono text-[10px] tabular-nums text-muted-foreground">
-								{elapsed}
-							</span>
-						) : null}
-						{/* While the session is still booting there is no process to stop yet: POST
-						    /sessions/:id/stop would 400 on `no container`. Hide it until it is live. */}
-						{turn.starting ? null : (
+					<span className="min-w-0 truncate text-[13px] font-bold text-foreground">{name}</span>
+					{elapsed ? (
+						<span className="ml-auto shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+							{elapsed}
+						</span>
+					) : null}
+				</div>
+				<p
+					key={stateLine}
+					className="mt-1.5 text-[14px] text-foreground animate-in fade-in duration-150 motion-reduce:animate-none"
+				>
+					{stateLine}
+				</p>
+				<StepsRow
+					rows={rows}
+					live
+					label={`Steps · ${rows.length}`}
+					action={
+						/* While the session is still booting there is no process to stop yet: POST
+						   /sessions/:id/stop would 400 on `no container`. Hide it until it is live. */
+						turn.starting ? null : (
 							<ViewerTooltip className="inline-flex">
 								<Button
 									type="button"
@@ -184,16 +212,9 @@ function LiveCard({
 									Stop
 								</Button>
 							</ViewerTooltip>
-						)}
-					</div>
-				</div>
-				<p
-					key={stateLine}
-					className="mt-1 text-[12.5px] text-foreground animate-in fade-in duration-150 motion-reduce:animate-none"
-				>
-					{stateLine}
-				</p>
-				<StepsToggle rows={rows} live label={`Steps · ${rows.length}`} />
+						)
+					}
+				/>
 				{/* Said only when the state changes, never per step or per second. */}
 				<output className="sr-only">{`${name} is on it`}</output>
 			</div>
@@ -201,19 +222,28 @@ function LiveCard({
 	)
 }
 
-/** Failed, stopped, timed out: a short plain line on a card, no timer and no steps. */
+/**
+ * Failed, stopped, timed out: a short plain line on a card, no timer. A failed card keeps its Steps
+ * (closed) and a Try again; the others have no steps to show, because the turn never loaded any.
+ */
 function EndedCard({
 	turn,
 	name,
 	headline,
 	detail,
 	tone = 'neutral',
+	rows = [],
+	workspaceId,
+	retry,
 }: {
 	turn: MessageTurnActivity
 	name: string
 	headline?: string
 	detail: string
 	tone?: 'neutral' | 'error'
+	rows?: Row[]
+	workspaceId: string
+	retry?: RetryTarget
 }) {
 	const failed = tone === 'error'
 	return (
@@ -225,12 +255,12 @@ function EndedCard({
 			<div className={cn(CARD, failed ? 'border-error' : 'border-border-subtle')}>
 				<div className="flex items-center gap-2">
 					<Avatar actorId={turn.actorId} name={name} className="md:hidden" />
-					{failed ? <AlertTriangle size={13} className="shrink-0 text-error" aria-hidden /> : null}
+					{failed ? <AlertTriangle size={14} className="shrink-0 text-error" aria-hidden /> : null}
 					{headline ? (
 						<p
 							role={failed ? 'alert' : 'status'}
 							className={cn(
-								'min-w-0 text-[12.5px] font-bold',
+								'min-w-0 text-[14px] font-bold',
 								failed ? 'text-error' : 'text-foreground',
 							)}
 						>
@@ -240,12 +270,64 @@ function EndedCard({
 				</div>
 				<p
 					role={headline ? undefined : 'status'}
-					className={cn('text-[11.5px] text-muted-foreground', headline && 'mt-0.5')}
+					className={cn('text-[12px] text-muted-foreground', headline && 'mt-0.5')}
 				>
 					{detail}
 				</p>
+				<StepsRow
+					rows={rows}
+					live={false}
+					label={`Steps · ${rows.length}`}
+					action={
+						failed && retry ? (
+							<TryAgain
+								workspaceId={workspaceId}
+								agentId={turn.actorId}
+								name={name}
+								retry={retry}
+							/>
+						) : null
+					}
+				/>
 			</div>
 		</div>
+	)
+}
+
+/** Asks the agent to answer the message that started the failed turn again. */
+function TryAgain({
+	workspaceId,
+	agentId,
+	name,
+	retry,
+}: {
+	workspaceId: string
+	agentId: string
+	name: string
+	retry: RetryTarget
+}) {
+	const canWrite = useCanWrite()
+	const retryMessage = useRetryMessage(retry.conversationId, workspaceId)
+	return (
+		<ViewerTooltip className="inline-flex">
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				aria-label={`Try ${name} again`}
+				className="min-h-11 md:min-h-8"
+				disabled={retryMessage.isPending || !canWrite}
+				onClick={() =>
+					retryMessage.mutate(
+						{ messageId: retry.messageId, agentId },
+						{ onSuccess: retry.onRetried },
+					)
+				}
+			>
+				<RotateCcw aria-hidden />
+				Try again
+			</Button>
+		</ViewerTooltip>
 	)
 }
 
@@ -279,20 +361,41 @@ function FinishedLine({ rows, name, indented }: { rows: Row[]; name: string; ind
 	)
 }
 
-/** The one Steps toggle on a live card. Hidden when nothing has been recorded yet. */
-function StepsToggle({ rows, live, label }: { rows: Row[]; live: boolean; label: string }) {
+/**
+ * The one Steps toggle on a card, with the card's action (Stop, Try again) on the same row to its
+ * right. The toggle comes first in the tab order. Both are hidden when there is nothing to show.
+ */
+function StepsRow({
+	rows,
+	live,
+	label,
+	action,
+}: {
+	rows: Row[]
+	live: boolean
+	label: string
+	action?: ReactNode
+}) {
 	const [open, setOpen] = useState(false)
-	if (rows.length === 0) return null
+	if (rows.length === 0 && !action) return null
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
-			<CollapsibleTrigger className="mt-1 flex min-h-11 cursor-pointer items-center gap-1 py-px text-[10.5px] text-muted-foreground hover:opacity-65 md:min-h-0">
-				<span>{label}</span>
-				<ChevronDown
-					size={11}
-					className={cn('shrink-0 text-border-strong transition-transform', open && 'rotate-180')}
-					aria-hidden
-				/>
-			</CollapsibleTrigger>
+			<div className="mt-1 flex items-center gap-2">
+				{rows.length > 0 ? (
+					<CollapsibleTrigger className="flex min-h-11 cursor-pointer items-center gap-1 py-px text-[10.5px] text-muted-foreground hover:opacity-65 md:min-h-0">
+						<span>{label}</span>
+						<ChevronDown
+							size={11}
+							className={cn(
+								'shrink-0 text-border-strong transition-transform',
+								open && 'rotate-180',
+							)}
+							aria-hidden
+						/>
+					</CollapsibleTrigger>
+				) : null}
+				{action ? <div className="ml-auto shrink-0">{action}</div> : null}
+			</div>
 			<CollapsibleContent>
 				<StepList rows={rows} live={live} className="mt-1" />
 			</CollapsibleContent>
@@ -391,13 +494,13 @@ export function WaitingCard({
 	return (
 		<div
 			className={cn(
-				'mt-1 min-w-0 rounded-lg border border-ask-border bg-ask-surface px-3 py-2 md:max-w-[660px]',
+				'mt-1 min-w-0 rounded-xl border border-ask-border bg-ask-surface px-3 py-3 md:max-w-[660px]',
 			)}
 			data-testid="message-activity-waiting"
 		>
 			<div className="flex items-center gap-2">
 				<Avatar actorId={message.actorId} name={name} ring="still" />
-				<span className="min-w-0 truncate text-[12.5px] font-bold text-foreground">{name}</span>
+				<span className="min-w-0 truncate text-[13px] font-bold text-foreground">{name}</span>
 				<output className="ml-auto shrink-0 text-[11px] font-bold text-foreground">
 					Waiting for you
 				</output>
