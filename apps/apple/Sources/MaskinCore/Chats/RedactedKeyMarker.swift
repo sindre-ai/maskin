@@ -11,8 +11,9 @@ public enum RedactedKeyMarker {
 		public var onlyMarker: Bool
 	}
 
-	// An optional provider prefix, then `[REDACTED · vaulted as NAME]` or `… · env VAR]`.
-	private static let pattern = #"(?:[A-Za-z_]{2,}[_-])?\[REDACTED · vaulted as ([^\]·]+?)(?: · env [^\]]+)?\]"#
+	// An optional provider prefix (letters, digits, `_` and `-`, as in `sk-proj-`), then
+	// `[REDACTED · vaulted as NAME]` or `… · env VAR]`.
+	private static let pattern = #"(?:[A-Za-z0-9_-]{2,}[_-])?\[REDACTED · vaulted as ([^\]·]+?)(?: · env [^\]]+)?\]"#
 
 	public static func find(in text: String) -> Found? {
 		guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }

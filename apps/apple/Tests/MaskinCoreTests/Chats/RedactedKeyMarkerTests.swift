@@ -12,6 +12,13 @@ struct RedactedKeyMarkerTests {
 		#expect(found.onlyMarker)
 	}
 
+	@Test func aHyphenatedProviderPrefixStillCounts() throws {
+		let marker = SecretScanner.redactionMarker(for: "sk-proj-" + String(repeating: "a", count: 48), name: "API key")
+		let found = try #require(RedactedKeyMarker.find(in: marker))
+		#expect(found.name == "API key")
+		#expect(found.onlyMarker)
+	}
+
 	@Test func aMarkerWithoutAPrefixAndSurroundingSpacesStillCounts() throws {
 		let found = try #require(RedactedKeyMarker.find(in: "  [REDACTED · vaulted as Deploy token]\n"))
 		#expect(found.name == "Deploy token")
