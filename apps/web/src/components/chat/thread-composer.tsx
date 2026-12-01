@@ -18,7 +18,12 @@ import {
 	EMPTY_CHAT_SELECTION,
 	chatSelectionReducer,
 } from '@/lib/chat-selection'
-import { type ComposerCue, NEUTRAL_PLACEHOLDER, deriveComposerCue } from '@/lib/composer-cue'
+import {
+	type ComposerCue,
+	NEUTRAL_PLACEHOLDER,
+	deriveComposerCue,
+	deriveReplyLine,
+} from '@/lib/composer-cue'
 import { findLastEditableMessage } from '@/lib/last-editable-message'
 import { MESSAGE_MAX_MENTIONS } from '@maskin/shared'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
@@ -89,6 +94,8 @@ export function ThreadComposer({
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
 	const { data: workspaceActors } = useActors(workspaceId)
 	const richText = useFeatureFlag('chat-formatting')
+	// The line under the box that always says who will reply.
+	const oneBox = useFeatureFlag('chat-one-box')
 
 	const self = getStoredActor()
 	// Where a pasted provider secret gets vaulted: the running session of this chat and
@@ -241,8 +248,9 @@ export function ThreadComposer({
 	// Group-chat cue (3 or more active participants). While a needed answer is still
 	// loading it is the neutral placeholder with no hint; the box itself is never disabled.
 	// In a small chat the cue is null and today's text stays.
-	const cue = useMemo<ComposerCue | null>(() => {
-		if (!conversation) return { placeholder: NEUTRAL_PLACEHOLDER, hint: null }
+	const { cue, replyLine } = useMemo<{ cue: ComposerCue | null; replyLine: string | null }>(() => {
+		if (!conversation)
+			return { cue: { placeholder: NEUTRAL_PLACEHOLDER, hint: null }, replyLine: null }
 		const joiningAgents: ConversationParticipantResponse[] = []
 		for (const id of selection.agents) {
 			if (conversation.participants.some((p) => p.actorId === id)) continue
@@ -258,15 +266,20 @@ export function ThreadComposer({
 				})
 			}
 		}
-		return deriveComposerCue({
+		const input = {
 			selfId: self?.id ?? '',
 			participants: conversation.participants,
 			joiningAgents,
 			taggedIds: selection.agents,
 			messages: messagesQuery.data ? flattenMessagesOldestFirst(messagesQuery.data) : null,
 			hasMoreMessages: messagesQuery.hasNextPage,
-		})
+		}
+		return {
+			cue: deriveComposerCue(input),
+			replyLine: oneBox ? deriveReplyLine(input) : null,
+		}
 	}, [
+		oneBox,
 		conversation,
 		selection.agents,
 		workspaceActors,
@@ -307,7 +320,7 @@ export function ThreadComposer({
 				onRemoveFile={(fileId) => dispatch({ type: 'remove_file', fileId })}
 				externalError={error}
 				onDismissExternalError={() => setError(null)}
-				hint={cue ? cue.hint : undefined}
+				hint={oneBox ? (replyLine ?? undefined) : cue ? cue.hint : undefined}
 				// The accessible name stays constant while the visible placeholder
 				// names the counterpart — a name that changed with the thread's lead
 				// would make the same control a different control to a screen reader.

@@ -79,6 +79,7 @@ import { McpServerRequestCard } from './mcp-server-request-card'
 import { type MessageAttachmentItem, MessageAttachments } from './message-attachments'
 import { MessageDivider } from './message-divider'
 import { ReactButton, ReactionChips } from './message-reactions'
+import { MessageToolbar } from './message-toolbar'
 import { QuestionOptions } from './question-options'
 import { type MessageSpawnInfo, SpawnChip } from './spawn-indicator'
 import { TagChip } from './tag-chip'
@@ -152,6 +153,8 @@ export function MessageBubble({
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
 	const chatFormatting = useFeatureFlag('chat-formatting')
+	// One floating toolbar over the message, in place of the small icon rows under it.
+	const oneBox = useFeatureFlag('chat-one-box')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -204,6 +207,7 @@ export function MessageBubble({
 	// The picker is portaled out of the action row, so the row cannot count on focus-within or
 	// hover to stay visible while it is open.
 	const [reactionPickerOpen, setReactionPickerOpen] = useState(false)
+	const [moreMenuOpen, setMoreMenuOpen] = useState(false)
 	const attachments = message.metadata?.attachments ?? []
 	// Resolve the file record for each attachment so the bubble renders the real
 	// filename — the metadata `name` is best-effort and older / MCP-posted
@@ -347,8 +351,37 @@ export function MessageBubble({
 					// Attachments stack 4px above the text bubble.
 					'gap-1',
 					editing && 'w-full',
+					// The toolbar floats over the top right corner of this box.
+					oneBox && 'group relative',
 				)}
 			>
+				{oneBox && !editing ? (
+					<MessageToolbar
+						reactions={reactions}
+						onToggleReaction={onToggleReaction}
+						canReact={canReact}
+						canWrite={canWrite}
+						onReply={canReply ? onReplyInThread : undefined}
+						onCopy={canCopy ? () => copyMessage(message.content) : undefined}
+						onEdit={canAct ? startEditing : undefined}
+						editButtonRef={pencilRef}
+						onRetry={
+							canAct
+								? () =>
+										retryMessage.mutate(
+											{ messageId: message.id },
+											{ onSuccess: () => onRetried?.(message) },
+										)
+								: undefined
+						}
+						retryPending={retryMessage.isPending}
+						retryLabel="Ask again"
+						pickerOpen={reactionPickerOpen}
+						onPickerOpenChange={setReactionPickerOpen}
+						menuOpen={moreMenuOpen}
+						onMenuOpenChange={setMoreMenuOpen}
+					/>
+				) : null}
 				{hasContext ? (
 					<div className="flex max-w-[min(560px,80%)] flex-wrap items-center justify-end gap-1.5">
 						<span className="eyebrow shrink-0">YOU ATTACHED</span>
@@ -432,6 +465,7 @@ export function MessageBubble({
 											<MarkdownContent
 												content={shownContent}
 												size="sm"
+												chatStyle={oneBox ? 'message' : undefined}
 												mentionActors={tagActors}
 												taggedActorIds={mentions}
 												selfActorId={actor?.id ?? null}
@@ -490,68 +524,71 @@ export function MessageBubble({
 						className="text-[10px] text-muted-foreground"
 					/>
 					{isVoice ? <VoiceMessageMetaTag /> : null}
-					{canCopy && !editing ? (
-						<button
-							type="button"
-							onClick={() => copyMessage(message.content)}
-							aria-label="Copy message"
-							className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
-						>
-							<Copy size={12} aria-hidden />
-						</button>
-					) : null}
-					{canReply && !editing ? (
-						<button
-							type="button"
-							onClick={onReplyInThread}
-							aria-label="Reply in thread"
-							className={REPLY_BUTTON_CLASS}
-						>
-							<MessageSquareReply size={12} aria-hidden />
-						</button>
-					) : null}
-					{canReact && !editing ? (
-						<ViewerTooltip>
-							<ReactButton
-								reactions={reactions}
-								onToggle={onToggleReaction}
-								disabled={!canWrite}
-								onOpenChange={setReactionPickerOpen}
-							/>
-						</ViewerTooltip>
-					) : null}
-					{canAct && !editing ? (
-						<>
+					{/* Under the redesign the toolbar holds these; a touch screen has no hover, so it keeps the row. */}
+					<span className={cn('contents', oneBox && 'hidden any-pointer-coarse:contents')}>
+						{canCopy && !editing ? (
+							<button
+								type="button"
+								onClick={() => copyMessage(message.content)}
+								aria-label="Copy message"
+								className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
+							>
+								<Copy size={12} aria-hidden />
+							</button>
+						) : null}
+						{canReply && !editing ? (
+							<button
+								type="button"
+								onClick={onReplyInThread}
+								aria-label="Reply in thread"
+								className={REPLY_BUTTON_CLASS}
+							>
+								<MessageSquareReply size={12} aria-hidden />
+							</button>
+						) : null}
+						{canReact && !editing ? (
 							<ViewerTooltip>
-								<button
-									ref={pencilRef}
-									type="button"
-									onClick={startEditing}
+								<ReactButton
+									reactions={reactions}
+									onToggle={onToggleReaction}
 									disabled={!canWrite}
-									aria-label="Edit message"
-									className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-								>
-									<Pencil size={12} aria-hidden />
-								</button>
+									onOpenChange={setReactionPickerOpen}
+								/>
 							</ViewerTooltip>
-							<ViewerTooltip>
-								<button
-									type="button"
-									onClick={() =>
-										retryMessage.mutate(
-											{ messageId: message.id },
-											{ onSuccess: () => onRetried?.(message) },
-										)
-									}
-									disabled={retryMessage.isPending || !canWrite}
-									aria-label="Ask agents to respond again"
-									className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-								>
-									<RotateCcw size={12} aria-hidden />
-								</button>
-							</ViewerTooltip>
-						</>
-					) : null}
+						) : null}
+						{canAct && !editing ? (
+							<>
+								<ViewerTooltip>
+									<button
+										ref={oneBox ? undefined : pencilRef}
+										type="button"
+										onClick={startEditing}
+										disabled={!canWrite}
+										aria-label="Edit message"
+										className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+									>
+										<Pencil size={12} aria-hidden />
+									</button>
+								</ViewerTooltip>
+								<ViewerTooltip>
+									<button
+										type="button"
+										onClick={() =>
+											retryMessage.mutate(
+												{ messageId: message.id },
+												{ onSuccess: () => onRetried?.(message) },
+											)
+										}
+										disabled={retryMessage.isPending || !canWrite}
+										aria-label="Ask agents to respond again"
+										className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+									>
+										<RotateCcw size={12} aria-hidden />
+									</button>
+								</ViewerTooltip>
+							</>
+						) : null}
+					</span>
 				</div>
 			</div>
 		)
@@ -570,6 +607,31 @@ export function MessageBubble({
 				className="mt-0.5 size-[30px] shrink-0"
 			/>
 			<div className={'relative min-w-0 flex-1'}>
+				{oneBox ? (
+					<MessageToolbar
+						reactions={reactions}
+						onToggleReaction={onToggleReaction}
+						canReact={canReact}
+						canWrite={canWrite}
+						onReply={canReply ? onReplyInThread : undefined}
+						onCopy={canCopy ? () => copyMessage(message.content) : undefined}
+						onRetry={
+							canRetryAgent
+								? () =>
+										retryMessage.mutate(
+											{ messageId: message.id },
+											{ onSuccess: () => onRetried?.(message) },
+										)
+								: undefined
+						}
+						retryPending={retryMessage.isPending}
+						retryLabel="Ask again"
+						pickerOpen={reactionPickerOpen}
+						onPickerOpenChange={setReactionPickerOpen}
+						menuOpen={moreMenuOpen}
+						onMenuOpenChange={setMoreMenuOpen}
+					/>
+				) : null}
 				<div className="flex items-baseline gap-1.5">
 					{message.actorType === 'agent' && message.actorId ? (
 						<Link
@@ -608,6 +670,7 @@ export function MessageBubble({
 								content={message.content}
 								size="sm"
 								renderVisuals
+								chatStyle={oneBox ? 'message' : undefined}
 								linkedCards={{
 									workspaceId,
 									enterprise,
@@ -775,6 +838,8 @@ export function MessageBubble({
 						className={cn(
 							'mt-1.5 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 any-pointer-coarse:opacity-100',
 							reactionPickerOpen && 'opacity-100',
+							// The toolbar holds these on a pointer device; a touch screen keeps the row.
+							oneBox && 'hidden pointer-coarse:flex any-pointer-coarse:flex',
 						)}
 						aria-label="Message actions"
 					>

@@ -235,7 +235,8 @@ export function MarkdownRenderer({
 			img,
 			pre,
 			table,
-			p: ({ children }) => <p>{wrap(children)}</p>,
+			// A plugin may tag a paragraph with a class (the chat Done when callout); keep it.
+			p: ({ children, className }) => <p className={className}>{wrap(children)}</p>,
 			li: ({ children }) => <li>{wrap(children)}</li>,
 			em: ({ children }) => <em>{wrap(children)}</em>,
 			strong: ({ children }) => <strong>{wrap(children)}</strong>,
