@@ -79,8 +79,8 @@ describe('POST /api/objects: contact duplicates', () => {
 		expect(body.error.code).toBe('CONFLICT')
 		expect(body.error.message).toContain(existing.title)
 		expect(body.error.message).toContain(existing.id)
-		expect(body.error.hint).toContain(`/api/objects/${existing.id}`)
-		expect(body.error.hint).toContain('duplicates')
+		expect(body.error.suggestion).toContain(`/api/objects/${existing.id}`)
+		expect(body.error.suggestion).toContain('duplicates')
 		expect(calls.inserts).toHaveLength(0)
 	})
 
