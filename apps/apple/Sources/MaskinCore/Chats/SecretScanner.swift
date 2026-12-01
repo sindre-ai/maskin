@@ -15,7 +15,7 @@ public enum SecretScanner {
 
 		/// A short name to pre-fill when saving it, matching the web ("API key" for a bare service secret).
 		public var label: String {
-			["cloudflare": "Cloudflare", "github": "GitHub", "stripe": "Stripe", "slack": "Slack"][id] ?? "API key"
+			["cloudflare": "Cloudflare token", "github": "GitHub token", "stripe": "Stripe key", "slack": "Slack token"][id] ?? "API key"
 		}
 	}
 
