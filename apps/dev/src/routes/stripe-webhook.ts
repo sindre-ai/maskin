@@ -72,6 +72,7 @@ import {
 	isHandledStripeEvent,
 	isLinkedInAddonPrice,
 	mapSubscriptionStatus,
+	planForPriceId,
 	planFromSubscription,
 	priceIdsFromSubscription,
 	readStripeEnv,
@@ -602,8 +603,13 @@ async function applyEvent(
 					hard_cap_usd_cents: matched
 						? hardCapForPrice(matched.plan, matched.priceId, stripeEnv)
 						: next.hard_cap_usd_cents,
-					period_start: sub.current_period_start ?? next.period_start,
-					period_end: sub.current_period_end ?? next.period_end,
+					// A delayed or retried older subscription event must not move the same
+					// subscription's period back; a different subscription replaces it.
+					...periodAfterEvent(
+						next,
+						usablePeriod(sub.current_period_start, sub.current_period_end),
+						next.stripe_subscription_id === sub.id,
+					),
 					...(seats !== null ? { seats } : {}),
 				}
 				break
@@ -689,20 +695,18 @@ async function applyEvent(
 						)
 					}
 				}
-				// The plan's period belongs to `customer.subscription.*`, which carries
-				// `current_period_start/end`. An invoice's own `period_start/end` is the
-				// period it BILLS, which on a renewal is the one that just ended — taking
-				// it here overwrote the correct new period one cycle back, so the usage
-				// meter counted two periods of spend and read 100%. Only fill the bounds
-				// when none are stored yet, from the invoice's plan line, never from the
-				// invoice-level fields.
-				const linePeriod = invoice.lines?.data?.find((line) => !line.proration)?.period
+				// An invoice's own `period_start/end` is the period it BILLS, which on a
+				// renewal is the one that just ended (and on a first invoice both are the
+				// same instant). Taking it overwrote the new period one cycle back, so the
+				// usage meter counted two periods of spend and read 100%. The period of the
+				// plan comes from the invoice's plan line, and only moves the stored one
+				// forward, so an event that arrives late or twice changes nothing.
+				const linePeriod = planLinePeriod(invoice, next.stripe_subscription_id, stripeEnv)
 				planMutated = true
 				next = {
 					...next,
 					status: 'active',
-					period_start: next.period_start ?? linePeriod?.start ?? next.period_start,
-					period_end: next.period_end ?? linePeriod?.end ?? next.period_end,
+					...periodAfterEvent(next, linePeriod, true),
 				}
 				break
 			}
@@ -770,6 +774,66 @@ async function applyEvent(
 }
 
 const DAY_SECONDS = 24 * 60 * 60
+
+/** A billing period we can store: whole numbers, and the end after the start. */
+interface BillingPeriod {
+	start: number
+	end: number
+}
+
+function usablePeriod(start: unknown, end: unknown): BillingPeriod | null {
+	if (typeof start !== 'number' || typeof end !== 'number') return null
+	if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return null
+	return end > start ? { start, end } : null
+}
+
+/**
+ * The period an invoice bills for the plan, read from its plan line. Never the
+ * invoice-level fields: those describe the period just ended on a renewal, and are
+ * a single instant on the first invoice. Proration lines and the LinkedIn add-on's
+ * line are skipped, and an invoice that belongs to another subscription than the
+ * one stored gives nothing.
+ */
+function planLinePeriod(
+	invoice: Stripe.Invoice,
+	storedSubscriptionId: string | null | undefined,
+	env: StripeEnv,
+): BillingPeriod | null {
+	const invoiceSubscriptionId =
+		typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id
+	if (
+		storedSubscriptionId &&
+		invoiceSubscriptionId &&
+		storedSubscriptionId !== invoiceSubscriptionId
+	) {
+		return null
+	}
+	const lines = (invoice.lines?.data ?? []).filter(
+		(line) => !line.proration && !isLinkedInAddonPrice(line.price?.id ?? null, env),
+	)
+	// Only a line at a plan price counts. With none, the subscription event owns the period.
+	const planLine = lines.find((line) => line.price?.id && planForPriceId(line.price.id, env))
+	return usablePeriod(planLine?.period?.start, planLine?.period?.end)
+}
+
+/**
+ * The period fields to store after an event brought `incoming`. A period only ever moves
+ * forward: when the stored one is valid and the incoming one starts earlier, the stored
+ * one stays (the event arrived late). The same start is taken, so a replay is a no-op. An unusable or missing incoming period
+ * changes nothing; an unusable stored one is replaced. `forwardOnly` false (a different
+ * subscription than the stored one) takes the incoming period as it is.
+ */
+function periodAfterEvent(
+	stored: { period_start?: number | null; period_end?: number | null },
+	incoming: BillingPeriod | null,
+	forwardOnly: boolean,
+): { period_start?: number | null; period_end?: number | null } {
+	const keep = { period_start: stored.period_start, period_end: stored.period_end }
+	if (!incoming) return keep
+	const current = usablePeriod(stored.period_start, stored.period_end)
+	if (forwardOnly && current && incoming.start < current.start) return keep
+	return { period_start: incoming.start, period_end: incoming.end }
+}
 
 /** The stored billing fields the subscription events read. */
 interface StoredBilling {

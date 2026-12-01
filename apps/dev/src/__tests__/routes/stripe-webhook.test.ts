@@ -585,10 +585,158 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(workspaceUpdates).toHaveLength(0)
 	})
 
-	it('keeps the stored period when a renewal invoice.paid bills the previous one', async () => {
+	// The 30 Nov renewal of the Mesh Firm workspace (in_1UhSDZK6EV92oY0m6qYyF3S0): the invoice-level
+	// period is the month just billed, the plan line carries the new one.
+	const RENEWAL_INVOICE_PERIOD = { start: 1_793_443_941, end: 1_796_035_941 }
+	const RENEWAL_LINE_PERIOD = { start: 1_796_035_941, end: 1_798_714_341 }
+
+	/** Delivers an invoice.paid event against a workspace holding `billing`; returns the stored billing. */
+	async function deliverInvoicePaid(
+		billing: Record<string, unknown>,
+		invoice: Record<string, unknown>,
+	) {
 		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
 		const workspaceId = randomUUID()
 		mockResults.insertQueue = [[{ id: 'claim-inv' }]]
+		mockResults.select = STRIPE_SYSTEM_ACTOR
+		mockResults.selectQueue = [
+			[{ id: workspaceId, settings: { billing: { plan: 'pro', status: 'active', ...billing } } }],
+		]
+		vi.mocked(verifyStripeWebhook).mockReturnValue({
+			id: `evt_${randomUUID()}`,
+			type: 'invoice.paid',
+			data: { object: { metadata: { workspace_id: workspaceId }, ...invoice } },
+		} as unknown as Stripe.Event)
+		const res = await postWebhook(app, {})
+		expect(res.status).toBe(200)
+		return findWorkspaceUpdate(calls.updates).settings.billing
+	}
+
+	const renewalInvoice = {
+		id: 'in_1UhSDZK6EV92oY0m6qYyF3S0',
+		billing_reason: 'subscription_cycle',
+		period_start: RENEWAL_INVOICE_PERIOD.start,
+		period_end: RENEWAL_INVOICE_PERIOD.end,
+		lines: { data: [{ period: RENEWAL_LINE_PERIOD, price: { id: 'price_pro_seat' } }] },
+	}
+
+	it('stores the plan line period, not the invoice period, when the paid event comes first', async () => {
+		// The stored period is still the previous one (the update event has not arrived, or was overwritten).
+		const billing = await deliverInvoicePaid(
+			{ period_start: RENEWAL_INVOICE_PERIOD.start, period_end: RENEWAL_INVOICE_PERIOD.end },
+			renewalInvoice,
+		)
+		expect(billing).toMatchObject({
+			status: 'active',
+			period_start: 1_796_035_941,
+			period_end: 1_798_714_341,
+		})
+	})
+
+	it('keeps the new period when the paid event arrives after the subscription update', async () => {
+		// customer.subscription.updated wrote the new period first; the paid event comes an hour later.
+		const billing = await deliverInvoicePaid(
+			{ period_start: RENEWAL_LINE_PERIOD.start, period_end: RENEWAL_LINE_PERIOD.end },
+			renewalInvoice,
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('does not move the period back when an older invoice.paid is replayed', async () => {
+		const olderInvoice = {
+			...renewalInvoice,
+			lines: {
+				data: [
+					{ period: { start: 1_790_851_941, end: 1_793_443_941 }, price: { id: 'price_pro_seat' } },
+				],
+			},
+		}
+		const billing = await deliverInvoicePaid(
+			{ period_start: RENEWAL_LINE_PERIOD.start, period_end: RENEWAL_LINE_PERIOD.end },
+			olderInvoice,
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('fills the period from the plan line on a first invoice whose own period is one instant', async () => {
+		const billing = await deliverInvoicePaid(
+			{},
+			{
+				id: 'in_first',
+				billing_reason: 'subscription_create',
+				period_start: 1_796_035_941,
+				period_end: 1_796_035_941,
+				lines: { data: [{ period: RENEWAL_LINE_PERIOD, price: { id: 'price_pro_seat' } }] },
+			},
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('never writes a zero-length period on a first invoice', async () => {
+		const billing = await deliverInvoicePaid(
+			{},
+			{
+				id: 'in_first_flat',
+				billing_reason: 'subscription_create',
+				period_start: 1_796_035_941,
+				period_end: 1_796_035_941,
+				lines: {
+					data: [
+						{
+							period: { start: 1_796_035_941, end: 1_796_035_941 },
+							price: { id: 'price_pro_seat' },
+						},
+					],
+				},
+			},
+		)
+		expect(billing.status).toBe('active')
+		expect(billing.period_start).toBeUndefined()
+		expect(billing.period_end).toBeUndefined()
+	})
+
+	it('replaces a stored zero-length period from a usable plan line', async () => {
+		const billing = await deliverInvoicePaid(
+			{ period_start: 1_796_035_941, period_end: 1_796_035_941 },
+			renewalInvoice,
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('ignores the add-on line and proration lines when reading the period', async () => {
+		const billing = await deliverInvoicePaid(
+			{},
+			{
+				...renewalInvoice,
+				lines: {
+					data: [
+						{ period: { start: 1, end: 2 }, price: { id: 'price_linkedin' } },
+						{ period: { start: 3, end: 4 }, price: { id: 'price_pro_seat' }, proration: true },
+						{ period: RENEWAL_LINE_PERIOD, price: { id: 'price_pro_seat' } },
+					],
+				},
+			},
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('leaves the period alone when the invoice belongs to another subscription', async () => {
+		const billing = await deliverInvoicePaid(
+			{
+				stripe_subscription_id: 'sub_plan',
+				period_start: RENEWAL_INVOICE_PERIOD.start,
+				period_end: RENEWAL_INVOICE_PERIOD.end,
+			},
+			{ ...renewalInvoice, subscription: 'sub_other' },
+		)
+		expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
+	})
+
+	it('moves a stale period forward on customer.subscription.updated for the same subscription', async () => {
+		// Reverse order: the paid event already ran, or the period is the previous cycle's.
+		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
+		const workspaceId = randomUUID()
+		mockResults.insertQueue = [[{ id: 'claim-sub-fwd' }]]
 		mockResults.select = STRIPE_SYSTEM_ACTOR
 		mockResults.selectQueue = [
 			[
@@ -598,67 +746,80 @@ describe('POST /api/webhooks/stripe', () => {
 						billing: {
 							plan: 'pro',
 							status: 'active',
-							period_start: 1_702_592_000,
-							period_end: 1_705_184_000,
+							stripe_subscription_id: 'sub_fwd',
+							period_start: RENEWAL_INVOICE_PERIOD.start,
+							period_end: RENEWAL_INVOICE_PERIOD.end,
 						},
 					},
 				},
 			],
 		]
-
-		// Invoice-level period is the one just ended; the line carries the new one.
 		vi.mocked(verifyStripeWebhook).mockReturnValue({
-			id: 'evt_inv_paid',
-			type: 'invoice.paid',
+			id: 'evt_sub_fwd',
+			type: 'customer.subscription.updated',
 			data: {
 				object: {
+					id: 'sub_fwd',
+					customer: 'cus_fwd',
+					status: 'active',
 					metadata: { workspace_id: workspaceId },
-					period_start: 1_700_000_000,
-					period_end: 1_702_592_000,
-					lines: { data: [{ period: { start: 1_702_592_000, end: 1_705_184_000 } }] },
+					current_period_start: RENEWAL_LINE_PERIOD.start,
+					current_period_end: RENEWAL_LINE_PERIOD.end,
+					items: { data: [{ price: { id: 'price_pro_seat' }, quantity: 1 }] },
 				},
 			},
 		} as unknown as Stripe.Event)
 
 		const res = await postWebhook(app, {})
 		expect(res.status).toBe(200)
-		const update = findWorkspaceUpdate(calls.updates)
-		expect(update.settings.billing).toMatchObject({
-			status: 'active',
-			period_start: 1_702_592_000,
-			period_end: 1_705_184_000,
+		expect(findWorkspaceUpdate(calls.updates).settings.billing).toMatchObject({
+			period_start: 1_796_035_941,
+			period_end: 1_798_714_341,
 		})
 	})
 
-	it('fills a missing period on invoice.paid from the plan line, not the invoice', async () => {
+	it('does not move the period back when an older subscription update arrives late', async () => {
 		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
 		const workspaceId = randomUUID()
-		mockResults.insertQueue = [[{ id: 'claim-inv' }]]
+		mockResults.insertQueue = [[{ id: 'claim-sub-late' }]]
 		mockResults.select = STRIPE_SYSTEM_ACTOR
 		mockResults.selectQueue = [
-			[{ id: workspaceId, settings: { billing: { plan: 'pro', status: 'active' } } }],
+			[
+				{
+					id: workspaceId,
+					settings: {
+						billing: {
+							plan: 'pro',
+							status: 'active',
+							stripe_subscription_id: 'sub_late',
+							period_start: RENEWAL_LINE_PERIOD.start,
+							period_end: RENEWAL_LINE_PERIOD.end,
+						},
+					},
+				},
+			],
 		]
-
 		vi.mocked(verifyStripeWebhook).mockReturnValue({
-			id: 'evt_inv_paid_fill',
-			type: 'invoice.paid',
+			id: 'evt_sub_late',
+			type: 'customer.subscription.updated',
 			data: {
 				object: {
+					id: 'sub_late',
+					customer: 'cus_late',
+					status: 'active',
 					metadata: { workspace_id: workspaceId },
-					period_start: 1_700_000_000,
-					period_end: 1_702_592_000,
-					lines: { data: [{ period: { start: 1_702_592_000, end: 1_705_184_000 } }] },
+					current_period_start: RENEWAL_INVOICE_PERIOD.start,
+					current_period_end: RENEWAL_INVOICE_PERIOD.end,
+					items: { data: [{ price: { id: 'price_pro_seat' }, quantity: 1 }] },
 				},
 			},
 		} as unknown as Stripe.Event)
 
 		const res = await postWebhook(app, {})
 		expect(res.status).toBe(200)
-		const update = findWorkspaceUpdate(calls.updates)
-		expect(update.settings.billing).toMatchObject({
-			status: 'active',
-			period_start: 1_702_592_000,
-			period_end: 1_705_184_000,
+		expect(findWorkspaceUpdate(calls.updates).settings.billing).toMatchObject({
+			period_start: 1_796_035_941,
+			period_end: 1_798_714_341,
 		})
 	})
 
