@@ -3,6 +3,7 @@ import type { Database } from '@maskin/db'
 import { objects } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq } from 'drizzle-orm'
+import { trackSendExecuted } from '../lib/analytics/send-events'
 import {
 	EmailAttachmentError,
 	loadEmailAttachments,
@@ -373,6 +374,12 @@ app.openapi(sendRoute, async (c) => {
 
 	try {
 		const sent = await sendResendEmail(apiKey, { from, ...loaded.email }, idempotencyKey)
+		void trackSendExecuted({
+			workspaceId,
+			actorId,
+			kind: 'email',
+			approved: Boolean(approvalEventId),
+		})
 		try {
 			await recordEvent(db, {
 				workspaceId,

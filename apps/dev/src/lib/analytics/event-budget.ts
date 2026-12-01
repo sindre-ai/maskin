@@ -26,6 +26,7 @@ const TIER1_EXACT = new Set([
 	'meeting_transcript_landed',
 	'notification_sent',
 	'receipt_draft_booked',
+	'send_executed',
 	'renewal_paid',
 	'refund_issued',
 ])
