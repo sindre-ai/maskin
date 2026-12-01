@@ -143,7 +143,9 @@ export function PausedNoCreditsChip({ workspaceId }: { workspaceId: string }) {
  * plate, clock), drawn only while the object has an active session. Running links to the live
  * session; Queued has nothing to open yet. It reads the session state already in the object
  * payload, so it adds no query and cannot fail on its own: it never unmounts mid-session.
- * Glyph, motion and solid-versus-dashed carry the state, not colour alone.
+ * Glyph, motion and solid-versus-dashed carry the state, not colour alone. The words "Status: "
+ * are visually hidden text in the chip, not an aria-label, because a label on a span with no role
+ * is ignored by many screen readers.
  */
 export function SessionStateChip({
 	object,
@@ -160,11 +162,11 @@ export function SessionStateChip({
 	if (badge?.display === 'Queued') {
 		chip = (
 			<span
-				aria-label="Status: queued"
 				title="Waiting for a free runner"
 				className={cn(base, 'border-dashed border-border bg-status-todo-bg text-status-todo-text')}
 			>
 				<Clock aria-hidden="true" className="size-3 shrink-0" />
+				<span className="sr-only">Status: </span>
 				Queued
 			</span>
 		)
@@ -173,7 +175,6 @@ export function SessionStateChip({
 			<Link
 				to="/$workspaceId/sessions/$sessionId"
 				params={{ workspaceId, sessionId: badge.sessionId }}
-				aria-label="Status: running"
 				title="Open the live session"
 				className={cn(
 					base,
@@ -181,6 +182,7 @@ export function SessionStateChip({
 				)}
 			>
 				<Spinner aria-hidden="true" className="size-3 shrink-0 motion-reduce:animate-none" />
+				<span className="sr-only">Status: </span>
 				Running
 			</Link>
 		)
