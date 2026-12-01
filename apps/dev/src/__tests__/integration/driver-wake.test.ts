@@ -389,6 +389,41 @@ describe('DriverWaker', () => {
 			for (const t of [first, second, third]) expect(call?.actionPrompt).toContain(t?.id)
 		})
 
+		it('starts one session for many tasks created at todo for one driver in one step', async () => {
+			const tasks = []
+			for (let i = 0; i < 5; i++) {
+				const task = await makeObject('task', 'todo')
+				const row = await recordEventReturning(db, {
+					workspaceId,
+					actorId: otherAgentId,
+					action: 'created',
+					entityType: 'task',
+					entityId: task.id,
+					data: { id: task.id, status: 'todo', driver: driverId },
+				})
+				await waker.onTaskCreated({
+					workspace_id: workspaceId,
+					actor_id: otherAgentId,
+					action: 'created',
+					entity_type: 'task',
+					entity_id: task.id,
+					event_id: String(row.id),
+				})
+				tasks.push(task)
+			}
+
+			for (const t of tasks) await flushAll(driverId, t.id)
+
+			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			const call = startSessionMock.mock.calls[0]?.[0]
+			expect(call?.config).toMatchObject({
+				driver_wake: {
+					reasons: ['task_ready'],
+					changed_object_ids: expect.arrayContaining(tasks.map((t) => t.id)),
+				},
+			})
+		})
+
 		it('keeps the parent objects of child_tasks_closed apart', async () => {
 			const betA = await makeObject('bet', 'active')
 			const betB = await makeObject('bet', 'active')
