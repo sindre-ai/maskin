@@ -85,11 +85,21 @@ struct ChatThreadView: View {
 	/// The thread open on top of this chat (a pushed screen).
 	@State private var threadRoute: ThreadRoute?
 	@State private var showingLinked = false
+	/// Threads for this chat (flag chat-header-threads): the list sheet, and the thread pushed inside it.
+	@State private var showingThreads = false
+	@State private var listThreadRoute: ThreadRoute?
 	@State private var selectingText: ChatMessage?
 	/// Tells a reply that arrived after the thread opened from the history it opened with.
 	@State private var handsFreeTracker = HandsFreeTracker()
 	/// A sent message waits out its Undo window here (flag chat-undo-send).
 	@State private var undoSend = UndoSendHold()
+	/// The redesigned header, thread pill and thread rows (flag chat-header-threads).
+	private var redesign: Bool { runtime?.chatHeaderThreadsOn == true }
+	/// Threads in this chat with replies the person has not seen: the header button's dot.
+	private var unreadThreads: Int {
+		guard redesign, let conversations else { return 0 }
+		return ThreadStateText.unreadThreadCount(conversations.threads, conversationID: store.conversationID)
+	}
 	private var failedCount: Int { store.messages.filter(\.isFailed).count }
 
 	private static let bottomID = "thread-bottom"
@@ -241,6 +251,23 @@ struct ChatThreadView: View {
 					}
 					.presentationDetents([.large])
 				}
+				.sheet(isPresented: $showingThreads) {
+					NavigationStack {
+						if let conversations {
+							ChatThreadsListScreen(
+								store: conversations, conversationID: store.conversationID, chatTitle: store.title
+							) { item in
+								if let rootID = item.root.serverID { listThreadRoute = ThreadRoute(rootID: rootID) }
+							}
+							.toolbar {
+								ToolbarItem(placement: .confirmationAction) { Button("Done") { showingThreads = false } }
+							}
+							.navigationDestination(item: $listThreadRoute) { route in threadDestination(route) }
+						}
+					}
+					.presentationDetents([.large])
+				}
+				.task(id: redesign) { if redesign { await conversations?.refreshThreads() } }
 				.linkedItems(runtime)
 				.sheet(item: $caughtSecret) { caught in
 					if let secretStore {
@@ -267,6 +294,8 @@ struct ChatThreadView: View {
 					Button("Cancel", role: .cancel) {}
 					Button("Save") { Task { await store.rename(to: newTitle) } }
 				}
+				// Last, so the pill, the rows and the sheets above all see it.
+				.environment(\.chatHeaderThreads, redesign)
 		}
 	}
 
@@ -295,18 +324,41 @@ struct ChatThreadView: View {
 						ThreadNavAvatars(participants: Array(memberStack.prefix(1)), leadID: nil, limit: 1)
 					}
 				}
-				ThreadNavTitle(
-					title: navTitle, status: navStatus,
-					onTap: titleAction ?? {
-						newTitle = store.title
-						renaming = true
-					},
-					hint: titleAction == nil ? "Renames the chat" : nil)
+				VStack(spacing: 0) {
+					ThreadNavTitle(
+						title: navTitle, status: redesign ? nil : navStatus,
+						pinned: redesign && (conversations?.conversation(id: store.conversationID)?.pinned ?? false),
+						onTap: titleAction ?? {
+							newTitle = store.title
+							renaming = true
+						},
+						hint: titleAction == nil ? "Renames the chat" : nil)
+					if redesign {
+						ThreadMetaLine(
+							people: ThreadNav.peopleLine(
+								participants: store.participants, currentActorID: store.currentActorID),
+							status: navStatus, onPeople: onShowParticipants)
+					}
+				}
 			}
 		}
 		// One group so iOS keeps everything in the bar instead of folding into a "More" overflow.
 		ToolbarItemGroup(placement: .primaryAction) {
 			if let call { LiveCallHeaderControls(session: call) { liveCalls?.end() } }
+			if redesign, conversations != nil {
+				Button { showingThreads = true } label: {
+					Image(systemName: "bubble.left.and.text.bubble.right")
+						.foregroundStyle(MaskinColor.ink)
+						// A dot, not a number, when any thread in this chat has replies you have not seen.
+						.overlay(alignment: .topTrailing) {
+							if unreadThreads > 0 {
+								Circle().fill(MaskinColor.sigInk).frame(width: MaskinSpace.s3, height: MaskinSpace.s3)
+									.offset(x: MaskinSpace.s2, y: -MaskinSpace.s2)
+							}
+						}
+				}
+				.accessibilityLabel(ThreadStateText.headerLabel(unreadThreads: unreadThreads))
+			}
 			Menu {
 				// The bar holds only this menu and Live (v3); what used to sit beside them lives here.
 				if !linkedEntries.isEmpty {

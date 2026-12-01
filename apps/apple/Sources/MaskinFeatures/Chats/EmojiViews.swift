@@ -7,9 +7,18 @@ import SwiftUI
 struct EmojiSuggestions: View {
 	let items: [(name: String, emoji: String)]
 	let onPick: ((name: String, emoji: String)) -> Void
+	/// What follows the colon, for the empty line of the redesigned picker (flag chat-header-threads).
+	var query = ""
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
+			if items.isEmpty {
+				Text(PickerSections.noEmojiMatch(query: query))
+					.font(MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .subheadline))
+					.foregroundStyle(MaskinColor.ink4)
+					.padding(.horizontal, MaskinSpace.s8)
+					.frame(minHeight: MaskinSpace.touchMin)
+			}
 			ForEach(items, id: \.name) { item in
 				Button {
 					MaskinHaptics.play(.selection)

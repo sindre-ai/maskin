@@ -143,6 +143,8 @@ struct MaskinComposer: View {
 	/// Present in the app; absent in previews, where the alert falls back to iOS Settings.
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	/// The redesigned pickers (flag chat-header-threads): the : picker also says when nothing matches.
+	@Environment(\.chatHeaderThreads) private var redesignedPickers
 
 	/// 40pt circles, each inside a 44pt hit frame.
 	static let control: CGFloat = MaskinSpace.touchMin - MaskinSpace.s2
@@ -480,7 +482,7 @@ struct MaskinComposer: View {
 	private var suggestionList: some View {
 		if !isDictating, let match = MentionTrigger.find(in: model.text) {
 			MentionSuggestions(
-				people: mentionCandidates(for: match.query),
+				people: mentionCandidates(for: match.query), query: match.query, inConversation: config.inConversation,
 				onPick: { person in
 					model.pick(person.mention)
 					focused = true
@@ -512,8 +514,9 @@ struct MaskinComposer: View {
 			.transition(.opacity.combined(with: .move(edge: .bottom)))
 		} else if let match = EmojiTrigger.find(in: model.text) {
 			let found = EmojiShortcodes.suggestions(for: match.query, limit: 5)
-			if !found.isEmpty {
-				EmojiSuggestions(items: found) { model.pickEmoji($0.emoji) }
+			// With nothing found today's picker stays away; the redesigned one says so (flag chat-header-threads).
+			if !found.isEmpty || redesignedPickers {
+				EmojiSuggestions(items: found, onPick: { model.pickEmoji($0.emoji) }, query: match.query)
 					.alignmentGuide(.top) { $0[.bottom] + MaskinSpace.s4 }
 					.transition(.opacity.combined(with: .move(edge: .bottom)))
 			}
