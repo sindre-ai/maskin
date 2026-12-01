@@ -2560,6 +2560,42 @@ describe('tool handlers', () => {
 				expect(patches[1]?.metadata).toEqual({ targets: [] })
 			})
 
+			it('keeps the stored targets that were not sent, replaces the one with the same label, adds a new one', async () => {
+				const patches: Array<Record<string, unknown>> = []
+				const stored = [
+					{ label: 'Cadence', source: 'old text', actual: 1, target: 4 },
+					{ label: 'Routing', source: 'metric:flow.routing', actual: 70, target: 80 },
+				]
+				vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+					const u = String(url)
+					const method = (init as RequestInit | undefined)?.method
+					if (u.includes('/api/relationships?target_id=loop-1&type=target_of')) return okJson([])
+					if (u.endsWith('/api/objects/loop-1') && method === 'GET')
+						return okJson({
+							id: 'loop-1',
+							type: 'loop',
+							workspaceId: 'ws-default-123',
+							metadata: { targets: stored },
+						})
+					if (u.endsWith('/api/objects/loop-1') && method === 'PATCH') {
+						patches.push(JSON.parse((init as RequestInit).body as string))
+						return okJson({ id: 'loop-1', type: 'loop', workspaceId: 'ws-default-123' })
+					}
+					throw new Error(`Unexpected fetch: ${method ?? 'GET'} ${u}`)
+				})
+
+				const cadence = {
+					label: 'Cadence',
+					source: 'Week of 30 Nov: 3 of 4 read by the owner',
+					actual: 3,
+					target: 4,
+				}
+				const reach = { label: 'Reach', source: 'posts', actual: 5, target: 9 }
+				await getHandler('update_loop')({ id: 'loop-1', targets: [cadence, reach] })
+
+				expect(patches[0]?.metadata).toEqual({ targets: [cadence, stored[1], reach] })
+			})
+
 			describe('targets on a flow that has target objects', () => {
 				const targetObject = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
 					id,

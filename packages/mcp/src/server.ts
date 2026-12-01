@@ -981,6 +981,26 @@ async function fetchFlowTargetObjects(
 }
 
 /**
+ * update_loop `targets` for a flow with no target objects: the rows sent replace the rows with
+ * the same label and the rows not sent stay as they are, so updating one target never drops the
+ * others. [] clears them all. Rows already stored keep their place.
+ */
+function mergeTargetRows(stored: unknown, sent: FlowTargetRow[]): unknown[] {
+	if (sent.length === 0) return []
+	const kept = Array.isArray(stored) ? (stored as Array<{ label?: unknown }>) : []
+	const replacement = new Map(sent.map((row) => [row.label, row]))
+	const used = new Set<string>()
+	const merged: unknown[] = kept.map((row) => {
+		const label = typeof row?.label === 'string' ? row.label : null
+		const next = label !== null ? replacement.get(label) : undefined
+		if (next && label !== null) used.add(label)
+		return next ?? row
+	})
+	for (const row of sent) if (!used.has(row.label)) merged.push(row)
+	return merged
+}
+
+/**
  * update_loop `targets` for a flow that has target objects. The flow page reads those objects
  * and ignores the rows in metadata.targets, so the rows are applied to the objects instead:
  * each row goes to the object with the same label (as its title), setting source, actual and
@@ -8288,7 +8308,8 @@ export function createMcpServer(config: McpConfig) {
 					if (closed_statuses !== undefined) metadataPatch.closed_statuses = closed_statuses
 					if (closed_when !== undefined) metadataPatch.closed_when = closed_when
 					if (tags !== undefined) metadataPatch.tags = tags
-					if (targets !== undefined && targetObjects.length === 0) metadataPatch.targets = targets
+					if (targets !== undefined && targetObjects.length === 0)
+						metadataPatch.targets = mergeTargetRows(currentMeta.targets, targets as FlowTargetRow[])
 
 					const body: Record<string, unknown> = {}
 					if (name !== undefined) body.title = name
