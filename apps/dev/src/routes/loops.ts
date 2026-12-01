@@ -56,6 +56,15 @@ const EVENT_LOOKUP_CHUNK = 200
  * request and for other requests (the pool holds 10). */
 const EVENT_LOOKUP_CONCURRENCY = 3
 
+type ClosedMemberRow = {
+	loop_id: string
+	id: string
+	type: string
+	status: string
+	joined_at: string | Date
+	updated_at: string | Date
+}
+
 type LoopEventRow = { entityId: string; data: unknown; createdAt: Date | null }
 
 /** Events for a set of objects, fetched in id batches, a few batches at a time.
@@ -385,7 +394,7 @@ const listLoopsRoute = createRoute({
 	tags: ['loops'],
 	summary: 'List loops in workspace with derived stats',
 	description:
-		'Returns every Loop object in the workspace with per-row derived fields (in-progress / closed counts, median close time, agent-actor ids, per-viewer waiting flag) computed from a single request. Returns an empty array — not an error — for workspaces with zero loops. Pass `id` to scope to a single loop (still returns `{loops: [...]}`, empty array if that id is not a loop in this workspace).',
+		'Returns every Loop object in the workspace with per-row derived fields (in-progress / closed counts, agent-actor ids, per-viewer waiting flag) computed from a single request. Returns an empty array — not an error — for workspaces with zero loops. Pass `id` to scope to a single loop, which also fills in the median close time (null in the full list; still returns `{loops: [...]}`, empty array if that id is not a loop in this workspace).',
 	request: {
 		headers: workspaceIdHeader,
 		query: listLoopsQuerySchema,
@@ -526,15 +535,20 @@ app.openapi(listLoopsRoute, (async (c) => {
 	// the member joined the loop (the in_loop edge), not when the object was
 	// created: an object can exist long before it enters a loop. The event
 	// lookups that turn those rows into close times hang off the same chain.
+	//
+	// The median is only read for a single flow (`id` passed: the flow page and
+	// get_loop). The overview list does not show it, and computing it there meant
+	// reading every closed member of every flow plus their event history, so the
+	// list returns it as null and skips that read entirely.
 	const loadClosedMembers = async () => {
-		const childRows = await db.execute<{
-			loop_id: string
-			id: string
-			type: string
-			status: string
-			joined_at: string | Date
-			updated_at: string | Date
-		}>(
+		if (!id) {
+			return {
+				childRows: [] as ClosedMemberRow[],
+				stageEventsByObject: new Map<string, Array<{ createdAt: Date | null; data: unknown }>>(),
+				statusEventsByObject: new Map<string, Array<{ status: unknown; at: Date }>>(),
+			}
+		}
+		const childRows = await db.execute<ClosedMemberRow>(
 			sql`
 				SELECT r.source_id AS loop_id, o.id, o.type, o.status,
 					COALESCE(r.created_at, o.created_at) AS joined_at, o.updated_at

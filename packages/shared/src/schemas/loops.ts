@@ -51,7 +51,8 @@ export const loopSummarySchema = z.object({
 	/** Same query as `inProgressCount` but filtered to terminal statuses. */
 	closedCount: z.number().int().nonnegative(),
 	/** Median (updated_at − created_at) across closed items, in milliseconds.
-	 * Null when there are no closed items yet. */
+	 * Null when there are no closed items yet, and always null in the full list
+	 * (GET /api/loops without `id`): it is only computed for a single loop. */
 	medianTimeToCloseMs: z.number().int().nonnegative().nullable(),
 	/** Distinct agent-actor ids reachable through triggers referenced in
 	 * `metadata.trigger_ids` — used by T3 for the avatar chip strip. Never
