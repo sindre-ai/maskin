@@ -649,6 +649,18 @@ export function trackChatOpenedFromList(p: {
 		...(p.marker ? { marker: p.marker } : {}),
 		...(p.filter ? { filter: p.filter } : {}),
 		...(p.group_by ? { group_by: p.group_by } : {}),
+		// Same word as the iPhone sends, so the two apps split on one property. `surface` also says web.
+		platform: 'web',
+		feature_area: 'chats',
+	})
+}
+
+// A person picked an answer on a question card and it was sent. The success event of the Chat
+// redesign bet. `seconds_since_shown` is whole seconds from the card coming on screen to the send.
+// Numbers only: never the question, the options or the answer. The iPhone sends the same event.
+export function trackQuestionAnswered(p: { seconds_since_shown: number }): void {
+	trackEvent('question_answered', {
+		seconds_since_shown: Math.max(0, Math.round(p.seconds_since_shown)),
 		feature_area: 'chats',
 	})
 }

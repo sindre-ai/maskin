@@ -111,6 +111,23 @@ struct AnalyticsTests {
 		#expect(props?["card_id"] == "c-1")
 	}
 
+	@Test("question_answered sends whole seconds in the chats area, and never below zero")
+	func questionAnswered() {
+		let (analytics, sink, _) = make(consent: .granted)
+		analytics.sessionChanged(actorId: "actor-1", workspaceId: "ws-1")
+		sink.events.removeAll()
+		analytics.questionAnswered(secondsSinceShown: 12)
+		analytics.questionAnswered(secondsSinceShown: -3)
+		#expect(sink.names == ["question_answered", "question_answered"])
+		let first = sink.events[0].properties
+		#expect(first["seconds_since_shown"] == 12)
+		#expect(first["feature_area"] == "chats")
+		#expect(first["surface"] == "iphone")
+		#expect(first["workspace_id"] == "ws-1")
+		#expect(sink.events[1].properties["seconds_since_shown"] == 0)
+		#expect(AnalyticsFeatureArea.forEvent("question_answered") == .chats)
+	}
+
 	@Test("names, emails and message text never leave, whatever the caller passes")
 	func blockedKeys() {
 		let (analytics, sink, _) = make(consent: .granted)

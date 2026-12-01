@@ -99,6 +99,7 @@ struct ChatListTrackingTests {
 		#expect(opened["source"] == "list")
 		#expect(opened["section"] == "unread")
 		#expect(opened["position_bucket"] == "4_10")
+		#expect(opened["platform"] == "iphone")
 		#expect(opened["feature_area"] == "chats")
 		#expect(opened["surface"] == "iphone")
 		let searched = sink.events[1].properties

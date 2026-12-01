@@ -226,6 +226,13 @@ public final class Analytics {
 		track("foryou_card_shown", ["card_kind": .string(cardKind), "card_id": .string(cardId)])
 	}
 
+	/// A person picked an answer on a question card in a chat and sent it. The success event of the
+	/// Chat redesign bet, the same name and property as the web. Whole seconds from the card coming
+	/// on screen to the tap: a number only, never the question, the options or the answer.
+	public func questionAnswered(secondsSinceShown: Int) {
+		track("question_answered", ["seconds_since_shown": .int(max(0, secondsSinceShown))])
+	}
+
 	/// A chat was created on the server. `participants` are the people and agents the person picked
 	/// (not themselves). The agent's name only feeds the web's kebab-cased role (`chief-of-staff`),
 	/// and only when the chat has that one agent and nobody else. `entryPoint` says where the person

@@ -132,6 +132,36 @@ describe('POST /api/telemetry/client', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
+	it('accepts question_answered with whole seconds only, and no text', async () => {
+		const ok = await post([
+			event({ name: 'question_answered', properties: { seconds_since_shown: 12 } }),
+		])
+		expect(ok.status).toBe(202)
+		expect(sent()[0]).toMatchObject({
+			event: 'question_answered',
+			properties: {
+				seconds_since_shown: 12,
+				surface: 'iphone',
+				workspace_id: wsId,
+				actor_type: 'human',
+				feature_area: 'chats',
+			},
+		})
+
+		fetchMock.mockClear()
+		for (const properties of [
+			{ seconds_since_shown: 1.5 },
+			{ seconds_since_shown: -1 },
+			{ seconds_since_shown: '12' },
+			{ seconds_since_shown: 12, answer: 'Yes please' },
+			{ seconds_since_shown: 12, surface: 'web' },
+		]) {
+			const bad = await post([event({ name: 'question_answered', properties })])
+			expect(bad.status).toBe(400)
+		}
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
 	it('rejects an unknown event name with a 400 that names it, and sends nothing', async () => {
 		const res = await post([event(), event({ name: 'secret_event', properties: {} })])
 

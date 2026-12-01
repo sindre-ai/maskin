@@ -6,6 +6,12 @@ import { TestWrapper } from '../../setup'
 
 const sendMutate = vi.fn()
 const inputMutate = vi.fn()
+const trackAnswered = vi.fn()
+
+vi.mock('@/lib/analytics', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/lib/analytics')>()),
+	trackQuestionAnswered: (p: { seconds_since_shown: number }) => trackAnswered(p),
+}))
 
 vi.mock('@/hooks/use-conversation', () => ({
 	useSendMessage: () => ({ mutate: sendMutate, isPending: false, isError: false }),
@@ -91,6 +97,39 @@ describe('QuestionOptions', () => {
 		const payload = sendMutate.mock.calls[0]?.[0]
 		expect(payload.thread_root_id).toBe(4)
 		expect(payload.also_in_channel).toBe(true)
+	})
+
+	it('records question_answered with the seconds since the card was shown, for a sent pick only', async () => {
+		trackAnswered.mockClear()
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+		try {
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+			renderOptions()
+			await user.click(screen.getByRole('button', { name: 'API token' }))
+			expect(trackAnswered).not.toHaveBeenCalled()
+
+			vi.advanceTimersByTime(7_000)
+			await user.click(screen.getByRole('button', { name: 'Send answer' }))
+
+			expect(trackAnswered).toHaveBeenCalledTimes(1)
+			const seconds = trackAnswered.mock.calls[0]?.[0].seconds_since_shown
+			expect(seconds).toBeGreaterThanOrEqual(7)
+			expect(seconds).toBeLessThan(10)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it('does not record question_answered for a dismiss or a typed reply', async () => {
+		trackAnswered.mockClear()
+		const user = userEvent.setup()
+		renderOptions()
+		await user.click(screen.getByRole('button', { name: 'Dismiss question' }))
+		await user.click(screen.getByRole('button', { name: 'or type your reply' }))
+		await user.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Neither')
+		await user.click(screen.getByRole('button', { name: 'Send' }))
+
+		expect(trackAnswered).not.toHaveBeenCalled()
 	})
 
 	it('dismisses with a hidden answer, so the card goes away on every device', async () => {
