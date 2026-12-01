@@ -134,7 +134,8 @@ public enum ActivityLogParser {
 			append(
 				ActivityStep(
 					id: id, kind: .toolUse, label: described.label, detail: described.detail,
-					startedAt: date, status: .running, category: described.category), to: &b)
+					startedAt: date, status: .running, category: described.category,
+					tool: ToolLabel.split(name).name), to: &b)
 		default: break
 		}
 	}
