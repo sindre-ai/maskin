@@ -9,6 +9,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ChatListGroupBy } from '@/lib/analytics'
 import { CHAT_GROUP_BY } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
@@ -26,30 +27,43 @@ function ChatListMenu({
 	filter,
 	onFilterChange,
 	iconOnly,
+	onSelect,
+	tooltips,
 }: {
 	groupBy: ChatListGroupBy
 	onGroupByChange: (next: ChatListGroupBy) => void
 	filter: ChatsFilter
 	onFilterChange: (next: ChatsFilter) => void
 	iconOnly?: boolean
+	onSelect?: () => void
+	tooltips?: boolean
 }) {
+	const trigger = (
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon"
+			title={tooltips ? undefined : 'Group and filter'}
+			aria-label="Group and filter chats"
+			className={cn(
+				'relative size-8 rounded-full bg-background shadow-[inset_0_0_0_1px_var(--border)] hover:bg-secondary touch-hit',
+				!iconOnly && 'max-md:size-11',
+			)}
+		>
+			<ListFilter className="size-3.5" aria-hidden />
+		</Button>
+	)
+	const menuTrigger = <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					title="Group and filter"
-					aria-label="Group and filter chats"
-					className={cn(
-						'relative size-8 rounded-full bg-background shadow-[inset_0_0_0_1px_var(--border)] hover:bg-secondary touch-hit',
-						!iconOnly && 'max-md:size-11',
-					)}
-				>
-					<ListFilter className="size-3.5" aria-hidden />
-				</Button>
-			</DropdownMenuTrigger>
+			{tooltips ? (
+				<Tooltip>
+					<TooltipTrigger asChild>{menuTrigger}</TooltipTrigger>
+					<TooltipContent>Group and filter</TooltipContent>
+				</Tooltip>
+			) : (
+				menuTrigger
+			)}
 			<DropdownMenuContent align="end" className="w-48">
 				<DropdownMenuLabel>Group by</DropdownMenuLabel>
 				<DropdownMenuRadioGroup
@@ -68,6 +82,12 @@ function ChatListMenu({
 				) : null}
 				<DropdownMenuItem onSelect={() => onFilterChange('archived')}>Archived</DropdownMenuItem>
 				<DropdownMenuItem onSelect={() => onFilterChange('threads')}>Threads</DropdownMenuItem>
+				{onSelect ? (
+					<>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem onSelect={onSelect}>Select chats</DropdownMenuItem>
+					</>
+				) : null}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	)
@@ -88,6 +108,8 @@ export function ChatListHeader({
 	workspaceId,
 	titled,
 	pageTitle = true,
+	onSelect,
+	tooltips,
 }: {
 	filter: ChatsFilter
 	onFilterChange: (next: ChatsFilter) => void
@@ -100,6 +122,10 @@ export function ChatListHeader({
 	titled: boolean
 	/** The title is the page's h1. False on the new-chat screen. */
 	pageTitle?: boolean
+	/** chat-page-v2: starts select-several mode; the menu then lists Select chats. */
+	onSelect?: () => void
+	/** chat-page-v2: icon buttons carry a tooltip instead of the browser's title. */
+	tooltips?: boolean
 }) {
 	const searchRef = useRef<HTMLInputElement>(null)
 	const [focused, setFocused] = useState(false)
@@ -112,6 +138,8 @@ export function ChatListHeader({
 			filter={filter}
 			onFilterChange={onFilterChange}
 			iconOnly={titled}
+			onSelect={onSelect}
+			tooltips={tooltips}
 		/>
 	)
 
@@ -130,6 +158,19 @@ export function ChatListHeader({
 			</div>
 		)
 	}
+	const newChat = (
+		<Button
+			asChild
+			size="icon"
+			className="size-8 rounded-full"
+			aria-label="New chat"
+			title={tooltips ? undefined : 'New chat'}
+		>
+			<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
+				<Plus size={14} strokeWidth={2.6} aria-hidden />
+			</Link>
+		</Button>
+	)
 	const Heading = pageTitle ? 'h1' : 'h2'
 	return (
 		<div className="flex flex-none items-center gap-2 pr-5 pb-4 pl-7">
@@ -153,17 +194,14 @@ export function ChatListHeader({
 			/>
 			<div className={cn('flex flex-none items-center gap-2', expanded && 'hidden')}>
 				{menu}
-				<Button
-					asChild
-					size="icon"
-					className="size-8 rounded-full"
-					aria-label="New chat"
-					title="New chat"
-				>
-					<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
-						<Plus size={14} strokeWidth={2.6} aria-hidden />
-					</Link>
-				</Button>
+				{tooltips ? (
+					<Tooltip>
+						<TooltipTrigger asChild>{newChat}</TooltipTrigger>
+						<TooltipContent>New chat</TooltipContent>
+					</Tooltip>
+				) : (
+					newChat
+				)}
 			</div>
 		</div>
 	)

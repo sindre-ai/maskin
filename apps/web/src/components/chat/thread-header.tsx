@@ -39,9 +39,10 @@ import {
 	PanelRight,
 	Pencil,
 	Pin,
+	Search,
 	X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ParticipantsPopover } from './participants-popover'
 
@@ -54,6 +55,10 @@ interface ThreadHeaderProps {
 	/** Something changed since the Overview was last open: pulses a dot. */
 	overviewHasNew?: boolean
 	onToggleOverview?: () => void
+	/** chat-page-v2: opens the search bar under the header; the menu gets Search in chat. */
+	onSearch?: () => void
+	/** chat-page-v2: every icon-only button carries a tooltip, not only an aria-label. */
+	v2?: boolean
 }
 
 const LOOP_CHIP_MAX = 24
@@ -70,6 +75,8 @@ export function ThreadHeader({
 	overviewOpen = false,
 	overviewHasNew = false,
 	onToggleOverview,
+	onSearch,
+	v2 = false,
 }: ThreadHeaderProps) {
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
@@ -202,20 +209,32 @@ export function ThreadHeader({
 	).size
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
+	const tip = (label: string, node: ReactNode) =>
+		v2 ? (
+			<Tooltip>
+				<TooltipTrigger asChild>{node}</TooltipTrigger>
+				<TooltipContent>{label}</TooltipContent>
+			</Tooltip>
+		) : (
+			node
+		)
 
 	return (
 		<div className="flex min-h-[69px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 lg:flex-nowrap py-2 pr-4 pl-[var(--chat-gut)] md:pr-6">
 			{/* Below lg the thread replaces the list, so the way back is always there. */}
-			<Button
-				type="button"
-				variant="ghost"
-				size="icon"
-				className="-ml-2 size-8 shrink-0 lg:hidden"
-				onClick={handleClose}
-				aria-label="Back to conversations"
-			>
-				<ArrowLeft size={16} />
-			</Button>
+			{tip(
+				'Back to chats',
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					className="-ml-2 size-8 shrink-0 lg:hidden"
+					onClick={handleClose}
+					aria-label="Back to conversations"
+				>
+					<ArrowLeft size={16} />
+				</Button>,
+			)}
 			<span className="hidden shrink-0 lg:block">
 				{singleAgent ? (
 					<ActorAvatar
@@ -318,17 +337,20 @@ export function ThreadHeader({
 				)
 			) : null}
 			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className={iconButton}
-						aria-label="More actions"
-					>
-						<MoreHorizontal size={16} />
-					</Button>
-				</DropdownMenuTrigger>
+				{tip(
+					'More',
+					<DropdownMenuTrigger asChild>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							className={iconButton}
+							aria-label="More actions"
+						>
+							<MoreHorizontal size={16} />
+						</Button>
+					</DropdownMenuTrigger>,
+				)}
 				<DropdownMenuContent align="end">
 					<DropdownMenuItem onSelect={startEditingTitle}>
 						<Pencil size={14} />
@@ -342,6 +364,12 @@ export function ThreadHeader({
 						<Link2 size={14} />
 						<span>Copy link</span>
 					</DropdownMenuItem>
+					{onSearch ? (
+						<DropdownMenuItem onSelect={onSearch}>
+							<Search size={14} />
+							<span>Search in chat</span>
+						</DropdownMenuItem>
+					) : null}
 					<DropdownMenuItem
 						onSelect={() =>
 							updateMe.mutate({ id: conversationId, data: { pinned: !conversation.pinned } })

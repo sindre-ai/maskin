@@ -180,6 +180,14 @@ export const FLAGS = {
 	 */
 	CHAT_LIST_V2: 'chat-list-v2',
 	/**
+	 * Gates the chat page changes on web (task [Fix chat page, drawer and buttons on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/57f3858e-994a-49be-8c51-9b52881988e8),
+	 * bet Chat redesign): the list folding to a rail so the conversation keeps 520px, the Overview
+	 * drawer with Items, Background and Computers, search in chat, Jump to latest and selecting
+	 * several chats. UI only, actor-scoped: the Chats layout and the conversation route each read
+	 * it once. Off means the page looks as it does today. Retire once it is on for everyone.
+	 */
+	CHAT_PAGE_V2: 'chat-page-v2',
+	/**
 	 * Gates the Create view with agent item in the menus on the Items list, an item's page and
 	 * a flow page (task [Add Create view with agent menu item](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/93b3749a-d33d-4d67-9513-4a79c11fc83c)).
 	 * Frontend only, actor-scoped: read with useFeatureFlag in use-create-view-with-agent. Off

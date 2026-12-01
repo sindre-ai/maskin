@@ -3,9 +3,9 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useChatListSearch } from '@/hooks/use-chat-list-search'
-import { useChatRowActions } from '@/hooks/use-chat-row-actions'
+import { UNDO_MS, useChatRowActions } from '@/hooks/use-chat-row-actions'
 import { useReplyThreads } from '@/hooks/use-conversation'
-import { useConversationsInfinite } from '@/hooks/use-conversations'
+import { useConversationsInfinite, useUpdateConversationMe } from '@/hooks/use-conversations'
 import {
 	type ChatListGroupBy,
 	trackChatListSearchUsed,
@@ -26,6 +26,7 @@ import { parseChatSearch } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { MessageCircle, MessageCircleWarning } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { ChatPills } from './chat-pills'
 import { ChatRow } from './chat-row'
 
@@ -53,6 +54,9 @@ interface ChatListV2Props {
 	className?: string
 	/** Hide the "Start a new one" link, set beside the new chat screen. */
 	hideStartLink?: boolean
+	/** Select-several mode (chat-page-v2): rows carry a checkbox and a bar offers the actions. */
+	selecting?: boolean
+	onSelectingChange?: (next: boolean) => void
 }
 
 /** Keeps fetching pages until the query holds everything, and stands down after a failed page. */
@@ -77,9 +81,18 @@ export function ChatListV2({
 	query,
 	className,
 	hideStartLink,
+	selecting = false,
+	onSelectingChange,
 }: ChatListV2Props) {
 	const viewerId = getStoredActor()?.id
 	const actions = useChatRowActions(workspaceId)
+	const [selected, setSelected] = useState<Set<string>>(() => new Set())
+	// Leaving select mode, or a search starting, drops the ticks so nothing hidden is acted on.
+	const searchWords = query.trim()
+	// biome-ignore lint/correctness/useExhaustiveDependencies: leaving select mode and a new search are the triggers, their values are not read
+	useEffect(() => {
+		setSelected(new Set())
+	}, [selecting, searchWords])
 
 	// The default list is the same two fetches as before: everything always listed in full (direct
 	// messages, pinned, unread) streams in until done, and "recent" pages on scroll. Under a pill
@@ -248,6 +261,37 @@ export function ChatListV2({
 		next.focus()
 	}
 
+	// Select several: the same calls as one chat's menu, once per ticked chat.
+	const updateMe = useUpdateConversationMe(workspaceId)
+	const picked = rows.filter((c) => selected.has(c.id))
+	const allPinned = picked.length > 0 && picked.every((c) => c.pinned)
+	const finishBulk = () => {
+		setSelected(new Set())
+		onSelectingChange?.(false)
+	}
+	const archivePicked = () => {
+		const ids = picked.map((c) => c.id)
+		for (const id of ids) updateMe.mutate({ id, data: { archived: true } })
+		toast(`Archived ${ids.length} ${ids.length === 1 ? 'chat' : 'chats'}`, {
+			duration: UNDO_MS,
+			action: {
+				label: 'Undo',
+				onClick: () => {
+					for (const id of ids) updateMe.mutate({ id, data: { archived: false } })
+				},
+			},
+		})
+		finishBulk()
+	}
+	const pinPicked = () => {
+		for (const c of picked) updateMe.mutate({ id: c.id, data: { pinned: !allPinned } })
+		finishBulk()
+	}
+	const readPicked = () => {
+		for (const c of picked) void actions.markRead(c)
+		finishBulk()
+	}
+
 	const searching = needle !== ''
 	return (
 		<div data-testid="chat-list-v2" className={cn('flex min-h-0 flex-1 flex-col', className)}>
@@ -332,6 +376,19 @@ export function ChatListV2({
 										actions={actions}
 										threadUnread={threadUnreadByChat.get(c.id) ?? 0}
 										onOpen={() => trackOpened(c.id)}
+										selection={
+											selecting
+												? {
+														checked: selected.has(c.id),
+														onToggle: () =>
+															setSelected((prev) => {
+																const next = new Set(prev)
+																if (!next.delete(c.id)) next.add(c.id)
+																return next
+															}),
+													}
+												: undefined
+										}
 									/>
 								))}
 							</section>
@@ -359,6 +416,50 @@ export function ChatListV2({
 					</>
 				)}
 			</div>
+			{selecting ? (
+				<div
+					role="toolbar"
+					aria-label="Selected chats"
+					onKeyDown={(e) => {
+						if (e.key === 'Escape') finishBulk()
+					}}
+					className="flex flex-none flex-wrap items-center gap-2 border-t border-border bg-background px-3 py-2 lg:pr-4 lg:pl-10"
+				>
+					<output className="basis-full text-[13px] text-muted-foreground">
+						{picked.length === 0 ? 'Select chats' : `${picked.length} selected`}
+					</output>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={picked.length === 0}
+						onClick={archivePicked}
+					>
+						Archive
+					</Button>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={picked.length === 0}
+						onClick={pinPicked}
+					>
+						{allPinned ? 'Unpin' : 'Pin'}
+					</Button>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={picked.length === 0}
+						onClick={readPicked}
+					>
+						Mark read
+					</Button>
+					<Button type="button" variant="ghost" size="sm" onClick={finishBulk}>
+						Cancel
+					</Button>
+				</div>
+			) : null}
 		</div>
 	)
 }
