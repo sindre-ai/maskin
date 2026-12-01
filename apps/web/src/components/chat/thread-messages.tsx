@@ -165,6 +165,8 @@ export function ThreadMessages({
 	const [transcriptCall, setTranscriptCall] = useState<{
 		voiceSessionId: string
 		durationSeconds: number
+		agentName?: string
+		startedAt?: string
 	} | null>(null)
 	const transcriptLines = useMemo(
 		() => (transcriptCall ? buildVoiceTranscript(messages, transcriptCall.voiceSessionId) : []),
@@ -586,6 +588,8 @@ export function ThreadMessages({
 											setTranscriptCall({
 												voiceSessionId: voiceReceipt.voiceSessionId,
 												durationSeconds: voiceReceipt.durationSeconds,
+												agentName: message.actorName,
+												startedAt: message.createdAt ?? undefined,
 											})
 										}}
 									/>
@@ -681,6 +685,8 @@ export function ThreadMessages({
 				}}
 				lines={transcriptLines}
 				durationSeconds={transcriptCall?.durationSeconds}
+				agentName={transcriptCall?.agentName}
+				startedAt={transcriptCall?.startedAt}
 				returnFocusTo={transcriptTriggerRef}
 			/>
 		</div>

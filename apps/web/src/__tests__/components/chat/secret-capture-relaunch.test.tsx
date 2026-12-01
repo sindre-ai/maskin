@@ -114,8 +114,8 @@ async function vault(user: ReturnType<typeof userEvent.setup>) {
 	await user.click(screen.getByRole('textbox'))
 	await user.paste(`use ${FAKE_CF} please`)
 	await user.keyboard('{Enter}')
-	await user.click(await screen.findByRole('button', { name: /Vault \+ assign scope/ }))
-	await user.click(await screen.findByRole('button', { name: /Vault \+ continue chat/ }))
+	await user.click(await screen.findByRole('button', { name: /Save key/ }))
+	await user.click(await screen.findByRole('button', { name: /Save and continue chat/ }))
 }
 
 function deferred<T>() {
@@ -132,9 +132,9 @@ const vaulted = (relaunch: 'stopped' | 'failed', id = 'int-1') => ({
 	undoUrl: `/api/integrations/${id}/undo`,
 	relaunch,
 })
-const MARKER = 'use cfut_[REDACTED · vaulted as Cloudflare key] please'
-const RESUMING = 'Resuming with the new credential…'
-const FAILED = /Couldn't restart Infra\. The credential is saved, but the session is still running/
+const MARKER = 'use cfut_[REDACTED · vaulted as Cloudflare token] please'
+const RESUMING = 'Restarting with the new key…'
+const FAILED = /Couldn't restart Infra\. The key is saved, but the session is still running/
 
 beforeEach(() => {
 	sessionStorage.clear()
@@ -295,7 +295,7 @@ describe('7c-4: undo ends the session', () => {
 		await vault(user)
 		await user.click(await screen.findByRole('button', { name: 'Undo' }))
 
-		expect(await screen.findByText('Undone. Cloudflare key is removed.')).toBeInTheDocument()
+		expect(await screen.findByText('Undone. Cloudflare token is removed.')).toBeInTheDocument()
 		expect(
 			screen.getByText(
 				'This session has ended. Your next message starts a new one without the credential.',
@@ -313,7 +313,7 @@ describe('7c-4: undo ends the session', () => {
 		const user = userEvent.setup()
 		await vault(user)
 		await user.click(await screen.findByRole('button', { name: 'Undo' }))
-		expect(await screen.findByText('Undone. Cloudflare key is removed.')).toBeInTheDocument()
+		expect(await screen.findByText('Undone. Cloudflare token is removed.')).toBeInTheDocument()
 		expect(screen.queryByText(/This session has ended/)).not.toBeInTheDocument()
 		expect(screen.queryByText('Ended')).not.toBeInTheDocument()
 		expect(screen.getByText('Still running')).toBeInTheDocument()
@@ -334,7 +334,7 @@ describe('7c-4: undo ends the session', () => {
 		const busy = await screen.findByRole('button', { name: 'Undoing…' })
 		expect(busy).toBeDisabled()
 		gate.resolve({ id: 'int-1', status: 'undone', sessionEnded: true })
-		expect(await screen.findByText('Undone. Cloudflare key is removed.')).toBeInTheDocument()
+		expect(await screen.findByText('Undone. Cloudflare token is removed.')).toBeInTheDocument()
 	})
 
 	it('keeps the vaulted card and the SPEC error line when undo fails with a 409', async () => {
@@ -347,7 +347,7 @@ describe('7c-4: undo ends the session', () => {
 		expect(
 			await screen.findByText("Couldn't undo. The undo window has closed."),
 		).toBeInTheDocument()
-		expect(screen.getByText(/Vaulted\. Cloudflare key is now available/)).toBeInTheDocument()
+		expect(screen.getByText(/Saved\. Cloudflare token can now be used/)).toBeInTheDocument()
 	})
 })
 
@@ -358,12 +358,10 @@ describe('vaulting another secret while the agent restarts', () => {
 		await user.click(screen.getByRole('textbox'))
 		await user.paste(`token ${FAKE_CF}`)
 		await user.keyboard('{Enter}')
-		expect(await screen.findByText('Maskin detected a secret in your message.')).toBeInTheDocument()
+		expect(await screen.findByText('This looks like a key. It was not sent.')).toBeInTheDocument()
 		expect(
-			screen.getByText(
-				'Messages still send. Vaulting another secret waits until the agent is back.',
-			),
+			screen.getByText('Messages still send. Saving another key waits until the agent is back.'),
 		).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: /Vault \+ assign scope/ })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /Save key/ })).not.toBeInTheDocument()
 	})
 })

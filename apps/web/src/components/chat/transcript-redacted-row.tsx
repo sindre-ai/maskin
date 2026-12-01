@@ -1,17 +1,39 @@
+import { Link } from '@tanstack/react-router'
+import { Lock } from 'lucide-react'
+
 /**
- * Where a message that held a secret used to sit: the transcript shows that it was
- * rewritten instead of silently changing it. Strikethrough on a muted row, italic
- * label, mono marker.
+ * Where a message that held a key used to sit: one calm row that says what happened, in the
+ * voice of the app and without the strikethrough (which means "removed"; the row is what
+ * remains). After an Undo the row says the key is gone and drops the link.
  */
-export function TranscriptRedactedRow({ marker }: { marker: string }) {
+export function TranscriptRedactedRow({
+	workspaceId,
+	removed = false,
+}: {
+	workspaceId: string
+	/** The key was undone: it is no longer in the Keychain. */
+	removed?: boolean
+}) {
 	return (
 		<div
 			role="note"
-			aria-label="Message redacted; credential vaulted"
-			className="flex flex-wrap items-baseline gap-2 rounded-md border border-border bg-muted px-3 py-2 text-xs text-muted-foreground"
+			className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[10px] border border-border bg-muted px-3 py-2 text-[13px] text-muted-foreground"
 		>
-			<span className="italic">Your message →</span>
-			<code className="font-mono line-through decoration-muted-foreground/60">{marker}</code>
+			<Lock size={14} className="shrink-0" aria-hidden />
+			<span>
+				{removed
+					? 'The key was removed from your Keychain.'
+					: 'You said a key here. It was saved to your Keychain and hidden from this transcript.'}
+			</span>
+			{removed ? null : (
+				<Link
+					to="/$workspaceId/settings/keychain"
+					params={{ workspaceId }}
+					className="font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					View key
+				</Link>
+			)}
 		</div>
 	)
 }

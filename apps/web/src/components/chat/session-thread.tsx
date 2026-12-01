@@ -6,6 +6,7 @@ import { MessageBubble } from '@/components/chat/message-bubble'
 import { QuestionOptions } from '@/components/chat/question-options'
 import { EmptyState } from '@/components/shared/empty-state'
 import { FloatingFooter } from '@/components/shared/floating-footer'
+import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useActors } from '@/hooks/use-actors'
 import { flattenMessagesOldestFirst, useConversationMessages } from '@/hooks/use-conversation'
@@ -20,6 +21,7 @@ import { getStoredActor } from '@/lib/auth'
 import { EMPTY_CHAT_SELECTION, chatSelectionReducer } from '@/lib/chat-selection'
 import { failureText, statusToPill } from '@/lib/handed-off-strip'
 import { buildThreadChat } from '@/lib/session-thread'
+import { Lock } from 'lucide-react'
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 
 const OLD_FOLLOW_UP_MARK = 'What the person says now:\n'
@@ -58,6 +60,7 @@ export function SessionThread({
 	const { data: session } = useSession(thread.latestId, workspaceId)
 	const chainLogs = useSessionChainLogs(thread.sessionIds, workspaceId, { live })
 	const isLoading = chainLogs.some((q) => q.isLoading)
+	const loadFailed = chainLogs.some((q) => q.isError)
 	const logs = chainLogs[chainLogs.length - 1]?.data
 	const { data: pages } = useConversationMessages(conversationId ?? '', workspaceId, {
 		enabled: !!conversationId,
@@ -90,7 +93,7 @@ export function SessionThread({
 		const from = flattenMessagesOldestFirst(pages).find((m) => m.id === thread.messageId)
 		return from
 			? { id: from.actorId, name: from.actorName, type: from.actorType }
-			: { id: '', name: promptAuthorName ?? 'Handed off', type: 'agent' as const }
+			: { id: '', name: promptAuthorName ?? 'Background run', type: 'agent' as const }
 	}, [pages, thread.messageId, promptAuthorName])
 
 	// One conversation: the first session, then each follow-up the person wrote, all in order.
@@ -149,10 +152,26 @@ export function SessionThread({
 
 	const endRef = useRef<HTMLDivElement>(null)
 	const size = chat.items.length + chat.liveSteps.length
-	// biome-ignore lint/correctness/useExhaustiveDependencies: scroll down whenever the transcript grows
+	// The reader's place is theirs: the log follows new lines only while they are at the bottom.
+	// Scrolled up, it stays put and a pill counts what arrived and takes them down.
+	const atBottomRef = useRef(true)
+	const seenSizeRef = useRef(0)
+	const [newLines, setNewLines] = useState(0)
 	useEffect(() => {
-		endRef.current?.scrollIntoView({ block: 'end' })
+		if (atBottomRef.current) {
+			endRef.current?.scrollIntoView({ block: 'end' })
+			seenSizeRef.current = size
+			setNewLines(0)
+		} else {
+			setNewLines(Math.max(0, size - seenSizeRef.current))
+		}
 	}, [size])
+	const jumpToLatest = () => {
+		endRef.current?.scrollIntoView({ block: 'end' })
+		atBottomRef.current = true
+		seenSizeRef.current = size
+		setNewLines(0)
+	}
 
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col">
@@ -160,10 +179,36 @@ export function SessionThread({
 				// The scroller clips a chip's hover preview, so the preview places itself inside it.
 				{...{ [PREVIEW_BOUNDS_ATTR]: '' }}
 				data-floating-scroller
+				onScroll={(e) => {
+					const el = e.currentTarget
+					const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+					atBottomRef.current = atBottom
+					if (atBottom && newLines > 0) {
+						seenSizeRef.current = size
+						setNewLines(0)
+					}
+				}}
 				className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-[calc(var(--session-composer-h,5rem)+8px)] scroll-pb-[calc(var(--session-composer-h,5rem)+8px)]"
 			>
 				{isLoading ? (
-					<Spinner />
+					<div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+						<Spinner />
+						<span>Loading this session…</span>
+					</div>
+				) : loadFailed ? (
+					<div role="alert" className="flex flex-col items-start gap-2">
+						<p className="text-[13px] text-muted-foreground">Couldn't load this session.</p>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => {
+								for (const q of chainLogs) if (q.isError) q.refetch()
+							}}
+						>
+							Try again
+						</Button>
+					</div>
 				) : chat.items.length === 0 && !working ? (
 					<EmptyState title="No messages yet" description="Nothing has been written here yet." />
 				) : null}
@@ -219,11 +264,25 @@ export function SessionThread({
 				) : null}
 				<div ref={endRef} />
 			</div>
+			{newLines > 0 ? (
+				<div className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--session-composer-h,5rem)+16px)] flex justify-center">
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						className="pointer-events-auto rounded-full shadow-md"
+						onClick={jumpToLatest}
+					>
+						{newLines} new {newLines === 1 ? 'line' : 'lines'}
+					</Button>
+				</div>
+			) : null}
 			<SessionComposer
 				workspaceId={workspaceId}
 				conversationId={conversationId}
 				thread={thread}
 				mode={mode}
+				starting={live && mode === 'closed'}
 			/>
 		</div>
 	)
@@ -247,11 +306,14 @@ function SessionComposer({
 	conversationId,
 	thread,
 	mode,
+	starting,
 }: {
 	workspaceId: string
 	conversationId: string | null
 	thread: ConversationThread
 	mode: ComposerMode
+	/** The session is queued or just started, so it cannot take a message yet. */
+	starting: boolean
 }) {
 	const [selection, dispatch] = useReducer(chatSelectionReducer, EMPTY_CHAT_SELECTION)
 	const [error, setError] = useState<string | null>(null)
@@ -260,6 +322,12 @@ function SessionComposer({
 
 	return (
 		<FloatingFooter name="--session-composer-h" keepAtBottom className="px-3 pt-2.5 pb-3.5">
+			{mode === 'closed' && !starting ? (
+				<p className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+					<Lock size={13} aria-hidden className="shrink-0" />
+					You can read this session. Only the person who started it can write to it.
+				</p>
+			) : null}
 			<Composer
 				workspaceId={workspaceId}
 				onSend={async (content) => {
@@ -278,11 +346,7 @@ function SessionComposer({
 				disabled={mode === 'closed'}
 				pending={send.isPending || carryOn.isPending}
 				surface="sheet"
-				placeholder={
-					mode === 'closed'
-						? `${thread.actorName} is getting started…`
-						: `Message ${thread.actorName}…`
-				}
+				placeholder={composerPlaceholder(mode, starting, thread.actorName)}
 				selection={selection}
 				onDispatchSelection={dispatch}
 				onRemoveAgent={(id) => dispatch({ type: 'remove_agent', id })}
@@ -296,4 +360,13 @@ function SessionComposer({
 			/>
 		</FloatingFooter>
 	)
+}
+
+/** Each state says what a message will do, so the box never promises the wrong thing. */
+function composerPlaceholder(mode: ComposerMode, starting: boolean, agentName: string): string {
+	if (mode === 'live') return `Message ${agentName}. It reads this now.`
+	if (mode === 'continue') {
+		return `Start a follow-up with ${agentName}. It begins a new session.`
+	}
+	return starting ? `${agentName} is starting. You can write once it is running.` : 'Read only'
 }

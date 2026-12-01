@@ -15,20 +15,39 @@ describe('VoiceTranscriptView', () => {
 			<VoiceTranscriptView open onOpenChange={() => {}} lines={lines} durationSeconds={3604} />,
 		)
 		expect(screen.getByRole('dialog', { name: 'Transcript' })).toBeInTheDocument()
-		expect(screen.getAllByRole('listitem')).toHaveLength(3)
+		// Two runs (You, then Developer's two lines) and the three lines inside them.
+		expect(screen.getAllByRole('listitem')).toHaveLength(5)
 		expect(screen.getByText('0:00')).toBeInTheDocument()
 		expect(screen.getByText('0:18')).toBeInTheDocument()
 		expect(screen.getByText('1:00:04', { selector: 'span.font-mono' })).toBeInTheDocument()
 		expect(screen.getByText('You')).toBeInTheDocument()
-		expect(screen.getAllByText('Developer')).toHaveLength(2)
+		expect(screen.getByText('Developer')).toBeInTheDocument()
 		expect(screen.getByText('The fix is one generic rule.')).toBeInTheDocument()
 	})
 
-	it('says how long the call was and how many lines it has', () => {
+	it('names the agent, how long the call was and the day in the subtitle', () => {
 		render(
-			<VoiceTranscriptView open onOpenChange={() => {}} lines={lines} durationSeconds={3604} />,
+			<VoiceTranscriptView
+				open
+				onOpenChange={() => {}}
+				lines={lines}
+				durationSeconds={720}
+				agentName="Developer"
+				startedAt="2026-11-19T10:00:00Z"
+			/>,
 		)
-		expect(screen.getByText('Live meeting · 1:00:04')).toBeInTheDocument()
+		const subtitle = new Date('2026-11-19T10:00:00Z').toLocaleDateString(undefined, {
+			month: 'short',
+			day: 'numeric',
+		})
+		expect(screen.getByText(`Call with Developer · 12 min · ${subtitle}`)).toBeInTheDocument()
+		expect(screen.queryByText(/Live meeting/)).toBeNull()
+	})
+
+	it('shows the speaker once above a run of lines from the same person', () => {
+		render(<VoiceTranscriptView open onOpenChange={() => {}} lines={lines} />)
+		expect(screen.getAllByText('Developer')).toHaveLength(1)
+		expect(screen.getAllByText('You')).toHaveLength(1)
 	})
 
 	it('says plainly when no lines were saved', () => {

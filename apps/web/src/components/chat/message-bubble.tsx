@@ -313,6 +313,8 @@ export function MessageBubble({
 				workspaceId={workspaceId}
 				align={isOwn ? 'end' : 'start'}
 				fill={fitText}
+				sender={isOwn ? 'You' : message.actorName}
+				sentAt={message.createdAt}
 				items={attachments.map((f): MessageAttachmentItem => {
 					const resolved = filesById.get(f.file_id)
 					return {
