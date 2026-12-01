@@ -3895,40 +3895,43 @@ describe('tool handlers', () => {
 			expect(body.metadata.actions).toEqual(actions)
 		})
 
-		it('throws when metadata.actions is an invalid JSON string', async () => {
+		it('refuses when metadata.actions is an invalid JSON string', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: 'not valid json' },
 				}),
-			).rejects.toThrow('metadata.actions must be a valid JSON array or native array')
+			)
+			expect(reason).toMatch('metadata.actions must be a valid JSON array or native array')
 		})
 
-		it('throws when metadata.actions is a JSON string of a non-array', async () => {
+		it('refuses when metadata.actions is a JSON string of a non-array', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: '{"label": "test"}' },
 				}),
-			).rejects.toThrow('metadata.actions must be an array')
+			)
+			expect(reason).toMatch('metadata.actions must be an array')
 		})
 
-		it('throws when metadata.actions is a non-array non-string', async () => {
+		it('refuses when metadata.actions is a non-array non-string', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: 42 },
 				}),
-			).rejects.toThrow('metadata.actions must be an array')
+			)
+			expect(reason).toMatch('metadata.actions must be an array')
 		})
 
 		it('works when metadata has no actions field', async () => {
