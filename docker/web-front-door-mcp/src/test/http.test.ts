@@ -61,7 +61,11 @@ test('with the right secret the three tools are listed and a read goes through',
 		)
 		const read = await post(READ, { 'x-access-secret': 'right-secret' })
 		assert.equal(read.status, 200)
-		assert.equal(r.seen.length, 1)
+		// The site's robots.txt is read first, then the page.
+		assert.deepEqual(
+			r.seen.map((q) => q.url.pathname),
+			['/robots.txt', '/'],
+		)
 	} finally {
 		server.close()
 	}
