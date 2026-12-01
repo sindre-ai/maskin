@@ -81,7 +81,7 @@ describe('Contact duplicate detection', () => {
 			expect(body.error.code).toBe('CONFLICT')
 			expect(body.error.message).toContain('Jane Doe')
 			expect(body.error.message).toContain(existing?.id)
-			expect(body.error.hint).toContain('duplicates')
+			expect(body.error.suggestion).toContain('duplicates')
 		})
 
 		it.each([
