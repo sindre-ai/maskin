@@ -5,11 +5,13 @@
 
 import type { Config } from './config.js'
 import { decodeBody, htmlToText, isPdf, looksLikeChallenge, pdfToText } from './content.js'
+import { buildCrawlRequest, parseCrawlResponse } from './crawl4ai.js'
 import type { Outcome } from './events.js'
 import { type FieldResult, type PageData, extractFields, pageData } from './extract.js'
 import { type FetchDeps, guardedFetch } from './fetcher.js'
-import { RefusedError } from './guard.js'
+import { RefusedError, assertPublicUrl } from './guard.js'
 import type { Site, SiteLimiter } from './limiter.js'
+import { type Robots, allowAll, denyAll, parseRobots } from './robots.js'
 import {
 	type SocialFields,
 	parseSocial,
@@ -17,6 +19,7 @@ import {
 	socialSite,
 	socialWallReason,
 } from './social.js'
+import { type Template, type TemplateResult, applyTemplate } from './template.js'
 
 export interface WebDeps {
 	config: Config
@@ -45,6 +48,8 @@ interface Loaded {
 	blockedReason: string | null
 	/** True when live content was delivered. An archive copy of a blocked page is not live. */
 	live: boolean
+	/** True when the text and html come from the browser reader. */
+	rendered: boolean
 }
 
 interface Blocked {
@@ -55,6 +60,10 @@ interface Blocked {
 	blockedReason: string
 }
 
+const ROBOTS_TTL_MS = 3_600_000
+const ROBOTS_RETRY_MS = 300_000
+const ROBOTS_REASON = 'The site asks in its robots.txt not to be read at this address'
+
 const DEFAULT_CHARS = 30_000
 const MAX_CHARS = 100_000
 
@@ -64,6 +73,8 @@ function snapshotIso(stamp: string): string | null {
 }
 
 export class WebFrontDoor {
+	private readonly robots = new Map<string, { rules: Robots; until: number }>()
+
 	constructor(private readonly deps: WebDeps) {}
 
 	private iso(): string {
@@ -158,25 +169,39 @@ export class WebFrontDoor {
 		}
 	}
 
-	async extract(args: { url: string; fields: string[] }): Promise<Done<unknown>> {
+	async extract(args: {
+		url: string
+		fields?: string[]
+		template?: Template
+	}): Promise<Done<unknown>> {
+		const wanted = args.fields ?? []
+		if (args.template && socialSite(safeUrl(args.url))) {
+			throw new RefusedError(
+				'A schema cannot be used on LinkedIn or Facebook, their fields are fixed',
+			)
+		}
 		const loaded = await this.load(args.url)
 		if (loaded.kind === 'none') return this.blockedDone('extract', loaded)
 		const blocked = loaded.blockedReason !== null
-		let fields: FieldResult[]
+		let fields: FieldResult[] = []
 		let data: PageData | null = null
+		let records: TemplateResult | undefined
 		if (loaded.social) {
-			fields = socialFieldResults(loaded, args.fields)
+			fields = socialFieldResults(loaded, wanted)
 		} else {
-			fields = extractFields(
-				{
-					html: loaded.html,
-					text: loaded.text,
-					sourceUrl: loaded.url,
-					fetchedOn: loaded.fetchedOn,
-				},
-				args.fields,
-			)
+			if (wanted.length > 0) {
+				fields = extractFields(
+					{
+						html: loaded.html,
+						text: loaded.text,
+						sourceUrl: loaded.url,
+						fetchedOn: loaded.fetchedOn,
+					},
+					wanted,
+				)
+			}
 			data = loaded.html ? pageData(loaded.html, loaded.url) : null
+			if (args.template) records = await this.applyToPage(loaded, args.template)
 		}
 		return {
 			result: {
@@ -186,10 +211,28 @@ export class WebFrontDoor {
 				...(blocked ? { blocked: true, blocked_reason: loaded.blockedReason } : {}),
 				...(loaded.archive ? { archive: loaded.archive } : {}),
 				fields,
+				...(records ? { schema_result: records } : {}),
 				page_data: data,
 			},
 			outcome: { call: 'extract', kind: loaded.kind, site: loaded.site, ok: loaded.live, blocked },
 		}
+	}
+
+	/** Applies the schema. A page that came back empty may be built by script, so try the browser reader once. */
+	private async applyToPage(loaded: Loaded, template: Template): Promise<TemplateResult> {
+		const source = { sourceUrl: loaded.url, fetchedOn: loaded.fetchedOn }
+		let result = applyTemplate(loaded.html, template, source)
+		if (
+			result.record_count === 0 &&
+			loaded.html &&
+			loaded.kind === 'page' &&
+			!loaded.rendered &&
+			this.deps.config.crawl4aiUrl
+		) {
+			const rendered = await this.render(loaded.url)
+			if (rendered?.html) result = applyTemplate(rendered.html, template, source)
+		}
+		return result
 	}
 
 	private blockedDone(call: 'read' | 'extract', b: Blocked): Done<unknown> {
@@ -230,6 +273,15 @@ export class WebFrontDoor {
 			}
 		}
 
+		if (!site && !(await this.robotsAllow(parsed))) {
+			return {
+				kind: 'none',
+				url: parsed.toString(),
+				fetchedOn: this.iso(),
+				blockedReason: ROBOTS_REASON,
+			}
+		}
+
 		const res = await guardedFetch(parsed.toString(), this.deps.fetchDeps)
 		const finalSite = socialSite(res.finalUrl) ?? undefined
 		const contentType = res.headers['content-type'] ?? ''
@@ -260,6 +312,20 @@ export class WebFrontDoor {
 				archive: null,
 				blockedReason: null,
 				live: true,
+				rendered: false,
+			}
+		}
+
+		if (
+			!finalSite &&
+			res.finalUrl.origin !== parsed.origin &&
+			!(await this.robotsAllow(res.finalUrl))
+		) {
+			return {
+				kind: 'none',
+				url: parsed.toString(),
+				fetchedOn: this.iso(),
+				blockedReason: ROBOTS_REASON,
 			}
 		}
 
@@ -279,7 +345,11 @@ export class WebFrontDoor {
 		}
 		if (loaded.kind === 'page' && shortPage && this.deps.config.crawl4aiUrl) {
 			const rendered = await this.render(url)
-			if (rendered && rendered.length > loaded.text.length) loaded.text = rendered
+			if (rendered && rendered.markdown.length > loaded.text.length) {
+				loaded.text = rendered.markdown
+				loaded.html = rendered.html || loaded.html
+				loaded.rendered = true
+			}
 		}
 		return loaded
 	}
@@ -290,7 +360,15 @@ export class WebFrontDoor {
 		url: string,
 		fetchedOn: string,
 	): Promise<Loaded> {
-		const common = { url, fetchedOn, social: null, archive: null, blockedReason: null, live: true }
+		const common = {
+			url,
+			fetchedOn,
+			social: null,
+			archive: null,
+			blockedReason: null,
+			live: true,
+			rendered: false,
+		}
 		if (isPdf(body, contentType)) {
 			const pdf = await pdfToText(body)
 			return { ...common, kind: 'pdf', title: '', text: pdf.markdown, html: null }
@@ -352,6 +430,7 @@ export class WebFrontDoor {
 					archive,
 					blockedReason: reason,
 					live: false,
+					rendered: false,
 				}
 			}
 			const parsed = await this.parseBody(copy.body, contentType, original, snapshotDate)
@@ -361,21 +440,68 @@ export class WebFrontDoor {
 		}
 	}
 
-	/** Optional browser reader for script-heavy pages. The address was already checked. */
-	private async render(url: string): Promise<string | null> {
+	/**
+	 * Optional browser reader for script-heavy pages. The address was already checked, but the
+	 * browser follows redirects on its own, so everything it says it reached is checked again
+	 * and the whole answer is dropped if any of it is internal.
+	 */
+	private async render(url: string): Promise<{ html: string; markdown: string } | null> {
+		const { crawl4aiUrl, crawl4aiToken } = this.deps.config
 		try {
-			const res = await this.deps.http(`${this.deps.config.crawl4aiUrl}/md`, {
+			const res = await this.deps.http(`${crawl4aiUrl}/crawl`, {
 				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ url, f: 'fit', q: null, c: '0' }),
-				signal: AbortSignal.timeout(30_000),
+				headers: {
+					'content-type': 'application/json',
+					...(crawl4aiToken ? { authorization: `Bearer ${crawl4aiToken}` } : {}),
+				},
+				body: JSON.stringify(buildCrawlRequest(url)),
+				signal: AbortSignal.timeout(60_000),
 			})
 			if (!res.ok) return null
-			const data = (await res.json()) as { markdown?: string }
-			return typeof data.markdown === 'string' ? data.markdown : null
+			const page = parseCrawlResponse(await res.json())
+			if (!page) return null
+			for (const reached of page.seen) await assertPublicUrl(reached, this.deps.fetchDeps)
+			return { html: page.html, markdown: page.markdown }
 		} catch {
 			return null
 		}
+	}
+
+	/** robots.txt of the site, kept for an hour. A missing file allows, a server error does not. */
+	private async robotsAllow(url: URL): Promise<boolean> {
+		const rules = await this.robotsFor(url.origin)
+		return rules.allows(`${url.pathname}${url.search}`)
+	}
+
+	private async robotsFor(origin: string): Promise<Robots> {
+		const now = this.deps.now().getTime()
+		const cached = this.robots.get(origin)
+		if (cached && cached.until > now) return cached.rules
+		let rules: Robots
+		let ttl = ROBOTS_TTL_MS
+		try {
+			const res = await guardedFetch(`${origin}/robots.txt`, this.deps.fetchDeps)
+			if (res.status >= 500) {
+				rules = denyAll
+				ttl = ROBOTS_RETRY_MS
+			} else if (res.status >= 400) rules = allowAll
+			else rules = parseRobots(decodeBody(res.body, res.headers['content-type'] ?? ''))
+		} catch (err) {
+			// An address that is refused stays refused, with its own reason.
+			if (err instanceof RefusedError) throw err
+			rules = denyAll
+			ttl = ROBOTS_RETRY_MS
+		}
+		this.robots.set(origin, { rules, until: now + ttl })
+		return rules
+	}
+}
+
+function safeUrl(raw: string): URL {
+	try {
+		return new URL(raw)
+	} catch {
+		throw new RefusedError('Not a valid web address')
 	}
 }
 

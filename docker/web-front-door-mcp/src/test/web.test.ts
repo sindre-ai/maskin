@@ -129,13 +129,22 @@ test('a script-heavy page falls back to the browser reader when one is set', asy
 			env: { CRAWL4AI_URL: 'http://crawl4ai:11235' },
 			http: (async (url: string) => {
 				calls.push(String(url))
-				return Response.json({ markdown: 'Rendered by the browser reader' })
+				return Response.json({
+					results: [
+						{
+							success: true,
+							url: 'https://spa.example/',
+							html: '<html><body><p>Rendered by the browser reader</p></body></html>',
+							markdown: { raw_markdown: 'Rendered by the browser reader' },
+						},
+					],
+				})
 			}) as typeof fetch,
 		},
 	)
 	const { result } = await r.web.read({ url: 'https://spa.example/' })
 	assert.equal(asResult(result).text, 'Rendered by the browser reader')
-	assert.deepEqual(calls, ['http://crawl4ai:11235/md'])
+	assert.deepEqual(calls, ['http://crawl4ai:11235/crawl'])
 })
 
 test('LinkedIn returns name, headline, location and first job and nothing else', async () => {

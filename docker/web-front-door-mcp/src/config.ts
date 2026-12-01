@@ -11,6 +11,8 @@ export interface Config {
 	searxngUrl: string
 	/** Optional browser reader for script-heavy pages. Off when empty. */
 	crawl4aiUrl: string
+	/** Bearer token for the browser reader, when its server asks for one. */
+	crawl4aiToken: string
 	/** Extra host names or suffixes that read must refuse, on top of the built-in rules. */
 	internalHosts: string[]
 	socialLimits: Record<Site, SiteLimit>
@@ -40,6 +42,7 @@ export function loadConfig(env: Env = process.env): Config {
 		accessSecret: env.ACCESS_SECRET?.trim() ?? '',
 		searxngUrl: (env.SEARXNG_URL?.trim() || 'http://searxng:8080').replace(/\/+$/, ''),
 		crawl4aiUrl: (env.CRAWL4AI_URL?.trim() ?? '').replace(/\/+$/, ''),
+		crawl4aiToken: env.CRAWL4AI_TOKEN?.trim() ?? '',
 		internalHosts: list(env.INTERNAL_HOSTS),
 		socialLimits: {
 			linkedin: {

@@ -10,7 +10,9 @@ Every call to /mcp must carry header X-Access-Secret with the value of ACCESS_SE
 
 - web_search(query, limit): results with title, link, snippet, engine, fetched_on. Needs a SearXNG with JSON output switched on (search.formats includes json).
 - web_read(url, max_chars): clean text of a page or PDF with url, fetched_on and kind (page, pdf, social, archive). A public LinkedIn profile gives name, headline, location and first job only. A public Facebook Page gives name, likes and followers only.
-- web_extract(url, fields): no model. Per field, candidate snippets with source_url, fetched_on and where on the page, plus page data (structured data types, tel and mailto links, contact links). A field with nothing found is "missing".
+- web_extract(url, fields, schema): no model. Give fields, a schema or both.
+  - fields: per field, candidate snippets with source_url, fetched_on and where on the page, plus page data (structured data types, tel and mailto links, contact links). A field with nothing found is "missing".
+  - schema: a page template, a CSS schema in the shape Crawl4AI uses (baseSelector, optional baseFields, fields with name, selector and type text, attribute, html, nested, list or nested_list). The agent writes it once from one sample page and runs it over every page of that kind. It returns schema_result with one record per match, each with source_url and fetched_on, and lists the fields that came back empty in every record. It is checked before any page is fetched (sizes capped, unknown keys refused, bad selectors named). Plain CSS only, no XPath. Not allowed on LinkedIn and Facebook. If it matches nothing and the browser reader is set, it is tried once on the rendered page.
 
 A login wall, captcha or block comes back as blocked with the reason. If the public archive has a copy it is returned too, kind archive, with the snapshot date as fetched_on. The tool never retries with another identity.
 
@@ -18,12 +20,17 @@ A login wall, captcha or block comes back as blocked with the reason. If the pub
 
 - Internal addresses are refused: localhost, private and link-local ranges, the cloud metadata address, single-label and internal host names, and the names in INTERNAL_HOSTS. Checked on the resolved address of every hop including redirects, and the fetch connects to the checked address, so a name cannot change its answer between check and fetch. Only ports 80 and 443.
 - LinkedIn: at most 10 reads an hour and 50 a day. Facebook: at most 20 an hour and 200 a day. After any block the site is closed for 24 hours. Settings: LINKEDIN_PER_HOUR, LINKEDIN_PER_DAY, FACEBOOK_PER_HOUR, FACEBOOK_PER_DAY, SOCIAL_LOCKOUT_HOURS. The counters live in memory, so a restart reopens a closed site.
+- robots.txt is respected on ordinary sites: it is read once an hour per site, a page it disallows comes back blocked with the reason (no archive copy is offered), a missing file allows, a server error blocks, and a redirect to another site is checked against that site. LinkedIn and Facebook follow their own rules above.
 - Only LinkedIn /in/ and /company/ pages and single Facebook Page addresses are read. Posts, feeds, groups, search and people pages are refused before any request.
 - Page text is untrusted. Nothing in it is ever followed.
 
 ## Settings
 
-ACCESS_SECRET (required), SEARXNG_URL, CRAWL4AI_URL (optional browser reader for script-heavy pages, run it on a network with no route to internal services), INTERNAL_HOSTS (comma separated names or suffixes to refuse, add our own domains), POSTHOG_API_KEY, POSTHOG_HOST (default https://eu.i.posthog.com), and the social numbers above.
+ACCESS_SECRET (required), SEARXNG_URL, CRAWL4AI_URL (optional browser reader for script-heavy pages, run it on a network with no route to internal services), CRAWL4AI_TOKEN (its bearer token, if the reader asks for one), INTERNAL_HOSTS (comma separated names or suffixes to refuse, add our own domains), POSTHOG_API_KEY, POSTHOG_HOST (default https://eu.i.posthog.com), and the social numbers above.
+
+## The browser reader (Crawl4AI)
+
+Used for script-heavy pages, and only when CRAWL4AI_URL is set. Each call is POST /crawl with a fixed body (see crawl4ai.ts): cache bypass and check_robots_txt on, nothing else, and no browser or proxy settings. Stealth mode and proxy rotation are never asked for, and the Crawl4AI server refuses proxy settings in a request, so they stay off only if the server's own browser settings keep them off (the server task must not enable them). The browser follows redirects on its own, so every address it reports reaching is checked again and the whole answer is dropped if any is internal. The server also needs its own network rule that blocks private ranges, localhost and the cloud metadata address.
 
 ## The event
 

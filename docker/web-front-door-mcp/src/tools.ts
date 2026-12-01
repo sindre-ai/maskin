@@ -5,6 +5,7 @@
 
 import { type CallerIds, type EventSink, type Outcome, cleanIds } from './events.js'
 import { RefusedError } from './guard.js'
+import { parseTemplate } from './template.js'
 import type { Done, WebFrontDoor } from './web.js'
 
 export interface ToolDefinition {
@@ -83,7 +84,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 		},
 		{
 			name: 'web_extract',
-			description: `Find candidate values for named fields (for example name, title, phone, email, price) on one public page. No model is used: each field comes back as candidate snippets with source_url, fetched_on and where on the page, plus page data (structured data types, phone and email links, contact links). A field with nothing found is returned as missing. You pick the value. ${SHAPE}`,
+			description: `Two ways to pull values from one public page, no model either way. (1) fields: name the values you want (for example name, title, phone, email, price) and each comes back as candidate snippets with source_url, fetched_on and where on the page, plus page data (structured data types, phone and email links, contact links). A field with nothing found is returned as missing. You pick the value. (2) schema: a page template written once from one sample page, as a CSS schema with baseSelector and fields (each with name, selector and type text, attribute, html, nested, list or nested_list). It is applied to the page and returns one record per match, each with source_url and fetched_on, so you can run the same schema over many pages at no extra cost. Give fields, schema or both. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
@@ -94,15 +95,35 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 						minItems: 1,
 						maxItems: 20,
 					},
+					schema: {
+						type: 'object',
+						description:
+							'CSS schema: { name?, baseSelector, baseFields?, fields: [{ name, selector, type, attribute?, default?, fields? }] }. Plain CSS selectors only. type attribute needs attribute. nested and nested_list need fields. Not available for LinkedIn or Facebook.',
+						properties: {
+							name: { type: 'string', maxLength: 80 },
+							baseSelector: { type: 'string', minLength: 1, maxLength: 200 },
+							baseFields: { type: 'array', items: { type: 'object' }, maxItems: 20 },
+							fields: { type: 'array', items: { type: 'object' }, minItems: 1, maxItems: 60 },
+						},
+						required: ['baseSelector', 'fields'],
+						additionalProperties: false,
+					},
 					...ids,
 				},
-				required: ['url', 'fields'],
+				required: ['url'],
 				additionalProperties: false,
 			},
 			handler: (args, header) =>
-				run('extract', args, header, () =>
-					web.extract({ url: str(args.url, 'url'), fields: fieldList(args.fields) }),
-				),
+				run('extract', args, header, () => {
+					if (args.fields === undefined && args.schema === undefined) {
+						throw new Error('Give fields, a schema, or both')
+					}
+					return web.extract({
+						url: str(args.url, 'url'),
+						fields: args.fields === undefined ? undefined : fieldList(args.fields),
+						template: args.schema === undefined ? undefined : parseTemplate(args.schema),
+					})
+				}),
 		},
 	]
 }
