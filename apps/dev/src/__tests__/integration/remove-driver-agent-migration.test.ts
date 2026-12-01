@@ -3,8 +3,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { splitStatements } from '@maskin/db/migrate-utils'
 import {
-	events,
 	actors,
+	events,
 	objects,
 	relationships,
 	sessionLogs,
@@ -102,8 +102,18 @@ describe('migration 0179_remove_driver_agent (Integration)', () => {
 		}
 		const targetEvents = await Promise.all(targets.map((a) => addEvent(a.id)))
 		const survivorEvent = await addEvent(survivors[0].id)
-		const targetEdge = await insertRelationship(db, targets[1].id)
-		const survivorEdge = await insertRelationship(db, survivors[0].id)
+		// The factory default source type (insight) is rejected by the relationships type check,
+		// so name both ends as objects.
+		const addEdge = (createdBy: string) =>
+			insertRelationship(db, createdBy, {
+				sourceType: 'object',
+				sourceId: authored.id,
+				targetType: 'object',
+				targetId: driven.id,
+				type: 'relates_to',
+			})
+		const targetEdge = await addEdge(targets[1].id)
+		const survivorEdge = await addEdge(survivors[0].id)
 
 		await runMigration()
 
