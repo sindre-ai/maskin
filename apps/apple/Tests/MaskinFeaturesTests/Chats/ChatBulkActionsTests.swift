@@ -5,11 +5,11 @@ import Testing
 
 @Suite("ChatBulkActions")
 struct ChatBulkActionsTests {
-	@Test("the More menu offers Pin, Unpin, Mark as read and Mark as unread, in that order")
+	@Test("the More menu offers Pin, Unpin, Mark read and Mark unread, in that order")
 	func moreMenu() {
 		let bulk = ChatBulkActions(ids: ["a", "b"])
 		#expect(bulk.moreItems == [.pin, .unpin, .markRead, .markUnread])
-		#expect(bulk.moreItems.map(\.title) == ["Pin", "Unpin", "Mark as read", "Mark as unread"])
+		#expect(bulk.moreItems.map(\.title) == ["Pin", "Unpin", "Mark read", "Mark unread"])
 	}
 
 	@Test("Archive is the primary button and is not in the More menu")

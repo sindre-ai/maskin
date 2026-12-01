@@ -25,9 +25,9 @@ struct TeamRowActions {
 
 	var pinLabel: String { isPinned ? "Unpin" : "Pin" }
 	/// The row menu says what Pin does; the swipe button has no room for it.
-	var pinMenuLabel: String { isPinned ? "Unpin" : "Pin to top" }
+	var pinMenuLabel: String { isPinned ? "Unpin" : "Pin" }
 	var readLabel: String { isUnread ? "Read" : "Unread" }
-	var readMenuLabel: String { isUnread ? "Mark as read" : "Mark as unread" }
+	var readMenuLabel: String { isUnread ? "Mark read" : "Mark unread" }
 
 	/// One button a row can offer, on a swipe or in the menu.
 	enum Item: Hashable {
@@ -122,7 +122,7 @@ private struct TeamRowActionsModifier: ViewModifier {
 	}
 }
 
-/// The row menu's items: Pin/Unpin · Mark as read/unread · Archive · Delete (red).
+/// The row menu's items: Pin/Unpin · Mark read/unread · Archive · Delete (red).
 struct TeamRowMenuItems: View {
 	let actions: TeamRowActions
 

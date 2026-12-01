@@ -322,7 +322,7 @@ final class MustKeepTests: XCTestCase {
 	// MARK: MK-06 Search finds a chat, and a long-press on the result shows its menu
 
 	/// For you → Account → Search, type a chat's name, long-press the chat in the results: the same menu
-	/// as the Chats list (Pin to top, Archive, Delete). A result that shows no menu is the bug this row keeps out.
+	/// as the Chats list (Pin, Archive, Delete). A result that shows no menu is the bug this row keeps out.
 	func testMK06_SearchResultLongPressMenu() throws {
 		let account = app.buttons["Account"].firstMatch
 		XCTAssertTrue(account.waitForExistence(timeout: 10), "For you shows the Account button")
@@ -346,13 +346,13 @@ final class MustKeepTests: XCTestCase {
 		if !result.waitForExistence(timeout: 15) { dumpScreen("mk06-results") }
 		XCTAssertTrue(result.exists, "searching 'Priya' finds the Priya Rao chat")
 		// The menu needs the chat list behind it, which loads after the results show: press again if it is not there yet.
-		let pin = element(labelled: "Pin to top")
+		let pin = element(labelled: "Pin")
 		for _ in 0..<4 where !pin.exists {
 			result.press(forDuration: 1.2)
 			_ = pin.waitForExistence(timeout: 3)
 		}
 		if !pin.exists { dumpScreen("mk06-menu") }
-		XCTAssertTrue(pin.exists, "a long-press on the chat result shows its menu (Pin to top)")
+		XCTAssertTrue(pin.exists, "a long-press on the chat result shows its menu (Pin)")
 		XCTAssertTrue(element(labelled: "Archive").exists, "the menu offers Archive")
 		XCTAssertTrue(element(labelled: "Delete").exists, "the menu offers Delete")
 	}
