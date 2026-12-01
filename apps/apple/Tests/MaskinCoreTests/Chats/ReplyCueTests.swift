@@ -71,4 +71,10 @@ struct ReplyCueTests {
 	func historyLoading() {
 		#expect(line([me, dev, rev, pat], lastOther: nil, complete: false) == nil)
 	}
+
+	@Test("before the chat's people have loaded the line says nothing, not a false warning")
+	func peopleLoading() {
+		#expect(line([], first: true) == nil)
+		#expect(line([], lastOther: nil, complete: true) == nil)
+	}
 }

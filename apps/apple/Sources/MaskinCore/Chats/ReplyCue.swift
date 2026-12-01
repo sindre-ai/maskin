@@ -22,8 +22,8 @@ public enum ReplyCue {
 		}
 	}
 
-	/// The line for the box right now, or nil when it cannot be told yet (the history is still
-	/// loading) so nothing wrong is shown.
+	/// The line for the box right now, or nil when it cannot be told yet (the people or the history
+	/// are still loading) so nothing wrong is shown.
 	/// - Parameters:
 	///   - selfID: the person writing.
 	///   - participants: who is in the chat, you included.
@@ -36,6 +36,9 @@ public enum ReplyCue {
 		selfID: String, participants: [ChatParticipant], tagged: [ChatMention], lastOther: Speaker?,
 		isFirstMessage: Bool, historyComplete: Bool
 	) -> String? {
+		// The chat's people have not arrived yet: "No agent will reply" would be a false warning.
+		guard !participants.isEmpty else { return nil }
+
 		// Tagged agents who are not in the chat yet are added by the server before it decides.
 		var everyone = participants
 		for mention in tagged where mention.id != selfID && !everyone.contains(where: { $0.id == mention.id }) {
