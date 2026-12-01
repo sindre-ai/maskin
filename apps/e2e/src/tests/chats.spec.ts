@@ -127,7 +127,7 @@ test.describe('Chats — full-screen multi-party chat', () => {
 			timeout: 10_000,
 		})
 
-		await (await headerMenuItem(page, 'Archive conversation')).click()
+		await (await headerMenuItem(page, 'Archive')).click()
 		await expect(await headerMenuItem(page, 'Unarchive conversation')).toBeVisible()
 		await page.keyboard.press('Escape')
 
@@ -189,7 +189,7 @@ test.describe('Chats — full-screen multi-party chat', () => {
 			)
 			.toBeGreaterThan(0)
 
-		await (await headerMenuItem(partnerPage, 'Mark as unread')).click()
+		await (await headerMenuItem(partnerPage, 'Mark unread')).click()
 		await expect(partnerPage.getByText('Marked as unread')).toBeVisible({ timeout: 10_000 })
 
 		// The reset is persisted, not just optimistic client state: the cursor

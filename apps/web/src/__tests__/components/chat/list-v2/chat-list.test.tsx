@@ -165,7 +165,7 @@ describe('ChatListV2', () => {
 		renderList()
 		expect(await screen.findByText('Chats did not load.')).toBeInTheDocument()
 		mockList({ recent: [chat({ title: 'Back again' })] })
-		await user.click(screen.getByRole('button', { name: 'Retry' }))
+		await user.click(screen.getByRole('button', { name: 'Try again' }))
 		expect(await screen.findByText('Back again')).toBeInTheDocument()
 	})
 

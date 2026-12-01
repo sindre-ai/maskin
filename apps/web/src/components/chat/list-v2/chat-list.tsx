@@ -337,7 +337,7 @@ export function ChatListV2({
 						title={LOAD_ERROR_COPY}
 						action={
 							<Button variant="outline" size="sm" onClick={() => refetch()}>
-								Retry
+								Try again
 							</Button>
 						}
 					/>

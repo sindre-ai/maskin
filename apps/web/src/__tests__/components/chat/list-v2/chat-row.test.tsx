@@ -102,24 +102,24 @@ describe('ChatRow', () => {
 		expect(screen.getByText('Forge is working…')).toBeInTheDocument()
 	})
 
-	it('offers Retry first on a stopped chat and runs it from the row', async () => {
+	it('offers Try again first on a stopped chat and runs it from the row', async () => {
 		const user = userEvent.setup()
 		const a = renderRow(chat({ error: { reason: 'other', last_person_message_id: 3 } }))
 		const buttons = screen.getAllByRole('button').map((b) => b.textContent)
-		expect(buttons.slice(0, 3)).toEqual(['Retry', 'Done', 'Later'])
-		await user.click(screen.getByRole('button', { name: 'Retry' }))
+		expect(buttons.slice(0, 3)).toEqual(['Try again', 'Done', 'Later'])
+		await user.click(screen.getByRole('button', { name: 'Try again' }))
 		expect(a.retry).toHaveBeenCalledWith(expect.objectContaining({ id: 'conv-1' }), 'hover')
 	})
 
-	it('offers no Retry when the person never wrote in the stopped chat', () => {
+	it('offers no Try again when the person never wrote in the stopped chat', () => {
 		renderRow(chat({ error: { reason: 'other', last_person_message_id: null } }))
 		expect(screen.getByText('Stopped. Something went wrong.')).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
 	})
 
-	it('has no Retry on a chat that did not stop', () => {
+	it('has no Try again on a chat that did not stop', () => {
 		renderRow(chat())
-		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
 	})
 
 	it('runs Done and Later from the hover buttons', async () => {
@@ -131,15 +131,15 @@ describe('ChatRow', () => {
 		expect(a.later).toHaveBeenCalledWith(expect.objectContaining({ id: 'conv-1' }), 'hover')
 	})
 
-	it('reaches Retry, Done, Later, Pin and Read from the ··· menu', async () => {
+	it('reaches Try again, Done, Later, Pin and Read from the ··· menu', async () => {
 		const user = userEvent.setup()
 		const a = renderRow(
 			chat({ unread_count: 1, error: { reason: 'other', last_person_message_id: 3 } }),
 		)
 		await user.click(screen.getByRole('button', { name: 'Actions for Billing retries' }))
-		expect(screen.getByRole('menuitem', { name: 'Retry' })).toBeInTheDocument()
+		expect(screen.getByRole('menuitem', { name: 'Try again' })).toBeInTheDocument()
 		expect(screen.getByRole('menuitem', { name: 'Pin' })).toBeInTheDocument()
-		await user.click(screen.getByRole('menuitem', { name: 'Mark as read' }))
+		await user.click(screen.getByRole('menuitem', { name: 'Mark read' }))
 		expect(a.markRead).toHaveBeenCalled()
 	})
 
