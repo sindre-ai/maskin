@@ -2756,7 +2756,7 @@ export const tools = {
 	},
 	create_extension: {
 		description:
-			'Enable a registered extension by ID, or create a custom one with id, name and object_types. See list_extensions. For one new item type, send the person /<workspace_id>/settings/objects?proposal=<JSON name, statuses, properties> to confirm, not write it here.',
+			'Enable a registered extension by ID, or create a custom one (id, name, object_types). For one item type, instead send the person /<workspace_id>/settings/objects?proposal=<JSON {name,statuses,properties}> to confirm.',
 		inputSchema: z.object({
 			workspace_id: z.string().uuid().describe('Workspace to add the extension to'),
 			id: z
