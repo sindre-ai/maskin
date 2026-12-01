@@ -1,9 +1,11 @@
 # Slack app permissions: what Maskin does with each one
 
 Written for Slack's Marketplace review form. Read from `manifest.yml` and from the
-provider code in `apps/dev/src/lib/integrations/providers/slack/` at the commit that
-added this page. Where the code does not match the manifest, the row says so, so the
-form is never filled in with a claim the app cannot back up.
+provider code in `apps/dev/src/lib/integrations/providers/slack/`. The manifest, the
+scopes `config.ts` requests and this page list the same things, and a test fails if the
+manifest and `config.ts` drift apart. The live Slack app settings (api.slack.com) have
+not been compared with the manifest: until someone applies this manifest there, the
+live app may still hold the old scopes.
 
 No message text is stored by this page or by the review prep. Maskin uses the
 messages it can see to run the agents the customer set up in their own workspace
@@ -21,44 +23,33 @@ people take part.
 | `channels:history`, `groups:history`, `im:history`, `mpim:history` | Reads recent messages and threads in conversations the bot is a member of, when an agent is asked to read a channel or thread. Bounded: up to 200 messages per call, bot must be a member | Agents need the thread and channel context to answer. Private channels need an invite |
 | `im:write` | Opens a one-to-one DM between the bot and a person | Agent sends a person a private message |
 | `users:read` | Lists Slack people for pickers and looks up a person (`users.info`) to link them to their Maskin account by matching email | Account linking and "who said it" |
-| `users.profile:read` | Declared in the manifest and requested at install. No call in the code reads a profile at this commit | See "Declared but not used" below |
+| `users:read.email` | Reads the email on a Slack person (`users.info`) so account linking can match it to a Maskin account | Account linking. With a bot token Slack leaves the email out without it |
 | `app_mentions:read` | Receives "@Maskin ..." and starts the agent | Entry point for most agent runs |
 | `reactions:read`, `reactions:write` | Receives reaction events for triggers, and adds a reaction when an agent is asked to | Trigger on a reaction; agent can acknowledge work |
 | `files:read` | Downloads files shared in a conversation the agent is working in | Agent reads an attached document. Without it Slack answers HTTP 403 |
-| `links:read`, `links:write` | Shows a compact preview card when a Maskin object link is pasted | Link previews |
-| `commands` | Receives the `/maskin workspace <name>` command that picks which Maskin workspace a Slack person is linked to | Account linking |
-| `canvases:read`, `canvases:write` | Declared in the manifest. No Slack canvas tool is registered in the code at this commit | See "Declared but not used" below |
-| `team:read` | Requested at install. No `team.info` call in the code at this commit (the workspace name comes from the install response) | See "Declared but not used" below |
+| `links:read`, `links:write` | Shows a compact preview card when a Maskin object link is pasted | Link previews. The `link_shared` event and the unfurl domain are declared in the manifest |
+| `commands` | Receives the `/maskin workspace <name>` command that picks which Maskin workspace a Slack person is linked to | Account linking. Declared as a slash command in the manifest |
 
-## User token (asked at install, alongside the bot token)
+## User token
 
-The code asks for four user scopes: `search:read.public`, `search:read.private`,
-`search:read.mpim`, `search:read.im`. Slack message search has no bot-token equivalent.
-The user token is stored encrypted with the install. It is never used to post.
-
-At this commit nothing in `apps/` or `packages/` reads the stored user token. The
-search feature these scopes were requested for is not shipped. See "Declared but not
-used".
+None. The app requests a bot token only. Slack message search was the only thing that
+needed a user token, and it is not shipped.
 
 ## Events the app subscribes to
 
 `app_mention`, `message.channels`, `message.groups`, `message.im`, `message.mpim`,
 `reaction_added`, `reaction_removed`, `channel_created`, `channel_deleted`,
-`channel_rename`, `member_joined_channel`, `member_left_channel`. These feed the
-triggers a customer sets up (for example "when someone asks in #support").
+`channel_rename`, `member_joined_channel`, `member_left_channel`, `link_shared`,
+`app_home_opened`. The first set feeds the triggers a customer sets up (for example
+"when someone asks in #support"). `link_shared` drives the link preview card and
+`app_home_opened` fills the Home tab with the person's For You feed.
 
-## Declared but not used (flagged for the CTO and Sebastian)
+## Interactivity and the slash command
 
-Slack's reviewers compare each scope to a feature they can see. These rows will draw
-questions, and changing them forces every install to reconnect, so this task does not
-change them:
-
-1. The manifest lists 27 user scopes. The code asks for 4. Chat write, history, canvases, `users:read.email`, `emoji:read`, `files:read`, `channels:write`, `groups:write`, `im:write`, `mpim:write`, and the read scopes are declared and never requested.
-2. The 4 requested search scopes have no feature that reads the user token.
-3. `canvases:read` and `canvases:write` (bot) have no tool in the code.
-4. The code handles the `link_shared` event, the `/maskin` slash command and Block Kit button clicks (routes `/slack-commands`, `/slack-interactive`, `/slack-actions-account-link`). The manifest has interactivity off, no slash command entry, no `link_shared` event and no unfurl domains.
-5. Account linking reads the email on a Slack person (`users.info`, bot token) to match a Maskin account. `users:read.email` is declared only under the user scopes, not the bot scopes, so with the bot token Slack normally omits the email. Check whether linking by email works in the live app before the form says it does.
-6. `users.profile:read` and `team:read` (bot) are requested with no call in the code that needs them.
+Interactivity is on. Slack posts button clicks to `/api/webhooks/slack-interactive`: the
+account-link picker and the buttons on a link preview card. The `/maskin workspace <name>`
+slash command posts to `/api/webhooks/slack-commands`. Every request is checked against
+the Slack signing secret.
 
 ## Privacy and support pages
 
