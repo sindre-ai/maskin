@@ -48,7 +48,7 @@ export type {
 	UpdateFileCommentInput,
 	WorkspaceDeletionPreview,
 }
-import { DATA_QUERY_MAX_PAGE_SIZE, parseRelativeBound } from '@maskin/shared'
+import { DATA_QUERY_MAX_PAGE_SIZE, type ItemTypeProposal, parseRelativeBound } from '@maskin/shared'
 import { getApiKey } from './auth'
 import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
@@ -803,6 +803,8 @@ export const api = {
 			request<WorkspaceResponse>('/workspaces', { method: 'POST', body: data }),
 		update: (id: string, data: UpdateWorkspaceInput) =>
 			request<WorkspaceResponse>(`/workspaces/${id}`, { method: 'PATCH', body: data }),
+		createItemType: (id: string, data: ItemTypeProposal) =>
+			request<CreatedItemType>(`/workspaces/${id}/item-types`, { method: 'POST', body: data }),
 		members: {
 			list: (workspaceId: string) =>
 				request<MemberResponse[]>(`/workspaces/${workspaceId}/members`),
@@ -2717,6 +2719,14 @@ export interface WorkspaceWithRole extends WorkspaceResponse {
 export interface UpdateWorkspaceInput {
 	name?: string
 	settings?: Record<string, unknown>
+}
+
+/** What POST /workspaces/:id/item-types answers: the type as it was stored. */
+export interface CreatedItemType {
+	id: string
+	display_name: string
+	statuses: string[]
+	properties: { name: string; type: string; required: boolean; values?: string[] }[]
 }
 
 export interface InviteSummary {
