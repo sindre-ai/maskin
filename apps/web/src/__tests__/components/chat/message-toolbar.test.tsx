@@ -77,4 +77,31 @@ describe('MessageToolbar', () => {
 		).toBe(true)
 		expect((screen.getByRole('button', { name: 'More' }) as HTMLButtonElement).disabled).toBe(true)
 	})
+
+	// A display none toolbar cannot take focus, so a keyboard user could never open it. The idle
+	// toolbar is hidden with opacity and pointer-events instead, and opens on focus-within.
+	it('keeps the idle toolbar reachable by Tab', () => {
+		toolbar({ onEdit: vi.fn() })
+		const bar = screen.getByRole('toolbar')
+		const classes = bar.className.split(/\s+/)
+		expect(classes).not.toContain('hidden')
+		expect(classes).toContain('flex')
+		expect(classes).toContain('opacity-0')
+		expect(classes).toContain('pointer-events-none')
+		expect(classes).toContain('group-focus-within:opacity-100')
+		expect(classes).toContain('group-focus-within:pointer-events-auto')
+		for (const name of ['React with 👍', 'Reply in thread', 'Copy text', 'Edit message', 'More']) {
+			const button = screen.getByRole('button', { name })
+			expect(button.tabIndex).not.toBe(-1)
+			button.focus()
+			expect(document.activeElement).toBe(button)
+		}
+	})
+
+	it('stays visible while the picker or More menu is open', () => {
+		toolbar({ menuOpen: true })
+		const classes = screen.getByRole('toolbar').className.split(/\s+/)
+		expect(classes).toContain('opacity-100')
+		expect(classes).toContain('pointer-events-auto')
+	})
 })

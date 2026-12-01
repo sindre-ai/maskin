@@ -62,6 +62,10 @@ function ToolbarButton({
  * when focus is inside the message, and stays up while the picker or the More menu is open. A touch
  * screen never shows it: the always-visible row stays there.
  *
+ * An idle toolbar is invisible (opacity and pointer-events), never display none: a display none
+ * button cannot take focus, so a keyboard user could never reach it and focus-within would never
+ * open it.
+ *
  * Every action is optional, so one toolbar serves your own messages and everyone else's. More
  * keeps today's items (asking the agents to answer again) and nothing new.
  */
@@ -108,10 +112,13 @@ export function MessageToolbar({
 				role="toolbar"
 				aria-label="Message actions"
 				className={cn(
-					// Hidden until the message is hovered or holds focus; a touch screen keeps its own row.
-					'absolute -top-3.5 right-0 z-10 hidden items-center gap-0.5 rounded-[10px] border border-border bg-popover p-0.5 shadow-sm',
-					'group-hover:flex group-focus-within:flex any-pointer-coarse:hidden pointer-coarse:hidden',
-					(pickerOpen || menuOpen) && 'flex',
+					'absolute -top-3.5 right-0 z-10 flex items-center gap-0.5 rounded-[10px] border border-border bg-popover p-0.5 shadow-sm',
+					// Invisible until the message is hovered or holds focus. Not display none, so Tab can
+					// still reach the buttons. A touch screen keeps its own row and drops this one.
+					'pointer-events-none opacity-0',
+					'group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100',
+					'any-pointer-coarse:hidden pointer-coarse:hidden',
+					(pickerOpen || menuOpen) && 'pointer-events-auto opacity-100',
 					className,
 				)}
 			>
