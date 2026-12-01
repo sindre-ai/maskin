@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type Stripe from 'stripe'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -586,17 +587,30 @@ describe('POST /api/webhooks/stripe', () => {
 	})
 
 	// ---- Billing period fixtures ---------------------------------------------------------------
-	// SHAPE, not capture: these bodies are built by hand in the shape the production endpoint
-	// sends (API version 2019-10-17: lines carry `plan` and `subscription_item`, no `price`; the
-	// subscription carries its own period). The periods and ids of the 30 Nov renewal
-	// (in_1UhSDZK6EV92oY0m6qYyF3S0) are the ones read from Stripe; every other field is the
-	// documented 2019-10-17 field set. The Stripe connection redacts event bodies, so they could
-	// not be copied from the event log. Swap in the raw bodies of evt_1UhTAFK6EV92oY0mvJhTGlwM
-	// (30 Nov paid), evt_1UhSDaK6EV92oY0m1LtnVPG2 (30 Nov subscription.updated) and
-	// evt_1UZHXfK6EV92oY0mfzZZRUVr (7 Nov paid) once someone with the Dashboard has copied them.
+	// REAL bodies: the 30 Nov renewal (evt_1UhTAFK6EV92oY0mvJhTGlwM, invoice.paid), the 30 Nov
+	// subscription update (evt_1UhSDaK6EV92oY0m1LtnVPG2) and the 7 Nov retried renewal
+	// (evt_1UZHXfK6EV92oY0mfzZZRUVr, invoice.paid) are the events of the production webhook endpoint
+	// (API version 2019-10-17), read from Stripe's event log with customer name, email, address and
+	// invoice URLs scrubbed and the workspace id replaced. They live in
+	// fixtures/stripe-events-2019-10-17.json. Caveat: the event log returns the body with newer
+	// fields beside the old ones (price and pricing next to plan, a parent block), so these do not
+	// prove a line with `plan` and no `price`. The helpers below (line2019, invoice2019,
+	// subscription2019) are HAND-BUILT for that plan-only shape and for the cases no event exists
+	// for (first invoice, plan change with proration, add-on line alone), and say so in each test.
+	const REAL_EVENTS = JSON.parse(
+		readFileSync(new URL('../fixtures/stripe-events-2019-10-17.json', import.meta.url), 'utf8'),
+	) as Record<string, { type: string; data: { object: Record<string, unknown> } }>
+	const realObject = (eventId: string): Record<string, unknown> =>
+		structuredClone(REAL_EVENTS[eventId].data.object)
+	const REAL_SUB = 'sub_1UASp7K6EV92oY0mDuWUReyz'
+	/** The production Pro price (archived, still on the subscription) and the LinkedIn add-on price. */
+	const usePurchasedPrices = () => {
+		process.env.STRIPE_PRICE_PRO = 'price_1UGytuK6EV92oY0mEGsJONj2'
+		process.env.STRIPE_PRICE_LINKEDIN_IDENTITY = 'price_1UBu2bK6EV92oY0mNJFDiOEu'
+	}
 	const PERIOD_OCT = { start: 1_793_443_941, end: 1_796_035_941 } // 31 Oct to 30 Nov
 	const PERIOD_NOV = { start: 1_796_035_941, end: 1_798_714_341 } // 30 Nov to 31 Dec
-	const PERIOD_SEP = { start: 1_790_851_941, end: 1_793_443_941 } // 30 Sep to 31 Oct (assumed bounds)
+	const PERIOD_SEP = { start: 1_790_765_541, end: 1_793_443_941 } // 30 Sep to 31 Oct
 
 	/** One invoice line in the 2019-10-17 shape: the plan under `plan`, the item under `subscription_item`. */
 	const line2019 = (planId: string, period: { start: number; end: number }, proration = false) => ({
@@ -644,7 +658,17 @@ describe('POST /api/webhooks/stripe', () => {
 		vi.mocked(verifyStripeWebhook).mockReturnValue({
 			id: `evt_${randomUUID()}`,
 			type,
-			data: { object: { metadata: { workspace_id: workspaceId }, ...object } },
+			data: {
+				object: {
+					...object,
+					// The real invoice bodies carry no workspace id at the top (production finds the
+					// workspace by customer id); the test workspace is named here instead.
+					metadata: {
+						...(object.metadata as Record<string, unknown> | undefined),
+						workspace_id: workspaceId,
+					},
+				},
+			},
 		} as unknown as Stripe.Event)
 		const res = await postWebhook(app, {})
 		expect(res.status).toBe(200)
@@ -657,20 +681,20 @@ describe('POST /api/webhooks/stripe', () => {
 		return { billing: findWorkspaceUpdate(calls.updates).settings.billing, audit: audit?.data }
 	}
 
-	const stored = (period: { start: number; end: number }) => ({
-		stripe_subscription_id: 'sub_plan',
+	const stored = (period: { start: number; end: number }, subscriptionId = 'sub_plan') => ({
+		stripe_subscription_id: subscriptionId,
 		period_start: period.start,
 		period_end: period.end,
 	})
 	const planLine = (period: { start: number; end: number }) => line2019('price_pro_seat', period)
 
-	it('30 Nov renewal: stores the plan line period, not the invoice period, and audits it', async () => {
+	it('30 Nov renewal (real event): stores the plan line period, not the invoice period, and audits it', async () => {
+		usePurchasedPrices()
 		// The paid event reaches a workspace still holding the previous period (31 Oct to 30 Nov).
-		const { billing, audit } = await deliver(
-			'invoice.paid',
-			stored(PERIOD_OCT),
-			invoice2019('subscription_cycle', PERIOD_OCT, [planLine(PERIOD_NOV)]),
-		)
+		const invoice = realObject('evt_1UhTAFK6EV92oY0mvJhTGlwM')
+		// Guard on the fixture itself: the invoice-level period is the one just billed.
+		expect([invoice.period_start, invoice.period_end]).toEqual([1_793_443_941, 1_796_035_941])
+		const { billing, audit } = await deliver('invoice.paid', stored(PERIOD_OCT, REAL_SUB), invoice)
 		expect(billing).toMatchObject({
 			status: 'active',
 			period_start: 1_796_035_941,
@@ -685,12 +709,13 @@ describe('POST /api/webhooks/stripe', () => {
 		})
 	})
 
-	it('30 Nov renewal: the paid event after the subscription update keeps the new period', async () => {
+	it('30 Nov renewal (real event): the paid event after the subscription update keeps the new period', async () => {
+		usePurchasedPrices()
 		// Updated first (stored is the new period), paid an hour later.
 		const { billing, audit } = await deliver(
 			'invoice.paid',
-			stored(PERIOD_NOV),
-			invoice2019('subscription_cycle', PERIOD_OCT, [planLine(PERIOD_NOV)]),
+			stored(PERIOD_NOV, REAL_SUB),
+			realObject('evt_1UhTAFK6EV92oY0mvJhTGlwM'),
 		)
 		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
 		expect(audit).toMatchObject({
@@ -701,29 +726,31 @@ describe('POST /api/webhooks/stripe', () => {
 		})
 	})
 
-	it('7 Nov retried renewal: rolls a stale period forward from the plan line', async () => {
-		const { billing, audit } = await deliver(
-			'invoice.paid',
-			stored(PERIOD_SEP),
-			invoice2019('subscription_cycle', PERIOD_SEP, [planLine(PERIOD_OCT)]),
-		)
+	it('7 Nov retried renewal (real event): rolls a stale period forward from the plan line', async () => {
+		usePurchasedPrices()
+		const invoice = realObject('evt_1UZHXfK6EV92oY0mfzZZRUVr')
+		expect([invoice.period_start, invoice.period_end]).toEqual([1_790_765_541, 1_793_443_941])
+		const { billing, audit } = await deliver('invoice.paid', stored(PERIOD_SEP, REAL_SUB), invoice)
 		expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
 		expect(audit).toMatchObject({
+			period_start_before: 1_790_765_541,
 			period_end_before: 1_793_443_941,
+			period_start_after: 1_793_443_941,
 			period_end_after: 1_796_035_941,
 		})
 	})
 
-	it('a replayed older paid event does not move the period back', async () => {
+	it('7 Nov paid event (real) replayed after the 30 Nov period is stored: does not move the period back', async () => {
+		usePurchasedPrices()
 		const { billing } = await deliver(
 			'invoice.paid',
-			stored(PERIOD_NOV),
-			invoice2019('subscription_cycle', PERIOD_SEP, [planLine(PERIOD_OCT)]),
+			stored(PERIOD_NOV, REAL_SUB),
+			realObject('evt_1UZHXfK6EV92oY0mfzZZRUVr'),
 		)
 		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
 	})
 
-	it('first invoice: the invoice period is one instant, the plan line carries the period', async () => {
+	it('(hand-built) first invoice: the invoice period is one instant, the plan line carries the period', async () => {
 		const first = { start: PERIOD_NOV.start, end: PERIOD_NOV.start }
 		const { billing } = await deliver(
 			'invoice.paid',
@@ -733,7 +760,7 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
 	})
 
-	it('first invoice: never writes a zero-length period', async () => {
+	it('(hand-built) first invoice: never writes a zero-length period', async () => {
 		const first = { start: PERIOD_NOV.start, end: PERIOD_NOV.start }
 		const { billing, audit } = await deliver(
 			'invoice.paid',
@@ -746,7 +773,7 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(audit).toMatchObject({ period_start_after: null, period_end_after: null })
 	})
 
-	it('replaces a stored zero-length period from a usable plan line', async () => {
+	it('(hand-built) replaces a stored zero-length period from a usable plan line', async () => {
 		const { billing } = await deliver(
 			'invoice.paid',
 			{ period_start: PERIOD_NOV.start, period_end: PERIOD_NOV.start },
@@ -755,7 +782,7 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
 	})
 
-	it('add-on line: takes the period from the plan line, not the LinkedIn add-on line', async () => {
+	it('(hand-built) add-on line: takes the period from the plan line, not the LinkedIn add-on line', async () => {
 		// The add-on rides on the same subscription as an extra item and is listed first.
 		const addonPeriod = { start: 1_796_500_000, end: 1_799_000_000 }
 		const { billing } = await deliver(
@@ -769,7 +796,7 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
 	})
 
-	it('add-on line alone: leaves the stored period unchanged', async () => {
+	it('(hand-built) add-on line alone: leaves the stored period unchanged', async () => {
 		const { billing } = await deliver(
 			'invoice.paid',
 			stored(PERIOD_OCT),
@@ -778,7 +805,7 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
 	})
 
-	it('plan change: takes the period from the plan line, not from the proration lines', async () => {
+	it('(hand-built) plan change: takes the period from the plan line, not from the proration lines', async () => {
 		const midCycle = { start: 1_797_000_000, end: PERIOD_NOV.end }
 		const { billing } = await deliver(
 			'invoice.paid',
@@ -792,7 +819,7 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
 	})
 
-	it('plan change with proration lines only: leaves the stored period unchanged', async () => {
+	it('(hand-built) plan change with proration lines only: leaves the stored period unchanged', async () => {
 		const midCycle = { start: 1_797_000_000, end: PERIOD_NOV.end }
 		const { billing } = await deliver(
 			'invoice.paid',
@@ -805,7 +832,7 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
 	})
 
-	it('leaves the period alone when the invoice belongs to another subscription', async () => {
+	it('(hand-built) leaves the period alone when the invoice belongs to another subscription', async () => {
 		const { billing } = await deliver('invoice.paid', stored(PERIOD_OCT), {
 			...invoice2019('subscription_cycle', PERIOD_OCT, [planLine(PERIOD_NOV)]),
 			subscription: 'sub_other',
@@ -813,7 +840,7 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
 	})
 
-	it('newer shape: reads the period from a line with the price under pricing and a parent block', async () => {
+	it('(hand-built) newer shape: reads the period from a line with the price under pricing and a parent block', async () => {
 		// API versions from March 2025: no `subscription`, no `plan`; the price sits under `pricing`.
 		const { billing } = await deliver('invoice.paid', stored(PERIOD_OCT), {
 			id: 'in_newer_shape',
@@ -863,7 +890,33 @@ describe('POST /api/webhooks/stripe', () => {
 		},
 	})
 
-	it('subscription.updated: moves a stale period forward and audits it', async () => {
+	it('30 Nov subscription.updated (real event): moves a stale period forward and audits it', async () => {
+		usePurchasedPrices()
+		const { billing, audit } = await deliver(
+			'customer.subscription.updated',
+			stored(PERIOD_OCT, REAL_SUB),
+			realObject('evt_1UhSDaK6EV92oY0m1LtnVPG2'),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+		expect(audit).toMatchObject({
+			period_start_before: 1_793_443_941,
+			period_end_before: 1_796_035_941,
+			period_start_after: 1_796_035_941,
+			period_end_after: 1_798_714_341,
+		})
+	})
+
+	it('30 Nov subscription.updated (real event): replayed after the paid event changes nothing', async () => {
+		usePurchasedPrices()
+		const { billing } = await deliver(
+			'customer.subscription.updated',
+			stored(PERIOD_NOV, REAL_SUB),
+			realObject('evt_1UhSDaK6EV92oY0m1LtnVPG2'),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('subscription.updated (hand-built, plan item only): moves a stale period forward and audits it', async () => {
 		const { billing, audit } = await deliver(
 			'customer.subscription.updated',
 			stored(PERIOD_OCT),
