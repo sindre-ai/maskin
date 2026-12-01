@@ -212,7 +212,7 @@ test.describe('Chat — files a message links to', () => {
 			// The page runs in a sandbox that cannot reach the app.
 			await expect(page.locator('iframe[title="Preview of launch-page.html"]')).toHaveAttribute(
 				'sandbox',
-				'allow-scripts',
+				'allow-scripts allow-popups allow-popups-to-escape-sandbox',
 			)
 
 			await thread.getByRole('button', { name: /Expand preview of rollout-plan.md/ }).click()

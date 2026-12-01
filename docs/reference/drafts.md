@@ -125,7 +125,7 @@ A file (`create_file`) previews as a card wherever it is linked or attached, by 
 
 | Type | Drawn as |
 |---|---|
-| `text/html` | The page, in a sandboxed frame (`sandbox="allow-scripts"`, no same-origin access, the platform CSP). Scripts run; they cannot reach the app |
+| `text/html` | The page, in a sandboxed frame (`sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"`, no same-origin access, no top navigation, the platform CSP). Scripts run; they cannot reach the app. A plain click on a `target="_blank"` link opens a new tab, and the opened page is not sandboxed |
 | `text/markdown` | Formatted markdown |
 | `image/png`, `jpeg`, `gif`, `webp` and other images the browser cannot execute | The picture, open without a click |
 | `text/plain`, JSON, YAML, XML | Preformatted text |
