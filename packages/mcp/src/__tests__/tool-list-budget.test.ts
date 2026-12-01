@@ -27,7 +27,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // 203,748 characters with their first wording, about 1,100 fewer after trimming it.
 // Raised 27 Nov 2026 for the two native Google Calendar read tools: 205,326 characters after
 // trimming their wording.
-const TOOL_LIST_BUDGET = 206_000
+// Raised 1 Dec 2026 for loop_ids (flow membership) in trigger conditions: 206,024 characters
+// after trimming the create_trigger and update_trigger wording, about 600 fewer than the first draft.
+const TOOL_LIST_BUDGET = 207_000
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_000,
 	post_conversation_message: 7_000,
