@@ -45,6 +45,8 @@ vi.mock('@/hooks/use-loops', () => ({
 	useLoops: () => mockUseLoops(),
 	useLoopActivity: () => mockUseLoopActivity(),
 	useLoopMembership: () => mockUseRelationships(),
+	useLoopFileIds: () => ({ data: [] }),
+	useLoopMembersAmong: () => ({ data: [] }),
 	useObjectsByIds: () => ({ data: [] }),
 }))
 
@@ -69,7 +71,7 @@ vi.mock('@/hooks/use-notifications', () => ({
 	useNotifications: () => ({ data: [] }),
 }))
 vi.mock('@/hooks/use-triggers', () => ({
-	useTriggers: () => mockUseTriggers(),
+	useTriggerSummaries: () => mockUseTriggers(),
 	useCreateTrigger: () => ({ mutateAsync: vi.fn(), isPending: false }),
 	useUpdateTrigger: () => ({ mutate: vi.fn(), isPending: false }),
 }))

@@ -101,6 +101,45 @@ describe('Relationships Integration', () => {
 		expect(list).toHaveLength(2)
 	})
 
+	it('narrows a list to some targets or one target kind', async () => {
+		const app = createApp()
+		const headers = { 'x-workspace-id': workspaceId }
+		const obj3 = await insertObject(db, workspaceId, getTestActorId(), {
+			type: 'task',
+			status: 'open',
+		})
+		for (const target of [obj2Id, obj3.id]) {
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/relationships',
+					buildCreateRelationshipBody({ source_id: obj1Id, target_id: target, type: 'in_loop' }),
+					headers,
+				),
+			)
+			expect(res.status).toBe(201)
+		}
+		const list = async (query: string) => {
+			const res = await app.request(
+				jsonGet(`/api/relationships?source_id=${obj1Id}&type=in_loop${query}`, headers),
+			)
+			expect(res.status).toBe(200)
+			return (await res.json()) as { targetId: string; targetType: string }[]
+		}
+
+		expect(await list('')).toHaveLength(2)
+		expect((await list(`&target_ids=${obj3.id}`)).map((r) => r.targetId)).toEqual([obj3.id])
+		expect(await list(`&target_ids=${obj2Id},${obj3.id}`)).toHaveLength(2)
+		expect(await list('&target_ids=')).toHaveLength(0)
+		expect(await list('&target_type=file')).toHaveLength(0)
+		expect(await list('&target_type=object')).toHaveLength(2)
+
+		const bad = await app.request(
+			jsonGet(`/api/relationships?source_id=${obj1Id}&target_ids=not-a-uuid`, headers),
+		)
+		expect(bad.status).toBe(400)
+	})
+
 	it('returns the existing row idempotently on a duplicate (source, target, type) insert', async () => {
 		const app = createApp()
 		const body = buildCreateRelationshipBody({
