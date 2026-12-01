@@ -1215,7 +1215,11 @@ struct ThreadTranscript: View {
 	private func finishedTrace(_ turn: ActivityTurn) -> some View {
 		if activityV2 {
 			let actorID = store.agentSessions.first { $0.id == turn.sessionID }?.actorID
-			FinishedWorkView(turn: turn, agentName: actorID.map { store.participant(for: $0).name } ?? "The agent")
+			FinishedWorkView(
+				turn: turn, agentName: actorID.map { store.participant(for: $0).name } ?? "The agent",
+				onTryAgain: {
+					Task { await store.retryTurn(messageID: turn.messageID, agentID: actorID) }
+				})
 		} else {
 			FinishedTraceView(turn: turn)
 		}

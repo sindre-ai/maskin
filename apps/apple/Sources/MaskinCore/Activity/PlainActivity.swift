@@ -140,6 +140,9 @@ public enum PlainActivity {
 		"Worked · \(stepCount) \(stepCount == 1 ? "step" : "steps")"
 	}
 
+	/// The Steps toggle on a failed card: "Steps · 3".
+	public static func stepsLabel(stepCount: Int) -> String { "Steps · \(stepCount)" }
+
 	public static func failedLine(agent: String) -> String { "\(agent) couldn’t finish." }
 
 	/// Why a turn failed: the failure record's first line, else the fixed sentence.

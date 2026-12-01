@@ -93,6 +93,7 @@ struct PlainActivityTests {
 	func finished() {
 		#expect(PlainActivity.finishedLine(stepCount: 6) == "Worked · 6 steps")
 		#expect(PlainActivity.finishedLine(stepCount: 1) == "Worked · 1 step")
+		#expect(PlainActivity.stepsLabel(stepCount: 3) == "Steps · 3")
 	}
 
 	@Test("a failed turn gives its record's first line, else the fixed sentence")
