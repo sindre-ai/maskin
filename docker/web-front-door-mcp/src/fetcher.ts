@@ -82,15 +82,20 @@ export const nodeTransport: Transport = ({ url, address, headers, maxBytes, time
 								: res
 				const chunks: Buffer[] = []
 				let size = 0
+				let tooLarge = false
 				stream.on('data', (chunk: Buffer) => {
+					if (tooLarge) return
 					size += chunk.length
 					if (size > maxBytes) {
-						req.destroy(new Error('The page is too large to read'))
+						tooLarge = true
+						reject(new Error('The page is too large to read'))
+						req.destroy()
 						return
 					}
 					chunks.push(chunk)
 				})
 				stream.on('end', () => {
+					if (tooLarge) return
 					const out: Record<string, string> = {}
 					for (const [k, v] of Object.entries(res.headers)) {
 						if (typeof v === 'string') out[k] = v
