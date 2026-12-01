@@ -64,6 +64,7 @@ const EXACT: Record<string, FeatureArea> = {
 	change_proposal_submitted: 'files_briefings',
 	change_reviewed: 'files_briefings',
 	unipile_webhook_received: 'integrations',
+	send_executed: 'integrations',
 	command_palette_opened: 'search',
 	live_call_started: 'voice',
 	workspace_member_invited: 'settings',

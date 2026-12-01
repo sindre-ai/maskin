@@ -199,6 +199,7 @@ export async function sendApprovedLinkedInObject(
 			actorId: ctx.actorId,
 			target: { id: object.id, type: object.type, status: object.status },
 			provider: 'linkedin-unipile',
+			sent: { kind: 'linkedin', approved: Boolean(approval) },
 			data: {
 				content_hash: preview.content_hash,
 				message_id: sent.message_id,
@@ -227,6 +228,7 @@ export async function sendApprovedLinkedInObject(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: {
 			content_hash: preview.content_hash,
 			message_id: sent.message_id,
@@ -376,6 +378,7 @@ export async function sendApprovedLinkedInConnectionRequest(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: {
 			content_hash: preview.content_hash,
 			invitation_id: sent.invitation_id,
@@ -443,6 +446,7 @@ export async function publishApprovedLinkedInPost(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: { content_hash: preview.content_hash, post_id: published.post_id },
 	})
 	return { ...published, object: { id: object.id, ...outcome } }
@@ -487,6 +491,7 @@ export async function commentOnApprovedLinkedInPost(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: { content_hash: preview.content_hash, post_id: postId, comment_id: posted.comment_id },
 	})
 	return { ...posted, object: { id: object.id, ...outcome } }
@@ -532,6 +537,7 @@ export async function replyToApprovedLinkedInComment(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: {
 			content_hash: preview.content_hash,
 			comment_id: commentId,
