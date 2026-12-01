@@ -98,8 +98,8 @@ describe('MessageToolbar', () => {
 		}
 	})
 
-	it('stays visible while the picker or More menu is open', () => {
-		toolbar({ menuOpen: true })
+	it('stays visible while the reaction picker is open', () => {
+		toolbar({ pickerOpen: true })
 		const classes = screen.getByRole('toolbar').className.split(/\s+/)
 		expect(classes).toContain('opacity-100')
 		expect(classes).toContain('pointer-events-auto')
