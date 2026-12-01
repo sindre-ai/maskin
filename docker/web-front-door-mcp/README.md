@@ -2,13 +2,13 @@
 
 Search and reading front door for agents. Three calls, one answer shape, every value with its source and the date it was fetched. Public pages only: the server has no input for a login, cookie or token, and it never saves anything.
 
-Run: npm ci, npm run build, ACCESS_SECRET=... SEARXNG_URL=http://searxng:8080 PORT=8080 npm start. Endpoint: POST /mcp (streamable HTTP, JSON). Health: GET /health.
+Run: npm ci, npm run build, ACCESS_SECRET=... SEARXNG_URL=(optional, see below) PORT=8080 npm start. Endpoint: POST /mcp (streamable HTTP, JSON). Health: GET /health.
 
 Every call to /mcp must carry header X-Access-Secret with the value of ACCESS_SECRET, or it gets 401 before anything runs. With no ACCESS_SECRET set the server refuses to start. In Maskin the secret is a credential referenced in the custom server's headers, so the agent never sees it.
 
 ## The calls
 
-- web_search(query, limit): results with title, link, snippet, engine, fetched_on. Needs a SearXNG with JSON output switched on (search.formats includes json).
+- web_search(query, limit): results with title, link, snippet, engine, fetched_on. Needs a SearXNG with JSON output switched on (search.formats includes json). While SEARXNG_URL is empty (no search server yet), the call fails at once with "Search is not available yet" and nothing is requested; web_read and web_extract work without it.
 - web_read(url, max_chars): clean text of a page or PDF with url, fetched_on and kind (page, pdf, social, archive). A public LinkedIn profile gives name, headline, location and first job only. A public Facebook Page gives name, likes and followers only.
 - web_extract(url, fields, schema): no model. Give fields, a schema or both.
   - fields: per field, candidate snippets with source_url, fetched_on and where on the page, plus page data (structured data types, tel and mailto links, contact links). A field with nothing found is "missing".

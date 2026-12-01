@@ -8,6 +8,7 @@ import type { Site, SiteLimit } from './limiter.js'
 export interface Config {
 	/** The one secret every request must carry. Empty means the server refuses everything. */
 	accessSecret: string
+	/** Address of the search backend. Empty means search is not available yet. */
 	searxngUrl: string
 	/** Optional browser reader for script-heavy pages. Off when empty. */
 	crawl4aiUrl: string
@@ -40,7 +41,7 @@ function list(raw: string | undefined): string[] {
 export function loadConfig(env: Env = process.env): Config {
 	return {
 		accessSecret: env.ACCESS_SECRET?.trim() ?? '',
-		searxngUrl: (env.SEARXNG_URL?.trim() || 'http://searxng:8080').replace(/\/+$/, ''),
+		searxngUrl: (env.SEARXNG_URL?.trim() ?? '').replace(/\/+$/, ''),
 		crawl4aiUrl: (env.CRAWL4AI_URL?.trim() ?? '').replace(/\/+$/, ''),
 		crawl4aiToken: env.CRAWL4AI_TOKEN?.trim() ?? '',
 		internalHosts: list(env.INTERNAL_HOSTS),

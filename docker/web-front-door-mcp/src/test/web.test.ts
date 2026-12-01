@@ -34,6 +34,7 @@ test('search returns title, link, snippet, engine and fetched_on', async () => {
 	const r = rig(
 		{},
 		{
+			env: { SEARXNG_URL: 'http://searxng:8080' },
 			http: (async (url: string) => {
 				seenUrls.push(String(url))
 				return Response.json({
@@ -73,6 +74,7 @@ test('search says blocked when every engine failed', async () => {
 	const r = rig(
 		{},
 		{
+			env: { SEARXNG_URL: 'http://searxng:8080' },
 			http: (async () =>
 				Response.json({
 					results: [],
@@ -84,6 +86,12 @@ test('search says blocked when every engine failed', async () => {
 	assert.equal(asResult(result).blocked, true)
 	assert.equal(outcome.ok, false)
 	assert.equal(outcome.blocked, true)
+})
+
+test('search without a search server says it is not available yet and calls nothing', async () => {
+	const r = rig({})
+	await assert.rejects(() => r.web.search({ query: 'acme' }), /Search is not available yet/)
+	assert.equal(r.httpCalls.length, 0)
 })
 
 test('read returns clean text with url, fetched_on and kind', async () => {

@@ -21,6 +21,9 @@ import {
 } from './social.js'
 import { type Template, type TemplateResult, applyTemplate } from './template.js'
 
+export const SEARCH_NOT_AVAILABLE =
+	'Search is not available yet: no search server is set up. Use web_read or web_extract on a page address you already have.'
+
 export interface WebDeps {
 	config: Config
 	fetchDeps: FetchDeps
@@ -85,6 +88,7 @@ export class WebFrontDoor {
 		const query = args.query.trim()
 		if (!query) throw new Error('query is required')
 		const limit = Math.min(Math.max(Math.trunc(args.limit ?? 10), 1), 20)
+		if (!this.deps.config.searxngUrl) throw new Error(SEARCH_NOT_AVAILABLE)
 		const url = `${this.deps.config.searxngUrl}/search?${new URLSearchParams({ q: query, format: 'json' })}`
 		let response: Response
 		try {
