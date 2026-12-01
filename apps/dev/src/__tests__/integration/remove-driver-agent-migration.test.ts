@@ -3,8 +3,10 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { splitStatements } from '@maskin/db/migrate-utils'
 import {
+	events,
 	actors,
 	objects,
+	relationships,
 	sessionLogs,
 	sessions,
 	triggers,
@@ -16,6 +18,7 @@ import {
 	ensureWorkspaceMember,
 	insertActor,
 	insertObject,
+	insertRelationship,
 	insertSession,
 	insertSessionLog,
 	insertTrigger,
@@ -82,7 +85,48 @@ describe('migration 0179_remove_driver_agent (Integration)', () => {
 			driver: survivors[0].id,
 		})
 
+		// History the agents wrote. Events and relationships are cleared in one pass for all
+		// target agents, so cover more than one agent and a survivor whose rows must stay.
+		const addEvent = async (actorId: string) => {
+			const [row] = await db
+				.insert(events)
+				.values({
+					workspaceId: ws.id,
+					actorId,
+					action: 'created',
+					entityType: 'task',
+					entityId: driven.id,
+				})
+				.returning({ id: events.id })
+			return row
+		}
+		const targetEvents = await Promise.all(targets.map((a) => addEvent(a.id)))
+		const survivorEvent = await addEvent(survivors[0].id)
+		// The factory default source type (insight) is rejected by the relationships type check,
+		// so name both ends as objects. Different targets keep the two rows distinct.
+		const addEdge = (createdBy: string, targetId: string) =>
+			insertRelationship(db, createdBy, {
+				sourceType: 'object',
+				sourceId: authored.id,
+				targetType: 'object',
+				targetId,
+				type: 'relates_to',
+			})
+		const targetEdge = await addEdge(targets[1].id, driven.id)
+		const survivorEdge = await addEdge(survivors[0].id, untouched.id)
+
 		await runMigration()
+
+		const remainingEvents = await db
+			.select({ id: events.id })
+			.from(events)
+			.where(inArray(events.id, [...targetEvents.map((e) => e.id), survivorEvent.id]))
+		expect(remainingEvents).toEqual([{ id: survivorEvent.id }])
+		const remainingEdges = await db
+			.select({ id: relationships.id })
+			.from(relationships)
+			.where(inArray(relationships.id, [targetEdge.id, survivorEdge.id]))
+		expect(remainingEdges).toEqual([{ id: survivorEdge.id }])
 
 		const remainingActors = await db
 			.select({ id: actors.id, name: actors.name })

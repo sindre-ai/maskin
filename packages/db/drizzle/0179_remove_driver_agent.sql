@@ -9,6 +9,13 @@
 -- other agents are not deleted: rows the Driver authored are handed to a
 -- human in the same workspace so the FK and the audit trail stay intact.
 --
+-- Speed: events and relationships have no index on the actor, so each delete
+-- is a full scan. They are cleared once, for every target agent together,
+-- before the per-agent loop (one scan instead of one per agent). The first
+-- statement lifts statement_timeout for this migration only (SET LOCAL, same
+-- statement chunk, as in 0082); the production role's 20s limit was reached
+-- on the old per-agent scans and the deploy rolled back.
+--
 -- Emits one NOTICE per workspace with the row counts it changed, so the
 -- deploy log carries the evidence. Safe to re-run: after the first pass the
 -- target set is empty.
@@ -21,6 +28,7 @@
 --   GROUP BY a.name;
 --   SELECT count(*) FROM objects o JOIN actors a ON a.id = o.driver
 --   WHERE a.name IN ('Driver', 'Workspace Driver', 'Development Driver');
+SET LOCAL statement_timeout = 0;
 DO $$
 DECLARE
 	target record;
@@ -33,6 +41,20 @@ DECLARE
 	n_drivers_cleared integer := 0;
 	per_agent integer;
 BEGIN
+	-- One pass over each large table for all target agents at once.
+	DELETE FROM events
+	WHERE actor_id IN (
+		SELECT a.id FROM actors a
+		WHERE a.type = 'agent'
+			AND a.name IN ('Driver', 'Workspace Driver', 'Development Driver')
+	);
+	DELETE FROM relationships
+	WHERE created_by IN (
+		SELECT a.id FROM actors a
+		WHERE a.type = 'agent'
+			AND a.name IN ('Driver', 'Workspace Driver', 'Development Driver')
+	);
+
 	FOR target IN
 		SELECT a.id, a.name
 		FROM actors a
@@ -151,8 +173,6 @@ BEGIN
 		-- Per-agent bookkeeping and history that cannot outlive the actor row.
 		DELETE FROM agent_files WHERE actor_id = target.id;
 		DELETE FROM notifications WHERE source_actor_id = target.id OR target_actor_id = target.id;
-		DELETE FROM events WHERE actor_id = target.id;
-		DELETE FROM relationships WHERE created_by = target.id;
 		DELETE FROM subscriptions WHERE actor_id = target.id;
 		DELETE FROM read_state WHERE actor_id = target.id;
 		DELETE FROM star_state WHERE actor_id = target.id;
