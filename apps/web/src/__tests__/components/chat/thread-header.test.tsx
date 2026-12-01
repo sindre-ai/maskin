@@ -303,13 +303,13 @@ describe('ThreadHeader — v4 actions', () => {
 		})
 	})
 
-	describe('Mark as unread', () => {
+	describe('Mark unread', () => {
 		it('resets the read cursor via mark_unread, toasts and fires analytics', async () => {
 			mockUseConversation.mockReturnValue({ data: buildConversation() })
 			renderHeader()
 
 			await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
-			await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }))
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
 
 			expect(mockUpdateMe).toHaveBeenCalledWith(
 				{ id: 'conv-1', data: { mark_unread: true } },
@@ -319,7 +319,7 @@ describe('ThreadHeader — v4 actions', () => {
 
 			const [, options] = mockUpdateMe.mock.calls[0] as [unknown, { onSuccess: () => void }]
 			options.onSuccess()
-			expect(mockToastSuccess).toHaveBeenCalledWith('Marked as unread')
+			expect(mockToastSuccess).toHaveBeenCalledWith('Marked unread')
 		})
 	})
 

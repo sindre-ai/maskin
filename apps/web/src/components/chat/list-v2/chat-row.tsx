@@ -95,7 +95,7 @@ export function ChatRow({
 		<div
 			data-testid="chat-row"
 			className="group/row relative border-t border-border first:border-t-0"
-			style={{ '--cluster-w': canRetry ? '176px' : '128px' } as React.CSSProperties}
+			style={{ '--cluster-w': canRetry ? '196px' : '128px' } as React.CSSProperties}
 		>
 			{isUnread ? (
 				<span
@@ -216,7 +216,7 @@ export function ChatRow({
 							className={HOVER_BUTTON}
 							onClick={() => actions.retry(conversation, 'hover')}
 						>
-							Retry
+							Try again
 						</button>
 					) : null}
 					<button
@@ -246,7 +246,7 @@ export function ChatRow({
 						<DropdownMenuContent align="end">
 							{canRetry ? (
 								<DropdownMenuItem onSelect={() => actions.retry(conversation, 'menu')}>
-									Retry
+									Try again
 								</DropdownMenuItem>
 							) : null}
 							<DropdownMenuItem onSelect={() => actions.done(conversation, 'menu')}>
@@ -263,7 +263,7 @@ export function ChatRow({
 									isUnread ? actions.markRead(conversation) : actions.markUnread(conversation)
 								}
 							>
-								{isUnread ? 'Mark as read' : 'Mark as unread'}
+								{isUnread ? 'Mark read' : 'Mark unread'}
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>

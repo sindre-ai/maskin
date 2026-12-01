@@ -171,8 +171,8 @@ export function ThreadHeader({
 		updateMe.mutate(
 			{ id: conversationId, data: { mark_unread: true } },
 			{
-				onSuccess: () => toast.success('Marked as unread'),
-				onError: () => toast.error('Failed to mark as unread'),
+				onSuccess: () => toast.success('Marked unread'),
+				onError: () => toast.error("Couldn't mark unread. Try again."),
 			},
 		)
 	}
@@ -380,7 +380,7 @@ export function ThreadHeader({
 					</DropdownMenuItem>
 					<DropdownMenuItem onSelect={handleMarkUnread}>
 						<EyeOff size={14} />
-						<span>Mark as unread</span>
+						<span>Mark unread</span>
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						onSelect={() =>
@@ -388,7 +388,7 @@ export function ThreadHeader({
 						}
 					>
 						{conversation.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-						<span>{conversation.archived ? 'Unarchive conversation' : 'Archive conversation'}</span>
+						<span>{conversation.archived ? 'Unarchive' : 'Archive'}</span>
 					</DropdownMenuItem>
 					{isMobile ? null : (
 						<DropdownMenuItem onSelect={toggleWide} className="max-lg:hidden">
