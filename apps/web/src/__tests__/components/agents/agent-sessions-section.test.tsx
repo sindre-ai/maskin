@@ -227,8 +227,8 @@ describe('AgentSessionsSection', () => {
 		expect(screen.getByText('Draft the ship notes')).toBeInTheDocument()
 		expect(screen.getByText('Publish the roundup')).toBeInTheDocument()
 
-		// The calm row names the state in plain words: Working, Done, Failed.
-		expect(screen.getByText('Working')).toBeInTheDocument()
+		// The calm row names the state in plain words: Running, Done, Failed.
+		expect(screen.getByText('Running')).toBeInTheDocument()
 		// "Done" is also a filter chip on the Sessions tab, so it is found twice.
 		expect(screen.getAllByText('Done')).toHaveLength(2)
 	})

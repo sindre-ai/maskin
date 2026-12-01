@@ -38,7 +38,7 @@ export function AgentPortraitCard({
 		<div
 			className={cn(
 				'group relative flex flex-col items-center gap-3 rounded-xl border bg-card p-5 text-center shadow-md transition-colors',
-				isRunning && 'border-brand/60',
+				isRunning && 'border-violet/60',
 				status === 'failed' && 'border-error',
 				status === 'queued' && 'border-border',
 				status === 'paused' && 'border-border',
@@ -307,13 +307,14 @@ const STATUS_META: Record<PortraitStatus, StatusMeta> = {
 		inlineText: 'text-muted-foreground',
 	},
 	running: {
-		label: 'Working',
+		label: 'Running',
 		Icon: Play,
 		// v3: the hero pill carries the Working-now card's cobalt tint; the list passes `neutral`.
 		pillBg: 'bg-status-in_progress-bg',
 		pillText: 'text-foreground',
-		dot: 'bg-success',
-		glyph: 'text-success',
+		// One Running colour, the in-progress token, same as the session panel and header badge.
+		dot: 'bg-status-in_progress-text',
+		glyph: 'text-status-in_progress-text',
 		inlineText: 'text-status-in_progress-text',
 	},
 	// `text-muted-foreground` on `bg-muted` is 4.39:1 in light mode — below the
