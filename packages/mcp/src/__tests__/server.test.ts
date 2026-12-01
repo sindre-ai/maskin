@@ -162,6 +162,23 @@ describe('tool handlers', () => {
 		return handler
 	}
 
+	/**
+	 * A failed write on the objects, comments, notifications and sessions tools comes
+	 * back as an error reply with the same envelope a failed read has, not a throw.
+	 * Returns the reason, after checking the envelope is whole.
+	 */
+	async function errorReason(call: Promise<unknown>): Promise<string> {
+		const result = (await call) as { isError?: boolean; content: Array<{ text: string }> }
+		expect(result.isError).toBe(true)
+		const { error } = JSON.parse(result.content[0]?.text ?? '{}') as {
+			error: { tool: string; reason: string; next: { tool: string; hint: string } }
+		}
+		expect(error.tool).toBeTruthy()
+		expect(error.next.tool).toBeTruthy()
+		expect(error.next.hint).toBeTruthy()
+		return error.reason
+	}
+
 	function mockFetchSuccess(data: unknown, headers?: Record<string, string>) {
 		vi.spyOn(globalThis, 'fetch').mockResolvedValue({
 			ok: true,
@@ -1066,7 +1083,7 @@ describe('tool handlers', () => {
 			const parsed = JSON.parse(result.content[0].text)
 			expect(parsed.results[0].type).toBe('file_detachment')
 			expect(parsed.results[0].success).toBe(false)
-			expect(parsed.results[0].error).toMatch(/no attached relationship/i)
+			expect(parsed.results[0].error.reason).toMatch(/no attached relationship/i)
 		})
 	})
 
@@ -1220,27 +1237,29 @@ describe('tool handlers', () => {
 		it('returns 404 when source_id belongs to neither an object nor a file', async () => {
 			mockWorkspace(new Set([OBJ_A]), new Set())
 			const handler = getHandler('create_relationship')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					workspace_id: 'ws-1',
 					source_id: OBJ_B,
 					target_id: OBJ_A,
 					type: 'relates_to',
 				}),
-			).rejects.toThrow(/404/)
+			)
+			expect(reason).toMatch(/Not found/)
 		})
 
 		it('returns 404 when target_id is unknown', async () => {
 			mockWorkspace(new Set([OBJ_A]), new Set([FILE_A]))
 			const handler = getHandler('create_relationship')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					workspace_id: 'ws-1',
 					source_id: OBJ_A,
 					target_id: OBJ_B,
 					type: 'relates_to',
 				}),
-			).rejects.toThrow(/404/)
+			)
+			expect(reason).toMatch(/Not found/)
 		})
 
 		it('is idempotent — double-call with identical params returns the same row', async () => {
@@ -3043,7 +3062,7 @@ describe('tool handlers', () => {
 					'GET /api/sessions/s1': () => ({ body: { id: 's1', actorId: 'a1', status: 'running' } }),
 				})
 
-				await expect(getHandler('resume_session')({ id: 's1' })).rejects.toThrow(
+				expect(await errorReason(getHandler('resume_session')({ id: 's1' }))).toMatch(
 					/send_session_message/,
 				)
 				expect(sent(spy, 'POST /api/sessions/s1/resume')).toHaveLength(0)
@@ -3116,9 +3135,11 @@ describe('tool handlers', () => {
 					}),
 				})
 
-				await expect(
-					getHandler('send_session_message')({ id: 's1', content: 'Hello again' }),
-				).rejects.toThrow(/resume_session/)
+				expect(
+					await errorReason(
+						getHandler('send_session_message')({ id: 's1', content: 'Hello again' }),
+					),
+				).toMatch(/resume_session/)
 			})
 
 			it('with wait: holds until a session that ends after replying has finished', async () => {
@@ -3874,40 +3895,43 @@ describe('tool handlers', () => {
 			expect(body.metadata.actions).toEqual(actions)
 		})
 
-		it('throws when metadata.actions is an invalid JSON string', async () => {
+		it('refuses when metadata.actions is an invalid JSON string', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: 'not valid json' },
 				}),
-			).rejects.toThrow('metadata.actions must be a valid JSON array or native array')
+			)
+			expect(reason).toMatch('metadata.actions must be a valid JSON array or native array')
 		})
 
-		it('throws when metadata.actions is a JSON string of a non-array', async () => {
+		it('refuses when metadata.actions is a JSON string of a non-array', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: '{"label": "test"}' },
 				}),
-			).rejects.toThrow('metadata.actions must be an array')
+			)
+			expect(reason).toMatch('metadata.actions must be an array')
 		})
 
-		it('throws when metadata.actions is a non-array non-string', async () => {
+		it('refuses when metadata.actions is a non-array non-string', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: 42 },
 				}),
-			).rejects.toThrow('metadata.actions must be an array')
+			)
+			expect(reason).toMatch('metadata.actions must be an array')
 		})
 
 		it('works when metadata has no actions field', async () => {
