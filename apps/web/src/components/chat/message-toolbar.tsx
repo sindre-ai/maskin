@@ -1,0 +1,195 @@
+import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import type { MessageReaction } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { hasReacted } from '@/lib/message-reactions'
+import { Copy, MessageSquareReply, MoreHorizontal, Pencil, RotateCcw } from 'lucide-react'
+import type { Ref } from 'react'
+import { ReactButton } from './message-reactions'
+
+/** The three quick reactions the toolbar shows. The picker behind Add reaction keeps all five. */
+export const TOOLBAR_REACTIONS = ['👍', '✅', '👀'] as const
+
+const BUTTON_CLASS =
+	'inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-expanded:bg-muted aria-expanded:text-foreground'
+
+/** One 28px button with a tooltip that shows on hover and on keyboard focus. */
+function ToolbarButton({
+	label,
+	onClick,
+	disabled,
+	pressed,
+	children,
+	buttonRef,
+}: {
+	label: string
+	onClick: () => void
+	disabled?: boolean
+	pressed?: boolean
+	children: React.ReactNode
+	buttonRef?: Ref<HTMLButtonElement>
+}) {
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<button
+					ref={buttonRef}
+					type="button"
+					onClick={onClick}
+					disabled={disabled}
+					aria-label={label}
+					aria-pressed={pressed}
+					className={cn(BUTTON_CLASS, pressed && 'bg-brand-subtle text-foreground')}
+				>
+					{children}
+				</button>
+			</TooltipTrigger>
+			<TooltipContent className="px-2 py-1 text-[11.5px]">{label}</TooltipContent>
+		</Tooltip>
+	)
+}
+
+/**
+ * The one toolbar over a hovered or focused message on web (design spec section 19): three quick
+ * reactions, Add reaction, Reply in thread, Copy, Edit (your own) and More. It floats over the top
+ * right corner of the message, so an idle message reserves no room for it. It shows on hover and
+ * when focus is inside the message, and stays up while the picker or the More menu is open. A touch
+ * screen never shows it: the always-visible row stays there.
+ *
+ * Every action is optional, so one toolbar serves your own messages and everyone else's. More
+ * keeps today's items (asking the agents to answer again) and nothing new.
+ */
+export function MessageToolbar({
+	reactions,
+	onToggleReaction,
+	canReact,
+	canWrite,
+	onReply,
+	onCopy,
+	onEdit,
+	editButtonRef,
+	onRetry,
+	retryPending,
+	retryLabel,
+	pickerOpen,
+	onPickerOpenChange,
+	menuOpen,
+	onMenuOpenChange,
+	className,
+}: {
+	reactions: MessageReaction[] | undefined
+	onToggleReaction: (emoji: string) => void
+	canReact: boolean
+	canWrite: boolean
+	onReply?: () => void
+	onCopy?: () => void
+	/** Your own message only. */
+	onEdit?: () => void
+	editButtonRef?: Ref<HTMLButtonElement>
+	onRetry?: () => void
+	retryPending?: boolean
+	retryLabel: string
+	pickerOpen: boolean
+	onPickerOpenChange: (open: boolean) => void
+	menuOpen: boolean
+	onMenuOpenChange: (open: boolean) => void
+	className?: string
+}) {
+	if (!canReact && !onReply && !onCopy && !onEdit && !onRetry) return null
+	return (
+		<TooltipProvider delayDuration={300}>
+			<div
+				role="toolbar"
+				aria-label="Message actions"
+				className={cn(
+					// Hidden until the message is hovered or holds focus; a touch screen keeps its own row.
+					'absolute -top-3.5 right-0 z-10 hidden items-center gap-0.5 rounded-[10px] border border-border bg-popover p-0.5 shadow-sm',
+					'group-hover:flex group-focus-within:flex any-pointer-coarse:hidden pointer-coarse:hidden',
+					(pickerOpen || menuOpen) && 'flex',
+					className,
+				)}
+			>
+				{canReact
+					? TOOLBAR_REACTIONS.map((emoji) => {
+							const mine = hasReacted(reactions, emoji)
+							return (
+								<ViewerTooltip key={emoji}>
+									<ToolbarButton
+										label={mine ? `Take back ${emoji}` : `React with ${emoji}`}
+										pressed={mine}
+										disabled={!canWrite}
+										onClick={() => onToggleReaction(emoji)}
+									>
+										<span aria-hidden className="text-sm leading-none">
+											{emoji}
+										</span>
+									</ToolbarButton>
+								</ViewerTooltip>
+							)
+						})
+					: null}
+				{canReact ? (
+					<ViewerTooltip>
+						<ReactButton
+							reactions={reactions}
+							onToggle={onToggleReaction}
+							disabled={!canWrite}
+							onOpenChange={onPickerOpenChange}
+							className={BUTTON_CLASS}
+							iconSize={15}
+						/>
+					</ViewerTooltip>
+				) : null}
+				{onReply ? (
+					<ToolbarButton label="Reply in thread" onClick={onReply}>
+						<MessageSquareReply size={15} aria-hidden />
+					</ToolbarButton>
+				) : null}
+				{onCopy ? (
+					<ToolbarButton label="Copy text" onClick={onCopy}>
+						<Copy size={15} aria-hidden />
+					</ToolbarButton>
+				) : null}
+				{onEdit ? (
+					<ViewerTooltip>
+						<ToolbarButton
+							label="Edit message"
+							onClick={onEdit}
+							disabled={!canWrite}
+							buttonRef={editButtonRef}
+						>
+							<Pencil size={15} aria-hidden />
+						</ToolbarButton>
+					</ViewerTooltip>
+				) : null}
+				{onRetry ? (
+					<ViewerTooltip>
+						<DropdownMenu open={menuOpen} onOpenChange={onMenuOpenChange}>
+							<DropdownMenuTrigger asChild>
+								<button
+									type="button"
+									aria-label="More"
+									disabled={!canWrite}
+									className={BUTTON_CLASS}
+								>
+									<MoreHorizontal size={15} aria-hidden />
+								</button>
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="end" side="bottom">
+								<DropdownMenuItem disabled={retryPending || !canWrite} onSelect={onRetry}>
+									<RotateCcw aria-hidden /> {retryLabel}
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</ViewerTooltip>
+				) : null}
+			</div>
+		</TooltipProvider>
+	)
+}

@@ -86,6 +86,14 @@ export const FLAGS = {
 	 */
 	CHAT_FORMATTING: 'chat-formatting',
 	/**
+	 * Gates the web chat message redesign (bet Chat redesign, task Give web messages one toolbar and
+	 * one box): one floating toolbar on a hovered message, one text style with a Done when callout,
+	 * and one message box (formatting bar inside it, a who-will-reply line, a notice for a long paste,
+	 * the same box under an item comment). Frontend only: read in `MessageBubble`, `Composer` and
+	 * `CommentInput`. Off means all three look and act as before. Retire once it is on for everyone.
+	 */
+	CHAT_ONE_BOX: 'chat-one-box',
+	/**
 	 * Gates waking a driver when something it drives changes (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
 	 * rule 4): its child tasks all close, a blocker clears, its own object is moved by someone
 	 * else, or a decision card it posted expires. Backend only, workspace-scoped: read with

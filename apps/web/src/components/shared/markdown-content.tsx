@@ -4,6 +4,8 @@ import { useEditorLinkChips } from '@/components/shared/editor-link-chips'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useFile } from '@/hooks/use-files'
 import type { ActorListItem } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { doneWhenPlugin } from '@/lib/done-when-callout'
 import { captureEditorParseError, editorTelemetry } from '@/lib/editor-events'
 import {
 	type GithubTarget,
@@ -265,6 +267,13 @@ type MarkdownContentProps = {
 	/** Accessible name for the editing field. */
 	editorLabel?: string
 	/**
+	 * The one chat text style (design spec section 18): body-coloured text, dot bullets, a quote
+	 * with a rule, mono code on a chip, and a callout for a "Done when:" paragraph. `message` is
+	 * the 15px size of a message, `card` the 14px size of a card. Read-only rendering only; absent,
+	 * the markdown draws as before.
+	 */
+	chatStyle?: 'message' | 'card'
+	/**
 	 * Opt-in, for chat messages: links to drafts and previewable files become cards, in place
 	 * where the link stands alone and under the text where it sits in a sentence. Without it
 	 * the markdown renders exactly as before.
@@ -291,6 +300,7 @@ function RenderedMarkdownContent({
 	taggedActorIds,
 	selfActorId,
 	renderVisuals = false,
+	chatStyle,
 	linkedCards: linkedCardsOption,
 }: Omit<
 	MarkdownContentProps,
@@ -429,16 +439,24 @@ function RenderedMarkdownContent({
 				},
 			}) as unknown as Components
 	}, [linkedCards, draftsAndFiles])
-	const rehypePlugins = useMemo(
-		() =>
-			linkedCards
+	const rehypePlugins = useMemo(() => {
+		const plugins = [
+			...(linkedCards
 				? [placeCardsPlugin(cardsSkipIds, cardsWorkspaceId, chipsOnly, draftsAndFiles)]
-				: undefined,
-		[linkedCards, cardsSkipIds, cardsWorkspaceId, chipsOnly, draftsAndFiles],
-	)
+				: []),
+			...(chatStyle ? [doneWhenPlugin] : []),
+		]
+		return plugins.length > 0 ? plugins : undefined
+	}, [linkedCards, cardsSkipIds, cardsWorkspaceId, chipsOnly, draftsAndFiles, chatStyle])
 
 	return (
-		<div className={className}>
+		<div
+			className={cn(
+				chatStyle === 'message' && 'chat-prose chat-prose-message',
+				chatStyle === 'card' && 'chat-prose chat-prose-card',
+				className,
+			)}
+		>
 			<MarkdownRenderer
 				content={content}
 				size={size}

@@ -49,8 +49,44 @@ export interface ComposerCueInput {
  * still missing the cue is the neutral placeholder and no hint, and the server decides.
  */
 export function deriveComposerCue(input: ComposerCueInput): ComposerCue | null {
+	if (input.participants.length < GROUP_MIN_PARTICIPANTS) return null
+	const wakes = resolveWakes(input)
+	if (!wakes) return neutral()
+	const { woken, mentionCount } = wakes
+	if (woken.length === 1) return { placeholder: `Reply to ${woken[0]}…`, hint: null }
+	if (woken.length === 2)
+		return { placeholder: `Reply to ${woken[0]} and ${woken[1]}…`, hint: null }
+	if (woken.length > 2) return { placeholder: `Reply to ${woken.length} agents…`, hint: null }
+	return {
+		placeholder: NEUTRAL_PLACEHOLDER,
+		hint: mentionCount > 0 ? HINT_PEOPLE_ONLY : HINT_NOBODY,
+	}
+}
+
+/**
+ * The line under the message box that always says who will answer (design spec section 26):
+ * "Developer will reply", "Developer and Code Reviewer will reply", or, when nobody will, the
+ * group-chat hint. It is the same decision as the cue, with no group-size gate, so a chat of two
+ * has it too. Null while a needed input is missing (the server decides).
+ */
+export function deriveReplyLine(input: ComposerCueInput): string | null {
+	const wakes = resolveWakes(input)
+	if (!wakes) return null
+	const { woken, mentionCount } = wakes
+	if (woken.length === 1) return `${woken[0]} will reply`
+	if (woken.length === 2) return `${woken[0]} and ${woken[1]} will reply`
+	if (woken.length > 2) return `${woken.length} agents will reply`
+	return mentionCount > 0 ? HINT_PEOPLE_ONLY : HINT_NOBODY
+}
+
+/** True for the two lines that say nobody will answer: drawn in the warning colour. */
+export function isNoReplyLine(line: string | null | undefined): boolean {
+	return line === HINT_NOBODY || line === HINT_PEOPLE_ONLY
+}
+
+/** Who a message would wake, by the server's own rule. Null while an input is still missing. */
+function resolveWakes(input: ComposerCueInput): { woken: string[]; mentionCount: number } | null {
 	const { selfId, participants } = input
-	if (participants.length < GROUP_MIN_PARTICIPANTS) return null
 
 	const everyone = [...participants, ...(input.joiningAgents ?? [])]
 	const names = new Map(everyone.map((p) => [p.actorId, p.actorName]))
@@ -63,7 +99,7 @@ export function deriveComposerCue(input: ComposerCueInput): ComposerCue | null {
 	if (input.isNewChat) {
 		isFirstMessage = true
 	} else {
-		if (input.messages === null) return neutral()
+		if (input.messages === null) return null
 		const real = input.messages.filter((m) => m.kind === 'message')
 		for (let i = real.length - 1; i >= 0; i--) {
 			const m = real[i]
@@ -76,7 +112,7 @@ export function deriveComposerCue(input: ComposerCueInput): ComposerCue | null {
 		}
 		// Older pages might still hold the last other writer, or an earlier message that
 		// makes this not the first one. Never guess a name or call the chat new.
-		if (!previousOther && input.hasMoreMessages) return neutral()
+		if (!previousOther && input.hasMoreMessages) return null
 		isFirstMessage = real.length === 0 && !input.hasMoreMessages
 	}
 
@@ -96,14 +132,9 @@ export function deriveComposerCue(input: ComposerCueInput): ComposerCue | null {
 		maxConsecutiveAgents: 5,
 	})
 
-	const woken = decision.wakes.map((w) => names.get(w.agentId) ?? 'an agent')
-	if (woken.length === 1) return { placeholder: `Reply to ${woken[0]}…`, hint: null }
-	if (woken.length === 2)
-		return { placeholder: `Reply to ${woken[0]} and ${woken[1]}…`, hint: null }
-	if (woken.length > 2) return { placeholder: `Reply to ${woken.length} agents…`, hint: null }
 	return {
-		placeholder: NEUTRAL_PLACEHOLDER,
-		hint: mentions.length > 0 ? HINT_PEOPLE_ONLY : HINT_NOBODY,
+		woken: decision.wakes.map((w) => names.get(w.agentId) ?? 'an agent'),
+		mentionCount: mentions.length,
 	}
 }
 
