@@ -3,8 +3,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { splitStatements } from '@maskin/db/migrate-utils'
 import {
-	actors,
 	events,
+	actors,
 	objects,
 	relationships,
 	sessionLogs,
