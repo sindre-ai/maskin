@@ -1,3 +1,4 @@
+import type { ItemTypeProposal } from '@maskin/shared'
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type MemberResponse, type UpdateWorkspaceInput, api } from '../lib/api'
 import { queryKeys } from '../lib/query-keys'
@@ -24,6 +25,16 @@ export function useUpdateWorkspace(workspaceId: string) {
 	const queryClient = useQueryClient()
 	return useMutation({
 		mutationFn: (data: UpdateWorkspaceInput) => api.workspaces.update(workspaceId, data),
+		onSuccess: () => {
+			queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+		},
+	})
+}
+
+export function useCreateItemType(workspaceId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (data: ItemTypeProposal) => api.workspaces.createItemType(workspaceId, data),
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
 		},

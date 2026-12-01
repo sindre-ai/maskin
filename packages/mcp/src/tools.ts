@@ -2756,7 +2756,7 @@ export const tools = {
 	},
 	create_extension: {
 		description:
-			'Add an extension to the workspace. Either enable a registered extension by ID (e.g. "work"), or create a custom one: pass id, name and object_types. Call list_extensions first.',
+			'Add an extension to the workspace. Either enable a registered extension by ID (e.g. "work"), or create a custom one: pass id, name and object_types. Call list_extensions first. When a person asks for one new item type (say Products), do not write it here: propose it by sending them the link /<workspace_id>/settings/objects?proposal=<URL-encoded JSON {"name","statuses","properties":[{"name","type","values"}]}> on the app host. It opens the Item types page with the type filled in and a confirm step; nothing changes until they confirm.',
 		inputSchema: z.object({
 			workspace_id: z.string().uuid().describe('Workspace to add the extension to'),
 			id: z

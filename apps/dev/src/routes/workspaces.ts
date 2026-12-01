@@ -3,17 +3,23 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import { evictMembership, evictOAuthTokens, getOAuthPin } from '@maskin/auth'
 import type { Database, Transaction } from '@maskin/db'
 import { actors, workspaceMembers, workspaceOnboardingPrompts, workspaces } from '@maskin/db/schema'
+import { getAllModules } from '@maskin/module-sdk'
 import {
+	type ItemTypeSettings,
 	WORKSPACE_ADMIN_DIFF_FIELDS,
 	WORKSPACE_COACH_DEFAULT,
 	WORKSPACE_UPDATE_DIFF_FIELDS,
+	applyItemType,
 	computeChanges,
 	createWorkspaceSchema,
 	deleteWorkspaceSchema,
+	itemTypeProposalSchema,
+	planItemType,
 	transferBillingOwnershipSchema,
 	updateWorkspaceAdminSchema,
 	updateWorkspaceSchema,
 	workspaceDeletionPreviewSchema,
+	workspaceSettingsSchema,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, count, eq, inArray } from 'drizzle-orm'
@@ -730,6 +736,158 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		>,
 	)
 }) as RouteHandler<typeof updateWorkspaceRoute, Env>)
+
+// POST /api/workspaces/:id/item-types
+const itemTypeResponseSchema = z.object({
+	id: z.string(),
+	display_name: z.string(),
+	statuses: z.array(z.string()),
+	properties: z.array(
+		z.object({
+			name: z.string(),
+			type: z.enum(['text', 'number', 'date', 'enum', 'boolean']),
+			required: z.boolean(),
+			values: z.array(z.string()).optional(),
+		}),
+	),
+})
+
+const createItemTypeRoute = createRoute({
+	method: 'post',
+	path: '/{id}/item-types',
+	'x-viewer-policy': 'writer',
+	tags: ['workspaces'],
+	summary: 'Add an item type',
+	description:
+		'Adds a custom item type (statuses, display name, properties) so it shows in the create menu and the Items list. People who own or administer the workspace only. Re-reads the stored settings under a lock and writes only the type entries, so a concurrent settings edit is not lost.',
+	request: {
+		params: idParamSchema,
+		body: { content: { 'application/json': { schema: itemTypeProposalSchema } } },
+	},
+	responses: {
+		201: {
+			description: 'Item type added',
+			content: { 'application/json': { schema: itemTypeResponseSchema } },
+		},
+		400: {
+			description: 'Invalid name, statuses or properties',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		403: {
+			description: 'Caller is not a person who owns or administers the workspace',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		404: {
+			description: 'Workspace not found, or the caller is not a member of it',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		409: {
+			description: 'An item type with that name already exists',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(createItemTypeRoute, (async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { id } = c.req.valid('param')
+	const body = c.req.valid('json')
+
+	if (!(await isWorkspaceMember(db, actorId, id))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	if (!(await isWorkspaceHumanAdminOrOwner(db, actorId, id))) {
+		return c.json(
+			createApiError(
+				'FORBIDDEN',
+				'Only a person who owns or administers the workspace can add item types',
+			),
+			403,
+		)
+	}
+
+	const moduleTypeIds = getAllModules().flatMap((m) => m.objectTypes.map((t) => t.type))
+	const defaults = workspaceSettingsSchema.parse({})
+
+	const outcome = await db.transaction(async (tx) => {
+		const [row] = await tx
+			.select({ settings: workspaces.settings })
+			.from(workspaces)
+			.where(eq(workspaces.id, id))
+			.for('update')
+			.limit(1)
+		if (!row) return { kind: 'missing' as const }
+		const stored = (row.settings ?? {}) as Record<string, unknown>
+		// A row written before a key existed has no entry for it. Start from the default, so adding
+		// a type never leaves the built-in types without statuses.
+		const current: ItemTypeSettings = {
+			statuses: (stored.statuses as ItemTypeSettings['statuses']) ?? defaults.statuses,
+			display_names:
+				(stored.display_names as ItemTypeSettings['display_names']) ?? defaults.display_names,
+			field_definitions:
+				(stored.field_definitions as ItemTypeSettings['field_definitions']) ??
+				defaults.field_definitions,
+			custom_extensions: stored.custom_extensions as ItemTypeSettings['custom_extensions'],
+		}
+		const planned = planItemType(body, current, moduleTypeIds)
+		if (!planned.ok) return { kind: 'refused' as const, error: planned.error }
+
+		await tx
+			.update(workspaces)
+			.set({
+				settings: { ...stored, ...applyItemType(current, planned.plan) },
+				updatedAt: new Date(),
+			})
+			.where(eq(workspaces.id, id))
+		await recordEvent(tx, {
+			workspaceId: id,
+			actorId,
+			action: 'updated',
+			entityType: 'workspace',
+			entityId: id,
+			data: {
+				item_type_added: planned.plan.id,
+				changed_settings_keys: [
+					'statuses',
+					'display_names',
+					'field_definitions',
+					'custom_extensions',
+				],
+			},
+		})
+		return { kind: 'created' as const, plan: planned.plan }
+	})
+
+	if (outcome.kind === 'missing') {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	if (outcome.kind === 'refused') {
+		const status = outcome.error.code === 'clash' ? 409 : 400
+		return c.json(
+			createApiError(
+				outcome.error.code === 'clash' ? 'CONFLICT' : 'VALIDATION_ERROR',
+				outcome.error.message,
+			),
+			status,
+		)
+	}
+	const { plan } = outcome
+	return c.json(
+		{
+			id: plan.id,
+			display_name: plan.displayName,
+			statuses: plan.statuses,
+			properties: plan.properties.map((p) => ({
+				name: p.name,
+				type: p.type,
+				required: p.required ?? false,
+				...(p.type === 'enum' ? { values: p.values } : {}),
+			})),
+		},
+		201,
+	)
+}) as RouteHandler<typeof createItemTypeRoute, Env>)
 
 /**
  * Shared by PATCH /api/workspaces/:id when the body adds a BYO-LLM source.
