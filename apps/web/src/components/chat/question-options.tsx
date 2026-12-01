@@ -5,6 +5,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useSendMessage } from '@/hooks/use-conversation'
 import { useSendSessionInput } from '@/hooks/use-sessions'
+import { trackQuestionAnswered } from '@/lib/analytics'
 import type { MessageQuestion, MessageQuestionAnswer, MessageQuestionItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
@@ -67,6 +68,8 @@ export function QuestionOptions({
 	const typeButtonRef = useRef<HTMLButtonElement>(null)
 	const typedRef = useRef<HTMLTextAreaElement>(null)
 	const returnFocus = useRef(false)
+	// When the card first came on screen, for question_answered.
+	const shownAt = useRef(Date.now())
 	const sendMessage = useSendMessage(conversationId, workspaceId)
 	// A helper another agent started is not in this chat, so its answer goes to
 	// the session itself, not to the chat's agents.
@@ -168,6 +171,10 @@ export function QuestionOptions({
 		const content = question.questions
 			.map((q, i) => `**${q.header}** — ${q.question}\n${(picked[i] ?? []).join(', ')}`)
 			.join('\n\n')
+		// Counted on the tap, not on delivery: the card can leave the chat the moment it is answered.
+		// Only a pick sent with Send answer counts, the same answer the iPhone card counts. A typed
+		// reply and a dismiss are not question_answered.
+		trackQuestionAnswered({ seconds_since_shown: (Date.now() - shownAt.current) / 1000 })
 		sendAnswer(content, { question_message_id: questionMessageId, answers })
 	}
 

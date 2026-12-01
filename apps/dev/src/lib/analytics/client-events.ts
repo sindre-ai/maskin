@@ -41,6 +41,9 @@ const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 		participant_count: 'int',
 		entry_agent_role: 'id',
 	},
+	// The success event of the Chat redesign bet: a person picked an answer on a question card.
+	// Whole seconds from the card coming on screen to the tap. Never the question or the answer.
+	question_answered: { seconds_since_shown: 'int' },
 	object_created: {
 		entity_id: 'id',
 		entity_type: ['object'],
