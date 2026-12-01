@@ -19,9 +19,15 @@ features:
     display_name: Maskin
     always_online: true
   app_home:
-    home_tab_enabled: false
+    home_tab_enabled: true
     messages_tab_enabled: true
     messages_tab_read_only_enabled: false
+  slash_commands:
+    - command: /maskin
+      url: https://REPLACE_WITH_ENV_URL/api/webhooks/slack-commands
+      description: Pick which Maskin workspace this Slack workspace talks to
+      usage_hint: workspace <name>
+      should_escape: false
 
 oauth_config:
   # The OAuth redirect must match apps/dev's callback route exactly. Replace
@@ -47,67 +53,18 @@ oauth_config:
       - chat:write
       - chat:write.customize
       - users:read
-      # `slack_read_user_profile` returns status/timezone detail, which
-      # users.info alone does not carry.
-      - users.profile:read
+      # Account linking reads the email on a Slack person (users.info) to match a
+      # Maskin account. With a bot token Slack leaves the email out without it.
+      - users:read.email
       - app_mentions:read
       - reactions:read
       - reactions:write
-      # The canvas tools run on the BOT token like every other non-search tool.
-      # Slack accepts canvases:read/write on either token type; granting them to
-      # the bot is what keeps canvases off the user-token path.
-      - canvases:read
-      - canvases:write
-      # Attachment ingest downloads url_private bytes, and slack_read_canvas
-      # reads a canvas the same way. Without it Slack answers every download
-      # with HTTP 403 (MASKIN-DEV-A).
+      # Attachment ingest downloads url_private bytes. Without it Slack answers
+      # every download with HTTP 403 (MASKIN-DEV-A).
       - files:read
       - commands
       - links:read
       - links:write
-      - team:read
-    # User token (xoxp-) — required by user-token-only features (Slack search,
-    # canvases, file reads). NOT used by the agent-posting path; the runtime
-    # guard refuses to post with a user token. Keep these unless you have
-    # confirmed nothing in apps/dev reads the user token.
-    user:
-      - search:read.public
-      - search:read.private
-      - search:read.mpim
-      - search:read.im
-      - search:read.files
-      - search:read.users
-      - chat:write
-      - channels:history
-      - groups:history
-      - mpim:history
-      - im:history
-      - canvases:read
-      - canvases:write
-      - users:read
-      - users:read.email
-      - reactions:write
-      - reactions:read
-      - emoji:read
-      - files:read
-      - channels:write
-      - groups:write
-      - im:write
-      - mpim:write
-      - channels:read
-      - groups:read
-      - mpim:read
-    user_optional:
-      - search:read.private
-      - search:read.mpim
-      - search:read.im
-      - search:read.files
-      - chat:write
-      - groups:history
-      - mpim:history
-      - im:history
-      - canvases:read
-      - canvases:write
 
 settings:
   event_subscriptions:
@@ -125,8 +82,13 @@ settings:
       - channel_rename
       - member_joined_channel
       - member_left_channel
+      - app_home_opened
+      - link_shared
+    unfurl_domains:
+      - REPLACE_WITH_ENV_URL
   interactivity:
-    is_enabled: false
+    is_enabled: true
+    request_url: https://REPLACE_WITH_ENV_URL/api/webhooks/slack-interactive
   org_deploy_enabled: false
   socket_mode_enabled: false
   token_rotation_enabled: false
