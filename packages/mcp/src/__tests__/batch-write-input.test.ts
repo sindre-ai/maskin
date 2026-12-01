@@ -93,6 +93,20 @@ describe('batch write tools reject bad input instead of returning an empty succe
 		return { isError: false, text: '' }
 	}
 
+	/**
+	 * A refused update_objects call comes back as an error reply with the same
+	 * envelope a failed read has: the tool, a reason, and what to do next.
+	 */
+	async function refusalReason(call: Promise<unknown>): Promise<string> {
+		const result = (await call) as { isError?: boolean; content: Array<{ text: string }> }
+		expect(result.isError).toBe(true)
+		const body = JSON.parse(result.content[0]?.text ?? '{}')
+		expect(body.error.tool).toBe('update_objects')
+		expect(body.error.next.tool).toBe('update_objects')
+		expect(body.error.next.hint).toBeTruthy()
+		return body.error.reason as string
+	}
+
 	function apiCalls() {
 		return vi.mocked(fetch).mock.calls
 	}
@@ -119,40 +133,46 @@ describe('batch write tools reject bad input instead of returning an empty succe
 			expect(apiCalls()).toHaveLength(0)
 		})
 
-		it('throws when the list has the wrong argument name, and writes nothing', async () => {
-			const call = callUpdateObjects({ objects: [{ id: OBJ_ID, status: 'done' }] })
-			await expect(call).rejects.toThrow(/Expected updates as an array/)
-			await expect(call).rejects.toThrow(/Nothing was written/)
+		it('refuses when the list has the wrong argument name, and writes nothing', async () => {
+			const reason = await refusalReason(
+				callUpdateObjects({ objects: [{ id: OBJ_ID, status: 'done' }] }),
+			)
+			expect(reason).toMatch(/Expected updates as an array/)
+			expect(reason).toMatch(/Nothing was written/)
 			expect(apiCalls()).toHaveLength(0)
 		})
 
-		it('throws on an empty updates list, and writes nothing', async () => {
-			await expect(callUpdateObjects({ updates: [] })).rejects.toThrow(/wrote nothing/)
+		it('refuses an empty updates list, and writes nothing', async () => {
+			expect(await refusalReason(callUpdateObjects({ updates: [] }))).toMatch(/wrote nothing/)
 			expect(apiCalls()).toHaveLength(0)
 		})
 
-		it('throws when the updates list is missing entirely, and writes nothing', async () => {
-			await expect(callUpdateObjects({})).rejects.toThrow(/received no updates and no edges/)
+		it('refuses when the updates list is missing entirely, and writes nothing', async () => {
+			expect(await refusalReason(callUpdateObjects({}))).toMatch(/received no updates and no edges/)
 			expect(apiCalls()).toHaveLength(0)
 		})
 
-		it('throws for an entry with an id and no field, and writes nothing', async () => {
-			const call = callUpdateObjects({ updates: [{ id: OBJ_ID }] })
-			await expect(call).rejects.toThrow(new RegExp(`${OBJ_ID}\\) has a field to change`))
+		it('refuses an entry with an id and no field, and writes nothing', async () => {
+			const reason = await refusalReason(callUpdateObjects({ updates: [{ id: OBJ_ID }] }))
+			expect(reason).toMatch(new RegExp(`${OBJ_ID}\\) has a field to change`))
 			expect(apiCalls()).toHaveLength(0)
 		})
 
-		it('throws for an entry whose only field is unrecognised (dropped by the schema)', async () => {
-			const call = callUpdateObjects({ updates: [{ id: OBJ_ID, state: 'done' }] })
-			await expect(call).rejects.toThrow(/has a field to change/)
+		it('refuses an entry whose only field is unrecognised (dropped by the schema)', async () => {
+			const reason = await refusalReason(
+				callUpdateObjects({ updates: [{ id: OBJ_ID, state: 'done' }] }),
+			)
+			expect(reason).toMatch(/has a field to change/)
 			expect(apiCalls()).toHaveLength(0)
 		})
 
-		it('throws for an entry whose only fields are empty attach and detach lists', async () => {
-			const call = callUpdateObjects({
-				updates: [{ id: OBJ_ID, attach_file_ids: [], detach_file_ids: [] }],
-			})
-			await expect(call).rejects.toThrow(/lists count as nothing/)
+		it('refuses an entry whose only fields are empty attach and detach lists', async () => {
+			const reason = await refusalReason(
+				callUpdateObjects({
+					updates: [{ id: OBJ_ID, attach_file_ids: [], detach_file_ids: [] }],
+				}),
+			)
+			expect(reason).toMatch(/lists count as nothing/)
 			expect(apiCalls()).toHaveLength(0)
 		})
 

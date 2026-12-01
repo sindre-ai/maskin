@@ -83,6 +83,7 @@ import { buildListPayload, listPageText, listText } from './list-response.js'
 import { DEFAULT_TIMEZONE, withLocalTimes } from './local-time.js'
 import {
 	READ_TOOL_NAMES,
+	WRITE_ERROR_TOOL_NAMES,
 	buildReadErrorBody,
 	parseApiErrorStatus,
 	reasonFromError,
@@ -3849,7 +3850,7 @@ export function createMcpServer(config: McpConfig) {
 				: baseDefinition
 		const defHasRichRender = Boolean(definition?._meta?.ui)
 		const mutationKind = MUTATION_TOOL_KINDS[name]
-		const isReadTool = READ_TOOL_NAMES.has(name)
+		const returnsErrorEnvelope = READ_TOOL_NAMES.has(name) || WRITE_ERROR_TOOL_NAMES.has(name)
 
 		const wrappedHandler = async (args: unknown, extra: unknown) => {
 			const start = Date.now()
@@ -3870,17 +3871,18 @@ export function createMcpServer(config: McpConfig) {
 					ok: false,
 					transport: config.transport,
 				})
-				if (isReadTool) {
-					// Read handlers return a structured error envelope instead of
-					// throwing so the caller sees the failing tool, a human-readable
-					// reason, and the next tool to try. Mutation tools intentionally
-					// keep their throwing behavior — the Guided setup workflow bet
-					// owns post-mutation guidance.
+				if (returnsErrorEnvelope) {
+					// Read handlers, and the write tools in WRITE_ERROR_TOOL_NAMES
+					// (objects, comments, notifications, sessions), return a
+					// structured error envelope instead of throwing so the caller
+					// sees the failing tool, a human-readable reason, and the next
+					// tool to try. Other mutation tools keep their throwing behavior
+					// until they join that list.
 					//
 					// The envelope sent to the caller is deliberately sanitized, so
 					// log the raw error here — this is the only place the original
 					// stack trace is still available.
-					console.error(`[MCP] Read tool "${name}" failed:`, err)
+					console.error(`[MCP] Tool "${name}" failed:`, err)
 					const errorResponse = withRenameNotice(toolErrorResponse(name, err), renames)
 					recordToolCallResponseSize(telemetrySink, telemetryTarget, {
 						tool_name: name,

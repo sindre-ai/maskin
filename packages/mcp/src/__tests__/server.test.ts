@@ -162,6 +162,23 @@ describe('tool handlers', () => {
 		return handler
 	}
 
+	/**
+	 * A failed write on the objects, comments, notifications and sessions tools comes
+	 * back as an error reply with the same envelope a failed read has, not a throw.
+	 * Returns the reason, after checking the envelope is whole.
+	 */
+	async function errorReason(call: Promise<unknown>): Promise<string> {
+		const result = (await call) as { isError?: boolean; content: Array<{ text: string }> }
+		expect(result.isError).toBe(true)
+		const { error } = JSON.parse(result.content[0]?.text ?? '{}') as {
+			error: { tool: string; reason: string; next: { tool: string; hint: string } }
+		}
+		expect(error.tool).toBeTruthy()
+		expect(error.next.tool).toBeTruthy()
+		expect(error.next.hint).toBeTruthy()
+		return error.reason
+	}
+
 	function mockFetchSuccess(data: unknown, headers?: Record<string, string>) {
 		vi.spyOn(globalThis, 'fetch').mockResolvedValue({
 			ok: true,
@@ -1220,27 +1237,29 @@ describe('tool handlers', () => {
 		it('returns 404 when source_id belongs to neither an object nor a file', async () => {
 			mockWorkspace(new Set([OBJ_A]), new Set())
 			const handler = getHandler('create_relationship')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					workspace_id: 'ws-1',
 					source_id: OBJ_B,
 					target_id: OBJ_A,
 					type: 'relates_to',
 				}),
-			).rejects.toThrow(/404/)
+			)
+			expect(reason).toMatch(/Not found/)
 		})
 
 		it('returns 404 when target_id is unknown', async () => {
 			mockWorkspace(new Set([OBJ_A]), new Set([FILE_A]))
 			const handler = getHandler('create_relationship')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					workspace_id: 'ws-1',
 					source_id: OBJ_A,
 					target_id: OBJ_B,
 					type: 'relates_to',
 				}),
-			).rejects.toThrow(/404/)
+			)
+			expect(reason).toMatch(/Not found/)
 		})
 
 		it('is idempotent — double-call with identical params returns the same row', async () => {
@@ -3043,7 +3062,7 @@ describe('tool handlers', () => {
 					'GET /api/sessions/s1': () => ({ body: { id: 's1', actorId: 'a1', status: 'running' } }),
 				})
 
-				await expect(getHandler('resume_session')({ id: 's1' })).rejects.toThrow(
+				expect(await errorReason(getHandler('resume_session')({ id: 's1' }))).toMatch(
 					/send_session_message/,
 				)
 				expect(sent(spy, 'POST /api/sessions/s1/resume')).toHaveLength(0)
@@ -3116,9 +3135,11 @@ describe('tool handlers', () => {
 					}),
 				})
 
-				await expect(
-					getHandler('send_session_message')({ id: 's1', content: 'Hello again' }),
-				).rejects.toThrow(/resume_session/)
+				expect(
+					await errorReason(
+						getHandler('send_session_message')({ id: 's1', content: 'Hello again' }),
+					),
+				).toMatch(/resume_session/)
 			})
 
 			it('with wait: holds until a session that ends after replying has finished', async () => {

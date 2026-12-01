@@ -271,7 +271,9 @@ describe('chat tools', () => {
 		})
 
 		it('needs a chat and an agent, or a session', async () => {
-			await expect(call('stop_chat_agent', { conversation_id: chatId })).rejects.toThrow(/actor_id/)
+			const result = await call('stop_chat_agent', { conversation_id: chatId })
+			expect((result as { isError?: boolean }).isError).toBe(true)
+			expect((parsed(result).error as { reason: string }).reason).toMatch(/actor_id/)
 		})
 	})
 
