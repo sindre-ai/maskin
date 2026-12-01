@@ -371,8 +371,12 @@ function RenderedMarkdownContent({
 		}
 		return ({ wrap }: ComponentOverridesContext) =>
 			({
-				p: ({ node, children }: { node?: HastNode; children?: ReactNode }) =>
-					withCard(node, <p>{wrap(children)}</p>, wrap(children)),
+				p: ({
+					node,
+					children,
+					className,
+				}: { node?: HastNode; children?: ReactNode; className?: string }) =>
+					withCard(node, <p className={className}>{wrap(children)}</p>, wrap(children)),
 				li: ({ children }: { children?: ReactNode }) => (
 					<li className={CARD_ITEM_CLASS}>{wrap(children)}</li>
 				),
