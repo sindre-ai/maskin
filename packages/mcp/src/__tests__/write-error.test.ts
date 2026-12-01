@@ -207,13 +207,44 @@ describe('write tool failures through the registered handlers', () => {
 	})
 
 	it('a transient server error says to retry the same call', async () => {
-		const error = await failWith(503, 'update_objects', {
+		const error = await failWith(503, 'create_comment', {
 			workspace_id: wsId,
-			updates: [{ id, status: 'done' }],
+			entity_id: id,
+			content: 'hello',
 		})
 		expect(error.reason).toMatch(/upstream error/i)
-		expect(error.next.tool).toBe('update_objects')
+		expect(error.next.tool).toBe('create_comment')
 		expect(error.next.hint).toMatch(/retry/i)
+	})
+
+	// update_objects reports each failed entry on its own row, so the call as a whole succeeds.
+	it('update_objects: a failed entry carries the envelope on its row', async () => {
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+			ok: false,
+			status: 404,
+			text: () => Promise.resolve('{"error":{"message":"Object not found"}}'),
+			headers: new Headers(),
+		} as Response)
+		const handler = handlers.get('update_objects')
+		if (!handler) throw new Error('update_objects not registered')
+		const result = (await handler({
+			workspace_id: wsId,
+			updates: [{ id, status: 'done' }],
+			edges: [],
+		})) as Envelope
+		expect(result.isError).toBeUndefined()
+		const { results } = JSON.parse(result.content[0]?.text ?? '{}') as {
+			results: Array<{
+				id: string
+				success: boolean
+				error?: { tool: string; reason: string; next: { tool: string } }
+			}>
+		}
+		const row = results.find((r) => r.id === id)
+		expect(row?.success).toBe(false)
+		expect(row?.error?.tool).toBe('update_objects')
+		expect(row?.error?.reason).toMatch(/not found/i)
+		expect(row?.error?.next.tool).toBe('search_objects')
 	})
 
 	it('a write tool outside the four families still re-throws', async () => {

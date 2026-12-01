@@ -182,7 +182,7 @@ describe('batch write tools reject bad input instead of returning an empty succe
 			})) as ToolResult
 
 			const { results } = JSON.parse(result.content[0].text) as {
-				results: Array<{ id: string; success: boolean; error?: string }>
+				results: Array<{ id: string; success: boolean; error?: { reason: string } }>
 			}
 			const patches = writeCallsWith('PATCH')
 			expect(patches).toHaveLength(1)
@@ -190,7 +190,7 @@ describe('batch write tools reject bad input instead of returning an empty succe
 			expect(results.find((r) => r.id === OBJ_ID)?.success).toBe(true)
 			const idle = results.find((r) => r.id === OTHER_ID)
 			expect(idle?.success).toBe(false)
-			expect(idle?.error).toMatch(/No field to change/)
+			expect(idle?.error?.reason).toMatch(/No field to change/)
 		})
 
 		it('still accepts an edges-only call', async () => {

@@ -83,6 +83,7 @@ import { buildListPayload, listPageText, listText } from './list-response.js'
 import { DEFAULT_TIMEZONE, withLocalTimes } from './local-time.js'
 import {
 	READ_TOOL_NAMES,
+	type ReadErrorBody,
 	WRITE_ERROR_TOOL_NAMES,
 	buildReadErrorBody,
 	parseApiErrorStatus,
@@ -219,6 +220,14 @@ export interface McpConfig {
  * `workspaceId` so cards can render deep links into the web app (X1 in the
  * MCP UI parity backlog).
  */
+/**
+ * A failed row inside a bulk write reply carries the same { tool, reason, next } as a
+ * failed read, the way get_objects reports one bad id. The call itself still succeeds.
+ */
+function writeRowError(toolName: string, err: unknown): ReadErrorBody['error'] {
+	return buildReadErrorBody(toolName, err).error
+}
+
 function meta(toolName: string, config: McpConfig, workspaceId?: string): Record<string, unknown> {
 	const m: Record<string, unknown> = { toolName }
 	if (config.webAppBaseUrl) m.webAppBaseUrl = stripTrailingSlash(config.webAppBaseUrl)
@@ -4062,7 +4071,7 @@ export function createMcpServer(config: McpConfig) {
 				id: string
 				success: boolean
 				result?: unknown
-				error?: string
+				error?: ReadErrorBody['error']
 			}> = []
 			if (fileIdsByDollarId.size > 0) {
 				const tasks: Array<Promise<void>> = []
@@ -4097,7 +4106,7 @@ export function createMcpServer(config: McpConfig) {
 										type: 'file_attachment',
 										id: `${node.id}->${fileId}`,
 										success: false,
-										error: String(error),
+										error: writeRowError('create_objects', error),
 									})
 								}
 							})(),
@@ -4372,7 +4381,7 @@ export function createMcpServer(config: McpConfig) {
 				success: boolean
 				skipped?: boolean
 				result?: unknown
-				error?: string
+				error?: ReadErrorBody['error']
 			}> = []
 
 			// Refuse a call that would write nothing. The schema defaults both lists
@@ -4402,7 +4411,7 @@ export function createMcpServer(config: McpConfig) {
 							success: boolean
 							skipped?: boolean
 							result?: unknown
-							error?: string
+							error?: ReadErrorBody['error']
 						}> = []
 
 						// In a mixed call, an entry with nothing to write is reported, not
@@ -4412,7 +4421,12 @@ export function createMcpServer(config: McpConfig) {
 								type: 'object',
 								id,
 								success: false,
-								error: `No field to change. Allowed: ${UPDATE_ENTRY_FIELDS}. Empty attach_file_ids and detach_file_ids lists count as nothing.`,
+								error: writeRowError(
+									'update_objects',
+									new Error(
+										`No field to change. Allowed: ${UPDATE_ENTRY_FIELDS}. Empty attach_file_ids and detach_file_ids lists count as nothing.`,
+									),
+								),
 							})
 							return out
 						}
@@ -4440,7 +4454,12 @@ export function createMcpServer(config: McpConfig) {
 										: result,
 								})
 							} catch (error) {
-								out.push({ type: 'object', id, success: false, error: String(error) })
+								out.push({
+									type: 'object',
+									id,
+									success: false,
+									error: writeRowError('update_objects', error),
+								})
 							}
 						}
 
@@ -4479,7 +4498,10 @@ export function createMcpServer(config: McpConfig) {
 											type: 'file_attachment',
 											id: `${id}->${fileId}`,
 											success: false,
-											error: 'Could not resolve object type for attachment',
+											error: writeRowError(
+												'update_objects',
+												new Error('Could not resolve object type for attachment'),
+											),
 										}
 									}
 									try {
@@ -4526,7 +4548,7 @@ export function createMcpServer(config: McpConfig) {
 											type: 'file_attachment',
 											id: `${id}->${fileId}`,
 											success: false,
-											error: String(error),
+											error: writeRowError('update_objects', error),
 										}
 									}
 								}),
@@ -4558,7 +4580,10 @@ export function createMcpServer(config: McpConfig) {
 												type: 'file_detachment',
 												id: `${id}->${fileId}`,
 												success: false,
-												error: 'No attached relationship found between this object and file',
+												error: writeRowError(
+													'update_objects',
+													new Error('No attached relationship found between this object and file'),
+												),
 											}
 										}
 										const result = await apiCall(
@@ -4579,7 +4604,7 @@ export function createMcpServer(config: McpConfig) {
 											type: 'file_detachment',
 											id: `${id}->${fileId}`,
 											success: false,
-											error: String(error),
+											error: writeRowError('update_objects', error),
 										}
 									}
 								}),
@@ -4622,7 +4647,7 @@ export function createMcpServer(config: McpConfig) {
 								type: 'relationship' as const,
 								id: `${edge.source_id}->${edge.target_id}`,
 								success: false,
-								error: String(error),
+								error: writeRowError('update_objects', error),
 							}
 						}
 					}),

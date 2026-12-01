@@ -1083,7 +1083,7 @@ describe('tool handlers', () => {
 			const parsed = JSON.parse(result.content[0].text)
 			expect(parsed.results[0].type).toBe('file_detachment')
 			expect(parsed.results[0].success).toBe(false)
-			expect(parsed.results[0].error).toMatch(/no attached relationship/i)
+			expect(parsed.results[0].error.reason).toMatch(/no attached relationship/i)
 		})
 	})
 
