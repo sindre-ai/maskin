@@ -225,7 +225,7 @@ const loopTargetsSchema = z
 	.array(loopTargetSchema)
 	.max(50)
 	.describe(
-		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId and pace_policy ("strict" | "window"). Replaces the current targets; [] clears. A bad row is rejected with its position and field.',
+		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId and pace_policy ("strict" | "window"). source is a metric:<namespace>.<key> reference, an event:<slug> reference, or a sentence of up to 500 characters that says when the number was read, the count behind it and who confirmed it; the card shows the sentence. Replaces the current targets, so send every target you keep: a list that leaves out a stored target is refused with the names. [] clears them all. A bad row is rejected with its position and field.',
 	)
 
 const loopDriverIdSchema = z

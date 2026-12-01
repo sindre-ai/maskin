@@ -79,7 +79,7 @@ import { logger } from '../lib/logger'
 import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
 import { withDeliveryState } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
-import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
+import { BodyEditError, TargetRowsDroppedError, applyObjectUpdate } from '../lib/object-update'
 import { postSignupWelcomeComment } from '../lib/onboarding/signup-welcome'
 import {
 	errorSchema,
@@ -2245,7 +2245,7 @@ app.openapi(updateObjectRoute, async (c) => {
 		if (err instanceof OutcomeCheckError) {
 			return c.json(createApiError('CONFLICT', err.message), 409)
 		}
-		if (err instanceof BodyEditError) {
+		if (err instanceof BodyEditError || err instanceof TargetRowsDroppedError) {
 			return c.json(createApiError('BAD_REQUEST', err.message), 400)
 		}
 		throw err

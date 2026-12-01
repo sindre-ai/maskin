@@ -52,6 +52,37 @@ export class BodyEditError extends Error {
 	}
 }
 
+/** Thrown when a flow update would drop target rows it did not send. Nothing is written. Maps to a 400. */
+export class TargetRowsDroppedError extends Error {
+	readonly labels: string[]
+	constructor(labels: string[]) {
+		super(
+			`This update would remove ${labels.length === 1 ? 'a target' : `${labels.length} targets`} that ${labels.length === 1 ? 'was' : 'were'} not sent: ${labels.map((l) => `"${l}"`).join(', ')}. The targets list you send replaces the stored one. Send every target you want to keep, with the changed ones updated. To remove targets on purpose, send an empty list first, then send the list you want. Nothing was written.`,
+		)
+		this.name = 'TargetRowsDroppedError'
+		this.labels = labels
+	}
+}
+
+function targetLabels(rows: unknown): string[] {
+	if (!Array.isArray(rows)) return []
+	return rows.flatMap((row) =>
+		row && typeof row === 'object' && typeof (row as { label?: unknown }).label === 'string'
+			? [(row as { label: string }).label]
+			: [],
+	)
+}
+
+/**
+ * The labels of stored targets (`metadata.targets` on a flow) that a new list leaves out.
+ * An empty or missing new list is the way to clear them, so it drops nothing here.
+ */
+export function droppedTargetLabels(stored: unknown, next: unknown): string[] {
+	if (!Array.isArray(next) || next.length === 0) return []
+	const kept = new Set(targetLabels(next))
+	return [...new Set(targetLabels(stored))].filter((label) => !kept.has(label))
+}
+
 /**
  * The new body for an update that sends append or replace, worked out from the body as stored
  * (the caller holds the row lock). Returns undefined when the update has neither. Throws
@@ -144,6 +175,16 @@ export async function applyObjectUpdate(
 	// two sessions at the same moment both land, and the caller never sends the unchanged part.
 	const editedContent = editBody(current.content, body)
 	if (editedContent !== undefined) updateData.content = editedContent
+
+	// An update that sends a targets list replaces the stored one. Sending one row used to drop
+	// the rest without a word, so the cards that were not sent just vanished.
+	if (current.type === 'loop' && body.metadata && 'targets' in body.metadata) {
+		const dropped = droppedTargetLabels(
+			(current.metadata as Record<string, unknown> | null)?.targets,
+			body.metadata.targets,
+		)
+		if (dropped.length > 0) throw new TargetRowsDroppedError(dropped)
+	}
 
 	// Shallow-merge metadata against the locked row, not the pre-transaction
 	// read: a writer that committed between that read and the lock would

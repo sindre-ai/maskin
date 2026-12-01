@@ -278,6 +278,24 @@ describe('loopTargetSourceSchema', () => {
 		expect(loopTargetSourceSchema.parse('event:demo-booked')).toBe('event:demo-booked')
 	})
 
+	it('accepts a sentence with a read date, a count and who confirmed it', () => {
+		const basis =
+			'Week of 23 Nov: 2 of 26 commitment-days kept. Read 30 Nov, confirmed by the owner.'
+		expect(loopTargetSourceSchema.parse(basis)).toBe(basis)
+	})
+
+	it('accepts a source of 500 characters and no more', () => {
+		expect(loopTargetSourceSchema.parse('a'.repeat(500))).toHaveLength(500)
+		expect(() => loopTargetSourceSchema.parse('a'.repeat(501))).toThrow()
+	})
+
+	it('says the source is too long, not that it must be a metric key', () => {
+		const result = loopTargetSourceSchema.safeParse('a'.repeat(501))
+		const message = result.success ? '' : result.error.issues[0]?.message
+		expect(message).toContain('too long')
+		expect(message).not.toContain('must look like')
+	})
+
 	it('rejects an empty string', () => {
 		expect(() => loopTargetSourceSchema.parse('')).toThrow()
 	})

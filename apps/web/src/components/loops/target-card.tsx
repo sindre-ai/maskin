@@ -74,6 +74,17 @@ export function paceVerdict(target: LoopTarget): PaceVerdict {
 	}
 }
 
+/**
+ * The source as words, or null when it is a machine key (`metric:tasks.merged`, `event:x`) or
+ * blank: keys are never shown as labels. Same rule as the iOS card (`FlowTargetSource.label`).
+ */
+export function targetSourceLabel(source: string | null | undefined): string | null {
+	const text = source?.trim()
+	if (!text) return null
+	const lower = text.toLowerCase()
+	return lower.startsWith('metric:') || lower.startsWith('event:') ? null : text
+}
+
 export interface TargetCardProps {
 	target: LoopTarget
 	/** Owner lookup — pass the workspace's `useActors()` result so the avatar
@@ -84,6 +95,7 @@ export interface TargetCardProps {
 
 export function TargetCard({ target, owner }: TargetCardProps) {
 	const verdict = paceVerdict(target)
+	const sourceLabel = targetSourceLabel(target.source)
 	const percent =
 		target.target > 0 ? Math.min(100, Math.max(0, (target.actual / target.target) * 100)) : 0
 
@@ -138,6 +150,9 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 					style={{ width: `${percent}%` }}
 				/>
 			</div>
+			{sourceLabel && (
+				<p className="break-words text-xs text-muted-foreground">Source: {sourceLabel}</p>
+			)}
 		</div>
 	)
 }
