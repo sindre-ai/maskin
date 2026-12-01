@@ -103,17 +103,17 @@ describe('migration 0179_remove_driver_agent (Integration)', () => {
 		const targetEvents = await Promise.all(targets.map((a) => addEvent(a.id)))
 		const survivorEvent = await addEvent(survivors[0].id)
 		// The factory default source type (insight) is rejected by the relationships type check,
-		// so name both ends as objects.
-		const addEdge = (createdBy: string) =>
+		// so name both ends as objects. Different targets keep the two rows distinct.
+		const addEdge = (createdBy: string, targetId: string) =>
 			insertRelationship(db, createdBy, {
 				sourceType: 'object',
 				sourceId: authored.id,
 				targetType: 'object',
-				targetId: driven.id,
+				targetId,
 				type: 'relates_to',
 			})
-		const targetEdge = await addEdge(targets[1].id)
-		const survivorEdge = await addEdge(survivors[0].id)
+		const targetEdge = await addEdge(targets[1].id, driven.id)
+		const survivorEdge = await addEdge(survivors[0].id, untouched.id)
 
 		await runMigration()
 
