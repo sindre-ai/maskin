@@ -8,6 +8,7 @@ import {
 	resolveMentionNames,
 } from './mention-names'
 import './extensions.js'
+import { TARGET_OF_RELATIONSHIP_TYPE, TARGET_TYPE } from '@maskin/ext-targets/shared'
 import { getAllModules, getModuleDefaultSettings } from '@maskin/module-sdk'
 import {
 	type CustomExtensionEntry,
@@ -940,6 +941,90 @@ async function assertAgentsExist(
 		)
 	}
 	throw new Error(`Invalid step agent_id(s) — ${parts.join('; ')}.`)
+}
+
+/** Target objects in these statuses are not shown on a flow (same list the flow read uses). */
+const HIDDEN_TARGET_STATUSES = ['dropped', 'archived']
+
+type FlowTargetObject = { id: string; title: string | null }
+type FlowTargetRow = {
+	label: string
+	source: string
+	actual: number
+	target: number
+	ownerActorId?: string
+	pace_policy?: string
+}
+
+/** The target objects a flow shows (linked with target_of), in the order they were linked. */
+async function fetchFlowTargetObjects(
+	config: McpConfig,
+	loopId: string,
+	workspaceId?: string,
+): Promise<FlowTargetObject[]> {
+	const edges = (await apiCall(
+		config,
+		'GET',
+		`/api/relationships?target_id=${loopId}&type=${TARGET_OF_RELATIONSHIP_TYPE}&limit=${RELATIONSHIP_PAGE_LIMIT}`,
+		undefined,
+		{ workspaceId },
+	)) as Array<{ sourceId: string }>
+	const found: FlowTargetObject[] = []
+	for (const edge of Array.isArray(edges) ? edges : []) {
+		const obj = (await apiCall(config, 'GET', `/api/objects/${edge.sourceId}`, undefined, {
+			workspaceId,
+		})) as { id: string; type: string; status?: string; title?: string | null }
+		if (obj.type !== TARGET_TYPE || HIDDEN_TARGET_STATUSES.includes(obj.status ?? '')) continue
+		found.push({ id: obj.id, title: obj.title ?? null })
+	}
+	return found
+}
+
+/**
+ * update_loop `targets` for a flow that has target objects. The flow page reads those objects
+ * and ignores the rows in metadata.targets, so the rows are applied to the objects instead:
+ * each row goes to the object with the same label (as its title), setting source, actual and
+ * target, and the owner when sent. A row that cannot land on an object is refused, with every
+ * problem in one message, so a write is never accepted and then ignored.
+ */
+function planTargetObjectWrites(
+	rows: FlowTargetRow[],
+	objects: FlowTargetObject[],
+): { updates: Array<{ id: string; label: string; body: Record<string, unknown> }> } {
+	const labels = objects.map((o) => `"${o.title ?? ''}"`).join(', ')
+	const problems: string[] = []
+	const updates: Array<{ id: string; label: string; body: Record<string, unknown> }> = []
+	if (rows.length === 0) {
+		problems.push(
+			'[] cannot clear them: this flow shows target objects. To take one off the flow, set its status to dropped with update_objects.',
+		)
+	}
+	for (const row of rows) {
+		const object = objects.find((o) => o.title === row.label)
+		if (!object) {
+			problems.push(
+				`no target on this flow is called "${row.label}" (it has: ${labels}). To add one, create a target object linked to the flow with target_of.`,
+			)
+			continue
+		}
+		if (row.pace_policy !== undefined) {
+			problems.push(
+				`"${row.label}": pace_policy cannot be saved on a target object, so leave it out.`,
+			)
+			continue
+		}
+		const body: Record<string, unknown> = {
+			metadata: { source: row.source, actual: row.actual, target: row.target },
+		}
+		if (row.ownerActorId !== undefined) body.driver = row.ownerActorId
+		updates.push({ id: object.id, label: row.label, body })
+	}
+	if (problems.length > 0) {
+		throw new Error(
+			`This flow's targets are target objects, and the flow page reads those, not the rows sent here. Nothing was written. ${problems.join(' ')}`,
+		)
+	}
+	return { updates }
 }
 
 /**
@@ -8122,6 +8207,15 @@ export function createMcpServer(config: McpConfig) {
 				const effectiveStatus = status ?? (existing.status as string | undefined)
 				const stepsStartEnabled = !loopStatusTurnsTriggersOff(effectiveStatus)
 
+				// A flow that has target objects shows those, not metadata.targets, so the rows
+				// go to the objects (or are refused) before anything else is written.
+				const targetObjects =
+					targets !== undefined ? await fetchFlowTargetObjects(config, id, workspace_id) : []
+				const targetObjectWrites =
+					targets !== undefined && targetObjects.length > 0
+						? planTargetObjectWrites(targets as FlowTargetRow[], targetObjects).updates
+						: []
+
 				await Promise.all([
 					driver_id !== undefined ? assertLoopDriver(config, driver_id, workspace_id) : undefined,
 					assertTriggersExist(config, add_trigger_ids ?? [], workspace_id),
@@ -8141,6 +8235,12 @@ export function createMcpServer(config: McpConfig) {
 						workspace_id,
 					),
 				])
+
+				for (const write of targetObjectWrites) {
+					await apiCall(config, 'PATCH', `/api/objects/${write.id}`, write.body, {
+						workspaceId: workspace_id,
+					})
+				}
 
 				// Inline steps become new triggers, appended alongside add_trigger_ids.
 				// If the subsequent metadata PATCH fails, best-effort delete the
@@ -8188,7 +8288,7 @@ export function createMcpServer(config: McpConfig) {
 					if (closed_statuses !== undefined) metadataPatch.closed_statuses = closed_statuses
 					if (closed_when !== undefined) metadataPatch.closed_when = closed_when
 					if (tags !== undefined) metadataPatch.tags = tags
-					if (targets !== undefined) metadataPatch.targets = targets
+					if (targets !== undefined && targetObjects.length === 0) metadataPatch.targets = targets
 
 					const body: Record<string, unknown> = {}
 					if (name !== undefined) body.title = name
@@ -8315,6 +8415,11 @@ export function createMcpServer(config: McpConfig) {
 					responseBody.removed_count = removedObjectIds.length
 				}
 				if (stepTriggerIds.length > 0) responseBody.created_step_trigger_ids = stepTriggerIds
+				if (targetObjectWrites.length > 0)
+					responseBody.targets_saved_on_objects = targetObjectWrites.map((w) => ({
+						id: w.id,
+						label: w.label,
+					}))
 				if (addedObjectIds.length > 0) responseBody.added_object_ids = addedObjectIds
 				if (removedObjectIds.length > 0) responseBody.removed_object_ids = removedObjectIds
 				if (notMembers.length > 0) responseBody.not_members_skipped = notMembers

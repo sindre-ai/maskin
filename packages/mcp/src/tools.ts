@@ -225,7 +225,7 @@ const loopTargetsSchema = z
 	.array(loopTargetSchema)
 	.max(50)
 	.describe(
-		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId and pace_policy ("strict" | "window"). Replaces the current targets; [] clears. A bad row is rejected with its position and field.',
+		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId and pace_policy ("strict" | "window"). Replaces the current targets; [] clears. A bad row is rejected with its position and field. Where the flow already has target objects (what its page shows), update_loop saves each row onto the target object with the same label (source, actual, target, and the owner when sent) and leaves the other targets alone; a row with no matching label, [] and pace_policy are refused with a message and nothing is written.',
 	)
 
 const loopDriverIdSchema = z
