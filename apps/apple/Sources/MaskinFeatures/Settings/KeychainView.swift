@@ -203,6 +203,8 @@ struct AddCredentialView: View {
 	let store: KeychainStore
 	let prefill: Prefill?
 	let onSaved: ((String) -> Void)?
+	/// The agents in the chat a caught key came from: ticked to start with and labelled "this chat".
+	private let chatAgentIDs: Set<String>
 	@State private var isLogin = false
 	@State private var name: String
 	@State private var secret: String
@@ -217,6 +219,7 @@ struct AddCredentialView: View {
 		_name = State(initialValue: prefill?.name ?? "")
 		_secret = State(initialValue: prefill?.secret ?? "")
 		_sharedWith = State(initialValue: shareWith)
+		chatAgentIDs = prefill == nil ? [] : shareWith
 	}
 
 	var body: some View {
@@ -242,14 +245,14 @@ struct AddCredentialView: View {
 				} footer: {
 					Text(
 						prefill == nil
-							? "It goes straight to your encrypted vault. After saving, choose which agents can use it from the credential's page."
-							: "It goes straight to your encrypted vault and is replaced in your message by a marker, so it never appears in the chat.")
+							? "It is saved to your Keychain. After saving, choose which agents can use it from the credential's page."
+							: "It is saved to your Keychain and replaced in your message by a marker, so it never appears in the chat.")
 				}
 				if !store.agents.isEmpty {
 					Section {
 						ForEach(store.agents) { agent in
 							Toggle(
-								agent.name,
+								chatAgentIDs.contains(agent.id) ? "\(agent.name) (this chat)" : agent.name,
 								isOn: Binding(
 									get: { sharedWith.contains(agent.id) },
 									set: { on in if on { sharedWith.insert(agent.id) } else { sharedWith.remove(agent.id) } }))
@@ -257,7 +260,9 @@ struct AddCredentialView: View {
 					} header: {
 						Text("Who can use it")
 					} footer: {
-						Text(sharedWith.isEmpty ? "No agents can use it yet. You can change this later." : "")
+						Text(
+							sharedWith.isEmpty
+								? "No agents can use it yet. You can change this later." : "Only the agents you pick can use it.")
 					}
 				}
 				if let message = nameProblem ?? store.actionError {

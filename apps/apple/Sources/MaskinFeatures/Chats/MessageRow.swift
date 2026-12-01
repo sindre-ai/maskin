@@ -200,7 +200,13 @@ struct MessageRow: View {
 
 	var body: some View {
 		Group {
-			if isOwn { own } else { theirs }
+			if let key = savedKey {
+				RedactedKeyRow(message: message, keyName: key.name)
+			} else if isOwn {
+				own
+			} else {
+				theirs
+			}
 		}
 		.onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { rowWidth = $0 }
 		.accessibilityElement(children: .contain)
@@ -234,6 +240,11 @@ struct MessageRow: View {
 	private var shownText: String { messageOverride.text(original: message.contentWithoutIntroTail) }
 	private var quote: QuotedReply? { QuotedReply.parse(shownText) }
 	private var bodyText: String { quote?.body ?? shownText }
+
+	/// A message that is only the marker of a saved key: it is drawn as the one calm key row.
+	private var savedKey: RedactedKeyMarker.Found? {
+		RedactedKeyMarker.find(in: shownText).flatMap { $0.onlyMarker ? $0 : nil }
+	}
 
 	/// The body with each tagged `@Name` marked so the renderer draws it bold.
 	private var markdownText: String {
