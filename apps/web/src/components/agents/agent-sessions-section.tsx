@@ -107,7 +107,10 @@ const STATE_META: Record<SessionState, StateMeta> = {
 // The compact (Overview) rows draw a finished run grey and a failed one with a red word on
 // grey; only a live run is coloured as a plate (v11).
 const COMPACT_STYLE: Partial<Record<SessionState, { dot: string; pill: string }>> = {
-	running: { dot: 'bg-success', pill: 'bg-status-in_progress-bg text-success' },
+	running: {
+		dot: 'bg-status-in_progress-text',
+		pill: 'bg-status-in_progress-bg text-status-in_progress-text',
+	},
 	completed: { dot: 'bg-muted-foreground', pill: 'bg-muted text-muted-foreground' },
 	failed: { dot: 'bg-status-failed-text', pill: 'bg-muted text-status-failed-text' },
 }
@@ -348,7 +351,7 @@ function RunningFor({ startedAt }: { startedAt: string | null }) {
 }
 
 const COMPACT_LABEL: Record<SessionState, string> = {
-	running: 'Working',
+	running: 'Running',
 	queued: 'Queued',
 	waiting: 'Waiting',
 	paused: 'Paused',

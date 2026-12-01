@@ -276,7 +276,7 @@ describe('agent status agreement', () => {
 	// The agents index and the agent detail card both read deriveAgentStatus, then
 	// getPortraitStatus, then the pill: the same chain, so the same word.
 	it.each([
-		...RUNNING.map((s) => [s, 'Working'] as const),
+		...RUNNING.map((s) => [s, 'Running'] as const),
 		...QUEUED.map((s) => [s, 'Queued'] as const),
 	])('index and detail card read %s as %s', (status, label) => {
 		const map = new Map([['a1', [session({ actorId: 'a1', status })]]])

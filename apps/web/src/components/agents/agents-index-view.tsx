@@ -70,7 +70,7 @@ const COLUMNS: DisplayPanelColumn[] = [
 
 export const STATUS_GROUP_META: Record<StatusBucket, { label: string; note: string }> = {
 	working: { label: 'Working', note: 'Agents with a session in progress' },
-	idle: { label: 'Idle', note: 'Standing by for their next run' },
+	idle: { label: 'Idle', note: 'Standing by, or waiting for a runner' },
 	failed: { label: 'Failed', note: 'Last run errored' },
 }
 
@@ -85,6 +85,17 @@ const STATUS_RANK: Record<PortraitStatus, number> = {
 	paused: 2,
 	idle: 3,
 	failed: 4,
+}
+
+/**
+ * Queued agents share the Idle group (they are not working yet); keep them at the top of it so the
+ * Queued pill and the group read together. Stable: every other row keeps its sort order.
+ */
+function sortQueuedFirst(rows: AgentRow[]): AgentRow[] {
+	return [
+		...rows.filter((row) => row.portrait === 'queued'),
+		...rows.filter((row) => row.portrait !== 'queued'),
+	]
 }
 
 interface AgentRow {
@@ -323,7 +334,9 @@ export function AgentsIndexView({
 					id: bucket,
 					label: meta.label,
 					note: meta.note,
-					rows: sortedRows.filter((row) => portraitStatusToFilter(row.portrait) === bucket),
+					rows: sortQueuedFirst(
+						sortedRows.filter((row) => portraitStatusToFilter(row.portrait) === bucket),
+					),
 				}
 			})
 		}

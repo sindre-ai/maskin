@@ -355,6 +355,29 @@ describe('ObjectDetailIdentity working badge', () => {
 		expect(screen.queryByRole('link', { name: /queued/i })).toBeNull()
 	})
 
+	it('gives the chip an accessible status name inside a polite live region', () => {
+		const { rerender } = render(
+			<ObjectDetailIdentity
+				{...identityProps}
+				object={buildObjectResponse({ activeSessionId: 'sess-1', active_session_state: 'running' })}
+			/>,
+			{ wrapper: makeWrapper() },
+		)
+		const region = screen
+			.getAllByRole('status')
+			.find((el) => el.getAttribute('aria-live') === 'polite')
+		expect(region).toBeDefined()
+		expect(screen.getByLabelText('Status: running')).toBeInTheDocument()
+
+		rerender(
+			<ObjectDetailIdentity
+				{...identityProps}
+				object={buildObjectResponse({ activeSessionId: 'sess-1', active_session_state: 'queued' })}
+			/>,
+		)
+		expect(screen.getByLabelText('Status: queued')).toBeInTheDocument()
+	})
+
 	it('sits after the status chip and before the owner chip', () => {
 		const object = buildObjectResponse({
 			status: 'active',

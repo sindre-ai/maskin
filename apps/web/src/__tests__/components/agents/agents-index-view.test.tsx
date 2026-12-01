@@ -390,6 +390,19 @@ describe('AgentsIndexView', () => {
 	})
 
 	describe('grouped sections', () => {
+		it('lists a queued agent first in the Idle group, whose note covers waiting for a runner', () => {
+			// Ada sorts before Brian by name; Brian is queued, so he must come first anyway.
+			mount(
+				[agentAda(), agentBrian()],
+				[buildSessionResponse({ id: 's-q', actorId: 'agent-brian', status: 'queued' })],
+			)
+			expect(screen.getByText('Standing by, or waiting for a runner')).toBeInTheDocument()
+			const idleGroup = screen.getByRole('heading', { name: /idle/i }).closest('section')
+			const links = within(idleGroup as HTMLElement).getAllByRole('link')
+			expect(links[0]).toHaveTextContent('Brian')
+			expect(within(links[0]).getByText('Queued')).toBeInTheDocument()
+		})
+
 		it('renders Working / Idle / Failed sections with label, count, and note', () => {
 			mount([agentAda(), agentBrian(), agentCy()], [brianRunningSession()])
 			const working = screen.getByRole('heading', { name: /working/i })
@@ -397,7 +410,7 @@ describe('AgentsIndexView', () => {
 			expect(screen.getByText('Agents with a session in progress')).toBeInTheDocument()
 			const idle = screen.getByRole('heading', { name: /idle/i })
 			expect(idle.closest('div')).toHaveTextContent('1')
-			expect(screen.getByText('Standing by for their next run')).toBeInTheDocument()
+			expect(screen.getByText('Standing by, or waiting for a runner')).toBeInTheDocument()
 			const failed = screen.getByRole('heading', { name: /failed/i })
 			expect(failed.closest('div')).toHaveTextContent('1')
 			expect(screen.getByText('Last run errored')).toBeInTheDocument()
@@ -585,7 +598,7 @@ describe('AgentsIndexView', () => {
 		// Mockup 15: a pill with a dot and the status word; a working agent's is tinted.
 		it('renders the row status as a pill', () => {
 			mount([agentBrian()], [brianRunningSession()])
-			const status = screen.getByText('Working', { selector: 'span.rounded-full' })
+			const status = screen.getByText('Running', { selector: 'span.rounded-full' })
 			expect(status.className).toContain('bg-muted')
 		})
 
@@ -817,7 +830,7 @@ describe('AgentsIndexView — active set', () => {
 		for (const name of ['Ada', 'Brian']) {
 			const row = screen.getByText(name).closest('li') as HTMLElement
 			expect(within(row).queryByText('Idle')).not.toBeInTheDocument()
-			expect(within(row).queryByText('Working')).not.toBeInTheDocument()
+			expect(within(row).queryByText('Running')).not.toBeInTheDocument()
 		}
 	})
 
@@ -827,7 +840,7 @@ describe('AgentsIndexView — active set', () => {
 		})
 		expect(screen.queryByRole('status', { name: 'Loading status' })).not.toBeInTheDocument()
 		const brian = screen.getByText('Brian').closest('li') as HTMLElement
-		expect(within(brian).getByText('Working')).toBeInTheDocument()
+		expect(within(brian).getByText('Running')).toBeInTheDocument()
 		const ada = screen.getByText('Ada').closest('li') as HTMLElement
 		expect(within(ada).getByText('Idle')).toBeInTheDocument()
 	})
@@ -843,6 +856,6 @@ describe('AgentsIndexView — active set', () => {
 	it('falls back to the recent list when no active set is given', () => {
 		mount([agentBrian()], [brianRunningSession()], undefined, undefined, null)
 		const brian = screen.getByText('Brian').closest('li') as HTMLElement
-		expect(within(brian).getByText('Working')).toBeInTheDocument()
+		expect(within(brian).getByText('Running')).toBeInTheDocument()
 	})
 })

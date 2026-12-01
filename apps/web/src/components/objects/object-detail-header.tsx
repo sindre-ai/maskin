@@ -153,13 +153,14 @@ export function SessionStateChip({
 	workspaceId: string
 }) {
 	const badge = deriveObjectSessionBadge(object)
-	if (!badge) return null
 
 	const base = 'inline-flex items-center gap-1.5 rounded-[7px] border px-2 py-[3px] font-semibold'
 
-	if (badge.display === 'Queued') {
-		return (
+	let chip: ReactNode = null
+	if (badge?.display === 'Queued') {
+		chip = (
 			<span
+				aria-label="Status: queued"
 				title="Waiting for a free runner"
 				className={cn(base, 'border-dashed border-border bg-status-todo-bg text-status-todo-text')}
 			>
@@ -167,21 +168,30 @@ export function SessionStateChip({
 				Queued
 			</span>
 		)
+	} else if (badge) {
+		chip = (
+			<Link
+				to="/$workspaceId/sessions/$sessionId"
+				params={{ workspaceId, sessionId: badge.sessionId }}
+				aria-label="Status: running"
+				title="Open the live session"
+				className={cn(
+					base,
+					'border-transparent bg-status-in_progress-bg text-status-in_progress-text transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+				)}
+			>
+				<Spinner aria-hidden="true" className="size-3 shrink-0 motion-reduce:animate-none" />
+				Running
+			</Link>
+		)
 	}
 
+	// The polite region stays mounted while the chip comes and goes, so a screen reader hears the
+	// flip. Empty, it takes no space on the meta line.
 	return (
-		<Link
-			to="/$workspaceId/sessions/$sessionId"
-			params={{ workspaceId, sessionId: badge.sessionId }}
-			title="Open the live session"
-			className={cn(
-				base,
-				'border-transparent bg-status-in_progress-bg text-status-in_progress-text transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-			)}
-		>
-			<Spinner aria-hidden="true" className="size-3 shrink-0 motion-reduce:animate-none" />
-			Running
-		</Link>
+		<output aria-live="polite" className="inline-flex empty:hidden">
+			{chip}
+		</output>
 	)
 }
 
