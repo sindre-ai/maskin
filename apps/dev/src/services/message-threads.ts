@@ -109,9 +109,24 @@ export async function loadThreadSummaries(
 }
 
 /**
+ * The caller has joined the thread a reply sits in: they wrote its root, wrote a reply in it, or
+ * were mentioned in the root or a reply. Meant for a query over `messages` that has set
+ * `thread_root_id`; the thread's messages are the root and every reply to it.
+ */
+function callerJoinedThread(callerId: string) {
+	return sql`EXISTS (
+		SELECT 1 FROM messages thread_member
+		WHERE (thread_member.id = ${messages.threadRootId} OR thread_member.thread_root_id = ${messages.threadRootId})
+		AND (thread_member.actor_id = ${callerId} OR thread_member.metadata->'mentions' @> ${JSON.stringify([callerId])}::jsonb)
+	)`
+}
+
+/**
  * Replies the caller has not seen in the threads of each chat: the sum of every thread's own new
  * count (loadThreadSummaries), so the number on a chat's row and the pills inside it always agree.
  * A chat with none is absent from the result. Replies by the caller never count.
+ * Only threads the caller has joined count (see callerJoinedThread): news in a thread they never
+ * took part in is not something they can act on.
  */
 export async function loadUnreadThreadReplyCounts(
 	db: Database,
@@ -139,6 +154,7 @@ export async function loadUnreadThreadReplyCounts(
 				ne(messages.actorId, callerId),
 				sql`${messages.id} > COALESCE(${messageThreadReads.lastReadMessageId}, 0)`,
 				shownInThread,
+				callerJoinedThread(callerId),
 			),
 		)
 		.groupBy(messages.conversationId)
