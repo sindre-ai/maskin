@@ -20,6 +20,7 @@ import {
 	useCreateTrigger,
 	useDeleteTrigger,
 	useTrigger,
+	useTriggerSummaries,
 	useTriggers,
 	useUpdateTrigger,
 } from '@/hooks/use-triggers'
@@ -189,5 +190,14 @@ describe('useDeleteTrigger', () => {
 		result.current.mutate('trigger-1')
 		await waitFor(() => expect(result.current.isError).toBe(true))
 		expect(result.current.error?.message).toBe('Forbidden')
+	})
+})
+
+describe('useTriggerSummaries', () => {
+	it('asks for prompt previews and caches apart from the full list', async () => {
+		vi.mocked(api.triggers.list).mockResolvedValue([])
+		const { result } = renderHook(() => useTriggerSummaries(workspaceId), { wrapper: TestWrapper })
+		await waitFor(() => expect(result.current.isSuccess).toBe(true))
+		expect(api.triggers.list).toHaveBeenCalledWith(workspaceId, { promptPreview: true })
 	})
 })

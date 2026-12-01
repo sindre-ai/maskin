@@ -279,6 +279,11 @@ app.openapi(listRelationshipsRoute, (async (c) => {
 	if (query.source_id) conditions.push(eq(relationships.sourceId, query.source_id))
 	if (query.target_id) conditions.push(eq(relationships.targetId, query.target_id))
 	if (query.type) conditions.push(eq(relationships.type, query.type))
+	if (query.target_type) conditions.push(eq(relationships.targetType, query.target_type))
+	if (query.target_ids !== undefined) {
+		const ids = query.target_ids === '' ? [] : query.target_ids.split(',')
+		conditions.push(ids.length > 0 ? inArray(relationships.targetId, ids) : sql`false`)
+	}
 	conditions.push(
 		...buildCreatedAtCursorConditions(
 			{ createdAt: relationships.createdAt, id: relationships.id },

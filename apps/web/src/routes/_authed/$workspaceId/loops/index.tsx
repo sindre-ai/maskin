@@ -30,7 +30,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { sortByRank, usePageSearchRank } from '@/hooks/use-page-search-rank'
 import { usePlanUsage } from '@/hooks/use-plan-usage'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
-import { useTriggers } from '@/hooks/use-triggers'
+import { useTriggerSummaries } from '@/hooks/use-triggers'
 import { useUpdateTrigger } from '@/hooks/use-triggers'
 import {
 	useUpdateUserDisplaySettings,
@@ -121,7 +121,7 @@ function LoopsRoute() {
 		error: loopsError,
 		refetch: refetchLoops,
 	} = useLoops(workspaceId)
-	const { data: triggers } = useTriggers(workspaceId)
+	const { data: triggers } = useTriggerSummaries(workspaceId)
 	const { data: actors } = useActors(workspaceId)
 	const { data: sessions } = useWorkspaceSessions(workspaceId)
 	const updateTrigger = useUpdateTrigger(workspaceId)

@@ -16,6 +16,8 @@ vi.mock('@/lib/api', () => ({
 import {
 	useLoop,
 	useLoopActivity,
+	useLoopFileIds,
+	useLoopMembersAmong,
 	useLoopMembership,
 	useLoops,
 	useObjectsByIds,
@@ -150,27 +152,41 @@ describe('useLoopMembership', () => {
 	})
 
 	it('reads every page of links, not just the first 100', async () => {
-		const first = Array.from({ length: 100 }, (_, i) => edge(i))
-		const second = Array.from({ length: 43 }, (_, i) => edge(100 + i))
-		vi.mocked(api.relationships.list).mockResolvedValueOnce(first as never)
-		vi.mocked(api.relationships.list).mockResolvedValueOnce(second as never)
+		const all = Array.from({ length: 243 }, (_, i) => edge(i))
+		vi.mocked(api.relationships.list).mockImplementation(((
+			_ws: string,
+			params?: Record<string, string>,
+		) => {
+			const offset = Number(params?.offset ?? 0)
+			return Promise.resolve(all.slice(offset, offset + Number(params?.limit ?? 100)))
+		}) as never)
 
 		const { result } = renderHook(() => useLoopMembership(workspaceId, 'loop-1'), {
 			wrapper: TestWrapper,
 		})
 		await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-		expect(result.current.data?.itemIds).toHaveLength(143)
-		expect(api.relationships.list).toHaveBeenCalledTimes(2)
-		expect(vi.mocked(api.relationships.list).mock.calls[1]?.[1]).toMatchObject({
+		expect(result.current.data?.itemIds).toHaveLength(243)
+		expect(vi.mocked(api.relationships.list).mock.calls[2]?.[1]).toMatchObject({
 			source_id: 'loop-1',
 			type: 'in_loop',
-			offset: '100',
+			offset: '200',
 		})
 	})
 
+	it('reads nothing until asked', () => {
+		vi.mocked(api.relationships.list).mockClear()
+		renderHook(() => useLoopMembership(workspaceId, 'loop-1', { enabled: false }), {
+			wrapper: TestWrapper,
+		})
+		expect(api.relationships.list).not.toHaveBeenCalled()
+	})
+
 	it('keeps attached files apart from items', async () => {
-		vi.mocked(api.relationships.list).mockResolvedValueOnce([edge(1), edge(2, 'file')] as never)
+		vi.mocked(api.relationships.list).mockImplementation(((
+			_ws: string,
+			params?: Record<string, string>,
+		) => Promise.resolve(params?.offset === '0' ? [edge(1), edge(2, 'file')] : [])) as never)
 
 		const { result } = renderHook(() => useLoopMembership(workspaceId, 'loop-1'), {
 			wrapper: TestWrapper,
@@ -196,5 +212,45 @@ describe('useObjectsByIds', () => {
 
 		expect(api.objects.list).toHaveBeenCalledTimes(3)
 		expect(result.current.data).toHaveLength(230)
+	})
+})
+
+describe('useLoopFileIds', () => {
+	it('asks only for file links', async () => {
+		vi.mocked(api.relationships.list).mockImplementation(((
+			_ws: string,
+			params?: Record<string, string>,
+		) =>
+			Promise.resolve(
+				params?.offset === '0' ? [{ id: 'e1', targetType: 'file', targetId: 'file-1' }] : [],
+			)) as never)
+		const { result } = renderHook(() => useLoopFileIds(workspaceId, 'loop-1'), {
+			wrapper: TestWrapper,
+		})
+		await waitFor(() => expect(result.current.isSuccess).toBe(true))
+		expect(result.current.data).toEqual(['file-1'])
+		expect(vi.mocked(api.relationships.list).mock.calls[0]?.[1]).toMatchObject({
+			target_type: 'file',
+		})
+	})
+})
+
+describe('useLoopMembersAmong', () => {
+	it('makes no call without candidates', () => {
+		vi.mocked(api.relationships.list).mockClear()
+		renderHook(() => useLoopMembersAmong(workspaceId, 'loop-1', []), { wrapper: TestWrapper })
+		expect(api.relationships.list).not.toHaveBeenCalled()
+	})
+
+	it('returns the candidates that belong to the flow', async () => {
+		vi.mocked(api.relationships.list).mockResolvedValue([{ targetId: 'b' }] as never)
+		const { result } = renderHook(() => useLoopMembersAmong(workspaceId, 'loop-1', ['b', 'a']), {
+			wrapper: TestWrapper,
+		})
+		await waitFor(() => expect(result.current.isSuccess).toBe(true))
+		expect(result.current.data).toEqual(['b'])
+		expect(vi.mocked(api.relationships.list).mock.calls[0]?.[1]).toMatchObject({
+			target_ids: 'a,b',
+		})
 	})
 })

@@ -868,7 +868,11 @@ export const api = {
 	},
 
 	triggers: {
-		list: (workspaceId: string) => request<TriggerResponse[]>('/triggers', { workspaceId }),
+		list: (workspaceId: string, opts?: { promptPreview?: boolean }) =>
+			request<TriggerResponse[]>(
+				opts?.promptPreview ? '/triggers?prompt_preview=true' : '/triggers',
+				{ workspaceId },
+			),
 		get: (id: string, workspaceId: string) =>
 			request<TriggerResponse>(`/triggers/${id}`, { workspaceId }),
 		create: (workspaceId: string, data: CreateTriggerInput) =>

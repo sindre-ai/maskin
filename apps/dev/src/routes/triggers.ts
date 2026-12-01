@@ -9,7 +9,7 @@ import {
 	usesItemDriverTarget,
 } from '@maskin/shared'
 import { Cron } from 'croner'
-import { and, asc, count, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, getTableColumns, sql } from 'drizzle-orm'
 import { CLIENT_SOURCE_HEADER, resolveCreatedVia } from '../lib/analytics/knowledge-events'
 import { trackTriggerCreated } from '../lib/analytics/trigger-created-event'
 import {
@@ -305,7 +305,14 @@ const listTriggersQuerySchema = z.object({
 	q: z.string().trim().min(1).max(200).optional(),
 	// Adds `lastRunAt` to each row. Off by default: it is one extra query.
 	include_last_run: z.enum(['true', 'false']).optional(),
+	// Cuts each `actionPrompt` to its first PROMPT_PREVIEW_CHARS characters. Off by default. A
+	// workspace's prompts can run to megabytes, and a list that only names triggers (the flow
+	// pages) has no use for them. Never send a previewed row back to PATCH.
+	prompt_preview: z.enum(['true', 'false']).optional(),
 })
+
+/** How much of a prompt `prompt_preview` keeps: enough for the first line a flow step shows. */
+const PROMPT_PREVIEW_CHARS = 200
 
 // GET /api/triggers
 const listTriggersRoute = createRoute({
@@ -357,9 +364,18 @@ app.openapi(listTriggersRoute, (async (c) => {
 		return rows.map((r) => ({ ...r, lastRunAt: lastRun.get(r.id) ?? null }))
 	}
 
+	// The cut happens in SQL so the long prompts never leave the database.
+	const columns =
+		query.prompt_preview === 'true'
+			? {
+					...getTableColumns(triggers),
+					actionPrompt: sql<string>`left(${triggers.actionPrompt}, ${PROMPT_PREVIEW_CHARS})`,
+				}
+			: getTableColumns(triggers)
+
 	if (limit === undefined) {
 		const results = await db
-			.select()
+			.select(columns)
 			.from(triggers)
 			.where(and(...filterConditions))
 		c.header('X-Total-Count', String(results.length))
@@ -382,7 +398,7 @@ app.openapi(listTriggersRoute, (async (c) => {
 		: []
 
 	const skipOffset = useKeysetSeek(query)
-	const listQuery = db.select().from(triggers).where(listWhere)
+	const listQuery = db.select(columns).from(triggers).where(listWhere)
 	const listQueryOrdered = orderBy.length ? listQuery.orderBy(...orderBy) : listQuery
 
 	// X-Total-Count reflects the workspace's total under the snapshot upper
