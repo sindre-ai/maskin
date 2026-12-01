@@ -1,0 +1,332 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { RefusedError } from '../guard.js'
+import { FACEBOOK_PAGE, LINKEDIN_PAGE, PDF, WALL_PAGE, html, redirect, rig } from './helpers.js'
+
+type Result = Record<string, unknown> & { fields?: Record<string, unknown>[] }
+const asResult = (value: unknown) => value as Result
+
+const SNAPSHOT = '20251105120000'
+const archiveLookup = (original: string) =>
+	`https://archive.org/wayback/available?url=${encodeURIComponent(original)}`
+const snapshotRoutes = (original: string, page: ReturnType<typeof html>) => ({
+	[archiveLookup(original)]: {
+		status: 200,
+		headers: { 'content-type': 'application/json' },
+		body: new TextEncoder().encode(
+			JSON.stringify({
+				archived_snapshots: {
+					closest: {
+						available: true,
+						status: '200',
+						timestamp: SNAPSHOT,
+						url: `http://web.archive.org/web/${SNAPSHOT}/${original}`,
+					},
+				},
+			}),
+		),
+	},
+	[`https://web.archive.org/web/${SNAPSHOT}/${original}`]: page,
+})
+
+test('search returns title, link, snippet, engine and fetched_on', async () => {
+	const seenUrls: string[] = []
+	const r = rig(
+		{},
+		{
+			http: (async (url: string) => {
+				seenUrls.push(String(url))
+				return Response.json({
+					results: [
+						{ title: 'A', url: 'https://a.example/', content: 'about a', engine: 'duckduckgo' },
+						{ title: 'B', url: 'javascript:alert(1)', content: 'bad' },
+						{
+							title: 'C',
+							url: 'https://c.example/',
+							content: 'about c',
+							engines: ['bing', 'brave'],
+						},
+					],
+				})
+			}) as typeof fetch,
+		},
+	)
+	const { result, outcome } = await r.web.search({ query: 'acme denmark' })
+	const out = asResult(result) as unknown as {
+		results: Record<string, string>[]
+		fetched_on: string
+	}
+	assert.equal(out.results.length, 2)
+	assert.deepEqual(out.results[0], {
+		title: 'A',
+		link: 'https://a.example/',
+		snippet: 'about a',
+		engine: 'duckduckgo',
+		fetched_on: '2026-12-01T10:00:00.000Z',
+	})
+	assert.equal(out.results[1]?.engine, 'bing, brave')
+	assert.match(seenUrls[0] ?? '', /\/search\?q=acme\+denmark&format=json$/)
+	assert.deepEqual(outcome, { call: 'search', kind: 'search', ok: true, blocked: false })
+})
+
+test('search says blocked when every engine failed', async () => {
+	const r = rig(
+		{},
+		{
+			http: (async () =>
+				Response.json({
+					results: [],
+					unresponsive_engines: [['google', 'CAPTCHA']],
+				})) as typeof fetch,
+		},
+	)
+	const { result, outcome } = await r.web.search({ query: 'x' })
+	assert.equal(asResult(result).blocked, true)
+	assert.equal(outcome.ok, false)
+	assert.equal(outcome.blocked, true)
+})
+
+test('read returns clean text with url, fetched_on and kind', async () => {
+	const r = rig({
+		'https://example.com/a': html(
+			'<html><head><title>Hello page</title></head><body><nav>menu</nav><article><h1>Hello</h1><p>Some real text about things.</p></article></body></html>',
+		),
+	})
+	const { result, outcome } = await r.web.read({ url: 'https://example.com/a' })
+	const out = asResult(result)
+	assert.equal(out.url, 'https://example.com/a')
+	assert.equal(out.kind, 'page')
+	assert.equal(out.fetched_on, '2026-12-01T10:00:00.000Z')
+	assert.equal(out.title, 'Hello page')
+	assert.match(String(out.text), /Some real text about things/)
+	assert.deepEqual(outcome, {
+		call: 'read',
+		kind: 'page',
+		site: undefined,
+		ok: true,
+		blocked: false,
+	})
+})
+
+test('read turns a PDF into text and says kind pdf', async () => {
+	const r = rig({
+		'https://example.com/doc.pdf': {
+			status: 200,
+			headers: { 'content-type': 'application/pdf' },
+			body: PDF,
+		},
+	})
+	const { result } = await r.web.read({ url: 'https://example.com/doc.pdf' })
+	assert.equal(asResult(result).kind, 'pdf')
+	assert.match(String(asResult(result).text), /Hello PDF world/)
+})
+
+test('a script-heavy page falls back to the browser reader when one is set', async () => {
+	const calls: string[] = []
+	const r = rig(
+		{ 'https://spa.example/': html('<html><body><div id="app"></div></body></html>') },
+		{
+			env: { CRAWL4AI_URL: 'http://crawl4ai:11235' },
+			http: (async (url: string) => {
+				calls.push(String(url))
+				return Response.json({ markdown: 'Rendered by the browser reader' })
+			}) as typeof fetch,
+		},
+	)
+	const { result } = await r.web.read({ url: 'https://spa.example/' })
+	assert.equal(asResult(result).text, 'Rendered by the browser reader')
+	assert.deepEqual(calls, ['http://crawl4ai:11235/md'])
+})
+
+test('LinkedIn returns name, headline, location and first job and nothing else', async () => {
+	const r = rig({ 'https://www.linkedin.com/in/jane': html(LINKEDIN_PAGE) })
+	const { result, outcome } = await r.web.read({ url: 'https://www.linkedin.com/in/jane' })
+	const out = asResult(result)
+	assert.equal(out.kind, 'social')
+	assert.deepEqual(out.fields, {
+		name: 'Jane Doe',
+		headline: 'Sales Lead - Acme',
+		location: 'Copenhagen, Denmark',
+		first_job: 'Sales Lead at Acme',
+	})
+	assert.equal(JSON.stringify(out).includes('secret profile text'), false)
+	assert.equal(outcome.site, 'linkedin')
+})
+
+test('Facebook returns Page name, likes and followers only', async () => {
+	const r = rig({ 'https://www.facebook.com/acmeshop': html(FACEBOOK_PAGE) })
+	const { result } = await r.web.read({ url: 'https://www.facebook.com/acmeshop' })
+	assert.deepEqual(asResult(result).fields, { name: 'Acme Shop', likes: 12345, followers: 1200 })
+	assert.equal(JSON.stringify(result).includes('posts and comments'), false)
+})
+
+test('posts, feeds, groups and people on the social sites are refused before any request', async () => {
+	const r = rig({})
+	for (const url of [
+		'https://www.linkedin.com/feed/',
+		'https://www.linkedin.com/posts/jane_123',
+		'https://www.linkedin.com/search/results/people/?keywords=a',
+		'https://www.facebook.com/groups/123',
+		'https://www.facebook.com/acmeshop/posts/123',
+		'https://www.facebook.com/profile.php?id=1',
+	]) {
+		await assert.rejects(() => r.web.read({ url }), RefusedError, url)
+	}
+	assert.equal(r.seen.length, 0)
+})
+
+test('a sign-in wall is blocked with its reason, the archive copy is labelled, and the site closes', async () => {
+	const original = 'https://www.linkedin.com/in/wall'
+	const r = rig({
+		[original]: redirect('https://www.linkedin.com/authwall?trk=x'),
+		'https://www.linkedin.com/authwall?trk=x': html(WALL_PAGE),
+		...snapshotRoutes(original, html(LINKEDIN_PAGE)),
+	})
+	const { result, outcome } = await r.web.read({ url: original })
+	const out = asResult(result)
+	assert.equal(out.blocked, true)
+	assert.match(String(out.blocked_reason), /sign-in/)
+	assert.equal(out.kind, 'archive')
+	assert.equal(out.fetched_on, '2025-11-05T12:00:00Z')
+	assert.deepEqual(out.archive, {
+		snapshot_date: '2025-11-05T12:00:00Z',
+		snapshot_url: `https://web.archive.org/web/${SNAPSHOT}/${original}`,
+	})
+	assert.deepEqual(outcome, {
+		call: 'read',
+		kind: 'archive',
+		site: 'linkedin',
+		ok: false,
+		blocked: true,
+	})
+
+	// The next LinkedIn read, even for another person, never reaches LinkedIn.
+	const before = r.seen.filter((s) => s.url.hostname.endsWith('linkedin.com')).length
+	const next = await r.web.read({ url: 'https://www.linkedin.com/in/someone-else' })
+	assert.match(String(asResult(next.result).blocked_reason), /site_closed/)
+	assert.equal(next.outcome.blocked, true)
+	assert.equal(r.seen.filter((s) => s.url.hostname.endsWith('linkedin.com')).length, before)
+
+	r.clock.now += 24 * 3_600_000 + 1000
+	const reopened = await r.web.read({ url: 'https://www.linkedin.com/in/someone-else' })
+	assert.match(String(asResult(reopened.result).blocked_reason), /sign-in|answered|no public/)
+})
+
+test('the 11th LinkedIn read in an hour is blocked without touching LinkedIn', async () => {
+	const routes: Record<string, ReturnType<typeof html>> = {}
+	for (let i = 0; i < 12; i++) routes[`https://www.linkedin.com/in/p${i}`] = html(LINKEDIN_PAGE)
+	const r = rig(routes)
+	for (let i = 0; i < 10; i++) {
+		const { outcome } = await r.web.read({ url: `https://www.linkedin.com/in/p${i}` })
+		assert.equal(outcome.ok, true, `read ${i}`)
+	}
+	const before = r.seen.length
+	const { result, outcome } = await r.web.read({ url: 'https://www.linkedin.com/in/p10' })
+	assert.match(String(asResult(result).blocked_reason), /hourly_cap/)
+	assert.equal(outcome.blocked, true)
+	assert.equal(
+		r.seen.slice(before).filter((s) => s.url.hostname.endsWith('linkedin.com')).length,
+		0,
+	)
+})
+
+test('the 21st Facebook read in an hour is blocked', async () => {
+	const routes: Record<string, ReturnType<typeof html>> = {}
+	for (let i = 0; i < 22; i++) routes[`https://www.facebook.com/page${i}`] = html(FACEBOOK_PAGE)
+	const r = rig(routes)
+	for (let i = 0; i < 20; i++) {
+		assert.equal((await r.web.read({ url: `https://www.facebook.com/page${i}` })).outcome.ok, true)
+	}
+	const { result } = await r.web.read({ url: 'https://www.facebook.com/page20' })
+	assert.match(String(asResult(result).blocked_reason), /hourly_cap/)
+})
+
+test('a 403 on an ordinary site is blocked, and no archive copy means none is claimed', async () => {
+	const r = rig({ 'https://shop.example/item': { status: 403 } })
+	const { result, outcome } = await r.web.read({ url: 'https://shop.example/item' })
+	const out = asResult(result)
+	assert.equal(out.blocked, true)
+	assert.equal(out.kind, 'none')
+	assert.equal(out.archive, null)
+	assert.match(String(out.blocked_reason), /403/)
+	assert.equal(outcome.ok, false)
+})
+
+test('a captcha page is blocked, but a long page that merely has a captcha form is not', async () => {
+	const r = rig({
+		'https://c.example/': html(
+			'<html><head><title>Just a moment...</title></head><body>cf-challenge</body></html>',
+		),
+		'https://form.example/': html(
+			`<html><body><article><p>${'Real content here. '.repeat(80)}</p></article><div class="g-recaptcha"></div></body></html>`,
+		),
+	})
+	assert.equal(asResult((await r.web.read({ url: 'https://c.example/' })).result).blocked, true)
+	const fine = await r.web.read({ url: 'https://form.example/' })
+	assert.equal(asResult(fine.result).blocked, undefined)
+	assert.equal(fine.outcome.ok, true)
+})
+
+const PAGE = `<html lang="da"><head><title>Acme ApS</title>
+<script type="application/ld+json">{"@type":"Organization","name":"Acme ApS","telephone":"+45 12 34 56 78"}</script></head>
+<body><h1>Acme</h1><p>Price: 199 kr</p><a href="tel:+4512345678">Call</a>
+<a href="mailto:hello@acme.dk?subject=x">mail</a><a href="/kontakt">Kontakt os</a></body></html>`
+
+test('extract gives candidates with source and date, page data, and says missing when nothing is found', async () => {
+	const r = rig({ 'https://acme.example/': html(PAGE) })
+	const { result } = await r.web.extract({
+		url: 'https://acme.example/',
+		fields: ['name', 'phone', 'email', 'price', 'fax'],
+	})
+	const out = asResult(result) as unknown as {
+		fields: { field: string; status: string; candidates: Record<string, string>[] }[]
+		page_data: Record<string, unknown>
+	}
+	const byField = Object.fromEntries(out.fields.map((f) => [f.field, f]))
+	assert.equal(byField.name?.status, 'found')
+	assert.equal(byField.name?.candidates[0]?.snippet, 'Acme ApS')
+	assert.equal(byField.phone?.status, 'found')
+	assert.ok(byField.phone?.candidates.some((c) => c.snippet?.includes('45 12 34 56 78')))
+	assert.ok(byField.email?.candidates.some((c) => c.snippet === 'hello@acme.dk'))
+	assert.ok(byField.price?.candidates.some((c) => c.snippet?.includes('199 kr')))
+	assert.equal(byField.fax?.status, 'missing')
+	assert.deepEqual(byField.fax?.candidates, [])
+	for (const field of out.fields) {
+		for (const c of field.candidates) {
+			assert.equal(c.source_url, 'https://acme.example/')
+			assert.equal(c.fetched_on, '2026-12-01T10:00:00.000Z')
+			assert.ok(c.where)
+		}
+	}
+	assert.deepEqual(out.page_data.phone_links, ['+4512345678'])
+	assert.deepEqual(out.page_data.email_links, ['hello@acme.dk'])
+	assert.deepEqual(out.page_data.contact_links, [
+		{ text: 'Kontakt os', href: 'https://acme.example/kontakt' },
+	])
+})
+
+test('extract on a public LinkedIn page answers from the limited fields only', async () => {
+	const r = rig({ 'https://www.linkedin.com/in/jane': html(LINKEDIN_PAGE) })
+	const { result } = await r.web.extract({
+		url: 'https://www.linkedin.com/in/jane',
+		fields: ['name', 'title', 'phone'],
+	})
+	const fields = asResult(result).fields ?? []
+	assert.equal(fields[0]?.status, 'found')
+	assert.equal(fields[1]?.status, 'found')
+	assert.equal(fields[2]?.status, 'missing')
+})
+
+test('internal addresses are refused by read and extract, with no request made', async () => {
+	const r = rig({})
+	for (const url of [
+		'http://localhost/',
+		'http://169.254.169.254/',
+		'https://intranet/',
+		'http://10.1.1.1/',
+	]) {
+		await assert.rejects(() => r.web.read({ url }), RefusedError, url)
+		await assert.rejects(() => r.web.extract({ url, fields: ['name'] }), RefusedError, url)
+	}
+	assert.equal(r.seen.length, 0)
+})

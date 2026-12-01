@@ -1,0 +1,416 @@
+/**
+ * The three calls: search, read, extract. Every answer says where it came from and when it was
+ * fetched. A block is reported as blocked with its reason, never worked around.
+ */
+
+import type { Config } from './config.js'
+import { decodeBody, htmlToText, isPdf, looksLikeChallenge, pdfToText } from './content.js'
+import type { Outcome } from './events.js'
+import { type FieldResult, type PageData, extractFields, pageData } from './extract.js'
+import { type FetchDeps, guardedFetch } from './fetcher.js'
+import { RefusedError } from './guard.js'
+import type { Site, SiteLimiter } from './limiter.js'
+import {
+	type SocialFields,
+	parseSocial,
+	socialScopeProblem,
+	socialSite,
+	socialWallReason,
+} from './social.js'
+
+export interface WebDeps {
+	config: Config
+	fetchDeps: FetchDeps
+	limiter: SiteLimiter
+	now: () => Date
+	/** Used for the search backend and the optional browser reader, both trusted settings. */
+	http: typeof fetch
+}
+
+export interface Done<T> {
+	result: T
+	outcome: Outcome
+}
+
+interface Loaded {
+	kind: 'page' | 'pdf' | 'social' | 'archive'
+	url: string
+	fetchedOn: string
+	site?: Site
+	title: string
+	text: string
+	html: string | null
+	social: SocialFields | null
+	archive: { snapshot_date: string; snapshot_url: string } | null
+	blockedReason: string | null
+	/** True when live content was delivered. An archive copy of a blocked page is not live. */
+	live: boolean
+}
+
+interface Blocked {
+	kind: 'none'
+	url: string
+	fetchedOn: string
+	site?: Site
+	blockedReason: string
+}
+
+const DEFAULT_CHARS = 30_000
+const MAX_CHARS = 100_000
+
+function snapshotIso(stamp: string): string | null {
+	const m = stamp.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/)
+	return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : null
+}
+
+export class WebFrontDoor {
+	constructor(private readonly deps: WebDeps) {}
+
+	private iso(): string {
+		return this.deps.now().toISOString()
+	}
+
+	async search(args: { query: string; limit?: number }): Promise<Done<unknown>> {
+		const query = args.query.trim()
+		if (!query) throw new Error('query is required')
+		const limit = Math.min(Math.max(Math.trunc(args.limit ?? 10), 1), 20)
+		const url = `${this.deps.config.searxngUrl}/search?${new URLSearchParams({ q: query, format: 'json' })}`
+		let response: Response
+		try {
+			response = await this.deps.http(url, {
+				headers: { accept: 'application/json' },
+				signal: AbortSignal.timeout(20_000),
+			})
+		} catch {
+			throw new Error('The search backend did not answer')
+		}
+		if (response.status === 403) {
+			throw new Error('The search backend refused JSON output. Switch json on in its settings.')
+		}
+		if (!response.ok) throw new Error(`The search backend answered ${response.status}`)
+		const data = (await response.json()) as {
+			results?: {
+				title?: string
+				url?: string
+				content?: string
+				engine?: string
+				engines?: string[]
+			}[]
+			unresponsive_engines?: [string, string][]
+		}
+		const fetchedOn = this.iso()
+		const results = (data.results ?? [])
+			.filter((r) => typeof r.url === 'string' && /^https?:\/\//i.test(r.url))
+			.slice(0, limit)
+			.map((r) => ({
+				title: r.title ?? '',
+				link: r.url as string,
+				snippet: r.content ?? '',
+				engine: r.engine ?? r.engines?.join(', ') ?? '',
+				fetched_on: fetchedOn,
+			}))
+		const unresponsive = (data.unresponsive_engines ?? []).map(([engine, reason]) => ({
+			engine,
+			reason,
+		}))
+		// Every engine failed: search is blocked from this server, which the bet watches for.
+		const blocked = results.length === 0 && unresponsive.length > 0
+		return {
+			result: {
+				query,
+				fetched_on: fetchedOn,
+				count: results.length,
+				results,
+				...(blocked ? { blocked: true, unresponsive_engines: unresponsive } : {}),
+			},
+			outcome: { call: 'search', kind: 'search', ok: !blocked, blocked },
+		}
+	}
+
+	async read(args: { url: string; max_chars?: number }): Promise<Done<unknown>> {
+		const loaded = await this.load(args.url)
+		const max = Math.min(Math.max(Math.trunc(args.max_chars ?? DEFAULT_CHARS), 1), MAX_CHARS)
+		if (loaded.kind === 'none') return this.blockedDone('read', loaded)
+		const blocked = loaded.blockedReason !== null
+		const base = {
+			url: loaded.url,
+			fetched_on: loaded.fetchedOn,
+			kind: loaded.kind,
+			...(blocked ? { blocked: true, blocked_reason: loaded.blockedReason } : {}),
+			...(loaded.archive ? { archive: loaded.archive } : {}),
+		}
+		const body = loaded.social
+			? { site: loaded.site, fields: loaded.social }
+			: {
+					title: loaded.title,
+					text: loaded.text.slice(0, max),
+					truncated: loaded.text.length > max,
+				}
+		return {
+			result: { ...base, ...body },
+			outcome: {
+				call: 'read',
+				kind: loaded.kind,
+				site: loaded.site,
+				ok: loaded.live,
+				blocked,
+			},
+		}
+	}
+
+	async extract(args: { url: string; fields: string[] }): Promise<Done<unknown>> {
+		const loaded = await this.load(args.url)
+		if (loaded.kind === 'none') return this.blockedDone('extract', loaded)
+		const blocked = loaded.blockedReason !== null
+		let fields: FieldResult[]
+		let data: PageData | null = null
+		if (loaded.social) {
+			fields = socialFieldResults(loaded, args.fields)
+		} else {
+			fields = extractFields(
+				{
+					html: loaded.html,
+					text: loaded.text,
+					sourceUrl: loaded.url,
+					fetchedOn: loaded.fetchedOn,
+				},
+				args.fields,
+			)
+			data = loaded.html ? pageData(loaded.html, loaded.url) : null
+		}
+		return {
+			result: {
+				url: loaded.url,
+				fetched_on: loaded.fetchedOn,
+				kind: loaded.kind,
+				...(blocked ? { blocked: true, blocked_reason: loaded.blockedReason } : {}),
+				...(loaded.archive ? { archive: loaded.archive } : {}),
+				fields,
+				page_data: data,
+			},
+			outcome: { call: 'extract', kind: loaded.kind, site: loaded.site, ok: loaded.live, blocked },
+		}
+	}
+
+	private blockedDone(call: 'read' | 'extract', b: Blocked): Done<unknown> {
+		return {
+			result: {
+				url: b.url,
+				fetched_on: b.fetchedOn,
+				kind: 'none',
+				blocked: true,
+				blocked_reason: b.blockedReason,
+				...(b.site ? { site: b.site } : {}),
+				archive: null,
+				...(call === 'extract' ? { fields: [], page_data: null } : {}),
+			},
+			outcome: { call, kind: 'none', site: b.site, ok: false, blocked: true },
+		}
+	}
+
+	/** Reads one address. Refusals throw; blocks come back as data. */
+	private async load(rawUrl: string): Promise<Loaded | Blocked> {
+		let parsed: URL
+		try {
+			parsed = new URL(rawUrl)
+		} catch {
+			throw new RefusedError('Not a valid web address')
+		}
+		const site = socialSite(parsed) ?? undefined
+		if (site) {
+			const problem = socialScopeProblem(site, parsed)
+			if (problem) throw new RefusedError(problem)
+			const slot = this.deps.limiter.acquire(site)
+			if (!slot.ok) {
+				return this.fromArchive(
+					parsed.toString(),
+					site,
+					`${slot.reason} (try again in ${slot.retryAfterSeconds} seconds)`,
+				)
+			}
+		}
+
+		const res = await guardedFetch(parsed.toString(), this.deps.fetchDeps)
+		const finalSite = socialSite(res.finalUrl) ?? undefined
+		const contentType = res.headers['content-type'] ?? ''
+		const url = res.finalUrl.toString()
+		const fetchedOn = this.iso()
+
+		if (finalSite) {
+			const wall = socialWallReason(res.status, res.finalUrl)
+			const html = decodeBody(res.body, contentType)
+			const fields = wall ? null : parseSocial(finalSite, html)
+			if (wall || !fields) {
+				this.deps.limiter.markBlocked(finalSite)
+				return this.fromArchive(
+					parsed.toString(),
+					finalSite,
+					wall ?? 'The page showed no public profile data (sign-in wall or removed page)',
+				)
+			}
+			return {
+				kind: 'social',
+				url,
+				fetchedOn,
+				site: finalSite,
+				title: '',
+				text: '',
+				html: null,
+				social: fields,
+				archive: null,
+				blockedReason: null,
+				live: true,
+			}
+		}
+
+		if (res.status === 401 || res.status === 403 || res.status === 429) {
+			return this.fromArchive(parsed.toString(), undefined, `The site answered ${res.status}`)
+		}
+		if (res.status >= 400) throw new Error(`The site answered ${res.status}`)
+
+		const loaded = await this.parseBody(res.body, contentType, url, fetchedOn)
+		const shortPage = loaded.text.length < 600
+		if (loaded.html && shortPage && looksLikeChallenge(loaded.html)) {
+			return this.fromArchive(
+				parsed.toString(),
+				undefined,
+				'The site showed a captcha or challenge page',
+			)
+		}
+		if (loaded.kind === 'page' && shortPage && this.deps.config.crawl4aiUrl) {
+			const rendered = await this.render(url)
+			if (rendered && rendered.length > loaded.text.length) loaded.text = rendered
+		}
+		return loaded
+	}
+
+	private async parseBody(
+		body: Uint8Array,
+		contentType: string,
+		url: string,
+		fetchedOn: string,
+	): Promise<Loaded> {
+		const common = { url, fetchedOn, social: null, archive: null, blockedReason: null, live: true }
+		if (isPdf(body, contentType)) {
+			const pdf = await pdfToText(body)
+			return { ...common, kind: 'pdf', title: '', text: pdf.markdown, html: null }
+		}
+		if (/html|xml/i.test(contentType) || contentType === '') {
+			const html = decodeBody(body, contentType)
+			const page = htmlToText(html)
+			return { ...common, kind: 'page', title: page.title, text: page.markdown, html }
+		}
+		if (/^text\/|json/i.test(contentType)) {
+			return { ...common, kind: 'page', title: '', text: decodeBody(body, contentType), html: null }
+		}
+		throw new Error(`Cannot read this kind of file (${contentType.split(';')[0]})`)
+	}
+
+	/** The public archive copy, labelled with its snapshot date. Never a retry on the site. */
+	private async fromArchive(
+		original: string,
+		site: Site | undefined,
+		reason: string,
+	): Promise<Loaded | Blocked> {
+		const fail: Blocked = {
+			kind: 'none',
+			url: original,
+			fetchedOn: this.iso(),
+			site,
+			blockedReason: reason,
+		}
+		try {
+			const lookup = await guardedFetch(
+				`https://archive.org/wayback/available?url=${encodeURIComponent(original)}`,
+				this.deps.fetchDeps,
+			)
+			const found = JSON.parse(decodeBody(lookup.body, 'application/json')) as {
+				archived_snapshots?: {
+					closest?: { available?: boolean; url?: string; timestamp?: string; status?: string }
+				}
+			}
+			const snap = found.archived_snapshots?.closest
+			const snapshotDate = snap?.timestamp ? snapshotIso(snap.timestamp) : null
+			if (!snap?.available || !snap.url || !snapshotDate || snap.status !== '200') return fail
+			const snapshotUrl = snap.url.replace(/^http:/, 'https:')
+			const copy = await guardedFetch(snapshotUrl, this.deps.fetchDeps)
+			if (copy.status >= 400) return fail
+			const contentType = copy.headers['content-type'] ?? ''
+			const archive = { snapshot_date: snapshotDate, snapshot_url: snapshotUrl }
+			if (site) {
+				const fields = parseSocial(site, decodeBody(copy.body, contentType))
+				if (!fields) return fail
+				return {
+					kind: 'archive',
+					url: original,
+					fetchedOn: snapshotDate,
+					site,
+					title: '',
+					text: '',
+					html: null,
+					social: fields,
+					archive,
+					blockedReason: reason,
+					live: false,
+				}
+			}
+			const parsed = await this.parseBody(copy.body, contentType, original, snapshotDate)
+			return { ...parsed, kind: 'archive', archive, blockedReason: reason, live: false }
+		} catch {
+			return fail
+		}
+	}
+
+	/** Optional browser reader for script-heavy pages. The address was already checked. */
+	private async render(url: string): Promise<string | null> {
+		try {
+			const res = await this.deps.http(`${this.deps.config.crawl4aiUrl}/md`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ url, f: 'fit', q: null, c: '0' }),
+				signal: AbortSignal.timeout(30_000),
+			})
+			if (!res.ok) return null
+			const data = (await res.json()) as { markdown?: string }
+			return typeof data.markdown === 'string' ? data.markdown : null
+		} catch {
+			return null
+		}
+	}
+}
+
+function socialFieldResults(loaded: Loaded, wanted: string[]): FieldResult[] {
+	const fields = loaded.social as unknown as Record<string, string | number | null>
+	const map: Record<string, string[]> = {
+		name: ['name'],
+		title: ['headline'],
+		headline: ['headline'],
+		role: ['headline', 'first_job'],
+		job: ['first_job'],
+		firstjob: ['first_job'],
+		location: ['location'],
+		likes: ['likes'],
+		followers: ['followers'],
+	}
+	return wanted.map((field) => {
+		const keys = map[field.toLowerCase().replace(/[^a-z]/g, '')] ?? []
+		const candidates = keys.flatMap((key) => {
+			const value = fields[key]
+			return value === null || value === undefined
+				? []
+				: [
+						{
+							snippet: String(value),
+							source_url: loaded.url,
+							fetched_on: loaded.fetchedOn,
+							where: `public ${loaded.site} page: ${key}`,
+						},
+					]
+		})
+		return {
+			field,
+			status: candidates.length > 0 ? ('found' as const) : ('missing' as const),
+			candidates,
+		}
+	})
+}
