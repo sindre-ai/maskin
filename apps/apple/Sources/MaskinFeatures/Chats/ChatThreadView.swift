@@ -788,11 +788,23 @@ struct ChatThreadView: View {
 				inConversation: Set(store.participants.map(\.id)),
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
-				slash: slashSource),
+				slash: slashSource, replyLine: replyLine),
 			busy: busy,
 			onStop: { Task { await store.stopLiveSessions() } },
 			onSend: send
 		)
+	}
+
+	/// The line under the box that says who will reply: the server's wake rule, read from the
+	/// loaded chat. Nil while older pages that could change the answer are not loaded.
+	private var replyLine: String? {
+		let real = store.messages.filter { $0.kind == "message" }
+		let lastOther = real.last { $0.actorID != store.currentActorID }
+		return ReplyCue.line(
+			selfID: store.currentActorID, participants: store.participants, tagged: composer.mentions,
+			lastOther: lastOther.map { ReplyCue.Speaker(id: $0.actorID, kind: $0.author) },
+			isFirstMessage: real.isEmpty && !store.hasEarlier,
+			historyComplete: lastOther != nil || !store.hasEarlier)
 	}
 
 	/// The `/` picker's items for this workspace.
@@ -1199,7 +1211,11 @@ struct ThreadTranscript: View {
 			actions.onEdit = { onEdit(message) }
 		}
 		if message.author == .agent, message.serverID != nil {
-			actions.onTryAgain = { Task { await store.retryAgent(for: message) } }
+			// Ask again: only the newest agent message, and one that failed.
+			let newestAgentID = store.messages.last { $0.author == .agent }?.id
+			if message.id == newestAgentID || message.isErrorReply {
+				actions.onTryAgain = { Task { await store.retryAgent(for: message) } }
+			}
 			if hasText {
 				actions.onShorter = { _ = store.askForShorter(message) }
 			}

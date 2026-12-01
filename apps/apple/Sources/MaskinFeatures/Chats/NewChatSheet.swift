@@ -112,9 +112,17 @@ struct NewChatSheet: View {
 
 	// MARK: Composer
 
-	/// Live needs exactly one agent to talk to; the composer shows its waveform button while the field is empty.
+	/// Live needs exactly one agent to talk to; the composer offers it as "Live conversation" in the + menu.
 	private var liveLead: ChatParticipant? {
 		recipients.count == 1 && recipients[0].kind == .agent && !isCreating ? recipients[0] : nil
+	}
+
+	/// Who will reply to the first message: the server's wake rule for a chat that does not exist yet.
+	private var replyLine: String? {
+		let me = ChatParticipant(id: currentActorID ?? "", name: "You", kind: .human)
+		return ReplyCue.line(
+			selfID: me.id, participants: [me] + recipients, tagged: composer.mentions, lastOther: nil,
+			isFirstMessage: true, historyComplete: true)
 	}
 
 	/// One agent and nobody else: its own openers. Several people, or only people, have none.
@@ -134,14 +142,14 @@ struct NewChatSheet: View {
 				model: composer,
 				config: MaskinComposerConfig(
 					variant: .floating, placeholder: NewConversationCopy.placeholder(for: recipients),
-					// Live is the composer's own waveform button, as in every other chat.
+					// Live is the + menu's "Live conversation" row, as in every other chat.
 					goLive: liveLead == nil ? nil : { Task { await send(live: true) } },
 					suggestions: { query in
 						MentionTrigger.candidates(
 							query: query, participants: recipients, workspace: store.actors,
 							selfID: currentActorID ?? "", excluding: Set(composer.mentions.map(\.id)))
 					},
-					inConversation: Set(draft.recipientIDs)),
+					inConversation: Set(draft.recipientIDs), replyLine: replyLine),
 				onSend: { Task { await send() } })
 		}
 		.padding(.horizontal, MaskinSpace.s7)

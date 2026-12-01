@@ -4,13 +4,36 @@ import Testing
 
 @Suite("MessageMenuActions")
 struct MessageMenuTitlesTests {
-	@Test("Select text sits after Copy when the message has text")
-	func selectTextAfterCopy() {
+	@Test("Pin comes before Select text: the main rows lead, the other rows follow")
+	func pinBeforeSelectText() {
 		var actions = MessageMenuActions()
 		actions.onCopy = {}
 		actions.onSelectText = {}
 		actions.onPin = {}
-		#expect(actions.titles == ["Copy", "Select text", "Pin"])
+		#expect(actions.titles == ["Copy", "Pin", "Select text"])
+	}
+
+	@Test("one order: Reply in thread, Copy, Edit, Pin, Ask again, then the other rows")
+	func oneOrder() {
+		var actions = MessageMenuActions()
+		actions.onThread = {}
+		actions.onCopy = {}
+		actions.onSelectText = {}
+		actions.onPin = {}
+		actions.onEdit = {}
+		actions.onTryAgain = {}
+		actions.onShorter = {}
+		#expect(actions.titles == [
+			"Reply in thread", "Copy", "Edit", "Pin", "Ask again", "Select text", "Make it shorter",
+		])
+	}
+
+	@Test("Ask again is the name of the try again row")
+	func askAgainTitle() {
+		var actions = MessageMenuActions()
+		actions.onTryAgain = {}
+		#expect(actions.titles == ["Ask again"])
+		#expect(actions.entries.map(\.item) == [.tryAgain])
 	}
 
 	@Test("Reply in thread is the only reply row, first in the menu")
@@ -22,7 +45,7 @@ struct MessageMenuTitlesTests {
 		#expect(!actions.titles.contains("Reply"))
 	}
 
-	@Test("an agent's plain words offer Open <agent>, after Select text")
+	@Test("an agent's plain words offer Open <agent>, after Pin and Select text")
 	func openAgent() {
 		var actions = MessageMenuActions()
 		actions.onCopy = {}
@@ -30,7 +53,7 @@ struct MessageMenuTitlesTests {
 		actions.onOpenAgent = {}
 		actions.openAgentTitle = "Open Relay"
 		actions.onPin = {}
-		#expect(actions.titles == ["Copy", "Select text", "Open Relay", "Pin"])
+		#expect(actions.titles == ["Copy", "Pin", "Select text", "Open Relay"])
 	}
 
 	@Test("an agent named like an action cannot hijack it: rows run by identity, not by title")
@@ -68,7 +91,7 @@ struct MessageMenuTitlesTests {
 		#expect(actions.hasItems)
 	}
 
-	@Test("Reply in thread and Copy are the tiles, the rest are grouped, Delete is last")
+	@Test("Reply in thread and Copy are the tiles, Edit, Pin and Ask again lead the groups, Delete is last")
 	func sheetLayout() {
 		var actions = MessageMenuActions()
 		actions.onThread = {}
@@ -81,7 +104,7 @@ struct MessageMenuTitlesTests {
 		actions.onDiscard = {}
 		#expect(actions.tiles.map(\.title) == ["Reply in thread", "Copy"])
 		#expect(actions.groups.map { $0.map(\.title) } == [
-			["Select text", "Pin"], ["Try again", "Make it shorter"], ["Retry", "Delete"],
+			["Pin", "Ask again"], ["Select text", "Make it shorter"], ["Retry", "Delete"],
 		])
 	}
 
