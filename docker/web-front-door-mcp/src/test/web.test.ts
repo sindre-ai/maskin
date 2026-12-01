@@ -239,6 +239,53 @@ test('the 11th LinkedIn read in an hour is blocked without touching LinkedIn', a
 	)
 })
 
+test('a redirect from another site into LinkedIn counts toward the LinkedIn cap', async () => {
+	const routes: Record<string, ReturnType<typeof html>> = {}
+	for (let i = 0; i < 12; i++) {
+		routes[`https://short.example/p${i}`] = redirect(`https://www.linkedin.com/in/p${i}`)
+		routes[`https://www.linkedin.com/in/p${i}`] = html(LINKEDIN_PAGE)
+	}
+	const r = rig(routes)
+	for (let i = 0; i < 10; i++) {
+		const { outcome } = await r.web.read({ url: `https://short.example/p${i}` })
+		assert.equal(outcome.ok, true, `read ${i}`)
+		assert.equal(outcome.site, 'linkedin')
+	}
+	const before = r.seen.length
+	// The 11th read is blocked whether it comes by redirect or directly.
+	const viaRedirect = await r.web.read({ url: 'https://short.example/p10' })
+	assert.match(String(asResult(viaRedirect.result).blocked_reason), /hourly_cap/)
+	assert.equal(viaRedirect.outcome.blocked, true)
+	const direct = await r.web.read({ url: 'https://www.linkedin.com/in/p11' })
+	assert.match(String(asResult(direct.result).blocked_reason), /hourly_cap/)
+	assert.equal(
+		r.seen.slice(before).filter((s) => s.url.hostname.endsWith('linkedin.com')).length,
+		0,
+	)
+})
+
+test('a redirect into a closed Facebook is blocked without touching Facebook', async () => {
+	const r = rig({
+		'https://short.example/acme': redirect('https://www.facebook.com/acmeshop'),
+		'https://www.facebook.com/acmeshop': html(FACEBOOK_PAGE),
+	})
+	r.limiter.markBlocked('facebook')
+	const { result, outcome } = await r.web.read({ url: 'https://short.example/acme' })
+	assert.match(String(asResult(result).blocked_reason), /site_closed/)
+	assert.equal(outcome.blocked, true)
+	assert.equal(outcome.site, 'facebook')
+	assert.equal(r.seen.filter((s) => s.url.hostname.endsWith('facebook.com')).length, 0)
+})
+
+test('a redirect into a LinkedIn page out of scope is refused before it is requested', async () => {
+	const r = rig({
+		'https://short.example/feed': redirect('https://www.linkedin.com/feed/'),
+		'https://www.linkedin.com/feed/': html(LINKEDIN_PAGE),
+	})
+	await assert.rejects(() => r.web.read({ url: 'https://short.example/feed' }), RefusedError)
+	assert.equal(r.seen.filter((s) => s.url.hostname.endsWith('linkedin.com')).length, 0)
+})
+
 test('the 21st Facebook read in an hour is blocked', async () => {
 	const routes: Record<string, ReturnType<typeof html>> = {}
 	for (let i = 0; i < 22; i++) routes[`https://www.facebook.com/page${i}`] = html(FACEBOOK_PAGE)

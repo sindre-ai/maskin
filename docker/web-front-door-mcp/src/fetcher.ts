@@ -117,11 +117,20 @@ export const nodeTransport: Transport = ({ url, address, headers, maxBytes, time
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308])
 
-export async function guardedFetch(rawUrl: string, deps: FetchDeps): Promise<FetchResult> {
+/**
+ * `beforeHop` runs on every address after the guard approved it and before anything is sent.
+ * It may throw to stop the read, which is how a redirect into a rate capped site is counted.
+ */
+export async function guardedFetch(
+	rawUrl: string,
+	deps: FetchDeps,
+	beforeHop?: (url: URL) => void,
+): Promise<FetchResult> {
 	const redirects: string[] = []
 	let current = rawUrl
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 		const checked: CheckedUrl = await assertPublicUrl(current, deps)
+		beforeHop?.(checked.url)
 		const response = await deps.transport({
 			url: checked.url,
 			address: checked.address,

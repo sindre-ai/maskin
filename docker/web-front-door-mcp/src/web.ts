@@ -282,7 +282,32 @@ export class WebFrontDoor {
 			}
 		}
 
-		const res = await guardedFetch(parsed.toString(), this.deps.fetchDeps)
+		// A redirect from another site into LinkedIn or Facebook gets the same scope check and
+		// the same rate caps as a direct read, before that address is requested.
+		let counted: Site | undefined = site
+		const beforeHop = (hop: URL) => {
+			const hopSite = socialSite(hop)
+			if (!hopSite || hopSite === counted) return
+			const problem = socialScopeProblem(hopSite, hop)
+			if (problem) throw new RefusedError(problem)
+			const slot = this.deps.limiter.acquire(hopSite)
+			if (!slot.ok) {
+				throw new RedirectCapped(
+					hopSite,
+					`${slot.reason} (try again in ${slot.retryAfterSeconds} seconds)`,
+				)
+			}
+			counted = hopSite
+		}
+		let res: Awaited<ReturnType<typeof guardedFetch>>
+		try {
+			res = await guardedFetch(parsed.toString(), this.deps.fetchDeps, beforeHop)
+		} catch (err) {
+			if (err instanceof RedirectCapped) {
+				return this.fromArchive(parsed.toString(), err.site, err.reason)
+			}
+			throw err
+		}
 		const finalSite = socialSite(res.finalUrl) ?? undefined
 		const contentType = res.headers['content-type'] ?? ''
 		const url = res.finalUrl.toString()
@@ -494,6 +519,16 @@ export class WebFrontDoor {
 		}
 		this.robots.set(origin, { rules, until: now + ttl })
 		return rules
+	}
+}
+
+/** Stops a read when a redirect reaches a social site whose cap is used up. */
+class RedirectCapped extends Error {
+	constructor(
+		readonly site: Site,
+		readonly reason: string,
+	) {
+		super(reason)
 	}
 }
 
