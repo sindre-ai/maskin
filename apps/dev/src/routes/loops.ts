@@ -50,43 +50,60 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * database; small batches stay on the index and fail independently. */
 const EVENT_LOOKUP_CHUNK = 200
 
+/** Event batches in flight at once. They used to run one after another, which
+ * made the loops list wait for thousands of closed members, batch by batch. A few
+ * at a time keeps the list fast and leaves connections free for the rest of the
+ * request and for other requests (the pool holds 10). */
+const EVENT_LOOKUP_CONCURRENCY = 3
+
 type LoopEventRow = { entityId: string; data: unknown; createdAt: Date | null }
 
-/** Events for a set of objects, fetched in id batches. Best-effort: the close
- * times these feed are enrichment with an `updated_at` fallback, so a slow or
- * failed batch is logged and skipped rather than failing the whole loops list.
- * A skipped object simply has no events and takes that fallback. */
+/** Events for a set of objects, fetched in id batches, a few batches at a time.
+ * Best-effort: the close times these feed are enrichment with an `updated_at`
+ * fallback, so a slow or failed batch is logged and skipped rather than failing
+ * the whole loops list. A skipped object simply has no events and takes that
+ * fallback. Rows come back in batch order, so the order within one object is kept. */
 async function fetchEventsForObjects(
 	db: Database,
 	workspaceId: string,
 	entityIds: string[],
 	actions: string[],
 ): Promise<LoopEventRow[]> {
-	const rows: LoopEventRow[] = []
+	const chunks: string[][] = []
 	for (let i = 0; i < entityIds.length; i += EVENT_LOOKUP_CHUNK) {
-		const chunk = entityIds.slice(i, i + EVENT_LOOKUP_CHUNK)
-		try {
-			const part = await db
-				.select({ entityId: events.entityId, createdAt: events.createdAt, data: events.data })
-				.from(events)
-				.where(
-					and(
-						eq(events.workspaceId, workspaceId),
-						inArray(events.entityId, chunk),
-						inArray(events.action, actions),
-					),
-				)
-				.orderBy(events.id)
-			rows.push(...part)
-		} catch (err) {
-			logger.warn('Loop close-time event lookup failed; falling back to updated_at', {
-				workspaceId,
-				chunkSize: chunk.length,
-				error: String(err),
-			})
+		chunks.push(entityIds.slice(i, i + EVENT_LOOKUP_CHUNK))
+	}
+	const partsByChunk: LoopEventRow[][] = chunks.map(() => [])
+	let next = 0
+	const worker = async () => {
+		while (next < chunks.length) {
+			const index = next++
+			const chunk = chunks[index] as string[]
+			try {
+				partsByChunk[index] = await db
+					.select({ entityId: events.entityId, createdAt: events.createdAt, data: events.data })
+					.from(events)
+					.where(
+						and(
+							eq(events.workspaceId, workspaceId),
+							inArray(events.entityId, chunk),
+							inArray(events.action, actions),
+						),
+					)
+					.orderBy(events.id)
+			} catch (err) {
+				logger.warn('Loop close-time event lookup failed; falling back to updated_at', {
+					workspaceId,
+					chunkSize: chunk.length,
+					error: String(err),
+				})
+			}
 		}
 	}
-	return rows
+	await Promise.all(
+		Array.from({ length: Math.min(EVENT_LOOKUP_CONCURRENCY, chunks.length) }, worker),
+	)
+	return partsByChunk.flat()
 }
 
 /** Relationship `type` marking "this object is a member of this loop's
@@ -409,58 +426,6 @@ app.openapi(listLoopsRoute, (async (c) => {
 
 	const loopIds = loopRows.map((l) => l.id)
 
-	// Target objects linked to these loops (source = target object, target =
-	// loop). Oldest link first, so the list keeps a steady order.
-	const targetObjectRows = await db
-		.select({
-			loopId: relationships.targetId,
-			id: objects.id,
-			createdAt: objects.createdAt,
-			title: objects.title,
-			driver: objects.driver,
-			metadata: objects.metadata,
-		})
-		.from(relationships)
-		.innerJoin(objects, eq(objects.id, relationships.sourceId))
-		.where(
-			and(
-				eq(relationships.type, TARGET_OF_RELATIONSHIP_TYPE),
-				inArray(relationships.targetId, loopIds),
-				eq(objects.workspaceId, workspaceId),
-				eq(objects.type, TARGET_TYPE),
-				notInArray(objects.status, HIDDEN_TARGET_STATUSES),
-			),
-		)
-		.orderBy(asc(relationships.createdAt), asc(objects.createdAt))
-	const targetObjectsByLoop = new Map<string, TargetObjectRow[]>()
-	for (const row of targetObjectRows) {
-		const list = targetObjectsByLoop.get(row.loopId) ?? []
-		list.push(row)
-		targetObjectsByLoop.set(row.loopId, list)
-	}
-
-	// Newest checked readings behind the flows' `metric:` targets, one query for all flows.
-	const readingMeasures = new Set<string>()
-	for (const row of targetObjectRows) {
-		const source = (row.metadata as Record<string, unknown> | null)?.source
-		const measure = typeof source === 'string' ? metricMeasure(source) : null
-		if (measure) readingMeasures.add(measure)
-	}
-	for (const loop of loopRows) {
-		const legacy = readLoopTargets((loop.metadata as Record<string, unknown> | null) ?? {})
-		for (const t of legacy ?? []) {
-			const measure = metricMeasure(t.source)
-			if (measure) readingMeasures.add(measure)
-		}
-	}
-	const latestByKey = await latestReadings(
-		db,
-		workspaceId,
-		[...loopIds, ...targetObjectRows.map((r) => r.id)],
-		[...readingMeasures],
-	)
-	const readNow = new Date()
-
 	// Trigger ids referenced in metadata.trigger_ids. Membership lives on the
 	// loop row (per T1(b)) since triggers can outlive their loop. Collect
 	// unique ids across all loops so the actor lookup can be a single query.
@@ -487,68 +452,219 @@ app.openapi(listLoopsRoute, (async (c) => {
 	const { closedStatusesFor, isClosedByStatus, closedWhenByLoop, isClosedSql } =
 		buildClosedRules(loopRows)
 
+	// The five lookups below do not depend on each other, so they run together
+	// instead of one after another. Each is its own chain: a lookup that needs a
+	// first answer (readings need the target ids, event batches need the closed
+	// members) waits only on its own chain.
+
+	// Target objects linked to these loops (source = target object, target =
+	// loop), oldest link first so the list keeps a steady order, then the newest
+	// checked readings behind the flows' `metric:` targets, one query for all flows.
+	const loadTargets = async () => {
+		const targetObjectRows = await db
+			.select({
+				loopId: relationships.targetId,
+				id: objects.id,
+				createdAt: objects.createdAt,
+				title: objects.title,
+				driver: objects.driver,
+				metadata: objects.metadata,
+			})
+			.from(relationships)
+			.innerJoin(objects, eq(objects.id, relationships.sourceId))
+			.where(
+				and(
+					eq(relationships.type, TARGET_OF_RELATIONSHIP_TYPE),
+					inArray(relationships.targetId, loopIds),
+					eq(objects.workspaceId, workspaceId),
+					eq(objects.type, TARGET_TYPE),
+					notInArray(objects.status, HIDDEN_TARGET_STATUSES),
+				),
+			)
+			.orderBy(asc(relationships.createdAt), asc(objects.createdAt))
+
+		const readingMeasures = new Set<string>()
+		for (const row of targetObjectRows) {
+			const source = (row.metadata as Record<string, unknown> | null)?.source
+			const measure = typeof source === 'string' ? metricMeasure(source) : null
+			if (measure) readingMeasures.add(measure)
+		}
+		for (const loop of loopRows) {
+			const legacy = readLoopTargets((loop.metadata as Record<string, unknown> | null) ?? {})
+			for (const t of legacy ?? []) {
+				const measure = metricMeasure(t.source)
+				if (measure) readingMeasures.add(measure)
+			}
+		}
+		const latestByKey = await latestReadings(
+			db,
+			workspaceId,
+			[...loopIds, ...targetObjectRows.map((r) => r.id)],
+			[...readingMeasures],
+		)
+		return { targetObjectRows, latestByKey }
+	}
+
 	// Counts come from one grouped query: members bucketed by loop, closed or not,
 	// never one row per member. Loops can hold thousands of members.
-	const countRows = await db.execute<{ loop_id: string; is_closed: boolean; n: number | string }>(
-		sql`
-			SELECT r.source_id AS loop_id, ${isClosedSql} AS is_closed, count(*) AS n
-			FROM ${relationships} r
-			JOIN ${objects} o ON o.id = r.target_id
-			WHERE r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
-				AND r.source_id = ANY(${loopIdArray})
-				AND o.workspace_id = ${workspaceId}
-			GROUP BY r.source_id, is_closed
-		`,
-	)
+	const loadCounts = () =>
+		db.execute<{ loop_id: string; is_closed: boolean; n: number | string }>(
+			sql`
+				SELECT r.source_id AS loop_id, ${isClosedSql} AS is_closed, count(*) AS n
+				FROM ${relationships} r
+				JOIN ${objects} o ON o.id = r.target_id
+				WHERE r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
+					AND r.source_id = ANY(${loopIdArray})
+					AND o.workspace_id = ${workspaceId}
+				GROUP BY r.source_id, is_closed
+			`,
+		)
 
 	// Only closed members are read per row, and only the columns the close time
 	// needs: the median is the middle of per-member durations, which a count
 	// cannot give. In-progress members are never fetched. The clock starts when
 	// the member joined the loop (the in_loop edge), not when the object was
-	// created: an object can exist long before it enters a loop.
-	const childRows = await db.execute<{
-		loop_id: string
-		id: string
-		type: string
-		status: string
-		joined_at: string | Date
-		updated_at: string | Date
-	}>(
-		sql`
-			SELECT r.source_id AS loop_id, o.id, o.type, o.status,
-				COALESCE(r.created_at, o.created_at) AS joined_at, o.updated_at
-			FROM ${relationships} r
-			JOIN ${objects} o ON o.id = r.target_id
-			WHERE r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
-				AND r.source_id = ANY(${loopIdArray})
-				AND o.workspace_id = ${workspaceId}
-				AND ${isClosedSql}
-		`,
-	)
+	// created: an object can exist long before it enters a loop. The event
+	// lookups that turn those rows into close times hang off the same chain.
+	const loadClosedMembers = async () => {
+		const childRows = await db.execute<{
+			loop_id: string
+			id: string
+			type: string
+			status: string
+			joined_at: string | Date
+			updated_at: string | Date
+		}>(
+			sql`
+				SELECT r.source_id AS loop_id, o.id, o.type, o.status,
+					COALESCE(r.created_at, o.created_at) AS joined_at, o.updated_at
+				FROM ${relationships} r
+				JOIN ${objects} o ON o.id = r.target_id
+				WHERE r.type = ${LOOP_MEMBERSHIP_RELATIONSHIP_TYPE}
+					AND r.source_id = ANY(${loopIdArray})
+					AND o.workspace_id = ${workspaceId}
+					AND ${isClosedSql}
+			`,
+		)
 
-	// A member closed only by a `closed_when` rule (a metadata edit, so no status
-	// change) has no close time on its row: updated_at moves on every later edit.
-	// Its update events carry the old and new metadata, so the close time is the
-	// last event that moved it into a matching state.
-	const stageClosedIds = Array.from(
-		new Set(
-			childRows
-				.filter((row) => !isClosedByStatus(row.loop_id, row.type, row.status))
-				.map((row) => row.id),
-		),
-	)
-	const stageEventsByObject = new Map<string, Array<{ createdAt: Date | null; data: unknown }>>()
-	if (stageClosedIds.length > 0) {
-		const stageEvents = await fetchEventsForObjects(db, workspaceId, stageClosedIds, [
-			'updated',
-			'status_changed',
+		// A member closed only by a `closed_when` rule (a metadata edit, so no status
+		// change) has no close time on its row: updated_at moves on every later edit.
+		// Its update events carry the old and new metadata, so the close time is the
+		// last event that moved it into a matching state.
+		const stageClosedIds = Array.from(
+			new Set(
+				childRows
+					.filter((row) => !isClosedByStatus(row.loop_id, row.type, row.status))
+					.map((row) => row.id),
+			),
+		)
+		// A closed member keeps its in_loop edge, so its close time comes from the
+		// first status-change event that moved it into the loop's closed set, not
+		// from updated_at (any later edit moves that). Batched across all loops in
+		// the request, never one query per member; no closed members, no query.
+		const closedObjectIds = Array.from(
+			new Set(
+				childRows
+					.filter((row) => isClosedByStatus(row.loop_id, row.type, row.status))
+					.map((row) => row.id),
+			),
+		)
+		const [stageEvents, statusEventRows] = await Promise.all([
+			stageClosedIds.length > 0
+				? fetchEventsForObjects(db, workspaceId, stageClosedIds, ['updated', 'status_changed'])
+				: [],
+			closedObjectIds.length > 0
+				? fetchEventsForObjects(db, workspaceId, closedObjectIds, ['status_changed'])
+				: [],
 		])
+
+		const stageEventsByObject = new Map<string, Array<{ createdAt: Date | null; data: unknown }>>()
 		for (const ev of stageEvents) {
 			const list = stageEventsByObject.get(ev.entityId) ?? []
 			list.push({ createdAt: ev.createdAt, data: ev.data })
 			stageEventsByObject.set(ev.entityId, list)
 		}
+		const statusEventsByObject = new Map<string, Array<{ status: unknown; at: Date }>>()
+		for (const ev of statusEventRows) {
+			if (!ev.createdAt) continue
+			const status = findChange(getChangesFromEventData(ev.data, ['status']), 'status')?.new
+			if (status === undefined) continue
+			const list = statusEventsByObject.get(ev.entityId) ?? []
+			list.push({ status, at: ev.createdAt })
+			statusEventsByObject.set(ev.entityId, list)
+		}
+		return { childRows, stageEventsByObject, statusEventsByObject }
 	}
+
+	// Trigger → agent lookup (batched across all loops).
+	const loadTriggerAgents = async () => {
+		const agentIdByTrigger = new Map<string, string>()
+		if (allTriggerIds.length > 0) {
+			const triggerRows = await db
+				.select({ id: triggers.id, targetActorId: triggers.targetActorId })
+				.from(triggers)
+				.where(and(eq(triggers.workspaceId, workspaceId), inArray(triggers.id, allTriggerIds)))
+			for (const t of triggerRows) {
+				if (t.targetActorId) agentIdByTrigger.set(t.id, t.targetActorId)
+			}
+		}
+		return agentIdByTrigger
+	}
+
+	// "Waiting on you" flag + count. Same predicate the D3 `AskBanner` uses on
+	// the loop-detail page (`GET /:id/steps` further down this file, and
+	// `packages/shared/src/loops/waiting-on-viewer.ts`): a step is waiting
+	// when at least one session on that step's trigger sits in
+	// `status = 'waiting_for_input'`. Unifying to one predicate here means the
+	// loops-list `waiting_on_you` pill, the loops-list `waitingCount`, the
+	// loop-detail `Asks waiting` tile, and the AskBanner all count exactly
+	// the thing the user thinks they count — an agent step blocked awaiting
+	// their input. Previously this was "any unread event on any child
+	// object", which mixed status-change notifications into the "waiting on
+	// me" signal and let the banner fire while the tile still read 0.
+	const loadPendingByTrigger = async () => {
+		const pendingByTrigger = new Map<string, number>()
+		if (allTriggerIds.length > 0) {
+			const pendingRows = await db
+				.select({ triggerId: sessions.triggerId, count: sql<number>`COUNT(*)::int` })
+				.from(sessions)
+				.where(
+					and(
+						eq(sessions.workspaceId, workspaceId),
+						inArray(sessions.triggerId, allTriggerIds),
+						eq(sessions.status, 'waiting_for_input'),
+					),
+				)
+				.groupBy(sessions.triggerId)
+			for (const row of pendingRows) {
+				if (row.triggerId) pendingByTrigger.set(row.triggerId, row.count)
+			}
+		}
+		return pendingByTrigger
+	}
+
+	const [
+		{ targetObjectRows, latestByKey },
+		countRows,
+		{ childRows, stageEventsByObject, statusEventsByObject },
+		agentIdByTrigger,
+		pendingByTrigger,
+	] = await Promise.all([
+		loadTargets(),
+		loadCounts(),
+		loadClosedMembers(),
+		loadTriggerAgents(),
+		loadPendingByTrigger(),
+	])
+	const readNow = new Date()
+
+	const targetObjectsByLoop = new Map<string, TargetObjectRow[]>()
+	for (const row of targetObjectRows) {
+		const list = targetObjectsByLoop.get(row.loopId) ?? []
+		list.push(row)
+		targetObjectsByLoop.set(row.loopId, list)
+	}
+
 	const stageClosedAt = (row: { loop_id: string; id: string; type: string }): Date | null => {
 		const rules = closedWhenByLoop.get(row.loop_id)?.[row.type] ?? []
 		let closedAt: Date | null = null
@@ -560,33 +676,6 @@ app.openapi(listLoopsRoute, (async (c) => {
 			}
 		}
 		return closedAt
-	}
-
-	// A closed member keeps its in_loop edge, so its close time comes from the
-	// first status-change event that moved it into the loop's closed set, not
-	// from updated_at (any later edit moves that). One batched query for every
-	// status-closed member across all loops in the request, never one per member;
-	// no closed members, no query.
-	const closedObjectIds = Array.from(
-		new Set(
-			childRows
-				.filter((row) => isClosedByStatus(row.loop_id, row.type, row.status))
-				.map((row) => row.id),
-		),
-	)
-	const statusEventsByObject = new Map<string, Array<{ status: unknown; at: Date }>>()
-	if (closedObjectIds.length > 0) {
-		const statusEventRows = await fetchEventsForObjects(db, workspaceId, closedObjectIds, [
-			'status_changed',
-		])
-		for (const ev of statusEventRows) {
-			if (!ev.createdAt) continue
-			const status = findChange(getChangesFromEventData(ev.data, ['status']), 'status')?.new
-			if (status === undefined) continue
-			const list = statusEventsByObject.get(ev.entityId) ?? []
-			list.push({ status, at: ev.createdAt })
-			statusEventsByObject.set(ev.entityId, list)
-		}
 	}
 
 	// Close time for a member closed by status: the first event that moved it
@@ -639,47 +728,6 @@ app.openapi(listLoopsRoute, (async (c) => {
 					: ((durations[mid - 1] as number) + (durations[mid] as number)) / 2
 			const stats = childStatsByLoop.get(loopId)
 			if (stats) stats.medianCloseMs = Math.max(0, Math.round(median))
-		}
-	}
-
-	// Trigger → agent lookup (batched across all loops).
-	const agentIdByTrigger = new Map<string, string>()
-	if (allTriggerIds.length > 0) {
-		const triggerRows = await db
-			.select({ id: triggers.id, targetActorId: triggers.targetActorId })
-			.from(triggers)
-			.where(and(eq(triggers.workspaceId, workspaceId), inArray(triggers.id, allTriggerIds)))
-		for (const t of triggerRows) {
-			if (t.targetActorId) agentIdByTrigger.set(t.id, t.targetActorId)
-		}
-	}
-
-	// "Waiting on you" flag + count. Same predicate the D3 `AskBanner` uses on
-	// the loop-detail page (`GET /:id/steps` further down this file, and
-	// `packages/shared/src/loops/waiting-on-viewer.ts`): a step is waiting
-	// when at least one session on that step's trigger sits in
-	// `status = 'waiting_for_input'`. Unifying to one predicate here means the
-	// loops-list `waiting_on_you` pill, the loops-list `waitingCount`, the
-	// loop-detail `Asks waiting` tile, and the AskBanner all count exactly
-	// the thing the user thinks they count — an agent step blocked awaiting
-	// their input. Previously this was "any unread event on any child
-	// object", which mixed status-change notifications into the "waiting on
-	// me" signal and let the banner fire while the tile still read 0.
-	const pendingByTrigger = new Map<string, number>()
-	if (allTriggerIds.length > 0) {
-		const pendingRows = await db
-			.select({ triggerId: sessions.triggerId, count: sql<number>`COUNT(*)::int` })
-			.from(sessions)
-			.where(
-				and(
-					eq(sessions.workspaceId, workspaceId),
-					inArray(sessions.triggerId, allTriggerIds),
-					eq(sessions.status, 'waiting_for_input'),
-				),
-			)
-			.groupBy(sessions.triggerId)
-		for (const row of pendingRows) {
-			if (row.triggerId) pendingByTrigger.set(row.triggerId, row.count)
 		}
 	}
 	const waitingByLoop = new Map<string, boolean>()
