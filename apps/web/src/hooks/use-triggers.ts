@@ -16,6 +16,20 @@ export function useTriggers(workspaceId: string, options?: { enabled?: boolean }
 	})
 }
 
+/**
+ * Every trigger with its `actionPrompt` cut to a short preview. For the flow pages, which only
+ * name triggers and show a prompt's first line: a workspace's full prompts run to megabytes.
+ * Never edit from these rows (use `useTrigger`/`useTriggers`); the key sits under
+ * `triggers.all`, so every invalidation of the full list refreshes this one too.
+ */
+export function useTriggerSummaries(workspaceId: string, options?: { enabled?: boolean }) {
+	return useQuery({
+		queryKey: [...queryKeys.triggers.all(workspaceId), 'summaries'],
+		queryFn: () => api.triggers.list(workspaceId, { promptPreview: true }),
+		enabled: options?.enabled,
+	})
+}
+
 export function useTrigger(id: string, workspaceId: string) {
 	const { data: triggers, ...rest } = useTriggers(workspaceId)
 	return {

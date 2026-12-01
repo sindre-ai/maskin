@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { capturePosthogEvent } from '../../../analytics/posthog'
+import { trackSendExecuted } from '../../../analytics/send-events'
 import { logger } from '../../../logger'
 import { decideSend, deniedMessage, pilotIsReason, withPilotReason } from '../../../send-gate'
 import {
@@ -456,6 +457,12 @@ export function createSlackMcpServer(
 				channel: result.channel ?? channel,
 				ts: result.ts,
 				agentLabel: ctx.agentLabel,
+			})
+			void trackSendExecuted({
+				workspaceId: ctx.workspaceId,
+				actorId: ctx.actorId,
+				kind: 'slack',
+				approved: Boolean(approved?.approval),
 			})
 			// Drives the bet's ≥80% ship metric — we only get here on a 2xx +
 			// `ok: true` Slack response, so a successful send maps 1:1 to an event.

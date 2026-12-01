@@ -247,6 +247,14 @@ export function getStripeClient(env?: StripeEnv): Stripe {
 	return cachedClient
 }
 
+/**
+ * Whether the configured Stripe key is a live-mode key. For events that have no Stripe object to
+ * read `livemode` from (a promo trial never calls Stripe). Anything but a live key reads as test.
+ */
+export function isStripeLivemode(secretKey: string | undefined = process.env.STRIPE_SECRET_KEY) {
+	return Boolean(secretKey && /^(sk|rk)_live_/.test(secretKey))
+}
+
 /** Test seam — drop the cached client so a fresh client picks up new env. */
 export function resetStripeClientForTests() {
 	cachedClient = null

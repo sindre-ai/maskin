@@ -25,7 +25,7 @@ vi.mock('@/hooks/use-page-search-rank', async (importOriginal) => ({
 
 const mockUseTriggers = vi.fn()
 vi.mock('@/hooks/use-triggers', () => ({
-	useTriggers: () => mockUseTriggers(),
+	useTriggerSummaries: () => mockUseTriggers(),
 	useUpdateTrigger: () => ({ mutate: mockUpdateTrigger, isPending: false }),
 }))
 

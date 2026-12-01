@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type Stripe from 'stripe'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -585,35 +586,394 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(workspaceUpdates).toHaveLength(0)
 	})
 
-	it('writes period_start and period_end on invoice.paid', async () => {
+	// ---- Billing period fixtures ---------------------------------------------------------------
+	// REAL bodies: the 30 Nov renewal (evt_1UhTAFK6EV92oY0mvJhTGlwM, invoice.paid), the 30 Nov
+	// subscription update (evt_1UhSDaK6EV92oY0m1LtnVPG2) and the 7 Nov retried renewal
+	// (evt_1UZHXfK6EV92oY0mfzZZRUVr, invoice.paid) are the events of the production webhook endpoint
+	// (API version 2019-10-17), read from Stripe's event log with customer name, email, address and
+	// invoice URLs scrubbed and the workspace id replaced. They live in
+	// fixtures/stripe-events-2019-10-17.json. Caveat: the event log returns the body with newer
+	// fields beside the old ones (price and pricing next to plan, a parent block), so these do not
+	// prove a line with `plan` and no `price`. The helpers below (line2019, invoice2019,
+	// subscription2019) are HAND-BUILT for that plan-only shape and for the cases no event exists
+	// for (first invoice, plan change with proration, add-on line alone), and say so in each test.
+	const REAL_EVENTS = JSON.parse(
+		readFileSync(new URL('../fixtures/stripe-events-2019-10-17.json', import.meta.url), 'utf8'),
+	) as Record<string, { type: string; data: { object: Record<string, unknown> } }>
+	const realObject = (eventId: string): Record<string, unknown> =>
+		structuredClone(REAL_EVENTS[eventId].data.object)
+	const REAL_SUB = 'sub_1UASp7K6EV92oY0mDuWUReyz'
+	/** The production Pro price (archived, still on the subscription) and the LinkedIn add-on price. */
+	const usePurchasedPrices = () => {
+		process.env.STRIPE_PRICE_PRO = 'price_1UGytuK6EV92oY0mEGsJONj2'
+		process.env.STRIPE_PRICE_LINKEDIN_IDENTITY = 'price_1UBu2bK6EV92oY0mNJFDiOEu'
+	}
+	const PERIOD_OCT = { start: 1_793_443_941, end: 1_796_035_941 } // 31 Oct to 30 Nov
+	const PERIOD_NOV = { start: 1_796_035_941, end: 1_798_714_341 } // 30 Nov to 31 Dec
+	const PERIOD_SEP = { start: 1_790_765_541, end: 1_793_443_941 } // 30 Sep to 31 Oct
+
+	/** One invoice line in the 2019-10-17 shape: the plan under `plan`, the item under `subscription_item`. */
+	const line2019 = (planId: string, period: { start: number; end: number }, proration = false) => ({
+		id: `il_${planId}_${period.start}`,
+		object: 'line_item',
+		type: 'subscription',
+		proration,
+		period: { start: period.start, end: period.end },
+		plan: { id: planId, object: 'plan' },
+		subscription: 'sub_plan',
+		subscription_item: `si_${planId}`,
+		quantity: 1,
+	})
+
+	/** An invoice.paid object in the 2019-10-17 shape: the invoice-level period is the one billed. */
+	const invoice2019 = (
+		billingReason: string,
+		invoicePeriod: { start: number; end: number },
+		lines: unknown[],
+	) => ({
+		id: 'in_1UhSDZK6EV92oY0m6qYyF3S0',
+		object: 'invoice',
+		billing_reason: billingReason,
+		subscription: 'sub_plan',
+		period_start: invoicePeriod.start,
+		period_end: invoicePeriod.end,
+		lines: { object: 'list', data: lines },
+	})
+
+	type BillingAudit = Record<string, unknown>
+
+	/** Delivers one event against a workspace holding `billing`; returns the stored billing and the audit data. */
+	async function deliver(
+		type: 'invoice.paid' | 'customer.subscription.updated',
+		billing: Record<string, unknown>,
+		object: Record<string, unknown>,
+	) {
 		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
 		const workspaceId = randomUUID()
-		mockResults.insertQueue = [[{ id: 'claim-inv' }]]
+		mockResults.insertQueue = [[{ id: 'claim-period' }]]
 		mockResults.select = STRIPE_SYSTEM_ACTOR
 		mockResults.selectQueue = [
-			[{ id: workspaceId, settings: { billing: { plan: 'pro', status: 'active' } } }],
+			[{ id: workspaceId, settings: { billing: { plan: 'pro', status: 'active', ...billing } } }],
 		]
-
 		vi.mocked(verifyStripeWebhook).mockReturnValue({
-			id: 'evt_inv_paid',
-			type: 'invoice.paid',
+			id: `evt_${randomUUID()}`,
+			type,
 			data: {
 				object: {
-					metadata: { workspace_id: workspaceId },
-					period_start: 1_700_000_000,
-					period_end: 1_702_592_000,
+					...object,
+					// The real invoice bodies carry no workspace id at the top (production finds the
+					// workspace by customer id); the test workspace is named here instead.
+					metadata: {
+						...(object.metadata as Record<string, unknown> | undefined),
+						workspace_id: workspaceId,
+					},
 				},
 			},
 		} as unknown as Stripe.Event)
-
 		const res = await postWebhook(app, {})
 		expect(res.status).toBe(200)
-		const update = findWorkspaceUpdate(calls.updates)
-		expect(update.settings.billing).toMatchObject({
+		const audit = calls.inserts.find(
+			(i): i is { data: BillingAudit } =>
+				!!i &&
+				typeof i === 'object' &&
+				(i as Record<string, unknown>).action === 'workspace_billing_updated',
+		)
+		return { billing: findWorkspaceUpdate(calls.updates).settings.billing, audit: audit?.data }
+	}
+
+	const stored = (period: { start: number; end: number }, subscriptionId = 'sub_plan') => ({
+		stripe_subscription_id: subscriptionId,
+		period_start: period.start,
+		period_end: period.end,
+	})
+	const planLine = (period: { start: number; end: number }) => line2019('price_pro_seat', period)
+
+	it('30 Nov renewal (real event): stores the plan line period, not the invoice period, and audits it', async () => {
+		usePurchasedPrices()
+		// The paid event reaches a workspace still holding the previous period (31 Oct to 30 Nov).
+		const invoice = realObject('evt_1UhTAFK6EV92oY0mvJhTGlwM')
+		// Guard on the fixture itself: the invoice-level period is the one just billed.
+		expect([invoice.period_start, invoice.period_end]).toEqual([1_793_443_941, 1_796_035_941])
+		const { billing, audit } = await deliver('invoice.paid', stored(PERIOD_OCT, REAL_SUB), invoice)
+		expect(billing).toMatchObject({
 			status: 'active',
-			period_start: 1_700_000_000,
-			period_end: 1_702_592_000,
+			period_start: 1_796_035_941,
+			period_end: 1_798_714_341,
 		})
+		expect(audit).toMatchObject({
+			stripe_event_type: 'invoice.paid',
+			period_start_before: 1_793_443_941,
+			period_end_before: 1_796_035_941,
+			period_start_after: 1_796_035_941,
+			period_end_after: 1_798_714_341,
+		})
+	})
+
+	it('30 Nov renewal (real event): the paid event after the subscription update keeps the new period', async () => {
+		usePurchasedPrices()
+		// Updated first (stored is the new period), paid an hour later.
+		const { billing, audit } = await deliver(
+			'invoice.paid',
+			stored(PERIOD_NOV, REAL_SUB),
+			realObject('evt_1UhTAFK6EV92oY0mvJhTGlwM'),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+		expect(audit).toMatchObject({
+			period_start_before: 1_796_035_941,
+			period_start_after: 1_796_035_941,
+			period_end_before: 1_798_714_341,
+			period_end_after: 1_798_714_341,
+		})
+	})
+
+	it('7 Nov retried renewal (real event): rolls a stale period forward from the plan line', async () => {
+		usePurchasedPrices()
+		const invoice = realObject('evt_1UZHXfK6EV92oY0mfzZZRUVr')
+		expect([invoice.period_start, invoice.period_end]).toEqual([1_790_765_541, 1_793_443_941])
+		const { billing, audit } = await deliver('invoice.paid', stored(PERIOD_SEP, REAL_SUB), invoice)
+		expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
+		expect(audit).toMatchObject({
+			period_start_before: 1_790_765_541,
+			period_end_before: 1_793_443_941,
+			period_start_after: 1_793_443_941,
+			period_end_after: 1_796_035_941,
+		})
+	})
+
+	it('7 Nov paid event (real) replayed after the 30 Nov period is stored: does not move the period back', async () => {
+		usePurchasedPrices()
+		const { billing } = await deliver(
+			'invoice.paid',
+			stored(PERIOD_NOV, REAL_SUB),
+			realObject('evt_1UZHXfK6EV92oY0mfzZZRUVr'),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('(hand-built) first invoice: the invoice period is one instant, the plan line carries the period', async () => {
+		const first = { start: PERIOD_NOV.start, end: PERIOD_NOV.start }
+		const { billing } = await deliver(
+			'invoice.paid',
+			{},
+			invoice2019('subscription_create', first, [planLine(PERIOD_NOV)]),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('(hand-built) first invoice: never writes a zero-length period', async () => {
+		const first = { start: PERIOD_NOV.start, end: PERIOD_NOV.start }
+		const { billing, audit } = await deliver(
+			'invoice.paid',
+			{},
+			invoice2019('subscription_create', first, [planLine(first)]),
+		)
+		expect(billing.status).toBe('active')
+		expect(billing.period_start).toBeUndefined()
+		expect(billing.period_end).toBeUndefined()
+		expect(audit).toMatchObject({ period_start_after: null, period_end_after: null })
+	})
+
+	it('(hand-built) replaces a stored zero-length period from a usable plan line', async () => {
+		const { billing } = await deliver(
+			'invoice.paid',
+			{ period_start: PERIOD_NOV.start, period_end: PERIOD_NOV.start },
+			invoice2019('subscription_cycle', PERIOD_OCT, [planLine(PERIOD_NOV)]),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('(hand-built) add-on line: takes the period from the plan line, not the LinkedIn add-on line', async () => {
+		// The add-on rides on the same subscription as an extra item and is listed first.
+		const addonPeriod = { start: 1_796_500_000, end: 1_799_000_000 }
+		const { billing } = await deliver(
+			'invoice.paid',
+			stored(PERIOD_OCT),
+			invoice2019('subscription_cycle', PERIOD_OCT, [
+				line2019('price_linkedin', addonPeriod),
+				planLine(PERIOD_NOV),
+			]),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('(hand-built) add-on line alone: leaves the stored period unchanged', async () => {
+		const { billing } = await deliver(
+			'invoice.paid',
+			stored(PERIOD_OCT),
+			invoice2019('subscription_cycle', PERIOD_OCT, [line2019('price_linkedin', PERIOD_NOV)]),
+		)
+		expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
+	})
+
+	it('(hand-built) plan change: takes the period from the plan line, not from the proration lines', async () => {
+		const midCycle = { start: 1_797_000_000, end: PERIOD_NOV.end }
+		const { billing } = await deliver(
+			'invoice.paid',
+			stored(PERIOD_OCT),
+			invoice2019('subscription_update', { start: 1_797_000_000, end: 1_797_000_000 }, [
+				line2019('price_starter_seat', midCycle, true),
+				line2019('price_pro_seat', midCycle, true),
+				planLine(PERIOD_NOV),
+			]),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('(hand-built) plan change with proration lines only: leaves the stored period unchanged', async () => {
+		const midCycle = { start: 1_797_000_000, end: PERIOD_NOV.end }
+		const { billing } = await deliver(
+			'invoice.paid',
+			stored(PERIOD_NOV),
+			invoice2019('subscription_update', { start: 1_797_000_000, end: 1_797_000_000 }, [
+				line2019('price_starter_seat', midCycle, true),
+				line2019('price_pro_seat', midCycle, true),
+			]),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('(hand-built) leaves the period alone when the invoice belongs to another subscription', async () => {
+		const { billing } = await deliver('invoice.paid', stored(PERIOD_OCT), {
+			...invoice2019('subscription_cycle', PERIOD_OCT, [planLine(PERIOD_NOV)]),
+			subscription: 'sub_other',
+		})
+		expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
+	})
+
+	it('(hand-built) newer shape: reads the period from a line with the price under pricing and a parent block', async () => {
+		// API versions from March 2025: no `subscription`, no `plan`; the price sits under `pricing`.
+		const { billing } = await deliver('invoice.paid', stored(PERIOD_OCT), {
+			id: 'in_newer_shape',
+			object: 'invoice',
+			billing_reason: 'subscription_cycle',
+			period_start: PERIOD_OCT.start,
+			period_end: PERIOD_OCT.end,
+			parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_plan' } },
+			lines: {
+				data: [
+					{
+						id: 'il_newer',
+						period: PERIOD_NOV,
+						pricing: { price_details: { price: 'price_pro_seat' } },
+						parent: {
+							type: 'subscription_item_details',
+							subscription_item_details: {
+								proration: false,
+								subscription: 'sub_plan',
+								subscription_item: 'si_newer',
+							},
+						},
+					},
+				],
+			},
+		})
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	/** A subscription in the 2019-10-17 shape: the period sits on the subscription, the item has a plan. */
+	const subscription2019 = (period: { start: number; end: number }) => ({
+		id: 'sub_plan',
+		object: 'subscription',
+		customer: 'cus_period',
+		status: 'active',
+		current_period_start: period.start,
+		current_period_end: period.end,
+		items: {
+			data: [
+				{
+					id: 'si_plan',
+					plan: { id: 'price_pro_seat' },
+					price: { id: 'price_pro_seat' },
+					quantity: 1,
+				},
+			],
+		},
+	})
+
+	it('30 Nov subscription.updated (real event): moves a stale period forward and audits it', async () => {
+		usePurchasedPrices()
+		const { billing, audit } = await deliver(
+			'customer.subscription.updated',
+			stored(PERIOD_OCT, REAL_SUB),
+			realObject('evt_1UhSDaK6EV92oY0m1LtnVPG2'),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+		expect(audit).toMatchObject({
+			period_start_before: 1_793_443_941,
+			period_end_before: 1_796_035_941,
+			period_start_after: 1_796_035_941,
+			period_end_after: 1_798_714_341,
+		})
+	})
+
+	it('30 Nov subscription.updated (real event): replayed after the paid event changes nothing', async () => {
+		usePurchasedPrices()
+		const { billing } = await deliver(
+			'customer.subscription.updated',
+			stored(PERIOD_NOV, REAL_SUB),
+			realObject('evt_1UhSDaK6EV92oY0m1LtnVPG2'),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('subscription.updated (hand-built, plan item only): moves a stale period forward and audits it', async () => {
+		const { billing, audit } = await deliver(
+			'customer.subscription.updated',
+			stored(PERIOD_OCT),
+			subscription2019(PERIOD_NOV),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+		expect(audit).toMatchObject({
+			period_start_before: 1_793_443_941,
+			period_end_before: 1_796_035_941,
+			period_start_after: 1_796_035_941,
+			period_end_after: 1_798_714_341,
+		})
+	})
+
+	it('subscription.updated: a late older event does not move the period back', async () => {
+		const { billing } = await deliver(
+			'customer.subscription.updated',
+			stored(PERIOD_NOV),
+			subscription2019(PERIOD_OCT),
+		)
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
+	})
+
+	it('subscription.updated: a zero-length period is never written', async () => {
+		const { billing } = await deliver(
+			'customer.subscription.updated',
+			stored(PERIOD_OCT),
+			subscription2019({ start: PERIOD_NOV.start, end: PERIOD_NOV.start }),
+		)
+		expect(billing).toMatchObject({ period_start: 1_793_443_941, period_end: 1_796_035_941 })
+	})
+
+	it('subscription.updated, newer shape: reads the period from the plan item', async () => {
+		// API versions from March 2025 carry the period on the items, none on the subscription.
+		const { billing } = await deliver('customer.subscription.updated', stored(PERIOD_OCT), {
+			id: 'sub_plan',
+			customer: 'cus_period',
+			status: 'active',
+			items: {
+				data: [
+					{
+						id: 'si_addon',
+						price: { id: 'price_linkedin' },
+						current_period_start: 1_796_500_000,
+						current_period_end: 1_799_000_000,
+					},
+					{
+						id: 'si_plan',
+						price: { id: 'price_pro_seat' },
+						quantity: 1,
+						current_period_start: PERIOD_NOV.start,
+						current_period_end: PERIOD_NOV.end,
+					},
+				],
+			},
+		})
+		expect(billing).toMatchObject({ period_start: 1_796_035_941, period_end: 1_798_714_341 })
 	})
 
 	it('marks the webhook_deliveries claim as processed on success', async () => {

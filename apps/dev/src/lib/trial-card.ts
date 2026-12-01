@@ -319,6 +319,7 @@ export async function startTrial(params: {
 		card_present: true,
 		wallet_type: wallet,
 		promo: false,
+		livemode: setupIntent.livemode,
 	})
 	if (params.onStarted) {
 		await params

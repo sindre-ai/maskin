@@ -84,6 +84,8 @@ import { buildListPayload, listPageText, listText } from './list-response.js'
 import { DEFAULT_TIMEZONE, withLocalTimes } from './local-time.js'
 import {
 	READ_TOOL_NAMES,
+	type ReadErrorBody,
+	WRITE_ERROR_TOOL_NAMES,
 	buildReadErrorBody,
 	parseApiErrorStatus,
 	reasonFromError,
@@ -219,6 +221,14 @@ export interface McpConfig {
  * `workspaceId` so cards can render deep links into the web app (X1 in the
  * MCP UI parity backlog).
  */
+/**
+ * A failed row inside a bulk write reply carries the same { tool, reason, next } as a
+ * failed read, the way get_objects reports one bad id. The call itself still succeeds.
+ */
+function writeRowError(toolName: string, err: unknown): ReadErrorBody['error'] {
+	return buildReadErrorBody(toolName, err).error
+}
+
 function meta(toolName: string, config: McpConfig, workspaceId?: string): Record<string, unknown> {
 	const m: Record<string, unknown> = { toolName }
 	if (config.webAppBaseUrl) m.webAppBaseUrl = stripTrailingSlash(config.webAppBaseUrl)
@@ -3954,7 +3964,7 @@ export function createMcpServer(config: McpConfig) {
 				: baseDefinition
 		const defHasRichRender = Boolean(definition?._meta?.ui)
 		const mutationKind = MUTATION_TOOL_KINDS[name]
-		const isReadTool = READ_TOOL_NAMES.has(name)
+		const returnsErrorEnvelope = READ_TOOL_NAMES.has(name) || WRITE_ERROR_TOOL_NAMES.has(name)
 
 		const wrappedHandler = async (args: unknown, extra: unknown) => {
 			const start = Date.now()
@@ -3975,17 +3985,18 @@ export function createMcpServer(config: McpConfig) {
 					ok: false,
 					transport: config.transport,
 				})
-				if (isReadTool) {
-					// Read handlers return a structured error envelope instead of
-					// throwing so the caller sees the failing tool, a human-readable
-					// reason, and the next tool to try. Mutation tools intentionally
-					// keep their throwing behavior — the Guided setup workflow bet
-					// owns post-mutation guidance.
+				if (returnsErrorEnvelope) {
+					// Read handlers, and the write tools in WRITE_ERROR_TOOL_NAMES
+					// (objects, comments, notifications, sessions), return a
+					// structured error envelope instead of throwing so the caller
+					// sees the failing tool, a human-readable reason, and the next
+					// tool to try. Other mutation tools keep their throwing behavior
+					// until they join that list.
 					//
 					// The envelope sent to the caller is deliberately sanitized, so
 					// log the raw error here — this is the only place the original
 					// stack trace is still available.
-					console.error(`[MCP] Read tool "${name}" failed:`, err)
+					console.error(`[MCP] Tool "${name}" failed:`, err)
 					const errorResponse = withRenameNotice(toolErrorResponse(name, err), renames)
 					recordToolCallResponseSize(telemetrySink, telemetryTarget, {
 						tool_name: name,
@@ -4165,7 +4176,7 @@ export function createMcpServer(config: McpConfig) {
 				id: string
 				success: boolean
 				result?: unknown
-				error?: string
+				error?: ReadErrorBody['error']
 			}> = []
 			if (fileIdsByDollarId.size > 0) {
 				const tasks: Array<Promise<void>> = []
@@ -4200,7 +4211,7 @@ export function createMcpServer(config: McpConfig) {
 										type: 'file_attachment',
 										id: `${node.id}->${fileId}`,
 										success: false,
-										error: String(error),
+										error: writeRowError('create_objects', error),
 									})
 								}
 							})(),
@@ -4475,7 +4486,7 @@ export function createMcpServer(config: McpConfig) {
 				success: boolean
 				skipped?: boolean
 				result?: unknown
-				error?: string
+				error?: ReadErrorBody['error']
 			}> = []
 
 			// Refuse a call that would write nothing. The schema defaults both lists
@@ -4505,7 +4516,7 @@ export function createMcpServer(config: McpConfig) {
 							success: boolean
 							skipped?: boolean
 							result?: unknown
-							error?: string
+							error?: ReadErrorBody['error']
 						}> = []
 
 						// In a mixed call, an entry with nothing to write is reported, not
@@ -4515,7 +4526,12 @@ export function createMcpServer(config: McpConfig) {
 								type: 'object',
 								id,
 								success: false,
-								error: `No field to change. Allowed: ${UPDATE_ENTRY_FIELDS}. Empty attach_file_ids and detach_file_ids lists count as nothing.`,
+								error: writeRowError(
+									'update_objects',
+									new Error(
+										`No field to change. Allowed: ${UPDATE_ENTRY_FIELDS}. Empty attach_file_ids and detach_file_ids lists count as nothing.`,
+									),
+								),
 							})
 							return out
 						}
@@ -4543,7 +4559,12 @@ export function createMcpServer(config: McpConfig) {
 										: result,
 								})
 							} catch (error) {
-								out.push({ type: 'object', id, success: false, error: String(error) })
+								out.push({
+									type: 'object',
+									id,
+									success: false,
+									error: writeRowError('update_objects', error),
+								})
 							}
 						}
 
@@ -4582,7 +4603,10 @@ export function createMcpServer(config: McpConfig) {
 											type: 'file_attachment',
 											id: `${id}->${fileId}`,
 											success: false,
-											error: 'Could not resolve object type for attachment',
+											error: writeRowError(
+												'update_objects',
+												new Error('Could not resolve object type for attachment'),
+											),
 										}
 									}
 									try {
@@ -4629,7 +4653,7 @@ export function createMcpServer(config: McpConfig) {
 											type: 'file_attachment',
 											id: `${id}->${fileId}`,
 											success: false,
-											error: String(error),
+											error: writeRowError('update_objects', error),
 										}
 									}
 								}),
@@ -4661,7 +4685,10 @@ export function createMcpServer(config: McpConfig) {
 												type: 'file_detachment',
 												id: `${id}->${fileId}`,
 												success: false,
-												error: 'No attached relationship found between this object and file',
+												error: writeRowError(
+													'update_objects',
+													new Error('No attached relationship found between this object and file'),
+												),
 											}
 										}
 										const result = await apiCall(
@@ -4682,7 +4709,7 @@ export function createMcpServer(config: McpConfig) {
 											type: 'file_detachment',
 											id: `${id}->${fileId}`,
 											success: false,
-											error: String(error),
+											error: writeRowError('update_objects', error),
 										}
 									}
 								}),
@@ -4725,7 +4752,7 @@ export function createMcpServer(config: McpConfig) {
 								type: 'relationship' as const,
 								id: `${edge.source_id}->${edge.target_id}`,
 								success: false,
-								error: String(error),
+								error: writeRowError('update_objects', error),
 							}
 						}
 					}),

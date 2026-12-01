@@ -236,6 +236,33 @@ describe('recordPromoTrialStart', () => {
 })
 
 describe('startTrialWithPromo', () => {
+	it.each([
+		['sk_live_abc', true],
+		['rk_live_abc', true],
+		['sk_test_abc', false],
+		[undefined, false],
+	])('sends livemode from the Stripe key %s', async (key, expected) => {
+		const row = await insertCode()
+		const { actor, ws } = await waitingWorkspace()
+		vi.stubEnv('STRIPE_SECRET_KEY', key as string)
+		try {
+			await startTrialWithPromo({
+				db,
+				workspaceId: ws.id,
+				actorId: actor.id,
+				code: row.code,
+				nowSec: NOW,
+			})
+		} finally {
+			vi.unstubAllEnvs()
+		}
+		expect(capturePosthogEvent).toHaveBeenCalledWith(
+			'trial_started',
+			actor.id,
+			expect.objectContaining({ livemode: expected }),
+		)
+	})
+
 	it('starts the trial, runs the follow-up once, and sends an event without the code', async () => {
 		const row = await insertCode()
 		const { actor, ws } = await waitingWorkspace()
@@ -257,6 +284,7 @@ describe('startTrialWithPromo', () => {
 			plan: 'trial',
 			card_present: false,
 			promo: true,
+			livemode: false,
 		})
 		expect(JSON.stringify(vi.mocked(capturePosthogEvent).mock.calls)).not.toContain(row.code)
 	})

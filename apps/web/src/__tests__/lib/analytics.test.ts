@@ -37,6 +37,7 @@ import {
 	trackForyouCardAction,
 	trackForyouCardShown,
 	trackKnowledgePageViewed,
+	trackLoopResultOpened,
 	trackLoopViewCardAction,
 	trackLoopViewed,
 	trackMiniAppFileViewed,
@@ -634,6 +635,20 @@ describe('v1 taxonomy helpers', () => {
 			action: 'status_change',
 			object_type: 'bet',
 			loop_id: 'l-1',
+		})
+	})
+	it('loop_result_opened carries ids and the kind of result only', () => {
+		const capture = captureSpy()
+
+		trackLoopResultOpened({ entity_id: 'l-1', result_kind: 'briefing' })
+
+		expect(capture).toHaveBeenCalledWith('loop_result_opened', {
+			entity_id: 'l-1',
+			entity_type: 'loop',
+			source: 'web',
+			flow_id: null,
+			result_kind: 'briefing',
+			feature_area: 'loops',
 		})
 	})
 	it('loop_viewed and agent_opened carry their feature area', () => {

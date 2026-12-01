@@ -91,18 +91,33 @@ test.describe('Chat — a long draft is clamped and gated', () => {
 			await expect(read).toBeEnabled()
 			await expect(approve).toHaveCount(0)
 			await expect(thread.getByText('Line 1 of the long draft.')).toBeVisible()
-			// Cut off: the last line is not inside the card's visible box.
+			// Cut off inside the box: the text is taller than the box it shows, and nothing scrolls.
 			const card = thread.locator('[data-linked-card]')
-			const last = thread.getByText('Line 30 of the long draft.')
-			const cutBox = await last.boundingBox()
-			const cardBox = await card.boundingBox()
-			expect(cutBox && cardBox && cutBox.y > cardBox.y + cardBox.height).toBe(true)
+			const readBox = card.locator('[data-draft-box="read-only"]')
+			const readText = readBox.locator('> div').first()
+			await expect(readBox.locator('[data-draft-box-fade]')).toHaveCount(1)
+			const cut = await readText.evaluate((el) => ({
+				full: el.scrollHeight,
+				shown: el.clientHeight,
+			}))
+			expect(cut.full).toBeGreaterThan(cut.shown + 1)
 			expect(await hasNoInnerScroll(card)).toBe(true)
+			const readStyle = await readBox.evaluate((el) => {
+				const s = getComputedStyle(el)
+				return { width: el.getBoundingClientRect().width, font: s.fontSize, line: s.lineHeight }
+			})
 
-			// The first tap opens the full text and approves nothing.
+			// The first tap opens the full text and approves nothing. The text box looks the same:
+			// same width, font and line height, only taller.
 			await read.click()
 			await expect(thread.getByText('Approved, waiting for send')).toHaveCount(0)
-			await expect(last).toBeVisible()
+			const editBox = card.getByRole('textbox', { name: 'Edit the text' })
+			await expect(editBox).toHaveValue(/Line 30 of the long draft\./)
+			const editStyle = await editBox.evaluate((el) => {
+				const s = getComputedStyle(el)
+				return { width: el.getBoundingClientRect().width, font: s.fontSize, line: s.lineHeight }
+			})
+			expect(editStyle).toEqual(readStyle)
 			expect(await hasNoInnerScroll(card)).toBe(true)
 			await expect(approve).toBeEnabled()
 			await expect(read).toHaveCount(0)

@@ -480,6 +480,19 @@ export function trackLoopViewed(p: { entity_id: string }): void {
 	})
 }
 
+// A person opened something a flow produced: a briefing or a pinned view tab on the flow page.
+// Sent once per visit to the flow, on the first such tab opened. Ids and a category only, never
+// titles or text. `result_kind` tells the two apart.
+export type LoopResultKind = 'briefing' | 'view'
+
+export function trackLoopResultOpened(p: { entity_id: string; result_kind: LoopResultKind }): void {
+	trackEvent('loop_result_opened', {
+		...fillBase({ entity_id: p.entity_id, entity_type: 'loop' }),
+		result_kind: p.result_kind,
+		feature_area: 'loops',
+	})
+}
+
 // A person (or an agent acting through the page) opened an item from a loop view, or changed
 // or approved one from its card beside the view (bet Act on items inside loop views). Sent on
 // the click, before the change is saved, so every saved change has a click to match. `surface`

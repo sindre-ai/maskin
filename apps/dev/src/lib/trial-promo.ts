@@ -5,6 +5,7 @@ import { capturePosthogEvent } from './analytics/posthog'
 import { evictBillingUsage } from './billing-usage-cache'
 import { createWindowLimiter } from './fixed-window-limiter'
 import { logger } from './logger'
+import { isStripeLivemode } from './stripe'
 import { DAY_SECONDS, TrialCardError } from './trial-card'
 
 // Promo codes at the start-trial page (bet "A card to start a 7-day trial", task "Promo code on the
@@ -190,6 +191,7 @@ export async function startTrialWithPromo(params: {
 		plan: 'trial',
 		card_present: false,
 		promo: true,
+		livemode: isStripeLivemode(),
 	})
 	if (params.onStarted) {
 		await params

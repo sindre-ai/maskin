@@ -49,14 +49,20 @@ import { useLoadFailed } from '@/hooks/use-load-failed'
 import {
 	useLoop,
 	useLoopActivity,
+	useLoopFileIds,
+	useLoopMembersAmong,
 	useLoopMembership,
 	useLoops,
 	useObjectsByIds,
 } from '@/hooks/use-loops'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useDeleteObject, useObject, useUpdateObject } from '@/hooks/use-objects'
-import { useCreateTrigger, useTriggers } from '@/hooks/use-triggers'
-import { trackAskBannerDecideClicked, trackLoopViewed } from '@/lib/analytics'
+import { useCreateTrigger, useTriggerSummaries } from '@/hooks/use-triggers'
+import {
+	trackAskBannerDecideClicked,
+	trackLoopResultOpened,
+	trackLoopViewed,
+} from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type { LoopSummary } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
@@ -162,19 +168,33 @@ function LoopDetailRoute() {
 		viewedLoopRef.current = viewedLoopId
 		trackLoopViewed({ entity_id: viewedLoopId })
 	}, [viewedLoopId])
-	const triggersQuery = useTriggers(workspaceId)
+	const triggersQuery = useTriggerSummaries(workspaceId)
 	const { data: triggers } = triggersQuery
 	const actorsQuery = useActors(workspaceId)
 	const { data: actors } = actorsQuery
-	// Every item in the flow and every file attached to it, not just the first page of each.
-	const edgesQuery = useLoopMembership(workspaceId, loopId)
+	const [tab, setTab] = useState('overview')
+	// The whole item list is read only for the Items tab: a flow can hold thousands, and the
+	// rest of the page needs its counts (from the flow) and a few items (below).
+	const edgesQuery = useLoopMembership(workspaceId, loopId, { enabled: tab === 'items' })
 	const { data: membership } = edgesQuery
 	const childIds = membership?.itemIds ?? NO_IDS
 	const childrenQuery = useObjectsByIds(workspaceId, childIds)
 	const { data: children } = childrenQuery
+	const { data: attachedFileIds } = useLoopFileIds(workspaceId, loopId)
 	const activityQuery = useLoopActivity(loopId, workspaceId)
 	const { data: activityEvents } = activityQuery
 	const { data: needsInputNotifications } = useNotifications(workspaceId, { type: 'needs_input' })
+	// The items waiting on the viewer: only those with a pending ask, and only if in this flow.
+	const viewerId = getStoredActor()?.id
+	const askedItemIds = useMemo(
+		() =>
+			(needsInputNotifications ?? []).flatMap((n) =>
+				n.status === 'pending' && n.objectId && n.targetActorId === viewerId ? [n.objectId] : [],
+			),
+		[needsInputNotifications, viewerId],
+	)
+	const { data: askedMemberIds } = useLoopMembersAmong(workspaceId, loopId, askedItemIds)
+	const { data: askedItems } = useObjectsByIds(workspaceId, askedMemberIds ?? NO_IDS)
 	// A block whose calls fail, or stay unanswered for 30 s, says so with a retry instead of
 	// rendering empty. Each block judges only its own calls, so one slow call does not blank
 	// the others. Called before the early returns so hook order stays stable.
@@ -197,7 +217,6 @@ function LoopDetailRoute() {
 	const [confirmDelete, setConfirmDelete] = useState(false)
 	const [itemSelection, setItemSelection] = useState<RowSelectionState>({})
 	const [itemGroupsOpen, setItemGroupsOpen] = useState<Record<string, boolean>>({})
-	const [tab, setTab] = useState('overview')
 
 	// Custom views: an agent pins HTML files with set_loop_view
 	// (metadata.views). Each is its own tab, ahead of the built-in tabs. A tab
@@ -210,8 +229,8 @@ function LoopDetailRoute() {
 	// The flow has one briefing tab. It holds every briefing page attached to the flow and any
 	// pinned view that is a briefing, latest first, so a pinned "Briefing" view is not a second tab.
 	const briefingFileIds = useMemo(
-		() => [...(membership?.fileIds ?? NO_IDS), ...views.map((view) => view.fileId)],
-		[membership?.fileIds, views],
+		() => [...(attachedFileIds ?? NO_IDS), ...views.map((view) => view.fileId)],
+		[attachedFileIds, views],
 	)
 	const briefingPages = useLoopBriefingPages(workspaceId, briefingFileIds)
 	const briefingPageIds = useMemo(() => new Set(briefingPages.map((b) => b.id)), [briefingPages])
@@ -229,6 +248,16 @@ function LoopDetailRoute() {
 		(tab === 'briefings' && hasBriefings)
 			? tab
 			: 'overview'
+
+	// One event per visit when a person first opens something the flow produced: the briefing tab
+	// or a pinned view. Keyed on the flow id, so switching tabs back and forth does not repeat it.
+	const resultKind = activeTab === 'briefings' ? 'briefing' : activeView ? 'view' : null
+	const resultOpenedRef = useRef<string | null>(null)
+	useEffect(() => {
+		if (!viewedLoopId || !resultKind || resultOpenedRef.current === viewedLoopId) return
+		resultOpenedRef.current = viewedLoopId
+		trackLoopResultOpened({ entity_id: viewedLoopId, result_kind: resultKind })
+	}, [viewedLoopId, resultKind])
 
 	// D3 AskBanner wiring — the shared `useWaitingOnViewer` (T1) takes a getter
 	// so `packages/shared` stays React-free. The loop-level `waitingOnViewer` bit
@@ -448,21 +477,24 @@ function LoopDetailRoute() {
 
 	const handleUpdateTags = useCallback(
 		async (tags: string[]) => {
-			// Show the tag at once: the page reads it from the flows list, which only
-			// refreshes after the save and the reload that follows it.
-			const key = queryKeys.loops.all(workspaceId)
-			await queryClient.cancelQueries({ queryKey: key })
-			const previous = queryClient.getQueryData<{ loops: LoopSummary[] }>(key)
-			if (previous) {
-				queryClient.setQueryData(key, {
-					...previous,
-					loops: previous.loops.map((l) => (l.id === loopId ? { ...l, tags } : l)),
-				})
-			}
+			// Show the tag at once: the page reads it from the flow's own query and the
+			// flows list, which only refresh after the save and the reload that follows it.
+			const listKey = queryKeys.loops.all(workspaceId)
+			const detailKey = queryKeys.loops.detail(workspaceId, loopId)
+			await queryClient.cancelQueries({ queryKey: listKey })
+			const previousList = queryClient.getQueryData<{ loops: LoopSummary[] }>(listKey)
+			const previousDetail = queryClient.getQueryData<{ loops: LoopSummary[] }>(detailKey)
+			const withTags = (data: { loops: LoopSummary[] }) => ({
+				...data,
+				loops: data.loops.map((l) => (l.id === loopId ? { ...l, tags } : l)),
+			})
+			if (previousList) queryClient.setQueryData(listKey, withTags(previousList))
+			if (previousDetail) queryClient.setQueryData(detailKey, withTags(previousDetail))
 			try {
 				await updateObject.mutateAsync({ id: loopId, data: { metadata: { tags } } })
 			} catch {
-				if (previous) queryClient.setQueryData(key, previous)
+				if (previousList) queryClient.setQueryData(listKey, previousList)
+				if (previousDetail) queryClient.setQueryData(detailKey, previousDetail)
 				toast.error('Could not save your changes')
 			}
 		},
@@ -641,11 +673,7 @@ function LoopDetailRoute() {
 	const pill = loopPillStyle(loop.pill)
 	// The flow's driver is the object's own `driver`; no driver, no pill.
 	const driver = object?.driver ? actors?.find((a) => a.id === object.driver) : undefined
-	const needsYouRows = itemsNeedingYou(
-		children ?? [],
-		needsInputNotifications ?? [],
-		getStoredActor()?.id,
-	)
+	const needsYouRows = itemsNeedingYou(askedItems ?? [], needsInputNotifications ?? [], viewerId)
 	// Groups follow the workspace's status order; inside a group, A to Z by title.
 	const statusRank = new Map<string, number>()
 	for (const chain of Object.values(statusChains ?? {})) {
@@ -663,8 +691,8 @@ function LoopDetailRoute() {
 	const isPaused = loop.status === 'paused'
 	// Built but never run: no children have entered it and nothing has happened.
 	// Unknown is not empty: when the membership or activity call failed, say nothing.
-	const isPreFirstRun =
-		childIds.length === 0 && (activityEvents?.length ?? 0) === 0 && !edgesFailed && !activityFailed
+	const itemCount = loop.inProgressCount + loop.closedCount
+	const isPreFirstRun = itemCount === 0 && (activityEvents?.length ?? 0) === 0 && !activityFailed
 
 	// Resuming returns the loop to `pilot`, the lowest live rung of the
 	// autonomy ladder, matching every server-side creation path
@@ -896,7 +924,7 @@ function LoopDetailRoute() {
 								count: needsYouRows.length,
 								startsGroup: hasBriefings || viewTabs.length > 0,
 							},
-							{ value: 'items', label: 'Items', count: childIds.length },
+							{ value: 'items', label: 'Items', count: itemCount },
 							{ value: 'activity', label: 'Activity' },
 							{ value: 'setup', label: 'Setup' },
 						]}
@@ -989,11 +1017,17 @@ function LoopDetailRoute() {
 
 				{activeTab === 'items' && (
 					<div role="tabpanel" className="mt-4 flex min-w-0 flex-col">
-						{childrenFailed ? (
+						{edgesFailed || childrenFailed ? (
 							<LoopBlockError
 								message={`Couldn't load the items of this flow. ${SLOW_LOAD_MESSAGE}`}
 								onRetry={() => childrenQuery.refetch?.()}
 							/>
+						) : edgesQuery.isLoading || childrenQuery.isLoading ? (
+							<div className="flex flex-col gap-2">
+								<Skeleton className="h-10 w-full" />
+								<Skeleton className="h-10 w-full" />
+								<Skeleton className="h-10 w-full" />
+							</div>
 						) : sortedChildren.length === 0 ? (
 							<EmptyState
 								title="No items in this flow yet"

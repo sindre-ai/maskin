@@ -321,7 +321,7 @@ describe('Slack OAuth reconnect lifecycle (integration)', () => {
 	})
 
 	// The reconnect prompt's data source. A token granted before the history and
-	// search scopes were added is still `active` and still works for what it was
+	// email scopes were added is still `active` and still works for what it was
 	// granted — the list endpoint is what tells a human it needs re-consent.
 	it('reports scope drift on GET /api/integrations for a stale install', async () => {
 		vi.restoreAllMocks()
@@ -348,7 +348,7 @@ describe('Slack OAuth reconnect lifecycle (integration)', () => {
 		// The scopes the token actually carried, names only, for the detail pages.
 		expect(slackRow?.grantedScopes).toEqual(['chat:write', 'app_mentions:read'])
 		expect(slackRow?.missingScopes).toEqual(
-			expect.arrayContaining(['channels:history', 'groups:history', 'search:read.public']),
+			expect.arrayContaining(['channels:history', 'groups:history', 'users:read.email']),
 		)
 		// Scope NAMES only — a token must never ride along in the list response.
 		expect(JSON.stringify(slackRow)).not.toContain('xoxb-')

@@ -35,6 +35,7 @@ import {
 	cardHeadline,
 	classifyCardKind,
 	decisionOf,
+	isSendingOption,
 	sendsWithoutMessage,
 } from '@/lib/foryou-card-kind'
 import { bylineName, heldNote, isObjectlessCard } from '@/lib/foryou-feed'
@@ -246,7 +247,14 @@ export function FeedCard({
 	if (decided) {
 		return (
 			<CardShell expanded={false} shellRef={shellRef}>
-				<Receipt testId="decision-receipt" label={decided.label} who={sender?.name} />
+				<Receipt
+					testId="decision-receipt"
+					label={decided.label}
+					detail={
+						// Only a send option reaches the agent as a send. Hold, Skip and the rest are recorded.
+						isSendingOption(item, decided.label) ? sentLine(sender?.name) : 'Recorded'
+					}
+				/>
 			</CardShell>
 		)
 	}
@@ -258,7 +266,7 @@ export function FeedCard({
 				<Receipt
 					testId="reply-receipt"
 					label={repliedText || 'Reply sent'}
-					who={sender?.name}
+					detail={sentLine(sender?.name)}
 					multiline
 					chat={
 						senderId && !objectless
@@ -600,6 +608,10 @@ function CardShell({
 	)
 }
 
+function sentLine(who?: string): string {
+	return who ? `Sent to ${who}` : 'Reply sent'
+}
+
 // The green strip a settled card collapses to (mockup's `isDone`), minus the
 // mockup's Undo — the reply is posted the moment the option is taken or the text
 // is sent and the comment API has no delete, so there is nothing honest to take
@@ -607,13 +619,14 @@ function CardShell({
 function Receipt({
 	testId,
 	label,
-	who,
+	detail,
 	multiline = false,
 	chat,
 }: {
 	testId: string
 	label: string
-	who?: string
+	/** The line under the label: what happened to the answer. */
+	detail: string
 	multiline?: boolean
 	/** A reply receipt offers to carry on in a chat, with the typed message already in the box. */
 	chat?: {
@@ -638,9 +651,7 @@ function Receipt({
 				>
 					{label}
 				</div>
-				<div className="mt-px truncate text-[10.5px] text-status-done-text/70">
-					{who ? `Sent to ${who}` : 'Reply sent'}
-				</div>
+				<div className="mt-px truncate text-[10.5px] text-status-done-text/70">{detail}</div>
 			</div>
 			{chat && (
 				<Button asChild variant="secondary" size="sm" className="shrink-0 rounded-full">

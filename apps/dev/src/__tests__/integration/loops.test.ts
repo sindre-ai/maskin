@@ -887,7 +887,12 @@ describe('Loops read API integration', () => {
 		const row = body.loops.find((l) => l.id === loop.id)
 		expect(row?.inProgressCount).toBe(1)
 		expect(row?.closedCount).toBe(1)
-		expect(row?.medianTimeToCloseMs).toBe(5000)
+
+		const oneRes = await app.request(
+			jsonGet(`/api/loops?id=${loop.id}`, { 'x-workspace-id': workspaceId }),
+		)
+		const one = (await oneRes.json()) as { loops: Array<{ medianTimeToCloseMs: number | null }> }
+		expect(one.loops[0]?.medianTimeToCloseMs).toBe(5000)
 
 		const noOverrideRow = body.loops.find((l) => l.id === openLoop.id)
 		expect(noOverrideRow?.inProgressCount).toBe(1)
@@ -1064,15 +1069,17 @@ describe('Loops read API integration', () => {
 		}
 
 		const app = makeApp(actorId)
-		const res = await app.request(jsonGet('/api/loops', { 'x-workspace-id': workspaceId }))
-		const body = (await res.json()) as {
-			loops: Array<{ id: string; medianTimeToCloseMs: number | null }>
+		const medianFor = async (id: string) => {
+			const res = await app.request(
+				jsonGet(`/api/loops?id=${id}`, { 'x-workspace-id': workspaceId }),
+			)
+			const body = (await res.json()) as {
+				loops: Array<{ id: string; medianTimeToCloseMs: number | null }>
+			}
+			return body.loops.find((l) => l.id === id)?.medianTimeToCloseMs
 		}
-		const row = body.loops.find((l) => l.id === loop.id)
-		expect(row?.medianTimeToCloseMs).toBe(2000)
-
-		const emptyRow = body.loops.find((l) => l.id === openLoop.id)
-		expect(emptyRow?.medianTimeToCloseMs).toBeNull()
+		expect(await medianFor(loop.id)).toBe(2000)
+		expect(await medianFor(openLoop.id)).toBeNull()
 	})
 
 	it('still answers when a loop has more closed members than one events lookup batch', async () => {
@@ -1106,7 +1113,9 @@ describe('Loops read API integration', () => {
 		}
 
 		const app = makeApp(actorId)
-		const res = await app.request(jsonGet('/api/loops', { 'x-workspace-id': workspaceId }))
+		const res = await app.request(
+			jsonGet(`/api/loops?id=${loop.id}`, { 'x-workspace-id': workspaceId }),
+		)
 		expect(res.status).toBe(200)
 		const body = (await res.json()) as {
 			loops: Array<{ id: string; closedCount: number; medianTimeToCloseMs: number | null }>
@@ -1135,7 +1144,9 @@ describe('Loops read API integration', () => {
 				})
 			const readRow = async () => {
 				const app = makeApp(actorId)
-				const res = await app.request(jsonGet('/api/loops', { 'x-workspace-id': workspaceId }))
+				const res = await app.request(
+					jsonGet(`/api/loops?id=${loop.id}`, { 'x-workspace-id': workspaceId }),
+				)
 				const body = (await res.json()) as {
 					loops: Array<{
 						id: string
@@ -1426,7 +1437,9 @@ describe('Loops read API integration', () => {
 				])
 
 			const app = makeApp(actorId)
-			const res = await app.request(jsonGet('/api/loops', { 'x-workspace-id': workspaceId }))
+			const res = await app.request(
+				jsonGet(`/api/loops?id=${loop.id}`, { 'x-workspace-id': workspaceId }),
+			)
 			const body = (await res.json()) as {
 				loops: Array<{ id: string; medianTimeToCloseMs: number | null }>
 			}
@@ -1448,11 +1461,86 @@ describe('Loops read API integration', () => {
 			})
 
 			const app = makeApp(actorId)
-			const res = await app.request(jsonGet('/api/loops', { 'x-workspace-id': workspaceId }))
+			const res = await app.request(
+				jsonGet(`/api/loops?id=${loop.id}`, { 'x-workspace-id': workspaceId }),
+			)
 			const body = (await res.json()) as {
 				loops: Array<{ id: string; medianTimeToCloseMs: number | null }>
 			}
 			expect(body.loops.find((l) => l.id === loop.id)?.medianTimeToCloseMs).toBe(4000)
+		})
+
+		it('reads close times from every event batch when the closed members span several batches', async () => {
+			const loop = await insertObject(db, workspaceId, actorId, {
+				type: 'loop',
+				status: 'pilot',
+				title: 'Many closed members',
+			})
+			const createdAt = new Date('2026-01-01T00:00:00.000Z')
+			// 401 closed members is three event batches (200, 200, 1). Each closed 2s after it
+			// joined, but updated_at says 9s, so a batch that went missing would show as 9s.
+			const rows: Array<ReturnType<typeof statusChange>> = []
+			for (let i = 0; i < 401; i++) {
+				const task = await linkTask(loop.id, {
+					status: 'done',
+					title: `Closed ${i}`,
+					createdAt,
+					updatedAt: new Date(createdAt.getTime() + 9000),
+				})
+				rows.push(statusChange(task.id, 'done', new Date(createdAt.getTime() + 2000)))
+			}
+			await db.insert(events).values(rows)
+
+			const app = makeApp(actorId)
+			const res = await app.request(
+				jsonGet(`/api/loops?id=${loop.id}`, { 'x-workspace-id': workspaceId }),
+			)
+			const body = (await res.json()) as {
+				loops: Array<{ id: string; closedCount: number; medianTimeToCloseMs: number | null }>
+			}
+			const row = body.loops.find((l) => l.id === loop.id)
+			expect(row?.closedCount).toBe(401)
+			expect(row?.medianTimeToCloseMs).toBe(2000)
+		}, 60_000)
+
+		it('leaves the median out of the list of every flow but keeps the counts', async () => {
+			const loop = await insertObject(db, workspaceId, actorId, {
+				type: 'loop',
+				status: 'pilot',
+				title: 'List without median',
+			})
+			const createdAt = new Date('2026-01-01T00:00:00.000Z')
+			const closed = await linkTask(loop.id, {
+				status: 'done',
+				title: 'Closed one',
+				createdAt,
+				updatedAt: new Date(createdAt.getTime() + 3000),
+			})
+			await db
+				.insert(events)
+				.values(statusChange(closed.id, 'done', new Date(createdAt.getTime() + 2000)))
+			await linkTask(loop.id, { status: 'in_progress', title: 'Open one', createdAt })
+
+			const app = makeApp(actorId)
+			type Row = {
+				id: string
+				inProgressCount: number
+				closedCount: number
+				medianTimeToCloseMs: number | null
+			}
+			const listRes = await app.request(jsonGet('/api/loops', { 'x-workspace-id': workspaceId }))
+			const listRow = ((await listRes.json()) as { loops: Row[] }).loops.find(
+				(l) => l.id === loop.id,
+			)
+			expect(listRow?.closedCount).toBe(1)
+			expect(listRow?.inProgressCount).toBe(1)
+			expect(listRow?.medianTimeToCloseMs).toBeNull()
+
+			const oneRes = await app.request(
+				jsonGet(`/api/loops?id=${loop.id}`, { 'x-workspace-id': workspaceId }),
+			)
+			const oneRow = ((await oneRes.json()) as { loops: Row[] }).loops.find((l) => l.id === loop.id)
+			expect(oneRow?.medianTimeToCloseMs).toBe(2000)
 		})
 
 		it('measures time to close from when the member joined the loop, not from when the object was created', async () => {
@@ -1495,7 +1583,9 @@ describe('Loops read API integration', () => {
 			])
 
 			const app = makeApp(actorId)
-			const res = await app.request(jsonGet('/api/loops', { 'x-workspace-id': workspaceId }))
+			const res = await app.request(
+				jsonGet(`/api/loops?id=${loop.id}`, { 'x-workspace-id': workspaceId }),
+			)
 			const body = (await res.json()) as {
 				loops: Array<{ id: string; medianTimeToCloseMs: number | null }>
 			}
@@ -1532,7 +1622,9 @@ describe('Loops read API integration', () => {
 			await joinTask('Closed two days after joining', new Date(joinedAt.getTime() + 2 * day))
 
 			const app = makeApp(actorId)
-			const res = await app.request(jsonGet('/api/loops', { 'x-workspace-id': workspaceId }))
+			const res = await app.request(
+				jsonGet(`/api/loops?id=${loop.id}`, { 'x-workspace-id': workspaceId }),
+			)
 			const body = (await res.json()) as {
 				loops: Array<{ id: string; closedCount: number; medianTimeToCloseMs: number | null }>
 			}
@@ -1627,7 +1719,9 @@ describe('Loops read API integration', () => {
 			})
 			app.route('/api/loops', loopsRoutes)
 
-			const res = await app.request(jsonGet('/api/loops', { 'x-workspace-id': workspaceId }))
+			const res = await app.request(
+				jsonGet(`/api/loops?id=${loop.id}`, { 'x-workspace-id': workspaceId }),
+			)
 			const body = (await res.json()) as {
 				loops: Array<{ id: string; closedCount: number; medianTimeToCloseMs: number | null }>
 			}

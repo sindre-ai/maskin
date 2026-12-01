@@ -126,7 +126,7 @@ describe('bulk write replies', () => {
 			for (const r of body.results) expect(r).not.toHaveProperty('result')
 			const failed = body.results.find((r: { id: string }) => r.id === failingId)
 			expect(failed.success).toBe(false)
-			expect(failed.error).toContain('archived')
+			expect(failed.error.reason).toContain('archived')
 			expect(tokens(reply)).toBeLessThan(responseCap.getMaxResponseTokens())
 		})
 

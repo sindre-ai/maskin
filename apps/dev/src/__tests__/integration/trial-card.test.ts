@@ -2,6 +2,10 @@ import { trialCards, workspaceMembers, workspaces } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import type Stripe from 'stripe'
 import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: vi.fn() }))
+
+import { capturePosthogEvent } from '../../lib/analytics/posthog'
 import {
 	TRIAL_LENGTH_SECONDS,
 	TrialCardAlreadyUsedError,
@@ -261,6 +265,33 @@ describe('startTrial', () => {
 		})
 		expect(onStarted).toHaveBeenCalledTimes(1)
 	})
+
+	it.each([true, false])(
+		'sends trial_started with livemode %s from the card setup',
+		async (live) => {
+			const { ws, actor } = await waitingWorkspace({ stripe_customer_id: 'cus_new' })
+			const { stripe, mocks, paymentMethod } = fakeStripe()
+			mocks.setupIntents.retrieve.mockResolvedValue(
+				succeeded(ws.id, paymentMethod, { livemode: live }),
+			)
+			vi.mocked(capturePosthogEvent).mockClear()
+
+			await startTrial({
+				db,
+				stripe,
+				workspaceId: ws.id,
+				actorId: actor.id,
+				setupIntentId: 'seti_1',
+				nowSec: NOW,
+			})
+
+			expect(capturePosthogEvent).toHaveBeenCalledWith(
+				'trial_started',
+				actor.id,
+				expect.objectContaining({ livemode: live, card_present: true }),
+			)
+		},
+	)
 
 	it('refuses a used card, takes it off the customer, and leaves the workspace waiting', async () => {
 		const first = await waitingWorkspace({ stripe_customer_id: 'cus_new' })
