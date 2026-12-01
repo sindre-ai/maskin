@@ -58,7 +58,11 @@ import {
 import { useNotifications } from '@/hooks/use-notifications'
 import { useDeleteObject, useObject, useUpdateObject } from '@/hooks/use-objects'
 import { useCreateTrigger, useTriggerSummaries } from '@/hooks/use-triggers'
-import { trackAskBannerDecideClicked, trackLoopViewed } from '@/lib/analytics'
+import {
+	trackAskBannerDecideClicked,
+	trackLoopResultOpened,
+	trackLoopViewed,
+} from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type { LoopSummary } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
@@ -244,6 +248,16 @@ function LoopDetailRoute() {
 		(tab === 'briefings' && hasBriefings)
 			? tab
 			: 'overview'
+
+	// One event per visit when a person first opens something the flow produced: the briefing tab
+	// or a pinned view. Keyed on the flow id, so switching tabs back and forth does not repeat it.
+	const resultKind = activeTab === 'briefings' ? 'briefing' : activeView ? 'view' : null
+	const resultOpenedRef = useRef<string | null>(null)
+	useEffect(() => {
+		if (!viewedLoopId || !resultKind || resultOpenedRef.current === viewedLoopId) return
+		resultOpenedRef.current = viewedLoopId
+		trackLoopResultOpened({ entity_id: viewedLoopId, result_kind: resultKind })
+	}, [viewedLoopId, resultKind])
 
 	// D3 AskBanner wiring — the shared `useWaitingOnViewer` (T1) takes a getter
 	// so `packages/shared` stays React-free. The loop-level `waitingOnViewer` bit

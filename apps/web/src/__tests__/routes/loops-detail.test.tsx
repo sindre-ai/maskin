@@ -94,9 +94,11 @@ vi.mock('@/lib/workspace-context', async (importOriginal) => ({
 
 const trackAskBannerDecideClicked = vi.fn()
 const trackLoopViewed = vi.fn()
+const trackLoopResultOpened = vi.fn()
 vi.mock('@/lib/analytics', () => ({
 	trackAskBannerDecideClicked: (payload: unknown) => trackAskBannerDecideClicked(payload),
 	trackLoopViewed: (payload: unknown) => trackLoopViewed(payload),
+	trackLoopResultOpened: (payload: unknown) => trackLoopResultOpened(payload),
 }))
 
 // Layout + heavy child components are irrelevant to the AskBanner wiring
@@ -133,6 +135,9 @@ vi.mock('@/components/loops/loop-detail-tabs', () => ({
 			))}
 		</div>
 	),
+}))
+vi.mock('@/components/loops/loop-view-tab', () => ({
+	LoopViewTab: () => null,
 }))
 vi.mock('@/components/loops/loop-stats', () => ({
 	LoopStats: () => null,
@@ -264,6 +269,42 @@ describe('LoopDetailRoute — loop_viewed', () => {
 
 		expect(trackLoopViewed).toHaveBeenCalledOnce()
 		expect(trackLoopViewed).toHaveBeenCalledWith({ entity_id: 'loop-1' })
+	})
+})
+
+describe('LoopDetailRoute — loop_result_opened', () => {
+	const viewFileId = '6f1c2a52-0a53-4a43-9f4e-0d7a3a2d1b11'
+
+	beforeEach(() => {
+		mockUseLoops.mockReturnValue({ data: [buildLoopSummary({ id: 'loop-1' })] })
+		mockUseObject.mockReturnValue({
+			data: {
+				id: 'loop-1',
+				driver: null,
+				metadata: { views: [{ name: 'Weekly numbers', file_id: viewFileId }] },
+			},
+		})
+	})
+
+	it('sends nothing while the flow opens on its overview', () => {
+		render(<LoopDetailRoute />)
+
+		expect(trackLoopResultOpened).not.toHaveBeenCalled()
+	})
+
+	it('sends one event with the flow id the first time a view is opened, not on later switches', async () => {
+		const user = userEvent.setup()
+		render(<LoopDetailRoute />)
+
+		await user.click(screen.getByRole('button', { name: 'Weekly numbers' }))
+		await user.click(screen.getByRole('button', { name: 'Overview' }))
+		await user.click(screen.getByRole('button', { name: 'Weekly numbers' }))
+
+		expect(trackLoopResultOpened).toHaveBeenCalledOnce()
+		expect(trackLoopResultOpened).toHaveBeenCalledWith({
+			entity_id: 'loop-1',
+			result_kind: 'view',
+		})
 	})
 })
 
