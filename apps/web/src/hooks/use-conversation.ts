@@ -6,6 +6,7 @@ import {
 	useQueryClient,
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { trackSindreMessageSent } from '../lib/analytics'
 import type { MessageResponse, MessagesListResponse, PostMessageInput } from '../lib/api'
 import { api } from '../lib/api'
 import { getStoredActor } from '../lib/auth'
@@ -215,6 +216,8 @@ export function useSendMessage(hookConversationId: string, hookWorkspaceId: stri
 		},
 		onSuccess: (message, vars, ctx) => {
 			const { id } = targetOf(vars)
+			// Once per message the server accepted, so a failed send that is retried counts once.
+			trackSindreMessageSent({ session_id: id })
 			const snapshots = queryClient.getQueriesData<InfiniteData<MessagesListResponse>>({
 				queryKey: queryKeys.conversations.messagesPrefix(id),
 			})
