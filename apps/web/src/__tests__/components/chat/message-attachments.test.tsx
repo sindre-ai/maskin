@@ -248,9 +248,11 @@ describe('ImageViewer', () => {
 		expect(
 			within(screen.getByRole('dialog')).getByRole('button', { name: 'Retry' }),
 		).toBeInTheDocument()
-		expect(
-			within(screen.getByRole('dialog')).getByRole('button', { name: 'Download' }),
-		).toBeInTheDocument()
+		// One Download in the toolbar, one beside Retry in the error panel.
+		const downloads = within(screen.getByRole('dialog')).getAllByRole('button', {
+			name: 'Download',
+		})
+		expect(downloads).toHaveLength(2)
 	})
 
 	it('has no counter or arrows for a single image', () => {
