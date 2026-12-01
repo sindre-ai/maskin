@@ -617,7 +617,10 @@ app.openapi(sessionUsageRoute, (async (c) => {
 // GET /stats - One row per agent: session count, active count, cost and latest status.
 // The Agents page reads this instead of paging the whole session list to count it.
 // Registered before /{id} so the static `stats` segment wins the match.
-const ACTIVE_SESSION_STATUSES = ['running', 'starting', 'pending']
+// Sessions executing on a machine: the web app's RUNNING_STATUSES (agent-status.ts).
+// Pending, queued and starting sessions are waiting for a slot, so they are not
+// counted as working here or on any other status surface.
+const RUNNING_SESSION_STATUSES = ['running', 'snapshotting']
 
 const sessionStatsRoute = createRoute({
 	method: 'get',
@@ -679,7 +682,7 @@ async function loadSessionStats(
 		.select({
 			actorId: sessions.actorId,
 			total: sql<number>`COUNT(*)::int`,
-			active: sql<number>`(COUNT(*) FILTER (WHERE ${inArray(sessions.status, ACTIVE_SESSION_STATUSES)}))::int`,
+			active: sql<number>`(COUNT(*) FILTER (WHERE ${inArray(sessions.status, RUNNING_SESSION_STATUSES)}))::int`,
 			totalCostUsd: sql<number>`COALESCE(SUM(${sessions.totalCostUsd}), 0)::float8`,
 			last30dCostUsd: sql<number>`COALESCE(SUM(${sessions.totalCostUsd}) FILTER (WHERE ${settledAt} >= ${windowStartIso}::timestamptz), 0)::float8`,
 			latestStatus: sql<string>`(ARRAY_AGG(${sessions.status} ORDER BY ${sessions.createdAt} DESC))[1]`,

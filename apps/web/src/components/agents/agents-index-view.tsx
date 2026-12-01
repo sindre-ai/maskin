@@ -80,9 +80,10 @@ function statusLabel(bucket: string): string {
 
 const STATUS_RANK: Record<PortraitStatus, number> = {
 	running: 0,
-	paused: 1,
-	idle: 2,
-	failed: 3,
+	queued: 1,
+	paused: 2,
+	idle: 3,
+	failed: 4,
 }
 
 interface AgentRow {

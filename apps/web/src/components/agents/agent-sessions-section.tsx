@@ -15,6 +15,7 @@ import {
 	useStopSession,
 } from '@/hooks/use-sessions'
 import { useTriggers } from '@/hooks/use-triggers'
+import { deriveAgentDisplay } from '@/lib/agent-status'
 import { type ActorResponse, ApiError, type SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatDurationCoarse } from '@/lib/format-duration'
@@ -36,7 +37,7 @@ import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { SessionPanel } from './session-panel'
 
-type SessionState = 'running' | 'waiting' | 'paused' | 'completed' | 'stopped' | 'failed'
+type SessionState = 'running' | 'queued' | 'waiting' | 'paused' | 'completed' | 'stopped' | 'failed'
 
 /** Sessions listed before the section collapses behind "Show all" (mockup 2427). */
 const COLLAPSED_SESSIONS = 5
@@ -58,6 +59,13 @@ const STATE_META: Record<SessionState, StateMeta> = {
 		iconBg: 'bg-status-in_progress-bg',
 		iconFg: 'text-status-in_progress-text',
 		dot: 'bg-status-in_progress-text',
+	},
+	queued: {
+		label: 'Queued',
+		Icon: Clock,
+		iconBg: 'bg-status-todo-bg',
+		iconFg: 'text-status-todo-text',
+		dot: 'bg-status-todo-text',
 	},
 	waiting: {
 		label: 'Waiting',
@@ -104,7 +112,6 @@ const COMPACT_STYLE: Partial<Record<SessionState, { dot: string; pill: string }>
 	failed: { dot: 'bg-status-failed-text', pill: 'bg-muted text-status-failed-text' },
 }
 
-const RUNNING_STATUSES = new Set(['running', 'starting', 'pending', 'queued', 'snapshotting'])
 const WAITING_STATUSES = new Set(['waiting_for_input'])
 const PAUSED_STATUSES = new Set(['paused'])
 const FAILED_STATUSES = new Set(['failed', 'timeout'])
@@ -112,7 +119,9 @@ const STOPPED_STATUSES = new Set(['user_stopped'])
 const COMPLETED_STATUSES = new Set(['completed'])
 
 function deriveState(status: string): SessionState {
-	if (RUNNING_STATUSES.has(status)) return 'running'
+	const display = deriveAgentDisplay(status)
+	if (display === 'running') return 'running'
+	if (display === 'queued') return 'queued'
 	if (WAITING_STATUSES.has(status)) return 'waiting'
 	if (PAUSED_STATUSES.has(status)) return 'paused'
 	if (FAILED_STATUSES.has(status)) return 'failed'
@@ -122,7 +131,7 @@ function deriveState(status: string): SessionState {
 }
 
 function isActive(state: SessionState): boolean {
-	return state === 'running' || state === 'waiting'
+	return state === 'running' || state === 'queued' || state === 'waiting'
 }
 
 /** The Sessions tab's chips: everything, still going (or held), finished, failed. */
@@ -137,7 +146,9 @@ const SESSION_FILTERS: Array<{ label: string; value: SessionFilter }> = [
 
 function matchesFilter(state: SessionState, filter: SessionFilter): boolean {
 	if (!filter) return true
-	if (filter === 'running') return state === 'running' || state === 'waiting' || state === 'paused'
+	if (filter === 'running') {
+		return state === 'running' || state === 'queued' || state === 'waiting' || state === 'paused'
+	}
 	if (filter === 'done') return state === 'completed' || state === 'stopped'
 	return state === 'failed'
 }
@@ -338,6 +349,7 @@ function RunningFor({ startedAt }: { startedAt: string | null }) {
 
 const COMPACT_LABEL: Record<SessionState, string> = {
 	running: 'Working',
+	queued: 'Queued',
 	waiting: 'Waiting',
 	paused: 'Paused',
 	completed: 'Done',

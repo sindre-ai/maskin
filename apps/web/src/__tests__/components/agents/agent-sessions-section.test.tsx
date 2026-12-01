@@ -478,7 +478,10 @@ describe('AgentSessionsSection internals', () => {
 
 	it('derives session state buckets from raw status', () => {
 		expect(deriveState('running')).toBe('running')
-		expect(deriveState('starting')).toBe('running')
+		expect(deriveState('snapshotting')).toBe('running')
+		expect(deriveState('starting')).toBe('queued')
+		expect(deriveState('pending')).toBe('queued')
+		expect(deriveState('queued')).toBe('queued')
 		expect(deriveState('waiting_for_input')).toBe('waiting')
 		expect(deriveState('paused')).toBe('paused')
 		expect(deriveState('completed')).toBe('completed')
