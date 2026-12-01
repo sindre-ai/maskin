@@ -585,15 +585,28 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(workspaceUpdates).toHaveLength(0)
 	})
 
-	it('writes period_start and period_end on invoice.paid', async () => {
+	it('keeps the stored period when a renewal invoice.paid bills the previous one', async () => {
 		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
 		const workspaceId = randomUUID()
 		mockResults.insertQueue = [[{ id: 'claim-inv' }]]
 		mockResults.select = STRIPE_SYSTEM_ACTOR
 		mockResults.selectQueue = [
-			[{ id: workspaceId, settings: { billing: { plan: 'pro', status: 'active' } } }],
+			[
+				{
+					id: workspaceId,
+					settings: {
+						billing: {
+							plan: 'pro',
+							status: 'active',
+							period_start: 1_702_592_000,
+							period_end: 1_705_184_000,
+						},
+					},
+				},
+			],
 		]
 
+		// Invoice-level period is the one just ended; the line carries the new one.
 		vi.mocked(verifyStripeWebhook).mockReturnValue({
 			id: 'evt_inv_paid',
 			type: 'invoice.paid',
@@ -602,6 +615,7 @@ describe('POST /api/webhooks/stripe', () => {
 					metadata: { workspace_id: workspaceId },
 					period_start: 1_700_000_000,
 					period_end: 1_702_592_000,
+					lines: { data: [{ period: { start: 1_702_592_000, end: 1_705_184_000 } }] },
 				},
 			},
 		} as unknown as Stripe.Event)
@@ -611,8 +625,40 @@ describe('POST /api/webhooks/stripe', () => {
 		const update = findWorkspaceUpdate(calls.updates)
 		expect(update.settings.billing).toMatchObject({
 			status: 'active',
-			period_start: 1_700_000_000,
-			period_end: 1_702_592_000,
+			period_start: 1_702_592_000,
+			period_end: 1_705_184_000,
+		})
+	})
+
+	it('fills a missing period on invoice.paid from the plan line, not the invoice', async () => {
+		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
+		const workspaceId = randomUUID()
+		mockResults.insertQueue = [[{ id: 'claim-inv' }]]
+		mockResults.select = STRIPE_SYSTEM_ACTOR
+		mockResults.selectQueue = [
+			[{ id: workspaceId, settings: { billing: { plan: 'pro', status: 'active' } } }],
+		]
+
+		vi.mocked(verifyStripeWebhook).mockReturnValue({
+			id: 'evt_inv_paid_fill',
+			type: 'invoice.paid',
+			data: {
+				object: {
+					metadata: { workspace_id: workspaceId },
+					period_start: 1_700_000_000,
+					period_end: 1_702_592_000,
+					lines: { data: [{ period: { start: 1_702_592_000, end: 1_705_184_000 } }] },
+				},
+			},
+		} as unknown as Stripe.Event)
+
+		const res = await postWebhook(app, {})
+		expect(res.status).toBe(200)
+		const update = findWorkspaceUpdate(calls.updates)
+		expect(update.settings.billing).toMatchObject({
+			status: 'active',
+			period_start: 1_702_592_000,
+			period_end: 1_705_184_000,
 		})
 	})
 

@@ -689,14 +689,20 @@ async function applyEvent(
 						)
 					}
 				}
-				const periodStart = invoice.period_start ?? invoice.lines?.data?.[0]?.period?.start
-				const periodEnd = invoice.period_end ?? invoice.lines?.data?.[0]?.period?.end
+				// The plan's period belongs to `customer.subscription.*`, which carries
+				// `current_period_start/end`. An invoice's own `period_start/end` is the
+				// period it BILLS, which on a renewal is the one that just ended — taking
+				// it here overwrote the correct new period one cycle back, so the usage
+				// meter counted two periods of spend and read 100%. Only fill the bounds
+				// when none are stored yet, from the invoice's plan line, never from the
+				// invoice-level fields.
+				const linePeriod = invoice.lines?.data?.find((line) => !line.proration)?.period
 				planMutated = true
 				next = {
 					...next,
 					status: 'active',
-					period_start: periodStart ?? next.period_start,
-					period_end: periodEnd ?? next.period_end,
+					period_start: next.period_start ?? linePeriod?.start ?? next.period_start,
+					period_end: next.period_end ?? linePeriod?.end ?? next.period_end,
 				}
 				break
 			}
