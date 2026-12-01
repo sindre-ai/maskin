@@ -84,6 +84,8 @@ export const queryKeys = {
 	},
 	loops: {
 		all: (workspaceId: string) => ['loops', workspaceId] as const,
+		detail: (workspaceId: string, loopId: string) =>
+			['loops', workspaceId, 'detail', loopId] as const,
 		activity: (workspaceId: string, loopId: string) =>
 			['loops', workspaceId, 'activity', loopId] as const,
 	},

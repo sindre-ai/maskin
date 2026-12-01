@@ -5,6 +5,7 @@ vi.mock('@/lib/api', () => ({
 	api: {
 		loops: {
 			list: vi.fn(),
+			get: vi.fn(),
 			activity: vi.fn(),
 		},
 		relationships: { list: vi.fn() },
@@ -86,18 +87,21 @@ describe('useLoops', () => {
 })
 
 describe('useLoop', () => {
-	it('finds the matching loop by id from the list', async () => {
-		const loops = [buildLoop(), buildLoop({ id: 'loop-2', name: 'Build pipeline' })]
-		vi.mocked(api.loops.list).mockResolvedValue({ loops })
+	it('fetches only its own flow, not the whole list', async () => {
+		vi.mocked(api.loops.get).mockResolvedValue({
+			loops: [buildLoop({ id: 'loop-2', name: 'Build pipeline' })],
+		})
 
 		const { result } = renderHook(() => useLoop('loop-2', workspaceId), { wrapper: TestWrapper })
 
 		await waitFor(() => expect(result.current.data).toBeDefined())
 		expect(result.current.data?.name).toBe('Build pipeline')
+		expect(api.loops.get).toHaveBeenCalledWith('loop-2', workspaceId)
+		expect(api.loops.list).not.toHaveBeenCalled()
 	})
 
-	it('returns undefined when no loop matches the id', async () => {
-		vi.mocked(api.loops.list).mockResolvedValue({ loops: [buildLoop()] })
+	it('returns undefined when the server finds no such flow', async () => {
+		vi.mocked(api.loops.get).mockResolvedValue({ loops: [] })
 
 		const { result } = renderHook(() => useLoop('missing', workspaceId), { wrapper: TestWrapper })
 
