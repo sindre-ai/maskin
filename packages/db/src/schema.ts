@@ -494,6 +494,15 @@ export type AgentGrantAccess = 'none' | 'read' | 'draft' | 'read_write'
  */
 export type IntegrationDefaultAccess = 'read' | 'draft' | 'read_write' | 'none'
 
+/**
+ * The level of one named group of actions (LinkedIn posts, Slack deletes) inside an agent's row.
+ * Never 'none': the integration level switches everything off, a group only sets its own tools.
+ */
+export type AgentGroupLevel = 'read' | 'draft' | 'read_write'
+
+/** Group key (from the code map in apps/dev/src/lib/integrations/tool-groups.ts) to its level. */
+export type GroupLevels = Record<string, AgentGroupLevel>
+
 export const integrations = pgTable(
 	'integrations',
 	{
@@ -534,6 +543,9 @@ export const integrations = pgTable(
 			.$type<IntegrationDefaultAccess>()
 			.notNull()
 			.default('read'),
+		// Group levels for agents with no agent_grants row (see agent_grants.group_levels). NULL: no
+		// group is set, every group follows the level.
+		defaultGroupLevels: jsonb('default_group_levels').$type<GroupLevels>(),
 		// Master-key-wrapped per-credential DEK. NULL = legacy row, decrypted under
 		// INTEGRATION_ENCRYPTION_KEY and upgraded to envelope on its next write.
 		dekCiphertext: text('dek_ciphertext'),
@@ -605,6 +617,10 @@ export const agentGrants = pgTable(
 			.references(() => actors.id, { onDelete: 'cascade' })
 			.notNull(),
 		access: text('access').$type<AgentGrantAccess>().notNull(),
+		// Optional level per named action group, on providers that have groups (LinkedIn, Gmail,
+		// Slack, Resend). A group not listed follows `access`. NULL: none is set. Unknown keys are
+		// ignored when read; apps/dev/src/lib/integrations/tool-groups.ts holds the groups.
+		groupLevels: jsonb('group_levels').$type<GroupLevels>(),
 		createdBy: uuid('created_by').references(() => actors.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

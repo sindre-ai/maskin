@@ -225,7 +225,7 @@ const WRITE_WORDS =
 	/(^|[_\-.])(create|update|delete|remove|send|post|write|set|add|edit|merge|push|publish|reply|comment|invite|assign|archive|close|open|move|upload|approve|reject|cancel|submit|trigger|run|execute|revoke|grant|patch|put|insert|upsert|modify|rename|resolve|reopen|fork|star|unstar|follow|unfollow|subscribe|unsubscribe|react|join|leave|connect|disconnect)([_\-.]|$)/
 
 /** Strips a fan-out prefix: `linkedin-acc-personal__publish_post` → `publish_post`. */
-function verbOf(toolName: string): string {
+export function verbOf(toolName: string): string {
 	const i = toolName.lastIndexOf('__')
 	return i === -1 ? toolName : toolName.slice(i + 2)
 }

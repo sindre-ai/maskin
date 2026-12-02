@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import {
 	type AgentGrantAccess,
+	type GroupLevels,
 	actors,
 	agentGrants,
 	apiKeys,
@@ -695,6 +696,8 @@ export async function insertAgentGrant(
 		integrationId: string
 		actorId: string
 		access?: AgentGrantAccess
+		/** A level per action group (posts, messages). Left out, the row's groups are not changed. */
+		groupLevels?: GroupLevels
 		createdBy?: string
 	},
 ) {
@@ -703,7 +706,10 @@ export async function insertAgentGrant(
 		.values({ access: 'read_write', ...grant })
 		.onConflictDoUpdate({
 			target: [agentGrants.integrationId, agentGrants.actorId],
-			set: { access: grant.access ?? 'read_write' },
+			set: {
+				access: grant.access ?? 'read_write',
+				...(grant.groupLevels ? { groupLevels: grant.groupLevels } : {}),
+			},
 		})
 		.returning()
 	return rows[0]
