@@ -135,6 +135,7 @@ import {
 	attachesServer,
 	effectiveAccess,
 	listAgentAccess,
+	savedIntegrationLevel,
 } from '../lib/integrations/agent-access'
 import {
 	CUSTOM_MCP_PROVIDER,
@@ -3452,12 +3453,15 @@ ${cont.continues_prompt}
 		// whoever grants it should not also have to open each agent and add the server.
 		const accessFor = (integration: typeof integrations.$inferSelect) =>
 			accessByIntegration.get(integration.id) ??
-			effectiveAccess(
-				{
-					providerMode: 'registered',
-					defaultAgentAccess: integration.defaultAgentAccess ?? 'read',
-				},
-				null,
+			savedIntegrationLevel(
+				integration.provider,
+				effectiveAccess(
+					{
+						providerMode: 'registered',
+						defaultAgentAccess: integration.defaultAgentAccess ?? 'read',
+					},
+					null,
+				),
 			)
 		// A workspace can connect several accounts of one gateway provider (two Gmail inboxes). The
 		// ones this agent gets tools for, oldest first; the oldest of all is the one the plain

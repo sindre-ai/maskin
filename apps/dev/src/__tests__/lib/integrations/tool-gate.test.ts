@@ -24,6 +24,8 @@ import {
 	capForPilot,
 	chatLiftLevel,
 	effectiveAccess,
+	effectiveLevel,
+	flatLevels,
 	liftForChat,
 } from '../../../lib/integrations/agent-access'
 import {
@@ -251,7 +253,7 @@ describe('gateMcpServer (through a real MCP client)', () => {
 		integrationId: 'int-1',
 		provider: 'slack',
 		providerLabel: 'Slack',
-		access,
+		levels: flatLevels(access),
 	})
 
 	async function connect(access: AgentAccess) {
@@ -493,5 +495,83 @@ describe('buildAccessPreamble', () => {
 		const text = buildAccessPreamble([row('github', 'read_write'), row('github', 'read')])
 		expect(text.match(/- github:/gi)).toHaveLength(1)
 		expect(text).toContain('on some accounts')
+	})
+})
+
+describe('effectiveLevel', () => {
+	const gmail = { provider: 'gmail', keychain: false, chatAllowed: false, inPilot: false }
+	const calendar = { ...gmail, provider: 'google-calendar' }
+
+	it('is the integration level for any tool, and for the integration as a whole', () => {
+		for (const tool of ['create_draft', 'gmail_send_email', 'anything', null]) {
+			expect(effectiveLevel({ ...gmail, saved: 'read' }, tool)).toBe('read')
+			expect(effectiveLevel({ ...gmail, saved: 'read_write' }, tool)).toBe('read_write')
+			expect(effectiveLevel({ ...gmail, saved: 'none' }, tool)).toBe('none')
+		}
+	})
+
+	it('lifts for an Allow in this chat: to Draft where the provider has Draft, else to Full', () => {
+		expect(effectiveLevel({ ...gmail, saved: 'read', chatAllowed: true }, 'create_draft')).toBe(
+			'draft',
+		)
+		expect(effectiveLevel({ ...calendar, saved: 'read', chatAllowed: true }, 'create_event')).toBe(
+			'read_write',
+		)
+		// A saved key or login is on or off: an Allow turns it on.
+		expect(
+			effectiveLevel(
+				{ provider: 'byo', keychain: true, saved: 'none', chatAllowed: true, inPilot: false },
+				null,
+			),
+		).toBe('read_write')
+	})
+
+	it('caps Full at Draft for a send in pilot, where the provider has Draft, and never raises', () => {
+		expect(
+			effectiveLevel({ ...gmail, saved: 'read_write', inPilot: true }, 'gmail_send_email'),
+		).toBe('draft')
+		expect(
+			effectiveLevel({ ...calendar, saved: 'read_write', inPilot: true }, 'create_event'),
+		).toBe('read_write')
+		expect(effectiveLevel({ ...gmail, saved: 'read', inPilot: true }, 'gmail_send_email')).toBe(
+			'read',
+		)
+	})
+})
+
+describe('gateMcpServer judges each tool at the level for that tool', () => {
+	it('asks the resolver for the tool it registers and refuses the one it puts below', async () => {
+		const asked: Array<string | null> = []
+		const server = new McpServer({ name: 'test', version: '0.0.0' })
+		gateMcpServer(server, {
+			db: {} as Database,
+			workspaceId: 'ws-1',
+			actorId: 'agent-1',
+			integrationId: 'int-1',
+			provider: 'slack',
+			providerLabel: 'Slack',
+			levels: {
+				provider: 'slack',
+				forTool: (tool) => {
+					asked.push(tool)
+					return tool === 'slack_send_message' ? 'read_write' : 'read'
+				},
+			},
+		})
+		const sent = vi.fn(async () => ({ content: [{ type: 'text' as const, text: 'sent' }] }))
+		const reacted = vi.fn(async () => ({ content: [{ type: 'text' as const, text: 'ok' }] }))
+		server.registerTool('slack_send_message', { description: 'Send.' }, sent)
+		server.registerTool('slack_delete_message', { description: 'Delete.' }, reacted)
+		const client = new Client({ name: 'c', version: '0.0.0' })
+		const [a, b] = InMemoryTransport.createLinkedPair()
+		await Promise.all([server.connect(a), client.connect(b)])
+		expect(
+			(await client.callTool({ name: 'slack_send_message', arguments: {} })).isError,
+		).toBeFalsy()
+		expect((await client.callTool({ name: 'slack_delete_message', arguments: {} })).isError).toBe(
+			true,
+		)
+		expect(asked).toEqual(['slack_send_message', 'slack_delete_message'])
+		expect(reacted).not.toHaveBeenCalled()
 	})
 })

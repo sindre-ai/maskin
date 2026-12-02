@@ -90,13 +90,61 @@ export function effectiveAccess(
 }
 
 /**
- * The one function that gives an agent's effective level on an integration: its saved level,
- * lifted by an Allow for this chat, and capped at Draft for a send when the session runs under a
- * flow in pilot (opts.forSendSessionId). Every gate and screen reads this, so they cannot disagree.
- * Null when the integration is not in the workspace. A person resolves to read_write on an
- * ordinary integration.
+ * What decides an agent's level on one integration, apart from which tool is called: the saved
+ * level (the agent's own row, else the integration's default), whether an Allow for this chat is
+ * live, and whether the calling session runs under a flow in pilot (set only when a send is judged).
  */
-export async function resolveAgentAccess(
+export interface LevelInputs {
+	provider: string
+	keychain: boolean
+	saved: AgentAccess
+	chatAllowed: boolean
+	inPilot: boolean
+}
+
+/**
+ * The one function that gives an agent's effective level for one tool of one integration: its
+ * saved level, lifted by an Allow for this chat, and capped at Draft for a send when the session
+ * runs under a flow in pilot. Every gate and screen reads this, so they cannot disagree.
+ *
+ * `tool` is the tool's name as the provider lists it, or null for the integration as a whole (the
+ * level a screen shows, or the check that the integration is usable at all). It is a required
+ * argument so a caller has to say which it means. Today every tool of an integration has the
+ * integration's level. The group lookup (a level a person set for a group of actions, such as
+ * LinkedIn posts) goes here and nowhere else: the group of `tool` if the row sets it, else the
+ * integration level, with a chat Allow never raising a group a person set and the pilot cap
+ * applied to the result.
+ */
+export function effectiveLevel(inputs: LevelInputs, _tool: string | null): AgentAccess {
+	let level = inputs.saved
+	if (inputs.chatAllowed) {
+		// An Allow for just this chat lifts the agent for that conversation (to Draft where the
+		// provider has Draft, else to read_write). A saved key or login (on or off) lifts to on.
+		level = inputs.keychain ? 'read_write' : liftForChat(level, inputs.provider)
+	}
+	return inputs.inPilot && !inputs.keychain ? capForPilot(level, inputs.provider, true) : level
+}
+
+/**
+ * An agent's levels on one integration, loaded once per request so a tool list of 140 tools does
+ * not cost 140 queries. `forTool` is effectiveLevel for that agent and integration.
+ */
+export interface AgentLevels {
+	provider: string
+	forTool: (tool: string | null) => AgentAccess
+}
+
+/** Levels that are the same for every tool, for a caller with no integration row (and for tests). */
+export const flatLevels = (level: AgentAccess, provider = ''): AgentLevels => ({
+	provider,
+	forTool: () => level,
+})
+
+/**
+ * Loads what effectiveLevel needs for one agent on one integration. Null when the integration is
+ * not in the workspace. A person resolves to read_write on an ordinary integration.
+ */
+export async function loadAgentLevels(
 	db: Database | Transaction,
 	workspaceId: string,
 	integrationId: string,
@@ -111,7 +159,7 @@ export async function resolveAgentAccess(
 		 */
 		forSendSessionId?: string | null
 	} = {},
-): Promise<AgentAccess | null> {
+): Promise<AgentLevels | null> {
 	const [row] = await db
 		.select({
 			provider: integrations.provider,
@@ -130,21 +178,22 @@ export async function resolveAgentAccess(
 		.limit(1)
 	if (!row) return null
 	// An actor that does not exist gets nothing, whatever the integration.
-	if (row.actorType === null) return 'none'
+	if (row.actorType === null) return flatLevels('none', row.provider)
 	// A saved sign-in app is settings, not a tool: no grant, default or chat Allow can open it.
-	if (row.providerMode === 'oauth_app') return 'none'
+	if (row.providerMode === 'oauth_app') return flatLevels('none', row.provider)
 	// A saved key or login needs an explicit grant for anyone. Other integrations let people through.
-	if (row.actorType !== 'agent' && !isKeychainMode(row.providerMode)) return 'read_write'
-	const access = effectiveAccess(row, row.grant)
+	if (row.actorType !== 'agent' && !isKeychainMode(row.providerMode)) {
+		return flatLevels('read_write', row.provider)
+	}
+	const saved = effectiveAccess(row, row.grant)
 	const keychain = isKeychainMode(row.providerMode)
-	// An Allow for just this chat lifts the agent for that conversation (to Draft where the provider
-	// has Draft, else to read_write). A saved key or login (on or off) is lifted from 'none' and its
-	// grant never ends on its own; a connected integration is lifted from anything below the lift
-	// level and only while the grant has an expiry that has not passed.
-	let level = access
+	// A saved key or login (on or off) is lifted from 'none' and its grant never ends on its own; a
+	// connected integration is lifted from anything below the lift level and only while the grant
+	// has an expiry that has not passed.
+	let chatAllowed = false
 	if (
 		opts.conversationId &&
-		(keychain ? access === 'none' : liftForChat(access, row.provider) !== access)
+		(keychain ? saved === 'none' : liftForChat(saved, row.provider) !== saved)
 	) {
 		const [chat] = await db
 			.select({ id: agentChatGrants.id })
@@ -158,17 +207,40 @@ export async function resolveAgentAccess(
 				),
 			)
 			.limit(1)
-		if (chat) level = keychain ? 'read_write' : liftForChat(access, row.provider)
+		chatAllowed = !!chat
 	}
-	if (opts.forSendSessionId && level === 'read_write' && !keychain) {
-		const inPilot = await isSessionInPilot(db as Database, {
-			workspaceId,
-			agentId: actorId,
-			sessionId: opts.forSendSessionId,
-		})
-		return capForPilot(level, row.provider, inPilot)
-	}
-	return level
+	// Asked only for a send, and only where the cap can matter: a provider with Draft. The cap
+	// itself is applied per tool in effectiveLevel.
+	const inPilot =
+		!!opts.forSendSessionId && !keychain && providerHasDraft(row.provider)
+			? await isSessionInPilot(db as Database, {
+					workspaceId,
+					agentId: actorId,
+					sessionId: opts.forSendSessionId,
+				})
+			: false
+	const inputs: LevelInputs = { provider: row.provider, keychain, saved, chatAllowed, inPilot }
+	return { provider: row.provider, forTool: (tool) => effectiveLevel(inputs, tool) }
+}
+
+/**
+ * The level of the integration as a whole for a saved level with no chat Allow and no pilot: what
+ * the attach rule reads when it has no database row to load. Goes through effectiveLevel with no tool.
+ */
+export const savedIntegrationLevel = (provider: string, saved: AgentAccess): AgentAccess =>
+	effectiveLevel({ provider, keychain: false, saved, chatAllowed: false, inPilot: false }, null)
+
+/** effectiveLevel for one tool, loaded in one go. For a caller that judges a single tool. */
+export async function resolveEffectiveLevel(
+	db: Database | Transaction,
+	workspaceId: string,
+	integrationId: string,
+	actorId: string,
+	tool: string | null,
+	opts: Parameters<typeof loadAgentLevels>[4] = {},
+): Promise<AgentAccess | null> {
+	const levels = await loadAgentLevels(db, workspaceId, integrationId, actorId, opts)
+	return levels ? levels.forTool(tool) : null
 }
 
 /** A chat grant that still counts. Keychain grants have no end; every other grant needs a future expiry (fail closed). */
@@ -201,7 +273,8 @@ export interface ActorIntegrationAccess {
 
 /**
  * Whether an integration's MCP server is attached to an agent's session. The one rule:
- * session launch uses it to attach, and every screen and tool that says "attached" uses it
+ * `access` is the integration as a whole (effectiveLevel with no tool): the server attaches when the
+ * agent may use it at all. Session launch uses it to attach, and every screen and tool that says "attached" uses it
  * to report, so they cannot disagree. `hasServer` is whether the provider has a server to
  * attach at all (a provider with only an API, like Skjald, has none).
  */
@@ -274,7 +347,7 @@ export async function listAgentAccess(
 		.orderBy(asc(integrations.createdAt))
 	return rows.map((r) => {
 		const keychain = isKeychainMode(r.providerMode)
-		// Same rule as resolveAgentAccess: a Keychain grant has no end, any other needs a future expiry.
+		// Same rule as loadAgentLevels: a Keychain grant has no end, any other needs a future expiry.
 		const chats = (chatsBy.get(r.integrationId) ?? []).filter((g) =>
 			keychain
 				? g.expiresAt === null || g.expiresAt.getTime() > now
@@ -290,7 +363,17 @@ export async function listAgentAccess(
 			provider: r.provider,
 			providerMode: r.providerMode,
 			displayName: r.displayName,
-			access: viaChat ? lifted : base,
+			// The integration as a whole (tool null): what the access list and the attach rule read.
+			access: effectiveLevel(
+				{
+					provider: r.provider,
+					keychain,
+					saved: base,
+					chatAllowed: viaChat,
+					inPilot: false,
+				},
+				null,
+			),
 			source: viaChat ? ('chat' as const) : r.grant ? ('grant' as const) : ('default' as const),
 			chatCount: keychain ? chats.length : 0,
 			defaultAgentAccess: r.defaultAgentAccess,

@@ -5,7 +5,7 @@ import { trackIntegrationToolCalled } from '../analytics/integration-events'
 import { recordEvent } from '../events/record-event'
 import { logger } from '../logger'
 import { checkPilotHold } from '../pilot-hold'
-import { type AgentAccess, resolveAgentAccess } from './agent-access'
+import { type AgentAccess, type AgentLevels, flatLevels, loadAgentLevels } from './agent-access'
 import { type ToolKind, type ToolLevel, classifyLevel, classifyTool } from './tool-kinds'
 
 /**
@@ -25,7 +25,8 @@ export interface ToolGateConfig {
 	provider: string
 	/** Name a person recognises: "Slack", "LinkedIn". */
 	providerLabel: string
-	access: AgentAccess
+	/** The agent's level per tool: gateMcpServer asks it for each tool it registers. */
+	levels: AgentLevels
 	/**
 	 * The calling session, from X-Maskin-Session-Id. With it, a write tool waits for a person when
 	 * the session runs under a flow in pilot. Without it (a person chatting) nothing is held.
@@ -106,6 +107,7 @@ async function recordDenial(
 	toolName: string,
 	kind: ToolKind,
 	level: ToolLevel,
+	access: AgentAccess,
 ): Promise<void> {
 	// One usage event per refusal, with the refusal as the error code and the agent's level. No text.
 	void trackIntegrationToolCalled({
@@ -116,7 +118,7 @@ async function recordDenial(
 		actorId: cfg.actorId,
 		sessionId: null,
 		workspaceId: cfg.workspaceId,
-		accessLevel: accessLevelForEvent(cfg.access),
+		accessLevel: accessLevelForEvent(access),
 	})
 	try {
 		await recordEvent(cfg.db, {
@@ -131,7 +133,7 @@ async function recordDenial(
 				tool: toolName,
 				kind,
 				level,
-				access: cfg.access,
+				access,
 				tool_listed: true,
 			},
 		})
@@ -166,7 +168,9 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 			| undefined
 		const kind = classifyTool(cfg.provider, name, annotations)
 		const level = classifyLevel(cfg.provider, name, annotations)
-		const ok = allows(cfg.access, level)
+		// The level for this tool: where a group level a person set for it would count.
+		const access = cfg.levels.forTool(name)
+		const ok = allows(access, level)
 		const description = typeof config.description === 'string' ? config.description : ''
 		const nextConfig = {
 			...config,
@@ -174,7 +178,7 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 			annotations: { ...annotations, readOnlyHint: kind === 'read' },
 			description: ok
 				? description
-				: `${unavailableNote(cfg.providerLabel, level, cfg.access)} ${description}`.trim(),
+				: `${unavailableNote(cfg.providerLabel, level, access)} ${description}`.trim(),
 		}
 		if (ok) {
 			// A write through an outside integration waits in pilot, unless it has its own hold
@@ -197,7 +201,7 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 			})
 		}
 		return register(name, nextConfig, async () => {
-			await recordDenial(cfg, name, kind, level)
+			await recordDenial(cfg, name, kind, level, access)
 			return {
 				isError: true,
 				content: [
@@ -207,7 +211,7 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 							providerLabel: cfg.providerLabel,
 							toolName: name,
 							kind: level,
-							access: cfg.access,
+							access,
 						}),
 					},
 				],
@@ -238,10 +242,10 @@ export async function toolGateFor(
 	if (!input.integrationId) return () => {}
 	const integrationId = input.integrationId
 	// An integration this workspace does not have resolves to null: treat as no access.
-	const access =
-		(await resolveAgentAccess(db, input.workspaceId, integrationId, input.actorId, {
+	const levels =
+		(await loadAgentLevels(db, input.workspaceId, integrationId, input.actorId, {
 			conversationId: input.conversationId,
-		})) ?? 'none'
+		})) ?? flatLevels('none', input.provider)
 	return (server) =>
 		gateMcpServer(server, {
 			db,
@@ -250,7 +254,7 @@ export async function toolGateFor(
 			integrationId,
 			provider: input.provider,
 			providerLabel: input.providerLabel,
-			access,
+			levels,
 			sessionId: input.sessionId,
 		})
 }

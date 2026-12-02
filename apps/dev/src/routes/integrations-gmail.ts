@@ -13,7 +13,7 @@ import {
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
-import { canRead, canWrite, resolveAgentAccess } from '../lib/integrations/agent-access'
+import { canRead, canWrite, resolveEffectiveLevel } from '../lib/integrations/agent-access'
 import { resolveCallerChat } from '../lib/integrations/chat-lift'
 import { IntegrationAuthRevokedError, ScopeDeniedError } from '../lib/integrations/errors'
 import {
@@ -184,6 +184,22 @@ const fail = (
 /** The agent named a Gmail account it cannot use here. The message lists the ones it can. */
 class GmailAccountError extends Error {}
 
+/** The tool an agent calls for each kind of Gmail read: the level is judged for that tool. */
+function gmailToolFor(
+	target: 'gmail:send' | 'gmail:read-attachment' | 'gmail:read-mail' | 'gmail:modify-labels',
+): string {
+	switch (target) {
+		case 'gmail:send':
+			return TOOL_NAME
+		case 'gmail:read-attachment':
+			return SAVE_TOOL_NAME
+		case 'gmail:read-mail':
+			return SEARCH_TOOL_NAME
+		case 'gmail:modify-labels':
+			return LABEL_TOOL_NAME
+	}
+}
+
 /**
  * The workspace's Gmail login, read through Keychain so the read is gated and audited. With
  * an account (the address it was connected under) that account is read; without one, the
@@ -215,7 +231,9 @@ async function readGmailCredential(
 	const allowed: string[] = []
 	let usable = false
 	for (const row of rows) {
-		const access = (await resolveAgentAccess(db, workspaceId, row.id, actorId)) ?? 'none'
+		const access =
+			(await resolveEffectiveLevel(db, workspaceId, row.id, actorId, gmailToolFor(target))) ??
+			'none'
 		const ok =
 			target === 'gmail:send' || target === 'gmail:modify-labels'
 				? canWrite(access)
@@ -669,7 +687,7 @@ app.openapi(sendRoute, async (c) => {
 		actorId,
 	})
 	const access =
-		(await resolveAgentAccess(db, workspaceId, integrationId, actorId, {
+		(await resolveEffectiveLevel(db, workspaceId, integrationId, actorId, TOOL_NAME, {
 			conversationId: chat?.conversationId ?? null,
 		})) ?? 'none'
 	if (!canWrite(access)) {
@@ -1055,7 +1073,8 @@ app.openapi(saveAttachmentRoute, async (c) => {
 		return c.json(f.body, f.status)
 	}
 	// Reading one attachment is a read of the mailbox, so "Read" is enough.
-	const access = (await resolveAgentAccess(db, workspaceId, credential.id, actorId)) ?? 'none'
+	const access =
+		(await resolveEffectiveLevel(db, workspaceId, credential.id, actorId, SAVE_TOOL_NAME)) ?? 'none'
 	if (!canRead(access)) {
 		const f = fail(
 			403,
@@ -1224,7 +1243,8 @@ async function gmailTokenFor(
 			),
 		}
 	}
-	const access = (await resolveAgentAccess(db, workspaceId, credential.id, actorId)) ?? 'none'
+	const access =
+		(await resolveEffectiveLevel(db, workspaceId, credential.id, actorId, toolName)) ?? 'none'
 	if (need === 'read' ? !canRead(access) : !canWrite(access)) {
 		return {
 			failure: fail(

@@ -9,7 +9,7 @@ import { accessCovers, levelNotAllowed } from '../lib/integrations/access-level'
 import {
 	actorsAreWorkspaceAgents,
 	isKeychainMode,
-	resolveAgentAccess,
+	resolveEffectiveLevel,
 } from '../lib/integrations/agent-access'
 import {
 	removeAgentGrant,
@@ -1002,7 +1002,8 @@ app.openapi(allowAccessRoute, (async (c) => {
 			return 'outside' as const
 		}
 		// Never narrows: an agent that already has this much (a grant or the default) keeps it.
-		const current = await resolveAgentAccess(tx, workspaceId, id, session.actorId)
+		// The integration as a whole (no tool): what the agent already has, so a request never narrows it.
+		const current = await resolveEffectiveLevel(tx, workspaceId, id, session.actorId, null)
 		if (current && accessCovers(current, level)) return 'unchanged' as const
 		// One row per card, matched by session and conversation: the Allow rate is these over the shown rows.
 		const cardFields = {

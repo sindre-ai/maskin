@@ -11,7 +11,7 @@ import {
 } from '../lib/email-attachments'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
-import { canWrite, resolveAgentAccess } from '../lib/integrations/agent-access'
+import { canWrite, resolveEffectiveLevel } from '../lib/integrations/agent-access'
 import { IntegrationAuthRevokedError, ScopeDeniedError } from '../lib/integrations/errors'
 import { getIntegrationCredential } from '../lib/integrations/lookup'
 import { TokenManager } from '../lib/integrations/oauth/token-manager'
@@ -249,7 +249,8 @@ app.openapi(sendRoute, async (c) => {
 		return c.json(f.body, f.status)
 	}
 	const integrationId = credential.id
-	const access = (await resolveAgentAccess(db, workspaceId, integrationId, actorId)) ?? 'none'
+	const access =
+		(await resolveEffectiveLevel(db, workspaceId, integrationId, actorId, TOOL_NAME)) ?? 'none'
 	if (!canWrite(access)) {
 		const f = fail(
 			403,

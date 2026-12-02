@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { flatLevels } from '../../../lib/integrations/agent-access'
 import {
 	GATEWAY_PROVIDERS,
 	accountSlug,
@@ -217,8 +218,10 @@ describe('decideToolCall', () => {
 	const base = { provider: 'linear', providerLabel: 'Linear' }
 
 	it('lets a read-only agent read and refuses it a write, with the reason', () => {
-		expect(decideToolCall({ ...base, toolName: 'list_issues', access: 'read' }).allowed).toBe(true)
-		const denied = decideToolCall({ ...base, toolName: 'create_issue', access: 'read' })
+		expect(
+			decideToolCall({ ...base, toolName: 'list_issues', levels: flatLevels('read') }).allowed,
+		).toBe(true)
+		const denied = decideToolCall({ ...base, toolName: 'create_issue', levels: flatLevels('read') })
 		expect(denied.allowed).toBe(false)
 		expect(denied.kind).toBe('write')
 		expect(denied.message).toContain('create_issue needs Full access to Linear')
@@ -226,23 +229,31 @@ describe('decideToolCall', () => {
 
 	it('lets a read & write agent do both and an agent with none do neither', () => {
 		for (const toolName of ['list_issues', 'create_issue']) {
-			expect(decideToolCall({ ...base, toolName, access: 'read_write' }).allowed).toBe(true)
-			expect(decideToolCall({ ...base, toolName, access: 'none' }).allowed).toBe(false)
+			expect(decideToolCall({ ...base, toolName, levels: flatLevels('read_write') }).allowed).toBe(
+				true,
+			)
+			expect(decideToolCall({ ...base, toolName, levels: flatLevels('none') }).allowed).toBe(false)
 		}
 	})
 
 	it('uses what the server said about the tool, but only toward read', () => {
 		const hinted = { readOnlyHint: true }
-		expect(decideToolCall({ ...base, toolName: 'frobnicate', access: 'read' }).allowed).toBe(false)
 		expect(
-			decideToolCall({ ...base, toolName: 'frobnicate', access: 'read', annotations: hinted })
-				.allowed,
+			decideToolCall({ ...base, toolName: 'frobnicate', levels: flatLevels('read') }).allowed,
+		).toBe(false)
+		expect(
+			decideToolCall({
+				...base,
+				toolName: 'frobnicate',
+				levels: flatLevels('read'),
+				annotations: hinted,
+			}).allowed,
 		).toBe(true)
 		expect(
 			decideToolCall({
 				...base,
 				toolName: 'get_thing',
-				access: 'read',
+				levels: flatLevels('read'),
 				annotations: { destructiveHint: true },
 			}).allowed,
 		).toBe(false)
@@ -250,7 +261,7 @@ describe('decideToolCall', () => {
 })
 
 describe('decideToolCall at the Draft level', () => {
-	const gmail = { provider: 'gmail', providerLabel: 'Gmail', access: 'draft' as const }
+	const gmail = { provider: 'gmail', providerLabel: 'Gmail', levels: flatLevels('draft') }
 
 	it('lets a Draft agent read and save a draft, and refuses what changes mail, naming Full', () => {
 		for (const toolName of ['search_threads', 'get_message', 'create_draft']) {
@@ -263,13 +274,13 @@ describe('decideToolCall at the Draft level', () => {
 	})
 
 	it('refuses a Read agent create_draft, naming Draft', () => {
-		const d = decideToolCall({ ...gmail, access: 'read', toolName: 'create_draft' })
+		const d = decideToolCall({ ...gmail, levels: flatLevels('read'), toolName: 'create_draft' })
 		expect(d).toMatchObject({ allowed: false, level: 'draft' })
 		expect(d.message).toContain('create_draft needs Draft access to Gmail')
 	})
 
 	it('refuses BookVoucher to a Draft agent even when Dinero lists it as an allowed tool', () => {
-		const dinero = { provider: 'dinero', providerLabel: 'Dinero', access: 'draft' as const }
+		const dinero = { provider: 'dinero', providerLabel: 'Dinero', levels: flatLevels('draft') }
 		for (const allowedTools of [undefined, ['BookVoucher', 'CreateFinanceVoucher']]) {
 			const d = decideToolCall({ ...dinero, toolName: 'BookVoucher', allowedTools })
 			expect(d.allowed).toBe(false)
@@ -277,7 +288,8 @@ describe('decideToolCall at the Draft level', () => {
 			expect(d.message).toContain('BookVoucher needs Full access to Dinero')
 		}
 		expect(
-			decideToolCall({ ...dinero, access: 'read_write', toolName: 'BookVoucher' }).allowed,
+			decideToolCall({ ...dinero, levels: flatLevels('read_write'), toolName: 'BookVoucher' })
+				.allowed,
 		).toBe(true)
 	})
 
@@ -285,7 +297,7 @@ describe('decideToolCall at the Draft level', () => {
 		const off = decideToolCall({
 			provider: 'custom-mcp',
 			providerLabel: 'Books',
-			access: 'read_write',
+			levels: flatLevels('read_write'),
 			toolName: 'book_voucher',
 			allowedTools: ['list_vouchers'],
 		})
@@ -301,8 +313,14 @@ describe('annotateToolsList at the Draft level', () => {
 	]
 	const list = (access: 'none' | 'read' | 'draft' | 'read_write') =>
 		(
-			annotateToolsList({ tools }, { provider: 'gmail', providerLabel: 'Gmail', access }).result
-				.tools as Array<{ name: string; description: string }>
+			annotateToolsList(
+				{ tools },
+				{
+					provider: 'gmail',
+					providerLabel: 'Gmail',
+					levels: flatLevels(access),
+				},
+			).result.tools as Array<{ name: string; description: string }>
 		).map((t) => ({ name: t.name, usable: !t.description.startsWith('[Unavailable') }))
 
 	it('marks reads and drafts usable for a Draft agent, and the rest unavailable', () => {
@@ -336,7 +354,7 @@ describe('annotateToolsList at the Draft level', () => {
 		for (const [provider, names] of Object.entries(byProvider)) {
 			const out = annotateToolsList(
 				{ tools: names.map((name) => ({ name, description: `${name}.` })) },
-				{ provider, providerLabel: provider, access: 'read_write' },
+				{ provider, providerLabel: provider, levels: flatLevels('read_write') },
 			).result.tools as Array<{ name: string; description: string }>
 			expect(
 				out.map((t) => t.name),
@@ -351,7 +369,7 @@ describe('annotateToolsList at the Draft level', () => {
 })
 
 describe('decideToolCall with a list of allowed tools', () => {
-	const base = { provider: 'custom-mcp', providerLabel: 'Books', access: 'read_write' as const }
+	const base = { provider: 'custom-mcp', providerLabel: 'Books', levels: flatLevels('read_write') }
 	const allowedTools = ['list_vouchers', 'create_voucher_draft']
 
 	it('refuses a tool off the list whatever the access, naming it', () => {
@@ -371,7 +389,7 @@ describe('decideToolCall with a list of allowed tools', () => {
 	it('does not widen access: a listed write is still refused to a Read agent', () => {
 		const d = decideToolCall({
 			...base,
-			access: 'read',
+			levels: flatLevels('read'),
 			toolName: 'create_voucher_draft',
 			allowedTools,
 		})
@@ -407,7 +425,7 @@ describe('annotateToolsList with a list of allowed tools', () => {
 		const { result: out } = annotateToolsList(result, {
 			provider: 'custom-mcp',
 			providerLabel: 'Books',
-			access: 'read_write',
+			levels: flatLevels('read_write'),
 			allowedTools: ['list_vouchers', 'create_voucher_draft'],
 		})
 		expect((out as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual([
@@ -421,7 +439,7 @@ describe('annotateToolsList with a list of allowed tools', () => {
 		const { result: out } = annotateToolsList(result, {
 			provider: 'custom-mcp',
 			providerLabel: 'Books',
-			access: 'read_write',
+			levels: flatLevels('read_write'),
 		})
 		expect((out as { tools: unknown[] }).tools).toHaveLength(3)
 	})
@@ -439,7 +457,7 @@ describe('annotateToolsList with an account', () => {
 		const { result: out } = annotateToolsList(result, {
 			provider: 'gmail',
 			providerLabel: 'Gmail',
-			access: 'read',
+			levels: flatLevels('read'),
 			account: 'krumhausen@gmail.com',
 		})
 		const tools = (out as { tools: Array<{ description: string }> }).tools
@@ -451,7 +469,7 @@ describe('annotateToolsList with an account', () => {
 		const { result: out } = annotateToolsList(result, {
 			provider: 'gmail',
 			providerLabel: 'Gmail',
-			access: 'read_write',
+			levels: flatLevels('read_write'),
 		})
 		const tools = (out as { tools: Array<{ description: string }> }).tools
 		for (const tool of tools) expect(tool.description).not.toContain('account:')
@@ -470,7 +488,7 @@ describe('annotateToolsList on Dinero, booking switch off', () => {
 			{ name: 'BookVoucher', description: 'Bogfører et bilag.' },
 		],
 	}
-	const ctx = { provider: 'dinero', providerLabel: 'Dinero', access: 'read_write' as const }
+	const ctx = { provider: 'dinero', providerLabel: 'Dinero', levels: flatLevels('read_write') }
 	const descriptions = (allowedTools: readonly string[]) =>
 		Object.fromEntries(
 			(
@@ -520,7 +538,7 @@ describe('annotateToolsList', () => {
 		const { result: out } = annotateToolsList(result, {
 			provider: 'linear',
 			providerLabel: 'Linear',
-			access: 'read',
+			levels: flatLevels('read'),
 		})
 		const tools = (
 			out as {
@@ -540,7 +558,7 @@ describe('annotateToolsList', () => {
 		const { result: out } = annotateToolsList(result, {
 			provider: 'linear',
 			providerLabel: 'Linear',
-			access: 'read_write',
+			levels: flatLevels('read_write'),
 		})
 		const tools = (out as { tools: Array<{ description: string }> }).tools
 		expect(tools.every((t) => !t.description.includes('Unavailable'))).toBe(true)
@@ -557,7 +575,7 @@ describe('annotateToolsList', () => {
 			const { result: out } = annotateToolsList(gmail, {
 				provider: 'gmail',
 				providerLabel: 'Gmail',
-				access,
+				levels: flatLevels(access),
 			})
 			const tools = (out as { tools: Array<{ description: string }> }).tools
 			expect(tools[0].description).toContain('Creates a draft email.')
@@ -570,7 +588,7 @@ describe('annotateToolsList', () => {
 	it('leaves a same-named tool on another provider alone', () => {
 		const { result: out } = annotateToolsList(
 			{ tools: [{ name: 'create_draft', description: 'Drafts.' }] },
-			{ provider: 'linear', providerLabel: 'Linear', access: 'read_write' },
+			{ provider: 'linear', providerLabel: 'Linear', levels: flatLevels('read_write') },
 		)
 		expect((out as { tools: Array<{ description: string }> }).tools[0].description).toBe('Drafts.')
 	})
@@ -579,7 +597,7 @@ describe('annotateToolsList', () => {
 		const { upstreamAnnotations } = annotateToolsList(result, {
 			provider: 'linear',
 			providerLabel: 'Linear',
-			access: 'read',
+			levels: flatLevels('read'),
 		})
 		expect(upstreamAnnotations.get('frobnicate')).toEqual({ readOnlyHint: true })
 		expect(upstreamAnnotations.has('list_issues')).toBe(false)
@@ -622,13 +640,17 @@ describe('PostHog exec in the gateway decisions', () => {
 	const args = (command: string) => ({ command })
 
 	it('lets a Read agent run a query and refuses a write, naming the inner tool', () => {
-		const read = decideToolCall({ ...base, args: args('call query-trends {}'), access: 'read' })
+		const read = decideToolCall({
+			...base,
+			args: args('call query-trends {}'),
+			levels: flatLevels('read'),
+		})
 		expect(read).toMatchObject({ allowed: true, kind: 'read', innerTool: 'query-trends' })
 
 		const denied = decideToolCall({
 			...base,
 			args: args('call dashboard-create {"name":"x"}'),
-			access: 'read',
+			levels: flatLevels('read'),
 		})
 		expect(denied.allowed).toBe(false)
 		expect(denied.innerTool).toBe('dashboard-create')
@@ -638,8 +660,12 @@ describe('PostHog exec in the gateway decisions', () => {
 
 	it('lets Read & write do the write and refuses even a read at no access', () => {
 		const write = args('call dashboard-create {}')
-		expect(decideToolCall({ ...base, args: write, access: 'read_write' }).allowed).toBe(true)
-		expect(decideToolCall({ ...base, args: args('help'), access: 'none' }).allowed).toBe(false)
+		expect(decideToolCall({ ...base, args: write, levels: flatLevels('read_write') }).allowed).toBe(
+			true,
+		)
+		expect(
+			decideToolCall({ ...base, args: args('help'), levels: flatLevels('none') }).allowed,
+		).toBe(false)
 	})
 
 	it('lists exec as usable to a Read agent with the added line, and unavailable at no access', () => {
@@ -647,8 +673,11 @@ describe('PostHog exec in the gateway decisions', () => {
 		const result = { tools: [{ name: 'exec', description: 'Run a command.' }] }
 		const list = (access: 'none' | 'read' | 'read_write') =>
 			(
-				annotateToolsList(result, { provider: 'posthog', providerLabel: 'PostHog', access })
-					.result as Listed
+				annotateToolsList(result, {
+					provider: 'posthog',
+					providerLabel: 'PostHog',
+					levels: flatLevels(access),
+				}).result as Listed
 			).tools[0]
 
 		expect(list('read').description).toBe(
@@ -657,5 +686,46 @@ describe('PostHog exec in the gateway decisions', () => {
 		expect(list('read').annotations.readOnlyHint).toBe(false)
 		expect(list('none').description).toContain('[Unavailable: you have no access to PostHog.]')
 		expect(list('read_write').description).toBe('Run a command.')
+	})
+})
+
+describe('the level is judged for the tool (effectiveLevel takes the tool)', () => {
+	// A resolver that answers differently per tool, as the group lookup will: only the send tool is Full.
+	const perTool = () => {
+		const asked: Array<string | null> = []
+		return {
+			asked,
+			levels: {
+				provider: 'linkedin-unipile',
+				forTool: (tool: string | null) => {
+					asked.push(tool)
+					return tool === 'publish_post' ? ('read_write' as const) : ('read' as const)
+				},
+			},
+		}
+	}
+
+	it('judges each call at the level for its tool', () => {
+		const { levels, asked } = perTool()
+		const base = { provider: 'linkedin-unipile', providerLabel: 'LinkedIn', levels }
+		expect(decideToolCall({ ...base, toolName: 'publish_post' }).allowed).toBe(true)
+		expect(decideToolCall({ ...base, toolName: 'send_message' }).allowed).toBe(false)
+		expect(asked).toEqual(['publish_post', 'send_message'])
+	})
+
+	it('marks each listed tool usable or not at the level for that tool', () => {
+		const { levels } = perTool()
+		const tools = [
+			{ name: 'publish_post', description: 'Post.' },
+			{ name: 'send_message', description: 'Message.' },
+		]
+		const out = annotateToolsList(
+			{ tools },
+			{ provider: 'linkedin-unipile', providerLabel: 'LinkedIn', levels },
+		).result.tools as Array<{ name: string; description: string }>
+		expect(out.map((t) => [t.name, t.description.startsWith('[Unavailable')])).toEqual([
+			['publish_post', false],
+			['send_message', true],
+		])
 	})
 })

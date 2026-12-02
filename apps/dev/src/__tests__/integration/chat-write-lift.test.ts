@@ -12,7 +12,7 @@ import {
 import { and, eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import { createApiError, formatZodError } from '../../lib/errors'
-import { listAgentAccess, resolveAgentAccess } from '../../lib/integrations/agent-access'
+import { listAgentAccess, resolveEffectiveLevel } from '../../lib/integrations/agent-access'
 import { CHAT_LIFT_MS, resolveCallerChat } from '../../lib/integrations/chat-lift'
 import { insertActor, insertSession, insertWorkspace } from '../factories'
 import { jsonRequest } from '../helpers'
@@ -301,7 +301,7 @@ describe('POST /integrations/:id/allow-access with scope chat', () => {
 		await allow(s, calendar.id)
 		const elsewhere = await s.chat()
 		const get = (conversationId?: string) =>
-			resolveAgentAccess(db, s.ws.id, calendar.id, s.agent.id, { conversationId })
+			resolveEffectiveLevel(db, s.ws.id, calendar.id, s.agent.id, null, { conversationId })
 
 		expect(await get(s.conversation.id)).toBe('read_write')
 		expect(await get(elsewhere.conversation.id)).toBe('read')
@@ -319,7 +319,7 @@ describe('POST /integrations/:id/allow-access with scope chat', () => {
 		const gmail = await s.integration('gmail')
 		await allow(s, gmail.id)
 		const get = (conversationId?: string) =>
-			resolveAgentAccess(db, s.ws.id, gmail.id, s.agent.id, { conversationId })
+			resolveEffectiveLevel(db, s.ws.id, gmail.id, s.agent.id, null, { conversationId })
 
 		expect(await get(s.conversation.id)).toBe('draft')
 		expect(await get()).toBe('read')
@@ -351,7 +351,7 @@ describe('POST /integrations/:id/allow-access with scope chat', () => {
 		const calendar = await s.integration('google-calendar')
 		await allow(s, calendar.id)
 		const get = () =>
-			resolveAgentAccess(db, s.ws.id, calendar.id, s.agent.id, {
+			resolveEffectiveLevel(db, s.ws.id, calendar.id, s.agent.id, null, {
 				conversationId: s.conversation.id,
 			})
 		expect(await get()).toBe('read_write')
@@ -389,7 +389,7 @@ describe('POST /integrations/:id/allow-access with scope chat', () => {
 			expect((grant?.expiresAt?.getTime() ?? 0) - Date.now()).toBeGreaterThan(CHAT_LIFT_MS - 60_000)
 			const elsewhere = await s.chat()
 			const get = (conversationId?: string) =>
-				resolveAgentAccess(db, s.ws.id, row.id, s.agent.id, { conversationId })
+				resolveEffectiveLevel(db, s.ws.id, row.id, s.agent.id, null, { conversationId })
 			// A lift goes to Draft where the provider has Draft (Gmail), else to Full.
 			expect(await get(s.conversation.id)).toBe(provider === 'gmail' ? 'draft' : 'read_write')
 			expect(await get(elsewhere.conversation.id)).toBe('read')

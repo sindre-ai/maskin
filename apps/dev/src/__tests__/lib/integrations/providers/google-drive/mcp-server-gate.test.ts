@@ -22,6 +22,7 @@ const recordEvent = vi.hoisted(() => vi.fn(async () => undefined))
 vi.mock('../../../../../lib/events/record-event', () => ({ recordEvent }))
 
 import type { AgentAccess } from '../../../../../lib/integrations/agent-access'
+import { flatLevels } from '../../../../../lib/integrations/agent-access'
 import { createGoogleDriveMcpServer } from '../../../../../lib/integrations/providers/google-drive/mcp-server'
 import { gateMcpServer } from '../../../../../lib/integrations/tool-gate'
 
@@ -49,7 +50,7 @@ async function connect(access: AgentAccess) {
 				integrationId: 'drive-int-1',
 				provider: 'google-drive',
 				providerLabel: 'Google Drive',
-				access,
+				levels: flatLevels(access),
 			}),
 	)
 	const [clientT, serverT] = InMemoryTransport.createLinkedPair()

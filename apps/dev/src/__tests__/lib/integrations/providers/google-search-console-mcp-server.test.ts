@@ -13,6 +13,7 @@ const recordEvent = vi.hoisted(() =>
 vi.mock('../../../../lib/events/record-event', () => ({ recordEvent }))
 
 import type { AgentAccess } from '../../../../lib/integrations/agent-access'
+import { flatLevels } from '../../../../lib/integrations/agent-access'
 import {
 	GSC_INSPECT_URL,
 	GSC_SITES_URL,
@@ -56,7 +57,7 @@ async function connect(overrides: Partial<GscMcpContext> = {}, access?: AgentAcc
 						integrationId: 'int-1',
 						provider: 'google-search-console',
 						providerLabel: 'Google Search Console',
-						access,
+						levels: flatLevels(access),
 					})
 			: undefined,
 	)

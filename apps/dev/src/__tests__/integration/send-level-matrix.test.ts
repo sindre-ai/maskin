@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { encrypt } from '../../lib/crypto'
 import { createApiError } from '../../lib/errors'
 import type { AgentAccess } from '../../lib/integrations/agent-access'
+import { flatLevels } from '../../lib/integrations/agent-access'
 import { registerLinkedInMcpInstance } from '../../lib/integrations/providers/linkedin-unipile/mcp-server'
 import { __setLinkedInClientForTests } from '../../lib/integrations/providers/linkedin-unipile/operations'
 import type { LinkedInClient } from '../../lib/integrations/providers/linkedin-unipile/unipile-client'
@@ -153,7 +154,7 @@ describe('send level matrix: Slack', () => {
 					integrationId: integration.id,
 					provider: 'slack',
 					providerLabel: 'Slack',
-					access,
+					levels: flatLevels(access),
 				}),
 		)
 		const tool = (
@@ -278,7 +279,7 @@ describe('send level matrix: LinkedIn', () => {
 			integrationId: integration.id,
 			provider: 'linkedin-unipile',
 			providerLabel: 'LinkedIn',
-			access: level,
+			levels: flatLevels(level),
 		})
 		registerLinkedInMcpInstance(server, cfg, { db, actorId: s.agent.id, workspaceId: s.ws.id })
 		const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()

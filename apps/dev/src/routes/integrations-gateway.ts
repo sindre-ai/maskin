@@ -8,7 +8,7 @@ import { trackIntegrationToolCalled } from '../lib/analytics/integration-events'
 import { countReceiptDraft, receiptDraftConnector } from '../lib/analytics/receipt-events'
 import { createApiError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
-import { type AgentAccess, resolveAgentAccess } from '../lib/integrations/agent-access'
+import { type AgentLevels, flatLevels, loadAgentLevels } from '../lib/integrations/agent-access'
 import { resolveCallerChat } from '../lib/integrations/chat-lift'
 import {
 	CustomerValueError,
@@ -237,10 +237,10 @@ async function handle(c: import('hono').Context<Env>): Promise<Response> {
 		workspaceId,
 		actorId,
 	})
-	const access =
-		(await resolveAgentAccess(db, workspaceId, integration.id, actorId, {
+	const levels =
+		(await loadAgentLevels(db, workspaceId, integration.id, actorId, {
 			conversationId: chat?.conversationId ?? null,
-		})) ?? 'none'
+		})) ?? flatLevels('none', provider)
 
 	return proxyMcp(c, {
 		workspaceId,
@@ -248,7 +248,7 @@ async function handle(c: import('hono').Context<Env>): Promise<Response> {
 		provider,
 		label,
 		integrationId: integration.id,
-		access,
+		levels,
 		// The id is part of the key: two accounts of one provider list the same tool names.
 		cacheKey: `${workspaceId}:${provider}:${integration.id}`,
 		// Named in the tool descriptions only when the agent picked one connection by id.
@@ -273,7 +273,9 @@ async function handle(c: import('hono').Context<Env>): Promise<Response> {
 			return withReadOnlyHeaders(
 				buildUpstreamHeaders(server.headers, envKey, token),
 				resolved.config.mcp?.readOnlyHeaders,
-				access,
+				// The whole integration (no tool): the vendor's read-only switch is one setting for all
+				// its tools, so it is on unless the agent may write.
+				levels.forTool(null),
 			)
 		},
 	})
@@ -287,7 +289,8 @@ export interface ProxyContext {
 	provider: string
 	label: string
 	integrationId: string
-	access: AgentAccess
+	/** The agent's level per tool (effectiveLevel): each call and each listed tool is judged at its own. */
+	levels: AgentLevels
 	/** Remembers each server's own tool annotations between a tools/list and a later call. */
 	cacheKey: string
 	/** The account behind this server (an email address), named in each tool description. Optional. */
@@ -311,7 +314,7 @@ export async function proxyMcp(
 	ctx: ProxyContext,
 ): Promise<Response> {
 	const db = c.get('db')
-	const { workspaceId, actorId, provider, label, access, cacheKey } = ctx
+	const { workspaceId, actorId, provider, label, levels, cacheKey } = ctx
 	const integration = { id: ctx.integrationId }
 	const server = { url: ctx.upstreamUrl }
 
@@ -338,6 +341,8 @@ export async function proxyMcp(
 
 	const rpc = message?.ok ? message.message : undefined
 	const toolName = rpc ? toolsCallName(rpc) : null
+	// The level this call is judged and counted at: the one for this tool (null: not a tool call).
+	const access = levels.forTool(toolName)
 	// A repeated key is read one way here (the last wins) and could be read the other way
 	// upstream. So what goes upstream is the re-serialized message that was judged, for every
 	// provider and custom server.
@@ -350,7 +355,7 @@ export async function proxyMcp(
 			providerLabel: label,
 			toolName,
 			args: rpc?.params?.arguments,
-			access,
+			levels,
 			annotations: annotationCache.get(cacheKey)?.get(toolName),
 			allowedTools: ctx.allowedTools,
 		})
@@ -673,7 +678,7 @@ export async function proxyMcp(
 		const out = annotateToolsList(withBridge as Parameters<typeof annotateToolsList>[0], {
 			provider,
 			providerLabel: label,
-			access,
+			levels,
 			allowedTools: ctx.allowedTools,
 			account: ctx.account,
 		})

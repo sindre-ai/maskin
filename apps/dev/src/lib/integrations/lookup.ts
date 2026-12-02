@@ -6,7 +6,7 @@ import { capturePosthogEvent } from '../analytics/posthog'
 import { decryptStoredCredential } from '../crypto'
 import { recordEvent } from '../events/record-event'
 import { getKmsProvider } from '../keychain-kms'
-import { hasAnyAccess, resolveAgentAccess } from './agent-access'
+import { hasAnyAccess, resolveEffectiveLevel } from './agent-access'
 import { insertCredentialAccessLog } from './credential-audit'
 import {
 	CredentialNotFoundError,
@@ -254,7 +254,8 @@ export async function getCredential(
 		throw new CredentialUnavailableError(integrationId, row.status)
 	}
 
-	const access = await resolveAgentAccess(db, workspaceId, row.id, ctx.requestingActorId, {
+	// The saved credential as a whole (no tool): on or off.
+	const access = await resolveEffectiveLevel(db, workspaceId, row.id, ctx.requestingActorId, null, {
 		conversationId: ctx.conversationId,
 	})
 	if (access === null || !hasAnyAccess(access)) {

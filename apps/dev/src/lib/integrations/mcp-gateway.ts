@@ -1,6 +1,6 @@
 import { PILOT_REFUSAL } from '@maskin/shared'
 import { MASKIN_SESSION_HEADER, MASKIN_SESSION_HEADER_VALUE } from '../mcp-session-header'
-import { type AgentAccess, canRead, canWrite } from './agent-access'
+import { type AgentAccess, type AgentLevels, canRead, canWrite } from './agent-access'
 import { withoutBookVoucherPointer } from './providers/dinero/descriptions'
 import { ACCESS_LEVEL_DENIED, accessDeniedMessage, allows, unavailableNote } from './tool-gate'
 import {
@@ -284,7 +284,8 @@ export function decideToolCall(input: {
 	toolName: string
 	/** The tools/call arguments. Only read for a tool whose verdict depends on them. */
 	args?: unknown
-	access: AgentAccess
+	/** The agent's levels: the call is judged at the level for this tool. */
+	levels: AgentLevels
 	annotations?: ToolAnnotationsLike | null
 	/** A custom server's allowed tools. Set, a tool outside it is refused whatever the access. */
 	allowedTools?: readonly string[]
@@ -305,13 +306,14 @@ export function decideToolCall(input: {
 			message: toolNotListedMessage(input.providerLabel, input.toolName),
 		}
 	}
-	if (allows(input.access, level)) return { allowed: true, kind, level, innerTool }
+	const access = input.levels.forTool(input.toolName)
+	if (allows(access, level)) return { allowed: true, kind, level, innerTool }
 	const named = innerTool ? `${input.toolName} (${innerTool})` : input.toolName
 	const message = accessDeniedMessage({
 		providerLabel: input.providerLabel,
 		toolName: named,
 		kind: level,
-		access: input.access,
+		access,
 	})
 	return {
 		allowed: false,
@@ -378,7 +380,8 @@ export function annotateToolsList(
 	ctx: {
 		provider: string
 		providerLabel: string
-		access: AgentAccess
+		/** The agent's levels: each tool is marked usable or not at the level for that tool. */
+		levels: AgentLevels
 		/** A custom server's allowed tools. Set, every other tool is left out of the list. */
 		allowedTools?: readonly string[]
 		/** The account behind this server (an email address), named in every tool description. */
@@ -390,9 +393,12 @@ export function annotateToolsList(
 	const listed = (result.tools ?? []).filter((tool) => !allowed || allowed.includes(tool.name))
 	const tools = listed.map((tool) => {
 		if (tool.annotations) upstreamAnnotations.set(tool.name, tool.annotations)
-		if (isCommandGated(ctx.provider, tool.name)) return annotateCommandGatedTool(tool, ctx)
+		const access = ctx.levels.forTool(tool.name)
+		if (isCommandGated(ctx.provider, tool.name)) {
+			return annotateCommandGatedTool(tool, { providerLabel: ctx.providerLabel, access })
+		}
 		const level = classifyLevel(ctx.provider, tool.name, tool.annotations)
-		const usable = allows(ctx.access, level)
+		const usable = allows(access, level)
 		const note = TOOL_DESCRIPTION_NOTES[ctx.provider]?.[tool.name]
 		const upstream =
 			ctx.provider === 'dinero' && allowed && !allowed.includes('BookVoucher')
@@ -407,7 +413,7 @@ export function annotateToolsList(
 			annotations: { ...tool.annotations, readOnlyHint: level === 'read' },
 			description: usable
 				? description
-				: `${unavailableNote(ctx.providerLabel, level, ctx.access)} ${description}`.trim(),
+				: `${unavailableNote(ctx.providerLabel, level, access)} ${description}`.trim(),
 		}
 	})
 	return { result: { ...result, tools }, upstreamAnnotations }
