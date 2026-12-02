@@ -497,7 +497,6 @@ const CATALOG: Record<string, CatalogEntry> = {
 	wordpress: {
 		category: 'Docs & data',
 		domain: 'wordpress.com',
-		addedOn: '2026-12-02',
 		description: 'Read and edit posts and pages on your WordPress.com sites',
 	},
 }
