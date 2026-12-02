@@ -19,7 +19,7 @@ import { useUpdateConversation, useUpdateConversationMe } from '@/hooks/use-conv
 import { useLoop } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
+import { isRunning } from '@/lib/agent-status'
 import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -203,7 +203,7 @@ export function ThreadHeader({
 	// With the activity card on, an agent that asked a question and sits idle is waiting, not
 	// working: the status says Waiting for you and the working count leaves that agent out.
 	const workingActorIds = new Set(
-		(sessions ?? []).filter((x) => ACTIVE_STATUSES.has(x.status)).map((x) => x.actorId),
+		(sessions ?? []).filter((x) => isRunning(x.status)).map((x) => x.actorId),
 	)
 	if (waitingAgentId) workingActorIds.delete(waitingAgentId)
 	const working = workingActorIds.size

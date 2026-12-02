@@ -227,9 +227,9 @@ describe('AgentSessionsSection', () => {
 		expect(screen.getByText('Draft the ship notes')).toBeInTheDocument()
 		expect(screen.getByText('Publish the roundup')).toBeInTheDocument()
 
-		// The calm row names the state in plain words: Working, Done, Failed.
-		expect(screen.getByText('Working')).toBeInTheDocument()
-		// "Done" is also a filter chip on the Sessions tab, so it is found twice.
+		// The calm row names the state in plain words: Running, Done, Failed.
+		// "Running" and "Done" are also filter chips on the Sessions tab, so each is found twice.
+		expect(screen.getAllByText('Running')).toHaveLength(2)
 		expect(screen.getAllByText('Done')).toHaveLength(2)
 	})
 
@@ -342,7 +342,8 @@ describe('AgentSessionsSection', () => {
 
 		expect(screen.getAllByRole('listitem')).toHaveLength(1)
 		expect(screen.getByText('First run')).toBeInTheDocument()
-		expect(screen.getByText('Running')).toBeInTheDocument()
+		// The row word plus the Running filter chip.
+		expect(screen.getAllByText('Running')).toHaveLength(2)
 	})
 
 	// Mockup 2443 — the `s.b1` control beside Restart.
@@ -478,7 +479,10 @@ describe('AgentSessionsSection internals', () => {
 
 	it('derives session state buckets from raw status', () => {
 		expect(deriveState('running')).toBe('running')
-		expect(deriveState('starting')).toBe('running')
+		expect(deriveState('snapshotting')).toBe('running')
+		expect(deriveState('starting')).toBe('queued')
+		expect(deriveState('pending')).toBe('queued')
+		expect(deriveState('queued')).toBe('queued')
 		expect(deriveState('waiting_for_input')).toBe('waiting')
 		expect(deriveState('paused')).toBe('paused')
 		expect(deriveState('completed')).toBe('completed')

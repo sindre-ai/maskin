@@ -12,9 +12,10 @@ export interface ActiveAgent {
 	startedAt: string | null
 }
 
-// Only sessions that are executing count. Pending and starting sessions are
-// waiting for a slot (a burst of retries can leave dozens there), so counting
-// them made the sidebar claim far more work than was running.
+// Only sessions that are executing count (RUNNING_STATUSES: running and
+// snapshotting). Pending, queued and starting sessions are waiting for a slot (a burst of
+// retries can leave dozens there), so counting them made the sidebar claim far
+// more work than was running. They read Queued everywhere else.
 export function useActiveAgents(workspaceId: string) {
 	const sessionsQuery = useWorkspaceSessions(workspaceId)
 	const actorsQuery = useActors(workspaceId, { enabled: !!workspaceId })

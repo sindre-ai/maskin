@@ -199,7 +199,7 @@ test.describe('Agent detail v11 — tabs, crumb bar, banners', () => {
 				page
 					.getByRole('button', { name: /^Open Fix duplicate bookings/ })
 					.locator('..')
-					.getByText('Working'),
+					.getByText('Running', { exact: true }),
 			).toBeVisible()
 			await expect(
 				page

@@ -1,10 +1,20 @@
 import {
+	AgentStatusPill,
+	getPortraitStatus,
+	portraitStatusToFilter,
+} from '@/components/agents/agent-portrait-card'
+import {
+	ACTIVE_SESSION_STATUSES,
+	deriveAgentDisplay,
 	deriveAgentKind,
 	deriveAgentStatus,
 	getActiveAgentSessions,
 	getLatestSession,
 	groupSessionsByAgent,
+	isActive,
+	isRunning,
 } from '@/lib/agent-status'
+import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 interface TestSession {
@@ -67,13 +77,36 @@ describe('deriveAgentStatus', () => {
 		expect(deriveAgentStatus('a1', map)).toBe('working')
 	})
 
-	it('returns working when agent has a starting session', () => {
+	it('returns queued when agent has only a starting session (waiting for a slot)', () => {
 		const map = new Map([['a1', [session({ actorId: 'a1', status: 'starting' })]]])
+		expect(deriveAgentStatus('a1', map)).toBe('queued')
+	})
+
+	it('returns queued when agent has only a pending session', () => {
+		const map = new Map([['a1', [session({ actorId: 'a1', status: 'pending' })]]])
+		expect(deriveAgentStatus('a1', map)).toBe('queued')
+	})
+
+	it('returns queued, not idle, when agent has only a queued session', () => {
+		const map = new Map([['a1', [session({ actorId: 'a1', status: 'queued' })]]])
+		expect(deriveAgentStatus('a1', map)).toBe('queued')
+	})
+
+	it('returns working when agent has a snapshotting session', () => {
+		const map = new Map([['a1', [session({ actorId: 'a1', status: 'snapshotting' })]]])
 		expect(deriveAgentStatus('a1', map)).toBe('working')
 	})
 
-	it('returns working when agent has a pending session', () => {
-		const map = new Map([['a1', [session({ actorId: 'a1', status: 'pending' })]]])
+	it('returns working when a running session sits next to a queued one', () => {
+		const map = new Map([
+			[
+				'a1',
+				[
+					session({ actorId: 'a1', status: 'queued' }),
+					session({ actorId: 'a1', status: 'running' }),
+				],
+			],
+		])
 		expect(deriveAgentStatus('a1', map)).toBe('working')
 	})
 
@@ -94,7 +127,7 @@ describe('deriveAgentStatus', () => {
 })
 
 describe('getActiveAgentSessions', () => {
-	it('filters out non-active statuses', () => {
+	it('keeps only sessions that are running, not queued ones', () => {
 		const sessions = [
 			session({ actorId: 'a1', status: 'running' }),
 			session({ actorId: 'a2', status: 'completed' }),
@@ -102,7 +135,7 @@ describe('getActiveAgentSessions', () => {
 			session({ actorId: 'a4', status: 'pending' }),
 		]
 		const active = getActiveAgentSessions(sessions)
-		expect(active.map((s) => s.actorId).sort()).toEqual(['a1', 'a4'])
+		expect(active.map((s) => s.actorId)).toEqual(['a1'])
 	})
 
 	it('deduplicates on actorId keeping the most recent', () => {
@@ -190,5 +223,65 @@ describe('deriveAgentKind', () => {
 
 	it('returns Agent for a blank description', () => {
 		expect(deriveAgentKind({ description: '   ' })).toBe('Agent')
+	})
+})
+
+// The agreement contract: one active set, one display map, one motion set. These pin the
+// decisions (queued is active but not Running) so a surface cannot drift from the others.
+describe('agent status agreement', () => {
+	const ALL = ['pending', 'starting', 'queued', 'running', 'snapshotting'] as const
+	const RUNNING = ['running', 'snapshotting']
+	const QUEUED = ['pending', 'queued', 'starting']
+
+	it('the active set is pending, starting, queued, running and snapshotting', () => {
+		expect([...ACTIVE_SESSION_STATUSES].sort()).toEqual([...ALL].sort())
+	})
+
+	it.each(ALL)('%s is active', (status) => {
+		expect(isActive(status)).toBe(true)
+	})
+
+	it.each(['completed', 'failed', 'timeout', 'paused', 'waiting_for_input', null, undefined])(
+		'%s is not active',
+		(status) => {
+			expect(isActive(status)).toBe(false)
+		},
+	)
+
+	it.each(RUNNING)('%s is running and renders Running', (status) => {
+		expect(isRunning(status)).toBe(true)
+		expect(deriveAgentDisplay(status)).toBe('running')
+	})
+
+	it.each(QUEUED)('%s is active but not running, and renders Queued', (status) => {
+		expect(isActive(status)).toBe(true)
+		expect(isRunning(status)).toBe(false)
+		expect(deriveAgentDisplay(status)).toBe('queued')
+	})
+
+	// The Working chip on the index counts Running agents only; a queued agent sits in
+	// Idle with a Queued pill, so the chip, the sidebar count and the label agree.
+	it('puts a queued agent in the Idle bucket, never Working', () => {
+		expect(portraitStatusToFilter('queued')).toBe('idle')
+		expect(portraitStatusToFilter('running')).toBe('working')
+	})
+
+	it('maps no session, failed, timeout and completed', () => {
+		expect(deriveAgentDisplay(undefined)).toBe('idle')
+		expect(deriveAgentDisplay('failed')).toBe('failed')
+		expect(deriveAgentDisplay('timeout')).toBe('failed')
+		expect(deriveAgentDisplay('completed')).toBe('done')
+	})
+
+	// The agents index and the agent detail card both read deriveAgentStatus, then
+	// getPortraitStatus, then the pill: the same chain, so the same word.
+	it.each([
+		...RUNNING.map((s) => [s, 'Running'] as const),
+		...QUEUED.map((s) => [s, 'Queued'] as const),
+	])('index and detail card read %s as %s', (status, label) => {
+		const map = new Map([['a1', [session({ actorId: 'a1', status })]]])
+		const portrait = getPortraitStatus({}, deriveAgentStatus('a1', map))
+		render(<AgentStatusPill status={portrait} />)
+		expect(screen.getByText(label)).toBeInTheDocument()
 	})
 })
