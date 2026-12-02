@@ -211,6 +211,19 @@ describe('ThreadHeader — v4 actions', () => {
 			expect(screen.getByText('1 working')).toBeInTheDocument()
 			expect(screen.queryByText('Waiting for you')).not.toBeInTheDocument()
 		})
+
+		it('shows people only, with no status word, when the activity card is on', () => {
+			localStorage.setItem('ff:chat-activity-v2', 'on')
+			try {
+				mockUseConversation.mockReturnValue({ data: buildConversation() })
+				mockUseActiveSessions.mockReturnValue({ data: running })
+				renderHeader({ waitingAgentId: 'agent-1' })
+				expect(screen.queryByText('Waiting for you')).not.toBeInTheDocument()
+				expect(screen.queryByText(/working/)).not.toBeInTheDocument()
+			} finally {
+				localStorage.removeItem('ff:chat-activity-v2')
+			}
+		})
 	})
 
 	describe('Loop chip', () => {

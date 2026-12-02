@@ -4,6 +4,7 @@ import {
 	plainStateLine,
 	plainStepLabel,
 	plainStepRow,
+	toolDisplayName,
 } from '@/lib/plain-activity'
 import { describe, expect, it } from 'vitest'
 
@@ -67,14 +68,43 @@ describe('plainStateLine', () => {
 		expect(plainStateLine([tool('TodoWrite')])).toBe('Planning')
 		expect(plainStateLine([])).toBe('Working')
 	})
+
+	it('says Using and the tool name when the tool has no plain line', () => {
+		expect(plainStateLine([tool('mcp__maskin__desktop_run')])).toBe('Using desktop_run')
+		expect(plainStateLine([tool('mcp__slack__slack_get_permalink')])).toBe(
+			'Using slack slack_get_permalink',
+		)
+	})
+})
+
+describe('toolDisplayName', () => {
+	it('drops the server for Maskin tools and puts another service first', () => {
+		expect(toolDisplayName('mcp__maskin__list_objects')).toBe('list_objects')
+		expect(toolDisplayName('mcp__github-sindre-ai__search_code')).toBe(
+			'github-sindre-ai search_code',
+		)
+		expect(toolDisplayName('Read')).toBe('Read')
+	})
 })
 
 describe('plainStepRow', () => {
-	it('never returns a raw tool name', () => {
-		expect(plainStepRow(tool('mcp__maskin__get_objects'))?.sentence).toBe('Looked things up')
-		expect(plainStepRow(tool('Bash'))?.sentence).toBe('Ran a command')
+	it('gives the plain sentence and then the tool name', () => {
+		expect(plainStepRow(tool('mcp__maskin__get_objects'))).toMatchObject({
+			sentence: 'Looked things up',
+			tool: 'get_objects',
+		})
+		expect(plainStepRow(tool('Bash'))).toMatchObject({ sentence: 'Ran a command', tool: 'Bash' })
 		expect(plainStepRow(tool('AskUserQuestion'))?.sentence).toBe('Asked you a question')
-		expect(plainStepRow(tool('SomeUnknownTool'))?.sentence).toBe('Used a tool')
+		expect(plainStepRow(tool('mcp__github-sindre-ai__search_code'))?.tool).toBe(
+			'github-sindre-ai search_code',
+		)
+	})
+
+	it('reads Used for a tool with no plain sentence', () => {
+		expect(plainStepRow(tool('SomeUnknownTool'))).toMatchObject({
+			sentence: 'Used',
+			tool: 'SomeUnknownTool',
+		})
 	})
 
 	it('says Hit an error for a failed step, never the raw error text', () => {

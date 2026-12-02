@@ -1986,6 +1986,18 @@ export const api = {
 					workspaceId,
 				},
 			),
+		// Answers a question card without posting a message: the answer is saved on the card and the
+		// agent is told. 409 when the card was answered already.
+		answerQuestionCard: (
+			id: string,
+			workspaceId: string,
+			messageId: number,
+			answers: MessageQuestionAnswer['answers'],
+		) =>
+			request<{ question_answered: MessageQuestionAnswered; delivered: boolean }>(
+				`/conversations/${id}/messages/${messageId}/answer`,
+				{ method: 'POST', body: { answers }, workspaceId },
+			),
 		// Idempotent: reacting with an emoji you already used changes nothing.
 		reactToMessage: (id: string, workspaceId: string, messageId: number, emoji: string) =>
 			request<void>(`/conversations/${id}/messages/${messageId}/reactions`, {
@@ -3553,6 +3565,16 @@ export interface MessageQuestionAnswer {
 	answers: Array<{ header: string; selected: string[] }>
 }
 
+/**
+ * Backend-owned: set on a question card's own message when a person answers it from the card, so
+ * the answer posts no message. When, by whom and what they picked.
+ */
+export interface MessageQuestionAnswered {
+	at: string
+	by_actor_id: string
+	answers: Array<{ header: string; selected: string[] }>
+}
+
 export interface MessageMetadata {
 	attachments?: MessageAttachment[]
 	mentions?: string[]
@@ -3575,6 +3597,8 @@ export interface MessageMetadata {
 	question?: MessageQuestion
 	/** Client-supplied: pairs a human's reply back to the question it answers. */
 	question_answer?: MessageQuestionAnswer
+	/** Backend-owned: the answer a person gave from the card itself, saved on the card with no message. */
+	question_answered?: MessageQuestionAnswered
 	/**
 	 * Backend-owned; stripped from anything a client sends. An agent's request to
 	 * connect an integration, rendered as a Connect card.

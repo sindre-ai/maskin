@@ -113,6 +113,9 @@ export function ThreadMessages({
 	const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
 		useConversationMessages(conversationId, workspaceId)
 	const { data: conversation } = useConversation(conversationId, workspaceId)
+	// With more than one agent in the chat, a working row says which agent it is.
+	const groupChat =
+		(conversation?.participants ?? []).filter((p) => p.actorType === 'agent').length > 1
 	const threadsPane = useThreadsPane()
 	// `messages` is everything the pages hold, replies included: activity pairing, answered
 	// questions and failed-turn logic need the full list. `timeline` is what the main chat draws.
@@ -677,6 +680,7 @@ export function ThreadMessages({
 												turn={turn}
 												layout="inline"
 												retry={retryFor(message)}
+												groupChat={groupChat}
 											/>
 										))}
 									/>
@@ -722,6 +726,7 @@ export function ThreadMessages({
 										workspaceId={workspaceId}
 										turn={turn}
 										retry={retryFor(message)}
+										groupChat={groupChat}
 									/>
 								))}
 								{voiceBoundaries.get(message.id)?.end ? (

@@ -16,6 +16,7 @@ import {
 	useConversationMessages,
 } from '@/hooks/use-conversation'
 import { useUpdateConversation, useUpdateConversationMe } from '@/hooks/use-conversations'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLoop } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
@@ -213,7 +214,10 @@ export function ThreadHeader({
 		(sessions ?? []).filter((x) => isRunning(x.status)).map((x) => x.actorId),
 	)
 	if (waitingAgentId) workingActorIds.delete(waitingAgentId)
-	const working = workingActorIds.size
+	// With the activity card on, a running agent is said once, on the working row in the thread: the
+	// line under the title shows people only, with no status word.
+	const activityCard = useFeatureFlag('chat-activity-v2')
+	const working = activityCard ? 0 : workingActorIds.size
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
 	const tip = (label: string, node: ReactNode) =>
@@ -314,7 +318,7 @@ export function ThreadHeader({
 							{roster}
 						</button>
 					</ParticipantsPopover>
-					{waitingAgentId ? (
+					{waitingAgentId && !activityCard ? (
 						<span className="shrink-0 font-semibold text-foreground">Waiting for you</span>
 					) : null}
 					{working > 0 ? (

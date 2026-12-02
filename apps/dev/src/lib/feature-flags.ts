@@ -340,6 +340,17 @@ export const FLAGS = {
 	 * events with chat_activity_card. Retire once the card is on for everyone.
 	 */
 	CHAT_ACTIVITY_V2: 'chat-activity-v2',
+	/**
+	 * Gates the folded cards in a web chat (bet
+	 * [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882),
+	 * task Fold cards and add answered rows on web): a card for a task, bet, insight, flow, trigger,
+	 * agent, chat or file starts as one folded row, several handoffs of one message share one card,
+	 * request cards put their two buttons side by side, an answered question becomes one answered row
+	 * and posts no message, and an approved draft keeps a status line and a 3 line draft. Frontend
+	 * only: read where each card is chosen. Off means every card looks and acts as before. Retire
+	 * once it is on for everyone.
+	 */
+	CHAT_FOLD_CARDS: 'chat-fold-cards',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

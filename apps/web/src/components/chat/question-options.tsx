@@ -1,9 +1,11 @@
+import { AnsweredQuestionRow } from '@/components/chat/answered-question-row'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useSendMessage } from '@/hooks/use-conversation'
+import { useAnswerQuestionCard, useSendMessage } from '@/hooks/use-conversation'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useSendSessionInput } from '@/hooks/use-sessions'
 import { trackQuestionAnswered } from '@/lib/analytics'
 import type { MessageQuestion, MessageQuestionAnswer, MessageQuestionItem } from '@/lib/api'
@@ -71,13 +73,17 @@ export function QuestionOptions({
 	// When the card first came on screen, for question_answered.
 	const shownAt = useRef(Date.now())
 	const sendMessage = useSendMessage(conversationId, workspaceId)
+	// Folded cards (flag chat-fold-cards): a pick is saved on the card and the agent is told, with no
+	// message posted, and an answered card is one row.
+	const foldCards = useFeatureFlag('chat-fold-cards')
+	const answerCard = useAnswerQuestionCard(conversationId, workspaceId)
 	// A helper another agent started is not in this chat, so its answer goes to
 	// the session itself, not to the chat's agents.
 	const sendInput = useSendSessionInput(workspaceId)
 	// An answer is a message to the agent, which a viewer cannot send.
 	const canWrite = useCanWrite()
-	const isPending = sendMessage.isPending || sendInput.isPending
-	const isError = sendMessage.isError || sendInput.isError
+	const isPending = sendMessage.isPending || sendInput.isPending || answerCard.isPending
+	const isError = sendMessage.isError || sendInput.isError || answerCard.isError
 
 	useEffect(() => {
 		if (typing) {
@@ -88,7 +94,14 @@ export function QuestionOptions({
 		}
 	}, [typing])
 
-	if (answered) return answer ? <AnsweredSummary question={question} answer={answer} /> : null
+	if (answered) {
+		if (!answer) return null
+		return foldCards ? (
+			<AnsweredQuestionRow question={question} answer={answer} />
+		) : (
+			<AnsweredSummary question={question} answer={answer} />
+		)
+	}
 
 	const toggle = (q: MessageQuestionItem, index: number, label: string) => {
 		setPicked((prev) => {
@@ -175,6 +188,10 @@ export function QuestionOptions({
 		// Only a pick sent with Send answer counts, the same answer the iPhone card counts. A typed
 		// reply and a dismiss are not question_answered.
 		trackQuestionAnswered({ seconds_since_shown: (Date.now() - shownAt.current) / 1000 })
+		if (foldCards) {
+			answerCard.mutate({ messageId: questionMessageId, answers })
+			return
+		}
 		sendAnswer(content, { question_message_id: questionMessageId, answers })
 	}
 
@@ -381,7 +398,16 @@ function AnsweredSummary({
  * fits shows in full with no button. The cut is the browser's own clamp, and whether it cut
  * anything is read from the laid-out text, so no character count stands in for the layout.
  */
-function CutText({ text, lines }: { text: string; lines: number }) {
+export function CutText({
+	text,
+	lines,
+	className,
+}: {
+	text: string
+	lines: number
+	/** Added to the text itself, e.g. to draw it in mono. */
+	className?: string
+}) {
 	const [expanded, setExpanded] = useState(false)
 	const [isCut, setIsCut] = useState(false)
 	const ref = useRef<HTMLParagraphElement>(null)
@@ -405,7 +431,10 @@ function CutText({ text, lines }: { text: string; lines: number }) {
 				ref={ref}
 				data-question-detail=""
 				data-cut={!expanded}
-				className="w-full whitespace-pre-wrap break-words text-[13px] leading-[1.5] text-foreground"
+				className={cn(
+					'w-full whitespace-pre-wrap break-words text-[13px] leading-[1.5] text-foreground',
+					className,
+				)}
 				style={
 					expanded
 						? undefined

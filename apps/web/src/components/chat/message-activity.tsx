@@ -29,6 +29,8 @@ interface MessageActivityProps {
 	layout?: 'block' | 'inline'
 	/** Passed to the activity card (flag chat-activity-v2) so a failed turn can offer Try again. */
 	retry?: RetryTarget
+	/** Passed to the activity card: with several agents in the chat the working row starts with the agent's name. */
+	groupChat?: boolean
 }
 
 /**
