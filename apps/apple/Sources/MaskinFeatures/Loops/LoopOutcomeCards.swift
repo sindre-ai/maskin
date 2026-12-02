@@ -80,7 +80,13 @@ struct LoopTargetsSection: View {
 								Text("Source: \(source)").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 							}
 							if card.target.isManual == true {
-								Text("Manual").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+								if let readAt = card.target.readAt {
+									Text("Read \(readAt.formatted(.dateTime.day().month(.abbreviated)))")
+										.maskinText(.subhead)
+										.foregroundStyle(card.target.isReadStale() ? MaskinColor.warning : MaskinColor.ink4)
+								} else {
+									Text("Manual").maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+								}
 							}
 							Spacer(minLength: 0)
 							if let owner = directory.actor(card.target.ownerID) {

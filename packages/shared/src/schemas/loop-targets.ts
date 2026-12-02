@@ -65,13 +65,19 @@ export const loopTargetReadingSchema = z.object({
 export type LoopTargetReading = z.infer<typeof loopTargetReadingSchema>
 
 /**
- * A target row as the flows list returns it: the stored row plus `manual` and `reading`, both
- * set on read and never stored. `manual` is `true` when the number is the one an agent typed in
+ * A target row as the flows list returns it: the stored row plus `manual`, `readAt` and `reading`,
+ * all set on read and never stored. `manual` is `true` when the number is the one an agent typed in
  * (plain text, `event:` or unknown `metric:` source); `false` when it was counted live.
  * `reading` is the newest checked reading behind a `metric:` target, if any. Not a write shape.
  */
 export const loopTargetViewSchema = loopTargetSchema.extend({
 	manual: z.boolean().optional(),
+	/**
+	 * When the number of a hand-typed target was last saved (ISO time), stamped by the server and
+	 * never sent by an agent. Absent for a live-counted target, and for a hand-typed one saved
+	 * before the stamp existed or kept only as a row in the flow.
+	 */
+	readAt: z.string().optional(),
 	reading: loopTargetReadingSchema.optional(),
 })
 export type LoopTargetView = z.infer<typeof loopTargetViewSchema>
