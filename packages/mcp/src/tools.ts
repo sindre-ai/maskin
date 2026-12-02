@@ -333,6 +333,36 @@ export const LIST_OBJECTS_SORTS = [
 	'relevance',
 ] as const
 
+// Fields the Google Calendar create and update tools share.
+const calendarEventFields = {
+	workspace_id: optionalWorkspaceId,
+	account: z.string().optional().describe('Account email, when several are connected.'),
+	calendar_id: z.string().optional().describe('Left out: primary.'),
+	time_zone: z.string().optional().describe('IANA name, if start or end has no offset.'),
+	description: z.string().max(8000).optional(),
+	location: z.string().max(1024).optional().describe('Address, for an in-person event.'),
+	recurrence: z.array(z.string()).max(10).optional().describe('RRULE:FREQ=WEEKLY;COUNT=4'),
+	reminders: z
+		.object({
+			use_default: z.boolean().optional(),
+			overrides: z
+				.array(
+					z.object({
+						method: z.enum(['email', 'popup']),
+						minutes: z.number().int().min(0).max(40320),
+					}),
+				)
+				.max(5)
+				.optional(),
+		})
+		.optional(),
+	visibility: z.enum(['default', 'public', 'private', 'confidential']).optional(),
+	color_id: z.string().optional().describe('1 to 11.'),
+	free_busy: z.enum(['busy', 'free']).optional(),
+	add_meet: z.boolean().optional().describe('True adds a Meet link. Default: no link.'),
+	send_updates: z.enum(['none', 'all', 'externalOnly']).optional(),
+}
+
 export const tools = {
 	// ─── Get Started ─────────────────────────────────────────
 	list_marketplace: {
@@ -2559,111 +2589,37 @@ export const tools = {
 	},
 	google_calendar_create_event: {
 		description:
-			'Create one event on the connected Google Calendar through the normal API. Needs "Read & write" access to Google Calendar. start and end are a date (2026-12-07, all-day, end is the day after) or a date and time with offset (2026-12-07T11:30:00+01:00). An in-person event: pass location (the address) and leave add_meet out. No Meet link unless add_meet is true. Nobody is emailed unless send_updates is "all" or "externalOnly": the default is "none", so adding attendees alone does not email them. Not idempotent: calling twice creates two events. Returns event_id, html_link, start, end, location, attendees and meet_link (null without a Meet link).',
+			'Create one event on the connected Google Calendar (normal API). Needs "Read & write" access. start and end: a date (all-day, end is the next day) or a date and time with offset. In person: set location, leave add_meet out. No Meet link unless add_meet is true. Nobody is emailed unless send_updates is "all" or "externalOnly" (default "none"). Not idempotent. Returns event_id, html_link, start, end, location, attendees, meet_link.',
 		inputSchema: z.object({
-			workspace_id: optionalWorkspaceId,
-			account: z.string().optional().describe('Account email, when several are connected.'),
-			calendar_id: z
-				.string()
-				.optional()
-				.describe('From google_calendar_list_calendars. Left out: primary.'),
-			summary: z.string().min(1).max(1024).describe('The event title.'),
-			start: z.string().describe('Date, or date and time with offset.'),
-			end: z.string().describe('Same kind as start. After it.'),
-			time_zone: z
-				.string()
-				.optional()
-				.describe(
-					'IANA name such as Europe/Copenhagen. Needed only if start or end has no offset.',
-				),
-			description: z.string().max(8000).optional(),
-			location: z.string().max(1024).optional().describe('The address, for an in-person event.'),
-			attendees: z.array(z.string()).max(100).optional().describe('Guest email addresses.'),
-			recurrence: z
-				.array(z.string())
-				.max(10)
-				.optional()
-				.describe('Lines such as RRULE:FREQ=WEEKLY;COUNT=4.'),
-			reminders: z
-				.object({
-					use_default: z.boolean().optional(),
-					overrides: z
-						.array(
-							z.object({
-								method: z.enum(['email', 'popup']),
-								minutes: z.number().int().min(0).max(40320),
-							}),
-						)
-						.max(5)
-						.optional(),
-				})
-				.optional(),
-			visibility: z.enum(['default', 'public', 'private', 'confidential']).optional(),
-			color_id: z
-				.enum(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'])
-				.optional()
-				.describe('Google event colour, 1 to 11.'),
-			free_busy: z.enum(['busy', 'free']).optional().describe('Whether it blocks the time.'),
-			add_meet: z.boolean().optional().describe('True adds a Meet link. Default: no link.'),
-			send_updates: z
-				.enum(['none', 'all', 'externalOnly'])
-				.optional()
-				.describe('Who Google emails about it. Default none.'),
+			...calendarEventFields,
+			summary: z.string().min(1).max(1024),
+			start: z.string().describe('2026-12-07, or 2026-12-07T11:30:00+01:00.'),
+			end: z.string().describe('Same kind as start, after it.'),
+			attendees: z.array(z.string()).max(100).optional().describe('Guest emails.'),
 		}),
 	},
 	google_calendar_update_event: {
 		description:
-			'Change one event on the connected Google Calendar through the normal API. Needs "Read & write" access to Google Calendar. Only the fields you pass are changed. Guests: add_attendees adds addresses and remove_attendees removes them, the rest of the guest list stays. Same field rules as google_calendar_create_event. add_meet true adds a Meet link to an event that has none. Nobody is emailed unless send_updates is "all" or "externalOnly": the default is "none". Get event_id from google_calendar_list_events or from the create result.',
+			'Change one event (normal API). Needs "Read & write" access. Only the fields passed change; add_attendees and remove_attendees edit the guest list. Same field rules as google_calendar_create_event. Nobody is emailed unless send_updates is "all" or "externalOnly" (default "none"). Get event_id from google_calendar_list_events.',
 		inputSchema: z.object({
-			workspace_id: optionalWorkspaceId,
-			account: z.string().optional().describe('Account email, when several are connected.'),
-			calendar_id: z.string().optional().describe('Left out: primary.'),
-			event_id: z.string().min(1).describe('From google_calendar_list_events.'),
+			...calendarEventFields,
+			event_id: z.string().min(1),
 			summary: z.string().min(1).max(1024).optional(),
-			start: z.string().optional().describe('Date, or date and time with offset.'),
-			end: z.string().optional().describe('Same kind as start. After it.'),
-			time_zone: z.string().optional().describe('IANA name, if start or end has no offset.'),
-			description: z.string().max(8000).optional(),
-			location: z.string().max(1024).optional(),
-			add_attendees: z.array(z.string()).max(100).optional().describe('Emails to add as guests.'),
-			remove_attendees: z.array(z.string()).max(100).optional().describe('Emails to remove.'),
-			recurrence: z.array(z.string()).max(10).optional(),
-			reminders: z
-				.object({
-					use_default: z.boolean().optional(),
-					overrides: z
-						.array(
-							z.object({
-								method: z.enum(['email', 'popup']),
-								minutes: z.number().int().min(0).max(40320),
-							}),
-						)
-						.max(5)
-						.optional(),
-				})
-				.optional(),
-			visibility: z.enum(['default', 'public', 'private', 'confidential']).optional(),
-			color_id: z.enum(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']).optional(),
-			free_busy: z.enum(['busy', 'free']).optional(),
-			add_meet: z.boolean().optional().describe('True adds a Meet link. Default: unchanged.'),
-			send_updates: z
-				.enum(['none', 'all', 'externalOnly'])
-				.optional()
-				.describe('Who Google emails about this change. Default none.'),
+			start: z.string().optional(),
+			end: z.string().optional(),
+			add_attendees: z.array(z.string()).max(100).optional(),
+			remove_attendees: z.array(z.string()).max(100).optional(),
 		}),
 	},
 	google_calendar_delete_event: {
 		description:
-			'Cancel one event on the connected Google Calendar through the normal API. Needs "Read & write" access to Google Calendar. Guests are emailed only if send_updates is "all" or "externalOnly": the default is "none", so a guest sees the event vanish without a cancellation mail. Get event_id from google_calendar_list_events.',
+			'Cancel one event (normal API). Needs "Read & write" access. Guests are emailed only if send_updates is "all" or "externalOnly" (default "none"). Get event_id from google_calendar_list_events.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			account: z.string().optional().describe('Account email, when several are connected.'),
-			calendar_id: z.string().optional().describe('Left out: primary.'),
-			event_id: z.string().min(1).describe('From google_calendar_list_events.'),
-			send_updates: z
-				.enum(['none', 'all', 'externalOnly'])
-				.optional()
-				.describe('Who Google emails about the cancellation. Default none.'),
+			calendar_id: z.string().optional(),
+			event_id: z.string().min(1),
+			send_updates: z.enum(['none', 'all', 'externalOnly']).optional(),
 		}),
 	},
 	resend_send_email: {
