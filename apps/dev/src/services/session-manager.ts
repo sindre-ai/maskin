@@ -153,6 +153,7 @@ import {
 	buildExtensionMcpServers,
 	createExtensionMcpKeyReader,
 } from '../lib/integrations/extensions-db'
+import { integrationSkillsFor } from '../lib/integrations/integration-skills'
 import { byoApiKeyEnvName, redactLaunchEnv } from '../lib/integrations/keychain-env'
 import {
 	findUnresolvedKeychainReferences,
@@ -1357,7 +1358,7 @@ export class SessionManager extends EventEmitter {
 				session.actorId,
 				session.workspaceId,
 				tempDir,
-				{ sessionId },
+				{ sessionId, extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()] },
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
 
@@ -2519,7 +2520,11 @@ export class SessionManager extends EventEmitter {
 				session.actorId,
 				session.workspaceId,
 				tempDir,
-				{ overwrite: true, sessionId },
+				{
+					overwrite: true,
+					sessionId,
+					extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()],
+				},
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
 
@@ -3015,7 +3020,12 @@ export class SessionManager extends EventEmitter {
 				(typeof sessionConfig.ask_conversation_id === 'string' ||
 					typeof sessionConfig.origin_conversation_id === 'string'))
 		const sendModes = await this.loadAgentSendModes(session)
-		const accessPreamble = buildAccessPreamble(accessRows, { personReachable, sendModes })
+		const integrationSkills = await this.loadIntegrationSkills(session, accessRows)
+		const accessPreamble = buildAccessPreamble(accessRows, {
+			personReachable,
+			sendModes,
+			integrationSkills,
+		})
 		const missingToolBlock = personReachable ? MISSING_TOOL_BLOCK : ''
 		const handoffBlock = sessionConfig.conversation ? HANDOFF_PROOF_BLOCK : ''
 		// Last in the prompt on purpose: an agent's own persona often says to ask "one follow-up"
@@ -3081,6 +3091,7 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWi
 			skillsManifest = await this.agentStorage.resolveWorkspaceSkillManifest(
 				session.actorId,
 				session.workspaceId,
+				[...integrationSkills.values()],
 			)
 		} catch (err) {
 			// Degraded-start: a manifest resolution failure (S3 listing or DB
@@ -4264,6 +4275,31 @@ ${cont.continues_prompt}
 				error: err instanceof Error ? err.name : 'unknown',
 			})
 			return []
+		}
+	}
+
+	/**
+	 * The skills of the integrations this agent may use, by provider key, limited to the ones the
+	 * workspace really has. Staged into the session next to the attached skills, and named in the
+	 * Integration access block. Best effort: a failed lookup means no extra skills.
+	 */
+	private async loadIntegrationSkills(
+		session: typeof sessions.$inferSelect,
+		accessRows?: ActorIntegrationAccess[],
+	): Promise<Map<string, string>> {
+		try {
+			const wanted = integrationSkillsFor(accessRows ?? (await this.loadAgentAccess(session)))
+			if (wanted.size === 0) return wanted
+			const present = await this.agentStorage.existingSkillNames(session.workspaceId, [
+				...wanted.values(),
+			])
+			return new Map([...wanted].filter(([, name]) => present.has(name)))
+		} catch (err) {
+			logger.warn('Could not resolve the integration skills', {
+				sessionId: session.id,
+				error: err instanceof Error ? err.name : 'unknown',
+			})
+			return new Map()
 		}
 	}
 
