@@ -61,6 +61,7 @@ function makeEnv(overrides: Partial<AgentServerEnv> = {}): AgentServerEnv {
 		HEALTH_STORAGE_TIMEOUT_MS: 3000,
 		DESKTOP_SNAPSHOTS: false,
 		DESKTOP_IDLE_MINUTES: 10,
+		DESKTOP_MAX_RUNNING: 10,
 		SESSION_MAX_DURATION: '8h',
 		...overrides,
 	}
