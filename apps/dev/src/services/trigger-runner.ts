@@ -1862,7 +1862,7 @@ export class TriggerRunner {
 			events.length === 1
 				? `${trigger.actionPrompt}\n\nTriggering event: ${JSON.stringify(withData[0])}`
 				: `${trigger.actionPrompt}\n\nThese ${events.length} events were collected in one batch window. Handle each one in turn, as if it had arrived alone. Triggering events: ${JSON.stringify(withData)}`
-		const initiatedFrom = await loadInitiatedFromObject(this.db, events[0].entity_id)
+		const initiatedFrom = await loadInitiatedFromObject(this.db, events[0]?.entity_id)
 		let handle: Awaited<ReturnType<typeof startSession>>
 		try {
 			handle = await startSession({
