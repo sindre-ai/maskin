@@ -126,7 +126,7 @@ A message you are allowed to send now stays as it is: send it and log it. No tas
 
 ## When the draft is a reply: show what they wrote
 
-For \`email\` and \`linkedin_message\` replies, set \`metadata.reply_to\` to the other person's actual words, verbatim, with sender and date on the first line. Read it from the thread in this session; never write it from memory or paraphrase. The card shows it above the draft. A reply with no quote is not ready for review.
+For \`email\` and \`linkedin_message\` replies, set \`metadata.reply_to\` to the other person's actual words, verbatim, with sender and date on the first line. Read it from the thread in this session; never write it from memory or paraphrase. The card shows it above the draft. A reply with no quote is not ready for review. On every \`linkedin_message\` reply, also file \`metadata.thread_id\`, the LinkedIn conversation ID read from the thread in this session, so the approved reply sends on the first try.
 
 ## When what you are asking about is a file
 
