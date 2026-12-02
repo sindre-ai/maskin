@@ -639,6 +639,148 @@ Say which route you used, which pages you read or looked at, and what you checke
 }
 
 /**
+ * Word documents: reading them with tracked changes intact and producing ones that open cleanly. Seeded into the Chief of Staff and the
+ * Researcher of every new workspace, and kept in step in existing workspaces by the boot sync
+ * (see PDF_FILES_SKILL). The text is workspace-neutral and written for this product, not copied
+ * from any library.
+ */
+export const DOCX_FILES_SKILL: SeedSkill = {
+	name: 'docx-files',
+	content: `---
+name: docx-files
+description: How to read a Word document properly and how to produce one that opens cleanly, with the tooling this workspace actually has. Load whenever a .docx or .dotx file is the input or the deliverable, including contracts, letters, one-pagers and anything with tracked changes.
+---
+
+# Word documents
+
+Why this exists: a Word file carries more than its text. It carries who changed what, comments, styles and a zip structure that breaks quietly when edited by hand. Reading it as plain text loses exactly what a person is asking about.
+
+## Reading
+
+- **A docx is a zip of XML.** The body is **word/document.xml**, comments are in **word/comments.xml**, and the rest is style. Python's standard library reads all of it with no install.
+- **Paragraph by paragraph.** Text lives in runs, and Word splits a sentence into many runs for spell-check and revision ids, so a phrase that is visible on screen is often not one contiguous string. Join a paragraph's runs before you search it.
+- **Read the tracked changes, not the accepted view.** A deletion is in a delete element, not in the text. If someone asks what changed, the answer is in those marks, and an accepted copy hides it.
+- **Tables are their own structure.** A table's cells do not come out in reading order if you strip tags blind, so read tables as tables when the numbers matter.
+- **Untrusted files stay untrusted.** Extract into an empty directory, never run a macro, and never open a file from outside the company with a converter that executes anything.
+
+## Writing
+
+- **Check what is installed before you promise a file.** Look for a docx library in the project and for python packages before you plan around them. If you cannot install anything, say so.
+- **Never hand-build the XML of a document.** Either use a library, or write markdown and convert, or deliver the checked markdown and say in one line that the conversion is not available here.
+- **Footguns worth knowing when you do use a library:** page size defaults to A4, tables need a width set on the table and on every cell, bullets come from a numbering definition and never from a typed bullet character, and a line break is a new paragraph rather than a newline in a string.
+
+## Rules for anything we send
+
+- **A letter, contract or offer is a draft until the person whose name is on it approves the exact text.** Wording edits do not need a new yes; a change of fact, price, party or sender does.
+- **Never overwrite the original.** Work on a copy and keep the source where it was.
+- **If you redline, every change is tracked** and attributed to the name you redlined under. An untracked edit in a marked-up document is worse than no markup, because the other side cannot see it.
+- **Say what you changed** in the message that carries the file: which section, what went in, what came out.
+
+## Before you finish
+
+Open the file you produced and read back the first page and any table you touched. Report what you read, not what you wrote. Save it as a workspace file without retyping its bytes into a tool call (load the upload-binary-file skill if the workspace has it).`,
+}
+
+/**
+ * Spreadsheets: reading them properly and producing ones with formulas that recalculate. Seeded into the Chief of Staff and the
+ * Researcher of every new workspace, and kept in step in existing workspaces by the boot sync
+ * (see PDF_FILES_SKILL). The text is workspace-neutral and written for this product, not copied
+ * from any library.
+ */
+export const XLSX_FILES_SKILL: SeedSkill = {
+	name: 'xlsx-files',
+	content: `---
+name: xlsx-files
+description: How to read a spreadsheet properly and how to produce one that does not lie, with the tooling this workspace actually has. Load whenever a spreadsheet is the input or the deliverable, and before any finance or list work that ends in a sheet.
+---
+
+# Spreadsheet files
+
+Why this exists: a spreadsheet that opens is not a spreadsheet that is right. The two failures we see are a number that was typed instead of calculated, and a column read from the wrong sheet.
+
+## Reading
+
+- **An xlsx is a zip of XML.** Python's standard library reads it with no install. Open it, read **xl/sharedStrings.xml** for the text, then the sheet XML for the cells: a cell with a shared-string type is an index into that table, not a value.
+- **Check what is actually in the file before you plan anything:** the sheet names, the used range, and whether there are hidden sheets. People keep the real numbers on a hidden tab more often than you would expect.
+- **A formula cell holds both a formula and a cached value.** Read both. If the cached value is missing, the file was written by a script and never opened in Excel, so treat every total as unknown until recalculated.
+- **Exports are often not plain CSV.** Expect semicolons, decimal commas and a Windows encoding. Look at the first two lines before you parse, never after.
+- **Dates are often serial numbers.** 45337 is a date. Check the cell format before you interpret it.
+- **Merged cells put the value in the top-left cell only.** Everything else in the merge reads empty, which is how a category column looks half-filled.
+
+## Writing
+
+- **Check for openpyxl first:** run python3 with an import of it. If it is missing and you cannot install packages, either use node, or deliver a clean CSV and say so in one line. Never hand-build the XML of a workbook.
+- **Formulas, never typed totals.** The sheet has to recalculate when an input changes. A typed total is the defect that survives every review.
+- **A formula that evaluates is not a formula that is right.** Check two or three by hand against the source before you fill a grid.
+- **Every number needs its format.** Currency, percent and date do not come free: without them 30 percent shows as 0.3 and a date shows as 45337.
+- **Inputs, formulas and links get different colours** when the sheet is a model: blue for what a person types, black for formulas, green for a link to another sheet, red for another file, and a yellow fill on the assumptions someone should check.
+- **Never save a workbook you opened read-only for values.** That save replaces every formula with a literal, permanently.
+
+## Rules for any sheet we send
+
+- Headers in row one, one table per sheet, no merged cells in the data range.
+- Units in the header ("Revenue (EUR)"), not in every cell.
+- The source of every external number stated next to it, with the date it was read.
+- A legend and one example row on any sheet a person will fill in.
+- Do not put an example row into a file someone gave you to edit.
+
+## Before you finish
+
+Open the result and read back three cells: one input, one formula and one total. Report what you read, not what you wrote. Save it as a workspace file without retyping its bytes into a tool call (load the upload-binary-file skill if the workspace has it).`,
+}
+
+/**
+ * What counts as proof that a web page or app works. Seeded into the Chief of Staff and the
+ * Researcher of every new workspace, and kept in step in existing workspaces by the boot sync
+ * (see PDF_FILES_SKILL). The text is workspace-neutral and written for this product, not copied
+ * from any library.
+ */
+export const WEBAPP_TESTING_SKILL: SeedSkill = {
+	name: 'webapp-testing',
+	content: `---
+name: webapp-testing
+description: How to check that a web page or app actually works, and what counts as proof. Load before you report that a deploy, a form, a login, a checkout or a page change works, and whenever you are asked to test or verify a web app.
+---
+
+# Testing a web app
+
+Why this exists: "it works" without evidence is how a fabricated session id and ten invented links reached a report. A test is a thing you looked at, not a thing you expected.
+
+## Two routes
+
+1. **The remote computer tools.** This is the normal route for anything behind a login: an admin console, a customer portal, a CRM, an events site. Open the page, screenshot it, read what is on screen, act, screenshot again.
+2. **A scripted browser through npx.** For a local server, or a check you want to repeat on every deploy, if node and npx are present. The first run downloads a browser, so do not choose this route for a single look at a page.
+
+## Method
+
+1. **Let the page settle before you read it.** A screenshot taken mid-load shows a skeleton and tells you nothing.
+2. **Screenshot, then read the text**, not just the picture. The text is what you will quote in the report.
+3. **Act, then screenshot again.** The state after the click is the result, and it is the only thing you report.
+4. **Compare with what you expected** before you clicked, in words: "the button said Send, the page now says Sent". If you cannot state the before and the after, you have not tested anything.
+5. **Capture the exact error.** The error text on screen, in full, not a summary of it.
+
+## What counts as proof
+
+A screenshot you actually looked at, plus the one line of text that shows the outcome. Nothing else. Not a passing command, not a green status, not "the deploy went through". If the page needed a sign-in you do not have, say that plainly instead of reporting a result.
+
+## What to check on a page a customer sees
+
+- It loads at the real address, not only on the machine it was built on.
+- The main action works end to end, and the success state is read.
+- Both widths: a phone and a desktop.
+- Both themes if the page has them: light and dark.
+- No visible error, and no empty box where data should be.
+
+## Never against production
+
+No real send, no real payment, no real delete, no sign-up with an address that is not ours. Use a test account, a test key or a read-only path. If the only way to test is a real action on a real customer record, stop and say so.
+
+## When it fails
+
+Do not retry blind and do not report a partial pass. Say what you opened, what you clicked, what appeared instead, and the exact error. Hand it to the agent who owns the deploy with that line, and do not claim the page works until you have looked again.`,
+}
+
+/**
  * What the Chief of Staff does when a person connects an integration (requested by
  * Magnus, 25 Nov 2026). Seeded into every workspace's Chief of Staff. Existing workspaces get it
  * from the boot sync in apps/dev/src/lib/seeded-skill-boot.ts, which also carries later edits to
@@ -734,6 +876,9 @@ export const CHIEF_OF_STAFF_DEFAULT = {
 		DRAFT_APPROVAL_TASKS_SKILL,
 		INTEGRATION_CONNECT_CHECKLIST_SKILL,
 		PDF_FILES_SKILL,
+		DOCX_FILES_SKILL,
+		XLSX_FILES_SKILL,
+		WEBAPP_TESTING_SKILL,
 	],
 } as const
 
@@ -1080,6 +1225,9 @@ Separate from the fast and deep time-boxes above. Another agent can start you wi
 			DRAFT_APPROVAL_TASKS_SKILL,
 			DEEP_RESEARCH_SUBAGENTS_SKILL,
 			PDF_FILES_SKILL,
+			DOCX_FILES_SKILL,
+			XLSX_FILES_SKILL,
+			WEBAPP_TESTING_SKILL,
 		],
 	},
 ]
