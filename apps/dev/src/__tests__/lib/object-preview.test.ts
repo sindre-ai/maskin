@@ -61,6 +61,51 @@ describe('buildObjectPreview', () => {
 		expect(JSON.stringify(preview)).not.toContain('t-1')
 	})
 
+	it('needs a conversation before a LinkedIn reply can be approved', () => {
+		const reply = {
+			content: 'Thanks Liz.',
+			metadata: {
+				channel: 'linkedin_dm',
+				to: 'Liz Benison',
+				reply_to: 'We have governance already.',
+			},
+		}
+		expect(buildObjectPreview(reply)?.missing).toEqual(['Conversation'])
+		expect(
+			buildObjectPreview({ ...reply, metadata: { ...reply.metadata, thread_id: 't-1' } })?.missing,
+		).toEqual([])
+		expect(
+			buildObjectPreview({
+				...reply,
+				metadata: { ...reply.metadata, kind: 'linkedin_message', thread_id: '  ' },
+			})?.missing,
+		).toEqual(['Conversation'])
+	})
+
+	it('does not ask a first message or a plain draft for a conversation', () => {
+		// A first message: a recipient, no thread.
+		expect(
+			buildObjectPreview({
+				content: 'Hi Dan.',
+				metadata: { kind: 'linkedin_message', to: 'Dan', recipient_provider_id: 'ACoAAAdan' },
+			})?.missing,
+		).toEqual([])
+		// A sales task on the LinkedIn channel that answers nothing.
+		expect(
+			buildObjectPreview({
+				content: 'Thanks Liz.',
+				metadata: { channel: 'linkedin_dm', to: 'Liz Benison' },
+			})?.missing,
+		).toEqual([])
+		// A reply with a recipient id filed can still start the chat.
+		expect(
+			buildObjectPreview({
+				content: 'Thanks Dan.',
+				metadata: { kind: 'linkedin_message', reply_to: 'Hi', recipient_provider_id: 'ACoAAAdan' },
+			})?.missing,
+		).toEqual([])
+	})
+
 	it('lets an explicit kind win over a channel match', () => {
 		const preview = buildObjectPreview({
 			content: 'Hi',
