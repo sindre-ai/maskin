@@ -47,10 +47,13 @@ struct AnsweredQuestionRow: View {
 					if reduceMotion { open.toggle() } else { withAnimation(MaskinMotion.standard) { open.toggle() } }
 				} label: { summary }
 					.buttonStyle(.maskinPressed)
+					.accessibilityLabel(accessibilityText)
 					.accessibilityHint(open ? "Hides the options" : "Shows the options")
 					.accessibilityValue(open ? "Expanded" : "Collapsed")
 			} else {
 				summary
+					.accessibilityElement(children: .combine)
+					.accessibilityLabel(accessibilityText)
 			}
 			if open { details.transition(.opacity) }
 		}
@@ -58,8 +61,7 @@ struct AnsweredQuestionRow: View {
 		.background(MaskinSurface.fill, in: shape)
 		.overlay(shape.strokeBorder(MaskinSurface.line, lineWidth: 1))
 		.padding(.top, MaskinSpace.s3)
-		.accessibilityElement(children: canOpen ? .contain : .combine)
-		.accessibilityLabel(accessibilityText)
+		.accessibilityElement(children: .contain)
 	}
 
 	private var summary: some View {

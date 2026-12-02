@@ -141,9 +141,9 @@ struct WaitingForYouCard: View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
 			HStack(spacing: MaskinSpace.s4) {
 				ActorAvatar(name: agent.name, kind: .agent, size: MaskinSpace.s12, seed: agent.id, working: false)
-				Text(agent.name).maskinText(.subhead).fontWeight(.semibold).foregroundStyle(MaskinColor.ink)
+				Text(agent.name).maskinText(.subhead).foregroundStyle(MaskinColor.ink4).lineLimit(1)
+				Text("Waiting for you").maskinText(.subhead).fontWeight(.semibold).foregroundStyle(MaskinColor.ink)
 					.lineLimit(1)
-				Text("Waiting for you").maskinText(.subhead).foregroundStyle(MaskinColor.ink4).lineLimit(1)
 				Spacer(minLength: 0)
 			}
 			.accessibilityElement(children: .combine)
@@ -153,12 +153,11 @@ struct WaitingForYouCard: View {
 		}
 		.padding(MaskinSpace.s7)
 		.frame(maxWidth: .infinity, alignment: .leading)
-		// The ask surface. There is no ask token on the phone yet: the warning tint is within a shade
-		// of the web's ask surface in both appearances, and the border is the warning ink, faint.
-		.background(MaskinColor.warningTint, in: RoundedRectangle(cornerRadius: MaskinRadius.cardXl, style: .continuous))
+		// A plain card: no warning-tinted fill or border (spec "Four fixes", item 4).
+		.background(MaskinSurface.cardInset, in: RoundedRectangle(cornerRadius: MaskinRadius.cardXl, style: .continuous))
 		.overlay(
 			RoundedRectangle(cornerRadius: MaskinRadius.cardXl, style: .continuous)
-				.strokeBorder(MaskinColor.warning.opacity(0.3), lineWidth: 1)
+				.strokeBorder(MaskinSurface.line, lineWidth: 1)
 		)
 		.accessibilityElement(children: .contain)
 	}
@@ -214,18 +213,29 @@ struct FinishedWorkView: View {
 			}
 			stepsList
 		}
+		// The failed card keeps its box: it carries Try again (spec item 1c).
+		.padding(.horizontal, MaskinSpace.s7).padding(.vertical, MaskinSpace.s5)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.background(MaskinSurface.cardInset, in: RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous))
+		.overlay(
+			RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous)
+				.strokeBorder(MaskinSurface.line, lineWidth: 1)
+		)
 		.padding(.leading, FinishedTraceView.indent)
 	}
 
 	private var finished: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s2) {
-			stepsToggle(label: PlainActivity.finishedLine(stepCount: turn.steps.count))
+			stepsToggle(
+				label: PlainActivity.finishedLine(stepCount: turn.steps.count, duration: turn.duration),
+				spoken: PlainActivity.finishedSpoken(
+					stepCount: turn.steps.count, duration: turn.duration, expanded: expanded))
 			stepsList
 		}
 		.padding(.leading, FinishedTraceView.indent)
 	}
 
-	private func stepsToggle(label: String) -> some View {
+	private func stepsToggle(label: String, spoken: String? = nil) -> some View {
 		Button {
 			withAnimation(MaskinMotion.quick) { expanded.toggle() }
 		} label: {
@@ -239,7 +249,7 @@ struct FinishedWorkView: View {
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityLabel(label)
+		.accessibilityLabel(spoken ?? label)
 		.accessibilityHint(expanded ? "Hide steps" : "Show steps")
 		.accessibilityAddTraits(.isButton)
 	}

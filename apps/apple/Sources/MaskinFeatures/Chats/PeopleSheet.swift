@@ -64,6 +64,8 @@ struct PeopleSheet: View {
 
 	@Environment(\.dismiss) private var dismiss
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
+	/// No working ring on avatars with the one working row (flag chat-activity-v2).
+	private var plainActivity: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
 	/// Workspace roles for the role line ("Human · Owner"); empty until read.
 	@State private var memberRoles: [String: String] = [:]
 	@State private var confirmingLeave = false
@@ -185,7 +187,7 @@ struct PeopleSheet: View {
 			ActorAvatar(
 				name: person.name, kind: person.kind == .agent ? .agent : .human,
 				size: MaskinSpace.s14 + MaskinSpace.s3, seed: person.id,
-				working: chat.agentStates[person.id] == .running)
+				working: chat.agentStates[person.id] == .running && !plainActivity)
 			VStack(alignment: .leading, spacing: 0) {
 				Text(isSelf ? "\(person.name) (you)" : person.name)
 					.maskinText(.body).fontWeight(.semibold).foregroundStyle(MaskinColor.ink)

@@ -236,6 +236,9 @@ struct NewConversationForm: View {
 	var toFocused: FocusState<Bool>.Binding
 	/// Called after a recipient is picked: the message field takes the keyboard.
 	var onRecipientPicked: () -> Void = {}
+	@Environment(AppRuntime.self) private var runtime: AppRuntime?
+	/// No working ring on avatars with the one working row (flag chat-activity-v2).
+	private var plainActivity: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
 
 	static func recipients(_ ids: [String], store: ConversationsStore, initialRecipient: ChatParticipant?) -> [ChatParticipant] {
 		ids.compactMap { id in
@@ -342,7 +345,8 @@ struct NewConversationForm: View {
 					HStack(spacing: MaskinSpace.s7) {
 						ActorAvatar(
 							name: actor.participant.name, kind: actor.participant.kind == .agent ? .agent : .human,
-							size: MaskinSpace.s14 + MaskinSpace.s1, seed: actor.id, working: actor.agentState == .running)
+							size: MaskinSpace.s14 + MaskinSpace.s1, seed: actor.id,
+							working: actor.agentState == .running && !plainActivity)
 						VStack(alignment: .leading, spacing: 1) {
 							Text(actor.participant.name)
 								.font(MaskinTypeface.sans(MaskinFontSize.t16, weight: .semibold, relativeTo: .body))

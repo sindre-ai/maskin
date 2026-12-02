@@ -23,7 +23,7 @@ struct HandoffGroup: View {
 		VStack(alignment: .leading, spacing: 0) {
 			if let header {
 				Text(header.uppercased()).maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)
-					.padding(.horizontal, MaskinSpace.s7).padding(.top, MaskinSpace.s5).padding(.bottom, MaskinSpace.s2)
+					.padding(.horizontal, MaskinSpace.s7).padding(.top, MaskinSpace.s3)
 					.accessibilityAddTraits(.isHeader)
 			}
 			ForEach(Array(entries.enumerated()), id: \.element.session.id) { index, entry in
@@ -60,12 +60,12 @@ struct HandoffRow: View {
 			.accessibilityHint(expanded ? "Hide details" : "Show details")
 			if expanded { details.transition(.opacity) }
 		}
-		.padding(.horizontal, MaskinSpace.s7).padding(.vertical, MaskinSpace.s5)
-		.frame(minHeight: MaskinSpace.touchMin + MaskinSpace.s2, alignment: .leading)
+		.padding(.horizontal, MaskinSpace.s7).padding(.vertical, MaskinSpace.s3)
+		.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
 	}
 
 	private var summary: some View {
-		VStack(alignment: .leading, spacing: MaskinSpace.s2) {
+		VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 			HStack(spacing: MaskinSpace.s3) {
 				ActorAvatar(
 					name: session.actorName, kind: .agent, size: MaskinSpace.s11, seed: session.actorID,

@@ -157,9 +157,28 @@ public enum PlainActivity {
 
 	// MARK: - Finished, failed, stopped
 
-	/// "Worked · 6 steps" (one step: "Worked · 1 step"). No duration.
-	public static func finishedLine(stepCount: Int) -> String {
-		"Worked · \(stepCount) \(stepCount == 1 ? "step" : "steps")"
+	/// "Worked 41s · 7 steps" (one step: "Worked 41s · 1 step"). A turn with no known duration reads
+	/// "Worked · 6 steps".
+	public static func finishedLine(stepCount: Int, duration: TimeInterval? = nil) -> String {
+		let steps = "\(stepCount) \(stepCount == 1 ? "step" : "steps")"
+		guard let duration, duration >= 1 else { return "Worked · \(steps)" }
+		return "Worked \(ActivityTurn.format(duration)) · \(steps)"
+	}
+
+	/// What a screen reader says for the collapsed toggle: "Worked 41 seconds, 7 steps, collapsed".
+	public static func finishedSpoken(stepCount: Int, duration: TimeInterval? = nil, expanded: Bool) -> String {
+		let steps = "\(stepCount) \(stepCount == 1 ? "step" : "steps")"
+		let state = expanded ? "expanded" : "collapsed"
+		guard let duration, duration >= 1 else { return "Worked, \(steps), \(state)" }
+		let seconds = Int(duration.rounded())
+		let time: String
+		if seconds < 60 {
+			time = "\(seconds) \(seconds == 1 ? "second" : "seconds")"
+		} else {
+			let m = seconds / 60, r = seconds % 60
+			time = "\(m) \(m == 1 ? "minute" : "minutes")" + (r > 0 ? " \(r) \(r == 1 ? "second" : "seconds")" : "")
+		}
+		return "Worked \(time), \(steps), \(state)"
 	}
 
 	/// The Steps toggle on a failed card: "Steps · 3".

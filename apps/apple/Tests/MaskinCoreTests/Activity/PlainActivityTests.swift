@@ -111,10 +111,14 @@ struct PlainActivityTests {
 		#expect(PlainActivity.sentence(for: bare) == "Used a tool")
 	}
 
-	@Test("the finished line counts steps and never a duration")
+	@Test("the finished line counts steps and shows the time when known")
 	func finished() {
 		#expect(PlainActivity.finishedLine(stepCount: 6) == "Worked · 6 steps")
 		#expect(PlainActivity.finishedLine(stepCount: 1) == "Worked · 1 step")
+		#expect(PlainActivity.finishedLine(stepCount: 7, duration: 41) == "Worked 41s · 7 steps")
+		#expect(PlainActivity.finishedLine(stepCount: 1, duration: 65) == "Worked 1m 5s · 1 step")
+		#expect(PlainActivity.finishedSpoken(stepCount: 7, duration: 41, expanded: false) == "Worked 41 seconds, 7 steps, collapsed")
+		#expect(PlainActivity.finishedSpoken(stepCount: 2, expanded: true) == "Worked, 2 steps, expanded")
 		#expect(PlainActivity.stepsLabel(stepCount: 3) == "Steps · 3")
 	}
 
