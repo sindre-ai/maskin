@@ -7004,7 +7004,10 @@ ${cont.continues_prompt}
 				? Math.max(0, (session.completedAt ?? new Date()).getTime() - startedAt.getTime())
 				: undefined
 			// Unknown stays unknown: a failed lookup leaves the property off, it never reads as false.
-			const madeChange = await sessionMadeChange(this.db, session).catch((err) => {
+			const madeChange = await sessionMadeChange(this.db, {
+				...session,
+				createdAt: session.createdAt ?? new Date(0),
+			}).catch((err) => {
 				logger.warn('Failed to work out made_change for agent_session_completed', {
 					sessionId: session.id,
 					error: String(err),
