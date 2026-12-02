@@ -156,7 +156,7 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 		}
 		expect(body.id).toBe(42)
 		expect(body.result.isError).toBe(true)
-		expect(body.result.content[0].text).toContain('create_issue needs write access to Linear')
+		expect(body.result.content[0].text).toContain('create_issue needs Full access to Linear')
 		expect(body.result.content[0].text).toContain('Settings → Integrations')
 		expect(fetchMock).not.toHaveBeenCalled()
 
@@ -221,7 +221,7 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 		}
 		const byName = Object.fromEntries(result.tools.map((t) => [t.name, t]))
 		expect(byName.list_issues.description).toBe('List.')
-		expect(byName.create_issue.description).toContain('[Unavailable: needs write access to Linear')
+		expect(byName.create_issue.description).toContain('[Unavailable: needs Full access to Linear')
 		expect(byName.create_issue.annotations.readOnlyHint).toBe(false)
 		expect(list.headers.get('content-length')).toBeNull()
 
@@ -257,7 +257,7 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 		expect(res.headers.get('content-type')).toContain('text/event-stream')
 		const text = await res.text()
 		expect(text).toContain('event: message')
-		expect(text).toContain('[Unavailable: needs write access to Linear')
+		expect(text).toContain('[Unavailable: needs Full access to Linear')
 	})
 
 	it('passes other methods through untouched', async () => {
@@ -520,7 +520,7 @@ describe('PostHog exec through the gateway (Integration)', () => {
 		}
 		expect(body.id).toBe(9)
 		expect(body.result.isError).toBe(true)
-		expect(body.result.content[0].text).toContain('exec (dashboard-create) needs write access')
+		expect(body.result.content[0].text).toContain('exec (dashboard-create) needs Full access')
 		expect(body.result.content[0].text).not.toContain('private-name-123')
 		expect(fetchMock).not.toHaveBeenCalled()
 

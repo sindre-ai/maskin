@@ -193,8 +193,33 @@ describe('trackIntegrationToolCalled', () => {
 			actor_id: 'actor-1',
 			session_id: null,
 			workspace_id: 'ws-1',
+			access_level: null,
 		})
 		expect(INTEGRATION_TOOL_CALLED).toBe('integration_tool_called')
+	})
+
+	it('carries a refusal as outcome denied, with the refusal code and the level, and no text', async () => {
+		await trackIntegrationToolCalled({
+			provider: 'dinero',
+			tool: 'BookVoucher',
+			outcome: 'denied',
+			errorCode: 'ACCESS_LEVEL',
+			actorId: 'actor-1',
+			sessionId: null,
+			workspaceId: 'ws-1',
+			accessLevel: 'draft',
+		})
+
+		expect(capturePosthogEventMock).toHaveBeenCalledWith(INTEGRATION_TOOL_CALLED, 'actor-1', {
+			provider: 'dinero',
+			tool: 'BookVoucher',
+			outcome: 'denied',
+			error_code: 'ACCESS_LEVEL',
+			actor_id: 'actor-1',
+			session_id: null,
+			workspace_id: 'ws-1',
+			access_level: 'draft',
+		})
 	})
 })
 

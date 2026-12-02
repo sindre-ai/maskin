@@ -303,7 +303,7 @@ describe('gmail_send_email: who may send', () => {
 		const res = await post(s.agent.id, s.workspace.id, DIRECT)
 
 		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('needs write access to Gmail')
+		expect(JSON.stringify(await res.json())).toContain('needs Full access to Gmail')
 		expect(fetchMock).not.toHaveBeenCalled()
 		expect(await sendEvents(s.workspace.id, s.gmail.id)).toHaveLength(0)
 	})
@@ -850,7 +850,7 @@ describe('gmail_send_email: an approved email', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('still needs write access', async () => {
+	it('still needs Full access', async () => {
 		const s = await setup({ agentAccess: 'read' })
 		const { card } = await insertApprovalCard(s)
 
@@ -1358,7 +1358,7 @@ describe('gmail_send_email: with an Allow in this chat on Gmail', () => {
 		// The access check passed (the lift is on); the approval is what refused it.
 		const text = JSON.stringify(await res.json())
 		expect(text).toContain('approve')
-		expect(text).not.toContain('needs write access to Gmail')
+		expect(text).not.toContain('needs Full access to Gmail')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
@@ -1390,14 +1390,14 @@ describe('gmail_send_email: with an Allow in this chat on Gmail', () => {
 
 		const bare = await post(s.agent.id, s.workspace.id, { approval_comment_id: card.id })
 		expect(bare.status).toBe(403)
-		expect(JSON.stringify(await bare.json())).toContain('needs write access to Gmail')
+		expect(JSON.stringify(await bare.json())).toContain('needs Full access to Gmail')
 
 		const expired = await setup({ agentAccess: 'read' })
 		const old = await liftedChat(expired, new Date(Date.now() - 1000))
 		const again = await insertApprovalCard(expired)
 		const res = await postIn(expired, old.session.id, { approval_comment_id: again.card.id })
 		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('needs write access to Gmail')
+		expect(JSON.stringify(await res.json())).toContain('needs Full access to Gmail')
 		expect(session.id).not.toBe(old.session.id)
 		expect(fetchMock).not.toHaveBeenCalled()
 	})

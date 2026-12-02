@@ -10,8 +10,10 @@ import {
 	workspaceMembers,
 } from '@maskin/db/schema'
 import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm'
+import { isSessionInPilot } from '../session-flow'
 import { isGatedRow } from './custom-mcp'
 import { OAUTH_APP_MODE } from './oauth-app'
+import { providerHasDraft } from './tool-kinds'
 
 /**
  * What one actor may do with one integration. The single place that answers it.
@@ -28,10 +30,44 @@ import { OAUTH_APP_MODE } from './oauth-app'
  */
 export type AgentAccess = 'none' | AgentGrantAccess
 
-export const canRead = (a: AgentAccess): boolean => a === 'read' || a === 'read_write'
-/** May use the integration's write tools. Where an action cannot be undone it still asks a person. */
+export const canRead = (a: AgentAccess): boolean => a !== 'none'
+/** May use the tools that only prepare something a person checks (a Gmail draft). */
+export const canDraft = (a: AgentAccess): boolean => a === 'draft' || a === 'read_write'
+/**
+ * May use every tool: send, post, book and delete. This is the Full level, so a Draft agent is
+ * refused wherever a route or tool asks canWrite.
+ */
 export const canWrite = (a: AgentAccess): boolean => a === 'read_write'
 export const hasAnyAccess = (a: AgentAccess): boolean => a !== 'none'
+
+/**
+ * The level an Allow for one chat lifts an agent to. Draft where the provider has Draft tools
+ * (Gmail), so the chat opens what a person checks but never a send; Full where it does not
+ * (Calendar, Meet, Linear), as before.
+ */
+export const chatLiftLevel = (provider: string): AgentAccess =>
+	providerHasDraft(provider) ? 'draft' : 'read_write'
+
+const RANK: Record<AgentAccess, number> = { none: 0, read: 1, draft: 2, read_write: 3 }
+
+/**
+ * Applies an Allow for this chat to a saved level: lifts to chatLiftLevel(provider) when that is
+ * above what the agent has, never lowers. Pure, so the judging path and the listing path (which
+ * must agree) both call it.
+ */
+export function liftForChat(saved: AgentAccess, provider: string): AgentAccess {
+	const lifted = chatLiftLevel(provider)
+	return RANK[lifted] > RANK[saved] ? lifted : saved
+}
+
+/**
+ * Caps a level for a send when the calling session runs under a flow in pilot: Full becomes Draft
+ * on a provider that has Draft, so the send waits for a person. A provider with no Draft keeps its
+ * level (its writes wait through the pilot hold). Never raises a level.
+ */
+export function capForPilot(level: AgentAccess, provider: string, inPilot: boolean): AgentAccess {
+	return inPilot && level === 'read_write' && providerHasDraft(provider) ? 'draft' : level
+}
 
 export function isKeychainMode(mode: IntegrationProviderMode): boolean {
 	return mode !== 'registered'
@@ -54,19 +90,31 @@ export function effectiveAccess(
 }
 
 /**
- * Access for one actor on one integration, or null when the integration is not in
- * the workspace. A person resolves to read_write on an ordinary integration.
+ * The one function that gives an agent's effective level on an integration: its saved level,
+ * lifted by an Allow for this chat, and capped at Draft for a send when the session runs under a
+ * flow in pilot (opts.forSendSessionId). Every gate and screen reads this, so they cannot disagree.
+ * Null when the integration is not in the workspace. A person resolves to read_write on an
+ * ordinary integration.
  */
 export async function resolveAgentAccess(
 	db: Database | Transaction,
 	workspaceId: string,
 	integrationId: string,
 	actorId: string,
-	/** Where the access is used, so a chat-scoped Allow for this conversation counts. */
-	opts: { conversationId?: string | null } = {},
+	opts: {
+		/** Where the access is used, so a chat-scoped Allow for this conversation counts. */
+		conversationId?: string | null
+		/**
+		 * Set when the level is used to decide a send: the calling session. If it runs under a flow in
+		 * pilot the level is capped at Draft. Left out when judging an ordinary tool call, where the
+		 * pilot hold waits for a person on its own.
+		 */
+		forSendSessionId?: string | null
+	} = {},
 ): Promise<AgentAccess | null> {
 	const [row] = await db
 		.select({
+			provider: integrations.provider,
 			providerMode: integrations.providerMode,
 			defaultAgentAccess: integrations.defaultAgentAccess,
 			actorType: actors.type,
@@ -89,11 +137,15 @@ export async function resolveAgentAccess(
 	if (row.actorType !== 'agent' && !isKeychainMode(row.providerMode)) return 'read_write'
 	const access = effectiveAccess(row, row.grant)
 	const keychain = isKeychainMode(row.providerMode)
-	// An Allow for just this chat lifts the agent to read_write for that conversation. A saved
-	// key or login (on or off) is lifted from 'none' and its grant never ends on its own; a
-	// connected integration is lifted from anything below read_write and only while the grant
-	// has an expiry that has not passed.
-	if (opts.conversationId && (keychain ? access === 'none' : access !== 'read_write')) {
+	// An Allow for just this chat lifts the agent for that conversation (to Draft where the provider
+	// has Draft, else to read_write). A saved key or login (on or off) is lifted from 'none' and its
+	// grant never ends on its own; a connected integration is lifted from anything below the lift
+	// level and only while the grant has an expiry that has not passed.
+	let level = access
+	if (
+		opts.conversationId &&
+		(keychain ? access === 'none' : liftForChat(access, row.provider) !== access)
+	) {
 		const [chat] = await db
 			.select({ id: agentChatGrants.id })
 			.from(agentChatGrants)
@@ -106,9 +158,17 @@ export async function resolveAgentAccess(
 				),
 			)
 			.limit(1)
-		if (chat) return 'read_write'
+		if (chat) level = keychain ? 'read_write' : liftForChat(access, row.provider)
 	}
-	return access
+	if (opts.forSendSessionId && level === 'read_write' && !keychain) {
+		const inPilot = await isSessionInPilot(db as Database, {
+			workspaceId,
+			agentId: actorId,
+			sessionId: opts.forSendSessionId,
+		})
+		return capForPilot(level, row.provider, inPilot)
+	}
+	return level
 }
 
 /** A chat grant that still counts. Keychain grants have no end; every other grant needs a future expiry (fail closed). */
@@ -223,13 +283,14 @@ export async function listAgentAccess(
 		const base = effectiveAccess(r, r.grant)
 		const inThisChat =
 			!!opts.conversationId && chats.some((g) => g.conversationId === opts.conversationId)
-		const viaChat = inThisChat && (keychain ? !r.grant : base !== 'read_write')
+		const lifted = keychain ? 'read_write' : liftForChat(base, r.provider)
+		const viaChat = inThisChat && (keychain ? !r.grant : lifted !== base)
 		return {
 			integrationId: r.integrationId,
 			provider: r.provider,
 			providerMode: r.providerMode,
 			displayName: r.displayName,
-			access: viaChat ? ('read_write' as const) : base,
+			access: viaChat ? lifted : base,
 			source: viaChat ? ('chat' as const) : r.grant ? ('grant' as const) : ('default' as const),
 			chatCount: keychain ? chats.length : 0,
 			defaultAgentAccess: r.defaultAgentAccess,

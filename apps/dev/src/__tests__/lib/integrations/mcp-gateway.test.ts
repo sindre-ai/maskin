@@ -221,7 +221,7 @@ describe('decideToolCall', () => {
 		const denied = decideToolCall({ ...base, toolName: 'create_issue', access: 'read' })
 		expect(denied.allowed).toBe(false)
 		expect(denied.kind).toBe('write')
-		expect(denied.message).toContain('create_issue needs write access to Linear')
+		expect(denied.message).toContain('create_issue needs Full access to Linear')
 	})
 
 	it('lets a read & write agent do both and an agent with none do neither', () => {
@@ -246,6 +246,107 @@ describe('decideToolCall', () => {
 				annotations: { destructiveHint: true },
 			}).allowed,
 		).toBe(false)
+	})
+})
+
+describe('decideToolCall at the Draft level', () => {
+	const gmail = { provider: 'gmail', providerLabel: 'Gmail', access: 'draft' as const }
+
+	it('lets a Draft agent read and save a draft, and refuses what changes mail, naming Full', () => {
+		for (const toolName of ['search_threads', 'get_message', 'create_draft']) {
+			expect(decideToolCall({ ...gmail, toolName }).allowed, toolName).toBe(true)
+		}
+		const label = decideToolCall({ ...gmail, toolName: 'label_message' })
+		expect(label).toMatchObject({ allowed: false, level: 'full', code: 'ACCESS_LEVEL' })
+		expect(label.message).toContain('label_message needs Full access to Gmail')
+		expect(label.message).toContain('Your access to Gmail is "Draft"')
+	})
+
+	it('refuses a Read agent create_draft, naming Draft', () => {
+		const d = decideToolCall({ ...gmail, access: 'read', toolName: 'create_draft' })
+		expect(d).toMatchObject({ allowed: false, level: 'draft' })
+		expect(d.message).toContain('create_draft needs Draft access to Gmail')
+	})
+
+	it('refuses BookVoucher to a Draft agent even when Dinero lists it as an allowed tool', () => {
+		const dinero = { provider: 'dinero', providerLabel: 'Dinero', access: 'draft' as const }
+		for (const allowedTools of [undefined, ['BookVoucher', 'CreateFinanceVoucher']]) {
+			const d = decideToolCall({ ...dinero, toolName: 'BookVoucher', allowedTools })
+			expect(d.allowed).toBe(false)
+			expect(d.level).toBe('full')
+			expect(d.message).toContain('BookVoucher needs Full access to Dinero')
+		}
+		expect(
+			decideToolCall({ ...dinero, access: 'read_write', toolName: 'BookVoucher' }).allowed,
+		).toBe(true)
+	})
+
+	it('gives the code of each refusal: the level, or a tool off the list', () => {
+		const off = decideToolCall({
+			provider: 'custom-mcp',
+			providerLabel: 'Books',
+			access: 'read_write',
+			toolName: 'book_voucher',
+			allowedTools: ['list_vouchers'],
+		})
+		expect(off).toMatchObject({ allowed: false, code: 'TOOL_NOT_LISTED' })
+	})
+})
+
+describe('annotateToolsList at the Draft level', () => {
+	const tools = [
+		{ name: 'search_threads', description: 'Search.' },
+		{ name: 'create_draft', description: 'Save a draft.' },
+		{ name: 'label_message', description: 'Label.' },
+	]
+	const list = (access: 'none' | 'read' | 'draft' | 'read_write') =>
+		(
+			annotateToolsList({ tools }, { provider: 'gmail', providerLabel: 'Gmail', access }).result
+				.tools as Array<{ name: string; description: string }>
+		).map((t) => ({ name: t.name, usable: !t.description.startsWith('[Unavailable') }))
+
+	it('marks reads and drafts usable for a Draft agent, and the rest unavailable', () => {
+		expect(list('draft')).toEqual([
+			{ name: 'search_threads', usable: true },
+			{ name: 'create_draft', usable: true },
+			{ name: 'label_message', usable: false },
+		])
+	})
+
+	it('keeps a Read agent on reads and a Full agent on everything', () => {
+		expect(list('read').map((t) => t.usable)).toEqual([true, false, false])
+		expect(list('read_write').map((t) => t.usable)).toEqual([true, true, true])
+	})
+
+	it('leaves a saved Read and write agent on Gmail, Resend and Numina every tool it had, as before', () => {
+		// The tool names are what each server lists; before this level, read_write used everything.
+		const byProvider: Record<string, string[]> = {
+			gmail: [
+				'search_threads',
+				'get_thread',
+				'create_draft',
+				'label_message',
+				'trash_thread',
+				'create_label',
+				'a_tool_added_later',
+			],
+			resend: ['get-contact', 'list-emails', 'send-email', 'create-broadcast', 'remove-domain'],
+			numina: ['list_invoices', 'create_draft', 'delete_draft', 'issue_offer', 'update_contact'],
+		}
+		for (const [provider, names] of Object.entries(byProvider)) {
+			const out = annotateToolsList(
+				{ tools: names.map((name) => ({ name, description: `${name}.` })) },
+				{ provider, providerLabel: provider, access: 'read_write' },
+			).result.tools as Array<{ name: string; description: string }>
+			expect(
+				out.map((t) => t.name),
+				provider,
+			).toEqual(names)
+			expect(
+				out.filter((t) => t.description.includes('[Unavailable')),
+				provider,
+			).toEqual([])
+		}
 	})
 })
 
@@ -275,7 +376,7 @@ describe('decideToolCall with a list of allowed tools', () => {
 			allowedTools,
 		})
 		expect(d.allowed).toBe(false)
-		expect(d.message).toContain('needs write access')
+		expect(d.message).toContain('needs Full access')
 	})
 
 	it('matches the name exactly, not by prefix, case or fan-out suffix', () => {
@@ -428,7 +529,7 @@ describe('annotateToolsList', () => {
 		).tools
 		expect(tools[0].description).toBe('List issues.')
 		expect(tools[0].annotations.readOnlyHint).toBe(true)
-		expect(tools[1].description).toContain('[Unavailable: needs write access to Linear')
+		expect(tools[1].description).toContain('[Unavailable: needs Full access to Linear')
 		expect(tools[1].annotations).toMatchObject({ title: 'Create', readOnlyHint: false })
 		expect(tools[2].annotations.readOnlyHint).toBe(true)
 		// Everything else on the result is kept.
@@ -531,7 +632,7 @@ describe('PostHog exec in the gateway decisions', () => {
 		})
 		expect(denied.allowed).toBe(false)
 		expect(denied.innerTool).toBe('dashboard-create')
-		expect(denied.message).toContain('exec (dashboard-create) needs write access to PostHog')
+		expect(denied.message).toContain('exec (dashboard-create) needs Full access to PostHog')
 		expect(denied.message).not.toContain('"name"')
 	})
 

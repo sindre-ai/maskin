@@ -2,12 +2,13 @@ import { PILOT_REFUSAL } from '@maskin/shared'
 import { MASKIN_SESSION_HEADER, MASKIN_SESSION_HEADER_VALUE } from '../mcp-session-header'
 import { type AgentAccess, canRead, canWrite } from './agent-access'
 import { withoutBookVoucherPointer } from './providers/dinero/descriptions'
-import { accessDeniedMessage, allows, unavailableNote } from './tool-gate'
+import { ACCESS_LEVEL_DENIED, accessDeniedMessage, allows, unavailableNote } from './tool-gate'
 import {
 	type ToolAnnotationsLike,
 	type ToolKind,
+	type ToolLevel,
 	classifyCall,
-	classifyTool,
+	classifyLevel,
 	isCommandGated,
 } from './tool-kinds'
 
@@ -225,9 +226,16 @@ export function denialResult(id: JsonRpcId | undefined, text: string) {
 	}
 }
 
+/** Why a call was refused, as the code the usage event carries. Never text. */
+export const TOOL_NOT_LISTED_DENIED = 'TOOL_NOT_LISTED'
+
 export interface GatewayDecision {
 	allowed: boolean
 	kind: ToolKind
+	/** The level the tool needs: read, draft or full. */
+	level: ToolLevel
+	/** Set on a refusal: the code for the usage event. A route that refuses for its own reason sets its own. */
+	code?: string
 	/** For PostHog exec: the inner tool of a call, so a refusal and its event can name it. */
 	innerTool?: string
 	message?: string
@@ -281,7 +289,7 @@ export function decideToolCall(input: {
 	/** A custom server's allowed tools. Set, a tool outside it is refused whatever the access. */
 	allowedTools?: readonly string[]
 }): GatewayDecision {
-	const { kind, innerTool } = classifyCall(
+	const { kind, level, innerTool } = classifyCall(
 		input.provider,
 		input.toolName,
 		input.args,
@@ -291,21 +299,25 @@ export function decideToolCall(input: {
 		return {
 			allowed: false,
 			kind,
+			level,
+			code: TOOL_NOT_LISTED_DENIED,
 			innerTool,
 			message: toolNotListedMessage(input.providerLabel, input.toolName),
 		}
 	}
-	if (allows(input.access, kind)) return { allowed: true, kind, innerTool }
+	if (allows(input.access, level)) return { allowed: true, kind, level, innerTool }
 	const named = innerTool ? `${input.toolName} (${innerTool})` : input.toolName
 	const message = accessDeniedMessage({
 		providerLabel: input.providerLabel,
 		toolName: named,
-		kind,
+		kind: level,
 		access: input.access,
 	})
 	return {
 		allowed: false,
 		kind,
+		level,
+		code: ACCESS_LEVEL_DENIED,
 		innerTool,
 		message: isCommandGated(input.provider, input.toolName)
 			? `${message} ${COMMAND_GATED_HINT}`
@@ -345,7 +357,7 @@ function annotateCommandGatedTool(
 	const description = tool.description ?? ''
 	const annotations = { ...tool.annotations, readOnlyHint: false }
 	let note = ''
-	if (!canRead(ctx.access)) note = unavailableNote(ctx.providerLabel, 'write', ctx.access)
+	if (!canRead(ctx.access)) note = unavailableNote(ctx.providerLabel, 'full', ctx.access)
 	else if (!canWrite(ctx.access)) note = COMMAND_GATED_LIST_NOTE
 	return {
 		...tool,
@@ -379,8 +391,8 @@ export function annotateToolsList(
 	const tools = listed.map((tool) => {
 		if (tool.annotations) upstreamAnnotations.set(tool.name, tool.annotations)
 		if (isCommandGated(ctx.provider, tool.name)) return annotateCommandGatedTool(tool, ctx)
-		const kind = classifyTool(ctx.provider, tool.name, tool.annotations)
-		const usable = kind === 'read' ? canRead(ctx.access) : canWrite(ctx.access)
+		const level = classifyLevel(ctx.provider, tool.name, tool.annotations)
+		const usable = allows(ctx.access, level)
 		const note = TOOL_DESCRIPTION_NOTES[ctx.provider]?.[tool.name]
 		const upstream =
 			ctx.provider === 'dinero' && allowed && !allowed.includes('BookVoucher')
@@ -392,10 +404,10 @@ export function annotateToolsList(
 			: described
 		return {
 			...tool,
-			annotations: { ...tool.annotations, readOnlyHint: kind === 'read' },
+			annotations: { ...tool.annotations, readOnlyHint: level === 'read' },
 			description: usable
 				? description
-				: `${unavailableNote(ctx.providerLabel, kind, ctx.access)} ${description}`.trim(),
+				: `${unavailableNote(ctx.providerLabel, level, ctx.access)} ${description}`.trim(),
 		}
 	})
 	return { result: { ...result, tools }, upstreamAnnotations }

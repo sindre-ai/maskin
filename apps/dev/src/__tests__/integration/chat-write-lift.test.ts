@@ -314,6 +314,38 @@ describe('POST /integrations/:id/allow-access with scope chat', () => {
 		expect(await listed(elsewhere.conversation.id)).toMatchObject({ access: 'read' })
 	})
 
+	it('lifts Gmail to Draft, never to Full, when a call is judged', async () => {
+		const s = await setup()
+		const gmail = await s.integration('gmail')
+		await allow(s, gmail.id)
+		const get = (conversationId?: string) =>
+			resolveAgentAccess(db, s.ws.id, gmail.id, s.agent.id, { conversationId })
+
+		expect(await get(s.conversation.id)).toBe('draft')
+		expect(await get()).toBe('read')
+		// An agent already on Full keeps it: a lift never lowers.
+		await db.insert(agentGrants).values({
+			workspaceId: s.ws.id,
+			integrationId: gmail.id,
+			actorId: s.agent.id,
+			access: 'read_write',
+		})
+		expect(await get(s.conversation.id)).toBe('read_write')
+	})
+
+	it('lifts Gmail to Draft, never to Full, when access is listed', async () => {
+		const s = await setup()
+		const gmail = await s.integration('gmail')
+		await allow(s, gmail.id)
+		const listed = async (conversationId?: string) =>
+			(await listAgentAccess(db, s.ws.id, s.agent.id, { conversationId })).find(
+				(r) => r.integrationId === gmail.id,
+			)
+
+		expect(await listed(s.conversation.id)).toMatchObject({ access: 'draft', source: 'chat' })
+		expect(await listed()).toMatchObject({ access: 'read', source: 'default' })
+	})
+
 	it('stops counting once it has expired, and a grant with no expiry never counts', async () => {
 		const s = await setup()
 		const calendar = await s.integration('google-calendar')
@@ -358,7 +390,8 @@ describe('POST /integrations/:id/allow-access with scope chat', () => {
 			const elsewhere = await s.chat()
 			const get = (conversationId?: string) =>
 				resolveAgentAccess(db, s.ws.id, row.id, s.agent.id, { conversationId })
-			expect(await get(s.conversation.id)).toBe('read_write')
+			// A lift goes to Draft where the provider has Draft (Gmail), else to Full.
+			expect(await get(s.conversation.id)).toBe(provider === 'gmail' ? 'draft' : 'read_write')
 			expect(await get(elsewhere.conversation.id)).toBe('read')
 			expect(await get()).toBe('read')
 			const allowed = (await eventsOf(row.id)).filter((e) => dataOf(e).outcome === 'allowed')

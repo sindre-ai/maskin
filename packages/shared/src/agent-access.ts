@@ -3,15 +3,17 @@
  * the Integrations, Keychain and agent pages, the launch prompt, and the tool messages.
  * There is no write-only level: an agent that may change something may also look at it.
  *
- * `read_write` is the risky level, which is why agents only get `read` by default. Whether a
- * send goes out at once or waits for a person's approval is a separate, per-agent setting for
- * each kind of send (see send-permissions.ts).
+ * `draft` prepares something a person checks (a Gmail draft) and never sends, books or deletes.
+ * `read_write` is the risky level (shown as Full), which is why agents only get `read` by default.
+ * Whether a send goes out at once or waits for a person's approval is still a separate, per-agent
+ * setting for each kind of send (see send-permissions.ts) until the send settings fold into this level.
  */
-export type AgentAccessLevel = 'none' | 'read' | 'read_write'
+export type AgentAccessLevel = 'none' | 'read' | 'draft' | 'read_write'
 
 export const AGENT_ACCESS_LABELS: Record<AgentAccessLevel, string> = {
 	none: 'No access',
 	read: 'Read',
+	draft: 'Draft',
 	read_write: 'Read & write',
 }
 
@@ -19,5 +21,6 @@ export const AGENT_ACCESS_LABELS: Record<AgentAccessLevel, string> = {
 export const AGENT_ACCESS_EFFECT: Record<AgentAccessLevel, string> = {
 	none: 'no tools',
 	read: 'read tools only; write tools are refused',
+	draft: 'read tools and drafts a person checks; anything that sends, books or deletes is refused',
 	read_write: 'all tools',
 }

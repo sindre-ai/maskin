@@ -185,6 +185,14 @@ function failure(reason: string): {
 				),
 				status: 400,
 			}
+		case 'draft_unavailable':
+			return {
+				error: createApiError(
+					'BAD_REQUEST',
+					'Draft is not available for this integration, because none of its tools only prepare something a person checks: use read, read_write or none',
+				),
+				status: 400,
+			}
 		case 'keychain_access':
 			return {
 				error: createApiError(
@@ -624,6 +632,9 @@ app.openapi(putDefaultRoute, (async (c) => {
 		if (isKeychainMode(target.providerMode as never) && defaultAgentAccess === 'read_write') {
 			return 'keychain_default' as const
 		}
+		// Draft is only for a provider with a draft tool, as for a single agent's grant.
+		const badDefault = levelNotAllowed(target, defaultAgentAccess)
+		if (badDefault === 'draft_unavailable') return badDefault
 		await tx
 			.update(integrations)
 			.set({ defaultAgentAccess, updatedAt: new Date() })

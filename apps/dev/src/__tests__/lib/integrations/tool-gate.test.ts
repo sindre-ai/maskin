@@ -5,6 +5,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+const trackToolCalled = vi.fn(async () => {})
+vi.mock('../../../lib/analytics/integration-events', () => ({
+	trackIntegrationToolCalled: (...a: unknown[]) => trackToolCalled(...(a as [])),
+}))
+
 const recordEvent = vi.fn(async () => {})
 vi.mock('../../../lib/events/record-event', () => ({
 	recordEvent: (...a: unknown[]) => recordEvent(...(a as [])),
@@ -13,16 +18,21 @@ vi.mock('../../../lib/events/record-event', () => ({
 import { MISSING_TOOL_BLOCK, buildAccessPreamble } from '../../../lib/integrations/access-preamble'
 import {
 	type AgentAccess,
+	canDraft,
 	canRead,
 	canWrite,
+	capForPilot,
+	chatLiftLevel,
 	effectiveAccess,
+	liftForChat,
 } from '../../../lib/integrations/agent-access'
 import {
 	accessDeniedMessage,
+	allows,
 	gateMcpServer,
 	unavailableNote,
 } from '../../../lib/integrations/tool-gate'
-import { classifyTool } from '../../../lib/integrations/tool-kinds'
+import { classifyLevel, classifyTool, providerHasDraft } from '../../../lib/integrations/tool-kinds'
 
 describe('classifyTool', () => {
 	it('uses the curated lists for our own providers and treats the rest as writes', () => {
@@ -97,14 +107,103 @@ describe('classifyTool', () => {
 	})
 })
 
+describe('tool levels', () => {
+	it('places Gmail by exact name: six reads, create_draft as the one draft, the rest full', () => {
+		for (const name of [
+			'get_draft',
+			'get_message',
+			'get_thread',
+			'list_drafts',
+			'list_labels',
+			'search_threads',
+		]) {
+			expect(classifyLevel('gmail', name), name).toBe('read')
+		}
+		expect(classifyLevel('gmail', 'create_draft')).toBe('draft')
+		for (const name of [
+			'label_message',
+			'trash_thread',
+			'create_label',
+			'mark_message_spam',
+			'gmail_send_email',
+			'a_tool_google_adds_later',
+		]) {
+			expect(classifyLevel('gmail', name), name).toBe('full')
+		}
+	})
+
+	it('never lets an annotation or a read-looking name make a Gmail tool lower than listed', () => {
+		expect(classifyLevel('gmail', 'get_everything', { readOnlyHint: true })).toBe('full')
+		expect(classifyLevel('gmail', 'create_draft', { readOnlyHint: true })).toBe('draft')
+		expect(classifyLevel('gmail', 'trash_thread', { readOnlyHint: true })).toBe('full')
+	})
+
+	it('offers Draft only on a provider with at least one draft tool', () => {
+		expect(providerHasDraft('gmail')).toBe(true)
+		for (const provider of [
+			'dinero',
+			'linear',
+			'slack',
+			'posthog',
+			'google-calendar',
+			'toString',
+		]) {
+			expect(providerHasDraft(provider), provider).toBe(false)
+		}
+		// Every other provider's tools are read or full, whatever they are called.
+		expect(classifyLevel('slack', 'slack_send_message')).toBe('full')
+		expect(classifyLevel('dinero', 'CreateFinanceVoucher')).toBe('full')
+		expect(classifyLevel('dinero', 'BookVoucher')).toBe('full')
+	})
+})
+
 describe('access levels', () => {
-	it.each<[AgentAccess, boolean, boolean]>([
-		['none', false, false],
-		['read', true, false],
-		['read_write', true, true],
-	])('%s: can read %s, can write %s', (access, read, write) => {
+	it.each<[AgentAccess, boolean, boolean, boolean]>([
+		['none', false, false, false],
+		['read', true, false, false],
+		['draft', true, true, false],
+		['read_write', true, true, true],
+	])('%s: can read %s, can draft %s, can write (Full) %s', (access, read, draft, write) => {
 		expect(canRead(access)).toBe(read)
+		expect(canDraft(access)).toBe(draft)
 		expect(canWrite(access)).toBe(write)
+	})
+
+	it('allows the tools at or below its own level and refuses the ones above', () => {
+		const matrix: Array<[AgentAccess, boolean, boolean, boolean]> = [
+			['none', false, false, false],
+			['read', true, false, false],
+			['draft', true, true, false],
+			['read_write', true, true, true],
+		]
+		for (const [access, read, draft, full] of matrix) {
+			expect(allows(access, 'read'), `${access} read`).toBe(read)
+			expect(allows(access, 'draft'), `${access} draft`).toBe(draft)
+			expect(allows(access, 'full'), `${access} full`).toBe(full)
+			// The old two-way kind still means: a write is full.
+			expect(allows(access, 'write'), `${access} write`).toBe(full)
+		}
+	})
+
+	it('lifts a chat Allow to Draft where the provider has Draft, else to Full, and never lowers', () => {
+		expect(chatLiftLevel('gmail')).toBe('draft')
+		for (const provider of ['google-calendar', 'google-meet', 'linear']) {
+			expect(chatLiftLevel(provider), provider).toBe('read_write')
+		}
+		expect(liftForChat('read', 'gmail')).toBe('draft')
+		expect(liftForChat('none', 'gmail')).toBe('draft')
+		expect(liftForChat('draft', 'gmail')).toBe('draft')
+		expect(liftForChat('read_write', 'gmail')).toBe('read_write')
+		expect(liftForChat('read', 'linear')).toBe('read_write')
+	})
+
+	it('caps Full at Draft for a send under a flow in pilot, only where Draft exists, and never raises', () => {
+		expect(capForPilot('read_write', 'gmail', true)).toBe('draft')
+		expect(capForPilot('read_write', 'gmail', false)).toBe('read_write')
+		// No Draft on Linear: its writes wait through the pilot hold instead.
+		expect(capForPilot('read_write', 'linear', true)).toBe('read_write')
+		expect(capForPilot('read', 'gmail', true)).toBe('read')
+		expect(capForPilot('draft', 'gmail', true)).toBe('draft')
 	})
 
 	it('resolves from a grant, the default, and the Keychain rule', () => {
@@ -128,7 +227,7 @@ describe('refusal messages', () => {
 			kind: 'write',
 			access: 'read',
 		})
-		expect(msg).toContain('slack_send_message needs write access to Slack')
+		expect(msg).toContain('slack_send_message needs Full access to Slack')
 		expect(msg).toContain('"Read"')
 		expect(msg).toContain('do not retry')
 		expect(msg).toContain('Settings → Integrations')
@@ -140,7 +239,7 @@ describe('refusal messages', () => {
 		expect(unavailableNote('Slack', 'read', 'none')).toBe(
 			'[Unavailable: you have no access to Slack.]',
 		)
-		expect(unavailableNote('Slack', 'write', 'read')).toContain('needs write access')
+		expect(unavailableNote('Slack', 'write', 'read')).toContain('needs Full access')
 	})
 })
 
@@ -198,7 +297,7 @@ describe('gateMcpServer (through a real MCP client)', () => {
 		).toBeFalsy()
 		const denied = await client.callTool({ name: 'slack_send_message', arguments: { text: 'hi' } })
 		expect(denied.isError).toBe(true)
-		expect(JSON.stringify(denied.content)).toContain('needs write access to Slack')
+		expect(JSON.stringify(denied.content)).toContain('needs Full access to Slack')
 		expect(reads).toHaveBeenCalledOnce()
 		expect(writes).not.toHaveBeenCalled()
 		expect(recordEvent).toHaveBeenCalledOnce()
@@ -214,6 +313,24 @@ describe('gateMcpServer (through a real MCP client)', () => {
 					access: 'read',
 				}),
 			}),
+		)
+	})
+
+	it('refuses a full tool for a Draft agent, saying it needs Full access and what the agent has', async () => {
+		const { client, reads, writes } = await connect('draft')
+		expect(
+			(await client.callTool({ name: 'slack_list_channels', arguments: {} })).isError,
+		).toBeFalsy()
+		const denied = await client.callTool({ name: 'slack_send_message', arguments: { text: 'hi' } })
+		expect(denied.isError).toBe(true)
+		const text = (denied.content as Array<{ text: string }>)[0]?.text ?? ''
+		expect(text).toContain('slack_send_message needs Full access to Slack')
+		expect(text).toContain('Your access to Slack is "Draft"')
+		expect(reads).toHaveBeenCalledOnce()
+		expect(writes).not.toHaveBeenCalled()
+		const { tools } = await client.listTools()
+		expect(tools.find((t) => t.name === 'slack_send_message')?.description).toContain(
+			'[Unavailable: needs Full access to Slack; your access is "Draft".]',
 		)
 	})
 
@@ -233,10 +350,35 @@ describe('gateMcpServer (through a real MCP client)', () => {
 		const { tools } = await client.listTools()
 		const send = tools.find((t) => t.name === 'slack_send_message')
 		const list = tools.find((t) => t.name === 'slack_list_channels')
-		expect(send?.description).toContain('[Unavailable: needs write access to Slack')
+		expect(send?.description).toContain('[Unavailable: needs Full access to Slack')
 		expect(list?.description).toBe('List channels.')
 		expect(list?.annotations?.readOnlyHint).toBe(true)
 		expect(send?.annotations?.readOnlyHint).toBe(false)
+	})
+
+	it('counts each refusal once as a denied tool call, with the code and the level and no text', async () => {
+		trackToolCalled.mockClear()
+		const { client } = await connect('read')
+		await client.callTool({ name: 'slack_send_message', arguments: { text: 'secret text' } })
+
+		expect(trackToolCalled).toHaveBeenCalledOnce()
+		expect(trackToolCalled).toHaveBeenCalledWith({
+			provider: 'slack',
+			tool: 'slack_send_message',
+			outcome: 'denied',
+			errorCode: 'ACCESS_LEVEL',
+			actorId: 'agent-1',
+			sessionId: null,
+			workspaceId: 'ws-1',
+			accessLevel: 'read',
+		})
+	})
+
+	it('does not count a call that was let through as denied', async () => {
+		trackToolCalled.mockClear()
+		const { client } = await connect('read_write')
+		await client.callTool({ name: 'slack_send_message', arguments: { text: 'hi' } })
+		expect(trackToolCalled).not.toHaveBeenCalled()
 	})
 
 	it('still returns the refusal when the audit event cannot be written', async () => {

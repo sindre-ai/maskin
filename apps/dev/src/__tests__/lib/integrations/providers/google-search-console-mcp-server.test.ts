@@ -190,7 +190,7 @@ describe('Search Console MCP server', () => {
 		const result = await client.callTool({ name: 'list_sites', arguments: {} })
 
 		expect(result.isError).toBe(true)
-		expect(JSON.stringify(result.content)).toContain('needs read access to Google Search Console')
+		expect(JSON.stringify(result.content)).toContain('needs Read access to Google Search Console')
 		expect(getAccessToken).not.toHaveBeenCalled()
 		expect(fetchImpl).not.toHaveBeenCalled()
 	})
@@ -635,7 +635,7 @@ describe('Search Console sitemap tools and agent access', () => {
 				const result = await client.callTool(call)
 				expect(result.isError, call.name).toBe(true)
 				expect(JSON.stringify(result.content)).toContain(
-					'needs write access to Google Search Console',
+					'needs Full access to Google Search Console',
 				)
 			}
 
@@ -669,8 +669,8 @@ describe('Search Console sitemap tools and agent access', () => {
 		const { tools } = await client.listTools()
 		const byName = new Map(tools.map((t) => [t.name, t]))
 
-		expect(byName.get('submit_sitemap')?.description).toContain('[Unavailable: needs write access')
-		expect(byName.get('delete_sitemap')?.description).toContain('[Unavailable: needs write access')
+		expect(byName.get('submit_sitemap')?.description).toContain('[Unavailable: needs Full access')
+		expect(byName.get('delete_sitemap')?.description).toContain('[Unavailable: needs Full access')
 		expect(byName.get('list_sitemaps')?.description).not.toContain('[Unavailable')
 	})
 })

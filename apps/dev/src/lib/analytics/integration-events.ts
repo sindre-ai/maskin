@@ -92,11 +92,15 @@ export async function trackIntegrationSyncCompleted(
 export interface IntegrationToolCalledProps {
 	provider: string
 	tool: string
-	outcome: 'success' | 'error'
+	/** 'denied' is a call the gate refused: it never reached the provider. */
+	outcome: 'success' | 'error' | 'denied'
+	/** The vendor's code for an error, or the gate's refusal code for a denied call. Never text. */
 	errorCode: string | null
 	actorId: string
 	sessionId: string | null
 	workspaceId: string
+	/** The agent's level on the integration: a category, never text. */
+	accessLevel?: 'none' | 'read' | 'draft' | 'full'
 }
 
 /**
@@ -119,6 +123,7 @@ export async function trackIntegrationToolCalled(p: IntegrationToolCalledProps):
 		actor_id: p.actorId,
 		session_id: p.sessionId,
 		workspace_id: p.workspaceId,
+		access_level: p.accessLevel ?? null,
 	})
 }
 

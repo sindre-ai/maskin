@@ -1,6 +1,7 @@
 import type { Database } from '@maskin/db'
 import { objects, relationships, sessions } from '@maskin/db/schema'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { logger } from './logger'
 
 /** Ids per `in_loop` edge lookup, well under Postgres' bind-parameter limit. */
 const EDGE_LOOKUP_CHUNK = 5_000
@@ -191,4 +192,25 @@ export async function flowsOfSession(
 		currentId = session.spawnedBySessionId
 	}
 	return [...found.values()]
+}
+
+/**
+ * Whether the calling session runs under a flow in pilot, read now on every call. When several
+ * flows qualify, one in pilot is enough. A lookup that fails counts as in pilot: the level is then
+ * capped and a send waits for a person, the same fail-closed choice as the send gate.
+ */
+export async function isSessionInPilot(
+	db: Database,
+	params: { workspaceId: string; agentId: string; sessionId: string },
+): Promise<boolean> {
+	try {
+		const flows = await flowsOfSession(db, params)
+		return flows.some((flow) => PILOT_FLOW_STATUSES.includes(flow.status))
+	} catch (err) {
+		logger.error('Could not read the flow of a session, treating it as in pilot', {
+			workspaceId: params.workspaceId,
+			error: err instanceof Error ? err.message : String(err),
+		})
+		return true
+	}
 }

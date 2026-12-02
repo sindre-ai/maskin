@@ -55,6 +55,7 @@ import {
 } from '../lib/integrations/providers/dinero/vat-check-tool'
 import { assertPublicHost } from '../lib/integrations/public-host'
 import { getProvider } from '../lib/integrations/registry'
+import { accessLevelForEvent } from '../lib/integrations/tool-gate'
 import type { ToolAnnotationsLike } from '../lib/integrations/tool-kinds'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
@@ -129,6 +130,11 @@ function rememberToolNames(key: string, names: Set<string>): void {
 	}
 	toolNameCache.set(key, names)
 }
+
+/** Refusal codes a route sets when it refuses for its own reason (the gate's own are in tool-gate and mcp-gateway). */
+const SEND_SETTING_DENIED = 'SEND_SETTING'
+const DINERO_BOOKING_DENIED = 'DINERO_BOOKING'
+const DINERO_PERIOD_LOCKED_DENIED = 'DINERO_PERIOD_LOCKED'
 
 /** Test seam. */
 export function clearGatewayAnnotationCache(): void {
@@ -369,6 +375,7 @@ export async function proxyMcp(
 				decision = {
 					...decision,
 					allowed: false,
+					code: SEND_SETTING_DENIED,
 					message: resendSendRefusal(toolName, send, pilot),
 				}
 			}
@@ -381,7 +388,9 @@ export async function proxyMcp(
 				rpc?.params?.arguments,
 				ctx.allowedTools?.includes('BookVoucher') === true,
 			)
-			if (refusal) decision = { ...decision, allowed: false, message: refusal }
+			if (refusal) {
+				decision = { ...decision, allowed: false, code: DINERO_BOOKING_DENIED, message: refusal }
+			}
 		}
 		// Dinero: once the owner approved the books for a period that includes today, nothing the
 		// flow does can change them. Reads still work.
@@ -391,7 +400,12 @@ export async function proxyMcp(
 			DINERO_LOGGED_TOOLS.has(toolName) &&
 			(await isDineroPeriodLocked(db, { workspaceId, integrationId: integration.id }))
 		) {
-			decision = { ...decision, allowed: false, message: DINERO_LOCKED_MESSAGE }
+			decision = {
+				...decision,
+				allowed: false,
+				code: DINERO_PERIOD_LOCKED_DENIED,
+				message: DINERO_LOCKED_MESSAGE,
+			}
 		}
 		// A write waits for a person while the calling session runs under a flow in pilot, unless the
 		// provider has a hold of its own (Gmail, Resend). Asked on every call, so a flow moved out of
@@ -413,6 +427,17 @@ export async function proxyMcp(
 			}
 		}
 		if (!decision.allowed) {
+			// One usage event per refusal, whichever check refused: the code says which, never text.
+			void trackIntegrationToolCalled({
+				provider,
+				tool: toolName,
+				outcome: 'denied',
+				errorCode: decision.code ?? null,
+				actorId,
+				sessionId: null,
+				workspaceId,
+				accessLevel: accessLevelForEvent(access),
+			})
 			try {
 				await recordEvent(db, {
 					workspaceId,
@@ -424,6 +449,7 @@ export async function proxyMcp(
 						provider,
 						tool: toolName,
 						kind: decision.kind,
+						level: decision.level,
 						access,
 						// Only a name the provider listed may be shown on an access card.
 						tool_listed: toolNameCache.get(cacheKey)?.has(toolName) === true,
@@ -459,6 +485,7 @@ export async function proxyMcp(
 			actorId,
 			sessionId: null,
 			workspaceId,
+			accessLevel: accessLevelForEvent(access),
 		})
 	}
 
