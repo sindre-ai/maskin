@@ -15,7 +15,6 @@ import {
 	EMPTY_EXIT_CODE,
 	NOT_ALLOWED_EXIT_CODE,
 	NOT_FOUND_EXIT_CODE,
-	TOO_BIG_EXIT_CODE,
 	buildSaveFileCommand,
 	mimeTypeForFileName,
 } from '../../lib/desktop-save-file-command'
@@ -54,8 +53,8 @@ printf '%s\\n' "$@" > "${root}/args.txt"
 
 	afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-	const run = (path: string, maxBytes = 1000) =>
-		spawnSync('sh', ['-c', buildSaveFileCommand({ path, url: URL_WITH_SIGNATURE, maxBytes })], {
+	const run = (path: string) =>
+		spawnSync('sh', ['-c', buildSaveFileCommand({ path, url: URL_WITH_SIGNATURE })], {
 			cwd: root,
 			env: { HOME: home, PATH: `${join(root, 'bin')}:${process.env.PATH}` },
 			encoding: 'utf8',
@@ -126,20 +125,13 @@ printf '%s\\n' "$@" > "${root}/args.txt"
 		expect(run('~/renders/empty.mp4').status).toBe(EMPTY_EXIT_CODE)
 	})
 
-	it('refuses a file over the cap before hashing or uploading, and says how big it is', () => {
-		writeFileSync(join(home, 'renders', 'big.mp4'), 'x'.repeat(1001))
+	it('has no size cap: a file of any size is sent', () => {
+		writeFileSync(join(home, 'renders', 'big.mp4'), 'x'.repeat(5000))
 
-		const res = run('~/renders/big.mp4', 1000)
+		const res = run('~/renders/big.mp4')
 
-		expect(res.status).toBe(TOO_BIG_EXIT_CODE)
-		expect(res.stdout.trim()).toBe('TOOBIG 1001')
-		expect(() => readFileSync(sent)).toThrow()
-	})
-
-	it('accepts a file of exactly the cap', () => {
-		writeFileSync(join(home, 'renders', 'edge.mp4'), 'x'.repeat(1000))
-
-		expect(run('~/renders/edge.mp4', 1000).status).toBe(0)
+		expect(res.status).toBe(0)
+		expect(res.stdout.trim().split('\n')[1]).toBe('5000')
 	})
 
 	it('treats shell characters in the path as plain text', () => {

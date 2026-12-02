@@ -5,13 +5,8 @@
 
 import { shellPath, shellQuote } from './desktop-put-file-command'
 
-/** Largest file a save accepts. The computer stops any command at 120 seconds, so more would time out. */
-export const SAVE_FILE_MAX_BYTES = 100 * 1024 * 1024
-
 /** The path is not a file under the agent's home folder (or is inside a hidden folder there). */
 export const NOT_ALLOWED_EXIT_CODE = 43
-/** The file is over the cap. Nothing was uploaded. */
-export const TOO_BIG_EXIT_CODE = 44
 /** There is no regular file at the path. */
 export const NOT_FOUND_EXIT_CODE = 45
 /** The file is empty, and an empty file is not worth a workspace file. */
@@ -24,13 +19,12 @@ export const EMPTY_EXIT_CODE = 46
  *
  * Only a regular file under the home folder goes, and nothing inside a hidden folder there:
  * that is where the browser keeps its logins. The path is resolved first, so a link or ".."
- * cannot lead out. If the file is over the cap it prints "TOOBIG <bytes>" and exits before
- * hashing or uploading anything.
+ * cannot lead out. There is no size cap: the computer stops any command at 120 seconds, so a
+ * file too big to upload in that time fails as a timeout.
  */
 export function buildSaveFileCommand(input: {
 	path: string
 	url: string
-	maxBytes: number
 }): string {
 	return [
 		'set -e',
@@ -41,7 +35,6 @@ export function buildSaveFileCommand(input: {
 		'rel=${r#"$home"/}',
 		`case "/$rel" in */.*) exit ${NOT_ALLOWED_EXIT_CODE} ;; esac`,
 		'size=$(stat -c %s "$r")',
-		`if [ "$size" -gt ${input.maxBytes} ]; then echo "TOOBIG $size"; exit ${TOO_BIG_EXIT_CODE}; fi`,
 		`[ "$size" -gt 0 ] || exit ${EMPTY_EXIT_CODE}`,
 		`sum=$(sha256sum "$r" | cut -d' ' -f1)`,
 		`wget -nv --tries=1 --timeout=60 --method=PUT --body-file="$r" -O /dev/null ${shellQuote(input.url)}`,

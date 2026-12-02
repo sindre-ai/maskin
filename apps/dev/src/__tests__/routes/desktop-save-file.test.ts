@@ -173,23 +173,6 @@ describe('POST /api/desktop/save-file', () => {
 		expect(control).not.toHaveBeenCalled()
 	})
 
-	it('refuses a file over the cap, says the cap and that it stays re-fetchable, and saves nothing', async () => {
-		const { app, del, inserts } = build({
-			control: vi.fn(async () => sent({ exit_code: 44, stdout: `TOOBIG ${200 * 1024 * 1024}\n` })),
-		})
-
-		const res = await save(app, { path: '~/raw.mov' })
-
-		expect(res.status).toBe(400)
-		const { error } = await res.json()
-		expect(error.message).toContain('200 MB')
-		expect(error.message).toContain('100 MB')
-		expect(error.message).toContain('Nothing was uploaded')
-		expect(error.message).toContain('fetch it again')
-		expect(del).toHaveBeenCalledTimes(1)
-		expect(inserts).toHaveLength(0)
-	})
-
 	it.each([
 		['a path outside the home folder or in a hidden folder', 43, 400],
 		['a missing file', 45, 404],
@@ -268,6 +251,19 @@ describe('POST /api/desktop/save-file', () => {
 
 		expect((await save(app, { path: '~/a.mp4' })).status).toBe(500)
 		expect(del).toHaveBeenCalledTimes(1)
+	})
+
+	it('saves a file over 100 MB', async () => {
+		const big = 150 * 1024 * 1024
+		const { app } = build({
+			control: vi.fn(async () => sent({ stdout: `/home/user/raw.mov\n${big}\n${HASH}\n${big}\n` })),
+			storedSize: big,
+		})
+
+		const res = await save(app, { path: '~/raw.mov' })
+
+		expect(res.status).toBe(201)
+		expect(await res.json()).toMatchObject({ size_bytes: big })
 	})
 
 	it('keeps saving past 20 in an hour', async () => {

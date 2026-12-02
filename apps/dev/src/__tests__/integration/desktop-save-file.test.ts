@@ -151,18 +151,17 @@ describe('POST /api/desktop/save-file', () => {
 		expect(trail).toHaveLength(0)
 	})
 
-	it('refuses a file over the cap with nothing stored and no file', async () => {
+	it('saves a file over 100 MB', async () => {
 		const storage = createStorage()
 		const computer = createComputer(storage)
-		computer.state.exitCode = 44
-		computer.state.stdout = `TOOBIG ${101 * MiB}\n`
+		computer.state.reportedSize = 150 * MiB
+		computer.state.storedSize = 150 * MiB
 		const app = createApp(storage, computer.control)
 
 		const res = await save(app)
 
-		expect(res.status).toBe(400)
-		expect(await filesIn()).toHaveLength(0)
-		expect(storage.objects.size).toBe(0)
+		expect(res.status).toBe(201)
+		expect(await res.json()).toMatchObject({ size_bytes: 150 * MiB })
 	})
 
 	it('saves more than 20 files in an hour', async () => {
