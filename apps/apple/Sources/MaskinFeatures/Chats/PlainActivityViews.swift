@@ -7,26 +7,64 @@ import SwiftUI
 // step rows, the Waiting for you card, the finished and failed line, and the stopped line. The
 // working card is `LiveActivityView(plain: true)`. With the flag off none of these is built.
 
-/// One row of the Steps list: an icon, a plain sentence and where it stands. No tool name, not
-/// tappable. The row still going is in full ink and bold, earlier ones muted.
+/// One row of the Steps list: an icon, a plain sentence, then the tool's own name in mono, muted,
+/// before the mark that says where it stands. The sentence shortens first, never the tool name.
+/// The row still going is in full ink and bold, earlier ones muted. A row with something the tool was
+/// given opens on tap (what it was given, in mono, six lines then Show all; never the results).
 struct PlainStepRow: View {
 	let step: ActivityStep
 	var emphasized = false
+	@State private var open = false
+
+	/// Lines of what the tool was given shown before Show all.
+	static let openLines = 6
+
+	private var hasDetail: Bool { step.detail?.isEmpty == false }
 
 	var body: some View {
+		VStack(alignment: .leading, spacing: MaskinSpace.s2) {
+			if hasDetail {
+				Button(action: toggle) { row }
+					.buttonStyle(.maskinPressed)
+					.accessibilityValue(open ? "Expanded" : "Collapsed")
+					.accessibilityHint(open ? "Hides what the tool was given" : "Shows what the tool was given")
+			} else {
+				row
+			}
+			if open, let detail = step.detail, !detail.isEmpty {
+				StepDetailText(text: detail).padding(.leading, MaskinSpace.s8 + MaskinSpace.s4)
+			}
+		}
+	}
+
+	private var row: some View {
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
 			Image(systemName: PlainActivity.symbol(for: step)).font(.caption)
 				.foregroundStyle(step.isFailure ? MaskinColor.warning : MaskinColor.ink5)
 				.frame(width: MaskinSpace.s8).accessibilityHidden(true)
-			Text(PlainActivity.sentence(for: step))
+			Text(PlainActivity.rowSentence(for: step))
 				.maskinText(.subhead).fontWeight(emphasized ? .semibold : .regular)
 				.foregroundStyle(step.isFailure ? MaskinColor.warningStrong : (emphasized ? MaskinColor.ink : MaskinColor.ink4))
 				.lineLimit(1)
 			Spacer(minLength: 0)
+			if let tool = step.tool {
+				Text(PlainActivity.toolName(tool))
+					.font(MaskinTypeface.mono(MaskinFontSize.t11, relativeTo: .caption))
+					.foregroundStyle(MaskinColor.ink5)
+					.lineLimit(1).fixedSize()
+					.layoutPriority(1)
+			}
 			statusMark
 		}
+		.frame(minHeight: hasDetail ? MaskinSpace.touchMin - MaskinSpace.s8 : 0, alignment: .leading)
+		.contentShape(Rectangle())
 		.accessibilityElement(children: .combine)
-		.accessibilityLabel("\(PlainActivity.sentence(for: step)), \(stateWord)")
+		.accessibilityLabel(PlainActivity.rowSpoken(for: step, state: stateWord))
+	}
+
+	private func toggle() {
+		MaskinHaptics.play(.selection)
+		withAnimation(MaskinMotion.quick) { open.toggle() }
 	}
 
 	@ViewBuilder private var statusMark: some View {
@@ -47,6 +85,38 @@ struct PlainStepRow: View {
 		case .running: "in progress"
 		case .failed: "failed"
 		case .completed: "done"
+		}
+	}
+}
+
+/// What a tool was given, in mono, cut at six lines with Show all. The full text is measured by a
+/// hidden copy, so text that fits shows in full with no button.
+private struct StepDetailText: View {
+	let text: String
+	@State private var expanded = false
+	@State private var fullHeight: CGFloat = 0
+	@State private var cutHeight: CGFloat = 0
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+	private var isCut: Bool { fullHeight > cutHeight + 1 }
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			Text(text).maskinText(.mono).foregroundStyle(MaskinColor.ink4)
+				.lineLimit(expanded ? nil : PlainStepRow.openLines).truncationMode(.tail)
+				.multilineTextAlignment(.leading)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { if !expanded { cutHeight = $0 } }
+				.background(alignment: .top) {
+					Text(text).maskinText(.mono).fixedSize(horizontal: false, vertical: true)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.hidden()
+						.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { fullHeight = $0 }
+				}
+				.textSelection(.enabled)
+			if isCut {
+				CutToggle(expanded: expanded, reduceMotion: reduceMotion) { expanded.toggle() }
+			}
 		}
 	}
 }

@@ -164,7 +164,13 @@ struct ThreadScreen: View {
 			sendStatus: message.isPending ? MessageSendStatus.of(message, readBy: nil) : nil,
 			actions: actions, onRetrySend: { store.retrySend(message.id) },
 			onToggleReaction: { emoji in Task { await store.toggleReaction(emoji, on: message) } },
-			onAnswer: { picks in _ = store.answer(question: message, picks: picks) },
+			onAnswer: { picks in
+				if runtime?.featureFlags.isEnabled(FeatureFlagID.chatCardsFolded) == true {
+					Task { await store.answerCard(question: message, picks: picks) }
+				} else {
+					_ = store.answer(question: message, picks: picks)
+				}
+			},
 			onDismissQuestion: { _ = store.dismiss(question: message) },
 			onKeychainReply: { text, metadata in
 				// The allow or save goes back into this thread, to the agent that asked.

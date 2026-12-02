@@ -13,6 +13,8 @@ public enum FeatureFlagID {
 	public static let createViewWithAgent = "create-view-with-agent"
 	/// Agents in the top row of the iOS share sheet.
 	public static let iosShareSuggestions = "ios-share-suggestions"
+	/// Folded chat cards, one-row file cards, a 12 line cut on long drafts and the answered row.
+	public static let chatCardsFolded = "chat-cards-folded"
 	/// The redesigned chat header, thread unread state and picker style, on web and iPhone.
 	public static let chatHeaderThreads = "chat-header-threads"
 }

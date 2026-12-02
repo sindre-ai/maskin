@@ -31,6 +31,8 @@ struct LinkedDraftCard: View {
 	var onSkipped: (() -> Void)?
 
 	@Environment(\.linkedItems) private var store
+	/// A long draft is cut at 12 lines and a long title at 3 (flag chat-cards-folded).
+	@Environment(\.foldsCards) private var foldsCards
 	@State private var expanded: Bool
 	/// What the reader has typed over the draft; nil while the draft reads as the agent wrote it.
 	@State private var edit: DraftEdit?
@@ -118,7 +120,7 @@ struct LinkedDraftCard: View {
 					Text(title)
 						.maskinText(.subhead).fontWeight(.semibold)
 						.foregroundStyle(MaskinColor.ink)
-						.lineLimit(expanded ? nil : 1)
+						.lineLimit(expanded ? (foldsCards ? 3 : nil) : 1)
 						.multilineTextAlignment(.leading)
 						.frame(maxWidth: .infinity, alignment: .leading)
 				}
@@ -144,21 +146,29 @@ struct LinkedDraftCard: View {
 			}
 			if canEdit && isEmail { subjectField }
 			if canEdit {
-				bodyEditor
+				cutIfLong(fade: MaskinSurface.fill) { bodyEditor }
 				editedRow
 			} else {
-				Text(preview.body)
-					.font(MaskinTypeface.sans(MaskinFontSize.t15))
-					.lineSpacing(MaskinSpace.s2)
-					.foregroundStyle(MaskinColor.ink)
-					.frame(maxWidth: .infinity, alignment: .leading)
-					.fixedSize(horizontal: false, vertical: true)
+				cutIfLong(fade: MaskinSurface.card) {
+					Text(preview.body)
+						.font(MaskinTypeface.sans(MaskinFontSize.t15))
+						.lineSpacing(MaskinSpace.s2)
+						.foregroundStyle(MaskinColor.ink)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.fixedSize(horizontal: false, vertical: true)
+				}
 			}
 			if let askNote { questionNote(askNote) }
 			footer
 		}
 		.padding(.horizontal, MaskinSpace.s6)
 		.padding(.vertical, MaskinSpace.s5)
+	}
+
+	/// The draft text as it is, or cut at 12 lines with Show all when the flag is on.
+	@ViewBuilder
+	private func cutIfLong<Body: View>(fade: Color, @ViewBuilder _ body: () -> Body) -> some View {
+		if foldsCards { DraftCut(fade: fade) { body() } } else { body() }
 	}
 
 	/// What the agent asked beside the draft, and why it suggests yes. Read only: the buttons below

@@ -126,6 +126,12 @@ struct ChatThreadView: View {
 	private var busy: Bool { !presences.isEmpty }
 	/// The one activity card (flag chat-activity-v2). Read here once and passed down; off changes nothing.
 	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
+	/// Stop in the box. With the one working row (flag chat-activity-v2) Stop sits on that row, so the
+	/// box keeps it only for an agent that is streaming its reply, which has no row.
+	private var composerBusy: Bool {
+		guard activityV2 else { return busy }
+		return presences.contains { store.liveReplyDraft(for: $0.agent.id) != nil }
+	}
 
 	/// The other party of a direct chat; nil for a group.
 	private var counterpart: ChatParticipant? {
@@ -151,7 +157,8 @@ struct ChatThreadView: View {
 				LiveMeetingChrome.subline(
 					origin: call.origin, threadTitle: topic ?? store.title, leadName: call.lead.name, startedAt: startedAt))
 		}
-		if let live = ThreadNav.status(presences: presences, flow: flow) { return live }
+		// With the one working row (flag chat-activity-v2) the line under the title never says working.
+		if let live = ThreadNav.status(presences: activityV2 ? [] : presences, flow: flow) { return live }
 		guard topic != nil, let name = counterpart?.name else { return nil }
 		return .quiet(name)
 	}
@@ -843,7 +850,7 @@ struct ChatThreadView: View {
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
 				slash: slashSource, replyLine: replyLine),
-			busy: busy,
+			busy: composerBusy,
 			onStop: {
 				trackStop()
 				Task { await store.stopLiveSessions() }
@@ -1222,7 +1229,8 @@ struct ThreadTranscript: View {
 						sentAt: store.awaitingReplySince, startedAt: session?.startedAt,
 						isFollowing: session.map { followController?.isFollowing($0.id) ?? false } ?? false,
 						onToggleFollow: session.flatMap { toggleFollow(session: $0, agent: row.agent) },
-						plain: activityV2)
+						plain: activityV2, namesAgent: namesAgents,
+						onStop: activityV2 ? stopAction(for: session) : nil)
 				}
 			}
 			.padding(.top, Self.listGap)
@@ -1256,6 +1264,33 @@ struct ThreadTranscript: View {
 
 	/// The one activity card (flag chat-activity-v2), read from the same flag store as the thread.
 	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
+	/// Folded cards and the answered row (flag chat-cards-folded): a card answer posts no message.
+	private var cardsFolded: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatCardsFolded) == true }
+
+	/// A tap on Send answer: the card turns into its answered row with no message in the chat when
+	/// the flag is on, and is sent as a message as before when it is off.
+	private func answerQuestion(_ message: ChatMessage, _ picks: [Int: [String]]) {
+		if cardsFolded {
+			Task { await store.answerCard(question: message, picks: picks) }
+		} else {
+			_ = store.answer(question: message, picks: picks)
+		}
+	}
+
+	/// Stop on the working row: stops this agent's run, counted like the box's Stop. Nil when the
+	/// session is not running.
+	private func stopAction(for session: ChatAgentSession?) -> (() -> Void)? {
+		guard let session, session.status == .running else { return nil }
+		return {
+			let since = LiveActivityClock.since(
+				sentAt: store.awaitingReplySince, turnStartedAt: nil, sessionStartedAt: session.startedAt)
+			Analytics.shared.chatStopClicked(
+				sessionID: session.id, secondsRunning: since.map { Int(Date().timeIntervalSince($0)) },
+				activityCard: true)
+			Task { await store.stopSession(session.id) }
+		}
+	}
+
 	/// The agents that are waiting on an answer, with the question, in chat order. Empty with the flag off.
 	private var waitingQuestions: [WaitingAsk] {
 		guard activityV2 else { return [] }
@@ -1270,7 +1305,7 @@ struct ThreadTranscript: View {
 	private func waitingCard(_ asked: WaitingAsk) -> some View {
 		WaitingForYouCard(
 			agent: asked.agent, question: asked.question,
-			onAnswer: { picks in _ = store.answer(question: asked.question, picks: picks) },
+			onAnswer: { picks in answerQuestion(asked.question, picks) },
 			onDismiss: { _ = store.dismiss(question: asked.question) })
 	}
 
@@ -1418,7 +1453,7 @@ struct ThreadTranscript: View {
 				sendStatus: statusIDs.contains(message.id) ? MessageSendStatus.of(message, readBy: store.readBy(message)) : nil,
 				messageOverride: store.override(for: message.id), isPinned: store.isPinned(message),
 				versionsLocked: store.replyInFlight,
-				working: message.author == .agent && store.presence(of: message.actorID) != nil,
+				working: !activityV2 && message.author == .agent && store.presence(of: message.actorID) != nil,
 				actions: actions(for: message, isOwn: isOwn),
 				onRetrySend: { store.retrySend(message.id) },
 				onReply: canOpenThread(message) ? { onOpenThread(message) } : nil,
@@ -1427,7 +1462,7 @@ struct ThreadTranscript: View {
 				threadSummary: store.threadSummary(for: message),
 				onOpenThread: { onOpenThread(message) },
 				onToggleReaction: { emoji in Task { await store.toggleReaction(emoji, on: message) } },
-				onAnswer: { picks in _ = store.answer(question: message, picks: picks) },
+				onAnswer: { picks in answerQuestion(message, picks) },
 				onDismissQuestion: { _ = store.dismiss(question: message) },
 				onKeychainReply: { text, metadata in _ = store.send(text, metadata: metadata) },
 				onSendStep: { prompt, introID, index in

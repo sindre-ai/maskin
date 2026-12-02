@@ -45,6 +45,8 @@ struct HandoffRow: View {
 	let session: SpawnedSession
 	/// Names of the sessions of the same message this one waits on.
 	var behind: [String] = []
+	/// No ring on the avatar with the one working row (flag chat-activity-v2): "Working" is in words.
+	@Environment(\.plainActivity) private var plainActivity
 	@State private var expanded = false
 
 	var body: some View {
@@ -67,7 +69,7 @@ struct HandoffRow: View {
 			HStack(spacing: MaskinSpace.s3) {
 				ActorAvatar(
 					name: session.actorName, kind: .agent, size: MaskinSpace.s11, seed: session.actorID,
-					working: session.pill == .working)
+					working: session.pill == .working && !plainActivity)
 				Text(session.actorName).maskinText(.caption).fontWeight(.semibold)
 					.foregroundStyle(MaskinColor.ink2).lineLimit(1)
 				Spacer(minLength: MaskinSpace.s3)

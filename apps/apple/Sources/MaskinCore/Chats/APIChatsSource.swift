@@ -341,6 +341,14 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 		guard case .ok = output else { throw ChatsError("Couldn't mark the thread read.") }
 	}
 
+	public func answerQuestionCard(conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer])
+		async throws -> ChatQuestionStamp
+	{
+		guard let attention else { throw ChatsError("Answering from the card isn't available here.", status: 404) }
+		return try await attention.answerQuestionCard(
+			conversationID: conversationID, messageID: messageID, answers: answers)
+	}
+
 	/// A message row (list item, send result) as the app's model, read from its JSON form.
 	private static func message(_ value: JSONValue) -> ChatMessage? {
 		guard let id = value["id"]?.intValue, let conversationID = value["conversationId"]?.stringValue,

@@ -149,9 +149,16 @@ struct LiveActivityView: View {
 	/// Follow on the lock screen: nil hides the button (no session, or Live Activities unavailable).
 	var isFollowing = false
 	var onToggleFollow: (() -> Void)?
-	/// The plain card (flag chat-activity-v2): one plain state line and plain sentences in the list.
+	/// The plain card (flag chat-activity-v2): one unboxed working row and plain sentences in the list.
 	var plain = false
+	/// More than one agent can speak in this chat, so the plain row starts with the agent's name
+	/// instead of "Working".
+	var namesAgent = false
+	/// Stops this agent. Nil draws no Stop on the plain row.
+	var onStop: (() -> Void)?
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	/// The avatar's slow drift while the agent works (the plain row has no ring and no blink).
+	@State private var drift = false
 
 	/// The newest turn seen. A poll that momentarily has no running turn must not blank the card back
 	/// to "Still working…" and drag the timer to another start; the card is dropped (and this with
@@ -173,14 +180,23 @@ struct LiveActivityView: View {
 	@State private var openTurnID: String?
 
 	var body: some View {
+		Group {
+			if plain { workingRow } else { boxedCard }
+		}
+		.animation(MaskinMotion.quick, value: shownTurn?.steps.map(\.id))
+		.onAppear { if let turn { heldTurn = turn } }
+		.onChange(of: turn) { _, new in if let new { heldTurn = new } }
+		.accessibilityElement(children: .contain)
+	}
+
+	/// The card as it was: a boxed bubble with the avatar header, one line and the steps on a rule.
+	private var boxedCard: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
 			header
 			TimelineView(.periodic(from: .now, by: 5)) { context in
 				line(
-					plain
-						? LiveActivityLine.plain(for: shownTurn?.steps ?? [])
-						: LiveActivityLine.resolve(
-							turn: shownTurn, fallbackActivity: fallbackActivity, startedAt: since, now: context.date))
+					LiveActivityLine.resolve(
+						turn: shownTurn, fallbackActivity: fallbackActivity, startedAt: since, now: context.date))
 			}
 			.padding(.leading, Self.stepIndent)
 			if isOpen, let turn = shownTurn, !turn.steps.isEmpty {
@@ -191,11 +207,7 @@ struct LiveActivityView: View {
 							.maskinText(.caption).foregroundStyle(MaskinColor.ink5)
 					}
 					ForEach(shown) { step in
-						if plain {
-							PlainStepRow(step: step, emphasized: step.id == turn.currentStep?.id)
-						} else {
-							ActivityStepRow(step: step, emphasized: step.id == turn.currentStep?.id)
-						}
+						ActivityStepRow(step: step, emphasized: step.id == turn.currentStep?.id)
 					}
 				}
 				.padding(.leading, Self.stepIndent)
@@ -206,10 +218,107 @@ struct LiveActivityView: View {
 		.padding(.horizontal, BubbleShape.horizontal)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(MaskinSurface.card, in: BubbleShape.agent)
-		.animation(MaskinMotion.quick, value: shownTurn?.steps.map(\.id))
-		.onAppear { if let turn { heldTurn = turn } }
-		.onChange(of: turn) { _, new in if let new { heldTurn = new } }
-		.accessibilityElement(children: .contain)
+	}
+
+	// MARK: One working row (flag chat-activity-v2)
+
+	/// Indent of the open steps: past the 28pt avatar.
+	static let rowIndent: CGFloat = MaskinSpace.s13 + MaskinSpace.s4
+
+	/// "Working · reading files · 41s", or "Developer · reading files · 41s" where several agents can
+	/// run at once. The step part is left out until a step has something plain to say.
+	static func rowText(agentName: String, namesAgent: Bool, steps: [ActivityStep], elapsed: String?) -> String {
+		let state = PlainActivity.stateLine(for: steps)
+		var parts = [namesAgent ? agentName : PlainActivity.working]
+		if state != PlainActivity.working { parts.append(state.prefix(1).lowercased() + state.dropFirst()) }
+		if let elapsed { parts.append(elapsed) }
+		return parts.joined(separator: " \u{00B7} ")
+	}
+
+	/// One plain row in the message column: no border, no fill, no rounded corners. The avatar (no
+	/// ring, never blinking) drifts a hair while the agent works; the line, Stop and the chevron follow;
+	/// open steps hang under the text with no rule.
+	private var workingRow: some View {
+		VStack(alignment: .leading, spacing: MaskinSpace.s2) {
+			HStack(spacing: MaskinSpace.s4) {
+				ActorAvatar(name: agent.name, kind: .agent, size: MaskinSpace.s13, seed: agent.id, working: false)
+					.offset(y: drift ? -1.5 : 0)
+					.animation(
+						reduceMotion ? nil : .easeInOut(duration: 1.3).repeatForever(autoreverses: true), value: drift
+					)
+					.accessibilityHidden(true)
+				TimelineView(.periodic(from: .now, by: 1)) { context in
+					let text = Self.rowText(
+						agentName: agent.name, namesAgent: namesAgent, steps: shownTurn?.steps ?? [],
+						elapsed: since.map { ElapsedLabel.text(from: $0, to: context.date) })
+					Button(action: toggleOpen) {
+						Text(text).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+							.lineLimit(1).truncationMode(.tail)
+							.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin, alignment: .leading)
+							.contentShape(Rectangle())
+					}
+					.buttonStyle(.maskinPressed)
+					.disabled(!canOpen)
+					.accessibilityLabel(text)
+					.accessibilityHint(canOpen ? (isOpen ? "Hide steps" : "Show steps") : "")
+				}
+				if let onStop {
+					Button {
+						MaskinHaptics.play(.light)
+						onStop()
+					} label: {
+						Text("Stop").maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.ink3)
+							.padding(.horizontal, MaskinSpace.s4)
+							.frame(minWidth: MaskinSpace.touchMin, minHeight: MaskinSpace.touchMin)
+							.contentShape(Rectangle())
+					}
+					.buttonStyle(.maskinPressed)
+					.accessibilityLabel("Stop \(agent.name)")
+				}
+				if canOpen {
+					Button(action: toggleOpen) {
+						Image(systemName: "chevron.down").font(.caption2)
+							.rotationEffect(.degrees(isOpen ? 180 : 0))
+							.foregroundStyle(MaskinColor.ink5)
+							.frame(width: MaskinSpace.s13, height: MaskinSpace.touchMin)
+							.contentShape(Rectangle())
+					}
+					.buttonStyle(.maskinPressed)
+					.accessibilityHidden(true)
+				}
+			}
+			if isOpen, let turn = shownTurn, !turn.steps.isEmpty {
+				let shown = Array(turn.steps.suffix(Self.visibleSteps))
+				VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+					if turn.steps.count > shown.count {
+						Text("\(turn.steps.count - shown.count) earlier")
+							.maskinText(.caption).foregroundStyle(MaskinColor.ink5)
+					}
+					ForEach(shown) { step in
+						PlainStepRow(step: step, emphasized: step.id == turn.currentStep?.id)
+					}
+					if let onToggleFollow {
+						Button(action: onToggleFollow) {
+							Text(isFollowing ? "Following on the lock screen" : "Follow on the lock screen")
+								.maskinText(.caption).fontWeight(.semibold)
+								.foregroundStyle(isFollowing ? MaskinColor.ink3 : MaskinColor.ink)
+								.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
+								.contentShape(Rectangle())
+						}
+						.buttonStyle(.maskinPressed)
+					}
+				}
+				.padding(.leading, Self.rowIndent)
+				.transition(.opacity)
+			}
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.onAppear { if !reduceMotion { drift = true } }
+		.onChange(of: reduceMotion) { _, still in drift = !still }
+	}
+
+	private func toggleOpen() {
+		withAnimation(MaskinMotion.quick) { openTurnID = isOpen ? nil : turnKey }
 	}
 
 	private var turnKey: String { shownTurn?.id ?? "none" }

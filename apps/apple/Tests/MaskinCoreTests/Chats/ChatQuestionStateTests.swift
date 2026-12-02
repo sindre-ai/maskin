@@ -39,8 +39,43 @@ private func said(_ id: Int, by actor: String = "me", root: Int? = nil) -> ChatM
 	return m
 }
 
+private func stamped(_ id: Int, by actor: String) -> ChatMessage {
+	let stamp: JSONValue = .object([
+		"at": .string("2026-12-02T14:03:00Z"), "by_actor_id": .string(actor),
+		"answers": .array([.object(["header": .string("Date"), "selected": .array([.string("Now")])])]),
+	])
+	guard case .object(var fields) = question else { return ask(id) }
+	fields["question_answered"] = stamp
+	return chatMsg(id, by: "relay", agent: true, "When?", metadata: .object(fields))
+}
+
 @Suite("ChatQuestionState")
 struct ChatQuestionStateTests {
+	@Test("a card answered from the card is answered by its own stamp, with no message")
+	func stampAnswers() {
+		let state = ChatQuestionState(
+			messages: [stamped(1, by: "sam")], viewerID: "me", names: ["sam": "Sam"])
+		#expect(state.answered == [1])
+		#expect(state.answers[1] == [.init(header: "Date", selected: ["Now"])])
+		#expect(state.notes[1]?.actorName == "Sam")
+		#expect(state.notes[1]?.byViewer == false)
+		#expect(state.notes[1]?.date != nil)
+	}
+
+	@Test("a stamp by the person looking reads as theirs")
+	func stampByViewer() {
+		let state = ChatQuestionState(messages: [stamped(1, by: "me")], viewerID: "me")
+		#expect(state.notes[1]?.byViewer == true)
+	}
+
+	@Test("an answer saved on this device counts before the loaded row shows its stamp")
+	func localStamp() {
+		let local = ChatQuestionStamp(at: nil, actorID: "me", answers: [.init(header: "Date", selected: ["Now"])])
+		let state = ChatQuestionState(messages: [ask(1)], viewerID: "me", stamps: [1: local])
+		#expect(state.answered == [1])
+		#expect(state.answers[1] == local.answers)
+	}
+
 	@Test("a normal message from this person after the question closes it")
 	func typedReplyCloses() {
 		let state = ChatQuestionState(messages: [ask(1), said(2)], viewerID: "me")

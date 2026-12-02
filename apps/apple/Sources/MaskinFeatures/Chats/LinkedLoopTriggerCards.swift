@@ -7,6 +7,7 @@ import SwiftUI
 /// busy it is. The body opens the flow; the chevron folds the card to one row.
 struct LinkedLoopCard: View {
 	let loop: LinkedLoop
+	var startsFolded = false
 	@Environment(\.linkedItems) private var store
 	private let open = LinkedOpener()
 
@@ -15,7 +16,8 @@ struct LinkedLoopCard: View {
 			symbol: LinkedKindSymbol.loop, eyebrow: "Loop", badge: loop.badge,
 			badgeColors: MaskinStatus.colors(for: loop.pill.isLive ? "active" : "paused"), title: loop.displayName,
 			summary: loop.summary, facts: facts, person: person, updatedAt: loop.updatedAt,
-			accessibilityName: "Loop, \(loop.badge): \(loop.displayName)", open: { open(loop.target) })
+			accessibilityName: "Loop, \(loop.badge): \(loop.displayName)", open: { open(loop.target) },
+			startsFolded: startsFolded)
 	}
 
 	/// Agents and Activity, left out when the loop is not in the loaded list.
@@ -37,6 +39,7 @@ struct LinkedLoopCard: View {
 /// it wakes. Never its instruction text or its raw schedule.
 struct LinkedTriggerCard: View {
 	let trigger: LinkedTrigger
+	var startsFolded = false
 	@Environment(\.linkedItems) private var store
 	private let open = LinkedOpener()
 
@@ -45,7 +48,8 @@ struct LinkedTriggerCard: View {
 			symbol: trigger.kind.symbol, eyebrow: "Trigger", badge: trigger.badge,
 			badgeColors: MaskinStatus.colors(for: trigger.isOn ? "active" : "paused"), title: trigger.displayName,
 			summary: trigger.whenItFires, facts: facts, person: person, updatedAt: nil,
-			accessibilityName: "Trigger, \(trigger.badge): \(trigger.displayName)", open: { open(trigger.target) })
+			accessibilityName: "Trigger, \(trigger.badge): \(trigger.displayName)", open: { open(trigger.target) },
+			startsFolded: startsFolded)
 	}
 
 	/// Wakes: the agent's name, once the workspace's people are read.
@@ -101,11 +105,14 @@ struct LinkedKindCard: View {
 	let updatedAt: Date?
 	let accessibilityName: String
 	let open: () -> Void
+	/// Opens as one row (flag chat-cards-folded). The reader's own fold or unfold wins from then on.
+	var startsFolded = false
 
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.dynamicTypeSize) private var typeSize
 	@Environment(\.linkedInBubble) private var inBubble
-	@State private var folded = false
+	@State private var foldChoice: Bool?
+	private var folded: Bool { foldChoice ?? startsFolded }
 
 	private var stacked: Bool { typeSize.isAccessibilitySize }
 
@@ -286,9 +293,9 @@ struct LinkedKindCard: View {
 	private func toggle() {
 		MaskinHaptics.play(.selection)
 		if reduceMotion {
-			folded.toggle()
+			foldChoice = !folded
 		} else {
-			withAnimation(MaskinMotion.standard) { folded.toggle() }
+			withAnimation(MaskinMotion.standard) { foldChoice = !folded }
 		}
 	}
 }

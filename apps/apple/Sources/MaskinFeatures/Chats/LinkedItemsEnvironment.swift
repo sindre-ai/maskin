@@ -7,6 +7,10 @@ extension EnvironmentValues {
 	/// What the links in chat messages resolve to. Nil in previews and tests: messages then render
 	/// exactly as plain markdown.
 	@Entry var linkedItems: LinkedItemStore? = nil
+	/// Cards start folded and long drafts are cut (flag chat-cards-folded). Off in previews and tests.
+	@Entry var foldsCards: Bool = false
+	/// The one activity card is on (flag chat-activity-v2): no ring on avatars in chat. Off in previews and tests.
+	@Entry var plainActivity: Bool = false
 }
 
 /// One store per account and workspace, so a chat reopened a moment later still has its cards
@@ -55,6 +59,8 @@ extension View {
 	/// Gives the messages below the shared link store of the signed-in workspace.
 	func linkedItems(_ runtime: AppRuntime?) -> some View {
 		environment(\.linkedItems, runtime.flatMap { LinkedItemStores.store(for: $0.environment) })
+			.environment(\.foldsCards, runtime?.featureFlags.isEnabled(FeatureFlagID.chatCardsFolded) == true)
+			.environment(\.plainActivity, runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true)
 	}
 }
 

@@ -20,6 +20,8 @@ struct LinkedTargetCard: View {
 	var editable = false
 	var chat: ObjectPatchChat?
 	@Environment(\.linkedItems) private var store
+	/// Object, flow and trigger cards start folded (flag chat-cards-folded).
+	@Environment(\.foldsCards) private var foldsCards
 
 	var body: some View {
 		switch store?.item(for: target) {
@@ -30,11 +32,11 @@ struct LinkedTargetCard: View {
 		case .file(let file)?:
 			LinkedFileCard(file: file, defaultExpanded: defaultExpanded)
 		case .object(let object)?:
-			LinkedObjectCard(object: object, editable: editable, chat: chat)
+			LinkedObjectCard(object: object, defaultFolded: foldsCards, editable: editable, chat: chat)
 		case .loop(let loop)?:
-			LinkedLoopCard(loop: loop)
+			LinkedLoopCard(loop: loop, startsFolded: foldsCards)
 		case .trigger(let trigger)?:
-			LinkedTriggerCard(trigger: trigger)
+			LinkedTriggerCard(trigger: trigger, startsFolded: foldsCards)
 		case .deleted?:
 			LinkedDeletedCard(kind: Self.deletedKind(of: target))
 		case .otherWorkspace(let link)?:
