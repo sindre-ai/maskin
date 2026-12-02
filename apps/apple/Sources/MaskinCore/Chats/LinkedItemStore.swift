@@ -244,6 +244,9 @@ public final class LinkedItemStore {
 	/// The name of a workspace the reader belongs to; nil for one they are not in.
 	public func workspaceName(for id: String) -> String? { memberWorkspaceName(id) }
 
+	/// The name of the workspace being read, for the line under a Slack draft.
+	public var currentWorkspaceName: String? { workspaceID().flatMap { memberWorkspaceName($0) } }
+
 	/// Where a link into another workspace goes; nil for a link into the workspace being read.
 	public func otherWorkspaceURL(for target: LinkedTarget) -> URL? {
 		if case .ready(.otherWorkspace(let link))? = state(for: target) { return link.url }
