@@ -262,6 +262,29 @@ export function trackAppActive(now: Date = new Date()): boolean {
 	return true
 }
 
+// Tells PostHog this browser's person may be asked the 0 to 10 recommend question.
+// The survey in PostHog starts on this event and decides the rest (signed up 14+ days
+// ago, not our team, shown once). One a day per browser, the same way as app_active,
+// so a person who already answered does not add an event to every page load. Carries
+// no properties: the answer is the rating alone. Call it after identify.
+const NPS_SURVEY_DUE_DAY_KEY = 'maskin-nps-survey-due-day'
+
+let npsSurveyDueDaySent = ''
+
+export function trackNpsSurveyDue(now: Date = new Date()): boolean {
+	const utcDay = now.toISOString().slice(0, 10)
+	if (npsSurveyDueDaySent === utcDay) return false
+	npsSurveyDueDaySent = utcDay
+	try {
+		if (localStorage.getItem(NPS_SURVEY_DUE_DAY_KEY) === utcDay) return false
+		localStorage.setItem(NPS_SURVEY_DUE_DAY_KEY, utcDay)
+	} catch {
+		// No storage: the in-memory record above still stops repeats this page load.
+	}
+	trackEvent('nps_survey_due')
+	return true
+}
+
 // Operator opened a chat with Maskin (Sindre, or a one-shot agent via the `/`
 // picker). Powers the founder-substitution measurement on the
 // `Chat — Maskin becomes the operator's default AI client` bet: counted against
@@ -472,6 +495,46 @@ export function trackObjectViewed(p: { entity_id: string; object_type: string })
 		...fillBase({ entity_id: p.entity_id, entity_type: 'object' }),
 		object_type: p.object_type,
 		feature_area: 'objects',
+	})
+}
+
+// A person opened an item page, with where it came from. `source_session_id` is the run that
+// made it (its produced_by edge), null when nobody's run did. `created_by_actor_type` is the
+// maker's actor type (human, agent) or `unknown` when the actor list has not loaded or no longer
+// holds the maker. Ids and categories only. Sits beside `object_viewed`, which keeps its name.
+export function trackObjectOpened(p: {
+	entity_id: string
+	object_subtype: string
+	source_session_id: string | null
+	created_by_actor_type: string
+}): void {
+	trackEvent('object_opened', {
+		...fillBase({ entity_id: p.entity_id, entity_type: 'object' }),
+		object_subtype: p.object_subtype,
+		source_session_id: p.source_session_id,
+		created_by_actor_type: p.created_by_actor_type,
+		feature_area: 'objects',
+	})
+}
+
+// A person opened an item that a flow's run made. Same payload as `object_opened` plus the flow,
+// so the open can be joined to the run's `agent_session_completed` on `source_session_id`. Named
+// `flow_item_opened`, not `loop_result_opened`: main already sends that name when a flow's
+// briefing or view is opened on the flow page, and the two must not share one name.
+export function trackFlowItemOpened(p: {
+	entity_id: string
+	loop_id: string
+	object_subtype: string
+	source_session_id: string | null
+	created_by_actor_type: string
+}): void {
+	trackEvent('flow_item_opened', {
+		...fillBase({ entity_id: p.entity_id, entity_type: 'object' }),
+		loop_id: p.loop_id,
+		object_subtype: p.object_subtype,
+		source_session_id: p.source_session_id,
+		created_by_actor_type: p.created_by_actor_type,
+		feature_area: 'loops',
 	})
 }
 
@@ -1376,4 +1439,24 @@ export function trackFlowError<F extends FlowName>(p: {
 		errorCategory: p.errorCategory,
 	})
 	if (props) trackEvent('flow_error', props)
+}
+
+// The last step of the sign-up to first result flow: a person opened something a run made. Sent
+// once per person per browser, on the person's own id as the flow_id, which is also the id the
+// server uses for the earlier steps. With no usable storage it is sent once per page load.
+const FIRST_RESULT_OPENED_KEY = 'maskin-first-result-opened'
+const firstResultOpenedFor = new Set<string>()
+
+export function trackFirstResultOpened(): boolean {
+	const actorId = getStoredActor()?.id
+	if (!actorId || firstResultOpenedFor.has(actorId)) return false
+	firstResultOpenedFor.add(actorId)
+	try {
+		if (localStorage.getItem(`${FIRST_RESULT_OPENED_KEY}:${actorId}`)) return false
+		localStorage.setItem(`${FIRST_RESULT_OPENED_KEY}:${actorId}`, '1')
+	} catch {
+		// No storage: the in-memory record above still stops repeats this page load.
+	}
+	trackFlowStep({ flow: 'signup_to_first_result', step: 'result_opened', flowId: actorId })
+	return true
 }

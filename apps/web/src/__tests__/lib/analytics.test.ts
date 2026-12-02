@@ -32,7 +32,9 @@ import {
 	trackFileViewerPinPlaced,
 	trackFileViewerRoundSent,
 	trackFileViewerZoomUsed,
+	trackFirstResultOpened,
 	trackFlowError,
+	trackFlowItemOpened,
 	trackFlowStep,
 	trackForyouCardAction,
 	trackForyouCardShown,
@@ -43,8 +45,10 @@ import {
 	trackMiniAppFileViewed,
 	trackNavItemClicked,
 	trackNotificationOpened,
+	trackNpsSurveyDue,
 	trackObjectAttachedFile,
 	trackObjectCreated,
+	trackObjectOpened,
 	trackObjectUpdated,
 	trackObjectViewed,
 	trackObjectsListArrived,
@@ -431,6 +435,25 @@ describe('v1 taxonomy helpers', () => {
 		expect(capture).toHaveBeenCalledTimes(1)
 	})
 
+	it('nps_survey_due sends once per UTC day for the browser, with no properties', () => {
+		const capture = captureSpy()
+
+		expect(trackNpsSurveyDue(new Date('2026-11-20T08:00:00Z'))).toBe(true)
+		expect(trackNpsSurveyDue(new Date('2026-11-20T23:59:00Z'))).toBe(false)
+		expect(trackNpsSurveyDue(new Date('2026-11-21T00:01:00Z'))).toBe(true)
+
+		expect(capture).toHaveBeenCalledTimes(2)
+		expect(capture).toHaveBeenNthCalledWith(1, 'nps_survey_due', {})
+	})
+
+	it('nps_survey_due skips a day already stored by an earlier page load', () => {
+		const capture = captureSpy()
+		localStorage.setItem('maskin-nps-survey-due-day', '2026-11-22')
+
+		expect(trackNpsSurveyDue(new Date('2026-11-22T10:00:00Z'))).toBe(false)
+		expect(capture).not.toHaveBeenCalled()
+	})
+
 	it('relationship_created records the edge type as a custom prop', () => {
 		const capture = captureSpy()
 
@@ -615,6 +638,52 @@ describe('v1 taxonomy helpers', () => {
 		})
 	})
 
+	it('object_opened carries the source run and the maker type, ids and categories only', () => {
+		const capture = captureSpy()
+
+		trackObjectOpened({
+			entity_id: 'o-1',
+			object_subtype: 'insight',
+			source_session_id: 's-1',
+			created_by_actor_type: 'agent',
+		})
+
+		expect(capture).toHaveBeenCalledWith('object_opened', {
+			entity_id: 'o-1',
+			entity_type: 'object',
+			source: 'web',
+			flow_id: null,
+			object_subtype: 'insight',
+			source_session_id: 's-1',
+			created_by_actor_type: 'agent',
+			feature_area: 'objects',
+		})
+	})
+
+	it('flow_item_opened carries the flow and the run that made the result', () => {
+		const capture = captureSpy()
+
+		trackFlowItemOpened({
+			entity_id: 'o-1',
+			loop_id: 'l-1',
+			object_subtype: 'task',
+			source_session_id: 's-1',
+			created_by_actor_type: 'agent',
+		})
+
+		expect(capture).toHaveBeenCalledWith('flow_item_opened', {
+			entity_id: 'o-1',
+			entity_type: 'object',
+			source: 'web',
+			flow_id: null,
+			loop_id: 'l-1',
+			object_subtype: 'task',
+			source_session_id: 's-1',
+			created_by_actor_type: 'agent',
+			feature_area: 'loops',
+		})
+	})
+
 	it('trackLoopViewCardAction sends the surface, the actor type, the action and ids only', () => {
 		const capture = captureSpy()
 
@@ -637,6 +706,7 @@ describe('v1 taxonomy helpers', () => {
 			loop_id: 'l-1',
 		})
 	})
+
 	it('loop_result_opened carries ids and the kind of result only', () => {
 		const capture = captureSpy()
 
@@ -1466,5 +1536,31 @@ describe('chat list use', () => {
 			'6_20',
 			'21_plus',
 		])
+	})
+})
+
+describe('trackFirstResultOpened', () => {
+	it('sends result_opened once per person, on the person id as the flow_id', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		setStoredActor({ id: 'actor-result-1', name: 'Sam', type: 'human', email: null })
+
+		expect(trackFirstResultOpened()).toBe(true)
+		expect(trackFirstResultOpened()).toBe(false)
+
+		expect(capture).toHaveBeenCalledTimes(1)
+		expect(capture).toHaveBeenCalledWith('flow_step', {
+			flow: 'signup_to_first_result',
+			step: 'result_opened',
+			flow_id: 'actor-result-1',
+			surface: 'web',
+			duration_ms: null,
+		})
+	})
+
+	it('sends nothing when nobody is signed in', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		localStorage.clear()
+		expect(trackFirstResultOpened()).toBe(false)
+		expect(capture).not.toHaveBeenCalled()
 	})
 })

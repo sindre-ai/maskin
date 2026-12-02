@@ -93,9 +93,6 @@ targets:
         # Where the integration connect call is made when MASKIN_API_BASE_URL is the host that skips
         # the Cloudflare Worker. Empty = the API origin (dev).
         MaskinConnectBaseURL: $(MASKIN_CONNECT_BASE_URL)
-        # Product analytics (PostHog). Empty key = the build never sends and never asks; see Analytics.
-        MaskinPostHogKey: $(MASKIN_POSTHOG_KEY)
-        MaskinPostHogHost: $(MASKIN_POSTHOG_HOST)
         # Crash and error reports (Sentry). Empty DSN = the build never reports; see SentrySink.
         MaskinSentryDSN: $(MASKIN_SENTRY_DSN)
         # Guideline 5.1.1(v): in-app sign-up needs in-app account deletion. Settings › Delete

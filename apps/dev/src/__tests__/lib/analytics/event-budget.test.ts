@@ -41,6 +41,7 @@ describe('admitPosthogEvent', () => {
 			'chat_session_started',
 			'chat_session_seeded',
 			'integration_connect_started',
+			'integration_disconnected',
 			'integration_tool_called',
 			'receipt_draft_booked',
 			'foryou_card_action',
