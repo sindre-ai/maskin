@@ -177,7 +177,7 @@ describe('the card for Calendar, Meet, Gmail and Linear', () => {
 	})
 
 	it.each([
-		['gmail', 'create drafts and change labels, and move mail to trash or spam, for 8 hours'],
+		['gmail', 'create email drafts for 8 hours in this chat'],
 		['linear', 'create, edit and delete Linear issues and comments for 8 hours in this chat'],
 	])('offers Allow in this chat on %s with its own fixed text', async (provider, text) => {
 		const s = await setup()

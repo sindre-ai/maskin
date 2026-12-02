@@ -128,13 +128,13 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 		expect(init.redirect).toBe('manual')
 	})
 
-	it('counts a call let through, with the tool and outcome but no arguments, and not a refused one', async () => {
+	it('counts a call let through with the tool and outcome but no arguments, and a refused one as denied', async () => {
 		const s = await setup()
 		await post(appFor(s.reader.id), s.ws.id, call('list_issues'))
 		await post(appFor(s.reader.id), s.ws.id, call('create_issue'))
 
-		expect(toolCalledMock).toHaveBeenCalledOnce()
-		expect(toolCalledMock).toHaveBeenCalledWith({
+		expect(toolCalledMock).toHaveBeenCalledTimes(2)
+		expect(toolCalledMock).toHaveBeenNthCalledWith(1, {
 			provider: 'linear',
 			tool: 'list_issues',
 			outcome: 'success',
@@ -142,6 +142,18 @@ describe('POST /api/integrations/:provider/gateway (Integration)', () => {
 			actorId: s.reader.id,
 			sessionId: null,
 			workspaceId: s.ws.id,
+			accessLevel: 'read',
+		})
+		// One event per refusal: the refusal code and the agent's level, never text.
+		expect(toolCalledMock).toHaveBeenNthCalledWith(2, {
+			provider: 'linear',
+			tool: 'create_issue',
+			outcome: 'denied',
+			errorCode: 'ACCESS_LEVEL',
+			actorId: s.reader.id,
+			sessionId: null,
+			workspaceId: s.ws.id,
+			accessLevel: 'read',
 		})
 	})
 
