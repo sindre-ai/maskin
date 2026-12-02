@@ -48,12 +48,19 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 	return [
 		{
 			name: 'web_search',
-			description: `Search the web. Returns results with title, link, snippet, engine and fetched_on. ${SHAPE}`,
+			description: `Search the web. Returns results with title, link, snippet, engine and fetched_on. Optional time_range (day, week, month, year) keeps to recent results, though engines that cannot filter by date ignore it, so check published_on when it is given. Optional sites (up to 10 plain domain names, for example ["gov.uk"]) keeps to results from those sites and their subdomains. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
 					query: { type: 'string', minLength: 1, maxLength: 400 },
 					limit: { type: 'integer', minimum: 1, maximum: 20 },
+					time_range: { type: 'string', enum: ['day', 'week', 'month', 'year'] },
+					sites: {
+						type: 'array',
+						items: { type: 'string', minLength: 3, maxLength: 253 },
+						minItems: 1,
+						maxItems: 10,
+					},
 					...ids,
 				},
 				required: ['query'],
@@ -61,7 +68,12 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 			},
 			handler: (args, header) =>
 				run('search', args, header, () =>
-					web.search({ query: str(args.query, 'query'), limit: optInt(args.limit) }),
+					web.search({
+						query: str(args.query, 'query'),
+						limit: optInt(args.limit),
+						time_range: optString(args.time_range, 'time_range'),
+						sites: optStringList(args.sites, 'sites'),
+					}),
 				),
 		},
 		{
@@ -135,6 +147,20 @@ function stripUndefined<T extends object>(value: T): Partial<T> {
 function str(value: unknown, name: string): string {
 	if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`)
 	return value
+}
+
+function optString(value: unknown, name: string): string | undefined {
+	if (value === undefined || value === null) return undefined
+	if (typeof value !== 'string') throw new Error(`${name} must be text`)
+	return value
+}
+
+function optStringList(value: unknown, name: string): string[] | undefined {
+	if (value === undefined || value === null) return undefined
+	if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) {
+		throw new Error(`${name} must be a list of text values`)
+	}
+	return value as string[]
 }
 
 function optInt(value: unknown): number | undefined {
