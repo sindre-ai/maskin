@@ -15,10 +15,13 @@ import { and, eq, gte, sql } from 'drizzle-orm'
  *
  * True on the first hit, false when none is found. Throws on a database error: the caller leaves
  * the property off rather than guess, so "unknown" never reads as "changed nothing".
+ *
+ * `createdAt` may be missing. The comment lookup then skips its time filter, which is safe because
+ * it also matches on the session id.
  */
 export async function sessionMadeChange(
 	db: Database,
-	session: { id: string; actorId: string; workspaceId: string; createdAt: Date },
+	session: { id: string; actorId: string; workspaceId: string; createdAt?: Date | null },
 ): Promise<boolean> {
 	const [edge] = await db
 		.select({ id: relationships.id })
@@ -42,7 +45,7 @@ export async function sessionMadeChange(
 				eq(events.workspaceId, session.workspaceId),
 				eq(events.actorId, session.actorId),
 				eq(events.action, 'commented'),
-				gte(events.createdAt, session.createdAt),
+				session.createdAt ? gte(events.createdAt, session.createdAt) : undefined,
 				sql`${events.data}->>'authorSessionId' = ${session.id}`,
 			),
 		)
