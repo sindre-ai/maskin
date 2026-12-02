@@ -427,6 +427,11 @@ async function joinSubjectConversation(
 	return conversationDetailForCaller(db, conversation, callerId)
 }
 
+// The installed flow a chat belongs to, or null. The web chat header reads this to show the Flow chip.
+function loopIdFor(conversation: { subjectType: string | null; subjectId: string | null }) {
+	return conversation.subjectType === 'loop' ? conversation.subjectId : null
+}
+
 // The conversation as the caller sees it: their own pin, archive and read state.
 async function conversationDetailForCaller(
 	db: Database,
@@ -447,6 +452,7 @@ async function conversationDetailForCaller(
 	)
 	return {
 		...serialize(conversation),
+		loop_id: loopIdFor(conversation),
 		title: directChatTitleForViewer(conversation, participants ?? [], callerId),
 		pinned: mine?.pinned ?? false,
 		archived: mine?.archived ?? false,
@@ -721,6 +727,7 @@ app.openapi(createConversationRoute, (async (c) => {
 	return c.json(
 		{
 			...serialize(conversation),
+			loop_id: loopIdFor(conversation),
 			title: directChatTitleForViewer(conversation, createdParticipants, callerId),
 			pinned: false,
 			archived: false,
@@ -898,6 +905,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 	return c.json({
 		conversations: page.map((r) => ({
 			...serialize(r.conversation),
+			loop_id: loopIdFor(r.conversation),
 			title: directChatTitleForViewer(
 				r.conversation,
 				participantsByConversation.get(r.conversation.id) ?? [],
@@ -1088,6 +1096,7 @@ app.openapi(getConversationRoute, (async (c) => {
 	])
 	return c.json({
 		...serialize(row.conversation),
+		loop_id: loopIdFor(row.conversation),
 		title: directChatTitleForViewer(
 			row.conversation,
 			participantsByConversation.get(id) ?? [],
@@ -1288,6 +1297,7 @@ app.openapi(updateConversationRoute, (async (c) => {
 	])
 	return c.json({
 		...serialize(updated),
+		loop_id: loopIdFor(updated),
 		pinned: row.participant.pinned,
 		archived: row.participant.archived,
 		unread_count: unreadByConversation.get(id) ?? 0,
