@@ -121,5 +121,5 @@ export const sessionModelField = () =>
 		.min(1)
 		.max(200)
 		.describe(
-			'Optional. The model this one session should run on, for example claude-haiku-4-5-20251001. Leave it out to use the trigger or agent setting. A model this workspace cannot run is refused and nothing starts.',
+			'Optional model id for this one session, e.g. claude-haiku-4-5-20251001. Refused if this workspace cannot run it.',
 		)

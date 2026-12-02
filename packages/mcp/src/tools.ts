@@ -1666,9 +1666,7 @@ export const tools = {
 					'Hold until the agents have answered the first message and return their replies. Ends early with settled false if one never starts or the wait runs out.',
 				),
 			model: sessionModelField()
-				.describe(
-					'Optional. The model the agents woken by `first_message` should run on, for example claude-haiku-4-5-20251001. Needs `first_message`. A model this workspace cannot run is refused and the chat gets no message.',
-				)
+				.describe('Optional model for the agents `first_message` wakes. Needs `first_message`.')
 				.optional(),
 		}),
 	},
