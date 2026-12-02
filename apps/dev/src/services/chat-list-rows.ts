@@ -16,9 +16,20 @@ export function snippetText(content: string, metadata: unknown) {
 }
 
 /**
+ * A turn that has logged nothing for this long is treated as over, even if it never logged its end.
+ * Shorter than the 20 minutes the live activity card allows: a list row that says "working" for a
+ * turn that quietly died is wrong for as long as this lasts.
+ */
+export const CHAT_LIST_QUIET_TURN_MS = 2 * 60 * 1000
+
+/**
  * Which agents are answering in each chat right now, and in which session. A chat session stays
  * `running` between turns, so a live status alone would keep the row "working" until the container
- * dies; an interactive session only counts while its turn is open (see `isInteractiveTurnOpenByLog`).
+ * dies; an interactive session only counts while its turn is open (see `isInteractiveTurnOpenByLog`)
+ * and has logged something in the last `CHAT_LIST_QUIET_TURN_MS`.
+ * An agent also stops counting once it has posted a message (a reply, a thread reply or a question
+ * card) newer than the last message from a person: that message is its answer. A chat with no
+ * message from a person has nothing to compare with, so only the turn rules apply.
  * Read from the sessions that belong to the chat, so one working agent never lights the other
  * chats it is in. An agent with several live sessions in a chat is listed once, with its newest.
  */
@@ -37,6 +48,27 @@ export async function loadWorkingByConversation(
 			conversationId: sessions.conversationId,
 			interactive: sessions.interactive,
 			status: sessions.status,
+			// Newest visible message by this agent, and by anyone who is not an agent, in the chat.
+			// Same visibility filter as `loadLatestSnippets`. Literal table-qualified names: Drizzle
+			// column objects render unqualified inside raw `sql` templates, which here would bind to
+			// `messages`, not `sessions`.
+			agentLastMessageId: sql<number | null>`(
+				SELECT m.id FROM messages m
+				WHERE m.conversation_id = sessions.conversation_id
+					AND m.actor_id = sessions.actor_id
+					AND (m.metadata->>'helper_return') IS NULL
+					AND coalesce(m.metadata->>'hidden_from_chat', 'false') <> 'true'
+				ORDER BY m.id DESC LIMIT 1
+			)`,
+			personLastMessageId: sql<number | null>`(
+				SELECT m.id FROM messages m
+				INNER JOIN actors a ON a.id = m.actor_id
+				WHERE m.conversation_id = sessions.conversation_id
+					AND a.type <> 'agent'
+					AND (m.metadata->>'helper_return') IS NULL
+					AND coalesce(m.metadata->>'hidden_from_chat', 'false') <> 'true'
+				ORDER BY m.id DESC LIMIT 1
+			)`,
 		})
 		.from(sessions)
 		.where(
@@ -52,9 +84,11 @@ export async function loadWorkingByConversation(
 		db,
 		live.filter((s) => s.interactive && s.status === 'running').map((s) => s.id),
 		Date.now(),
+		CHAT_LIST_QUIET_TURN_MS,
 	)
 	for (const s of live) {
 		if (!s.conversationId) continue
+		if (hasAnsweredSincePerson(s.agentLastMessageId, s.personLastMessageId)) continue
 		if (s.interactive && s.status === 'running' && !openTurns.has(s.id)) continue
 		const agents = byConversation.get(s.conversationId) ?? []
 		if (!agents.some((a) => a.agent_id === s.actorId)) {
@@ -63,6 +97,15 @@ export async function loadWorkingByConversation(
 		byConversation.set(s.conversationId, agents)
 	}
 	return byConversation
+}
+
+/** The agent's newest message is newer than the person's last one: it has answered. */
+export function hasAnsweredSincePerson(
+	agentLastMessageId: number | string | null,
+	personLastMessageId: number | string | null,
+): boolean {
+	if (agentLastMessageId == null || personLastMessageId == null) return false
+	return Number(agentLastMessageId) > Number(personLastMessageId)
 }
 
 export type SnippetRow = {

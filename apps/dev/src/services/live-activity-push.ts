@@ -61,12 +61,14 @@ export async function isInteractiveTurnOpenByLog(
 /**
  * `isInteractiveTurnOpenByLog` for many sessions in one statement: the ids whose turn is open.
  * Same rule (newest log row is recent and is not the closing `result` envelope), one lateral
- * lookup per id inside the database instead of one round trip each.
+ * lookup per id inside the database instead of one round trip each. `staleMs` lets a caller that
+ * needs a quicker "gone quiet" cut-off (the chat list) use its own.
  */
 export async function openInteractiveTurnsByLog(
 	db: Database,
 	sessionIds: string[],
 	nowMs: number,
+	staleMs: number = INTERACTIVE_TURN_STALE_MS,
 ): Promise<Set<string>> {
 	const open = new Set<string>()
 	if (sessionIds.length === 0) return open
@@ -89,8 +91,7 @@ export async function openInteractiveTurnsByLog(
 		) latest
 	`)) as unknown as Array<{ session_id: string; created_ms: number | null; has_result: boolean }>
 	for (const row of rows) {
-		if (row.created_ms !== null && nowMs - Number(row.created_ms) > INTERACTIVE_TURN_STALE_MS)
-			continue
+		if (row.created_ms !== null && nowMs - Number(row.created_ms) > staleMs) continue
 		if (!row.has_result) open.add(row.session_id)
 	}
 	return open
