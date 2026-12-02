@@ -1459,6 +1459,14 @@ export class TriggerRunner {
 			? `${trigger.actionPrompt}\n\nScope matches: ${JSON.stringify(scopeMatches)}`
 			: trigger.actionPrompt
 
+		// driver_wake marks the run so DriverWaker reports whether it changed anything when it ends.
+		// requested_model is the model this trigger asks for, if any; the launch decides whether it
+		// can run it. No config at all when neither applies.
+		const sessionConfig = {
+			...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
+			...requestedModelConfig(config.model, 'trigger'),
+		}
+
 		startSession({
 			workspaceId: trigger.workspaceId,
 			actorId: trigger.targetActorId,
@@ -1471,12 +1479,7 @@ export class TriggerRunner {
 			// correct value when no single originating object exists (spec §3.3,
 			// cron/reminder rows).
 			initiatedFromObjectId: null,
-			// Marks the run so DriverWaker reports whether it changed anything when it ends.
-			config: {
-				...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
-				// The model this trigger asks for, if any; the launch decides whether it can run it.
-				...requestedModelConfig(config.model, 'trigger'),
-			},
+			config: Object.keys(sessionConfig).length > 0 ? sessionConfig : undefined,
 			await: 'none',
 		}).catch((err) =>
 			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
