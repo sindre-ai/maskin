@@ -11,19 +11,17 @@ const HASH = 'a'.repeat(64)
 
 type Control = ReturnType<typeof vi.fn>
 
-// First select is the access rule (agent in workspace), second is the saves-in-the-last-hour count.
+// The one select is the access rule (agent in workspace).
 function build(
 	opts: {
 		control?: Control
 		storedSize?: number | null
-		savesInLastHour?: number
 		role?: string
 		insertFails?: boolean
 	} = {},
 ) {
 	const inserts: Record<string, unknown>[] = []
-	const results = [[{ id: AGENT }], [{ n: opts.savesInLastHour ?? 0 }]]
-	let call = 0
+	const rows = [{ id: AGENT }]
 	const db = {
 		insert: () => ({
 			// recordEvent awaits values() directly; the file insert chains .returning().
@@ -38,8 +36,7 @@ function build(
 			},
 		}),
 		select: () => {
-			const rows = results[call++] ?? []
-			// The count query awaits where(); the access rule chains .limit().
+			// The access rule chains .limit().
 			const q = {
 				from: () => q,
 				innerJoin: () => q,
@@ -121,7 +118,7 @@ describe('POST /api/desktop/save-file', () => {
 		expect(exec.command).toContain(`'${URL_WITH_SIGNATURE}'`)
 		expect(headObject).toHaveBeenCalledWith(`workspaces/${WS}/files/${body.file_id}`)
 		expect(del).not.toHaveBeenCalled()
-		// The new file row, then its created event, then the audit row the hourly limit counts.
+		// The new file row, then its created event, then the audit row.
 		expect(inserts[0]).toMatchObject({
 			id: body.file_id,
 			workspaceId: WS,
@@ -273,19 +270,9 @@ describe('POST /api/desktop/save-file', () => {
 		expect(del).toHaveBeenCalledTimes(1)
 	})
 
-	it('refuses the 21st save in an hour before signing anything', async () => {
-		const { app, control, presignUpload } = build({ control: vi.fn(), savesInLastHour: 20 })
+	it('keeps saving past 20 in an hour', async () => {
+		const { app } = build({ control: vi.fn(async () => sent()) })
 
-		const res = await save(app, { path: '~/a.mp4' })
-
-		expect(res.status).toBe(429)
-		expect(presignUpload).not.toHaveBeenCalled()
-		expect(control).not.toHaveBeenCalled()
-	})
-
-	it('allows the 20th save in an hour', async () => {
-		const { app } = build({ control: vi.fn(async () => sent()), savesInLastHour: 19 })
-
-		expect((await save(app, { path: '~/a.mp4' })).status).toBe(201)
+		for (let i = 0; i < 25; i++) expect((await save(app, { path: '~/a.mp4' })).status).toBe(201)
 	})
 })

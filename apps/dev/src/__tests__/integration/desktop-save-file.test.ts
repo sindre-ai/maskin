@@ -1,6 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import { events, files } from '@maskin/db/schema'
-import { and, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
@@ -165,48 +165,12 @@ describe('POST /api/desktop/save-file', () => {
 		expect(storage.objects.size).toBe(0)
 	})
 
-	it('refuses the 21st save within an hour, counted from the real audit rows', async () => {
+	it('saves more than 20 files in an hour', async () => {
 		const storage = createStorage()
 		const app = createApp(storage, createComputer(storage).control)
 
-		for (let i = 0; i < 20; i++) expect((await save(app)).status).toBe(201)
-		const res = await save(app)
+		for (let i = 0; i < 21; i++) expect((await save(app)).status).toBe(201)
 
-		expect(res.status).toBe(429)
-		expect(await filesIn()).toHaveLength(20)
-	})
-
-	it('does not count saves older than an hour, or saves by another computer', async () => {
-		const storage = createStorage()
-		const app = createApp(storage, createComputer(storage).control)
-		const old = new Date(Date.now() - 2 * 60 * 60 * 1000)
-		const rows = Array.from({ length: 20 }, () => ({
-			workspaceId,
-			actorId: getTestActorId(),
-			action: 'updated',
-			entityType: 'workspace_desktop',
-			entityId: workspaceId,
-			data: { agent_id: getTestActorId(), control: 'save_file' },
-			createdAt: old,
-		}))
-		await db.insert(events).values(rows)
-		await db.insert(events).values(
-			Array.from({ length: 20 }, () => ({
-				workspaceId,
-				actorId: getTestActorId(),
-				action: 'updated',
-				entityType: 'workspace_desktop',
-				entityId: workspaceId,
-				data: { agent_id: '00000000-0000-4000-8000-000000000001', control: 'save_file' },
-			})),
-		)
-
-		expect((await save(app)).status).toBe(201)
-		expect(
-			await db
-				.select()
-				.from(events)
-				.where(and(eq(events.workspaceId, workspaceId), eq(events.entityType, 'file'))),
-		).toHaveLength(1)
+		expect(await filesIn()).toHaveLength(21)
 	})
 })

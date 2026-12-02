@@ -8,9 +8,6 @@ import { shellPath, shellQuote } from './desktop-put-file-command'
 /** Largest file a save accepts. The computer stops any command at 120 seconds, so more would time out. */
 export const SAVE_FILE_MAX_BYTES = 100 * 1024 * 1024
 
-/** At most this many saves per computer per hour, so a steered agent cannot flood the workspace. */
-export const SAVE_FILE_MAX_PER_HOUR = 20
-
 /** The path is not a file under the agent's home folder (or is inside a hidden folder there). */
 export const NOT_ALLOWED_EXIT_CODE = 43
 /** The file is over the cap. Nothing was uploaded. */
