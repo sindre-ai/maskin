@@ -4,7 +4,12 @@ import { eq, sql } from 'drizzle-orm'
 import { encrypt } from '../crypto'
 import { recordEvent } from '../events/record-event'
 import { logger } from '../logger'
-import { CUSTOM_MCP_PROVIDER, readCustomServer, toolLevelsFromAllowedList } from './custom-mcp'
+import {
+	CUSTOM_MCP_PROVIDER,
+	readCustomServer,
+	summarizeServer,
+	toolLevelsFromAllowedList,
+} from './custom-mcp'
 
 /**
  * Moves a custom server's old list of allowed tools to tool levels, so a server has one place
@@ -26,16 +31,28 @@ const ADVISORY_LOCK_KEY = 'maskin:migrate-custom-server-tool-lists'
 /** Moves one row's list inside the caller's transaction. False when the row has none to move. */
 export async function moveAllowedToolsToLevels(
 	tx: Transaction,
-	row: { id: string; workspaceId: string; credentials: string | null; createdBy: string | null },
+	row: {
+		id: string
+		workspaceId: string
+		credentials: string | null
+		config: unknown
+		createdBy: string | null
+	},
 ): Promise<boolean> {
 	const server = readCustomServer(row)
 	if (!server?.allowed_tools) return false
 	const { allowed_tools: allowed, ...rest } = server
 	const levels = toolLevelsFromAllowedList(allowed)
+	const moved = { ...rest, tool_levels: levels }
 	await tx
 		.update(integrations)
 		.set({
-			credentials: encrypt(JSON.stringify({ server: { ...rest, tool_levels: levels } })),
+			credentials: encrypt(JSON.stringify({ server: moved })),
+			// The summary says whether Draft means anything for this server (a tool is placed at Draft).
+			config: {
+				...((row.config as Record<string, unknown> | null) ?? {}),
+				custom_mcp: summarizeServer(moved),
+			},
 			updatedAt: new Date(),
 		})
 		.where(eq(integrations.id, row.id))
@@ -82,6 +99,7 @@ export async function migrateCustomServerToolLists(db: Database): Promise<{ serv
 						id: integrations.id,
 						workspaceId: integrations.workspaceId,
 						credentials: integrations.credentials,
+						config: integrations.config,
 						createdBy: integrations.createdBy,
 					})
 					.from(integrations)

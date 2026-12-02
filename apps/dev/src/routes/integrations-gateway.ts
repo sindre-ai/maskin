@@ -56,7 +56,7 @@ import {
 import { assertPublicHost } from '../lib/integrations/public-host'
 import { getProvider } from '../lib/integrations/registry'
 import { accessLevelForEvent } from '../lib/integrations/tool-gate'
-import type { ToolAnnotationsLike } from '../lib/integrations/tool-kinds'
+import type { ToolAnnotationsLike, ToolLevel } from '../lib/integrations/tool-kinds'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
 import { checkPilotHold } from '../lib/pilot-hold'
@@ -298,6 +298,8 @@ export interface ProxyContext {
 	upstreamUrl: string
 	/** A fixed list of allowed tools (a custom server's, or Dinero's): any other tool is refused and left out of tools/list. */
 	allowedTools?: readonly string[]
+	/** A custom server's tool levels: only the named tools are placed, any other tool is Full. */
+	toolLevels?: Readonly<Record<string, ToolLevel>>
 	/** The headers that sign in upstream. Throws GatewayUpstreamError when it cannot. */
 	upstreamHeaders: () => Promise<Record<string, string>>
 }
@@ -358,6 +360,7 @@ export async function proxyMcp(
 			levels,
 			annotations: annotationCache.get(cacheKey)?.get(toolName),
 			allowedTools: ctx.allowedTools,
+			toolLevels: ctx.toolLevels,
 		})
 		// Read & write lets an agent use Resend's send tools, unless its send setting for emails from its own address holds
 		// or turns off its sends: then they are refused and it is pointed at resend_send_email.
@@ -680,6 +683,7 @@ export async function proxyMcp(
 			providerLabel: label,
 			levels,
 			allowedTools: ctx.allowedTools,
+			toolLevels: ctx.toolLevels,
 			account: ctx.account,
 		})
 		rememberAnnotations(cacheKey, out.upstreamAnnotations)

@@ -1,7 +1,7 @@
 import { z } from '@hono/zod-openapi'
 import { MASKED_VALUE, maskActorTools } from '../actor-tools-redaction'
 import { decrypt } from '../crypto'
-import { classifyTool } from './tool-kinds'
+import { type ToolLevel, classifyTool } from './tool-kinds'
 
 /** `integrations.provider` for a custom MCP server. See providers/custom-mcp/config.ts. */
 export const CUSTOM_MCP_PROVIDER = 'custom-mcp'
@@ -34,8 +34,7 @@ const urlSchema = z
 		}
 	}, 'Enter an http(s) URL')
 
-export const TOOL_LEVELS = ['read', 'draft', 'full'] as const
-export type ToolLevel = (typeof TOOL_LEVELS)[number]
+const TOOL_LEVELS = ['read', 'draft', 'full'] as const satisfies readonly ToolLevel[]
 
 /** The most tools one server can place by name, as the old list could hold. */
 const MAX_PLACED_TOOLS = 200
@@ -111,15 +110,23 @@ export type CustomMcpServer = z.infer<typeof customMcpServerSchema>
 export function summarizeServer(server: CustomMcpServer): {
 	transport: 'stdio' | 'http'
 	target: string
-	/** Served through the gateway, so it has Read / Read & write / No access. */
+	/** Served through the gateway, so it has Read / Draft / Full access. */
 	gated: boolean
+	/** Has a tool placed at Draft, so Draft means something here. Said by the summary so no screen needs the secret blob. */
+	drafts: boolean
 } {
 	const gated = isGatewayable(server)
+	const drafts = Object.values(server.tool_levels ?? {}).includes('draft')
 	const http = server.type === 'http' || (server.type === undefined && !!server.url)
-	if (http) return { transport: 'http', target: server.url ?? '', gated }
+	if (http) return { transport: 'http', target: server.url ?? '', gated, drafts }
 	// Args can carry a credential; the summary is visible to every member.
 	const masked = maskServer(server)
-	return { transport: 'stdio', target: [masked.command, ...(masked.args ?? [])].join(' '), gated }
+	return {
+		transport: 'stdio',
+		target: [masked.command, ...(masked.args ?? [])].join(' '),
+		gated,
+		drafts,
+	}
 }
 
 function asRecord(server: CustomMcpServer): Record<string, unknown> {
@@ -193,18 +200,16 @@ export function toolLevelsFromAllowedList(allowed: readonly string[]): Record<st
 }
 
 /**
- * The level a tool on a custom server needs, or null when the server places none and the sorter
- * decides (a read by name or hint, otherwise a write). A server that has tool_levels places only
- * the tools it names: any other tool is Full.
+ * The level a tool on a custom server needs when the server places its tools, or null when it
+ * does not and the sorter decides (a read by name or hint, otherwise Full). A server that has
+ * tool_levels places only the tools it names: any other tool is Full.
  */
 export function placedToolLevel(
-	server: Pick<CustomMcpServer, 'tool_levels'>,
+	toolLevels: Readonly<Record<string, ToolLevel>> | undefined,
 	toolName: string,
 ): ToolLevel | null {
-	if (!server.tool_levels) return null
-	return Object.hasOwn(server.tool_levels, toolName)
-		? (server.tool_levels[toolName] as ToolLevel)
-		: 'full'
+	if (!toolLevels) return null
+	return Object.hasOwn(toolLevels, toolName) ? (toolLevels[toolName] as ToolLevel) : 'full'
 }
 
 // ── Gateway ────────────────────────────────────────────────────────────────
@@ -274,4 +279,9 @@ export function customGatewayServerSpec(id: string): Record<string, unknown> {
 /** Whether a stored row's server is served through the gateway (from its non-secret summary). */
 export function isGatedRow(config: unknown): boolean {
 	return (config as { custom_mcp?: { gated?: boolean } } | null)?.custom_mcp?.gated === true
+}
+
+/** Whether a stored row's server has a tool placed at Draft (from its non-secret summary). */
+export function hasDraftRow(config: unknown): boolean {
+	return (config as { custom_mcp?: { drafts?: boolean } } | null)?.custom_mcp?.drafts === true
 }

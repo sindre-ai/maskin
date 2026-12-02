@@ -3,7 +3,7 @@ import { lookup } from 'node:dns/promises'
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { agentGrants, integrations, sessions } from '@maskin/db/schema'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { restoreMaskedToolValues } from '../lib/actor-tools-redaction'
 import { encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
@@ -422,13 +422,15 @@ app.openapi(updateServerRoute, (async (c) => {
 				updatedAt: new Date(),
 			})
 			.where(eq(integrations.id, id))
-		// Pointing a gated server somewhere it cannot be gated leaves no way to enforce Read, so
-		// that level becomes No access rather than quietly turning into Read & write.
+		// Pointing a gated server somewhere it cannot be gated leaves no way to enforce Read or Draft,
+		// so those levels become No access rather than quietly turning into Full.
 		if (!isGatewayable(server)) {
 			await tx
 				.update(agentGrants)
 				.set({ access: 'none' })
-				.where(and(eq(agentGrants.integrationId, id), eq(agentGrants.access, 'read')))
+				.where(
+					and(eq(agentGrants.integrationId, id), inArray(agentGrants.access, ['read', 'draft'])),
+				)
 		}
 		await recordEvent(tx, {
 			workspaceId,
@@ -507,7 +509,9 @@ async function gateway(c: import('hono').Context<{ Variables: Env['Variables'] }
 		levels,
 		cacheKey: `${workspaceId}:${id}`,
 		upstreamUrl: url,
+		// Only a row not yet moved to tool levels still has a list: it keeps being refused meanwhile.
 		allowedTools: server.allowed_tools,
+		toolLevels: server.tool_levels,
 		upstreamHeaders: async () => {
 			// The name may point somewhere private by now; check what it resolves to.
 			if (!(await resolvesPublicly(new URL(url).hostname))) {

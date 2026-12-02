@@ -445,6 +445,115 @@ describe('annotateToolsList with a list of allowed tools', () => {
 	})
 })
 
+describe('decideToolCall with tool levels', () => {
+	const base = { provider: 'custom-mcp', providerLabel: 'Books' }
+	const toolLevels = { list_vouchers: 'read', create_voucher_draft: 'draft' } as const
+
+	it('covers a tool at or below the agent level: Read reads, Draft also drafts, Full does all', () => {
+		const verdict = (access: 'read' | 'draft' | 'read_write', toolName: string) =>
+			decideToolCall({ ...base, access, toolName, toolLevels }).allowed
+		expect(verdict('read', 'list_vouchers')).toBe(true)
+		expect(verdict('read', 'create_voucher_draft')).toBe(false)
+		expect(verdict('draft', 'list_vouchers')).toBe(true)
+		expect(verdict('draft', 'create_voucher_draft')).toBe(true)
+		expect(verdict('read_write', 'create_voucher_draft')).toBe(true)
+	})
+
+	it('treats a tool nobody placed as Full, even one that reads by name', () => {
+		for (const toolName of ['book_voucher', 'list_docs', 'get_balance']) {
+			const draft = decideToolCall({ ...base, access: 'draft', toolName, toolLevels })
+			expect(draft.allowed, toolName).toBe(false)
+			expect(draft.level, toolName).toBe('full')
+			expect(draft.message, toolName).toContain('needs Full access')
+			expect(
+				decideToolCall({ ...base, access: 'read_write', toolName, toolLevels }).allowed,
+				toolName,
+			).toBe(true)
+		}
+	})
+
+	it('lets a placed level win over the sorter, in both directions', () => {
+		const levels = { delete_voucher: 'read', list_vouchers: 'full' } as const
+		expect(
+			decideToolCall({ ...base, access: 'read', toolName: 'delete_voucher', toolLevels: levels })
+				.allowed,
+		).toBe(true)
+		expect(
+			decideToolCall({ ...base, access: 'draft', toolName: 'list_vouchers', toolLevels: levels })
+				.allowed,
+		).toBe(false)
+	})
+
+	it('matches the name exactly, not by prefix, case or fan-out suffix', () => {
+		for (const toolName of ['list_vouchers_all', 'List_Vouchers', 'x__list_vouchers']) {
+			expect(decideToolCall({ ...base, access: 'read', toolName, toolLevels }).allowed).toBe(false)
+		}
+	})
+
+	it('does not read a name off Object.prototype as placed', () => {
+		const d = decideToolCall({ ...base, access: 'read', toolName: 'constructor', toolLevels })
+		expect(d.allowed).toBe(false)
+		expect(d.level).toBe('full')
+	})
+
+	it('leaves the sorter in charge when the server places nothing', () => {
+		expect(decideToolCall({ ...base, access: 'read', toolName: 'list_docs' }).allowed).toBe(true)
+		expect(decideToolCall({ ...base, access: 'draft', toolName: 'create_doc' }).allowed).toBe(false)
+	})
+})
+
+describe('annotateToolsList with tool levels', () => {
+	const result = {
+		tools: ['list_vouchers', 'create_voucher_draft', 'book_voucher', 'list_docs'].map((name) => ({
+			name,
+			description: name,
+		})),
+	}
+	const toolLevels = { list_vouchers: 'read', create_voucher_draft: 'draft' } as const
+	const listed = (access: 'read' | 'draft' | 'read_write') =>
+		(
+			annotateToolsList(result, {
+				provider: 'custom-mcp',
+				providerLabel: 'Books',
+				access,
+				toolLevels,
+			}).result.tools as Array<{
+				name: string
+				description: string
+				annotations: { readOnlyHint: boolean }
+			}>
+		).map((t) => ({
+			name: t.name,
+			usable: !t.description.includes('[Unavailable'),
+			readOnly: t.annotations.readOnlyHint,
+		}))
+
+	it('keeps every tool in the list and says which ones this level cannot use', () => {
+		const usable = (access: 'read' | 'draft' | 'read_write') =>
+			listed(access)
+				.filter((t) => t.usable)
+				.map((t) => t.name)
+		expect(listed('read')).toHaveLength(4)
+		expect(usable('read')).toEqual(['list_vouchers'])
+		expect(usable('draft')).toEqual(['list_vouchers', 'create_voucher_draft'])
+		expect(usable('read_write')).toEqual([
+			'list_vouchers',
+			'create_voucher_draft',
+			'book_voucher',
+			'list_docs',
+		])
+	})
+
+	it('marks only a read as read-only', () => {
+		expect(listed('read_write').map((t) => [t.name, t.readOnly])).toEqual([
+			['list_vouchers', true],
+			['create_voucher_draft', false],
+			['book_voucher', false],
+			['list_docs', false],
+		])
+	})
+})
+
 describe('annotateToolsList with an account', () => {
 	const result = {
 		tools: [
