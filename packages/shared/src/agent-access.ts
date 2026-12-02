@@ -24,15 +24,12 @@ export const AGENT_ACCESS_EFFECT: Record<AgentAccessLevel, string> = {
 	read_write: 'also sends, posts, books and deletes',
 }
 
-/** Providers where a person can check what an agent prepared, so Draft is a real choice. */
-const DRAFT_PROVIDERS: ReadonlySet<string> = new Set([
-	'dinero',
-	'gmail',
-	'numina',
-	'resend',
-	'linkedin-unipile',
-	'slack',
-])
+/**
+ * Providers with a draft tool, so Draft is a real choice. Keep in step with DRAFT_TOOLS in
+ * apps/dev/src/lib/integrations/tool-kinds.ts: the API refuses Draft on any other provider.
+ * LinkedIn and Slack are left out until a group has a draft path.
+ */
+const DRAFT_PROVIDERS: ReadonlySet<string> = new Set(['dinero', 'gmail', 'numina', 'resend'])
 
 /** Draft is offered only where the provider has something to prepare for a person to check. */
 export function providerOffersDraft(provider: string | null | undefined): boolean {
