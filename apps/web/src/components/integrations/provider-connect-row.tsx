@@ -31,7 +31,7 @@ import {
 	useLinkableGithubInstallations,
 	useOAuthApp,
 } from '@/hooks/use-integrations'
-import type { IntegrationResponse, ProviderInfo } from '@/lib/api'
+import type { IntegrationResponse, ProviderInfo, ToolServerHealth } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { DRIVE_COPY } from '@/lib/drive-copy'
 import { DRIVE_PROVIDER } from '@/lib/drive-humans'
@@ -452,6 +452,14 @@ export function GroupedProviderRow({
 
 	const unitLabel = isActorScoped || isEmailAccount ? 'connected account' : 'active installation'
 
+	// The install lists are collapsed by default, so a failure on any one of them shows on the
+	// header too (the most recent report, since the reader can open the list for each install).
+	const toolServerHealth = installations.reduce<ToolServerHealth | null>((latest, installation) => {
+		const health = installation.toolServerHealth
+		if (!health) return latest
+		return !latest || health.at > latest.at ? health : latest
+	}, null)
+
 	// Same $49/identity disclosure ProviderRow makes, which a workspace on its
 	// second LinkedIn account would otherwise never see again.
 	const { isFree: isFreeIdentityAddon, isPaid: isPaidIdentityAddon } = useIdentityAddonPricing(
@@ -555,6 +563,7 @@ export function GroupedProviderRow({
 						</p>
 					)}
 				</div>
+				{toolServerHealth && <ToolServerFailedBadge health={toolServerHealth} />}
 				<ChevronDown
 					className={cn(
 						'h-4 w-4 shrink-0 text-muted-foreground transition-transform',

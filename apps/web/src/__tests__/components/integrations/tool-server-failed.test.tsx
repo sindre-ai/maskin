@@ -1,5 +1,6 @@
 import type { IntegrationResponse, ProviderInfo } from '@/lib/api'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../setup'
 
@@ -19,6 +20,14 @@ vi.mock('@/hooks/use-actors', () => ({ useActors: () => ({ data: [] }) }))
 
 import { ProviderConnectRow } from '@/components/integrations/provider-connect-row'
 
+// Slack is a single-install provider (one card, no install list); Linear is grouped (a collapsed
+// header over an install list). The badge has to show on both.
+const slack: ProviderInfo = {
+	name: 'slack',
+	displayName: 'Slack',
+	authType: 'oauth2',
+	events: [],
+}
 const linear: ProviderInfo = {
 	name: 'linear',
 	displayName: 'Linear',
@@ -42,9 +51,9 @@ function install(extra: Partial<IntegrationResponse> = {}): IntegrationResponse 
 	}
 }
 
-function renderRow(installations: IntegrationResponse[]) {
+function renderRow(provider: ProviderInfo, installations: IntegrationResponse[]) {
 	return render(
-		<ProviderConnectRow provider={linear} installations={installations} workspaceId="ws-1" />,
+		<ProviderConnectRow provider={provider} installations={installations} workspaceId="ws-1" />,
 		{ wrapper: TestWrapper },
 	)
 }
@@ -56,29 +65,71 @@ describe('a tool server a session could not start', () => {
 		at: '2026-12-02T10:00:00.000Z',
 	}
 
-	it('shows a Failed badge with the reason on a connected card', () => {
-		renderRow([install({ toolServerHealth })])
-		expect(screen.getByLabelText('Failed')).toBeInTheDocument()
+	it('shows a Failed badge with the reason on a single-install connected card', () => {
+		renderRow(slack, [install({ provider: 'slack', toolServerHealth })])
+		expect(screen.getByText('Failed')).toBeInTheDocument()
+		expect(screen.getByTitle(/did not start/)).toHaveTextContent('Failed')
 		expect(screen.getByTestId('tool-server-failed-note')).toHaveTextContent(toolServerHealth.reason)
 		expect(screen.getByTestId('tool-server-failed-note')).toHaveTextContent('Last seen')
 	})
 
-	it('shows it beside the Reconnect state, not instead of it', () => {
-		renderRow([
-			install({ toolServerHealth, needsReconnect: true, missingScopes: ['issues:write'] }),
+	it('shows it beside the Reconnect state on a single-install card, not instead of it', () => {
+		renderRow(slack, [
+			install({
+				provider: 'slack',
+				toolServerHealth,
+				needsReconnect: true,
+				missingScopes: ['channels:history'],
+			}),
 		])
-		expect(screen.getByLabelText('Failed')).toBeInTheDocument()
+		expect(screen.getByText('Failed')).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument()
 	})
 
-	it('shows nothing when the last session found it connected', () => {
-		renderRow([install({ toolServerHealth: null })])
-		expect(screen.queryByLabelText('Failed')).not.toBeInTheDocument()
+	it('shows it on the collapsed header of a grouped provider', () => {
+		renderRow(linear, [install({ toolServerHealth })])
+		const header = screen.getByRole('button', { name: /Linear/ })
+		expect(header).toHaveAttribute('aria-expanded', 'false')
+		expect(within(header).getByText('Failed')).toBeInTheDocument()
+		expect(within(header).getByTitle(/did not start/)).toBeInTheDocument()
+	})
+
+	it('keeps the badge on the install row once the grouped header is opened', async () => {
+		renderRow(linear, [install({ toolServerHealth })])
+		await userEvent.click(screen.getByRole('button', { name: /Linear/ }))
+		expect(screen.getAllByText('Failed')).toHaveLength(2)
+	})
+
+	it('shows only the installs that failed once a grouped header is opened', async () => {
+		renderRow(linear, [
+			install({ id: 'int-1', externalId: 'acme', toolServerHealth }),
+			install({ id: 'int-2', externalId: 'other' }),
+		])
+		await userEvent.click(screen.getByRole('button', { name: /Linear/ }))
+		// One on the header, one on the install that failed. The healthy install has none.
+		expect(screen.getAllByText('Failed')).toHaveLength(2)
+	})
+
+	it('shows nothing on a connected card when the last session found it connected', () => {
+		// Same connected single-install card as the badge test, only the health differs.
+		renderRow(slack, [install({ provider: 'slack', toolServerHealth: null })])
+		expect(screen.getByRole('button', { name: /Disconnect/ })).toBeInTheDocument()
+		expect(screen.queryByText('Failed')).not.toBeInTheDocument()
 		expect(screen.queryByTestId('tool-server-failed-note')).not.toBeInTheDocument()
 	})
 
-	it('shows nothing on a provider that is not connected', () => {
-		renderRow([])
-		expect(screen.queryByLabelText('Failed')).not.toBeInTheDocument()
+	it('shows nothing on a grouped header when no install has failed', () => {
+		renderRow(linear, [install({ toolServerHealth: null })])
+		expect(screen.getByRole('button', { name: /Linear/ })).toBeInTheDocument()
+		expect(screen.queryByText('Failed')).not.toBeInTheDocument()
+	})
+
+	it('shows nothing once the provider is no longer connected', () => {
+		const { unmount } = renderRow(slack, [install({ provider: 'slack', toolServerHealth })])
+		expect(screen.getByText('Failed')).toBeInTheDocument()
+		unmount()
+		renderRow(slack, [])
+		expect(screen.queryByText('Failed')).not.toBeInTheDocument()
+		expect(screen.queryByTestId('tool-server-failed-note')).not.toBeInTheDocument()
 	})
 })
