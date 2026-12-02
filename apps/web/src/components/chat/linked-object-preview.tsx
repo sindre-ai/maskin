@@ -368,7 +368,11 @@ export function LinkedObjectCard({
 						expanded ? (
 							// On a narrow card the status menu takes a row of its own instead of being cut off.
 							<span
-								className="order-last w-full @sm:order-none @sm:w-auto"
+								className={cn(
+									'order-last w-full @sm:order-none @sm:w-auto',
+									// Folded cards: a 28px chip, 44px on touch.
+									fold && '[&_button]:h-7! [&_button]:pointer-coarse:h-11!',
+								)}
 								onClick={(e) => e.stopPropagation()}
 								onKeyDown={(e) => e.stopPropagation()}
 							>
@@ -722,7 +726,10 @@ function FoldedDriver({ driver, working }: { driver: Driver; working: boolean })
 	return (
 		<span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
 			{working ? <WorkingNow className="sr-only @xl:not-sr-only" /> : null}
-			<DriverAvatar driver={driver} />
+			{/* Narrow: only a real driver keeps its avatar, so a short title keeps its room. */}
+			<span className={cn(driver.state !== 'known' && 'hidden @sm:inline-flex')}>
+				<DriverAvatar driver={driver} />
+			</span>
 		</span>
 	)
 }
