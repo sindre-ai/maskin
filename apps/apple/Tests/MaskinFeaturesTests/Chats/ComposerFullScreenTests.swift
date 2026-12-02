@@ -23,7 +23,7 @@ private struct StubUploader: ChatFileUploading {
 @Suite("Full-screen composer states")
 @MainActor
 struct ComposerFullScreenTests {
-	private static let long = String(repeating: "A long paragraph that has to be read before it is sent. ", count: 150)
+	private static let long = String(repeating: "A long paragraph that has to be read before it is sent. ", count: 100)
 
 	private func model(_ text: String = long, uploader: (any ChatFileUploading)? = StubUploader()) -> ChatComposerModel {
 		let model = ChatComposerModel(uploader: uploader, selfActorID: "me")
