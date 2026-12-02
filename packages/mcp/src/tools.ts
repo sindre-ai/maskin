@@ -18,6 +18,7 @@ import {
 	notificationOptionSchema,
 	recordGoAheadShape,
 	scheduleNextStepSchema,
+	sessionModelField,
 	setNextStepSchema,
 	skillNameSchema,
 	skipDoneWhenSchema,
@@ -322,6 +323,7 @@ const startAgentInputSchema = z.object({
 		.describe(
 			'Ids of workspace files the agent needs (an upload, a render, a working package). They are listed by name and id in its starting prompt, so it does not have to hunt for them or ask for them again.',
 		),
+	model: sessionModelField().optional(),
 })
 
 /** The `sort` values of list_objects. `relevance` needs `q`. */
@@ -1663,6 +1665,11 @@ export const tools = {
 				.describe(
 					'Hold until the agents have answered the first message and return their replies. Ends early with settled false if one never starts or the wait runs out.',
 				),
+			model: sessionModelField()
+				.describe(
+					'Optional. The model the agents woken by `first_message` should run on, for example claude-haiku-4-5-20251001. Needs `first_message`. A model this workspace cannot run is refused and the chat gets no message.',
+				)
+				.optional(),
 		}),
 	},
 	add_chat_participant: {

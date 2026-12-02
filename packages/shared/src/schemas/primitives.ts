@@ -108,3 +108,18 @@ export const booleanQueryParam = z.preprocess((value) => {
 	if (normalized === 'false' || normalized === '0' || normalized === '') return false
 	return value
 }, z.boolean())
+
+/**
+ * A model named for one session (a function, like the schemas above: see jsonPrimitive). Optional everywhere it is accepted: leave it out and the
+ * session runs on its trigger's model, else the agent's, else the default. A model this workspace
+ * cannot run is refused when the session starts, and nothing starts on another model.
+ */
+export const sessionModelField = () =>
+	z
+		.string()
+		.trim()
+		.min(1)
+		.max(200)
+		.describe(
+			'Optional. The model this one session should run on, for example claude-haiku-4-5-20251001. Leave it out to use the trigger or agent setting. A model this workspace cannot run is refused and nothing starts.',
+		)

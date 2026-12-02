@@ -1827,6 +1827,8 @@ export class TriggerRunner {
 			object_id?: string
 			step_id?: string
 			model?: string
+			/** The model named for the wake-up session by schedule_next_step. */
+			session_model?: string
 		}
 		const scheduledAt = new Date(config.scheduled_at)
 
@@ -1910,8 +1912,11 @@ export class TriggerRunner {
 				createdBy: trigger.createdBy,
 				// Null for an unpinned reminder: there is no originating object.
 				initiatedFromObjectId: config.object_id ?? null,
-				// The model this trigger asks for, if any; the launch decides whether it can run it.
-				config: requestedModelConfig(config.model, 'trigger'),
+				// A model named when the wake-up was scheduled wins over the trigger's own; the launch
+				// decides whether it can run it.
+				config:
+					requestedModelConfig(config.session_model, 'session') ??
+					requestedModelConfig(config.model, 'trigger'),
 				await: 'none',
 			})
 		} catch (err) {
