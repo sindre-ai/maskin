@@ -23,7 +23,7 @@ import {
 	webhookConfigSchema,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
-import { and, eq, isNotNull, sql } from 'drizzle-orm'
+import { and, eq, gt, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 import type { Context } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import { trackFlowError, trackFlowStep } from '../lib/analytics/flow-events'
@@ -38,6 +38,7 @@ import { markSlackMention } from '../lib/analytics/slack-attribution'
 import { decrypt, encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { FLAGS, type FlagId, isFlagEnabled } from '../lib/feature-flags'
 import { requireCredentials } from '../lib/integrations/credential-column'
 import { CUSTOM_MCP_PROVIDER } from '../lib/integrations/custom-mcp'
 import { disconnectIntegrationRow } from '../lib/integrations/disconnect'
@@ -53,7 +54,8 @@ import {
 	verifyExtensionSignature,
 } from '../lib/integrations/extensions'
 import { ensureExtensionSystemActor, readExtensionSecret } from '../lib/integrations/extensions-db'
-import { OAuth2Handler } from '../lib/integrations/oauth/handler'
+import { OAUTH_APP_MODE, loadOAuthApp } from '../lib/integrations/oauth-app'
+import { OAuth2Handler, type OAuthClientApp } from '../lib/integrations/oauth/handler'
 import { declareNativeConnectBody } from '../lib/integrations/oauth/native-connect-body'
 import { decodeLaunchTicket, encodeLaunchTicket } from '../lib/integrations/oauth/native-launch'
 import { resolveOrigin } from '../lib/integrations/oauth/origins'
@@ -61,6 +63,9 @@ import { generateCodeVerifier } from '../lib/integrations/oauth/pkce'
 import { frontendUrlForReturn, sanitizeReturnPath } from '../lib/integrations/oauth/return-path'
 import { type OAuthStatePayload, decodeState, encodeState } from '../lib/integrations/oauth/state'
 import { TokenManager } from '../lib/integrations/oauth/token-manager'
+import { AZURE_DEVOPS_PROVIDER } from '../lib/integrations/providers/azure-devops/config'
+import { BOX_PROVIDER } from '../lib/integrations/providers/box/config'
+import { DEVELOPER_DATA_PROVIDERS } from '../lib/integrations/providers/developer-data'
 import {
 	DiscoveryError,
 	NoGithubInstallationsError,
@@ -81,7 +86,14 @@ import {
 } from '../lib/integrations/providers/google-drive/watch'
 import { processDriveWebhook } from '../lib/integrations/providers/google-drive/webhook-handler'
 import { resolveMeetPeopleId } from '../lib/integrations/providers/google-meet/resolve-id'
+import { LATTICE_PROVIDER } from '../lib/integrations/providers/lattice/config'
+import { LOOKER_PROVIDER } from '../lib/integrations/providers/looker/config'
+import { MEETING_NOTES_PROVIDERS } from '../lib/integrations/providers/meeting-notes'
 import { MICROSOFT_PROVIDER } from '../lib/integrations/providers/microsoft/config'
+import { OWN_APP_PROVIDERS, appIdIsSet } from '../lib/integrations/providers/own-app'
+import { checkPostHogFirstData } from '../lib/integrations/providers/posthog/first-data-check'
+import { parsePostHogProjectId } from '../lib/integrations/providers/posthog/project-pin'
+import { POWER_BI_PROVIDER } from '../lib/integrations/providers/power-bi/config'
 import { fetchResendBodyWithRetry } from '../lib/integrations/providers/resend/body-fetch'
 import {
 	isSubdomainName,
@@ -101,6 +113,8 @@ import {
 	resendEmailReceivedSchema,
 } from '../lib/integrations/providers/resend/schemas'
 import { verifyResendSvix } from '../lib/integrations/providers/resend/svix'
+import { SALES_AUTOMATION_PROVIDERS } from '../lib/integrations/providers/sales-automation'
+import { SALESFORCE_PROVIDER } from '../lib/integrations/providers/salesforce/config'
 import {
 	upsertSkjaldMeeting,
 	upsertSkjaldOutcomeMeeting,
@@ -129,6 +143,10 @@ import {
 	sendEphemeralResponse,
 	slackInteractiveDeliveryId,
 } from '../lib/integrations/providers/slack/interactive'
+import { WORDPRESS_SELF_HOSTED_PROVIDER } from '../lib/integrations/providers/wordpress-self-hosted/config'
+import { WORK_INTEGRATIONS_PROVIDERS } from '../lib/integrations/providers/work-integrations'
+import { ZENDESK_PROVIDER } from '../lib/integrations/providers/zendesk/config'
+import { ZOOM_PROVIDER } from '../lib/integrations/providers/zoom/config'
 import { getProvider, listProviders } from '../lib/integrations/registry'
 import { integrationScopeGaps, parseScopes } from '../lib/integrations/scope-drift'
 import type {
@@ -139,6 +157,7 @@ import type {
 import { ClaimReleasedError, commitWebhookDelivery } from '../lib/integrations/webhooks/commit'
 import { WebhookHandler } from '../lib/integrations/webhooks/handler'
 import { verifyTimestampSignature } from '../lib/integrations/webhooks/signatures'
+import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
 import {
 	errorSchema,
@@ -150,6 +169,7 @@ import {
 import { serialize, serializeArray } from '../lib/serialize'
 import type { IntegrationConfig } from '../lib/types'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
+import { startConnectChecklistSession } from '../services/connect-checklist'
 import { type ResendDomainGetResponse, mapTopStatus } from '../services/resend-domain-verifier'
 
 type Env = {
@@ -188,10 +208,13 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 	const db = c.get('db')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 
+	// A saved sign-in app is settings, not a connection: it has its own routes and is never listed here.
 	const results = await db
 		.select()
 		.from(integrations)
-		.where(eq(integrations.workspaceId, workspaceId))
+		.where(
+			and(eq(integrations.workspaceId, workspaceId), ne(integrations.providerMode, OAUTH_APP_MODE)),
+		)
 
 	const grantRows = await db
 		.select({
@@ -203,16 +226,32 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 		.where(eq(agentGrants.workspaceId, workspaceId))
 	const chatRows = await db
 		.select({
+			id: agentChatGrants.id,
 			integrationId: agentChatGrants.integrationId,
 			actorId: agentChatGrants.actorId,
 			conversationId: agentChatGrants.conversationId,
+			expiresAt: agentChatGrants.expiresAt,
 		})
 		.from(agentChatGrants)
-		.where(eq(agentChatGrants.workspaceId, workspaceId))
-	const chatsByIntegration = new Map<string, { actorId: string; conversationId: string }[]>()
+		.where(
+			and(
+				eq(agentChatGrants.workspaceId, workspaceId),
+				// Same test the access resolver uses: a timed grant stops counting at its expiry.
+				or(isNull(agentChatGrants.expiresAt), gt(agentChatGrants.expiresAt, sql`now()`)),
+			),
+		)
+	const chatsByIntegration = new Map<
+		string,
+		{ id: string; actorId: string; conversationId: string; expiresAt: Date | null }[]
+	>()
 	for (const g of chatRows) {
 		const list = chatsByIntegration.get(g.integrationId) ?? []
-		list.push({ actorId: g.actorId, conversationId: g.conversationId })
+		list.push({
+			id: g.id,
+			actorId: g.actorId,
+			conversationId: g.conversationId,
+			expiresAt: g.expiresAt,
+		})
 		chatsByIntegration.set(g.integrationId, list)
 	}
 	const grantsByIntegration = new Map<string, { actorId: string; access: AgentGrantAccess }[]>()
@@ -236,7 +275,13 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 		let missingScopes: string[] = []
 		let grantedScopes: string[] = []
 		// OAuth scopes only mean something for a registered provider; a saved key or login has none.
-		if (rest.status === 'active' && credentials && rest.providerMode === 'registered') {
+		if (
+			rest.status === 'active' &&
+			credentials &&
+			rest.providerMode === 'registered' &&
+			// An envelope credential (no OAuth scopes) is not readable with the single-key decrypt.
+			!_dekCiphertext
+		) {
 			try {
 				const provider = getProvider(rest.provider)
 				if (provider) {
@@ -282,15 +327,79 @@ const listProvidersRoute = createRoute({
 	},
 })
 
+/** Providers that show up only for the testers of their flag (apps/dev/src/lib/feature-flags.ts). */
+const FLAGGED_PROVIDERS: ReadonlyMap<string, FlagId> = new Map([
+	[AZURE_DEVOPS_PROVIDER, FLAGS.AZURE_DEVOPS],
+	[ZOOM_PROVIDER, FLAGS.ZOOM],
+	[SALESFORCE_PROVIDER, FLAGS.SALESFORCE],
+	[BOX_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
+	[LATTICE_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
+	[LOOKER_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
+	[POWER_BI_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
+	[ZENDESK_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
+	...MEETING_NOTES_PROVIDERS.map((name): [string, FlagId] => [
+		name,
+		FLAGS.MEETING_NOTES_INTEGRATIONS,
+	]),
+	...DEVELOPER_DATA_PROVIDERS.map((name): [string, FlagId] => [
+		name,
+		FLAGS.DEVELOPER_DATA_INTEGRATIONS,
+	]),
+	...SALES_AUTOMATION_PROVIDERS.map((name): [string, FlagId] => [
+		name,
+		FLAGS.SALES_AUTOMATION_INTEGRATIONS,
+	]),
+	[WORDPRESS_SELF_HOSTED_PROVIDER, FLAGS.WORDPRESS_SELF_HOSTED],
+	...OWN_APP_PROVIDERS.map((name): [string, FlagId] => [name, FLAGS.OWN_APP_INTEGRATIONS]),
+	...WORK_INTEGRATIONS_PROVIDERS.map((name): [string, FlagId] => [name, FLAGS.WORK_INTEGRATIONS]),
+])
+
+const OWN_APP_NAMES: ReadonlySet<string> = new Set(OWN_APP_PROVIDERS)
+
+/**
+ * A provider that signs in through an app Maskin owns at the vendor is offered only once the server
+ * has that app's id. Before that a connect would fail at the vendor, so it is hidden and refused.
+ */
+const providerAppReady = (providerName: string): boolean => {
+	if (!OWN_APP_NAMES.has(providerName)) return true
+	const { auth } = getProvider(providerName).config
+	return auth.type !== 'oauth2' || appIdIsSet(auth.config.clientIdEnv)
+}
+
+export const providerVisible = (providerName: string, actorId: string | undefined): boolean => {
+	const flag = FLAGGED_PROVIDERS.get(providerName)
+	if (flag && !(actorId && isFlagEnabled(actorId, flag))) return false
+	return providerAppReady(providerName)
+}
+
 app.openapi(listProvidersRoute, (async (c) => {
+	const actorId = c.get('actorId')
 	const providers = listProviders()
 		.filter((p) => p.config.name !== CUSTOM_MCP_PROVIDER)
+		.filter((p) => providerVisible(p.config.name, actorId))
 		.map((p) => ({
 			name: p.config.name,
 			displayName: p.config.displayName,
 			authType: p.config.auth.type,
 			events: p.config.events?.definitions ?? [],
 			externalIdDisplay: p.config.externalIdDisplay,
+			// The vendor wants the customer's own sign-in app: Settings asks for its id and secret first.
+			...(p.config.auth.type === 'oauth2' &&
+				p.config.auth.config.customerApp && {
+					customerApp: true,
+					// A public client has no secret to paste. A tool with a per-customer address
+					// says what to ask for; the form shows it as one more box.
+					...(p.config.auth.config.tokenAuthMethod === 'none' && { customerAppPublic: true }),
+					...(p.config.auth.config.customerValue && {
+						customerValue: {
+							label: p.config.auth.config.customerValue.label,
+							placeholder: p.config.auth.config.customerValue.placeholder,
+							...(p.config.auth.config.customerValue.help && {
+								help: p.config.auth.config.customerValue.help,
+							}),
+						},
+					}),
+				}),
 			// Serve the MCP surface so clients that aren't the web UI can discover
 			// it. `server` is the paste-ready tools.mcpServers.<provider> value; a
 			// provider with autoInject=false is otherwise undiscoverable and reads
@@ -935,6 +1044,10 @@ app.openapi(connectRoute, (async (c) => {
 		)
 	}
 
+	if (!providerVisible(providerName, actorId)) {
+		return c.json(createApiError('BAD_REQUEST', `Unknown provider: ${providerName}`), 400)
+	}
+
 	let resolved: ResolvedProvider
 	try {
 		resolved = getProvider(providerName)
@@ -959,6 +1072,7 @@ app.openapi(connectRoute, (async (c) => {
 	if (resolved.config.auth.type === 'api_key') {
 		const body = (await c.req.json().catch(() => ({}))) as {
 			api_key?: string
+			project_id?: unknown
 			return_to?: unknown
 		}
 		const apiKey = body.api_key
@@ -981,6 +1095,26 @@ app.openapi(connectRoute, (async (c) => {
 		}
 
 		void trackFlowStep({ ...keyFlow, step: 'key_submitted' })
+		// PostHog only: the project agents start in, and a first look at whether it has data.
+		// The check never blocks the connection; its plain-words result sits on the tile.
+		let projectId: string | null = null
+		let statusNote: string | null = null
+		if (providerName === 'posthog') {
+			const parsedProject = parsePostHogProjectId(body.project_id)
+			if (!parsedProject.ok) {
+				return c.json(
+					createApiError('BAD_REQUEST', 'The PostHog project id is a number, like 12345'),
+					400,
+				)
+			}
+			projectId = parsedProject.projectId
+			statusNote = (await checkPostHogFirstData(apiKey, projectId)).message
+		}
+		// Reconnecting replaces the pin and the note, so an old project never lingers.
+		const connectConfig = {
+			...(projectId ? { project_id: projectId } : {}),
+			...(statusNote ? { status_note: statusNote } : {}),
+		}
 
 		const credentials: StoredCredentials = { accessToken: apiKey }
 		const encryptedCredentials = encrypt(JSON.stringify(credentials))
@@ -994,6 +1128,7 @@ app.openapi(connectRoute, (async (c) => {
 				status: 'active',
 				externalId,
 				credentials: encryptedCredentials,
+				...(providerName === 'posthog' ? { config: connectConfig } : {}),
 				createdBy: actorId,
 			})
 			.onConflictDoUpdate({
@@ -1011,6 +1146,11 @@ app.openapi(connectRoute, (async (c) => {
 				set: {
 					status: 'active',
 					credentials: encryptedCredentials,
+					...(providerName === 'posthog'
+						? {
+								config: sql`(COALESCE(${integrations.config}, '{}'::jsonb) - 'project_id' - 'status_note') || ${JSON.stringify(connectConfig)}::jsonb`,
+							}
+						: {}),
 					updatedAt: new Date(),
 				},
 			})
@@ -1426,6 +1566,28 @@ app.openapi(connectRoute, (async (c) => {
 		}
 	}
 
+	// A tool whose vendor wants the customer's own app signs in with the one this workspace saved.
+	let clientApp: OAuthClientApp | undefined
+	if (resolved.config.auth.type === 'oauth2' && resolved.config.auth.config.customerApp) {
+		clientApp = (await loadOAuthApp(db, getKmsProvider(), workspaceId, providerName)) ?? undefined
+		// A tool at a per-customer address has no server-wide fallback: it needs the saved value.
+		const needsSavedValue = !!resolved.config.auth.config.customerValue
+		if (
+			needsSavedValue
+				? !clientApp?.value
+				: !clientApp && !process.env[resolved.config.auth.config.clientIdEnv]
+		) {
+			return c.json(
+				createApiError(
+					'BAD_REQUEST',
+					`Add your ${resolved.config.displayName} app id and secret in Settings first`,
+					[{ field: 'code', message: 'APP_REQUIRED' }],
+				),
+				400,
+			)
+		}
+	}
+
 	// Create signed state containing workspace + actor info + one-time nonce
 	const nonce = randomBytes(16).toString('hex')
 	const flow = { flowId: randomUUID(), provider: providerName, workspaceId, actorId }
@@ -1542,7 +1704,7 @@ app.openapi(connectRoute, (async (c) => {
 			)
 		}
 	} else if (resolved.config.auth.type === 'oauth2') {
-		const handler = new OAuth2Handler(resolved.config.auth.config)
+		const handler = new OAuth2Handler(resolved.config.auth.config, undefined, clientApp)
 		try {
 			installUrl = handler.createAuthorizationUrl(state, redirectUri, statePayload.codeVerifier)
 		} catch (err) {
@@ -1883,7 +2045,16 @@ app.openapi(callbackRoute, (async (c) => {
 				if (native) return nativeEnd({ status: 'error', reason: 'missing_code' })
 				return c.json(createApiError('BAD_REQUEST', 'Missing authorization code'), 400)
 			}
-			const handler = new OAuth2Handler(resolved.config.auth.config, resolved.parseTokenResponse)
+			// The app comes from the workspace on the matched pending row, never from the request.
+			const clientApp = resolved.config.auth.config.customerApp
+				? ((await loadOAuthApp(db, getKmsProvider(), stateData.workspaceId, providerName)) ??
+					undefined)
+				: undefined
+			const handler = new OAuth2Handler(
+				resolved.config.auth.config,
+				resolved.parseTokenResponse,
+				clientApp,
+			)
 			credentials = await handler.exchangeCode(code, redirectUri, stateData.codeVerifier)
 		} else {
 			if (native) return nativeEnd({ status: 'error', reason: 'unsupported' })
@@ -2124,6 +2295,22 @@ app.openapi(callbackRoute, (async (c) => {
 	// connect and never collide, so this lookup simply misses for providers
 	// without stable ids.
 	let integrationId = pendingIntegration.id
+	const hasOtherActiveRow = async (exceptId: string): Promise<boolean> => {
+		const [other] = await db
+			.select({ id: integrations.id })
+			.from(integrations)
+			.where(
+				and(
+					eq(integrations.workspaceId, stateData.workspaceId),
+					eq(integrations.provider, providerName),
+					eq(integrations.providerMode, 'registered'),
+					eq(integrations.status, 'active'),
+					ne(integrations.id, exceptId),
+				),
+			)
+			.limit(1)
+		return Boolean(other)
+	}
 	const [existingSameInstall] = await db
 		.select()
 		.from(integrations)
@@ -2177,6 +2364,12 @@ app.openapi(callbackRoute, (async (c) => {
 			ownerLogin,
 		})
 	} else {
+		// A second Gmail or Calendar account is usually a personal one. It starts with no agent
+		// access, so the first account's open default never reaches it; a person grants each
+		// agent in Settings.
+		const keepOffForAgents =
+			(providerName === 'gmail' || providerName === 'google-calendar') &&
+			(await hasOtherActiveRow(pendingIntegration.id))
 		await db
 			.update(integrations)
 			.set({
@@ -2184,6 +2377,7 @@ app.openapi(callbackRoute, (async (c) => {
 				externalId,
 				credentials: encryptedCredentials,
 				config: activeConfig,
+				...(keepOffForAgents ? { defaultAgentAccess: 'none' as const } : {}),
 				updatedAt: new Date(),
 			})
 			.where(eq(integrations.id, integrationId))
@@ -2243,6 +2437,15 @@ app.openapi(callbackRoute, (async (c) => {
 			actorId: stateData.actorId,
 			integrationId,
 			authType: 'oauth',
+		})
+		// Same new-connect check as the event above, not the audit entry: that one is written on
+		// every callback, a refreshed login included.
+		void startConnectChecklistSession({
+			db,
+			workspaceId: stateData.workspaceId,
+			actorId: stateData.actorId,
+			integrationId,
+			provider: providerName,
 		})
 	}
 
@@ -4489,7 +4692,7 @@ export function resolvePublicOrigin(
 	return new URL(requestUrl).origin
 }
 
-function buildRedirectUri(
+export function buildRedirectUri(
 	requestUrl: string,
 	providerName: string,
 	headers: Record<string, string | undefined>,

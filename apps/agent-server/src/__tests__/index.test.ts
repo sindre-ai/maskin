@@ -29,6 +29,9 @@ function makeEnv(overrides: Partial<AgentServerEnv> = {}): AgentServerEnv {
 		DESKTOP_RELAY_PORT_START: 20000,
 		DESKTOP_RELAY_PORT_END: 21999,
 		DESKTOP_RELAY_BLOCK_SIZE: 8,
+		HEALTH_MIN_FREE_PERCENT: 0,
+		HEALTH_MIN_FREE_GB: 0,
+		HEALTH_STORAGE_TIMEOUT_MS: 3000,
 		DESKTOP_SNAPSHOTS: false,
 		DESKTOP_IDLE_MINUTES: 10,
 		SESSION_MAX_DURATION: '8h',
@@ -109,6 +112,85 @@ describe('GET /health', () => {
 			ok: false,
 			backend: 'microsandbox',
 			msb_version: null,
+		})
+	})
+
+	it('reports unhealthy (503 with a reason) when free disk is below the floor', async () => {
+		const { run } = makeRunner()
+		const app = buildApp({
+			// No disk has this much free, so the floor is always missed.
+			env: makeEnv({ AGENT_SESSION_ROOT: sessionRoot, HEALTH_MIN_FREE_GB: 1024 ** 3 }),
+			storage: null,
+			msb: { msbBin: '/usr/local/bin/msb', run },
+		})
+		const res = await app.request('/health')
+		expect(res.status).toBe(503)
+		const body = (await res.json()) as { ok: boolean; reason: string }
+		expect(body.ok).toBe(false)
+		expect(body.reason).toMatch(/^disk_low/)
+	})
+
+	it('reports unhealthy when the free share of the disk is below the percent floor', async () => {
+		const { run } = makeRunner()
+		const app = buildApp({
+			env: makeEnv({ AGENT_SESSION_ROOT: sessionRoot, HEALTH_MIN_FREE_PERCENT: 101 }),
+			storage: null,
+			msb: { msbBin: '/usr/local/bin/msb', run },
+		})
+		const res = await app.request('/health')
+		expect(res.status).toBe(503)
+		expect(((await res.json()) as { reason: string }).reason).toMatch(/^disk_low/)
+	})
+
+	it('reports unhealthy (503 with a reason) when the storage read fails', async () => {
+		const { run } = makeRunner()
+		const storage = {
+			headObject: vi.fn().mockRejectedValue(new Error('connect ECONNREFUSED')),
+		} as unknown as StorageProvider
+		const app = buildApp({
+			env: makeEnv({ AGENT_SESSION_ROOT: sessionRoot }),
+			storage,
+			msb: { msbBin: '/usr/local/bin/msb', run },
+		})
+		const res = await app.request('/health')
+		expect(res.status).toBe(503)
+		const body = (await res.json()) as { reason: string }
+		expect(body.reason).toMatch(/^storage_unavailable.*ECONNREFUSED/)
+	})
+
+	it('reports unhealthy when the storage read hangs past the timeout', async () => {
+		const { run } = makeRunner()
+		const storage = {
+			headObject: vi.fn(() => new Promise<{ size: number } | null>(() => {})),
+		} as unknown as StorageProvider
+		const app = buildApp({
+			env: makeEnv({ AGENT_SESSION_ROOT: sessionRoot, HEALTH_STORAGE_TIMEOUT_MS: 100 }),
+			storage,
+			msb: { msbBin: '/usr/local/bin/msb', run },
+		})
+		const res = await app.request('/health')
+		expect(res.status).toBe(503)
+		expect(((await res.json()) as { reason: string }).reason).toMatch(/timed out/)
+	})
+
+	it('stays healthy, with the plain body, when disk and storage are fine', async () => {
+		const { run } = makeRunner()
+		const storage = { headObject: vi.fn().mockResolvedValue(null) } as unknown as StorageProvider
+		const app = buildApp({
+			env: makeEnv({
+				AGENT_SESSION_ROOT: join(sessionRoot, 'not-created-yet'),
+				HEALTH_MIN_FREE_PERCENT: 0.0001,
+				HEALTH_MIN_FREE_GB: 0.0001,
+			}),
+			storage,
+			msb: { msbBin: '/usr/local/bin/msb', run },
+		})
+		const res = await app.request('/health')
+		expect(res.status).toBe(200)
+		expect(await res.json()).toEqual({
+			ok: true,
+			backend: 'microsandbox',
+			msb_version: '0.5.4',
 		})
 	})
 })
@@ -2020,6 +2102,51 @@ describe('stall detection wiring', () => {
 
 		advance(60_000)
 		expect(stallTracker.counts().undelivered).toBe(1)
+	})
+
+	it('delivers images after the text as content blocks, and refuses an image it cannot trust', async () => {
+		const { app } = setup()
+
+		const ok = await app.request('/sessions/sess-wire-image/input', {
+			method: 'POST',
+			headers: auth,
+			body: JSON.stringify({
+				content: 'Done.',
+				images: [{ media_type: 'image/jpeg', data: 'QUJD' }],
+			}),
+		})
+		expect(ok.status).toBe(200)
+
+		const stream = await app.request('/sessions/sess-wire-image/input/stream')
+		const reader = stream.body?.getReader()
+		if (!reader) throw new Error('stream response has no body')
+		const first = await reader.read()
+		const turn = JSON.parse(JSON.parse(new TextDecoder().decode(first.value)).turn)
+		expect(turn).toEqual({
+			type: 'user',
+			message: {
+				role: 'user',
+				content: [
+					{ type: 'text', text: 'Done.' },
+					{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'QUJD' } },
+				],
+			},
+		})
+		await reader.cancel()
+
+		for (const images of [
+			[{ media_type: 'text/html', data: 'QUJD' }],
+			[{ media_type: 'image/png', data: 'not base64!' }],
+			Array.from({ length: 5 }, () => ({ media_type: 'image/png', data: 'QUJD' })),
+			'QUJD',
+		]) {
+			const bad = await app.request('/sessions/sess-wire-image-bad/input', {
+				method: 'POST',
+				headers: auth,
+				body: JSON.stringify({ content: 'Done.', images }),
+			})
+			expect(bad.status).toBe(400)
+		}
 	})
 
 	it('queues a model switch as a control request without opening a pending turn', async () => {

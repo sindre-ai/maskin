@@ -155,7 +155,7 @@ function HtmlPreview({ html, name }: { html: string; name: string }) {
 			<iframe
 				title={`Preview of ${name}`}
 				srcDoc={srcDoc}
-				sandbox="allow-scripts"
+				sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 				className="w-full h-full block"
 			/>
 		</div>

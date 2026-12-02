@@ -1,4 +1,6 @@
 import { LiveCallComposerSlot } from '@/components/agents/live-call-surface'
+import { PlanLimitComposerGate } from '@/components/billing/plan-limit-banner'
+import { usePlanPercentEnabled } from '@/components/billing/plan-percent-context'
 import { ArchivedBar } from '@/components/chat/archived-bar'
 import type { LinkedFocus } from '@/components/chat/linked-pane'
 import { LinkedPanelContext } from '@/components/chat/linked-panel-context'
@@ -80,6 +82,8 @@ function ConversationThreadPage() {
 	const { conversationId } = Route.useParams()
 	const { msg: deepLinkMessageId, thread: openThreadRootId } = Route.useSearch()
 	const { workspaceId } = useWorkspace()
+	// New chat list (bet 57d0ac81): this page only adds the "agents are working" line to the thread.
+	const planPercent = usePlanPercentEnabled()
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	useDocumentTitle(conversation?.title)
 	const { data: messagesData } = useConversationMessages(conversationId, workspaceId)
@@ -103,6 +107,8 @@ function ConversationThreadPage() {
 		editNonceRef.current += 1
 		setEditRequest({ messageId, nonce: editNonceRef.current })
 	}, [])
+	// The thread works out which agent waits on the person; the header only shows it.
+	const [waitingAgentId, setWaitingAgentId] = useState<string | null>(null)
 	const headerBarRef = useRef<HTMLDivElement>(null)
 	const composerBarRef = useRef<HTMLDivElement>(null)
 	useHeightVar(headerBarRef, '--thread-header-h')
@@ -372,6 +378,7 @@ function ConversationThreadPage() {
 								overviewOpen={overview !== null}
 								overviewHasNew={overviewHasNew}
 								onToggleOverview={toggleOverview}
+								waitingAgentId={waitingAgentId}
 							/>
 							<ArchivedBar workspaceId={workspaceId} conversationId={conversationId} />
 						</div>
@@ -385,6 +392,7 @@ function ConversationThreadPage() {
 							sendingStep={sendMessage.isPending}
 							onOpenReplies={openReplies}
 							editRequest={editRequest}
+							onWaitingAgentChange={setWaitingAgentId}
 						/>
 						{/* Live region for the Origin deep-link jump — announced once per
 				    navigation (spec §7 accessibility). Kept out of ThreadMessages so
@@ -398,12 +406,14 @@ function ConversationThreadPage() {
 						<div ref={composerBarRef} className={cn(FLOATING_EDGE, 'bottom-0 pt-4')}>
 							<LiveCallComposerSlot />
 							<div className="px-[var(--chat-gut)] pt-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
-								<ThreadComposer
-									workspaceId={workspaceId}
-									conversationId={conversationId}
-									fillRequest={fillRequest}
-									onEditLast={requestEditLast}
-								/>
+								<PlanLimitComposerGate workspaceId={workspaceId} enabled={planPercent}>
+									<ThreadComposer
+										workspaceId={workspaceId}
+										conversationId={conversationId}
+										fillRequest={fillRequest}
+										onEditLast={requestEditLast}
+									/>
+								</PlanLimitComposerGate>
 							</div>
 						</div>
 					</div>

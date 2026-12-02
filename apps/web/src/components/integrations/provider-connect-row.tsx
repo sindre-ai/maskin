@@ -1,16 +1,19 @@
 import { AgentAccess, accessChipLabel } from '@/components/integrations/agent-access'
+import { DisconnectControl } from '@/components/integrations/disconnect-control'
 import { StatusPill } from '@/components/integrations/drive/status-pill'
 import { ProviderCard } from '@/components/integrations/provider-card'
 import {
 	ApiKeyDialog,
 	DeepdotsConnectDialog,
-	DisconnectConfirmDialog,
 	InstallGithubOrgButton,
 	LinkGithubDialog,
+	OwnAppDialog,
 	SkjaldConnectDialog,
+	WordPressConnectDialog,
 } from '@/components/integrations/provider-dialogs'
 import { ProviderLogo } from '@/components/integrations/provider-logo'
 import { ResendConnectDialog } from '@/components/integrations/resend/resend-connect-dialog'
+import { DineroIntegrationPanel } from '@/components/settings/dinero-integration-panel'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -22,20 +25,21 @@ import {
 	useConnectIntegration,
 	useDisconnectIntegration,
 	useLinkableGithubInstallations,
+	useOAuthApp,
 } from '@/hooks/use-integrations'
 import type { IntegrationResponse, ProviderInfo } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { DRIVE_COPY } from '@/lib/drive-copy'
 import { DRIVE_PROVIDER } from '@/lib/drive-humans'
-import { logoDomainFor } from '@/lib/integration-catalog'
+import { categoryFor, descriptionFor, logoDomainFor } from '@/lib/integration-catalog'
 import type { IntegrationToolState } from '@/lib/integration-tool-state'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { MULTI_INSTALL_PROVIDERS } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { Check, ChevronDown, Link2, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
-const SLACK_HISTORY_SCOPES: readonly string[] = [
+export const SLACK_HISTORY_SCOPES: readonly string[] = [
 	'channels:history',
 	'groups:history',
 	'mpim:history',
@@ -49,19 +53,6 @@ const INTRO_SUBTITLES: Record<IntegrationToolState, string> = {
 	missing: 'Not connected yet',
 }
 
-/** What each tool is for, in a few words (mockup Settings, Integrations). */
-const PROVIDER_TAGLINES: Record<string, string> = {
-	github: 'Pull requests',
-	gmail: 'Drafts and sending',
-	'google-drive': 'Files',
-	'linkedin-unipile': 'Posting and outreach',
-	linear: 'Issues',
-	microsoft: 'Teams transcripts',
-	posthog: 'Product analytics',
-	resend: 'Email sending',
-	slack: 'Channels and triggers',
-}
-
 export function ProviderRow({
 	provider,
 	integration,
@@ -70,12 +61,18 @@ export function ProviderRow({
 	onRequestSkjaldConnect,
 	onRequestResendConnect,
 	onRequestDeepdotsConnect,
+	onRequestWordPressConnect,
+	onRequestOwnApp,
+	ownAppSaved = false,
 	linkableCount,
 	onRequestLink,
 	returnTo,
 	variant = 'settings',
 	reconnect = false,
 	introState,
+	layout = 'card',
+	showCategory = false,
+	focused = false,
 }: {
 	provider: ProviderInfo
 	integration?: IntegrationResponse
@@ -90,6 +87,12 @@ export function ProviderRow({
 	onRequestResendConnect?: () => void
 	/** Deepdots signs in with an email and password, so Connect opens a two-field form. */
 	onRequestDeepdotsConnect?: () => void
+	/** A self-hosted WordPress site signs in with its address and an application password. */
+	onRequestWordPressConnect?: () => void
+	/** The tool signs in with the workspace's own app (customerApp). Opens the paste form. */
+	onRequestOwnApp?: () => void
+	/** The workspace already saved that app, so Connect goes straight to the sign-in. */
+	ownAppSaved?: boolean
 	/** Installations bindable to this workspace; 0 for every non-GitHub provider. */
 	linkableCount: number
 	onRequestLink: () => void
@@ -101,12 +104,17 @@ export function ProviderRow({
 	reconnect?: boolean
 	/** Draws the quiet row of an agent intro: tighter, an outline Connect and plain state subtitles. */
 	introState?: IntegrationToolState
+	/** `row` draws a tool that is not connected as the compact shelf row of Settings → Integrations. */
+	layout?: 'card' | 'row'
+	/** In the shelf row, a tool with no written description shows its category on the second line. */
+	showCategory?: boolean
+	/** A link named this provider: open the card and its agent access so the person lands on it. */
+	focused?: boolean
 }) {
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
 	const isConnected = !!integration
-	const [confirmingDisconnect, setConfirmingDisconnect] = useState(false)
 	// The Drive card carries a pill, a one-line pitch and a link to its detail page
 	// in Settings; the chat card stays the plain row every provider gets.
 	const isDrive = provider.name === DRIVE_PROVIDER && variant === 'settings'
@@ -134,8 +142,31 @@ export function ProviderRow({
 			onRequestDeepdotsConnect()
 			return
 		}
+		if (provider.name === 'wordpress-self-hosted' && onRequestWordPressConnect) {
+			onRequestWordPressConnect()
+			return
+		}
+		if (onRequestOwnApp && !ownAppSaved) {
+			onRequestOwnApp()
+			return
+		}
 		connect.mutate({ provider: provider.name, returnTo })
 	}
+	// Changing the saved app is a Settings job; the chat card only connects. It sits under the name,
+	// not beside Connect, so a narrow screen keeps the whole tool name.
+	const changeAppLink =
+		onRequestOwnApp && ownAppSaved && variant === 'settings' ? (
+			<ViewerTooltip>
+				<button
+					type="button"
+					className="w-fit text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground disabled:opacity-50"
+					onClick={onRequestOwnApp}
+					disabled={!canWrite}
+				>
+					Change app
+				</button>
+			</ViewerTooltip>
+		) : null
 
 	// An install whose token predates a scope the provider now requires still
 	// works for everything it was granted, so it stays "connected" — but say
@@ -165,6 +196,8 @@ export function ProviderRow({
 			? integration.config.status_note
 			: null
 
+	const tagline = variant === 'settings' ? descriptionFor(provider.name) : undefined
+
 	const connectedLabel = isConnected
 		? needsReconnect
 			? missingSlackHistoryScopes
@@ -174,12 +207,14 @@ export function ProviderRow({
 				? `Connected as ${integration.externalId}`
 				: integration.externalId
 					? `Connected · Installation ${integration.externalId}`
-					: (variant === 'settings' && PROVIDER_TAGLINES[provider.name]) || 'Connected'
-		: variant === 'settings' && PROVIDER_TAGLINES[provider.name]
-			? PROVIDER_TAGLINES[provider.name]
-			: provider.events.length > 0
-				? `${provider.events.length} event types available`
-				: 'Available to connect'
+					: tagline || 'Connected'
+		: layout === 'row'
+			? (tagline ?? (showCategory ? categoryFor(provider.name) : undefined))
+			: tagline
+				? tagline
+				: provider.events.length > 0
+					? `${provider.events.length} event types available`
+					: 'Available to connect'
 
 	// The intro's quiet row says plainly where the tool stands for this agent, in
 	// place of the event count and the install id.
@@ -211,8 +246,10 @@ export function ProviderRow({
 			}
 			name={provider.displayName}
 			badge={isDrive && <StatusPill tone="new">{DRIVE_COPY.providerCard.pill}</StatusPill>}
+			layout={layout}
 			compact={introState !== undefined}
 			chat={variant === 'chat'}
+			defaultOpen={focused}
 			subtitle={introSubtitle ?? connectedLabel}
 			tone={
 				needsReconnect || (introState && introNeedsReconnect)
@@ -232,6 +269,7 @@ export function ProviderRow({
 			notes={
 				<>
 					{statusNote && <p className="text-xs text-muted-foreground">{statusNote}</p>}
+					{changeAppLink}
 					{isDrive && (
 						<>
 							<p className="text-xs text-muted-foreground">{DRIVE_COPY.providerCard.description}</p>
@@ -277,29 +315,11 @@ export function ProviderRow({
 							)
 						) : (
 							<>
-								<ViewerTooltip>
-									<Button
-										variant="ghost"
-										size="sm"
-										className={cn(PILL_BUTTON, 'text-error hover:text-error')}
-										onClick={() => setConfirmingDisconnect(true)}
-										disabled={disconnect.isPending || !canWrite}
-									>
-										Disconnect
-									</Button>
-								</ViewerTooltip>
-								<DisconnectConfirmDialog
-									open={confirmingDisconnect}
-									onClose={() => setConfirmingDisconnect(false)}
+								<DisconnectControl
 									name={provider.displayName}
-									account={disconnectAccount}
 									billingNote={isPaidIdentityAddon}
 									pending={disconnect.isPending}
-									onConfirm={() =>
-										disconnect.mutate(integration.id, {
-											onSettled: () => setConfirmingDisconnect(false),
-										})
-									}
+									onDisconnect={(onSettled) => disconnect.mutate(integration.id, { onSettled })}
 								/>
 							</>
 						)}
@@ -349,7 +369,14 @@ export function ProviderRow({
 			footer={
 				// Who can use it is managed in Settings, not from the chat card.
 				isConnected && variant === 'settings' ? (
-					<AgentAccess integration={integration} workspaceId={workspaceId} />
+					<>
+						<AgentAccess
+							integration={integration}
+							workspaceId={workspaceId}
+							defaultOpen={focused}
+						/>
+						{provider.name === 'dinero' && <DineroIntegrationPanel workspaceId={workspaceId} />}
+					</>
 				) : undefined
 			}
 		/>
@@ -365,6 +392,7 @@ export function GroupedProviderRow({
 	onRequestSkjaldConnect,
 	returnTo,
 	variant = 'settings',
+	focused = false,
 }: {
 	provider: ProviderInfo
 	installations: IntegrationResponse[]
@@ -376,11 +404,13 @@ export function GroupedProviderRow({
 	/** Where the connect flow should land afterwards; absent means Settings → Integrations. */
 	returnTo?: string
 	variant?: 'settings' | 'chat'
+	/** A link named this provider: start expanded, with each install's agent access open. */
+	focused?: boolean
 }) {
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
-	const [expanded, setExpanded] = useState(false)
+	const [expanded, setExpanded] = useState(focused)
 	const count = installations.length
 
 	// LinkedIn installs are per-member: the row carries `actorId`, and the only
@@ -402,9 +432,15 @@ export function GroupedProviderRow({
 	const canAdd = isActorScoped ? Boolean(currentActorId) && !hasOwnInstall : true
 	const addLabel = isActorScoped ? 'Connect your account' : 'Add another'
 	// Settings spells out what is being added; the chat card keeps the short "+ Add another".
-	const settingsAddLabel = isActorScoped ? addLabel : 'Connect another installation'
+	// A mailbox is an account, not an installation: the Gmail row is labelled by its address.
+	const isEmailAccount = provider.externalIdDisplay === 'email'
+	const settingsAddLabel = isActorScoped
+		? addLabel
+		: isEmailAccount
+			? 'Connect another account'
+			: 'Connect another installation'
 
-	const unitLabel = isActorScoped ? 'connected account' : 'active installation'
+	const unitLabel = isActorScoped || isEmailAccount ? 'connected account' : 'active installation'
 
 	// Same $49/identity disclosure ProviderRow makes, which a workspace on its
 	// second LinkedIn account would otherwise never see again.
@@ -524,6 +560,7 @@ export function GroupedProviderRow({
 							key={installation.id}
 							integration={installation}
 							actorScoped={isActorScoped}
+							emailAccount={isEmailAccount}
 							actorName={installation.actorId ? actorNames.get(installation.actorId) : undefined}
 							isOwn={Boolean(installation.actorId && installation.actorId === currentActorId)}
 							workspaceId={workspaceId}
@@ -533,6 +570,7 @@ export function GroupedProviderRow({
 							disconnecting={disconnect.isPending}
 							onReconnect={() => connect.mutate({ provider: provider.name, returnTo })}
 							reconnecting={connect.isPending}
+							agentAccessOpen={focused}
 						/>
 					))}
 					<div className="flex flex-col gap-2 px-4 py-3 md:flex-row md:flex-wrap">
@@ -577,6 +615,7 @@ export function GroupedProviderRow({
 function NestedInstallationRow({
 	integration,
 	actorScoped = false,
+	emailAccount = false,
 	actorName,
 	isOwn = false,
 	workspaceId,
@@ -586,17 +625,20 @@ function NestedInstallationRow({
 	disconnecting,
 	onReconnect,
 	reconnecting,
+	agentAccessOpen = false,
 }: {
 	integration: IntegrationResponse
 	/** True for providers whose installs belong to a member, not the workspace. */
 	actorScoped?: boolean
+	/** True when the provider's external id is the account's email address (Gmail). */
+	emailAccount?: boolean
 	/** Display name of the member who connected an actor-scoped install. */
 	actorName?: string
 	isOwn?: boolean
 	workspaceId: string
-	/** The tool's display name, for the confirm dialog. */
+	/** The tool's display name, for the disconnect question. */
 	providerName: string
-	/** The card states a per-identity charge, so the confirm dialog repeats how Disconnect stops it. */
+	/** The card states a per-identity charge, so the disconnect question repeats how Disconnect stops it. */
 	billingNote?: boolean
 	/** Runs the disconnect; `onSettled` fires once it has finished, either way. */
 	onDisconnect: (onSettled: () => void) => void
@@ -604,9 +646,10 @@ function NestedInstallationRow({
 	/** Runs the provider's normal sign-in, which updates this row in place. */
 	onReconnect: () => void
 	reconnecting: boolean
+	/** Start with the agent access panel open. */
+	agentAccessOpen?: boolean
 }) {
 	const canWrite = useCanWrite()
-	const [confirmingDisconnect, setConfirmingDisconnect] = useState(false)
 	// Same rule as the single row: a token that predates a scope the provider now asks for
 	// keeps working for what it was granted, so the install stays listed but says so.
 	const needsReconnect =
@@ -616,11 +659,13 @@ function NestedInstallationRow({
 	// An actor-scoped install is identified by the member who connected it —
 	// the provider gives us only an opaque account id, which is meaningless to
 	// read but is still the stable id worth showing underneath.
-	const noun = actorScoped ? 'Account' : 'Installation'
+	const noun = actorScoped || emailAccount ? 'Account' : 'Installation'
 	const label = actorScoped
 		? (actorName ?? (isOwn ? 'You' : 'Workspace member'))
-		: (ownerLogin ??
-			(integration.externalId ? `Installation ${integration.externalId}` : 'Installation'))
+		: emailAccount && integration.externalId
+			? integration.externalId
+			: (ownerLogin ??
+				(integration.externalId ? `Installation ${integration.externalId}` : 'Installation'))
 
 	return (
 		<div className="flex flex-wrap items-center gap-3 px-4 py-3.5">
@@ -631,7 +676,7 @@ function NestedInstallationRow({
 						<span className="ml-1 font-normal text-muted-foreground">(you)</span>
 					)}
 				</p>
-				{integration.externalId && (
+				{integration.externalId && integration.externalId !== label && (
 					<p className="text-[13px] text-muted-foreground truncate">
 						{noun} {integration.externalId}
 					</p>
@@ -654,28 +699,19 @@ function NestedInstallationRow({
 					</Button>
 				</ViewerTooltip>
 			)}
-			<ViewerTooltip>
-				<Button
-					variant="ghost"
-					size="sm"
-					className={cn(PILL_BUTTON, 'shrink-0 text-muted-foreground hover:text-error')}
-					onClick={() => setConfirmingDisconnect(true)}
-					disabled={disconnecting || !canWrite}
-				>
-					Disconnect
-				</Button>
-			</ViewerTooltip>
-			<DisconnectConfirmDialog
-				open={confirmingDisconnect}
-				onClose={() => setConfirmingDisconnect(false)}
-				name={providerName}
-				account={actorScoped ? (isOwn ? 'your account' : `${label}'s account`) : label}
+			<DisconnectControl
+				name={`${providerName} (${actorScoped ? (isOwn ? 'your account' : `${label}'s account`) : label})`}
 				billingNote={billingNote}
 				pending={disconnecting}
-				onConfirm={() => onDisconnect(() => setConfirmingDisconnect(false))}
+				className="shrink-0 text-muted-foreground hover:text-error"
+				onDisconnect={onDisconnect}
 			/>
 			<div className="basis-full">
-				<AgentAccess integration={integration} workspaceId={workspaceId} />
+				<AgentAccess
+					integration={integration}
+					workspaceId={workspaceId}
+					defaultOpen={agentAccessOpen}
+				/>
 			</div>
 		</div>
 	)
@@ -688,6 +724,61 @@ function ConnectedButton() {
 			<Check className="mr-1 h-3.5 w-3.5" />
 			Connected
 		</Button>
+	)
+}
+
+/**
+ * Draws a provider's row, and for a tool that wants the workspace's own sign-in app, the paste form
+ * and what the row needs to open it. Any other tool is drawn untouched and never asks the server.
+ */
+function RowWithOwnApp({
+	enabled,
+	provider,
+	workspaceId,
+	returnTo,
+	connected,
+	renderRow,
+}: {
+	enabled: boolean
+	provider: ProviderInfo
+	workspaceId: string
+	returnTo?: string
+	connected: boolean
+	renderRow: (ownApp: { onRequestOwnApp?: () => void; ownAppSaved?: boolean }) => ReactNode
+}) {
+	if (!enabled) return <>{renderRow({})}</>
+	return (
+		<OwnAppRow
+			provider={provider}
+			workspaceId={workspaceId}
+			returnTo={returnTo}
+			connected={connected}
+			renderRow={renderRow}
+		/>
+	)
+}
+
+function OwnAppRow({
+	provider,
+	workspaceId,
+	returnTo,
+	connected,
+	renderRow,
+}: Omit<Parameters<typeof RowWithOwnApp>[0], 'enabled'>) {
+	const [open, setOpen] = useState(false)
+	const { data: app } = useOAuthApp(workspaceId, provider.name)
+	return (
+		<>
+			{renderRow({ onRequestOwnApp: () => setOpen(true), ownAppSaved: app?.configured === true })}
+			<OwnAppDialog
+				workspaceId={workspaceId}
+				provider={provider}
+				open={open}
+				onClose={() => setOpen(false)}
+				returnTo={returnTo}
+				connected={connected}
+			/>
+		</>
 	)
 }
 
@@ -707,6 +798,9 @@ export function ProviderConnectRow({
 	variant = 'settings',
 	reconnect,
 	introState,
+	layout,
+	showCategory,
+	focused,
 }: {
 	provider: ProviderInfo
 	/** This provider's active integrations in the workspace. */
@@ -717,6 +811,12 @@ export function ProviderConnectRow({
 	reconnect?: boolean
 	/** The quiet row of an agent intro; see ProviderRow. */
 	introState?: IntegrationToolState
+	/** `row`: a tool that is not connected is drawn as a compact shelf row; see ProviderRow. */
+	layout?: 'card' | 'row'
+	/** In the shelf row, show the category when the tool has no description; see ProviderRow. */
+	showCategory?: boolean
+	/** A link named this provider; see ProviderRow. */
+	focused?: boolean
 }) {
 	const [apiKeyOpen, setApiKeyOpen] = useState(false)
 	const [apiKey, setApiKey] = useState('')
@@ -724,6 +824,7 @@ export function ProviderConnectRow({
 	const [linkGithubOpen, setLinkGithubOpen] = useState(false)
 	const [resendOpen, setResendOpen] = useState(false)
 	const [deepdotsOpen, setDeepdotsOpen] = useState(false)
+	const [wordpressOpen, setWordpressOpen] = useState(false)
 
 	// GitHub only installs its App once per org, so a workspace that wants an org
 	// someone already connected elsewhere binds to the existing installation.
@@ -748,29 +849,48 @@ export function ProviderConnectRow({
 					onRequestSkjaldConnect={openSkjald}
 					returnTo={returnTo}
 					variant={variant}
+					focused={focused}
 				/>
 			) : (
-				<ProviderRow
+				// A tool whose vendor wants the customer's own sign-in app: Connect asks for it first.
+				// Its own component, so the saved-app lookup only runs for those tools.
+				<RowWithOwnApp
+					enabled={provider.customerApp === true}
 					provider={provider}
-					integration={installations[0]}
 					workspaceId={workspaceId}
-					onRequestApiKey={() => {
-						setApiKey('')
-						setApiKeyOpen(true)
-					}}
-					onRequestSkjaldConnect={openSkjald}
-					onRequestResendConnect={
-						provider.name === 'resend' ? () => setResendOpen(true) : undefined
-					}
-					onRequestDeepdotsConnect={
-						provider.name === 'deepdots' ? () => setDeepdotsOpen(true) : undefined
-					}
-					linkableCount={linkableCount}
-					onRequestLink={() => setLinkGithubOpen(true)}
 					returnTo={returnTo}
-					variant={variant}
-					reconnect={reconnect}
-					introState={introState}
+					connected={installations.length > 0}
+					renderRow={(ownApp) => (
+						<ProviderRow
+							provider={provider}
+							integration={installations[0]}
+							workspaceId={workspaceId}
+							onRequestApiKey={() => {
+								setApiKey('')
+								setApiKeyOpen(true)
+							}}
+							onRequestSkjaldConnect={openSkjald}
+							onRequestResendConnect={
+								provider.name === 'resend' ? () => setResendOpen(true) : undefined
+							}
+							onRequestDeepdotsConnect={
+								provider.name === 'deepdots' ? () => setDeepdotsOpen(true) : undefined
+							}
+							onRequestWordPressConnect={
+								provider.name === 'wordpress-self-hosted' ? () => setWordpressOpen(true) : undefined
+							}
+							{...ownApp}
+							linkableCount={linkableCount}
+							onRequestLink={() => setLinkGithubOpen(true)}
+							returnTo={returnTo}
+							variant={variant}
+							reconnect={reconnect}
+							introState={introState}
+							layout={layout}
+							showCategory={showCategory}
+							focused={focused}
+						/>
+					)}
 				/>
 			)}
 			{provider.authType === 'api_key' && (
@@ -806,6 +926,13 @@ export function ProviderConnectRow({
 					workspaceId={workspaceId}
 					open={deepdotsOpen}
 					onClose={() => setDeepdotsOpen(false)}
+				/>
+			)}
+			{provider.name === 'wordpress-self-hosted' && (
+				<WordPressConnectDialog
+					workspaceId={workspaceId}
+					open={wordpressOpen}
+					onClose={() => setWordpressOpen(false)}
 				/>
 			)}
 			{provider.name === 'resend' && (

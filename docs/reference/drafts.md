@@ -2,12 +2,12 @@
 title: Drafts and previews
 slug: drafts
 description: How an agent drafts an email, a LinkedIn message or post, or a Slack message as an ordinary object when it has to ask first, how a person previews, edits and approves it in chat, For You and Claude, how files (HTML, markdown, images) preview, and how it is sent.
-last_updated: 2026-11-11
+last_updated: 2026-11-18
 ---
 
 # Drafts and previews
 
-**Who has to ask.** An agent with Read & write access to an integration sends directly: it calls the send tool with the text and the recipient and it goes out, with no draft, card or wait. Whether an agent sends directly or asks first is a per-agent, per-kind send setting (`send_permissions`, read on every call by `decideSend` in `apps/dev/src/lib/send-gate.ts`): **always allow** sends the call as given, **ask first** needs a draft a person approved (this page), **deny** refuses. A workspace with no saved setting starts at always allow for every kind. Read, or no access, cannot send at all, whatever the setting. A draft passed as `object_id` by an agent that is set to always allow is sent without an approval and recorded on the draft like any other send.
+**Who has to ask.** An agent with Read & write access to an integration sends directly: it calls the send tool with the text and the recipient and it goes out, with no draft, card or wait. Whether an agent sends directly or asks first is a per-agent, per-kind send setting (`send_permissions`, read on every call by `decideSend` in `apps/dev/src/lib/send-gate.ts`): **always allow** sends the call as given, **ask first** needs a draft a person approved (this page), **deny** refuses. A workspace with no saved setting starts at always allow for every kind except `agent_email` (an email from the agent's own address through Resend), which starts at ask first. Read, or no access, cannot send at all, whatever the setting. A draft passed as `object_id` by an agent that is set to always allow is sent without an approval and recorded on the draft like any other send. The release writes one `auto_sent` event on the draft (`recordAutoSent` in `apps/dev/src/lib/send-gate.ts`): the kind, the content hash and the setting that allowed it (`data.setting`), once per draft text and agent, so a retry after an unclear failure writes no second one. Once the send is recorded as `delivered`, the preview carries a detail line, "Sent: By the agent, no approval needed, 18 Nov 2026", which the cards in chat and For You and the object page draw. A release that then fails shows no line, and a send a person approved never has one.
 
 Anything an agent that asks first wants a person to review before it goes out (an email, a LinkedIn message, a Slack post) is an ordinary [object](./objects.md). There is no draft type and no draft tool. An object becomes a draft by carrying `metadata.kind`, and the integration that delivers that kind declares what it needs.
 
@@ -37,7 +37,7 @@ Agents learn this from the `draft-approval-tasks` skill, which every default age
 | `linkedin_message` | LinkedIn | `to` (recommended): a name or a profile link; `thread_id`, `reply_to`; `recipient_provider_id` (LinkedIn id, for a first message with no `thread_id`); `attachment_file_id` (one workspace PDF, PNG or JPEG up to 10 MB) | 8,000 | `reply({ object_id })` with a `thread_id`, `send_message({ object_id })` for a first message |
 | `linkedin_connection_request` | LinkedIn | `to` (required), `recipient_provider_id` (required, the LinkedIn id the invitation goes to) | 300 | `send_connection_request({ object_id })` |
 | `linkedin_inmail` | LinkedIn | `to` (required), `recipient_provider_id` (required, shown as "LinkedIn id"), `attachment_file_id`; no subject | 1,900 | `send_inmail` |
-| `linkedin_post` | LinkedIn | `account` ("Posting as"), `scheduled_date`, `attachment_file_ids` (workspace PNG or JPEG file ids, comma separated, up to 9) | 3,000 | `publish_post({ object_id })` |
+| `linkedin_post` | LinkedIn | `account` ("Posting as"), `scheduled_date`, `attachment_file_ids` (workspace file ids, comma separated: up to 9 PNG or JPEG images of 10 MB each, or one MP4 or MOV video of up to 64 MB, never both) | 3,000 | `publish_post({ object_id })` |
 | `linkedin_comment` | LinkedIn | `post_id` (required, the post commented on), `to` (recommended): whose post it is | 3,000 | `comment_on_post({ object_id })` |
 | `linkedin_comment_reply` | LinkedIn | `post_id` (required), `comment_id` (required, the comment answered), `reply_to` (the comment text, shown above the draft), `to` (recommended) | 3,000 | `reply_to_comment({ object_id })` |
 | `linkedin_post_edit` | LinkedIn | `post_id` (required, a post this identity already published); the content is the new post text | 3,000 | `edit_post({ object_id })` |
@@ -105,6 +105,8 @@ A card disappears when its task reaches `done`, `archived`, `dismissed` or `disc
 
 `expires_at` is an optional ISO 8601 date-time on the `decision` block. Agents set it whenever an option or the ask names a date ("this week", "before Thursday"). It must be in the future when the comment is posted, or the API rejects the card. After it passes the card is hidden from For You, the briefing and the lifecycle pushes. A card without it is unchanged.
 
+**Default on silence.** One option can carry `default_on_silence: true`, and the card then needs `expires_at`. If the time passes and no person has replied to the card, the agent that posted it is woken once with "No answer, default is <label>" and carries that option out. Both cards (web and iOS) show the line "If nobody answers by <time>, the default is <label>." so a person who does nothing knows what happens. The API refuses a default on a card that has a `destructive` option, a `delete_agent` option or a draft (so it can never send, spend or delete on silence), on an option with `set_status`, with more than one default, or with no `expires_at`. The wake only happens for a card whose deadline passed within the last hour, so a server that was down does not act on a stale default, and it goes through the same cap, back-off and daily budget as other self-started runs. Off unless the workspace has the `decision-default` flag; with it off, a card that names a default is refused.
+
 A decision card also drops once the object it sits on leaves the status it had when the card was posted: posting stamps that status (`status_stamp`), so an ask about work that has since moved on does not stay. Two ways to change that: `only_while_status` on the decision names the statuses the ask assumed (it replaces the stamp), and `keep_on_status_change: true` keeps the card up through a status change, for a card that must outlive the move (for example one about a task the agent moves on itself while the person still decides). A card posted before this behaviour has no stamp and stays until answered.
 
 ## In chat
@@ -123,7 +125,7 @@ A file (`create_file`) previews as a card wherever it is linked or attached, by 
 
 | Type | Drawn as |
 |---|---|
-| `text/html` | The page, in a sandboxed frame (`sandbox="allow-scripts"`, no same-origin access, the platform CSP). Scripts run; they cannot reach the app |
+| `text/html` | The page, in a sandboxed frame (`sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"`, no same-origin access, no top navigation, the platform CSP). Scripts run; they cannot reach the app. A plain click on a `target="_blank"` link opens a new tab, and the opened page is not sandboxed |
 | `text/markdown` | Formatted markdown |
 | `image/png`, `jpeg`, `gif`, `webp` and other images the browser cannot execute | The picture, open without a click |
 | `text/plain`, JSON, YAML, XML | Preformatted text |

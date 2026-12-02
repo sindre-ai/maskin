@@ -8,11 +8,13 @@ vi.mock('../../../lib/analytics/posthog', () => ({
 }))
 
 import {
+	CONNECT_CHECKLIST_STARTED,
 	INTEGRATION_CONNECTED,
 	INTEGRATION_CONNECT_STARTED,
 	INTEGRATION_DISCONNECTED,
 	INTEGRATION_SYNC_COMPLETED,
 	INTEGRATION_TOOL_CALLED,
+	trackConnectChecklistStarted,
 	trackIntegrationConnectStarted,
 	trackIntegrationConnected,
 	trackIntegrationDisconnected,
@@ -213,5 +215,18 @@ describe('trackIntegrationDisconnected', () => {
 			days_connected: 12,
 		})
 		expect(INTEGRATION_DISCONNECTED).toBe('integration_disconnected')
+	})
+})
+
+describe('trackConnectChecklistStarted', () => {
+	it('sends provider and workspace_id only, keyed on the workspace', async () => {
+		await trackConnectChecklistStarted({ provider: 'posthog', workspaceId: 'ws-1' })
+
+		expect(CONNECT_CHECKLIST_STARTED).toBe('connect_checklist_started')
+		expect(capturePosthogEventMock).toHaveBeenCalledOnce()
+		expect(capturePosthogEventMock).toHaveBeenCalledWith(CONNECT_CHECKLIST_STARTED, 'ws-1', {
+			provider: 'posthog',
+			workspace_id: 'ws-1',
+		})
 	})
 })

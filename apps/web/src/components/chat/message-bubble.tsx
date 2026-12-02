@@ -1,4 +1,5 @@
 import {
+	DraftNotesContext,
 	renderLinkedCard,
 	renderLinkedChip,
 	renderLinkedGithubChip,
@@ -25,6 +26,7 @@ import { useLinkedChat } from '@/hooks/use-linked-chat'
 import { useLoop } from '@/hooks/use-loops'
 import { useToggleReaction } from '@/hooks/use-message-reactions'
 import { useObject } from '@/hooks/use-objects'
+import { useQuestionDraftNote } from '@/hooks/use-question-draft-notes'
 import { useTrigger } from '@/hooks/use-triggers'
 import type { MessageContextNotification, MessageContextObject, MessageResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
@@ -43,6 +45,7 @@ import {
 	splitOwnLinks,
 } from '@/lib/linked-objects'
 import { hasMarkdownSyntax } from '@/lib/markdown-syntax'
+import type { QuestionAnswer } from '@/lib/question-answers'
 import { type TagSegment, isTaggable, splitTextByTags, tagLabel } from '@/lib/tag-input-model'
 import { useIsEnterpriseWorkspace } from '@/lib/workspace-context'
 import { formatQuestionsAsMarkdown } from '@maskin/shared'
@@ -63,8 +66,10 @@ import {
 } from 'lucide-react'
 import { Fragment, type Ref, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { WaitingCard } from './activity-card'
 import { ComputerRequestCard } from './computer-request-card'
 import { EditMessageCard } from './edit-message-card'
+import { FailedTurnNotice, isPermanentFailure } from './failed-turn-notice'
 import { HandedOffStrip } from './handed-off-strip'
 import { HandoffCard } from './handoff-card'
 import { IntegrationAccessRequestCard } from './integration-access-request-card'
@@ -95,12 +100,14 @@ interface MessageBubbleProps {
 	 *  message, rendered as a muted line under the name (mockup screenshots).
 	 *  Only ever present on an agent message. */
 	activity?: React.ReactNode
-	/** A later message in the thread already answered this message's question. */
-	questionAnswered?: boolean
+	/** What a later message in the thread answered to this message's question; absent while it is open. */
+	questionAnswer?: QuestionAnswer
 	/** S2 · bet 34706e2f, task 5. When set, this message spawned an agent
 	 *  session — render the persistent vertical --brand bar to the bubble's
 	 *  right and the spawn chip below it. */
 	spawnInfo?: MessageSpawnInfo
+	/** The agent is idle on this question: it is drawn as the Waiting for you card instead of bare options. */
+	waitingCard?: boolean
 	/** Linked objects another message in the chat holds the card for: they are chips here. */
 	shownLinkedObjectIds?: ReadonlySet<string>
 	/** Linked drafts edited since an earlier message showed them: their card here is tagged Updated. */
@@ -136,7 +143,8 @@ export function MessageBubble({
 	workspaceId,
 	message,
 	activity,
-	questionAnswered = false,
+	questionAnswer,
+	waitingCard,
 	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
@@ -148,6 +156,9 @@ export function MessageBubble({
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
 	const chatFormatting = useFeatureFlag('chat-formatting')
+	// With the activity card on, the card says what the turn is doing, so the session chip would say it twice
+	// and the finished Worked line sits under the reply instead of above it.
+	const activityCard = useFeatureFlag('chat-activity-v2')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -228,6 +239,17 @@ export function MessageBubble({
 	const question = message.metadata?.question
 	const isQuestionTwin =
 		question !== undefined && message.content === formatQuestionsAsMarkdown(question.questions)
+	// A question asked together with a draft that can still be approved goes into the draft's card.
+	const draftQuestion = useQuestionDraftNote(
+		workspaceId,
+		message.content,
+		question,
+		shownLinkedObjectIds,
+	)
+	const draftNotes = useMemo(
+		() => new Map(draftQuestion ? [[draftQuestion.draftId, draftQuestion.note]] : []),
+		[draftQuestion],
+	)
 	const shownContent =
 		isOwn && answers && answers.length > 0 && message.content.startsWith('**')
 			? answers
@@ -453,7 +475,7 @@ export function MessageBubble({
 						</>
 					) : null}
 				</div>
-				{spawnInfo ? <SpawnChip info={spawnInfo} /> : null}
+				{spawnInfo && !activityCard ? <SpawnChip info={spawnInfo} /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}
@@ -576,7 +598,7 @@ export function MessageBubble({
 					/>
 					{isVoice ? <VoiceMessageMetaTag /> : null}
 				</div>
-				{activity ? <div className="mt-0.5">{activity}</div> : null}
+				{activity && !activityCard ? <div className="mt-0.5">{activity}</div> : null}
 				{liftedAttachments ? <div className="mt-1.5">{liftedAttachments}</div> : null}
 				{message.content.length > 0 && !isQuestionTwin ? (
 					<div className="mt-0.5 text-base leading-[1.45] [&_li]:text-foreground [&_p]:text-base [&_p]:leading-[1.45] [&_p]:text-foreground">
@@ -588,35 +610,46 @@ export function MessageBubble({
 						    line as a card where it stands (a draft can be approved without leaving
 						    the chat) and a link in a sentence as a chip; an id another message holds
 						    the card for is a chip here, and a revised draft's card is tagged Updated. */}
-						<MarkdownContent
-							content={message.content}
-							size="sm"
-							renderVisuals
-							linkedCards={{
-								workspaceId,
-								enterprise,
-								conversationId: message.conversationId,
-								agentId: message.actorId,
-								skipIds: shownLinkedObjectIds,
-								updatedIds: updatedLinkedObjectIds,
-								renderCard: renderLinkedCard,
-								renderChip: renderLinkedChip,
-								renderGithubChip: renderLinkedGithubChip,
-								renderSettingsChip: renderLinkedSettingsChip,
-							}}
-						/>
+						<DraftNotesContext.Provider value={draftNotes}>
+							<MarkdownContent
+								content={message.content}
+								size="sm"
+								renderVisuals
+								linkedCards={{
+									workspaceId,
+									enterprise,
+									conversationId: message.conversationId,
+									agentId: message.actorId,
+									skipIds: shownLinkedObjectIds,
+									updatedIds: updatedLinkedObjectIds,
+									renderCard: renderLinkedCard,
+									renderChip: renderLinkedChip,
+									renderGithubChip: renderLinkedGithubChip,
+									renderSettingsChip: renderLinkedSettingsChip,
+								}}
+							/>
+						</DraftNotesContext.Provider>
 					</div>
+				) : null}
+				{activity && activityCard ? <div className="mt-1">{activity}</div> : null}
+				{isPermanentFailure(message) ? (
+					<FailedTurnNotice message={message} workspaceId={workspaceId} onRetried={onRetried} />
 				) : null}
 				{/* An agent's AskUserQuestion, surfaced as pickable options. The card carries
 				    the questions and each option's description; the message's markdown twin
-				    (`isQuestionTwin`) is only for readers that have no card. */}
-				{message.metadata?.question ? (
+				    (`isQuestionTwin`) is only for readers that have no card. When the message also
+				    links a draft that can still be approved, the question is a note in the draft's
+				    card instead (`draftQuestion`), so the person is asked once. */}
+				{message.metadata?.question && !draftQuestion && waitingCard ? (
+					<WaitingCard workspaceId={workspaceId} message={message} />
+				) : message.metadata?.question && !draftQuestion ? (
 					<QuestionOptions
 						conversationId={message.conversationId}
 						workspaceId={workspaceId}
 						questionMessageId={message.id}
 						question={message.metadata.question}
-						answered={questionAnswered}
+						answered={questionAnswer !== undefined}
+						answer={questionAnswer}
 						threadRootId={message.threadRootId}
 					/>
 				) : null}
@@ -739,7 +772,7 @@ export function MessageBubble({
 						))}
 					</div>
 				) : null}
-				{spawnInfo ? <SpawnChip info={spawnInfo} className="mt-1.5" /> : null}
+				{spawnInfo && !activityCard ? <SpawnChip info={spawnInfo} className="mt-1.5" /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}

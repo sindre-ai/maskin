@@ -5,7 +5,7 @@ import {
 	startingAccess,
 	summarizeAgentAccess,
 } from '@/components/integrations/agent-access'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildIntegrationResponse } from '../../factories'
@@ -22,10 +22,12 @@ vi.mock('@/hooks/use-actors', () => ({ useActors: () => ({ data: AGENTS }) }))
 const setGrant = vi.fn()
 const removeGrant = vi.fn()
 const setDefault = vi.fn()
+const removeChatGrant = vi.fn()
 vi.mock('@/hooks/use-integrations', () => ({
 	useSetAgentGrant: () => ({ mutate: setGrant, isPending: false }),
 	useRemoveAgentGrant: () => ({ mutate: removeGrant, isPending: false }),
 	useSetDefaultAgentAccess: () => ({ mutate: setDefault, isPending: false }),
+	useRemoveChatGrant: () => ({ mutate: removeChatGrant, isPending: false }),
 }))
 
 const mockRole = vi.fn(() => 'member')
@@ -43,6 +45,8 @@ vi.mock('@/lib/auth', () => ({ getStoredActor: () => mockActor() }))
 
 beforeEach(() => {
 	vi.clearAllMocks()
+	setGrant.mockReset()
+	removeGrant.mockReset()
 	mockRole.mockReturnValue('member')
 	mockActor.mockReturnValue({ id: 'human-1', type: 'human' })
 })
@@ -167,8 +171,42 @@ describe('AgentAccess', () => {
 		expect(screen.queryByRole('button', { name: 'Remove Infra & DevOps' })).not.toBeInTheDocument()
 		await user.click(screen.getByRole('combobox', { name: 'Access for Infra & DevOps' }))
 		await user.click(await screen.findByRole('option', { name: 'Read' }))
-		expect(removeGrant).toHaveBeenCalledWith('agent-1')
+		expect(removeGrant).toHaveBeenCalledWith('agent-1', expect.anything())
 		expect(setGrant).not.toHaveBeenCalled()
+	})
+
+	it('moves focus to the Agent access toggle when an agent row drops out', async () => {
+		// The request resolves after the select has closed and handed focus back to its trigger.
+		removeGrant.mockImplementation((_id, opts) => {
+			setTimeout(() => opts.onSuccess(), 0)
+		})
+		const { open, user } = renderOpen({
+			agentGrants: [{ actorId: 'agent-1', access: 'read_write' }],
+		})
+		await open()
+		await user.click(screen.getByRole('combobox', { name: 'Access for Infra & DevOps' }))
+		await user.click(await screen.findByRole('option', { name: 'Read' }))
+		await waitFor(() => expect(screen.getByRole('button', { name: /Agent access/ })).toHaveFocus())
+	})
+
+	it('leaves focus alone when the person has already moved outside the panel', async () => {
+		let succeed = () => {}
+		removeGrant.mockImplementation((_id, opts) => {
+			succeed = opts.onSuccess
+		})
+		const outside = document.createElement('button')
+		document.body.appendChild(outside)
+		const { open, user } = renderOpen({
+			agentGrants: [{ actorId: 'agent-1', access: 'read_write' }],
+		})
+		await open()
+		await user.click(screen.getByRole('combobox', { name: 'Access for Infra & DevOps' }))
+		await user.click(await screen.findByRole('option', { name: 'Read' }))
+		outside.focus()
+		succeed()
+		await new Promise((resolve) => requestAnimationFrame(resolve))
+		expect(outside).toHaveFocus()
+		outside.remove()
 	})
 
 	it('changes an override and the default', async () => {
@@ -210,7 +248,27 @@ describe('AgentAccess', () => {
 		// The agent that already has an entry is not offered again.
 		expect(screen.queryByRole('option', { name: 'Infra & DevOps' })).not.toBeInTheDocument()
 		await user.click(await screen.findByRole('option', { name: 'Code Reviewer' }))
-		expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-2', access: 'read_write' })
+		expect(setGrant).toHaveBeenCalledWith(
+			{ actorId: 'agent-2', access: 'read_write' },
+			// Two agents are still addable, so the picker stays and nothing needs focus.
+			{ onSuccess: undefined },
+		)
+	})
+
+	it('moves focus to the toggle when adding the last addable agent removes the picker', async () => {
+		setGrant.mockImplementation((_v, opts) => {
+			setTimeout(() => opts?.onSuccess?.(), 0)
+		})
+		const { open, user } = renderOpen({
+			agentGrants: [
+				{ actorId: 'agent-1', access: 'read_write' },
+				{ actorId: 'agent-2', access: 'read_write' },
+			],
+		})
+		await open()
+		await user.click(screen.getByRole('combobox', { name: 'Add an agent' }))
+		await user.click(await screen.findByRole('option', { name: 'Writer' }))
+		await waitFor(() => expect(screen.getByRole('button', { name: /Agent access/ })).toHaveFocus())
 	})
 
 	it('adds an agent at read when the default is no access', async () => {
@@ -218,7 +276,10 @@ describe('AgentAccess', () => {
 		await open()
 		await user.click(screen.getByRole('combobox', { name: 'Add an agent' }))
 		await user.click(await screen.findByRole('option', { name: 'Writer' }))
-		expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-3', access: 'read' })
+		expect(setGrant).toHaveBeenCalledWith(
+			{ actorId: 'agent-3', access: 'read' },
+			{ onSuccess: undefined },
+		)
 	})
 
 	it('is read-only for a member who did not connect it', async () => {
@@ -245,5 +306,48 @@ describe('AgentAccess', () => {
 		const { open } = renderOpen({ createdBy: 'agent-1' })
 		await open()
 		expect(screen.getByRole('combobox', { name: 'Access for all other agents' })).toBeDisabled()
+	})
+})
+
+describe('AgentAccess chat grants', () => {
+	const chatGrants = [
+		{ id: 'grant-1', actorId: 'agent-3', conversationId: 'conv-1', expiresAt: null },
+	]
+
+	it('lists a chat-only grant by agent name and removes it', async () => {
+		mockRole.mockReturnValue('admin')
+		const { user, open } = renderOpen({ chatGrants })
+		await open()
+
+		expect(screen.getByText('Allowed in a chat')).toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: 'Remove chat access for Writer' }))
+		expect(removeChatGrant).toHaveBeenCalledWith('grant-1')
+	})
+
+	it('shows when a timed grant expires, and nothing for one without an expiry', async () => {
+		const { open } = renderOpen({
+			chatGrants: [
+				{ ...chatGrants[0], expiresAt: '2026-11-12T10:30:00.000Z' },
+				{ id: 'grant-2', actorId: 'agent-1', conversationId: 'conv-2', expiresAt: null },
+			],
+		})
+		await open()
+
+		expect(screen.getByText(/Only in one chat · expires/)).toBeInTheDocument()
+		expect(screen.getAllByText('Only in one chat')).toHaveLength(1)
+	})
+
+	it('does not offer Remove to a member who did not connect it', async () => {
+		mockActor.mockReturnValue({ id: 'human-2', type: 'human' })
+		const { open } = renderOpen({ chatGrants })
+		await open()
+
+		expect(screen.getByRole('button', { name: 'Remove chat access for Writer' })).toBeDisabled()
+	})
+
+	it('shows no chat list when there are no chat grants', async () => {
+		const { open } = renderOpen()
+		await open()
+		expect(screen.queryByText('Allowed in a chat')).not.toBeInTheDocument()
 	})
 })

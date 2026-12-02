@@ -1,4 +1,4 @@
-import { trackFirstResultOpened, trackLoopResultOpened, trackObjectOpened } from '@/lib/analytics'
+import { trackFirstResultOpened, trackFlowItemOpened, trackObjectOpened } from '@/lib/analytics'
 import type { ActorResponse, ObjectResponse, RelationshipResponse } from '@/lib/api'
 import { findFlowId } from '@/lib/object-detail-meta'
 import { useEffect, useRef } from 'react'
@@ -20,7 +20,7 @@ export function findSourceSessionId(
 }
 
 /**
- * One `object_opened` per visit to an item page, plus `loop_result_opened` when a run of a flow
+ * One `object_opened` per visit to an item page, plus `flow_item_opened` when a run of a flow
  * made it. Waits for the graph and the actor list, since the source run and the maker's actor
  * type live there. Keyed on the id so refetches, tab changes and StrictMode's double effect do
  * not repeat it; opening another item, or the same one again after leaving, fires again.
@@ -46,7 +46,7 @@ export function useObjectOpenedEvent(
 		if (sourceSessionId && createdByActorType === 'agent') trackFirstResultOpened()
 		const loopId = findFlowId(relationships, id)
 		if (loopId && (sourceSessionId || createdByActorType !== 'human')) {
-			trackLoopResultOpened({
+			trackFlowItemOpened({
 				entity_id: id,
 				loop_id: loopId,
 				object_subtype: type,

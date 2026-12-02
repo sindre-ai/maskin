@@ -78,7 +78,6 @@ struct ChatThreadView: View {
 	/// The thread opened on its NEW divider, so new arrivals leave the reader where they are.
 	@State private var openedOnUnread = false
 	@State private var renaming = false
-	@State private var exporting = false
 	/// A secret caught in the message box before sending; the sheet offers the Keychain.
 	@State private var caughtSecret: CaughtSecret?
 	@State private var secretStore: KeychainStore?
@@ -87,28 +86,18 @@ struct ChatThreadView: View {
 	@State private var threadRoute: ThreadRoute?
 	@State private var showingLinked = false
 	@State private var selectingText: ChatMessage?
-	@State private var searching = false
-	@State private var searchText = ""
-	@State private var matchIndex: Int?
-	@AppStorage("chat.handsFree") private var handsFree = false
-
-	/// Recomputed only when the query or the message list changes (see `refreshMatches`), never
-	/// per render: a search is a scan over every loaded message.
-	@State private var matchIDs: [String] = []
-	@State private var matchSet: Set<String> = []
+	/// Tells a reply that arrived after the thread opened from the history it opened with.
 	@State private var handsFreeTracker = HandsFreeTracker()
+	/// A sent message waits out its Undo window here (flag chat-undo-send).
+	@State private var undoSend = UndoSendHold()
 	private var failedCount: Int { store.messages.filter(\.isFailed).count }
-	private var currentMatchID: String? {
-		guard searching, let matchIndex, matchIDs.indices.contains(matchIndex) else { return nil }
-		return matchIDs[matchIndex]
-	}
 
 	private static let bottomID = "thread-bottom"
 	private static let unreadDividerID = "unread-divider"
 	private static let maxReadableWidth: CGFloat = ReadingColumn.maxWidth
-	/// Where the NEW divider and the current search match land, measured from the top.
+	/// Where the NEW divider and a jumped-to message land, measured from the top.
 	private static let unreadOpenOffset: CGFloat = 150
-	private static let matchOffset: CGFloat = 170
+	private static let jumpOffset: CGFloat = 170
 	private static let skeletonAfter: Duration = .milliseconds(300)
 	/// How long a thread stays hidden after it appears, while its rows measure and the scroll pins.
 	/// Held back too long it reads as a blank screen on open (it was 320ms).
@@ -125,6 +114,8 @@ struct ChatThreadView: View {
 	private var presences: [(agent: ChatParticipant, presence: ChatAgentPresence)] { store.presences() }
 	/// An agent is typing, streaming or working: the composer shows Stop.
 	private var busy: Bool { !presences.isEmpty }
+	/// The one activity card (flag chat-activity-v2). Read here once and passed down; off changes nothing.
+	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
 
 	/// The other party of a direct chat; nil for a group.
 	private var counterpart: ChatParticipant? {
@@ -168,7 +159,7 @@ struct ChatThreadView: View {
 	private var quickReplies: [String] {
 		// Never while a reply is owed: you have already answered, and a chip for the old question
 		// would send a stale answer to a question the conversation has moved past.
-		guard !searching, store.awaitingReplySince == nil else { return [] }
+		guard store.awaitingReplySince == nil else { return [] }
 		return QuickReplyRules.suggestions(
 			latest: store.messages.last, currentActorID: store.currentActorID,
 			composerEmpty: composer.text.isEmpty && composer.attachments.isEmpty, somebodyTyping: busy)
@@ -197,6 +188,9 @@ struct ChatThreadView: View {
 				.backChevronOnly()
 				.task { await runtime?.mentionRoster()?.load() }
 				.task { runtime?.chatOpened(store.conversationID) }
+				.task(id: store.participants.map(\.id)) {
+					runtime?.chatParticipantsLoaded(store.participants, selfID: store.currentActorID)
+				}
 				.onAppear {
 					liveCalls?.visibleConversationID = store.conversationID
 					composer.splitsLongMessages = true
@@ -208,16 +202,22 @@ struct ChatThreadView: View {
 					// Nothing counts as read until the opening position is chosen (`settleOpen`).
 					if !settled { store.isAtBottom = false }
 					await store.start()
-					primeHandsFree()
+					primeReplyTracker()
 				}
 				.onDisappear {
+					// Leaving the thread sends a held message at once, so it is never dropped.
+					undoSend.flush()
 					store.isActive = false
 					// A call keeps speaking when you leave the thread.
 					if liveCalls?.current == nil { SpeechReader.shared.stop() }
 					store.stop()
 					if liveCalls?.visibleConversationID == store.conversationID { liveCalls?.visibleConversationID = nil }
 				}
-				.onChange(of: scenePhase) { _, phase in store.isActive = phase == .active }
+				.onChange(of: scenePhase) { _, phase in
+					store.isActive = phase == .active
+					// Going to the background sends a held message at once.
+					if phase != .active { undoSend.flush() }
+				}
 				// An agent's reply is on screen: the moment to explain notifications.
 				.onChange(of: store.messages.contains { $0.author == .agent && $0.status == .sent }, initial: true) { _, seen in
 					if seen { runtime?.valueMomentSeen() }
@@ -263,11 +263,6 @@ struct ChatThreadView: View {
 							store.tellAgentOfApproval(title: title, body: body, linkedBy: entry.actorID, author: entry.author)
 						})
 						.linkedItems(runtime)
-				}
-				.sheet(isPresented: $exporting) {
-					ChatExportSheet(
-						title: store.title, messages: store.allMessages, markdown: exportItem, link: chatLink)
-						.presentationDetents([.medium])
 				}
 				.alert("Rename conversation", isPresented: $renaming) {
 					TextField("Title", text: $newTitle)
@@ -322,19 +317,13 @@ struct ChatThreadView: View {
 					}
 					.accessibilityHint("Shows the drafts, pages and objects this chat links to")
 				}
-				Button {
-					searching.toggle()
-					if !searching { searchText = "" }
-				} label: {
-					Label("Search this chat", systemImage: "magnifyingglass")
-				}
 				Button(action: onShowParticipants) { Label("People", systemImage: "person.2") }
 				Button(action: onInvite) { Label("Invite people", systemImage: "person.badge.plus") }
 				if let conversations, let row = conversations.conversation(id: store.conversationID) {
 					Button {
 						Task { await conversations.setPinned(row.id, !row.pinned) }
 					} label: {
-						Label(row.pinned ? "Unpin" : "Pin to top", systemImage: row.pinned ? "pin.slash" : "pin")
+						Label(row.pinned ? "Unpin" : "Pin", systemImage: row.pinned ? "pin.slash" : "pin")
 					}
 				}
 				if let link = chatLink {
@@ -343,11 +332,6 @@ struct ChatThreadView: View {
 						MaskinHaptics.play(.success)
 					} label: {
 						Label("Copy link", systemImage: "link")
-					}
-				}
-				if !store.allMessages.isEmpty {
-					Button { exporting = true } label: {
-						Label("Export chat", systemImage: "square.and.arrow.up")
 					}
 				}
 				if let conversations, let row = conversations.conversation(id: store.conversationID), row.unreadCount == 0 {
@@ -370,9 +354,6 @@ struct ChatThreadView: View {
 					} label: {
 						Label("End background session", systemImage: "stop.circle")
 					}
-				}
-				Toggle(isOn: $handsFree) {
-					Label("Read replies aloud", systemImage: "speaker.wave.2")
 				}
 				if let conversations, let row = conversations.conversation(id: store.conversationID) {
 					Button {
@@ -413,10 +394,16 @@ struct ChatThreadView: View {
 		}
 	}
 
+	/// What the thread's `+` menu uploads through; the same source the chat's own composer uses.
+	private var threadUploader: (any ChatFileUploading)? {
+		guard let env = runtime?.environment else { return nil }
+		return APIChatsSource(client: env.client, workspaceID: env.workspaceId ?? "", largeUploads: env.largeUploads)
+	}
+
 	@ViewBuilder
 	private func threadDestination(_ route: ThreadRoute) -> some View {
 		if let root = store.threadRoot(route.rootID) {
-			ThreadScreen(store: store, root: root)
+			ThreadScreen(store: store, root: root, uploader: threadUploader)
 		} else {
 			// The root is older than the page held: fetch it rather than show an empty screen.
 			ProgressView()
@@ -455,15 +442,6 @@ struct ChatThreadView: View {
 		}
 	}
 
-	/// The chat as a lazily built Markdown file: the text is only made when the person shares it.
-	private var exportItem: ExportedChat? {
-		guard !store.allMessages.isEmpty else { return nil }
-		let title = store.title
-		return ExportedChat(fileName: ChatMarkdownExport.fileName(title: title)) { [store] in
-			ChatMarkdownExport.markdown(title: title, messages: store.allMessages)
-		}
-	}
-
 	/// The web link to this conversation, for Copy link.
 	private var chatLink: URL? {
 		guard let workspaceID = runtime?.environment.workspaceId else { return nil }
@@ -479,21 +457,12 @@ struct ChatThreadView: View {
 
 	// MARK: Content
 
-	/// The thread plus the observers for search and hands-free speech (kept apart so `body`
-	/// type-checks quickly).
+	/// The thread plus its observers (kept apart so `body` type-checks quickly).
 	private func observedContent(_ proxy: ScrollViewProxy) -> some View {
 		content(proxy)
-			.onChange(of: searchText) { _, _ in
-				refreshMatches()
-				matchIndex = matchIDs.isEmpty ? nil : matchIDs.count - 1
-			}
-			.onChange(of: store.messages.count) { _, _ in
-				if searching { refreshMatches() }
-				speakNewReplies()
-			}
-			.onChange(of: store.messages.last?.id) { _, _ in speakNewReplies() }
-			.onChange(of: store.phase) { _, _ in primeHandsFree() }
-			.onChange(of: handsFree) { _, on in if !on { SpeechReader.shared.stop() } }
+			.onChange(of: store.messages.count) { _, _ in buzzOnNewReplies() }
+			.onChange(of: store.messages.last?.id) { _, _ in buzzOnNewReplies() }
+			.onChange(of: store.phase) { _, _ in primeReplyTracker() }
 			// Typing means the reader is done listening.
 			.onChange(of: composer.text) { _, text in if !text.isEmpty { SpeechReader.shared.stop() } }
 			// A message that could not be sent is worth a buzz: it is easy to miss otherwise.
@@ -586,8 +555,7 @@ struct ChatThreadView: View {
 				if let route = ThreadRoute.opening(message) { threadRoute = route }
 			},
 			onSelectText: { selectingText = $0 },
-			matchIDs: matchSet,
-			currentMatchID: currentMatchID, call: call)
+			call: call)
 		Color.clear.frame(height: 1).id(Self.bottomID)
 			.onAppear { if !usesGeometryTracking { reachedBottom() } }
 			.onDisappear { if !usesGeometryTracking { distanceFromBottom = JumpToLatest.showAfterDistance + 1 } }
@@ -662,7 +630,7 @@ struct ChatThreadView: View {
 							// ends at the bottom (the scroll view clamps), a long one doesn't start mid-way.
 							unseenCount = 0
 							withAnimation(MaskinMotion.standard) {
-								proxy.scrollTo(last.id, anchor: topAnchor(Self.matchOffset))
+								proxy.scrollTo(last.id, anchor: topAnchor(Self.jumpOffset))
 							}
 						} else {
 							scrollToBottom(proxy)
@@ -695,10 +663,6 @@ struct ChatThreadView: View {
 			// The "speaking…" bubble appears at the bottom: keep it in view while you are following.
 			.onChange(of: call?.voice.transcript.isEmpty) { _, _ in
 				if isNearBottom { scrollToBottom(proxy) }
-			}
-			.onChange(of: currentMatchID) { _, id in
-				guard let id else { return }
-				withAnimation(MaskinMotion.standard) { proxy.scrollTo(id, anchor: topAnchor(Self.matchOffset)) }
 			}
 		}
 	}
@@ -768,18 +732,12 @@ struct ChatThreadView: View {
 			}
 			if let call {
 				callPanel(call)
-			} else if searching {
-				ThreadSearchBar(
-					text: $searchText, matchCount: matchIDs.count, index: matchIndex,
-					onStep: { matchIndex = ThreadSearch.step(from: matchIndex, by: $0, count: matchIDs.count) },
-					onClose: {
-						searching = false
-						searchText = ""
-					})
 			} else {
+				if undoSend.isHeld { UndoSendBar(onUndo: undoSend.undo) }
 				composerField
 			}
 		}
+		.animation(MaskinMotion.quick, value: undoSend.isHeld)
 		// Floats above the stack instead of sitting in it. This stack is the bottom inset, so a
 		// button that took room in it made the inset taller the moment it appeared; the thread's
 		// viewport moved, "near the bottom" flipped, the button went away and the inset shrank
@@ -834,9 +792,25 @@ struct ChatThreadView: View {
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
 				slash: slashSource),
 			busy: busy,
-			onStop: { Task { await store.stopLiveSessions() } },
+			onStop: {
+				trackStop()
+				Task { await store.stopLiveSessions() }
+			},
 			onSend: send
 		)
+	}
+
+	/// Stop was pressed: one `chat_stop_clicked` per run that is about to be stopped, carrying whether
+	/// the new activity card was showing.
+	private func trackStop() {
+		let now = Date()
+		for session in store.liveSessions() where session.status == .running {
+			let since = LiveActivityClock.since(
+				sentAt: store.awaitingReplySince, turnStartedAt: nil, sessionStartedAt: session.startedAt)
+			Analytics.shared.chatStopClicked(
+				sessionID: session.id, secondsRunning: since.map { Int(now.timeIntervalSince($0)) },
+				activityCard: activityV2)
+		}
 	}
 
 	/// The `/` picker's items for this workspace.
@@ -860,22 +834,35 @@ struct ChatThreadView: View {
 			return
 		}
 		// Over the cap: the full text uploads as a file first, then the short message goes.
+		let snapshot = composer.snapshot()
 		if composer.isOverLength {
 			Task {
 				guard let (text, metadata) = await composer.takeLong() else { return }
-				deliver(text, metadata: metadata)
+				deliver(text, metadata: metadata, undoing: snapshot)
 			}
 			return
 		}
 		guard let (text, metadata) = composer.take() else { return }
-		deliver(text, metadata: metadata)
+		deliver(text, metadata: metadata, undoing: snapshot)
 	}
 
-	private func deliver(_ text: String, metadata: ChatSendMetadata?) {
+	/// Queues the message, or with undo send on holds it for the Undo window first.
+	private func deliver(_ text: String, metadata: ChatSendMetadata?, undoing snapshot: ChatComposerModel.Snapshot) {
+		guard runtime?.featureFlags.isEnabled(FeatureFlagID.chatUndoSend) == true else {
+			queue(text, metadata: metadata)
+			return
+		}
+		MaskinHaptics.play(.light)
+		undoSend.hold(
+			send: { queue(text, metadata: metadata, quietly: true) },
+			restore: { composer.restore(snapshot) })
+	}
+
+	private func queue(_ text: String, metadata: ChatSendMetadata?, quietly: Bool = false) {
 		if store.send(text, metadata: metadata) == nil {
 			// Nothing was queued: give the words back rather than lose them.
 			composer.text = text
-		} else {
+		} else if !quietly {
 			MaskinHaptics.play(.light)
 		}
 	}
@@ -885,31 +872,18 @@ struct ChatThreadView: View {
 		composer.beginEdit(messageID: message.id, text: message.content)
 	}
 
-	// MARK: Search, speech
+	// MARK: New replies
 
-	private func refreshMatches() {
-		matchIDs = ThreadSearch.matches(in: store.messages, query: searchText)
-		matchSet = Set(matchIDs)
-		if let matchIndex, !matchIDs.indices.contains(matchIndex) {
-			self.matchIndex = matchIDs.isEmpty ? nil : matchIDs.count - 1
-		}
-	}
-
-	/// History present when the thread opens is never read; only what arrives afterwards.
-	private func primeHandsFree() {
+	/// History present when the thread opens is never buzzed for; only what arrives afterwards.
+	private func primeReplyTracker() {
 		guard !handsFreeTracker.isPrimed, store.phase == .loaded else { return }
 		handsFreeTracker.prime(with: store.messages)
 	}
 
-	/// Reads every new agent reply, in order. Runs with hands-free off too, so the replies that
-	/// arrive meanwhile are marked seen and not read the moment it is switched on.
-	private func speakNewReplies() {
+	private func buzzOnNewReplies() {
 		let fresh = handsFreeTracker.newReplies(in: store.messages, currentActorID: store.currentActorID)
 		// A quiet tap when an agent's reply lands while you're looking at the thread.
 		if !fresh.isEmpty, scenePhase == .active { MaskinHaptics.play(.light) }
-		// A call reads its own replies.
-		guard handsFree, call == nil else { return }
-		for message in fresh { SpeechReader.shared.enqueue(markdown: message.content, id: message.id) }
 	}
 
 	// MARK: Scrolling
@@ -1037,7 +1011,7 @@ struct ChatThreadView: View {
 
 	private func scroll(to id: String, proxy: ScrollViewProxy) {
 		followingOpen = false
-		withAnimation(MaskinMotion.standard) { proxy.scrollTo(id, anchor: topAnchor(Self.matchOffset)) }
+		withAnimation(MaskinMotion.standard) { proxy.scrollTo(id, anchor: topAnchor(Self.jumpOffset)) }
 	}
 
 	/// Paging into the past keeps the reader's place: re-anchor to what was the oldest row.
@@ -1055,6 +1029,8 @@ struct ChatThreadView: View {
 /// swaps the lazy stack for a plain one there.
 struct ThreadTranscript: View {
 	let store: ChatStore
+	/// Opens a working agent's session from the thread's working line.
+	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	var lazy = true
 	var now = Date()
 	var onEdit: (ChatMessage) -> Void = { _ in }
@@ -1066,8 +1042,6 @@ struct ThreadTranscript: View {
 	var onOpenThread: (ChatMessage) -> Void = { _ in }
 	/// Opens the message's text in the select-words sheet.
 	var onSelectText: (ChatMessage) -> Void = { _ in }
-	var matchIDs: Set<String> = []
-	var currentMatchID: String?
 	/// The call running in this thread: its card shows what you are saying as you say it.
 	var call: LiveMeetingSession?
 
@@ -1128,15 +1102,16 @@ struct ThreadTranscript: View {
 			for: messages, unreadAfter: store.openedReadCursor, currentActorID: store.currentActorID,
 			calls: LiveCallLog.shared.records(for: store.conversationID), callSummaries: true,
 			inlineTranscript: false)
-		let latestOwn = ThreadLayout.latestOwnMessageID(in: messages, currentActorID: store.currentActorID)
 		let cardOwners = LinkedConversationItems.firstMentions(in: messages)
 		let statusIDs = ThreadLayout.statusLineIDs(in: messages, currentActorID: store.currentActorID)
 		let namesAgents = namesAgents
 		let runs = ThreadLayout.runs(in: items)
+		// Questions held on the Waiting for you card (flag chat-activity-v2), found once for the whole thread.
+		let questionsOnCard = Set(waitingQuestions.compactMap(\.question.serverID))
 		ForEach(items) { item in
 			row(
-				item, answers: answers, anchors: anchors, latestOwnID: latestOwn, statusIDs: statusIDs,
-				cardOwners: cardOwners, namesAgents: namesAgents, runs: runs)
+				item, answers: answers, anchors: anchors, statusIDs: statusIDs,
+				cardOwners: cardOwners, namesAgents: namesAgents, runs: runs, questionsOnCard: questionsOnCard)
 				.padding(.top, ThreadLayout.gap(before: item) == .grouped ? Self.groupedGap : Self.listGap)
 		}
 		TimelineView(.periodic(from: now, by: 15)) { context in
@@ -1157,10 +1132,24 @@ struct ThreadTranscript: View {
 	private func activity(at date: Date) -> some View {
 		let live = store.presences(at: date).map { PresenceRow(agent: $0.agent, presence: $0.presence) }
 		let sessions = store.liveSessions(at: date)
+		// The new chat list (flag chat-list-v2): one line naming who is working, each name a link to its session.
+		if ChatListFlagCache.lastKnown, !sessions.isEmpty {
+			ThreadWorkingLine(
+				agents: sessions.map {
+					ThreadWorkingLine.Agent(name: store.participant(for: $0.actorID).name, sessionID: $0.id)
+				},
+				onOpenSession: { runtime?.presentation = .session($0) }
+			)
+			.padding(.top, Self.listGap)
+			.padding(.horizontal, MaskinSpace.s3)
+		}
+		let waiting = waitingQuestions
 		ForEach(live) { row in
 			Group {
 				let session = sessions.first { $0.actorID == row.agent.id }
-				if let draft = store.liveReplyDraft(for: row.agent.id) {
+				if let asked = waiting.first(where: { $0.id == row.agent.id }) {
+					waitingCard(asked)
+				} else if let draft = store.liveReplyDraft(for: row.agent.id) {
 					StreamingReplyBubble(agent: row.agent, text: draft, namesAgent: namesAgents)
 				} else {
 					LiveActivityView(
@@ -1168,24 +1157,71 @@ struct ThreadTranscript: View {
 						turn: session.flatMap { store.trace?.liveTurn(sessionID: $0.id) },
 						sentAt: store.awaitingReplySince, startedAt: session?.startedAt,
 						isFollowing: session.map { followController?.isFollowing($0.id) ?? false } ?? false,
-						onToggleFollow: session.flatMap { toggleFollow(session: $0, agent: row.agent) })
+						onToggleFollow: session.flatMap { toggleFollow(session: $0, agent: row.agent) },
+						plain: activityV2)
 				}
 			}
 			.padding(.top, Self.listGap)
 			.transition(.opacity)
 		}
 		let liveIDs = Set(live.map(\.id))
-		ForEach(store.stoppedAgentIDs.sorted().filter { !liveIDs.contains($0) }, id: \.self) { agentID in
-			StreamingReplyBubble(
-				agent: store.participant(for: agentID), text: store.liveReplyDraft(for: agentID), stopped: true,
-				namesAgent: namesAgents)
-				.padding(.top, Self.listGap)
+		// An agent that asked and went quiet has no live session, so no row above: its card goes here.
+		ForEach(waiting.filter { !liveIDs.contains($0.id) }) { asked in
+			waitingCard(asked).padding(.top, Self.listGap)
+		}
+		let waitingIDs = Set(waiting.map(\.id))
+		ForEach(
+			store.stoppedAgentIDs.sorted().filter { !liveIDs.contains($0) && !waitingIDs.contains($0) }, id: \.self
+		) { agentID in
+			if activityV2 {
+				StoppedCard(agent: store.participant(for: agentID)).padding(.top, Self.listGap)
+			} else {
+				StreamingReplyBubble(
+					agent: store.participant(for: agentID), text: store.liveReplyDraft(for: agentID), stopped: true,
+					namesAgent: namesAgents)
+					.padding(.top, Self.listGap)
+			}
 		}
 		if live.isEmpty, let stalled = store.stalledSession() {
 			ResumeBanner(agent: store.participant(for: stalled.actorID)) {
 				Task { await store.resumeSession(stalled.id) }
 			}
 			.padding(.top, Self.listGap)
+		}
+	}
+
+	/// The one activity card (flag chat-activity-v2), read from the same flag store as the thread.
+	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
+	/// The agents that are waiting on an answer, with the question, in chat order. Empty with the flag off.
+	private var waitingQuestions: [WaitingAsk] {
+		guard activityV2 else { return [] }
+		return store.participants.filter { $0.kind == .agent }
+			.compactMap { agent in
+				store.waitingQuestion(by: agent.id).map { WaitingAsk(agent: agent, question: $0) }
+			}
+	}
+
+	/// The Waiting for you card: the agent's open question and its options, answered or dismissed
+	/// the same way the inline card was.
+	private func waitingCard(_ asked: WaitingAsk) -> some View {
+		WaitingForYouCard(
+			agent: asked.agent, question: asked.question,
+			onAnswer: { picks in _ = store.answer(question: asked.question, picks: picks) },
+			onDismiss: { _ = store.dismiss(question: asked.question) })
+	}
+
+	/// A finished turn's line under or above its message: the plain "Worked · n steps" with the flag on.
+	@ViewBuilder
+	private func finishedTrace(_ turn: ActivityTurn) -> some View {
+		if activityV2 {
+			let actorID = store.agentSessions.first { $0.id == turn.sessionID }?.actorID
+			FinishedWorkView(
+				turn: turn, agentName: actorID.map { store.participant(for: $0).name } ?? "The agent",
+				onTryAgain: {
+					Task { await store.retryTurn(messageID: turn.messageID, agentID: actorID) }
+				})
+		} else {
+			FinishedTraceView(turn: turn)
 		}
 	}
 
@@ -1208,7 +1244,7 @@ struct ThreadTranscript: View {
 		}
 	}
 
-	private func actions(for message: ChatMessage, isOwn: Bool, isLatestOwn: Bool) -> MessageMenuActions {
+	private func actions(for message: ChatMessage, isOwn: Bool) -> MessageMenuActions {
 		var actions = MessageMenuActions()
 		let hasText = !message.content.isEmpty
 		if hasText {
@@ -1229,7 +1265,7 @@ struct ThreadTranscript: View {
 			actions.isPinned = store.isPinned(message)
 			actions.onPin = { if store.isPinned(message) { store.unpin() } else { store.pin(message) } }
 		}
-		if isLatestOwn, message.canEdit(by: store.currentActorID) {
+		if message.canEdit(by: store.currentActorID) {
 			actions.onEdit = { onEdit(message) }
 		}
 		if message.author == .agent, message.serverID != nil {
@@ -1274,8 +1310,9 @@ struct ThreadTranscript: View {
 
 	@ViewBuilder
 	private func row(
-		_ item: ThreadItem, answers: [Int: [ChatQuestionAnswer.Answer]], anchors: ActivityAnchors, latestOwnID: String?,
-		statusIDs: Set<String>, cardOwners: [String: String], namesAgents: Bool, runs: [String: ThreadLayout.Run]
+		_ item: ThreadItem, answers: [Int: [ChatQuestionAnswer.Answer]], anchors: ActivityAnchors,
+		statusIDs: Set<String>, cardOwners: [String: String], namesAgents: Bool, runs: [String: ThreadLayout.Run],
+		questionsOnCard: Set<Int>
 	) -> some View {
 		switch item {
 		case .daySeparator(let day):
@@ -1292,13 +1329,12 @@ struct ThreadTranscript: View {
 			LiveReceiptRow(event: event)
 		case .callSummary(let summary, let transcript):
 			LiveCallSummaryCard(summary: summary, transcript: transcript)
-		case .handoff(let session, let behind):
-			HandoffRow(session: session, behind: behind)
+		case .handoff(let entries):
+			HandoffGroup(entries: entries)
 		case .message(let message, let showsAuthor):
 			let isOwn = message.actorID == store.currentActorID
-			let isLatestOwn = message.id == latestOwnID
 			if let id = message.serverID, let turn = anchors.aboveReply[id] {
-				FinishedTraceView(turn: turn).padding(.bottom, MaskinSpace.s3)
+				finishedTrace(turn).padding(.bottom, MaskinSpace.s3)
 			}
 			MessageRow(
 				message: message, isOwn: isOwn, showsAuthor: showsAuthor, namesAgent: namesAgents,
@@ -1309,11 +1345,13 @@ struct ThreadTranscript: View {
 					store.displayName(for: id).map { (id: id, name: $0) }
 				},
 				questionAnswers: message.serverID.flatMap { answers[$0] },
+				questionNote: message.serverID.flatMap { store.questionNoteIndex[$0] },
+				questionOnCard: message.serverID.map { questionsOnCard.contains($0) } ?? false,
 				sendStatus: statusIDs.contains(message.id) ? MessageSendStatus.of(message, readBy: store.readBy(message)) : nil,
 				messageOverride: store.override(for: message.id), isPinned: store.isPinned(message),
 				versionsLocked: store.replyInFlight,
 				working: message.author == .agent && store.presence(of: message.actorID) != nil,
-				actions: actions(for: message, isOwn: isOwn, isLatestOwn: isLatestOwn),
+				actions: actions(for: message, isOwn: isOwn),
 				onRetrySend: { store.retrySend(message.id) },
 				onReply: canOpenThread(message) ? { onOpenThread(message) } : nil,
 				onQuoteTap: message.quotedReply == nil
@@ -1338,22 +1376,17 @@ struct ThreadTranscript: View {
 				onApprovedDraft: { title, body in
 					store.tellAgentOfApproval(title: title, body: body, linkedBy: message.actorID, author: message.author)
 				},
+				draftSkipped: message.author == .agent && message.serverID.map { store.isDraftSkipped(inMessage: $0) } == true,
+				onSkippedDraft: {
+					store.tellAgentOfSkip(linkedBy: message.actorID, author: message.author, cardMessageID: message.serverID)
+				},
 				cardOwners: cardOwners
 			)
-			.overlay {
-				if matchIDs.contains(message.id) {
-					let current = message.id == currentMatchID
-					RoundedRectangle(cornerRadius: BubbleShape.big + MaskinSpace.s2, style: .continuous)
-						.strokeBorder(current ? MaskinColor.sig : MaskinColor.sigHi, lineWidth: current ? 2.5 : 2)
-						.padding(-MaskinSpace.s2)
-						.allowsHitTesting(false)
-				}
-			}
 			// A hairline at the message's foot: once it scrolls into view the message has been read
 			// to its end, however many screens long it is.
 			.seenAtFoot(of: message, in: store)
 			if let id = message.serverID, let turn = anchors.afterTrigger[id] {
-				FinishedTraceView(turn: turn).padding(.top, MaskinSpace.s3)
+				finishedTrace(turn).padding(.top, MaskinSpace.s3)
 			}
 		}
 	}
@@ -1512,18 +1545,5 @@ extension View {
 		} else {
 			simultaneousGesture(DragGesture(minimumDistance: MaskinSpace.s4).onChanged { _ in action() })
 		}
-	}
-}
-
-/// Export chat's payload. Transferable builds the file on demand, so redrawing the menu costs nothing.
-struct ExportedChat: Transferable {
-	let fileName: String
-	let build: @MainActor @Sendable () -> String
-
-	static var transferRepresentation: some TransferRepresentation {
-		DataRepresentation(exportedContentType: .plainText) { item in
-			await MainActor.run { Data(item.build().utf8) }
-		}
-		.suggestedFileName { $0.fileName }
 	}
 }

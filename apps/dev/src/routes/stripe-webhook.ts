@@ -7,7 +7,7 @@ import {
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
-import { workspaceSettingsSchema } from '@maskin/shared'
+import { PAID_PLANS, isPaidPlan, workspaceSettingsSchema } from '@maskin/shared'
 import { and, eq, sql } from 'drizzle-orm'
 import type Stripe from 'stripe'
 import { AUTO_TOP_UP_INVOICE_KIND, creditPaidAutoTopUp } from '../lib/auto-top-up'
@@ -17,31 +17,47 @@ import { createApiError } from '../lib/errors'
 
 /**
  * Is this subscription the LinkedIn add-on's own, rather than the workspace
- * plan's? Two independent signals, either sufficient:
+ * plan's? Signals, in order:
  *
- *   - its price is the configured add-on price, or
- *   - its id already matches the add-on subscription id we stored.
+ *   - its metadata says so, or
+ *   - NO item carries a plan price (a plan item anywhere makes it the plan's
+ *     subscription: the add-on rides on it as an extra item, and that item can
+ *     come first), and either an item carries the configured add-on price or
+ *     its id already matches the add-on subscription id we stored.
  *
- * Two, because each covers the other's blind spot. The price check fails if
- * `STRIPE_PRICE_LINKEDIN_IDENTITY` is rotated or unset in this environment;
- * the stored-id check fails on `customer.subscription.created`, which is the
- * first time we ever see the id. Getting this wrong in the false-negative
- * direction is the dangerous one: an add-on event treated as a plan event
- * rewrites the workspace's plan, cap and period.
+ * Two add-on signals, because each covers the other's blind spot. The price
+ * check fails if `STRIPE_PRICE_LINKEDIN_IDENTITY` is rotated or unset in this
+ * environment; the stored-id check fails on `customer.subscription.created`,
+ * which is the first time we ever see the id. Getting this wrong in the
+ * false-negative direction is the dangerous one: an add-on event treated as a
+ * plan event rewrites the workspace's plan, cap and period.
  */
 function isAddonSubscription(
-	sub: { id: string; metadata?: Record<string, string> | null },
-	priceId: string | null,
+	sub: Stripe.Subscription,
 	billing: { linkedin_addon_subscription_id?: string | null },
 	env: StripeEnv,
 ): boolean {
 	if (sub.metadata?.kind === LINKEDIN_ADDON_METADATA_KIND) return true
-	if (isLinkedInAddonPrice(priceId, env)) return true
+	if (planFromSubscription(sub, env)) return false
+	if (priceIdsFromSubscription(sub).some((id) => isLinkedInAddonPrice(id, env))) return true
 	return Boolean(
 		billing.linkedin_addon_subscription_id && billing.linkedin_addon_subscription_id === sub.id,
 	)
 }
 
+import {
+	type BillingEvent,
+	PLAN_BILLING_INTERVAL,
+	billingTerms,
+	checkoutSessionCompletedProps,
+	refundIssuedEvent,
+	renewalPaidEvent,
+	sendBillingEvents,
+	subscriptionCancelledEvent,
+	subscriptionChangedEvent,
+	subscriptionStartedEvent,
+	trialConvertedEvent,
+} from '../lib/analytics/billing-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { creditedAmountUsdMinor } from '../lib/credit-billing'
 import { recordEvent } from '../lib/events/record-event'
@@ -52,14 +68,16 @@ import {
 	LINKEDIN_ADDON_METADATA_KIND,
 	assertCreditsCurrency,
 	getStripeClient,
-	hardCapForPlan,
+	hardCapForPrice,
 	isHandledStripeEvent,
 	isLinkedInAddonPrice,
 	mapSubscriptionStatus,
 	planForPriceId,
-	priceIdFromSubscription,
+	planFromSubscription,
+	priceIdsFromSubscription,
 	readStripeEnv,
 	resolveWorkspaceIdFromEvent,
+	seatsForSubscription,
 	verifyStripeWebhook,
 } from '../lib/stripe'
 import type { StripeEnv } from '../lib/stripe'
@@ -283,6 +301,17 @@ async function applyEvent(
 	const vatDispatch = await applyVatEventIfHandled(db, workspaceId, event, stripe)
 	if (vatDispatch.handled) return
 
+	// A refund changes no workspace state: it only becomes the refund_issued analytics event.
+	if (event.type === 'charge.refunded') {
+		await sendRefundEvent(db, workspaceId, event)
+		return
+	}
+
+	// Analytics events built while the delivery is applied, sent once it has committed. A delivery
+	// that rolls back (Stripe retries it) must not send them twice.
+	const billingEvents: BillingEvent[] = []
+	const isAddonPrice = (priceId: string | null) => isLinkedInAddonPrice(priceId, stripeEnv)
+
 	// Concurrent webhook deliveries on the same workspace each do a
 	// SELECT -> mutate JSON -> UPDATE. Without serialization, a later writer
 	// that read before an earlier writer's UPDATE silently clobbers fields
@@ -337,15 +366,15 @@ async function applyEvent(
 				const posthogDistinctId =
 					(typeof session.customer === 'string' ? session.customer : session.customer?.id) ??
 					session.id
-				await capturePosthogEvent('checkout_session_completed', posthogDistinctId, {
-					session_id: session.id,
-					mode: session.mode ?? null,
-					amount_total: session.amount_total ?? null,
-					currency: session.currency ?? null,
-					// Task 1 scope: always false. Task 2 will re-fire this event from
+				// `kind` tells a credit top-up from a subscription payment, and `livemode` a test
+				// payment from real money.
+				await capturePosthogEvent(
+					'checkout_session_completed',
+					posthogDistinctId,
+					// Task 1 scope: awaiting_vies is always false. Task 2 will re-fire this event from
 					// the held-branch write site with awaiting_vies=true.
-					awaiting_vies: false,
-				})
+					checkoutSessionCompletedProps(session, workspaceId, false),
+				)
 				if (session.mode === 'payment' && session.metadata?.kind === CREDIT_TOPUP_METADATA_KIND) {
 					// Prepaid usage-credits top-up: money has already been captured
 					// by Stripe — credit the balance unconditionally (eligibility
@@ -477,6 +506,25 @@ async function applyEvent(
 					}
 					break
 				}
+				if (session.mode === 'subscription') {
+					// Success event for the pricing bet. Counts, categories and booleans
+					// only: the plan name, the currency and whether this was the trial's
+					// first purchase. `from_trial` reads the plan before this write.
+					const checkoutPlan = session.metadata?.plan
+					billingEvents.push({
+						name: 'checkout_completed',
+						distinctId: posthogDistinctId,
+						props: {
+							workspace_id: workspaceId,
+							plan: PAID_PLANS.find((p) => p === checkoutPlan) ?? 'unknown',
+							interval: PLAN_BILLING_INTERVAL,
+							amount_minor: session.amount_total ?? null,
+							currency: session.currency ?? null,
+							livemode: session.livemode ?? null,
+							from_trial: (current.plan ?? 'trial') === 'trial',
+						},
+					})
+				}
 				// Clear stale period bounds so the billing route's fallback shows a
 				// future reset time while we wait for customer.subscription.created to
 				// arrive with the real Stripe period. Only clear when period_end is
@@ -498,39 +546,77 @@ async function applyEvent(
 			case 'customer.subscription.created':
 			case 'customer.subscription.updated': {
 				const sub = event.data.object as Stripe.Subscription
-				const priceId = priceIdFromSubscription(sub)
-				if (isAddonSubscription(sub, priceId, next, stripeEnv)) {
+				if (isAddonSubscription(sub, next, stripeEnv)) {
 					// Add-on subscription, not the plan. Record its ids and stop:
 					// falling through would set `plan` from a null lookup, reset
 					// `hard_cap_usd_cents`, and overwrite the plan's period bounds
 					// with the add-on's — silently changing what the workspace is
 					// entitled to because it connected LinkedIn.
+					const addonItem =
+						sub.items?.data?.find((item) =>
+							isLinkedInAddonPrice(item.price?.id ?? null, stripeEnv),
+						) ?? sub.items?.data?.[0]
 					next = {
 						...next,
 						linkedin_addon_subscription_id: sub.id,
-						linkedin_addon_item_id: sub.items?.data?.[0]?.id ?? next.linkedin_addon_item_id,
+						linkedin_addon_item_id: addonItem?.id ?? next.linkedin_addon_item_id,
 					}
 					break
 				}
-				const plan = priceId ? planForPriceId(priceId, stripeEnv) : null
+				const matched = planFromSubscription(sub, stripeEnv)
+				if (!matched) {
+					// A price we cannot map. The workspace keeps its plan and cap (the
+					// safe direction), but this means a price was sold or moved that
+					// the environment does not know, so it must be loud.
+					logger.error('Stripe subscription has no known plan price - plan left unchanged', {
+						workspaceId,
+						subscriptionId: sub.id,
+						eventId: event.id,
+						eventType: event.type,
+						priceIds: priceIdsFromSubscription(sub),
+					})
+				}
+				addSubscriptionEvents(billingEvents, {
+					event,
+					sub,
+					workspaceId,
+					current,
+					matchedPlan: matched?.plan ?? null,
+					isAddonPrice,
+				})
 				planMutated = true
+				// Per-seat plans: the subscription's line items are the truth for
+				// how many seats are paid for, and the seat cap reads this number.
+				// Null on a legacy USD or old DKK price, which keeps its old cap
+				// and must not have a seats value written for it.
+				const seats = seatsForSubscription(sub, stripeEnv)
 				next = {
 					...next,
-					plan: plan ?? next.plan,
+					plan: matched?.plan ?? next.plan,
 					stripe_customer_id:
 						(typeof sub.customer === 'string' ? sub.customer : (sub.customer?.id ?? null)) ??
 						next.stripe_customer_id,
 					stripe_subscription_id: sub.id,
 					status: mapSubscriptionStatus(sub.status),
-					hard_cap_usd_cents: plan ? hardCapForPlan(plan, stripeEnv) : next.hard_cap_usd_cents,
-					period_start: sub.current_period_start ?? next.period_start,
-					period_end: sub.current_period_end ?? next.period_end,
+					// The stored cap is what both the stop and the percent divide by, so
+					// it is rewritten on every plan event, not only when the plan changes.
+					hard_cap_usd_cents: matched
+						? hardCapForPrice(matched.plan, matched.priceId, stripeEnv)
+						: next.hard_cap_usd_cents,
+					// A delayed or retried older subscription event must not move the same
+					// subscription's period back; a different subscription replaces it.
+					...periodAfterEvent(
+						next,
+						subscriptionPeriod(sub, stripeEnv),
+						next.stripe_subscription_id === sub.id,
+					),
+					...(seats !== null ? { seats } : {}),
 				}
 				break
 			}
 			case 'customer.subscription.deleted': {
 				const sub = event.data.object as Stripe.Subscription
-				if (isAddonSubscription(sub, priceIdFromSubscription(sub), next, stripeEnv)) {
+				if (isAddonSubscription(sub, next, stripeEnv)) {
 					// Cancelling the $49 add-on is not cancelling the plan. Without
 					// this guard `billingAfterCancel` would run and drop a paying
 					// workspace to trial (or enterprise) because it disconnected
@@ -542,6 +628,20 @@ async function applyEvent(
 					}
 					break
 				}
+				const endedAt = sub.ended_at ?? sub.canceled_at ?? event.created
+				billingEvents.push(
+					subscriptionCancelledEvent({
+						workspaceId,
+						plan: planFromSubscription(sub, stripeEnv)?.plan ?? current.plan,
+						terms: billingTerms(sub.items?.data ?? [], isAddonPrice),
+						livemode: event.livemode,
+						reason: sub.cancellation_details?.reason ?? null,
+						daysSubscribed:
+							typeof sub.start_date === 'number'
+								? Math.max(0, Math.floor((endedAt - sub.start_date) / DAY_SECONDS))
+								: null,
+					}),
+				)
 				planMutated = true
 				// `plan: 'enterprise'` is NOT safe to write unconditionally here.
 				// It sits at the top of PLAN_TIER_ORDER with null (unlimited)
@@ -560,6 +660,9 @@ async function applyEvent(
 					...(canceled ?? next),
 					hard_cap_usd_cents: null,
 					period_start: sub.canceled_at ?? next.period_start,
+					// No subscription, no paid seats. The workspace drops to Free
+					// (cap 3) or, if entitled, Enterprise (unlimited).
+					seats: undefined,
 				}
 				break
 			}
@@ -574,14 +677,36 @@ async function applyEvent(
 					autoTopUpCredited = await creditPaidAutoTopUpInvoice(tx, workspaceId, invoice)
 					return
 				}
-				const periodStart = invoice.period_start ?? invoice.lines?.data?.[0]?.period?.start
-				const periodEnd = invoice.period_end ?? invoice.lines?.data?.[0]?.period?.end
+				// A recurring payment of the plan (not the first payment, not a proration on its own).
+				if (invoice.billing_reason === 'subscription_cycle') {
+					const terms = billingTerms(
+						(invoice.lines?.data ?? []).filter((line) => !line.proration),
+						isAddonPrice,
+					)
+					if (terms.amountMinor !== null) {
+						billingEvents.push(
+							renewalPaidEvent({
+								workspaceId,
+								plan: current.plan,
+								terms,
+								amountPaidMinor: invoice.amount_paid,
+								livemode: event.livemode,
+							}),
+						)
+					}
+				}
+				// An invoice's own `period_start/end` is the period it BILLS, which on a
+				// renewal is the one that just ended (and on a first invoice both are the
+				// same instant). Taking it overwrote the new period one cycle back, so the
+				// usage meter counted two periods of spend and read 100%. The period of the
+				// plan comes from the invoice's plan line, and only moves the stored one
+				// forward, so an event that arrives late or twice changes nothing.
+				const linePeriod = planLinePeriod(invoice, next.stripe_subscription_id, stripeEnv)
 				planMutated = true
 				next = {
 					...next,
 					status: 'active',
-					period_start: periodStart ?? next.period_start,
-					period_end: periodEnd ?? next.period_end,
+					...periodAfterEvent(next, linePeriod, true),
 				}
 				break
 			}
@@ -597,6 +722,12 @@ async function applyEvent(
 				next = { ...next, status: 'past_due' }
 				break
 			}
+		}
+
+		// A paid plan ends the wait for a trial card: the person paid, so the card step has nothing
+		// left to ask, and a later fall back to trial must not send them to it.
+		if (next.plan !== 'trial' && next.trial_state === 'awaiting_card') {
+			next = { ...next, trial_state: undefined }
 		}
 
 		// BYO-LLM -> paid plan mutex: when the subscription lands in an active
@@ -633,12 +764,243 @@ async function applyEvent(
 					plan_after: next.plan ?? null,
 					status_before: current.status ?? null,
 					status_after: next.status ?? null,
+					// Numbers only, so a stored period that differs from Stripe shows without a hand check.
+					period_start_before: numberOrNull(current.period_start),
+					period_start_after: numberOrNull(next.period_start),
+					period_end_before: numberOrNull(current.period_end),
+					period_end_after: numberOrNull(next.period_end),
 				},
 			})
 		}
 	})
 	// After the commit, so a usage read in between cannot re-cache the old balance.
 	if (autoTopUpCredited) evictBillingUsage(workspaceId)
+	await sendBillingEvents(billingEvents)
+}
+
+const DAY_SECONDS = 24 * 60 * 60
+
+/** A billing period we can store: whole numbers, and the end after the start. */
+interface BillingPeriod {
+	start: number
+	end: number
+}
+
+function usablePeriod(start: unknown, end: unknown): BillingPeriod | null {
+	if (typeof start !== 'number' || typeof end !== 'number') return null
+	if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return null
+	return end > start ? { start, end } : null
+}
+
+function numberOrNull(value: unknown): number | null {
+	return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+/**
+ * The fields of an invoice line or subscription item this file reads, in both Stripe shapes. The
+ * webhook endpoint sends the shape of its own API version (2019-10-17 today: a `plan`, no `price`,
+ * the period on the subscription), the code client is pinned to a newer one (a `price`), and the
+ * newest versions nest the price under `pricing` and the period on the items. All are read, so an
+ * endpoint version change does not switch the behaviour.
+ */
+interface PeriodCarrier {
+	proration?: boolean | null
+	period?: { start?: unknown; end?: unknown } | null
+	current_period_start?: unknown
+	current_period_end?: unknown
+	price?: { id?: string | null } | null
+	plan?: { id?: string | null } | null
+	pricing?: { price_details?: { price?: string | null } | null } | null
+	subscription?: string | { id?: string } | null
+	parent?: {
+		subscription_item_details?: { proration?: boolean | null; subscription?: string | null } | null
+		subscription_details?: { subscription?: string | null } | null
+	} | null
+}
+
+function priceIdOf(row: PeriodCarrier): string | null {
+	return row.price?.id ?? row.plan?.id ?? row.pricing?.price_details?.price ?? null
+}
+
+function subscriptionIdOf(row: PeriodCarrier | undefined | null): string | null {
+	const direct = row?.subscription
+	if (typeof direct === 'string') return direct
+	if (direct && typeof direct === 'object' && typeof direct.id === 'string') return direct.id
+	return row?.parent?.subscription_item_details?.subscription ?? null
+}
+
+/** The period of a subscription: its plan item first, then the subscription's own fields. */
+function subscriptionPeriod(sub: Stripe.Subscription, env: StripeEnv): BillingPeriod | null {
+	const planItem = (sub.items?.data ?? []).find((item) => {
+		const priceId = priceIdOf(item as unknown as PeriodCarrier)
+		return priceId !== null && planForPriceId(priceId, env) !== null
+	}) as unknown as PeriodCarrier | undefined
+	return (
+		usablePeriod(planItem?.current_period_start, planItem?.current_period_end) ??
+		usablePeriod(sub.current_period_start, sub.current_period_end)
+	)
+}
+
+/**
+ * The period an invoice bills for the plan, read from its plan line. Never the
+ * invoice-level fields: those describe the period just ended on a renewal, and are
+ * a single instant on the first invoice. Only a line at a plan price counts, so
+ * proration lines and the LinkedIn add-on's line are skipped. An invoice that belongs
+ * to another subscription than the one stored, or one with no plan line, gives nothing:
+ * the subscription event owns the period then.
+ */
+function planLinePeriod(
+	invoice: Stripe.Invoice,
+	storedSubscriptionId: string | null | undefined,
+	env: StripeEnv,
+): BillingPeriod | null {
+	const header = invoice as unknown as PeriodCarrier
+	const invoiceSubscriptionId =
+		subscriptionIdOf(header) ?? header.parent?.subscription_details?.subscription ?? null
+	if (
+		storedSubscriptionId &&
+		invoiceSubscriptionId &&
+		storedSubscriptionId !== invoiceSubscriptionId
+	) {
+		return null
+	}
+	const lines = (invoice.lines?.data ?? []) as unknown as PeriodCarrier[]
+	const planLine = lines.find((line) => {
+		if (line.proration || line.parent?.subscription_item_details?.proration) return false
+		const priceId = priceIdOf(line)
+		if (priceId === null || isLinkedInAddonPrice(priceId, env)) return false
+		return planForPriceId(priceId, env) !== null
+	})
+	return usablePeriod(planLine?.period?.start, planLine?.period?.end)
+}
+
+/**
+ * The period fields to store after an event brought `incoming`. A period only ever moves
+ * forward: when the stored one is valid and the incoming one starts earlier, the stored
+ * one stays (the event arrived late). The same start is taken, so a replay is a no-op. An unusable or missing incoming period
+ * changes nothing; an unusable stored one is replaced. `forwardOnly` false (a different
+ * subscription than the stored one) takes the incoming period as it is.
+ */
+function periodAfterEvent(
+	stored: { period_start?: number | null; period_end?: number | null },
+	incoming: BillingPeriod | null,
+	forwardOnly: boolean,
+): { period_start?: number | null; period_end?: number | null } {
+	const keep = { period_start: stored.period_start, period_end: stored.period_end }
+	if (!incoming) return keep
+	const current = usablePeriod(stored.period_start, stored.period_end)
+	if (forwardOnly && current && incoming.start < current.start) return keep
+	return { period_start: incoming.start, period_end: incoming.end }
+}
+
+/** The stored billing fields the subscription events read. */
+interface StoredBilling {
+	plan?: string | null
+	stripe_subscription_id?: string | null
+	period_start?: number | null
+	trial_state?: string | null
+}
+
+/**
+ * The analytics events of a plan subscription event: started (and trial converted) when it goes live,
+ * changed when its plan or price moves. Add-on items never count as the plan. Nothing here writes state.
+ */
+function addSubscriptionEvents(
+	out: BillingEvent[],
+	p: {
+		event: Stripe.Event
+		sub: Stripe.Subscription
+		workspaceId: string
+		current: StoredBilling
+		matchedPlan: string | null
+		isAddonPrice: (priceId: string | null) => boolean
+	},
+): void {
+	const { event, sub, workspaceId, current, isAddonPrice } = p
+	const status = mapSubscriptionStatus(sub.status)
+	if (status !== 'active' && status !== 'past_due') return
+	const terms = billingTerms(sub.items?.data ?? [], isAddonPrice)
+	const plan = p.matchedPlan ?? current.plan
+	const previous = event.data.previous_attributes as Partial<Stripe.Subscription> | undefined
+
+	// A subscription that was created unpaid goes live on a later update, with no second created event.
+	const startedNow =
+		event.type === 'customer.subscription.created' || previous?.status === 'incomplete'
+	if (startedNow) {
+		out.push(subscriptionStartedEvent({ workspaceId, plan, terms, livemode: event.livemode }))
+		if ((current.plan ?? 'trial') === 'trial') {
+			out.push(
+				trialConvertedEvent({
+					workspaceId,
+					plan,
+					terms,
+					livemode: event.livemode,
+					daysInTrial:
+						current.trial_state === 'started' && typeof current.period_start === 'number'
+							? Math.max(0, Math.floor((event.created - current.period_start) / DAY_SECONDS))
+							: null,
+				}),
+			)
+		}
+		return
+	}
+
+	// Changed: the same live subscription moved to another plan or another price.
+	if (event.type !== 'customer.subscription.updated' || current.stripe_subscription_id !== sub.id) {
+		return
+	}
+	if (!isPaidPlan(current.plan)) return
+	const planIds = (items: readonly { price?: { id: string } | null }[] | undefined) =>
+		(items ?? [])
+			.map((item) => item.price?.id ?? null)
+			.filter((id): id is string => id !== null && !isAddonPrice(id))
+			.sort()
+			.join(',')
+	const previousItems = previous?.items?.data
+	const priceChanged =
+		previousItems !== undefined && planIds(previousItems) !== planIds(sub.items?.data)
+	if ((p.matchedPlan !== null && p.matchedPlan !== current.plan) || priceChanged) {
+		out.push(
+			subscriptionChangedEvent({
+				workspaceId,
+				plan,
+				planBefore: current.plan,
+				terms,
+				livemode: event.livemode,
+			}),
+		)
+	}
+}
+
+/** `refund_issued` from `charge.refunded`. Stripe sends the running total, so this sends the difference. */
+async function sendRefundEvent(
+	db: Database,
+	workspaceId: string,
+	event: Stripe.Event,
+): Promise<void> {
+	const charge = event.data.object as Stripe.Charge
+	const previous = event.data.previous_attributes as Partial<Stripe.Charge> | undefined
+	const amountMinor =
+		charge.amount_refunded -
+		(typeof previous?.amount_refunded === 'number' ? previous.amount_refunded : 0)
+	if (!(amountMinor > 0)) return
+	const [row] = await db
+		.select({ settings: workspaces.settings })
+		.from(workspaces)
+		.where(eq(workspaces.id, workspaceId))
+		.limit(1)
+	const billing = workspaceSettingsSchema.partial().safeParse(row?.settings ?? {}).data?.billing
+	await sendBillingEvents([
+		refundIssuedEvent({
+			workspaceId,
+			plan: billing?.plan ?? null,
+			amountMinor,
+			currency: charge.currency,
+			livemode: event.livemode,
+			kind: charge.invoice ? 'subscription' : 'one_time',
+			fullyRefunded: charge.refunded,
+		}),
+	])
 }
 
 async function creditPaidAutoTopUpInvoice(

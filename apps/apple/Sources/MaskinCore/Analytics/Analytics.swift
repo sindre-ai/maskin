@@ -51,43 +51,39 @@ public enum FirstLaunchStep: String, Sendable, CaseIterable {
 	case computerViewOpened = "computer_view_opened"
 }
 
-/// One product event waiting to be sent. Never holds the base fields (`workspace_id`, `actor_id`,
-/// `actor_type`, `surface`): the server sets those from the signed-in request.
-public struct AnalyticsEvent: Codable, Sendable, Equatable, Identifiable {
-	public var id: UUID
-	public var name: String
-	public var properties: AnalyticsProperties
-	/// When the action happened, so an event sent later (offline) still lands on the right day.
-	public var occurredAt: Date
-	public var workspaceId: String
-	public var actorId: String
-
-	public init(
-		id: UUID = UUID(), name: String, properties: AnalyticsProperties, occurredAt: Date,
-		workspaceId: String, actorId: String
-	) {
-		self.id = id
-		self.name = name
-		self.properties = properties
-		self.occurredAt = occurredAt
-		self.workspaceId = workspaceId
-		self.actorId = actorId
-	}
+/// Whether the person has agreed to share product usage from this phone. Nothing is sent while it
+/// is `undecided` or `denied`.
+public enum AnalyticsConsent: String, Sendable, Equatable {
+	case undecided, granted, denied
 }
 
-/// Throw from a transport when the server will never accept the batch (a 4xx other than a sign-in
-/// problem, rate limit or timeout). The batch is dropped. Any other error keeps it for the next try.
-public struct AnalyticsRejected: Error, Sendable, Equatable {
-	public init() {}
+/// Where events go. The real one queues them and posts them to the server route
+/// (`ServerRouteSink`, which applies the workspace's privacy settings); tests record calls instead.
+/// `Analytics` only calls a sink once the person has agreed, and calls `stop()` when they take it back.
+@MainActor
+public protocol AnalyticsSink: AnyObject {
+	/// Starts sending. Called after consent, and again on later launches. Safe to repeat.
+	func start()
+	func identify(_ distinctId: String)
+	func group(type: String, key: String)
+	func capture(_ event: String, properties: AnalyticsProperties)
+	/// Forgets the identified person (sign-out).
+	func reset()
+	/// Consent taken back: stop sending and forget the person.
+	func stop()
+	/// Sends what is waiting, if the sink holds events back. Called when the app goes to the
+	/// background or someone signs in.
+	func flush()
+	/// A workspace turned usage sharing off: forget the events waiting for it.
+	func discardQueued(workspaceId: String)
 }
 
-/// Where a batch goes. The real one posts to the server route (`APIAnalyticsTransport`); tests
-/// record calls instead.
-public protocol AnalyticsTransport: Sendable {
-	func send(_ events: [AnalyticsEvent], workspaceId: String) async throws
+extension AnalyticsSink {
+	public func flush() {}
+	public func discardQueued(workspaceId: String) {}
 }
 
-/// Small key-value store for the on/off switch, the unsent events and the once-only events.
+/// Small key-value store for the consent answer and the once-only events.
 public protocol AnalyticsStorage: Sendable {
 	func value(for key: String) -> String?
 	func set(_ value: String?, for key: String)
@@ -113,51 +109,42 @@ public struct UserDefaultsAnalyticsStorage: AnalyticsStorage, @unchecked Sendabl
 /// Product analytics for the phone, with the same event and property names as the web app (see
 /// `AnalyticsFeatureArea` and `packages/shared/src/analytics-feature-area.ts`).
 ///
-/// Events are queued on the phone with the time of the action and sent in batches to the server
-/// (`POST /api/telemetry/client`), which applies the workspace's share-usage and anonymise settings
-/// and the list of allowed names. There is no third-party SDK in the app.
-///
 /// The rules this type enforces, so call sites cannot get them wrong:
-/// - On by default. Nothing is queued or sent when the person has switched it off in Settings, or
-///   when the selected workspace has usage sharing off.
-/// - Only events and property keys the server allows are queued (`AnalyticsAllowlist`). No names,
-///   emails, message text, device id or advertising id ever ride along.
-/// - The server stamps `workspace_id`, `actor_id`, `actor_type` and `surface` from the request, so
-///   the phone sends none of them.
-/// - Unsent events survive a relaunch, are dropped after six days (the server takes a week) and
-///   when the person signs out.
+/// - Nothing reaches the sink until the person has agreed (`consent == .granted`).
+/// - The person is identified by the stable actor id only. No name, no email.
+/// - Every event carries `workspace_id`, `actor_id`, `actor_type` and `surface` (`iphone`), plus
+///   `feature_area` when the event has one.
+/// - Property keys that usually hold names or text are dropped. Callers pass ids and short labels.
 ///
-/// `shared` is inert until `configure(transport:)` runs.
+/// - Nothing is sent for a workspace that has usage sharing off (`WorkspaceSummary.shareUsage`),
+///   the same setting the server applies. Anonymise is applied by the server.
+///
+/// `shared` is inert until `configure(sink:)` runs, which only happens in release builds on iPhone.
+/// Without a sink every call is a no-op.
 @MainActor
 @Observable
 public final class Analytics {
 	public static let shared = Analytics()
 
-	/// The person's own switch (Settings). On unless they turned it off.
-	public private(set) var isEnabled = true
+	public private(set) var consent: AnalyticsConsent = .undecided
 
-	@ObservationIgnored private var transport: (any AnalyticsTransport)?
+	@ObservationIgnored private var sink: (any AnalyticsSink)?
 	@ObservationIgnored private var storage: any AnalyticsStorage = InMemoryAnalyticsStorage()
 	@ObservationIgnored private var clock: @Sendable () -> Date = { Date() }
 	@ObservationIgnored private var actorId: String?
 	@ObservationIgnored private var workspaceId: String?
+	@ObservationIgnored private var identifiedActorId: String?
+	@ObservationIgnored private var groupedWorkspaceId: String?
 	/// Whether each workspace the person belongs to shares usage. Unknown means it does, the same
 	/// default as the server.
 	@ObservationIgnored private var workspaceSharing: [String: Bool] = [:]
-	@ObservationIgnored private var queue: [AnalyticsEvent] = []
-	@ObservationIgnored private var flushing = false
-	/// Tests turn this off and call `flushNow()` themselves, so a send never races an assertion.
-	@ObservationIgnored private var sendsOnItsOwn = true
-	/// The app came to the front but nobody was signed in yet (a cold start restores the session a
-	/// moment later). The `app_opened` is sent once the person is known.
+	/// The app came to the front while consent was given but nobody was signed in yet (a cold start
+	/// restores the session a moment later). The `app_opened` is sent once the person is known.
 	@ObservationIgnored private var openWaitingForSignIn = false
 	/// Cards already counted as shown since launch, like the web's per-page-load record.
 	@ObservationIgnored private var impressedCards: Set<String> = []
 
-	static let enabledKey = "analytics.enabled.v1"
-	/// The answer to the old one-time question. Only read, so a "No thanks" is still respected.
-	static let legacyConsentKey = "analytics.consent.v1"
-	static let queueKey = "analytics.queue.v1"
+	static let consentKey = "analytics.consent.v1"
 	static let installedKey = "analytics.sent.app_installed.v1"
 	static let activeDayKey = "analytics.sent.app_active_day.v1"
 	static func firstSignInKey(_ actorId: String) -> String { "analytics.sent.first_sign_in.v1.\(actorId)" }
@@ -170,17 +157,6 @@ public final class Analytics {
 		"analytics.last.\(firstLaunchFlow).v1.\(actorId)"
 	}
 
-	/// Most events kept on the phone. The oldest go first.
-	static let maxQueued = 200
-	/// A full queue sends without waiting for the app to go to the background.
-	static let flushThreshold = 20
-	/// The server takes at most 50 per batch.
-	static let batchSize = 50
-	/// The server refuses actions older than a week. Drop a day before that.
-	static let maxAge: TimeInterval = 6 * 24 * 60 * 60
-	/// The server refuses actions more than 5 minutes ahead of it.
-	static let maxFuture: TimeInterval = 4 * 60
-
 	/// Keys that usually hold a person's words or identity. Dropped from every event.
 	static let blockedKeys: Set<String> = [
 		"name", "email", "title", "text", "content", "message", "body", "summary", "description",
@@ -189,75 +165,84 @@ public final class Analytics {
 
 	public init() {}
 
-	/// Wires the sender in and reads the saved switch and unsent events. A nil transport keeps
-	/// everything inert (previews, tests).
+	/// Wires the tool in. A nil sink (no project token in this build) keeps everything inert.
 	public func configure(
-		transport: (any AnalyticsTransport)?, storage: any AnalyticsStorage = UserDefaultsAnalyticsStorage(),
-		clock: @escaping @Sendable () -> Date = { Date() }, sendsOnItsOwn: Bool = true
+		sink: (any AnalyticsSink)?, storage: any AnalyticsStorage = UserDefaultsAnalyticsStorage(),
+		clock: @escaping @Sendable () -> Date = { Date() }
 	) {
-		self.sendsOnItsOwn = sendsOnItsOwn
-		self.transport = transport
+		self.sink = sink
 		self.storage = storage
 		self.clock = clock
-		if let saved = storage.value(for: Self.enabledKey) {
-			isEnabled = saved == "1"
-		} else {
-			isEnabled = storage.value(for: Self.legacyConsentKey) != "denied"
-		}
-		queue = Self.readQueue(storage)
+		consent = storage.value(for: Self.consentKey).flatMap(AnalyticsConsent.init(rawValue:)) ?? .undecided
+		if isActive { sink?.start() }
 		syncIdentity()
 	}
 
-	/// True when this build can send at all, so Settings shows the switch.
-	public var isAvailable: Bool { transport != nil }
+	/// True when this build can send at all (it has a project token).
+	public var isAvailable: Bool { sink != nil }
 
-	/// True when events are being queued: the switch is on and the selected workspace shares usage.
-	public var isActive: Bool { transport != nil && isEnabled && workspaceSharesUsage }
+	/// True when the person has agreed, the build can send and the selected workspace shares usage.
+	public var isActive: Bool { sink != nil && consent == .granted && workspaceSharesUsage }
 
 	private var workspaceSharesUsage: Bool {
 		workspaceId.map { workspaceSharing[$0] ?? true } ?? true
 	}
 
-	/// The Settings switch. Turning it off also forgets what has not been sent yet.
-	public func setEnabled(_ enabled: Bool) {
-		storage.set(enabled ? "1" : "0", for: Self.enabledKey)
-		isEnabled = enabled
-		if enabled {
+	/// The one-time question is owed: the build can send, the person is signed in, and they have
+	/// not answered yet.
+	public var needsConsentPrompt: Bool { isAvailable && consent == .undecided && actorId != nil }
+
+	public func setConsent(_ granted: Bool) {
+		storage.set(granted ? AnalyticsConsent.granted.rawValue : AnalyticsConsent.denied.rawValue, for: Self.consentKey)
+		consent = granted ? .granted : .denied
+		guard let sink else { return }
+		if granted {
+			sink.start()
 			syncIdentity()
 			appOpened()
 		} else {
-			queue = []
-			persistQueue()
+			sink.stop()
+			identifiedActorId = nil
+			groupedWorkspaceId = nil
 		}
 	}
 
-	/// The workspaces the person belongs to, with each one's usage-sharing setting. Events for a
-	/// workspace that does not share are forgotten at once.
+	/// The workspaces the person belongs to, with each one's usage-sharing setting. Events waiting
+	/// for a workspace that does not share are forgotten at once.
 	public func workspacesLoaded(_ workspaces: [WorkspaceSummary]) {
-		workspaceSharing = Dictionary(workspaces.map { ($0.id, $0.sharesUsage) }) { _, last in last }
-		let before = queue.count
-		queue.removeAll { workspaceSharing[$0.workspaceId] == false }
-		if queue.count != before { persistQueue() }
+		workspaceSharing = Dictionary(workspaces.map { ($0.id, $0.shareUsage) }) { _, last in last }
+		for workspace in workspaces where !workspace.shareUsage { sink?.discardQueued(workspaceId: workspace.id) }
 		syncIdentity()
 	}
 
 	/// Called whenever the signed-in actor or workspace changes (nil actor = signed out).
 	public func sessionChanged(actorId: String?, workspaceId: String?) {
-		let leaving = self.actorId != nil && actorId != self.actorId
+		let signedOut = actorId == nil && self.actorId != nil
 		self.actorId = actorId
 		self.workspaceId = workspaceId
-		// Events belong to the person who made them. They are not sent under someone else's key.
-		if leaving {
-			queue = []
-			persistQueue()
+		if signedOut, isActive {
+			sink?.reset()
+			identifiedActorId = nil
+			groupedWorkspaceId = nil
 		}
 		syncIdentity()
-		if actorId != nil { flush() }
+		if isActive, actorId != nil { sink?.flush() }
 	}
 
-	/// Sends the once-only events that were waiting for a sign-in.
+	/// Identifies the person, joins the workspace group and sends the once-only events that were
+	/// waiting for consent or for a sign-in. The server needs the workspace on every event, so
+	/// nothing is marked as sent before there is one.
 	private func syncIdentity() {
-		guard isActive, let actorId, workspaceId != nil else { return }
+		guard isActive, let sink, let actorId, workspaceId != nil else { return }
+		if identifiedActorId != actorId {
+			sink.identify(actorId)
+			identifiedActorId = actorId
+			groupedWorkspaceId = nil
+		}
+		if let workspaceId, groupedWorkspaceId != workspaceId {
+			sink.group(type: "workspace", key: workspaceId)
+			groupedWorkspaceId = workspaceId
+		}
 		sendOnce(Self.installedKey, event: "app_installed")
 		sendOnce(Self.firstSignInKey(actorId), event: "first_sign_in")
 		if openWaitingForSignIn {
@@ -276,7 +261,7 @@ public final class Analytics {
 	/// and weekly active people event, same name and `utc_day` as the web app).
 	public func appOpened() {
 		guard isActive else { return }
-		// No person yet: nothing goes out and the day must not be marked as sent. Remember the open
+		// No actor yet: nothing goes out and the day must not be marked as sent. Remember the open
 		// so it goes out as soon as the session is restored.
 		guard actorId != nil, workspaceId != nil else {
 			openWaitingForSignIn = true
@@ -288,7 +273,13 @@ public final class Analytics {
 			storage.set(day, for: Self.activeDayKey)
 			track("app_active", ["utc_day": .string(day)])
 		}
-		flush()
+		sink?.flush()
+	}
+
+	/// Sends what the sink is holding back (the app is going to the background).
+	public func flush() {
+		guard isActive else { return }
+		sink?.flush()
 	}
 
 	/// A main screen came on show.
@@ -331,11 +322,14 @@ public final class Analytics {
 
 	/// A chat was created on the server. `participants` are the people and agents the person picked
 	/// (not themselves). The agent's name only feeds the web's kebab-cased role (`chief-of-staff`),
-	/// and only when the chat has that one agent and nobody else.
-	public func chatSessionStarted(conversationId: String, participants: [ChatParticipant]) {
+	/// and only when the chat has that one agent and nobody else. `entryPoint` says where the person
+	/// started it: `agent_one_shot` (the default) or `person_message_row` (the Message icon on a Members row).
+	public func chatSessionStarted(
+		conversationId: String, participants: [ChatParticipant], entryPoint: String = "agent_one_shot"
+	) {
 		var props: AnalyticsProperties = [
 			"entity_id": .string(conversationId), "entity_type": "session", "source": "iphone",
-			"entry_point": "agent_one_shot", "participant_count": .int(participants.count),
+			"entry_point": .string(entryPoint), "participant_count": .int(participants.count),
 		]
 		if participants.count == 1, let only = participants.first, only.kind == .agent,
 			let role = Self.agentRole(only.name)
@@ -368,81 +362,42 @@ public final class Analytics {
 			])
 	}
 
-	/// Queues one event when sending is on and a person is signed in. Events the server does not
-	/// allow are dropped here, so one of them cannot cost the whole batch.
+	/// A tap on a delivered push. Says which notification it was and what kind (`notification_id`
+	/// and `notification_type` from the push payload), so opens can be set against the server's
+	/// `notification_sent`. Only an id and a plain category go out; a value of any other shape is dropped.
+	public func pushNotificationOpened(notificationId: String?, type: String?) {
+		var props: AnalyticsProperties = [:]
+		if let notificationId, Self.isPlainId(notificationId) { props["notification_id"] = .string(notificationId) }
+		if let type, Self.isPlainId(type) { props["type"] = .string(type) }
+		track("push_notification_opened", props)
+	}
+
+	private static func isPlainId(_ value: String) -> Bool {
+		!value.isEmpty && value.count <= 64
+			&& value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+	}
+
+	/// Sends one event if the person has agreed and is signed in.
 	public func track(_ event: String, _ properties: AnalyticsProperties = [:]) {
-		guard isActive, let actorId, let workspaceId else { return }
-		let safe = properties.filter { !Self.blockedKeys.contains($0.key.lowercased()) }
-		guard let clean = AnalyticsAllowlist.clean(event: event, properties: safe) else { return }
-		queue.append(
-			AnalyticsEvent(
-				name: event, properties: clean, occurredAt: clock(), workspaceId: workspaceId,
-				actorId: actorId))
-		if queue.count > Self.maxQueued { queue.removeFirst(queue.count - Self.maxQueued) }
-		persistQueue()
-		if queue.count >= Self.flushThreshold { flush() }
+		guard isActive, let sink, let actorId else { return }
+		sink.capture(event, properties: Self.compose(
+			event: event, properties: properties, actorId: actorId, workspaceId: workspaceId))
 	}
 
-	/// Sends what is queued, a batch at a time. Called when the app comes to the front or goes to
-	/// the background, when someone signs in, and when the queue fills. Safe to call often: one send
-	/// runs at a time, and a failed one leaves the events for the next call.
-	public func flush() {
-		guard sendsOnItsOwn else { return }
-		Task { await flushNow() }
-	}
-
-	func flushNow() async {
-		guard let transport, isEnabled, !flushing else { return }
-		flushing = true
-		defer { flushing = false }
-		dropUnsendable()
-		while let first = queue.first {
-			let workspace = first.workspaceId
-			let batch = Array(queue.lazy.filter { $0.workspaceId == workspace }.prefix(Self.batchSize))
-			do {
-				try await transport.send(batch, workspaceId: workspace)
-			} catch is AnalyticsRejected {
-				// The server will never take this batch. Dropping it keeps one bad event from
-				// blocking everything behind it.
-			} catch {
-				return
-			}
-			let sent = Set(batch.map(\.id))
-			queue.removeAll { sent.contains($0.id) }
-			persistQueue()
+	/// The properties an event leaves with: caller values minus blocked keys, then the shared ones.
+	static func compose(
+		event: String, properties: AnalyticsProperties, actorId: String, workspaceId: String?
+	) -> AnalyticsProperties {
+		var result: AnalyticsProperties = [:]
+		if let area = AnalyticsFeatureArea.forEvent(event) { result["feature_area"] = .string(area.rawValue) }
+		for (key, value) in properties where !blockedKeys.contains(key.lowercased()) {
+			result[key] = value
 		}
-	}
-
-	/// Events that must not go out: too old or ahead of the clock for the server, made by someone
-	/// else, or for a workspace that does not share usage.
-	private func dropUnsendable() {
-		let now = clock()
-		let before = queue.count
-		queue.removeAll {
-			$0.occurredAt < now.addingTimeInterval(-Self.maxAge)
-				|| $0.occurredAt > now.addingTimeInterval(Self.maxFuture) || $0.actorId != actorId
-				|| workspaceSharing[$0.workspaceId] == false
-		}
-		if queue.count != before { persistQueue() }
-	}
-
-	var queuedEvents: [AnalyticsEvent] { queue }
-
-	private func persistQueue() {
-		guard !queue.isEmpty else {
-			storage.set(nil, for: Self.queueKey)
-			return
-		}
-		let encoder = JSONEncoder()
-		encoder.dateEncodingStrategy = .iso8601
-		storage.set((try? encoder.encode(queue)).flatMap { String(data: $0, encoding: .utf8) }, for: Self.queueKey)
-	}
-
-	private static func readQueue(_ storage: any AnalyticsStorage) -> [AnalyticsEvent] {
-		guard let text = storage.value(for: queueKey), let data = text.data(using: .utf8) else { return [] }
-		let decoder = JSONDecoder()
-		decoder.dateDecodingStrategy = .iso8601
-		return (try? decoder.decode([AnalyticsEvent].self, from: data)) ?? []
+		if let workspaceId { result["workspace_id"] = .string(workspaceId) }
+		result["actor_id"] = .string(actorId)
+		result["actor_type"] = "human"
+		result["surface"] = "iphone"
+		return result
 	}
 
 	static func utcDay(_ date: Date) -> String {

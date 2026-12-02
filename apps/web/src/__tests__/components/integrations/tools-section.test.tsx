@@ -29,6 +29,7 @@ vi.mock('@/hooks/use-integrations', () => ({
 	useIntegrations: () => ({ data: integrations }),
 	useSetAgentGrant: () => ({ mutate: setGrant, isPending: false }),
 	useRemoveAgentGrant: () => ({ mutate: removeGrant, isPending: false }),
+	useRemoveChatGrant: () => ({ mutate: vi.fn(), isPending: false }),
 	useSetDefaultAgentAccess: () => ({ mutate: setDefault, isPending: false }),
 	useCreateCustomMcpServer: () => ({
 		mutate: createServer,
@@ -133,6 +134,19 @@ describe('ToolsSection', () => {
 		expect(screen.queryByText('Docs search')).not.toBeInTheDocument()
 	})
 
+	it('opens the form when the page asks, and tells the page when it closes', async () => {
+		const user = userEvent.setup()
+		const onAddingChange = vi.fn()
+		const { rerender } = render(
+			<ToolsSection workspaceId="ws-1" adding={false} onAddingChange={onAddingChange} />,
+		)
+		expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
+		rerender(<ToolsSection workspaceId="ws-1" adding onAddingChange={onAddingChange} />)
+		expect(screen.getByLabelText('Name')).toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: 'Cancel' }))
+		expect(onAddingChange).toHaveBeenCalledWith(false)
+	})
+
 	it('saves a new http server from the form', async () => {
 		const user = userEvent.setup()
 		render(<ToolsSection workspaceId="ws-1" />)
@@ -199,6 +213,15 @@ describe('ToolsSection', () => {
 		await user.keyboard('{Escape}')
 		expect(screen.queryByRole('option', { name: 'HTTP' })).toBeNull()
 		expect(screen.getByLabelText('Name')).toBeInTheDocument()
+	})
+
+	it('puts focus in Name when the add form opens and back on the button when it closes', async () => {
+		const user = userEvent.setup()
+		render(<ToolsSection workspaceId="ws-1" />)
+		await user.click(screen.getByRole('button', { name: /Add your own MCP server/ }))
+		expect(screen.getByLabelText('Name')).toHaveFocus()
+		await user.click(screen.getByRole('button', { name: 'Cancel' }))
+		expect(screen.getByRole('button', { name: /Add your own MCP server/ })).toHaveFocus()
 	})
 
 	it('lets a header point at a saved credential instead of pasting the secret', async () => {

@@ -23,6 +23,19 @@ vi.mock('../../lib/analytics/posthog', () => ({
 	capturePosthogEvent: capturePosthogEventMock,
 }))
 
+// The mock db answers every select with the same rows, so the next step lookup on the single
+// read would be handed the object itself. The lookup has its own integration test.
+vi.mock('../../lib/next-steps', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/next-steps')>()),
+	getLiveNextStep: vi.fn().mockResolvedValue(null),
+}))
+
+// Same for the go-ahead lookup. It has its own integration test.
+vi.mock('../../lib/go-aheads', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/go-aheads')>()),
+	getLiveGoAhead: vi.fn().mockResolvedValue(null),
+}))
+
 // Import the route module directly (not index.ts)
 const { default: objectsRoutes } = await import('../../routes/objects')
 
@@ -997,6 +1010,19 @@ describe('Objects Routes', () => {
 			expect(res.status).toBe(200)
 			const body = await res.json()
 			expect(body.deleted).toBe(true)
+		})
+
+		it('returns 409 pointing at uninstall when the object is an installed flow', async () => {
+			const existing = buildObject({ type: 'loop' })
+			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+			// object, membership, install row found
+			mockResults.selectQueue = [[existing], [buildWorkspaceMember()], [{ id: randomUUID() }]]
+
+			const res = await app.request(jsonDelete(`/api/objects/${existing.id}`))
+
+			expect(res.status).toBe(409)
+			const body = await res.json()
+			expect(body.error.message).toContain('Uninstall the flow')
 		})
 
 		it('returns 404 when object not found', async () => {

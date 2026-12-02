@@ -5,11 +5,26 @@ import SwiftUI
 /// reaches the same pages through `ProfileMenuItem`.
 enum SettingsRoute: Hashable, Identifiable {
 	var id: Self { self }
-	case profile, notifications, workspace, skills, objectTypes, deleteAccount, deleteWorkspace
+	case profile, notifications, permissions, workspace, skills, objectTypes, deleteAccount, deleteWorkspace
 	case members, integrations, files, keys, triggers, billing
 	case deviceSignIn, appLock, workspaces, advanced, nativeSurfaces
 	/// `maskin://connect?code=`: Sign in a device with the code already typed.
 	case deviceCode(String)
+}
+
+extension SettingsRoute {
+	/// The page a `maskin://<ws>/settings/<page>` link opens.
+	init(_ page: DeepLink.SettingsPage) {
+		switch page {
+		case .members: self = .members
+		case .integrations: self = .integrations
+		case .keys: self = .keys
+		case .skills: self = .skills
+		case .billing: self = .billing
+		case .notifications: self = .notifications
+		case .objects: self = .objectTypes
+		}
+	}
 }
 
 /// The Settings slice's dependencies, built once per screen from `AppEnvironment`.
@@ -25,7 +40,8 @@ struct SettingsServices {
 	/// Create and switch), and every store built afterwards must use the new header.
 	var source: APISettingsSource? {
 		environment.workspaceId.map {
-			APISettingsSource(client: environment.client, workspaceID: $0)
+			APISettingsSource(
+				client: environment.client, workspaceID: $0, connectClient: environment.connectClient)
 		}
 	}
 
@@ -49,12 +65,6 @@ struct SettingsServices {
 			return url
 		}
 		return apiBaseURL
-	}
-
-	/// The web app's workspace settings page, where Privacy & data lives. Nil without a workspace.
-	var webSettingsURL: URL? {
-		guard let workspaceId else { return nil }
-		return webBaseURL.appendingPathComponent(workspaceId).appendingPathComponent("settings")
 	}
 
 	func webURL(_ path: String) -> URL? {
@@ -96,6 +106,16 @@ struct SettingsServices {
 			canManage: role.canManage)
 	}
 
+	func connectWithKeyStore(providerID: String, providerName: String) -> ConnectWithKeyStore {
+		ConnectWithKeyStore(
+			providerID: providerID, providerName: providerName, api: APIIntegrationKeySource(http: http))
+	}
+
+	/// Folder watches on the Drive connection. Writable for everyone but viewers, like the web.
+	func driveWatchesStore() -> DriveWatchesStore {
+		DriveWatchesStore(api: APIDriveWatchesSource(http: http), canWrite: workspace?.role != "viewer")
+	}
+
 	func addToolServerStore() -> AddToolServerStore {
 		AddToolServerStore(api: APIToolServersSource(http: http))
 	}
@@ -117,6 +137,15 @@ struct SettingsServices {
 			selectWorkspace: { workspaces.select($0) })
 	}
 
+	/// The General switches. Nil without a workspace.
+	func generalSettingsStore() -> GeneralSettingsStore? {
+		guard let workspace else { return nil }
+		let workspaces = environment.workspaces
+		return GeneralSettingsStore(
+			api: APIGeneralSettingsSource(http: http), actorId: actorId, workspace: workspace,
+			canWritePrivacy: workspace.role != "viewer", refreshWorkspaces: { await workspaces.refresh() })
+	}
+
 	func membersStore() -> MembersStore {
 		MembersStore(
 			api: source ?? NoSettingsSource(), workspaceId: workspaceId ?? "", currentRole: role,
@@ -130,7 +159,22 @@ struct SettingsServices {
 			let webAuth: (any WebAuthenticating)? = nil  // connecting stays on the web
 		#endif
 		return IntegrationsStore(
-			api: source ?? NoSettingsSource(), currentRole: role, webAuth: webAuth)
+			api: source ?? NoSettingsSource(), currentRole: role, webAuth: webAuth, ownApp: ownAppSource)
+	}
+
+	/// Nil without a workspace. Saving the app is a hand-built request, so it needs the base URL.
+	private var ownAppSource: APIOwnAppSource? {
+		workspaceId.map {
+			APIOwnAppSource(
+				client: environment.client, workspaceID: $0, baseURL: environment.baseURL,
+				clientSource: environment.clientSource, credentials: environment.auth.credentialsProvider)
+		}
+	}
+
+	/// The paste form for a tool's own sign-in app. Nil without a workspace.
+	func ownAppStore(prompt: OwnAppPrompt) -> OwnAppStore? {
+		guard let ownAppSource else { return nil }
+		return OwnAppStore(prompt: prompt, api: ownAppSource)
 	}
 
 	/// The figures beside the rows of the account menu and the Settings page; nil without a workspace.
@@ -189,8 +233,10 @@ struct SettingsServices {
 
 	func schemaStore() -> SchemaStore { SchemaStore(api: source ?? NoSettingsSource(), currentRole: role) }
 
-	/// The MCP endpoint lives on the API origin.
-	var mcpURL: URL { environment.baseURL.appendingPathComponent("mcp") }
+	/// The MCP address people paste into a client. It is the web host, not the API host: the
+	/// server's OAuth discovery names `<web host>/mcp` as the resource, and a client given another
+	/// host sees a mismatch. The web app shows the page's own origin the same way.
+	var mcpURL: URL { webBaseURL.appendingPathComponent("mcp") }
 
 	func mcpStore() -> MCPStore {
 		MCPStore(api: source ?? NoSettingsSource(), serverURL: mcpURL, currentRole: role)

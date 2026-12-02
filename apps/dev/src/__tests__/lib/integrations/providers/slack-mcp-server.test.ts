@@ -222,12 +222,12 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 	it('emits slack.message.posted to PostHog after a successful send — drives the bet ship metric', async () => {
 		await callSendMessage({ channel: 'C06LC37JJCS', text: 'hello' })
 
-		expect(capturePosthogEventMock).toHaveBeenCalledOnce()
-		const [event, distinctId, props] = capturePosthogEventMock.mock.calls[0] as [
-			string,
-			string,
-			Record<string, unknown>,
-		]
+		// A send also fires send_executed through the same capture, so pick the event by name.
+		const posted = capturePosthogEventMock.mock.calls.filter(
+			(call) => call[0] === 'slack.message.posted',
+		)
+		expect(posted).toHaveLength(1)
+		const [event, distinctId, props] = posted[0] as [string, string, Record<string, unknown>]
 		expect(event).toBe('slack.message.posted')
 		expect(distinctId).toBe('ws-1')
 		expect(props).toEqual({
@@ -236,6 +236,20 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 			posted_as_machine: true,
 			has_agent_subscript: true,
 			agent_actor_id: 'actor-1',
+		})
+	})
+
+	it('emits send_executed for a Slack send that went out, with no message text', async () => {
+		await callSendMessage({ channel: 'C06LC37JJCS', text: 'hello' })
+
+		const sent = capturePosthogEventMock.mock.calls.filter((call) => call[0] === 'send_executed')
+		expect(sent).toHaveLength(1)
+		expect(sent[0]?.[1]).toBe('actor-1')
+		expect(sent[0]?.[2]).toEqual({
+			workspace_id: 'ws-1',
+			actor_id: 'actor-1',
+			send_kind: 'slack',
+			approved: false,
 		})
 	})
 
@@ -250,7 +264,9 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 			}
 		)._registeredTools.slack_send_message
 		await tool.handler({ channel: 'C06LC37JJCS', text: 'hi' }, {})
-		const props = capturePosthogEventMock.mock.calls[0]?.[2] as Record<string, unknown>
+		const props = capturePosthogEventMock.mock.calls.find(
+			(call) => call[0] === 'slack.message.posted',
+		)?.[2] as Record<string, unknown>
 		expect(props.slack_team_id).toBeNull()
 	})
 

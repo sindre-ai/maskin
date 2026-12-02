@@ -18,6 +18,7 @@ import { z } from 'zod'
 import { bearerAuth } from './lib/auth'
 import { resolveBuildInfo } from './lib/build-info'
 import { type AgentServerEnv, parseEnv } from './lib/env'
+import { checkHostHealth } from './lib/host-health'
 import { logger } from './lib/logger'
 import { startMetricsServer } from './lib/metrics'
 import { Sentry } from './lib/sentry'
@@ -92,6 +93,27 @@ const SESSION_SKILL_MANIFEST_ENTRY_SCHEMA = z.object({
 		.min(1)
 		.max(MAX_MANIFEST_FILES_PER_SKILL),
 })
+
+// Images on a user turn (the screenshot sent when a person hands a computer back). A network-input
+// floor: few, of a known type, and of bounded size, so a stolen bearer token cannot push bulk bytes
+// through the input queue.
+const TURN_IMAGES_SCHEMA = z
+	.array(
+		z.object({
+			media_type: z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/gif']),
+			data: z
+				.string()
+				.max(8 * 1024 * 1024)
+				.regex(/^[A-Za-z0-9+/]+={0,2}$/, 'data must be base64'),
+		}),
+	)
+	.max(4)
+
+function parseTurnImages(raw: unknown): z.infer<typeof TURN_IMAGES_SCHEMA> | 'invalid' {
+	if (raw === undefined) return []
+	const parsed = TURN_IMAGES_SCHEMA.safeParse(raw)
+	return parsed.success ? parsed.data : 'invalid'
+}
 
 const SESSION_REQUEST_SCHEMA = z.object({
 	sessionId: z
@@ -736,12 +758,24 @@ export function buildApp(deps: AppDeps): Hono {
 		// is not healthy, even though the process is up. readMsbVersion returns
 		// null on any failure, so a null version is an unhealthy box (503).
 		const msbVersion = await readMsbVersion({ msbBin: deps.msb.msbBin, run: deps.msb.run })
-		const ok = msbVersion !== null
+		const msbOk = msbVersion !== null
+		// A box that answers but cannot write or read is worse than a down one: it keeps
+		// being given sessions. Red carries a `reason` so apps/dev can tell this apart
+		// from a plain msb failure.
+		const host = await checkHostHealth({
+			sessionRoot: deps.env.AGENT_SESSION_ROOT,
+			storage: deps.storage,
+			minFreePercent: deps.env.HEALTH_MIN_FREE_PERCENT,
+			minFreeBytes: deps.env.HEALTH_MIN_FREE_GB * 1024 ** 3,
+			storageTimeoutMs: deps.env.HEALTH_STORAGE_TIMEOUT_MS,
+		})
+		const ok = msbOk && host.ok
 		return c.json(
 			{
 				ok,
 				backend: 'microsandbox',
 				msb_version: msbVersion,
+				...(host.ok ? {} : { reason: host.reason }),
 			},
 			ok ? 200 : 503,
 		)
@@ -1413,9 +1447,25 @@ export function buildApp(deps: AppDeps): Hono {
 		) {
 			return c.json({ error: 'Missing content field' }, 400)
 		}
+		const images = parseTurnImages((body as Record<string, unknown>).images)
+		if (images === 'invalid') return c.json({ error: 'Invalid images field' }, 400)
+		const text = (body as Record<string, unknown>).content as string
 		const payload = {
 			type: 'user',
-			message: { role: 'user', content: (body as Record<string, unknown>).content as string },
+			message: {
+				role: 'user',
+				// Images ride after the text as content blocks, the form the CLI reads.
+				content:
+					images.length > 0
+						? [
+								{ type: 'text', text },
+								...images.map((image) => ({
+									type: 'image',
+									source: { type: 'base64', media_type: image.media_type, data: image.data },
+								})),
+							]
+						: text,
+			},
 		}
 		const seq = await inputQueue.enqueue(id, `${JSON.stringify(payload)}\n`)
 		stallTracker.turnEnqueued(id, seq)

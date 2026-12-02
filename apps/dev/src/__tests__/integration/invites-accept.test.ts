@@ -374,9 +374,18 @@ describe('Invites — POST /:token/accept', () => {
 		})
 
 		it('rejects with 403 SEAT_CAP_EXCEEDED and leaves the invite pending', async () => {
-			// Fresh trial-tier workspace: seat cap is 1 (owner alone), so the
-			// invitee overflow trips the cap.
-			const seatCapWs = await insertWorkspace(db, inviterId, { name: 'Seat Cap WS' })
+			// Free (trial) caps at 3 humans. The owner plus two seeded members
+			// fill it, so the fourth invitee trips the cap.
+			const seatCapWs = await insertWorkspace(db, inviterId, {
+				name: 'Seat Cap WS',
+				enterpriseGranted: false,
+			})
+			for (let i = 0; i < 2; i++) {
+				const human = await insertActor(db, { type: 'human' })
+				await db
+					.insert(workspaceMembers)
+					.values({ workspaceId: seatCapWs.id, actorId: human.id, role: 'member' })
+			}
 
 			const invitee = await insertActor(db, {
 				email: 'overflow@example.com',
@@ -399,7 +408,8 @@ describe('Invites — POST /:token/accept', () => {
 			expect(body.error.code).toBe('SEAT_CAP_EXCEEDED')
 			expect(body.error.workspace_id).toBe(seatCapWs.id)
 			expect(body.error.plan).toBe('trial')
-			expect(body.error.cap).toBe(1)
+			expect(body.error.cap).toBe(3)
+			expect(body.error.used).toBe(3)
 
 			// Invite must remain pending so the admin can upgrade + the invitee retries.
 			const [after] = await db
@@ -420,19 +430,58 @@ describe('Invites — POST /:token/accept', () => {
 			expect(capturePosthogEventMock).not.toHaveBeenCalled()
 		})
 
-		it('lets an invitee join past the trial seat cap when the billing owner is allowlisted', async () => {
+		it('lets an invitee join past the trial seat cap when the workspace has the enterprise flag', async () => {
+			const enterpriseWs = await insertWorkspace(db, inviterId, {
+				name: 'Enterprise Seat WS',
+				enterpriseGranted: true,
+			})
+			const invitee = await insertActor(db, {
+				email: 'enterprise-invitee@example.com',
+				apiKey: generateApiKey().key,
+			})
+			const { rawToken } = await seedPendingInvite({
+				workspaceId: enterpriseWs.id,
+				inviterId,
+				email: 'enterprise-invitee@example.com',
+			})
+
+			const res = await app().request(
+				jsonRequest('POST', `/api/invites/${rawToken}/accept`, undefined, {
+					Authorization: `Bearer ${invitee.apiKey}`,
+				}),
+			)
+
+			expect(res.status).toBe(200)
+			const memberships = await db
+				.select()
+				.from(workspaceMembers)
+				.where(eq(workspaceMembers.actorId, invitee.id))
+			expect(memberships).toHaveLength(1)
+		})
+
+		it('keeps the trial seat cap when only the billing owner is allowlisted', async () => {
 			const original = process.env.MASKIN_ENTERPRISE_ACTOR_IDS
 			process.env.MASKIN_ENTERPRISE_ACTOR_IDS = inviterId
 			try {
-				const enterpriseWs = await insertWorkspace(db, inviterId, { name: 'Enterprise Seat WS' })
+				const ws = await insertWorkspace(db, inviterId, {
+					name: 'Allowlisted Owner WS',
+					enterpriseGranted: false,
+				})
+				// Free caps at 3 humans; fill it so the invitee is the fourth.
+				for (let i = 0; i < 2; i++) {
+					const human = await insertActor(db, { type: 'human' })
+					await db
+						.insert(workspaceMembers)
+						.values({ workspaceId: ws.id, actorId: human.id, role: 'member' })
+				}
 				const invitee = await insertActor(db, {
-					email: 'enterprise-invitee@example.com',
+					email: 'allowlisted-invitee@example.com',
 					apiKey: generateApiKey().key,
 				})
 				const { rawToken } = await seedPendingInvite({
-					workspaceId: enterpriseWs.id,
+					workspaceId: ws.id,
 					inviterId,
-					email: 'enterprise-invitee@example.com',
+					email: 'allowlisted-invitee@example.com',
 				})
 
 				const res = await app().request(
@@ -441,12 +490,8 @@ describe('Invites — POST /:token/accept', () => {
 					}),
 				)
 
-				expect(res.status).toBe(200)
-				const memberships = await db
-					.select()
-					.from(workspaceMembers)
-					.where(eq(workspaceMembers.actorId, invitee.id))
-				expect(memberships).toHaveLength(1)
+				expect(res.status).toBe(403)
+				expect((await res.json()).error.code).toBe('SEAT_CAP_EXCEEDED')
 			} finally {
 				if (original === undefined) {
 					// biome-ignore lint/performance/noDelete: assigning undefined coerces to the string "undefined" in Node.js
@@ -458,8 +503,17 @@ describe('Invites — POST /:token/accept', () => {
 		})
 
 		it('seat cap on new-signup rolls back the actor insert (invite pending, no actor)', async () => {
-			// Same fresh trial-tier workspace: 1 seat, filled by the owner.
-			const seatCapWs = await insertWorkspace(db, inviterId, { name: 'Seat Cap Signup WS' })
+			// Free caps at 3 humans; the owner plus two members fill it.
+			const seatCapWs = await insertWorkspace(db, inviterId, {
+				name: 'Seat Cap Signup WS',
+				enterpriseGranted: false,
+			})
+			for (let i = 0; i < 2; i++) {
+				const human = await insertActor(db, { type: 'human' })
+				await db
+					.insert(workspaceMembers)
+					.values({ workspaceId: seatCapWs.id, actorId: human.id, role: 'member' })
+			}
 
 			const { rawToken, invite } = await seedPendingInvite({
 				workspaceId: seatCapWs.id,

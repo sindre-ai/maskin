@@ -190,27 +190,6 @@ describe('LinkedIn send tools for an agent set to always allow', () => {
 		expect(stubs.sendConnectionRequest).toHaveBeenCalledTimes(1)
 	})
 
-	it('sends an InMail as given, with the same credit rules, and needs an idempotency key', async () => {
-		const stubs = stubClient()
-		const { call } = await connect()
-
-		const missingKey = await call('send_inmail', {
-			recipient_provider_id: 'ACoRecipient',
-			body: 'Hi Ada, a question about your work.',
-		})
-		const sent = await call('send_inmail', {
-			recipient_provider_id: 'ACoRecipient',
-			body: 'Hi Ada, a question about your work.',
-			idempotency_key: 'k-direct-inmail',
-		})
-
-		expect(missingKey.isError).toBe(true)
-		expect(textOf(missingKey)).toContain('idempotency_key')
-		expect(sent.isError).toBeFalsy()
-		expect(stubs.sendMessage).toHaveBeenCalledTimes(1)
-		expect(stubs.sendMessage.mock.calls[0]?.[0]).toMatchObject({ inmail: true })
-	})
-
 	it('sends directly when no setting was ever saved, because a workspace starts by sending', async () => {
 		const stubs = stubClient()
 		const { call } = await connect(null)
@@ -219,6 +198,31 @@ describe('LinkedIn send tools for an agent set to always allow', () => {
 
 		expect(post.isError).toBeFalsy()
 		expect(stubs.publishPost).toHaveBeenCalledTimes(1)
+	})
+
+	it('refuses a message or reply with no text, and sends nothing', async () => {
+		const stubs = stubClient()
+		const { call } = await connect()
+
+		const results = [
+			await call('send_message', {
+				recipient_urn: 'ACoAAA1',
+				body: ' \n\t ',
+				idempotency_key: 'k-blank-message',
+			}),
+			await call('reply', {
+				thread_id: 'thread-1',
+				body: '   ',
+				in_reply_to_message_id: 'm-blank-1',
+			}),
+			await call('reply', { thread_id: 'thread-1', in_reply_to_message_id: 'm-blank-2' }),
+		]
+
+		for (const result of results) expect(result.isError).toBe(true)
+		expect(textOf(results[0])).toContain('blank')
+		expect(textOf(results[1])).toContain('blank')
+		expect(stubs.sendMessage).not.toHaveBeenCalled()
+		expect(stubs.reply).not.toHaveBeenCalled()
 	})
 
 	it('logs a direct send once, with the kind and the outcome', async () => {

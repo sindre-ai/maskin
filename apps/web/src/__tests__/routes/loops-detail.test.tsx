@@ -13,6 +13,20 @@ vi.mock('@tanstack/react-router', async () => {
 	const { mockTanStackRouter } = await import('../mocks/router')
 	return {
 		...mockTanStackRouter(),
+		// Resolves the route params into the href, so a test can read where a link goes.
+		Link: ({
+			children,
+			to,
+			params,
+			...rest
+		}: { children: React.ReactNode; to: string; params?: Record<string, string> }) => (
+			<a
+				href={Object.entries(params ?? {}).reduce((href, [k, v]) => href.replace(`$${k}`, v), to)}
+				{...rest}
+			>
+				{children}
+			</a>
+		),
 		useNavigate: () => mockNavigate,
 		createFileRoute: () => (options: Record<string, unknown>) => ({
 			...options,
@@ -31,6 +45,8 @@ vi.mock('@/hooks/use-loops', () => ({
 	useLoops: () => mockUseLoops(),
 	useLoopActivity: () => mockUseLoopActivity(),
 	useLoopMembership: () => mockUseRelationships(),
+	useLoopFileIds: () => ({ data: [] }),
+	useLoopMembersAmong: () => ({ data: [] }),
 	useObjectsByIds: () => ({ data: [] }),
 }))
 
@@ -55,7 +71,7 @@ vi.mock('@/hooks/use-notifications', () => ({
 	useNotifications: () => ({ data: [] }),
 }))
 vi.mock('@/hooks/use-triggers', () => ({
-	useTriggers: () => mockUseTriggers(),
+	useTriggerSummaries: () => mockUseTriggers(),
 	useCreateTrigger: () => ({ mutateAsync: vi.fn(), isPending: false }),
 	useUpdateTrigger: () => ({ mutate: vi.fn(), isPending: false }),
 }))
@@ -78,9 +94,11 @@ vi.mock('@/lib/workspace-context', async (importOriginal) => ({
 
 const trackAskBannerDecideClicked = vi.fn()
 const trackLoopViewed = vi.fn()
+const trackLoopResultOpened = vi.fn()
 vi.mock('@/lib/analytics', () => ({
 	trackAskBannerDecideClicked: (payload: unknown) => trackAskBannerDecideClicked(payload),
 	trackLoopViewed: (payload: unknown) => trackLoopViewed(payload),
+	trackLoopResultOpened: (payload: unknown) => trackLoopResultOpened(payload),
 }))
 
 // Layout + heavy child components are irrelevant to the AskBanner wiring
@@ -118,6 +136,9 @@ vi.mock('@/components/loops/loop-detail-tabs', () => ({
 		</div>
 	),
 }))
+vi.mock('@/components/loops/loop-view-tab', () => ({
+	LoopViewTab: () => null,
+}))
 vi.mock('@/components/loops/loop-stats', () => ({
 	LoopStats: () => null,
 }))
@@ -131,14 +152,16 @@ vi.mock('@/components/loops/loop-proposed-edit', () => ({
 }))
 vi.mock('@/components/loops/loop-pill', () => ({
 	LOOP_PILL_STYLES: {
-		learning: { label: 'Learning', text: '', dot: '' },
+		pilot: { label: 'Pilot', text: '', dot: '' },
 		supervised: { label: 'Supervised', text: '', dot: '' },
-		fully_autonomous: { label: 'Fully autonomous', text: '', dot: '' },
+		live: { label: 'Live', text: '', dot: '' },
+		archived: { label: 'Archived', text: '', dot: '' },
 		paused: { label: 'Paused', text: '', dot: '' },
 		draft: { label: 'Draft', text: '', dot: '' },
 		waiting_on_you: { label: 'Waiting on you', text: '', dot: '' },
 	},
 	isLiveLoopPill: () => true,
+	loopPillStyle: (pill: string) => ({ label: pill, text: '', dot: '' }),
 }))
 vi.mock('@/components/objects/object-detail-body', () => ({
 	ObjectDetailBody: () => null,
@@ -197,6 +220,47 @@ describe('LoopDetailRoute — AskBanner wiring', () => {
 	})
 })
 
+describe('LoopDetailRoute — driver pill', () => {
+	const agent = {
+		id: 'actor-driver',
+		name: 'Strategist',
+		type: 'agent',
+		email: null,
+		description: null,
+		isSystem: false,
+		agentState: 'idle',
+	}
+
+	beforeEach(() => {
+		mockUseLoops.mockReturnValue({ data: [buildLoopSummary({ id: 'loop-1' })] })
+	})
+
+	it('links an agent driver to the agent page', () => {
+		mockUseActors.mockReturnValue({ data: [agent] })
+		mockUseObject.mockReturnValue({ data: { id: 'loop-1', driver: 'actor-driver' } })
+		render(<LoopDetailRoute />)
+
+		const pill = screen.getByTestId('loop-driver')
+		expect(pill).toHaveAttribute('href', '/ws-1/agents/actor-driver')
+		expect(pill).toHaveTextContent('Strategist')
+	})
+
+	it('leaves a person driver as plain text', () => {
+		mockUseActors.mockReturnValue({ data: [{ ...agent, id: 'actor-human', type: 'human' }] })
+		mockUseObject.mockReturnValue({ data: { id: 'loop-1', driver: 'actor-human' } })
+		render(<LoopDetailRoute />)
+
+		expect(screen.getByTestId('loop-driver')).not.toHaveAttribute('href')
+	})
+
+	it('shows no pill without a driver', () => {
+		mockUseObject.mockReturnValue({ data: { id: 'loop-1', driver: null } })
+		render(<LoopDetailRoute />)
+
+		expect(screen.queryByTestId('loop-driver')).not.toBeInTheDocument()
+	})
+})
+
 describe('LoopDetailRoute — loop_viewed', () => {
 	it('sends loop_viewed once with the loop id when the page opens', () => {
 		mockUseLoops.mockReturnValue({ data: [buildLoopSummary({ id: 'loop-1' })] })
@@ -205,6 +269,42 @@ describe('LoopDetailRoute — loop_viewed', () => {
 
 		expect(trackLoopViewed).toHaveBeenCalledOnce()
 		expect(trackLoopViewed).toHaveBeenCalledWith({ entity_id: 'loop-1' })
+	})
+})
+
+describe('LoopDetailRoute — loop_result_opened', () => {
+	const viewFileId = '6f1c2a52-0a53-4a43-9f4e-0d7a3a2d1b11'
+
+	beforeEach(() => {
+		mockUseLoops.mockReturnValue({ data: [buildLoopSummary({ id: 'loop-1' })] })
+		mockUseObject.mockReturnValue({
+			data: {
+				id: 'loop-1',
+				driver: null,
+				metadata: { views: [{ name: 'Weekly numbers', file_id: viewFileId }] },
+			},
+		})
+	})
+
+	it('sends nothing while the flow opens on its overview', () => {
+		render(<LoopDetailRoute />)
+
+		expect(trackLoopResultOpened).not.toHaveBeenCalled()
+	})
+
+	it('sends one event with the flow id the first time a view is opened, not on later switches', async () => {
+		const user = userEvent.setup()
+		render(<LoopDetailRoute />)
+
+		await user.click(screen.getByRole('button', { name: 'Weekly numbers' }))
+		await user.click(screen.getByRole('button', { name: 'Overview' }))
+		await user.click(screen.getByRole('button', { name: 'Weekly numbers' }))
+
+		expect(trackLoopResultOpened).toHaveBeenCalledOnce()
+		expect(trackLoopResultOpened).toHaveBeenCalledWith({
+			entity_id: 'loop-1',
+			result_kind: 'view',
+		})
 	})
 })
 

@@ -1,12 +1,12 @@
 import type { Database } from '@maskin/db'
-import { deletePostInputShape, editPostInputShape } from '@maskin/mcp'
+import { deletePostInputShape, editPostInputShape, linkedInMentionsField } from '@maskin/mcp'
 import type { LinkedInMcpInstanceConfig, LinkedInVerb } from '@maskin/mcp/linkedin'
 import { toolName, toolsForIdentity } from '@maskin/mcp/linkedin'
 import type { StorageProvider } from '@maskin/storage'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { logger } from '../../../logger'
-import { decideSend, deniedMessage } from '../../../send-gate'
+import { decideSend, deniedMessage, pilotIsReason, withPilotReason } from '../../../send-gate'
 import {
 	type ActionFields,
 	type ActionLogContext,
@@ -17,8 +17,6 @@ import {
 } from './action-log'
 import type { CapSpec } from './caps'
 import { LinkedInIntegrationError, isLinkedInIntegrationError } from './errors'
-import { INMAIL_DAILY_CAP } from './inmail'
-import { sendInmailDirect } from './inmail-send'
 import {
 	REINVITE_LOCK_DAYS,
 	WITHDRAW_DAILY_CAP,
@@ -47,8 +45,8 @@ import {
 	withdrawLinkedInInvitation,
 } from './operations'
 import { POST_ID_DESCRIPTION } from './post-id'
-import { getLinkedInCompany, listLinkedInUserPosts, reactToLinkedInPost } from './posts-operations'
-import { PROFILE_VIEW_CAP, type PostsToolDeps, REACT_TO_POST_CAP } from './posts-tools'
+import { getLinkedInCompany, listLinkedInUserPosts } from './posts-operations'
+import { PROFILE_VIEW_CAP, type PostsToolDeps } from './posts-tools'
 import {
 	commentOnApprovedLinkedInPost,
 	editApprovedLinkedInPost,
@@ -137,7 +135,7 @@ function jsonResult(payload: unknown) {
 
 /** What a caller gets for passing the removed raw `attachments` to publish_post. */
 const PUBLISH_ATTACHMENTS_REFUSED_MESSAGE =
-	'publish_post does not take raw attachments. Pass attachment_file_ids instead: workspace file ids of PNG or JPEG files, which the server reads. Nothing was posted.'
+	'publish_post does not take raw attachments. Pass attachment_file_ids instead: workspace file ids of PNG or JPEG images, or one MP4 or MOV video, which the server reads. Nothing was posted.'
 
 const sendObjectIdSchema = z
 	.string()
@@ -152,11 +150,14 @@ const sendObjectIdSchema = z
  * to ask first for the kind. The person approves a draft from its card (editing first if they
  * want) or by saying yes in the chat.
  */
-function heldForApproval(what: string, kind: string): LinkedInActionRefusal {
+function heldForApproval(what: string, kind: string, pilot: boolean): LinkedInActionRefusal {
 	return new LinkedInActionRefusal(
 		'refused_rule',
 		'INVALID_INPUT',
-		`${what} from this agent waits for a person. Put the draft on a task or object (kind ${kind}) and show it to the person: link it in the chat or put it on a decision card. They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this again with only object_id. Nothing was sent.`,
+		withPilotReason(
+			`${what} from this agent waits for a person. Put the draft on a task or object (kind ${kind}) and show it to the person: link it in the chat or put it on a decision card. They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this again with only object_id. Nothing was sent.`,
+			pilot,
+		),
 	)
 }
 
@@ -216,18 +217,23 @@ export function registerLinkedInMcpInstance(
 	 * What this agent's send setting says for one draft kind, read now: send at once, or draft and
 	 * get a person's approval first. A setting of deny refuses the call.
 	 */
+	// Set by sendDecision: whether pilot is why the send in hand waits, for the refusal's wording.
+	let pilotHeld = false
 	const sendDecision = async (
 		kind: string,
 		what: string,
 	): Promise<'send_now' | 'needs_approval'> => {
-		const decision = await decideSend(ctx.db, {
+		const params = {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
 			kind,
-		})
+			sessionId: ctx.sessionId,
+		}
+		const decision = await decideSend(ctx.db, params)
 		if (decision === 'denied') {
 			throw new LinkedInActionRefusal('refused_rule', 'INVALID_INPUT', deniedMessage(what))
 		}
+		pilotHeld = decision === 'needs_approval' && (await pilotIsReason(ctx.db, params))
 		return decision
 	}
 	const logCtx: ActionLogContext = {
@@ -274,7 +280,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'publish_post'),
 			{
 				description: scopedDescription(
-					'Publish a LinkedIn post. Pass text (and optionally attachment_file_ids: workspace file ids of PNG or JPEG files, up to 9, shown as a carousel) and it posts. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_post draft; it is refused until a person has approved it, again after any edit, and once it has been posted. The server reads the files; never send file bytes. Video and documents are not supported',
+					'Publish a LinkedIn post. Pass text (and optionally attachment_file_ids: workspace file ids of up to 9 PNG or JPEG images, shown as a carousel, or exactly one MP4 or MOV video of up to 64 MB) and it posts. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_post draft; it is refused until a person has approved it, again after any edit, and once it has been posted. The server reads the files; never send file bytes. A video post can take about 30 seconds to come back, so wait for the answer and do not call again: the same call is never posted twice. Documents are not supported. To tag a person or company, put {{0}} in the text where the tag goes and pass mentions: [{name, profile_id}]; a typed @name tags nobody. Get profile_id from search_people, get_profile or list_connections (recipient_urn) for a person, or get_company (company_id) for a company. Tags work on direct calls only, not with object_id',
 					cfg,
 				),
 				// Passthrough so a call that still sends the removed `attachments` reaches the handler and
@@ -295,7 +301,7 @@ export function registerLinkedInMcpInstance(
 							.max(9)
 							.optional()
 							.describe(
-								'Optional images for the post: workspace file ids of PNG or JPEG files (max 10 MB each, up to 9, shown as a carousel). The server reads the files; never send file bytes. Example: ["0d3c5b7e-2f4a-4c1e-9a67-1b2c3d4e5f60"]. A file that is not in this workspace, not a PNG or JPEG, or over 10 MB fails with nothing posted. Video and documents are not supported. Not used with object_id (list them on the draft instead).',
+								'Optional media for the post: workspace file ids of either up to 9 PNG or JPEG images (max 10 MB each, shown as a carousel) or exactly one MP4 or MOV video (max 64 MB), never both. Save a video from your computer first (desktop_save_file) to get its file id. The server reads the files; never send file bytes. Example: ["0d3c5b7e-2f4a-4c1e-9a67-1b2c3d4e5f60"]. A file that is not in this workspace, not a PNG, JPEG, MP4 or MOV, or over its size limit fails with nothing posted. Documents are not supported. Not used with object_id (list them on the draft instead).',
 							),
 						can_read: z
 							.string()
@@ -306,6 +312,7 @@ export function registerLinkedInMcpInstance(
 							.optional()
 							.describe('Who can comment, e.g. "connections", "anyone", "none".'),
 						quoted_post_id: z.string().optional().describe('Post id to quote-share.'),
+						mentions: linkedInMentionsField,
 					})
 					.passthrough(),
 			},
@@ -335,7 +342,8 @@ export function registerLinkedInMcpInstance(
 							})
 							return jsonResult(learned(rec, published, { refId: published.post_id }))
 						}
-						if (decision === 'needs_approval') throw heldForApproval('A post', 'linkedin_post')
+						if (decision === 'needs_approval')
+							throw heldForApproval('A post', 'linkedin_post', pilotHeld)
 						if (!args.text) {
 							throw new LinkedInIntegrationError(
 								'INVALID_INPUT',
@@ -382,7 +390,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'comment_on_post'),
 			{
 				description: scopedDescription(
-					'Post a top-level comment on a LinkedIn post. Pass post_id and text and it posts. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_comment draft (the comment is its text, the post is its post_id); it is refused until a person has approved it, again after any edit, and once it has been posted',
+					'Post a top-level comment on a LinkedIn post. Pass post_id and text and it posts. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_comment draft (the comment is its text, the post is its post_id); it is refused until a person has approved it, again after any edit, and once it has been posted. To tag a person or company in a direct comment, put {{0}} in the text where the tag goes and pass mentions: [{name, profile_id}] (profile_id from search_people, get_profile or list_connections recipient_urn, or get_company company_id); tags are not used with object_id',
 					cfg,
 				),
 				// Passthrough so a stray field reaches the handler and is refused by name with object_id.
@@ -391,6 +399,7 @@ export function registerLinkedInMcpInstance(
 						object_id: sendObjectIdSchema,
 						post_id: z.string().min(1).optional(),
 						text: z.string().min(1).max(3000).optional(),
+						mentions: linkedInMentionsField,
 					})
 					.passthrough(),
 			},
@@ -409,7 +418,7 @@ export function registerLinkedInMcpInstance(
 							return jsonResult(learned(rec, posted, { refId: posted.comment_id }))
 						}
 						if (decision === 'needs_approval')
-							throw heldForApproval('A comment', 'linkedin_comment')
+							throw heldForApproval('A comment', 'linkedin_comment', pilotHeld)
 						if (!args.post_id || !args.text) {
 							throw new LinkedInIntegrationError(
 								'INVALID_INPUT',
@@ -419,6 +428,7 @@ export function registerLinkedInMcpInstance(
 						const result = await commentOnLinkedInPost(opCtx, {
 							post_id: args.post_id,
 							text: args.text,
+							mentions: args.mentions,
 						})
 						return jsonResult(learned(rec, result, { refId: result.comment_id }))
 					})
@@ -434,7 +444,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'reply_to_comment'),
 			{
 				description: scopedDescription(
-					'Reply to an existing LinkedIn comment. Pass comment_id and text and it posts. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_comment_reply draft (the reply is its text; the post is its post_id and the comment answered is its comment_id; reply_to holds the comment text, shown above the draft); it is refused until a person has approved it, again after any edit, and once it has been posted',
+					'Reply to an existing LinkedIn comment. Pass comment_id and text and it posts. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_comment_reply draft (the reply is its text; the post is its post_id and the comment answered is its comment_id; reply_to holds the comment text, shown above the draft); it is refused until a person has approved it, again after any edit, and once it has been posted. To tag a person or company in a direct reply, put {{0}} in the text where the tag goes and pass mentions: [{name, profile_id}] (profile_id from search_people, get_profile or list_connections recipient_urn, or get_company company_id); tags are not used with object_id',
 					cfg,
 				),
 				inputSchema: z
@@ -442,6 +452,7 @@ export function registerLinkedInMcpInstance(
 						object_id: sendObjectIdSchema,
 						comment_id: z.string().min(1).optional(),
 						text: z.string().min(1).max(3000).optional(),
+						mentions: linkedInMentionsField,
 					})
 					.passthrough(),
 			},
@@ -466,7 +477,7 @@ export function registerLinkedInMcpInstance(
 							return jsonResult(learned(rec, posted, { refId: posted.comment_id }))
 						}
 						if (decision === 'needs_approval') {
-							throw heldForApproval('A comment reply', 'linkedin_comment_reply')
+							throw heldForApproval('A comment reply', 'linkedin_comment_reply', pilotHeld)
 						}
 						if (!args.comment_id || !args.text) {
 							throw new LinkedInIntegrationError(
@@ -477,6 +488,7 @@ export function registerLinkedInMcpInstance(
 						const result = await replyToLinkedInComment(opCtx, {
 							comment_id: args.comment_id,
 							text: args.text,
+							mentions: args.mentions,
 						})
 						return jsonResult(learned(rec, result, { refId: result.comment_id }))
 					})
@@ -492,7 +504,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'edit_post'),
 			{
 				description: scopedDescription(
-					'Edit the text or commenting permissions of a LinkedIn post this identity already published. Pass post_id and text (or can_comment) and it edits. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_post_edit draft (the new post text is its text, the post is its post_id); it is refused until a person has approved it, again after any edit, and once it has been applied, and only the text changes. Does NOT accept attachments: LinkedIn only allows a text edit (attachments are frozen at publish time). Fails with POST_NOT_FOUND if this identity is not the post author. LinkedIn shows an "edited" marker on the post after this call. Two identical edits of the same post_id within 24h dedup on the linkedin_tool_calls ledger keyed on (actor_id, tool_name, target_id).',
+					'Edit the text or commenting permissions of a LinkedIn post this identity already published. Pass post_id and text (or can_comment) and it edits. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_post_edit draft (the new post text is its text, the post is its post_id); it is refused until a person has approved it, again after any edit, and once it has been applied, and only the text changes. To tag a person or company in a direct edit, put {{0}} in the new text where the tag goes and pass mentions: [{name, profile_id}] for every tag in the new text (profile_id from search_people, get_profile or list_connections recipient_urn, or get_company company_id); tags are not used with object_id. Does NOT accept attachments: LinkedIn only allows a text edit (attachments are frozen at publish time). Fails with POST_NOT_FOUND if this identity is not the post author. LinkedIn shows an "edited" marker on the post after this call. Two identical edits of the same post_id within 24h dedup on the linkedin_tool_calls ledger keyed on (actor_id, tool_name, target_id).',
 					cfg,
 				),
 				inputSchema: z
@@ -520,7 +532,7 @@ export function registerLinkedInMcpInstance(
 							return jsonResult(learned(rec, edited, {}))
 						}
 						if (decision === 'needs_approval')
-							throw heldForApproval('A post edit', 'linkedin_post_edit')
+							throw heldForApproval('A post edit', 'linkedin_post_edit', pilotHeld)
 						if (!args.post_id || (args.text === undefined && args.can_comment === undefined)) {
 							throw new LinkedInIntegrationError(
 								'INVALID_INPUT',
@@ -591,7 +603,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'send_message'),
 			{
 				description: scopedDescription(
-					'Send a LinkedIn direct message. Pass recipient_urn, body and idempotency_key and it sends; plain text only, this tool takes no attachments. If this agent is set to ask first, pass only object_id instead (the task or object that holds the draft): the text sent is the approved text read from the object, and it is refused until a person has approved it. The recipient (recipient_provider_id) and an optional file (attachment_file_id) are filed on the object, and a message with a thread_id on the object goes into that conversation. Then recipient_urn, body and idempotency_key are not used',
+					'Send a LinkedIn direct message. Pass recipient_urn, body and idempotency_key and it sends; plain text only, this tool takes no attachments. If this agent is set to ask first, pass only object_id instead (the task or object that holds the draft): the text sent is the approved text read from the object, and it is refused until a person has approved it. The recipient (recipient_provider_id) is filed on the object, and a message with a thread_id on the object goes into that conversation. Files on messages are no longer sent: a draft that carries an attachment_file_id is refused. Then recipient_urn, body and idempotency_key are not used',
 					cfg,
 				),
 				// Passthrough so a call that still sends the removed `attachments` reaches the handler and
@@ -628,7 +640,7 @@ export function registerLinkedInMcpInstance(
 							return jsonResult(learned(rec, sent, { refId: sent.message_id }))
 						}
 						if (decision === 'needs_approval')
-							throw heldForApproval('A message', 'linkedin_message')
+							throw heldForApproval('A message', 'linkedin_message', pilotHeld)
 						const sent = await sendLinkedInMessage(opCtx, args)
 						return jsonResult(learned(rec, sent, { refId: sent.message_id }))
 					})
@@ -688,7 +700,8 @@ export function registerLinkedInMcpInstance(
 							})
 							return jsonResult(learned(rec, sent, { refId: sent.message_id }))
 						}
-						if (decision === 'needs_approval') throw heldForApproval('A reply', 'linkedin_message')
+						if (decision === 'needs_approval')
+							throw heldForApproval('A reply', 'linkedin_message', pilotHeld)
 						const sent = await replyToLinkedInThread(opCtx, args)
 						return jsonResult(learned(rec, sent, { refId: sent.message_id }))
 					})
@@ -837,7 +850,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'search_people'),
 			{
 				description: scopedDescription(
-					'Search LinkedIn for people by keywords. Every result carries search_url, the LinkedIn search that was run, so you can open it and compare. An empty people list with empty_reason upstream_returned_no_rows means the call worked and LinkedIn returned nothing; dropped_rows with is_partial true means LinkedIn returned rows we could not read. Long keyword strings (many words, non-English) can return nothing where a short one finds people: if a long query comes back empty, retry with two or three key words',
+					'Search LinkedIn for people by keywords. The recipient_urn of each result is the person provider id: use it as profile_id to tag them in a post or comment. Every result carries search_url, the LinkedIn search that was run, so you can open it and compare. An empty people list with empty_reason upstream_returned_no_rows means the call worked and LinkedIn returned nothing; dropped_rows with is_partial true means LinkedIn returned rows we could not read. Long keyword strings (many words, non-English) can return nothing where a short one finds people: if a long query comes back empty, retry with two or three key words',
 					cfg,
 				),
 				inputSchema: {
@@ -916,7 +929,7 @@ export function registerLinkedInMcpInstance(
 							return jsonResult(learned(rec, sent, { refId: sent.invitation_id }))
 						}
 						if (decision === 'needs_approval') {
-							throw heldForApproval('An invitation', 'linkedin_connection_request')
+							throw heldForApproval('An invitation', 'linkedin_connection_request', pilotHeld)
 						}
 						if (!args.user_id) {
 							throw new LinkedInIntegrationError(
@@ -943,7 +956,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'get_profile'),
 			{
 				description: scopedDescription(
-					'Fetch one LinkedIn profile by public handle, provider id, or the recipient_urn a prior search_people / list_connections result surfaced (a urn:li:... member URN is accepted and reduced to its bare provider id). Pass sections: ["experience"] to also get dated job history (company, title, start and end as ISO dates, current); it is off by default and only that value is supported. An experience pull is a heavier LinkedIn view that may be throttled: Unipile suggests staying under about 100 profile views per account per day. If the pull is throttled or rejected you still get the base profile plus experience_unavailable: true, never an empty list that looks like no jobs.',
+					'Fetch one LinkedIn profile (recipient_urn in the answer is the provider id to use as profile_id when tagging) by public handle, provider id, or the recipient_urn a prior search_people / list_connections result surfaced (a urn:li:... member URN is accepted and reduced to its bare provider id). Pass sections: ["experience"] to also get dated job history (company, title, start and end as ISO dates, current); it is off by default and only that value is supported. An experience pull is a heavier LinkedIn view that may be throttled: Unipile suggests staying under about 100 profile views per account per day. If the pull is throttled or rejected you still get the base profile plus experience_unavailable: true, never an empty list that looks like no jobs.',
 					cfg,
 				),
 				inputSchema: {
@@ -977,7 +990,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'list_user_posts'),
 			{
 				description: scopedDescription(
-					'List the recent posts of one person or one company. Pass exactly one of person (public handle, provider id or member URN) or company (numeric id, slug or company URL). Returns author (provider_id, type, name, public_identifier), posts (post_id, posted_at, text cut to 500 characters, is_repost, reactions, comments, already_liked, url) and next_cursor. Use post_id exactly as returned for react_to_post and read_post_comments. A handle or slug costs two profile views, a provider id or numeric company id costs one; profile views share a budget of 100 a day with get_profile and get_company.',
+					'List the recent posts of one person or one company. Pass exactly one of person (public handle, provider id or member URN) or company (numeric id, slug or company URL). Returns author (provider_id, type, name, public_identifier), posts (post_id, posted_at, text cut to 500 characters, is_repost, reactions, comments, already_liked, url) and next_cursor. Use post_id exactly as returned for read_post_comments. A handle or slug costs two profile views, a provider id or numeric company id costs one; profile views share a budget of 100 a day with get_profile and get_company.',
 					cfg,
 				),
 				inputSchema: {
@@ -1013,7 +1026,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'get_company'),
 			{
 				description: scopedDescription(
-					'Look up one LinkedIn company: company_id, name, public_identifier, industry, size_band, headcount, headquarters, website, follower_count, description (cut to 500 characters) and url. Pass company as a numeric id, a slug or a linkedin.com/company URL. Costs one profile view of the 100 a day shared with get_profile and list_user_posts.',
+					'Look up one LinkedIn company: company_id, name, public_identifier, industry, size_band, headcount, headquarters, website, follower_count, description (cut to 500 characters) and url. company_id is also the provider id to use as profile_id when tagging the company in a post or comment. Pass company as a numeric id, a slug or a linkedin.com/company URL. Costs one profile view of the 100 a day shared with get_profile and list_user_posts.',
 					cfg,
 				),
 				inputSchema: { company: z.string().min(1) },
@@ -1034,122 +1047,6 @@ export function registerLinkedInMcpInstance(
 					)
 				} catch (err) {
 					return toolError(toolName(cfg, 'get_company'), err)
-				}
-			},
-		)
-	}
-
-	if (allowed.has('react_to_post')) {
-		server.registerTool(
-			toolName(cfg, 'react_to_post'),
-			{
-				description: scopedDescription(
-					'Like one LinkedIn post. Pass post_id exactly as list_user_posts returned it and author_provider_id (author.provider_id from the same call). Only a like is supported. Limits: 15 likes a day, and one like per author per 7 days; a post this account already liked returns already_liked: true and sends nothing.',
-					cfg,
-				),
-				inputSchema: {
-					post_id: z.string().trim().min(1),
-					author_provider_id: z.string().trim().min(1),
-					reaction: z.enum(['like']).optional(),
-				},
-			},
-			async (args) => {
-				try {
-					return jsonResult(
-						await logged(
-							'react_to_post',
-							'write',
-							args.author_provider_id,
-							async (rec) => {
-								const result = await reactToLinkedInPost(opCtx, logCtx, args)
-								rec.set({ refId: result.post_id })
-								if (result.already_liked) rec.markNoop()
-								return result
-							},
-							REACT_TO_POST_CAP,
-						),
-					)
-				} catch (err) {
-					return toolError(toolName(cfg, 'react_to_post'), err)
-				}
-			},
-		)
-	}
-
-	if (allowed.has('send_inmail')) {
-		server.registerTool(
-			toolName(cfg, 'send_inmail'),
-			{
-				description: scopedDescription(
-					'Send a LinkedIn InMail to someone you are not connected to, spending exactly one InMail credit. Pass recipient_provider_id, body (at most 1900 characters, no subject, plain text) and idempotency_key and it sends. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_inmail draft (recipient_provider_id, body, optional attachment_file_id); the text, recipient and file sent are the ones on the object, and it is refused until a person has approved it, again after any edit, and once it has been sent. Refused with nothing sent when the recipient is already a 1st-degree connection (use send_message), when classic credits are 2 or fewer (LINKEDIN_INMAIL_UNAVAILABLE: stop drafting InMails for this account and use another channel; check get_inmail_balance first), or after 5 InMails in a rolling 24 hours (RATE_LIMITED_LINKEDIN). Returns message_id, chat_id, sent_at, credits_before and credits_after.',
-					cfg,
-				),
-				inputSchema: {
-					object_id: z.string().uuid().optional(),
-					recipient_provider_id: z.string().min(1).optional(),
-					body: z.string().min(1).max(1900).optional(),
-					idempotency_key: z
-						.string()
-						.min(1)
-						.max(128)
-						.optional()
-						.describe(
-							'Required for a direct send: a retry with the same key cannot spend a second credit. Not used with object_id.',
-						),
-				},
-			},
-			async (args) => {
-				try {
-					return await logged(
-						'send_inmail',
-						'send',
-						args.recipient_provider_id,
-						async (rec) => {
-							const decision = await sendDecision('linkedin_inmail', 'LinkedIn InMails')
-							if (args.object_id) {
-								rec.set({ objectId: args.object_id })
-								if (
-									args.recipient_provider_id !== undefined ||
-									args.body !== undefined ||
-									args.idempotency_key !== undefined
-								) {
-									throw new LinkedInIntegrationError(
-										'INVALID_INPUT',
-										'Do not pass recipient_provider_id, body or idempotency_key with object_id: the InMail sent is the one on the object.',
-									)
-								}
-								const sent = await sendApprovedLinkedInObject(opCtx, {
-									object_id: args.object_id,
-									requireApproval: decision === 'needs_approval',
-									onResolved: (resolved) => rec.set(resolved),
-									inmail: { onCredits: (data) => rec.set({ data }) },
-								})
-								return jsonResult(learned(rec, sent, { refId: sent.message_id }))
-							}
-							if (decision === 'needs_approval') {
-								throw heldForApproval('An InMail', 'linkedin_inmail')
-							}
-							if (!args.recipient_provider_id || !args.body || !args.idempotency_key) {
-								throw new LinkedInIntegrationError(
-									'INVALID_INPUT',
-									'Give recipient_provider_id, body and idempotency_key, or object_id for a draft.',
-								)
-							}
-							const sent = await sendInmailDirect(
-								opCtx,
-								{
-									recipient_provider_id: args.recipient_provider_id,
-									body: args.body,
-									idempotency_key: args.idempotency_key,
-								},
-								(data) => rec.set({ data }),
-							)
-							return jsonResult(learned(rec, sent, { refId: sent.message_id }))
-						},
-						INMAIL_DAILY_CAP,
-					)
-				} catch (err) {
-					return toolError(toolName(cfg, 'send_inmail'), err)
 				}
 			},
 		)
@@ -1186,7 +1083,7 @@ export function registerLinkedInMcpInstance(
  * caller's workspace has no linkedin-unipile credential or no identities
  * enumerated yet — an agent hitting `tools/list` on an unconnected workspace
  * sees an empty list rather than a 4xx, matching the `github-*` MCP surface's
- * behaviour and letting `get_started`-driven onboarding proceed.
+ * behaviour and letting `list_marketplace`-driven onboarding proceed.
  */
 export function createLinkedInMcpServer(
 	ctx: LinkedInMcpContext,

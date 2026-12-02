@@ -82,8 +82,20 @@ export interface TargetCardProps {
 	owner?: ActorListItem | null
 }
 
+/**
+ * The line an agent or person wrote as the source, e.g. "Week of 23 Nov: 2 of 26 kept", so a
+ * reader can see when the number was read. Keys like `metric:` and `event:` are not for people
+ * and show nothing.
+ */
+export function targetBasis(target: LoopTarget): string | null {
+	const text = target.source.trim()
+	if (!text || /^(metric|event):/i.test(text)) return null
+	return text
+}
+
 export function TargetCard({ target, owner }: TargetCardProps) {
 	const verdict = paceVerdict(target)
+	const basis = targetBasis(target)
 	const percent =
 		target.target > 0 ? Math.min(100, Math.max(0, (target.actual / target.target) * 100)) : 0
 
@@ -115,7 +127,24 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 			</div>
 			<p className="text-[26px] font-bold leading-[1.05] tracking-tight text-foreground">
 				{formatFigure(target.actual)} of {formatFigure(target.target)}
+				{target.manual && (
+					<span
+						title="Typed in by hand, not counted live. It can be out of date."
+						className="ml-2 align-middle text-[12px] font-medium tracking-normal text-muted-foreground"
+					>
+						manual
+					</span>
+				)}
 			</p>
+			{basis && (
+				<p
+					data-testid="target-basis"
+					title={basis}
+					className="line-clamp-2 text-[12px] leading-snug text-muted-foreground"
+				>
+					{basis}
+				</p>
+			)}
 			<div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-border">
 				<div
 					className={cn(

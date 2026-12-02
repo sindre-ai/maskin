@@ -4,8 +4,14 @@ import { Label } from '@/components/ui/label'
 import { useAuth } from '@/hooks/use-auth'
 import { trackEvent } from '@/lib/analytics'
 import { api } from '@/lib/api'
-import { firstTouchFromPosthog, identifyForWorkspace, signupSourceFrom } from '@/lib/posthog'
+import {
+	firstTouchFromPosthog,
+	identifyForWorkspace,
+	signupSourceFrom,
+	utmSourceProps,
+} from '@/lib/posthog'
 import { safeInternalPath } from '@/lib/safe-redirect'
+import { welcomeLandingPath } from '@/lib/welcome-landing'
 import { buildSignupCaptureKnowledge } from '@maskin/shared'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
@@ -47,7 +53,7 @@ function SignupPage() {
 	useEffect(() => {
 		if (startedRef.current) return
 		startedRef.current = true
-		trackEvent('signup_form_started', {})
+		trackEvent('signup_form_started', { ...utmSourceProps() })
 	}, [])
 
 	useEffect(() => {
@@ -112,6 +118,7 @@ function SignupPage() {
 				name: trimmedName,
 				email: email.trim(),
 				password,
+				card_step: true,
 			})
 			const actorId = result?.id
 			const workspaceId = result?.workspace_id
@@ -146,6 +153,7 @@ function SignupPage() {
 				trackEvent('signup_form_submitted', {
 					user_id: actorId,
 					completed: true,
+					...utmSourceProps(),
 				})
 				// Identify before signup_completed so the signup lands on the person
 				// the rest of the funnel reads from. A new account has the default
@@ -160,7 +168,11 @@ function SignupPage() {
 						firstTouchFromPosthog(),
 					),
 				})
-				trackEvent('signup_completed', { user_id: actorId, workspace_id: workspaceId })
+				trackEvent('signup_completed', {
+					user_id: actorId,
+					workspace_id: workspaceId,
+					...utmSourceProps(),
+				})
 			}
 			if (anonId) {
 				api.landingEvents
@@ -178,13 +190,14 @@ function SignupPage() {
 			}
 			let landing = '/'
 			if (workspaceId) {
-				landing = `/${workspaceId}/chats/new`
-				try {
-					const { conversations } = await api.conversations.list(workspaceId, { limit: '1' })
-					if (conversations[0]) landing = `/${workspaceId}/chats/${conversations[0].id}`
-				} catch (err) {
-					console.error('[maskin] failed to find the welcome chat', err)
-				}
+				// A workspace made through the card step waits for a card before anything runs,
+				// so the card step opens instead of the welcome chat. The server decides (flag),
+				// we only ask.
+				const usage = await api.billing.usage(workspaceId).catch(() => null)
+				landing =
+					usage?.trial_state === 'awaiting_card'
+						? `/start-trial/${workspaceId}`
+						: await welcomeLandingPath(workspaceId)
 			}
 			window.location.assign(landing)
 		} catch (err) {

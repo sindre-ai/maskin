@@ -12,12 +12,19 @@ import { FEATURE_AREAS, isFlowStep } from '@maskin/shared'
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 // A short label such as a screen name ("For you"). Words only, no sentences.
 const LABEL = /^[A-Za-z0-9 _.:-]{1,40}$/
+// Several ids or slugs joined by commas ("agent,from"): a fixed list of categories, no sentences.
+const ID_LIST = /^[A-Za-z0-9_-]{1,32}(,[A-Za-z0-9_-]{1,32}){0,7}$/
 
-type ValueRule = 'id' | 'label' | 'int' | readonly string[]
+type ValueRule = 'id' | 'idlist' | 'label' | 'int' | 'bool' | readonly string[]
 
 const CARD_KIND = ['decision', 'thread'] as const
 
-const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
+// Caller ID from contacts: whether the phone has Maskin switched on, and how many numbers it holds
+// as a bucket. Never a number or a name.
+const CALLER_ID_STATUS = ['enabled', 'disabled', 'unknown'] as const
+const CALLER_ID_NUMBERS_BUCKET = ['0', '1_100', '101_500', '501_1000', '1000_plus'] as const
+
+export const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 	app_installed: {},
 	first_sign_in: {},
 	app_opened: {},
@@ -50,8 +57,25 @@ const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 	},
 	object_viewed: { entity_id: 'id', entity_type: ['object'], object_type: 'id' },
 	// The Chats list events: buckets and categories only, never a chat title, id or search text.
-	chat_opened_from_list: { source: 'id', section: 'id', position_bucket: 'id' },
-	chat_list_search_used: { result_count_bucket: 'id' },
+	chat_opened_from_list: {
+		source: 'id',
+		section: 'id',
+		position_bucket: 'id',
+		marker: 'id',
+		filter: 'id',
+		group_by: 'id',
+	},
+	chat_row_action: { action: 'id', via: 'id' },
+	chat_list_search_used: { result_count_bucket: 'id', operators: 'idlist' },
+	// Stop pressed on a reply that was still being written, as on the web.
+	chat_stop_clicked: {
+		entity_id: 'id',
+		entity_type: ['session'],
+		session_id: 'id',
+		chat_activity_card: 'bool',
+		seconds_running: 'int',
+	},
+	caller_id_status: { status: CALLER_ID_STATUS, numbers_bucket: CALLER_ID_NUMBERS_BUCKET },
 	// The two generic step events from the plan, for flows with no screen of their own. The phone's
 	// first-launch steps (push permission shown, chat sent, reply received, first screen with
 	// content, computer view) are flow_step with flow iphone_first_launch. The flow and step must
@@ -77,7 +101,10 @@ function valueProblem(rule: ValueRule, value: string | number | boolean): string
 			? null
 			: 'must be a whole number, zero or more'
 	}
+	if (rule === 'bool') return typeof value === 'boolean' ? null : 'must be true or false'
 	if (typeof value !== 'string') return 'must be a string'
+	if (rule === 'idlist')
+		return ID_LIST.test(value) ? null : 'must be a short list of ids joined by commas'
 	if (rule === 'id')
 		return ID.test(value) ? null : 'must be an id or slug (letters, digits, _ or -)'
 	if (rule === 'label') return LABEL.test(value) ? null : 'must be a short label'

@@ -25,7 +25,7 @@ import {
 import { findIntegrationRow, getCredential } from '../../lookup'
 import { readContextFor } from '../../read-context'
 import { type ActionRecorder, LinkedInActionRefusal } from './action-log'
-import { type LinkedInFileAttachment, loadPostImage } from './attachment'
+import { type LinkedInFileAttachment, isVideoType, loadPostMedia } from './attachment'
 import { deleteUnipileAccountBestEffort } from './disconnect'
 import {
 	LinkedInIntegrationError,
@@ -61,6 +61,7 @@ import {
 	nextSentOffset,
 	parseSentInvitations,
 } from './invitations'
+import { validateMentions } from './mentions'
 import { parsePostId, withAcceptedForms } from './post-id'
 import type {
 	LinkedInClient,
@@ -69,7 +70,11 @@ import type {
 	LinkedInListConversationsResponse,
 	LinkedInSendMessageResponse,
 } from './unipile-client'
-import { buildPeopleSearchUrl, createLinkedInHttpClient } from './unipile-client'
+import {
+	type LinkedInMention,
+	buildPeopleSearchUrl,
+	createLinkedInHttpClient,
+} from './unipile-client'
 import { buildLinkedInClientForWebhook, handleUnipileAccountReconnect } from './webhook'
 
 /**
@@ -1104,11 +1109,19 @@ type ReplyPayload = {
 const IDEMPOTENCY_KEY_MAX = 128
 
 /**
- * What a caller gets for passing raw `attachments` to `send_message`. A file only goes out
- * on a message a person approved, through the object it is filed on.
+ * A body of only spaces or line breaks passes the length check but reaches the person as a blank
+ * bubble. Every send and reply, an approved draft's included, goes through the two validators
+ * below, so this is refused once, before LinkedIn is called.
+ */
+const BLANK_BODY_MESSAGE =
+	'body is blank: it has no text besides spaces or line breaks. Nothing was sent.'
+
+/**
+ * What a caller gets for passing raw `attachments` to `send_message`. Files on messages are
+ * retired (2026-11-27, task e8c8277a), so there is no route for a file to go out at all.
  */
 export const ATTACHMENTS_REFUSED_MESSAGE =
-	'send_message does not take attachments. File the workspace file on the draft instead: set metadata.attachment_file_id on the object, have a person approve it, then send with object_id.'
+	'send_message does not take attachments, and files on LinkedIn messages are no longer sent. Send the text on its own.'
 
 function validateSendPayload(input: {
 	recipient_urn?: unknown
@@ -1125,6 +1138,7 @@ function validateSendPayload(input: {
 	if (typeof input.body !== 'string' || input.body.length === 0 || input.body.length > 8000) {
 		return { ok: false, error: 'body must be a non-empty string, max 8000 chars' }
 	}
+	if (input.body.trim().length === 0) return { ok: false, error: BLANK_BODY_MESSAGE }
 	if (
 		typeof input.idempotency_key !== 'string' ||
 		input.idempotency_key.length === 0 ||
@@ -1154,6 +1168,7 @@ function validateReplyPayload(input: {
 	if (typeof input.body !== 'string' || input.body.length === 0 || input.body.length > 8000) {
 		return { ok: false, error: 'body must be a non-empty string, max 8000 chars' }
 	}
+	if (input.body.trim().length === 0) return { ok: false, error: BLANK_BODY_MESSAGE }
 	// The key is built here, from the chat and the inbound message being
 	// answered, so the webhook path and the sweep path claim the same slot no
 	// matter what a prompt tells the agent. A supplied idempotency_key is
@@ -1707,9 +1722,13 @@ async function withContentHashIdempotency<T extends Record<string, unknown>>(opt
 
 export type PublishPostInput = {
 	text?: unknown
+	mentions?: unknown
 	post_as?: unknown
 	attachments?: unknown
-	/** Workspace file ids (PNG or JPEG). The server reads the bytes; the caller never sends them. */
+	/**
+	 * Workspace file ids: up to 9 PNG or JPEG images, or one MP4 or MOV video. The server reads
+	 * the bytes; the caller never sends them.
+	 */
 	attachment_file_ids?: unknown
 	can_read?: unknown
 	can_comment?: unknown
@@ -1760,6 +1779,7 @@ function validatePublishPostInput(
 			ok: true
 			payload: {
 				text: string
+				mentions?: LinkedInMention[]
 				post_as?: string
 				extras: Record<string, unknown>
 				attachment_file_ids?: string[]
@@ -1805,6 +1825,7 @@ function validatePublishPostInput(
 	if (fileIds && Array.isArray(input.attachments) && input.attachments.length > 0) {
 		return { ok: false, error: 'pass attachment_file_ids or attachments, not both' }
 	}
+	const mentions = validateMentions(input.text, input.mentions)
 	const extras: Record<string, unknown> = {}
 	if (Array.isArray(input.attachments)) extras.attachments = input.attachments
 	if (typeof input.can_read === 'string') extras.can_read = input.can_read
@@ -1817,6 +1838,7 @@ function validatePublishPostInput(
 		ok: true,
 		payload: {
 			text: input.text,
+			...(mentions ? { mentions } : {}),
 			...(postAs ? { post_as: postAs } : {}),
 			extras,
 			...(fileIds ? { attachment_file_ids: fileIds } : {}),
@@ -1838,7 +1860,7 @@ export async function publishLinkedInPost(
 		throw new LinkedInIntegrationError('INVALID_INPUT', validation.error)
 	}
 	// Read the files before anything is claimed or posted, so a bad file fails with nothing sent.
-	const images = await loadPostImages(ctx, validation.payload.attachment_file_ids)
+	const media = await loadPostMediaFiles(ctx, validation.payload.attachment_file_ids)
 	const pre = await preamble(ctx.db, ctx.actorId, ctx.workspaceId, { identity: ctx.identity })
 	if (!pre.ok) throw pre.error
 	const client = buildLinkedInClient(pre.credentials)
@@ -1856,7 +1878,9 @@ export async function publishLinkedInPost(
 	// is deliberately excluded because it identifies the caller's LinkedIn
 	// credential, not the request semantics.
 	// The file ids are in the hash (validation.payload carries them), so the same text with a
-	// different image is a different post and a retry of the same call replays.
+	// different image or video is a different post and a retry of the same call replays. A video
+	// call can run for half a minute; the claim goes stale after 5 minutes, and a post is never
+	// retried on a timeout (mutating), so a slow call cannot fire a second post.
 	const requestBody = { tool: 'linkedin_publish_post', ...validation.payload }
 	const published = await withContentHashIdempotency({
 		db: ctx.db,
@@ -1869,9 +1893,10 @@ export async function publishLinkedInPost(
 					client.publishPost({
 						account_id: pre.credentials.account_id,
 						text: validation.payload.text,
+						...(validation.payload.mentions ? { mentions: validation.payload.mentions } : {}),
 						...(postAs ? { post_as: postAs } : {}),
 						...validation.payload.extras,
-						...(images ? { attachments: images } : {}),
+						...(media ? { attachments: media } : {}),
 					}),
 				{ mutating: true },
 			)
@@ -1886,16 +1911,16 @@ export async function publishLinkedInPost(
 		: published
 }
 
-async function loadPostImages(
+async function loadPostMediaFiles(
 	ctx: LinkedInOperationContext,
 	fileIds: string[] | undefined,
 ): Promise<LinkedInFileAttachment[] | undefined> {
 	if (!fileIds) return undefined
-	const images: LinkedInFileAttachment[] = []
+	const loaded: LinkedInFileAttachment[] = []
 	for (const fileId of fileIds) {
 		try {
-			images.push(
-				await loadPostImage(
+			loaded.push(
+				await loadPostMedia(
 					{ db: ctx.db, storage: ctx.storage },
 					{ workspaceId: ctx.workspaceId, fileId },
 				),
@@ -1910,11 +1935,18 @@ async function loadPostImages(
 			}
 			throw err
 		}
+		// Stop at the first sign of a mix, before another large file is read into memory.
+		if (loaded.length > 1 && loaded.some((m) => isVideoType(m.content_type))) {
+			throw new LinkedInIntegrationError(
+				'INVALID_INPUT',
+				'A post carries one video, or up to 9 images, never both. Nothing was posted.',
+			)
+		}
 	}
-	return images
+	return loaded
 }
 
-export type CommentInput = { post_id?: unknown; text?: unknown }
+export type CommentInput = { post_id?: unknown; text?: unknown; mentions?: unknown }
 export type CommentResult = { comment_id: string; commented_at: string }
 
 function normalizeCommentResponse(body: unknown): CommentResult {
@@ -1955,10 +1987,18 @@ export async function commentOnLinkedInPost(
 			'text exceeds LinkedIn 3000-character limit',
 		)
 	}
+	const mentions = validateMentions(text, input.mentions)
 	const pre = await preamble(ctx.db, ctx.actorId, ctx.workspaceId, { identity: ctx.identity })
 	if (!pre.ok) throw pre.error
 	const client = buildLinkedInClient(pre.credentials)
-	const requestBody = { tool: 'linkedin_comment_on_post', post_id: postId, text }
+	// Tags are part of the hashed request, so the same text with other tags is another comment.
+	// Left out when there are none, so a plain comment hashes exactly as it always did.
+	const requestBody = {
+		tool: 'linkedin_comment_on_post',
+		post_id: postId,
+		text,
+		...(mentions ? { mentions } : {}),
+	}
 	return withContentHashIdempotency({
 		db: ctx.db,
 		actorId: ctx.actorId,
@@ -1971,6 +2011,7 @@ export async function commentOnLinkedInPost(
 						account_id: pre.credentials.account_id,
 						post_id: postId,
 						text,
+						...(mentions ? { mentions } : {}),
 					}),
 				{ mutating: true },
 			)
@@ -2014,6 +2055,7 @@ export const LINKEDIN_DELETE_POST_TOOL = 'linkedin_delete_post'
 export type EditPostInput = {
 	post_id?: unknown
 	text?: unknown
+	mentions?: unknown
 	can_comment?: unknown
 }
 
@@ -2052,6 +2094,7 @@ export async function editLinkedInPost(
 			'text must be a non-empty string, max 3000 chars',
 		)
 	}
+	const mentions = validateMentions(text, input.mentions)
 	let canComment: LinkedInCanComment | undefined
 	if (input.can_comment !== undefined) {
 		if (
@@ -2086,6 +2129,7 @@ export async function editLinkedInPost(
 		target_id: postId,
 	}
 	if (text !== undefined) requestBody.text = text
+	if (mentions) requestBody.mentions = mentions
 	if (canComment !== undefined) requestBody.can_comment = canComment
 
 	return withContentHashIdempotency({
@@ -2100,6 +2144,7 @@ export async function editLinkedInPost(
 						account_id: pre.credentials.account_id,
 						post_id: postId,
 						...(text !== undefined ? { text } : {}),
+						...(mentions ? { mentions } : {}),
 						...(canComment !== undefined ? { can_comment: canComment } : {}),
 					}),
 				{ mutating: true },
@@ -2178,7 +2223,7 @@ export async function deleteLinkedInPost(
 	})
 }
 
-export type ReplyToCommentInput = { comment_id?: unknown; text?: unknown }
+export type ReplyToCommentInput = { comment_id?: unknown; text?: unknown; mentions?: unknown }
 
 export async function replyToLinkedInComment(
 	ctx: LinkedInOperationContext,
@@ -2194,10 +2239,16 @@ export async function replyToLinkedInComment(
 			'text exceeds LinkedIn 3000-character limit',
 		)
 	}
+	const mentions = validateMentions(text, input.mentions)
 	const pre = await preamble(ctx.db, ctx.actorId, ctx.workspaceId, { identity: ctx.identity })
 	if (!pre.ok) throw pre.error
 	const client = buildLinkedInClient(pre.credentials)
-	const requestBody = { tool: 'linkedin_reply_to_comment', comment_id: commentId, text }
+	const requestBody = {
+		tool: 'linkedin_reply_to_comment',
+		comment_id: commentId,
+		text,
+		...(mentions ? { mentions } : {}),
+	}
 	return withContentHashIdempotency({
 		db: ctx.db,
 		actorId: ctx.actorId,
@@ -2210,6 +2261,7 @@ export async function replyToLinkedInComment(
 						account_id: pre.credentials.account_id,
 						comment_id: commentId,
 						text,
+						...(mentions ? { mentions } : {}),
 					}),
 				{ mutating: true },
 			)

@@ -26,13 +26,20 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'DELETE /api/actors/x', // delete_agent: irreversible, and a person's own AI tool must not stand in for the approval card
 	'DELETE /api/conversations/x/participants/x', // newer MCP tool, route not yet checked for the token's workspace pin
 	'DELETE /api/integrations/x', // disconnect_integration: third-party credentials
+	'DELETE /api/objects/x/go-ahead', // take_back_go_ahead: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/actors/x/access', // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/conversations', // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/conversations/x/files', // list_files with conversation_id: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/data/query', // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/for-you', // newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/installed-loops', // list_marketplace: newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/integrations/gmail/search', // gmail_search_mail: newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/integrations/gmail/thread', // gmail_read_thread: newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/integrations/google-calendar/calendars', // google_calendar_list_calendars: newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/integrations/google-calendar/events', // google_calendar_list_events: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/sessions/x/activity', // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/sessions/x/keychain-credentials', // newer MCP tool, route not yet checked for the token's workspace pin
+	'PATCH /api/objects/x/next-step', // update_next_step: newer MCP tool, route not yet checked for the token's workspace pin
 	'PATCH /api/workspaces/x', // update_workspace: workspace settings
 	'POST /api/actors', // create_actor: returns a new API key
 	'POST /api/conversations', // newer MCP tool, route not yet checked for the token's workspace pin
@@ -41,13 +48,20 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'POST /api/files/tags/rename', // rename_file_tag: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/files/x/proposals', // propose_file_changes: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/for-you/withdrawals', // newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/installed-loops/x/fork', // fork_loop: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/gmail/save-attachment', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/gmail/send', // newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/integrations/gmail/thread-labels', // gmail_change_labels: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/resend/send', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/x/connect', // connect_integration: third-party credentials
 	'POST /api/invites', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/objects/x/approval', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/objects/x/chat-approval', // approve_draft_from_chat: an approval gate, never through a person's own AI tool
+	'POST /api/objects/x/done-when/skip', // skip_done_when: newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/objects/x/go-ahead', // record_go_ahead: a go-ahead is a person's own say-so, never through their AI tool
+	'POST /api/objects/x/next-step', // set_next_step: newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/objects/x/schedule-next-step', // schedule_next_step: same route family as set_next_step
+	'POST /api/pilot-gate/check', // every Maskin tool on the outbound list asks it first: a held call and its approval belong to an agent session, never to a person's own AI tool
 	'POST /api/sessions/x/ask', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/computer-card', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/connect-card', // newer MCP tool, route not yet checked for the token's workspace pin

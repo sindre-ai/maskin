@@ -76,8 +76,8 @@ struct LinkedLoopTriggerTests {
 	@Test("loop badge mapping: each rung in words, and Waiting on you where the list says Needs you")
 	func badges() {
 		let words: [LoopPill: String] = [
-			.draft: "Draft", .paused: "Paused", .learning: "Learning", .supervised: "Supervised",
-			.fullyAutonomous: "Fully autonomous", .waitingOnYou: "Waiting on you",
+			.draft: "Draft", .pilot: "Pilot", .supervised: "Supervised", .live: "Live",
+			.paused: "Paused", .archived: "Archived", .waitingOnYou: "Waiting on you",
 		]
 		#expect(words.count == LoopPill.allCases.count)
 		for (pill, word) in words { #expect(LinkedLoop.badge(for: pill) == word, "\(pill)") }
@@ -97,7 +97,7 @@ struct LinkedLoopTriggerTests {
 		#expect(card.summary == "Review Look at last week and plan the next.")
 		#expect(card.badge == "Supervised")
 		#expect(card.agentsFact == "2 agents")
-		#expect(card.activity == "3 in progress · 12 closed")
+		#expect(card.activity == "3 open · 12 closed")
 		#expect(card.firstAgentID == "a-1")
 		#expect(store.isCard(target))
 		#expect(store.showsCard(target))
@@ -130,7 +130,7 @@ struct LinkedLoopTriggerTests {
 		let objects = FakeDraftsRemote()
 		objects.set(
 			.success(
-				ObjectDetail(object: WorkObject(id: loopID, type: "loop", title: "Far away", status: "learning"), workspaceId: "ws-2")),
+				ObjectDetail(object: WorkObject(id: loopID, type: "loop", title: "Far away", status: "pilot"), workspaceId: "ws-2")),
 			for: loopID)
 		objects.set(
 			.success(ObjectDetail(object: WorkObject(id: otherLoopID, type: "task", title: "Not a loop", status: "todo"), workspaceId: ws)),

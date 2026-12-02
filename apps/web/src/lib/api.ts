@@ -48,9 +48,9 @@ export type {
 	UpdateFileCommentInput,
 	WorkspaceDeletionPreview,
 }
-import { DATA_QUERY_MAX_PAGE_SIZE, parseRelativeBound } from '@maskin/shared'
+import { DATA_QUERY_MAX_PAGE_SIZE, type ItemTypeProposal, parseRelativeBound } from '@maskin/shared'
 import { getApiKey } from './auth'
-import { API_BASE } from './constants'
+import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
 import { reportApiFailure } from './faro'
 import { limitConcurrency } from './limit-concurrency'
@@ -61,6 +61,8 @@ import type {
 	DailyBudgetResponse,
 	NotificationPreferencesResponse,
 	ObjectPreview,
+	SendPermissionKind,
+	SendPermissionMode,
 	SessionStatsRow,
 	TeachRequest,
 	TeachResponse,
@@ -123,12 +125,16 @@ type RequestOptions = {
 	workspaceId?: string
 	/** Send/receive cookies cross-origin. Only the OAuth connect call needs
 	 *  this: the server sets an HttpOnly nonce cookie there, and the callback
-	 *  requires it back to prove the same browser started the flow. */
+	 *  requires it back to prove the same browser started the flow. The cookie
+	 *  is host-only and the callback lands on the page's own host, so a call
+	 *  that sets this always goes to the page's host, never API_ORIGIN. */
 	credentials?: RequestCredentials
 	/** Lets the caller cancel the request (TanStack Query passes its abort signal here). */
 	signal?: AbortSignal
 	/** Keep the message of a structured 502/503/504 from our own API instead of the generic service text. */
 	keepServerErrorMessage?: boolean
+	/** Lets the request finish after the page is gone (tab closed, app backgrounded). */
+	keepalive?: boolean
 }
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -140,6 +146,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 		credentials,
 		signal,
 		keepServerErrorMessage,
+		keepalive,
 	} = opts
 	const apiKey = getApiKey()
 
@@ -165,12 +172,13 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 
 	let res: Response
 	try {
-		res = await fetch(`${API_BASE}${path}`, {
+		res = await fetch(`${credentials ? SAME_ORIGIN_API_BASE : API_BASE}${path}`, {
 			method,
 			headers: reqHeaders,
 			body: body !== undefined ? JSON.stringify(body) : undefined,
 			...(credentials ? { credentials } : {}),
 			...(signal ? { signal } : {}),
+			...(keepalive ? { keepalive } : {}),
 		})
 	} catch (err) {
 		// No status to report — offline, DNS, CORS or a dropped connection — but
@@ -265,6 +273,9 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 	}
 
 	reportServerOk()
+	// 204 No Content has no body to parse; `res.json()` would throw on it and a call
+	// that worked would look failed.
+	if (res.status === 204) return undefined as T
 	return res.json()
 }
 
@@ -537,6 +548,24 @@ const limitedNextChange = limitConcurrency(
 	},
 )
 
+/** How an Accounting flow takes receipts besides chat uploads (routes/receipt-intake.ts). */
+export interface ReceiptIntakeStatus {
+	email: {
+		available: boolean
+		enabled: boolean
+		address: string | null
+		allowed_senders: string[]
+		default_sender: string | null
+		accepted: number
+		held: number
+	}
+	command: {
+		upload_url: string
+		keys: { id: string; last4: string; created_at: string; last_used_at: string | null }[]
+	}
+	limits: { daily_cap: number; max_file_bytes: number; file_types: string[] }
+}
+
 export const api = {
 	// The unified search endpoint: all five sources, true counts, AND matching.
 	search: {
@@ -548,6 +577,14 @@ export const api = {
 			const qs = Object.keys(params).length > 0 ? `?${new URLSearchParams(params)}` : ''
 			return request<SearchResponse>(`/search${qs}`, { workspaceId, signal: opts?.signal })
 		},
+		/** Records that the caller opened a result from a search; it feeds their own ranking. */
+		recordOpen: (workspaceId: string, entityId: string) =>
+			request<void>('/search/opens', {
+				method: 'POST',
+				body: { entity_id: entityId },
+				workspaceId,
+				keepalive: true,
+			}),
 	},
 	objects: {
 		list: (workspaceId: string, params?: Record<string, string>) => {
@@ -615,6 +652,16 @@ export const api = {
 			request<StarToggleResponse>(`/objects/${id}/star`, { method: 'POST', workspaceId }),
 		unstar: (id: string, workspaceId: string) =>
 			request<StarToggleResponse>(`/objects/${id}/star`, { method: 'DELETE', workspaceId }),
+		// Ends the job's go-ahead. 404 when it has none (already taken back).
+		takeBackGoAhead: (id: string, workspaceId: string) =>
+			request<GoAhead>(`/objects/${id}/go-ahead`, { method: 'DELETE', workspaceId }),
+		// A person's reading of one done-when line. Refused for an agent.
+		setDoneWhenLine: (id: string, lineId: string, state: DoneWhenState, workspaceId: string) =>
+			request<DoneWhen>(`/objects/${id}/done-when/lines/${lineId}`, {
+				method: 'PATCH',
+				body: { state },
+				workspaceId,
+			}),
 	},
 
 	account: {
@@ -629,6 +676,10 @@ export const api = {
 	auth: {
 		login: (data: LoginInput) =>
 			request<ActorWithKey>('/auth/login', { method: 'POST', body: data }),
+		forgotPassword: (email: string) =>
+			request<{ ok: true }>('/auth/forgot-password', { method: 'POST', body: { email } }),
+		resetPassword: (data: { token: string; password: string }) =>
+			request<{ ok: true }>('/auth/reset-password', { method: 'POST', body: data }),
 	},
 
 	// Signing a keyboard-less device (Apple TV) in: the person types the code the TV shows. These
@@ -752,6 +803,8 @@ export const api = {
 			request<WorkspaceResponse>('/workspaces', { method: 'POST', body: data }),
 		update: (id: string, data: UpdateWorkspaceInput) =>
 			request<WorkspaceResponse>(`/workspaces/${id}`, { method: 'PATCH', body: data }),
+		createItemType: (id: string, data: ItemTypeProposal) =>
+			request<CreatedItemType>(`/workspaces/${id}/item-types`, { method: 'POST', body: data }),
 		members: {
 			list: (workspaceId: string) =>
 				request<MemberResponse[]>(`/workspaces/${workspaceId}/members`),
@@ -804,6 +857,9 @@ export const api = {
 
 	loops: {
 		list: (workspaceId: string) => request<ListLoopsResponse>('/loops', { workspaceId }),
+		/** One flow, worked out on its own: the server skips the stats of every other flow. */
+		get: (id: string, workspaceId: string) =>
+			request<ListLoopsResponse>(`/loops?id=${encodeURIComponent(id)}`, { workspaceId }),
 		activity: (id: string, workspaceId: string) =>
 			request<{ events: EventResponse[] }>(`/loops/${id}/activity`, { workspaceId }),
 	},
@@ -814,7 +870,11 @@ export const api = {
 	},
 
 	triggers: {
-		list: (workspaceId: string) => request<TriggerResponse[]>('/triggers', { workspaceId }),
+		list: (workspaceId: string, opts?: { promptPreview?: boolean }) =>
+			request<TriggerResponse[]>(
+				opts?.promptPreview ? '/triggers?prompt_preview=true' : '/triggers',
+				{ workspaceId },
+			),
 		get: (id: string, workspaceId: string) =>
 			request<TriggerResponse>(`/triggers/${id}`, { workspaceId }),
 		create: (workspaceId: string, data: CreateTriggerInput) =>
@@ -848,6 +908,69 @@ export const api = {
 			body: { name: string; server: CustomMcpServerSpec },
 		) =>
 			request<CustomMcpServerResponse>(`/custom-mcp-servers/${id}`, {
+				method: 'PUT',
+				body,
+				workspaceId,
+			}),
+	},
+	dineroReview: {
+		log: (workspaceId: string, from: string, to: string) =>
+			request<DineroReviewLog>(`/dinero-review?from=${from}&to=${to}`, { workspaceId }),
+		reverse: (workspaceId: string, eventId: number) =>
+			request<DineroReverseResult>('/dinero-review/reverse', {
+				method: 'POST',
+				body: { event_id: eventId },
+				workspaceId,
+			}),
+		approve: (workspaceId: string, body: { from: string; to: string; figures_hash: string }) =>
+			request<DineroReviewLog>('/dinero-review/approve', {
+				method: 'POST',
+				body,
+				workspaceId,
+			}),
+		filingHandoff: (workspaceId: string, body: { from: string; to: string }) =>
+			request<DineroFilingHandoff>('/dinero-review/filing-handoff', {
+				method: 'POST',
+				body,
+				workspaceId,
+			}),
+		vatReport: (workspaceId: string, from: string, to: string) =>
+			request<DineroVatReport>(`/dinero-review/vat-report?from=${from}&to=${to}`, { workspaceId }),
+		vatCheckNote: (workspaceId: string, from: string, to: string) =>
+			request<DineroVatCheckNote>(`/dinero-review/vat-check-note?from=${from}&to=${to}`, {
+				workspaceId,
+			}),
+		vatReportCsv: async (workspaceId: string, from: string, to: string): Promise<Blob> => {
+			const apiKey = getApiKey()
+			const res = await fetch(`${API_BASE}/dinero-review/vat-report/csv?from=${from}&to=${to}`, {
+				headers: {
+					...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+					'X-Workspace-Id': workspaceId,
+				},
+			})
+			if (!res.ok) {
+				const data = await res.json().catch(() => ({ error: res.statusText }))
+				const message =
+					typeof data.error === 'object' ? data.error.message : data.error || res.statusText
+				throw new ApiError(res.status, message)
+			}
+			return res.blob()
+		},
+	},
+	dineroBooking: {
+		get: (workspaceId: string) => request<DineroBookingState>('/dinero-booking', { workspaceId }),
+		set: (workspaceId: string, body: { enabled: boolean; acknowledged?: boolean }) =>
+			request<DineroBookingState>('/dinero-booking', { method: 'PUT', body, workspaceId }),
+	},
+	sendPermissions: {
+		get: (workspaceId: string) =>
+			request<SendPermissionsView>('/send-permissions', { workspaceId }),
+		/** `agentId` null is the workspace default; `mode` null removes an agent's own setting. */
+		set: (
+			workspaceId: string,
+			body: { agent_id: string | null; kind: SendPermissionKind; mode: SendPermissionMode | null },
+		) =>
+			request<{ agent_id: string | null; kind: string; mode: string | null }>('/send-permissions', {
 				method: 'PUT',
 				body,
 				workspaceId,
@@ -922,19 +1045,32 @@ export const api = {
 				`/integrations/${id}/allow-from-chat`,
 				{ method: 'POST', body: { sessionId, scope }, workspaceId },
 			),
+		/** Record that a person pressed Not now on an access card. Grants nothing, restarts nothing. */
+		declineFromChat: (id: string, workspaceId: string, sessionId: string) =>
+			request<{ actorId: string }>(`/integrations/${id}/decline-from-chat`, {
+				method: 'POST',
+				body: { sessionId },
+				workspaceId,
+			}),
 		/** Allow the agent whose session asked in a chat to use a connected integration, and restart it. */
 		allowAccess: (
 			id: string,
 			workspaceId: string,
 			sessionId: string,
 			level: 'read' | 'read_write',
+			scope: 'chat' | 'always' = 'always',
 		) =>
 			request<{ actorId: string; changed: boolean; relaunch: 'stopped' | 'failed' }>(
 				`/integrations/${id}/allow-access`,
-				{ method: 'POST', body: { sessionId, level }, workspaceId },
+				{ method: 'POST', body: { sessionId, level, scope }, workspaceId },
 			),
 		removeGrant: (id: string, workspaceId: string, actorId: string) =>
 			request<{ actorId: string }>(`/integrations/${id}/grants/${actorId}`, {
+				method: 'DELETE',
+				workspaceId,
+			}),
+		removeChatGrant: (id: string, workspaceId: string, grantId: string) =>
+			request<{ grantId: string }>(`/integrations/${id}/chat-grants/${grantId}`, {
 				method: 'DELETE',
 				workspaceId,
 			}),
@@ -960,17 +1096,38 @@ export const api = {
 				workspaceId,
 			}),
 		providers: () => request<ProviderInfo[]>('/integrations/providers'),
+		/** The workspace's own sign-in app for a tool: its app id and whether one is saved, never the secret. */
+		oauthApp: (workspaceId: string, provider: string) =>
+			request<OAuthAppStatus>(`/integrations/${provider}/app`, { workspaceId }),
+		saveOAuthApp: (
+			workspaceId: string,
+			provider: string,
+			body: { clientId: string; clientSecret?: string; value?: string },
+		) =>
+			request<OAuthAppStatus>(`/integrations/${provider}/app`, {
+				method: 'PUT',
+				body,
+				workspaceId,
+			}),
+		/** Removes the saved app. The server refuses while the tool is still connected. */
+		deleteOAuthApp: (workspaceId: string, provider: string) =>
+			request<void>(`/integrations/${provider}/app`, { method: 'DELETE', workspaceId }),
 		connect: (
 			workspaceId: string,
 			provider: string,
 			body?: {
 				api_key?: string
+				project_id?: string
 				receive_subdomain?: string
 				install_new_org?: boolean
 				origin?: string
 				// Deepdots signs in with these (the connect route stores nothing if they fail).
 				email?: string
 				password?: string
+				// A self-hosted WordPress site signs in with these (nothing is stored if they fail).
+				site_url?: string
+				username?: string
+				application_password?: string
 			},
 		) =>
 			request<{
@@ -1197,6 +1354,13 @@ export const api = {
 				workspaceId,
 				headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
 			}),
+		/** `PATCH /events/:id`: change the text of a comment you wrote. */
+		update: (workspaceId: string, eventId: number, content: string) =>
+			request<EventResponse>(`/events/${eventId}`, {
+				method: 'PATCH',
+				body: { content },
+				workspaceId,
+			}),
 	},
 
 	imports: {
@@ -1300,6 +1464,29 @@ export const api = {
 			}),
 		usage: (workspaceId: string) =>
 			request<BillingUsageResponse>('/billing/usage', { workspaceId }),
+		trial: {
+			setup: (workspaceId: string) =>
+				request<TrialSetupResponse>('/billing/trial/setup', { method: 'POST', workspaceId }),
+			start: (workspaceId: string, setupIntentId: string) =>
+				request<TrialStartResponse>('/billing/trial/start', {
+					method: 'POST',
+					body: { setup_intent_id: setupIntentId },
+					workspaceId,
+				}),
+			// Looks only; nothing is used up until startWithPromo.
+			checkPromo: (workspaceId: string, code: string) =>
+				request<TrialPromoCheckResponse>('/billing/trial/promo/check', {
+					method: 'POST',
+					body: { code },
+					workspaceId,
+				}),
+			startWithPromo: (workspaceId: string, code: string) =>
+				request<TrialStartResponse>('/billing/trial/start', {
+					method: 'POST',
+					body: { promo_code: code },
+					workspaceId,
+				}),
+		},
 		cancel: (workspaceId: string) =>
 			request<{ ok: true }>('/billing/cancel', { method: 'POST', workspaceId }),
 		dailyBudget: (workspaceId: string) =>
@@ -1368,6 +1555,31 @@ export const api = {
 			request<{ deleted: boolean }>(`/installed-loops/${installedLoopId}`, {
 				method: 'DELETE',
 				body: { keepProvisionedItems },
+				workspaceId,
+			}),
+	},
+
+	receiptIntake: {
+		get: (workspaceId: string, loopId: string) =>
+			request<ReceiptIntakeStatus>(`/receipt-intake/${loopId}`, { workspaceId }),
+		updateEmail: (
+			workspaceId: string,
+			loopId: string,
+			body: { enabled?: boolean; allowed_senders?: string[]; new_address?: boolean },
+		) =>
+			request<ReceiptIntakeStatus>(`/receipt-intake/${loopId}/email`, {
+				method: 'PUT',
+				body,
+				workspaceId,
+			}),
+		createKey: (workspaceId: string, loopId: string) =>
+			request<{ id: string; key: string; last4: string }>(`/receipt-intake/${loopId}/keys`, {
+				method: 'POST',
+				workspaceId,
+			}),
+		revokeKey: (workspaceId: string, loopId: string, keyId: string) =>
+			request<ReceiptIntakeStatus>(`/receipt-intake/${loopId}/keys/${keyId}`, {
+				method: 'DELETE',
 				workspaceId,
 			}),
 	},
@@ -1715,11 +1927,12 @@ export const api = {
 		},
 		get: (id: string, workspaceId: string) =>
 			request<ConversationDetailResponse>(`/conversations/${id}`, { workspaceId }),
-		create: (workspaceId: string, data: CreateConversationInput) =>
+		create: (workspaceId: string, data: CreateConversationInput, opts?: { keepalive?: boolean }) =>
 			request<ConversationDetailResponse>('/conversations', {
 				method: 'POST',
 				body: data,
 				workspaceId,
+				...opts,
 			}),
 		update: (id: string, workspaceId: string, data: UpdateConversationInput) =>
 			request<ConversationDetailResponse>(`/conversations/${id}`, {
@@ -1742,11 +1955,17 @@ export const api = {
 			const qs = params ? `?${new URLSearchParams(params)}` : ''
 			return request<MessagesListResponse>(`/conversations/${id}/messages${qs}`, { workspaceId })
 		},
-		postMessage: (id: string, workspaceId: string, data: PostMessageInput) =>
+		postMessage: (
+			id: string,
+			workspaceId: string,
+			data: PostMessageInput,
+			opts?: { keepalive?: boolean },
+		) =>
 			request<MessageResponse>(`/conversations/${id}/messages`, {
 				method: 'POST',
 				body: data,
 				workspaceId,
+				...opts,
 			}),
 		editMessage: (id: string, workspaceId: string, messageId: number, data: EditMessageInput) =>
 			request<MessageResponse>(`/conversations/${id}/messages/${messageId}`, {
@@ -1999,11 +2218,13 @@ export interface ClaudeOAuthImportInput {
 	nickname?: string
 }
 
-export type BillingPlan = 'trial' | 'pro' | 'team' | 'enterprise'
+export type BillingPlan = 'trial' | 'starter' | 'pro' | 'team' | 'ultra' | 'enterprise'
 export type BillingStatus = 'active' | 'past_due' | 'canceled' | 'incomplete'
 
 export interface BillingCheckoutInput {
-	plan: 'pro' | 'team'
+	plan: 'starter' | 'pro' | 'ultra'
+	/** Total user seats to bill. Omitted means the server uses the current human member count. */
+	seat_count?: number
 	success_url: string
 	cancel_url: string
 }
@@ -2025,6 +2246,23 @@ export interface LinkedInIdentityAddonLine {
 	monthly_total_usd_cents: number
 }
 
+export interface TrialSetupResponse {
+	client_secret: string
+	publishable_key: string
+}
+
+export interface TrialPromoCheckResponse {
+	valid: boolean
+	// Days the trial lasts with this code; null when it is not valid.
+	trial_days: number | null
+}
+
+export interface TrialStartResponse {
+	trial_state: 'started'
+	// Unix seconds.
+	trial_ends_at: number | null
+}
+
 export interface BillingUsageResponse {
 	plan: BillingPlan
 	status: BillingStatus
@@ -2037,8 +2275,8 @@ export interface BillingUsageResponse {
 	stripe_customer_id: string | null
 	stripe_subscription_id: string | null
 	credit_balance_cents: number
-	// False when the credit top-up Price isn't configured on the server; the
-	// "Buy usage credits" entry points are hidden in that case.
+	// Always false now that the top-up is closed; the "Buy usage credits" entry
+	// points are hidden on false.
 	credit_topup_available: boolean
 	// $49/connected LinkedIn identity/month, shown as its own SKU on the plan
 	// surface — see apps/dev/src/lib/linkedin-addon.ts. Null when the workspace has no
@@ -2046,9 +2284,76 @@ export interface BillingUsageResponse {
 	// `credit_balance_cents` and `usd_cents_used`: connectivity and inference
 	// are billed as distinct lines.
 	linkedin_identity_addon: LinkedInIdentityAddonLine | null
+	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
+	trial_state?: 'awaiting_card' | 'started' | null
 }
 
 // Types derived from backend response schemas
+/** The open or blocked next step on an object, as the single-object read returns it. */
+export interface NextStep {
+	id: string
+	object_id: string
+	action: string
+	owner_id: string | null
+	due_at: string
+	status: 'open' | 'blocked'
+	blocked_on_object_id: string | null
+	blocked_on_actor_id: string | null
+	blocked_on_decision_comment_id: number | null
+	blocked_reason: string | null
+	created_at: string
+	updated_at: string
+}
+
+/** A person's yes to keep going on a job without asking for each step, as the detail read returns it. */
+export interface GoAhead {
+	id: string
+	object_id: string
+	granted_by: string
+	granted_by_name: string
+	via: 'chat' | 'card'
+	message_id: number | null
+	granted_at: string
+}
+
+export type DoneWhenChecker = 'code' | 'checker' | 'person'
+export type DoneWhenState = 'true' | 'false' | 'cannot_tell' | 'not_checked'
+
+/** What an agent proposes on a decision card: lines a person approves before work starts. */
+export interface DoneWhenBlock {
+	questions?: string[]
+	lines: Array<{
+		text: string
+		checked_by: DoneWhenChecker
+		needs_yes?: boolean
+		reading?: string
+		comparison?: string
+	}>
+}
+
+/** A job's done-when list as the detail read returns it: the approved list, else the draft. */
+export interface DoneWhen {
+	object_id: string
+	status: 'draft' | 'approved'
+	version: number
+	approved_by: string | null
+	approved_by_name: string | null
+	approved_at: string | null
+	lines: Array<{
+		id: string
+		position: number
+		text: string
+		checked_by: DoneWhenChecker
+		needs_yes: boolean
+		reading: string | null
+		comparison: string | null
+		state: DoneWhenState
+		state_set_at: string | null
+	}>
+	true_count: number
+	total: number
+}
+
 export interface ObjectResponse {
 	id: string
 	workspaceId: string
@@ -2082,6 +2387,12 @@ export interface ObjectResponse {
 	// Detail endpoint only: present when `metadata.kind` is something an integration
 	// delivers (an email, a LinkedIn message). Computed on read, never stored.
 	preview?: ObjectPreview | null
+	// Detail endpoint only: the open or blocked next step, null when there is none.
+	next_step?: NextStep | null
+	// Detail endpoint only: the job's live go-ahead, null when there is none or the job is closed.
+	go_ahead?: GoAhead | null
+	// Detail endpoint only: the job's done-when list, null when it has none.
+	done_when?: DoneWhen | null
 }
 
 export interface StarToggleResponse {
@@ -2144,6 +2455,10 @@ export interface LatestMentionDecisionOption {
 	destructive?: boolean
 	/** Tapping this option changes the status of an object (the one the card is on by default). */
 	set_status?: { status: string; object_id?: string }
+	/** The option the agent carries out if nobody answers by the card's `expires_at`. */
+	default_on_silence?: boolean
+	/** Tapping this option approves the done-when list on the card, as the person who tapped. */
+	approve_done_when?: boolean
 }
 
 /**
@@ -2170,9 +2485,13 @@ export interface LatestMentionDecision {
 	summary: string
 	ask?: string
 	options: LatestMentionDecisionOption[]
+	/** When the ask runs out. With `default_on_silence` on an option, what happens then. */
+	expires_at?: string
 	draft?: LatestMentionDecisionDraft
 	/** One card, several messages: each shows as its own preview with Send and Skip. */
 	drafts?: LatestMentionDecisionDraft[]
+	/** The done-when list the agent proposes: questions on top, then the tagged lines. */
+	done_when?: DoneWhenBlock
 }
 
 export interface LatestMention {
@@ -2345,6 +2664,8 @@ export interface CreateActorInput {
 	// Agents only: the workspace the new agent is born into (the caller must be a
 	// member). Humans sign up without it.
 	workspace_id?: string
+	// Humans only: this client shows the card step after sign-up.
+	card_step?: boolean
 }
 
 export interface UpdateActorInput {
@@ -2398,6 +2719,14 @@ export interface WorkspaceWithRole extends WorkspaceResponse {
 export interface UpdateWorkspaceInput {
 	name?: string
 	settings?: Record<string, unknown>
+}
+
+/** What POST /workspaces/:id/item-types answers: the type as it was stored. */
+export interface CreatedItemType {
+	id: string
+	display_name: string
+	statuses: string[]
+	properties: { name: string; type: string; required: boolean; values?: string[] }[]
 }
 
 export interface InviteSummary {
@@ -2517,7 +2846,7 @@ export interface CreateTriggerInput {
 	type: 'cron' | 'event' | 'reminder'
 	config: Record<string, unknown>
 	action_prompt: string
-	target_actor_id: string
+	target_actor_id?: string
 	enabled?: boolean
 }
 
@@ -2577,7 +2906,32 @@ export interface IntegrationResponse {
 	/** Explicit per-agent grants. For a Keychain credential these are the only agents with access. */
 	agentGrants?: AgentGrant[]
 	/** Saved credentials shared with an agent for one chat only. */
-	chatGrants?: Array<{ actorId: string; conversationId: string }>
+	chatGrants?: Array<{
+		id: string
+		actorId: string
+		conversationId: string
+		expiresAt: string | null
+	}>
+}
+
+/** Where a send setting came from: the agent's own, the workspace default, or the starting table. */
+export type SendPermissionSource = 'agent' | 'workspace' | 'starting'
+
+export interface SendPermissionSetting {
+	mode: SendPermissionMode
+	source: SendPermissionSource
+}
+
+/** GET /api/send-permissions: the workspace default and each agent's resulting mode per kind. */
+export interface SendPermissionsView {
+	kinds: SendPermissionKind[]
+	modes: SendPermissionMode[]
+	workspace_default: Record<SendPermissionKind, SendPermissionSetting>
+	agents: Array<{
+		agent_id: string
+		name: string
+		settings: Record<SendPermissionKind, SendPermissionSetting>
+	}>
 }
 
 /** 'none' is an explicit no that beats a read default. A saved credential only uses read_write. */
@@ -2684,12 +3038,28 @@ export interface ProviderEventDefinition {
 	label: string
 }
 
+export interface OAuthAppStatus {
+	configured: boolean
+	clientId?: string
+	/** The customer's own address or tenant, for a tool that has one. Not secret. */
+	value?: string
+	updatedAt?: string
+	/** The URL the vendor's app must list as its callback. */
+	callbackUrl: string
+}
+
 export interface ProviderInfo {
 	name: string
 	displayName: string
 	authType: 'oauth2' | 'oauth2_custom' | 'api_key' | 'manual'
 	events: ProviderEventDefinition[]
 	externalIdDisplay?: 'email' | 'installation'
+	/** The vendor wants the workspace's own sign-in app: ask for its id and secret before Connect. */
+	customerApp?: boolean
+	/** With customerApp: the app has no secret (a public client), so the form does not ask for one. */
+	customerAppPublic?: boolean
+	/** With customerApp: the tool lives at an address that differs per customer, asked for in the form. */
+	customerValue?: { label: string; placeholder: string; help?: string }
 	mcp?: {
 		envKey: string
 		autoInject: boolean
@@ -2908,6 +3278,8 @@ export interface ConversationListItemResponse {
 	workspaceId: string
 	title: string
 	createdBy: string
+	/** Labels for grouping chats, for example a team name. Shared by every participant. */
+	tags?: string[]
 	/** Set on the direct message (DM) of a pair, null on every topical chat. The list tells the two apart by this alone. */
 	directPairKey?: string | null
 	lastMessageAt: string | null
@@ -2923,6 +3295,28 @@ export interface ConversationListItemResponse {
 	participants: ConversationParticipantResponse[]
 	/** Agents with an open turn in this chat right now — a chat session stays running between turns. */
 	working_actor_ids: string[]
+	/** An agent in this chat waits on the person (a session of this chat is waiting for input).
+	 *  Absent from a server that predates the new chat list. */
+	needs_you?: boolean
+	/** Agents working in this chat, each with the session to open. Absent on an older server. */
+	working?: ChatListWorking[]
+	/** The caller's own Later flag. Cleared by the server when a new message arrives. */
+	later?: boolean
+	/** The last turn failed. `last_person_message_id` is the person's last message, the one Retry re-runs. */
+	error?: ChatListError | null
+}
+
+export interface ChatListWorking {
+	agent_id: string
+	session_id: string
+}
+
+export type ChatListErrorReason = 'usage_limit' | 'other' | 'connection'
+
+export interface ChatListError {
+	reason: ChatListErrorReason
+	/** Null when the person never wrote in the chat: there is nothing to retry. */
+	last_person_message_id: number | null
 }
 
 export interface ConversationListResponse {
@@ -2991,6 +3385,8 @@ export interface MessageFinalOutput {
 	 * Mirrors messageFinalOutputSchema in packages/shared.
 	 */
 	error_kind?: 'transient' | 'permanent'
+	/** The provider's own error text for a permanent failure; the message body stays plain. */
+	error_detail?: string
 	/** Replays spent before giving up on a transient failure. */
 	retries?: number
 	/**
@@ -3111,6 +3507,8 @@ export interface MessageIntegrationAccessRequest {
 	display_name: string
 	level: 'read' | 'read_write'
 	reason?: string
+	/** Set by the server: the card can also allow write for a few hours in this chat only. */
+	chat_lift?: { hours: number; text: string; tool?: string }
 }
 
 /** An agent asking the person to add a tool (MCP) server, surfaced as a card. Holds no secret. */
@@ -3337,6 +3735,8 @@ export interface UpdateConversationInput {
 export interface UpdateConversationParticipantStateInput {
 	pinned?: boolean
 	archived?: boolean
+	/** The caller's own Later flag: hides the chat until a new message arrives. */
+	later?: boolean
 	last_read_message_id?: number
 	mark_unread?: boolean
 }
@@ -3566,6 +3966,8 @@ export interface MarketplaceLoopSummary {
 	version: string
 	use_case: string | null
 	item_types: MarketplaceItemType[]
+	/** A listing that is one agent with no flow page: shown with an Agent label, opens a chat on install. */
+	agent_only?: boolean
 	created_at: string | null
 	updated_at: string | null
 }
@@ -3630,7 +4032,7 @@ export interface InstalledLoopsListResponse {
 	installs: InstalledLoopRow[]
 }
 
-interface InstalledLoopInstallResponse {
+export interface InstalledLoopInstallResponse {
 	id: string
 	workspaceId: string
 	sourceLoopId: string
@@ -3641,6 +4043,8 @@ interface InstalledLoopInstallResponse {
 	installedAt: string | null
 	updatedAt: string | null
 	provisioned: { actors: number; triggers: number; skills: number; integrations: number }
+	/** Agent-only installs: the direct message where the agent says hello (null when it could not be opened). */
+	chatId?: string | null
 }
 
 interface InstalledLoopForkResponse {
@@ -3654,4 +4058,109 @@ interface InstalledLoopForkResponse {
 	installedAt: string | null
 	updatedAt: string | null
 	detached: { actors: number; triggers: number; skills: number; integrations: number }
+}
+
+export interface DineroBookingState {
+	enabled: boolean
+	statement: string
+	set_by: string | null
+	set_at: string | null
+}
+
+export interface DineroReviewLine {
+	description: string | null
+	amount: number | null
+	account: number | null
+	counter_account: number | null
+	vat_code: string | null
+}
+
+export interface DineroReceipt {
+	file_name: string | null
+	file_guid: string | null
+	reference: string | null
+}
+
+export interface DineroVatEntry {
+	event_id: number
+	voucher_date: string | null
+	description: string | null
+	account: number | null
+	amount_incl_vat: number
+	vat_amount: number | null
+	net_amount: number | null
+	receipt: DineroReceipt | null
+}
+
+export interface DineroVatLine {
+	vat_code: string | null
+	direction: 'input' | 'output' | 'none' | 'unknown'
+	rate: number | null
+	lines: number
+	amount_incl_vat: number
+	vat_amount: number | null
+	net_amount: number | null
+	entries: DineroVatEntry[]
+}
+
+export interface DineroVatCheckNote {
+	note: { id: string; title: string; created_at: string | null } | null
+}
+
+export interface DineroVatReport {
+	from: string
+	to: string
+	lines: DineroVatLine[]
+	totals: {
+		input_vat: number
+		output_vat: number
+		complete: boolean
+		uncalculated_lines: number
+	}
+	figures_hash: string
+	notice: string
+}
+
+export interface DineroReviewItem {
+	event_id: number
+	at: string | null
+	tool: string
+	outcome: string
+	booked: boolean
+	voucher_date: string | null
+	lines: DineroReviewLine[]
+	receipt: DineroReceipt | null
+	result: string | null
+	reverses_event_id: number | null
+	reversed_by_event_id: number | null
+	can_reverse: boolean
+	cannot_reverse_because: string | null
+}
+
+export interface DineroReviewLog {
+	from: string
+	to: string
+	items: DineroReviewItem[]
+	figures_hash: string
+	approval: { approved_by: string; approved_at: string; figures_hash: string } | null
+	truncated: boolean
+}
+
+export interface DineroFilingHandoff {
+	from: string
+	to: string
+	approved_by: string
+	approved_at: string
+	figures_hash: string
+	figures: DineroVatLine[]
+	figures_note: string
+	steps: string[]
+	year_end_steps: string[]
+	notice: string
+}
+
+export interface DineroReverseResult {
+	outcome: 'success' | 'error'
+	message: string | null
+	reversal_event_id: number
 }

@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import type { Database } from '@maskin/db'
 import { workspaceAiUsage } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
+import { trackTranscriptionCompleted } from '../lib/analytics/transcription-events'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
 import { logger } from '../lib/logger'
 import {
@@ -20,7 +21,7 @@ import {
 //
 // OpenRouter's upstream speech providers time out after about 60 seconds per
 // request, so the file is never sent whole: ffmpeg decodes it to 16 kHz mono WAV
-// (the one format the Voxtral models document) in fixed-length chunks, each chunk
+// (the one format OpenRouter documents for these models) in fixed-length chunks, each chunk
 // goes through the same `transcribeAudio` call chat dictation uses, and the text
 // is joined in order. The spend OpenRouter reports for each chunk is recorded in
 // `workspace_ai_usage`, which plan usage reads (see `getWorkspacePlanUsdCentsUsage`).
@@ -499,4 +500,15 @@ async function recordTranscriptionUsage(
 			err: err instanceof Error ? err.message : String(err),
 		})
 	}
+	// Sent even when the usage row could not be written: the spend is real, and
+	// the figures are in the log line above.
+	await trackTranscriptionCompleted({
+		workspaceId: input.workspaceId,
+		actorId: input.actorId,
+		source: 'mcp_file',
+		model: usage.model,
+		costUsd: usage.costUsd,
+		audioSeconds: usage.audioSeconds,
+		fileId: input.file.id,
+	})
 }

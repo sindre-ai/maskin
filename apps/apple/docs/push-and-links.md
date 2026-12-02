@@ -74,6 +74,10 @@ How to verify registration: on a simulator or device, sign in, open a chat or Fo
 `Apps/MaskinShare` sends a link, text, image or file into Maskin by starting a new chat with the agent the person picks (the first message is the share, files attached), or by adding a message to an existing chat, in a workspace of the user's choosing. The last two agents used per workspace are kept in the App Group (`ShareAgentMemory`). The chat has its own Idempotency-Key (`share-chat-<base>`), and its first message carries `metadata.started_from = "share"` (a category only), which is how chats started by a share are counted from saved messages; the drain sends the same mark. When the network is down it parks the share in the App Group container (`ShareQueue`, `group.io.maskin.app`, at most 20 shares / 14 days) and the app sends it on the next foreground (`AppRuntime.scenePhaseChanged`, `ShareQueueDrainer`). Each share keeps its Idempotency-Key base, so a retry never duplicates anything the extension already created. A saved new-chat share keeps its agent id; the drain starts the chat with one create call under `share-chat-<base>`, which the server collapses when repeated (Idempotency-Key ledger, 24 hours). A refused share is dropped and the drain report names why (`droppedReasons`).
 Portal: enable **App Groups** with `group.io.maskin.app` on `io.maskin.app` and `io.maskin.app.share`, plus **Keychain Sharing** on the share App ID. Without the group the extension still works online and reports "couldn't be saved for later" offline.
 
+## Caller ID (call directory extension)
+`Apps/MaskinCallDirectory` shows a contact's name on an incoming call. The app writes the numbers and names of the workspace contacts (`CallerIDRefresher`, `FileCallerIDListStore`) into `CallerID/caller-id.json` in the App Group folder; the extension reads it with `CallerIDDirectoryReader` (the one file it compiles, Foundation only) and registers each entry, ascending and unique. It has no network and no UI. After the file is rebuilt, and after sign-out deletes it, the app asks the phone to load the extension again (`CXCallDirectoryManager.reloadExtension`), which replaces the whole list. The phone's own Contacts win over this list. Settings > Advanced > Native surfaces > Caller ID shows the phone's own on or off answer and, when off, the three steps (Settings, Phone, Call Blocking and Identification, switch on Maskin).
+Portal: register the App ID `io.maskin.app.calldirectory` with **App Groups** (`group.io.maskin.app`). Only a real iPhone shows the extension under Settings, Phone, Call Blocking and Identification; a simulator cannot test it. The `caller_id_status` event (status, numbers_bucket; `1000_plus` means 1,000 or more numbers) fires once per app open when the person has agreed to usage sharing.
+
 ## Apple App Site Association
 Serve at `https://maskin.io/.well-known/apple-app-site-association`: HTTPS, **no redirect**,
 `Content-Type: application/json`, no file extension. The web host's SPA catch-all must not shadow it.
@@ -112,6 +116,8 @@ needs `applinks:maskin.io?mode=developer` or a real install). `xcrun simctl open
 (`MaskinFeatures/Invites/InviteView.swift`). `InviteCoordinator` keeps the token in `UserDefaults` (`invite.pending.v1`, at most 7 days)
 so it survives sign-in and a cold launch; it is forgotten on Accept, Decline, a dead invite, or closing the screen while signed in.
 Signed in, Accept posts `POST /api/invites/{token}/accept` with the stored key and no `X-Workspace-Id`, then switches to the returned
-workspace. A different signed-in email than the invited one asks first. Signed-out people without an account see a pointer to maskin.io:
-`InviteStore.createAccount` is the single hook FE-2 (native sign-up) sets to start account creation instead.
+workspace. A different signed-in email than the invited one asks first. Signed-out people see a create-account form (invited email fixed, optional name, password) that posts
+`{email, password, name?}` with no key, signs in with the key the server returns and switches to the workspace, like the web invite page;
+"Sign in to accept" is the other way in. A 409 (account already exists) says to sign in. With `MaskinEnableSignUp` off the form is
+replaced by a pointer to maskin.io.
 Test: `xcrun simctl openurl booted "maskin://invite?token=<raw>"`.

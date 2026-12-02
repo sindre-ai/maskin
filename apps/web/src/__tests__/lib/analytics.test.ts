@@ -20,6 +20,7 @@ import {
 	trackChatListSearchUsed,
 	trackChatMessageResent,
 	trackChatOpenedFromList,
+	trackChatRowAction,
 	trackChatSessionStarted,
 	trackChatStopClicked,
 	trackCommentPosted,
@@ -33,6 +34,7 @@ import {
 	trackFileViewerZoomUsed,
 	trackFirstResultOpened,
 	trackFlowError,
+	trackFlowItemOpened,
 	trackFlowStep,
 	trackForyouCardAction,
 	trackForyouCardShown,
@@ -42,6 +44,7 @@ import {
 	trackLoopViewed,
 	trackMiniAppFileViewed,
 	trackNavItemClicked,
+	trackNotificationOpened,
 	trackNpsSurveyDue,
 	trackObjectAttachedFile,
 	trackObjectCreated,
@@ -254,6 +257,24 @@ describe('v1 taxonomy helpers', () => {
 			entry_agent_role: null,
 			participant_count: 2,
 		})
+	})
+
+	it('chat_session_started accepts the two person Message entry points', () => {
+		const capture = captureSpy()
+
+		for (const entry_point of ['person_message_row', 'person_message_page'] as const) {
+			trackChatSessionStarted({
+				entity_id: `sess-${entry_point}`,
+				entity_type: 'session',
+				entry_point,
+				entry_agent_role: null,
+				participant_count: 1,
+			})
+			expect(capture).toHaveBeenLastCalledWith(
+				'chat_session_started',
+				expect.objectContaining({ entry_point, participant_count: 1 }),
+			)
+		}
 	})
 
 	it('sindre_message_sent carries the session id and nothing else', () => {
@@ -639,10 +660,10 @@ describe('v1 taxonomy helpers', () => {
 		})
 	})
 
-	it('loop_result_opened carries the flow and the run that made the result', () => {
+	it('flow_item_opened carries the flow and the run that made the result', () => {
 		const capture = captureSpy()
 
-		trackLoopResultOpened({
+		trackFlowItemOpened({
 			entity_id: 'o-1',
 			loop_id: 'l-1',
 			object_subtype: 'task',
@@ -650,7 +671,7 @@ describe('v1 taxonomy helpers', () => {
 			created_by_actor_type: 'agent',
 		})
 
-		expect(capture).toHaveBeenCalledWith('loop_result_opened', {
+		expect(capture).toHaveBeenCalledWith('flow_item_opened', {
 			entity_id: 'o-1',
 			entity_type: 'object',
 			source: 'web',
@@ -686,6 +707,20 @@ describe('v1 taxonomy helpers', () => {
 		})
 	})
 
+	it('loop_result_opened carries ids and the kind of result only', () => {
+		const capture = captureSpy()
+
+		trackLoopResultOpened({ entity_id: 'l-1', result_kind: 'briefing' })
+
+		expect(capture).toHaveBeenCalledWith('loop_result_opened', {
+			entity_id: 'l-1',
+			entity_type: 'loop',
+			source: 'web',
+			flow_id: null,
+			result_kind: 'briefing',
+			feature_area: 'loops_triggers',
+		})
+	})
 	it('loop_viewed and agent_opened carry their feature area', () => {
 		const capture = captureSpy()
 
@@ -697,7 +732,7 @@ describe('v1 taxonomy helpers', () => {
 			entity_type: 'loop',
 			source: 'web',
 			flow_id: null,
-			feature_area: 'loops',
+			feature_area: 'loops_triggers',
 		})
 		expect(capture).toHaveBeenNthCalledWith(2, 'agent_opened', {
 			entity_id: 'a-1',
@@ -745,6 +780,7 @@ describe('v1 taxonomy helpers', () => {
 			flow_id: null,
 			session_id: 's-1',
 			seconds_running: 42,
+			chat_activity_card: false,
 			feature_area: 'chats',
 		})
 	})
@@ -760,8 +796,29 @@ describe('v1 taxonomy helpers', () => {
 			source: 'web',
 			flow_id: null,
 			seconds_since_previous: 20,
+			chat_activity_card: false,
 			feature_area: 'chats',
 		})
+	})
+
+	it('chat_stop_clicked and chat_message_resent say the card is on when the flag is on', () => {
+		const capture = captureSpy()
+		localStorage.setItem('ff:chat-activity-v2', 'on')
+		try {
+			trackChatStopClicked({ session_id: 's-1', seconds_running: 1 })
+			trackChatMessageResent({ entity_id: 'c-1', seconds_since_previous: 2 })
+		} finally {
+			localStorage.removeItem('ff:chat-activity-v2')
+		}
+
+		expect(capture).toHaveBeenCalledWith(
+			'chat_stop_clicked',
+			expect.objectContaining({ chat_activity_card: true }),
+		)
+		expect(capture).toHaveBeenCalledWith(
+			'chat_message_resent',
+			expect.objectContaining({ chat_activity_card: true }),
+		)
 	})
 
 	it('credit_low_shown fires once per notice and plan per page load', () => {
@@ -821,13 +878,14 @@ describe('v1 taxonomy helpers', () => {
 		})
 	})
 
-	it('sidebar.workspace_switcher.opened carries the workspaceId', () => {
+	it('sidebar.workspace_switcher.opened carries the workspaceId and pointerType', () => {
 		const capture = captureSpy()
 
-		trackSidebarWorkspaceSwitcherOpened({ workspaceId: 'ws-42' })
+		trackSidebarWorkspaceSwitcherOpened({ workspaceId: 'ws-42', pointerType: 'touch' })
 
 		expect(capture).toHaveBeenCalledWith('sidebar.workspace_switcher.opened', {
 			workspaceId: 'ws-42',
+			pointerType: 'touch',
 		})
 	})
 
@@ -1002,6 +1060,7 @@ describe('v1 taxonomy helpers', () => {
 				action_id: 'quick_reply:approved',
 				seconds_to_action: null,
 				session_id: null,
+				answered_by_default: false,
 			})
 		})
 
@@ -1022,6 +1081,7 @@ describe('v1 taxonomy helpers', () => {
 				action_id: 'quick_reply:approved',
 				seconds_to_action: 95,
 				session_id: 'run-1',
+				answered_by_default: false,
 			})
 		})
 
@@ -1270,7 +1330,67 @@ describe('email_return', () => {
 	})
 })
 
+describe('notification_opened', () => {
+	beforeEach(() => {
+		sessionStorage.clear()
+		__setInitializedForTesting(true)
+	})
+
+	it('fires once with the id, type and source after arriving from a browser notification', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		expect(trackNotificationOpened('?notification=n-1&notification_type=needs_input')).toBe(true)
+		expect(capture).toHaveBeenCalledWith('notification_opened', {
+			notification_id: 'n-1',
+			type: 'needs_input',
+			source: 'web_push',
+		})
+	})
+
+	it('does not fire a second time for a reload of the same link, but does for another notification', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		expect(trackNotificationOpened('?notification=n-1&notification_type=message')).toBe(true)
+		expect(trackNotificationOpened('?notification=n-1&notification_type=message')).toBe(false)
+		expect(trackNotificationOpened()).toBe(false)
+		expect(trackNotificationOpened('?notification=n-2&notification_type=message')).toBe(true)
+		expect(capture).toHaveBeenCalledTimes(2)
+	})
+
+	it('drops a type that is not a plain category and sends nothing for a malformed id', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		expect(trackNotificationOpened('?notification=n-3&notification_type=Hello%20there')).toBe(true)
+		expect(capture).toHaveBeenLastCalledWith('notification_opened', {
+			notification_id: 'n-3',
+			source: 'web_push',
+		})
+		sessionStorage.clear()
+		expect(trackNotificationOpened('?notification=a%20b%20c')).toBe(false)
+		expect(trackNotificationOpened('?surface=web')).toBe(false)
+		expect(capture).toHaveBeenCalledTimes(1)
+	})
+})
+
 describe('flow_step and flow_error', () => {
+	it('flow_step carries where the flow started and a timed duration when given', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+
+		trackFlowStep({
+			flow: 'agent_computer',
+			step: 'first_frame',
+			flowId: 'flow-e',
+			durationMs: 812.6,
+			from: 'agent_page',
+		})
+
+		expect(capture).toHaveBeenCalledWith('flow_step', {
+			flow: 'agent_computer',
+			step: 'first_frame',
+			flow_id: 'flow-e',
+			surface: 'web',
+			duration_ms: 813,
+			from: 'agent_page',
+		})
+	})
+
 	it('flow_step carries flow, step, flow_id, surface and a null duration on the first step', () => {
 		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
 
@@ -1345,6 +1465,53 @@ describe('chat list use', () => {
 
 		expect(capture).toHaveBeenCalledWith('chat_list_search_used', {
 			result_count_bucket: '0',
+			feature_area: 'chats',
+		})
+	})
+
+	it('chat_opened_from_list adds marker, filter and group_by when the v2 list sends them', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+
+		trackChatOpenedFromList({
+			source: 'list',
+			section: 'earlier',
+			position: 1,
+			marker: 'error',
+			filter: 'unread',
+			group_by: 'type',
+		})
+
+		expect(capture).toHaveBeenCalledWith('chat_opened_from_list', {
+			source: 'list',
+			section: 'earlier',
+			position_bucket: '1',
+			marker: 'error',
+			filter: 'unread',
+			group_by: 'type',
+			feature_area: 'chats',
+		})
+	})
+
+	it('chat_row_action carries the action and how it was reached, nothing else', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+
+		trackChatRowAction({ action: 'retry', via: 'hover' })
+
+		expect(capture).toHaveBeenCalledWith('chat_row_action', {
+			action: 'retry',
+			via: 'hover',
+			feature_area: 'chats',
+		})
+	})
+
+	it('chat_list_search_used carries the operators used and no text', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+
+		trackChatListSearchUsed({ result_count: 3, operators: ['from', 'is'] })
+
+		expect(capture).toHaveBeenCalledWith('chat_list_search_used', {
+			result_count_bucket: '2_5',
+			operators: 'from,is',
 			feature_area: 'chats',
 		})
 	})

@@ -5,13 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
 	trackObjectOpened: vi.fn(),
-	trackLoopResultOpened: vi.fn(),
+	trackFlowItemOpened: vi.fn(),
 	trackFirstResultOpened: vi.fn(),
 }))
 
 vi.mock('@/lib/analytics', () => ({
 	trackObjectOpened: mocks.trackObjectOpened,
-	trackLoopResultOpened: mocks.trackLoopResultOpened,
+	trackFlowItemOpened: mocks.trackFlowItemOpened,
 	trackFirstResultOpened: mocks.trackFirstResultOpened,
 }))
 
@@ -64,15 +64,15 @@ describe('useObjectOpenedEvent', () => {
 			source_session_id: 's-1',
 			created_by_actor_type: 'agent',
 		})
-		expect(mocks.trackLoopResultOpened).not.toHaveBeenCalled()
+		expect(mocks.trackFlowItemOpened).not.toHaveBeenCalled()
 	})
 
-	it('sends loop_result_opened with the run when an agent made an item in a flow', () => {
+	it('sends flow_item_opened with the run when an agent made an item in a flow', () => {
 		renderHook(() => useObjectOpenedEvent(object, [producedBy, inLoop], actors))
 
 		expect(mocks.trackFirstResultOpened).toHaveBeenCalledTimes(1)
-		expect(mocks.trackLoopResultOpened).toHaveBeenCalledTimes(1)
-		expect(mocks.trackLoopResultOpened).toHaveBeenCalledWith({
+		expect(mocks.trackFlowItemOpened).toHaveBeenCalledTimes(1)
+		expect(mocks.trackFlowItemOpened).toHaveBeenCalledWith({
 			entity_id: 'o-1',
 			loop_id: 'l-1',
 			object_subtype: 'insight',
@@ -90,7 +90,7 @@ describe('useObjectOpenedEvent', () => {
 			source_session_id: null,
 			created_by_actor_type: 'human',
 		})
-		expect(mocks.trackLoopResultOpened).not.toHaveBeenCalled()
+		expect(mocks.trackFlowItemOpened).not.toHaveBeenCalled()
 		expect(mocks.trackFirstResultOpened).not.toHaveBeenCalled()
 	})
 

@@ -266,7 +266,7 @@ struct ToolServerTests {
 	}
 }
 
-@Suite("Integration tabs, search and categories")
+@Suite("Integration search and categories")
 struct IntegrationFilterTests {
 	@MainActor private func loadedStore() async -> IntegrationsStore {
 		let fake = FakeSettings()
@@ -286,27 +286,30 @@ struct IntegrationFilterTests {
 		return store
 	}
 
-	@MainActor @Test func tabsCountConnectedAndUnconnected() async {
+	@MainActor @Test func searchAndPillNarrowTheFilteredList() async {
 		let store = await loadedStore()
-		#expect(store.connectedCount == 2)
-		#expect(store.discoverCount == 2)
-	}
-
-	@MainActor @Test func discoverFiltersBySearchAndCategory() async {
-		let store = await loadedStore()
-		#expect(store.availableProviders(query: "hub", category: nil).map(\.id) == ["github"])
-		#expect(store.availableProviders(query: "", category: .code).map(\.id) == ["github"])
-		#expect(store.availableProviders(query: "", category: .emailAndCalendar).map(\.id) == ["gmail"])
-		#expect(store.availableProviders(query: "zzz", category: nil).isEmpty)
+		#expect(store.shelves(query: "hub", pill: .all).results.map(\.id) == ["github"])
+		#expect(store.shelves(query: "", pill: .category(.code)).results.map(\.id) == ["github"])
+		#expect(store.shelves(query: "", pill: .category(.emailAndCalendar)).results.map(\.id) == ["gmail"])
+		#expect(store.shelves(query: "", pill: .vendor(.google)).results.map(\.id) == ["gmail"])
+		#expect(store.shelves(query: "zzz", pill: .all).results.isEmpty)
 	}
 
 	@MainActor @Test func toolServersSitUnderAllAndCustomOnly() async {
 		let store = await loadedStore()
-		#expect(store.connectedToolServers(query: "", category: nil).count == 1)
-		#expect(store.connectedToolServers(query: "", category: .custom).count == 1)
-		#expect(store.connectedToolServers(query: "", category: .code).isEmpty)
-		#expect(store.connectedToolServers(query: "crm", category: nil).count == 1)
-		#expect(store.connectedToolServers(query: "nope", category: nil).isEmpty)
+		#expect(store.shelves(query: "", pill: .all).servers.count == 1)
+		#expect(store.shelves(query: "", pill: .category(.custom)).servers.count == 1)
+		#expect(store.shelves(query: "", pill: .category(.code)).servers.isEmpty)
+		#expect(store.shelves(query: "", pill: .vendor(.google)).servers.isEmpty)
+		#expect(store.shelves(query: "crm", pill: .all).servers.count == 1)
+		#expect(store.shelves(query: "nope", pill: .all).servers.isEmpty)
+	}
+
+	@Test func bookkeepingProvidersFallUnderAccounting() {
+		for provider in ["numina", "dinero", "uniconta"] {
+			#expect(IntegrationCategory.category(for: provider) == .accounting)
+		}
+		#expect(IntegrationCategory.category(for: "stripe") == .salesAndPayments)
 	}
 
 	@Test func unknownProvidersFallUnderDocsAndData() {
@@ -322,7 +325,18 @@ private final class FakeAccess: IntegrationAccessAPI, @unchecked Sendable {
 	/// When set, the write for this actor parks on `gate`, then fails with `failure`.
 	var parkedActor: String?
 	var gate: Gate?
+	var chat: [ChatGrant] = []
+	var chatFailure: SettingsError?
+	var removed: [String] = []
 	func grants(integrationId: String) async throws -> IntegrationGrants { current }
+	func chatGrants(integrationId: String) async throws -> [ChatGrant] {
+		if let chatFailure { throw chatFailure }
+		return chat
+	}
+	func removeChatGrant(integrationId: String, grantId: String, idempotencyKey: String) async throws {
+		if let failure { throw failure }
+		removed.append(grantId)
+	}
 	func setGrant(integrationId: String, actorId: String, access: AgentAccess, idempotencyKey: String) async throws {
 		if actorId == parkedActor {
 			await gate?.wait()
@@ -380,6 +394,58 @@ struct IntegrationAccessTests {
 		await store.load()
 		await store.set(.none, for: agents[1])
 		#expect(store.access(for: "a") == .read)
+	}
+
+	@MainActor @Test func chatGrantsAreListedAndRemovedOnce() async {
+		let api = FakeAccess()
+		api.chat = [ChatGrant(id: "g1", actorId: "a", expiresAt: nil), ChatGrant(id: "g2", actorId: "b", expiresAt: nil)]
+		let store = IntegrationAccessStore(api: api, integrationId: "i", agents: agents, canManage: true)
+		await store.load()
+		#expect(store.chatGrants.map(\.id) == ["g1", "g2"])
+		await store.removeChatGrant(store.chatGrants[0])
+		#expect(api.removed == ["g1"])
+		#expect(store.chatGrants.map(\.id) == ["g2"])
+	}
+
+	@MainActor @Test func aRefusedRemoveKeepsTheGrantAndSaysWhy() async {
+		let api = FakeAccess()
+		api.chat = [ChatGrant(id: "g1", actorId: "a", expiresAt: nil)]
+		let store = IntegrationAccessStore(api: api, integrationId: "i", agents: agents, canManage: true)
+		await store.load()
+		api.failure = SettingsError("Only a person can change agent access")
+		await store.removeChatGrant(store.chatGrants[0])
+		#expect(store.chatGrants.map(\.id) == ["g1"])
+		#expect(store.actionError == "Only a person can change agent access")
+	}
+
+	@MainActor @Test func readersCannotRemoveAChatGrant() async {
+		let api = FakeAccess()
+		api.chat = [ChatGrant(id: "g1", actorId: "a", expiresAt: nil)]
+		let store = IntegrationAccessStore(api: api, integrationId: "i", agents: agents, canManage: false)
+		await store.load()
+		await store.removeChatGrant(store.chatGrants[0])
+		#expect(api.removed.isEmpty)
+		#expect(store.chatGrants.count == 1)
+	}
+
+	@MainActor @Test func aChatListThatFailsToLoadDoesNotBreakThePage() async {
+		let api = FakeAccess()
+		api.chatFailure = SettingsError("down")
+		let store = IntegrationAccessStore(api: api, integrationId: "i", agents: agents, canManage: true)
+		await store.load()
+		#expect(store.phase == .loaded)
+		#expect(store.chatGrants.isEmpty)
+	}
+
+	@Test func aChatGrantSaysWhenItEnds() {
+		#expect(ChatGrant(id: "g", actorId: "a", expiresAt: nil).detail == "Only in one chat")
+		#expect(ChatGrant(id: "g", actorId: "a", expiresAt: Date(timeIntervalSince1970: 0)).detail.hasPrefix("Only in one chat · expires "))
+	}
+
+	@Test func chatGrantDatesReadWithAndWithoutFractions() {
+		#expect(APISettingsIntegrationAccessSource.date("2026-11-13T20:00:00.000Z") != nil)
+		#expect(APISettingsIntegrationAccessSource.date("2026-11-13T20:00:00Z") != nil)
+		#expect(APISettingsIntegrationAccessSource.date(nil) == nil)
 	}
 
 	@Test func labelsMatchTheServer() {

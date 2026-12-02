@@ -11,11 +11,7 @@ const { captureMock } = vi.hoisted(() => ({ captureMock: vi.fn(async () => {}) }
 vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: captureMock }))
 
 import { encrypt } from '../../lib/crypto'
-import {
-	POSTS_READS_AUTHOR_ID,
-	POSTS_READS_FIRST_POST_ID,
-	POSTS_READS_SECOND_POST_ID,
-} from '../../lib/integrations/providers/linkedin-unipile/__mocks__/handlers/posts-reads'
+import { POSTS_READS_AUTHOR_ID } from '../../lib/integrations/providers/linkedin-unipile/__mocks__/handlers/posts-reads'
 import {
 	type LinkedInMockServer,
 	startLinkedInMock,
@@ -191,95 +187,5 @@ describe('profile-view budget', () => {
 			outcome: 'ok',
 		})
 		expect(JSON.stringify(row)).not.toContain('Ada Lovelace')
-	})
-})
-
-describe('react_to_post', () => {
-	const like = (postId = POSTS_READS_FIRST_POST_ID, author = POSTS_READS_AUTHOR_ID) => ({
-		post_id: postId,
-		author_provider_id: author,
-	})
-
-	it('likes with the listed post id and logs the post and its author', async () => {
-		const c = await connect()
-		const result = await call(c, 'react_to_post', like())
-		expect(result.isError).toBeFalsy()
-		expect(JSON.parse(text(result))).toEqual({
-			post_id: POSTS_READS_FIRST_POST_ID,
-			reaction: 'like',
-			already_liked: false,
-		})
-		expect(mock.inbox().map((r) => `${r.method} ${r.path}`)).toEqual([
-			`POST /v2/acc_1/posts/${POSTS_READS_FIRST_POST_ID}/reactions`,
-		])
-		const [row] = await rowsFor(c.integrationId)
-		expect(row).toMatchObject({
-			tool: 'react_to_post',
-			kind: 'write',
-			targetProviderId: POSTS_READS_AUTHOR_ID,
-			refId: POSTS_READS_FIRST_POST_ID,
-			outcome: 'ok',
-		})
-	})
-
-	it('returns already_liked with no call when this account already liked the post', async () => {
-		const c = await connect()
-		await call(c, 'react_to_post', like())
-		mock.resetInbox()
-
-		const again = await call(c, 'react_to_post', like())
-		expect(JSON.parse(text(again))).toMatchObject({ already_liked: true })
-		expect(mock.inbox()).toHaveLength(0)
-		const outcomes = (await rowsFor(c.integrationId)).map((r) => r.outcome).sort()
-		expect(outcomes).toEqual(['noop', 'ok'])
-	})
-
-	it('refuses a second like on the same author inside 7 days, logged as refused_rule', async () => {
-		const c = await connect()
-		await call(c, 'react_to_post', like(POSTS_READS_FIRST_POST_ID))
-		mock.resetInbox()
-
-		const second = await call(c, 'react_to_post', like(POSTS_READS_SECOND_POST_ID))
-		expect(second.isError).toBe(true)
-		expect(text(second)).toContain('one like per author per 7 days')
-		expect(mock.inbox()).toHaveLength(0)
-		const refused = (await rowsFor(c.integrationId)).filter((r) => r.outcome !== 'ok')
-		expect(refused).toHaveLength(1)
-		expect(refused[0]).toMatchObject({ outcome: 'refused_rule', errorCode: 'INVALID_INPUT' })
-	})
-
-	it('allows another like on the same author once the first is older than 7 days', async () => {
-		const c = await connect()
-		await call(c, 'react_to_post', like(POSTS_READS_FIRST_POST_ID))
-		await db
-			.update(linkedinActions)
-			.set({ createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) })
-			.where(eq(linkedinActions.integrationId, c.integrationId))
-
-		const second = await call(c, 'react_to_post', like(POSTS_READS_SECOND_POST_ID))
-		expect(second.isError).toBeFalsy()
-	})
-
-	it('refuses the 16th like of the day with nothing sent', async () => {
-		const c = await connect()
-		await seed(c, 'react_to_post', 15)
-
-		const result = await call(c, 'react_to_post', like('fresh-post', 'ACoFreshAuthor'))
-		expect(result.isError).toBe(true)
-		expect(text(result)).toContain('RATE_LIMITED_LINKEDIN')
-		expect(mock.inbox()).toHaveLength(0)
-		const refused = (await rowsFor(c.integrationId)).filter((r) => r.outcome === 'refused_cap')
-		expect(refused).toHaveLength(1)
-	})
-
-	it('lets only one of two parallel likes on the same author go out', async () => {
-		const c = await connect()
-		const [a, b] = await Promise.all([
-			call(c, 'react_to_post', like(POSTS_READS_FIRST_POST_ID)),
-			call(c, 'react_to_post', like(POSTS_READS_SECOND_POST_ID)),
-		])
-		expect([a.isError, b.isError].filter(Boolean).length).toBeGreaterThanOrEqual(1)
-		const sent = mock.inbox().filter((r) => r.method === 'POST')
-		expect(sent.length).toBeLessThanOrEqual(1)
 	})
 })

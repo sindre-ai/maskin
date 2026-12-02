@@ -15,7 +15,7 @@ struct LoopOverviewTests {
 	}
 
 	private func graph(links: [ObjectLink] = [], events: [ObjectEvent] = []) -> ObjectGraph {
-		ObjectGraph(object: WorkObject(id: "loop", type: "loop", status: "learning"), links: links, events: events)
+		ObjectGraph(object: WorkObject(id: "loop", type: "loop", status: "pilot"), links: links, events: events)
 	}
 
 	private func comment(_ id: Int, _ text: String, parent: Int? = nil, decision: Bool = false, at: TimeInterval = 0)
@@ -135,7 +135,7 @@ struct LoopPhasesTests {
 	@Test("a member carries the driver of the linked object")
 	func driver() {
 		let graph = ObjectGraph(
-			object: WorkObject(id: "loop", type: "loop", status: "learning"),
+			object: WorkObject(id: "loop", type: "loop", status: "pilot"),
 			links: [
 				ObjectLink(
 					id: "r", relation: "in_loop", isOutgoing: true, otherId: "x", otherType: "task",
@@ -180,9 +180,9 @@ struct LoopDetailOverviewTests {
 		let api = FakeLoopsAPI([loopRow("a", waiting: 2, inProgress: 3)])
 		let store = LoopDetailStore(loop: loopRow("a", waiting: 2, inProgress: 3), api: api, events: nil)
 		await store.refresh()
-		#expect(store.verdict == "2 need you · 3 in progress")
+		#expect(store.verdict == "2 need you · 3 open")
 		let ok = LoopDetailStore(loop: loopRow("b", inProgress: 1), api: FakeLoopsAPI([loopRow("b", inProgress: 1)]), events: nil)
 		await ok.refresh()
-		#expect(ok.verdict == "Healthy · 1 in progress")
+		#expect(ok.verdict == "Healthy · 1 open")
 	}
 }

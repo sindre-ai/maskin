@@ -118,10 +118,11 @@ describe('MCP telemetry wrapper', () => {
 			return new Response('boom', { status: 500 })
 		})
 
-		// Mutation tools intentionally re-throw so upstream telemetry stays intact;
-		// read-side handlers convert failures into a structured `{ error: {...} }`
-		// response (T2) — that path is covered by the size-event test below.
-		const handler = getHandler('delete_object')
+		// Mutation tools outside the objects, comments, notifications and sessions
+		// families still re-throw; read-side handlers and those families convert
+		// failures into a structured `{ error: {...} }` response — that path is
+		// covered by the size-event test below.
+		const handler = getHandler('delete_file')
 		await expect(
 			handler({ workspace_id: wsId, id: '00000000-0000-0000-0000-0000000000cc' }),
 		).rejects.toThrow()
@@ -129,7 +130,7 @@ describe('MCP telemetry wrapper', () => {
 		// The wrapper records the failed call before re-throwing.
 		const toolCalls = recorded.filter((r) => r.event_type === 'tool_call')
 		expect(toolCalls).toHaveLength(1)
-		expect(toolCalls[0].tool_name).toBe('delete_object')
+		expect(toolCalls[0].tool_name).toBe('delete_file')
 	})
 
 	it('records a tool_call_response_size event when a read handler surfaces a structured error (T2)', async () => {
@@ -335,7 +336,7 @@ describe('MCP telemetry wrapper', () => {
 			return new Response('boom', { status: 500 })
 		})
 
-		const handler = getHandler('delete_object')
+		const handler = getHandler('delete_file')
 		await expect(
 			handler({ workspace_id: wsId, id: '00000000-0000-0000-0000-0000000000dd' }),
 		).rejects.toThrow()
@@ -346,10 +347,15 @@ describe('MCP telemetry wrapper', () => {
 
 	it('does not emit a mutation event when update_objects is rejected for writing nothing', async () => {
 		// An empty update_objects call used to return an empty result array as a
-		// success. It now throws before any write, and a rejected call must NOT
+		// success. It is now refused before any write, and a refused call must NOT
 		// count as a mutation — otherwise the bet metric is biased upward.
 		const handler = getHandler('update_objects')
-		await expect(handler({ workspace_id: wsId, updates: [] })).rejects.toThrow(/wrote nothing/)
+		const result = (await handler({ workspace_id: wsId, updates: [] })) as {
+			isError?: boolean
+			content: Array<{ text: string }>
+		}
+		expect(result.isError).toBe(true)
+		expect(JSON.parse(result.content[0]?.text ?? '{}').error.reason).toMatch(/wrote nothing/)
 
 		const mutations = recorded.filter((r) => r.event_type === 'mutation')
 		expect(mutations).toHaveLength(0)

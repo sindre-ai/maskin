@@ -174,7 +174,7 @@ export function AnnotationOverlay({
 				ref={iframeRef}
 				title={`Preview of ${name}`}
 				srcDoc={injectedHtml}
-				sandbox="allow-scripts"
+				sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 				className="w-full h-full block"
 			/>
 

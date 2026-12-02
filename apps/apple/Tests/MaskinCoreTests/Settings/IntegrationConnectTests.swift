@@ -207,10 +207,68 @@ struct IntegrationsConnectStoreTests {
 		let member = make(fake, auth, role: .member)
 		await member.connect(providerID: "slack")
 		let admin = make(fake, auth)
-		await admin.connect(providerID: "linear")
+		await admin.connect(providerID: "posthog")
+		await admin.connect(providerID: "resend")
 		#expect(fake.calls.isEmpty)
-		#expect(!admin.supportsNativeConnect("linear"))
+		#expect(!admin.supportsNativeConnect("posthog"))
 		#expect(IntegrationsStore(api: fake, currentRole: .admin).supportsNativeConnect("slack") == false)
+	}
+
+	@Test("Linear connects in the sheet, not in the browser")
+	func linearConnects() async {
+		let fake = FakeSettings()
+		let auth = FakeWebAuth()
+		auth.result = .success(callback("status=connected&provider=linear&integration_id=i9"))
+		let store = make(fake, auth)
+		#expect(store.supportsNativeConnect("linear"))
+		await store.connect(providerID: "linear")
+		#expect(fake.calls.first == "start-connect:linear")
+		#expect(auth.opened.map(\.scheme) == ["maskin"])
+		#expect(store.connectNotice == IntegrationConnectCopy.connected("Linear"))
+	}
+
+	@Test("every OAuth provider the server serves connects in the sheet")
+	func everyOAuthProviderIsNative() {
+		// The server's OAuth providers (auth type oauth2 or oauth2_custom in lib/integrations/providers).
+		let oauth = [
+			"airtable", "amplitude", "atlassian", "attio", "canva", "clickup", "deepdots", "github", "gmail",
+			"google-calendar", "google-drive", "google-meet", "google-search-console", "linear",
+			"linkedin-unipile", "microsoft", "miro", "mixpanel", "notion", "sentry", "slack", "stripe",
+			"ubersuggest", "vercel", "webflow", "zapier",
+		]
+		let store = make(FakeSettings(), FakeWebAuth())
+		#expect(Set(oauth) == IntegrationsStore.nativeConnectProviders)
+		for id in oauth { #expect(store.supportsNativeConnect(id), "\(id)") }
+	}
+
+	@Test("a provider the list does not name yet is native when the server says it is OAuth")
+	func newOAuthProvider() async {
+		let fake = FakeSettings()
+		let store = make(fake, FakeWebAuth())
+		fake.providerList.append(IntegrationProvider(id: "brand-new", displayName: "Brand New", authKind: .oauth))
+		#expect(!store.supportsNativeConnect("brand-new"))
+		await store.load()
+		#expect(store.supportsNativeConnect("brand-new"))
+	}
+
+	@Test("key and computer-only providers never go to the sheet or the web")
+	func nonOAuthProviders() async {
+		let fake = FakeSettings()
+		let store = make(fake, FakeWebAuth())
+		fake.providerList += [
+			IntegrationProvider(id: "posthog", displayName: "PostHog", authKind: .apiKey),
+			IntegrationProvider(id: "resend", displayName: "Resend", authKind: .manual),
+			IntegrationProvider(id: "skjald", displayName: "Skjald", authKind: .manual),
+		]
+		await store.load()
+		#expect(store.connectsWithKey("posthog") && !store.supportsNativeConnect("posthog"))
+		for id in ["resend", "skjald"] {
+			#expect(store.needsComputer(id) && !store.supportsNativeConnect(id) && !store.connectsWithKey(id))
+		}
+		for id in ["slack", "linear", "posthog", "resend", "skjald"] { #expect(store.canStartConnect(id), "\(id)") }
+		store.explainComputerOnly("resend")
+		#expect(store.connectNotice == IntegrationConnectCopy.needsComputer("Resend"))
+		#expect(store.connectNotice?.kind == .info)
 	}
 
 	@Test("GitHub selection_required loads installations, then binds the chosen one")
@@ -266,14 +324,19 @@ struct IntegrationsConnectStoreTests {
 private final class BodyTransport: ClientTransport, @unchecked Sendable {
 	private let lock = NSLock()
 	private var _requests: [(path: String, headers: HTTPFields, body: String)] = []
+	private var _baseURLs: [URL] = []
 	var requests: [(path: String, headers: HTTPFields, body: String)] { lock.withLock { _requests } }
+	var baseURLs: [URL] { lock.withLock { _baseURLs } }
 
 	func send(
 		_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String
 	) async throws -> (HTTPResponse, HTTPBody?) {
 		var text = ""
 		if let body { text = String(decoding: try await Data(collecting: body, upTo: 1 << 20), as: UTF8.self) }
-		lock.withLock { _requests.append((request.path ?? "", request.headerFields, text)) }
+		lock.withLock {
+			_requests.append((request.path ?? "", request.headerFields, text))
+			_baseURLs.append(baseURL)
+		}
 		var response = HTTPResponse(status: .ok)
 		response.headerFields[.contentType] = "application/json"
 		let json =
@@ -317,5 +380,93 @@ struct NativeConnectRequestTests {
 		let decoded = try JSONSerialization.jsonObject(with: Data(request.body.utf8)) as? [String: String]
 		#expect(decoded == ["native_return_url": "maskin://integrations/callback"])
 		#expect(start.integrationId == "8d1f0a4e-3c63-4e1b-9d2e-0c6f7a2b1c11")
+	}
+
+	@Test("the connect call goes to the web host while other calls stay on the API host")
+	func connectUsesWebHost() async throws {
+		let apiTransport = BodyTransport()
+		let webTransport = BodyTransport()
+		let api = Client(
+			serverURL: URL(string: "https://api.example")!, transport: apiTransport,
+			middlewares: [IdempotencyMiddleware()])
+		let web = Client(
+			serverURL: URL(string: "https://web.example")!, transport: webTransport,
+			middlewares: [IdempotencyMiddleware()])
+		let source = APISettingsSource(client: api, workspaceID: "ws-1", connectClient: web)
+		_ = try await source.startConnect(provider: "slack", idempotencyKey: "k-3")
+		_ = try await source.startConnect(provider: "linkedin-unipile", idempotencyKey: "k-4")
+		#expect(webTransport.baseURLs.map(\.host) == ["web.example", "web.example"])
+		#expect(apiTransport.requests.isEmpty)
+	}
+
+	@Test("without a separate connect client the connect call uses the one client")
+	func connectDefaultsToClient() async throws {
+		let transport = BodyTransport()
+		_ = try await source(transport).startConnect(provider: "slack", idempotencyKey: "k-5")
+		#expect(transport.baseURLs.map(\.host) == ["localhost"])
+	}
+}
+
+@MainActor
+@Suite("ConnectWithKeyStore")
+struct ConnectWithKeyStoreTests {
+	final class FakeKeyAPI: IntegrationKeyAPI, @unchecked Sendable {
+		var failure: SettingsError?
+		private(set) var sent: [(provider: String, key: String, projectID: String?)] = []
+		func connect(provider: String, key: String, projectID: String?, idempotencyKey: String) async throws {
+			if let failure { throw failure }
+			sent.append((provider, key, projectID))
+		}
+	}
+
+	@Test("sends the trimmed key once and clears it")
+	func connects() async {
+		let api = FakeKeyAPI()
+		let store = ConnectWithKeyStore(providerID: "posthog", providerName: "PostHog", api: api)
+		#expect(!store.canSave)
+		store.key = "  phx_abc \n"
+		#expect(store.canSave)
+		await store.save()
+		#expect(api.sent.map(\.provider) == ["posthog"])
+		#expect(api.sent.map(\.key) == ["phx_abc"])
+		#expect(store.didConnect && store.key.isEmpty && store.error == nil)
+		#expect(!store.canSave)
+	}
+
+	@Test("PostHog sends the project id when set and leaves it out when empty")
+	func projectPin() async {
+		let api = FakeKeyAPI()
+		let store = ConnectWithKeyStore(providerID: "posthog", providerName: "PostHog", api: api)
+		store.key = "phx_abc"
+		store.projectID = " 12345 "
+		await store.save()
+		#expect(api.sent.map(\.projectID) == ["12345"])
+
+		let plain = FakeKeyAPI()
+		let unpinned = ConnectWithKeyStore(providerID: "posthog", providerName: "PostHog", api: plain)
+		unpinned.key = "phx_abc"
+		await unpinned.save()
+		#expect(plain.sent.map(\.projectID) == [nil])
+	}
+
+	@Test("a project id that is not a number blocks saving")
+	func badProject() {
+		let store = ConnectWithKeyStore(providerID: "posthog", providerName: "PostHog", api: FakeKeyAPI())
+		store.key = "phx_abc"
+		store.projectID = "12a"
+		#expect(!store.projectIDIsValid && !store.canSave)
+		store.projectID = ""
+		#expect(store.canSave)
+	}
+
+	@Test("a refused key shows the server's sentence and keeps the field")
+	func refused() async {
+		let api = FakeKeyAPI()
+		api.failure = SettingsError("That key was refused.")
+		let store = ConnectWithKeyStore(providerID: "posthog", providerName: "PostHog", api: api)
+		store.key = "bad"
+		await store.save()
+		#expect(store.error == "That key was refused.")
+		#expect(!store.didConnect && store.key == "bad")
 	}
 }

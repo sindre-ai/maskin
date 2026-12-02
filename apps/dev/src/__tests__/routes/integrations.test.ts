@@ -22,6 +22,13 @@ vi.mock('../../lib/integrations/registry', async () => {
 	}
 })
 
+// Delegates to the real flag check; the own-app tests below turn it on for one flag.
+vi.mock('../../lib/feature-flags', async () => {
+	const actual =
+		await vi.importActual<typeof import('../../lib/feature-flags')>('../../lib/feature-flags')
+	return { ...actual, isFlagEnabled: vi.fn(actual.isFlagEnabled) }
+})
+
 // Stub fetchInstallationAccount so the github callback path doesn't make a
 // live api.github.com call during unit tests. Keep `githubAuth` as-is so the
 // registry's customAuth handler still works.
@@ -40,6 +47,7 @@ vi.mock('../../lib/integrations/providers/github/auth', async () => {
 })
 
 const { getProvider } = await import('../../lib/integrations/registry')
+const { FLAGS, isFlagEnabled } = await import('../../lib/feature-flags')
 const { default: integrationsRoutes, webhookApp } = await import('../../routes/integrations')
 const { fetchInstallationAccount } = await import('../../lib/integrations/providers/github/auth')
 
@@ -91,6 +99,25 @@ describe('Integrations Routes', () => {
 			expect(body[0]).toHaveProperty('name')
 			expect(body[0]).toHaveProperty('displayName')
 			expect(body[0]).toHaveProperty('events')
+		})
+
+		it('lists Dinero for everyone, with no flag on', async () => {
+			const { app } = createTestApp(integrationsRoutes, '/api/integrations')
+
+			const res = await app.request(jsonGet('/api/integrations/providers'))
+
+			const names = ((await res.json()) as Array<{ name: string }>).map((p) => p.name)
+			expect(names).toContain('dinero')
+		})
+
+		it('lists Uniconta and Business Central for everyone, with no flag on', async () => {
+			const { app } = createTestApp(integrationsRoutes, '/api/integrations')
+
+			const res = await app.request(jsonGet('/api/integrations/providers'))
+
+			const names = ((await res.json()) as Array<{ name: string }>).map((p) => p.name)
+			expect(names).toContain('uniconta')
+			expect(names).toContain('business-central')
 		})
 
 		// A provider whose mcp.autoInject is false gives an agent no tools until
@@ -155,9 +182,11 @@ describe('Integrations Routes', () => {
 				'amplitude',
 				'atlassian',
 				'attio',
+				'business-central',
 				'canva',
 				'clickup',
 				'deepdots',
+				'dinero',
 				'github',
 				'gmail',
 				'google-calendar',
@@ -170,14 +199,17 @@ describe('Integrations Routes', () => {
 				'miro',
 				'mixpanel',
 				'notion',
+				'numina',
 				'posthog',
 				'resend',
 				'sentry',
 				'slack',
 				'stripe',
 				'ubersuggest',
+				'uniconta',
 				'vercel',
 				'webflow',
+				'youtube',
 				'zapier',
 			])
 
@@ -193,6 +225,64 @@ describe('Integrations Routes', () => {
 					.map((p) => p.name)
 					.sort(),
 			).toEqual(['github', 'linkedin-unipile'])
+		})
+
+		describe('own-app providers (flag and app id)', () => {
+			const actual = vi.mocked(isFlagEnabled).getMockImplementation()
+			const flagOnlyFor = (flag: string | null) =>
+				vi.mocked(isFlagEnabled).mockImplementation((_actor, id) => id === flag)
+			const namesOf = async (): Promise<string[]> => {
+				const { app } = createTestApp(integrationsRoutes, '/api/integrations')
+				const res = await app.request(jsonGet('/api/integrations/providers'))
+				return ((await res.json()) as Array<{ name: string }>).map((p) => p.name)
+			}
+
+			afterEach(() => {
+				if (actual) vi.mocked(isFlagEnabled).mockImplementation(actual)
+				vi.unstubAllEnvs()
+			})
+
+			it('hides them when the flag is off, even with the app id set', async () => {
+				vi.stubEnv('XERO_CLIENT_ID', 'id')
+				flagOnlyFor(null)
+				expect(await namesOf()).not.toContain('xero')
+			})
+
+			it('hides one whose app id is not set, and lists one whose app id is', async () => {
+				flagOnlyFor(FLAGS.OWN_APP_INTEGRATIONS)
+				vi.stubEnv('XERO_CLIENT_ID', 'id')
+				vi.stubEnv('RAMP_CLIENT_ID', '')
+				const names = await namesOf()
+				expect(names).toContain('xero')
+				expect(names).not.toContain('ramp')
+			})
+
+			it('refuses to connect one whose app id is not set', async () => {
+				flagOnlyFor(FLAGS.OWN_APP_INTEGRATIONS)
+				vi.stubEnv('FIGMA_CLIENT_ID', '')
+				const { app } = createTestApp(integrationsRoutes, '/api/integrations')
+				const res = await app.request(
+					jsonRequest('POST', '/api/integrations/figma/connect', undefined, {
+						'x-workspace-id': wsId,
+					}),
+				)
+				expect(res.status).toBe(400)
+			})
+
+			it('connects one whose app id is set', async () => {
+				flagOnlyFor(FLAGS.OWN_APP_INTEGRATIONS)
+				vi.stubEnv('XERO_CLIENT_ID', 'xero-test-id')
+				const { app } = createTestApp(integrationsRoutes, '/api/integrations')
+				const res = await app.request(
+					jsonRequest('POST', '/api/integrations/xero/connect', undefined, {
+						'x-workspace-id': wsId,
+					}),
+				)
+				expect(res.status).toBe(200)
+				expect((await res.json()).install_url).toContain(
+					'login.xero.com/identity/connect/authorize',
+				)
+			})
 		})
 
 		// The handler casts its response rather than parsing it, so a field can be
@@ -269,6 +359,65 @@ describe('Integrations Routes', () => {
 				process.env.GITHUB_CLIENT_ID = previousClientId
 			}
 		})
+
+		it.each([
+			['uniconta', 'Uniconta', 'UNICONTA_CLIENT_ID', 'mcp.uniconta.com'],
+			[
+				'business-central',
+				'Business Central',
+				'BUSINESS_CENTRAL_CLIENT_ID',
+				'login.microsoftonline.com',
+			],
+		])(
+			'connects %s for everyone once the server has its app id',
+			async (provider, _name, envKey, host) => {
+				const previous = process.env[envKey]
+				process.env[envKey] = 'test-client-id'
+				try {
+					const { app } = createTestApp(integrationsRoutes, '/api/integrations')
+
+					const res = await app.request(
+						jsonRequest('POST', `/api/integrations/${provider}/connect`, undefined, {
+							'x-workspace-id': wsId,
+						}),
+					)
+
+					expect(res.status).toBe(200)
+					const body = await res.json()
+					expect(new URL(body.install_url).host).toBe(host)
+				} finally {
+					if (previous === undefined) delete process.env[envKey]
+					else process.env[envKey] = previous
+				}
+			},
+		)
+
+		it.each([
+			['uniconta', 'Uniconta', 'UNICONTA_CLIENT_ID'],
+			['business-central', 'Business Central', 'BUSINESS_CENTRAL_CLIENT_ID'],
+		])(
+			'says %s is a server setup problem, not a crash, when its app id is missing',
+			async (provider, displayName, envKey) => {
+				const previous = process.env[envKey]
+				delete process.env[envKey]
+				try {
+					const { app } = createTestApp(integrationsRoutes, '/api/integrations')
+
+					const res = await app.request(
+						jsonRequest('POST', `/api/integrations/${provider}/connect`, undefined, {
+							'x-workspace-id': wsId,
+						}),
+					)
+
+					expect(res.status).toBe(500)
+					const body = await res.json()
+					expect(body.error.message).toContain(`Could not start the ${displayName} connection`)
+					expect(body.error.message).toContain('server misconfiguration')
+				} finally {
+					if (previous !== undefined) process.env[envKey] = previous
+				}
+			},
+		)
 
 		// "Install on another organization": the authorize URL only lists orgs that
 		// already have the App, so this mode must return the App's install page
@@ -1495,6 +1644,89 @@ describe('Integrations Routes', () => {
 				(u) => u && typeof u === 'object' && 'externalId' in (u as Record<string, unknown>),
 			)
 			expect(promoteCalls).toHaveLength(0)
+		})
+
+		it('connecting a second Google Calendar account adds a row under its own email, with no agent access', async () => {
+			// Two accounts are two rows only because each carries its own externalId (the
+			// Google email). The second connect must promote its pending row to that email,
+			// not refresh the first account, and start with no agent access like a second Gmail.
+			const providerName = 'google-calendar'
+			const secondEmail = 'second@meshfirm.com'
+
+			const testProvider: ResolvedProvider = {
+				config: {
+					name: providerName,
+					displayName: 'Google Calendar',
+					auth: {
+						type: 'oauth2',
+						config: {
+							authorizationUrl: 'http://example.test/auth',
+							tokenUrl: 'http://example.test/token',
+							scopes: [],
+							clientIdEnv: 'TEST_CLIENT_ID',
+							clientSecretEnv: 'TEST_CLIENT_SECRET',
+						},
+					},
+				},
+				customAuth: {
+					getInstallUrl: () => 'http://example.test/auth',
+					handleCallback: async () => ({ accessToken: 'test-token' }),
+					getAccessToken: async () => 'test-token',
+				},
+				resolveExternalId: async () => secondEmail,
+			}
+			vi.mocked(getProvider).mockReturnValueOnce(testProvider)
+
+			const { encrypt } = await import('../../lib/crypto')
+			const nonce = 'second-calendar-nonce'
+			const state = encrypt(
+				JSON.stringify({
+					workspaceId: wsId,
+					actorId: 'test-actor-id',
+					ts: Date.now(),
+					nonce,
+				}),
+			)
+			const pendingIntegration = buildIntegration({
+				workspaceId: wsId,
+				provider: providerName,
+				status: 'pending',
+				externalId: nonce,
+			})
+			const firstAccount = buildIntegration({
+				workspaceId: wsId,
+				provider: providerName,
+				status: 'active',
+				externalId: 'first@meshfirm.com',
+				config: { system_actor_id: 'system-actor-id' },
+			})
+			const member = buildWorkspaceMember({ actorId: 'test-actor-id', workspaceId: wsId })
+			const systemActor = { id: 'system-actor-id', type: 'system', name: 'Google Calendar' }
+			const { app, mockResults, calls } = createTestApp(integrationsRoutes, '/api/integrations')
+			mockResults.selectQueue = [
+				[pendingIntegration], // pending integration lookup
+				[member], // membership check
+				[systemActor], // system actor lookup
+				[{ workspaceId: wsId, actorId: systemActor.id }], // existing member check
+				[], // no row for this email yet: a new account, not a reconnect
+				[firstAccount], // another active row exists, so this is an extra account
+			]
+
+			const res = await app.request(
+				callbackGet(
+					`/api/integrations/${providerName}/callback?state=${encodeURIComponent(state)}`,
+					nonce,
+					providerName,
+				),
+			)
+
+			expect(res.status).toBe(302)
+			const promoteCall = calls.updates.find(
+				(u) => u && typeof u === 'object' && 'externalId' in (u as Record<string, unknown>),
+			) as { externalId?: string; status?: string; defaultAgentAccess?: string } | undefined
+			expect(promoteCall?.externalId).toBe(secondEmail)
+			expect(promoteCall?.status).toBe('active')
+			expect(promoteCall?.defaultAgentAccess).toBe('none')
 		})
 	})
 

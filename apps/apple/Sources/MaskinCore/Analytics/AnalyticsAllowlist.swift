@@ -10,8 +10,11 @@ enum AnalyticsAllowlist {
 		case id
 		/// A short label such as a screen name: words only, up to 40.
 		case label
+		/// Several ids joined by commas (a fixed list of categories), up to 8 of up to 32 each.
+		case idList
 		/// A whole number, zero or more.
 		case int
+		case bool
 		case oneOf([String])
 	}
 
@@ -43,8 +46,20 @@ enum AnalyticsAllowlist {
 			"bulk_batch_size": .int,
 		],
 		"object_viewed": ["entity_id": .id, "entity_type": .oneOf(["object"]), "object_type": .id],
-		"chat_opened_from_list": ["source": .id, "section": .id, "position_bucket": .id],
-		"chat_list_search_used": ["result_count_bucket": .id],
+		"chat_opened_from_list": [
+			"source": .id, "section": .id, "position_bucket": .id, "marker": .id, "filter": .id,
+			"group_by": .id,
+		],
+		"chat_row_action": ["action": .id, "via": .id],
+		"chat_list_search_used": ["result_count_bucket": .id, "operators": .idList],
+		"chat_stop_clicked": [
+			"entity_id": .id, "entity_type": .oneOf(["session"]), "session_id": .id,
+			"chat_activity_card": .bool, "seconds_running": .int,
+		],
+		"caller_id_status": [
+			"status": .oneOf(["enabled", "disabled", "unknown"]),
+			"numbers_bucket": .oneOf(["0", "1_100", "101_500", "501_1000", "1000_plus"]),
+		],
 		// The two generic step events, for flows with no screen of their own.
 		"flow_step": ["flow": .id, "step": .id, "flow_id": .id, "duration_ms": .int],
 		"flow_error": ["flow": .id, "step": .id, "error_category": .id],
@@ -63,6 +78,8 @@ enum AnalyticsAllowlist {
 	static func accepts(_ rule: Rule, _ value: AnalyticsValue) -> Bool {
 		switch (rule, value) {
 		case (.int, .int(let number)): return number >= 0
+		case (.bool, .bool): return true
+		case (.idList, .string(let text)): return isIDList(text)
 		case (.id, .string(let text)): return isID(text)
 		case (.label, .string(let text)): return isLabel(text)
 		case (.oneOf(let choices), .string(let text)): return choices.contains(text)
@@ -73,6 +90,15 @@ enum AnalyticsAllowlist {
 	private static func isID(_ text: String) -> Bool {
 		(1...64).contains(text.utf8.count)
 			&& text.unicodeScalars.allSatisfy { isAlphanumeric($0) || $0 == "_" || $0 == "-" }
+	}
+
+	private static func isIDList(_ text: String) -> Bool {
+		let parts = text.split(separator: ",", omittingEmptySubsequences: false)
+		return (1...8).contains(parts.count)
+			&& parts.allSatisfy {
+				(1...32).contains($0.utf8.count)
+					&& $0.unicodeScalars.allSatisfy { isAlphanumeric($0) || $0 == "_" || $0 == "-" }
+			}
 	}
 
 	private static func isLabel(_ text: String) -> Bool {

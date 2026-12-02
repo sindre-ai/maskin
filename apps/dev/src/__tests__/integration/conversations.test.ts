@@ -19,6 +19,7 @@ import { vi } from 'vitest'
 import { z } from 'zod'
 import { createApiError, formatZodError } from '../../lib/errors'
 import { conversationParticipantResponseSchema } from '../../lib/openapi-schemas'
+import { takeEditNotes } from '../../services/chat-session-context'
 import { evaluateAndRespond } from '../../services/conversation-responder'
 import { configureSessionLifecycle } from '../../services/session-lifecycle'
 import type { SessionManager } from '../../services/session-manager'
@@ -339,6 +340,27 @@ describe('Conversations Integration', () => {
 				),
 			)
 			expect(res.status).toBe(400)
+			const body = (await res.json()) as { error: { message: string } }
+			expect(body.error.message).toBe('One or more participants are not members of this workspace')
+			expect(JSON.stringify(body)).toContain(`Not a member: ${outsider.id}`)
+		})
+
+		it('names a participant id that matches no actor as unknown, not as a non-member', async () => {
+			const unknownId = crypto.randomUUID()
+			const { app } = createConversationsApp(ownerId)
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/conversations',
+					{ title: 'Typo', participant_actor_ids: [unknownId] },
+					{ 'x-workspace-id': workspaceId },
+				),
+			)
+			expect(res.status).toBe(400)
+			const body = (await res.json()) as { error: { message: string } }
+			expect(body.error.message).toBe(`Unknown actor id: ${unknownId}`)
+			expect(JSON.stringify(body)).not.toContain('Not a member')
 		})
 
 		it('lists conversations for the caller with unread counts, excluding non-participants', async () => {
@@ -1227,6 +1249,43 @@ describe('Conversations Integration', () => {
 			expect(detail.status).toBe(200)
 			const detailBody = (await detail.json()) as { pinned: boolean }
 			expect(detailBody.pinned).toBe(true)
+		})
+
+		it('tells an add of an unknown actor id apart from an add of a non-member', async () => {
+			const outsider = await insertActor(db, { type: 'human' })
+			const unknownId = crypto.randomUUID()
+			const { app: ownerApp } = createConversationsApp(ownerId)
+			const created = await ownerApp.request(
+				jsonRequest(
+					'POST',
+					'/api/conversations',
+					{ title: 'Add errors', participant_actor_ids: [] },
+					{ 'x-workspace-id': workspaceId },
+				),
+			)
+			const conversation = (await created.json()) as { id: string }
+			const add = (actorId: string) =>
+				ownerApp.request(
+					jsonRequest(
+						'POST',
+						`/api/conversations/${conversation.id}/participants`,
+						{ actor_ids: [actorId] },
+						{ 'x-workspace-id': workspaceId },
+					),
+				)
+
+			const unknownRes = await add(unknownId)
+			expect(unknownRes.status).toBe(400)
+			const unknownBody = (await unknownRes.json()) as { error: { message: string } }
+			expect(unknownBody.error.message).toBe(`Unknown actor id: ${unknownId}`)
+
+			const outsiderRes = await add(outsider.id)
+			expect(outsiderRes.status).toBe(400)
+			const outsiderBody = (await outsiderRes.json()) as { error: { message: string } }
+			expect(outsiderBody.error.message).toBe(
+				'One or more actors are not members of this workspace',
+			)
+			expect(JSON.stringify(outsiderBody)).toContain(`Not a member: ${outsider.id}`)
 		})
 
 		it('replies to an add with the participant list, matching the declared reply schema', async () => {
@@ -2806,6 +2865,48 @@ describe('Conversations Integration', () => {
 			expect(res.status).toBe(200)
 			await new Promise((resolve) => setTimeout(resolve, 50))
 			expect(sessionManager.createSession).not.toHaveBeenCalled()
+		})
+
+		it('leaves a note for a live session when an older message is edited', async () => {
+			const agent = await insertActor(db, { type: 'agent' })
+			await addMember(workspaceId, agent.id)
+			const { app } = createConversationsApp(ownerId)
+			const created = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/conversations',
+					{ title: 'Edit note test', participant_actor_ids: [agent.id] },
+					{ 'x-workspace-id': workspaceId },
+				),
+			)
+			const conversation = (await created.json()) as { id: string }
+			const live = await insertSession(db, workspaceId, agent.id, ownerId, {
+				status: 'running',
+				conversationId: conversation.id,
+				interactive: true,
+				threadRootId: null,
+			})
+			const [older] = await db
+				.insert(messages)
+				.values({ conversationId: conversation.id, actorId: ownerId, content: 'older message' })
+				.returning()
+			await db
+				.insert(messages)
+				.values({ conversationId: conversation.id, actorId: ownerId, content: 'newest message' })
+
+			await app.request(
+				jsonRequest(
+					'PATCH',
+					`/api/conversations/${conversation.id}/messages/${older?.id}`,
+					{ content: 'older message, fixed' },
+					{ 'x-workspace-id': workspaceId },
+				),
+			)
+			await new Promise((resolve) => setTimeout(resolve, 100))
+
+			const notes = takeEditNotes(live?.id ?? '')
+			expect(notes).toContain('edited an earlier message')
+			expect(notes).toContain('older message, fixed')
 		})
 
 		describe('tags in an edit', () => {

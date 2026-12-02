@@ -1,19 +1,25 @@
 import { isDeepStrictEqual } from 'node:util'
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import { evictMembership, evictOAuthTokens, getOAuthPin } from '@maskin/auth'
-import type { Database } from '@maskin/db'
+import type { Database, Transaction } from '@maskin/db'
 import { actors, workspaceMembers, workspaceOnboardingPrompts, workspaces } from '@maskin/db/schema'
+import { getAllModules } from '@maskin/module-sdk'
 import {
+	type ItemTypeSettings,
 	WORKSPACE_ADMIN_DIFF_FIELDS,
 	WORKSPACE_COACH_DEFAULT,
 	WORKSPACE_UPDATE_DIFF_FIELDS,
+	applyItemType,
 	computeChanges,
 	createWorkspaceSchema,
 	deleteWorkspaceSchema,
+	itemTypeProposalSchema,
+	planItemType,
 	transferBillingOwnershipSchema,
 	updateWorkspaceAdminSchema,
 	updateWorkspaceSchema,
 	workspaceDeletionPreviewSchema,
+	workspaceSettingsSchema,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, count, eq, inArray } from 'drizzle-orm'
@@ -38,6 +44,7 @@ import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-ki
 import { errorSchema, idParamSchema, workspaceResponseSchema } from '../lib/openapi-schemas'
 import { serialize, serializeArray } from '../lib/serialize'
 import { getStripeClient, readStripeEnv } from '../lib/stripe'
+import { newWorkspaceNeedsCard } from '../lib/trial-card'
 import type { WorkspaceSettings } from '../lib/types'
 import {
 	isWorkspaceHumanAdminOrOwner,
@@ -57,8 +64,11 @@ import {
 import { loadForYouCounts, loadUnreadChatCounts } from '../lib/workspace-counts'
 import { workspaceDeletionPreview } from '../lib/workspace-deletion'
 import {
+	type WorkspacePurgeResult,
+	describePurgeFailure,
 	evictPurgedWorkspace,
 	purgeWorkspace,
+	purgeWorkspaceInBatches,
 	purgeWorkspaceStorage,
 	stopPurgedSessions,
 } from '../lib/workspace-purge'
@@ -121,8 +131,8 @@ const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 
 /**
  * Shape a workspace row for a response: swap the raw `enterprise_granted`
- * column for the derived `enterprise` status callers actually care about (the
- * column OR an enterprise billing owner). Every single-row workspace response
+ * column for the derived `enterprise` status callers actually care about (today
+ * the same value, kept behind `isEnterprise()` so it has one definition). Every single-row workspace response
  * goes through this, so a route can't leak the raw grant flag or disagree with
  * the list route about who is enterprise.
  *
@@ -214,10 +224,14 @@ app.openapi(createWorkspaceRoute, async (c) => {
 		workspace = await provisionWorkspace({
 			db,
 			agentStorage: c.get('agentStorage'),
+			storageProvider: c.get('storageProvider'),
 			sessionManager: c.get('sessionManager'),
 			name: body.name,
 			ownerActorId: actorId,
 			settings: body.settings,
+			// Same card step as sign-up (bet "A card to start a 7-day trial"), so a second workspace
+			// is not a way round it.
+			awaitingCard: await newWorkspaceNeedsCard(db, actorId, c.get('actorType')),
 		})
 	} catch (err) {
 		// Returned here rather than thrown to `createApp`'s `onError`: this
@@ -315,10 +329,9 @@ app.openapi(listWorkspacesRoute, async (c) => {
 			),
 		)
 
-	// Report the *effective* entitlement, not the raw column — an enterprise
-	// billing owner is entitled on every workspace they own without a
-	// per-workspace grant. This list is the only place the frontend reads the
-	// flag from, so it gates the whole settings UI.
+	// Report the derived `enterprise` status via `isEnterprise()`, not the raw
+	// column. This list is the only place the frontend reads the flag from, so
+	// it gates the whole settings UI.
 	const callerIsHuman = c.get('actorType') !== 'agent'
 	const withEntitlement = results.map(({ enterpriseGranted, ...row }) => ({
 		...workspaceForCaller(row, callerIsHuman && (row.role === 'owner' || row.role === 'admin')),
@@ -515,7 +528,7 @@ const updateWorkspaceRoute = createRoute({
 		},
 		403: {
 			description:
-				'Caller is not a human workspace admin or owner (for name, llm_keys or custom_llm), or the workspace is not entitled to BYO LLM credentials',
+				'Caller is not a human workspace admin or owner (for name, llm_keys, custom_llm or agent_daily_budget), or the workspace is not entitled to BYO LLM credentials',
 			content: { 'application/json': { schema: errorSchema } },
 		},
 		404: {
@@ -550,12 +563,18 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 		: { settings: undefined, changed: false }
 	let patchSettings = pickedSettings
 	const changesName = body.name !== undefined && body.name !== existing.name
+	// The per-agent daily budget caps what agents may spend, so an agent or a member must not be able
+	// to raise its own limit. Same rule as above: a value equal to the stored one is not a change.
+	const changesAgentBudget =
+		body.settings !== undefined &&
+		'agent_daily_budget' in body.settings &&
+		!isDeepStrictEqual(body.settings.agent_daily_budget, existingSettings.agent_daily_budget)
 	const callerIsHumanAdminOrOwner = await isWorkspaceHumanAdminOrOwner(db, actorId, id)
-	if ((changesName || changesLlm) && !callerIsHumanAdminOrOwner) {
+	if ((changesName || changesLlm || changesAgentBudget) && !callerIsHumanAdminOrOwner) {
 		return c.json(
 			createApiError(
 				'FORBIDDEN',
-				'Only a workspace admin or owner can change the workspace name or LLM credentials',
+				'Only a workspace admin or owner can change the workspace name, LLM credentials or the agent daily budget',
 			),
 			403,
 		)
@@ -718,6 +737,158 @@ app.openapi(updateWorkspaceRoute, (async (c) => {
 	)
 }) as RouteHandler<typeof updateWorkspaceRoute, Env>)
 
+// POST /api/workspaces/:id/item-types
+const itemTypeResponseSchema = z.object({
+	id: z.string(),
+	display_name: z.string(),
+	statuses: z.array(z.string()),
+	properties: z.array(
+		z.object({
+			name: z.string(),
+			type: z.enum(['text', 'number', 'date', 'enum', 'boolean']),
+			required: z.boolean(),
+			values: z.array(z.string()).optional(),
+		}),
+	),
+})
+
+const createItemTypeRoute = createRoute({
+	method: 'post',
+	path: '/{id}/item-types',
+	'x-viewer-policy': 'writer',
+	tags: ['workspaces'],
+	summary: 'Add an item type',
+	description:
+		'Adds a custom item type (statuses, display name, properties) so it shows in the create menu and the Items list. People who own or administer the workspace only. Re-reads the stored settings under a lock and writes only the type entries, so a concurrent settings edit is not lost.',
+	request: {
+		params: idParamSchema,
+		body: { content: { 'application/json': { schema: itemTypeProposalSchema } } },
+	},
+	responses: {
+		201: {
+			description: 'Item type added',
+			content: { 'application/json': { schema: itemTypeResponseSchema } },
+		},
+		400: {
+			description: 'Invalid name, statuses or properties',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		403: {
+			description: 'Caller is not a person who owns or administers the workspace',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		404: {
+			description: 'Workspace not found, or the caller is not a member of it',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		409: {
+			description: 'An item type with that name already exists',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(createItemTypeRoute, (async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { id } = c.req.valid('param')
+	const body = c.req.valid('json')
+
+	if (!(await isWorkspaceMember(db, actorId, id))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	if (!(await isWorkspaceHumanAdminOrOwner(db, actorId, id))) {
+		return c.json(
+			createApiError(
+				'FORBIDDEN',
+				'Only a person who owns or administers the workspace can add item types',
+			),
+			403,
+		)
+	}
+
+	const moduleTypeIds = getAllModules().flatMap((m) => m.objectTypes.map((t) => t.type))
+	const defaults = workspaceSettingsSchema.parse({})
+
+	const outcome = await db.transaction(async (tx) => {
+		const [row] = await tx
+			.select({ settings: workspaces.settings })
+			.from(workspaces)
+			.where(eq(workspaces.id, id))
+			.for('update')
+			.limit(1)
+		if (!row) return { kind: 'missing' as const }
+		const stored = (row.settings ?? {}) as Record<string, unknown>
+		// A row written before a key existed has no entry for it. Start from the default, so adding
+		// a type never leaves the built-in types without statuses.
+		const current: ItemTypeSettings = {
+			statuses: (stored.statuses as ItemTypeSettings['statuses']) ?? defaults.statuses,
+			display_names:
+				(stored.display_names as ItemTypeSettings['display_names']) ?? defaults.display_names,
+			field_definitions:
+				(stored.field_definitions as ItemTypeSettings['field_definitions']) ??
+				defaults.field_definitions,
+			custom_extensions: stored.custom_extensions as ItemTypeSettings['custom_extensions'],
+		}
+		const planned = planItemType(body, current, moduleTypeIds)
+		if (!planned.ok) return { kind: 'refused' as const, error: planned.error }
+
+		await tx
+			.update(workspaces)
+			.set({
+				settings: { ...stored, ...applyItemType(current, planned.plan) },
+				updatedAt: new Date(),
+			})
+			.where(eq(workspaces.id, id))
+		await recordEvent(tx, {
+			workspaceId: id,
+			actorId,
+			action: 'updated',
+			entityType: 'workspace',
+			entityId: id,
+			data: {
+				item_type_added: planned.plan.id,
+				changed_settings_keys: [
+					'statuses',
+					'display_names',
+					'field_definitions',
+					'custom_extensions',
+				],
+			},
+		})
+		return { kind: 'created' as const, plan: planned.plan }
+	})
+
+	if (outcome.kind === 'missing') {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	if (outcome.kind === 'refused') {
+		const status = outcome.error.code === 'clash' ? 409 : 400
+		return c.json(
+			createApiError(
+				outcome.error.code === 'clash' ? 'CONFLICT' : 'VALIDATION_ERROR',
+				outcome.error.message,
+			),
+			status,
+		)
+	}
+	const { plan } = outcome
+	return c.json(
+		{
+			id: plan.id,
+			display_name: plan.displayName,
+			statuses: plan.statuses,
+			properties: plan.properties.map((p) => ({
+				name: p.name,
+				type: p.type,
+				required: p.required ?? false,
+				...(p.type === 'enum' ? { values: p.values } : {}),
+			})),
+		},
+		201,
+	)
+}) as RouteHandler<typeof createItemTypeRoute, Env>)
+
 /**
  * Shared by PATCH /api/workspaces/:id when the body adds a BYO-LLM source.
  * Mutates `merged.billing` in place once the Stripe cancel succeeds.
@@ -799,11 +970,11 @@ const updateWorkspaceOnboardingRoute = createRoute({
 		},
 		403: {
 			description:
-				'Caller is not the workspace owner, or set enterprise_granted without ops rights',
+				'Caller is a member but not the workspace owner, or set enterprise_granted without ops rights',
 			content: { 'application/json': { schema: errorSchema } },
 		},
 		404: {
-			description: 'Workspace not found',
+			description: 'Workspace not found, or the caller is not a member of it',
 			content: { 'application/json': { schema: errorSchema } },
 		},
 	},
@@ -823,10 +994,15 @@ app.openapi(updateWorkspaceOnboardingRoute, (async (c) => {
 	const { id } = c.req.valid('param')
 	const body = c.req.valid('json')
 
+	// A caller outside the workspace gets 404 exactly like for one that does not exist, so
+	// this route cannot be used to probe which workspace ids exist. A member who is not the
+	// owner already knows the workspace exists, so they keep the 403.
 	const [existing] = await db.select().from(workspaces).where(eq(workspaces.id, id)).limit(1)
 	if (!existing) return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
-
 	if (!(await isWorkspaceOwner(db, actorId, id))) {
+		if (!(await isWorkspaceMember(db, actorId, id))) {
+			return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+		}
 		return c.json(createApiError('FORBIDDEN', 'Not a workspace owner'), 403)
 	}
 
@@ -1607,6 +1783,10 @@ const deleteWorkspaceRoute = createRoute({
 			description: 'A paid plan is still live; cancel it first',
 			content: { 'application/json': { schema: errorSchema } },
 		},
+		500: {
+			description: 'Removing the workspace failed; nothing was deleted',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 	},
 })
 
@@ -1623,7 +1803,9 @@ app.openapi(deleteWorkspaceRoute, (async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 	}
 
-	const outcome = await db.transaction(async (tx) => {
+	// The checks run twice: first on their own, so a refusal costs nothing, and again in the
+	// transaction that finishes the purge, in case a plan or the name changed in between.
+	const guard = async (tx: Transaction) => {
 		// Lock first: the checks below and the purge must see one consistent workspace, and a
 		// concurrent transfer, plan change or member add waits for this to finish.
 		const [locked] = await tx
@@ -1642,10 +1824,37 @@ app.openapi(deleteWorkspaceRoute, (async (c) => {
 		if (blocker?.code === 'not_billing_owner') return { kind: 'forbidden' as const }
 		if (confirmName !== facts.workspaceName) return { kind: 'name_mismatch' as const }
 		if (blocker) return { kind: 'blocked' as const, message: blocker.message }
+		return { kind: 'ok' as const, name: facts.workspaceName }
+	}
 
-		const result = await purgeWorkspace(tx, workspaceId)
-		return { kind: 'deleted' as const, result, name: facts.workspaceName }
-	})
+	type Outcome =
+		| Exclude<Awaited<ReturnType<typeof guard>>, { kind: 'ok' }>
+		| { kind: 'deleted'; result: WorkspacePurgeResult; name: string }
+
+	let outcome: Outcome
+	let partial = false
+	try {
+		const first = await db.transaction(guard)
+		if (first.kind !== 'ok') {
+			outcome = first
+		} else {
+			// The bulky rows go in small statements first, so the transaction below stays short. A
+			// workspace with 100k+ events ran past the query timeout as one transaction.
+			partial = true
+			const bulk = await purgeWorkspaceInBatches(db, workspaceId)
+			outcome = await db.transaction(async (tx): Promise<Outcome> => {
+				const again = await guard(tx)
+				if (again.kind !== 'ok') return again
+				const result = await purgeWorkspace(tx, workspaceId)
+				result.storageKeys.push(...bulk.storageKeys)
+				return { kind: 'deleted', result, name: again.name }
+			})
+		}
+	} catch (err) {
+		const failure = describePurgeFailure(err, { partial })
+		logger.error('workspace: delete failed', { workspaceId, actorId, partial, ...failure.log })
+		return c.json(createApiError('INTERNAL_ERROR', failure.message), 500)
+	}
 
 	switch (outcome.kind) {
 		case 'not_found':

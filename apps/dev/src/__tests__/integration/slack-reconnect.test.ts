@@ -173,17 +173,17 @@ async function seededTriggers(workspaceId: string) {
 describe('Slack OAuth reconnect lifecycle (integration)', () => {
 	let workspaceId: string
 	let teamId: string
-	let driverId: string
+	let targetAgentId: string
 
 	beforeEach(async () => {
 		const ws = await insertWorkspace(db, getTestActorId())
 		workspaceId = ws.id
-		// The default-trigger seeding targets the Workspace Driver agent.
-		const driver = await insertActor(db, { type: 'agent', name: 'Workspace Driver' })
-		driverId = driver.id
+		// The default-trigger seeding targets the Chief of Staff agent.
+		const chiefOfStaff = await insertActor(db, { type: 'agent', name: 'Chief of Staff' })
+		targetAgentId = chiefOfStaff.id
 		await db.insert(workspaceMembers).values({
 			workspaceId,
-			actorId: driverId,
+			actorId: targetAgentId,
 			role: 'member',
 		})
 		teamId = `T${randomBytes(4).toString('hex').toUpperCase()}`
@@ -201,14 +201,14 @@ describe('Slack OAuth reconnect lifecycle (integration)', () => {
 		expect(firstRow?.status).toBe('active')
 
 		// postInstall seeded the default mention/DM responder triggers targeting
-		// the Workspace Driver agent.
+		// the Chief of Staff agent.
 		const seededAfterConnect = await seededTriggers(workspaceId)
 		expect(seededAfterConnect).toHaveLength(2)
 		expect(
 			new Set(seededAfterConnect.map((t) => (t.config as { entity_type: string }).entity_type)),
 		).toEqual(new Set(['slack.direct_message', 'slack.app_mention']))
 		for (const trigger of seededAfterConnect) {
-			expect(trigger.targetActorId).toBe(driverId)
+			expect(trigger.targetActorId).toBe(targetAgentId)
 			expect(trigger.enabled).toBe(true)
 		}
 
@@ -321,7 +321,7 @@ describe('Slack OAuth reconnect lifecycle (integration)', () => {
 	})
 
 	// The reconnect prompt's data source. A token granted before the history and
-	// search scopes were added is still `active` and still works for what it was
+	// email scopes were added is still `active` and still works for what it was
 	// granted — the list endpoint is what tells a human it needs re-consent.
 	it('reports scope drift on GET /api/integrations for a stale install', async () => {
 		vi.restoreAllMocks()
@@ -348,7 +348,7 @@ describe('Slack OAuth reconnect lifecycle (integration)', () => {
 		// The scopes the token actually carried, names only, for the detail pages.
 		expect(slackRow?.grantedScopes).toEqual(['chat:write', 'app_mentions:read'])
 		expect(slackRow?.missingScopes).toEqual(
-			expect.arrayContaining(['channels:history', 'groups:history', 'search:read.public']),
+			expect.arrayContaining(['channels:history', 'groups:history', 'users:read.email']),
 		)
 		// Scope NAMES only — a token must never ride along in the list response.
 		expect(JSON.stringify(slackRow)).not.toContain('xoxb-')

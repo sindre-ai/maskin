@@ -1,8 +1,14 @@
 import { ACTIVE_STATUSES } from '@/lib/agent-status'
 import { trackAgentSessionStarted } from '@/lib/analytics'
 import { api } from '@/lib/api'
-import type { CreateSessionInput, MessageCardAnswer, MessageQuestionAnswer } from '@/lib/api'
+import type {
+	BillingUsageResponse,
+	CreateSessionInput,
+	MessageCardAnswer,
+	MessageQuestionAnswer,
+} from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
+import { trialStateOf } from '@/lib/trial'
 import { isViewerRefusal } from '@/lib/workspace-role'
 import {
 	useInfiniteQuery,
@@ -14,8 +20,8 @@ import {
 import { toast } from 'sonner'
 
 const ACTOR_SESSIONS_PAGE_SIZE = 5
-const ACTIVE_CONVERSATION_POLL_MS = 5_000
-const IDLE_CONVERSATION_POLL_MS = 30_000
+const ACTIVE_CONVERSATION_POLL_MS = 15_000
+const IDLE_CONVERSATION_POLL_MS = 120_000
 
 export function useSession(id: string | null, workspaceId: string) {
 	return useQuery({
@@ -40,6 +46,9 @@ export function useWorkspaceSessions(workspaceId: string) {
 		queryKey: queryKeys.sessions.all(workspaceId),
 		queryFn: () => api.sessions.list(workspaceId, { verbose: 'true', limit: '100' }),
 		enabled: !!workspaceId,
+		// The stream refetches it once per window while sessions change; a remount in between
+		// reads the cache.
+		staleTime: 2 * 60_000,
 	})
 }
 
@@ -81,9 +90,16 @@ export function useCreateSession(workspaceId: string) {
 			queryClient.invalidateQueries({
 				queryKey: queryKeys.sessions.byActor(workspaceId, data.actor_id),
 			})
+			// The billing read is cached by the sidebar and banners; when it has not loaded the
+			// event goes out without plan and trial_state rather than waiting on it.
+			const billing = queryClient.getQueryData<BillingUsageResponse>(
+				queryKeys.billing.usage(workspaceId),
+			)
 			trackAgentSessionStarted({
 				entity_id: result.id,
 				entity_type: 'session',
+				plan: billing?.plan,
+				trial_state: trialStateOf(billing) ?? undefined,
 			})
 		},
 	})
@@ -165,6 +181,7 @@ export function useActiveSessionsForActor(actorId: string, workspaceId: string) 
 export function useActiveSessionsForConversation(
 	workspaceId: string,
 	conversationId: string | null,
+	{ poll = false }: { poll?: boolean } = {},
 ) {
 	return useQuery({
 		queryKey: queryKeys.sessions.byConversation(workspaceId, conversationId ?? ''),
@@ -182,10 +199,16 @@ export function useActiveSessionsForConversation(
 		// session in this conversation is live (that is when the transcript is
 		// changing); an idle chat falls back to a slow floor. Background tabs do
 		// not poll (refetchIntervalInBackground defaults to false).
-		refetchInterval: (query) =>
-			query.state.data?.some((s) => ACTIVE_STATUSES.has(s.status))
-				? ACTIVE_CONVERSATION_POLL_MS
-				: IDLE_CONVERSATION_POLL_MS,
+		//
+		// Around ten components read this list for one chat, and every observer runs its own
+		// interval timer, so polling from all of them multiplied the requests. Only the chat
+		// transcript passes `poll`; the rest read the shared cache.
+		refetchInterval: poll
+			? (query) =>
+					query.state.data?.some((s) => ACTIVE_STATUSES.has(s.status))
+						? ACTIVE_CONVERSATION_POLL_MS
+						: IDLE_CONVERSATION_POLL_MS
+			: false,
 	})
 }
 

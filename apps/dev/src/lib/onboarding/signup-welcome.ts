@@ -15,7 +15,7 @@ interface SignupCaptureMetadata {
 	name?: string
 	organization?: string
 	role?: string
-	/** Set by the web sign-up, which shows the welcome on New Chat. Other clients leave it out. */
+	/** Set by the web and iOS sign-ups: the welcome is the Chief of Staff's message in a chat, not a For You card. */
 	welcome_in_chat?: boolean
 }
 
@@ -27,6 +27,13 @@ export interface PostSignupWelcomeCommentInput {
 	metadata: unknown
 	/** The human who just signed up (the caller that created the knowledge object). Given to Researcher as the person to @-mention in its reply. */
 	humanActorId: string
+	/**
+	 * The Chief of Staff's welcome message in the chat the server opened for a welcome_in_chat
+	 * sign-up. Anchors the Researcher session to it (spawned_by_message_id), the same link
+	 * create_sub_chat sets, so the chat shows Researcher as a handed-off agent card with live
+	 * status. Omit it when no chat was opened: the session then starts unanchored, as before.
+	 */
+	welcomeMessageId?: number
 }
 
 export async function resolveAgentIdByName(
@@ -54,12 +61,12 @@ export async function resolveAgentIdByName(
  * `POST /api/objects` handler in `routes/objects.ts`). Deterministically —
  * not by handing it to an agent's judgment — posts a Chief-of-Staff-authored
  * welcome comment on the object, then spawns a Researcher session with a
- * bespoke onboarding prompt. For web sign-ups (`metadata.welcome_in_chat`) the
- * new user is deliberately not @mentioned: the welcome they read is the Chief of
- * Staff message on the New Chat screen they land on, so this comment must not
- * also appear as a card on For You. Their first card there is Researcher's
- * reply, which mentions them. Other clients (iOS) have no such screen yet, so
- * they are still mentioned and get the welcome as a For You card.
+ * bespoke onboarding prompt. For web and iOS sign-ups (`metadata.welcome_in_chat`)
+ * the new user is deliberately not @mentioned: the welcome they read is the Chief
+ * of Staff message in the chat the server opened for them, so this comment must
+ * not also appear as a card on For You. Their first card there is Researcher's
+ * reply, which mentions them. A client that leaves the flag out still mentions
+ * them and gets the welcome as a For You card.
  *
  * The Researcher notification + session are wired directly here rather than
  * via the standard `CommentDispatcher` (`services/trigger-runner.ts`) mention
@@ -77,7 +84,7 @@ export async function resolveAgentIdByName(
 export async function postSignupWelcomeComment(
 	input: PostSignupWelcomeCommentInput,
 ): Promise<void> {
-	const { db, workspaceId, knowledgeObjectId, humanActorId } = input
+	const { db, workspaceId, knowledgeObjectId, humanActorId, welcomeMessageId } = input
 	const metadata = (input.metadata ?? {}) as SignupCaptureMetadata
 	const name = metadata.name?.trim()
 	const organization = metadata.organization?.trim()
@@ -188,6 +195,8 @@ export async function postSignupWelcomeComment(
 		// created for the signup: pass it as the originating object so a failure
 		// links back to the knowledge row.
 		initiatedFromObjectId: knowledgeObjectId,
+		// Shows Researcher starting in the welcome chat as a handed-off card.
+		spawnedByMessageId: welcomeMessageId,
 		await: 'none',
 	}).catch((err) =>
 		logger.error('Failed to create Researcher session for signup welcome', {

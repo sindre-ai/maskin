@@ -24,8 +24,15 @@ export const FLOW_STEPS = {
 	integration_connect: ['connect_started', 'redirected_out', 'returned', 'connected'],
 	// Key capture cards inside chat have no route of their own.
 	integration_key_capture: ['card_shown', 'key_submitted', 'connected'],
-	// Agent computer view and take-over, on mode changes only (row 12).
-	agent_computer: ['view_opened', 'take_over_started', 'take_over_ended', 'view_closed'],
+	// Agent computer view and take-over, on mode changes only (row 12). first_frame is the
+	// connection reaching a live picture: its duration_ms is the time to first frame.
+	agent_computer: [
+		'view_opened',
+		'first_frame',
+		'take_over_started',
+		'take_over_ended',
+		'view_closed',
+	],
 	// First launch of the iPhone app (row 11).
 	iphone_first_launch: [
 		'first_launch',
@@ -78,6 +85,8 @@ export type FlowStepProps = {
 	duration_ms: number | null
 	/** Only on flows about one provider (the integration ones): a catalog key, never free text. */
 	provider?: string
+	/** Where the flow was started from, a fixed name (never text). Only on a step that says so. */
+	from?: string
 } & FlowStepDetail
 
 /**
@@ -129,6 +138,7 @@ export function buildFlowStepProps(p: {
 	durationMs: number | null
 	provider?: string
 	detail?: FlowStepDetail
+	from?: string
 }): FlowStepProps | null {
 	if (!p.flowId || !isFlowStep(p.flow, p.step)) return null
 	return {
@@ -138,6 +148,7 @@ export function buildFlowStepProps(p: {
 		surface: p.surface,
 		duration_ms: p.durationMs,
 		...(p.provider ? { provider: p.provider } : {}),
+		...(p.from ? { from: p.from } : {}),
 		...(p.detail?.via !== undefined ? { via: p.detail.via } : {}),
 		...(p.detail?.step_index !== undefined ? { step_index: p.detail.step_index } : {}),
 	}

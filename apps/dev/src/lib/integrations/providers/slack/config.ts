@@ -1,3 +1,4 @@
+import { MASKIN_SESSION_HEADER, MASKIN_SESSION_HEADER_VALUE } from '../../../mcp-session-header'
 import type { ProviderConfig, StoredCredentials } from '../../types'
 
 export const config: ProviderConfig = {
@@ -39,8 +40,6 @@ export const config: ProviderConfig = {
 			// `slack_list_channels` and `resolveChannelId` share.
 			scopes: [
 				'app_mentions:read',
-				'canvases:read',
-				'canvases:write',
 				'channels:history',
 				'channels:join',
 				'channels:read',
@@ -62,33 +61,14 @@ export const config: ProviderConfig = {
 				'mpim:read',
 				'reactions:read',
 				'reactions:write',
-				'team:read',
-				'users.profile:read',
 				'users:read',
+				// Account linking reads the email on a Slack person (`users.info`). With a
+				// bot token Slack leaves `profile.email` out unless this is granted.
+				'users:read.email',
 			],
-			// Slack's `search.messages` has no bot-scope equivalent — search is
-			// user-token-only — so the install additionally requests a user token in
-			// the SAME exchange. Slack then returns `access_token` (xoxb-, the bot) and
-			// `authed_user.access_token` (xoxp-, the installer) side by side, which is
-			// why `credentials.accessToken` stays a bot token and the `xoxb-` guards in
-			// mcp-server.ts / session-manager.ts remain correct.
-			//
-			// These are the GRANULAR search scopes, matching what
-			// docs/integrations/slack/manifest.yml declares under `user`. Slack split
-			// the old blanket `search:read` into per-surface scopes, and asking for a
-			// scope the app manifest does not declare fails the whole authorize with
-			// `invalid_scope` — so this list must stay a subset of the manifest's.
-			// `search:read.files` / `search:read.users` are declared there but not
-			// requested here: `search.messages` does not need them.
-			//
-			// `extraAuthParams` is applied verbatim to the authorize URL by
-			// OAuth2Handler.createAuthorizationUrl, so this needs no handler change.
-			// Comma-separated on purpose: Slack's docs specify commas, and unlike the
-			// `scope` param (which the handler joins with spaces) this is a raw string
-			// we control.
-			extraAuthParams: {
-				user_scope: 'search:read.public,search:read.private,search:read.mpim,search:read.im',
-			},
+			// No user token is requested: no feature reads one. Slack message search
+			// (the only thing that needs `user_scope`) is not shipped, so asking for it
+			// would give a Marketplace reviewer scopes with nothing to show for them.
 			clientIdEnv: 'SLACK_CLIENT_ID',
 			clientSecretEnv: 'SLACK_CLIENT_SECRET',
 		},
@@ -139,6 +119,8 @@ export const config: ProviderConfig = {
 			headers: {
 				Authorization: 'Bearer ${MASKIN_API_KEY}',
 				'X-Workspace-Id': '${MASKIN_WORKSPACE_ID}',
+				// Lets the send check see which flow the call comes from (a flow in pilot holds sends).
+				[MASKIN_SESSION_HEADER]: MASKIN_SESSION_HEADER_VALUE,
 			},
 		},
 	},

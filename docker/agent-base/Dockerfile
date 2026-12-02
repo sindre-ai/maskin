@@ -44,7 +44,7 @@ RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 # Claude Code releases — the interactive chat session parses these lines
 # verbatim, so a silent CLI bump can break parsing. Bump this deliberately
 # after re-validating the stream-json fixtures.
-RUN npm install -g @anthropic-ai/claude-code@2.1.285
+RUN npm install -g @anthropic-ai/claude-code@2.1.322
 
 # Pre-install GitHub MCP server (static Go binary from the github-mcp stage).
 # Baked in because sessions are microVMs with no Docker daemon. The --version
@@ -80,6 +80,7 @@ COPY github-credential-helper.sh /agent-github-credential-helper.sh
 COPY mcp-scrub-env.jq /mcp-scrub-env.jq
 COPY github-mcp-supervisor.cjs /github-mcp-supervisor.cjs
 COPY strip-images-proxy.js /strip-images-proxy.js
+COPY tool-loader.js /tool-loader.js
 COPY input-stream.js /input-stream.js
 COPY output-stream.js /output-stream.js
 RUN chmod +x /entrypoint.sh /agent-run.sh /agent-github-credential-helper.sh

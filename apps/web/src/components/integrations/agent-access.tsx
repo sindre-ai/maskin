@@ -11,6 +11,7 @@ import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import {
 	useRemoveAgentGrant,
+	useRemoveChatGrant,
 	useSetAgentGrant,
 	useSetDefaultAgentAccess,
 } from '@/hooks/use-integrations'
@@ -26,7 +27,7 @@ import { sortByName } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
 import { AGENT_ACCESS_LABELS } from '@maskin/shared'
 import { ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 /** The levels offered for one agent, and for "All other agents". */
 export const ACCESS_ORDER: AgentGrantAccess[] = ['read', 'read_write', 'none']
@@ -126,19 +127,25 @@ export function AgentAccess({
 	integration,
 	workspaceId,
 	kind = 'integration',
+	defaultOpen = false,
 }: {
 	integration: IntegrationResponse
 	workspaceId: string
 	kind?: 'integration' | 'key'
+	/** Start with the panel open, e.g. when a link names this integration. */
+	defaultOpen?: boolean
 }) {
 	const isKey = kind === 'key'
-	const [open, setOpen] = useState(false)
+	const [open, setOpen] = useState(defaultOpen)
+	const panelRef = useRef<HTMLDivElement>(null)
+	const toggleRef = useRef<HTMLButtonElement>(null)
 	const { workspace } = useWorkspace()
 	const canWrite = useCanWrite()
 	const { data: actors } = useActors(workspaceId)
 	const setGrant = useSetAgentGrant(workspaceId, integration.id)
 	const removeGrant = useRemoveAgentGrant(workspaceId, integration.id)
 	const setDefault = useSetDefaultAgentAccess(workspaceId, integration.id)
+	const removeChatGrant = useRemoveChatGrant(workspaceId, integration.id)
 
 	const defaultAccess = integration.defaultAgentAccess ?? (isKey ? 'none' : 'read')
 	const grants = integration.agentGrants ?? []
@@ -148,6 +155,7 @@ export function AgentAccess({
 		const grant = grants.find((g) => g.actorId === agent.id)
 		return grant ? [{ agent, access: grant.access }] : []
 	})
+	const chatGrants = integration.chatGrants ?? []
 	const addable = agents.filter((a) => !grants.some((g) => g.actorId === a.id))
 
 	const me = getStoredActor()
@@ -155,14 +163,27 @@ export function AgentAccess({
 		canWrite &&
 		me?.type === 'human' &&
 		(integration.createdBy === me.id || workspace.role === 'owner' || workspace.role === 'admin')
-	const busy = setGrant.isPending || removeGrant.isPending || setDefault.isPending
+	const busy =
+		setGrant.isPending || removeGrant.isPending || setDefault.isPending || removeChatGrant.isPending
 
 	// An agent set to what "All other agents" already get has nothing of its own to keep: its entry
 	// goes and it falls back into that group. For a key, Full access is the default's 'read'.
 	const changeAgent = (actorId: string, access: AgentGrantAccess) => {
 		if (busy) return
-		if (matchesDefault(defaultAccess, access, isKey)) removeGrant.mutate(actorId)
-		else setGrant.mutate({ actorId, access })
+		if (matchesDefault(defaultAccess, access, isKey)) {
+			removeGrant.mutate(actorId, { onSuccess: focusToggle })
+		} else setGrant.mutate({ actorId, access })
+	}
+
+	// The row or picker that had focus is about to unmount, so focus would fall to the page. Hand it
+	// to the toggle, which stays. Skipped when the person has already moved on outside the panel.
+	function focusToggle() {
+		requestAnimationFrame(() => {
+			const active = document.activeElement
+			if (!active || active === document.body || panelRef.current?.contains(active)) {
+				toggleRef.current?.focus()
+			}
+		})
 	}
 
 	// A change while a save is running is ignored here, not by disabling the pickers: a disabled
@@ -174,19 +195,24 @@ export function AgentAccess({
 
 	const addAgent = (actorId: string) => {
 		if (busy) return
-		setGrant.mutate({
-			actorId,
-			access: isKey
-				? defaultAccess === 'read'
-					? 'none'
-					: 'read_write'
-				: startingAccess(defaultAccess),
-		})
+		setGrant.mutate(
+			{
+				actorId,
+				access: isKey
+					? defaultAccess === 'read'
+						? 'none'
+						: 'read_write'
+					: startingAccess(defaultAccess),
+			},
+			// Adding the last addable agent removes this picker.
+			{ onSuccess: addable.length === 1 ? focusToggle : undefined },
+		)
 	}
 
 	return (
-		<div className="mt-1 border-t border-border pt-2">
+		<div ref={panelRef} className="mt-1 border-t border-border pt-2">
 			<button
+				ref={toggleRef}
 				type="button"
 				onClick={() => setOpen((v) => !v)}
 				aria-expanded={open}
@@ -280,6 +306,47 @@ export function AgentAccess({
 								</SelectContent>
 							</Select>
 						</ViewerTooltip>
+					)}
+
+					{chatGrants.length > 0 && (
+						<div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border bg-card">
+							<p className="settings-label px-3 py-2">Allowed in a chat</p>
+							{chatGrants.map((grant) => {
+								const agent = agents.find((a) => a.id === grant.actorId)
+								return (
+									<div key={grant.id} className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+										<div className="min-w-0 flex-1 basis-40">
+											<p className="truncate text-[15px] font-semibold text-foreground">
+												{agent?.name ?? 'An agent'}
+											</p>
+											<p className="text-[13px] text-muted-foreground">
+												{grant.expiresAt
+													? `Only in one chat · expires ${new Date(grant.expiresAt).toLocaleString(
+															undefined,
+															{
+																weekday: 'short',
+																hour: '2-digit',
+																minute: '2-digit',
+															},
+														)}`
+													: 'Only in one chat'}
+											</p>
+										</div>
+										<ViewerTooltip className="flex">
+											<button
+												type="button"
+												className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50 max-md:min-h-11"
+												disabled={!canEdit || busy}
+												aria-label={`Remove chat access for ${agent?.name ?? 'this agent'}`}
+												onClick={() => removeChatGrant.mutate(grant.id)}
+											>
+												Remove
+											</button>
+										</ViewerTooltip>
+									</div>
+								)
+							})}
+						</div>
 					)}
 
 					<p className="text-xs text-muted-foreground">

@@ -7,8 +7,10 @@ import {
 	isSessionIdleAwaitingInput,
 	segmentActivityByMessage,
 } from '@/components/agents/session-log-transcript'
-import type { MessageResponse, SessionResponse } from '@/lib/api'
+import type { BillingUsageResponse, MessageResponse, SessionResponse } from '@/lib/api'
+import { queryKeys } from '@/lib/query-keys'
 import { toastSessionBudgetStopped } from '@/lib/session-errors'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSessionActivityLogs } from './use-session-activity-logs'
@@ -43,6 +45,10 @@ export interface MessageTurnActivity {
 	 * to know that.
 	 */
 	interrupted?: boolean
+	/** True when `interrupted` is a person pressing Stop, so the card can say "You stopped {agent}". */
+	stopped?: boolean
+	/** True when `interrupted` is the 2-hour backstop ending the session mid-turn. */
+	timedOut?: boolean
 	/**
 	 * The agent's end-of-turn output, read straight from this turn's `result`
 	 * envelope, shown only until the persisted `final_output` message arrives.
@@ -317,6 +323,7 @@ export function useConversationActivity(
 					],
 					inProgress: false,
 					interrupted: true,
+					stopped: true,
 				}
 			: {
 					sessionId: session.id,
@@ -401,6 +408,7 @@ export function useConversationActivity(
 			],
 			inProgress: false,
 			interrupted: true,
+			timedOut: true,
 		}
 		if (typeof messageId === 'number') {
 			const list = byTriggerMessageId.get(messageId) ?? []
@@ -832,6 +840,7 @@ export function useSessionBudgetStopToast(
 ): void {
 	const { data: sessions } = useActiveSessionsForConversation(workspaceId, conversationId)
 	const navigate = useNavigate()
+	const queryClient = useQueryClient()
 	const seenStatusRef = useRef<Map<string, string>>(new Map())
 
 	useEffect(() => {
@@ -842,7 +851,12 @@ export function useSessionBudgetStopToast(
 			if (session.status !== 'failed' && session.status !== 'timeout') continue
 			const reason = parseFailureReason(session.result as Record<string, unknown> | null)
 			if (reason?.reason_code !== 'plan_cap_exceeded') continue
-			toastSessionBudgetStopped(navigate, workspaceId)
+			// The billing read is already cached by the sidebar and the banner; a trial reads
+			// differently from a paid plan, and a cache miss falls back to the paid wording.
+			const billing = queryClient.getQueryData<BillingUsageResponse>(
+				queryKeys.billing.usage(workspaceId),
+			)
+			toastSessionBudgetStopped(navigate, workspaceId, billing?.plan === 'trial')
 		}
-	}, [sessions, navigate, workspaceId])
+	}, [sessions, navigate, workspaceId, queryClient])
 }

@@ -53,17 +53,14 @@ describe('Slack provider config', () => {
 			'im:write',
 			'links:read',
 			'links:write',
-			'team:read',
 			'users:read',
+			// Account linking reads Slack emails with the bot token.
+			'users:read.email',
 			// Reversed from phase 1 — `slack_read_channel` / `slack_read_thread`
 			// cannot work without these.
 			'channels:history',
 			'groups:history',
 			'mpim:history',
-			// `slack_read_user_profile` detail and the canvas trio.
-			'users.profile:read',
-			'canvases:read',
-			'canvases:write',
 			// `conversations.join`, so a public-channel read can clear its own
 			// `not_in_channel` instead of asking a human to invite the bot.
 			'channels:join',
@@ -72,29 +69,23 @@ describe('Slack provider config', () => {
 		}
 	})
 
-	// `search.messages` has no bot-scope equivalent, so the install asks for a
-	// user token in the same round-trip. `extraAuthParams` is applied verbatim to
-	// the authorize URL, which is what makes this work with no handler change.
-	it('requests the search user scope via extraAuthParams', () => {
+	// No feature reads a user token, so none is requested. A user_scope here
+	// would show Slack's reviewers permissions with nothing behind them.
+	it('requests no user scopes', () => {
 		if (config.auth.type !== 'oauth2') throw new Error('unreachable')
-		// Present at all: without it Slack returns no user token and the two
-		// search tools never register.
-		expect(config.auth.config.extraAuthParams?.user_scope).toBeTruthy()
+		expect(config.auth.config.extraAuthParams?.user_scope).toBeUndefined()
+	})
+
+	it('does not request scopes that no code uses', () => {
+		if (config.auth.type !== 'oauth2') throw new Error('unreachable')
+		for (const unused of ['canvases:read', 'canvases:write', 'team:read', 'users.profile:read']) {
+			expect(config.auth.config.scopes).not.toContain(unused)
+		}
 	})
 
 	it('does not request search:read as a bot scope — Slack does not offer one', () => {
 		if (config.auth.type !== 'oauth2') throw new Error('unreachable')
 		expect(config.auth.config.scopes).not.toContain('search:read')
-	})
-
-	// Slack split the blanket `search:read` into per-surface scopes. Asking for
-	// the old name would fail the whole authorize with `invalid_scope`.
-	it('requests the granular search scopes, not the retired blanket one', () => {
-		if (config.auth.type !== 'oauth2') throw new Error('unreachable')
-		const userScopes = (config.auth.config.extraAuthParams?.user_scope ?? '').split(',')
-		expect(userScopes).toContain('search:read.public')
-		expect(userScopes).toContain('search:read.private')
-		expect(userScopes).not.toContain('search:read')
 	})
 
 	// The scope lists in config.ts and the Slack app manifest are two halves of
@@ -110,10 +101,10 @@ describe('Slack provider config', () => {
 			'utf8',
 		)
 
-		// The manifest's scope block is a flat YAML list under `bot:` / `user:`.
+		// The manifest's scope block is a flat YAML list under `bot:`.
 		// Parsed with a small reader rather than adding a YAML dependency for one
 		// assertion; it fails loudly below if the shape ever changes.
-		const declared = (key: 'bot' | 'user'): Set<string> => {
+		const declared = (key: 'bot'): Set<string> => {
 			const lines = manifest.split('\n')
 			const start = lines.findIndex((l) => l.trim() === `${key}:`)
 			if (start === -1) throw new Error(`manifest.yml has no \`${key}:\` scope list`)
@@ -136,16 +127,36 @@ describe('Slack provider config', () => {
 			).toBe(true)
 		}
 
-		const declaredUser = declared('user')
-		for (const scope of (config.auth.config.extraAuthParams?.user_scope ?? '')
-			.split(',')
-			.map((s) => s.trim())
-			.filter(Boolean)) {
+		// The other direction: a scope the manifest declares and the code never
+		// requests reads as "we have this permission" to Slack's reviewers.
+		for (const scope of declaredBot) {
 			expect(
-				declaredUser.has(scope),
-				`user scope \`${scope}\` is requested in config.ts but not declared in manifest.yml`,
-			).toBe(true)
+				config.auth.config.scopes,
+				`bot scope \`${scope}\` is declared in manifest.yml but never requested by config.ts`,
+			).toContain(scope)
 		}
+
+		// No user token is requested, so none is declared.
+		expect(manifest).not.toMatch(/^\s+user:\s*$/m)
+		expect(manifest).not.toMatch(/user_optional:/)
+	})
+
+	// Slack's reviewers compare the manifest to what the code handles. Each of
+	// these has a route or an event mapping in apps/dev; if the manifest drops one,
+	// the feature silently stops receiving anything from Slack.
+	it('declares every Slack surface the code handles', () => {
+		const manifest = readFileSync(
+			resolve(__dirname, '../../../../../../../docs/integrations/slack/manifest.yml'),
+			'utf8',
+		)
+		expect(manifest).toContain('command: /maskin')
+		expect(manifest).toContain('/api/webhooks/slack-commands')
+		expect(manifest).toMatch(/interactivity:\s*\n\s+is_enabled: true/)
+		expect(manifest).toContain('/api/webhooks/slack-interactive')
+		expect(manifest).toMatch(/^\s+- link_shared$/m)
+		expect(manifest).toMatch(/^\s+- app_home_opened$/m)
+		expect(manifest).toMatch(/home_tab_enabled: true/)
+		expect(manifest).toMatch(/unfurl_domains:/)
 	})
 
 	it('has webhook config with timestamp scheme', () => {
@@ -172,6 +183,7 @@ describe('Slack provider config', () => {
 			headers: {
 				Authorization: 'Bearer ${MASKIN_API_KEY}',
 				'X-Workspace-Id': '${MASKIN_WORKSPACE_ID}',
+				'X-Maskin-Session-Id': '${SESSION_ID}',
 			},
 		})
 	})

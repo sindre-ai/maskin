@@ -5,9 +5,16 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useConnectDesktop } from '@/hooks/use-desktop'
 import { type TeachingStatus, useDesktopTeaching } from '@/hooks/use-desktop-teaching'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { cn } from '@/lib/cn'
-import { attachClipboardShortcuts, createCopyArming, takeRemoteCopy } from '@/lib/desktop-clipboard'
+import type { ComputerViewFlow } from '@/lib/computer-view-flow'
+import { API_ORIGIN } from '@/lib/constants'
+import {
+	COPY_WINDOW_MS,
+	NO_NEW_COPY,
+	attachClipboardShortcuts,
+	createCopyArming,
+	takeRemoteCopy,
+} from '@/lib/desktop-clipboard'
 import { KEYBOARD_SENTINEL, SPECIAL_KEYS, diffTyped, keysymForChar } from '@/lib/desktop-keyboard'
 import type RfbClient from '@novnc/novnc/lib/rfb'
 import { Eye, Keyboard, Maximize2, MousePointer2, RefreshCw, Square } from 'lucide-react'
@@ -106,6 +113,7 @@ export function DesktopViewer({
 	variant = 'inline',
 	onOpen,
 	onOpenAgent,
+	flow,
 }: {
 	workspaceId: string
 	/** Whose computer this is: every agent has its own. */
@@ -121,6 +129,8 @@ export function DesktopViewer({
 	onOpen?: () => void
 	/** Where "View agent" goes after a recording is sent. Optional: needs the router. */
 	onOpenAgent?: (agentId: string) => void
+	/** The analytics flow of this view: it reports mode changes only (opened by the parent). */
+	flow?: ComputerViewFlow
 }) {
 	const targetRef = useRef<HTMLDivElement>(null)
 	const rfbRef = useRef<RfbHandle | null>(null)
@@ -134,8 +144,9 @@ export function DesktopViewer({
 	const [copyArming] = useState(() => createCopyArming())
 	// The browser refused to take what the computer copied (Safari): the Copy button steps in.
 	const [copyBlocked, setCopyBlocked] = useState(false)
-	const clipboardEnabled = useFeatureFlag('computer-clipboard')
 	const [keyboardUp, setKeyboardUp] = useState(false)
+	// Runs when the computer has not answered Ctrl/Cmd+C by the end of the window.
+	const copyTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 	const keyboardRef = useRef<HTMLTextAreaElement>(null)
 	const lastTyped = useRef(KEYBOARD_SENTINEL)
 	// Set when the person hides the keyboard, so a tap on the picture does not bring it back.
@@ -150,6 +161,8 @@ export function DesktopViewer({
 		setError(null)
 		setControlling(false)
 		setRemoteText('')
+		const startedAt = performance.now()
+		let live = false
 
 		void (async () => {
 			try {
@@ -166,7 +179,7 @@ export function DesktopViewer({
 				if (cancelled || !target) return
 
 				setPhase('connecting')
-				const url = new URL(path, window.location.href)
+				const url = new URL(path, API_ORIGIN || window.location.href)
 				url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
 				url.searchParams.set('ticket', ticket)
 
@@ -177,7 +190,10 @@ export function DesktopViewer({
 				rfb.qualityLevel = 9
 				rfb.viewOnly = true
 				rfb.addEventListener('connect', () => {
-					if (!cancelled) setPhase('connected')
+					if (cancelled) return
+					live = true
+					flow?.firstFrame(performance.now() - startedAt)
+					setPhase('connected')
 				})
 				rfb.addEventListener('clipboard', (event) => {
 					if (cancelled) return
@@ -187,10 +203,12 @@ export function DesktopViewer({
 						if (cancelled || !result) return
 						setCopyBlocked(!result.ok)
 						if (result.ok) toast.success('Copied to your clipboard')
+						else toast.error(result.message)
 					})
 				})
 				rfb.addEventListener('disconnect', () => {
 					if (cancelled) return
+					flow?.connectionLost(live)
 					rfbRef.current = null
 					setControlling(false)
 					setPhase((prev) => {
@@ -212,7 +230,12 @@ export function DesktopViewer({
 			rfbRef.current?.disconnect()
 			rfbRef.current = null
 		}
-	}, [workspaceId, agentId, attempt, connectDesktop, copyArming])
+	}, [workspaceId, agentId, attempt, connectDesktop, copyArming, flow])
+
+	// Take-over started and ended. The flow ends one still running when the view is closed.
+	useEffect(() => {
+		flow?.takeOver(controlling)
+	}, [controlling, flow])
 
 	useEffect(() => {
 		const rfb = rfbRef.current
@@ -228,7 +251,7 @@ export function DesktopViewer({
 	}, [controlling, copyArming])
 
 	// Ctrl/Cmd+V and Ctrl/Cmd+C on the picture, while the person is in control.
-	const shortcutsOn = controlling && clipboardEnabled && phase === 'connected'
+	const shortcutsOn = controlling && phase === 'connected'
 	useEffect(() => {
 		const target = targetRef.current
 		if (!shortcutsOn || !target) return
@@ -236,9 +259,18 @@ export function DesktopViewer({
 			onPasteFailed: (message) => toast.error(message),
 			onCopyPressed: () => {
 				copyArming.arm()
+				clearTimeout(copyTimeout.current)
+				copyTimeout.current = setTimeout(() => {
+					if (!copyArming.waiting()) return
+					copyArming.disarm()
+					setCopyBlocked(true)
+					toast.error(NO_NEW_COPY)
+				}, COPY_WINDOW_MS + 100)
 			},
 		})
 	}, [shortcutsOn, copyArming])
+
+	useEffect(() => () => clearTimeout(copyTimeout.current), [])
 
 	const busy = phase === 'starting' || phase === 'connecting'
 	const failed = phase === 'disconnected' || phase === 'error'
@@ -255,7 +287,7 @@ export function DesktopViewer({
 	const typing = touch && controlling && phase === 'connected'
 	// A phone has no Ctrl/Cmd keys, so it keeps both buttons. Elsewhere the keys do the job and
 	// Copy appears only when the browser refused to take what the computer copied.
-	const clipboardButtons = controlling && clipboardEnabled && (touch || copyBlocked)
+	const clipboardButtons = controlling && (touch || copyBlocked)
 
 	const typeIntoComputer = (e: React.FormEvent<HTMLTextAreaElement>) => {
 		const area = e.currentTarget

@@ -7,10 +7,46 @@ import OpenAPIRuntime
 public struct APIChatsSource: ConversationsAPI, ChatAPI {
 	private let client: Client
 	private let workspaceID: String
+	/// Where a file over the JSON route's cap goes (straight to storage). Without it only files up to
+	/// that cap can be attached.
+	private let largeUploads: LargeFileUploadTransport?
+	/// The list's attention fields, Later and the Later flag (flag chat-list-v2). Without it the
+	/// source reads the plain list.
+	private let attention: APIChatAttention?
 
-	public init(client: Client, workspaceID: String) {
+	public init(
+		client: Client, workspaceID: String, largeUploads: LargeFileUploadTransport? = nil,
+		attention: APIChatAttention? = nil
+	) {
 		self.client = client
 		self.workspaceID = workspaceID
+		self.largeUploads = largeUploads
+		self.attention = attention
+	}
+
+	public func listWithAttention(
+		archived: Bool, pinnedOnly: Bool, unreadOnly: Bool, hideQuiet: Bool, limit: Int, offset: Int
+	) async throws -> ConversationPage {
+		guard let attention else {
+			return try await list(
+				archived: archived, pinnedOnly: pinnedOnly, unreadOnly: unreadOnly, hideQuiet: hideQuiet,
+				limit: limit, offset: offset)
+		}
+		return try await attention.page(
+			archived: archived, pinnedOnly: pinnedOnly, unreadOnly: unreadOnly, hideQuiet: hideQuiet,
+			later: false, limit: limit, offset: offset)
+	}
+
+	public func listLater(limit: Int, offset: Int) async throws -> ConversationPage {
+		guard let attention else { return ConversationPage(conversations: [], hasMore: false) }
+		return try await attention.page(
+			archived: false, pinnedOnly: false, unreadOnly: false, hideQuiet: false, later: true, limit: limit,
+			offset: offset)
+	}
+
+	public func setLater(conversationID: String, later: Bool) async throws {
+		guard let attention else { throw ChatsError("Later isn't available here.") }
+		try await attention.setLater(conversationID: conversationID, later: later)
 	}
 
 	// MARK: - List
@@ -522,6 +558,18 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 }
 
 extension APIChatsSource: ChatFileUploading {
+	public func upload(name: String, mimeType: String, fileURL: URL, sizeBytes: Int) async throws
+		-> ChatAttachmentRef
+	{
+		guard FileUploadLimits.needsDirectUpload(sizeBytes: sizeBytes, mimeType: mimeType) else {
+			return try await upload(
+				name: name, mimeType: mimeType, data: try Data(contentsOf: fileURL, options: .mappedIfSafe))
+		}
+		guard let largeUploads else { throw ChatsError("Files this large can't be attached here.") }
+		return try await LargeFileUploader(transport: largeUploads, workspaceID: workspaceID)
+			.upload(name: name, mimeType: mimeType, fileURL: fileURL, sizeBytes: sizeBytes)
+	}
+
 	public func upload(name: String, mimeType: String, data: Data) async throws -> ChatAttachmentRef {
 		let output = try await client.post_sol_api_sol_files(
 			.init(

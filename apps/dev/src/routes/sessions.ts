@@ -54,6 +54,12 @@ import { providerLabel } from '../lib/integrations/access-preamble'
 import { isKeychainMode, resolveAgentAccess } from '../lib/integrations/agent-access'
 import { describeAgentAccess } from '../lib/integrations/agent-access-view'
 import {
+	CHAT_LIFT_HOURS,
+	CHAT_LIFT_TEXT,
+	isChatLiftable,
+	recentRefusedTool,
+} from '../lib/integrations/chat-lift'
+import {
 	customMcpServerSchema,
 	isCredentialReference,
 	isGatedRow,
@@ -87,6 +93,7 @@ import { wakeAgentFromCard } from '../services/chat-card-wake'
 import { humanParticipants, notifyAgentQuestion } from '../services/chat-notifications'
 import { returnsToChatByDefault } from '../services/chat-origin-routing'
 import { resolveAskTargetHuman } from '../services/chief-of-staff-chat'
+import { computerHandbackForCard } from '../services/computer-handback'
 import { insertConversationMessage } from '../services/conversation-messages'
 import { findOrCreateDirectChat } from '../services/direct-chat'
 import { findDirectChatQuestion } from '../services/direct-chat-question'
@@ -453,7 +460,10 @@ app.openapi(listSessionsRoute, (async (c) => {
 			>`CASE WHEN ${sessions.status} = 'failed' THEN ${sessions.result}->>'error' END`,
 		})
 		.from(sessions)
-		.leftJoin(triggers, eq(sessions.triggerId, triggers.id))
+		.leftJoin(
+			triggers,
+			and(eq(sessions.triggerId, triggers.id), eq(triggers.workspaceId, sessions.workspaceId)),
+		)
 		.where(and(...conditions))
 		.limit(query.limit)
 		.offset(query.offset)
@@ -1222,17 +1232,43 @@ app.openapi(inputSessionRoute, (async (c) => {
 	})
 	if (secretRefusal) return c.json(secretRefusal, 400)
 
+	// A helper's Done on its computer card: the turn starts with a screenshot taken now, so the
+	// helper does not have to remember to look. Only for the card the helper is waiting on.
+	const awaiting = (session.config as { awaiting?: { message_id?: unknown } } | null)?.awaiting
+	const handback =
+		askConversationId &&
+		awaiting &&
+		body.card_answer?.outcome === 'done' &&
+		body.card_answer.message_id === awaiting.message_id
+			? await computerHandbackForCard(db, {
+					workspaceId,
+					conversationId: askConversationId,
+					cardMessageId: body.card_answer.message_id,
+					agentId: session.actorId,
+				}).catch((err: unknown) => {
+					logger.warn('Could not check the input for a computer handback', {
+						session_id: id,
+						error: String(err),
+					})
+					return null
+				})
+			: null
+
 	try {
 		await sessionManager.writeInput(
 			id,
 			{
 				type: 'user',
-				message: { role: 'user', content: body.content },
+				message: {
+					role: 'user',
+					content: handback ? `${body.content}\n\n${handback.note}` : body.content,
+				},
 			},
 			body.attachments,
 			undefined,
 			// Who typed it, so the run can be read back with each message credited to its author.
 			{ maskin_actor_id: actorId },
+			handback?.images,
 		)
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err)
@@ -1243,7 +1279,6 @@ app.openapi(inputSessionRoute, (async (c) => {
 	// reply in the chat so the question there reads as answered. Inserted
 	// directly rather than through POST /messages — that would wake the chat's
 	// own agents with an answer meant for someone else.
-	const awaiting = (session.config as { awaiting?: { message_id?: unknown } } | null)?.awaiting
 	if (askConversationId && awaiting) {
 		await db
 			.update(sessions)
@@ -2450,24 +2485,71 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 
 	const displayName = integration.displayName ?? providerLabel(integration.provider)
 	const account = accountAddressOf(integration.provider, integration.externalId)
-	const created = await insertConversationMessage(db, {
-		conversationId: target.conversationId,
-		workspaceId: session.workspaceId,
-		actorId: session.actorId,
-		content: formatIntegrationAccessRequestAsMarkdown(displayName, level, reason),
-		metadata: {
-			integration_access_request: {
-				session_id: session.id,
-				integration_id: integration.id,
-				provider: integration.provider,
-				display_name: displayName,
-				...(account ? { account } : {}),
-				level,
-				...(reason ? { reason } : {}),
-				...(target.helper ? { reply_to_session: true } : {}),
+	// Allow in this chat for 8 hours is offered for a write ask on a provider on the in-code list,
+	// from the person's own chat. The text on the card is fixed per provider, and the tool named is
+	// the one the refused call used, not anything the agent wrote.
+	const chatLift =
+		level === 'read_write' && isChatLiftable(integration.provider) && !target.helper
+			? {
+					hours: CHAT_LIFT_HOURS,
+					text: CHAT_LIFT_TEXT[integration.provider] as string,
+					tool: await recentRefusedTool(db, {
+						workspaceId: session.workspaceId,
+						integrationId: integration.id,
+						actorId: session.actorId,
+					}),
+				}
+			: null
+	// The card and its "shown" row commit together, so a card that failed to post leaves no row.
+	// Written at post time, not when a browser draws it, so a closed tab cannot lose it.
+	const created = await db.transaction(async (tx) => {
+		const message = await insertConversationMessage(tx, {
+			conversationId: target.conversationId,
+			workspaceId: session.workspaceId,
+			actorId: session.actorId,
+			content: formatIntegrationAccessRequestAsMarkdown(displayName, level, reason),
+			metadata: {
+				integration_access_request: {
+					session_id: session.id,
+					integration_id: integration.id,
+					provider: integration.provider,
+					display_name: displayName,
+					...(account ? { account } : {}),
+					level,
+					...(reason ? { reason } : {}),
+					...(target.helper ? { reply_to_session: true } : {}),
+					...(chatLift
+						? {
+								chat_lift: {
+									hours: chatLift.hours,
+									text: chatLift.text,
+									...(chatLift.tool ? { tool: chatLift.tool } : {}),
+								},
+							}
+						: {}),
+				},
 			},
-		},
-		sessionId: session.id,
+			sessionId: session.id,
+		})
+		if (!message) return null
+		await recordEvent(tx, {
+			workspaceId: session.workspaceId,
+			actorId: session.actorId,
+			action: 'updated',
+			entityType: 'integration',
+			entityId: integration.id,
+			data: {
+				change: 'chat_access_card',
+				outcome: 'shown',
+				provider: integration.provider,
+				session_id: session.id,
+				agent_id: session.actorId,
+				conversation_id: target.conversationId,
+				level,
+				chat_lift_offered: chatLift !== null,
+			},
+		})
+		return message
 	})
 	if (!created) {
 		logger.error('Integration access card insert returned no row', {

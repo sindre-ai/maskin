@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
 	KILLSWITCH_ENV_VAR,
+	MAX_RETRIES_PER_TICK,
 	MAX_RETRY_ATTEMPTS,
+	RETRY_DEFER_MS,
 	SessionRetryScheduler,
 } from '../../services/session-retry-scheduler'
 
@@ -29,7 +31,9 @@ vi.mock('../../lib/logger', () => ({
 	},
 }))
 
+import { logger } from '../../lib/logger'
 import { alertOwnersOncePerDay } from '../../services/run-death-alerts'
+import { BACKOFF_BASE_MS, SessionNotAdmittedError } from '../../services/self-start-limits'
 import { startSession } from '../../services/session-lifecycle'
 
 interface FakeUpdateBuilder {
@@ -129,6 +133,39 @@ describe('SessionRetryScheduler', () => {
 		expect(inserts.some((r) => r.action === 'session_retry_scheduled')).toBe(true)
 	})
 
+	it.each(['session_limit', 'weekly_limit', 'opus_limit', 'max_plan_rate_limit'])(
+		'marks the rerun of a %s failure as subscription only',
+		async (reasonCode) => {
+			const { db } = fakeDb([
+				buildDueRow({
+					config: { llm_route: 'claude_oauth' },
+					result: { failure_reason: { provider: 'anthropic', reason_code: reasonCode } },
+				}),
+			])
+			const scheduler = new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv)
+
+			await scheduler.tick(NOW)
+
+			const call = vi.mocked(startSession).mock.calls[0][0]
+			expect(call.config).toEqual({ llm_route: 'claude_oauth', retry_subscription_only: true })
+		},
+	)
+
+	it('leaves the config alone for a rerun of any other failure', async () => {
+		const { db } = fakeDb([
+			buildDueRow({
+				config: { llm_route: 'claude_oauth' },
+				result: { failure_reason: { provider: 'anthropic', reason_code: 'credit_balance_low' } },
+			}),
+		])
+		const scheduler = new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv)
+
+		await scheduler.tick(NOW)
+
+		const call = vi.mocked(startSession).mock.calls[0][0]
+		expect(call.config).toEqual({ llm_route: 'claude_oauth' })
+	})
+
 	it('hands the rerun to whoever handed the original work over', async () => {
 		const { db } = fakeDb([
 			buildDueRow({ spawnedBySessionId: 'session-sender', spawnedByMessageId: 17903 }),
@@ -205,6 +242,55 @@ describe('SessionRetryScheduler', () => {
 		// No retry started, so nothing was linked and no attempt was spent.
 		expect(updates.some((u) => 'retriedSessionId' in u)).toBe(false)
 		expect(updates.some((u) => 'attemptNumber' in u)).toBe(false)
+	})
+
+	it('does not log an error when the gate refuses the retry, and waits until it would admit it', async () => {
+		const dueRow = buildDueRow()
+		const { db, updates } = fakeDb([dueRow])
+		const retryAt = new Date(NOW.getTime() + 2 * 60 * 60_000)
+		vi.mocked(startSession).mockRejectedValueOnce(
+			new SessionNotAdmittedError(
+				'no_change_backoff',
+				'deferred',
+				'retry',
+				retryAt,
+				'Not started yet',
+			),
+		)
+		const scheduler = new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv)
+
+		await scheduler.tick(NOW)
+
+		// Only the retry-start message: this fake db also makes the put-back and the task
+		// restarter sweep log their own unrelated errors.
+		expect(logger.error).not.toHaveBeenCalledWith(
+			'SessionRetryScheduler failed to start retry session',
+			expect.anything(),
+		)
+		const retryAtWrites = updates.filter((u) => 'retryAt' in u).map((u) => u.retryAt)
+		expect(retryAtWrites).toEqual([null, retryAt])
+	})
+
+	it('looks again in an hour when the gate refuses without a time', async () => {
+		const dueRow = buildDueRow()
+		const { db, updates } = fakeDb([dueRow])
+		vi.mocked(startSession).mockRejectedValueOnce(
+			new SessionNotAdmittedError('no_change_decision', 'blocked', 'retry', null, 'Not started'),
+		)
+		const scheduler = new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv)
+
+		const before = Date.now()
+		await scheduler.tick(NOW)
+
+		expect(logger.error).not.toHaveBeenCalledWith(
+			'SessionRetryScheduler failed to start retry session',
+			expect.anything(),
+		)
+		const writes = updates.filter((u) => 'retryAt' in u).map((u) => u.retryAt as Date | null)
+		expect(writes[0]).toBeNull()
+		const restored = writes[1] as Date
+		expect(restored.getTime()).toBeGreaterThanOrEqual(before + BACKOFF_BASE_MS)
+		expect(restored.getTime()).toBeLessThanOrEqual(Date.now() + BACKOFF_BASE_MS)
 	})
 
 	it('honours the FEATURE_RETRY_SCHEDULER=0 killswitch', async () => {
@@ -286,5 +372,83 @@ describe('SessionRetryScheduler', () => {
 		const data = scheduled?.data as Record<string, unknown>
 		expect(data.source).toBeUndefined()
 		expect(data.confidence).toBeUndefined()
+	})
+
+	describe('per-tick allowance', () => {
+		function buildDueRows(count: number, overrides: Partial<Record<string, unknown>> = {}) {
+			return Array.from({ length: count }, (_, i) =>
+				buildDueRow({
+					id: `session-00000000-0000-0000-0000-00000000${String(i + 1).padStart(4, '0')}`,
+					...overrides,
+				}),
+			)
+		}
+
+		it('starts only the allowance when more retries are due, and defers the rest a tick ahead', async () => {
+			const { db, updates } = fakeDb(buildDueRows(10))
+			const scheduler = new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv, {
+				maxRetriesPerTick: 2,
+			})
+
+			await scheduler.tick(NOW)
+
+			expect(startSession).toHaveBeenCalledTimes(2)
+			const deferred = updates.filter(
+				(u) => u.retryAt instanceof Date && (u.retryAt as Date).getTime() > NOW.getTime(),
+			)
+			expect(deferred).toHaveLength(8)
+			expect(
+				deferred.every((u) => (u.retryAt as Date).getTime() === NOW.getTime() + RETRY_DEFER_MS),
+			).toBe(true)
+		})
+
+		it('starts the next allowance on the following tick', async () => {
+			const nextTick = new Date(NOW.getTime() + RETRY_DEFER_MS)
+			const { db } = fakeDb(buildDueRows(10, { retryAt: nextTick }))
+			const scheduler = new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv, {
+				maxRetriesPerTick: 2,
+			})
+
+			await scheduler.tick(nextTick)
+
+			expect(startSession).toHaveBeenCalledTimes(2)
+		})
+
+		it('starts at most MAX_RETRIES_PER_TICK when no allowance is given', async () => {
+			const { db } = fakeDb(buildDueRows(MAX_RETRIES_PER_TICK + 3))
+			const scheduler = new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv)
+
+			await scheduler.tick(NOW)
+
+			expect(startSession).toHaveBeenCalledTimes(MAX_RETRIES_PER_TICK)
+		})
+
+		it('starts a single due retry on its own tick, with nothing deferred', async () => {
+			const { db, updates } = fakeDb([buildDueRow()])
+			const scheduler = new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv, {
+				maxRetriesPerTick: 2,
+			})
+
+			await scheduler.tick(NOW)
+
+			expect(startSession).toHaveBeenCalledTimes(1)
+			expect(updates.some((u) => u.retryAt instanceof Date)).toBe(false)
+		})
+
+		it('still clears and alerts a capped row on the tick it comes due, without spending the allowance', async () => {
+			const { db, inserts } = fakeDb([
+				buildDueRow({ attemptNumber: MAX_RETRY_ATTEMPTS }),
+				buildDueRow({ id: 'session-00000000-0000-0000-0000-000000000002' }),
+			])
+			const scheduler = new SessionRetryScheduler(db as never, {} as NodeJS.ProcessEnv, {
+				maxRetriesPerTick: 1,
+			})
+
+			await scheduler.tick(NOW)
+
+			expect(inserts.some((r) => r.action === 'session_retry_capped')).toBe(true)
+			expect(alertOwnersOncePerDay).toHaveBeenCalledTimes(1)
+			expect(startSession).toHaveBeenCalledTimes(1)
+		})
 	})
 })

@@ -80,6 +80,17 @@ struct ChatStoreTests {
 		#expect(h.outbox.entries.isEmpty)
 	}
 
+	@Test("an attachment with no text is queued, and a blank message with no attachment still is not")
+	func attachmentOnly() async {
+		let h = ChatHarness(online: false)
+		let file = ChatSendMetadata(attachments: [ChatAttachmentRef(fileID: "f1", name: "a.png")])
+		#expect(h.store.send("  ", metadata: file) != nil)
+		#expect(h.outbox.entries.count == 1)
+		let mentionOnly = ChatSendMetadata(mentions: ["relay"])
+		#expect(h.store.send("", metadata: mentionOnly) == nil)
+		#expect(h.outbox.entries.count == 1)
+	}
+
 	@Test("a message typed offline waits, shows as sending, and goes out once when online")
 	func offlineSend() async {
 		let h = ChatHarness(online: false)
@@ -636,6 +647,16 @@ struct ChatStoreTests {
 		await h.store.retryAgent(for: reply)
 		let call = await h.api.retried.first
 		#expect(call?.0 == 3)
+		#expect(call?.1 == "relay")
+	}
+
+	@Test("Try again on a failed turn asks the message that started it, for that agent")
+	func retryTurn() async {
+		let h = ChatHarness(server: [chatMsg(1, by: "me"), chatMsg(2, by: "relay", agent: true)])
+		await h.store.start()
+		await h.store.retryTurn(messageID: 1, agentID: "relay")
+		let call = await h.api.retried.first
+		#expect(call?.0 == 1)
 		#expect(call?.1 == "relay")
 	}
 

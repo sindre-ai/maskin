@@ -65,8 +65,8 @@ test.describe('Chats — live transcript over the SSE log stream', () => {
 		}) => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
 
-			// A trial workspace caps seats; the agent must join as a member for
-			// the conversation to route a turn to it.
+			// Grant headroom so the seat cap is never in play; the agent must join
+			// as a member for the conversation to route a turn to it.
 			await grantPlanHeadroom(account.apiKey, account.workspaceId)
 			const agent = await account.api.createAgentActor(`E2E Live Log Agent ${Date.now()}`)
 			await account.api.addWorkspaceMember(account.workspaceId, agent.id)
@@ -131,6 +131,8 @@ test.describe('Chats — live transcript over the SSE log stream', () => {
 
 			const liveTurn = page.getByTestId('message-activity-live')
 			const activitySteps = liveTurn.getByLabel('Agent activity')
+			// The live step list is closed by default; this spec reads the steps.
+			await liveTurn.getByRole('button', { name: 'Show steps' }).click()
 
 			// Warm-up: opening the segment and proving the stream is live before
 			// the timed assertion, so the 500ms budget measures the ingest →

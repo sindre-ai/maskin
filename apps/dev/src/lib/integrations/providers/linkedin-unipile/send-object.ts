@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm'
 import { findCurrentApproval, withDeliveryState } from '../../../object-delivery'
 import { buildObjectPreview } from '../../../object-preview'
 import { type SendClosure, recordSendOutcome } from '../../../send-closure'
+import { recordAutoSent } from '../../../send-gate'
 import { loadApprovedAttachment, loadAttachment } from './attachment'
 import { LinkedInIntegrationError } from './errors'
 import { assertInmailSendable, readCreditsAfter, startInmailChat } from './inmail-send'
@@ -105,7 +106,7 @@ export async function sendApprovedLinkedInObject(
 	if (!input.inmail && preview.kind === 'linkedin_inmail') {
 		throw new LinkedInIntegrationError(
 			'INVALID_INPUT',
-			'An InMail draft is sent with send_inmail, not with send_message or reply.',
+			'LinkedIn InMails are retired and can no longer be sent. Send a plain message with send_message or reply.',
 		)
 	}
 	if (preview.missing.length > 0) {
@@ -123,6 +124,16 @@ export async function sendApprovedLinkedInObject(
 			'This text has already been sent. Do not send it again.',
 		)
 	}
+	// Files on a LinkedIn message are retired (2026-11-27, task e8c8277a): the path shipped and
+	// never ran, so it is refused rather than left as an unproven surface. Take the file off the
+	// draft to send the text alone.
+	if (optionalString(((object.metadata ?? {}) as Record<string, unknown>).attachment_file_id)) {
+		throw new LinkedInIntegrationError(
+			'INVALID_INPUT',
+			'Files on LinkedIn messages are no longer sent. Remove the attachment from the draft and send the text on its own.',
+		)
+	}
+
 	const approval = await findCurrentApproval(
 		ctx.db,
 		ctx.workspaceId,
@@ -142,6 +153,17 @@ export async function sendApprovedLinkedInObject(
 			'INVALID_INPUT',
 			'A conversation or a recipient is required: pass thread_id, or file thread_id or recipient_provider_id on the object.',
 		)
+	}
+
+	// Released on Always allow with no approval: log it on the draft.
+	if (!approval) {
+		await recordAutoSent(ctx.db, {
+			workspaceId: ctx.workspaceId,
+			agentId: ctx.actorId,
+			object,
+			kind: preview.kind,
+			contentHash: preview.content_hash,
+		})
 	}
 
 	input.onResolved?.({
@@ -177,6 +199,7 @@ export async function sendApprovedLinkedInObject(
 			actorId: ctx.actorId,
 			target: { id: object.id, type: object.type, status: object.status },
 			provider: 'linkedin-unipile',
+			sent: { kind: 'linkedin', approved: Boolean(approval) },
 			data: {
 				content_hash: preview.content_hash,
 				message_id: sent.message_id,
@@ -205,6 +228,7 @@ export async function sendApprovedLinkedInObject(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: {
 			content_hash: preview.content_hash,
 			message_id: sent.message_id,
@@ -287,6 +311,16 @@ async function loadApprovedDraft(
 	if (!approval && requireApproval) {
 		throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
 	}
+	// Released on Always allow with no approval: log it on the draft.
+	if (!approval) {
+		await recordAutoSent(ctx.db, {
+			workspaceId: ctx.workspaceId,
+			agentId: ctx.actorId,
+			object,
+			kind: preview.kind,
+			contentHash: preview.content_hash,
+		})
+	}
 	return { object, preview, approval, filed: (object.metadata ?? {}) as Record<string, unknown> }
 }
 
@@ -344,6 +378,7 @@ export async function sendApprovedLinkedInConnectionRequest(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: {
 			content_hash: preview.content_hash,
 			invitation_id: sent.invitation_id,
@@ -411,6 +446,7 @@ export async function publishApprovedLinkedInPost(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: { content_hash: preview.content_hash, post_id: published.post_id },
 	})
 	return { ...published, object: { id: object.id, ...outcome } }
@@ -455,6 +491,7 @@ export async function commentOnApprovedLinkedInPost(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: { content_hash: preview.content_hash, post_id: postId, comment_id: posted.comment_id },
 	})
 	return { ...posted, object: { id: object.id, ...outcome } }
@@ -500,6 +537,7 @@ export async function replyToApprovedLinkedInComment(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: {
 			content_hash: preview.content_hash,
 			comment_id: commentId,

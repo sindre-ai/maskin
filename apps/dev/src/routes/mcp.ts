@@ -2,9 +2,16 @@ import { createHash } from 'node:crypto'
 import { validateApiKey } from '@maskin/auth'
 import { getMcpForwardMarker, isMcpOAuthEnabled, resolveMcpCredential } from '@maskin/auth/mcp'
 import type { Database } from '@maskin/db'
-import { READ_TOOL_NAMES, createMcpServer } from '@maskin/mcp'
+import { actors } from '@maskin/db/schema'
+import {
+	READ_TOOL_NAMES,
+	createMcpServer,
+	isToolGroupsEnabled,
+	readGrantedToolGroups,
+} from '@maskin/mcp'
 import { OAUTH_ACCESS_TOKEN_PREFIX, resolveWebAppBaseUrl } from '@maskin/shared'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { eq } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 import { type McpClient, classifyMcpClient, oauthClientLabel } from '../lib/analytics/mcp-client'
 import {
@@ -43,6 +50,11 @@ import {
 } from '../lib/mcp-rate-limit'
 import { type SeqCounter, createSeqCounter } from '../lib/mcp-trace-seq'
 import { buildMcpChallenge } from '../lib/oauth-server/discovery'
+import {
+	DEFAULT_AGENT_TIMEZONE,
+	resolvePersonTimezone,
+	resolveSessionTimezone,
+} from '../lib/person-timezone'
 import { extractClientIp } from '../lib/trusted-proxy'
 
 // Only `db` is set on the /mcp path — the auth middleware runs under /api/*.
@@ -203,6 +215,7 @@ app.post('/', async (c) => {
 	const serveStartedAt = Date.now()
 
 	const mcpConfig = {
+		toolGroups: await resolveToolGroups(db, lookup, body),
 		apiBaseUrl: `http://localhost:${Number(process.env.PORT) || 3000}`,
 		apiKey,
 		defaultWorkspaceId: workspaceId,
@@ -217,12 +230,16 @@ app.post('/', async (c) => {
 				? session.source
 				: ('process' as const),
 		triggeringEventId,
+		personTimezone: lazyPersonTimezone(db, lookup, session),
 		telemetryEra: era?.era,
 		telemetryProtocolVersion: era?.version,
 		// Forward the caller's session id so create_sub_chat can link
 		// the helper to its sender. Only a uuid-shaped header counts, and it is
 		// still just a claim: POST /api/sessions checks it belongs to the caller.
 		maskinSessionId: session.source === 'maskin-session' ? session.id : undefined,
+		// A Maskin agent session draws no widgets, so the hero card would only be a second copy of
+		// the record in every reply. Other callers (a connector, Cursor) keep it.
+		omitHeroCard: session.source === 'maskin-session',
 		// Only a Claude connector token (mat_) needs it: the API accepts such a token solely on
 		// calls that carry this per-process secret, which keeps it usable through /mcp alone.
 		forwardMarker: apiKey.startsWith('mat_') ? getMcpForwardMarker() : undefined,
@@ -979,6 +996,34 @@ function extractToolName(
 }
 
 /**
+ * The zone tool results show times in: the person calling, or the person in the calling agent's
+ * chat, else the default. Looked up on first use (most tool calls never need it) and then kept
+ * for the request. A failed lookup costs the zone, never the tool call.
+ */
+function lazyPersonTimezone(
+	db: Database | undefined,
+	lookup: ActorLookup,
+	session: McpSessionIdentity,
+): () => Promise<string> {
+	let pending: Promise<string> | undefined
+	return () => {
+		pending ??= (async () => {
+			if (!db || lookup.status !== 'resolved') return DEFAULT_AGENT_TIMEZONE
+			try {
+				const { actorId, actorType } = lookup.actor
+				if (actorType === 'human') return await resolvePersonTimezone(db, actorId)
+				if (session.source !== 'maskin-session') return DEFAULT_AGENT_TIMEZONE
+				return await resolveSessionTimezone(db, { sessionId: session.id, callerActorId: actorId })
+			} catch (err) {
+				logger.warn('mcp person timezone lookup failed', { error: String(err) })
+				return DEFAULT_AGENT_TIMEZONE
+			}
+		})()
+		return pending
+	}
+}
+
+/**
  * What the key lookup found. `error` is NOT `unresolved`: a database blip says
  * nothing about the key, so it is never cached and the rate limiter fails open
  * on it instead of dropping real agents into the strict unknown bucket.
@@ -1014,6 +1059,34 @@ async function resolveAgentActor(db: Database, apiKey: string): Promise<ActorLoo
 	} catch (err) {
 		logger.warn('mcp trace actor lookup failed', { error: String(err) })
 		return { status: 'error' }
+	}
+}
+
+/**
+ * The tool groups to list for this request, or undefined to list every tool. Only a tools/list
+ * request from an agent, with MASKIN_TOOL_GROUPS on, is narrowed, so a tools/call never meets a
+ * disabled tool and what an agent may call does not change. An agent with no
+ * maskin_tool_groups list on its tools config (never seeded) lists everything. Any fault reads
+ * as "list everything".
+ */
+async function resolveToolGroups(
+	db: Database | undefined,
+	lookup: ActorLookup,
+	body: unknown,
+): Promise<string[] | undefined> {
+	if (!db || !isToolGroupsEnabled()) return undefined
+	if (lookup.status !== 'resolved' || lookup.actor.actorType !== 'agent') return undefined
+	if (!listRequests(body).some((message) => message.method === 'tools/list')) return undefined
+	try {
+		const [row] = await db
+			.select({ tools: actors.tools })
+			.from(actors)
+			.where(eq(actors.id, lookup.actor.actorId))
+			.limit(1)
+		return readGrantedToolGroups(row?.tools)
+	} catch (err) {
+		logger.warn('mcp tool group lookup failed', { error: String(err) })
+		return undefined
 	}
 }
 

@@ -3,7 +3,7 @@ import Testing
 
 @testable import MaskinCore
 
-private final class FirstLaunchClock: @unchecked Sendable {
+final class FirstLaunchClock: @unchecked Sendable {
 	private let lock = NSLock()
 	private var time: Date
 	init(_ start: Date) { time = start }
@@ -15,89 +15,90 @@ private final class FirstLaunchClock: @unchecked Sendable {
 @Suite("Analytics: first-launch steps")
 struct FirstLaunchStepTests {
 	private func make(
-		storage: InMemoryAnalyticsStorage = InMemoryAnalyticsStorage(), clock: FirstLaunchClock = FirstLaunchClock(Date(timeIntervalSince1970: 1_800_000_000)),
-		signedIn: Bool = true
-	) -> Analytics {
+		storage: InMemoryAnalyticsStorage = InMemoryAnalyticsStorage(),
+		clock: FirstLaunchClock = FirstLaunchClock(Date(timeIntervalSince1970: 1_800_000_000)),
+		signedIn: Bool = true, consent: AnalyticsConsent = .granted
+	) -> (Analytics, CapturingSink) {
+		storage.set(consent.rawValue, for: Analytics.consentKey)
+		let sink = CapturingSink()
 		let analytics = Analytics()
-		analytics.configure(
-			transport: RecordingAnalyticsTransport(), storage: storage, clock: { clock.now() }, sendsOnItsOwn: false)
+		analytics.configure(sink: sink, storage: storage, clock: { clock.now() })
 		if signedIn { analytics.sessionChanged(actorId: "actor-1", workspaceId: "ws-1") }
-		return analytics
+		return (analytics, sink)
 	}
 
-	private func steps(_ analytics: Analytics) -> [AnalyticsEvent] {
-		analytics.queuedEvents.filter { $0.name == "flow_step" }
-	}
+	private func steps(_ sink: CapturingSink) -> [CapturingSink.Event] { sink.named("flow_step") }
 
 	@Test("each step is a flow_step on iphone_first_launch with the person's id as the flow id")
 	func shape() {
-		let analytics = make()
+		let (analytics, sink) = make()
 		analytics.firstLaunch(.chatSent)
-		let event = steps(analytics).first
-		#expect(
-			event?.properties
-				== ["flow": "iphone_first_launch", "step": "chat_sent", "flow_id": "actor-1"])
+		let props = steps(sink).first?.properties
+		#expect(props?["flow"] == "iphone_first_launch")
+		#expect(props?["step"] == "chat_sent")
+		#expect(props?["flow_id"] == "actor-1")
+		#expect(props?["duration_ms"] == nil)
 	}
 
 	@Test("every step passes the allowlist with all its properties")
 	func allStepsPass() {
-		let analytics = make()
-		for step in FirstLaunchStep.allCases { analytics.firstLaunch(step) }
-		#expect(steps(analytics).count == FirstLaunchStep.allCases.count)
-		let names = steps(analytics).compactMap { event -> String? in
+		let rig = AnalyticsRig()
+		for step in FirstLaunchStep.allCases { rig.analytics.firstLaunch(step) }
+		let queued = rig.queued.filter { $0.name == "flow_step" }
+		#expect(queued.count == FirstLaunchStep.allCases.count)
+		let names = queued.compactMap { event -> String? in
 			if case .string(let name) = event.properties["step"] { return name }
 			return nil
 		}
 		#expect(Set(names) == Set(FirstLaunchStep.allCases.map(\.rawValue)))
-		#expect(steps(analytics).dropFirst().allSatisfy { $0.properties["duration_ms"] != nil })
+		#expect(queued.allSatisfy { $0.properties["flow"] == "iphone_first_launch" && $0.properties["flow_id"] == "actor-1" })
+		#expect(queued.dropFirst().allSatisfy { $0.properties["duration_ms"] != nil })
 	}
 
 	@Test("a step goes out once per person, even across launches")
 	func oncePerPerson() {
 		let storage = InMemoryAnalyticsStorage()
-		let first = make(storage: storage)
+		let (first, firstSink) = make(storage: storage)
 		first.firstLaunch(.replyReceived)
 		first.firstLaunch(.replyReceived)
-		#expect(steps(first).count == 1)
-		let second = make(storage: storage)
+		#expect(steps(firstSink).count == 1)
+		let (second, secondSink) = make(storage: storage)
 		second.firstLaunch(.replyReceived)
-		#expect(steps(second).count == 1)  // only the one restored from the first launch
+		#expect(steps(secondSink).isEmpty)
 		second.sessionChanged(actorId: "actor-2", workspaceId: "ws-1")
 		second.firstLaunch(.replyReceived)
-		// Signing in as someone else clears the first person's unsent events, and the new person
-		// gets their own step.
-		#expect(steps(second).count == 1)
-		#expect(steps(second).last?.properties["flow_id"] == "actor-2")
+		// The new person gets their own step.
+		#expect(steps(secondSink).count == 1)
+		#expect(steps(secondSink).last?.properties["flow_id"] == "actor-2")
 	}
 
 	@Test("duration_ms is the time since the person's previous step, and absent on the first")
 	func duration() {
 		let clock = FirstLaunchClock(Date(timeIntervalSince1970: 1_800_000_000))
-		let analytics = make(clock: clock)
+		let (analytics, sink) = make(clock: clock)
 		analytics.firstLaunch(.firstContent)
 		clock.advance(12.5)
 		analytics.firstLaunch(.pushPermissionShown)
-		let events = steps(analytics)
+		let events = steps(sink)
 		#expect(events[0].properties["duration_ms"] == nil)
 		#expect(events[1].properties["duration_ms"] == 12_500)
 	}
 
-	@Test("nothing goes out, or is used up, while sending is off or nobody is signed in")
+	@Test("nothing goes out, or is used up, until the person agrees and is signed in")
 	func offAndSignedOut() {
-		let signedOut = make(signedIn: false)
+		let (signedOut, signedOutSink) = make(signedIn: false)
 		signedOut.firstLaunch(.computerViewOpened)
-		#expect(signedOut.queuedEvents.isEmpty)
+		#expect(signedOutSink.events.isEmpty)
 		signedOut.sessionChanged(actorId: "actor-1", workspaceId: "ws-1")
 		signedOut.firstLaunch(.computerViewOpened)
-		#expect(steps(signedOut).count == 1)
+		#expect(steps(signedOutSink).count == 1)
 
-		let off = make()
-		off.setEnabled(false)
-		off.firstLaunch(.chatSent)
-		#expect(off.queuedEvents.isEmpty)
-		off.setEnabled(true)
-		off.firstLaunch(.chatSent)
-		#expect(steps(off).count == 1)
+		let (undecided, undecidedSink) = make(consent: .undecided)
+		undecided.firstLaunch(.chatSent)
+		#expect(undecidedSink.events.isEmpty)
+		undecided.setConsent(true)
+		undecided.firstLaunch(.chatSent)
+		#expect(steps(undecidedSink).count == 1)
 	}
 
 	@Test("the step names are in the shared list the server checks")

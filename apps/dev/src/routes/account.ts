@@ -19,7 +19,10 @@ import {
 	notificationPreferences,
 	notifications,
 	oauthGrants,
+	passwordResetTokens,
 	readState,
+	receiptIntakes,
+	searchOpens,
 	slackUserLinks,
 	starState,
 	subscriptions,
@@ -217,6 +220,7 @@ app.openapi(deleteRoute, async (c) => {
 		await tx.delete(readState).where(eq(readState.actorId, actorId))
 		await tx.delete(forYouDismissals).where(eq(forYouDismissals.actorId, actorId))
 		await tx.delete(starState).where(eq(starState.actorId, actorId))
+		await tx.delete(searchOpens).where(eq(searchOpens.actorId, actorId))
 		await tx.delete(notifications).where(eq(notifications.targetActorId, actorId))
 		// Personal data (timezone, quiet hours, briefing state); the actor row stays, so its cascade never fires.
 		await tx.delete(notificationPreferences).where(eq(notificationPreferences.actorId, actorId))
@@ -232,12 +236,17 @@ app.openapi(deleteRoute, async (c) => {
 		await tx.delete(deviceAuthCodes).where(eq(deviceAuthCodes.actorId, actorId))
 		// Browser push subscriptions are endpoint URLs plus keys that can reach the person's browser.
 		await tx.delete(webPushSubscriptions).where(eq(webPushSubscriptions.actorId, actorId))
+		// Receipt intakes hold the person's receiving address and allowed senders; their command keys
+		// cascade with them. Receipt files already saved stay as ordinary files of the flow.
+		await tx.delete(receiptIntakes).where(eq(receiptIntakes.createdBy, actorId))
 
 		// The row stays (records elsewhere reference it) but nothing about the person does. Every
 		// key is revoked, then its hash row erased, and the legacy plaintext column is cleared; null
 		// password and email mean no sign-in and a free email.
 		const revokedKeyHashes = await revokeActorKeys(tx, actorId)
 		await tx.delete(apiKeys).where(eq(apiKeys.actorId, actorId))
+		// An unused reset link would let someone set a password on the scrubbed row.
+		await tx.delete(passwordResetTokens).where(eq(passwordResetTokens.actorId, actorId))
 		// A Claude connection is a credential for this person. The actor row stays, so the grant's
 		// cascade never fires: delete it, and its codes and tokens go with it.
 		await tx.delete(oauthGrants).where(eq(oauthGrants.actorId, actorId))

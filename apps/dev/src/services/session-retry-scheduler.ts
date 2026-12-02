@@ -6,6 +6,8 @@
  * For every due row: conditional UPDATE clears retry_at + marks the row as
  * about-to-be-retried, then fires startSession({retryOf, attemptNumber:N+1,
  * callerKind:'internal'}). Sets original.retried_session_id = new.id.
+ * At most MAX_RETRIES_PER_TICK rows start per tick; the rest move one tick
+ * ahead, so a reset-time backlog drains over a few minutes, not in one burst.
  *
  * One scheduler wins the row via the CAS on retried_session_id IS NULL. Cap
  * 5 attempts per §17.7 — an infinite retry loop on a permanently-broken
@@ -24,12 +26,25 @@ import { events, sessions } from '@maskin/db'
 import type { SessionResult } from '@maskin/shared'
 
 import { logger } from '../lib/logger'
-import { MAX_RETRY_ATTEMPTS } from '../lib/subscription-limit-reset'
+import {
+	MAX_RETRY_ATTEMPTS,
+	RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY,
+} from '../lib/subscription-limit-reset'
 import { alertOwnersOncePerDay } from './run-death-alerts'
+import { BACKOFF_BASE_MS, SessionNotAdmittedError } from './self-start-limits'
 import { startSession } from './session-lifecycle'
 import { TaskSessionRestarter } from './task-session-restart'
 
 const TICK_MS = 30_000
+/**
+ * Most retries one tick may start. A Claude limit reset makes every queued retry due at the
+ * same instant; starting all of them in one tick burned the fresh window in ten minutes
+ * (102 retries on 4 Nov, 67 on 20 Nov). The rest wait a tick each, so the backlog drains over
+ * a few minutes instead of all at once. A lone due retry still starts on its own tick.
+ */
+export const MAX_RETRIES_PER_TICK = 5
+/** How far a retry past the allowance is pushed: one tick ahead, so the next tick picks it up. */
+export const RETRY_DEFER_MS = TICK_MS
 /** Reasons that mean the run died waiting on Claude's allowance. A lineage made only of these keeps the limit wording at the cap. */
 const CLAUDE_LIMIT_CODES: ReadonlySet<string> = new Set([
 	'session_limit',
@@ -64,12 +79,15 @@ export class SessionRetryScheduler {
 	private timer: NodeJS.Timeout | null = null
 	private running = false
 	private taskRestarter: TaskSessionRestarter
+	private maxRetriesPerTick: number
 
 	constructor(
 		private db: Database,
 		private env: NodeJS.ProcessEnv = process.env,
+		options: { maxRetriesPerTick?: number } = {},
 	) {
 		this.taskRestarter = new TaskSessionRestarter(db, env)
+		this.maxRetriesPerTick = options.maxRetriesPerTick ?? MAX_RETRIES_PER_TICK
 	}
 
 	/** Start the tick loop. Idempotent — a second call is a no-op. */
@@ -97,7 +115,7 @@ export class SessionRetryScheduler {
 
 		this.running = true
 		try {
-			const due = await this.db
+			const due = (await this.db
 				.select({
 					id: sessions.id,
 					workspaceId: sessions.workspaceId,
@@ -115,10 +133,20 @@ export class SessionRetryScheduler {
 				})
 				.from(sessions)
 				.where(and(lte(sessions.retryAt, now), isNull(sessions.retriedSessionId)))
-				.limit(50)
+				.limit(50)) as RetryableSession[]
 
-			for (const row of due) {
-				await this.retryOne(row as RetryableSession).catch((err) =>
+			// A limit reset makes every queued retry due in the same tick. Start at most the
+			// allowance and push the rest one tick ahead, so the backlog drains a few at a time.
+			// Capped rows start nothing (they only clear and alert), so they never wait.
+			const capped = due.filter((row) => row.attemptNumber >= MAX_RETRY_ATTEMPTS)
+			const startable = due.filter((row) => row.attemptNumber < MAX_RETRY_ATTEMPTS)
+			const starting = startable.slice(0, this.maxRetriesPerTick)
+			const waiting = startable.slice(this.maxRetriesPerTick)
+
+			if (waiting.length > 0) await this.deferToNextTick(waiting, now)
+
+			for (const row of [...capped, ...starting]) {
+				await this.retryOne(row).catch((err) =>
 					logger.error('SessionRetryScheduler.retryOne failed', {
 						sessionId: row.id,
 						error: String(err),
@@ -133,6 +161,34 @@ export class SessionRetryScheduler {
 				.catch((err) => logger.error('TaskSessionRestarter sweep failed', { error: String(err) }))
 		} finally {
 			this.running = false
+		}
+	}
+
+	/**
+	 * Push the retries past this tick's allowance one tick ahead. Guarded the same way as the
+	 * claim, so a competing scheduler that already started or deferred the row keeps it: the
+	 * row is only moved while it still has no retry link and a retry time to move.
+	 */
+	private async deferToNextTick(rows: RetryableSession[], now: Date): Promise<void> {
+		const until = new Date(now.getTime() + RETRY_DEFER_MS)
+		for (const row of rows) {
+			try {
+				await this.db
+					.update(sessions)
+					.set({ retryAt: until })
+					.where(
+						and(
+							eq(sessions.id, row.id),
+							isNull(sessions.retriedSessionId),
+							isNotNull(sessions.retryAt),
+						),
+					)
+			} catch (err) {
+				logger.warn('SessionRetryScheduler failed to defer a retry to a later tick', {
+					sessionId: row.id,
+					error: String(err),
+				})
+			}
 		}
 	}
 
@@ -173,7 +229,7 @@ export class SessionRetryScheduler {
 		// is not passed through — it isn't a top-level sessions column (it's
 		// folded into config.source_comment_event_id at start time), and the
 		// original session's config already carries that key, so the retry
-		// inherits it via config: row.config below.
+		// inherits it via config: this.retryConfig(row) below.
 		let newSessionId: string
 		try {
 			const handle = await startSession({
@@ -181,7 +237,7 @@ export class SessionRetryScheduler {
 				actorId: row.actorId,
 				callerKind: 'internal',
 				actionPrompt: row.actionPrompt,
-				config: row.config ?? undefined,
+				config: this.retryConfig(row),
 				conversationId: row.conversationId ?? undefined,
 				triggerId: row.triggerId ?? undefined,
 				// The retry keeps the originating object so its terminal telemetry and
@@ -198,19 +254,35 @@ export class SessionRetryScheduler {
 			})
 			newSessionId = handle.sessionId
 		} catch (err) {
-			logger.error('SessionRetryScheduler failed to start retry session', {
-				sessionId: row.id,
-				attemptNumber: row.attemptNumber + 1,
-				error: String(err),
-			})
+			// A refusal by the self-start gate is expected, and already logged and written as a
+			// session_admission event. It is not an error, and trying again in 30 s would be refused
+			// again: DEV-4A logged 697 errors in under 3 hours that way. Wait until the gate says it
+			// would admit the run, or an hour when it gives no time (a person has been asked).
+			const notAdmitted = err instanceof SessionNotAdmittedError
+			if (notAdmitted) {
+				logger.info('SessionRetryScheduler: retry not admitted, will look again later', {
+					sessionId: row.id,
+					attemptNumber: row.attemptNumber + 1,
+					refusal: err.refusal,
+				})
+			} else {
+				logger.error('SessionRetryScheduler failed to start retry session', {
+					sessionId: row.id,
+					attemptNumber: row.attemptNumber + 1,
+					error: String(err),
+				})
+			}
 			// The claim above cleared retry_at, which drops the row from the partial index. A start
 			// that throws (the wake hold does this by design) must not lose the retry: put the time
 			// back so the next tick finds it. The attempt number is untouched, so a start that never
 			// happened does not spend one. retried_session_id is still null here, so a competing
 			// scheduler cannot have linked a retry in the meantime.
+			const putBackAt = notAdmitted
+				? (err.retryAt ?? new Date(Date.now() + BACKOFF_BASE_MS))
+				: row.retryAt
 			await this.db
 				.update(sessions)
-				.set({ retryAt: row.retryAt })
+				.set({ retryAt: putBackAt })
 				.where(
 					and(eq(sessions.id, row.id), isNull(sessions.retriedSessionId), isNull(sessions.retryAt)),
 				)
@@ -246,6 +318,17 @@ export class SessionRetryScheduler {
 			retriedSessionId: newSessionId,
 			attemptNumber: row.attemptNumber + 1,
 		})
+	}
+
+	/**
+	 * A run that died on a Claude limit is retried on a subscription login or not at all. The
+	 * flag is read at launch (resolveLlmRoute's subscriptionOnly); a run that died of anything
+	 * else keeps the full route ladder.
+	 */
+	private retryConfig(row: RetryableSession): Record<string, unknown> | undefined {
+		const code = row.result?.failure_reason?.reason_code
+		if (!code || !CLAUDE_LIMIT_CODES.has(code)) return row.config ?? undefined
+		return { ...(row.config ?? {}), [RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY]: true }
 	}
 
 	private async clearRetryAtForCap(row: RetryableSession): Promise<void> {

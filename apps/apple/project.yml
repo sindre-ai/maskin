@@ -21,7 +21,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.1"
+    MARKETING_VERSION: "1.3.2"
     CURRENT_PROJECT_VERSION: "1"
 packages:
   MaskinKit:
@@ -60,6 +60,9 @@ targets:
       # Notification service extension: builds per-push action buttons for decision pushes.
       - target: MaskinNotificationService
         platformFilter: iOS
+      # Caller ID: names for incoming calls from known contacts, embedded in PlugIns/.
+      - target: MaskinCallDirectory
+        platformFilter: iOS
       # Home- and lock-screen widgets (decisions that need you), embedded in PlugIns/.
       - target: MaskinWidgets
         platformFilter: iOS
@@ -87,6 +90,11 @@ targets:
         # Where web-only settings (integrations, billing) open. Empty = the API origin, right for
         # production; set MASKIN_WEB_BASE_URL in Local.xcconfig when the web app is on another port.
         MaskinWebBaseURL: $(MASKIN_WEB_BASE_URL)
+        # Where the integration connect call is made when MASKIN_API_BASE_URL is the host that skips
+        # the Cloudflare Worker. Empty = the API origin (dev).
+        MaskinConnectBaseURL: $(MASKIN_CONNECT_BASE_URL)
+        # Crash and error reports (Sentry). Empty DSN = the build never reports; see SentrySink.
+        MaskinSentryDSN: $(MASKIN_SENTRY_DSN)
         # Guideline 5.1.1(v): in-app sign-up needs in-app account deletion. Settings › Delete
         # account exists, so every configuration shows "Create account" (docs/app-store-notes.md).
         MaskinEnableSignUp: $(MASKIN_ENABLE_SIGNUP)
@@ -97,7 +105,9 @@ targets:
         # Dictation in the chat composer (SFSpeechRecognizer, on-device where supported).
         NSSpeechRecognitionUsageDescription: Maskin turns your speech into message text.
         NSMicrophoneUsageDescription: Maskin uses the microphone so you can dictate messages and talk with your agents in a live call.
-        NSCameraUsageDescription: Maskin uses the camera so you can take a photo to attach to a message.
+        NSCameraUsageDescription: Maskin uses the camera so you can take a photo or scan a document to attach to a message.
+        # Save to Photos on a received picture or video: add-only, never reads the library.
+        NSPhotoLibraryAddUsageDescription: Maskin saves the pictures and videos you choose to your photo library.
         # App lock (Settings → Security): Face ID unlocks Maskin instead of the device passcode.
         NSFaceIDUsageDescription: Maskin uses Face ID to unlock the app when you turn on app lock.
         UILaunchScreen:
@@ -129,6 +139,15 @@ targets:
           - io.maskin.app.refresh
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
+        # The menu a long press on the icon opens (HomeScreenQuickAction; QuickActionSceneDelegate
+        # handles the tap). The type strings must match HomeScreenQuickAction's raw values.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: io.maskin.app.quick-action.new-message
+            UIApplicationShortcutItemTitle: New message
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeCompose
+          - UIApplicationShortcutItemType: io.maskin.app.quick-action.for-you
+            UIApplicationShortcutItemTitle: For you
+            UIApplicationShortcutItemIconSymbolName: text.alignleft
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -183,9 +202,13 @@ targets:
           MASKIN_APS_ENVIRONMENT: production
           MASKIN_ENABLE_SIGNUP: "YES"
           MASKIN_MACOS_ENTITLEMENTS: Apps/Maskin/Maskin-macOS.entitlements
-          # ASSUMPTION: production serves API and web from this origin (maskin.io is what the
-          # repo's deep-link/docs URLs use). Confirm before the first TestFlight build.
-          MASKIN_API_BASE_URL: https://maskin.io
+          # API calls and the live stream go to api.maskin.io, which reaches the server without the
+          # Cloudflare Worker (the Worker has a daily request cap). Web links, the sign-in sheet's
+          # return and the integration connect call stay on maskin.io: the provider's OAuth callback
+          # lands there, so the server has to set its state cookie there too.
+          MASKIN_API_BASE_URL: https://api.maskin.io
+          MASKIN_WEB_BASE_URL: https://maskin.io
+          MASKIN_CONNECT_BASE_URL: https://maskin.io
   # iOS share extension: share a link, text, image or PDF from another app into Maskin. A separate
   # process (~120 MB budget), so it links only the UI-free core, API client and design tokens, never
   # MaskinFeatures. It reads the app's session from the shared Keychain access group.
@@ -245,6 +268,10 @@ targets:
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsImageWithMaxCount: 10
               NSExtensionActivationSupportsFileWithMaxCount: 10
+            # Lets iOS list an agent in the sheet's top row: the app donates a message action per
+            # agent, and tapping one opens this extension with that action (ShareSuggestion).
+            IntentsSupportedIdentifiers:
+              - INSendMessageIntent
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.maskin.app.share
@@ -262,7 +289,7 @@ targets:
         Debug:
           MASKIN_API_BASE_URL: http://localhost:3000
         Release:
-          MASKIN_API_BASE_URL: https://maskin.io
+          MASKIN_API_BASE_URL: https://api.maskin.io
   # iOS notification service extension (mutable-content pushes): turns a decision push into one
   # whose banner/lock-screen buttons are the agent's own options plus a Reply field. Foundation +
   # UserNotifications only; PushDecision.swift is compiled in directly instead of linking
@@ -298,6 +325,43 @@ targets:
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        CODE_SIGN_STYLE: Automatic
+  # iOS call directory extension (Caller ID): hands the phone the numbers and names the app keeps in
+  # the shared App Group file, so a call from a known contact shows their name. Switched on by the
+  # person under Settings, Phone, Call Blocking and Identification. No network, no UI. It compiles
+  # only the file reader and links nothing, to stay far inside an extension's memory limit.
+  MaskinCallDirectory:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Apps/MaskinCallDirectory
+        excludes:
+          - Info.plist
+          - MaskinCallDirectory.entitlements
+      - path: Sources/MaskinCore/CallerID/CallerIDDirectoryReader.swift
+    info:
+      path: Apps/MaskinCallDirectory/Info.plist
+      properties:
+        CFBundleDisplayName: Maskin Caller ID
+        CFBundleName: Maskin Caller ID
+        # Drive both from build settings so `CURRENT_PROJECT_VERSION=… xcodebuild` bumps every target.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.callkit.call-directory
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CallDirectoryHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.maskin.app.calldirectory
+        PRODUCT_NAME: MaskinCallDirectory
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: Apps/MaskinCallDirectory/MaskinCallDirectory.entitlements
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # DEVELOPMENT_TEAM comes from the optional gitignored Config/Local.xcconfig.
         CODE_SIGN_STYLE: Automatic
   # iOS WidgetKit extension: home-screen (small/medium/large) and lock-screen (circular/rectangular/
   # inline) widgets showing the decisions that need you. Separate process with tight memory/time
@@ -364,7 +428,7 @@ targets:
         Debug:
           MASKIN_API_BASE_URL: http://localhost:3000
         Release:
-          MASKIN_API_BASE_URL: https://maskin.io
+          MASKIN_API_BASE_URL: https://api.maskin.io
   # iOS Live Activity extension: Lock Screen + Dynamic Island for a running agent turn. Renders
   # only what the app or a Live Activity push hands it (ContentState). It links MaskinCore (for
   # MaskinTurnAttributes) and design tokens. MaskinCore carries the network client and the
@@ -416,7 +480,7 @@ targets:
         Debug:
           MASKIN_API_BASE_URL: http://localhost:3000
         Release:
-          MASKIN_API_BASE_URL: https://maskin.io
+          MASKIN_API_BASE_URL: https://api.maskin.io
   # Live end-to-end UI tests: drives the real app against a real API on localhost:3000.
   # Run: xcodebuild test -scheme Maskin (see Apps/MaskinUITests/README in the test file header).
   MaskinUITests:
@@ -490,7 +554,7 @@ targets:
         Debug:
           MASKIN_API_BASE_URL: http://localhost:3000
         Release:
-          MASKIN_API_BASE_URL: https://maskin.io
+          MASKIN_API_BASE_URL: https://api.maskin.io
   # Standalone watch app (no phone required): signs in on the watch, glanceable For-you list.
   MaskinWatch:
     type: application
@@ -557,7 +621,7 @@ targets:
         Debug:
           MASKIN_API_BASE_URL: http://localhost:3000
         Release:
-          MASKIN_API_BASE_URL: https://maskin.io
+          MASKIN_API_BASE_URL: https://api.maskin.io
   # Apple TV: same glance UI, driven by the focus engine. Icon + top shelf are the generated
   # layered brand assets in Apps/MaskinTV/Assets.xcassets (scripts/gen-app-icons.swift).
   MaskinTV:
@@ -604,7 +668,7 @@ targets:
           - Fonts/JetBrainsMono.ttf
         # maskin://<workspaceId>/objects/<id>: what the Top Shelf items open.
         CFBundleURLTypes:
-          - CFBundleURLName: io.maskin.app.tv
+          - CFBundleURLName: io.maskin.app
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes:
               - maskin
@@ -614,7 +678,7 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.maskin.app.tv
+        PRODUCT_BUNDLE_IDENTIFIER: io.maskin.app
         CODE_SIGN_ENTITLEMENTS: Apps/MaskinTV/MaskinTV.entitlements
         PRODUCT_NAME: Maskin
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -626,7 +690,7 @@ targets:
         Debug:
           MASKIN_API_BASE_URL: http://localhost:3000
         Release:
-          MASKIN_API_BASE_URL: https://maskin.io
+          MASKIN_API_BASE_URL: https://api.maskin.io
   # Apple TV Top Shelf: the decisions waiting on you, above the app icon. Fetches with the session
   # the TV app keeps in the shared Keychain group; no code runs when signed out.
   MaskinTVTopShelf:
@@ -657,7 +721,7 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ContentProvider
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.maskin.app.tv.topshelf
+        PRODUCT_BUNDLE_IDENTIFIER: io.maskin.app.topshelf
         PRODUCT_NAME: MaskinTVTopShelf
         # TVServices hands back non-Sendable content types, which Swift 6 mode rejects; this target
         # is a thin adapter over the system API, so it builds in Swift 5 mode.
@@ -672,7 +736,7 @@ targets:
         Debug:
           MASKIN_API_BASE_URL: http://localhost:3000
         Release:
-          MASKIN_API_BASE_URL: https://maskin.io
+          MASKIN_API_BASE_URL: https://api.maskin.io
 schemes:
   Maskin:
     build:

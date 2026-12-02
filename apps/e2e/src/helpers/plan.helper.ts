@@ -13,7 +13,7 @@ const TEST_GRANT_TOKEN = process.env.MASKIN_TEST_GRANT_TOKEN
 async function testGrant(
 	apiKey: string,
 	workspaceId: string,
-	body: { plan?: 'trial' | 'pro' | 'team'; enterprise_granted?: boolean },
+	body: { plan?: 'trial' | 'starter' | 'pro' | 'team' | 'ultra'; enterprise_granted?: boolean },
 	what: string,
 ) {
 	if (!TEST_GRANT_TOKEN) {
@@ -36,16 +36,16 @@ async function testGrant(
 }
 
 /**
- * Every workspace is created on the `trial` tier, which caps an actor at ONE
- * human seat and ONE owned workspace (`SEAT_CAPS` / `OWNERSHIP_CAPS` in
- * packages/shared/src/billing-caps.ts). Specs that legitimately need a second
- * member or a second workspace must first put the account on a tier with
+ * Every workspace is created on the `trial` (Free) tier, which caps a workspace
+ * at three human seats and an actor at ONE owned workspace (`SEAT_CAPS` /
+ * `OWNERSHIP_CAPS` in packages/shared/src/billing-caps.ts). Specs that need
+ * more members or a second workspace must first put the account on a tier with
  * headroom — otherwise the create/add call 403s. See PR #970.
  */
 export async function grantPlanHeadroom(
 	apiKey: string,
 	workspaceId: string,
-	plan: 'pro' | 'team' = 'team',
+	plan: 'starter' | 'pro' | 'team' | 'ultra' = 'team',
 ) {
 	await testGrant(apiKey, workspaceId, { plan }, 'Grant plan headroom')
 }

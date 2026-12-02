@@ -7,6 +7,13 @@ import {
 	agentFiles,
 	agentSkills,
 	conversationParticipants,
+	conversationPendingTurns,
+	conversations,
+	extensions,
+	fileComments,
+	fileProposalChanges,
+	fileProposals,
+	fileUploads,
 	files,
 	imports,
 	integrations,
@@ -18,8 +25,11 @@ import {
 	relationships,
 	sessionLogs,
 	sessions,
+	starState,
 	subscriptions,
 	triggers,
+	voiceSessions,
+	workspaceInvitations,
 	workspaceMembers,
 	workspaceSkills,
 	workspaces,
@@ -29,20 +39,27 @@ import {
 	PLATFORM_MCP_PRESET,
 	WORKSPACE_COACH_DEFAULT,
 	createActorSchema,
+	normalizeActorInitials,
 	normalizeStarterPrompts,
 	normalizeTags,
 	updateActorSchema,
 } from '@maskin/shared'
+import type { StorageProvider } from '@maskin/storage'
 import { and, asc, count, countDistinct, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import { maskLlmConfigSecrets, restoreMaskedLlmConfig } from '../lib/actor-llm-config-redaction'
 import { toActorWithKeyResponse } from '../lib/actor-response'
 import { redactActorToolsForCaller, restoreMaskedToolValues } from '../lib/actor-tools-redaction'
-import { hasAgentDeletionApproval } from '../lib/agent-deletion-approval'
+import {
+	DELETION_APPROVAL_TTL_MS,
+	hasAgentDeletionApproval,
+	recordChatAgentDeletionApproval,
+} from '../lib/agent-deletion-approval'
 import { checkAgentModelForWorkspace } from '../lib/agent-model-check'
 import { withHumanPauseMarker, withoutHumanPauseMarker } from '../lib/agent-pause'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { resolveBearerCaller } from '../lib/bearer-caller'
+import { verifyChatYes } from '../lib/chat-yes'
 import {
 	buildCreatedAtCursorConditions,
 	msCreatedAt,
@@ -97,6 +114,7 @@ type Env = {
 		actorType: string
 		sessionManager: SessionManager
 		agentStorage: AgentStorageManager
+		storageProvider?: StorageProvider
 		workspaceRole?: string
 		maskinSessionId?: string
 	}
@@ -143,6 +161,11 @@ const actorStarterPromptsSql = sql<
 	string[]
 >`CASE WHEN jsonb_typeof(${actors.metadata}->'starter_prompts') = 'array' THEN ${actors.metadata}->'starter_prompts' ELSE '[]'::jsonb END`.mapWith(
 	(value: unknown) => normalizeStarterPrompts(typeof value === 'string' ? parseJson(value) : value),
+)
+
+/** The letters the agent chose for its avatar, or null. Cleaned on the way out like the starter prompts. */
+const actorInitialsSql = sql<string | null>`${actors.metadata}->>'initials'`.mapWith(
+	(value: unknown) => normalizeActorInitials(value),
 )
 
 function parseJson(text: string): unknown {
@@ -529,10 +552,14 @@ app.openapi(createActorRoute, async (c) => {
 			created = await provisionWorkspace({
 				db,
 				agentStorage: c.get('agentStorage'),
+				storageProvider: c.get('storageProvider'),
 				sessionManager: c.get('sessionManager'),
 				name: `${body.name}'s Workspace`,
 				ownerActorId: actor.id,
 				settings: { enabled_modules: ['work', 'crm', 'knowledge'] },
+				// Only a client that shows the card step asks for it. Any other client (the iPhone
+				// app before it has the card step): sign-up works exactly as before.
+				awaitingCard: body.type === 'human' && body.card_step === true,
 			})
 			if (!created) {
 				logger.error('signup workspace provisioning returned no workspace row', {
@@ -829,6 +856,7 @@ app.openapi(listActorsRoute, (async (c) => {
 					avatar_url: actorAvatarUrlSql,
 					tags: actorTagsSql,
 					starter_prompts: actorStarterPromptsSql,
+					initials: actorInitialsSql,
 				})
 				.from(workspaceMembers)
 				.innerJoin(actors, eq(workspaceMembers.actorId, actors.id))
@@ -886,6 +914,7 @@ app.openapi(listActorsRoute, (async (c) => {
 					avatar_url: actorAvatarUrlSql,
 					tags: actorTagsSql,
 					starter_prompts: actorStarterPromptsSql,
+					initials: actorInitialsSql,
 				})
 				.from(workspaceMembers)
 				.innerJoin(actors, eq(workspaceMembers.actorId, actors.id))
@@ -1093,7 +1122,7 @@ app.openapi(getActorRoute, (async (c) => {
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 
 	if (!(await actorsShareWorkspace(db, actorId, id, workspaceId))) {
-		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
+		return c.json(createApiError('NOT_FOUND', `Actor not found: ${id}`), 404)
 	}
 
 	const [[actor], skills, [membership]] = await Promise.all([
@@ -1119,6 +1148,7 @@ app.openapi(getActorRoute, (async (c) => {
 				avatar_url: actorAvatarUrlSql,
 				tags: actorTagsSql,
 				starter_prompts: actorStarterPromptsSql,
+				initials: actorInitialsSql,
 			})
 			.from(actors)
 			.where(eq(actors.id, id))
@@ -1445,6 +1475,19 @@ app.openapi(updateActorRoute, (async (c) => {
 		)
 	}
 
+	// Initials are the letters on an agent's avatar, shown to everyone, so changing another actor's
+	// needs owner/admin, the same floor as its starter prompts. An agent may still set its own.
+	if (
+		body.initials !== undefined &&
+		id !== actorId &&
+		!(await isAdminOfSharedWorkspace(db, actorId, id, workspaceId))
+	) {
+		return c.json(
+			createApiError('FORBIDDEN', "Only workspace admins can change another actor's initials"),
+			403,
+		)
+	}
+
 	// envFrom names which API-service variables get copied into the agent's
 	// sessions, so only a human admin or owner may change it, even on the actor's
 	// own record. Sending the stored list back unchanged stays open.
@@ -1549,6 +1592,24 @@ app.openapi(updateActorRoute, (async (c) => {
 		starterPrompts = normalizeStarterPrompts(body.starter_prompts)
 	}
 
+	// Initials are the letters on an agent's avatar. Only agents carry them. They live on the actor's
+	// metadata; an empty value clears them, which removes the key so the automatic letters come back.
+	let initials: string | null | undefined
+	if (body.initials !== undefined) {
+		if (existing.type !== 'agent') {
+			return c.json(createApiError('BAD_REQUEST', 'Only an agent carries initials'), 400)
+		}
+		initials = body.initials === null ? null : normalizeActorInitials(body.initials)
+		if (body.initials !== null && body.initials.trim() !== '' && initials === null) {
+			return c.json(
+				createApiError('BAD_REQUEST', 'Initials must be 1 to 3 letters or digits', [
+					{ field: 'initials', message: 'Use 1 to 3 letters or digits' },
+				]),
+				400,
+			)
+		}
+	}
+
 	// A config read back masked must not overwrite the stored secrets with the mask.
 	let tools = body.tools
 	if (tools !== undefined) {
@@ -1612,6 +1673,11 @@ app.openapi(updateActorRoute, (async (c) => {
 		}
 	}
 
+	const clearedMetadataKeys = [
+		...(mailbox === null ? ['mailbox'] : []),
+		...(initials === null ? ['initials'] : []),
+	]
+
 	const [updated] = await db
 		.update(actors)
 		.set({
@@ -1626,13 +1692,18 @@ app.openapi(updateActorRoute, (async (c) => {
 			...(body.default_workspace_id !== undefined && {
 				defaultWorkspaceId: body.default_workspace_id,
 			}),
-			...((mailbox !== undefined || tags !== undefined || starterPrompts !== undefined) && {
-				// One metadata write for every key, so sending a mailbox, tags and starters together keeps all.
-				metadata: sql`${mailbox === null ? sql`coalesce(${actors.metadata}, '{}'::jsonb) - 'mailbox'` : sql`coalesce(${actors.metadata}, '{}'::jsonb)`} || ${JSON.stringify(
+			...((mailbox !== undefined ||
+				tags !== undefined ||
+				starterPrompts !== undefined ||
+				initials !== undefined) && {
+				// One metadata write for every key, so sending a mailbox, tags, starters and initials together keeps all.
+				// Clearing a key removes it: the merge below can not remove one, so it is taken out first.
+				metadata: sql`${clearedMetadataKeys.reduce((metadata, key) => sql`${metadata} - ${sql.raw(`'${key}'`)}`, sql`coalesce(${actors.metadata}, '{}'::jsonb)`)} || ${JSON.stringify(
 					{
 						...(mailbox ? { mailbox } : {}),
 						...(tags !== undefined ? { tags } : {}),
 						...(starterPrompts !== undefined ? { starter_prompts: starterPrompts } : {}),
+						...(initials ? { initials } : {}),
 					},
 				)}::jsonb`,
 			}),
@@ -1659,6 +1730,7 @@ app.openapi(updateActorRoute, (async (c) => {
 			avatar_url: actorAvatarUrlSql,
 			tags: actorTagsSql,
 			starter_prompts: actorStarterPromptsSql,
+			initials: actorInitialsSql,
 			default_workspace_id: actors.defaultWorkspaceId,
 		})
 
@@ -1853,6 +1925,7 @@ app.openapi(resetActorRoute, (async (c) => {
 			avatar_url: actorAvatarUrlSql,
 			tags: actorTagsSql,
 			starter_prompts: actorStarterPromptsSql,
+			initials: actorInitialsSql,
 		})
 
 	if (!updated) {
@@ -1895,6 +1968,16 @@ const deleteActorRoute = createRoute({
 	request: {
 		params: idParamSchema,
 		headers: workspaceIdHeader,
+		query: z.object({
+			chat_message_id: z.coerce
+				.number()
+				.int()
+				.positive()
+				.optional()
+				.describe(
+					'Agent callers only: the id of a person’s chat message that says yes to deleting this agent, instead of a decision card.',
+				),
+		}),
 	},
 	responses: {
 		200: {
@@ -1904,7 +1987,7 @@ const deleteActorRoute = createRoute({
 		403: {
 			content: { 'application/json': { schema: errorSchema } },
 			description:
-				'Cannot delete human actors or system agents, and an agent caller needs a person’s approval (a delete_agent option tapped on a decision card)',
+				'Cannot delete human actors or system agents, and an agent caller needs a person’s approval (a delete_agent option tapped on a decision card, or a yes in a chat the agent is in)',
 		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -1923,6 +2006,7 @@ app.openapi(deleteActorRoute, (async (c) => {
 	const actorId = c.get('actorId')
 	const { id } = c.req.valid('param')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { chat_message_id: chatMessageId } = c.req.valid('query')
 
 	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
 		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
@@ -1946,24 +2030,47 @@ app.openapi(deleteActorRoute, (async (c) => {
 		return c.json(createApiError('FORBIDDEN', 'Only agent actors can be deleted'), 403)
 	}
 
-	// An agent may delete another agent only after a person said yes on a decision card
-	// (a `delete_agent` option), for this agent and this target. People need no approval.
+	// An agent may delete another agent only after a person said yes, on a decision card (a
+	// `delete_agent` option) or in a chat the agent is in (the agent names that message). Either
+	// way it is for this agent and this target. People need no approval.
 	if (c.get('actorType') === 'agent') {
 		if (id === actorId) {
 			return c.json(createApiError('FORBIDDEN', 'An agent cannot delete itself'), 403)
 		}
-		const approved = await hasAgentDeletionApproval(db, {
+		let approved = await hasAgentDeletionApproval(db, {
 			workspaceId,
 			agentId: id,
 			requestedBy: actorId,
 		})
+		if (!approved && chatMessageId !== undefined) {
+			const yes = await verifyChatYes(db, {
+				workspaceId,
+				callerId: actorId,
+				messageId: chatMessageId,
+				targetId: id,
+				maxAgeMs: DELETION_APPROVAL_TTL_MS,
+			})
+			if (!yes.ok) {
+				const { status, code, message, suggestion } = yes.failure
+				return c.json(createApiError(code, message, undefined, suggestion), status)
+			}
+			await recordChatAgentDeletionApproval(db, {
+				workspaceId,
+				approverId: yes.personId,
+				agentId: id,
+				requestedBy: actorId,
+				messageId: yes.messageId,
+				conversationId: yes.conversationId,
+			})
+			approved = true
+		}
 		if (!approved) {
 			return c.json(
 				createApiError(
 					'FORBIDDEN',
 					'A person has not approved deleting this agent.',
 					undefined,
-					'Post a create_comment decision whose option carries delete_agent: { actor_id }, mention a person, and call delete_agent again after they choose it.',
+					'Either post a create_comment decision whose option carries delete_agent: { actor_id }, mention a person, and call delete_agent again after they choose it; or link the agent in a chat you are in, ask the person there, and call delete_agent with chat_message_id set to their yes message.',
 				),
 				403,
 			)
@@ -2032,9 +2139,27 @@ app.openapi(deleteActorRoute, (async (c) => {
 		// Delete relationships
 		await tx.delete(relationships).where(eq(relationships.createdBy, id))
 
+		// Triggers that survive (created by someone else, aimed at someone else) may name
+		// this agent as a hand-off or escalation target.
+		await tx
+			.update(triggers)
+			.set({ handsOffToActorId: null })
+			.where(eq(triggers.handsOffToActorId, id))
+		await tx
+			.update(triggers)
+			.set({ escalatesToActorId: null })
+			.where(eq(triggers.escalatesToActorId, id))
+
 		// Delete per-actor feed bookkeeping
 		await tx.delete(subscriptions).where(eq(subscriptions.actorId, id))
 		await tx.delete(readState).where(eq(readState.actorId, id))
+		await tx.delete(starState).where(eq(starState.actorId, id))
+
+		// Chat turns buffered for this agent, and the voice calls it took part in.
+		await tx.delete(conversationPendingTurns).where(eq(conversationPendingTurns.actorId, id))
+		await tx
+			.delete(voiceSessions)
+			.where(or(eq(voiceSessions.agentActorId, id), eq(voiceSessions.humanActorId, id)))
 
 		// Delete orphan-thread-detection ledger rows expecting a reply from this actor
 		await tx
@@ -2064,10 +2189,39 @@ app.openapi(deleteActorRoute, (async (c) => {
 			.update(workspaceSkills)
 			.set({ createdBy: null })
 			.where(eq(workspaceSkills.createdBy, id))
+		// Same for the rest of what an agent can author: chats it started, invitations it
+		// sent, comments it wrote, file changes it proposed, uploads it began. Fields that
+		// are optional (who resolved a comment, who decided a change, who created an
+		// extension) are cleared instead.
+		await tx
+			.update(conversations)
+			.set({ createdBy: actorId })
+			.where(eq(conversations.createdBy, id))
+		await tx
+			.update(workspaceInvitations)
+			.set({ invitedByActorId: actorId })
+			.where(eq(workspaceInvitations.invitedByActorId, id))
+		await tx.update(fileComments).set({ authorId: actorId }).where(eq(fileComments.authorId, id))
+		await tx.update(fileComments).set({ resolvedBy: null }).where(eq(fileComments.resolvedBy, id))
+		await tx.update(fileProposals).set({ authorId: actorId }).where(eq(fileProposals.authorId, id))
+		await tx
+			.update(fileProposalChanges)
+			.set({ decidedBy: null })
+			.where(eq(fileProposalChanges.decidedBy, id))
+		await tx.update(fileUploads).set({ createdBy: actorId }).where(eq(fileUploads.createdBy, id))
+		await tx.update(extensions).set({ createdBy: null }).where(eq(extensions.createdBy, id))
+
+		// A connection that belongs to this agent alone (its own LinkedIn account) goes with
+		// it: handing it to another actor would give that actor the agent's credentials.
+		await tx.delete(integrations).where(eq(integrations.actorId, id))
 
 		// Clean up workspace references
 		await tx.delete(workspaceMembers).where(eq(workspaceMembers.actorId, id))
 		await tx.update(workspaces).set({ createdBy: null }).where(eq(workspaces.createdBy, id))
+		await tx
+			.update(workspaces)
+			.set({ billingOwnerId: null })
+			.where(eq(workspaces.billingOwnerId, id))
 		await tx.update(integrations).set({ createdBy: actorId }).where(eq(integrations.createdBy, id))
 
 		// Clean up self-references and delete

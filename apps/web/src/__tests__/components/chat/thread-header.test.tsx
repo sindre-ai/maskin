@@ -17,6 +17,7 @@ const {
 	mockUseConversationMessages,
 	mockUseLoop,
 	mockUseActors,
+	mockUseActiveSessions,
 } = vi.hoisted(() => ({
 	mockNavigate: vi.fn(),
 	mockToastSuccess: vi.fn(),
@@ -27,6 +28,7 @@ const {
 	mockUseConversationMessages: vi.fn(),
 	mockUseLoop: vi.fn(),
 	mockUseActors: vi.fn(),
+	mockUseActiveSessions: vi.fn(),
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -69,12 +71,13 @@ vi.mock('@/hooks/use-conversation', async () => {
 	}
 })
 
-vi.mock('@/hooks/use-actors', () => ({
-	useActors: (...args: unknown[]) => mockUseActors(...args),
+vi.mock('@/hooks/use-sessions', async () => ({
+	...(await vi.importActual<typeof import('@/hooks/use-sessions')>('@/hooks/use-sessions')),
+	useActiveSessionsForConversation: (...args: unknown[]) => mockUseActiveSessions(...args),
 }))
 
-vi.mock('@/hooks/use-feature-flag', () => ({
-	useFeatureFlag: () => true,
+vi.mock('@/hooks/use-actors', () => ({
+	useActors: (...args: unknown[]) => mockUseActors(...args),
 }))
 
 // The dialog only matters once it opens; the header suite just needs the trigger.
@@ -185,7 +188,29 @@ describe('ThreadHeader — v4 actions', () => {
 		mockUseLoop.mockReturnValue({ data: undefined })
 		mockUseActors.mockReset()
 		mockUseActors.mockReturnValue({ data: [] })
+		mockUseActiveSessions.mockReset()
+		mockUseActiveSessions.mockReturnValue({ data: [] })
 		mockUseConversationMessages.mockReturnValue({ data: messagesPages([]) })
+	})
+
+	describe('Status', () => {
+		const running = [{ id: 's1', actorId: 'agent-1', status: 'running' }]
+
+		it('says Waiting for you, not 1 working, while an agent waits on a question', () => {
+			mockUseConversation.mockReturnValue({ data: buildConversation() })
+			mockUseActiveSessions.mockReturnValue({ data: running })
+			renderHeader({ waitingAgentId: 'agent-1' })
+			expect(screen.getByText('Waiting for you')).toBeInTheDocument()
+			expect(screen.queryByText(/working/)).not.toBeInTheDocument()
+		})
+
+		it('still says 1 working when no agent is waiting', () => {
+			mockUseConversation.mockReturnValue({ data: buildConversation() })
+			mockUseActiveSessions.mockReturnValue({ data: running })
+			renderHeader()
+			expect(screen.getByText('1 working')).toBeInTheDocument()
+			expect(screen.queryByText('Waiting for you')).not.toBeInTheDocument()
+		})
 	})
 
 	describe('Loop chip', () => {
@@ -268,6 +293,38 @@ describe('ThreadHeader — v4 actions', () => {
 				source: 'top-nav',
 			})
 			await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith('Copied 2 messages'))
+		})
+	})
+
+	describe('Copy link', () => {
+		it('copies the chat URL and toasts the same confirmation as the participants popover', async () => {
+			mockUseConversation.mockReturnValue({ data: buildConversation() })
+			const writeText = vi.fn().mockResolvedValue(undefined)
+			Object.defineProperty(navigator, 'clipboard', {
+				value: { writeText },
+				configurable: true,
+			})
+			renderHeader()
+
+			await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }))
+
+			await waitFor(() => expect(writeText).toHaveBeenCalledWith(window.location.href))
+			await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith('Link copied'))
+		})
+
+		it('toasts an error when the clipboard write fails', async () => {
+			mockUseConversation.mockReturnValue({ data: buildConversation() })
+			Object.defineProperty(navigator, 'clipboard', {
+				value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+				configurable: true,
+			})
+			renderHeader()
+
+			await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }))
+
+			await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('Could not copy link'))
 		})
 	})
 

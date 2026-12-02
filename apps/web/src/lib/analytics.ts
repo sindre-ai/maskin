@@ -5,9 +5,11 @@ import {
 	buildFlowErrorProps,
 	buildFlowStepProps,
 	createFlowClock,
+	featureAreaForEvent,
 } from '@maskin/shared'
 import type { CaptureOptions } from 'posthog-js'
 import { getStoredActor } from './auth'
+import { getFlag } from './feature-flags'
 import type { CardKind } from './foryou-card-kind'
 import { capture, isPosthogReady } from './posthog'
 
@@ -59,6 +61,7 @@ export type TaxonomyEntityType =
 	| 'file'
 	| 'loop'
 	| 'conversation'
+	| 'direct_message'
 
 // `file_viewer` was added so `comment_posted.source` can attribute review
 // comments back to the viewer surface — required for the "≥40% comment-after-
@@ -117,8 +120,18 @@ export function trackBetArchived(p: BaseProps & { entity_type: 'bet' }): void {
 	trackEvent('bet_archived', fillBase(p))
 }
 
-export function trackAgentSessionStarted(p: BaseProps & { entity_type: 'session' }): void {
-	trackEvent('agent_session_started', fillBase(p))
+// `plan` and `trial_state` are categories read from the cached billing state at the
+// moment the session starts (never an amount); they are left out when that state has
+// not loaded yet.
+export function trackAgentSessionStarted(
+	p: BaseProps & { entity_type: 'session'; plan?: string; trial_state?: string },
+): void {
+	const { plan, trial_state, ...base } = p
+	trackEvent('agent_session_started', {
+		...fillBase(base),
+		...(plan ? { plan } : {}),
+		...(trial_state ? { trial_state } : {}),
+	})
 }
 
 // A person who arrived through the button in a summary email (the link carries
@@ -170,6 +183,54 @@ export function trackEmailReturn(via: EmailReturnVia, search?: string): boolean 
 	return true
 }
 
+// A person who opened the app by clicking a browser (Web Push) notification. The server
+// tags the link with `?notification=<id>&notification_type=<type>`. `notification_opened`
+// fires once per notification, after sign-in is known so it lands on the person. Only an id
+// and a type from a fixed shape are accepted; anything else is dropped, so no text rides in.
+// The iPhone app sends its own push_notification_opened with the same two properties.
+const NOTIFICATION_ARRIVAL_KEY = 'maskin-notification-arrival'
+const NOTIFICATION_OPENED_KEY = 'maskin-notification-opened'
+const NOTIFICATION_ID = /^[A-Za-z0-9_-]{1,64}$/
+const NOTIFICATION_TYPE = /^[a-z0-9_]{1,40}$/
+
+function noteNotificationArrival(search: string): void {
+	try {
+		const params = new URLSearchParams(search)
+		const id = params.get('notification')
+		if (!id || !NOTIFICATION_ID.test(id)) return
+		const type = params.get('notification_type')
+		sessionStorage.setItem(
+			NOTIFICATION_ARRIVAL_KEY,
+			JSON.stringify({ id, type: type && NOTIFICATION_TYPE.test(type) ? type : null }),
+		)
+	} catch {
+		// No storage: no arrival is recorded, which only means no notification_opened.
+	}
+}
+
+if (typeof window !== 'undefined') noteNotificationArrival(window.location.search)
+
+// Returns true when it sent the event. A reload of the same link sends nothing the second time.
+export function trackNotificationOpened(search?: string): boolean {
+	let arrival: { id: string; type: string | null }
+	try {
+		if (search !== undefined) noteNotificationArrival(search)
+		const raw = sessionStorage.getItem(NOTIFICATION_ARRIVAL_KEY)
+		if (!raw) return false
+		arrival = JSON.parse(raw)
+		if (sessionStorage.getItem(NOTIFICATION_OPENED_KEY) === arrival.id) return false
+		sessionStorage.setItem(NOTIFICATION_OPENED_KEY, arrival.id)
+	} catch {
+		return false
+	}
+	trackEvent('notification_opened', {
+		notification_id: arrival.id,
+		...(arrival.type ? { type: arrival.type } : {}),
+		source: 'web_push',
+	})
+	return true
+}
+
 // The browser does not send agent_session_completed or trigger_fired: the
 // backend already reports completions (with trigger provenance), and the
 // browser copies were about half of all PostHog events, outside the backend
@@ -187,6 +248,7 @@ let appActiveDaySent = ''
 // loop_active_day. Call it after identify so the event lands on the person.
 export function trackAppActive(now: Date = new Date()): boolean {
 	trackEmailReturn('app_active')
+	trackNotificationOpened()
 	const utcDay = now.toISOString().slice(0, 10)
 	if (appActiveDaySent === utcDay) return false
 	appActiveDaySent = utcDay
@@ -229,7 +291,11 @@ export function trackNpsSurveyDue(now: Date = new Date()): boolean {
 // surveyed Claude / ChatGPT session starts to track displacement over time.
 // `entity_id` is the container session id so PostHog can join back to the
 // sessions table. `workspace_id` + `actor_id` ride as super-properties.
-export type ChatSessionEntryPoint = 'sindre_session' | 'agent_one_shot'
+export type ChatSessionEntryPoint =
+	| 'sindre_session'
+	| 'agent_one_shot'
+	| 'person_message_row'
+	| 'person_message_page'
 
 // Kebab-cased role for the actor that opened the session. Fixed by the
 // Chief of Staff prototype bet's `posthog_query`: `chief-of-staff` when the
@@ -420,7 +486,7 @@ export function trackBriefingViewed(
 // Feature usage events. Each carries `feature_area` so a dashboard can read use
 // per area, and ids only: no titles, names or text. `workspace_id`, `actor_id` and
 // `actor_type` ride as super-properties.
-export type FeatureArea = 'objects' | 'loops' | 'agents' | 'chats' | 'billing'
+export type FeatureArea = 'objects' | 'loops_triggers' | 'agents' | 'chats' | 'billing'
 
 // A person opened an object page. `object_type` is the object's `type` column
 // (bet, task, insight, knowledge and so on), so knowledge pages are covered.
@@ -451,16 +517,18 @@ export function trackObjectOpened(p: {
 	})
 }
 
-// A person opened a result that a flow's run made. Same payload as `object_opened` plus the flow,
-// so the open can be joined to the run's `agent_session_completed` on `source_session_id`.
-export function trackLoopResultOpened(p: {
+// A person opened an item that a flow's run made. Same payload as `object_opened` plus the flow,
+// so the open can be joined to the run's `agent_session_completed` on `source_session_id`. Named
+// `flow_item_opened`, not `loop_result_opened`: main already sends that name when a flow's
+// briefing or view is opened on the flow page, and the two must not share one name.
+export function trackFlowItemOpened(p: {
 	entity_id: string
 	loop_id: string
 	object_subtype: string
 	source_session_id: string | null
 	created_by_actor_type: string
 }): void {
-	trackEvent('loop_result_opened', {
+	trackEvent('flow_item_opened', {
 		...fillBase({ entity_id: p.entity_id, entity_type: 'object' }),
 		loop_id: p.loop_id,
 		object_subtype: p.object_subtype,
@@ -473,7 +541,20 @@ export function trackLoopResultOpened(p: {
 export function trackLoopViewed(p: { entity_id: string }): void {
 	trackEvent('loop_viewed', {
 		...fillBase({ entity_id: p.entity_id, entity_type: 'loop' }),
-		feature_area: 'loops',
+		feature_area: featureAreaForEvent('loop_viewed'),
+	})
+}
+
+// A person opened something a flow produced: a briefing or a pinned view tab on the flow page.
+// Sent once per visit to the flow, on the first such tab opened. Ids and a category only, never
+// titles or text. `result_kind` tells the two apart.
+export type LoopResultKind = 'briefing' | 'view'
+
+export function trackLoopResultOpened(p: { entity_id: string; result_kind: LoopResultKind }): void {
+	trackEvent('loop_result_opened', {
+		...fillBase({ entity_id: p.entity_id, entity_type: 'loop' }),
+		result_kind: p.result_kind,
+		feature_area: featureAreaForEvent('loop_result_opened'),
 	})
 }
 
@@ -486,7 +567,8 @@ export type LoopViewCardAction = 'open' | 'status_change' | 'approve' | 'date_ch
 export function trackLoopViewCardAction(p: {
 	entity_id: string
 	object_type: string
-	loop_id: string
+	/** Absent when the view is a tab on a list or an item page, not on a flow. */
+	loop_id?: string
 	action: LoopViewCardAction
 }): void {
 	trackEvent('loop_view_card_action', {
@@ -495,7 +577,7 @@ export function trackLoopViewCardAction(p: {
 		actor_type: getStoredActor()?.type ?? 'human',
 		action: p.action,
 		object_type: p.object_type,
-		loop_id: p.loop_id,
+		loop_id: p.loop_id ?? null,
 	})
 }
 
@@ -521,6 +603,13 @@ export function trackChatFirstReplyReceived(p: {
 	})
 }
 
+// Whether the web chat shows the one activity card (flag chat-activity-v2). Tagged on the Stop
+// and resend events because the flag lives in the app, so PostHog cannot otherwise split card
+// from no card.
+function chatActivityCard(): boolean {
+	return getFlag('chat-activity-v2')
+}
+
 // The person pressed Stop on a reply that was still being written. `session_id` is the run
 // they stopped and `seconds_running` how long it had been going (null when its start is unknown).
 export function trackChatStopClicked(p: {
@@ -531,6 +620,7 @@ export function trackChatStopClicked(p: {
 		...fillBase({ entity_id: p.session_id, entity_type: 'session' }),
 		session_id: p.session_id,
 		seconds_running: p.seconds_running,
+		chat_activity_card: chatActivityCard(),
 		feature_area: 'chats',
 	})
 }
@@ -544,6 +634,7 @@ export function trackChatMessageResent(p: {
 	trackEvent('chat_message_resent', {
 		...fillBase({ entity_id: p.entity_id, entity_type: 'conversation' }),
 		seconds_since_previous: p.seconds_since_previous,
+		chat_activity_card: chatActivityCard(),
 		feature_area: 'chats',
 	})
 }
@@ -566,8 +657,38 @@ export function trackChatLeft(p: { entity_id: string; outcome: ChatLeftOutcome }
 // and `search` for a row opened from the list search's results (then `section` is `search` too).
 // `section` is the list section the row sat in. The values agent and room are set by the rows that
 // add them; until then direct messages and every dated group read as `recent`.
-export type ChatListSection = 'pinned' | 'unread' | 'agent' | 'recent' | 'room' | 'search'
+export type ChatListSection =
+	| 'pinned'
+	| 'unread'
+	| 'agent'
+	| 'recent'
+	| 'room'
+	| 'search'
+	| 'today'
+	| 'yesterday'
+	| 'earlier'
+	| 'working'
+	| 'tag'
+	| 'type_direct'
+	| 'type_topic'
+	| 'type_group'
 export type ChatListOpenSource = 'list' | 'search'
+// What the row's preview-line marker said when it was opened. At most one, error first.
+export type ChatListMarker = 'none' | 'unread' | 'working' | 'later' | 'error'
+export type ChatListFilter = 'all' | 'unread' | 'working' | 'later'
+export type ChatListGroupBy = 'date' | 'status' | 'agent' | 'tag' | 'type' | 'none'
+export type ChatRowAction = 'done' | 'later' | 'undo' | 'retry'
+export type ChatRowActionVia = 'swipe' | 'hover' | 'menu'
+// The search operators a query used, as a fixed list. Never the words typed after them.
+export type ChatListSearchOperator =
+	| 'agent'
+	| 'from'
+	| 'with'
+	| 'team'
+	| 'is'
+	| 'phrase'
+	| 'exclude'
+	| 'none'
 
 /** 1-based place of a row among the rows on screen, as a bucket so no chat can be told apart. */
 export function chatListPositionBucket(position: number): string {
@@ -590,20 +711,42 @@ export function trackChatOpenedFromList(p: {
 	source: ChatListOpenSource
 	section: ChatListSection
 	position: number
+	/** Set by the v2 list only; the old list sends the three properties above. */
+	marker?: ChatListMarker
+	filter?: ChatListFilter
+	group_by?: ChatListGroupBy
 }): void {
 	trackEvent('chat_opened_from_list', {
 		source: p.source,
 		section: p.section,
 		position_bucket: chatListPositionBucket(p.position),
+		...(p.marker ? { marker: p.marker } : {}),
+		...(p.filter ? { filter: p.filter } : {}),
+		...(p.group_by ? { group_by: p.group_by } : {}),
+		feature_area: 'chats',
+	})
+}
+
+// A row action on the chat list: Done, Later, Undo or Retry. `via` is how it was reached.
+export function trackChatRowAction(p: { action: ChatRowAction; via: ChatRowActionVia }): void {
+	trackEvent('chat_row_action', {
+		action: p.action,
+		via: p.via,
 		feature_area: 'chats',
 	})
 }
 
 // A search typed into the chat list's own box and left alone long enough to settle. Not the global
 // search, which has its own events.
-export function trackChatListSearchUsed(p: { result_count: number }): void {
+export function trackChatListSearchUsed(p: {
+	result_count: number
+	/** Set by the v2 list only. */
+	operators?: ChatListSearchOperator[]
+}): void {
 	trackEvent('chat_list_search_used', {
 		result_count_bucket: chatListResultCountBucket(p.result_count),
+		// One string so web and iPhone send the same value: the operators in order, joined by a comma.
+		...(p.operators ? { operators: p.operators.join(',') } : {}),
 		feature_area: 'chats',
 	})
 }
@@ -630,7 +773,7 @@ export function trackCreditLowShown(p: {
 // The person clicked an upgrade or renew button. `source` is where the button is.
 export function trackUpgradeClicked(p: {
 	source: 'billing_settings' | 'expired_dialog'
-	target_plan: 'pro' | 'team'
+	target_plan: 'starter' | 'pro' | 'team' | 'ultra'
 	current_plan: string
 }): void {
 	trackEvent('upgrade_clicked', {
@@ -691,8 +834,17 @@ export function trackChatMentionInserted(
 // workspace mount; the explicit `workspaceId` here is a duplicate the Analyst
 // asked for so the events can be sliced without joining super-properties.
 
-export function trackSidebarWorkspaceSwitcherOpened(p: { workspaceId: string }): void {
-	trackEvent('sidebar.workspace_switcher.opened', { workspaceId: p.workspaceId })
+// `pointerType` is the one from the tap that opened the menu ('touch' | 'mouse' | 'pen'), or
+// 'unknown' when no pointer came first (keyboard), so opens can be compared with
+// `open_attempted` per pointer type.
+export function trackSidebarWorkspaceSwitcherOpened(p: {
+	workspaceId: string
+	pointerType: string
+}): void {
+	trackEvent('sidebar.workspace_switcher.opened', {
+		workspaceId: p.workspaceId,
+		pointerType: p.pointerType,
+	})
 }
 
 // Mobile switcher bug (taps register, menu doesn't open): the two events below
@@ -899,6 +1051,9 @@ export function trackForyouCardAction(p: {
 		action_id: p.action_id,
 		seconds_to_action: p.seconds_to_action ?? null,
 		session_id: p.session_id ?? null,
+		// A person tapped. The card whose default was carried out at its deadline is counted
+		// server-side, as foryou_card_default_applied with this set to true.
+		answered_by_default: false,
 	})
 }
 
@@ -1241,17 +1396,31 @@ export function trackMarkReadClicked(p: { loop_id: string; unread_count: number 
 // flow_id in this page load.
 const flowClock = createFlowClock()
 
+/** A fresh id for one run of a flow; the steps and errors of that run share it. */
+export function newFlowId(): string {
+	return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+		? crypto.randomUUID()
+		: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+// `durationMs` replaces the clock when the caller timed the step itself (time to first
+// frame); the clock still moves, so the next step counts from this one. `from` names where
+// the flow was started, from a fixed list at the call site.
 export function trackFlowStep<F extends FlowName>(p: {
 	flow: F
 	step: FlowStepName<F>
 	flowId: string
+	durationMs?: number
+	from?: string
 }): void {
+	const sinceLast = flowClock.tick(p.flowId)
 	const props = buildFlowStepProps({
 		flow: p.flow,
 		step: p.step,
 		flowId: p.flowId,
 		surface: 'web',
-		durationMs: flowClock.tick(p.flowId),
+		durationMs: p.durationMs !== undefined ? Math.round(p.durationMs) : sinceLast,
+		from: p.from,
 	})
 	if (props) trackEvent('flow_step', props)
 }

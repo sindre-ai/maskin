@@ -23,6 +23,7 @@ import { ACTIVE_STATUSES } from '@/lib/agent-status'
 import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
+import { copyChatLink } from '@/lib/copy-chat-link'
 import { useVoiceCallView } from '@/lib/voice-call-view'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import {
@@ -31,6 +32,7 @@ import {
 	ArrowLeft,
 	Copy,
 	EyeOff,
+	Link2,
 	Maximize2,
 	Minimize2,
 	MoreHorizontal,
@@ -52,6 +54,8 @@ interface ThreadHeaderProps {
 	/** Something changed since the Overview was last open: pulses a dot. */
 	overviewHasNew?: boolean
 	onToggleOverview?: () => void
+	/** The agent waiting on this person's answer, worked out by the thread (activity card flag on). */
+	waitingAgentId?: string | null
 }
 
 const LOOP_CHIP_MAX = 24
@@ -68,6 +72,7 @@ export function ThreadHeader({
 	overviewOpen = false,
 	overviewHasNew = false,
 	onToggleOverview,
+	waitingAgentId = null,
 }: ThreadHeaderProps) {
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
@@ -195,9 +200,13 @@ export function ThreadHeader({
 		: names.join(', ')
 	const agentCount = participants.filter((p) => p.actorType === 'agent').length
 	const tileLabel = String(agentCount || participants.length)
-	const working = new Set(
+	// With the activity card on, an agent that asked a question and sits idle is waiting, not
+	// working: the status says Waiting for you and the working count leaves that agent out.
+	const workingActorIds = new Set(
 		(sessions ?? []).filter((x) => ACTIVE_STATUSES.has(x.status)).map((x) => x.actorId),
-	).size
+	)
+	if (waitingAgentId) workingActorIds.delete(waitingAgentId)
+	const working = workingActorIds.size
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
 
@@ -286,6 +295,9 @@ export function ThreadHeader({
 							{roster}
 						</button>
 					</ParticipantsPopover>
+					{waitingAgentId ? (
+						<span className="shrink-0 font-semibold text-foreground">Waiting for you</span>
+					) : null}
 					{working > 0 ? (
 						<span className="shrink-0 font-semibold text-success">{working} working</span>
 					) : null}
@@ -336,13 +348,17 @@ export function ThreadHeader({
 						<Copy size={14} />
 						<span>Copy whole conversation</span>
 					</DropdownMenuItem>
+					<DropdownMenuItem onSelect={() => void copyChatLink()}>
+						<Link2 size={14} />
+						<span>Copy link</span>
+					</DropdownMenuItem>
 					<DropdownMenuItem
 						onSelect={() =>
 							updateMe.mutate({ id: conversationId, data: { pinned: !conversation.pinned } })
 						}
 					>
 						<Pin size={14} fill={conversation.pinned ? 'currentColor' : 'none'} />
-						<span>{conversation.pinned ? 'Unpin conversation' : 'Pin conversation'}</span>
+						<span>{conversation.pinned ? 'Unpin' : 'Pin'}</span>
 					</DropdownMenuItem>
 					<DropdownMenuItem onSelect={handleMarkUnread}>
 						<EyeOff size={14} />

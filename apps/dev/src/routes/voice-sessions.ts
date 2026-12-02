@@ -16,8 +16,10 @@ import { resolveWebAppBaseUrl } from '@maskin/shared'
 import { and, eq, isNull } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import {
+	type VoiceSessionFailedStage,
 	captureLiveCallStarted,
 	captureVoiceSessionDenied,
+	captureVoiceSessionFailed,
 	captureVoiceSessionStarted,
 } from '../lib/analytics/voice-events'
 import { createApiError, validationFailureHook } from '../lib/errors'
@@ -198,6 +200,37 @@ async function releasePendingSession(db: Database, id: string): Promise<void> {
 			error: err instanceof Error ? err.message : String(err),
 		})
 	}
+}
+
+/**
+ * One place a failed connect is reported: the app log, a Sentry event and a PostHog event, each
+ * with the vendor's own words. From 7 Nov to 1 Dec 2026 every call failed and nobody could say why:
+ * Sentry's quota ran out on 21 Nov and the log lines were not kept.
+ */
+function reportOfferFailure(
+	session: { id: string; workspaceId: string; agentActorId: string; humanActorId: string },
+	stage: VoiceSessionFailedStage,
+	vendorStatus: number | null,
+	detail: string,
+): void {
+	const text = detail.slice(0, 300)
+	logger.error('Voice call failed to connect', {
+		voice_session_id: session.id,
+		workspace_id: session.workspaceId,
+		agent_actor_id: session.agentActorId,
+		stage,
+		vendor_status: vendorStatus,
+		detail: text,
+	})
+	captureVoiceException(session.id, new Error(`Voice call failed to connect (${stage}): ${text}`))
+	void captureVoiceSessionFailed(session.humanActorId, {
+		voice_session_id: session.id,
+		workspace_id: session.workspaceId,
+		agent_id: session.agentActorId,
+		stage,
+		vendor_status: vendorStatus,
+		detail: text,
+	})
 }
 
 // ── Route ────────────────────────────────────────────────────────────
@@ -569,6 +602,12 @@ app.openapi(postOfferRoute, async (c) => {
 			agentTools: agent.tools,
 		})
 	} catch (err) {
+		reportOfferFailure(
+			session,
+			'setup',
+			null,
+			err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+		)
 		await releasePendingSession(db, session.id)
 		throw err
 	}
@@ -614,6 +653,12 @@ app.openapi(postOfferRoute, async (c) => {
 	} catch (err) {
 		// Nothing owns the toolkit's connections yet, so close them here.
 		void toolkit.close().catch(() => {})
+		reportOfferFailure(
+			session,
+			'vendor_connect',
+			null,
+			err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+		)
 		await releasePendingSession(db, session.id)
 		throw err
 	}
@@ -622,17 +667,7 @@ app.openapi(postOfferRoute, async (c) => {
 
 	if (outcome.kind === 'quota_exhausted') {
 		await releasePendingSession(db, session.id)
-		logger.error('Voice vendor refused the call: quota or billing', {
-			voice_session_id: session.id,
-			workspace_id: session.workspaceId,
-			agent_actor_id: session.agentActorId,
-			vendor_status: 429,
-			vendor_body: outcome.vendorBody.slice(0, 500),
-		})
-		captureVoiceException(
-			session.id,
-			new Error('Voice vendor returned 429 for quota or billing (insufficient_quota)'),
-		)
+		reportOfferFailure(session, 'vendor_quota', 429, outcome.vendorBody)
 		return c.json(
 			createApiError('INTERNAL_ERROR', 'Voice is unavailable, the team has been notified'),
 			500,
@@ -668,17 +703,7 @@ app.openapi(postOfferRoute, async (c) => {
 
 	if (outcome.kind === 'error') {
 		await releasePendingSession(db, session.id)
-		logger.error('Voice call connect failed at vendor', {
-			voice_session_id: session.id,
-			workspace_id: session.workspaceId,
-			agent_actor_id: session.agentActorId,
-			vendor_status: outcome.status,
-			vendor_body: outcome.body.slice(0, 500),
-		})
-		captureVoiceException(
-			session.id,
-			new Error(`Voice vendor call connect failed (status ${outcome.status})`),
-		)
+		reportOfferFailure(session, 'vendor_connect', outcome.status, outcome.body)
 		return c.json(
 			createApiError('INTERNAL_ERROR', `Vendor connect failed (status ${outcome.status})`),
 			500,

@@ -22,11 +22,17 @@ const uuid = '550e8400-e29b-41d4-a716-446655440000'
 const uuid2 = '660e8400-e29b-41d4-a716-446655440000'
 
 const ALL_TOOL_NAMES = [
-	'get_started',
+	'list_marketplace',
 	'create_objects',
 	'get_objects',
 	'update_objects',
 	'delete_object',
+	'set_next_step',
+	'schedule_next_step',
+	'update_next_step',
+	'record_go_ahead',
+	'take_back_go_ahead',
+	'skip_done_when',
 	'list_objects',
 	'search_objects',
 	'create_relationship',
@@ -79,6 +85,8 @@ const ALL_TOOL_NAMES = [
 	'set_loop_view',
 	'query_data',
 	'delete_loop',
+	'fork_loop',
+	'install_loop',
 	'create_sub_chat',
 	'create_chat',
 	'add_chat_participant',
@@ -96,6 +104,11 @@ const ALL_TOOL_NAMES = [
 	'ask_user_question',
 	'gmail_send_email',
 	'gmail_save_attachment',
+	'gmail_search_mail',
+	'gmail_read_thread',
+	'gmail_change_labels',
+	'google_calendar_list_calendars',
+	'google_calendar_list_events',
 	'resend_send_email',
 	'approve_draft_from_chat',
 	'approve_object_draft',
@@ -130,6 +143,7 @@ const ALL_TOOL_NAMES = [
 	'desktop_scroll',
 	'desktop_type',
 	'desktop_key',
+	'desktop_attach_file',
 	'desktop_run',
 	'desktop_put_file',
 	'desktop_apply_settings',
@@ -172,14 +186,20 @@ describe('create_objects schema', () => {
 		expect(result.edges).toEqual([])
 	})
 
-	it('requires workspace_id', () => {
-		const result = schema.safeParse({
+	it("does not require workspace_id: the call runs in the caller's own workspace", () => {
+		const result = schema.parse({
 			nodes: [{ $id: 'task-1', type: 'task', status: 'todo' }],
 		})
-		expect(result.success).toBe(false)
-		if (!result.success) {
-			expect(result.error.issues[0]?.path).toEqual(['workspace_id'])
-		}
+		expect(result.workspace_id).toBeUndefined()
+	})
+
+	it('still rejects a workspace_id that is not a uuid', () => {
+		expect(() =>
+			schema.parse({
+				workspace_id: 'nope',
+				nodes: [{ $id: 'task-1', type: 'task', status: 'todo' }],
+			}),
+		).toThrow()
 	})
 
 	it('rejects empty nodes array', () => {
@@ -690,6 +710,34 @@ describe('update_actor schema', () => {
 		const result = schema.parse({ id: uuid })
 		expect(result.workspace_id).toBeUndefined()
 	})
+
+	describe('starter_prompts', () => {
+		it('accepts up to 4 trimmed entries and [] to clear', () => {
+			expect(
+				schema.parse({ id: uuid, starter_prompts: [' What needs me today? '] }).starter_prompts,
+			).toEqual(['What needs me today?'])
+			expect(
+				schema.parse({ id: uuid, starter_prompts: ['a', 'b', 'c', 'd'] }).starter_prompts,
+			).toHaveLength(4)
+			expect(schema.parse({ id: uuid, starter_prompts: [] }).starter_prompts).toEqual([])
+		})
+
+		it('leaves starter_prompts undefined when omitted', () => {
+			expect(schema.parse({ id: uuid }).starter_prompts).toBeUndefined()
+		})
+
+		it('rejects a fifth entry, an empty one, an over-long one, a line break and a repeat', () => {
+			for (const starter_prompts of [
+				['a', 'b', 'c', 'd', 'e'],
+				['   '],
+				['x'.repeat(61)],
+				['two\nlines'],
+				['Keep going', 'keep going'],
+			]) {
+				expect(() => schema.parse({ id: uuid, starter_prompts })).toThrow()
+			}
+		})
+	})
 })
 
 describe('create_sub_chat schema', () => {
@@ -848,9 +896,10 @@ describe('create_notification schema', () => {
 describe('list_for_you schema', () => {
 	const schema = tools.list_for_you.inputSchema
 
-	it('requires an actor id and defaults limit to 10', () => {
-		expect(() => schema.parse({})).toThrow()
+	it("leaves actor id out for the caller's own list and defaults limit to 10", () => {
+		expect(schema.parse({}).actor_id).toBeUndefined()
 		expect(schema.parse({ actor_id: uuid }).limit).toBe(10)
+		expect(() => schema.parse({ actor_id: 'nope' })).toThrow()
 	})
 
 	it('rejects a limit above 50', () => {
@@ -1643,15 +1692,9 @@ describe('empty input schema tools', () => {
 	})
 })
 
-describe('workspace_id required on create_objects', () => {
-	it('create_objects requires workspace_id', () => {
-		const shape = tools.create_objects.inputSchema.shape
-		expect(shape.workspace_id.isOptional()).toBe(false)
-	})
-})
-
 describe('workspace_id optional on most tools', () => {
 	const toolsWithOptionalWorkspace = [
+		'create_objects',
 		'get_objects',
 		'update_objects',
 		'delete_object',

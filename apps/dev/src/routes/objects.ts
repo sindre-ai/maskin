@@ -5,14 +5,17 @@ import {
 	actors,
 	conversations,
 	files,
+	installedLoops,
 	objects,
 	readState,
 	relationships,
 	sessions,
 	starState,
 	subscriptions,
+	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
+import { TARGET_TYPE } from '@maskin/ext-targets/shared'
 import { getAllValidTypes, getEnabledModuleIds } from '@maskin/module-sdk'
 import {
 	type ActorRef,
@@ -65,15 +68,19 @@ import {
 } from '../lib/analytics/knowledge-events'
 import { trackObjectCreated } from '../lib/analytics/object-events'
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
+import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
+import { getDoneWhen } from '../lib/done-when'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
 import { recordEvent, recordEvents } from '../lib/events/record-event'
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
+import { getLiveGoAhead } from '../lib/go-aheads'
 import { resolveEndpointTitles, sessionTitleFrom } from '../lib/graph/endpoint-titles'
 import { findKnowledgeDuplicate, isKnowledgeTitleUniqueViolation } from '../lib/knowledge-dedup'
 import { logger } from '../lib/logger'
+import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
 import { withDeliveryState } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
-import { applyObjectUpdate } from '../lib/object-update'
+import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
 import { postSignupWelcomeComment } from '../lib/onboarding/signup-welcome'
 import {
 	errorSchema,
@@ -83,6 +90,8 @@ import {
 	traverseGraphResponseSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { OutcomeCheckError, holdAgentClose, requiresOutcomeCheck } from '../lib/outcome-check'
+import { runLimited } from '../lib/run-limited'
 import {
 	TITLE_COVERAGE_SCALE,
 	TITLE_HIT_WEIGHT,
@@ -98,6 +107,7 @@ import {
 	isWorkspaceMember,
 	isWorkspaceWriter,
 } from '../lib/workspace-auth'
+import { assertInWorkspace } from '../lib/workspace-scope'
 import { movedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
 import { loadObjectLastSession } from '../services/object-last-session'
 import type { SessionManager } from '../services/session-manager'
@@ -699,6 +709,8 @@ app.openapi(createObjectRoute, async (c) => {
 	})
 	if (taskStatusError) return c.json(taskStatusError, 400)
 
+	await assertInWorkspace(db, workspaceId, { actors: [body.driver] })
+
 	if (body.type === 'knowledge') {
 		const duplicate = await findKnowledgeDuplicate(db, workspaceId, body.title)
 		if (duplicate) {
@@ -715,6 +727,19 @@ app.openapi(createObjectRoute, async (c) => {
 					],
 					`Update the existing object (PATCH /api/objects/${duplicate.id}) or link them with a 'duplicates' relationship instead of creating a new one.`,
 				),
+				409,
+			)
+		}
+	}
+
+	if (body.type === 'contact') {
+		const duplicate = await findContactDuplicate(db, workspaceId, body.metadata)
+		if (duplicate) {
+			return c.json(
+				contactDuplicateConflict(duplicate, {
+					field: 'metadata.linkedin_url',
+					received: (body.metadata as Record<string, unknown>).linkedin_url,
+				}),
 				409,
 			)
 		}
@@ -830,20 +855,23 @@ app.openapi(createObjectRoute, async (c) => {
 			}
 			// Awaited, unlike the comment below: the web sign-up opens this chat as
 			// soon as this response lands, so it has to exist by then.
+			let welcomeMessageId: number | undefined
 			if (signupMeta.welcome_in_chat) {
-				await startSignupWelcomeChat({
+				const welcomeChat = await startSignupWelcomeChat({
 					db,
 					workspaceId,
 					humanActorId: actorId,
 					knowledgeObjectId: created.id,
 					metadata: signupMeta,
-				}).catch((err) =>
+				}).catch((err) => {
 					logger.error('Failed to open signup welcome chat', {
 						workspaceId,
 						knowledgeObjectId: created.id,
 						error: String(err),
-					}),
-				)
+					})
+					return null
+				})
+				welcomeMessageId = welcomeChat?.welcomeMessageId
 			}
 			postSignupWelcomeComment({
 				db,
@@ -852,6 +880,7 @@ app.openapi(createObjectRoute, async (c) => {
 				knowledgeObjectId: created.id,
 				metadata: created.metadata,
 				humanActorId: actorId,
+				welcomeMessageId,
 			}).catch((err) =>
 				logger.error('Failed to post signup welcome comment', {
 					workspaceId,
@@ -1030,6 +1059,7 @@ const facetsObjectsRoute = createRoute({
 })
 
 const DAY_MS = 86_400_000
+const FACET_CONCURRENCY = 3
 
 app.openapi(facetsObjectsRoute, async (c) => {
 	const db = c.get('db')
@@ -1089,46 +1119,79 @@ app.openapi(facetsObjectsRoute, async (c) => {
 	const groupExpr = (resolveGroupExpression(query.group_by, query.tz) ??
 		resolveGroupExpression('status')) as SQL
 
+	// The four `updated` buckets and `fresh` share one condition set (every filter
+	// but recency), so they are one scan with a FILTER per count instead of five
+	// queries.
+	const recencyCounts = async () => {
+		const bucketEntries = Object.entries(updatedBounds ?? {})
+		const selection: Record<string, SQL<unknown>> = {
+			fresh: sql`count(*) filter (where ${gte(objects.updatedAt, sinceWeek)})`,
+		}
+		for (const [bucket, [from, to]] of bucketEntries) {
+			const parts: SQL[] = []
+			if (from !== null) parts.push(gte(objects.updatedAt, new Date(from)))
+			if (to !== null) parts.push(lt(objects.updatedAt, new Date(to)))
+			selection[`updated_${bucket}`] = sql`count(*) filter (where ${and(...parts) ?? sql`true`})`
+		}
+		const [row] = (await db
+			.select(selection)
+			.from(objects)
+			.where(and(...noRecency))) as Array<Record<string, unknown>>
+		return {
+			fresh: toCount(row?.fresh),
+			updated: bucketEntries.map(
+				([bucket]) => [bucket, toCount(row?.[`updated_${bucket}`])] as const,
+			),
+		}
+	}
+
+	// At most FACET_CONCURRENCY queries on the pool at once: the page asks for ~10
+	// independent counts on every filter change and SSE refresh.
 	const [
 		total,
 		groupRows,
 		typeRows,
 		statusRows,
 		driverRows,
-		fresh,
+		recency,
 		starred,
 		working,
 		waiting,
-		updatedEntries,
 		[workspace],
-	] = await Promise.all([
-		countWhere(conditionsWithout({})),
-		grouped(groupExpr, conditionsWithout({})),
-		grouped(sql`${objects.type}`, conditionsWithout({ type: true })),
-		grouped(sql`${objects.status}`, conditionsWithout({ status: true })),
-		grouped(sql`coalesce(${objects.driver}::text, '')`, conditionsWithout({ driver: true })),
-		countWhere([...noRecency, gte(objects.updatedAt, sinceWeek)]),
-		countWhere([...conditionsWithout({ starred: true }), starredByCondition(actorId)]),
-		countWhere([
-			...conditionsWithout({ working: true }),
-			sql`${objects.activeSessionId} is not null`,
-		]),
-		waitingIds.length === 0
-			? Promise.resolve(0)
-			: countWhere([
-					...conditionsWithout({ attention_ids: true }),
-					inArray(objects.id, waitingIds),
-				]),
-		Promise.all(
-			Object.entries(updatedBounds ?? {}).map(async ([bucket, [from, to]]) => {
-				const where = [...noRecency]
-				if (from !== null) where.push(gte(objects.updatedAt, new Date(from)))
-				if (to !== null) where.push(lt(objects.updatedAt, new Date(to)))
-				return [bucket, await countWhere(where)] as const
-			}),
-		),
-		db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1),
-	])
+	] = (await runLimited<unknown>(FACET_CONCURRENCY, [
+		() => countWhere(conditionsWithout({})),
+		() => grouped(groupExpr, conditionsWithout({})),
+		() => grouped(sql`${objects.type}`, conditionsWithout({ type: true })),
+		() => grouped(sql`${objects.status}`, conditionsWithout({ status: true })),
+		() => grouped(sql`coalesce(${objects.driver}::text, '')`, conditionsWithout({ driver: true })),
+		recencyCounts,
+		() => countWhere([...conditionsWithout({ starred: true }), starredByCondition(actorId)]),
+		() =>
+			countWhere([
+				...conditionsWithout({ working: true }),
+				sql`${objects.activeSessionId} is not null`,
+			]),
+		() =>
+			waitingIds.length === 0
+				? Promise.resolve(0)
+				: countWhere([
+						...conditionsWithout({ attention_ids: true }),
+						inArray(objects.id, waitingIds),
+					]),
+		() => db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1),
+	])) as [
+		number,
+		Array<{ value: string; total: number }>,
+		Array<{ value: string; total: number }>,
+		Array<{ value: string; total: number }>,
+		Array<{ value: string; total: number }>,
+		Awaited<ReturnType<typeof recencyCounts>>,
+		number,
+		number,
+		number,
+		Array<typeof workspaces.$inferSelect>,
+	]
+	const { fresh, updated: updatedEntries } = recency
 
 	// Group order: statuses follow the workspace's configured lifecycle order,
 	// dates run newest first, everything else A to Z with "no value" last.
@@ -1492,7 +1555,13 @@ app.openapi(getObjectGraphRoute, async (c) => {
 		const rows = await db
 			.select({ id: actors.id, name: actors.name })
 			.from(actors)
-			.where(inArray(actors.id, [...referencedActorIds]))
+			.innerJoin(workspaceMembers, eq(workspaceMembers.actorId, actors.id))
+			.where(
+				and(
+					eq(workspaceMembers.workspaceId, workspaceId),
+					inArray(actors.id, [...referencedActorIds]),
+				),
+			)
 		for (const row of rows) actorsById.set(row.id, row)
 	}
 
@@ -1628,11 +1697,16 @@ app.openapi(getObjectGraphRoute, async (c) => {
 				is_starred_by_me: starredIds.has(object.id),
 				preview,
 			},
-			relationships: rels.map((r) => ({
-				...serialize(r),
-				sourceTitle: titleById.get(r.sourceId) ?? null,
-				targetTitle: titleById.get(r.targetId) ?? null,
-			})),
+			// Only edges whose both endpoints resolved inside this workspace: a
+			// legacy or forged edge to a foreign id would otherwise leak that id
+			// and its type as a raw row.
+			relationships: rels
+				.filter((r) => titleById.has(r.sourceId) && titleById.has(r.targetId))
+				.map((r) => ({
+					...serialize(r),
+					sourceTitle: titleById.get(r.sourceId) ?? null,
+					targetTitle: titleById.get(r.targetId) ?? null,
+				})),
 			connected_objects: connectedObjects.map((co) => ({
 				...serialize(co),
 				is_starred_by_me: starredIds.has(co.id),
@@ -1990,35 +2064,50 @@ app.openapi(getObjectRoute, async (c) => {
 	}
 
 	const basePreview = buildObjectPreview(object)
-	const [subscribed, unreadCount, subscriberCount, activeSession, starred, lastSession] =
-		await Promise.all([
-			isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
-			getUnreadCount(db, {
-				workspaceId: object.workspaceId,
-				actorId,
-				entityType: 'object',
-				entityId: id,
-			}),
-			getSubscriberCount(db, {
-				workspaceId: object.workspaceId,
-				entityType: 'object',
-				entityId: id,
-			}),
-			object.activeSessionId
-				? db
-						.select({ currentActivity: sessions.currentActivity, status: sessions.status })
-						.from(sessions)
-						.where(eq(sessions.id, object.activeSessionId))
-						.limit(1)
-						.then((rows) => rows[0] ?? null)
-				: Promise.resolve(null),
-			isObjectStarredByActor(db, { actorId, objectId: id }),
-			loadObjectLastSession(db, object, { actorId, workspaceRole: c.get('workspaceRole') }),
-		])
+	const [
+		subscribed,
+		unreadCount,
+		subscriberCount,
+		activeSession,
+		starred,
+		lastSession,
+		nextStep,
+		goAhead,
+		doneWhen,
+	] = await Promise.all([
+		isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
+		getUnreadCount(db, {
+			workspaceId: object.workspaceId,
+			actorId,
+			entityType: 'object',
+			entityId: id,
+		}),
+		getSubscriberCount(db, {
+			workspaceId: object.workspaceId,
+			entityType: 'object',
+			entityId: id,
+		}),
+		object.activeSessionId
+			? db
+					.select({ currentActivity: sessions.currentActivity, status: sessions.status })
+					.from(sessions)
+					.where(eq(sessions.id, object.activeSessionId))
+					.limit(1)
+					.then((rows) => rows[0] ?? null)
+			: Promise.resolve(null),
+		isObjectStarredByActor(db, { actorId, objectId: id }),
+		loadObjectLastSession(db, object, { actorId, workspaceRole: c.get('workspaceRole') }),
+		getLiveNextStep(db, id),
+		getLiveGoAhead(db, id),
+		getDoneWhen(db, id),
+	])
 
 	return c.json(
 		{
 			...serialize(object),
+			next_step: nextStep ? serializeNextStep(nextStep) : null,
+			go_ahead: goAhead,
+			done_when: doneWhen,
 			activeSessionCurrentActivity: activeSession?.currentActivity ?? null,
 			active_session_state: activeSession?.status ?? null,
 			last_session: lastSession,
@@ -2091,6 +2180,8 @@ app.openapi(updateObjectRoute, async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
 	}
 
+	await assertInWorkspace(db, existing.workspaceId, { actors: [body.driver] })
+
 	// If status is being updated, validate against workspace settings
 	if (body.status) {
 		const [workspace] = await db
@@ -2123,16 +2214,56 @@ app.openapi(updateObjectRoute, async (c) => {
 		}
 	}
 
-	// One transaction for the update, its status event and the notification fan-out.
-	const { row: updated, staleStatus } = await db.transaction((tx) =>
-		applyObjectUpdate(tx, {
-			id,
+	// An agent closing a job that has an approved done-when list is held for the outcome check.
+	// The check runs here, before the write, and the write refuses a close that skipped it.
+	let outcomeCheckId: string | undefined
+	if (c.get('actorType') === 'agent' && existing.type !== TARGET_TYPE) {
+		const hold = await holdAgentClose(db, {
+			existing,
+			toStatus: body.status,
 			actorId,
-			body,
 			sessionId: c.get('maskinSessionId'),
-			onlyIfStatus: expectedStatus,
-		}),
-	)
+		})
+		if (hold.held) {
+			return c.json(
+				createApiError(
+					'CONFLICT',
+					hold.message,
+					undefined,
+					'The job stays where it is. Fix what the message names, then ask to close it again.',
+				),
+				409,
+			)
+		}
+		outcomeCheckId = hold.checkId
+	}
+
+	// One transaction for the update, its status event and the notification fan-out.
+	let updated: typeof objects.$inferSelect | undefined
+	let staleStatus: string | null | undefined
+	try {
+		const result = await db.transaction((tx) =>
+			applyObjectUpdate(tx, {
+				id,
+				actorId,
+				body,
+				sessionId: c.get('maskinSessionId'),
+				actorType: c.get('actorType'),
+				onlyIfStatus: expectedStatus,
+				outcomeCheckId,
+			}),
+		)
+		updated = result.row
+		staleStatus = result.staleStatus
+	} catch (err) {
+		if (err instanceof OutcomeCheckError) {
+			return c.json(createApiError('CONFLICT', err.message), 409)
+		}
+		if (err instanceof BodyEditError) {
+			return c.json(createApiError('BAD_REQUEST', err.message), 400)
+		}
+		throw err
+	}
 
 	if (staleStatus !== undefined) {
 		return c.json(
@@ -2522,6 +2653,10 @@ const deleteObjectRoute = createRoute({
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Object not found',
 		},
+		409: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'The object is the flow of an installed marketplace flow; uninstall it instead',
+		},
 	},
 })
 
@@ -2748,6 +2883,8 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
 	const { ids, patch } = c.req.valid('json')
 
+	await assertInWorkspace(db, workspaceId, { actors: [patch.driver] })
+
 	// Dedup so duplicates in the request don't double-write or double-report.
 	const uniqueIds = Array.from(new Set(ids))
 
@@ -2796,6 +2933,20 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 				})
 				continue
 			}
+		}
+
+		// A close behind the outcome check goes through the single update, where the check runs.
+		if (
+			c.get('actorType') === 'agent' &&
+			(await requiresOutcomeCheck(db, existing, patch.status))
+		) {
+			results.push({
+				id,
+				ok: false,
+				error:
+					'This job has an approved done-when list, so it only closes after the outcome check. Close it with a single update (update_objects) and the check runs.',
+			})
+			continue
 		}
 
 		const updateData: Partial<typeof objects.$inferInsert> = { updatedAt: now }
@@ -2890,6 +3041,24 @@ app.openapi(deleteObjectRoute, async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
 	}
 
+	// The flow object of an installed marketplace flow is referenced by its install row
+	// (installed_loops.object_id, no cascade). Refuse plainly instead of letting the delete
+	// fail on the foreign key with a server error. Uninstalling removes the row and the object.
+	const [install] = await db
+		.select({ id: installedLoops.id })
+		.from(installedLoops)
+		.where(eq(installedLoops.objectId, id))
+		.limit(1)
+	if (install) {
+		return c.json(
+			createApiError(
+				'CONFLICT',
+				'This is the flow object of an installed marketplace flow, so it cannot be deleted directly. Uninstall the flow from the Marketplace instead.',
+			),
+			409,
+		)
+	}
+
 	await db.transaction(async (tx) => {
 		// Polymorphic subscription + read_state + star_state rows aren't FK'd to
 		// objects, so drop them explicitly to avoid orphans pointing at a freed
@@ -2928,12 +3097,9 @@ app.openapi(deleteObjectRoute, async (c) => {
 // an events row tagged `mutation_type: 'star'` — this is the signal the D5
 // Won criterion (PostHog cross-device check) reads. Do not drop the tag.
 //
-// Cross-workspace guard: the object's workspaceId must match the caller's
-// `X-Workspace-Id` header. A member of workspace A trying to star an object
-// in workspace B gets 403 rather than 404 — the header-scoping check that
-// authMiddleware already applied means we know exactly which workspace the
-// caller claimed to be in, so it's a genuine authorization failure, not a
-// resource-existence question.
+// Cross-workspace guard: the lookup is scoped to the caller's `X-Workspace-Id`
+// header, so an object in another workspace answers 404 exactly like one that
+// does not exist. A 403 here would confirm that a foreign id exists.
 
 const toggleStarResponseSchema = z.object({
 	is_starred_by_me: z.boolean(),
@@ -2954,13 +3120,9 @@ const starObjectRoute = createRoute({
 			content: { 'application/json': { schema: toggleStarResponseSchema } },
 			description: 'Object is starred (was or is now)',
 		},
-		403: {
-			content: { 'application/json': { schema: errorSchema } },
-			description: 'Object is in a different workspace than the caller',
-		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
-			description: 'Object not found',
+			description: 'Object not found, or not in the caller’s workspace',
 		},
 	},
 })
@@ -2979,13 +3141,9 @@ const unstarObjectRoute = createRoute({
 			content: { 'application/json': { schema: toggleStarResponseSchema } },
 			description: 'Object is not starred (was or is now)',
 		},
-		403: {
-			content: { 'application/json': { schema: errorSchema } },
-			description: 'Object is in a different workspace than the caller',
-		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
-			description: 'Object not found',
+			description: 'Object not found, or not in the caller’s workspace',
 		},
 	},
 })
@@ -2996,11 +3154,12 @@ app.openapi(starObjectRoute, async (c) => {
 	const { id } = c.req.valid('param')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 
-	const [object] = await db.select().from(objects).where(eq(objects.id, id)).limit(1)
+	const [object] = await db
+		.select()
+		.from(objects)
+		.where(and(eq(objects.id, id), eq(objects.workspaceId, workspaceId)))
+		.limit(1)
 	if (!object) return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
-	if (object.workspaceId !== workspaceId) {
-		return c.json(createApiError('FORBIDDEN', 'Object is not in the caller’s workspace'), 403)
-	}
 
 	const result = await starObject(db, {
 		workspaceId: object.workspaceId,
@@ -3021,11 +3180,12 @@ app.openapi(unstarObjectRoute, async (c) => {
 	const { id } = c.req.valid('param')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 
-	const [object] = await db.select().from(objects).where(eq(objects.id, id)).limit(1)
+	const [object] = await db
+		.select()
+		.from(objects)
+		.where(and(eq(objects.id, id), eq(objects.workspaceId, workspaceId)))
+		.limit(1)
 	if (!object) return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
-	if (object.workspaceId !== workspaceId) {
-		return c.json(createApiError('FORBIDDEN', 'Object is not in the caller’s workspace'), 403)
-	}
 
 	const result = await unstarObject(db, {
 		workspaceId: object.workspaceId,

@@ -1,8 +1,13 @@
+import { PAID_PLANS, type PaidPlan } from '@maskin/shared'
 import Stripe from 'stripe'
-import { PRO_HARD_CAP_DEFAULT_USD_CENTS, TEAM_HARD_CAP_DEFAULT_USD_CENTS } from './billing-defaults'
+import {
+	LEGACY_USD_PRO_HARD_CAP_USD_CENTS,
+	LEGACY_USD_TEAM_HARD_CAP_USD_CENTS,
+	resolvePlanCapCents,
+} from './billing-defaults'
 import { logger } from './logger'
 
-type PaidMaskinPlan = 'pro' | 'team'
+export type PaidMaskinPlan = PaidPlan
 
 // ── Delta 1c — Adaptive Pricing note ───────────────────────────────────────
 //
@@ -115,12 +120,29 @@ export function vatCheckoutSessionParams(opts: { hasCustomer: boolean }): Pick<
 export interface StripeEnv {
 	secretKey: string
 	webhookSecret: string
+	/** The old dollar Pro price ($49). Still mapped so a subscription on it keeps its plan; never sold. */
 	pricePro: string
+	/** The old dollar Team price ($200). Still mapped so a subscription on it keeps its plan; never sold. */
 	priceTeam: string
-	/** USD cents. From billing-defaults.ts, not env: a stale prod env once pinned Pro at $20. */
-	proHardCapUsdCents: number
-	/** USD cents. From billing-defaults.ts, not env. */
-	teamHardCapUsdCents: number
+	/**
+	 * The old kroner prices (one per plan, tax exclusive). No longer sold, but
+	 * still read so the webhook recognises a subscription that is already on
+	 * one and keeps its plan. Null when the id is not set in this environment.
+	 */
+	priceDkk: Record<PaidMaskinPlan, string | null>
+	/**
+	 * The per-seat kroner prices checkout sells (tax exclusive). Starter and Pro
+	 * are one line at the seat price with quantity = seats; Ultra is a base
+	 * price (one user) plus an extra-user price for every user beyond the first.
+	 * Null when unset: checkout for that plan then fails with a clear message
+	 * and the webhook cannot recognise the price.
+	 */
+	priceSeat: {
+		starter: string | null
+		pro: string | null
+		ultraBase: string | null
+		ultraSeat: string | null
+	}
 	/**
 	 * Recurring $49/month price for one connected LinkedIn identity. Optional,
 	 * unlike the plan prices: a deployment that has not created the Stripe
@@ -143,7 +165,9 @@ export interface StripeEnv {
 
 interface CheckoutInputs {
 	workspaceId: string
-	plan: PaidMaskinPlan
+	plan: SellablePlan
+	/** Total user seats to bill. Starter and Pro charge every seat; Ultra charges the base plus seats - 1. */
+	seatCount: number
 	successUrl: string
 	cancelUrl: string
 	existingCustomerId?: string | null
@@ -190,8 +214,18 @@ export function readStripeEnv(env: NodeJS.ProcessEnv = process.env): StripeEnv {
 		webhookSecret: env.STRIPE_WEBHOOK_SECRET as string,
 		pricePro: env.STRIPE_PRICE_PRO as string,
 		priceTeam: env.STRIPE_PRICE_TEAM as string,
-		proHardCapUsdCents: PRO_HARD_CAP_DEFAULT_USD_CENTS,
-		teamHardCapUsdCents: TEAM_HARD_CAP_DEFAULT_USD_CENTS,
+		priceDkk: {
+			starter: env.STRIPE_PRICE_STARTER_DKK || null,
+			pro: env.STRIPE_PRICE_PRO_DKK || null,
+			team: env.STRIPE_PRICE_TEAM_DKK || null,
+			ultra: env.STRIPE_PRICE_ULTRA_DKK || null,
+		},
+		priceSeat: {
+			starter: env.STRIPE_PRICE_STARTER_SEAT_DKK || null,
+			pro: env.STRIPE_PRICE_PRO_SEAT_DKK || null,
+			ultraBase: env.STRIPE_PRICE_ULTRA_BASE_DKK || null,
+			ultraSeat: env.STRIPE_PRICE_ULTRA_SEAT_DKK || null,
+		},
 		priceLinkedinIdentity: env.STRIPE_PRICE_LINKEDIN_IDENTITY || null,
 		priceCreditsCustom: env.STRIPE_PRICE_CREDITS_CUSTOM || null,
 	}
@@ -213,13 +247,54 @@ export function getStripeClient(env?: StripeEnv): Stripe {
 	return cachedClient
 }
 
+/**
+ * Whether the configured Stripe key is a live-mode key. For events that have no Stripe object to
+ * read `livemode` from (a promo trial never calls Stripe). Anything but a live key reads as test.
+ */
+export function isStripeLivemode(secretKey: string | undefined = process.env.STRIPE_SECRET_KEY) {
+	return Boolean(secretKey && /^(sk|rk)_live_/.test(secretKey))
+}
+
 /** Test seam — drop the cached client so a fresh client picks up new env. */
 export function resetStripeClientForTests() {
 	cachedClient = null
 }
 
-export function priceIdForPlan(plan: PaidMaskinPlan, env: StripeEnv): string {
-	return plan === 'pro' ? env.pricePro : env.priceTeam
+/** The plans checkout can sell. Team is legacy: it is no longer sold. */
+export const SELLABLE_PLANS = ['starter', 'pro', 'ultra'] as const
+export type SellablePlan = (typeof SELLABLE_PLANS)[number]
+
+/**
+ * The line items for a per-seat checkout. Starter and Pro are one line at the
+ * seat price with quantity = seats. Ultra is the base price for the first user
+ * plus the extra-user price for every user beyond the first (omitted at one
+ * seat). Throws when this environment has no id for a line it needs.
+ */
+export function seatPriceLines(
+	plan: SellablePlan,
+	seatCount: number,
+	env: StripeEnv,
+): Stripe.Checkout.SessionCreateParams.LineItem[] {
+	if (plan === 'starter' || plan === 'pro') {
+		const price = env.priceSeat[plan]
+		if (!price) {
+			throw new Error(`STRIPE_PRICE_${plan.toUpperCase()}_SEAT_DKK is not configured`)
+		}
+		return [{ price, quantity: seatCount }]
+	}
+	const base = env.priceSeat.ultraBase
+	if (!base) {
+		throw new Error('STRIPE_PRICE_ULTRA_BASE_DKK is not configured')
+	}
+	const lines: Stripe.Checkout.SessionCreateParams.LineItem[] = [{ price: base, quantity: 1 }]
+	if (seatCount > 1) {
+		const extra = env.priceSeat.ultraSeat
+		if (!extra) {
+			throw new Error('STRIPE_PRICE_ULTRA_SEAT_DKK is not configured')
+		}
+		lines.push({ price: extra, quantity: seatCount - 1 })
+	}
+	return lines
 }
 
 /**
@@ -235,15 +310,38 @@ export function isLinkedInAddonPrice(priceId: string | null, env: StripeEnv): bo
 	return priceId === env.priceLinkedinIdentity
 }
 
+/**
+ * Which plan a Stripe price id stands for: the per-seat kroner prices checkout
+ * sells (both Ultra lines map to ultra), the old kroner prices, plus the two old
+ * dollar prices (Pro, Team) that exist until the paying customer is moved.
+ */
 export function planForPriceId(priceId: string, env: StripeEnv): PaidMaskinPlan | null {
+	if (priceId === env.priceSeat.starter) return 'starter'
+	if (priceId === env.priceSeat.pro) return 'pro'
+	if (priceId === env.priceSeat.ultraBase || priceId === env.priceSeat.ultraSeat) return 'ultra'
+	for (const plan of PAID_PLANS) {
+		if (env.priceDkk[plan] === priceId) return plan
+	}
 	if (priceId === env.pricePro) return 'pro'
 	if (priceId === env.priceTeam) return 'team'
 	return null
 }
 
-/** Returns the plan's hard cap in USD cents. */
-export function hardCapForPlan(plan: PaidMaskinPlan, env: StripeEnv): number {
-	return plan === 'pro' ? env.proHardCapUsdCents : env.teamHardCapUsdCents
+/** True for the old dollar Pro and Team prices, which keep their old dollar caps. */
+export function isLegacyUsdPrice(priceId: string, env: StripeEnv): boolean {
+	return priceId === env.pricePro || priceId === env.priceTeam
+}
+
+/**
+ * The hard cap (USD cents) to store when a subscription sits on this price.
+ * The old dollar prices keep their old dollar caps; every kroner price gets the
+ * plan's included amount from the one resolver.
+ */
+export function hardCapForPrice(plan: PaidMaskinPlan, priceId: string, env: StripeEnv): number {
+	if (isLegacyUsdPrice(priceId, env)) {
+		return plan === 'team' ? LEGACY_USD_TEAM_HARD_CAP_USD_CENTS : LEGACY_USD_PRO_HARD_CAP_USD_CENTS
+	}
+	return resolvePlanCapCents(plan)
 }
 
 /**
@@ -258,17 +356,19 @@ export async function createCheckoutSession(
 	inputs: CheckoutInputs,
 	env: StripeEnv,
 ): Promise<Stripe.Checkout.Session> {
-	const priceId = priceIdForPlan(inputs.plan, env)
+	const metadata = {
+		workspace_id: inputs.workspaceId,
+		plan: inputs.plan,
+		seats: String(inputs.seatCount),
+	}
 	const params: Stripe.Checkout.SessionCreateParams = {
 		mode: 'subscription',
 		client_reference_id: inputs.workspaceId,
 		success_url: inputs.successUrl,
 		cancel_url: inputs.cancelUrl,
-		line_items: [{ price: priceId, quantity: 1 }],
-		metadata: { workspace_id: inputs.workspaceId, plan: inputs.plan },
-		subscription_data: {
-			metadata: { workspace_id: inputs.workspaceId, plan: inputs.plan },
-		},
+		line_items: seatPriceLines(inputs.plan, inputs.seatCount, env),
+		metadata,
+		subscription_data: { metadata },
 		// Delta 1 (VAT bet). customer_update is conditional on there being a
 		// customer to update — see the helper.
 		...vatCheckoutSessionParams({ hasCustomer: Boolean(inputs.existingCustomerId) }),
@@ -280,6 +380,7 @@ export async function createCheckoutSession(
 	logger.info('Stripe checkout session created', {
 		workspaceId: inputs.workspaceId,
 		plan: inputs.plan,
+		seats: inputs.seatCount,
 		sessionId: session.id,
 	})
 	return session
@@ -377,6 +478,7 @@ type StripeEventName =
 	| 'customer.tax_id.updated'
 	| 'customer.tax_id.deleted'
 	| 'charge.dispute.created'
+	| 'charge.refunded'
 
 // Front-door acceptance list for `POST /api/webhooks/stripe`. An event type
 // not in this Set is 200-acked with `unhandled_event_type` and applyEvent
@@ -397,6 +499,8 @@ const HANDLED_EVENTS = new Set<string>([
 	'customer.tax_id.updated',
 	'customer.tax_id.deleted',
 	'charge.dispute.created',
+	// Analytics only (refund_issued); it changes no workspace state.
+	'charge.refunded',
 ])
 
 export function isHandledStripeEvent(eventType: string): eventType is StripeEventName {
@@ -450,10 +554,59 @@ export function mapSubscriptionStatus(
 	}
 }
 
-/** Extract the price id off the first subscription item — Stripe nests it deeply. */
-export function priceIdFromSubscription(subscription: Stripe.Subscription): string | null {
-	const item = subscription.items?.data?.[0]
-	return item?.price?.id ?? null
+/** Every price id on a subscription, in item order. A plan subscription can carry the LinkedIn add-on as a second item. */
+export function priceIdsFromSubscription(subscription: Stripe.Subscription): string[] {
+	const ids: string[] = []
+	for (const item of subscription.items?.data ?? []) {
+		if (item?.price?.id) ids.push(item.price.id)
+	}
+	return ids
+}
+
+/**
+ * Total paid user seats on a per-seat subscription, read from its line items.
+ * Starter and Pro are one line at the seat price; Ultra is a base line (one
+ * user) plus an extra-user line. Returns null for a subscription on the old
+ * USD or old DKK prices, so the webhook never writes seats for a legacy payer.
+ */
+export function seatsForSubscription(
+	subscription: Stripe.Subscription,
+	env: StripeEnv,
+): number | null {
+	let starter = 0
+	let pro = 0
+	let ultraBase = 0
+	let ultraSeat = 0
+	for (const item of subscription.items?.data ?? []) {
+		const priceId = item?.price?.id
+		if (!priceId) continue
+		const quantity = typeof item.quantity === 'number' ? item.quantity : 1
+		if (priceId === env.priceSeat.starter) starter += quantity
+		else if (priceId === env.priceSeat.pro) pro += quantity
+		else if (priceId === env.priceSeat.ultraBase) ultraBase += quantity
+		else if (priceId === env.priceSeat.ultraSeat) ultraSeat += quantity
+	}
+	if (starter > 0) return starter
+	if (pro > 0) return pro
+	if (ultraBase > 0 || ultraSeat > 0) return ultraBase + ultraSeat
+	return null
+}
+
+/**
+ * Find the plan on a subscription by matching price ids on ANY item, not only
+ * the first: the add-on item can sit before the plan item, and reading just the
+ * first one used to mistake a plan subscription for the add-on's. Returns null
+ * when no item carries a known plan price.
+ */
+export function planFromSubscription(
+	subscription: Stripe.Subscription,
+	env: StripeEnv,
+): { plan: PaidMaskinPlan; priceId: string } | null {
+	for (const priceId of priceIdsFromSubscription(subscription)) {
+		const plan = planForPriceId(priceId, env)
+		if (plan) return { plan, priceId }
+	}
+	return null
 }
 
 /**

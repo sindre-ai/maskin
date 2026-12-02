@@ -9,26 +9,36 @@ public struct WorkspaceSummary: Identifiable, Sendable, Equatable, Codable {
 	/// The signed-in actor's role in it (`owner`, `member`, …).
 	public var role: String
 	public var memberCount: Int
-	/// The workspace's usage-sharing setting (`settings.privacy.share_usage`, on unless set to
-	/// false). Product analytics from the phone stop while it is off.
-	public var sharesUsage: Bool
+	/// This is the signed-in person's default workspace.
+	public var isDefault: Bool
+	/// Privacy & data: whether product usage is shared with Maskin, and whether it leaves out the
+	/// person's name and email. The server's defaults are on and off.
+	public var shareUsage: Bool
+	public var anonymize: Bool
 
-	public init(id: String, name: String, role: String, memberCount: Int, sharesUsage: Bool = true) {
+	public init(
+		id: String, name: String, role: String, memberCount: Int, isDefault: Bool = false,
+		shareUsage: Bool = true, anonymize: Bool = false
+	) {
 		self.id = id
 		self.name = name
 		self.role = role
 		self.memberCount = memberCount
-		self.sharesUsage = sharesUsage
+		self.isDefault = isDefault
+		self.shareUsage = shareUsage
+		self.anonymize = anonymize
 	}
 
-	// A list saved by an older build has no `sharesUsage`: it reads as on, the server's default.
+	/// Lists cached before these fields existed still decode.
 	public init(from decoder: any Decoder) throws {
-		let container = try decoder.container(keyedBy: CodingKeys.self)
-		id = try container.decode(String.self, forKey: .id)
-		name = try container.decode(String.self, forKey: .name)
-		role = try container.decode(String.self, forKey: .role)
-		memberCount = try container.decode(Int.self, forKey: .memberCount)
-		sharesUsage = try container.decodeIfPresent(Bool.self, forKey: .sharesUsage) ?? true
+		let c = try decoder.container(keyedBy: CodingKeys.self)
+		id = try c.decode(String.self, forKey: .id)
+		name = try c.decode(String.self, forKey: .name)
+		role = try c.decode(String.self, forKey: .role)
+		memberCount = try c.decode(Int.self, forKey: .memberCount)
+		isDefault = try c.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+		shareUsage = try c.decodeIfPresent(Bool.self, forKey: .shareUsage) ?? true
+		anonymize = try c.decodeIfPresent(Bool.self, forKey: .anonymize) ?? false
 	}
 }
 
@@ -56,22 +66,16 @@ public struct APIWorkspaceSource: WorkspaceListing {
 	private let client: Client
 	public init(client: Client) { self.client = client }
 
-	/// `settings.privacy.share_usage`. On unless the workspace set it to false, like the server.
-	static func sharesUsage(_ privacy: OpenAPIValueContainer?) -> Bool {
-		guard let privacy = privacy?.value as? [String: (any Sendable)?],
-			let flag = privacy["share_usage"] as? Bool
-		else { return true }
-		return flag
-	}
-
 	public func listWorkspaces() async throws -> [WorkspaceSummary] {
 		let output = try await client.get_sol_api_sol_workspaces()
 		switch output {
 		case .ok(let ok):
 			return try ok.body.json.map {
-				WorkspaceSummary(
+				let privacy = $0.settings?.additionalProperties["privacy"]?.value as? [String: Any]
+				return WorkspaceSummary(
 					id: $0.id, name: $0.name, role: $0.role, memberCount: $0.memberCount,
-					sharesUsage: Self.sharesUsage($0.settings?.additionalProperties["privacy"]))
+					isDefault: $0.isDefault, shareUsage: privacy?["share_usage"] as? Bool ?? true,
+					anonymize: privacy?["anonymize_workspace"] as? Bool ?? false)
 			}
 		default:
 			throw WorkspaceListingError("Couldn't load workspaces.")

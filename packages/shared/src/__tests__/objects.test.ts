@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+	LIVE_FLOW_STATUSES,
+	LOOP_STATUSES,
 	SAFE_METADATA_FIELD_NAME_RE,
 	TERMINAL_BET_STATUSES,
+	TERMINAL_STATUSES_BY_TYPE,
 	createObjectSchema,
 	loopTargetSchema,
 	loopTargetSourceSchema,
@@ -209,6 +212,32 @@ describe('TERMINAL_BET_STATUSES', () => {
 	})
 })
 
+describe('LIVE_FLOW_STATUSES', () => {
+	it('holds every running status of a flow, in both spellings of the ladder', () => {
+		const running = LOOP_STATUSES.filter((s) => s !== 'draft' && s !== 'paused' && s !== 'archived')
+		for (const status of running) expect(LIVE_FLOW_STATUSES).toContain(status)
+		for (const status of ['pilot', 'supervised', 'live']) {
+			expect(LIVE_FLOW_STATUSES).toContain(status)
+		}
+		for (const status of ['draft', 'paused', 'archived']) {
+			expect(LIVE_FLOW_STATUSES as readonly string[]).not.toContain(status)
+		}
+	})
+})
+
+describe('TERMINAL_STATUSES_BY_TYPE', () => {
+	it('has a closed list for the custom types a flow uses', () => {
+		expect(TERMINAL_STATUSES_BY_TYPE.event).toEqual(['wrapped_up', 'archived'])
+		expect(TERMINAL_STATUSES_BY_TYPE.contact).toEqual(['converted', 'rejected', 'not_interested'])
+		expect(TERMINAL_STATUSES_BY_TYPE.company).toEqual(['churned', 'not_a_fit'])
+		expect(TERMINAL_STATUSES_BY_TYPE.meeting).toEqual(['processed', 'cancelled', 'archived'])
+	})
+
+	it('keeps a contact in follow_up_later open, since that is where a dated next touch lives', () => {
+		expect(TERMINAL_STATUSES_BY_TYPE.contact).not.toContain('follow_up_later')
+	})
+})
+
 describe('SAFE_METADATA_FIELD_NAME_RE', () => {
 	it('accepts letters, numbers, and underscores starting with a letter', () => {
 		expect(SAFE_METADATA_FIELD_NAME_RE.test('segment')).toBe(true)
@@ -251,6 +280,23 @@ describe('loopTargetSourceSchema', () => {
 
 	it('rejects an empty string', () => {
 		expect(() => loopTargetSourceSchema.parse('')).toThrow()
+	})
+
+	it('accepts a sentence with a read date, and one well over 200 characters', () => {
+		const dated = 'Week of 23 Nov: 2 of 26 commitment-days kept'
+		expect(loopTargetSourceSchema.parse(dated)).toBe(dated)
+		const long = `Read 30 Nov by the flow owner. ${'cadence 3 of 4, routing 85 of 80. '.repeat(10)}`
+		expect(long.length).toBeGreaterThan(200)
+		expect(loopTargetSourceSchema.parse(long)).toBe(long)
+	})
+
+	it('says what is wrong with an empty or too long source, not that it must look like metric:', () => {
+		const message = (value: string) => {
+			const result = loopTargetSourceSchema.safeParse(value)
+			return result.success ? '' : result.error.issues.map((i) => i.message).join(' ')
+		}
+		expect(message('')).toBe('source cannot be empty')
+		expect(message('x'.repeat(501))).toBe('source can be at most 500 characters')
 	})
 
 	it('rejects non-string inputs', () => {

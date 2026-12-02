@@ -1,10 +1,12 @@
 import type { Database } from '@maskin/db'
-import { objects } from '@maskin/db/schema'
+import { actors, objects } from '@maskin/db/schema'
 import { OBJECT_DIFF_FIELDS, computeChanges } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
+import { type SendKind, trackSendExecuted } from './analytics/send-events'
 import { recordEvent } from './events/record-event'
 import { logger } from './logger'
 import { DELIVERED_ACTION, hasDelivered } from './object-delivery'
+import { recordPendingSendRound, requiresOutcomeCheck } from './outcome-check'
 
 /**
  * A send tool that is given the task it carries out ends that task itself, so the workspace
@@ -88,9 +90,12 @@ export async function recordSendOutcome(
 		data?: Record<string, unknown>
 		/** Gmail records its own `delivered` event with the content hash; skip the second one. */
 		skipDeliveredEvent?: boolean
+		/** Set for a message that went out (not an edit): fires send_executed. */
+		sent?: { kind: SendKind; approved: boolean }
 	},
 ): Promise<SendClosure> {
 	const { workspaceId, actorId, target } = params
+	if (params.sent) void trackSendExecuted({ workspaceId, actorId, ...params.sent })
 	const result: SendClosure = { delivered: false, task_closed: false }
 	try {
 		if (!params.skipDeliveredEvent) {
@@ -115,6 +120,23 @@ export async function recordSendOutcome(
 				.for('update')
 				.limit(1)
 			if (!current || FINISHED_TASK_STATUSES.includes(current.status)) return
+
+			// A job with an approved done-when list closes only behind the outcome check when an
+			// agent closes it, so an agent's send leaves it open and stores a pending check round.
+			const [sender] = await tx
+				.select({ type: actors.type })
+				.from(actors)
+				.where(eq(actors.id, actorId))
+				.limit(1)
+			if (sender?.type === 'agent' && (await requiresOutcomeCheck(tx, current, 'done'))) {
+				await recordPendingSendRound(tx, {
+					workspaceId,
+					objectId: current.id,
+					actorId,
+					toStatus: 'done',
+				})
+				return
+			}
 
 			const [row] = await tx
 				.update(objects)
