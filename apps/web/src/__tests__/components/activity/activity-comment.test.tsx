@@ -173,14 +173,14 @@ describe('ActivityComment', () => {
 		expect(chip).toHaveClass('bg-brand/10', 'text-brand', 'font-semibold')
 	})
 
-	it('draws a tag of yourself amber, like a tag of yourself in chat', () => {
+	it('draws a tag of yourself in the brand tint, like a tag of yourself in chat', () => {
 		const event = buildEventResponse({
 			action: 'commented',
 			data: { content: 'cc @Alice on the storage call', mentions: ['actor-1'] },
 		})
 		render(<ActivityComment event={event} workspaceId="ws-1" objectId="obj-1" />)
 		const chip = screen.getAllByText('@Alice')[0]
-		expect(chip).toHaveClass('bg-warning/10', 'text-warning', 'font-semibold')
+		expect(chip).toHaveClass('bg-brand-subtle', 'text-brand-subtle-foreground', 'font-semibold')
 		expect(chip).not.toHaveClass('bg-brand/10')
 	})
 

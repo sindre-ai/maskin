@@ -1268,7 +1268,7 @@ function OwnObjectOrFileChip({
  * Renders an inline pill per mention on the message bubble. Each pill is an
  * inline-flex row with the actor's 14px avatar and name, `border-radius: 999px`,
  * no border (`bg-brand-subtle text-brand-subtle-foreground` maps to the spec's
- * brand-tinted chip). Self-mention swaps to `bg-warning/10 text-warning` so the
+ * brand-tinted chip). Self-mention swaps to `bg-brand-subtle` so the
  * sender sees they've pinged themselves. Clicking a pill navigates to the
  * actor's detail route — the closest primitive we have to the "profile drawer"
  * spec, which doesn't ship in the app yet.
@@ -1292,7 +1292,7 @@ function MentionPills({
 				const isSelf = selfActorId === id
 				const chipClasses = cn(
 					'inline-flex max-w-full items-center gap-1.5 rounded-full px-[6px] pl-1 py-[1px] text-[11.5px] font-semibold',
-					isSelf ? 'bg-warning/10 text-warning' : 'bg-brand/10 text-brand',
+					isSelf ? 'bg-brand-subtle text-brand-subtle-foreground' : 'bg-brand/10 text-brand',
 				)
 				const label = (
 					<>

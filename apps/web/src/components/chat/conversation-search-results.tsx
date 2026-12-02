@@ -76,7 +76,7 @@ export function ConversationSearchResults({
 			data-testid="conversation-search-results"
 			aria-busy={search.pending || search.isFetching}
 			className={cn(
-				'flex flex-col gap-px [&_mark]:rounded-sm [&_mark]:bg-warning/25 [&_mark]:text-foreground',
+				'flex flex-col gap-px [&_mark]:rounded-sm [&_mark]:bg-brand/15 [&_mark]:text-foreground',
 				(search.pending || search.isFetching) && 'opacity-60',
 			)}
 		>
