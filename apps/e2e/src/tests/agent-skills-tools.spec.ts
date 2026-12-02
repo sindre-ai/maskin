@@ -61,7 +61,7 @@ test.describe('Agent detail — Skills and Access sections', () => {
 			await expect(tools).toBeVisible()
 			const maskin = tools.getByRole('list', { name: 'Tools' })
 			await expect(maskin.getByText('Maskin', { exact: true })).toBeVisible()
-			await expect(maskin.getByText('Read & write')).toBeVisible()
+			await expect(maskin.getByText('Full access')).toBeVisible()
 			await expect(maskin.getByRole('switch')).toHaveCount(0)
 			// The old per-agent server editor is gone: servers are managed under Integrations.
 			await expect(tools.getByRole('button', { name: /Add Server/i })).toHaveCount(0)
