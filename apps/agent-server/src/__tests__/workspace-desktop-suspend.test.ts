@@ -121,6 +121,7 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 		expect(makeRegistry(msb).hostInfo()).toEqual({
 			snapshots: { enabled: true, idle_minutes: 10 },
 			new_computer_image: 'd',
+			max_running: null,
 		})
 		const off = new WorkspaceDesktopRegistry({ msb, image: 'd', stateFile, fetchImpl })
 		expect(off.hostInfo().snapshots).toEqual({ enabled: false, idle_minutes: null })
