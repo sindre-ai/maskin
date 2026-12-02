@@ -256,9 +256,13 @@ struct LinkedSendDraftCard: View {
 					actions
 					sendButton
 					if let line = reasonLine {
+						// Wraps to as many lines as it needs, like the question note: never cut with dots.
 						Text(line)
 							.maskinText(.caption)
 							.foregroundStyle(channel.hasNoRecipient ? MaskinColor.danger : MaskinColor.ink4)
+							.multilineTextAlignment(.leading)
+							.frame(maxWidth: .infinity, alignment: .leading)
+							.fixedSize(horizontal: false, vertical: true)
 					}
 				}
 			}
