@@ -35,7 +35,7 @@ export const config: ProviderConfig = {
 	name: WORDPRESS_PROVIDER,
 	displayName: 'WordPress.com',
 	description:
-		'Read and edit the posts, pages and media of your WordPress.com sites, and of self-hosted sites linked with Jetpack. Needs a WordPress.com account with MCP switched on.',
+		'Read and edit the posts, pages and media of your WordPress.com sites, and of self-hosted sites linked with Jetpack. Needs a paid WordPress.com plan (free sites are not covered) and MCP switched on once in your WordPress.com account settings.',
 
 	auth: {
 		type: 'oauth2',
