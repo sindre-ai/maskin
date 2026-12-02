@@ -413,7 +413,8 @@ export class BriefingEmailScheduler {
 		void capturePosthogEvent('email_sent', row.actorId, {
 			workspace_id: anchorWorkspaceId,
 			actor_id: row.actorId,
-			actor_type: 'human',
+			// We sent it, the person did not act: keep it out of human activity.
+			actor_type: 'system',
 			kind: 'digest',
 			step: String(due.step),
 			role,

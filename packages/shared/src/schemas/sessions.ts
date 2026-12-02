@@ -464,6 +464,21 @@ export const sessionStatsResponseSchema = z.array(sessionStatsRowSchema)
 export type SessionStatsRow = z.infer<typeof sessionStatsRowSchema>
 
 /**
+ * One session that is still doing work, as GET /sessions/active returns it. The Agents page
+ * reads these to show who is working before the rest of its data has loaded.
+ */
+export const sessionActiveRowSchema = z.object({
+	id: z.string().uuid(),
+	actorId: z.string().uuid(),
+	status: z.string(),
+	currentActivity: z.string().nullable(),
+	startedAt: z.string().nullable(),
+})
+
+export const sessionActiveResponseSchema = z.array(sessionActiveRowSchema)
+export type SessionActiveRow = z.infer<typeof sessionActiveRowSchema>
+
+/**
  * Reason codes for classified session failures. Credit/rate-limit codes are
  * detected from the session stdout tail; infrastructure codes are written by
  * out-of-band reconcilers.

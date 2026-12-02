@@ -19,7 +19,7 @@ import { useUpdateConversation, useUpdateConversationMe } from '@/hooks/use-conv
 import { useLoop } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
+import { isRunning } from '@/lib/agent-status'
 import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -59,6 +59,8 @@ interface ThreadHeaderProps {
 	onSearch?: () => void
 	/** chat-page-v2: every icon-only button carries a tooltip, not only an aria-label. */
 	v2?: boolean
+	/** The agent waiting on this person's answer, worked out by the thread (activity card flag on). */
+	waitingAgentId?: string | null
 }
 
 const LOOP_CHIP_MAX = 24
@@ -77,6 +79,7 @@ export function ThreadHeader({
 	onToggleOverview,
 	onSearch,
 	v2 = false,
+	waitingAgentId = null,
 }: ThreadHeaderProps) {
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
@@ -204,9 +207,13 @@ export function ThreadHeader({
 		: names.join(', ')
 	const agentCount = participants.filter((p) => p.actorType === 'agent').length
 	const tileLabel = String(agentCount || participants.length)
-	const working = new Set(
-		(sessions ?? []).filter((x) => ACTIVE_STATUSES.has(x.status)).map((x) => x.actorId),
-	).size
+	// With the activity card on, an agent that asked a question and sits idle is waiting, not
+	// working: the status says Waiting for you and the working count leaves that agent out.
+	const workingActorIds = new Set(
+		(sessions ?? []).filter((x) => isRunning(x.status)).map((x) => x.actorId),
+	)
+	if (waitingAgentId) workingActorIds.delete(waitingAgentId)
+	const working = workingActorIds.size
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
 	const tip = (label: string, node: ReactNode) =>
@@ -307,6 +314,9 @@ export function ThreadHeader({
 							{roster}
 						</button>
 					</ParticipantsPopover>
+					{waitingAgentId ? (
+						<span className="shrink-0 font-semibold text-foreground">Waiting for you</span>
+					) : null}
 					{working > 0 ? (
 						<span className="shrink-0 font-semibold text-success">{working} working</span>
 					) : null}

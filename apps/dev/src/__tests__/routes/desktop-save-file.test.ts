@@ -11,19 +11,17 @@ const HASH = 'a'.repeat(64)
 
 type Control = ReturnType<typeof vi.fn>
 
-// First select is the access rule (agent in workspace), second is the saves-in-the-last-hour count.
+// The one select is the access rule (agent in workspace).
 function build(
 	opts: {
 		control?: Control
 		storedSize?: number | null
-		savesInLastHour?: number
 		role?: string
 		insertFails?: boolean
 	} = {},
 ) {
 	const inserts: Record<string, unknown>[] = []
-	const results = [[{ id: AGENT }], [{ n: opts.savesInLastHour ?? 0 }]]
-	let call = 0
+	const rows = [{ id: AGENT }]
 	const db = {
 		insert: () => ({
 			// recordEvent awaits values() directly; the file insert chains .returning().
@@ -38,8 +36,7 @@ function build(
 			},
 		}),
 		select: () => {
-			const rows = results[call++] ?? []
-			// The count query awaits where(); the access rule chains .limit().
+			// The access rule chains .limit().
 			const q = {
 				from: () => q,
 				innerJoin: () => q,
@@ -121,7 +118,7 @@ describe('POST /api/desktop/save-file', () => {
 		expect(exec.command).toContain(`'${URL_WITH_SIGNATURE}'`)
 		expect(headObject).toHaveBeenCalledWith(`workspaces/${WS}/files/${body.file_id}`)
 		expect(del).not.toHaveBeenCalled()
-		// The new file row, then its created event, then the audit row the hourly limit counts.
+		// The new file row, then its created event, then the audit row.
 		expect(inserts[0]).toMatchObject({
 			id: body.file_id,
 			workspaceId: WS,
@@ -174,23 +171,6 @@ describe('POST /api/desktop/save-file', () => {
 
 		expect((await save(app, { path: '~/a.mp4' })).status).toBe(403)
 		expect(control).not.toHaveBeenCalled()
-	})
-
-	it('refuses a file over the cap, says the cap and that it stays re-fetchable, and saves nothing', async () => {
-		const { app, del, inserts } = build({
-			control: vi.fn(async () => sent({ exit_code: 44, stdout: `TOOBIG ${200 * 1024 * 1024}\n` })),
-		})
-
-		const res = await save(app, { path: '~/raw.mov' })
-
-		expect(res.status).toBe(400)
-		const { error } = await res.json()
-		expect(error.message).toContain('200 MB')
-		expect(error.message).toContain('100 MB')
-		expect(error.message).toContain('Nothing was uploaded')
-		expect(error.message).toContain('fetch it again')
-		expect(del).toHaveBeenCalledTimes(1)
-		expect(inserts).toHaveLength(0)
 	})
 
 	it.each([
@@ -273,19 +253,22 @@ describe('POST /api/desktop/save-file', () => {
 		expect(del).toHaveBeenCalledTimes(1)
 	})
 
-	it('refuses the 21st save in an hour before signing anything', async () => {
-		const { app, control, presignUpload } = build({ control: vi.fn(), savesInLastHour: 20 })
+	it('saves a file over 100 MB', async () => {
+		const big = 150 * 1024 * 1024
+		const { app } = build({
+			control: vi.fn(async () => sent({ stdout: `/home/user/raw.mov\n${big}\n${HASH}\n${big}\n` })),
+			storedSize: big,
+		})
 
-		const res = await save(app, { path: '~/a.mp4' })
+		const res = await save(app, { path: '~/raw.mov' })
 
-		expect(res.status).toBe(429)
-		expect(presignUpload).not.toHaveBeenCalled()
-		expect(control).not.toHaveBeenCalled()
+		expect(res.status).toBe(201)
+		expect(await res.json()).toMatchObject({ size_bytes: big })
 	})
 
-	it('allows the 20th save in an hour', async () => {
-		const { app } = build({ control: vi.fn(async () => sent()), savesInLastHour: 19 })
+	it('keeps saving past 20 in an hour', async () => {
+		const { app } = build({ control: vi.fn(async () => sent()) })
 
-		expect((await save(app, { path: '~/a.mp4' })).status).toBe(201)
+		for (let i = 0; i < 25; i++) expect((await save(app, { path: '~/a.mp4' })).status).toBe(201)
 	})
 })

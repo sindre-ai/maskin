@@ -299,6 +299,11 @@ export interface DeliverableKind {
 	bodyBlock?: DeliverableBodyBlock
 	/** Longest body the channel takes, in characters. */
 	bodyMaxLength?: number
+	/**
+	 * A reply must say where it goes. When `whenFiled` is filed, at least one of `oneOf` must
+	 * be filed too, or the draft is incomplete and `label` is listed as missing.
+	 */
+	requireOneOf?: { whenFiled: string; oneOf: string[]; label: string }
 	/** Name of the MCP tool that delivers it. Named in the preview's warnings and in agent docs. Absent when a person or an agent sends it by hand (no integration). */
 	sendTool?: string
 }

@@ -17,12 +17,28 @@ import { capturePosthogEvent } from './posthog'
 
 export const VOICE_SESSION_STARTED_EVENT = 'voice_session_started'
 export const VOICE_SESSION_DENIED_EVENT = 'voice_session_denied'
+export const VOICE_SESSION_FAILED_EVENT = 'voice_session_failed'
 
 export type VoiceSessionDeniedReason =
 	| 'no_active_agent'
 	| 'concurrent_active'
 	| 'rate_limited'
 	| 'mic_denied'
+
+/** Where in the offer route a call failed. */
+export type VoiceSessionFailedStage = 'setup' | 'vendor_connect' | 'vendor_quota'
+
+export type VoiceSessionFailedProps = {
+	voice_session_id: string
+	workspace_id: string
+	agent_id: string
+	stage: VoiceSessionFailedStage
+	/** HTTP status OpenAI answered with; null when the failure was before or outside the vendor call. */
+	vendor_status: number | null
+	/** First part of the vendor's error text, or of the thrown error's message. */
+	detail: string
+	[key: string]: string | number | boolean | null | undefined | string[] | number[]
+}
 
 export type VoiceSessionStartedProps = {
 	voice_session_id: string
@@ -50,6 +66,18 @@ export async function captureVoiceSessionStarted(
 	props: VoiceSessionStartedProps,
 ): Promise<void> {
 	await capturePosthogEvent(VOICE_SESSION_STARTED_EVENT, humanActorId, props)
+}
+
+/**
+ * Fired when a call could not be connected and its slot was released. Sentry is capped at a few
+ * events an hour (lib/sentry-hourly-cap.ts) and a failure with no event here went unseen from
+ * 7 Nov to 1 Dec 2026, so every failed connect leaves one PostHog event with the vendor's message.
+ */
+export async function captureVoiceSessionFailed(
+	humanActorId: string,
+	props: VoiceSessionFailedProps,
+): Promise<void> {
+	await capturePosthogEvent(VOICE_SESSION_FAILED_EVENT, humanActorId, props)
 }
 
 export async function captureVoiceSessionDenied(

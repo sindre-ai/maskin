@@ -17,6 +17,7 @@ import {
 	useConversationActivity,
 } from '@/hooks/use-conversation-activity'
 import { useConversationThreads } from '@/hooks/use-conversation-threads'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLinkedCardPlacements } from '@/hooks/use-linked-card-placements'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
 import { dropPlainTail, parseIntroView } from '@/lib/agent-intro'
@@ -33,7 +34,10 @@ import {
 import { groupHandoffsByNextMessage } from '@/lib/handed-off-strip'
 import { extractLinkedObjectIds, splitOwnLinks } from '@/lib/linked-objects'
 import { isTimelineMessage } from '@/lib/message-threads'
-import { answeredQuestionIds as answeredQuestionIdsFor } from '@/lib/question-answers'
+import {
+	answeredQuestionIds as answeredQuestionIdsFor,
+	waitingQuestionMessage,
+} from '@/lib/question-answers'
 import { starterPromptsForAgents } from '@/lib/starter-prompts'
 import { parseVoiceReceipt } from '@/lib/voice-receipts'
 import {
@@ -89,6 +93,8 @@ interface ThreadMessagesProps {
 	editRequest?: { messageId: number; nonce: number } | null
 	/** chat-page-v2: a pill that takes the reader back to the newest message, with a count of new ones. */
 	jumpToLatest?: boolean
+	/** Tells the header which agent waits on the person (null when none), so it needs no activity hook of its own. */
+	onWaitingAgentChange?: (actorId: string | null) => void
 }
 
 export function ThreadMessages({
@@ -102,6 +108,7 @@ export function ThreadMessages({
 	onOpenReplies,
 	editRequest,
 	jumpToLatest = false,
+	onWaitingAgentChange,
 }: ThreadMessagesProps) {
 	const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
 		useConversationMessages(conversationId, workspaceId)
@@ -193,6 +200,23 @@ export function ThreadMessages({
 	const helperQuestionIds = new Set(
 		messages.filter((m) => m.metadata?.question?.reply_to_session).map((m) => m.id),
 	)
+	// With the activity card on, an agent that asked a question and has gone idle reads as
+	// Waiting for you: the newest open question holds the card, unless that agent is still
+	// working on something else. MessageActivity reads the same flag for the live and ended rows.
+	const activityCard = useFeatureFlag('chat-activity-v2')
+	const liveActorIds = new Set<string>()
+	for (const turns of [...byTriggerMessageId.values(), fallback]) {
+		for (const turn of turns) if (turn.inProgress) liveActorIds.add(turn.actorId)
+	}
+	const waitingQuestion = activityCard
+		? waitingQuestionMessage(messages, answeredQuestionIds, liveActorIds)
+		: null
+	const waitingQuestionId = waitingQuestion?.id ?? null
+	const waitingAgentId = waitingQuestion?.actorId ?? null
+	useEffect(() => {
+		onWaitingAgentChange?.(waitingAgentId)
+		return () => onWaitingAgentChange?.(null)
+	}, [onWaitingAgentChange, waitingAgentId])
 	// Turns the person redid in this view, with what had already failed at that
 	// moment. Those failed notices leave the timeline so the new attempt takes
 	// their place; a later failure of the new attempt stays visible.
@@ -207,6 +231,13 @@ export function ThreadMessages({
 			new Map(prev).set(key, snapshotRedo(messages, byTriggerMessageId.get(key) ?? [])),
 		)
 	}
+	// What a failed card's Try again needs: the message that started the turn, and what to do once
+	// the agent was asked again (the same redo the message's own retry button does).
+	const retryFor = (trigger: MessageResponse) => ({
+		conversationId,
+		messageId: redoKey(trigger),
+		onRetried: () => handleRetried(trigger),
+	})
 	const visibleMessages = timeline.filter((m) => {
 		if (supersededFailedIds.has(m.id)) return false
 		// A helper's result handed to the agent that started it: the agent gets it, the
@@ -622,6 +653,7 @@ export function ThreadMessages({
 										workspaceId={workspaceId}
 										message={bubbleMessage}
 										questionAnswer={answeredQuestionIds.get(message.id)}
+										waitingCard={message.id === waitingQuestionId}
 										spawnInfo={spawnByMessageId.get(message.id)}
 										onRetried={handleRetried}
 										editRequestNonce={
@@ -644,6 +676,7 @@ export function ThreadMessages({
 												workspaceId={workspaceId}
 												turn={turn}
 												layout="inline"
+												retry={retryFor(message)}
 											/>
 										))}
 									/>
@@ -688,6 +721,7 @@ export function ThreadMessages({
 										key={`${turn.sessionId}-below-${turnIndex}`}
 										workspaceId={workspaceId}
 										turn={turn}
+										retry={retryFor(message)}
 									/>
 								))}
 								{voiceBoundaries.get(message.id)?.end ? (

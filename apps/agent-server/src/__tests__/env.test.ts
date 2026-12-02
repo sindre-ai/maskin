@@ -116,6 +116,17 @@ describe('parseEnv', () => {
 		},
 	)
 
+	it('caps running agent computers at 10 by default and rejects values below 1', () => {
+		const secret = 'a'.repeat(32)
+		expect(parseEnv({ AGENT_SERVER_SECRET: secret }).DESKTOP_MAX_RUNNING).toBe(10)
+		expect(
+			parseEnv({ AGENT_SERVER_SECRET: secret, DESKTOP_MAX_RUNNING: '4' }).DESKTOP_MAX_RUNNING,
+		).toBe(4)
+		for (const bad of ['0', '-1', '1.5', 'abc']) {
+			expect(() => parseEnv({ AGENT_SERVER_SECRET: secret, DESKTOP_MAX_RUNNING: bad })).toThrow()
+		}
+	})
+
 	it('rejects DESKTOP_IDLE_MINUTES outside 0..1440 or non-integer', () => {
 		const secret = 'a'.repeat(32)
 		expect(

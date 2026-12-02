@@ -321,8 +321,9 @@ interface SessionDetailPanelProps {
 function SessionStatusBadge({ status }: { status: string }) {
 	// Bucketing matches AgentSessionsSection.deriveState so the pill on the agent
 	// page and the pill in this detail sheet render the same label for the same
-	// session — a queued session that reads Running upstairs must not read as
-	// something else in the log sidebar.
+	// session: Running for running and snapshotting, Queued for pending, queued
+	// and starting (see deriveAgentDisplay). Running takes the same in_progress
+	// plate as the agent pill.
 	const config: Record<string, { icon: React.ElementType; label: string; className: string }> = {
 		completed: {
 			icon: CheckCircle2,
@@ -342,27 +343,27 @@ function SessionStatusBadge({ status }: { status: string }) {
 		running: {
 			icon: Spinner,
 			label: 'Running',
-			className: 'bg-status-processing-bg text-status-processing-text',
+			className: 'bg-status-in_progress-bg text-status-in_progress-text',
 		},
 		starting: {
-			icon: Spinner,
-			label: 'Running',
-			className: 'bg-status-processing-bg text-status-processing-text',
+			icon: Clock,
+			label: 'Queued',
+			className: 'bg-status-todo-bg text-status-todo-text',
 		},
 		pending: {
-			icon: Spinner,
-			label: 'Running',
-			className: 'bg-status-processing-bg text-status-processing-text',
+			icon: Clock,
+			label: 'Queued',
+			className: 'bg-status-todo-bg text-status-todo-text',
 		},
 		queued: {
-			icon: Spinner,
-			label: 'Running',
-			className: 'bg-status-processing-bg text-status-processing-text',
+			icon: Clock,
+			label: 'Queued',
+			className: 'bg-status-todo-bg text-status-todo-text',
 		},
 		snapshotting: {
 			icon: Spinner,
 			label: 'Running',
-			className: 'bg-status-processing-bg text-status-processing-text',
+			className: 'bg-status-in_progress-bg text-status-in_progress-text',
 		},
 		waiting_for_input: {
 			icon: Clock,

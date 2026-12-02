@@ -13,6 +13,7 @@ import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
+import { useObjectOpenedEvent } from '@/hooks/use-object-opened-event'
 import {
 	useDeleteObject,
 	useObject,
@@ -221,6 +222,7 @@ export function ObjectDetailShell({
 	const { data: actors } = useActors(workspaceId)
 	const { data: graph } = useObjectGraph(workspaceId, object.id)
 	const { data: allObjects } = useObjects(workspaceId)
+	useObjectOpenedEvent(object, graph?.relationships, actors)
 	const settings = workspace.settings as Record<string, unknown>
 	const statuses = (settings?.statuses as Record<string, string[]> | undefined)?.[object.type] ?? []
 
