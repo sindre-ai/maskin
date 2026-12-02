@@ -576,6 +576,69 @@ After any bet reaches \`define\` or later, do not re-fire this step.
 }
 
 /**
+ * How to read a PDF and how to produce one: HTML first, convert to PDF only as the last step, then
+ * look at every page. Seeded into the Chief of Staff and the Researcher of every new workspace and
+ * shipped in the Presentation Designer listing, so a PDF is never written by hand. Chief of Staff
+ * copies in existing workspaces get it and later edits from the boot sync in
+ * apps/dev/src/lib/seeded-skill-boot.ts (copies nobody edited only). The text is workspace-neutral:
+ * keep the Presentation Designer copy in apps/dev/src/lib/marketplace-loops/data identical.
+ */
+export const PDF_FILES_SKILL: SeedSkill = {
+	name: 'pdf-files',
+	content: `---
+name: pdf-files
+description: How to get usable content out of a PDF and how to produce one, using the tools this workspace actually has. Load whenever a PDF is the input (a supplier invoice, a contract, a statement, a deck someone sent) or the deliverable (a CV, a report, a one-pager, a deck exported to PDF), and before you quote any figure that came from a PDF. Producing rule: write HTML, check it in a browser, and convert to PDF only as the last step. Never build a PDF by hand.
+---
+
+# PDF files
+
+Why this exists: a PDF is the one common format where the text may not be text at all. Agents have quoted a supplier total they read off a render, and have reported "read the invoice" after reading page one of three. A CV once came out with lines printed over each other because the PDF was written by hand with fixed positions. The rule that follows: work in HTML, convert to PDF only at the last step, and check the final file in a browser.
+
+## Reading a PDF: try these routes in order, stop at the first that gives clean text
+
+1. **The workspace file tools.** Read the file with get_file. If it offers a text form, take that before anything else.
+2. **transcribe_file.** Use it for a scan, a photo of a page, or a PDF whose text layer is empty, which is most invoices that arrive by mail.
+3. **Look at the page.** Open it in the browser on your remote computer and screenshot it. For a one or two page document this is often faster and more reliable than any extractor, and it is the only route that shows you the layout, the stamps and the fine print. Say which page you looked at.
+4. **A plain python extractor.** If python 3 is present with its standard library only, you can inflate the content streams with zlib and pull the strings out of the text operators. It loses order and columns, so use it to grep, not to quote. Do not plan on installing packages.
+
+## What to capture when the document matters
+
+For an invoice or a voucher: the supplier and their registration number, the invoice number, the invoice date, the due date, the currency, the net amount, the VAT amount and the total, plus each line with its own amount. For a contract: the parties, the term, the notice period, the money, and the clause you were asked about, quoted exactly.
+
+**Check the arithmetic before you use any figure.** Net plus VAT must equal the total. A scan that gives you a total but no VAT line is a scan you have not finished reading.
+
+## Never (reading)
+
+- Type a number you could not read clearly, or guess a digit from a blurry scan.
+- Assume a VAT rate, a currency or a rounding. Read it.
+- Convert a currency unless the document does it or a person asks.
+- Say "read the document" when you read one page of five.
+- Book, pay, send or sign anything from a PDF. Draft only, and a person approves.
+
+When it is unreadable, say which page, which field and what is missing, then ask for a better copy or the original. One clear ask beats a number with a guess behind it.
+
+## Producing a PDF: HTML first, PDF last
+
+**Do not write PDF by hand and do not work in PDF.** The PDF is only the export of a page you have already built and checked. A browser lays out the page: it moves each block down by the height of what came before, so text cannot land on top of other text.
+
+Steps:
+1. **Write the document as one HTML file.** Plain flowing layout. Keep the source until the PDF is delivered.
+2. **Put print rules in the CSS.** A page size (A4 or Letter, as the reader needs) and margins with an @page rule. Blocks that must not split (a job entry, a table row, a heading with its first line) get break-inside: avoid, and headings get break-after: avoid. Use flow layout only (normal block, flex or grid). No absolute or fixed positions for text, no fixed heights on blocks that hold text, no negative margins to nudge things into place.
+3. **Check the HTML on your remote computer.** Open it in the browser (desktop_run, then screenshot), at the print width. Read it at full size. Fix it here, not in the PDF.
+4. **Convert as the last step.** Print to PDF from the same browser, with background graphics on if the design needs them. Use whichever way the remote computer offers (the print dialog, or the browser's headless print-to-PDF command).
+5. **Open the PDF itself in the browser and look at every page.** Check: no text on top of other text, nothing cut at the margins, no heading stranded at the bottom of a page, the page count is what you expect (a CV is one or two pages), links and fonts survived. If anything is wrong, go back to step 3 and fix the HTML. Never patch the PDF.
+6. **Save the PDF as a workspace file** without retyping its bytes into a tool call (load the upload-binary-file skill if the workspace has it). Keep the HTML as a file beside it so the next edit starts from the source.
+
+Say in your reply that you looked, and at which pages.
+
+If the remote computer or its browser is not available, deliver the checked HTML and say so in one line. Do not fall back to a hand-written PDF.
+
+## Before you finish
+
+Say which route you used, which pages you read or looked at, and what you checked. If a figure went into an object, task or draft, the route and the page belong in the same comment.`,
+}
+
+/**
  * What the Chief of Staff does when a person connects an integration (requested by
  * Magnus, 25 Nov 2026). Seeded into every workspace's Chief of Staff. Existing workspaces get it
  * from the boot sync in apps/dev/src/lib/seeded-skill-boot.ts, which also carries later edits to
@@ -670,6 +733,7 @@ export const CHIEF_OF_STAFF_DEFAULT = {
 		MASKIN_WAY_OF_WORKING_SKILL,
 		DRAFT_APPROVAL_TASKS_SKILL,
 		INTEGRATION_CONNECT_CHECKLIST_SKILL,
+		PDF_FILES_SKILL,
 	],
 } as const
 
@@ -1015,6 +1079,7 @@ Separate from the fast and deep time-boxes above. Another agent can start you wi
 			MASKIN_WAY_OF_WORKING_SKILL,
 			DRAFT_APPROVAL_TASKS_SKILL,
 			DEEP_RESEARCH_SUBAGENTS_SKILL,
+			PDF_FILES_SKILL,
 		],
 	},
 ]

@@ -3,6 +3,7 @@ import { actors, workspaceMembers, workspaceSkills } from '@maskin/db/schema'
 import {
 	CHIEF_OF_STAFF_DEFAULT,
 	INTEGRATION_CONNECT_CHECKLIST_SKILL,
+	PDF_FILES_SKILL,
 	type SeedSkill,
 	parseSkillMd,
 	skillNameSchema,
@@ -21,6 +22,7 @@ import { attachSkill } from './workspace-bootstrap'
  */
 export const MANAGED_CHIEF_OF_STAFF_SKILLS: readonly SeedSkill[] = [
 	INTEGRATION_CONNECT_CHECKLIST_SKILL,
+	PDF_FILES_SKILL,
 ]
 
 export interface SeededSkillBackfillResult {
