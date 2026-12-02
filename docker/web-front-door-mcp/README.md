@@ -8,7 +8,7 @@ Every call to /mcp must carry header X-Access-Secret with the value of ACCESS_SE
 
 ## The calls
 
-- web_search(query, limit): results with title, link, snippet, engine, fetched_on. Needs a SearXNG with JSON output switched on (search.formats includes json). While SEARXNG_URL is empty (no search server yet), the call fails at once with "Search is not available yet" and nothing is requested; web_read and web_extract work without it.
+- web_search(query, limit, time_range, sites): results with title, link, snippet, engine, fetched_on. Optional time_range (day, week, month, year) is passed to SearXNG as time_range; engines that cannot filter by date ignore it, so results carry published_on when an engine gives one. Optional sites (1 to 10 plain domain names) becomes a site: filter in the query, and results from other hosts are dropped. Without them the request and the answer are unchanged. Needs a SearXNG with JSON output switched on (search.formats includes json). While SEARXNG_URL is empty (no search server yet), the call fails at once with "Search is not available yet" and nothing is requested; web_read and web_extract work without it.
 - web_read(url, max_chars): clean text of a page or PDF with url, fetched_on and kind (page, pdf, social, archive). A public LinkedIn profile gives name, headline, location and first job only. A public Facebook Page gives name, likes and followers only.
 - web_extract(url, fields, schema): no model. Give fields, a schema or both.
   - fields: per field, candidate snippets with source_url, fetched_on and where on the page, plus page data (structured data types, tel and mailto links, contact links). A field with nothing found is "missing".
