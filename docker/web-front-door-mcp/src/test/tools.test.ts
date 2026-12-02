@@ -58,6 +58,7 @@ test('an event fires on each call, also when the call is refused, and carries no
 			'https://example.com/': html('<p>secret page words</p>'),
 		},
 		{
+			env: { SEARXNG_URL: 'https://search.example' },
 			http: (async () =>
 				Response.json({
 					results: [{ title: 'T', url: 'https://x.example/', content: 'c' }],
