@@ -1,13 +1,13 @@
 import { keychainUseHint } from '@/components/chat/keychain-request-card'
 import {
 	REQUEST_CARD_LINK,
+	RequestCardActions,
 	RequestCardHeader,
 	RequestCardReadOnly,
 	RequestCardSummary,
 } from '@/components/chat/request-card-parts'
 import {
 	REQUEST_CARD,
-	REQUEST_CARD_ACTIONS,
 	REQUEST_CARD_DECLINE,
 	REQUEST_CARD_PRIMARY,
 } from '@/components/chat/request-card-styles'
@@ -15,6 +15,7 @@ import { FormError } from '@/components/shared/form-error'
 import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useCardAnswer, useSendMessage } from '@/hooks/use-conversation'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIntegrations } from '@/hooks/use-integrations'
 import { useContinueSession, useSendSessionInput } from '@/hooks/use-sessions'
 import { ApiError, type MessageKeychainAccessRequest, api } from '@/lib/api'
@@ -65,6 +66,8 @@ export function KeychainAccessRequestCard({
 	const sendInput = useSendSessionInput(workspaceId)
 	// Allowing access and declining both answer the agent, which a viewer cannot do.
 	const canWrite = useCanWrite()
+	// Flag chat-fold-cards: the bullet list under the reason is folded into the reason line.
+	const foldCards = useFeatureFlag('chat-fold-cards')
 
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<string | null>(null)
@@ -224,11 +227,17 @@ export function KeychainAccessRequestCard({
 	return (
 		<fieldset aria-label={`Allow ${request.credential_name}`} className={REQUEST_CARD}>
 			<RequestCardHeader icon={Lock} title={`Let this agent use ${request.credential_name}?`}>
-				{request.hint ? `${request.hint} ` : ''}It stays in your encrypted vault and the agent never
-				sees the value in the chat. Choose how long it can use it:
+				{request.hint ? `${request.hint} ` : ''}
+				{foldCards
+					? 'Stays in your vault. The agent never sees the value.'
+					: 'It stays in your encrypted vault and the agent never sees the value in the chat. Choose how long it can use it:'}
 			</RequestCardHeader>
 			<FormError error={error ?? undefined} />
-			<ul className="list-disc space-y-0.5 pl-8 text-xs text-muted-foreground">
+			<ul
+				className={
+					foldCards ? 'hidden' : 'list-disc space-y-0.5 pl-8 text-xs text-muted-foreground'
+				}
+			>
 				{helper ? null : (
 					<li>
 						<strong className="font-medium text-foreground">Allow in this chat</strong>: only this
@@ -240,7 +249,7 @@ export function KeychainAccessRequestCard({
 					chat or run, until you remove it in Settings → Keychain.
 				</li>
 			</ul>
-			<div className={REQUEST_CARD_ACTIONS}>
+			<RequestCardActions>
 				{helper ? null : (
 					<Button
 						type="button"
@@ -269,7 +278,7 @@ export function KeychainAccessRequestCard({
 				>
 					Not now
 				</Button>
-			</div>
+			</RequestCardActions>
 		</fieldset>
 	)
 }

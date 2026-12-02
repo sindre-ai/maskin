@@ -1,4 +1,5 @@
 import { HandoffCard } from '@/components/chat/handoff-card'
+import { HandoffGroupCard } from '@/components/chat/handoff-group-card'
 import { HelperQuestionCard } from '@/components/chat/helper-question-card'
 import { PREVIEW_BOUNDS_ATTR } from '@/components/chat/linked-object-reference'
 import { useThreadsPane } from '@/components/chat/threads-context'
@@ -133,12 +134,18 @@ export function ThreadMessages({
 		if (!showHandoffCards) return new Map<number | 'end', typeof handoffs>()
 		return groupHandoffsByNextMessage(handoffs, timeline)
 	}, [handoffs, timeline, showHandoffCards])
+	// Flag chat-fold-cards: the handoffs that sit before one message share one card.
+	const foldCards = useFeatureFlag('chat-fold-cards')
 	const renderHandoffCards = (items: typeof handoffs | undefined) =>
 		items && items.length > 0 && threadsPane ? (
 			<div className="ml-[39px] flex max-w-[660px] flex-col gap-2">
-				{items.map((session) => (
-					<HandoffCard key={session.id} session={session} onViewThread={threadsPane.openThread} />
-				))}
+				{foldCards ? (
+					<HandoffGroupCard sessions={items} onViewThread={threadsPane.openThread} />
+				) : (
+					items.map((session) => (
+						<HandoffCard key={session.id} session={session} onViewThread={threadsPane.openThread} />
+					))
+				)}
 			</div>
 		) : null
 	// The main chat draws the main sessions only; a thread's session shows in its own pane.

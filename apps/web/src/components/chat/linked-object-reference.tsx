@@ -14,6 +14,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { TRIGGER_TYPE_ICON, describeTrigger } from '@/components/triggers/trigger-row'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useActorRecheck, useActors } from '@/hooks/use-actors'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLinkedChat } from '@/hooks/use-linked-chat'
 import { useLoop } from '@/hooks/use-loops'
 import { useObjectTypeLabel } from '@/hooks/use-object-type-label'
@@ -93,7 +94,7 @@ function useLinkedObject(workspaceId: string, objectId: string) {
 }
 
 /** The driver's name and kind, from the workspace's actor list (the lookup the chat already uses). */
-function useDriver(workspaceId: string, object: ObjectResponse | null | undefined) {
+export function useDriver(workspaceId: string, object: ObjectResponse | null | undefined) {
 	const { data: actors } = useActors(workspaceId, { enabled: true })
 	if (!object?.driver) return { state: 'none' as const }
 	const actor = actors?.find((a) => a.id === object.driver)
@@ -728,7 +729,7 @@ const FOLD_BUTTON =
 
 /**
  * A card on its own line that can be folded to one row: its type (or kind), title and state. The
- * state is in this page only and every card starts open. No motion, so the thread does not jump.
+ * state is in this page only and every card starts open (folded with the flag chat-fold-cards). No motion, so the thread does not jump.
  * The fold button is a second tab stop after the card's link; focus stays on it as it swaps.
  */
 function FoldableCard({
@@ -748,7 +749,9 @@ function FoldableCard({
 	/** The card's link, drawn without a shell of its own. */
 	children: ReactNode
 }) {
-	const [folded, setFolded] = useState(false)
+	// Flag chat-fold-cards: a card starts as one row, one tap opens it.
+	const startFolded = useFeatureFlag('chat-fold-cards')
+	const [folded, setFolded] = useState(startFolded)
 	const root = useRef<HTMLSpanElement>(null)
 	const toggled = useRef(false)
 

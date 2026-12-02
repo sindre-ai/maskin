@@ -1,3 +1,5 @@
+import { answeredTime } from '@/components/chat/answered-question-row'
+import { typeIconOf, typeTileClass } from '@/components/chat/linked-card-face'
 import {
 	AgentReferenceCard,
 	AgentReferenceChip,
@@ -13,13 +15,16 @@ import {
 	SettingsReferenceChip,
 	TriggerReferenceCard,
 	TriggerReferenceChip,
+	useDriver,
 } from '@/components/chat/linked-object-reference'
 import { useLinkedPanel } from '@/components/chat/linked-panel-context'
 import { StatusSelect } from '@/components/objects/property-selects'
+import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { DraftReadOnlyBox, DraftTextEditor } from '@/components/shared/draft-text-editor'
 import { FilePreview, isPreviewableFile } from '@/components/shared/file-preview'
 import { type LinkedCardsOptions, MarkdownContent } from '@/components/shared/markdown-content'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
+import { RelativeTime } from '@/components/shared/relative-time'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy-button'
@@ -107,8 +112,13 @@ export function LinkedObjectCard({
 	const { data: object } = useObject(objectId)
 	// The card's text is drawn in the one chat text style, with the Done when callout.
 	const oneBox = useFeatureFlag('chat-one-box')
+	// Flag chat-fold-cards: one header row, a card starts folded unless it is a draft to approve, and
+	// the driver and working state show on the row.
+	const fold = useFeatureFlag('chat-fold-cards')
+	const driver = useDriver(workspaceId, object)
 	const { workspace } = useWorkspace()
 	const typeLabel = useObjectTypeLabel()
+	const TypeIcon = typeIconOf(object?.type ?? '')
 	const update = useUpdateObject(workspaceId)
 	const approve = useApproveDraft()
 	// What the person has typed into the draft and not approved yet; approving saves it first.
@@ -120,7 +130,7 @@ export function LinkedObjectCard({
 	// own choice and wins once made.
 	const [toggled, setToggled] = useState<boolean | null>(null)
 	const expanded =
-		toggled ?? (defaultExpanded || Boolean(object?.preview) || object?.type === 'task')
+		toggled ?? (defaultExpanded || Boolean(object?.preview) || (!fold && object?.type === 'task'))
 	// A long draft shows about 12 lines until the person asks for all of it. `revealedHash` is the
 	// text they opened in full, so a draft that changes underneath them is clamped again.
 	const [revealedHash, setRevealedHash] = useState<string | null>(null)
@@ -156,15 +166,35 @@ export function LinkedObjectCard({
 	const { data: chatMessages } = useConversationMessages(conversationId ?? '', workspaceId, {
 		enabled: inChat && Boolean(object?.preview),
 	})
-	const skipped = useMemo(() => {
+	const skippedMessage = useMemo(() => {
 		const me = getStoredActor()?.id
-		return flattenMessagesOldestFirst(chatMessages).some(
+		return flattenMessagesOldestFirst(chatMessages).find(
 			(m) =>
 				m.actorId === me &&
 				m.content === SKIP_DRAFT_TEXT &&
 				m.metadata?.context_objects?.some((o) => o.id === objectId),
 		)
 	}, [chatMessages, objectId])
+	const skipped = skippedMessage !== undefined
+	// Flag chat-fold-cards: once a draft is approved, sent or declined it keeps a status line and
+	// shows 3 lines of its text, with Show full draft for the rest. A draft that waits for Approve
+	// stays open, and an approved draft that was edited again waits for its new approval.
+	const settled =
+		fold &&
+		Boolean(object?.preview) &&
+		(object?.preview?.delivery?.state === 'sent' ||
+			(object?.preview?.delivery?.state === 'approved' && edit === undefined) ||
+			skipped)
+	const [showFullDraft, setShowFullDraft] = useState(false)
+	const settledRef = useRef<HTMLDivElement>(null)
+	const [settledCut, setSettledCut] = useState(false)
+	const cutAtThree = settled && !showFullDraft
+	// biome-ignore lint/correctness/useExhaustiveDependencies: measure again when the text changes
+	useLayoutEffect(() => {
+		const el = settledRef.current
+		if (!el || !cutAtThree) return
+		setSettledCut(el.scrollHeight > el.clientHeight + 1)
+	}, [cutAtThree, object?.content, object?.preview?.body])
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the text or the open state changes
 	useLayoutEffect(() => {
@@ -190,6 +220,7 @@ export function LinkedObjectCard({
 			object.type
 		] ?? []
 	const canAct = inChat || standalone
+	const working = object.active_session_state === 'running'
 	// Sent with an approval or a status change so the server tells the agent behind the card.
 	// Nothing is posted in the chat: the person did not write a message.
 	const chat =
@@ -286,8 +317,41 @@ export function LinkedObjectCard({
 						expanded && 'border-b border-border',
 					)}
 				>
+					{fold ? (
+						<span className="flex min-w-0 flex-1 items-center gap-2">
+							<span
+								aria-hidden="true"
+								className={cn(
+									'grid size-6 shrink-0 place-items-center rounded-md',
+									typeTileClass(object.type),
+								)}
+							>
+								<TypeIcon size={14} aria-hidden />
+							</span>
+							<span className="sr-only">{preview?.label ?? typeLabel(object.type)}:</span>
+							<span
+								className={cn(
+									'min-w-0 text-sm font-semibold leading-snug text-foreground',
+									expanded ? 'break-words' : 'truncate',
+								)}
+							>
+								{object.title || 'Untitled'}
+							</span>
+							{updated ? (
+								<span
+									data-linked-card-updated=""
+									className="shrink-0 rounded-md bg-brand-subtle px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
+								>
+									Updated
+								</span>
+							) : null}
+						</span>
+					) : null}
+					{fold && !expanded ? (
+						<FoldedDriver driver={driver} working={object.active_session_state === 'running'} />
+					) : null}
 					{/* The chip yields first: it shrinks and truncates so the icon controls stay on this row. */}
-					<span className="min-w-0 flex-1">
+					<span className={cn('min-w-0 flex-1', fold && 'hidden')}>
 						<span className="inline-block max-w-full truncate rounded-md bg-secondary px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground">
 							{preview?.label ?? typeLabel(object.type)}
 						</span>
@@ -356,20 +420,24 @@ export function LinkedObjectCard({
 						/>
 					</button>
 				</div>
-				<p
-					className={cn(
-						'px-3 text-sm font-semibold leading-snug text-foreground',
-						expanded ? 'pt-3' : 'truncate pt-1',
-						!expanded && properties.length === 0 && 'pb-3',
-					)}
-				>
-					{object.title || 'Untitled'}
-				</p>
-				{/* What the object is about, from its metadata: "LinkedIn message · P1". */}
-				{properties.length > 0 ? (
+				{fold ? null : (
 					<p
 						className={cn(
-							'truncate px-3 pt-0.5 text-xs text-muted-foreground',
+							'px-3 text-sm font-semibold leading-snug text-foreground',
+							expanded ? 'pt-3' : 'truncate pt-1',
+							!expanded && properties.length === 0 && 'pb-3',
+						)}
+					>
+						{object.title || 'Untitled'}
+					</p>
+				)}
+				{/* What the object is about, from its metadata: "LinkedIn message · P1". One folded row
+				    shows no second line. */}
+				{properties.length > 0 && !(fold && !expanded) ? (
+					<p
+						className={cn(
+							'truncate px-3 text-xs text-muted-foreground',
+							fold ? 'pt-2' : 'pt-0.5',
 							!expanded && 'pb-3',
 						)}
 					>
@@ -408,16 +476,26 @@ export function LinkedObjectCard({
 								objectId={object.id}
 								fallback={shown}
 								// A clamped draft is read first (the gate below), so it is edited once opened in full.
-								canEdit={canEditText}
+								canEdit={canEditText && !cutAtThree}
 								// The same box as the text box, so opening the text changes the height and nothing else.
-								readOnly={(text) => (
-									<DraftReadOnlyBox
-										text={edit ?? text}
-										clamped={clamped}
-										fade={clamped && overflowing}
-										textRef={textRef}
-									/>
-								)}
+								readOnly={(text) =>
+									cutAtThree ? (
+										<DraftReadOnlyBox
+											text={edit ?? text}
+											clamped
+											lines={3}
+											fade={settledCut}
+											textRef={settledRef}
+										/>
+									) : (
+										<DraftReadOnlyBox
+											text={edit ?? text}
+											clamped={clamped}
+											fade={clamped && overflowing}
+											textRef={textRef}
+										/>
+									)
+								}
 							/>
 						) : shown ? (
 							<MarkdownContent
@@ -432,6 +510,20 @@ export function LinkedObjectCard({
 							/>
 						) : null}
 					</div>
+					{settled && (settledCut || showFullDraft) ? (
+						<div className="px-3 pt-1">
+							<Button
+								type="button"
+								variant="link"
+								size="sm"
+								className="h-auto px-0 py-1 text-xs"
+								aria-expanded={showFullDraft}
+								onClick={() => setShowFullDraft((value) => !value)}
+							>
+								{showFullDraft ? 'Hide draft' : 'Show full draft'}
+							</Button>
+						</div>
+					) : null}
 					{gated || (overflowing && !clamped) ? (
 						<div className="px-3 pt-1">
 							<Button
@@ -456,7 +548,16 @@ export function LinkedObjectCard({
 							className="flex flex-wrap items-center justify-end gap-2 px-3 pb-3 pt-1"
 						>
 							<CopyButton text={copied} label ariaLabel="Copy the text" />
-							{delivery === 'sent' ? (
+							{settled ? (
+								<DraftStatusLine
+									state={delivery === 'sent' ? 'sent' : approved ? 'approved' : 'declined'}
+									at={
+										delivery === 'sent' || approved
+											? (preview.delivery?.at ?? null)
+											: (skippedMessage?.createdAt ?? null)
+									}
+								/>
+							) : delivery === 'sent' ? (
 								<span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
 									<Check size={13} aria-hidden />
 									Sent
@@ -501,6 +602,9 @@ export function LinkedObjectCard({
 						</div>
 					) : canAct && nextStatus ? (
 						<div className="flex items-center justify-end gap-2 px-3 pb-3 pt-1">
+							{fold ? (
+								<DriverLine driver={driver} updatedAt={object.updatedAt} working={working} />
+							) : null}
 							{shown ? <CopyButton text={shown} label ariaLabel="Copy the text" /> : null}
 							<Button
 								type="button"
@@ -514,6 +618,9 @@ export function LinkedObjectCard({
 						</div>
 					) : (
 						<div className="flex items-center justify-end px-3 pb-3 pt-1">
+							{fold ? (
+								<DriverLine driver={driver} updatedAt={object.updatedAt} working={working} />
+							) : null}
 							{shown ? <CopyButton text={shown} label ariaLabel="Copy the text" /> : null}
 						</div>
 					)}
@@ -530,6 +637,120 @@ export function LinkedObjectCard({
 				</p>
 			) : null}
 		</div>
+	)
+}
+
+/**
+ * What happened to a draft, in one chip and one line: Approved and still sending, Sent, or
+ * Declined. The status is read aloud once when it changes (role status).
+ */
+function DraftStatusLine({
+	state,
+	at,
+}: {
+	state: 'approved' | 'sent' | 'declined'
+	at: string | null
+}) {
+	const time = answeredTime(at)
+	const chip = state === 'sent' ? 'Sent' : state === 'approved' ? 'Approved' : 'Declined'
+	const line =
+		state === 'sent'
+			? time
+				? `Sent at ${time}`
+				: 'Sent'
+			: state === 'approved'
+				? `Sending…${time ? ` Approved at ${time}` : ''}`
+				: `Not sent${time ? `. You declined at ${time}` : ''}`
+	return (
+		<output className="mr-auto inline-flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+			<span className="shrink-0 rounded-md bg-secondary px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground">
+				{chip}
+			</span>
+			<span className="min-w-0 truncate">{line}</span>
+		</output>
+	)
+}
+
+type Driver = ReturnType<typeof useDriver>
+
+/** The words "Working now" with the small pulsing dot, and nothing else: no ring on the avatar. */
+function WorkingNow({ className }: { className?: string }) {
+	return (
+		<span className={cn('inline-flex items-center gap-1 font-semibold text-brand', className)}>
+			<span
+				aria-hidden="true"
+				className="size-1.5 rounded-full bg-brand motion-safe:animate-pulse"
+			/>
+			Working now
+		</span>
+	)
+}
+
+function DriverAvatar({ driver }: { driver: Driver }) {
+	if (driver.state === 'known') {
+		return (
+			<ActorAvatar
+				id={driver.actor.id}
+				name={driver.actor.name}
+				type={driver.actor.type}
+				size="sm"
+				className="size-4 shrink-0 text-[8px]"
+			/>
+		)
+	}
+	if (driver.state === 'none') {
+		return (
+			<span
+				role="img"
+				aria-label="Unassigned"
+				className="size-4 shrink-0 rounded-full border border-dashed border-border-strong"
+			/>
+		)
+	}
+	return <span aria-hidden="true" className="size-4 shrink-0 animate-pulse rounded bg-muted" />
+}
+
+/** On a folded card: the driver's avatar, and "Working now" once the card is wide enough. */
+function FoldedDriver({ driver, working }: { driver: Driver; working: boolean }) {
+	return (
+		<span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+			{working ? <WorkingNow className="sr-only @xl:not-sr-only" /> : null}
+			<DriverAvatar driver={driver} />
+		</span>
+	)
+}
+
+/** On an open card: who has it, when it last changed and, while a session runs, Working now. */
+function DriverLine({
+	driver,
+	updatedAt,
+	working,
+}: {
+	driver: Driver
+	updatedAt: string | null | undefined
+	working: boolean
+}) {
+	return (
+		<span className="mr-auto inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+			<span className="inline-flex min-w-0 items-center gap-1.5">
+				<DriverAvatar driver={driver} />
+				<span className="truncate text-foreground">
+					{driver.state === 'known'
+						? driver.actor.name
+						: driver.state === 'none'
+							? 'Unassigned'
+							: driver.state === 'gone'
+								? 'Unknown'
+								: ''}
+				</span>
+			</span>
+			{updatedAt ? (
+				<span>
+					Updated <RelativeTime date={updatedAt} />
+				</span>
+			) : null}
+			{working ? <WorkingNow /> : null}
+		</span>
 	)
 }
 
