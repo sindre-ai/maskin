@@ -432,6 +432,8 @@ export const conversationListItemResponseSchema = z.object({
 	title: z.string(),
 	subjectType: z.enum(['object', 'loop']).nullable(),
 	subjectId: z.string().uuid().nullable(),
+	// The installed flow this chat belongs to: subjectId when subjectType is 'loop', else null.
+	loop_id: z.string().uuid().nullable(),
 	createdBy: z.string().uuid(),
 	// Labels for grouping chats, for example a team name. Shared by every participant.
 	tags: z.array(z.string()),

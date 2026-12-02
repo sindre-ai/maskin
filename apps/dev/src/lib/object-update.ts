@@ -1,5 +1,6 @@
 import type { Transaction } from '@maskin/db'
 import { objects, subscriptions, triggers } from '@maskin/db/schema'
+import { TARGET_TYPE } from '@maskin/ext-targets/shared'
 import {
 	OBJECT_DIFF_FIELDS,
 	TERMINAL_BET_STATUSES,
@@ -18,6 +19,7 @@ import {
 	passedRoundStillValid,
 	requiresOutcomeCheck,
 } from './outcome-check'
+import { withActualReadStamp } from './target-read-date'
 
 type ObjectUpdate = z.infer<typeof updateObjectSchema>
 
@@ -150,7 +152,15 @@ export async function applyObjectUpdate(
 	// otherwise have its keys overwritten with stale values. New fields are
 	// added/overwritten, existing fields are preserved; with no stored
 	// metadata the body metadata is written as is.
-	if (body.metadata && current.metadata) {
+	// A target also gets its read date stamped here when the number is saved: this is the one
+	// write both update_objects and the flow update tool reach.
+	if (body.metadata && current.type === TARGET_TYPE) {
+		updateData.metadata = withActualReadStamp(
+			current.metadata as Record<string, unknown> | null,
+			body.metadata as Record<string, unknown>,
+			new Date(),
+		) as typeof body.metadata
+	} else if (body.metadata && current.metadata) {
 		updateData.metadata = {
 			...(current.metadata as typeof body.metadata),
 			...body.metadata,
