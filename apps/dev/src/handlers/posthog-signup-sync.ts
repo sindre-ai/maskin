@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import { integrations, objects, relationships, workspaceMembers } from '@maskin/db/schema'
+import type { SafeMetadata } from '@maskin/shared'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { postComment } from '../lib/comments'
@@ -600,7 +601,7 @@ export function createSignupSyncStore(db: Database, settings: SignupSyncSettings
 				applyObjectUpdate(tx, {
 					id: contactId,
 					actorId,
-					body: { metadata, ...(status ? { status } : {}) },
+					body: { metadata: metadata as SafeMetadata, ...(status ? { status } : {}) },
 				}),
 			)
 		},
