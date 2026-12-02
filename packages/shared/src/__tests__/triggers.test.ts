@@ -331,7 +331,6 @@ describe('batch_window_seconds', () => {
 	})
 })
 
-
 describe('cronConfigSchema handler actions', () => {
 	const flow = '550e8400-e29b-41d4-a716-446655440001'
 	const linkSettings = { flow_id: flow, entity_type: 'company', status: 'new' }
