@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../lib/comments', () => ({ postComment: vi.fn() }))
 vi.mock('../../lib/object-update', () => ({ applyObjectUpdate: vi.fn() }))
+vi.mock('../../lib/logger', () => ({
+	logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}))
 vi.mock('../../lib/send-gate', () => ({ decideSend: vi.fn() }))
 vi.mock('../../lib/integrations/providers/linkedin-unipile/operations', () => ({
 	publishLinkedInPost: vi.fn(),
@@ -234,5 +237,44 @@ describe('runPublishDuePosts', () => {
 		)
 		const r = await run(store, none).result
 		expect(r.session?.prompt).toContain('not_connected')
+	})
+
+	it('fails closed: a hold check that cannot run posts nothing and hands the post over', async () => {
+		const { store, log } = fakeStore([post()])
+		store.commentsSince = async () => {
+			throw new Error('database timeout')
+		}
+		const { linkedin, result } = run(store)
+		const r = await result
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(log.published).toHaveLength(0)
+		expect(r.counts.published).toBe(0)
+		expect(r.session?.prompt).toContain('hold check could not run')
+	})
+
+	it('fails closed: an account with no owner in the settings is never posted by code', async () => {
+		const { store } = fakeStore([post({ meta: { account: 'someone_else' } })])
+		const { linkedin, result } = run(store)
+		const r = await result
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(r.session?.prompt).toContain('no owner in the handler settings')
+	})
+
+	it('fails closed: a send setting that cannot be read posts nothing', async () => {
+		const { store } = fakeStore([post()])
+		const linkedin = vi.fn(async () => ok)
+		const r = await runPublishDuePosts(
+			{
+				store,
+				mayPostNow: async () => {
+					throw new Error('settings unavailable')
+				},
+				linkedin,
+				now: () => NOW,
+			},
+			settings,
+		)
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(r.session?.prompt).toContain('could not be read')
 	})
 })
