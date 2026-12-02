@@ -19,7 +19,7 @@ public enum AgentAccess: String, Sendable, Equatable, CaseIterable {
 
 	/// Providers where a person can check what an agent prepared, so Draft is a real choice
 	/// (`providerOffersDraft` in the shared package).
-	private static let draftProviders: Set<String> = ["dinero", "gmail", "resend", "linkedin", "slack"]
+	private static let draftProviders: Set<String> = ["dinero", "gmail", "numina", "resend", "linkedin-unipile", "slack"]
 
 	public static func offersDraft(provider: String?) -> Bool {
 		provider.map(draftProviders.contains) ?? false
@@ -36,7 +36,7 @@ public enum AgentAccess: String, Sendable, Equatable, CaseIterable {
 		case .none: return "No tools"
 		case .read: return "Read tools only; write tools are refused"
 		case .draft:
-			return provider == "dinero"
+			return provider == "dinero" || provider == "numina"
 				? "Prepares, a person checks it in the product"
 				: "Prepares, a person approves it, then it goes out"
 		case .readWrite:

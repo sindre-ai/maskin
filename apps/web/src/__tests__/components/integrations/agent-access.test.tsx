@@ -136,8 +136,8 @@ describe('access levels offered', () => {
 		expect(accessOrderFor(undefined)).toEqual(['read', 'read_write', 'none'])
 	})
 
-	it('offers Draft between Read and Full access on Gmail, Resend, LinkedIn, Slack and Dinero', () => {
-		for (const provider of ['gmail', 'resend', 'linkedin', 'slack', 'dinero']) {
+	it('offers Draft between Read and Full access on Gmail, Resend, LinkedIn, Slack, Numina and Dinero', () => {
+		for (const provider of ['gmail', 'resend', 'linkedin-unipile', 'slack', 'numina', 'dinero']) {
 			expect(accessOrderFor(provider)).toEqual(['read', 'draft', 'read_write', 'none'])
 		}
 	})

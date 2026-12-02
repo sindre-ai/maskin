@@ -1,5 +1,7 @@
+import { providerOffersDraft } from '@maskin/shared'
 import { describe, expect, it } from 'vitest'
 import { accessCovers, levelForClient } from '../../../lib/integrations/access-level'
+import { providerHasDraft } from '../../../lib/integrations/tool-kinds'
 
 describe('accessCovers', () => {
 	it('ranks none, read, draft, then full access', () => {
@@ -30,6 +32,14 @@ describe('levelForClient', () => {
 	it('never changes any other level', () => {
 		for (const level of ['none', 'read', 'read_write']) {
 			expect(levelForClient(level, { source: 'ios' })).toBe(level)
+		}
+	})
+})
+
+describe('the Draft level shown on screens', () => {
+	it('is offered on every provider that has a draft tool, so no picker hides a level the gate has', () => {
+		for (const provider of ['gmail', 'resend', 'numina', 'dinero', 'slack', 'linkedin-unipile']) {
+			if (providerHasDraft(provider)) expect(providerOffersDraft(provider), provider).toBe(true)
 		}
 	})
 })

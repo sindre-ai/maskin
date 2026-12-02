@@ -272,6 +272,13 @@ describe('refusal messages', () => {
 		expect(msg).toContain('request_integration_access for Slack with level "read_write"')
 	})
 
+	it('asks for the lowest level the call needed: Draft for a draft tool, Read for a read', () => {
+		const ask = (kind: 'read' | 'draft' | 'write') =>
+			accessDeniedMessage({ providerLabel: 'Gmail', toolName: 't', kind, access: 'none' })
+		expect(ask('draft')).toContain('request_integration_access for Gmail with level "draft"')
+		expect(ask('read')).toContain('request_integration_access for Gmail with level "read"')
+	})
+
 	it('names a missing grant plainly', () => {
 		expect(unavailableNote('Slack', 'read', 'none')).toBe(
 			'[Unavailable: you have no access to Slack.]',
