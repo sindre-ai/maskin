@@ -15,6 +15,11 @@ import {
 } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import {
+	METADATA_COMPARE_OPS,
+	type MetadataCompare,
+	type MetadataCompareOp,
+	OBJECT_FILTER_MAX_DAYS,
+	type ObjectFieldFilters,
 	SAFE_METADATA_FIELD_NAME_RE,
 	readChanges,
 	reversePatch,
@@ -34,6 +39,7 @@ import {
 	type TriggerQueueDrainSource,
 	trackTriggerCronTickDropped,
 } from '../lib/analytics/trigger-queue-events'
+import { trackTriggerSkipped } from '../lib/analytics/trigger-skipped-events'
 import { findChiefOfStaffId } from '../lib/chief-of-staff'
 import {
 	claimCommentResponder,
@@ -57,6 +63,7 @@ import {
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
+import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { returnsToChatByDefault } from './chat-origin-routing'
 import { resolveSpawnLink } from './helper-link'
 import { evaluateAgentMentionGuards, verifyHelperReturn } from './mention-guards'
@@ -73,6 +80,7 @@ import {
 	findDueWorkspaceIds,
 	sweepQueueRetention,
 } from './trigger-event-queue'
+import { type TriggerCronAction, parseCronAction, runHandler } from './trigger-handlers'
 import { commentPromptHeadline } from './workspace-briefing'
 
 /** Cap on scope-match rows appended to the action prompt so the payload stays bounded. */
@@ -1389,8 +1397,38 @@ export class TriggerRunner {
 				logger.info(
 					`Cron trigger '${trigger.name}' skipped — no human activity in workspace ${trigger.workspaceId} since its last run`,
 				)
+				void trackTriggerSkipped({
+					workspaceId: trigger.workspaceId,
+					triggerId: trigger.id,
+					agentId: trigger.targetActorId,
+					triggerType: trigger.type,
+					reason: 'workspace_idle',
+				})
 				return
 			}
+		}
+
+		// A handler trigger runs reviewed server code instead of (or before) a model session. A
+		// config that cannot be read as a handler action stops here and never falls back to a
+		// session: a session is the cost this exists to avoid.
+		let action: TriggerCronAction
+		try {
+			action = parseCronAction(config)
+		} catch (err) {
+			logger.error(`Cron trigger '${trigger.name}' has an unusable action: ${String(err)}`)
+			await this.recordHandlerRun(trigger, {
+				status: 'error',
+				startedAt: tick,
+				endedAt: new Date(),
+				error: err instanceof Error ? err.message : String(err),
+			}).catch((recordErr) =>
+				logger.error('Recording handler run failed', { error: String(recordErr) }),
+			)
+			return
+		}
+		if (action.kind !== 'session') {
+			await this.fireHandlerTrigger(trigger, tick, action)
+			return
 		}
 
 		const scope = parseCronScope(config.scope)
@@ -1401,11 +1439,25 @@ export class TriggerRunner {
 		// at the runner level, not via a silent agent exit.
 		let scopeMatches: { id: string; title: string | null }[] | null = null
 		if (scope) {
-			scopeMatches = await this.queryScopeMatches(trigger.workspaceId, scope)
-			if (scopeMatches.length === 0) {
+			// Fails open, like the idle check above: a gate that cannot run (a bad cast on a
+			// hand-written value, a database error) lets the trigger fire as it always did.
+			scopeMatches = await this.queryScopeMatches(trigger.workspaceId, scope).catch((err) => {
+				logger.warn(
+					`Cron trigger '${trigger.name}' scope check failed — firing anyway: ${String(err)}`,
+				)
+				return null
+			})
+			if (scopeMatches && scopeMatches.length === 0) {
 				logger.info(
 					`Cron trigger '${trigger.name}' skipped — scope matched 0 rows in workspace ${trigger.workspaceId}`,
 				)
+				void trackTriggerSkipped({
+					workspaceId: trigger.workspaceId,
+					triggerId: trigger.id,
+					agentId: trigger.targetActorId,
+					triggerType: trigger.type,
+					reason: 'scope_matched_zero',
+				})
 				return
 			}
 		}
@@ -1482,6 +1534,119 @@ export class TriggerRunner {
 				}),
 			),
 		)
+	}
+
+	/**
+	 * A cron tick on a handler trigger: run the named handler, record the run, and for
+	 * 'handler_then_session' start one session with the list the handler found, or none when the
+	 * list is empty. Takes the same per-tick claim as the session path, so two instances holding
+	 * the job (a rolling deploy) run the handler once.
+	 */
+	private async fireHandlerTrigger(
+		trigger: typeof triggers.$inferSelect,
+		tick: Date,
+		action: Exclude<TriggerCronAction, { kind: 'session' }>,
+	): Promise<void> {
+		const claimed = await this.db
+			.insert(triggerDispatches)
+			.values({ triggerId: trigger.id, eventId: -Math.floor(tick.getTime() / 1000) })
+			.onConflictDoNothing()
+			.returning({ triggerId: triggerDispatches.triggerId })
+		if (claimed.length === 0) {
+			logger.info(
+				`Cron trigger '${trigger.name}' tick ${tick.toISOString()} already fired by another process`,
+			)
+			return
+		}
+
+		logger.info(`Cron trigger '${trigger.name}' running handler '${action.handler.name}'`)
+		const run = await runHandler({ db: this.db, trigger }, action)
+		const matches = run.result?.matches ?? []
+		const startsSession =
+			action.kind === 'handler_then_session' && run.status === 'ok' && matches.length > 0
+
+		await this.recordHandlerRun(trigger, run, {
+			handler: action.handler.name,
+			action_kind: action.kind,
+			session_started: startsSession,
+		}).catch((err) => logger.error('Recording handler run failed', { error: String(err) }))
+
+		if (run.status === 'error') {
+			logger.error(`Handler '${action.handler.name}' failed on trigger '${trigger.name}'`, {
+				triggerId: trigger.id,
+				error: run.error,
+			})
+			return
+		}
+		if (!startsSession) return
+
+		await recordEvent(this.db, {
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.targetActorId,
+			action: 'trigger_fired',
+			entityType: 'trigger',
+			entityId: trigger.id,
+			data: {
+				trigger_name: trigger.name,
+				prompt: trigger.actionPrompt,
+				target_actor_id: trigger.targetActorId,
+				handler: action.handler.name,
+				handler_matches: matches,
+			},
+		})
+		startSession({
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.targetActorId,
+			callerKind: 'trigger',
+			actionPrompt: `${trigger.actionPrompt}\n\nHandler matches: ${JSON.stringify(matches)}`,
+			triggerId: trigger.id,
+			triggerType: trigger.type,
+			createdBy: trigger.createdBy,
+			initiatedFromObjectId: null,
+			await: 'none',
+		}).catch((err) =>
+			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
+				logger.error('handleSessionCreateFailure persistence failed', {
+					workspaceId: trigger.workspaceId,
+					trigger: trigger.name,
+					error: String(persistErr),
+				}),
+			),
+		)
+	}
+
+	/**
+	 * One event per handler run, written on the trigger the way a session's start and end are:
+	 * start, end, result and error. The run is a record of what code did, not a session.
+	 */
+	private async recordHandlerRun(
+		trigger: typeof triggers.$inferSelect,
+		run: {
+			status: 'ok' | 'error'
+			startedAt: Date
+			endedAt: Date
+			result?: { summary: Record<string, unknown> }
+			error?: string
+		},
+		extra: Record<string, unknown> = {},
+	): Promise<void> {
+		await recordEvent(this.db, {
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.createdBy,
+			action: 'handler_run',
+			entityType: 'trigger',
+			entityId: trigger.id,
+			data: {
+				trigger_name: trigger.name,
+				status: run.status,
+				started_at: run.startedAt.toISOString(),
+				ended_at: run.endedAt.toISOString(),
+				duration_ms: run.endedAt.getTime() - run.startedAt.getTime(),
+				result: run.result?.summary ?? null,
+				error: run.error ?? null,
+				...extra,
+			},
+		})
 	}
 
 	/**
@@ -2010,8 +2175,10 @@ export async function isWorkspaceIdleSinceLastRun(
 	return !humanSession
 }
 
-export interface CronScope {
+export interface CronScope extends ObjectFieldFilters {
 	entity_type: string
+	/** Any of these statuses. */
+	status?: string[]
 	metadata_eq?: Record<string, string>
 	metadata_before_now?: string
 }
@@ -2032,6 +2199,10 @@ export async function queryCronScopeMatches(
 		eq(objects.workspaceId, workspaceId),
 		eq(objects.type, scope.entity_type),
 	]
+	if (scope.status && scope.status.length > 0) {
+		conditions.push(inArray(objects.status, scope.status))
+	}
+	conditions.push(...buildObjectFieldFilterConditions(scope))
 	if (scope.metadata_eq) {
 		for (const [key, value] of Object.entries(scope.metadata_eq)) {
 			// Field name pre-validated by schema; guard against a hand-crafted
@@ -2078,7 +2249,56 @@ export function parseCronScope(raw: unknown): CronScope | null {
 	) {
 		scope.metadata_before_now = s.metadata_before_now
 	}
+	const status = (Array.isArray(s.status) ? s.status : [s.status]).filter(
+		(v): v is string => typeof v === 'string' && v.length > 0,
+	)
+	if (status.length > 0) scope.status = status
+	// The four field filters share one definition with the list read. Entries that do not parse
+	// are dropped one by one: a dropped entry widens the gate, so a bad row fires, never stalls.
+	const empty = pickFieldNames(s.metadata_empty)
+	if (empty.length > 0) scope.metadata_empty = empty
+	const notEmpty = pickFieldNames(s.metadata_not_empty)
+	if (notEmpty.length > 0) scope.metadata_not_empty = notEmpty
+	if (s.metadata_older_than_days && typeof s.metadata_older_than_days === 'object') {
+		const older: Record<string, number> = {}
+		for (const [k, v] of Object.entries(s.metadata_older_than_days as Record<string, unknown>)) {
+			if (
+				SAFE_METADATA_FIELD_NAME_RE.test(k) &&
+				typeof v === 'number' &&
+				Number.isInteger(v) &&
+				v >= 0 &&
+				v <= OBJECT_FILTER_MAX_DAYS
+			) {
+				older[k] = v
+			}
+		}
+		if (Object.keys(older).length > 0) scope.metadata_older_than_days = older
+	}
+	if (Array.isArray(s.metadata_compare)) {
+		const compare: MetadataCompare[] = []
+		for (const c of s.metadata_compare as Record<string, unknown>[]) {
+			if (
+				c &&
+				typeof c.field === 'string' &&
+				SAFE_METADATA_FIELD_NAME_RE.test(c.field) &&
+				typeof c.op === 'string' &&
+				(METADATA_COMPARE_OPS as readonly string[]).includes(c.op) &&
+				typeof c.value === 'number' &&
+				Number.isFinite(c.value)
+			) {
+				compare.push({ field: c.field, op: c.op as MetadataCompareOp, value: c.value })
+			}
+		}
+		if (compare.length > 0) scope.metadata_compare = compare
+	}
 	return scope
+}
+
+function pickFieldNames(raw: unknown): string[] {
+	if (!Array.isArray(raw)) return []
+	return raw.filter(
+		(v): v is string => typeof v === 'string' && SAFE_METADATA_FIELD_NAME_RE.test(v),
+	)
 }
 
 export interface ObjectData {

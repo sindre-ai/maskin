@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { objectFieldFiltersShape } from './object-filters'
 import { SAFE_METADATA_FIELD_NAME_RE } from './objects'
 import { safeJsonValue } from './primitives'
 
@@ -17,18 +18,99 @@ export const triggerTypeSchema = z.enum(['cron', 'event', 'reminder'])
 const safeFieldName = z.string().regex(SAFE_METADATA_FIELD_NAME_RE)
 export const cronScopeSchema = z.object({
 	entity_type: z.string().min(1),
+	// One status or a list meaning "any of these".
+	status: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
 	metadata_eq: z.record(safeFieldName, z.string()).optional(),
 	metadata_before_now: safeFieldName.optional(),
+	// Empty / not empty, older than N days and number compare: see object-filters.ts. The list
+	// read (`list_objects`) takes the same filters.
+	...objectFieldFiltersShape,
 })
 
-export const cronConfigSchema = z.object({
-	expression: z.string(),
-	scope: cronScopeSchema.optional(),
-	// Opt-in: skip a tick when no person has acted in the workspace since this
-	// trigger last fired. Stops scheduled sweeps from spending a customer's
-	// allowance on a workspace nobody is using.
-	skip_when_idle: z.boolean().optional(),
+// What a cron tick does. 'session' (the default, and what every trigger did before) starts the
+// target agent. 'handler' runs a named piece of reviewed server code and starts nothing.
+// 'handler_then_session' runs the code first; the code hands back a short list and one session
+// starts with that list, or none when the list is empty.
+export const triggerActionKindSchema = z.enum(['session', 'handler', 'handler_then_session'])
+
+// The fixed list of handlers. A handler is code in apps/dev/src/services/trigger-handlers, added
+// by pull request only: there is no user-written script and no way to name a handler that is not
+// in this list. A new handler needs a name here, a settings schema below, and its code.
+export const TRIGGER_HANDLER_NAMES = ['link_flow_pool'] as const
+export const triggerHandlerNameSchema = z.enum(TRIGGER_HANDLER_NAMES)
+export type TriggerHandlerName = z.infer<typeof triggerHandlerNameSchema>
+
+/** Most edges one link_flow_pool run writes. A bigger pool is finished by the next ticks. */
+export const LINK_FLOW_POOL_MAX_PER_RUN = 1000
+export const LINK_FLOW_POOL_DEFAULT_PER_RUN = 500
+
+// link_flow_pool: link every object that matches the filter into the flow (an in_loop edge from
+// the flow to the object), skipping the ones already linked. The filter is the one cron scopes
+// have today: type, status and metadata fields equal to a value.
+export const linkFlowPoolSettingsSchema = z.object({
+	flow_id: z.string().uuid(),
+	entity_type: z.string().min(1),
+	status: z.string().min(1).optional(),
+	metadata_eq: z.record(safeFieldName, z.string()).optional(),
+	limit: z.number().int().min(1).max(LINK_FLOW_POOL_MAX_PER_RUN).optional(),
 })
+export type LinkFlowPoolSettings = z.infer<typeof linkFlowPoolSettingsSchema>
+
+export const triggerHandlerSettingsSchemas = {
+	link_flow_pool: linkFlowPoolSettingsSchema,
+} satisfies Record<TriggerHandlerName, z.ZodTypeAny>
+
+export const cronConfigSchema = z
+	.object({
+		expression: z.string(),
+		scope: cronScopeSchema.optional(),
+		// Opt-in: skip a tick when no person has acted in the workspace since this
+		// trigger last fired. Stops scheduled sweeps from spending a customer's
+		// allowance on a workspace nobody is using.
+		skip_when_idle: z.boolean().optional(),
+		// What the tick does. Absent means 'session'. See triggerActionKindSchema.
+		action_kind: triggerActionKindSchema.optional(),
+		handler: triggerHandlerNameSchema.optional(),
+		handler_settings: z.record(z.string(), z.unknown()).optional(),
+	})
+	.superRefine((config, ctx) => {
+		const runsHandler =
+			config.action_kind === 'handler' || config.action_kind === 'handler_then_session'
+		if (!runsHandler) {
+			if (config.handler !== undefined || config.handler_settings !== undefined) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message:
+						"handler and handler_settings need action_kind 'handler' or 'handler_then_session'",
+					path: ['action_kind'],
+				})
+			}
+			return
+		}
+		if (config.handler === undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: `action_kind '${config.action_kind}' needs a handler`,
+				path: ['handler'],
+			})
+			return
+		}
+		if (config.scope !== undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'scope cannot be combined with a handler: the handler finds the work',
+				path: ['scope'],
+			})
+		}
+		const result = triggerHandlerSettingsSchemas[config.handler].safeParse(
+			config.handler_settings ?? {},
+		)
+		if (!result.success) {
+			for (const issue of result.error.issues) {
+				ctx.addIssue({ ...issue, path: ['handler_settings', ...issue.path] })
+			}
+		}
+	})
 
 export const conditionOperatorSchema = z.enum([
 	'equals',
