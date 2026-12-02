@@ -476,7 +476,7 @@ describe('annotateToolsList with an account', () => {
 	})
 })
 
-describe('annotateToolsList on Dinero, booking switch off', () => {
+describe('annotateToolsList on Dinero, below Full access', () => {
 	const create =
 		'Opretter et købsbilag som kladde. En kladde påvirker ikke regnskabet. Bogfør\nden bagefter med BookVoucher, når brugeren har bedt om det.\n\nEt købsbilag er enten et kontantkøb.'
 	const read =
@@ -488,28 +488,29 @@ describe('annotateToolsList on Dinero, booking switch off', () => {
 			{ name: 'BookVoucher', description: 'Bogfører et bilag.' },
 		],
 	}
-	const ctx = { provider: 'dinero', providerLabel: 'Dinero', levels: flatLevels('read_write') }
-	const descriptions = (allowedTools: readonly string[]) =>
+	const ctx = { provider: 'dinero', providerLabel: 'Dinero' }
+	const descriptions = (access: 'read' | 'read_write') =>
 		Object.fromEntries(
 			(
-				annotateToolsList(result, { ...ctx, allowedTools }).result as {
+				annotateToolsList(result, { ...ctx, levels: flatLevels(access) }).result as {
 					tools: Array<{ name: string; description: string }>
 				}
 			).tools.map((t) => [t.name, t.description]),
 		)
 
 	it('says a person books in Dinero and never points at BookVoucher', () => {
-		const out = descriptions(['CreatePurchaseVoucher', 'get_purchase_voucher'])
+		const out = descriptions('read')
 		expect(out.CreatePurchaseVoucher).toContain('bogføres af en person i Dinero')
 		expect(out.CreatePurchaseVoucher).toContain('Et købsbilag er enten et kontantkøb.')
 		expect(out.get_purchase_voucher).toBe(
 			'Henter alle detaljer om et købsbilag, herunder det versions-Timestamp, der skal bruges til betalinger (add_purchase_payment) og kreditering.',
 		)
-		for (const text of Object.values(out)) expect(text).not.toContain('BookVoucher')
+		expect(out.CreatePurchaseVoucher).not.toContain('BookVoucher')
+		expect(out.get_purchase_voucher).not.toContain('BookVoucher')
 	})
 
-	it('leaves the text alone when the owner switched booking on', () => {
-		const out = descriptions(['CreatePurchaseVoucher', 'get_purchase_voucher', 'BookVoucher'])
+	it('leaves the text alone at Full access', () => {
+		const out = descriptions('read_write')
 		expect(out.CreatePurchaseVoucher).toBe(create)
 		expect(out.get_purchase_voucher).toBe(read)
 	})
@@ -517,6 +518,7 @@ describe('annotateToolsList on Dinero, booking switch off', () => {
 	it('leaves other providers alone', () => {
 		const out = annotateToolsList(result, {
 			...ctx,
+			levels: flatLevels('read'),
 			provider: 'custom-mcp',
 			allowedTools: ['CreatePurchaseVoucher'],
 		}).result as { tools: Array<{ description: string }> }

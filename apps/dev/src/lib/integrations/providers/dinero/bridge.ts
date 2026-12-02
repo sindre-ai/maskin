@@ -6,13 +6,13 @@
  * Two groups (checked against the OpenAPI spec, 24 Nov 2026):
  *
  * - Booking tools (emailing a sales invoice, chasing a late one) reach the customer or the
- *   customer's books, so they sit behind the owner's booking switch with BookVoucher
- *   (./allowed-tools.ts). Each carries the version stamp (timestamp) of the document the agent
+ *   customer's books, so they need Full access, like BookVoucher
+ *   (./tool-levels.ts). Each carries the version stamp (timestamp) of the document the agent
  *   looked at, so Dinero refuses it if the document changed since (dineroCallRefusal in
  *   ./action-log.ts checks it is there).
- * - Draft tools, open without the switch: list_posted_entries only reads, update_purchase_voucher_draft
- *   edits a purchase voucher draft (Dinero refuses a booked one), and delete_finance_voucher_draft
- *   removes a finance voucher draft. Dinero's delete of a booked finance voucher books an offset
+ * - Draft tools, named so because they only read or touch a draft: list_posted_entries only reads,
+ *   update_purchase_voucher_draft edits a purchase voucher draft (Dinero refuses a booked one), and
+ *   delete_finance_voucher_draft removes a finance voucher draft. Dinero's delete of a booked finance voucher books an offset
  *   entry instead, so the bridge reads the voucher first and sends the delete only when its status
  *   is Draft, with the timestamp it just read. Anything else is refused and nothing is deleted.
  */

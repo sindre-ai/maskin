@@ -401,7 +401,7 @@ export function annotateToolsList(
 		const usable = allows(access, level)
 		const note = TOOL_DESCRIPTION_NOTES[ctx.provider]?.[tool.name]
 		const upstream =
-			ctx.provider === 'dinero' && allowed && !allowed.includes('BookVoucher')
+			ctx.provider === 'dinero' && ctx.access !== 'read_write'
 				? withoutBookVoucherPointer(tool.description ?? '')
 				: (tool.description ?? '')
 		const described = note ? `${upstream} ${note}`.trim() : upstream
