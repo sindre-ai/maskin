@@ -22,7 +22,7 @@ public enum AgentAccess: String, Sendable, Equatable, CaseIterable {
 	private static let draftProviders: Set<String> = ["dinero", "gmail", "numina", "resend", "linkedin-unipile", "slack"]
 
 	public static func offersDraft(provider: String?) -> Bool {
-		provider.map(draftProviders.contains) ?? false
+		provider.map { draftProviders.contains($0) } ?? false
 	}
 
 	/// The levels to pick from, strongest first. Draft only where the provider has it.

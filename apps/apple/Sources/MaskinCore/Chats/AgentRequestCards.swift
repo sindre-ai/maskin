@@ -63,7 +63,7 @@ public struct IntegrationAccessRequest: Equatable, Sendable {
 		/// The short name the access picker shows (the server's `AGENT_ACCESS_LABELS`).
 		public var label: String { access.label }
 		/// The same level as the Settings screens name it.
-		var access: AgentAccess {
+		public var access: AgentAccess {
 			switch self {
 			case .read: .read
 			case .draft: .draft
