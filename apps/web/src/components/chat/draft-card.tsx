@@ -38,7 +38,10 @@ interface DraftCardProps {
 	/** Skip is a message to the agent, so it needs a chat. */
 	canSkip: boolean
 	skipped: boolean
+	/** Something is in flight, so the buttons wait (a send, a save or a skip). */
 	busy: boolean
+	/** The draft is being sent or saved to send. A skip is not a send, so it never sets this. */
+	sending: boolean
 	error: Error | null
 	onEdit: () => void
 	onDone: () => void
@@ -97,6 +100,7 @@ export function DraftCard({
 	canSkip,
 	skipped,
 	busy,
+	sending: sendInFlight,
 	error,
 	onEdit,
 	onDone,
@@ -118,7 +122,7 @@ export function DraftCard({
 	const overLimit = limit !== null && text.length > limit
 	const sent = delivery === 'sent'
 	// Approved and not yet sent is the agent sending it now.
-	const sending = !sent && (busy || (delivery === 'approved' && !edited))
+	const sending = !sent && (sendInFlight || (delivery === 'approved' && !edited))
 	const sentAt = clock(preview.delivery?.at)
 
 	return (
@@ -168,11 +172,15 @@ export function DraftCard({
 
 			<div
 				data-draft-frame=""
-				className="mx-3 mb-3 mt-2 rounded-lg border border-border bg-background"
+				className={cn(
+					'mx-3 mb-3 mt-2 rounded-lg border bg-background',
+					editing && canAct ? 'border-ring ring-2 ring-ring' : 'border-border',
+				)}
 			>
 				<div className="border-b border-border px-3 py-2 empty:hidden">
 					<ObjectPreviewMeta
 						preview={preview}
+						noRecipient={noRecipient}
 						relabel={isSlack ? { Channel: 'To' } : undefined}
 						extraRows={isSlack && agentName ? [{ label: 'As', value: agentName }] : undefined}
 					/>
@@ -182,6 +190,7 @@ export function DraftCard({
 						workspaceId={workspaceId}
 						objectId={object.id}
 						fallback={shown}
+						bare
 						canEdit={editing && canAct}
 						readOnly={(value) => (
 							<DraftReadOnlyBox
@@ -189,6 +198,7 @@ export function DraftCard({
 								clamped={clamped}
 								fade={gated}
 								textRef={textRef}
+								bare
 							/>
 						)}
 					/>
@@ -225,7 +235,7 @@ export function DraftCard({
 			<div aria-live="polite" className="px-3 pb-3">
 				{error ? (
 					<p role="alert" className="pb-2 text-xs text-destructive">
-						Send failed: {error.message}. Your changes are kept.
+						Send failed: {error.message.replace(/[.\s]+$/, '')}. Your changes are kept.
 					</p>
 				) : null}
 				{noRecipient && delivery === 'draft' && !skipped ? (

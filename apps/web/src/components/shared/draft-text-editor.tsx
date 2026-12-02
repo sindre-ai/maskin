@@ -16,6 +16,14 @@ import { type ReactNode, type Ref, useEffect } from 'react'
 const DRAFT_BOX_CLASS =
 	'min-h-24 w-full rounded-md border border-control bg-background px-3 py-2 text-base leading-[1.55] md:text-sm'
 
+/**
+ * The bare look, for a text that already sits in a frame of its own (the chat draft card): no
+ * border, fill, minimum height or padding, so the frame is the one box.
+ */
+const DRAFT_BOX_BARE_CLASS = 'w-full text-base leading-[1.55] md:text-sm'
+const DRAFT_EDIT_BARE_CLASS =
+	'min-h-0 rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0'
+
 interface DraftReadOnlyBoxProps {
 	text: string
 	/** Cuts the text at about 12 lines. Off draws all of it. */
@@ -24,6 +32,8 @@ interface DraftReadOnlyBoxProps {
 	fade?: boolean
 	/** The text itself, not the padded box: its height against its own cut says whether it overflows. */
 	textRef?: Ref<HTMLDivElement>
+	/** No border, fill, minimum height or padding: the caller's frame is the box. */
+	bare?: boolean
 }
 
 /**
@@ -36,9 +46,13 @@ export function DraftReadOnlyBox({
 	clamped = false,
 	fade = false,
 	textRef,
+	bare = false,
 }: DraftReadOnlyBoxProps) {
 	return (
-		<div data-draft-box="read-only" className={cn('relative', DRAFT_BOX_CLASS)}>
+		<div
+			data-draft-box="read-only"
+			className={cn('relative', bare ? DRAFT_BOX_BARE_CLASS : DRAFT_BOX_CLASS)}
+		>
 			<div
 				ref={textRef}
 				className={cn('whitespace-pre-wrap break-words', clamped && 'max-h-[12lh] overflow-hidden')}
@@ -49,7 +63,10 @@ export function DraftReadOnlyBox({
 				<div
 					aria-hidden
 					data-draft-box-fade=""
-					className="pointer-events-none absolute inset-x-0 bottom-px h-6 rounded-b-md bg-gradient-to-t from-background to-transparent"
+					className={cn(
+						'pointer-events-none absolute inset-x-0 h-6 bg-gradient-to-t from-background to-transparent',
+						bare ? 'bottom-0' : 'bottom-px rounded-b-md',
+					)}
 				/>
 			) : null}
 		</div>
@@ -65,6 +82,8 @@ interface DraftTextEditorProps {
 	readOnly: (text: string) => ReactNode
 	/** False draws the text read only. Defaults to true. */
 	canEdit?: boolean
+	/** The text box drops its own border, fill and padding because the caller's frame is the box. */
+	bare?: boolean
 }
 
 /**
@@ -80,6 +99,7 @@ export function DraftTextEditor({
 	fallback,
 	readOnly,
 	canEdit = true,
+	bare = false,
 }: DraftTextEditorProps) {
 	const { data: object } = useObject(objectId)
 	const edit = useDraftEdit(objectId)
@@ -115,7 +135,7 @@ export function DraftTextEditor({
 					else setDraftEdit(objectId, value)
 				}}
 				data-draft-box="edit"
-				className={cn('resize-none', DRAFT_BOX_CLASS)}
+				className={cn('resize-none', DRAFT_BOX_CLASS, bare && DRAFT_EDIT_BARE_CLASS)}
 			/>
 		</div>
 	)

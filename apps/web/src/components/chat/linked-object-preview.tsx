@@ -295,6 +295,7 @@ export function LinkedObjectCard({
 				canSkip={inChat}
 				skipped={skipped}
 				busy={approve.isPending || update.isPending || sendMessage.isPending}
+				sending={approve.isPending || update.isPending}
 				error={approve.error}
 				onEdit={() => {
 					// Editing needs the whole text, so a cut draft is opened first.

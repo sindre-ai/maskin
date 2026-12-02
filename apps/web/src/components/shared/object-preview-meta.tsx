@@ -8,6 +8,11 @@ interface ObjectPreviewMetaProps {
 	relabel?: Record<string, string>
 	/** Rows the card knows and the preview does not (who a Slack message is sent as). */
 	extraRows?: ReadonlyArray<{ label: string; value: string }>
+	/**
+	 * The draft has nobody to go to and the card says so itself: the To row reads No recipient and
+	 * the Missing line leaves out To and Channel, so it is not told twice.
+	 */
+	noRecipient?: boolean
 }
 
 /**
@@ -17,7 +22,12 @@ interface ObjectPreviewMetaProps {
  * Recipients show their name first and the address beside it, never one without the other
  * when both are known.
  */
-export function ObjectPreviewMeta({ preview, relabel, extraRows }: ObjectPreviewMetaProps) {
+export function ObjectPreviewMeta({
+	preview,
+	relabel,
+	extraRows,
+	noRecipient = false,
+}: ObjectPreviewMetaProps) {
 	const to = preview.recipients.filter((r) => r.role === 'to')
 	const cc = preview.recipients.filter((r) => r.role === 'cc')
 	// `address` rows break only at an address's own separators, never mid-word.
@@ -36,8 +46,14 @@ export function ObjectPreviewMeta({ preview, relabel, extraRows }: ObjectPreview
 			rows.push({ ...detail, label: relabel?.[detail.label] ?? detail.label })
 	}
 	for (const row of extraRows ?? []) rows.push(row)
+	if (noRecipient && !rows.some((row) => row.label === 'To')) {
+		rows.unshift({ label: 'To', value: 'No recipient' })
+	}
+	const missing = noRecipient
+		? preview.missing.filter((m) => !/^(to|channel)$/i.test(m))
+		: preview.missing
 	const problems = [
-		...(preview.missing.length > 0 ? [`Missing: ${preview.missing.join(', ')}`] : []),
+		...(missing.length > 0 ? [`Missing: ${missing.join(', ')}`] : []),
 		...preview.warnings,
 	]
 	if (rows.length === 0 && problems.length === 0 && !preview.context) return null

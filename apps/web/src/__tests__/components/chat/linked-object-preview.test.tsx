@@ -1374,7 +1374,48 @@ describe('LinkedObjectCard as a draft card', () => {
 	it('disables Send with no recipient and says so', () => {
 		draftCard({ recipients: [], missing: ['To'] })
 		expect(screen.getByRole('button', { name: 'Send email' })).toBeDisabled()
-		expect(screen.getByText(/No recipient/)).toBeInTheDocument()
+		expect(screen.getByRole('alert')).toHaveTextContent('No recipient. Ask the agent')
+	})
+
+	it('says No recipient once: the To row reads it and the Missing line leaves out To', () => {
+		draftCard({ recipients: [], missing: ['To'] })
+		const to = screen.getAllByRole('term').find((t) => t.textContent === 'To')
+		expect(to?.nextElementSibling).toHaveTextContent('No recipient')
+		expect(screen.queryByText('Missing: To')).not.toBeInTheDocument()
+	})
+
+	it('keeps the Missing line for anything else that is missing', () => {
+		draftCard({ missing: ['Subject'] })
+		expect(screen.getByText('Missing: Subject')).toBeInTheDocument()
+	})
+
+	it('says nothing about Sending while a skip is being sent', () => {
+		sendPending = true
+		draftCard()
+		expect(screen.queryByText('Sending')).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled()
+	})
+
+	it('ends Send failed with one full stop when the reason has its own', () => {
+		approveError = new Error('Gmail refused.')
+		draftCard()
+		expect(screen.getByRole('alert')).toHaveTextContent('Send failed: Gmail refused. Your changes')
+		expect(screen.getByRole('alert').textContent).not.toContain('..')
+	})
+
+	it('draws the text bare inside the frame, and the frame takes the ring while editing', async () => {
+		const { container } = draftCard()
+		const frame = container.querySelector<HTMLElement>('[data-draft-frame]')
+		const box = container.querySelector<HTMLElement>('[data-draft-box="read-only"]')
+		expect(box?.className).not.toMatch(/border|min-h-24|px-3|bg-background/)
+		expect(frame?.className).not.toContain('ring-2')
+		await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+		const edit = await screen.findByRole('textbox', { name: 'Edit the text' })
+		expect(edit.className).toMatch(/border-0/)
+		expect(edit.className).not.toMatch(/min-h-24/)
+		expect(container.querySelector<HTMLElement>('[data-draft-frame]')?.className).toContain(
+			'ring-2',
+		)
 	})
 
 	it('counts characters on LinkedIn and holds Send when over the limit', () => {
