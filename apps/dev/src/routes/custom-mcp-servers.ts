@@ -13,6 +13,7 @@ import {
 	CUSTOM_MCP_PROVIDER,
 	type CustomMcpServer,
 	customMcpServerSchema,
+	customMcpServerWriteSchema,
 	isGatewayable,
 	isPublicHost,
 	maskServer,
@@ -59,7 +60,7 @@ const serverResponseSchema = z.object({
 	server: customMcpServerSchema,
 })
 
-const writeBodySchema = z.object({ name: nameSchema, server: customMcpServerSchema }).strict()
+const writeBodySchema = z.object({ name: nameSchema, server: customMcpServerWriteSchema }).strict()
 
 const errorResponses = {
 	400: { description: 'Invalid', content: { 'application/json': { schema: errorSchema } } },
@@ -374,6 +375,17 @@ app.openapi(updateServerRoute, (async (c) => {
 	}
 	if (await nameTaken(db, workspaceId, name, id)) {
 		return c.json(createApiError('CONFLICT', 'A tool server with that name already exists'), 409)
+	}
+	// An old list is moved to tool levels at startup. Saving over it now would drop the limit the
+	// list set while its agents are still Read and write, so wait for the move.
+	if (stored.allowed_tools) {
+		return c.json(
+			createApiError(
+				'CONFLICT',
+				'This server is being moved to tool levels. Try again in a minute.',
+			),
+			409,
+		)
 	}
 
 	// A value read back masked keeps what is stored, but only while the command or URL is
