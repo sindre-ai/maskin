@@ -488,6 +488,30 @@ export const messageCardResolvedSchema = z.object({
 })
 export type MessageCardResolved = z.infer<typeof messageCardResolvedSchema>
 
+/**
+ * A person's answer to an agent's question card, sent to the card itself instead of posted as a
+ * message. Same shape as the pick a typed answer carries (messageQuestionAnswerSchema), without the
+ * question id: the card is in the URL.
+ */
+export const answerQuestionCardSchema = z.object({
+	answers: messageQuestionAnswerSchema.shape.answers,
+})
+
+/**
+ * Set by the backend on a question card's own message the moment a person answers it from the card:
+ * when, by whom and what they picked. The first answer wins. Read-only for clients, like
+ * card_resolved: a client never sends it (stripServerOwnedMetadata drops it), so it stays out of
+ * messageMetadataSchema. A question answered by a typed message has no such stamp.
+ */
+export const messageQuestionAnsweredSchema = z.object({
+	/** When the answer was saved (ISO 8601). */
+	at: z.string().datetime({ offset: true }),
+	/** The person whose tap answered the card. */
+	by_actor_id: z.string().uuid(),
+	answers: messageQuestionAnswerSchema.shape.answers,
+})
+export type MessageQuestionAnswered = z.infer<typeof messageQuestionAnsweredSchema>
+
 export const messageMetadataSchema = z.object({
 	attachments: z.array(messageAttachmentSchema).max(MESSAGE_MAX_ATTACHMENTS).optional(),
 	mentions: z.array(z.string().uuid()).max(MESSAGE_MAX_MENTIONS).optional(),
@@ -610,6 +634,7 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 		computer_request: _computerRequest,
 		comment_event_id: _commentEventId,
 		card_resolved: _cardResolved,
+		question_answered: _questionAnswered,
 		...rest
 	} = options.callerType === 'agent' ? metadata : kept
 	return rest as T
@@ -662,10 +687,16 @@ export const updateConversationSchema = z
 		title: z.string().min(1, 'Title cannot be empty').max(CONVERSATION_TITLE_MAX_LENGTH).optional(),
 		// Labels for grouping chats, for example a team name. Replaces the whole list.
 		tags: tagListSchema.optional(),
+		// The message to pin at the top of the chat for everyone in it, or null to unpin. One at a
+		// time: pinning another replaces the first. Must be a live message of this chat.
+		pinned_message_id: z.number().int().positive().nullable().optional(),
 	})
-	.refine((v) => v.title !== undefined || v.tags !== undefined, {
-		message: 'Send a title, tags, or both',
-	})
+	.refine(
+		(v) => v.title !== undefined || v.tags !== undefined || v.pinned_message_id !== undefined,
+		{
+			message: 'Send a title, tags, a pinned message, or any of them',
+		},
+	)
 
 export const addConversationParticipantsSchema = z.object({
 	actor_ids: z.array(z.string().uuid()).min(1).max(MAX_CONVERSATION_PARTICIPANTS),
@@ -749,6 +780,8 @@ export const messageQuerySchema = z.object({
 
 export const threadListQuerySchema = z.object({
 	limit: z.coerce.number().int().min(1).max(100).default(30),
+	// Only the threads of this chat ("Threads for this chat"). Must be a chat the caller is in.
+	conversation_id: z.string().uuid().optional(),
 })
 
 export const markThreadReadSchema = z.object({
@@ -775,6 +808,11 @@ export const updateConversationParticipantStateSchema = z
 		 * itself when a new message arrives in the chat.
 		 */
 		later: z.boolean().optional(),
+		/**
+		 * Mute the chat (true) or take the mute back (false), for the caller only. Nobody else sees
+		 * it, and only the caller ends it.
+		 */
+		muted: z.boolean().optional(),
 	})
 	.refine(
 		(v) =>
@@ -782,10 +820,11 @@ export const updateConversationParticipantStateSchema = z
 			v.archived !== undefined ||
 			v.last_read_message_id !== undefined ||
 			v.mark_unread !== undefined ||
-			v.later !== undefined,
+			v.later !== undefined ||
+			v.muted !== undefined,
 		{
 			message:
-				'At least one of pinned, archived, last_read_message_id, mark_unread, or later must be provided',
+				'At least one of pinned, archived, last_read_message_id, mark_unread, later, or muted must be provided',
 		},
 	)
 	.refine((v) => !(v.mark_unread === true && v.last_read_message_id !== undefined), {

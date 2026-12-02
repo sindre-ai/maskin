@@ -1577,19 +1577,31 @@ export const conversations = pgTable(
 		// written only through PATCH /api/conversations/:id (strict) and read through
 		// normalizeTags. Same shape as a flow's metadata.tags and an agent's metadata.tags.
 		tags: jsonb('tags').notNull().default(sql`'[]'::jsonb`),
+		// The one message pinned at the top of the chat, shared by everyone in it. Null when
+		// nothing is pinned. A message deleted or removed with the chat clears it. See migration 0180.
+		pinnedMessageId: bigint('pinned_message_id', { mode: 'number' }).references(
+			(): AnyPgColumn => messages.id,
+			{ onDelete: 'set null' },
+		),
+		// Soft delete: set when a person deletes the chat for everyone. The row and its messages stay
+		// so an admin can restore it for 30 days; every read and the two unique indexes below skip a
+		// deleted chat, so it never blocks a new DM or subject chat. See migration 0180.
+		deletedAt: timestamp('deleted_at', { withTimezone: true }),
+		deletedBy: uuid('deleted_by').references(() => actors.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [
 		index('conversations_ws_last_message_at_idx').on(t.workspaceId, t.lastMessageAt),
-		// One DM per pair of actors in a workspace.
+		// One DM per pair of actors in a workspace (a deleted chat does not count).
 		uniqueIndex('conversations_direct_pair_uniq')
 			.on(t.workspaceId, t.directPairKey)
-			.where(sql`${t.directPairKey} IS NOT NULL`),
-		// One group chat per subject: asking for it again finds the existing one.
+			.where(sql`${t.directPairKey} IS NOT NULL AND ${t.deletedAt} IS NULL`),
+		// One group chat per subject: asking for it again finds the existing one (a deleted chat
+		// does not count).
 		uniqueIndex('conversations_subject_uniq')
 			.on(t.workspaceId, t.subjectType, t.subjectId)
-			.where(sql`${t.subjectId} IS NOT NULL`),
+			.where(sql`${t.subjectId} IS NOT NULL AND ${t.deletedAt} IS NULL`),
 		check(
 			'conversations_subject_check',
 			sql`(${t.subjectType} IS NULL AND ${t.subjectId} IS NULL) OR (${t.subjectType} IN ('object', 'loop') AND ${t.subjectId} IS NOT NULL)`,
@@ -1631,6 +1643,9 @@ export const conversationParticipants = pgTable(
 		// so a new message brings it back without writing to anyone's row. Set from the database
 		// clock so it compares with last_message_at on the same clock. See migration 0165.
 		laterAt: timestamp('later_at', { withTimezone: true }),
+		// When this person muted the chat; null when they have not. Their own mark on their own row,
+		// never visible to others, and nothing ends it but them. See migration 0180.
+		mutedAt: timestamp('muted_at', { withTimezone: true }),
 		// High-water mark into messages.id (bigserial, monotonic).
 		lastReadMessageId: bigint('last_read_message_id', { mode: 'number' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

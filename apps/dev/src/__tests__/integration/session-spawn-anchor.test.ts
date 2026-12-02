@@ -23,14 +23,15 @@ describe('SessionManager.createSession — spawn anchor + deps (Integration)', (
 
 	beforeEach(async () => {
 		actorId = getTestActorId()
+		// global-setup truncates sessions/events/etc. but NOT messages or conversations. Clear
+		// messages so ids stay unambiguous per test. This runs before the chat is created because
+		// conversations.pinned_message_id points at messages, so TRUNCATE messages CASCADE also
+		// empties conversations.
+		await sql`TRUNCATE messages CASCADE`
 		const ws = await insertWorkspace(db, actorId)
 		workspaceId = ws.id
 		const conversation = await insertConversation(db, workspaceId, actorId)
 		conversationId = conversation.id
-		// global-setup truncates sessions/events/etc. but NOT messages or
-		// conversations — leave the conversation (no FK from it to the tables it
-		// does truncate) and clear messages so ids stay unambiguous per test.
-		await sql`TRUNCATE messages CASCADE`
 	})
 
 	async function insertMessage(content = 'in the loop'): Promise<number> {

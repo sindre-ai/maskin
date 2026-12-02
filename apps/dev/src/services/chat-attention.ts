@@ -35,6 +35,8 @@ type AskRow = {
 	/** Set for a request card only: its metadata, to read the kind and what it is about. */
 	card_metadata: Record<string, unknown> | null
 	resolved: boolean
+	/** A question answered by a tap on its own card (metadata.question_answered), with no message. */
+	answered_on_card: boolean
 }
 
 type ReplyRow = { id: number; conversation_id: string; thread_root_id: number | null }
@@ -50,7 +52,9 @@ function conversationList(ids: string[]) {
  * The chats among `conversationIds` where the caller has an unanswered agent question or request
  * card. Literal, table-qualified SQL throughout (known-pitfalls: correlated subqueries).
  *
- * A question is answered when a message carries a pick for it (metadata.question_answer), or when
+ * A question is answered when its own card carries the answered stamp (metadata.question_answered,
+ * written when the person taps an option and no message is posted), when a message carries a pick
+ * for it (metadata.question_answer), or when
  * the caller typed a normal message after it in the same place (the main chat, or the same
  * thread): one reply closes the newest question still open there, the same rule the chat's own
  * cards follow (apps/web/src/lib/question-answers.ts). A question a helper asked is only answered
@@ -77,7 +81,8 @@ export async function loadChatsWithOpenAsk(
 			(m.metadata -> 'question') IS NOT NULL AS is_question,
 			coalesce(m.metadata -> 'question' ->> 'reply_to_session', 'false') = 'true' AS from_helper,
 			CASE WHEN (m.metadata -> 'question') IS NULL THEN m.metadata END AS card_metadata,
-			(m.metadata -> 'card_resolved') IS NOT NULL AS resolved
+			(m.metadata -> 'card_resolved') IS NOT NULL AS resolved,
+			(m.metadata -> 'question_answered') IS NOT NULL AS answered_on_card
 		FROM messages m
 		WHERE m.conversation_id IN (${conversationList(conversationIds)})
 			AND m.deleted_at IS NULL
@@ -128,6 +133,8 @@ export async function loadChatsWithOpenAsk(
 			AND (m.metadata -> 'question_answer') IS NOT NULL
 	`)) as unknown as Array<{ question_id: string | null }>
 	const answered = new Set<number>()
+	// A tap on the card stamps the question itself and posts no message, so it is read from the question.
+	for (const q of questions) if (q.answered_on_card) answered.add(q.id)
 	for (const row of picked) {
 		const id = Number(row.question_id)
 		if (Number.isInteger(id)) answered.add(id)

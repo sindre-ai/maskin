@@ -282,7 +282,7 @@ export const SEARCH_SOURCES: SearchSource[] = [
 				ORDER BY m.id DESC
 				LIMIT 1
 			) lm ON true
-			WHERE c.workspace_id = ${workspaceId}${chatFilterClause(callerId, chatFilter)}`,
+			WHERE c.workspace_id = ${workspaceId} AND c.deleted_at IS NULL${chatFilterClause(callerId, chatFilter)}`,
 		// The unread flag looks into the messages of the chat, so it is worked out for the matched
 		// chats only (the candidates carry what it reads).
 		lateStatus: ({ callerId }) => sql`CASE
@@ -301,7 +301,7 @@ export const SEARCH_SOURCES: SearchSource[] = [
 			FROM conversations c
 			INNER JOIN conversation_participants cp
 				ON cp.conversation_id = c.id AND cp.actor_id = ${callerId} AND cp.left_at IS NULL
-			WHERE c.workspace_id = ${workspaceId}
+			WHERE c.workspace_id = ${workspaceId} AND c.deleted_at IS NULL
 		)`,
 		// The chat must hold every picked actor (still a member, not left).
 		participantsOk: (participants) =>
@@ -1147,7 +1147,7 @@ async function teammateLeadRows(
 					ORDER BY m.id DESC
 					LIMIT 1
 				) lm ON true
-				WHERE c.workspace_id = ${ctx.workspaceId}
+				WHERE c.workspace_id = ${ctx.workspaceId} AND c.deleted_at IS NULL
 					AND c.direct_pair_key IN (${keys})
 					AND (
 						SELECT count(*) FROM conversation_participants p
