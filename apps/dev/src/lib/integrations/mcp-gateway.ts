@@ -390,7 +390,14 @@ export function annotateToolsList(
 ): { result: Record<string, unknown>; upstreamAnnotations: Map<string, ToolAnnotationsLike> } {
 	const upstreamAnnotations = new Map<string, ToolAnnotationsLike>()
 	const allowed = ctx.allowedTools
-	const listed = (result.tools ?? []).filter((tool) => !allowed || allowed.includes(tool.name))
+	// Dinero's tools above the agent's level are left out, as its fixed list left them out before: a
+	// Draft agent does not see BookVoucher or the four tools that email a customer, a Full agent does.
+	const aboveLevel = (tool: ListedTool) =>
+		ctx.provider === 'dinero' &&
+		!allows(ctx.access, classifyLevel(ctx.provider, tool.name, tool.annotations))
+	const listed = (result.tools ?? []).filter(
+		(tool) => (!allowed || allowed.includes(tool.name)) && !aboveLevel(tool),
+	)
 	const tools = listed.map((tool) => {
 		if (tool.annotations) upstreamAnnotations.set(tool.name, tool.annotations)
 		const access = ctx.levels.forTool(tool.name)
