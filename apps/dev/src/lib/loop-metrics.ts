@@ -91,6 +91,7 @@ export async function applyLiveTargets(
 			row.manual = true
 			if (row.reading) {
 				row.manual = false
+				row.readAt = undefined
 				continue
 			}
 			const key = metricKeyOf(row.source)
@@ -139,6 +140,7 @@ export async function applyLiveTargets(
 			// A flow with no people linked yet has no group row: its live count is 0.
 			row.actual = Number(counts?.[key] ?? 0)
 			row.manual = false
+			row.readAt = undefined
 		}
 	}
 }

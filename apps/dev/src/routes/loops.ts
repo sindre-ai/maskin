@@ -36,6 +36,7 @@ import { applyLiveTargets } from '../lib/loop-metrics'
 import { errorSchema, eventResponseSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { expectedByNow, latestReadings, readingKey } from '../lib/readings'
 import { serializeArray } from '../lib/serialize'
+import { actualReadAt } from '../lib/target-read-date'
 
 /** Loose UUID match — used to filter free-form `metadata.trigger_ids` entries
  * before they reach a query. Guards two things at once: an attacker-controlled
@@ -292,10 +293,13 @@ function targetsWithReadings(
 	now: Date,
 ): LoopTargetView[] | null {
 	if (!targets) return targets
-	return targets.map((target) => {
+	return targets.map((stored) => {
+		const object = targetObjects.find((o) => o.title === stored.label)
+		// The day a hand-typed number was last saved. applyLiveTargets drops it from rows it counts live.
+		const readAt = actualReadAt(object?.metadata)
+		const target: LoopTargetView = readAt ? { ...stored, readAt } : stored
 		const measure = metricMeasure(target.source)
 		if (!measure) return target
-		const object = targetObjects.find((o) => o.title === target.label)
 		const found = [object?.id, loopId]
 			.filter((id): id is string => Boolean(id))
 			.map((id) => latest.get(readingKey(id, measure)))
