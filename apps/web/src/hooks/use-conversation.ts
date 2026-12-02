@@ -7,13 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { trackSindreMessageSent } from '../lib/analytics'
-import type {
-	MessageQuestionAnswer,
-	MessageQuestionAnswered,
-	MessageResponse,
-	MessagesListResponse,
-	PostMessageInput,
-} from '../lib/api'
+import type { MessageResponse, MessagesListResponse, PostMessageInput } from '../lib/api'
 import { api } from '../lib/api'
 import { getStoredActor } from '../lib/auth'
 import { threadRootOfQueryKey } from '../lib/message-threads'
@@ -311,42 +305,6 @@ export function useEditMessage(id: string, workspaceId: string) {
 					})),
 				})
 			}
-		},
-	})
-}
-
-// Answers a question card from the card itself: the server saves the answer on the card's message and
-// tells the agent, and no message is posted. The answer is written into every cached page of the
-// chat on success, so the card turns into its answered row at once. An answer someone else gave
-// first (409) is taken from the server by a refetch.
-export function useAnswerQuestionCard(id: string, workspaceId: string) {
-	const queryClient = useQueryClient()
-	return useMutation<
-		{ question_answered: MessageQuestionAnswered; delivered: boolean },
-		Error,
-		{ messageId: number; answers: MessageQuestionAnswer['answers'] }
-	>({
-		mutationFn: ({ messageId, answers }) =>
-			api.conversations.answerQuestionCard(id, workspaceId, messageId, answers),
-		onSuccess: ({ question_answered }, { messageId }) => {
-			const snapshots = queryClient.getQueriesData<InfiniteData<MessagesListResponse>>({
-				queryKey: queryKeys.conversations.messagesPrefix(id),
-			})
-			for (const [key, cache] of snapshots) {
-				if (!cache) continue
-				queryClient.setQueryData<InfiniteData<MessagesListResponse>>(key, {
-					...cache,
-					pages: cache.pages.map((page) => ({
-						...page,
-						messages: page.messages.map((m) =>
-							m.id === messageId ? { ...m, metadata: { ...m.metadata, question_answered } } : m,
-						),
-					})),
-				})
-			}
-		},
-		onError: () => {
-			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.messagesPrefix(id) })
 		},
 	})
 }

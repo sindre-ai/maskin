@@ -13,6 +13,11 @@ vi.mock('@/lib/analytics', async (importOriginal) => ({
 	trackQuestionAnswered: (p: { seconds_since_shown: number }) => trackAnswered(p),
 }))
 
+const answerMutate = vi.fn()
+vi.mock('@/hooks/use-answer-question-card', () => ({
+	useAnswerQuestionCard: () => ({ mutate: answerMutate, isPending: false, isError: false }),
+}))
+
 vi.mock('@/hooks/use-conversation', () => ({
 	useSendMessage: () => ({ mutate: sendMutate, isPending: false, isError: false }),
 }))
@@ -386,5 +391,50 @@ describe('QuestionOptions', () => {
 			await user.click(screen.getByRole('button', { name: /Show less/ }))
 			expect(detail).toHaveAttribute('data-cut', 'true')
 		})
+	})
+})
+
+describe('QuestionOptions with folded cards (flag chat-fold-cards)', () => {
+	afterEach(() => localStorage.removeItem('ff:chat-fold-cards'))
+
+	it('saves the pick on the card and posts no message', async () => {
+		localStorage.setItem('ff:chat-fold-cards', 'on')
+		sendMutate.mockClear()
+		answerMutate.mockClear()
+		trackAnswered.mockClear()
+		const user = userEvent.setup()
+		renderOptions()
+
+		await user.click(screen.getByRole('button', { name: 'API token' }))
+		await user.click(screen.getByRole('button', { name: 'Send answer' }))
+
+		expect(sendMutate).not.toHaveBeenCalled()
+		expect(answerMutate).toHaveBeenCalledWith({
+			messageId: 7,
+			answers: [{ header: 'Spotify access', selected: ['API token'] }],
+		})
+		expect(trackAnswered).toHaveBeenCalledTimes(1)
+	})
+
+	it('draws an answered question as one answered row', () => {
+		localStorage.setItem('ff:chat-fold-cards', 'on')
+		render(
+			<QuestionOptions
+				conversationId="conv-1"
+				workspaceId="ws-1"
+				questionMessageId={7}
+				question={QUESTION}
+				answered
+				answer={{
+					picks: [{ header: 'Spotify access', selected: ['No login'] }],
+					text: null,
+					actorName: null,
+					actorId: null,
+					createdAt: '2026-12-02T14:03:00Z',
+				}}
+			/>,
+			{ wrapper: TestWrapper },
+		)
+		expect(screen.getByTestId('answered-question-row')).toHaveTextContent('No login')
 	})
 })
