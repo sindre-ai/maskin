@@ -973,6 +973,16 @@ public final class ChatStore {
 		}
 	}
 
+	/// Ask one agent to answer the message that started a failed turn again (the card's Try again).
+	public func retryTurn(messageID: Int, agentID: String?) async {
+		do {
+			try await api.retry(conversationID: conversationID, messageID: messageID, agentID: agentID)
+			awaitingReplySince = now()
+		} catch {
+			notice = Self.message(error)
+		}
+	}
+
 	/// Answer an agent's question. Posts the ordinary chat message the web posts: the text repeats
 	/// each question with the pick (what the agent reads), and `question_answer` pairs it to the
 	/// question for the UI. Goes through the outbox like any send, so it survives being offline.

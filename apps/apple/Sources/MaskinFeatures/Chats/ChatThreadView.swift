@@ -114,6 +114,8 @@ struct ChatThreadView: View {
 	private var presences: [(agent: ChatParticipant, presence: ChatAgentPresence)] { store.presences() }
 	/// An agent is typing, streaming or working: the composer shows Stop.
 	private var busy: Bool { !presences.isEmpty }
+	/// The one activity card (flag chat-activity-v2). Read here once and passed down; off changes nothing.
+	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
 
 	/// The other party of a direct chat; nil for a group.
 	private var counterpart: ChatParticipant? {
@@ -790,9 +792,25 @@ struct ChatThreadView: View {
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
 				slash: slashSource),
 			busy: busy,
-			onStop: { Task { await store.stopLiveSessions() } },
+			onStop: {
+				trackStop()
+				Task { await store.stopLiveSessions() }
+			},
 			onSend: send
 		)
+	}
+
+	/// Stop was pressed: one `chat_stop_clicked` per run that is about to be stopped, carrying whether
+	/// the new activity card was showing.
+	private func trackStop() {
+		let now = Date()
+		for session in store.liveSessions() where session.status == .running {
+			let since = LiveActivityClock.since(
+				sentAt: store.awaitingReplySince, turnStartedAt: nil, sessionStartedAt: session.startedAt)
+			Analytics.shared.chatStopClicked(
+				sessionID: session.id, secondsRunning: since.map { Int(now.timeIntervalSince($0)) },
+				activityCard: activityV2)
+		}
 	}
 
 	/// The `/` picker's items for this workspace.
@@ -1088,10 +1106,12 @@ struct ThreadTranscript: View {
 		let statusIDs = ThreadLayout.statusLineIDs(in: messages, currentActorID: store.currentActorID)
 		let namesAgents = namesAgents
 		let runs = ThreadLayout.runs(in: items)
+		// Questions held on the Waiting for you card (flag chat-activity-v2), found once for the whole thread.
+		let questionsOnCard = Set(waitingQuestions.compactMap(\.question.serverID))
 		ForEach(items) { item in
 			row(
 				item, answers: answers, anchors: anchors, statusIDs: statusIDs,
-				cardOwners: cardOwners, namesAgents: namesAgents, runs: runs)
+				cardOwners: cardOwners, namesAgents: namesAgents, runs: runs, questionsOnCard: questionsOnCard)
 				.padding(.top, ThreadLayout.gap(before: item) == .grouped ? Self.groupedGap : Self.listGap)
 		}
 		TimelineView(.periodic(from: now, by: 15)) { context in
@@ -1123,10 +1143,13 @@ struct ThreadTranscript: View {
 			.padding(.top, Self.listGap)
 			.padding(.horizontal, MaskinSpace.s3)
 		}
+		let waiting = waitingQuestions
 		ForEach(live) { row in
 			Group {
 				let session = sessions.first { $0.actorID == row.agent.id }
-				if let draft = store.liveReplyDraft(for: row.agent.id) {
+				if let asked = waiting.first(where: { $0.id == row.agent.id }) {
+					waitingCard(asked)
+				} else if let draft = store.liveReplyDraft(for: row.agent.id) {
 					StreamingReplyBubble(agent: row.agent, text: draft, namesAgent: namesAgents)
 				} else {
 					LiveActivityView(
@@ -1134,24 +1157,71 @@ struct ThreadTranscript: View {
 						turn: session.flatMap { store.trace?.liveTurn(sessionID: $0.id) },
 						sentAt: store.awaitingReplySince, startedAt: session?.startedAt,
 						isFollowing: session.map { followController?.isFollowing($0.id) ?? false } ?? false,
-						onToggleFollow: session.flatMap { toggleFollow(session: $0, agent: row.agent) })
+						onToggleFollow: session.flatMap { toggleFollow(session: $0, agent: row.agent) },
+						plain: activityV2)
 				}
 			}
 			.padding(.top, Self.listGap)
 			.transition(.opacity)
 		}
 		let liveIDs = Set(live.map(\.id))
-		ForEach(store.stoppedAgentIDs.sorted().filter { !liveIDs.contains($0) }, id: \.self) { agentID in
-			StreamingReplyBubble(
-				agent: store.participant(for: agentID), text: store.liveReplyDraft(for: agentID), stopped: true,
-				namesAgent: namesAgents)
-				.padding(.top, Self.listGap)
+		// An agent that asked and went quiet has no live session, so no row above: its card goes here.
+		ForEach(waiting.filter { !liveIDs.contains($0.id) }) { asked in
+			waitingCard(asked).padding(.top, Self.listGap)
+		}
+		let waitingIDs = Set(waiting.map(\.id))
+		ForEach(
+			store.stoppedAgentIDs.sorted().filter { !liveIDs.contains($0) && !waitingIDs.contains($0) }, id: \.self
+		) { agentID in
+			if activityV2 {
+				StoppedCard(agent: store.participant(for: agentID)).padding(.top, Self.listGap)
+			} else {
+				StreamingReplyBubble(
+					agent: store.participant(for: agentID), text: store.liveReplyDraft(for: agentID), stopped: true,
+					namesAgent: namesAgents)
+					.padding(.top, Self.listGap)
+			}
 		}
 		if live.isEmpty, let stalled = store.stalledSession() {
 			ResumeBanner(agent: store.participant(for: stalled.actorID)) {
 				Task { await store.resumeSession(stalled.id) }
 			}
 			.padding(.top, Self.listGap)
+		}
+	}
+
+	/// The one activity card (flag chat-activity-v2), read from the same flag store as the thread.
+	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
+	/// The agents that are waiting on an answer, with the question, in chat order. Empty with the flag off.
+	private var waitingQuestions: [WaitingAsk] {
+		guard activityV2 else { return [] }
+		return store.participants.filter { $0.kind == .agent }
+			.compactMap { agent in
+				store.waitingQuestion(by: agent.id).map { WaitingAsk(agent: agent, question: $0) }
+			}
+	}
+
+	/// The Waiting for you card: the agent's open question and its options, answered or dismissed
+	/// the same way the inline card was.
+	private func waitingCard(_ asked: WaitingAsk) -> some View {
+		WaitingForYouCard(
+			agent: asked.agent, question: asked.question,
+			onAnswer: { picks in _ = store.answer(question: asked.question, picks: picks) },
+			onDismiss: { _ = store.dismiss(question: asked.question) })
+	}
+
+	/// A finished turn's line under or above its message: the plain "Worked · n steps" with the flag on.
+	@ViewBuilder
+	private func finishedTrace(_ turn: ActivityTurn) -> some View {
+		if activityV2 {
+			let actorID = store.agentSessions.first { $0.id == turn.sessionID }?.actorID
+			FinishedWorkView(
+				turn: turn, agentName: actorID.map { store.participant(for: $0).name } ?? "The agent",
+				onTryAgain: {
+					Task { await store.retryTurn(messageID: turn.messageID, agentID: actorID) }
+				})
+		} else {
+			FinishedTraceView(turn: turn)
 		}
 	}
 
@@ -1241,7 +1311,8 @@ struct ThreadTranscript: View {
 	@ViewBuilder
 	private func row(
 		_ item: ThreadItem, answers: [Int: [ChatQuestionAnswer.Answer]], anchors: ActivityAnchors,
-		statusIDs: Set<String>, cardOwners: [String: String], namesAgents: Bool, runs: [String: ThreadLayout.Run]
+		statusIDs: Set<String>, cardOwners: [String: String], namesAgents: Bool, runs: [String: ThreadLayout.Run],
+		questionsOnCard: Set<Int>
 	) -> some View {
 		switch item {
 		case .daySeparator(let day):
@@ -1263,7 +1334,7 @@ struct ThreadTranscript: View {
 		case .message(let message, let showsAuthor):
 			let isOwn = message.actorID == store.currentActorID
 			if let id = message.serverID, let turn = anchors.aboveReply[id] {
-				FinishedTraceView(turn: turn).padding(.bottom, MaskinSpace.s3)
+				finishedTrace(turn).padding(.bottom, MaskinSpace.s3)
 			}
 			MessageRow(
 				message: message, isOwn: isOwn, showsAuthor: showsAuthor, namesAgent: namesAgents,
@@ -1275,6 +1346,7 @@ struct ThreadTranscript: View {
 				},
 				questionAnswers: message.serverID.flatMap { answers[$0] },
 				questionNote: message.serverID.flatMap { store.questionNoteIndex[$0] },
+				questionOnCard: message.serverID.map { questionsOnCard.contains($0) } ?? false,
 				sendStatus: statusIDs.contains(message.id) ? MessageSendStatus.of(message, readBy: store.readBy(message)) : nil,
 				messageOverride: store.override(for: message.id), isPinned: store.isPinned(message),
 				versionsLocked: store.replyInFlight,
@@ -1314,7 +1386,7 @@ struct ThreadTranscript: View {
 			// to its end, however many screens long it is.
 			.seenAtFoot(of: message, in: store)
 			if let id = message.serverID, let turn = anchors.afterTrigger[id] {
-				FinishedTraceView(turn: turn).padding(.top, MaskinSpace.s3)
+				finishedTrace(turn).padding(.top, MaskinSpace.s3)
 			}
 		}
 	}
