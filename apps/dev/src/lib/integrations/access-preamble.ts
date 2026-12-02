@@ -71,8 +71,11 @@ export function buildAccessPreamble(
 	{
 		personReachable = false,
 		sendModes,
+		integrationSkills,
 	}: {
 		personReachable?: boolean
+		/** Skill name per provider key, for the integrations whose skill is staged in this session. */
+		integrationSkills?: ReadonlyMap<string, string>
 		/** The agent's resolved send setting per kind; leaves the sending note out when absent. */
 		sendModes?: Partial<Record<SendPermissionKind, SendPermissionMode>>
 	} = {},
@@ -98,7 +101,9 @@ export function buildAccessPreamble(
 					? ordered[0]
 					: `${ordered.slice(0, -1).join(', ')} on some accounts and ${ordered[ordered.length - 1]} on others`
 			const draftNote = provider === 'gmail' && levels.has('read_write') ? DRAFT_IS_NOT_SENT : ''
-			return `- ${label}: ${text}${draftNote}`
+			const skill = integrationSkills?.get(provider)
+			const skillNote = skill ? ` Load the skill named ${skill} before using these tools.` : ''
+			return `- ${label}: ${text}${draftNote}${skillNote}`
 		})
 
 	const sending = sendModes ? buildSendModeNote(sendModes) : ''
