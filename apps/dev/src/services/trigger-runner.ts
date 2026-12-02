@@ -1481,10 +1481,26 @@ export class TriggerRunner {
 			return
 		}
 
-		// Record-only: ask whether this daily heartbeat has anything to do, log the answer, and run
-		// it either way. After the claim, so one instance writes it, and before trigger_fired is
-		// recorded, so the last run is still the previous one. Fails open, like the idle check.
+		// Ask whether this daily heartbeat has anything to do and log the answer. After the claim, so
+		// one instance writes it, and before trigger_fired is recorded, so the last run is still the
+		// previous one. Fails open, like the idle check.
 		const precheck = await this.recordHeartbeatPrecheck(trigger, tick)
+
+		// Opt-in skip: only when the trigger sets skip_when_nothing_due and the pre-check found
+		// nothing due. A failed check (null) or any reason, floor_reached included, runs as today.
+		// No trigger_fired is written, so the last run stays the last real one and the floor holds.
+		if (config.skip_when_nothing_due === true && precheck?.wouldSkip === true) {
+			logger.info(`Heartbeat '${trigger.name}' skipped — pre-check found nothing due`)
+			await recordEvent(this.db, {
+				workspaceId: trigger.workspaceId,
+				actorId: trigger.targetActorId,
+				action: 'trigger_skipped',
+				entityType: 'trigger',
+				entityId: trigger.id,
+				data: { trigger_name: trigger.name, reason: 'precheck idle' },
+			})
+			return
+		}
 
 		logger.info(`Cron trigger '${trigger.name}' firing`)
 
@@ -1650,10 +1666,11 @@ export class TriggerRunner {
 	}
 
 	/**
-	 * The heartbeat pre-check, record-only (bet "Agents take the lead", sweep task, item 4). Writes
-	 * what it found as a heartbeat_precheck event on the trigger and as driver_woken (source
-	 * heartbeat, outcome skipped_nothing_due when it would have skipped).
-	 * It never stops a run: enforcing it is a separate step that needs the owners' agreement.
+	 * The heartbeat pre-check (bet "Agents take the lead", sweep task, item 4). Writes what it found
+	 * as a heartbeat_precheck event on the trigger and as driver_woken (source heartbeat, outcome
+	 * skipped_nothing_due when it would skip). It does not stop a run itself: still record-only
+	 * unless the trigger sets skip_when_nothing_due, which fireCronTrigger acts on. Setting that
+	 * needs the owners' agreement.
 	 */
 	private async recordHeartbeatPrecheck(
 		trigger: typeof triggers.$inferSelect,

@@ -68,6 +68,11 @@ export const cronConfigSchema = z
 		// trigger last fired. Stops scheduled sweeps from spending a customer's
 		// allowance on a workspace nobody is using.
 		skip_when_idle: z.boolean().optional(),
+		// Opt-in, per daily heartbeat trigger: skip a tick when the heartbeat pre-check finds nothing
+		// due (no overdue or missing next step, nothing new from others, the 3 day floor not reached).
+		// Off unless set. Turning it on needs the owners' agreement, after the Won, Lost or
+		// Inconclusive call on the owner-heartbeat bet. Without it the pre-check only records.
+		skip_when_nothing_due: z.boolean().optional(),
 		// What the tick does. Absent means 'session'. See triggerActionKindSchema.
 		action_kind: triggerActionKindSchema.optional(),
 		handler: triggerHandlerNameSchema.optional(),
