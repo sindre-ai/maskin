@@ -3,10 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { jsonRequest } from '../helpers'
 import { createTestApp } from '../setup'
 
+vi.mock('../../lib/analytics/voice-events', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/analytics/voice-events')>()),
+	captureVoiceSessionFailed: vi.fn(async () => {}),
+}))
+
 // Import the route module lazily so it picks up the env `beforeEach` set.
 const { default: voiceSessionsRoutes, setVoiceInvokeToolFactory } = await import(
 	'../../routes/voice-sessions'
 )
+const { captureVoiceSessionFailed } = await import('../../lib/analytics/voice-events')
 const { setCreateRealtimeCallFn, setOpenRealtimeSocketFn } = await import(
 	'../../services/voice-realtime-call'
 )
@@ -780,6 +786,31 @@ describe('POST /api/voice-sessions/:id/offer', () => {
 		expect(res.status).toBe(500)
 		expect(calls.updates).toContainEqual(
 			expect.objectContaining({ status: 'errored', endedReason: 'vendor_error' }),
+		)
+	})
+
+	it('reports the vendor status and its message when the connect fails, so the failure is visible', async () => {
+		const failed = vi.mocked(captureVoiceSessionFailed)
+		failed.mockClear()
+		setCreateRealtimeCallFn(async () => ({
+			kind: 'error',
+			status: 400,
+			body: '{"error":{"message":"Unknown parameter: session.tools[3].parameters"}}',
+		}))
+		const { app, mockResults } = createTestApp(voiceSessionsRoutes, '/api/voice-sessions', HUMAN)
+		mockResults.selectQueue = [[sessionRow()], [memberRow()], [offerAgent()], []]
+		mockResults.update = [{ id: SESSION }]
+
+		const res = await post(app)
+		expect(res.status).toBe(500)
+		expect(failed).toHaveBeenCalledTimes(1)
+		expect(failed).toHaveBeenCalledWith(
+			HUMAN,
+			expect.objectContaining({
+				stage: 'vendor_connect',
+				vendor_status: 400,
+				detail: expect.stringContaining('Unknown parameter: session.tools[3]'),
+			}),
 		)
 	})
 })

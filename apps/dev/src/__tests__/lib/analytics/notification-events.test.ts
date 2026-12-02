@@ -118,6 +118,7 @@ describe('trackNotificationSent', () => {
 		expect(capturePosthogEventMock).toHaveBeenCalledWith('notification_sent', 'person-1', {
 			workspace_id: 'ws-1',
 			actor_id: 'person-1',
+			actor_type: 'system',
 			notification_id: 'notif-5',
 			type: 'needs_input',
 			category: 'needs_you',

@@ -282,6 +282,23 @@ describe('loopTargetSourceSchema', () => {
 		expect(() => loopTargetSourceSchema.parse('')).toThrow()
 	})
 
+	it('accepts a sentence with a read date, and one well over 200 characters', () => {
+		const dated = 'Week of 23 Nov: 2 of 26 commitment-days kept'
+		expect(loopTargetSourceSchema.parse(dated)).toBe(dated)
+		const long = `Read 30 Nov by the flow owner. ${'cadence 3 of 4, routing 85 of 80. '.repeat(10)}`
+		expect(long.length).toBeGreaterThan(200)
+		expect(loopTargetSourceSchema.parse(long)).toBe(long)
+	})
+
+	it('says what is wrong with an empty or too long source, not that it must look like metric:', () => {
+		const message = (value: string) => {
+			const result = loopTargetSourceSchema.safeParse(value)
+			return result.success ? '' : result.error.issues.map((i) => i.message).join(' ')
+		}
+		expect(message('')).toBe('source cannot be empty')
+		expect(message('x'.repeat(501))).toBe('source can be at most 500 characters')
+	})
+
 	it('rejects non-string inputs', () => {
 		expect(() => loopTargetSourceSchema.parse(42)).toThrow()
 		expect(() => loopTargetSourceSchema.parse(null)).toThrow()

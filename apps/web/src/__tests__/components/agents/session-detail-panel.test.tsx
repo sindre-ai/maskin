@@ -635,17 +635,31 @@ describe('SessionDetailPanel failure display', () => {
 })
 
 describe('SessionDetailPanel status badge', () => {
-	// The pill on the agent page (agent-sessions-section) buckets queued /
-	// pending / starting / snapshotting under a single 'Running' label. This
-	// sheet is the "session log sidebar" surface — its badge must show the same
-	// label for the same session, or the two surfaces disagree (bug ee2a0498).
-	it.each(['running', 'starting', 'pending', 'queued', 'snapshotting'])(
-		'labels %s status as Running',
+	// The pill on the agent page (agent-sessions-section) buckets running /
+	// snapshotting as Running and pending / queued / starting as Queued. This
+	// sheet is the "session log sidebar" surface: its badge must show the same
+	// label for the same session, or the two surfaces disagree.
+	it.each(['running', 'snapshotting'])('labels %s status as Running', (status) => {
+		renderPanel(buildSessionResponse({ status }))
+		expect(screen.getByText('Running')).toBeInTheDocument()
+		expect(screen.queryByText('Queued')).not.toBeInTheDocument()
+	})
+
+	it.each(['pending', 'queued', 'starting'])(
+		'labels %s status as Queued, not Running',
 		(status) => {
 			renderPanel(buildSessionResponse({ status }))
-			expect(screen.getByText('Running')).toBeInTheDocument()
+			expect(screen.getByText('Queued')).toBeInTheDocument()
+			expect(screen.queryByText('Running')).not.toBeInTheDocument()
 		},
 	)
+
+	it('draws Running on the same in_progress plate as the agent pill', () => {
+		renderPanel(buildSessionResponse({ status: 'running' }))
+		const badge = screen.getByText('Running').closest('span')
+		expect(badge?.className).toContain('bg-status-in_progress-bg')
+		expect(badge?.className).not.toContain('status-processing')
+	})
 
 	it('labels waiting_for_input as Waiting', () => {
 		renderPanel(buildSessionResponse({ status: 'waiting_for_input' }))

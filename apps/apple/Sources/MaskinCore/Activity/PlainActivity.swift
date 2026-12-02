@@ -1,0 +1,156 @@
+import Foundation
+
+/// The plain words of the activity card (flag chat-activity-v2): one state line while an agent
+/// works, one sentence per step, and the finished line. The wording matches the web's
+/// `plain-activity` and the card spec (Copy). A raw tool name never comes out of here.
+public enum PlainActivity {
+	public static let working = "Working"
+	public static let thinking = "Thinking"
+	public static let waitingForAnswer = "Waiting for your answer"
+	public static let couldNotStart = "The session could not be started."
+	public static let sendAnother = "Send another message to continue."
+
+	// MARK: - State line
+
+	/// Tools whose plain name can't be guessed from the verb in front of them.
+	private static let toolLines: [String: String] = [
+		"post_conversation_message": "Writing a reply",
+		"get_comments": "Reading comments",
+		"create_comment": "Writing a comment",
+		"list_triggers": "Checking triggers",
+		"get_trigger": "Checking triggers",
+		"ask_user_question": "Waiting for your answer",
+		"Read": "Reading files",
+		"LS": "Looking through files",
+		"Glob": "Looking through files",
+		"Grep": "Looking through files",
+		"Edit": "Editing files",
+		"MultiEdit": "Editing files",
+		"Write": "Editing files",
+		"NotebookEdit": "Editing files",
+		"WebSearch": "Searching the web",
+		"WebFetch": "Reading a web page",
+		"TodoWrite": "Planning",
+		"ExitPlanMode": "Planning",
+	]
+
+	/// Verb prefixes that read the same whatever the tool is about.
+	private static let verbLines: [(prefix: String, line: String)] = [
+		("get_", "Looking things up"),
+		("list_", "Looking things up"),
+		("search_", "Looking things up"),
+		("create_", "Saving changes"),
+		("update_", "Saving changes"),
+	]
+
+	/// What the agent is doing now, in one plain line. The newest step speaks for the agent; when it
+	/// is a shell command (which never does) the line comes from the step before it. "Working" only
+	/// when no step has anything plain to say.
+	public static func stateLine(for steps: [ActivityStep]) -> String {
+		guard let current = steps.last(where: \.isRunning) ?? steps.last else { return working }
+		if current.kind == .thinking { return thinking }
+		for step in steps.reversed() {
+			if let line = line(for: step) { return line }
+		}
+		return working
+	}
+
+	private static func line(for step: ActivityStep) -> String? {
+		switch step.kind {
+		case .text: return "Writing a reply"
+		case .error: return working
+		case .thinking: return nil
+		case .toolUse:
+			guard let tool = step.tool else { return working }
+			if tool.lowercased() == "bash" || tool.lowercased() == "bashoutput" { return nil }
+			if let exact = toolLines[tool] { return exact }
+			return verbLines.first { tool.hasPrefix($0.prefix) }?.line ?? working
+		}
+	}
+
+	// MARK: - Waiting
+
+	/// The step is the agent asking the person a question.
+	public static func isAsk(_ step: ActivityStep?) -> Bool {
+		step?.kind == .toolUse && step?.tool == "ask_user_question"
+	}
+
+	// MARK: - Step rows
+
+	/// One sentence for a step in the Steps list.
+	public static func sentence(for step: ActivityStep) -> String {
+		switch step.kind {
+		case .thinking: return "Thought"
+		case .text: return "Wrote a reply"
+		case .error: return "Hit an error"
+		case .toolUse:
+			guard let tool = step.tool else { return fallbackSentence(for: step) }
+			switch tool {
+			case "post_conversation_message": return "Wrote a reply"
+			case "ask_user_question": return "Asked you a question"
+			case "Read", "LS": return "Read a file"
+			case "Edit", "MultiEdit", "Write", "NotebookEdit": return "Edited a file"
+			case "Bash", "BashOutput": return "Ran a command"
+			case "WebSearch", "WebFetch": return "Searched the web"
+			case "Glob", "Grep", "ToolSearch": return "Looked things up"
+			default:
+				if tool.hasPrefix("get_") || tool.hasPrefix("list_") || tool.hasPrefix("search_") {
+					return "Looked things up"
+				}
+				if tool.hasPrefix("create_") || tool.hasPrefix("update_") { return "Saved changes" }
+				return "Used a tool"
+			}
+		}
+	}
+
+	/// A step with no tool name (older cached trace, server body): the category still says enough.
+	private static func fallbackSentence(for step: ActivityStep) -> String {
+		switch step.category {
+		case .reply: return "Wrote a reply"
+		case .read: return "Read a file"
+		case .edit: return "Edited a file"
+		case .run: return "Ran a command"
+		case .search: return "Looked things up"
+		case .web: return "Searched the web"
+		case .create: return "Saved changes"
+		case .delegate, .other, .none: return "Used a tool"
+		}
+	}
+
+	/// The SF Symbol drawn beside a step's sentence.
+	public static func symbol(for step: ActivityStep) -> String {
+		switch sentence(for: step) {
+		case "Thought": return "ellipsis.bubble"
+		case "Wrote a reply": return "text.bubble"
+		case "Asked you a question": return "questionmark.bubble"
+		case "Read a file": return "doc.text"
+		case "Edited a file": return "pencil"
+		case "Saved changes": return "square.and.arrow.down"
+		case "Ran a command": return "terminal"
+		case "Searched the web": return "globe"
+		case "Looked things up": return "magnifyingglass"
+		default: return "wrench.and.screwdriver"
+		}
+	}
+
+	// MARK: - Finished, failed, stopped
+
+	/// "Worked · 6 steps" (one step: "Worked · 1 step"). No duration.
+	public static func finishedLine(stepCount: Int) -> String {
+		"Worked · \(stepCount) \(stepCount == 1 ? "step" : "steps")"
+	}
+
+	/// The Steps toggle on a failed card: "Steps · 3".
+	public static func stepsLabel(stepCount: Int) -> String { "Steps · \(stepCount)" }
+
+	public static func failedLine(agent: String) -> String { "\(agent) couldn’t finish." }
+
+	/// Why a turn failed: the failure record's first line, else the fixed sentence.
+	public static func failedReason(_ turn: ActivityTurn) -> String {
+		guard let text = turn.result?.text, turn.result?.isError == true else { return couldNotStart }
+		let line = ToolLabel.shorten(text, 120)
+		return line.isEmpty ? couldNotStart : line
+	}
+
+	public static func stoppedLine(agent: String) -> String { "You stopped \(agent)." }
+}

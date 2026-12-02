@@ -367,7 +367,7 @@ function BriefingViewer({
 						ref={frameRef}
 						title={card.headline}
 						srcDoc={srcDoc}
-						sandbox="allow-scripts"
+						sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 						className="block min-h-0 w-full flex-1 bg-background"
 					/>
 					<div className="flex items-center gap-2 p-3">

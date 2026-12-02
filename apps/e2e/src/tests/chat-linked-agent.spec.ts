@@ -37,11 +37,35 @@ test.describe('Chat — a linked agent draws like an object and a loop', () => {
 				status: 'pilot',
 				content: 'Every customer who gives feedback hears back within 30 days',
 			})
-			// A pending session counts as active, so the agent reads Working now.
-			await account.api.createSession(ws, {
+			// The E2E stack has no container runtime, so a running session cannot exist. A pending one
+			// reads queued, which is Idle, so the seeded row is presented as running with a route mock
+			// (the same way chat-live-log-stream.spec.ts does it).
+			const session = await account.api.createSession(ws, {
 				actor_id: agent.id,
 				action_prompt: 'Write the weekly digest',
 				auto_start: false,
+			})
+			await page.route('**/api/sessions*', async (route) => {
+				const response = await route.fetch()
+				let body: unknown
+				try {
+					body = await response.json()
+				} catch {
+					await route.fulfill({ response })
+					return
+				}
+				if (!Array.isArray(body)) {
+					await route.fulfill({ response })
+					return
+				}
+				await route.fulfill({
+					response,
+					json: body.map((s) =>
+						(s as { id?: string }).id === session.id
+							? { ...(s as Record<string, unknown>), status: 'running' }
+							: s,
+					),
+				})
 			})
 			const conversation = await account.api.createConversation(ws, {
 				title: 'E2E linked agent',

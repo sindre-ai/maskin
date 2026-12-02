@@ -8,6 +8,7 @@ import {
 	objects,
 	relationships,
 	triggers,
+	workspaceMembers,
 } from '@maskin/db/schema'
 import { readLoopViews } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
@@ -481,6 +482,57 @@ describe('Marketplace install — seeded bundle end-to-end', () => {
 			.from(objects)
 			.where(and(eq(objects.workspaceId, ws.id), eq(objects.type, 'task')))
 		expect(after).toHaveLength(7)
+	})
+
+	// The Accounting flow ships a Monday money briefing. An install must carry it as an enabled cron
+	// trigger, aimed at the installed Bookkeeper, whose prompt finds the flow by the name Accounting.
+	it('installs the accounting-loop Monday money briefing for the Bookkeeper', async () => {
+		const actorId = getTestActorId()
+		const ws = await insertWorkspace(db, actorId)
+		if (!ws) throw new Error('workspace insert returned no row')
+		const agentStorage = new AgentStorageManager(createMemoryStorage(), db)
+		await bootstrapDefaultAgents(db, agentStorage, ws.id, actorId)
+
+		const loop = seededLoops.find((l) => l.slug === 'accounting-loop')
+		if (!loop) throw new Error('seeded loop accounting-loop not found')
+
+		const res = await makeApp(actorId).request(
+			jsonRequest('POST', '/api/installed-loops', { loopId: loop.id, workspaceId: ws.id }),
+		)
+		expect(res.status).toBe(201)
+		const body = (await res.json()) as { objectId: string }
+		const [flow] = await db
+			.select({ title: objects.title, metadata: objects.metadata })
+			.from(objects)
+			.where(eq(objects.id, body.objectId))
+		expect(flow?.title).toBe('Accounting')
+
+		const bookkeepers = await db
+			.select({ id: actors.id })
+			.from(workspaceMembers)
+			.innerJoin(actors, eq(workspaceMembers.actorId, actors.id))
+			.where(and(eq(workspaceMembers.workspaceId, ws.id), eq(actors.name, 'Bookkeeper')))
+		expect(bookkeepers).toHaveLength(1)
+
+		const meta = flow?.metadata as { trigger_ids: string[] }
+		const rows = await db
+			.select({
+				name: triggers.name,
+				type: triggers.type,
+				config: triggers.config,
+				enabled: triggers.enabled,
+				targetActorId: triggers.targetActorId,
+				actionPrompt: triggers.actionPrompt,
+			})
+			.from(triggers)
+			.where(and(eq(triggers.workspaceId, ws.id), inArray(triggers.id, meta.trigger_ids)))
+		const briefing = rows.filter((r) => r.name === 'Weekly money briefing (Mon 07:00 UTC)')
+		expect(briefing).toHaveLength(1)
+		expect(briefing[0]?.type).toBe('cron')
+		expect(briefing[0]?.config).toMatchObject({ expression: '0 7 * * 1' })
+		expect(briefing[0]?.enabled).toBe(true)
+		expect(briefing[0]?.targetActorId).toBe(bookkeepers[0]?.id)
+		expect(briefing[0]?.actionPrompt).toContain(`flow named ${flow?.title}`)
 	})
 
 	// Every sweep trigger finds the flow by its name, and the first sweep files a note into it with an

@@ -19,8 +19,10 @@ export const FLOW_STEPS = {
 		'first_run_completed',
 		'result_opened',
 	],
-	// Key capture cards inside chat have no route of their own. Built-in sign-in
-	// providers use the integration_* server events instead (row 7).
+	// Connecting a provider by signing in on its own page (row 7). One flow_id is sealed
+	// into the OAuth state, so it survives the trip through the outside sign-in page.
+	integration_connect: ['connect_started', 'redirected_out', 'returned', 'connected'],
+	// Key capture cards inside chat have no route of their own.
 	integration_key_capture: ['card_shown', 'key_submitted', 'connected'],
 	// Agent computer view and take-over, on mode changes only (row 12). first_frame is the
 	// connection reaching a live picture: its duration_ms is the time to first frame.
@@ -65,6 +67,8 @@ export const FLOW_ERROR_CATEGORIES = [
 	'provider_error',
 	'validation',
 	'connection_lost',
+	// The workspace has no working model key, so a run could not start (sign-up flow).
+	'missing_model_key',
 	'unknown',
 ] as const
 
@@ -79,8 +83,21 @@ export type FlowStepProps = {
 	surface: FlowSurface
 	/** Milliseconds since the previous step of the same flow_id; null on the first step. */
 	duration_ms: number | null
+	/** Only on flows about one provider (the integration ones): a catalog key, never free text. */
+	provider?: string
 	/** Where the flow was started from, a fixed name (never text). Only on a step that says so. */
 	from?: string
+} & FlowStepDetail
+
+/**
+ * Optional extras for a step whose meaning depends on how the person got there: a category
+ * and a position, never text. Today only `intro_clicked` sends them.
+ */
+export type FlowStepDetail = {
+	/** An intro step tapped as a button, or the person typed their own reply. */
+	via?: 'button' | 'typed'
+	/** Position of the tapped intro step in the list, from 0. */
+	step_index?: number
 }
 
 export type FlowErrorProps = {
@@ -89,6 +106,8 @@ export type FlowErrorProps = {
 	flow_id: string
 	surface: FlowSurface
 	error_category: FlowErrorCategory
+	/** Only on flows about one provider (the integration ones): a catalog key, never free text. */
+	provider?: string
 }
 
 export function isFlowStep(flow: string, step: string): boolean {
@@ -117,6 +136,8 @@ export function buildFlowStepProps(p: {
 	flowId: string
 	surface: FlowSurface
 	durationMs: number | null
+	provider?: string
+	detail?: FlowStepDetail
 	from?: string
 }): FlowStepProps | null {
 	if (!p.flowId || !isFlowStep(p.flow, p.step)) return null
@@ -126,7 +147,10 @@ export function buildFlowStepProps(p: {
 		flow_id: p.flowId,
 		surface: p.surface,
 		duration_ms: p.durationMs,
+		...(p.provider ? { provider: p.provider } : {}),
 		...(p.from ? { from: p.from } : {}),
+		...(p.detail?.via !== undefined ? { via: p.detail.via } : {}),
+		...(p.detail?.step_index !== undefined ? { step_index: p.detail.step_index } : {}),
 	}
 }
 
@@ -137,6 +161,7 @@ export function buildFlowErrorProps(p: {
 	flowId: string
 	surface: FlowSurface
 	errorCategory: string
+	provider?: string
 }): FlowErrorProps | null {
 	if (!p.flowId || !isFlowStep(p.flow, p.step)) return null
 	return {
@@ -145,6 +170,7 @@ export function buildFlowErrorProps(p: {
 		flow_id: p.flowId,
 		surface: p.surface,
 		error_category: toErrorCategory(p.errorCategory),
+		...(p.provider ? { provider: p.provider } : {}),
 	}
 }
 

@@ -6,6 +6,7 @@ import { and, asc, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from './analytics/posthog'
 import { postComment } from './comments'
 import { recordEventReturning } from './events/record-event'
+import { frontendBaseUrl } from './file-urls'
 import { logger } from './logger'
 import { PILOT_FLOW_STATUSES, flowsOfSession } from './session-flow'
 
@@ -84,10 +85,13 @@ export function buildGateCard(input: {
 	agentName: string
 	flowTitle: string
 	tool: string
+	/** Link to the flow the card is posted on. Without one the line names the flow in words. */
+	flowUrl?: string | null
 }): { content: string; decision: CommentDecision } {
 	const step = input.tool.replace(/_/g, ' ')
+	const flow = input.flowUrl ? `[${input.flowTitle}](${input.flowUrl})` : input.flowTitle
 	return {
-		content: `${PILOT_REFUSAL}. Held: ${step}. After a person answers, repeat the same call.`,
+		content: `${PILOT_REFUSAL}. Held: ${step}. After a person answers, repeat the same call.\n\nNew flows ask before anything leaves the company. Move the flow to live to stop asking. Flow: ${flow}`,
 		decision: {
 			title: 'Allow this step in pilot?',
 			summary: `${input.agentName} wants to run "${step}" in ${input.flowTitle}. The flow is in pilot, so it waits for a person.`,
@@ -98,8 +102,9 @@ export function buildGateCard(input: {
 					consequences: ['The agent repeats the call once', 'It goes out exactly as asked'],
 				},
 				{
+					// Neither button is recommended: the first card a new flow shows must not steer a person
+					// towards stopping the work the flow was made to do, or towards sending.
 					label: REJECT_LABEL,
-					recommended: true,
 					consequences: ['Nothing goes out', 'The agent is told it was rejected'],
 				},
 			],
@@ -107,6 +112,15 @@ export function buildGateCard(input: {
 			// there is no message to attach.
 			no_draft_needed: true,
 		},
+	}
+}
+
+/** The flow's page, or null when no base URL is set (production without FRONTEND_URL). Never throws: a missing link must not hold a call as unchecked. */
+function flowUrl(workspaceId: string, flowId: string): string | null {
+	try {
+		return `${frontendBaseUrl()}/${workspaceId}/objects/${flowId}`
+	} catch {
+		return null
 	}
 }
 
@@ -349,6 +363,7 @@ export async function checkPilotHold(
 				agentName: agent?.name ?? 'An agent',
 				flowTitle: flowRow?.title ?? 'this flow',
 				tool: input.tool,
+				flowUrl: flowUrl(input.workspaceId, flow.id),
 			})
 			const posted = await postComment(txDb, {
 				workspaceId: input.workspaceId,

@@ -284,11 +284,13 @@ function ChatConversationList({
 		key: '',
 		rows: [],
 	})
-	const conversations = useMemo(() => {
+	// The retained rows are read now, so the grouping must still list them under Unread.
+	const { conversations, retainedIds } = useMemo(() => {
+		const retained = new Set<string>()
 		if (filter !== 'unread') {
 			// Forget retained rows so coming back to Unread starts from the server's list.
 			shownRef.current = { key: '', rows: [] }
-			return fetched
+			return { conversations: fetched, retainedIds: retained }
 		}
 		const key = `${workspaceId}:${filter}`
 		const prev = shownRef.current.key === key ? shownRef.current.rows : []
@@ -308,10 +310,11 @@ function ChatConversationList({
 			}
 			rows.splice(at, 0, { ...c, unread_count: 0 })
 			ids.add(c.id)
+			retained.add(c.id)
 		})
 		const visible = rows.filter((c) => !c.archived)
 		shownRef.current = { key, rows: visible }
-		return visible
+		return { conversations: visible, retainedIds: retained }
 	}, [fetched, filter, workspaceId])
 	// Unread thread replies per chat, from the same list the Threads filter shows. A chat that
 	// reads as caught up can still hold an unread thread; the row says so.
@@ -341,6 +344,7 @@ function ChatConversationList({
 	}, [scoped, recentData, fetched, hasNextPage, priorityHasMore, isLoading])
 	const groups = groupConversations(conversations, {
 		mode: filter === 'archived' ? 'archived' : 'unread',
+		keepUnread: retainedIds,
 	})
 	const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
 	// Where each row on screen sits, for the "opened from the list" event. Rows in a folded group
