@@ -1248,3 +1248,54 @@ describe('LinkedCardOrLink', () => {
 		expect(screen.getByTestId('file-preview')).toBeInTheDocument()
 	})
 })
+
+describe('LinkedObjectCard with folded cards (flag chat-fold-cards)', () => {
+	beforeEach(() => {
+		useObject.mockReset()
+		sendMutate.mockReset()
+		chatMessages.mockReset()
+		localStorage.setItem('ff:chat-fold-cards', 'on')
+	})
+	afterEach(() => localStorage.removeItem('ff:chat-fold-cards'))
+
+	it('starts a task as one folded row with the driver, and opens on one tap', async () => {
+		useObject.mockReturnValue({ data: objectRow({ driver: 'actor-1' }) })
+		renderCard({ conversationId: CHAT, agentId: AGENT })
+		expect(screen.getByRole('button', { name: 'Expand preview' })).toBeInTheDocument()
+		expect(screen.getByText('LinkedIn note to Catja')).toBeInTheDocument()
+		expect(screen.queryByText(/tillykke med fusionen/)).not.toBeInTheDocument()
+		await userEvent.click(screen.getByText('LinkedIn note to Catja'))
+		expect(screen.getByText(/tillykke med fusionen/)).toBeInTheDocument()
+		// Open: the driver line names who has it.
+		expect(screen.getByText('Developer')).toBeInTheDocument()
+	})
+
+	it('keeps a draft that waits for Approve open', () => {
+		useObject.mockReturnValue({ data: objectRow({ preview: DRAFT_PREVIEW }) })
+		renderCard({ conversationId: CHAT, agentId: AGENT })
+		expect(screen.getByRole('button', { name: /Approve draft/ })).toBeInTheDocument()
+	})
+
+	it('shows an approved draft with a status line and no Approve button', () => {
+		useObject.mockReturnValue({
+			data: objectRow({
+				preview: { ...DRAFT_PREVIEW, delivery: { state: 'approved', at: '2026-12-02T12:32:00Z' } },
+			}),
+		})
+		renderCard({ conversationId: CHAT, agentId: AGENT })
+		expect(screen.getByText('Approved')).toBeInTheDocument()
+		expect(screen.getByText(/^Sending…/)).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /Approve draft/ })).not.toBeInTheDocument()
+	})
+
+	it('shows a sent draft as Sent at its time', () => {
+		useObject.mockReturnValue({
+			data: objectRow({
+				preview: { ...DRAFT_PREVIEW, delivery: { state: 'sent', at: '2026-12-02T12:33:00Z' } },
+			}),
+		})
+		renderCard({ conversationId: CHAT, agentId: AGENT })
+		expect(screen.getByText('Sent')).toBeInTheDocument()
+		expect(screen.getByText(/^Sent at /)).toBeInTheDocument()
+	})
+})
