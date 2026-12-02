@@ -17,9 +17,9 @@ public enum AgentAccess: String, Sendable, Equatable, CaseIterable {
 		}
 	}
 
-	/// Providers where a person can check what an agent prepared, so Draft is a real choice
-	/// (`providerOffersDraft` in the shared package).
-	private static let draftProviders: Set<String> = ["dinero", "gmail", "numina", "resend", "linkedin-unipile", "slack"]
+	/// Providers with a draft tool, so Draft is a real choice (`providerOffersDraft` in the shared
+	/// package). LinkedIn and Slack are left out: the API refuses Draft there.
+	private static let draftProviders: Set<String> = ["dinero", "gmail", "numina", "resend"]
 
 	public static func offersDraft(provider: String?) -> Bool {
 		provider.map { draftProviders.contains($0) } ?? false
