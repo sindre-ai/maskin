@@ -58,6 +58,7 @@ vi.mock('../../lib/logger', () => ({
 import { mountLinkedInOperationRoutes } from '../../__tests__/linkedin-operations'
 import { decrypt } from '../../lib/crypto'
 import { findIntegrationRow, getCredential } from '../../lib/integrations/lookup'
+import { deriveReplyKey } from '../../lib/integrations/providers/linkedin-unipile/operations'
 import { isWorkspaceMember } from '../../lib/workspace-auth'
 import integrationsLinkedinRoutes, {
 	__setLinkedInClientForTests,
@@ -659,19 +660,31 @@ describe('POST /send-message — idempotency dedup', () => {
 			expect(upstream).toHaveLength(1)
 		})
 
-		it('rejects an in_reply_to_message_id that would push the key past the length limit', async () => {
+		it('accepts real long chat and message ids and still collides on the same pair', async () => {
 			stubCredential(ACTOR_A, 'linkedin-A')
-			const { upstream } = trackingClient()
-			const app = buildAppWithFakes({ actorId: ACTOR_A, db: buildFakeDb() })
+			const { upstream, releaseFirstReply } = trackingClient()
+			releaseFirstReply()
+			const db = buildFakeDb()
+			const app = buildAppWithFakes({ actorId: ACTOR_A, db })
+			const longThread = 't'.repeat(70)
+			const longMessage = 'm'.repeat(130)
 
-			const res = await req(app, 'POST', '/reply', {
-				thread_id: chatId,
-				body: 'hi',
-				in_reply_to_message_id: 'x'.repeat(200),
+			const first = await req(app, 'POST', '/reply', {
+				thread_id: longThread,
+				body: 'webhook draft',
+				in_reply_to_message_id: longMessage,
+			})
+			const second = await req(app, 'POST', '/reply', {
+				thread_id: longThread,
+				body: 'sweep draft',
+				in_reply_to_message_id: longMessage,
 			})
 
-			expect(res.status).toBe(400)
-			expect(upstream).toHaveLength(0)
+			expect(first.status).toBe(200)
+			expect(((await second.json()) as { replayed: boolean }).replayed).toBe(true)
+			expect(upstream).toEqual([{ verb: 'reply', body: 'webhook draft' }])
+			expect(db.rows).toHaveLength(1)
+			expect(db.rows[0]?.key).toContain(`:${deriveReplyKey(longThread, longMessage)}`)
 		})
 
 		it('still accepts the legacy idempotency_key when in_reply_to_message_id is absent, and warns', async () => {
