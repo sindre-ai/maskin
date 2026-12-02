@@ -373,7 +373,6 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/notification-preferences',
 	'GET /api/objects/facets',
 	'GET /api/search',
-	'GET /api/send-permissions',
 	'GET /api/sessions/:id/activity',
 	'GET /api/sessions/:id/keychain-credentials',
 	'GET /api/sessions/active',
@@ -490,7 +489,6 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'PUT /api/integrations/:id/grants/:actorId',
 	'PUT /api/integrations/:provider/app',
 	'PUT /api/notification-preferences',
-	'PUT /api/send-permissions',
 ]
 
 const allowed = new Set(OAUTH_ALLOWED_ROUTES)

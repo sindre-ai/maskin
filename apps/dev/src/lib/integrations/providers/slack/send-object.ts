@@ -18,13 +18,13 @@ export class SlackSendRefusal extends Error {
 
 /**
  * The draft behind a send, once it is known to be a complete `slack_message` that has not gone
- * yet. For an agent set to ask first (`requireApproval`, the default) a person must also have
+ * yet. For an agent on Draft (`requireApproval`, the default) a person must also have
  * approved it. Same checks as the LinkedIn and Gmail send paths:
  *  - the text and channel come from the object, never from the caller, so what goes out is
  *    what the person saw,
  *  - an edit to the text or the channel changes the content hash and withdraws the approval,
  *  - a draft that has been sent is refused: one approval, one send.
- * An agent set to always allow may pass a draft too (to have the send recorded on it); then no
+ * An agent on Full may pass a draft too (to have the send recorded on it); then no
  * approval is needed and the other checks still hold.
  */
 export async function loadApprovedSlackMessage(
@@ -79,7 +79,7 @@ export async function loadApprovedSlackMessage(
 	if (!channel) {
 		throw new SlackSendRefusal('The draft has no channel. Nothing was posted.')
 	}
-	// Released on Always allow with no approval: log it on the draft.
+	// Released on Full with no approval: log it on the draft.
 	if (!approval) {
 		await recordAutoSent(db, {
 			workspaceId: params.workspaceId,

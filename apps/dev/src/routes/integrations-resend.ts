@@ -11,7 +11,7 @@ import {
 } from '../lib/email-attachments'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
-import { canWrite, resolveEffectiveLevel } from '../lib/integrations/agent-access'
+import { canDraft, resolveEffectiveLevel } from '../lib/integrations/agent-access'
 import { IntegrationAuthRevokedError, ScopeDeniedError } from '../lib/integrations/errors'
 import { getIntegrationCredential } from '../lib/integrations/lookup'
 import { TokenManager } from '../lib/integrations/oauth/token-manager'
@@ -47,9 +47,8 @@ import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
  * tool, the way `gmail_send_email` is behind Gmail (routes/integrations-gmail.ts), with the
  * same rules:
  *
- *  - Needs "Read & write" on Resend. An agent whose send setting for emails from its own address is ask first also
- *    needs a person's approval of this exact email; one set to always allow sends the draft at
- *    once, and deny refuses. The only input is `object_id`: the email is read from the object
+ *  - Needs Draft or Full on Resend. An agent on Draft needs a person's approval of this exact
+ *    email; one on Full sends the draft at once, and Read refuses. The only input is `object_id`: the email is read from the object
  *    (`metadata.kind = "email"`), so nothing the agent passes can change what goes out.
  *  - Any edit to the recipients, subject or text withdraws an approval (it is bound to the
  *    content hash), and one approval sends once.
@@ -57,7 +56,7 @@ import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
  *    call. An agent with no mailbox cannot send.
  *  - The approval's id is the Resend idempotency key, so a retry cannot deliver twice.
  *
- * The Resend MCP's own send tools go through the gateway, which applies the same send setting
+ * The Resend MCP's own send tools go through the gateway, which applies the same level
  * (tool-kinds.ts, mcp-gateway.ts).
  */
 const app = new OpenAPIHono<{
@@ -85,7 +84,7 @@ const sendRoute = createRoute({
 	tags: ['integrations'],
 	summary: 'Send an email draft from the agent mailbox through Resend',
 	description:
-		'Needs "Read & write" access to Resend, a mailbox recorded for the calling agent, and an email draft (object_id). An agent set to ask first needs a draft a person approved; one set to always allow sends it at once. Sends once per approval, or once per draft.',
+		'Needs Draft or Full access to Resend, a mailbox recorded for the calling agent, and an email draft (object_id). An agent on Draft needs a draft a person approved; one on Full sends it at once. Sends once per approval, or once per draft.',
 	request: {
 		headers: workspaceIdHeader,
 		body: { content: { 'application/json': { schema: sendBodySchema } }, required: true },
@@ -154,7 +153,7 @@ async function loadObjectEmail(
 	storage: StorageProvider | undefined,
 	workspaceId: string,
 	objectId: string,
-	/** True for an agent set to always allow: the files are read even with no approval. */
+	/** True for an agent on Full: the files are read even with no approval. */
 	allowUnapproved: boolean,
 ) {
 	const [object] = await db
@@ -188,8 +187,8 @@ async function loadObjectEmail(
 		const to = parseRecipients(raw('to'), 'to').map((r) => r.address)
 		const cc = raw('cc') ? parseRecipients(raw('cc'), 'cc').map((r) => r.address) : []
 		const approval = await findCurrentApproval(db, workspaceId, objectId, preview.content_hash)
-		// Files are read only once the send can go (after an approval, or at once for an agent set
-		// to always allow): until then nothing is sent.
+		// Files are read only once the send can go (after an approval, or at once for an agent on
+		// Full): until then nothing is sent.
 		const attachments =
 			approval || allowUnapproved
 				? await loadEmailAttachments(
@@ -251,11 +250,11 @@ app.openapi(sendRoute, async (c) => {
 	const integrationId = credential.id
 	const access =
 		(await resolveEffectiveLevel(db, workspaceId, integrationId, actorId, TOOL_NAME)) ?? 'none'
-	if (!canWrite(access)) {
+	if (!canDraft(access)) {
 		const f = fail(
 			403,
 			'FORBIDDEN',
-			accessDeniedMessage({ providerLabel: 'Resend', toolName: TOOL_NAME, kind: 'write', access }),
+			accessDeniedMessage({ providerLabel: 'Resend', toolName: TOOL_NAME, kind: 'draft', access }),
 		)
 		return c.json(f.body, f.status)
 	}
@@ -274,12 +273,13 @@ app.openapi(sendRoute, async (c) => {
 		return c.json(f.body, f.status)
 	}
 
-	// 3. The agent's send setting for emails from its own address (its own kind, apart from
-	// Gmail's), then exactly what is going out.
+	// 3. The agent's level on Resend decides the send (Full sends, Draft waits for a person), then
+	// exactly what is going out.
 	const decision = await decideSend(db, {
 		workspaceId,
 		agentId: actorId,
-		kind: 'agent_email',
+		integrationId,
+		tool: TOOL_NAME,
 		sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
 	})
 	if (decision === 'denied') {
@@ -298,10 +298,11 @@ app.openapi(sendRoute, async (c) => {
 		const pilot = await pilotIsReason(db, {
 			workspaceId,
 			agentId: actorId,
-			kind: 'agent_email',
+			integrationId,
+			tool: TOOL_NAME,
 			sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
 		})
-		const askFirst = 'This agent is set to ask first, so a person has to approve this email.'
+		const askFirst = 'This agent has Draft access, so a person has to approve this email.'
 		const f = fail(
 			403,
 			'FORBIDDEN',
@@ -324,7 +325,7 @@ app.openapi(sendRoute, async (c) => {
 		)
 		return c.json(f.body, f.status)
 	}
-	// Released on Always allow with no approval: log it on the draft.
+	// Released on Full with no approval: log it on the draft.
 	if (!approvalEventId) {
 		await recordAutoSent(db, {
 			workspaceId,

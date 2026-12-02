@@ -61,8 +61,6 @@ import type {
 	DailyBudgetResponse,
 	NotificationPreferencesResponse,
 	ObjectPreview,
-	SendPermissionKind,
-	SendPermissionMode,
 	SessionActiveRow,
 	SessionStatsRow,
 	TeachRequest,
@@ -957,20 +955,6 @@ export const api = {
 			}
 			return res.blob()
 		},
-	},
-	sendPermissions: {
-		get: (workspaceId: string) =>
-			request<SendPermissionsView>('/send-permissions', { workspaceId }),
-		/** `agentId` null is the workspace default; `mode` null removes an agent's own setting. */
-		set: (
-			workspaceId: string,
-			body: { agent_id: string | null; kind: SendPermissionKind; mode: SendPermissionMode | null },
-		) =>
-			request<{ agent_id: string | null; kind: string; mode: string | null }>('/send-permissions', {
-				method: 'PUT',
-				body,
-				workspaceId,
-			}),
 	},
 	integrations: {
 		list: (workspaceId: string) => request<IntegrationResponse[]>('/integrations', { workspaceId }),
@@ -2909,26 +2893,6 @@ export interface IntegrationResponse {
 		actorId: string
 		conversationId: string
 		expiresAt: string | null
-	}>
-}
-
-/** Where a send setting came from: the agent's own, the workspace default, or the starting table. */
-export type SendPermissionSource = 'agent' | 'workspace' | 'starting'
-
-export interface SendPermissionSetting {
-	mode: SendPermissionMode
-	source: SendPermissionSource
-}
-
-/** GET /api/send-permissions: the workspace default and each agent's resulting mode per kind. */
-export interface SendPermissionsView {
-	kinds: SendPermissionKind[]
-	modes: SendPermissionMode[]
-	workspace_default: Record<SendPermissionKind, SendPermissionSetting>
-	agents: Array<{
-		agent_id: string
-		name: string
-		settings: Record<SendPermissionKind, SendPermissionSetting>
 	}>
 }
 

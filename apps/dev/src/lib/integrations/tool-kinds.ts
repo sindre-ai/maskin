@@ -190,8 +190,26 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
  * opened by accident.
  */
 const DRAFT_TOOLS: Record<string, ReadonlySet<string>> = {
-	// create_draft only saves a draft in Gmail. Sending is gmail_send_email, which needs full.
+	// create_draft only saves a draft in Gmail. gmail_send_email (served by Maskin, so not listed
+	// here) is open to Draft too: its send gate lets a Draft agent send only what a person approved.
 	gmail: new Set(['create_draft']),
+	// A send tool is at Draft because the send gate (send-gate.ts) decides by level: Draft sends
+	// only a draft a person approved, Full sends as given, so there is no second Draft form of
+	// the tool. Every other write on these providers (a reaction, a delete, a withdrawn
+	// invitation) stays full.
+	slack: new Set(['slack_send_message', 'slack_update_message']),
+	// Matched on the verb: LinkedIn tool names carry a per-identity prefix. Only tools that ask the
+	// send gate are listed; every other write (delete_post, withdraw_invitation)
+	// stays full.
+	'linkedin-unipile': new Set([
+		'publish_post',
+		'comment_on_post',
+		'reply_to_comment',
+		'edit_post',
+		'send_message',
+		'reply',
+		'send_connection_request',
+	]),
 	// Resend and Numina, by exact name (tool-levels-resend-numina.ts).
 	...RESEND_NUMINA_DRAFT_TOOLS,
 	// A purchase voucher draft, a receipt in the archive, and a group voucher with book false (the

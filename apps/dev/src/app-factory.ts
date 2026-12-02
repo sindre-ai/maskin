@@ -116,7 +116,6 @@ import receiptIntakeRoutes, { receiptUploadApp, receiptWebhookApp } from './rout
 import relationshipsRoutes from './routes/relationships'
 import savedViewsRoutes from './routes/saved-views'
 import searchRoutes from './routes/search'
-import sendPermissionsRoutes from './routes/send-permissions'
 import sessionsRoutes from './routes/sessions'
 import stripeWebhookRoutes from './routes/stripe-webhook'
 import subscriptionsRoutes from './routes/subscriptions'
@@ -663,7 +662,6 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/integrations', integrationsRoutes)
 	app.route('/api/integrations/slack/mcp', integrationsSlackMcpRoutes)
 	// Who may send what without a person approving it; human admins and owners write.
-	app.route('/api/send-permissions', sendPermissionsRoutes)
 	// Pilot flows hold outbound steps: the MCP server and the GitHub relay ask here before one runs.
 	app.route('/api/pilot-gate', pilotGateRoutes)
 	app.route('/api/guardrails', guardrailsRoutes)

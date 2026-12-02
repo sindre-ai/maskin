@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { capturePosthogEventMock, decideSendMock } = vi.hoisted(() => ({
 	capturePosthogEventMock: vi.fn().mockResolvedValue(undefined),
-	// The agent's send setting for Slack messages: send_now (always allow), needs_approval
-	// (ask first) or denied.
+	// What the agent's level says for a Slack send: send_now (Full), needs_approval (Draft)
+	// or denied (Read).
 	decideSendMock: vi.fn().mockResolvedValue('send_now'),
 }))
 vi.mock('../../../../lib/analytics/posthog', () => ({
@@ -114,7 +114,7 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 		expect(fetchMock).toHaveBeenCalledOnce()
 	})
 
-	it('asks for a draft when the agent is set to ask first, and calls Slack not at all', async () => {
+	it('asks for a draft when the agent is on Draft, and calls Slack not at all', async () => {
 		decideSendMock.mockResolvedValue('needs_approval')
 		const result = (await callSendMessage({ channel: 'C06LC37JJCS', text: 'hello' })) as {
 			isError?: boolean
@@ -127,14 +127,14 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 		expect(capturePosthogEventMock).not.toHaveBeenCalled()
 	})
 
-	it('refuses when sending Slack messages is turned off for the agent', async () => {
+	it('refuses when the agent only has Read access to Slack', async () => {
 		decideSendMock.mockResolvedValue('denied')
 		const result = (await callSendMessage({ channel: 'C06LC37JJCS', text: 'hello' })) as {
 			isError?: boolean
 			content: Array<{ text: string }>
 		}
 		expect(result.isError).toBe(true)
-		expect(result.content[0].text).toMatch(/turned off/)
+		expect(result.content[0].text).toMatch(/only has Read/)
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
@@ -782,7 +782,7 @@ describe('createSlackMcpServer — discovery and membership tools', () => {
 			).rejects.toThrow(/Reconnect Slack/)
 		})
 
-		it('asks for a draft when the agent is set to ask first, and calls Slack not at all', async () => {
+		it('asks for a draft when the agent is on Draft, and calls Slack not at all', async () => {
 			decideSendMock.mockResolvedValue('needs_approval')
 			const out = (await tool('slack_update_message').handler(
 				{ channel: 'C0123456789', ts: '1717000003.000100', text: 'edited' },
@@ -793,14 +793,14 @@ describe('createSlackMcpServer — discovery and membership tools', () => {
 			expect(fetchMock).not.toHaveBeenCalled()
 		})
 
-		it('refuses an edit when sending Slack messages is turned off for the agent', async () => {
+		it('refuses an edit when the agent only has Read access to Slack', async () => {
 			decideSendMock.mockResolvedValue('denied')
 			const out = (await tool('slack_update_message').handler(
 				{ channel: 'C0123456789', ts: '1717000003.000100', text: 'edited' },
 				{},
 			)) as { isError?: boolean; content: Array<{ text: string }> }
 			expect(out.isError).toBe(true)
-			expect(out.content[0].text).toMatch(/turned off/)
+			expect(out.content[0].text).toMatch(/only has Read/)
 			expect(fetchMock).not.toHaveBeenCalled()
 		})
 	})
