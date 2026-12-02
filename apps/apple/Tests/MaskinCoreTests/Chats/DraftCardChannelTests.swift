@@ -145,4 +145,11 @@ struct DraftQuestionRuleTests {
 		#expect(!DraftQuestionRule.isOnlyApproval([]))
 		#expect(!DraftQuestionRule.isOnlyApproval([question([])]))
 	}
+
+	@Test("a channel choice such as Send as email or Send as message keeps the question")
+	func channelChoice() {
+		#expect(!DraftQuestionRule.isOnlyApproval([question(["Send as email", "Send as message"])]))
+		#expect(!DraftQuestionRule.isOnlyApproval([question(["Send as written", "Send as email"])]))
+		#expect(!DraftQuestionRule.isOnlyApproval([question(["Reply", "Skip"])]))
+	}
 }

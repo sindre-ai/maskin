@@ -170,13 +170,14 @@ public struct DraftCardChannel: Equatable, Sendable {
 /// recipients, a different channel) stays, with the card under it.
 public enum DraftQuestionRule {
 	/// Words an option may use and still be only Send, Edit or Skip: "Send as written", "I will edit
-	/// first", "Hold", "Not now".
+	/// first", "Hold", "Not now". Channel nouns (email, message, reply) are left out on purpose: "Send
+	/// as email" and "Send as message" choose a channel, which the card cannot answer.
 	private static let approvalWords: Set<String> = [
 		"send", "sending", "approve", "approved", "post", "publish", "as", "written", "is", "it", "this", "that",
 		"now", "yes", "no", "ok", "okay", "go", "ahead", "looks", "good", "great", "fine", "edit", "edited",
 		"first", "i", "ill", "will", "let", "me", "change", "changes", "tweak", "revise", "rewrite", "skip",
-		"hold", "wait", "not", "dont", "don", "t", "do", "cancel", "discard", "later", "draft", "email",
-		"message", "reply", "the", "and", "then", "recommended", "my", "own", "myself", "off", "back",
+		"hold", "wait", "not", "dont", "don", "t", "do", "cancel", "discard", "later", "draft",
+		"the", "and", "then", "recommended", "my", "own", "myself", "off", "back",
 	]
 
 	/// True when every option of the one question reads as Send, Edit or Skip.
