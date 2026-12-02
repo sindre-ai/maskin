@@ -18,6 +18,11 @@ export interface SeedSkill {
 	name: string
 	/** Full SKILL.md content including frontmatter. */
 	content: string
+	/**
+	 * Provider key of the integration this skill belongs to (for example gmail). A session stages the
+	 * skill for any agent that has access to that integration, without it being attached to the agent.
+	 */
+	integration?: string
 }
 
 export interface SeedAgent {
