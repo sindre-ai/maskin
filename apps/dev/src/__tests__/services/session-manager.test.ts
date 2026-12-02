@@ -120,6 +120,14 @@ vi.mock('../../lib/integrations/registry', () => ({
 	getProvider: vi.fn().mockReturnValue(null),
 }))
 
+const { mockRecordToolServerOutcome } = vi.hoisted(() => ({
+	mockRecordToolServerOutcome: vi.fn(),
+}))
+vi.mock('../../lib/integration-tool-health', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/integration-tool-health')>()),
+	recordToolServerOutcome: mockRecordToolServerOutcome,
+}))
+
 const { mockGetValidToken, mockFetchInstallationOwnerLogin } = vi.hoisted(() => ({
 	mockGetValidToken: vi.fn(),
 	mockFetchInstallationOwnerLogin: vi.fn(),
@@ -1941,6 +1949,10 @@ describe('SessionManager', () => {
 			emitUnhealthyMcpWarningIfAny(sessionId: string, chunk: string): Promise<void>
 			clearActiveSession(sessionId: string): Promise<void>
 			mcpHealth: Map<string, { timer?: NodeJS.Timeout; resolved: boolean }>
+			mcpExpected: Map<
+				string,
+				{ workspaceId: string; names: string[]; integrationByServer: Map<string, string> }
+			>
 		}
 
 		const initChunk = (servers: Array<{ name: string; status: string }>) =>
@@ -2031,6 +2043,144 @@ describe('SessionManager', () => {
 			expect(vi.getTimerCount()).toBe(0)
 			await vi.advanceTimersByTimeAsync(300_000)
 			expect(logSpy).toHaveBeenCalledTimes(2)
+		})
+
+		describe('a configured server the runtime never listed', () => {
+			const workspaceId = 'ws-mcp-absent'
+			const integrationId = 'int-calendar'
+
+			beforeEach(() => {
+				mockRecordToolServerOutcome.mockReset()
+				mockRecordToolServerOutcome.mockResolvedValue(undefined)
+			})
+
+			function expect_(sessionId: string) {
+				internals.mcpExpected.set(sessionId, {
+					workspaceId,
+					names: ['maskin', 'integration-google-calendar'],
+					integrationByServer: new Map([['integration-google-calendar', integrationId]]),
+				})
+			}
+
+			it('logs it as not started and stores the failure on its integration', async () => {
+				const sessionId = 'sess-mcp-absent'
+				expect_(sessionId)
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([{ name: 'maskin', status: 'connected' }]),
+				)
+
+				expect(logSpy).toHaveBeenCalledTimes(1)
+				expect(logSpy.mock.calls[0]?.[1]).toBe(
+					'MCP server did not start: integration-google-calendar. It was configured but the runtime never listed it, so its tools are unavailable in this session.',
+				)
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledTimes(1)
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledWith(
+					expect.anything(),
+					{ integrationId, workspaceId },
+					{ name: 'integration-google-calendar', state: 'absent' },
+				)
+			})
+
+			it('stores a server the runtime listed as failed', async () => {
+				const sessionId = 'sess-mcp-failed'
+				expect_(sessionId)
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([
+						{ name: 'maskin', status: 'connected' },
+						{ name: 'integration-google-calendar', status: 'failed' },
+					]),
+				)
+
+				expect(logSpy).toHaveBeenCalledTimes(1)
+				expect(logSpy.mock.calls[0]?.[1]).toContain('did not connect: integration-google-calendar')
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledWith(
+					expect.anything(),
+					{ integrationId, workspaceId },
+					{ name: 'integration-google-calendar', state: 'failed' },
+				)
+			})
+
+			it('clears the stored failure when everything connected, and logs nothing', async () => {
+				const sessionId = 'sess-mcp-clear'
+				expect_(sessionId)
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([
+						{ name: 'maskin', status: 'connected' },
+						{ name: 'integration-google-calendar', status: 'connected' },
+					]),
+				)
+
+				expect(logSpy).not.toHaveBeenCalled()
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledWith(
+					expect.anything(),
+					{ integrationId, workspaceId },
+					{ name: 'integration-google-calendar', state: 'connected' },
+				)
+			})
+
+			it('clears it when a pending server later shows tool use, and not before', async () => {
+				vi.useFakeTimers()
+				const sessionId = 'sess-mcp-pending-clear'
+				expect_(sessionId)
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([
+						{ name: 'maskin', status: 'connected' },
+						{ name: 'integration-google-calendar', status: 'pending' },
+					]),
+				)
+				expect(mockRecordToolServerOutcome).not.toHaveBeenCalled()
+
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					toolUseChunk('mcp__integration-google-calendar__list_events'),
+				)
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledTimes(1)
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledWith(
+					expect.anything(),
+					{ integrationId, workspaceId },
+					{ name: 'integration-google-calendar', state: 'connected' },
+				)
+			})
+
+			it('does not store a result for a server that has no integration', async () => {
+				const sessionId = 'sess-mcp-no-integration'
+				internals.mcpExpected.set(sessionId, {
+					workspaceId,
+					names: ['maskin', 'playwright'],
+					integrationByServer: new Map(),
+				})
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([{ name: 'maskin', status: 'connected' }]),
+				)
+
+				expect(logSpy).toHaveBeenCalledTimes(1)
+				expect(logSpy.mock.calls[0]?.[1]).toContain('did not start: playwright')
+				expect(mockRecordToolServerOutcome).not.toHaveBeenCalled()
+			})
+
+			it('keeps logging when storing the result fails', async () => {
+				const sessionId = 'sess-mcp-store-fails'
+				expect_(sessionId)
+				mockRecordToolServerOutcome.mockRejectedValue(new Error('db down'))
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([{ name: 'maskin', status: 'connected' }]),
+				)
+
+				expect(logSpy).toHaveBeenCalledTimes(1)
+			})
+
+			it('forgets the configuration on teardown', async () => {
+				const sessionId = 'sess-mcp-expected-teardown'
+				expect_(sessionId)
+				await internals.clearActiveSession(sessionId)
+				expect(internals.mcpExpected.has(sessionId)).toBe(false)
+			})
 		})
 
 		it('keeps the straddle buffer after emitting so a split line later in the window still parses', async () => {

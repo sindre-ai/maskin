@@ -13,6 +13,10 @@ import {
 } from '@/components/integrations/provider-dialogs'
 import { ProviderLogo } from '@/components/integrations/provider-logo'
 import { ResendConnectDialog } from '@/components/integrations/resend/resend-connect-dialog'
+import {
+	ToolServerFailedBadge,
+	ToolServerFailedNote,
+} from '@/components/integrations/tool-server-failed'
 import { DineroIntegrationPanel } from '@/components/settings/dinero-integration-panel'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
@@ -198,6 +202,10 @@ export function ProviderRow({
 
 	const tagline = variant === 'settings' ? descriptionFor(provider.name) : undefined
 
+	// What the last session that tried to start this tool server found. Shown on a connected
+	// card only: a row that is not connected has nothing a session could have started.
+	const toolServerHealth = isConnected ? (integration?.toolServerHealth ?? null) : null
+
 	const connectedLabel = isConnected
 		? needsReconnect
 			? missingSlackHistoryScopes
@@ -269,6 +277,7 @@ export function ProviderRow({
 			notes={
 				<>
 					{statusNote && <p className="text-xs text-muted-foreground">{statusNote}</p>}
+					{toolServerHealth && <ToolServerFailedNote health={toolServerHealth} />}
 					{changeAppLink}
 					{isDrive && (
 						<>
@@ -294,6 +303,7 @@ export function ProviderRow({
 				isConnected ? (
 					<div className="flex shrink-0 items-center gap-2">
 						{driveDetailsLink}
+						{toolServerHealth && <ToolServerFailedBadge health={toolServerHealth} />}
 						{needsReconnect && (
 							<ViewerTooltip>
 								<Button
@@ -685,6 +695,9 @@ function NestedInstallationRow({
 			<StatusPill soft tone={needsReconnect ? 'warn' : 'ok'}>
 				{needsReconnect ? 'Reconnect needed' : 'Active'}
 			</StatusPill>
+			{integration.toolServerHealth && (
+				<ToolServerFailedBadge health={integration.toolServerHealth} />
+			)}
 			{needsReconnect && (
 				<ViewerTooltip>
 					<Button

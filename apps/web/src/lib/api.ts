@@ -2877,6 +2877,13 @@ export interface ResendDnsRecord {
 	ttl?: number
 }
 
+export interface ToolServerHealth {
+	state: 'failed' | 'needs-auth' | 'absent'
+	reason: string
+	/** ISO time of the session that reported it. */
+	at: string
+}
+
 export interface IntegrationResponse {
 	id: string
 	workspaceId: string
@@ -2896,6 +2903,8 @@ export interface IntegrationResponse {
 	needsReconnect?: boolean
 	/** Scopes the install's token response carried. Names only, never the token. */
 	grantedScopes?: string[]
+	/** What the latest session that tried to start this tool server found. Null once a later session connected it. */
+	toolServerHealth?: ToolServerHealth | null
 	/** Keychain: where the credential came from. Never the value. */
 	source?: string
 	/** Keychain: for source chat_capture, the session the key was pasted into. */
