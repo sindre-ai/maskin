@@ -92,7 +92,10 @@ export function buildAccessPreamble(
 				ordered.length === 1
 					? ordered[0]
 					: `${ordered.slice(0, -1).join(', ')} on some accounts and ${ordered[ordered.length - 1]} on others`
-			const draftNote = provider === 'gmail' && levels.has('read_write') ? DRAFT_IS_NOT_SENT : ''
+			const draftNote =
+				provider === 'gmail' && (levels.has('read_write') || levels.has('draft'))
+					? DRAFT_IS_NOT_SENT
+					: ''
 			return `- ${label}: ${text}${draftNote}`
 		})
 

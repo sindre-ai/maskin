@@ -25,9 +25,35 @@ export function levelNotAllowed(
 	return null
 }
 
-const RANK: Record<AgentAccess, number> = { none: 0, read: 1, draft: 2, read_write: 3 }
+const RANK: Record<string, number> = { none: 0, read: 1, draft: 2, read_write: 3 }
 
 /** Whether `have` already covers `want`: read & write covers draft and read, draft covers read. */
 export function accessCovers(have: AgentAccess, want: AgentAccess): boolean {
 	return RANK[have] >= RANK[want]
+}
+
+/** Apple builds, which report themselves in X-Client-Source. */
+const APPLE_SOURCES = new Set(['ios', 'macos', 'watchos', 'tvos'])
+
+/**
+ * An Apple build from before Draft reads an unknown level as "No access", which would show a Draft
+ * agent as locked out and let a person undo it by accident. The builds that know Draft say so with
+ * X-Client-Levels: draft, so any other Apple caller is shown Draft as Read: what it can still do
+ * with the integration is look, and no saved level changes. The web, MCP and every other caller
+ * see the stored value.
+ */
+export function levelForClient<T extends string>(
+	level: T,
+	headers: { source?: string | null; levels?: string | null },
+): T | 'read' {
+	if (level !== 'draft') return level
+	const source = headers.source?.trim().toLowerCase()
+	if (!source || !APPLE_SOURCES.has(source)) return level
+	return headers.levels
+		?.toLowerCase()
+		.split(',')
+		.map((s) => s.trim())
+		.includes('draft')
+		? level
+		: 'read'
 }
