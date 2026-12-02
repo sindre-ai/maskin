@@ -215,6 +215,9 @@ const ROWS: Record<string, Row> = {
 	gmail_change_labels: row('Archive or label Gmail thread', { openWorld: true }),
 	google_calendar_list_calendars: row('List calendars', { openWorld: true }),
 	google_calendar_list_events: row('List calendar events', { openWorld: true }),
+	google_calendar_create_event: row('Create calendar event', { openWorld: true }),
+	google_calendar_update_event: row('Change calendar event', { openWorld: true }),
+	google_calendar_delete_event: row('Cancel calendar event', { openWorld: true }),
 	resend_send_email: row('Send Resend email', { openWorld: true }),
 	update_integration_access: row('Update integration access', {
 		idempotent: true,

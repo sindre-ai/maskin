@@ -84,6 +84,14 @@ function stubCalendar(options: { emptyEvents?: boolean } = {}) {
 		const headers = (init?.headers ?? {}) as Record<string, string>
 		calls.push({ method: init?.method ?? 'GET', url, token: headers.Authorization ?? '' })
 		const path = url.replace('https://www.googleapis.com/calendar/v3', '')
+		const method = init?.method ?? 'GET'
+		if (method === 'POST' && path.startsWith('/calendars/')) {
+			return json(200, { ...EVENTS.items[0], id: 'evt-new' })
+		}
+		if (method === 'PATCH' && path.startsWith('/calendars/')) return json(200, EVENTS.items[0])
+		if (method === 'DELETE' && path.startsWith('/calendars/')) {
+			return new Response(null, { status: 204 })
+		}
 		if (path.startsWith('/users/me/calendarList')) return json(200, CALENDAR_LIST)
 		if (path.startsWith('/calendars/')) {
 			// An empty reply (204 No Content) is an empty result, not an error.
@@ -161,6 +169,23 @@ async function setup(accounts: Array<{ address: string; token: string; access: A
 			app.request(`/api/integrations/google-calendar/calendars${query}`, { headers }),
 		events: (query = '') =>
 			app.request(`/api/integrations/google-calendar/events${query}`, { headers }),
+		create: (body: unknown) =>
+			app.request('/api/integrations/google-calendar/events', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify(body),
+			}),
+		update: (eventId: string, body: unknown) =>
+			app.request(`/api/integrations/google-calendar/events/${eventId}`, {
+				method: 'PATCH',
+				headers,
+				body: JSON.stringify(body),
+			}),
+		cancel: (eventId: string, query = '') =>
+			app.request(`/api/integrations/google-calendar/events/${eventId}${query}`, {
+				method: 'DELETE',
+				headers,
+			}),
 	}
 }
 
@@ -376,5 +401,87 @@ describe('with several Google accounts', () => {
 
 		expect(res.status).toBe(404)
 		expect(calls).toHaveLength(0)
+	})
+})
+
+describe('creating, changing and cancelling events', () => {
+	const NEW_EVENT = {
+		summary: 'Coffee with Alex',
+		start: '2026-12-07T11:30:00+01:00',
+		end: '2026-12-07T12:30:00+01:00',
+		location: 'Vesterbro, Copenhagen',
+		attendees: ['alex@example.com'],
+	}
+
+	it('lets a read and write agent create an in-person event, with no Meet link and no email', async () => {
+		const calls = stubCalendar()
+		const { create } = await setup(one('read_write'))
+
+		const res = await create(NEW_EVENT)
+
+		expect(res.status).toBe(201)
+		expect(await res.json()).toMatchObject({ event_id: 'evt-new', meet_link: null })
+		const post = calls.find((c) => c.method === 'POST')
+		expect(post?.token).toBe('Bearer tok-1')
+		const url = new URL(post?.url ?? '')
+		expect(url.searchParams.get('sendUpdates')).toBe('none')
+		expect(url.searchParams.has('conferenceDataVersion')).toBe(false)
+	})
+
+	it('keeps a read agent read only: create, change and cancel are refused and Google is asked nothing', async () => {
+		const calls = stubCalendar()
+		const { create, update, cancel } = await setup(one('read'))
+
+		expect((await create(NEW_EVENT)).status).toBe(403)
+		expect((await update('evt1', { summary: 'x' })).status).toBe(403)
+		expect((await cancel('evt1')).status).toBe(403)
+		expect(calls).toHaveLength(0)
+	})
+
+	it('refuses an agent with no Google Calendar access', async () => {
+		const calls = stubCalendar()
+		const { create } = await setup(one(null))
+
+		expect((await create(NEW_EVENT)).status).toBe(403)
+		expect(calls).toHaveLength(0)
+	})
+
+	it('refuses an event that ends before it starts', async () => {
+		const calls = stubCalendar()
+		const { create } = await setup(one('read_write'))
+
+		const res = await create({ ...NEW_EVENT, end: '2026-12-07T10:30:00+01:00' })
+
+		expect(res.status).toBe(400)
+		expect(calls).toHaveLength(0)
+	})
+
+	it('changes only what is passed, and cancels with the same no-email default', async () => {
+		const calls = stubCalendar()
+		const { update, cancel } = await setup(one('read_write'))
+
+		expect((await update('evt1', { location: 'New address' })).status).toBe(200)
+		expect((await cancel('evt1')).status).toBe(200)
+		expect((await cancel('evt1', '?send_updates=all')).status).toBe(200)
+
+		const [patch, del, delAll] = calls.filter((c) => c.method !== 'GET')
+		expect(patch?.method).toBe('PATCH')
+		expect(new URL(patch?.url ?? '').searchParams.get('sendUpdates')).toBe('none')
+		expect(del?.method).toBe('DELETE')
+		expect(new URL(del?.url ?? '').searchParams.get('sendUpdates')).toBe('none')
+		expect(new URL(delAll?.url ?? '').searchParams.get('sendUpdates')).toBe('all')
+	})
+
+	it('writes with the account named in the request, and only one the agent may write with', async () => {
+		const calls = stubCalendar()
+		const { create } = await setup([
+			{ address: 'sender@example.com', token: 'tok-first', access: 'read' },
+			{ address: 'other@example.com', token: 'tok-second', access: 'read_write' },
+		])
+
+		expect((await create({ ...NEW_EVENT, account: 'other@example.com' })).status).toBe(201)
+		expect(new Set(calls.map((c) => c.token))).toEqual(new Set(['Bearer tok-second']))
+		// The first account is read only for this agent: named, it is refused like an unknown one.
+		expect((await create({ ...NEW_EVENT, account: 'sender@example.com' })).status).toBe(404)
 	})
 })

@@ -582,6 +582,9 @@ export const MUTATION_TOOL_KINDS: Record<string, string> = {
 	gmail_send_email: 'gmail_email_send',
 	gmail_save_attachment: 'gmail_attachment_save',
 	gmail_change_labels: 'gmail_labels_change',
+	google_calendar_create_event: 'calendar_event_create',
+	google_calendar_update_event: 'calendar_event_update',
+	google_calendar_delete_event: 'calendar_event_delete',
 	resend_send_email: 'resend_email_send',
 	update_integration_access: 'integration_access_update',
 	// Sessions

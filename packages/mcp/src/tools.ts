@@ -2557,6 +2557,115 @@ export const tools = {
 			page_token: z.string().optional().describe('next_page_token of the last result.'),
 		}),
 	},
+	google_calendar_create_event: {
+		description:
+			'Create one event on the connected Google Calendar through the normal API. Needs "Read & write" access to Google Calendar. start and end are a date (2026-12-07, all-day, end is the day after) or a date and time with offset (2026-12-07T11:30:00+01:00). An in-person event: pass location (the address) and leave add_meet out. No Meet link unless add_meet is true. Nobody is emailed unless send_updates is "all" or "externalOnly": the default is "none", so adding attendees alone does not email them. Not idempotent: calling twice creates two events. Returns event_id, html_link, start, end, location, attendees and meet_link (null without a Meet link).',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			account: z.string().optional().describe('Account email, when several are connected.'),
+			calendar_id: z
+				.string()
+				.optional()
+				.describe('From google_calendar_list_calendars. Left out: primary.'),
+			summary: z.string().min(1).max(1024).describe('The event title.'),
+			start: z.string().describe('Date, or date and time with offset.'),
+			end: z.string().describe('Same kind as start. After it.'),
+			time_zone: z
+				.string()
+				.optional()
+				.describe(
+					'IANA name such as Europe/Copenhagen. Needed only if start or end has no offset.',
+				),
+			description: z.string().max(8000).optional(),
+			location: z.string().max(1024).optional().describe('The address, for an in-person event.'),
+			attendees: z.array(z.string()).max(100).optional().describe('Guest email addresses.'),
+			recurrence: z
+				.array(z.string())
+				.max(10)
+				.optional()
+				.describe('Lines such as RRULE:FREQ=WEEKLY;COUNT=4.'),
+			reminders: z
+				.object({
+					use_default: z.boolean().optional(),
+					overrides: z
+						.array(
+							z.object({
+								method: z.enum(['email', 'popup']),
+								minutes: z.number().int().min(0).max(40320),
+							}),
+						)
+						.max(5)
+						.optional(),
+				})
+				.optional(),
+			visibility: z.enum(['default', 'public', 'private', 'confidential']).optional(),
+			color_id: z
+				.enum(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'])
+				.optional()
+				.describe('Google event colour, 1 to 11.'),
+			free_busy: z.enum(['busy', 'free']).optional().describe('Whether it blocks the time.'),
+			add_meet: z.boolean().optional().describe('True adds a Meet link. Default: no link.'),
+			send_updates: z
+				.enum(['none', 'all', 'externalOnly'])
+				.optional()
+				.describe('Who Google emails about it. Default none.'),
+		}),
+	},
+	google_calendar_update_event: {
+		description:
+			'Change one event on the connected Google Calendar through the normal API. Needs "Read & write" access to Google Calendar. Only the fields you pass are changed. Guests: add_attendees adds addresses and remove_attendees removes them, the rest of the guest list stays. Same field rules as google_calendar_create_event. add_meet true adds a Meet link to an event that has none. Nobody is emailed unless send_updates is "all" or "externalOnly": the default is "none". Get event_id from google_calendar_list_events or from the create result.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			account: z.string().optional().describe('Account email, when several are connected.'),
+			calendar_id: z.string().optional().describe('Left out: primary.'),
+			event_id: z.string().min(1).describe('From google_calendar_list_events.'),
+			summary: z.string().min(1).max(1024).optional(),
+			start: z.string().optional().describe('Date, or date and time with offset.'),
+			end: z.string().optional().describe('Same kind as start. After it.'),
+			time_zone: z.string().optional().describe('IANA name, if start or end has no offset.'),
+			description: z.string().max(8000).optional(),
+			location: z.string().max(1024).optional(),
+			add_attendees: z.array(z.string()).max(100).optional().describe('Emails to add as guests.'),
+			remove_attendees: z.array(z.string()).max(100).optional().describe('Emails to remove.'),
+			recurrence: z.array(z.string()).max(10).optional(),
+			reminders: z
+				.object({
+					use_default: z.boolean().optional(),
+					overrides: z
+						.array(
+							z.object({
+								method: z.enum(['email', 'popup']),
+								minutes: z.number().int().min(0).max(40320),
+							}),
+						)
+						.max(5)
+						.optional(),
+				})
+				.optional(),
+			visibility: z.enum(['default', 'public', 'private', 'confidential']).optional(),
+			color_id: z.enum(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']).optional(),
+			free_busy: z.enum(['busy', 'free']).optional(),
+			add_meet: z.boolean().optional().describe('True adds a Meet link. Default: unchanged.'),
+			send_updates: z
+				.enum(['none', 'all', 'externalOnly'])
+				.optional()
+				.describe('Who Google emails about this change. Default none.'),
+		}),
+	},
+	google_calendar_delete_event: {
+		description:
+			'Cancel one event on the connected Google Calendar through the normal API. Needs "Read & write" access to Google Calendar. Guests are emailed only if send_updates is "all" or "externalOnly": the default is "none", so a guest sees the event vanish without a cancellation mail. Get event_id from google_calendar_list_events.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			account: z.string().optional().describe('Account email, when several are connected.'),
+			calendar_id: z.string().optional().describe('Left out: primary.'),
+			event_id: z.string().min(1).describe('From google_calendar_list_events.'),
+			send_updates: z
+				.enum(['none', 'all', 'externalOnly'])
+				.optional()
+				.describe('Who Google emails about the cancellation. Default none.'),
+		}),
+	},
 	resend_send_email: {
 		description:
 			'Send an email from your own maskin.io mailbox through Resend. Cannot be undone. create_objects with `metadata: { kind: "email", to: "...", subject: "...", cc: "..." }` and the text as `content`, then call this with only `object_id`: it sends the object as it reads now, once. With send setting ask first, a person must approve that exact text: mention them with create_comment (no `decision` needed); they approve it in a preview (may edit first) or say yes in chat (then call approve_draft_from_chat). Any edit withdraws approval. If refused for no approval, end your turn; you are woken after approval. Always allow sends at once; deny is refused. Files: create_file ids in `metadata.attachment_file_ids` (max 5, 20 MB total). The sender is your own mailbox, set by an admin (none recorded: refused). Never pass `to`, `subject`, `body` or `from`. If the outcome is unclear, calling again with the same object_id is safe.',

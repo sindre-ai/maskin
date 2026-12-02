@@ -9518,6 +9518,117 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'google_calendar_create_event',
+		{
+			description: tools.google_calendar_create_event.description,
+			inputSchema: tools.google_calendar_create_event.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('google_calendar_create_event', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const { workspace_id: _workspaceId, ...fields } = args
+				const created = await apiCall(
+					config,
+					'POST',
+					'/api/integrations/google-calendar/events',
+					fields,
+					{ workspaceId: args.workspace_id },
+				)
+				return reply(JSON.stringify(created))
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not created. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'google_calendar_update_event',
+		{
+			description: tools.google_calendar_update_event.description,
+			inputSchema: tools.google_calendar_update_event.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('google_calendar_update_event', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const { workspace_id: _workspaceId, event_id: eventId, ...fields } = args
+				const changed = await apiCall(
+					config,
+					'PATCH',
+					`/api/integrations/google-calendar/events/${encodeURIComponent(eventId)}`,
+					fields,
+					{ workspaceId: args.workspace_id },
+				)
+				return reply(JSON.stringify(changed))
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not changed. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'google_calendar_delete_event',
+		{
+			description: tools.google_calendar_delete_event.description,
+			inputSchema: tools.google_calendar_delete_event.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('google_calendar_delete_event', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const params = new URLSearchParams()
+				if (args.account) params.set('account', args.account)
+				if (args.calendar_id) params.set('calendar_id', args.calendar_id)
+				if (args.send_updates) params.set('send_updates', args.send_updates)
+				const cancelled = await apiCall(
+					config,
+					'DELETE',
+					`/api/integrations/google-calendar/events/${encodeURIComponent(args.event_id)}?${params}`,
+					undefined,
+					{ workspaceId: args.workspace_id },
+				)
+				return reply(JSON.stringify(cancelled))
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not cancelled. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'approve_draft_from_chat',
 		{
 			description: tools.approve_draft_from_chat.description,

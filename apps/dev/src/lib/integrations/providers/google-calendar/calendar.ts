@@ -4,10 +4,13 @@
  * our sign-in with a 401 while this API accepts the same token, so these calls keep agents
  * reading calendars when the hosted tools are down. The hosted tools are not replaced.
  *
- * Read only: only GET addresses are built, and nothing here creates or changes an event. The
- * calendar list and the events are trimmed to the fields an agent needs, and every id, time and
- * page token is checked before it reaches a URL.
+ * Reads are GET only. Writes (create, update and delete one event) go through the same API and
+ * the calendar.events scope; they are the last section of this file and are gated per call by the
+ * route (Read & write access). The calendar list and the events are trimmed to the fields an
+ * agent needs, and every id, time and page token is checked before it reaches a URL.
  */
+
+import { randomUUID } from 'node:crypto'
 
 const CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3'
 
@@ -50,11 +53,24 @@ async function calendarCall<T>(
 	accessToken: string,
 	path: string,
 	params?: URLSearchParams,
+	write?: { method: 'POST' | 'PATCH' | 'DELETE'; body?: unknown },
 ): Promise<T> {
 	const url = `${CALENDAR_API_BASE}${path}${params ? `?${params}` : ''}`
 	let res: Response
 	try {
-		res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } })
+		res = await fetch(
+			url,
+			write
+				? {
+						method: write.method,
+						headers: {
+							Authorization: `Bearer ${accessToken}`,
+							...(write.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+						},
+						...(write.body === undefined ? {} : { body: JSON.stringify(write.body) }),
+					}
+				: { headers: { Authorization: `Bearer ${accessToken}` } },
+		)
 	} catch {
 		throw new CalendarError('UNAVAILABLE', 'The connection to Google Calendar failed. Try again.')
 	}
@@ -86,7 +102,8 @@ async function calendarCall<T>(
 			'This Google Calendar connection is not allowed to do that. A person needs to reconnect Google Calendar in Settings → Integrations.',
 		)
 	}
-	if (res.status === 404) {
+	// 410 is Google's answer for an event that was already deleted.
+	if (res.status === 404 || res.status === 410) {
 		throw new CalendarError(
 			'NOT_FOUND',
 			'Google Calendar has no such calendar or event in the connected account. Check the id with google_calendar_list_calendars.',
@@ -186,6 +203,8 @@ interface RawCalendarEvent {
 		self?: boolean
 	}>
 	htmlLink?: string
+	hangoutLink?: string
+	conferenceData?: { entryPoints?: Array<{ entryPointType?: string; uri?: string }> }
 }
 
 export interface CalendarEventAttendee {
@@ -359,4 +378,321 @@ export async function listEvents(
 		events: (data.items ?? []).map((event) => trimEvent(event, calendarId)),
 		next_page_token: data.nextPageToken ?? null,
 	}
+}
+
+// ---- writes: create, update and delete one event ------------------------------------------
+
+const EVENT_ID_RE = /^[A-Za-z0-9_-]{1,1024}$/
+const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/
+const HAS_OFFSET_RE = /(Z|[+-]\d{2}:\d{2})$/
+const RECURRENCE_RE = /^(RRULE|EXRULE|RDATE|EXDATE)[:;]/
+const MAX_WRITE_ATTENDEES = 100
+
+export type SendUpdates = 'none' | 'all' | 'externalOnly'
+export type EventVisibility = 'default' | 'public' | 'private' | 'confidential'
+
+export interface EventReminders {
+	useDefault?: boolean
+	overrides?: Array<{ method: 'email' | 'popup'; minutes: number }>
+}
+
+/** The fields a create or an update may set. On an update only the fields passed are changed. */
+export interface EventFields {
+	summary?: string
+	description?: string
+	/** A date ("2026-12-07", all-day) or a date and time ("2026-12-07T11:30:00+01:00"). */
+	start?: string
+	/** For an all-day event the day after the last day, as Google counts it. */
+	end?: string
+	/** IANA name such as "Europe/Copenhagen". Needed when start or end has no offset. */
+	timeZone?: string
+	location?: string
+	recurrence?: string[]
+	reminders?: EventReminders
+	visibility?: EventVisibility
+	colorId?: string
+	/** "busy" blocks the time, "free" does not. */
+	freeBusy?: 'busy' | 'free'
+	/** True adds a Meet link. Left out: no link. */
+	addMeet?: boolean
+}
+
+export interface CreateEventInput extends EventFields {
+	calendarId?: string
+	summary: string
+	start: string
+	end: string
+	attendees?: string[]
+	sendUpdates?: SendUpdates
+	/** Test hook for the Meet request id. */
+	requestId?: string
+}
+
+export interface UpdateEventInput extends EventFields {
+	calendarId?: string
+	eventId: string
+	addAttendees?: string[]
+	removeAttendees?: string[]
+	sendUpdates?: SendUpdates
+	requestId?: string
+}
+
+export interface WrittenEvent extends CalendarEvent {
+	/** The Meet link, when the event has one. */
+	meet_link: string | null
+}
+
+function assertEventId(value: string) {
+	if (!EVENT_ID_RE.test(value)) {
+		throw new CalendarError(
+			'INVALID_INPUT',
+			'That is not an event id. Use an event_id from google_calendar_list_events.',
+		)
+	}
+}
+
+function cleanEmails(values: string[] | undefined, field: string): string[] {
+	const out: string[] = []
+	for (const raw of values ?? []) {
+		const email = raw.trim().toLowerCase()
+		if (!EMAIL_RE.test(email)) {
+			throw new CalendarError(
+				'INVALID_INPUT',
+				`${field} has an entry that is not an email address.`,
+			)
+		}
+		if (!out.includes(email)) out.push(email)
+	}
+	return out
+}
+
+function assertTimeZone(zone: string) {
+	try {
+		new Intl.DateTimeFormat('en-US', { timeZone: zone })
+	} catch {
+		throw new CalendarError(
+			'INVALID_INPUT',
+			'time_zone must be an IANA time zone such as Europe/Copenhagen.',
+		)
+	}
+}
+
+/** One end of an event in the shape Google takes: { date } for all-day, { dateTime } otherwise. */
+function whenField(
+	value: string,
+	field: string,
+	timeZone: string | undefined,
+): { date: string } | { dateTime: string; timeZone?: string } {
+	const trimmed = value.trim()
+	if (DATE_RE.test(trimmed)) {
+		if (Number.isNaN(new Date(`${trimmed}T00:00:00Z`).getTime())) {
+			throw new CalendarError('INVALID_INPUT', `${field} is not a real date.`)
+		}
+		return { date: trimmed }
+	}
+	if (!DATE_TIME_RE.test(trimmed) || Number.isNaN(new Date(trimmed).getTime())) {
+		throw new CalendarError(
+			'INVALID_INPUT',
+			`${field} must be a date such as 2026-12-07 (all-day) or a date and time such as 2026-12-07T11:30:00+01:00.`,
+		)
+	}
+	if (!HAS_OFFSET_RE.test(trimmed) && !timeZone) {
+		throw new CalendarError(
+			'INVALID_INPUT',
+			`${field} has no time zone offset. Add one (such as +01:00) or pass time_zone.`,
+		)
+	}
+	return { dateTime: trimmed, ...(timeZone ? { timeZone } : {}) }
+}
+
+/** Both ends must be the same kind, and the end must come after the start when that is known. */
+function assertEndAfterStart(
+	start: { date?: string; dateTime?: string },
+	end: { date?: string; dateTime?: string },
+) {
+	if (Boolean(start.date) !== Boolean(end.date)) {
+		throw new CalendarError(
+			'INVALID_INPUT',
+			'start and end must both be dates (all-day) or both be dates with a time.',
+		)
+	}
+	const a = start.date ?? start.dateTime ?? ''
+	const b = end.date ?? end.dateTime ?? ''
+	const comparable = start.date !== undefined || (HAS_OFFSET_RE.test(a) && HAS_OFFSET_RE.test(b))
+	if (comparable && new Date(b).getTime() <= new Date(a).getTime()) {
+		throw new CalendarError('INVALID_INPUT', 'end must be after start.')
+	}
+}
+
+/** The Google body for the fields passed. Nothing is sent for a field left out. */
+function eventBody(input: EventFields): Record<string, unknown> {
+	const body: Record<string, unknown> = {}
+	if (input.summary !== undefined) body.summary = input.summary
+	if (input.description !== undefined) body.description = input.description
+	if (input.location !== undefined) body.location = input.location
+	if (input.timeZone !== undefined) assertTimeZone(input.timeZone)
+	if (input.start !== undefined) body.start = whenField(input.start, 'start', input.timeZone)
+	if (input.end !== undefined) body.end = whenField(input.end, 'end', input.timeZone)
+	if (input.recurrence !== undefined) {
+		for (const line of input.recurrence) {
+			if (!RECURRENCE_RE.test(line.trim())) {
+				throw new CalendarError(
+					'INVALID_INPUT',
+					'recurrence lines must start with RRULE:, EXRULE:, RDATE: or EXDATE:, for example RRULE:FREQ=WEEKLY;COUNT=4.',
+				)
+			}
+		}
+		body.recurrence = input.recurrence.map((line) => line.trim())
+	}
+	if (input.reminders !== undefined) {
+		body.reminders = {
+			useDefault: input.reminders.useDefault ?? !input.reminders.overrides,
+			...(input.reminders.overrides ? { overrides: input.reminders.overrides } : {}),
+		}
+	}
+	if (input.visibility !== undefined) body.visibility = input.visibility
+	if (input.colorId !== undefined) body.colorId = input.colorId
+	if (input.freeBusy !== undefined) {
+		body.transparency = input.freeBusy === 'free' ? 'transparent' : 'opaque'
+	}
+	return body
+}
+
+function writeParams(input: {
+	sendUpdates?: SendUpdates
+	addMeet?: boolean
+}): URLSearchParams {
+	// Always explicit: Google's own default is to email guests of a change, ours is not to.
+	const params = new URLSearchParams({
+		sendUpdates: input.sendUpdates ?? 'none',
+		fields:
+			'id,summary,status,start,end,location,organizer,attendees,htmlLink,hangoutLink,conferenceData',
+	})
+	if (input.addMeet) params.set('conferenceDataVersion', '1')
+	return params
+}
+
+function meetRequest(requestId: string | undefined) {
+	return {
+		createRequest: {
+			requestId: requestId ?? randomUUID(),
+			conferenceSolutionKey: { type: 'hangoutsMeet' },
+		},
+	}
+}
+
+function meetLinkOf(event: RawCalendarEvent): string | null {
+	const video = event.conferenceData?.entryPoints?.find((e) => e.entryPointType === 'video')
+	return event.hangoutLink ?? video?.uri ?? null
+}
+
+function written(event: RawCalendarEvent, calendarId: string): WrittenEvent {
+	return { ...trimEvent(event, calendarId), meet_link: meetLinkOf(event) }
+}
+
+function calendarIdOf(value: string | undefined): string {
+	const calendarId = value?.trim() || 'primary'
+	assertCalendarId(calendarId)
+	return calendarId
+}
+
+/** Creates one event. No Meet link and no email to guests unless the call asks for them. */
+export async function createEvent(
+	accessToken: string,
+	input: CreateEventInput,
+): Promise<WrittenEvent> {
+	const calendarId = calendarIdOf(input.calendarId)
+	const body = eventBody(input)
+	assertEndAfterStart(
+		body.start as { date?: string; dateTime?: string },
+		body.end as { date?: string; dateTime?: string },
+	)
+	const attendees = cleanEmails(input.attendees, 'attendees')
+	if (attendees.length > MAX_WRITE_ATTENDEES) {
+		throw new CalendarError(
+			'INVALID_INPUT',
+			`An event may have at most ${MAX_WRITE_ATTENDEES} guests.`,
+		)
+	}
+	if (attendees.length > 0) body.attendees = attendees.map((email) => ({ email }))
+	if (input.addMeet) body.conferenceData = meetRequest(input.requestId)
+
+	const event = await calendarCall<RawCalendarEvent>(
+		accessToken,
+		`/calendars/${encodeURIComponent(calendarId)}/events`,
+		writeParams(input),
+		{ method: 'POST', body },
+	)
+	return written(event, calendarId)
+}
+
+/**
+ * Changes only the fields passed. Guests are added or removed by address; the rest of the guest
+ * list is kept as it is.
+ */
+export async function updateEvent(
+	accessToken: string,
+	input: UpdateEventInput,
+): Promise<WrittenEvent> {
+	const calendarId = calendarIdOf(input.calendarId)
+	assertEventId(input.eventId)
+	const path = `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(input.eventId)}`
+	const body = eventBody(input)
+	if (body.start && body.end) {
+		assertEndAfterStart(
+			body.start as { date?: string; dateTime?: string },
+			body.end as { date?: string; dateTime?: string },
+		)
+	}
+
+	const add = cleanEmails(input.addAttendees, 'add_attendees')
+	const remove = cleanEmails(input.removeAttendees, 'remove_attendees')
+	if (add.length > 0 || remove.length > 0) {
+		const current = await calendarCall<RawCalendarEvent>(
+			accessToken,
+			path,
+			new URLSearchParams({ fields: 'attendees' }),
+		)
+		const next = (current.attendees ?? []).filter(
+			(a) => !a.email || !remove.includes(a.email.toLowerCase()),
+		)
+		for (const email of add) {
+			if (!next.some((a) => a.email?.toLowerCase() === email)) next.push({ email })
+		}
+		if (next.length > MAX_WRITE_ATTENDEES) {
+			throw new CalendarError(
+				'INVALID_INPUT',
+				`An event may have at most ${MAX_WRITE_ATTENDEES} guests.`,
+			)
+		}
+		body.attendees = next
+	}
+	if (input.addMeet) body.conferenceData = meetRequest(input.requestId)
+	if (Object.keys(body).length === 0) {
+		throw new CalendarError('INVALID_INPUT', 'Pass at least one field to change.')
+	}
+
+	const event = await calendarCall<RawCalendarEvent>(accessToken, path, writeParams(input), {
+		method: 'PATCH',
+		body,
+	})
+	return written(event, calendarId)
+}
+
+/** Cancels one event. Guests are emailed only if the call asks for it. */
+export async function deleteEvent(
+	accessToken: string,
+	input: { calendarId?: string; eventId: string; sendUpdates?: SendUpdates },
+): Promise<{ calendar_id: string; event_id: string; deleted: true }> {
+	const calendarId = calendarIdOf(input.calendarId)
+	assertEventId(input.eventId)
+	await calendarCall<unknown>(
+		accessToken,
+		`/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(input.eventId)}`,
+		new URLSearchParams({ sendUpdates: input.sendUpdates ?? 'none' }),
+		{ method: 'DELETE' },
+	)
+	return { calendar_id: calendarId, event_id: input.eventId, deleted: true }
 }

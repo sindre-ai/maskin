@@ -25,6 +25,7 @@ import type { SessionManager } from '../services/session-manager'
 const UNAVAILABLE_UNDER_OAUTH = [
 	'DELETE /api/actors/x', // delete_agent: irreversible, and a person's own AI tool must not stand in for the approval card
 	'DELETE /api/conversations/x/participants/x', // newer MCP tool, route not yet checked for the token's workspace pin
+	'DELETE /api/integrations/google-calendar/events/x', // google_calendar_delete_event: a write to a person's calendar, not through their own AI tool
 	'DELETE /api/integrations/x', // disconnect_integration: third-party credentials
 	'DELETE /api/objects/x/go-ahead', // take_back_go_ahead: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/actors/x/access', // newer MCP tool, route not yet checked for the token's workspace pin
@@ -51,6 +52,8 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'POST /api/installed-loops/x/fork', // fork_loop: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/gmail/save-attachment', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/gmail/send', // newer MCP tool, route not yet checked for the token's workspace pin
+	'PATCH /api/integrations/google-calendar/events/x', // google_calendar_update_event: a write to a person's calendar, not through their own AI tool
+	'POST /api/integrations/google-calendar/events', // google_calendar_create_event: a write to a person's calendar, not through their own AI tool
 	'POST /api/integrations/gmail/thread-labels', // gmail_change_labels: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/resend/send', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/x/connect', // connect_integration: third-party credentials

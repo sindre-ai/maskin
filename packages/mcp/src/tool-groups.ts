@@ -54,7 +54,13 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
 
 export const TOOL_GROUPS = {
 	// The agent's own computer. Every desktop_* tool belongs here too (see groupOfTool).
-	calendar: ['google_calendar_list_calendars', 'google_calendar_list_events'],
+	calendar: [
+		'google_calendar_create_event',
+		'google_calendar_delete_event',
+		'google_calendar_list_calendars',
+		'google_calendar_list_events',
+		'google_calendar_update_event',
+	],
 	computer: ['show_computer'],
 	automation: [
 		'create_loop',

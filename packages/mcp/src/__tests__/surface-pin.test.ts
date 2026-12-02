@@ -375,6 +375,9 @@ describe('MCP surface pin', () => {
 				'gmail_change_labels',
 				'google_calendar_list_calendars',
 				'google_calendar_list_events',
+				'google_calendar_create_event',
+				'google_calendar_update_event',
+				'google_calendar_delete_event',
 				'resend_send_email',
 				'update_integration_access',
 			].sort()
