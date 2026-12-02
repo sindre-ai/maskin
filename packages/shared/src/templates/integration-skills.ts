@@ -137,7 +137,7 @@ export const WORDPRESS_SITE_SKILL: SeedSkill = {
 	integration: 'wordpress-self-hosted',
 	content: `---
 name: wordpress-site
-description: How to work on a WordPress site without breaking it or putting text live by accident: what to read first, how to change a post or page safely, what stays a draft, and what always needs a person's yes. Load before any WordPress read, edit or media upload, and whenever a step names WordPress.
+description: How to work on a WordPress site without breaking it or putting text live by accident: what to read first, how to change a post or page safely, what stays a draft, and what always needs a person's yes. Load before any WordPress read or edit, and whenever a step names WordPress.
 ---
 
 # WordPress site work
@@ -151,8 +151,8 @@ description: How to work on a WordPress site without breaking it or putting text
 ## What the connection can do
 
 - Check the connection, list and read posts, pages and media.
-- Create and edit posts and pages. New ones are drafts, and an edit cannot publish.
-- No deleting. Orders, products and plugin or theme changes are not available: say so.
+- Create posts and pages, always as drafts. Edit the title, content or excerpt of a draft or pending item. An edit cannot publish, and an item that is already live (published, scheduled or private) is refused: make a new draft instead, or ask a person to edit it in WordPress.
+- No deleting and no media upload. Orders, products and plugin or theme changes are not available: say so.
 
 ## Before you change anything
 
@@ -178,7 +178,7 @@ description: How to work on a WordPress site without breaking it or putting text
 
 - The supplier sheet or the owner's document is the source of truth for a product fact, not the site. Cite the sheet and page for each changed value.
 - A change list has one row per item: field, old value, new value, source. A person approves the list before any draft is written.
-- If you build a PDF, use the pdf-files skill when the workspace has it. Upload to the media library only after the content is approved, and link it from a draft, never a live page.
+- If you build a PDF, use the pdf-files skill when the workspace has it. This connection cannot upload to the media library, so give the file to a person to upload and link from a draft, never a live page.
 - Never say the site was updated when you only wrote a draft. Say draft.
 
 ## Hand back
