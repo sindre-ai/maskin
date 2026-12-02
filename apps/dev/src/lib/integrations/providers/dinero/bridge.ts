@@ -10,11 +10,13 @@
  *   (./tool-levels.ts). Each carries the version stamp (timestamp) of the document the agent
  *   looked at, so Dinero refuses it if the document changed since (dineroCallRefusal in
  *   ./action-log.ts checks it is there).
- * - Draft tools, named so because they only read or touch a draft: list_posted_entries only reads,
- *   update_purchase_voucher_draft edits a purchase voucher draft (Dinero refuses a booked one), and
- *   delete_finance_voucher_draft removes a finance voucher draft. Dinero's delete of a booked finance voucher books an offset
- *   entry instead, so the bridge reads the voucher first and sends the delete only when its status
- *   is Draft, with the timestamp it just read. Anything else is refused and nothing is deleted.
+ * - Draft-handling tools, named so because they only read or touch a draft: list_posted_entries
+ *   only reads (a Read tool); update_purchase_voucher_draft edits a purchase voucher draft (Dinero
+ *   refuses a booked one), and delete_finance_voucher_draft removes a finance voucher draft. Those
+ *   two change data, so ./tool-levels.ts places them at Full, not Draft. Dinero's delete of a booked
+ *   finance voucher books an offset entry instead, so the bridge reads the voucher first and sends
+ *   the delete only when its status is Draft, with the timestamp it just read. Anything else is
+ *   refused and nothing is deleted.
  */
 
 export const DINERO_API_URL = 'https://api.dinero.dk'

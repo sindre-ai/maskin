@@ -7,8 +7,12 @@
 --   - agent_grants rows on Dinero with read_write and booking not on become draft;
 --   - a Dinero integration whose default_agent_access is read_write with booking not on becomes draft;
 --   - rows where booking is on stay read_write (Full): that is what the owner switched on.
--- The CFO agent's Dinero row ends on Draft with no manual step. Nothing opens, nothing is lost: the
--- tools a booking-off agent used (read, save a purchase voucher, upload a receipt) are all Draft.
+-- The CFO agent's Dinero row ends on Draft with no manual step. Nothing opens. Draft is narrower
+-- than the old booking-off Read & write: it keeps read, save a purchase voucher, upload a receipt
+-- and a group voucher with book false. The other tools a booking-off agent could call before
+-- (create_invoice, create_sales_credit_note, contact and product writes, attach_file_to_voucher_card,
+-- update_purchase_voucher_draft and the draft deletes) are now Full. No calls to them showed in the
+-- 30 days before this change.
 --
 -- config.dinero_booking is left in place on purpose. Nothing reads it any more, and the down
 -- migration needs it to tell a draft that was booking-off from one chosen after booking was on.

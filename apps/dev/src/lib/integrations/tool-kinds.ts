@@ -1,9 +1,9 @@
+import { DINERO_DRAFT_TOOLS, DINERO_READ_TOOLS } from './providers/dinero/tool-levels'
 import {
 	NUMINA_READ_TOOLS,
 	RESEND_NUMINA_DRAFT_TOOLS,
 	RESEND_READ_TOOLS,
 } from './tool-levels-resend-numina'
-import { DINERO_DRAFT_TOOLS, DINERO_READ_TOOLS } from './providers/dinero/tool-levels'
 
 /**
  * Whether an integration tool only reads or can change something. The gate in
