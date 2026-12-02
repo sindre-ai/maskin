@@ -122,6 +122,34 @@ export function reasonFromError(err: unknown, kind: ReadErrorKind): string {
 	}
 }
 
+/**
+ * Failures that happen before an answer from the API: the network dropped, the
+ * request timed out. Worth one retry, unlike a refusal.
+ */
+const TRANSPORT_FAILURE =
+	/fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|network|timed? ?out|aborted/i
+
+/**
+ * Same classification for a write tool, with one difference. A write handler
+ * (and the guards in front of it) refuses a bad call by throwing a plain-text
+ * error, with no API status, for example "update_objects wrote nothing" or
+ * "Agents can only write to the workspace they run in". Read errors of that
+ * shape fall to unknown (retry once), but retrying a refused write unchanged
+ * never helps, so a refusal with no API status, or an API status the read
+ * classes do not name, is an invalid_param: the reason says what to change.
+ * Only a dropped connection or a timeout stays retryable.
+ */
+export function classifyWriteError(err: unknown): ReadErrorKind {
+	const kind = classifyReadError(err)
+	if (kind !== 'unknown') return kind
+	// An API answer the read classes do not name (409 conflict, 410, 413…) is a
+	// refusal of this call as sent: the reason says what to change.
+	if (parseApiErrorStatus(err) !== null) return 'invalid_param'
+	const message = err instanceof Error ? err.message : String(err)
+	if (TRANSPORT_FAILURE.test(message)) return 'server'
+	return 'invalid_param'
+}
+
 export function classifyReadError(err: unknown): ReadErrorKind {
 	// Code first: a terminal provider condition outranks its HTTP status, and
 	// its statuses (423/424) match none of the branches below anyway.
@@ -160,7 +188,7 @@ interface ToolGuidance {
 
 const DEFAULT_PERMISSION: ReadErrorNext = {
 	tool: 'list_workspaces',
-	hint: 'Confirm the caller has access to a workspace, then retry with a valid workspace_id.',
+	hint: 'Do NOT retry this call: it was refused for this caller and repeating it will not change that. A workspace admin (or the person who owns the object, chat or session) can grant access. Tell them what you tried to do and ask. Use list_workspaces to see which workspaces you can reach.',
 }
 
 /**
@@ -455,6 +483,178 @@ const GUIDANCE: Record<string, ToolGuidance> = {
 	},
 }
 
+/**
+ * Write-side tools that return the same structured error envelope as the read
+ * tools instead of re-throwing: objects, comments, notifications and sessions.
+ * Kept as an explicit list (not derived from MUTATION_TOOL_KINDS) so a tool
+ * joins only once its failures have guidance below and its tests expect the
+ * envelope. The registerAppTool wrapper in server.ts consults this set.
+ */
+export const WRITE_ERROR_TOOL_NAMES = new Set<string>([
+	'create_objects',
+	'update_objects',
+	'delete_object',
+	'create_relationship',
+	'delete_relationship',
+	'create_comment',
+	'create_notification',
+	'update_notification',
+	'create_sub_chat',
+	'send_session_message',
+	'stop_session',
+	'pause_session',
+	'resume_session',
+	'stop_chat_agent',
+])
+
+const SESSION_NOT_FOUND_GUIDANCE: ReadErrorNext = {
+	tool: 'list_sessions',
+	hint: 'list_sessions() to find a valid session id, then retry with the right id. The session may also belong to another workspace.',
+}
+
+/**
+ * A session can only be controlled by the actor that started it, so a 403 here is
+ * final: say who to ask instead of inviting a retry.
+ */
+function sessionPermissionGuidance(tool: string, verb: string): ReadErrorNext {
+	return {
+		tool: 'create_comment',
+		hint: `Do NOT retry ${tool}: you cannot ${verb} a session another actor started, and repeating the call will not change that. Only the actor that started it (see actorId from get_session), or a workspace admin, can. To reach the work, comment on its task or bet with create_comment and @mention the agent that owns it.`,
+	}
+}
+
+const WRITE_GUIDANCE: Record<string, ToolGuidance> = {
+	create_objects: {
+		notFound: {
+			tool: 'get_workspace_schema',
+			hint: 'A type, status or id in nodes was not found. get_workspace_schema() lists valid types and statuses; search_objects finds ids for edges.',
+		},
+		invalidParam: {
+			tool: 'create_objects',
+			hint: 'create_objects({ nodes: [{ $id: "a", type: "task", title: "…", status: "backlog" }] }) — see get_workspace_schema for valid types, statuses and metadata fields.',
+		},
+	},
+	update_objects: {
+		notFound: {
+			tool: 'search_objects',
+			hint: 'search_objects({ q: "<title fragment>" }) to find the object id, then update_objects({ updates: [{ id: "<uuid>", status: "…" }] }).',
+		},
+		invalidParam: {
+			tool: 'update_objects',
+			hint: 'update_objects({ updates: [{ id: "<uuid>", status: "done" }] }) — each entry needs an id and at least one field to change; see get_workspace_schema for valid statuses and fields.',
+		},
+	},
+	delete_object: {
+		notFound: {
+			tool: 'search_objects',
+			hint: 'search_objects({ q: "<title fragment>" }) to find the object id. It may already be deleted.',
+		},
+		invalidParam: {
+			tool: 'delete_object',
+			hint: 'delete_object({ id: "<uuid>" }) — id must be the UUID of an existing object.',
+		},
+	},
+	create_relationship: {
+		notFound: {
+			tool: 'search_objects',
+			hint: 'search_objects to confirm both ends exist, then create_relationship({ source_id: "<uuid>", target_id: "<uuid>", type: "relates_to" }).',
+		},
+		invalidParam: {
+			tool: 'create_relationship',
+			hint: 'create_relationship({ source_id: "<uuid>", target_id: "<uuid>", type: "relates_to" }) — get_workspace_schema lists valid relationship types.',
+		},
+	},
+	delete_relationship: {
+		notFound: {
+			tool: 'list_relationships',
+			hint: 'list_relationships({ object_id: "<uuid>" }) to find the relationship id, then delete_relationship({ id: "<uuid>" }).',
+		},
+		invalidParam: {
+			tool: 'delete_relationship',
+			hint: 'delete_relationship({ id: "<uuid>" }) — id must be the UUID of an existing relationship.',
+		},
+	},
+	create_comment: {
+		notFound: {
+			tool: 'search_objects',
+			hint: 'The object to comment on was not found. search_objects({ q: "<title fragment>" }) to find its id, then create_comment({ entity_id: "<uuid>", content: "…" }).',
+		},
+		invalidParam: {
+			tool: 'create_comment',
+			hint: 'create_comment({ entity_id: "<uuid>", content: "…" }) — entity_id is the object the comment goes on; mentions need actor ids from list_actors.',
+		},
+	},
+	create_notification: {
+		notFound: {
+			tool: 'list_actors',
+			hint: 'list_actors() to find the person\'s actor id, then create_notification({ type: "needs_input", title: "…", source_actor_id: "<your id>", target_actor_id: "<uuid>" }).',
+		},
+		invalidParam: {
+			tool: 'create_notification',
+			hint: 'create_notification({ type: "needs_input", title: "…", source_actor_id: "<your agent id>", target_actor_id: "<human uuid>" }) — the target must be a human member of the workspace; list_actors shows them.',
+		},
+	},
+	update_notification: {
+		notFound: {
+			tool: 'list_for_you',
+			hint: 'list_for_you() or list_unread() to find a valid notification id, then update_notification({ id: "<uuid>", status: "resolved" }).',
+		},
+		invalidParam: {
+			tool: 'update_notification',
+			hint: 'update_notification({ id: "<uuid>", status: "resolved" }) — id is required and must be a notification UUID.',
+		},
+	},
+	create_sub_chat: {
+		notFound: {
+			tool: 'list_actors',
+			hint: 'list_actors() to find a valid agent id, then create_sub_chat({ workspace_id: "<uuid>", actor_id: "<uuid>", action_prompt: "…" }).',
+		},
+		invalidParam: {
+			tool: 'create_sub_chat',
+			hint: 'create_sub_chat({ workspace_id: "<uuid>", actor_id: "<agent uuid>", action_prompt: "…" }) — actor_id must be an agent in this workspace; list_actors shows them.',
+		},
+	},
+	send_session_message: {
+		permission: sessionPermissionGuidance('send_session_message', 'message'),
+		notFound: SESSION_NOT_FOUND_GUIDANCE,
+		invalidParam: {
+			tool: 'send_session_message',
+			hint: 'send_session_message({ id: "<session uuid>", content: "…" }) — id is a running session you can message; list_sessions shows them.',
+		},
+	},
+	stop_session: {
+		permission: sessionPermissionGuidance('stop_session', 'stop'),
+		notFound: SESSION_NOT_FOUND_GUIDANCE,
+		invalidParam: {
+			tool: 'stop_session',
+			hint: 'stop_session({ id: "<session uuid>" }) — id must be a session UUID; list_sessions({ status: "running" }) shows the ones that can be stopped.',
+		},
+	},
+	pause_session: {
+		permission: sessionPermissionGuidance('pause_session', 'pause'),
+		notFound: SESSION_NOT_FOUND_GUIDANCE,
+		invalidParam: {
+			tool: 'pause_session',
+			hint: 'pause_session({ id: "<session uuid>" }) — only a running session can be paused; list_sessions({ status: "running" }) shows them.',
+		},
+	},
+	resume_session: {
+		permission: sessionPermissionGuidance('resume_session', 'resume'),
+		notFound: SESSION_NOT_FOUND_GUIDANCE,
+		invalidParam: {
+			tool: 'resume_session',
+			hint: 'resume_session({ id: "<session uuid>", message: "…" }) — id must be a session that is not running; list_sessions shows them.',
+		},
+	},
+	stop_chat_agent: {
+		notFound: SESSION_NOT_FOUND_GUIDANCE,
+		invalidParam: {
+			tool: 'stop_chat_agent',
+			hint: 'stop_chat_agent({ conversation_id: "<uuid>", actor_id: "<agent uuid>" }) or stop_chat_agent({ session_id: "<uuid>" }) — get_chat_activity shows which agents are running.',
+		},
+	},
+}
+
 const FALLBACK_GUIDANCE: ToolGuidance = {
 	notFound: {
 		tool: 'list_workspaces',
@@ -472,7 +672,7 @@ const FALLBACK_GUIDANCE: ToolGuidance = {
  * response envelope.
  */
 export function pickNext(toolName: string, kind: ReadErrorKind): ReadErrorNext {
-	const guidance = GUIDANCE[toolName] ?? FALLBACK_GUIDANCE
+	const guidance = GUIDANCE[toolName] ?? WRITE_GUIDANCE[toolName] ?? FALLBACK_GUIDANCE
 	switch (kind) {
 		case 'not_found':
 			return guidance.notFound
@@ -517,7 +717,9 @@ export function pickNext(toolName: string, kind: ReadErrorKind): ReadErrorNext {
  * error. Callers wrap the whole handler body and pass the caught error here.
  */
 export function buildReadErrorBody(toolName: string, err: unknown): ReadErrorBody {
-	const kind = classifyReadError(err)
+	const kind = WRITE_ERROR_TOOL_NAMES.has(toolName)
+		? classifyWriteError(err)
+		: classifyReadError(err)
 	return {
 		error: {
 			tool: toolName,

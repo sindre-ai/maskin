@@ -648,7 +648,7 @@ describe('v1 taxonomy helpers', () => {
 			source: 'web',
 			flow_id: null,
 			result_kind: 'briefing',
-			feature_area: 'loops',
+			feature_area: 'loops_triggers',
 		})
 	})
 	it('loop_viewed and agent_opened carry their feature area', () => {
@@ -662,7 +662,7 @@ describe('v1 taxonomy helpers', () => {
 			entity_type: 'loop',
 			source: 'web',
 			flow_id: null,
-			feature_area: 'loops',
+			feature_area: 'loops_triggers',
 		})
 		expect(capture).toHaveBeenNthCalledWith(2, 'agent_opened', {
 			entity_id: 'a-1',
@@ -710,6 +710,7 @@ describe('v1 taxonomy helpers', () => {
 			flow_id: null,
 			session_id: 's-1',
 			seconds_running: 42,
+			chat_activity_card: false,
 			feature_area: 'chats',
 		})
 	})
@@ -725,8 +726,29 @@ describe('v1 taxonomy helpers', () => {
 			source: 'web',
 			flow_id: null,
 			seconds_since_previous: 20,
+			chat_activity_card: false,
 			feature_area: 'chats',
 		})
+	})
+
+	it('chat_stop_clicked and chat_message_resent say the card is on when the flag is on', () => {
+		const capture = captureSpy()
+		localStorage.setItem('ff:chat-activity-v2', 'on')
+		try {
+			trackChatStopClicked({ session_id: 's-1', seconds_running: 1 })
+			trackChatMessageResent({ entity_id: 'c-1', seconds_since_previous: 2 })
+		} finally {
+			localStorage.removeItem('ff:chat-activity-v2')
+		}
+
+		expect(capture).toHaveBeenCalledWith(
+			'chat_stop_clicked',
+			expect.objectContaining({ chat_activity_card: true }),
+		)
+		expect(capture).toHaveBeenCalledWith(
+			'chat_message_resent',
+			expect.objectContaining({ chat_activity_card: true }),
+		)
 	})
 
 	it('credit_low_shown fires once per notice and plan per page load', () => {

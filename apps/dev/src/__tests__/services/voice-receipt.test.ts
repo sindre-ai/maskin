@@ -147,6 +147,33 @@ describe('describeToolCall', () => {
 		expect(drafts[1]).toMatchObject({ outcome: 'failed', reason: 'Error: status is not allowed' })
 	})
 
+	it('takes the reason from a failed row that carries the structured error', async () => {
+		const args = { updates: [{ id: B, status: 'nope' }] }
+		const drafts = await describe_(
+			[{ id: B, title: 'Live receipts', type: 'bet' }],
+			'update_objects',
+			args,
+			{
+				resultText: JSON.stringify({
+					results: [
+						{
+							type: 'object',
+							id: B,
+							success: false,
+							error: {
+								tool: 'update_objects',
+								reason: 'Not found',
+								next: { tool: 'search_objects' },
+							},
+						},
+					],
+					setup: {},
+				}),
+			},
+		)
+		expect(drafts[0]).toMatchObject({ outcome: 'failed', reason: 'Not found' })
+	})
+
 	it('maps a task moved to in_review to moved_to_review, and other updates to other', async () => {
 		const drafts = await describe_(
 			[

@@ -225,7 +225,7 @@ const loopTargetsSchema = z
 	.array(loopTargetSchema)
 	.max(50)
 	.describe(
-		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId and pace_policy ("strict" | "window"). Replaces the current targets; [] clears. A bad row is rejected with its position and field.',
+		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId and pace_policy ("strict" | "window"). A row replaces the current one with the same label and a new label adds one; targets not sent stay as they are, and [] clears them all. `source` is any text of 1 to 500 characters: a metric key, or a line such as "Week of 23 Nov: 2 of 26 kept" that the flow page shows on the card. A bad row is rejected with its position and field. Where the flow already has target objects (what its page shows), update_loop saves each row onto the target object with the same label (source, actual, target, and the owner when sent) and leaves the other targets alone; a row with no matching label, [] and pace_policy are refused with a message and nothing is written.',
 	)
 
 const loopDriverIdSchema = z
@@ -2756,7 +2756,7 @@ export const tools = {
 	},
 	create_extension: {
 		description:
-			'Add an extension to the workspace. Either enable a registered extension by ID (e.g. "work"), or create a custom one: pass id, name and object_types. Call list_extensions first.',
+			'Enable a registered extension by ID, or create a custom one (id, name, object_types). For one item type, instead send the person /<workspace_id>/settings/objects?proposal=<JSON {name,statuses,properties}> to confirm.',
 		inputSchema: z.object({
 			workspace_id: z.string().uuid().describe('Workspace to add the extension to'),
 			id: z

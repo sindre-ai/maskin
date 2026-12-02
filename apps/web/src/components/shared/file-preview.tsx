@@ -284,7 +284,7 @@ function LoadedBody({
 			<iframe
 				title={`Preview of ${name}`}
 				srcDoc={srcDoc}
-				sandbox="allow-scripts"
+				sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 				className="block h-72 w-full border-0 bg-muted md:h-96"
 			/>
 		)

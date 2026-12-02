@@ -4,6 +4,7 @@ import { events, actors, objects } from '@maskin/db/schema'
 import { type DecisionDraft, commentDecisionSchema, readChanges } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm'
+import { trackSendExecuted } from '../lib/analytics/send-events'
 import {
 	EmailAttachmentError,
 	loadEmailAttachments,
@@ -876,6 +877,12 @@ app.openapi(sendRoute, async (c) => {
 
 	try {
 		const sent = await sendEmail(accessToken, email)
+		void trackSendExecuted({
+			workspaceId,
+			actorId,
+			kind: 'email',
+			approved: mode === 'approved_draft',
+		})
 		try {
 			await recordEvent(db, {
 				workspaceId,

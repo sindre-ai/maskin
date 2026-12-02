@@ -162,6 +162,23 @@ describe('tool handlers', () => {
 		return handler
 	}
 
+	/**
+	 * A failed write on the objects, comments, notifications and sessions tools comes
+	 * back as an error reply with the same envelope a failed read has, not a throw.
+	 * Returns the reason, after checking the envelope is whole.
+	 */
+	async function errorReason(call: Promise<unknown>): Promise<string> {
+		const result = (await call) as { isError?: boolean; content: Array<{ text: string }> }
+		expect(result.isError).toBe(true)
+		const { error } = JSON.parse(result.content[0]?.text ?? '{}') as {
+			error: { tool: string; reason: string; next: { tool: string; hint: string } }
+		}
+		expect(error.tool).toBeTruthy()
+		expect(error.next.tool).toBeTruthy()
+		expect(error.next.hint).toBeTruthy()
+		return error.reason
+	}
+
 	function mockFetchSuccess(data: unknown, headers?: Record<string, string>) {
 		vi.spyOn(globalThis, 'fetch').mockResolvedValue({
 			ok: true,
@@ -1066,7 +1083,7 @@ describe('tool handlers', () => {
 			const parsed = JSON.parse(result.content[0].text)
 			expect(parsed.results[0].type).toBe('file_detachment')
 			expect(parsed.results[0].success).toBe(false)
-			expect(parsed.results[0].error).toMatch(/no attached relationship/i)
+			expect(parsed.results[0].error.reason).toMatch(/no attached relationship/i)
 		})
 	})
 
@@ -1220,27 +1237,29 @@ describe('tool handlers', () => {
 		it('returns 404 when source_id belongs to neither an object nor a file', async () => {
 			mockWorkspace(new Set([OBJ_A]), new Set())
 			const handler = getHandler('create_relationship')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					workspace_id: 'ws-1',
 					source_id: OBJ_B,
 					target_id: OBJ_A,
 					type: 'relates_to',
 				}),
-			).rejects.toThrow(/404/)
+			)
+			expect(reason).toMatch(/Not found/)
 		})
 
 		it('returns 404 when target_id is unknown', async () => {
 			mockWorkspace(new Set([OBJ_A]), new Set([FILE_A]))
 			const handler = getHandler('create_relationship')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					workspace_id: 'ws-1',
 					source_id: OBJ_A,
 					target_id: OBJ_B,
 					type: 'relates_to',
 				}),
-			).rejects.toThrow(/404/)
+			)
+			expect(reason).toMatch(/Not found/)
 		})
 
 		it('is idempotent — double-call with identical params returns the same row', async () => {
@@ -2530,6 +2549,7 @@ describe('tool handlers', () => {
 				vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
 					const u = String(url)
 					const method = (init as RequestInit | undefined)?.method
+					if (u.includes('/api/relationships?target_id=loop-1&type=target_of')) return okJson([])
 					if (u.endsWith('/api/objects/loop-1') && method === 'GET')
 						return okJson({
 							id: 'loop-1',
@@ -2557,6 +2577,158 @@ describe('tool handlers', () => {
 
 				expect(patches[0]?.metadata).toEqual({ targets: rows })
 				expect(patches[1]?.metadata).toEqual({ targets: [] })
+			})
+
+			it('keeps the stored targets that were not sent, replaces the one with the same label, adds a new one', async () => {
+				const patches: Array<Record<string, unknown>> = []
+				const stored = [
+					{ label: 'Cadence', source: 'old text', actual: 1, target: 4 },
+					{ label: 'Routing', source: 'metric:flow.routing', actual: 70, target: 80 },
+				]
+				vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+					const u = String(url)
+					const method = (init as RequestInit | undefined)?.method
+					if (u.includes('/api/relationships?target_id=loop-1&type=target_of')) return okJson([])
+					if (u.endsWith('/api/objects/loop-1') && method === 'GET')
+						return okJson({
+							id: 'loop-1',
+							type: 'loop',
+							workspaceId: 'ws-default-123',
+							metadata: { targets: stored },
+						})
+					if (u.endsWith('/api/objects/loop-1') && method === 'PATCH') {
+						patches.push(JSON.parse((init as RequestInit).body as string))
+						return okJson({ id: 'loop-1', type: 'loop', workspaceId: 'ws-default-123' })
+					}
+					throw new Error(`Unexpected fetch: ${method ?? 'GET'} ${u}`)
+				})
+
+				const cadence = {
+					label: 'Cadence',
+					source: 'Week of 30 Nov: 3 of 4 read by the owner',
+					actual: 3,
+					target: 4,
+				}
+				const reach = { label: 'Reach', source: 'posts', actual: 5, target: 9 }
+				await getHandler('update_loop')({ id: 'loop-1', targets: [cadence, reach] })
+
+				expect(patches[0]?.metadata).toEqual({ targets: [cadence, stored[1], reach] })
+			})
+
+			describe('targets on a flow that has target objects', () => {
+				const targetObject = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
+					id,
+					type: 'target',
+					status: 'open',
+					title,
+					workspaceId: 'ws-default-123',
+					metadata: {},
+					...extra,
+				})
+
+				function mockFlow(objects: Array<Record<string, unknown>>) {
+					const writes: Array<{ url: string; body: Record<string, unknown> }> = []
+					vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+						const u = String(url)
+						const method = (init as RequestInit | undefined)?.method ?? 'GET'
+						if (u.endsWith('/api/objects/loop-1') && method === 'GET')
+							return okJson({
+								id: 'loop-1',
+								type: 'loop',
+								workspaceId: 'ws-default-123',
+								metadata: {},
+							})
+						if (u.includes('/api/relationships?target_id=loop-1&type=target_of'))
+							return okJson(objects.map((o) => ({ sourceId: o.id })))
+						const obj = objects.find((o) => u.endsWith(`/api/objects/${o.id}`))
+						if (obj && method === 'GET') return okJson(obj)
+						if (method === 'PATCH') {
+							writes.push({ url: u, body: JSON.parse((init as RequestInit).body as string) })
+							return okJson({ id: 'loop-1', type: 'loop', workspaceId: 'ws-default-123' })
+						}
+						throw new Error(`Unexpected fetch: ${method} ${u}`)
+					})
+					return writes
+				}
+
+				it('saves actual and source on the target object with the same label, not on the flow', async () => {
+					const writes = mockFlow([
+						targetObject('tgt-1', 'Cadence'),
+						targetObject('tgt-2', 'Routing'),
+					])
+
+					const result = (await getHandler('update_loop')({
+						id: 'loop-1',
+						targets: [
+							{ label: 'Routing', source: 'Week of 30 Nov: 85 of 80', actual: 85, target: 80 },
+						],
+					})) as { content: Array<{ text: string }> }
+
+					expect(writes).toEqual([
+						{
+							url: expect.stringMatching(/\/api\/objects\/tgt-2$/),
+							body: { metadata: { source: 'Week of 30 Nov: 85 of 80', actual: 85, target: 80 } },
+						},
+					])
+					expect(JSON.parse(result.content[0].text).targets_saved_on_objects).toEqual([
+						{ id: 'tgt-2', label: 'Routing' },
+					])
+				})
+
+				it('sets the owner as the target object driver when ownerActorId is sent', async () => {
+					const writes = mockFlow([targetObject('tgt-1', 'Cadence')])
+					const owner = '11111111-1111-4111-8111-111111111111'
+
+					await getHandler('update_loop')({
+						id: 'loop-1',
+						targets: [{ label: 'Cadence', source: 'x', actual: 3, target: 4, ownerActorId: owner }],
+					})
+
+					expect(writes[0]?.body.driver).toBe(owner)
+				})
+
+				it('refuses a label that matches no target object and writes nothing', async () => {
+					const writes = mockFlow([targetObject('tgt-1', 'Cadence')])
+
+					await expect(
+						getHandler('update_loop')({
+							id: 'loop-1',
+							targets: [
+								{ label: 'Cadence', source: 'x', actual: 3, target: 4 },
+								{ label: 'Nope', source: 'x', actual: 1, target: 2 },
+							],
+						}),
+					).rejects.toThrow(/Nothing was written.*no target on this flow is called "Nope"/)
+					expect(writes).toEqual([])
+				})
+
+				it('refuses [] and pace_policy instead of accepting them and ignoring them', async () => {
+					const writes = mockFlow([targetObject('tgt-1', 'Cadence')])
+
+					await expect(getHandler('update_loop')({ id: 'loop-1', targets: [] })).rejects.toThrow(
+						/cannot clear them.*dropped/,
+					)
+					await expect(
+						getHandler('update_loop')({
+							id: 'loop-1',
+							targets: [
+								{ label: 'Cadence', source: 'x', actual: 3, target: 4, pace_policy: 'strict' },
+							],
+						}),
+					).rejects.toThrow(/pace_policy cannot be saved/)
+					expect(writes).toEqual([])
+				})
+
+				it('ignores dropped target objects, so the rows fall back to metadata.targets', async () => {
+					const writes = mockFlow([targetObject('tgt-1', 'Cadence', { status: 'dropped' })])
+					const rows = [{ label: 'Cadence', source: 'x', actual: 3, target: 4 }]
+
+					await getHandler('update_loop')({ id: 'loop-1', targets: rows })
+
+					expect(writes).toHaveLength(1)
+					expect(writes[0]?.url).toMatch(/\/api\/objects\/loop-1$/)
+					expect(writes[0]?.body.metadata).toEqual({ targets: rows })
+				})
 			})
 
 			it('read-modify-writes trigger_ids and adds/removes in_loop membership edges', async () => {
@@ -3043,7 +3215,7 @@ describe('tool handlers', () => {
 					'GET /api/sessions/s1': () => ({ body: { id: 's1', actorId: 'a1', status: 'running' } }),
 				})
 
-				await expect(getHandler('resume_session')({ id: 's1' })).rejects.toThrow(
+				expect(await errorReason(getHandler('resume_session')({ id: 's1' }))).toMatch(
 					/send_session_message/,
 				)
 				expect(sent(spy, 'POST /api/sessions/s1/resume')).toHaveLength(0)
@@ -3116,9 +3288,11 @@ describe('tool handlers', () => {
 					}),
 				})
 
-				await expect(
-					getHandler('send_session_message')({ id: 's1', content: 'Hello again' }),
-				).rejects.toThrow(/resume_session/)
+				expect(
+					await errorReason(
+						getHandler('send_session_message')({ id: 's1', content: 'Hello again' }),
+					),
+				).toMatch(/resume_session/)
 			})
 
 			it('with wait: holds until a session that ends after replying has finished', async () => {
@@ -3874,40 +4048,43 @@ describe('tool handlers', () => {
 			expect(body.metadata.actions).toEqual(actions)
 		})
 
-		it('throws when metadata.actions is an invalid JSON string', async () => {
+		it('refuses when metadata.actions is an invalid JSON string', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: 'not valid json' },
 				}),
-			).rejects.toThrow('metadata.actions must be a valid JSON array or native array')
+			)
+			expect(reason).toMatch('metadata.actions must be a valid JSON array or native array')
 		})
 
-		it('throws when metadata.actions is a JSON string of a non-array', async () => {
+		it('refuses when metadata.actions is a JSON string of a non-array', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: '{"label": "test"}' },
 				}),
-			).rejects.toThrow('metadata.actions must be an array')
+			)
+			expect(reason).toMatch('metadata.actions must be an array')
 		})
 
-		it('throws when metadata.actions is a non-array non-string', async () => {
+		it('refuses when metadata.actions is a non-array non-string', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: 42 },
 				}),
-			).rejects.toThrow('metadata.actions must be an array')
+			)
+			expect(reason).toMatch('metadata.actions must be an array')
 		})
 
 		it('works when metadata has no actions field', async () => {

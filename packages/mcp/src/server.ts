@@ -8,6 +8,7 @@ import {
 	resolveMentionNames,
 } from './mention-names'
 import './extensions.js'
+import { TARGET_OF_RELATIONSHIP_TYPE, TARGET_TYPE } from '@maskin/ext-targets/shared'
 import { getAllModules, getModuleDefaultSettings } from '@maskin/module-sdk'
 import {
 	type CustomExtensionEntry,
@@ -83,6 +84,8 @@ import { buildListPayload, listPageText, listText } from './list-response.js'
 import { DEFAULT_TIMEZONE, withLocalTimes } from './local-time.js'
 import {
 	READ_TOOL_NAMES,
+	type ReadErrorBody,
+	WRITE_ERROR_TOOL_NAMES,
 	buildReadErrorBody,
 	parseApiErrorStatus,
 	reasonFromError,
@@ -218,6 +221,14 @@ export interface McpConfig {
  * `workspaceId` so cards can render deep links into the web app (X1 in the
  * MCP UI parity backlog).
  */
+/**
+ * A failed row inside a bulk write reply carries the same { tool, reason, next } as a
+ * failed read, the way get_objects reports one bad id. The call itself still succeeds.
+ */
+function writeRowError(toolName: string, err: unknown): ReadErrorBody['error'] {
+	return buildReadErrorBody(toolName, err).error
+}
+
 function meta(toolName: string, config: McpConfig, workspaceId?: string): Record<string, unknown> {
 	const m: Record<string, unknown> = { toolName }
 	if (config.webAppBaseUrl) m.webAppBaseUrl = stripTrailingSlash(config.webAppBaseUrl)
@@ -940,6 +951,110 @@ async function assertAgentsExist(
 		)
 	}
 	throw new Error(`Invalid step agent_id(s) — ${parts.join('; ')}.`)
+}
+
+/** Target objects in these statuses are not shown on a flow (same list the flow read uses). */
+const HIDDEN_TARGET_STATUSES = ['dropped', 'archived']
+
+type FlowTargetObject = { id: string; title: string | null }
+type FlowTargetRow = {
+	label: string
+	source: string
+	actual: number
+	target: number
+	ownerActorId?: string
+	pace_policy?: string
+}
+
+/** The target objects a flow shows (linked with target_of), in the order they were linked. */
+async function fetchFlowTargetObjects(
+	config: McpConfig,
+	loopId: string,
+	workspaceId?: string,
+): Promise<FlowTargetObject[]> {
+	const edges = (await apiCall(
+		config,
+		'GET',
+		`/api/relationships?target_id=${loopId}&type=${TARGET_OF_RELATIONSHIP_TYPE}&limit=${RELATIONSHIP_PAGE_LIMIT}`,
+		undefined,
+		{ workspaceId },
+	)) as Array<{ sourceId: string }>
+	const found: FlowTargetObject[] = []
+	for (const edge of Array.isArray(edges) ? edges : []) {
+		const obj = (await apiCall(config, 'GET', `/api/objects/${edge.sourceId}`, undefined, {
+			workspaceId,
+		})) as { id: string; type: string; status?: string; title?: string | null }
+		if (obj.type !== TARGET_TYPE || HIDDEN_TARGET_STATUSES.includes(obj.status ?? '')) continue
+		found.push({ id: obj.id, title: obj.title ?? null })
+	}
+	return found
+}
+
+/**
+ * update_loop `targets` for a flow with no target objects: the rows sent replace the rows with
+ * the same label and the rows not sent stay as they are, so updating one target never drops the
+ * others. [] clears them all. Rows already stored keep their place.
+ */
+function mergeTargetRows(stored: unknown, sent: FlowTargetRow[]): unknown[] {
+	if (sent.length === 0) return []
+	const kept = Array.isArray(stored) ? (stored as Array<{ label?: unknown }>) : []
+	const replacement = new Map(sent.map((row) => [row.label, row]))
+	const used = new Set<string>()
+	const merged: unknown[] = kept.map((row) => {
+		const label = typeof row?.label === 'string' ? row.label : null
+		const next = label !== null ? replacement.get(label) : undefined
+		if (next && label !== null) used.add(label)
+		return next ?? row
+	})
+	for (const row of sent) if (!used.has(row.label)) merged.push(row)
+	return merged
+}
+
+/**
+ * update_loop `targets` for a flow that has target objects. The flow page reads those objects
+ * and ignores the rows in metadata.targets, so the rows are applied to the objects instead:
+ * each row goes to the object with the same label (as its title), setting source, actual and
+ * target, and the owner when sent. A row that cannot land on an object is refused, with every
+ * problem in one message, so a write is never accepted and then ignored.
+ */
+function planTargetObjectWrites(
+	rows: FlowTargetRow[],
+	objects: FlowTargetObject[],
+): { updates: Array<{ id: string; label: string; body: Record<string, unknown> }> } {
+	const labels = objects.map((o) => `"${o.title ?? ''}"`).join(', ')
+	const problems: string[] = []
+	const updates: Array<{ id: string; label: string; body: Record<string, unknown> }> = []
+	if (rows.length === 0) {
+		problems.push(
+			'[] cannot clear them: this flow shows target objects. To take one off the flow, set its status to dropped with update_objects.',
+		)
+	}
+	for (const row of rows) {
+		const object = objects.find((o) => o.title === row.label)
+		if (!object) {
+			problems.push(
+				`no target on this flow is called "${row.label}" (it has: ${labels}). To add one, create a target object linked to the flow with target_of.`,
+			)
+			continue
+		}
+		if (row.pace_policy !== undefined) {
+			problems.push(
+				`"${row.label}": pace_policy cannot be saved on a target object, so leave it out.`,
+			)
+			continue
+		}
+		const body: Record<string, unknown> = {
+			metadata: { source: row.source, actual: row.actual, target: row.target },
+		}
+		if (row.ownerActorId !== undefined) body.driver = row.ownerActorId
+		updates.push({ id: object.id, label: row.label, body })
+	}
+	if (problems.length > 0) {
+		throw new Error(
+			`This flow's targets are target objects, and the flow page reads those, not the rows sent here. Nothing was written. ${problems.join(' ')}`,
+		)
+	}
+	return { updates }
 }
 
 /**
@@ -3849,7 +3964,7 @@ export function createMcpServer(config: McpConfig) {
 				: baseDefinition
 		const defHasRichRender = Boolean(definition?._meta?.ui)
 		const mutationKind = MUTATION_TOOL_KINDS[name]
-		const isReadTool = READ_TOOL_NAMES.has(name)
+		const returnsErrorEnvelope = READ_TOOL_NAMES.has(name) || WRITE_ERROR_TOOL_NAMES.has(name)
 
 		const wrappedHandler = async (args: unknown, extra: unknown) => {
 			const start = Date.now()
@@ -3870,17 +3985,18 @@ export function createMcpServer(config: McpConfig) {
 					ok: false,
 					transport: config.transport,
 				})
-				if (isReadTool) {
-					// Read handlers return a structured error envelope instead of
-					// throwing so the caller sees the failing tool, a human-readable
-					// reason, and the next tool to try. Mutation tools intentionally
-					// keep their throwing behavior — the Guided setup workflow bet
-					// owns post-mutation guidance.
+				if (returnsErrorEnvelope) {
+					// Read handlers, and the write tools in WRITE_ERROR_TOOL_NAMES
+					// (objects, comments, notifications, sessions), return a
+					// structured error envelope instead of throwing so the caller
+					// sees the failing tool, a human-readable reason, and the next
+					// tool to try. Other mutation tools keep their throwing behavior
+					// until they join that list.
 					//
 					// The envelope sent to the caller is deliberately sanitized, so
 					// log the raw error here — this is the only place the original
 					// stack trace is still available.
-					console.error(`[MCP] Read tool "${name}" failed:`, err)
+					console.error(`[MCP] Tool "${name}" failed:`, err)
 					const errorResponse = withRenameNotice(toolErrorResponse(name, err), renames)
 					recordToolCallResponseSize(telemetrySink, telemetryTarget, {
 						tool_name: name,
@@ -4060,7 +4176,7 @@ export function createMcpServer(config: McpConfig) {
 				id: string
 				success: boolean
 				result?: unknown
-				error?: string
+				error?: ReadErrorBody['error']
 			}> = []
 			if (fileIdsByDollarId.size > 0) {
 				const tasks: Array<Promise<void>> = []
@@ -4095,7 +4211,7 @@ export function createMcpServer(config: McpConfig) {
 										type: 'file_attachment',
 										id: `${node.id}->${fileId}`,
 										success: false,
-										error: String(error),
+										error: writeRowError('create_objects', error),
 									})
 								}
 							})(),
@@ -4370,7 +4486,7 @@ export function createMcpServer(config: McpConfig) {
 				success: boolean
 				skipped?: boolean
 				result?: unknown
-				error?: string
+				error?: ReadErrorBody['error']
 			}> = []
 
 			// Refuse a call that would write nothing. The schema defaults both lists
@@ -4400,7 +4516,7 @@ export function createMcpServer(config: McpConfig) {
 							success: boolean
 							skipped?: boolean
 							result?: unknown
-							error?: string
+							error?: ReadErrorBody['error']
 						}> = []
 
 						// In a mixed call, an entry with nothing to write is reported, not
@@ -4410,7 +4526,12 @@ export function createMcpServer(config: McpConfig) {
 								type: 'object',
 								id,
 								success: false,
-								error: `No field to change. Allowed: ${UPDATE_ENTRY_FIELDS}. Empty attach_file_ids and detach_file_ids lists count as nothing.`,
+								error: writeRowError(
+									'update_objects',
+									new Error(
+										`No field to change. Allowed: ${UPDATE_ENTRY_FIELDS}. Empty attach_file_ids and detach_file_ids lists count as nothing.`,
+									),
+								),
 							})
 							return out
 						}
@@ -4438,7 +4559,12 @@ export function createMcpServer(config: McpConfig) {
 										: result,
 								})
 							} catch (error) {
-								out.push({ type: 'object', id, success: false, error: String(error) })
+								out.push({
+									type: 'object',
+									id,
+									success: false,
+									error: writeRowError('update_objects', error),
+								})
 							}
 						}
 
@@ -4477,7 +4603,10 @@ export function createMcpServer(config: McpConfig) {
 											type: 'file_attachment',
 											id: `${id}->${fileId}`,
 											success: false,
-											error: 'Could not resolve object type for attachment',
+											error: writeRowError(
+												'update_objects',
+												new Error('Could not resolve object type for attachment'),
+											),
 										}
 									}
 									try {
@@ -4524,7 +4653,7 @@ export function createMcpServer(config: McpConfig) {
 											type: 'file_attachment',
 											id: `${id}->${fileId}`,
 											success: false,
-											error: String(error),
+											error: writeRowError('update_objects', error),
 										}
 									}
 								}),
@@ -4556,7 +4685,10 @@ export function createMcpServer(config: McpConfig) {
 												type: 'file_detachment',
 												id: `${id}->${fileId}`,
 												success: false,
-												error: 'No attached relationship found between this object and file',
+												error: writeRowError(
+													'update_objects',
+													new Error('No attached relationship found between this object and file'),
+												),
 											}
 										}
 										const result = await apiCall(
@@ -4577,7 +4709,7 @@ export function createMcpServer(config: McpConfig) {
 											type: 'file_detachment',
 											id: `${id}->${fileId}`,
 											success: false,
-											error: String(error),
+											error: writeRowError('update_objects', error),
 										}
 									}
 								}),
@@ -4620,7 +4752,7 @@ export function createMcpServer(config: McpConfig) {
 								type: 'relationship' as const,
 								id: `${edge.source_id}->${edge.target_id}`,
 								success: false,
-								error: String(error),
+								error: writeRowError('update_objects', error),
 							}
 						}
 					}),
@@ -8122,6 +8254,15 @@ export function createMcpServer(config: McpConfig) {
 				const effectiveStatus = status ?? (existing.status as string | undefined)
 				const stepsStartEnabled = !loopStatusTurnsTriggersOff(effectiveStatus)
 
+				// A flow that has target objects shows those, not metadata.targets, so the rows
+				// go to the objects (or are refused) before anything else is written.
+				const targetObjects =
+					targets !== undefined ? await fetchFlowTargetObjects(config, id, workspace_id) : []
+				const targetObjectWrites =
+					targets !== undefined && targetObjects.length > 0
+						? planTargetObjectWrites(targets as FlowTargetRow[], targetObjects).updates
+						: []
+
 				await Promise.all([
 					driver_id !== undefined ? assertLoopDriver(config, driver_id, workspace_id) : undefined,
 					assertTriggersExist(config, add_trigger_ids ?? [], workspace_id),
@@ -8141,6 +8282,12 @@ export function createMcpServer(config: McpConfig) {
 						workspace_id,
 					),
 				])
+
+				for (const write of targetObjectWrites) {
+					await apiCall(config, 'PATCH', `/api/objects/${write.id}`, write.body, {
+						workspaceId: workspace_id,
+					})
+				}
 
 				// Inline steps become new triggers, appended alongside add_trigger_ids.
 				// If the subsequent metadata PATCH fails, best-effort delete the
@@ -8188,7 +8335,8 @@ export function createMcpServer(config: McpConfig) {
 					if (closed_statuses !== undefined) metadataPatch.closed_statuses = closed_statuses
 					if (closed_when !== undefined) metadataPatch.closed_when = closed_when
 					if (tags !== undefined) metadataPatch.tags = tags
-					if (targets !== undefined) metadataPatch.targets = targets
+					if (targets !== undefined && targetObjects.length === 0)
+						metadataPatch.targets = mergeTargetRows(currentMeta.targets, targets as FlowTargetRow[])
 
 					const body: Record<string, unknown> = {}
 					if (name !== undefined) body.title = name
@@ -8315,6 +8463,11 @@ export function createMcpServer(config: McpConfig) {
 					responseBody.removed_count = removedObjectIds.length
 				}
 				if (stepTriggerIds.length > 0) responseBody.created_step_trigger_ids = stepTriggerIds
+				if (targetObjectWrites.length > 0)
+					responseBody.targets_saved_on_objects = targetObjectWrites.map((w) => ({
+						id: w.id,
+						label: w.label,
+					}))
 				if (addedObjectIds.length > 0) responseBody.added_object_ids = addedObjectIds
 				if (removedObjectIds.length > 0) responseBody.removed_object_ids = removedObjectIds
 				if (notMembers.length > 0) responseBody.not_members_skipped = notMembers

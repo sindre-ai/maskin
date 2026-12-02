@@ -293,6 +293,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/invites/:id/resend',
 	'POST /api/workspaces',
 	'PATCH /api/workspaces/:id',
+	'POST /api/workspaces/:id/item-types',
 	'POST /api/workspaces/:id/members',
 	'DELETE /api/workspaces/:id/members/:actorId',
 	'PATCH /api/workspaces/:id/members/:actorId',

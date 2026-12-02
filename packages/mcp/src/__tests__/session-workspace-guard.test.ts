@@ -60,15 +60,24 @@ function stubFetch(payload: unknown) {
 	})
 }
 
+/** The reason of a refused write: it comes back as an error reply, not a throw. */
+async function refusalReason(call: Promise<unknown>): Promise<string> {
+	const result = (await call) as { isError?: boolean; content: Array<{ text: string }> }
+	expect(result.isError).toBe(true)
+	return JSON.parse(result.content[0]?.text ?? '{}').error.reason as string
+}
+
 describe('agent session writes stay in the session workspace', () => {
 	it('refuses a write naming another workspace, error names both, nothing is sent', async () => {
 		const fetchSpy = stubFetch({})
 		const invoke = createInvokeTool(sessionConfig)
 
-		const call = invoke('delete_object', { id: objectId, workspace_id: foreignWs }, ctx)
+		const reason = await refusalReason(
+			invoke('delete_object', { id: objectId, workspace_id: foreignWs }, ctx),
+		)
 
-		await expect(call).rejects.toThrow(foreignWs)
-		await expect(call).rejects.toThrow(sessionWs)
+		expect(reason).toContain(foreignWs)
+		expect(reason).toContain(sessionWs)
 		expect(fetchSpy).not.toHaveBeenCalled()
 	})
 
@@ -78,7 +87,7 @@ describe('agent session writes stay in the session workspace', () => {
 
 		const args = { entity_id: objectId, content: 'hi', workspace_id: foreignWs }
 
-		await expect(invoke('create_comment', args, ctx)).rejects.toThrow(
+		expect(await refusalReason(invoke('create_comment', args, ctx))).toMatch(
 			/Agents can only write to the workspace they run in/,
 		)
 		expect(fetchSpy).not.toHaveBeenCalled()
