@@ -301,3 +301,91 @@ describe('triggerParamsSchema', () => {
 		expect(() => triggerParamsSchema.parse({ id: 'abc' })).toThrow()
 	})
 })
+
+describe('cronConfigSchema handler actions', () => {
+	const flow = '550e8400-e29b-41d4-a716-446655440001'
+	const linkSettings = { flow_id: flow, entity_type: 'company', status: 'new' }
+
+	it("keeps today's configs valid: no action_kind means a session", () => {
+		const result = cronConfigSchema.parse({ expression: '0 * * * *' })
+		expect(result.action_kind).toBeUndefined()
+		expect(result.handler).toBeUndefined()
+	})
+
+	it('accepts a handler action with valid settings', () => {
+		const result = cronConfigSchema.parse({
+			expression: '0 * * * *',
+			action_kind: 'handler',
+			handler: 'link_flow_pool',
+			handler_settings: { ...linkSettings, metadata_eq: { source: 'import' }, limit: 200 },
+		})
+		expect(result.handler).toBe('link_flow_pool')
+	})
+
+	it('accepts handler_then_session', () => {
+		expect(() =>
+			cronConfigSchema.parse({
+				expression: '0 * * * *',
+				action_kind: 'handler_then_session',
+				handler: 'link_flow_pool',
+				handler_settings: linkSettings,
+			}),
+		).not.toThrow()
+	})
+
+	it('rejects a handler name that is not in the fixed list', () => {
+		expect(() =>
+			cronConfigSchema.parse({
+				expression: '0 * * * *',
+				action_kind: 'handler',
+				handler: 'run_my_script',
+				handler_settings: {},
+			}),
+		).toThrow()
+	})
+
+	it('rejects a handler action with no handler', () => {
+		expect(() =>
+			cronConfigSchema.parse({ expression: '0 * * * *', action_kind: 'handler' }),
+		).toThrow()
+	})
+
+	it('rejects settings the handler cannot use', () => {
+		const base = { expression: '0 * * * *', action_kind: 'handler', handler: 'link_flow_pool' }
+		expect(() => cronConfigSchema.parse({ ...base, handler_settings: {} })).toThrow()
+		expect(() =>
+			cronConfigSchema.parse({ ...base, handler_settings: { ...linkSettings, flow_id: 'nope' } }),
+		).toThrow()
+		expect(() =>
+			cronConfigSchema.parse({ ...base, handler_settings: { ...linkSettings, limit: 100000 } }),
+		).toThrow()
+		expect(() =>
+			cronConfigSchema.parse({
+				...base,
+				handler_settings: { ...linkSettings, metadata_eq: { "a'b": 'x' } },
+			}),
+		).toThrow()
+	})
+
+	it('rejects a handler on a session trigger', () => {
+		expect(() =>
+			cronConfigSchema.parse({
+				expression: '0 * * * *',
+				handler: 'link_flow_pool',
+				handler_settings: linkSettings,
+			}),
+		).toThrow()
+	})
+
+	it('rejects a scope next to a handler: the handler finds the work', () => {
+		expect(() =>
+			cronConfigSchema.parse({
+				expression: '0 * * * *',
+				action_kind: 'handler',
+				handler: 'link_flow_pool',
+				handler_settings: linkSettings,
+				scope: { entity_type: 'company' },
+			}),
+		).toThrow()
+	})
+})
