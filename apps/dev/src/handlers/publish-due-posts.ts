@@ -12,6 +12,7 @@ import { publishLinkedInPost } from '../lib/integrations/providers/linkedin-unip
 import { logger } from '../lib/logger'
 import { applyObjectUpdate } from '../lib/object-update'
 import { decideSend } from '../lib/send-gate'
+import { PILOT_FLOW_STATUSES } from '../lib/session-flow'
 import type { HandlerResult } from './types'
 
 /**
@@ -257,8 +258,8 @@ export async function runPublishDuePosts(
 		if (!mayPost) {
 			toModel.push({
 				reason: sendCheckError
-					? `the agent send setting could not be read (${sendCheckError.slice(0, 120)}), so it was not posted`
-					: 'the agent send setting for a LinkedIn post is not Always allow, so a person approves it',
+					? `the send setting or the flow status could not be read (${sendCheckError.slice(0, 120)}), so it was not posted`
+					: 'the agent send setting for a LinkedIn post is not Always allow or the flow is in pilot, so a person approves it',
 				post,
 			})
 			continue
@@ -508,6 +509,23 @@ export function createLinkedInPublisher(
 	}
 }
 
+/**
+ * Whether code may post now. The agent's send setting must be Always allow, and the flow the posts
+ * sit in must not be in pilot (the send gate only checks pilot for a call that has a session, and
+ * this handler has none). Fails closed: a flow that cannot be found or read throws, which the
+ * caller turns into "nothing posted by code, posts handed to the model".
+ */
+export async function mayPostWithoutAsking(checks: {
+	sendDecision: () => Promise<string>
+	flowStatus: () => Promise<string | null>
+}): Promise<boolean> {
+	if ((await checks.sendDecision()) !== 'send_now') return false
+	const status = await checks.flowStatus()
+	if (status === null)
+		throw new Error('the flow of the posts was not found, so pilot cannot be ruled out')
+	return !PILOT_FLOW_STATUSES.includes(status)
+}
+
 /** Entry point for the runner: settings come from the trigger. */
 export async function runPublishDuePostsHandler(
 	db: Database,
@@ -517,12 +535,29 @@ export async function runPublishDuePostsHandler(
 	const result = await runPublishDuePosts(
 		{
 			store: createPublishStore(db, settings),
-			mayPostNow: async () =>
-				(await decideSend(db, {
-					workspaceId: settings.workspaceId,
-					agentId: settings.actorId,
-					kind: 'linkedin_post',
-				})) === 'send_now',
+			mayPostNow: () =>
+				mayPostWithoutAsking({
+					sendDecision: () =>
+						decideSend(db, {
+							workspaceId: settings.workspaceId,
+							agentId: settings.actorId,
+							kind: 'linkedin_post',
+						}),
+					flowStatus: async () => {
+						const [flow] = await db
+							.select({ status: objects.status })
+							.from(objects)
+							.where(
+								and(
+									eq(objects.id, settings.loopId),
+									eq(objects.workspaceId, settings.workspaceId),
+									eq(objects.type, 'loop'),
+								),
+							)
+							.limit(1)
+						return flow?.status ?? null
+					},
+				}),
 			linkedin: createLinkedInPublisher(db, settings),
 			now: () => new Date(),
 		},

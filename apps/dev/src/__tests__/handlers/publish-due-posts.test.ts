@@ -15,8 +15,14 @@ vi.mock('../../lib/integrations/providers/linkedin-unipile/action-log', () => ({
 }))
 vi.mock('@maskin/mcp/linkedin', () => ({ listLinkedInMcpInstances: () => new Map() }))
 
-const { extractPostText, findHold, hasNoMedia, publishSettingsSchema, runPublishDuePosts } =
-	await import('../../handlers/publish-due-posts')
+const {
+	extractPostText,
+	findHold,
+	hasNoMedia,
+	mayPostWithoutAsking,
+	publishSettingsSchema,
+	runPublishDuePosts,
+} = await import('../../handlers/publish-due-posts')
 import type {
 	DuePost,
 	PostComment,
@@ -276,5 +282,78 @@ describe('runPublishDuePosts', () => {
 		)
 		expect(linkedin).not.toHaveBeenCalled()
 		expect(r.session?.prompt).toContain('could not be read')
+	})
+
+	it('fails closed: a flow in pilot posts nothing and hands the post to the model', async () => {
+		const { store } = fakeStore([post()])
+		const linkedin = vi.fn(async () => ok)
+		const r = await runPublishDuePosts(
+			{
+				store,
+				mayPostNow: () =>
+					mayPostWithoutAsking({
+						sendDecision: async () => 'send_now',
+						flowStatus: async () => 'pilot',
+					}),
+				linkedin,
+				now: () => NOW,
+			},
+			settings,
+		)
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(r.counts.to_model).toBe(1)
+	})
+
+	it('fails closed: a flow that cannot be read posts nothing', async () => {
+		const { store } = fakeStore([post()])
+		const linkedin = vi.fn(async () => ok)
+		const r = await runPublishDuePosts(
+			{
+				store,
+				mayPostNow: () =>
+					mayPostWithoutAsking({
+						sendDecision: async () => 'send_now',
+						flowStatus: async () => {
+							throw new Error('database unavailable')
+						},
+					}),
+				linkedin,
+				now: () => NOW,
+			},
+			settings,
+		)
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(r.session?.prompt).toContain('could not be read')
+	})
+
+	it('posts when the setting is Always allow and the flow is live', async () => {
+		const { store } = fakeStore([post()])
+		const linkedin = vi.fn(async () => ok)
+		await runPublishDuePosts(
+			{
+				store,
+				mayPostNow: () =>
+					mayPostWithoutAsking({
+						sendDecision: async () => 'send_now',
+						flowStatus: async () => 'live',
+					}),
+				linkedin,
+				now: () => NOW,
+			},
+			settings,
+		)
+		expect(linkedin).toHaveBeenCalledTimes(1)
+	})
+
+	it('a missing flow throws, and a setting that is not Always allow never reads the flow', async () => {
+		const flowStatus = vi.fn(async () => null as string | null)
+		await expect(
+			mayPostWithoutAsking({ sendDecision: async () => 'send_now', flowStatus }),
+		).rejects.toThrow('not found')
+		flowStatus.mockClear()
+		expect(
+			await mayPostWithoutAsking({ sendDecision: async () => 'needs_approval', flowStatus }),
+		).toBe(false)
+		expect(flowStatus).not.toHaveBeenCalled()
 	})
 })
