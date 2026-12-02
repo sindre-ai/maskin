@@ -128,8 +128,8 @@ const SENTENCE_ICONS: Record<string, StepIcon> = {
 }
 
 /**
- * One plain sentence and an icon for a step in the Steps list. Never the raw tool name: a tool with
- * no friendly sentence reads "Used a tool". `user` steps are messages from a person, not agent
+ * One plain sentence and an icon for a step in the Steps list. Never the raw tool name or raw error
+ * text: a tool with no friendly sentence reads "Used a tool", a failed step "Hit an error". `user` steps are messages from a person, not agent
  * work, so they have no row (null).
  */
 export function plainStepRow(step: ActivityStep): { sentence: string; icon: StepIcon } | null {
@@ -141,7 +141,7 @@ export function plainStepRow(step: ActivityStep): { sentence: string; icon: Step
 		case 'text':
 			return { sentence: 'Wrote a reply', icon: 'reply' }
 		case 'error':
-			return { sentence: step.text, icon: 'error' }
+			return { sentence: 'Hit an error', icon: 'error' }
 		case 'tool_use': {
 			const tool = baseToolName(step.tool ?? '')
 			const sentence =

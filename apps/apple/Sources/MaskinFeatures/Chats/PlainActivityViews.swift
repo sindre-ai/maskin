@@ -81,17 +81,27 @@ struct WaitingForYouCard: View {
 			QuestionOptionsView(
 				questions: question.questions, answers: nil, onSubmit: onAnswer, onDismiss: onDismiss)
 		}
+		.padding(MaskinSpace.s7)
 		.frame(maxWidth: .infinity, alignment: .leading)
+		// The ask surface. There is no ask token on the phone yet: the warning tint is within a shade
+		// of the web's ask surface in both appearances, and the border is the warning ink, faint.
+		.background(MaskinColor.warningTint, in: RoundedRectangle(cornerRadius: MaskinRadius.cardXl, style: .continuous))
+		.overlay(
+			RoundedRectangle(cornerRadius: MaskinRadius.cardXl, style: .continuous)
+				.strokeBorder(MaskinColor.warning.opacity(0.3), lineWidth: 1)
+		)
 		.accessibilityElement(children: .contain)
 	}
 }
 
 /// A finished turn on the plain card: "Worked · 6 steps" that opens the Steps list. A failed turn
-/// says so in one short line with the reason under it and keeps its steps closed. A turn with no
-/// steps shows nothing.
+/// says so in one short line with the reason under it, then a Steps toggle (closed) and Try again on
+/// one row. A turn with no steps shows nothing.
 struct FinishedWorkView: View {
 	let turn: ActivityTurn
 	let agentName: String
+	/// Asks the agent to answer again. Nil leaves Try again off the failed card.
+	var onTryAgain: (() -> Void)?
 	@State private var expanded = false
 
 	var body: some View {
@@ -104,52 +114,76 @@ struct FinishedWorkView: View {
 
 	private var failed: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s2) {
-			HStack(spacing: MaskinSpace.s3) {
-				Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(MaskinColor.warning)
-					.accessibilityHidden(true)
-				Text(PlainActivity.failedLine(agent: agentName)).maskinText(.caption).fontWeight(.semibold)
-					.foregroundStyle(MaskinColor.warningStrong)
-				Spacer(minLength: 0)
+			VStack(alignment: .leading, spacing: MaskinSpace.s2) {
+				HStack(spacing: MaskinSpace.s3) {
+					Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(MaskinColor.danger)
+						.accessibilityHidden(true)
+					Text(PlainActivity.failedLine(agent: agentName)).maskinText(.caption).fontWeight(.semibold)
+						.foregroundStyle(MaskinColor.dangerStrong)
+					Spacer(minLength: 0)
+				}
+				Text(PlainActivity.failedReason(turn)).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+					.lineLimit(2)
 			}
-			Text(PlainActivity.failedReason(turn)).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
-				.lineLimit(2)
+			.accessibilityElement(children: .combine)
+			HStack(spacing: MaskinSpace.s4) {
+				if !turn.steps.isEmpty {
+					stepsToggle(label: PlainActivity.stepsLabel(stepCount: turn.steps.count))
+				}
+				Spacer(minLength: 0)
+				if let onTryAgain {
+					Button(action: onTryAgain) {
+						Label("Try again", systemImage: "arrow.counterclockwise").maskinText(.caption)
+							.fontWeight(.semibold).foregroundStyle(MaskinColor.ink2)
+							.frame(minHeight: MaskinSpace.touchMin - MaskinSpace.s8)
+							.contentShape(Rectangle())
+					}
+					.buttonStyle(.maskinPressed)
+					.accessibilityLabel("Try \(agentName) again")
+				}
+			}
+			stepsList
 		}
 		.padding(.leading, FinishedTraceView.indent)
-		.accessibilityElement(children: .combine)
 	}
 
 	private var finished: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s2) {
-			Button {
-				withAnimation(MaskinMotion.quick) { expanded.toggle() }
-			} label: {
-				HStack(spacing: MaskinSpace.s3) {
-					Text(PlainActivity.finishedLine(stepCount: turn.steps.count)).maskinText(.caption)
-						.foregroundStyle(MaskinColor.ink4).lineLimit(1)
-					Image(systemName: "chevron.down").font(.caption2)
-						.rotationEffect(.degrees(expanded ? 180 : 0))
-						.foregroundStyle(MaskinColor.ink5).accessibilityHidden(true)
-					Spacer(minLength: 0)
-				}
-				.frame(minHeight: MaskinSpace.touchMin - MaskinSpace.s8, alignment: .leading)
-				.contentShape(Rectangle())
-			}
-			.buttonStyle(.maskinPressed)
-			.accessibilityLabel(PlainActivity.finishedLine(stepCount: turn.steps.count))
-			.accessibilityHint(expanded ? "Hide steps" : "Show steps")
-			.accessibilityAddTraits(.isButton)
-
-			if expanded {
-				ActivitySteps {
-					ForEach(turn.steps) { PlainStepRow(step: $0) }
-					if turn.stepsTruncated {
-						Text("Earlier steps not shown").maskinText(.caption).foregroundStyle(MaskinColor.ink5)
-					}
-				}
-				.transition(.opacity)
-			}
+			stepsToggle(label: PlainActivity.finishedLine(stepCount: turn.steps.count))
+			stepsList
 		}
 		.padding(.leading, FinishedTraceView.indent)
+	}
+
+	private func stepsToggle(label: String) -> some View {
+		Button {
+			withAnimation(MaskinMotion.quick) { expanded.toggle() }
+		} label: {
+			HStack(spacing: MaskinSpace.s3) {
+				Text(label).maskinText(.caption).foregroundStyle(MaskinColor.ink4).lineLimit(1)
+				Image(systemName: "chevron.down").font(.caption2)
+					.rotationEffect(.degrees(expanded ? 180 : 0))
+					.foregroundStyle(MaskinColor.ink5).accessibilityHidden(true)
+			}
+			.frame(minHeight: MaskinSpace.touchMin - MaskinSpace.s8, alignment: .leading)
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.maskinPressed)
+		.accessibilityLabel(label)
+		.accessibilityHint(expanded ? "Hide steps" : "Show steps")
+		.accessibilityAddTraits(.isButton)
+	}
+
+	@ViewBuilder private var stepsList: some View {
+		if expanded {
+			ActivitySteps {
+				ForEach(turn.steps) { PlainStepRow(step: $0) }
+				if turn.stepsTruncated {
+					Text("Earlier steps not shown").maskinText(.caption).foregroundStyle(MaskinColor.ink5)
+				}
+			}
+			.transition(.opacity)
+		}
 	}
 }
 

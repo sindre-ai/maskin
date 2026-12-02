@@ -77,6 +77,13 @@ describe('plainStepRow', () => {
 		expect(plainStepRow(tool('SomeUnknownTool'))?.sentence).toBe('Used a tool')
 	})
 
+	it('says Hit an error for a failed step, never the raw error text', () => {
+		expect(plainStepRow({ id: 'e', kind: 'error', text: 'ECONNRESET at 10.0.0.1' })).toEqual({
+			sentence: 'Hit an error',
+			icon: 'error',
+		})
+	})
+
 	it("gives a thought one line with no text behind it, and skips a person's message", () => {
 		expect(plainStepRow({ id: 't', kind: 'thinking', text: 'secret reasoning' })?.sentence).toBe(
 			'Thought',
