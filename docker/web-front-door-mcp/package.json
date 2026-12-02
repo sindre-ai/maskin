@@ -11,7 +11,7 @@
 		"test": "node --test dist/test/*.test.js"
 	},
 	"dependencies": {
-		"@modelcontextprotocol/sdk": "1.29.0",
+		"@modelcontextprotocol/sdk": "1.32.0",
 		"@mozilla/readability": "0.6.0",
 		"linkedom": "0.18.15",
 		"turndown": "7.2.5",
