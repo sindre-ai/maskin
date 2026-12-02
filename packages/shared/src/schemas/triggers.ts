@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { objectFieldFiltersShape } from './object-filters'
 import { SAFE_METADATA_FIELD_NAME_RE } from './objects'
 import { safeJsonValue } from './primitives'
 
@@ -17,8 +18,13 @@ export const triggerTypeSchema = z.enum(['cron', 'event', 'reminder'])
 const safeFieldName = z.string().regex(SAFE_METADATA_FIELD_NAME_RE)
 export const cronScopeSchema = z.object({
 	entity_type: z.string().min(1),
+	// One status or a list meaning "any of these".
+	status: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
 	metadata_eq: z.record(safeFieldName, z.string()).optional(),
 	metadata_before_now: safeFieldName.optional(),
+	// Empty / not empty, older than N days and number compare: see object-filters.ts. The list
+	// read (`list_objects`) takes the same filters.
+	...objectFieldFiltersShape,
 })
 
 export const cronConfigSchema = z.object({
