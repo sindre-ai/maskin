@@ -148,3 +148,12 @@ export const NUMINA_DRAFT_TOOLS: ReadonlySet<string> = new Set([
 	'update_draft',
 	'update_invoice',
 ])
+
+/**
+ * The draft sets by provider id, in the shape of the DRAFT_TOOLS map in tool-kinds.ts, so that
+ * map can spread it: `...RESEND_NUMINA_DRAFT_TOOLS`.
+ */
+export const RESEND_NUMINA_DRAFT_TOOLS: Record<string, ReadonlySet<string>> = {
+	resend: RESEND_DRAFT_TOOLS,
+	numina: NUMINA_DRAFT_TOOLS,
+}
