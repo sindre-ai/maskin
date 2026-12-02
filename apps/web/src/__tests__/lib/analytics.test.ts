@@ -648,7 +648,7 @@ describe('v1 taxonomy helpers', () => {
 			source: 'web',
 			flow_id: null,
 			result_kind: 'briefing',
-			feature_area: 'loops',
+			feature_area: 'loops_triggers',
 		})
 	})
 	it('loop_viewed and agent_opened carry their feature area', () => {
@@ -662,7 +662,7 @@ describe('v1 taxonomy helpers', () => {
 			entity_type: 'loop',
 			source: 'web',
 			flow_id: null,
-			feature_area: 'loops',
+			feature_area: 'loops_triggers',
 		})
 		expect(capture).toHaveBeenNthCalledWith(2, 'agent_opened', {
 			entity_id: 'a-1',

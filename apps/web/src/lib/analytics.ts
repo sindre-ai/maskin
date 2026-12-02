@@ -5,6 +5,7 @@ import {
 	buildFlowErrorProps,
 	buildFlowStepProps,
 	createFlowClock,
+	featureAreaForEvent,
 } from '@maskin/shared'
 import type { CaptureOptions } from 'posthog-js'
 import { getStoredActor } from './auth'
@@ -461,7 +462,7 @@ export function trackBriefingViewed(
 // Feature usage events. Each carries `feature_area` so a dashboard can read use
 // per area, and ids only: no titles, names or text. `workspace_id`, `actor_id` and
 // `actor_type` ride as super-properties.
-export type FeatureArea = 'objects' | 'loops' | 'agents' | 'chats' | 'billing'
+export type FeatureArea = 'objects' | 'loops_triggers' | 'agents' | 'chats' | 'billing'
 
 // A person opened an object page. `object_type` is the object's `type` column
 // (bet, task, insight, knowledge and so on), so knowledge pages are covered.
@@ -476,7 +477,7 @@ export function trackObjectViewed(p: { entity_id: string; object_type: string })
 export function trackLoopViewed(p: { entity_id: string }): void {
 	trackEvent('loop_viewed', {
 		...fillBase({ entity_id: p.entity_id, entity_type: 'loop' }),
-		feature_area: 'loops',
+		feature_area: featureAreaForEvent('loop_viewed'),
 	})
 }
 
@@ -489,7 +490,7 @@ export function trackLoopResultOpened(p: { entity_id: string; result_kind: LoopR
 	trackEvent('loop_result_opened', {
 		...fillBase({ entity_id: p.entity_id, entity_type: 'loop' }),
 		result_kind: p.result_kind,
-		feature_area: 'loops',
+		feature_area: featureAreaForEvent('loop_result_opened'),
 	})
 }
 
