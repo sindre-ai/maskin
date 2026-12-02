@@ -1355,6 +1355,8 @@ describe('LinkedObjectCard as a draft card', () => {
 	it('says Sent to the recipient at a time, with nothing left to press', () => {
 		draftCard({ delivery: { state: 'sent', at: '2026-12-02T09:30:00Z' } })
 		expect(screen.getByText(/Sent to Catja Lund/)).toBeInTheDocument()
+		// A paragraph would take the chat message's own text size and colour.
+		expect(screen.getByText(/Sent to Catja Lund/).closest('p')).toBeNull()
 		expect(screen.queryByRole('button', { name: 'Send email' })).not.toBeInTheDocument()
 	})
 

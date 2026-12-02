@@ -81,9 +81,9 @@ export function ObjectPreviewMeta({
 				</dl>
 			) : null}
 			{problems.map((problem) => (
-				<p key={problem} role="alert" className="text-[12.5px] text-warning">
+				<div key={problem} role="alert" className="text-[12.5px] text-warning">
 					{problem}
-				</p>
+				</div>
 			))}
 		</div>
 	)

@@ -10,6 +10,9 @@ import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Check } from 'lucide-react'
 import type { Ref } from 'react'
 
+// Text lines here are divs, not paragraphs: the chat message wraps its cards in a rule that sets
+// every paragraph to the message's own size and colour, which would undo the small muted lines.
+
 /** What an agent asked in the same message as the draft, shown above the preview. */
 interface DraftCardNote {
 	question: string
@@ -158,14 +161,14 @@ export function DraftCard({
 					<ArrowUpRight size={13} aria-hidden />
 				</Link>
 			</div>
-			<p className="px-3 text-sm font-semibold leading-snug text-foreground">
+			<div className="px-3 text-sm font-semibold leading-snug text-foreground">
 				{object.title || 'Untitled'}
-			</p>
+			</div>
 			{note && delivery === 'draft' && !skipped ? (
 				<div data-draft-card-note="" className="px-3 pt-2">
-					<p className="text-[12.5px] text-foreground">{note.question}</p>
+					<div className="text-[12.5px] text-foreground">{note.question}</div>
 					{note.reason ? (
-						<p className="text-[12.5px] text-muted-foreground">{note.reason}</p>
+						<div className="text-[12.5px] text-muted-foreground">{note.reason}</div>
 					) : null}
 				</div>
 			) : null}
@@ -203,19 +206,19 @@ export function DraftCard({
 						)}
 					/>
 					{isSlack && (agentName || workspaceName) ? (
-						<p data-draft-card-as="" className="pt-1.5 text-xs text-muted-foreground">
+						<div data-draft-card-as="" className="pt-1.5 text-xs text-muted-foreground">
 							{[agentName, workspaceName].filter(Boolean).join(' · ')}
-						</p>
+						</div>
 					) : null}
 					{limit !== null ? (
-						<p
+						<div
 							className={cn(
 								'pt-1.5 text-right text-xs tabular-nums',
 								overLimit ? 'text-destructive' : 'text-muted-foreground',
 							)}
 						>
 							{text.length} / {limit}
-						</p>
+						</div>
 					) : null}
 					{gated || (overflowing && !clamped) ? (
 						<Button
@@ -234,32 +237,32 @@ export function DraftCard({
 
 			<div aria-live="polite" className="px-3 pb-3">
 				{error ? (
-					<p role="alert" className="pb-2 text-xs text-destructive">
+					<div role="alert" className="pb-2 text-xs text-destructive">
 						Send failed: {error.message.replace(/[.\s]+$/, '')}. Your changes are kept.
-					</p>
+					</div>
 				) : null}
 				{noRecipient && delivery === 'draft' && !skipped ? (
-					<p role="alert" className="pb-2 text-xs text-warning">
+					<div role="alert" className="pb-2 text-xs text-warning">
 						No recipient. Ask the agent to add one before this can be sent.
-					</p>
+					</div>
 				) : null}
 				{overLimit && delivery === 'draft' ? (
-					<p role="alert" className="pb-2 text-xs text-destructive">
+					<div role="alert" className="pb-2 text-xs text-destructive">
 						This is {text.length - (limit ?? 0)} characters over the limit.
-					</p>
+					</div>
 				) : null}
 				{sent ? (
-					<p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+					<div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
 						<Check size={13} aria-hidden />
 						{`Sent${recipient ? ` to ${recipient}` : ''}${sentAt ? ` at ${sentAt}` : ''}`}
-					</p>
+					</div>
 				) : skipped ? (
-					<p className="text-xs text-muted-foreground">Skipped. Nothing was sent.</p>
+					<div className="text-xs text-muted-foreground">Skipped. Nothing was sent.</div>
 				) : sending ? (
-					<p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+					<div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
 						<Spinner aria-hidden />
 						Sending
-					</p>
+					</div>
 				) : (
 					<div className="flex flex-wrap items-center justify-end gap-2">
 						<CopyButton text={text} label ariaLabel="Copy the text" />
