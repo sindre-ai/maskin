@@ -31,7 +31,7 @@ BEGIN
 	IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'conversations_deleted_by_actors_id_fk') THEN
 		ALTER TABLE "conversations"
 			ADD CONSTRAINT "conversations_deleted_by_actors_id_fk"
-			FOREIGN KEY ("deleted_by") REFERENCES "actors"("id");
+			FOREIGN KEY ("deleted_by") REFERENCES "actors"("id") ON DELETE SET NULL;
 	END IF;
 END $$;
 

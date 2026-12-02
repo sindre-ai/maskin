@@ -1587,7 +1587,7 @@ export const conversations = pgTable(
 		// so an admin can restore it for 30 days; every read and the two unique indexes below skip a
 		// deleted chat, so it never blocks a new DM or subject chat. See migration 0180.
 		deletedAt: timestamp('deleted_at', { withTimezone: true }),
-		deletedBy: uuid('deleted_by').references(() => actors.id),
+		deletedBy: uuid('deleted_by').references(() => actors.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 	},
