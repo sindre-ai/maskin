@@ -143,6 +143,7 @@ import {
 	sendEphemeralResponse,
 	slackInteractiveDeliveryId,
 } from '../lib/integrations/providers/slack/interactive'
+import { WOOCOMMERCE_PROVIDER } from '../lib/integrations/providers/woocommerce/config'
 import { WORDPRESS_SELF_HOSTED_PROVIDER } from '../lib/integrations/providers/wordpress-self-hosted/config'
 import { WORK_INTEGRATIONS_PROVIDERS } from '../lib/integrations/providers/work-integrations'
 import { ZENDESK_PROVIDER } from '../lib/integrations/providers/zendesk/config'
@@ -335,6 +336,7 @@ const FLAGGED_PROVIDERS: ReadonlyMap<string, FlagId> = new Map([
 	[BOX_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
 	[LATTICE_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
 	[LOOKER_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
+	[WOOCOMMERCE_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
 	[POWER_BI_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
 	[ZENDESK_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
 	...MEETING_NOTES_PROVIDERS.map((name): [string, FlagId] => [
