@@ -39720,6 +39720,7 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/defaultAgentAccess`.
                         @frozen public enum defaultAgentAccessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                             case none = "none"
                         }
@@ -39733,6 +39734,7 @@ public enum Operations {
                             @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case none = "none"
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/access`.
@@ -40051,6 +40053,7 @@ public enum Operations {
                         @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case none = "none"
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grantsPayload/access`.
@@ -40131,6 +40134,7 @@ public enum Operations {
                             @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case none = "none"
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grantsPayload/access`.
@@ -40852,6 +40856,7 @@ public enum Operations {
                     @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                         case none = "none"
                         case read = "read"
+                        case draft = "draft"
                         case read_write = "read_write"
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/requestBody/json/access`.
@@ -40909,6 +40914,7 @@ public enum Operations {
                         @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case none = "none"
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/json/access`.
@@ -43821,6 +43827,7 @@ public enum Operations {
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/level`.
                     @frozen public enum levelPayload: String, Codable, Hashable, Sendable, CaseIterable {
                         case read = "read"
+                        case draft = "draft"
                         case read_write = "read_write"
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/level`.
@@ -44664,6 +44671,7 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/defaultAgentAccess`.
                         @frozen public enum defaultAgentAccessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                             case none = "none"
                         }
@@ -44677,6 +44685,7 @@ public enum Operations {
                             @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case none = "none"
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/access`.
@@ -44704,25 +44713,37 @@ public enum Operations {
                         public var agentGrants: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrantsPayload`.
                         public struct chatGrantsPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrantsPayload/id`.
+                            public var id: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrantsPayload/actorId`.
                             public var actorId: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrantsPayload/conversationId`.
                             public var conversationId: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrantsPayload/expiresAt`.
+                            public var expiresAt: Swift.String?
                             /// Creates a new `chatGrantsPayloadPayload`.
                             ///
                             /// - Parameters:
+                            ///   - id:
                             ///   - actorId:
                             ///   - conversationId:
+                            ///   - expiresAt:
                             public init(
+                                id: Swift.String,
                                 actorId: Swift.String,
-                                conversationId: Swift.String
+                                conversationId: Swift.String,
+                                expiresAt: Swift.String? = nil
                             ) {
+                                self.id = id
                                 self.actorId = actorId
                                 self.conversationId = conversationId
+                                self.expiresAt = expiresAt
                             }
                             public enum CodingKeys: String, CodingKey {
+                                case id
                                 case actorId
                                 case conversationId
+                                case expiresAt
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrants`.
@@ -45746,6 +45767,7 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/defaultAgentAccess`.
                         @frozen public enum defaultAgentAccessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                             case none = "none"
                         }
@@ -45759,6 +45781,7 @@ public enum Operations {
                             @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case none = "none"
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/agentGrantsPayload/access`.
@@ -45786,25 +45809,37 @@ public enum Operations {
                         public var agentGrants: Operations.post_sol_api_sol_integrations_sol_github_sol_select_hyphen_installation.Output.Ok.Body.jsonPayload.agentGrantsPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrantsPayload`.
                         public struct chatGrantsPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrantsPayload/id`.
+                            public var id: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrantsPayload/actorId`.
                             public var actorId: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrantsPayload/conversationId`.
                             public var conversationId: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrantsPayload/expiresAt`.
+                            public var expiresAt: Swift.String?
                             /// Creates a new `chatGrantsPayloadPayload`.
                             ///
                             /// - Parameters:
+                            ///   - id:
                             ///   - actorId:
                             ///   - conversationId:
+                            ///   - expiresAt:
                             public init(
+                                id: Swift.String,
                                 actorId: Swift.String,
-                                conversationId: Swift.String
+                                conversationId: Swift.String,
+                                expiresAt: Swift.String? = nil
                             ) {
+                                self.id = id
                                 self.actorId = actorId
                                 self.conversationId = conversationId
+                                self.expiresAt = expiresAt
                             }
                             public enum CodingKeys: String, CodingKey {
+                                case id
                                 case actorId
                                 case conversationId
+                                case expiresAt
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrants`.
@@ -47037,6 +47072,7 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/defaultAgentAccess`.
                         @frozen public enum defaultAgentAccessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                             case none = "none"
                         }
@@ -47050,6 +47086,7 @@ public enum Operations {
                             @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case none = "none"
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/agentGrantsPayload/access`.
@@ -47077,25 +47114,37 @@ public enum Operations {
                         public var agentGrants: Operations.patch_sol_api_sol_integrations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.agentGrantsPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrantsPayload`.
                         public struct chatGrantsPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrantsPayload/id`.
+                            public var id: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrantsPayload/actorId`.
                             public var actorId: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrantsPayload/conversationId`.
                             public var conversationId: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrantsPayload/expiresAt`.
+                            public var expiresAt: Swift.String?
                             /// Creates a new `chatGrantsPayloadPayload`.
                             ///
                             /// - Parameters:
+                            ///   - id:
                             ///   - actorId:
                             ///   - conversationId:
+                            ///   - expiresAt:
                             public init(
+                                id: Swift.String,
                                 actorId: Swift.String,
-                                conversationId: Swift.String
+                                conversationId: Swift.String,
+                                expiresAt: Swift.String? = nil
                             ) {
+                                self.id = id
                                 self.actorId = actorId
                                 self.conversationId = conversationId
+                                self.expiresAt = expiresAt
                             }
                             public enum CodingKeys: String, CodingKey {
+                                case id
                                 case actorId
                                 case conversationId
+                                case expiresAt
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrants`.
@@ -54894,12 +54943,44 @@ public enum Operations {
                             /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/level`.
                             @frozen public enum levelPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/level`.
                             public var level: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.integration_access_requestPayload.levelPayload
                             /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/reason`.
                             public var reason: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/chat_lift`.
+                            public struct chat_liftPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/chat_lift/hours`.
+                                public var hours: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/chat_lift/text`.
+                                public var text: Swift.String
+                                /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/chat_lift/tool`.
+                                public var tool: Swift.String?
+                                /// Creates a new `chat_liftPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - hours:
+                                ///   - text:
+                                ///   - tool:
+                                public init(
+                                    hours: Swift.Int,
+                                    text: Swift.String,
+                                    tool: Swift.String? = nil
+                                ) {
+                                    self.hours = hours
+                                    self.text = text
+                                    self.tool = tool
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case hours
+                                    case text
+                                    case tool
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/chat_lift`.
+                            public var chat_lift: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.integration_access_requestPayload.chat_liftPayload?
                             /// Creates a new `integration_access_requestPayload`.
                             ///
                             /// - Parameters:
@@ -54911,6 +54992,7 @@ public enum Operations {
                             ///   - account:
                             ///   - level:
                             ///   - reason:
+                            ///   - chat_lift:
                             public init(
                                 session_id: Swift.String,
                                 reply_to_session: Swift.Bool? = nil,
@@ -54919,7 +55001,8 @@ public enum Operations {
                                 display_name: Swift.String,
                                 account: Swift.String? = nil,
                                 level: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.integration_access_requestPayload.levelPayload,
-                                reason: Swift.String? = nil
+                                reason: Swift.String? = nil,
+                                chat_lift: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.integration_access_requestPayload.chat_liftPayload? = nil
                             ) {
                                 self.session_id = session_id
                                 self.reply_to_session = reply_to_session
@@ -54929,6 +55012,7 @@ public enum Operations {
                                 self.account = account
                                 self.level = level
                                 self.reason = reason
+                                self.chat_lift = chat_lift
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case session_id
@@ -54939,6 +55023,7 @@ public enum Operations {
                                 case account
                                 case level
                                 case reason
+                                case chat_lift
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request`.
@@ -60399,12 +60484,44 @@ public enum Operations {
                             /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/level`.
                             @frozen public enum levelPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/level`.
                             public var level: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.integration_access_requestPayload.levelPayload
                             /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/reason`.
                             public var reason: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/chat_lift`.
+                            public struct chat_liftPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/chat_lift/hours`.
+                                public var hours: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/chat_lift/text`.
+                                public var text: Swift.String
+                                /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/chat_lift/tool`.
+                                public var tool: Swift.String?
+                                /// Creates a new `chat_liftPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - hours:
+                                ///   - text:
+                                ///   - tool:
+                                public init(
+                                    hours: Swift.Int,
+                                    text: Swift.String,
+                                    tool: Swift.String? = nil
+                                ) {
+                                    self.hours = hours
+                                    self.text = text
+                                    self.tool = tool
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case hours
+                                    case text
+                                    case tool
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/chat_lift`.
+                            public var chat_lift: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.integration_access_requestPayload.chat_liftPayload?
                             /// Creates a new `integration_access_requestPayload`.
                             ///
                             /// - Parameters:
@@ -60416,6 +60533,7 @@ public enum Operations {
                             ///   - account:
                             ///   - level:
                             ///   - reason:
+                            ///   - chat_lift:
                             public init(
                                 session_id: Swift.String,
                                 reply_to_session: Swift.Bool? = nil,
@@ -60424,7 +60542,8 @@ public enum Operations {
                                 display_name: Swift.String,
                                 account: Swift.String? = nil,
                                 level: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.integration_access_requestPayload.levelPayload,
-                                reason: Swift.String? = nil
+                                reason: Swift.String? = nil,
+                                chat_lift: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.integration_access_requestPayload.chat_liftPayload? = nil
                             ) {
                                 self.session_id = session_id
                                 self.reply_to_session = reply_to_session
@@ -60434,6 +60553,7 @@ public enum Operations {
                                 self.account = account
                                 self.level = level
                                 self.reason = reason
+                                self.chat_lift = chat_lift
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case session_id
@@ -60444,6 +60564,7 @@ public enum Operations {
                                 case account
                                 case level
                                 case reason
+                                case chat_lift
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request`.
