@@ -836,13 +836,51 @@ describe('AgentsIndexView — active set', () => {
 
 	it('takes working from the active set, even for an agent missing from the recent list', () => {
 		mount([agentAda(), agentBrian()], [], undefined, undefined, null, {
-			activeSessions: [activeRow('agent-brian', 'queued')],
+			activeSessions: [activeRow('agent-brian', 'running')],
 		})
 		expect(screen.queryByRole('status', { name: 'Loading status' })).not.toBeInTheDocument()
 		const brian = screen.getByText('Brian').closest('li') as HTMLElement
 		expect(within(brian).getByText('Running')).toBeInTheDocument()
 		const ada = screen.getByText('Ada').closest('li') as HTMLElement
 		expect(within(ada).getByText('Idle')).toBeInTheDocument()
+	})
+
+	it('reads a queued-only active set as Queued with Working 0', () => {
+		mount([agentAda(), agentBrian()], [], undefined, undefined, null, {
+			activeSessions: [activeRow('agent-brian', 'queued')],
+		})
+		const brian = screen.getByText('Brian').closest('li') as HTMLElement
+		expect(within(brian).getByText('Queued')).toBeInTheDocument()
+		expect(within(brian).queryByText('Running')).not.toBeInTheDocument()
+		const strip = screen.getByRole('group', { name: 'Filter agents by status' })
+		expect(within(strip).getByRole('button', { name: 'Working (0)' })).toBeInTheDocument()
+		expect(within(strip).getByRole('button', { name: 'Idle (2)' })).toBeInTheDocument()
+	})
+
+	it('counts only running and snapshotting sessions as working, beside a queued agent', () => {
+		mount([agentAda(), agentBrian(), agentCy()], [], undefined, undefined, null, {
+			activeSessions: [
+				activeRow('agent-ada', 'queued'),
+				activeRow('agent-brian', 'snapshotting'),
+				activeRow('agent-cy', 'starting'),
+			],
+		})
+		const ada = screen.getByText('Ada').closest('li') as HTMLElement
+		const brian = screen.getByText('Brian').closest('li') as HTMLElement
+		const cy = screen.getByText('Cy').closest('li') as HTMLElement
+		expect(within(ada).getByText('Queued')).toBeInTheDocument()
+		expect(within(brian).getByText('Running')).toBeInTheDocument()
+		expect(within(cy).getByText('Queued')).toBeInTheDocument()
+		const strip = screen.getByRole('group', { name: 'Filter agents by status' })
+		expect(within(strip).getByRole('button', { name: 'Working (1)' })).toBeInTheDocument()
+	})
+
+	it('prefers Running when an agent has a queued and a running session', () => {
+		mount([agentBrian()], [], undefined, undefined, null, {
+			activeSessions: [activeRow('agent-brian', 'queued'), activeRow('agent-brian', 'running')],
+		})
+		const brian = screen.getByText('Brian').closest('li') as HTMLElement
+		expect(within(brian).getByText('Running')).toBeInTheDocument()
 	})
 
 	it('reads an empty active set as everyone idle, over a stale running row in the list', () => {

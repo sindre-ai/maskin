@@ -240,7 +240,9 @@ describe('AgentsPage', () => {
 			const agentB = buildActorListItem({ id: 'agent-b', type: 'agent' })
 			const human = buildActorListItem({ id: 'human-1', type: 'human' })
 			const activeSessions = [
-				{ id: 's-1', actorId: 'agent-a', status: 'queued' },
+				{ id: 's-1', actorId: 'agent-a', status: 'running' },
+				// A queued agent is not working, so the roster event does not count it.
+				{ id: 's-3', actorId: 'agent-b', status: 'queued' },
 				{ id: 's-2', actorId: 'human-1', status: 'running' },
 			]
 			useActorsMock.mockReturnValue({ data: [agentA, agentB, human], isLoading: false })

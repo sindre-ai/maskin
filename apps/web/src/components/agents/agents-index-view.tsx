@@ -31,11 +31,14 @@ import {
 	useUserDisplaySettings,
 } from '@/hooks/use-user-display-settings'
 import {
+	type AgentStatus,
 	deriveAgentKind,
 	deriveAgentStatus,
 	deriveAgentStatusFromStats,
 	getLatestSession,
 	groupSessionsByAgent,
+	isActive,
+	isRunning,
 	statsToCounts,
 	summarizeAgentSessions,
 } from '@/lib/agent-status'
@@ -196,10 +199,19 @@ export function AgentsIndexView({
 
 	const statsByAgent = useMemo(() => new Map((stats ?? []).map((s) => [s.actor_id, s])), [stats])
 
-	const activeActorIds = useMemo(
-		() => (activeSessions ? new Set(activeSessions.map((s) => s.actorId)) : undefined),
-		[activeSessions],
-	)
+	// The active set holds queued sessions too, so it only says who is not idle. Working is the
+	// agents with a running or snapshotting session; the rest of the set are Queued.
+	const activeStatusByActor = useMemo(() => {
+		if (!activeSessions) return undefined
+		const byActor = new Map<string, AgentStatus>()
+		for (const session of activeSessions) {
+			if (isRunning(session.status)) byActor.set(session.actorId, 'working')
+			else if (isActive(session.status) && !byActor.has(session.actorId)) {
+				byActor.set(session.actorId, 'queued')
+			}
+		}
+		return byActor
+	}, [activeSessions])
 
 	const teamByAgent = useMemo(() => buildTeamByAgentId(agents), [agents])
 
@@ -212,13 +224,10 @@ export function AgentsIndexView({
 				const listStatus = sessionsByAgent.has(agent.id)
 					? deriveAgentStatus(agent.id, sessionsByAgent)
 					: deriveAgentStatusFromStats(agentStats)
-				// The active set is authoritative for who is working; the list keeps failed vs idle.
-				const sessionStatus = activeActorIds
-					? activeActorIds.has(agent.id)
-						? 'working'
-						: listStatus === 'working'
-							? 'idle'
-							: listStatus
+				// The active set is authoritative for who is working or queued; the list keeps failed vs idle.
+				const sessionStatus = activeStatusByActor
+					? (activeStatusByActor.get(agent.id) ??
+						(listStatus === 'working' || listStatus === 'queued' ? 'idle' : listStatus))
 					: listStatus
 				const counts = stats
 					? statsToCounts(agentStats)
@@ -235,7 +244,7 @@ export function AgentsIndexView({
 					statusPending,
 				}
 			}),
-		[agents, sessionsByAgent, statsByAgent, stats, teamByAgent, activeActorIds, statusPending],
+		[agents, sessionsByAgent, statsByAgent, stats, teamByAgent, activeStatusByActor, statusPending],
 	)
 
 	const activeStatuses = useMemo(

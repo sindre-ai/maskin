@@ -16,7 +16,7 @@ import {
 	useWorkspaceSessionStats,
 	useWorkspaceSessions,
 } from '@/hooks/use-sessions'
-import { getActiveAgentSessions } from '@/lib/agent-status'
+import { getActiveAgentSessions, isRunning } from '@/lib/agent-status'
 import { trackAgentsRosterRendered } from '@/lib/analytics'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
@@ -73,7 +73,7 @@ function AgentsRoute() {
 		rosterReported.current = true
 		const agentIds = new Set(agents.map((a) => a.id))
 		const workingIds = active.data
-			? new Set(active.data.map((s) => s.actorId))
+			? new Set(active.data.filter((s) => isRunning(s.status)).map((s) => s.actorId))
 			: new Set(getActiveAgentSessions(sessions ?? []).map((s) => s.actorId))
 		trackAgentsRosterRendered({
 			duration_ms: Math.round(performance.now() - enteredAt.current),
