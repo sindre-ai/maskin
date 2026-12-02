@@ -83,6 +83,7 @@ export function ThreadHeader({
 	waitingAgentId = null,
 }: ThreadHeaderProps) {
 	const { data: conversation } = useConversation(conversationId, workspaceId)
+	const activityCard = useFeatureFlag('chat-activity-v2')
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
 	const isMobile = useIsMobile()
 	const navigate = useNavigate()
@@ -216,7 +217,6 @@ export function ThreadHeader({
 	if (waitingAgentId) workingActorIds.delete(waitingAgentId)
 	// With the activity card on, a running agent is said once, on the working row in the thread: the
 	// line under the title shows people only, with no status word.
-	const activityCard = useFeatureFlag('chat-activity-v2')
 	const working = activityCard ? 0 : workingActorIds.size
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'

@@ -332,7 +332,7 @@ export function LinkedObjectCard({
 							<span
 								className={cn(
 									'min-w-0 text-sm font-semibold leading-snug text-foreground',
-									expanded ? 'break-words' : 'truncate',
+									expanded ? 'break-words' : 'line-clamp-2 @sm:line-clamp-1',
 								)}
 							>
 								{object.title || 'Untitled'}
@@ -393,7 +393,11 @@ export function LinkedObjectCard({
 								e.stopPropagation()
 								linkedPanel.openLinked({ kind: 'object', id: object.id })
 							}}
-							className="inline-flex shrink-0 items-center rounded p-1 text-muted-foreground hover:text-foreground"
+							className={cn(
+								'inline-flex shrink-0 items-center rounded p-1 text-muted-foreground hover:text-foreground',
+								// Folded and narrow: the row keeps its room for the title.
+								fold && !expanded && 'hidden @sm:inline-flex',
+							)}
 						>
 							<PanelRight size={14} aria-hidden />
 						</button>
@@ -402,7 +406,10 @@ export function LinkedObjectCard({
 						to="/$workspaceId/objects/$objectId"
 						params={{ workspaceId, objectId: object.id }}
 						onClick={(e) => e.stopPropagation()}
-						className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground"
+						className={cn(
+							'inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground',
+							fold && !expanded && 'hidden @sm:inline-flex',
+						)}
 					>
 						<span className="sr-only @sm:not-sr-only">Open</span>
 						<ArrowUpRight size={13} aria-hidden />
