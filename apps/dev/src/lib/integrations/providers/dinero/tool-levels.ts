@@ -56,10 +56,6 @@ export const DINERO_DRAFT_TOOLS: readonly string[] = [
 	'CreateFinanceVoucher',
 ]
 
-/** The line shown next to Full on Dinero, where a person picks the level. */
-export const DINERO_FULL_EFFECT =
-	'Full lets the agent book vouchers. A booked voucher is only reversed by a counter-posting.'
-
 const READ: ReadonlySet<string> = new Set(DINERO_READ_TOOLS)
 
 /**

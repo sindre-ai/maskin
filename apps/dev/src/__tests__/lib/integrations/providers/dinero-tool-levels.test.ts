@@ -1,3 +1,4 @@
+import { PROVIDER_FULL_ACCESS_NOTE } from '@maskin/shared'
 import { describe, expect, it } from 'vitest'
 import {
 	DINERO_BRIDGE_BOOKING_TOOL_NAMES,
@@ -6,7 +7,6 @@ import {
 } from '../../../../lib/integrations/providers/dinero/bridge'
 import {
 	DINERO_DRAFT_TOOLS,
-	DINERO_FULL_EFFECT,
 	DINERO_READ_TOOLS,
 	isDineroReadTool,
 } from '../../../../lib/integrations/providers/dinero/tool-levels'
@@ -94,9 +94,10 @@ describe('Dinero tool levels', () => {
 		for (const tool of DINERO_APP_TOOL_NAMES) expect(isDineroReadTool(tool), tool).toBe(true)
 	})
 
-	it('says what Full does in one line', () => {
-		expect(DINERO_FULL_EFFECT).toBe(
+	it('says what Full does in one line, for the picker to show next to Full', () => {
+		expect(PROVIDER_FULL_ACCESS_NOTE.dinero).toBe(
 			'Full lets the agent book vouchers. A booked voucher is only reversed by a counter-posting.',
 		)
+		expect(PROVIDER_FULL_ACCESS_NOTE.gmail).toBeUndefined()
 	})
 })
