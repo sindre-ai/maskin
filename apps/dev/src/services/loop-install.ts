@@ -24,6 +24,7 @@ import {
 } from '../lib/marketplace-loops/loop-settings'
 import { type AgentStorageManager, workspaceSkillKey } from './agent-storage'
 import { provisionLoopChecklist } from './loop-checklist-provisioning'
+import { ensureLoopItemType } from './loop-item-type'
 import {
 	type MarketplaceItemType,
 	buildActorInsert,
@@ -318,6 +319,11 @@ export async function installLoopInTransaction(
 	}
 
 	const shippedSettings = readLoopSettings(loop.loopSettings)
+
+	// The workspace type the flow ships, if any: added once, and only when the workspace has none.
+	if (shippedSettings?.itemType) {
+		await ensureLoopItemType(tx, { workspaceId, actorId, proposal: shippedSettings.itemType })
+	}
 
 	// A listing that is one agent: no flow object, no views, no checklist and no flow event. The
 	// install row keeps a null object_id, which uninstall and the version push already handle.
