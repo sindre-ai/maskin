@@ -3383,6 +3383,7 @@ describe('tool handlers', () => {
 			{
 				id: 'loop-dev-1',
 				name: 'Development',
+				slug: 'development-loop',
 				description: 'Product team shipping software',
 				use_case: 'development',
 				item_types: ['actor', 'trigger'],
@@ -3390,6 +3391,7 @@ describe('tool handlers', () => {
 			{
 				id: 'loop-growth-1',
 				name: 'Growth',
+				slug: 'growth-loop',
 				description: 'Founder running a launch pipeline',
 				use_case: 'growth',
 				item_types: ['actor'],
@@ -3412,6 +3414,7 @@ describe('tool handlers', () => {
 			expect(text).toContain('Development')
 			expect(text).toContain('Growth')
 			expect(text).toContain('loop-dev-1')
+			expect(text).toContain('slug: development-loop')
 			expect(text).toContain('loop_id')
 			expect(text).toContain('install_loop')
 		})
