@@ -22,6 +22,7 @@ public enum AnalyticsFeatureArea: String, CaseIterable, Sendable {
 	private static let exact: [String: AnalyticsFeatureArea] = [
 		"sindre_message_received": .chats,
 		"sindre_message_sent": .chats,
+		"question_answered": .chats,
 		"foryou_card_action": .forYou,
 		"object_updated": .objects,
 		"object_created": .objects,

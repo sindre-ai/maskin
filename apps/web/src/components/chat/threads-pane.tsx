@@ -6,11 +6,13 @@ import {
 import { SessionThread } from '@/components/chat/session-thread'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { EmptyState } from '@/components/shared/empty-state'
+import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
+import { useConversationMessages } from '@/hooks/use-conversation'
 import { type ConversationThread, useConversationThreads } from '@/hooks/use-conversation-threads'
 import { useSessionAffectedObjects } from '@/hooks/use-events'
 import { useOpenSessionChat } from '@/hooks/use-open-session-chat'
@@ -47,6 +49,8 @@ interface ThreadsPaneProps {
 	openSessionId: string | null
 	onOpenSession: (sessionId: string | null) => void
 	onClose?: () => void
+	/** chat-page-v2: loading and error states, and a breadcrumb over an open session. */
+	v2?: boolean
 	className?: string
 }
 
@@ -61,9 +65,11 @@ export function ThreadsPane({
 	openSessionId,
 	onOpenSession,
 	onClose,
+	v2 = false,
 	className,
 }: ThreadsPaneProps) {
 	const threads = useConversationThreads(workspaceId, conversationId)
+	const messages = useConversationMessages(conversationId, workspaceId)
 	const open = threads.find((t) => t.id === openSessionId) ?? null
 
 	return (
@@ -78,7 +84,19 @@ export function ThreadsPane({
 					thread={open}
 					onBack={() => onOpenSession(null)}
 					onClose={onClose}
+					breadcrumb={v2}
 				/>
+			) : v2 && messages.isLoading ? (
+				<output className="block px-4 py-4" aria-label="Loading background sessions">
+					<ListSkeleton rows={4} />
+				</output>
+			) : v2 && messages.isError && threads.length === 0 ? (
+				<div className="flex flex-col items-start gap-2 px-4 py-4">
+					<p className="text-[13px] text-muted-foreground">Couldn't load background sessions.</p>
+					<Button type="button" variant="outline" size="sm" onClick={() => void messages.refetch()}>
+						Try again
+					</Button>
+				</div>
 			) : (
 				<ThreadsList threads={threads} onOpen={(id) => onOpenSession(id)} />
 			)}
@@ -175,6 +193,7 @@ export function ThreadView({
 	onBack,
 	onClose,
 	closeLabel = 'Close Overview',
+	breadcrumb = false,
 }: {
 	workspaceId: string
 	conversationId: string | null
@@ -184,7 +203,8 @@ export function ThreadView({
 	onBack?: () => void
 	onClose?: () => void
 	closeLabel?: string
-	/** Shows a "Chat" link that opens this session on the full chat page. */
+	/** chat-page-v2: an "Overview › title" line over the header; Overview goes back to the list. */
+	breadcrumb?: boolean
 }) {
 	const { open: openChat, opening: openingChat } = useOpenSessionChat(workspaceId, thread.id)
 	const pill = statusToPill(thread.status)
@@ -199,15 +219,35 @@ export function ThreadView({
 	)
 	const idle = useMemo(() => isSessionIdleAwaitingInput(logs ?? []), [logs])
 
+	const sessionTitle = title ?? handoffTitle(thread.actionPrompt, thread.actorName)
+
 	return (
 		<>
+			{breadcrumb && onBack ? (
+				<nav
+					aria-label="Breadcrumb"
+					className="flex shrink-0 items-center gap-1 px-3 pt-2 text-[12px] text-muted-foreground"
+				>
+					<button
+						type="button"
+						onClick={onBack}
+						className="rounded px-0.5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						Overview
+					</button>
+					<span aria-hidden>›</span>
+					<span className="truncate text-foreground" aria-current="page">
+						{sessionTitle}
+					</span>
+				</nav>
+			) : null}
 			<div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5">
 				{onBack ? (
 					<Button
 						type="button"
 						variant="ghost"
 						size="icon"
-						className="h-6 w-6"
+						className={cn('h-6 w-6', breadcrumb && 'size-8 rounded-full pointer-coarse:size-11')}
 						onClick={onBack}
 						aria-label="Back to background sessions"
 					>

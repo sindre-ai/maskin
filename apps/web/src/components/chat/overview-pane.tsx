@@ -3,6 +3,7 @@ import { type LinkedFocus, LinkedPane } from '@/components/chat/linked-pane'
 import { ThreadsPane } from '@/components/chat/threads-pane'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { LinkedItem } from '@/hooks/use-conversation-linked'
 import type { ProducedFileItem, ProducedObjectItem } from '@/hooks/use-conversation-produced'
 import { cn } from '@/lib/cn'
@@ -30,6 +31,8 @@ interface OverviewPaneProps {
 	onFocusConsumed: () => void
 	onJumpToMessage: (messageId: number) => void
 	onClose: () => void
+	/** The chat-page-v2 drawer: Items, Background, Computers; tabs stay while a session is open. */
+	v2?: boolean
 	className?: string
 }
 
@@ -64,6 +67,7 @@ export function OverviewPane({
 	onFocusConsumed,
 	onJumpToMessage,
 	onClose,
+	v2 = false,
 	className,
 }: OverviewPaneProps) {
 	const threadOpen = tab === 'threads' && openSessionId !== null
@@ -74,12 +78,20 @@ export function OverviewPane({
 		producedObjects.filter((o) => !linkedKeys.has(`object:${o.entityId}`)).length +
 		producedFiles.filter((f) => !linkedKeys.has(`file:${f.fileId}`)).length
 
+	const itemsTab = (
+		<TabsTrigger value="produced" className="gap-1">
+			{v2 ? null : <Layers size={13} aria-hidden />}
+			Items
+			<CountPill n={itemsCount} />
+		</TabsTrigger>
+	)
+
 	return (
 		<div
 			className={cn('flex h-full min-h-0 w-full flex-col bg-surface-sunken', className)}
 			aria-label="Overview"
 		>
-			{threadOpen ? null : (
+			{threadOpen && !v2 ? null : (
 				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
 					<Tabs
 						value={tab}
@@ -87,33 +99,48 @@ export function OverviewPane({
 						className="min-w-0 overflow-x-auto"
 					>
 						<TabsList>
+							{v2 ? itemsTab : null}
 							<TabsTrigger value="threads" className="gap-1">
-								<Hand size={13} aria-hidden />
-								Background sessions
+								{v2 ? null : <Hand size={13} aria-hidden />}
+								{v2 ? 'Background' : 'Background sessions'}
 								<CountPill n={threadsCount} />
 							</TabsTrigger>
-							<TabsTrigger value="produced" className="gap-1">
-								<Layers size={13} aria-hidden />
-								Items
-								<CountPill n={itemsCount} />
-							</TabsTrigger>
+							{v2 ? null : itemsTab}
 							<TabsTrigger value="computers" className="gap-1">
-								<Monitor size={13} aria-hidden />
+								{v2 ? null : <Monitor size={13} aria-hidden />}
 								Computers
 								<CountPill n={computersCount} />
 							</TabsTrigger>
 						</TabsList>
 					</Tabs>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className="h-6 w-6"
-						onClick={onClose}
-						aria-label="Close Overview"
-					>
-						<X size={14} />
-					</Button>
+					{v2 ? (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									className="size-8 shrink-0 rounded-full pointer-coarse:size-11"
+									onClick={onClose}
+									aria-label="Close Overview"
+								>
+									<X size={14} />
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent>Close · P</TooltipContent>
+						</Tooltip>
+					) : (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							className="h-6 w-6"
+							onClick={onClose}
+							aria-label="Close Overview"
+						>
+							<X size={14} />
+						</Button>
+					)}
 				</div>
 			)}
 			{tab === 'threads' ? (
@@ -122,13 +149,15 @@ export function OverviewPane({
 					conversationId={conversationId}
 					openSessionId={openSessionId}
 					onOpenSession={onOpenSession}
-					onClose={onClose}
+					onClose={v2 ? undefined : onClose}
+					v2={v2}
 					className="min-h-0 flex-1"
 				/>
 			) : tab === 'computers' ? (
 				<ComputersPane
 					workspaceId={workspaceId}
 					conversationId={conversationId}
+					v2={v2}
 					className="min-h-0 flex-1"
 				/>
 			) : (

@@ -2,6 +2,8 @@ import { LiveCallComposerSlot } from '@/components/agents/live-call-surface'
 import { PlanLimitComposerGate } from '@/components/billing/plan-limit-banner'
 import { usePlanPercentEnabled } from '@/components/billing/plan-percent-context'
 import { ArchivedBar } from '@/components/chat/archived-bar'
+import { ChatSearchBar } from '@/components/chat/chat-search-bar'
+import { useReportDrawerOpen } from '@/components/chat/chats-layout-context'
 import type { LinkedFocus } from '@/components/chat/linked-pane'
 import { LinkedPanelContext } from '@/components/chat/linked-panel-context'
 import { OverviewPane, type OverviewTab } from '@/components/chat/overview-pane'
@@ -31,9 +33,10 @@ import { useConversationLinked, useResolvedLinkedItems } from '@/hooks/use-conve
 import { useConversationProduced } from '@/hooks/use-conversation-produced'
 import { useConversationThreads } from '@/hooks/use-conversation-threads'
 import { useDocumentTitle } from '@/hooks/use-document-title'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useHeightVar } from '@/hooks/use-height-var'
 import { useMarkConversationRead } from '@/hooks/use-mark-conversation-read'
-import { useIsWideDesktopViewport } from '@/hooks/use-mobile'
+import { useIsDesktopViewport, useIsWideDesktopViewport } from '@/hooks/use-mobile'
 import { useOriginDeepLinkScroll } from '@/hooks/use-origin-deep-link-scroll'
 import type { MessageMetadata } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -52,7 +55,22 @@ const chatSearchSchema = z.object({
 	msg: z.coerce.number().int().positive().optional(),
 	// `?thread=<root message id>` opens that message's reply thread in the right rail.
 	thread: z.coerce.number().int().positive().optional(),
+	// `?overview=items|background|computers` keeps the Overview drawer open on a tab across reload
+	// and share (chat-page-v2). Anything else is dropped.
+	overview: z.enum(['items', 'background', 'computers']).optional().catch(undefined),
 })
+
+const OVERVIEW_TAB_OF_PARAM = {
+	items: 'produced',
+	background: 'threads',
+	computers: 'computers',
+} as const satisfies Record<string, OverviewTab>
+
+const OVERVIEW_PARAM_OF_TAB = {
+	produced: 'items',
+	threads: 'background',
+	computers: 'computers',
+} as const satisfies Record<OverviewTab, string>
 
 const SEEN_KEY = (conversationId: string) => `maskin-overview-seen:${conversationId}`
 
@@ -80,7 +98,14 @@ export const Route = createFileRoute('/_authed/$workspaceId/chats/$conversationI
 
 function ConversationThreadPage() {
 	const { conversationId } = Route.useParams()
-	const { msg: deepLinkMessageId, thread: openThreadRootId } = Route.useSearch()
+	const {
+		msg: deepLinkMessageId,
+		thread: openThreadRootId,
+		overview: overviewParam,
+	} = Route.useSearch()
+	// One read for the page: the Overview drawer in the address, and the drawer sliding over the
+	// conversation when the columns have no room for it.
+	const pageV2 = useFeatureFlag('chat-page-v2')
 	const { workspaceId } = useWorkspace()
 	// New chat list (bet 57d0ac81): this page only adds the "agents are working" line to the thread.
 	const planPercent = usePlanPercentEnabled()
@@ -148,13 +173,34 @@ function ConversationThreadPage() {
 	// would squeeze the chat to ~142px) opens the pane as a bottom Sheet — the
 	// "no persistent third column" rail from the acceptance criteria.
 	const isDesktop = useIsWideDesktopViewport()
+	const isLgViewport = useIsDesktopViewport()
 	// Right-rail Overview (Threads + Produced tabs): local state, not a search
 	// param — a transient view over data already on the page. `?produced` still
 	// deep-links in, opening it on the Produced tab.
 	const [overview, setOverview] = useState<null | {
 		tab: OverviewTab
 		sessionId: string | null
-	}>(() => (producedRequested ? { tab: 'produced', sessionId: null } : null))
+	}>(() => {
+		if (pageV2 && overviewParam)
+			return { tab: OVERVIEW_TAB_OF_PARAM[overviewParam], sessionId: null }
+		return producedRequested ? { tab: 'produced', sessionId: null } : null
+	})
+	// The drawer's tab lives in the address too, so a reload or a shared link keeps it open. The
+	// address follows the drawer; it never reopens one the person just closed.
+	const overviewTab = overview?.tab ?? null
+	// The search bar under the header (chat-page-v2). A different chat starts without one.
+	const [searching, setSearching] = useState(false)
+	// biome-ignore lint/correctness/useExhaustiveDependencies: conversationId is the trigger, its value is not read
+	useEffect(() => {
+		setSearching(false)
+	}, [conversationId])
+	// biome-ignore lint/correctness/useExhaustiveDependencies: navigate and the current param are read only to skip a no-op write
+	useEffect(() => {
+		if (!pageV2) return
+		const next = overviewTab ? OVERVIEW_PARAM_OF_TAB[overviewTab] : undefined
+		if (next === overviewParam) return
+		navigate({ to: '.', search: (prev) => ({ ...prev, overview: next }), replace: true })
+	}, [pageV2, overviewTab])
 	const threads = useConversationThreads(workspaceId, conversationId)
 	const computersCount = (conversation?.participants ?? []).filter(
 		(p) => p.actorType === 'agent',
@@ -209,8 +255,9 @@ function ConversationThreadPage() {
 
 	const toggleOverview = useCallback(() => {
 		closeRepliesRef.current()
-		setOverview((prev) => (prev ? null : { tab: 'threads', sessionId: null }))
-	}, [])
+		// Items is the drawer's first tab on the new page; the old drawer opens on its Threads tab.
+		setOverview((prev) => (prev ? null : { tab: pageV2 ? 'produced' : 'threads', sessionId: null }))
+	}, [pageV2])
 	const openReplies = useCallback(
 		(rootId: number) => {
 			setOverview(null)
@@ -267,6 +314,22 @@ function ConversationThreadPage() {
 		dataTrigger: messagesData,
 	})
 
+	// Where the right slot sits. The layout tells us when the columns have no room for it beside the
+	// conversation (the list has then already folded to a rail): from 1024 it slides over the
+	// conversation as a 400px panel, below that it is a bottom sheet. Off the flag it is the old
+	// rule: a column from 1280, a bottom sheet under that.
+	const layout = useReportDrawerOpen(pageV2 && (openThreadRootId != null || overview !== null))
+	const slot: 'column' | 'panel' | 'sheet' =
+		pageV2 && layout
+			? layout.drawerMode === 'inline'
+				? 'column'
+				: isLgViewport
+					? 'panel'
+					: 'sheet'
+			: isDesktop
+				? 'column'
+				: 'sheet'
+
 	// Jump to message: the same pulse the Origin deep-link uses, set directly because that hook
 	// fires once per message id. On a bottom sheet the sheet closes first so the transcript is
 	// in view.
@@ -280,7 +343,7 @@ function ConversationThreadPage() {
 	)
 	const jumpToMessage = useCallback(
 		(messageId: number) => {
-			if (!isDesktop) setOverview(null)
+			if (slot === 'sheet') setOverview(null)
 			if (jumpTimerRef.current !== null) window.clearTimeout(jumpTimerRef.current)
 			jumpTimerRef.current = window.setTimeout(
 				() => {
@@ -295,10 +358,10 @@ function ConversationThreadPage() {
 					node.dataset.originPulse = 'true'
 					window.setTimeout(() => delete node.dataset.originPulse, 2200)
 				},
-				isDesktop ? 0 : 300,
+				slot === 'sheet' ? 300 : 0,
 			)
 		},
-		[isDesktop],
+		[slot],
 	)
 	const consumeLinkedFocus = useCallback(() => setLinkedFocus(null), [])
 	// A focus request that was never acted on (item not listed) must not linger into a later open.
@@ -325,6 +388,7 @@ function ConversationThreadPage() {
 			onFocusConsumed={consumeLinkedFocus}
 			onJumpToMessage={jumpToMessage}
 			onClose={() => setOverview(null)}
+			v2={pageV2}
 			className="h-full"
 		/>
 	) : null
@@ -342,6 +406,7 @@ function ConversationThreadPage() {
 						conversationId={conversationId}
 						rootId={openThreadRootId}
 						onClose={closeReplies}
+						v2={pageV2}
 					/>
 				),
 				onClose: closeReplies,
@@ -360,7 +425,7 @@ function ConversationThreadPage() {
 	return (
 		<LinkedPanelContext.Provider value={linkedPanel}>
 			<ThreadsPaneContext.Provider value={threadsContext}>
-				<div className="flex min-h-0 flex-1">
+				<div className="relative flex min-h-0 flex-1">
 					{/* `min-w-0` caps min-content on the cross axis so a wide descendant
 			    (markdown table, long unbroken URL) can't widen this column past the
 			    viewport. Without it the column — and its header/composer children —
@@ -376,7 +441,18 @@ function ConversationThreadPage() {
 								overviewOpen={overview !== null}
 								overviewHasNew={overviewHasNew}
 								onToggleOverview={toggleOverview}
+								onSearch={pageV2 ? () => setSearching(true) : undefined}
+								v2={pageV2}
 							/>
+							{pageV2 && searching ? (
+								<ChatSearchBar
+									key={conversationId}
+									workspaceId={workspaceId}
+									conversationId={conversationId}
+									onJump={jumpToMessage}
+									onClose={() => setSearching(false)}
+								/>
+							) : null}
 							<ArchivedBar workspaceId={workspaceId} conversationId={conversationId} />
 						</div>
 						<ThreadMessages
@@ -389,6 +465,7 @@ function ConversationThreadPage() {
 							sendingStep={sendMessage.isPending}
 							onOpenReplies={openReplies}
 							editRequest={editRequest}
+							jumpToLatest={pageV2}
 						/>
 						{/* Live region for the Origin deep-link jump — announced once per
 				    navigation (spec §7 accessibility). Kept out of ThreadMessages so
@@ -418,15 +495,26 @@ function ConversationThreadPage() {
 			    animation via `motion-reduce:animate-none` — the underlying
 			    Tailwind utility zeros the duration to the base ~0ms, matching
 			    the "Reduced motion drops to 0.001ms" requirement. */}
-					{rail && isDesktop ? (
+					{rail && slot === 'column' ? (
 						<aside
 							aria-label={rail.label}
-							className="duration-slide ease-emphasized w-[440px] shrink-0 border-l border-border motion-safe:animate-in motion-safe:slide-in-from-right motion-reduce:animate-none"
+							className={cn(
+								'duration-slide ease-emphasized shrink-0 border-l border-border motion-safe:animate-in motion-safe:slide-in-from-right motion-reduce:animate-none',
+								pageV2 ? 'w-[400px]' : 'w-[440px]',
+							)}
 						>
 							{rail.node}
 						</aside>
 					) : null}
-					{rail && !isDesktop ? (
+					{rail && slot === 'panel' ? (
+						<aside
+							aria-label={rail.label}
+							className="duration-slide ease-emphasized absolute inset-y-0 right-0 z-20 w-[400px] max-w-full border-l border-border bg-background shadow-lg motion-safe:animate-in motion-safe:slide-in-from-right motion-reduce:animate-none"
+						>
+							{rail.node}
+						</aside>
+					) : null}
+					{rail && slot === 'sheet' ? (
 						<Sheet open onOpenChange={(open) => !open && rail.onClose()}>
 							<SheetContent side="bottom" className="h-[85dvh] rounded-t-lg p-0" hideCloseButton>
 								<SheetHeader className="sr-only">

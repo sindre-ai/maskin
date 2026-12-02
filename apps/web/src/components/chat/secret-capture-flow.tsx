@@ -24,6 +24,15 @@ const PROVIDER_LABEL: Record<ChatCaptureProvider, string> = {
 	'openai-style': 'API key',
 }
 
+/** What the key is called until the person renames it: "API key", never "API key key". */
+const DEFAULT_KEY_NAME: Record<ChatCaptureProvider, string> = {
+	cloudflare: 'Cloudflare token',
+	github: 'GitHub token',
+	stripe: 'Stripe key',
+	slack: 'Slack token',
+	'openai-style': 'API key',
+}
+
 /** First and last characters only: the whole value never renders. */
 export function maskSecret(value: string): string {
 	const head = /^[A-Za-z]+[_-]/.exec(value)?.[0] ?? value.slice(0, 3)
@@ -138,7 +147,7 @@ export function SecretCaptureFlow({
 	const currentTarget = current.high[0] ?? null
 	const currentProvider = (currentTarget?.provider ?? null) as ChatCaptureProvider | null
 	useEffect(() => {
-		if (currentProvider) setName(`${PROVIDER_LABEL[currentProvider]} key`)
+		if (currentProvider) setName(DEFAULT_KEY_NAME[currentProvider])
 	}, [currentProvider])
 
 	// Ticks only while an undo window is open, so the button disappears on time.
@@ -360,7 +369,7 @@ export function SecretCaptureFlow({
 
 	const vaultedCards = vaults.map((v) => (
 		<div key={v.integrationId} className="flex flex-col gap-2">
-			<TranscriptRedactedRow marker={v.marker} />
+			<TranscriptRedactedRow workspaceId={workspaceId} removed={v.phase === 'undone'} />
 			<VaultedCard
 				credentialName={v.name}
 				workspaceId={workspaceId}

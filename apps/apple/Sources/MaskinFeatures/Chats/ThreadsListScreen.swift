@@ -8,6 +8,7 @@ import SwiftUI
 struct ThreadsListScreen: View {
 	let store: ConversationsStore
 	let onOpen: (ThreadListItem) -> Void
+	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 
 	var body: some View {
 		let sections = store.threadSections
@@ -44,8 +45,17 @@ struct ThreadsListScreen: View {
 				VStack(spacing: 0) {
 					ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
 						if index > 0 { Divider().overlay(MaskinSurface.separator) }
-						Button { onOpen(item) } label: { ThreadListRow(item: item) }
-							.buttonStyle(.maskinPressed)
+						Button {
+							onOpen(item)
+						} label: {
+							// The redesigned row (flag chat-header-threads) is the same row the chat's own list uses.
+							if runtime?.chatHeaderThreadsOn == true {
+								ThreadRedesignRow(item: item)
+							} else {
+								ThreadListRow(item: item)
+							}
+						}
+						.buttonStyle(.maskinPressed)
 					}
 				}
 				.background(MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadius.card2xl, style: .continuous))

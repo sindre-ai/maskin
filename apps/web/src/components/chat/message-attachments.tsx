@@ -48,10 +48,16 @@ export function MessageAttachments({
 	items,
 	align,
 	fill = false,
+	sender,
+	sentAt,
 }: {
 	workspaceId: string
 	items: MessageAttachmentItem[]
 	align: 'start' | 'end'
+	/** Who sent the message, named in the image viewer. */
+	sender?: string
+	/** When the message was sent, shown next to the sender in the image viewer. */
+	sentAt?: string | null
 	/** Images and files take the width of the box they sit in, instead of their own fixed sizes. */
 	fill?: boolean
 }) {
@@ -63,7 +69,13 @@ export function MessageAttachments({
 			className={cn('flex w-full flex-col gap-1', align === 'end' ? 'items-end' : 'items-start')}
 		>
 			{images.length > 0 ? (
-				<ImageBlock workspaceId={workspaceId} images={images} fill={fill} />
+				<ImageBlock
+					workspaceId={workspaceId}
+					images={images}
+					fill={fill}
+					sender={sender}
+					sentAt={sentAt}
+				/>
 			) : null}
 			{files.length > 0 ? (
 				<ul className="m-0 flex w-full list-none flex-col gap-1 p-0" aria-label="Attached files">
@@ -114,10 +126,14 @@ function ImageBlock({
 	workspaceId,
 	images,
 	fill,
+	sender,
+	sentAt,
 }: {
 	workspaceId: string
 	images: MessageAttachmentItem[]
 	fill: boolean
+	sender?: string
+	sentAt?: string | null
 }) {
 	const [shape, setShape] = useState<SingleShape>('landscape')
 	const [viewerIndex, setViewerIndex] = useState<number | null>(null)
@@ -130,7 +146,7 @@ function ImageBlock({
 	images.forEach((image, i) => {
 		if (image.id && !image.status) {
 			viewerPosition.set(i, viewable.length)
-			viewable.push({ id: image.id, name: image.name })
+			viewable.push({ id: image.id, name: image.name, sender, sentAt })
 		}
 	})
 

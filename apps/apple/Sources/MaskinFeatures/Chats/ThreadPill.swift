@@ -11,6 +11,8 @@ struct ThreadPill: View {
 	/// The pill sits under a bubble on your side of the chat: lean right with it.
 	var isOwn = false
 	let onOpen: () -> Void
+	/// The redesigned pill (flag chat-header-threads): "2 new replies · 14:52" on a brand tint.
+	@Environment(\.chatHeaderThreads) private var redesign
 
 	private static let avatar = MaskinSpace.s12
 	private static let overlap = MaskinSpace.s3
@@ -28,7 +30,9 @@ struct ThreadPill: View {
 						.accessibilityHidden(true)
 					}
 				}
-				if summary.unreadCount > 0 {
+				if redesign {
+					redesignedLabel
+				} else if summary.unreadCount > 0 {
 					HStack(spacing: MaskinSpace.s1) {
 						Text(summary.label)
 						Image(systemName: "chevron.right").maskinSymbol(MaskinFontSize.t11, weight: .bold)
@@ -52,6 +56,30 @@ struct ThreadPill: View {
 		}
 		.buttonStyle(.maskinPressed)
 		.frame(maxWidth: .infinity, alignment: isOwn ? .trailing : .leading)
-		.accessibilityLabel("\(summary.label). Open thread")
+		.accessibilityLabel("\(label). Open thread")
+	}
+
+	/// What the pill says: the redesign adds the time of the last reply.
+	private var label: String {
+		redesign ? ThreadStateText.pill(summary, clock: ThreadStateText.clock(summary.lastReplyAt)) : summary.label
+	}
+
+	/// Read: quiet text, "3 replies · last 14:52". Unread: a brand pill with a dot, "2 new replies · 14:52".
+	/// The word "new" carries the state, not only the dot and the colour.
+	private var redesignedLabel: some View {
+		let unread = summary.unreadCount > 0
+		return HStack(spacing: MaskinSpace.s3) {
+			if unread {
+				Circle().fill(MaskinColor.sigInk).frame(width: MaskinSpace.s3, height: MaskinSpace.s3)
+					.accessibilityHidden(true)
+			}
+			Text(label)
+			Image(systemName: "chevron.right").maskinSymbol(MaskinFontSize.t11, weight: .bold)
+		}
+		.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: unread ? .bold : .medium, relativeTo: .footnote))
+		.foregroundStyle(unread ? MaskinColor.sigInk : MaskinColor.ink3)
+		.padding(.horizontal, unread ? MaskinSpace.s5 : 0)
+		.frame(minHeight: unread ? MaskinSpace.s14 + MaskinSpace.s1 : 0)
+		.background(unread ? MaskinColor.sigTint : Color.clear, in: Capsule())
 	}
 }

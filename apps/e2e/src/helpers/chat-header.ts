@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 
 /**
- * The chat header keeps Rename, Copy, Pin, Mark as unread, Archive, the list focus toggle and
+ * The chat header keeps Rename, Copy, Pin, Mark unread, Archive, the list focus toggle and
  * Close behind its `···` menu (web v11). Opens the menu and returns the item, so a spec can
  * click it or assert its state; the menu closes on its own when an item is chosen.
  */

@@ -1052,6 +1052,76 @@
 		}
 	}
 
+	/* One text style for chat messages and cards (design spec section 18), behind the
+	   chat-one-box flag. It sits on top of .maskin-prose and only changes how the same
+	   markdown is drawn: body-coloured text, headings at body size, small dot bullets, a quote
+	   with a rule, mono code on a chip, brand links, and a callout for a "Done when:"
+	   paragraph. Two sizes: 15px a message, 14px a card. To retire the flag, keep this block. */
+	.chat-prose .maskin-prose {
+		& p,
+		& li {
+			color: var(--foreground);
+		}
+		& :is(h1, h2, h3, h4, h5, h6) {
+			font-size: 1em;
+			font-weight: 700;
+			line-height: inherit;
+			margin: 0.75em 0 0.25em;
+		}
+		& ul:not([data-type="taskList"], .contains-task-list) > li {
+			padding-left: 16px;
+		}
+		& ul:not([data-type="taskList"], .contains-task-list) > li::before {
+			content: "";
+			top: 0.62em;
+			width: 5px;
+			height: 5px;
+			border-radius: 9999px;
+			background: var(--border-strong);
+		}
+		& blockquote {
+			font-style: normal;
+			padding-left: 12px;
+			border-left: 3px solid var(--border-strong);
+		}
+		& :not(pre) > code {
+			font-family: var(--font-mono);
+			font-size: 12.5px;
+			color: var(--foreground);
+			background: var(--muted);
+			padding: 1px 5px;
+			border-radius: 5px;
+		}
+		& a {
+			color: var(--brand);
+			text-decoration: underline;
+			text-decoration-color: color-mix(in srgb, var(--brand) 40%, transparent);
+			text-underline-offset: 2px;
+		}
+		& p.done-when {
+			border-left: 3px solid var(--success);
+			background: color-mix(in srgb, var(--success) 8%, transparent);
+			padding: 6px 10px;
+			border-radius: 0 6px 6px 0;
+		}
+	}
+	.chat-prose-message .maskin-prose {
+		font-size: 15px;
+		line-height: 1.45;
+		& p {
+			font-size: 15px;
+			line-height: 1.45;
+		}
+	}
+	.chat-prose-card .maskin-prose {
+		font-size: 14px;
+		line-height: 1.5;
+		& p {
+			font-size: 14px;
+			line-height: 1.5;
+		}
+	}
+
 	/* Origin deep-link — the message that spawned a session, pulsing once on
 	   arrival + carrying a persistent vertical brand rail on its right edge.
 	   Both attributes are stamped by `useOriginDeepLinkScroll` in the chat

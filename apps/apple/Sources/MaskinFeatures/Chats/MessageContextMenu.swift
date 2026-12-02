@@ -3,10 +3,11 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// Spec 7 §5 message actions, opened by a long-press on a message as a bottom sheet (the quick
-/// reactions, then Reply in thread and Copy as tiles, then the rest in groups, Delete last). All
-/// messages: Copy · Select text · Pin/Unpin. Your own: Edit. Agent messages: Try again · Make it
-/// shorter · Good answer · Not right. A top-level message also offers Reply in thread.
+/// Spec 7 §5 and Chat redesign 11 message actions, opened by a long-press on a message as a bottom
+/// sheet, in one order: Reply in thread and Copy as tiles, the quick reactions (React), then Edit (your
+/// own), Pin and Ask again, then the other rows in groups, Delete last. Ask again is offered only on
+/// the latest agent message and on a failed one. The other rows: Select text · Make it shorter · Good
+/// answer · Not right.
 struct MessageMenuActions {
 	/// Opens (or starts) the thread under this message.
 	var onThread: (() -> Void)?
@@ -39,17 +40,18 @@ struct MessageMenuActions {
 		var out: [(MessageMenuItem, String)] = []
 		if onThread != nil { out.append((.thread, "Reply in thread")) }
 		if onCopy != nil { out.append((.copy, "Copy")) }
+		// React sits here in the sheet: the reaction row between the tiles and the list.
+		if onEdit != nil { out.append((.edit, "Edit")) }
+		if onPin != nil { out.append((.pin, isPinned ? "Unpin" : "Pin")) }
+		if onTryAgain != nil { out.append((.tryAgain, "Ask again")) }
 		if onSelectText != nil { out.append((.selectText, "Select text")) }
 		if onOpenAgent != nil { out.append((.openAgent, openAgentTitle)) }
-		if onPin != nil { out.append((.pin, isPinned ? "Unpin" : "Pin")) }
-		if onEdit != nil { out.append((.edit, "Edit")) }
-		if onTryAgain != nil { out.append((.tryAgain, "Try again")) }
+		if onReadAloud != nil { out.append((.readAloud, readAloudTitle)) }
 		if onShorter != nil { out.append((.shorter, "Make it shorter")) }
 		if onGoodAnswer != nil { out.append((.goodAnswer, "Good answer")) }
 		if onNotRight != nil { out.append((.notRight, "Not right")) }
 		if onRetrySend != nil { out.append((.retrySend, "Retry")) }
 		if onDiscard != nil { out.append((.discard, "Delete")) }
-		if onReadAloud != nil { out.append((.readAloud, readAloudTitle)) }
 		return out
 	}
 
@@ -71,8 +73,8 @@ struct MessageMenuActions {
 		let rest = entries.filter { !tiled.contains($0.item) }
 		let groupOf: (MessageMenuItem) -> Int = { item in
 			switch item {
-			case .selectText, .openAgent, .pin, .edit, .readAloud: return 0
-			case .tryAgain, .shorter, .goodAnswer, .notRight: return 1
+			case .edit, .pin, .tryAgain: return 0
+			case .selectText, .openAgent, .readAloud, .shorter, .goodAnswer, .notRight: return 1
 			case .retrySend, .discard: return 2
 			case .thread, .copy: return 0
 			}
@@ -116,8 +118,8 @@ struct MessageActionSheet: View {
 	var body: some View {
 		ScrollView {
 			VStack(spacing: MaskinSpace.s7) {
-				if actions.onReact != nil { reactionRow }
 				if !actions.tiles.isEmpty { tileRow }
+				if actions.onReact != nil { reactionRow }
 				ForEach(Array(actions.groups.enumerated()), id: \.offset) { index, group in
 					if index > 0 || !actions.tiles.isEmpty || actions.onReact != nil {
 						Rectangle().fill(MaskinSurface.separator).frame(height: 1)

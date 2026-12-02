@@ -86,6 +86,14 @@ export const FLAGS = {
 	 */
 	CHAT_FORMATTING: 'chat-formatting',
 	/**
+	 * Gates the web chat message redesign (bet Chat redesign, task Give web messages one toolbar and
+	 * one box): one floating toolbar on a hovered message, one text style with a Done when callout,
+	 * and one message box (formatting bar inside it, a who-will-reply line, a notice for a long paste,
+	 * the same box under an item comment). Frontend only: read in `MessageBubble`, `Composer` and
+	 * `CommentInput`. Off means all three look and act as before. Retire once it is on for everyone.
+	 */
+	CHAT_ONE_BOX: 'chat-one-box',
+	/**
 	 * Gates waking a driver when something it drives changes (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
 	 * rule 4): its child tasks all close, a blocker clears, its own object is moved by someone
 	 * else, or a decision card it posted expires. Backend only, workspace-scoped: read with
@@ -171,6 +179,14 @@ export const FLAGS = {
 	 * everyone without it. Retire once the new list is on for everyone.
 	 */
 	CHAT_LIST_V2: 'chat-list-v2',
+	/**
+	 * Gates the chat page changes on web (task [Fix chat page, drawer and buttons on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/57f3858e-994a-49be-8c51-9b52881988e8),
+	 * bet Chat redesign): the list folding to a rail so the conversation keeps 520px, the Overview
+	 * drawer with Items, Background and Computers, search in chat, Jump to latest and selecting
+	 * several chats. UI only, actor-scoped: the Chats layout and the conversation route each read
+	 * it once. Off means the page looks as it does today. Retire once it is on for everyone.
+	 */
+	CHAT_PAGE_V2: 'chat-page-v2',
 	/**
 	 * Gates the Create view with agent item in the menus on the Items list, an item's page and
 	 * a flow page (task [Add Create view with agent menu item](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/93b3749a-d33d-4d67-9513-4a79c11fc83c)).

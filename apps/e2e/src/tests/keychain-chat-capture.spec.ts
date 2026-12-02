@@ -20,7 +20,7 @@ import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
  * sits in the repo.
  */
 const FAKE_KEY = `cfut_${'E2ECANARY1'.repeat(5)}`
-const MARKER = 'cfut_[REDACTED · vaulted as Cloudflare key]'
+const MARKER = 'cfut_[REDACTED · vaulted as Cloudflare token]'
 const NEW_SESSION_ID = '11111111-2222-4333-8444-555555555555'
 const BASE = 'http://localhost:3000'
 
@@ -92,15 +92,15 @@ async function pasteAndVault(page: Page, viewportWidth: number) {
 	await composer.click()
 	await composer.fill(`use ${FAKE_KEY} please`)
 	await sendFromComposer(page, composer, viewportWidth)
-	await expect(page.getByText('Maskin detected a secret in your message.')).toBeVisible()
+	await expect(page.getByText('This looks like a key. It was not sent.')).toBeVisible()
 	// The whole value never renders.
 	await expect(page.locator('body')).not.toContainText(FAKE_KEY)
-	await page.getByRole('button', { name: /Vault \+ assign scope/ }).click()
-	await expect(page.getByLabel('Credential name')).toHaveValue('Cloudflare key')
+	await page.getByRole('button', { name: /Save key/ }).click()
+	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Cloudflare token')
 	const vaultResponse = page.waitForResponse(
 		(r) => r.url().includes('/api/integrations/chat-capture') && r.request().method() === 'POST',
 	)
-	await page.getByRole('button', { name: /Vault \+ continue chat/ }).click()
+	await page.getByRole('button', { name: /Save and continue chat/ }).click()
 	return vaultResponse
 }
 
@@ -127,7 +127,7 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 
 			// Card: Restarting pill, polite status row, and Undo stays available.
 			await expect(
-				page.getByText('Vaulted. Cloudflare key is now available to 1 agent.'),
+				page.getByText('Saved. Cloudflare token can now be used by 1 agent.'),
 			).toBeVisible()
 			await expect(page.getByText('Resuming with the new credential…')).toBeVisible()
 			await expect(page.getByText('Restarting', { exact: true })).toBeVisible()
@@ -151,7 +151,7 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 			})
 			// Scoped to the card: the chat header now carries its own "Live" call button.
 			await expect(
-				page.locator('output', { hasText: 'Vaulted.' }).getByText('Live', { exact: true }),
+				page.locator('output', { hasText: 'Saved.' }).getByText('Live', { exact: true }),
 			).toBeVisible()
 
 			// Nothing in either web storage holds the key.
@@ -183,7 +183,7 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 		const undone = (await (await undoResponse).json()) as { status: string; sessionEnded: boolean }
 		expect(undone).toMatchObject({ status: 'undone', sessionEnded: true })
 
-		await expect(page.getByText('Undone. Cloudflare key is removed.')).toBeVisible()
+		await expect(page.getByText('Undone. Cloudflare token is removed.')).toBeVisible()
 		await expect(
 			page.getByText(
 				'This session has ended. Your next message starts a new one without the credential.',

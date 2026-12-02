@@ -1,5 +1,6 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { RelativeTime } from '@/components/shared/relative-time'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -40,6 +41,8 @@ interface ChatRowProps {
 	threadUnread?: number
 	/** The row was opened from the list (click or Enter). */
 	onOpen?: () => void
+	/** Select-several mode (chat-page-v2): a checkbox leads the row, a click ticks it instead of opening the chat. */
+	selection?: { checked: boolean; onToggle: () => void }
 }
 
 const HOVER_BUTTON =
@@ -57,6 +60,7 @@ export function ChatRow({
 	actions,
 	threadUnread = 0,
 	onOpen,
+	selection,
 }: ChatRowProps) {
 	const self = getStoredActor()
 	const others = conversation.participants.filter((p) => p.actorId !== self?.id)
@@ -91,7 +95,7 @@ export function ChatRow({
 		<div
 			data-testid="chat-row"
 			className="group/row relative border-t border-border first:border-t-0"
-			style={{ '--cluster-w': canRetry ? '176px' : '128px' } as React.CSSProperties}
+			style={{ '--cluster-w': canRetry ? '196px' : '128px' } as React.CSSProperties}
 		>
 			{isUnread ? (
 				<span
@@ -100,14 +104,33 @@ export function ChatRow({
 					className="absolute top-[18px] left-0 size-[7px] rounded-full bg-brand lg:-left-3.5"
 				/>
 			) : null}
+			{selection ? (
+				<Checkbox
+					checked={selection.checked}
+					onCheckedChange={selection.onToggle}
+					aria-label={`Select ${conversation.title}`}
+					className="absolute top-[18px] left-3 z-10 rounded-full"
+				/>
+			) : null}
 			<Link
 				to="/$workspaceId/chats/$conversationId"
 				params={{ workspaceId, conversationId: conversation.id }}
 				search={keepListFilter}
-				onClick={onOpen}
+				onClick={(e) => {
+					if (selection) {
+						e.preventDefault()
+						selection.onToggle()
+						return
+					}
+					onOpen?.()
+				}}
 				data-chat-row-link
-				activeProps={{ className: 'bg-accent' }}
-				className="flex items-start gap-3 rounded-lg px-2 py-[11px] text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				activeProps={{ className: selection ? undefined : 'bg-accent' }}
+				className={cn(
+					'flex items-start gap-3 rounded-lg px-2 py-[11px] text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+					selection && 'pl-9',
+					selection?.checked && 'bg-accent',
+				)}
 			>
 				{others.length > 1 ? (
 					<ConversationAvatarStack participants={others} className="mt-1 w-[46px]" />
@@ -136,7 +159,12 @@ export function ChatRow({
 						<RelativeTime
 							date={conversation.lastMessageAt ?? conversation.createdAt}
 							format="clock"
-							className="mr-8 shrink-0 text-xs text-muted-foreground can-hover:group-focus-within/row:mr-(--cluster-w) can-hover:group-hover/row:mr-(--cluster-w) max-sm:mr-9"
+							className={cn(
+								'shrink-0 text-xs text-muted-foreground',
+								// The hover buttons give way to the checkbox in select mode, so the time keeps its place.
+								!selection &&
+									'mr-8 can-hover:group-focus-within/row:mr-(--cluster-w) can-hover:group-hover/row:mr-(--cluster-w) max-sm:mr-9',
+							)}
 						/>
 					</div>
 					{isDirect ? null : (
@@ -175,70 +203,72 @@ export function ChatRow({
 					) : null}
 				</div>
 			</Link>
-			<div
-				className={cn(
-					'absolute top-[9px] right-2 flex items-center gap-0.5 max-sm:top-1',
-					'can-hover:opacity-0 can-hover:focus-within:opacity-100 can-hover:group-hover/row:opacity-100',
-				)}
-			>
-				{canRetry ? (
+			{selection ? null : (
+				<div
+					className={cn(
+						'absolute top-[9px] right-2 flex items-center gap-0.5 max-sm:top-1',
+						'can-hover:opacity-0 can-hover:focus-within:opacity-100 can-hover:group-hover/row:opacity-100',
+					)}
+				>
+					{canRetry ? (
+						<button
+							type="button"
+							className={HOVER_BUTTON}
+							onClick={() => actions.retry(conversation, 'hover')}
+						>
+							Try again
+						</button>
+					) : null}
 					<button
 						type="button"
 						className={HOVER_BUTTON}
-						onClick={() => actions.retry(conversation, 'hover')}
+						onClick={() => actions.done(conversation, 'hover')}
 					>
-						Retry
+						Done
 					</button>
-				) : null}
-				<button
-					type="button"
-					className={HOVER_BUTTON}
-					onClick={() => actions.done(conversation, 'hover')}
-				>
-					Done
-				</button>
-				<button
-					type="button"
-					className={HOVER_BUTTON}
-					onClick={() => actions.later(conversation, 'hover')}
-				>
-					Later
-				</button>
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<button
-							type="button"
-							aria-label={`Actions for ${conversation.title}`}
-							className="relative grid h-6 w-7 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11 touch-hit"
-						>
-							<MoreHorizontal size={14} aria-hidden />
-						</button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						{canRetry ? (
-							<DropdownMenuItem onSelect={() => actions.retry(conversation, 'menu')}>
-								Retry
+					<button
+						type="button"
+						className={HOVER_BUTTON}
+						onClick={() => actions.later(conversation, 'hover')}
+					>
+						Later
+					</button>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<button
+								type="button"
+								aria-label={`Actions for ${conversation.title}`}
+								className="relative grid h-6 w-7 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11 touch-hit"
+							>
+								<MoreHorizontal size={14} aria-hidden />
+							</button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end">
+							{canRetry ? (
+								<DropdownMenuItem onSelect={() => actions.retry(conversation, 'menu')}>
+									Try again
+								</DropdownMenuItem>
+							) : null}
+							<DropdownMenuItem onSelect={() => actions.done(conversation, 'menu')}>
+								Done
 							</DropdownMenuItem>
-						) : null}
-						<DropdownMenuItem onSelect={() => actions.done(conversation, 'menu')}>
-							Done
-						</DropdownMenuItem>
-						<DropdownMenuItem onSelect={() => actions.later(conversation, 'menu')}>
-							Later
-						</DropdownMenuItem>
-						<DropdownMenuItem onSelect={() => actions.togglePinned(conversation)}>
-							{conversation.pinned ? 'Unpin' : 'Pin'}
-						</DropdownMenuItem>
-						<DropdownMenuItem
-							onSelect={() =>
-								isUnread ? actions.markRead(conversation) : actions.markUnread(conversation)
-							}
-						>
-							{isUnread ? 'Mark as read' : 'Mark as unread'}
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
-			</div>
+							<DropdownMenuItem onSelect={() => actions.later(conversation, 'menu')}>
+								Later
+							</DropdownMenuItem>
+							<DropdownMenuItem onSelect={() => actions.togglePinned(conversation)}>
+								{conversation.pinned ? 'Unpin' : 'Pin'}
+							</DropdownMenuItem>
+							<DropdownMenuItem
+								onSelect={() =>
+									isUnread ? actions.markRead(conversation) : actions.markUnread(conversation)
+								}
+							>
+								{isUnread ? 'Mark read' : 'Mark unread'}
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</div>
+			)}
 		</div>
 	)
 }

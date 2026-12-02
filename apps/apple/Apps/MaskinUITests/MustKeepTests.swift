@@ -143,16 +143,20 @@ final class MustKeepTests: XCTestCase {
 
 	// MARK: MK-02 Live with an agent from its chat
 
-	/// Chats → an agent chat → a Live button → the live call. Where the button sits (chat header 'Live' or
-	/// composer waveform 'Start a live conversation') is a design choice; that an agent chat offers one is
-	/// not. Two chats: the Chief of Staff (one agent) and Outreach (a room with several), which take
-	/// different paths in the app.
+	/// Chats → an agent chat → a Live button → the live call. Where the button sits (the chat header 'Live', or
+	/// the 'Live conversation' row of the composer's + menu: the box holds only the plus, the text and one
+	/// button) is a design choice; that an agent chat offers one is not. Two chats: the Chief of Staff (one
+	/// agent) and Outreach (a room with several), which take different paths in the app.
 	private func assertLiveFromChat(_ chat: String) {
 		openChat(chat)
-		let live = app.buttons.matching(
-			NSPredicate(format: "label == 'Live' OR label == 'Start a live conversation'")).firstMatch
+		var live = app.buttons["Live"].firstMatch
+		if !live.waitForExistence(timeout: 10) {
+			let attach = app.buttons["Attach"].firstMatch
+			if attach.waitForExistence(timeout: 5) { attach.tap() }
+			live = app.buttons["Live conversation"].firstMatch
+		}
 		if !live.waitForExistence(timeout: 10) { dumpScreen("mk02-\(chat)") }
-		XCTAssertTrue(live.exists, "the '\(chat)' chat offers a Live button (header or composer)")
+		XCTAssertTrue(live.exists, "the '\(chat)' chat offers a Live button (header, or the + menu)")
 		live.tap()
 		assertLiveCallScreen("Live from the '\(chat)' chat")
 	}

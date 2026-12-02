@@ -20,7 +20,7 @@ public struct MaskinComposerConfig {
 	public var showsMic = true
 	/// False for the Hold reason field, whose sheet commits the text.
 	public var showsSend = true
-	/// Team room only: a waveform button that starts a live conversation, shown while the field is empty.
+	/// Where a live conversation can start: the "Live conversation" row of the + menu.
 	public var goLive: (() -> Void)? = nil
 	/// People and agents the `@` popover offers for a query.
 	public var suggestions: (String) -> [ChatParticipant] = { _ in [] }
@@ -37,15 +37,19 @@ public struct MaskinComposerConfig {
 	public var onMic: (() -> Void)? = nil
 	/// What `/` lists and creates. Nil: `/` is plain text.
 	public var slash: SlashSource? = nil
+	/// The line under the box that says who will reply (`ReplyCue`). Nil: no line.
+	public var replyLine: String? = nil
 
 	public init(
 		variant: MaskinComposerVariant = .floating, placeholder: String, showsAttach: Bool = true,
 		showsMic: Bool = true, showsSend: Bool = true, goLive: (() -> Void)? = nil,
 		suggestions: @escaping (String) -> [ChatParticipant] = { _ in [] }, inConversation: Set<String> = [],
 		roster: MentionRoster? = nil, onFocusChange: ((Bool) -> Void)? = nil,
-		onPlus: (() -> Void)? = nil, onMic: (() -> Void)? = nil, slash: SlashSource? = nil
+		onPlus: (() -> Void)? = nil, onMic: (() -> Void)? = nil, slash: SlashSource? = nil,
+		replyLine: String? = nil
 	) {
 		self.slash = slash
+		self.replyLine = replyLine
 		self.variant = variant
 		self.placeholder = placeholder
 		self.showsAttach = showsAttach
@@ -61,8 +65,8 @@ public struct MaskinComposerConfig {
 	}
 }
 
-/// The one composer, everywhere a message is typed (spec 7 §1). Left to right, bottom-aligned as
-/// the field grows: `[+] [field] [Go live?] [mic | send | stop]`. The quote strip and attachment
+/// The one composer, everywhere a message is typed (spec 7 §1, Chat redesign 34). Left to right, bottom-aligned as
+/// the field grows: `[+] [field] [mic | send | stop]`: the plus, the text and one button. The quote strip and attachment
 /// chips sit inside the bar above the field; the `+` menu and the `@` popover float 8pt above it.
 ///
 /// **Embedding.** Pin it to the keyboard from the host:
@@ -139,6 +143,8 @@ struct MaskinComposer: View {
 	/// Present in the app; absent in previews, where the alert falls back to iOS Settings.
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	/// The redesigned pickers (flag chat-header-threads): the : picker also says when nothing matches.
+	@Environment(\.chatHeaderThreads) private var redesignedPickers
 
 	/// 40pt circles, each inside a 44pt hit frame.
 	static let control: CGFloat = MaskinSpace.touchMin - MaskinSpace.s2
@@ -156,7 +162,7 @@ struct MaskinComposer: View {
 
 	var lastSlot: ComposerLastSlot {
 		ComposerLastSlot.resolve(
-			hasContent: model.hasContent, hasText: !model.trimmedText.isEmpty, busy: busy && onStop != nil,
+			hasContent: model.hasContent, busy: busy && onStop != nil,
 			showsMic: config.showsMic && micAvailable, showsSend: config.showsSend)
 	}
 
@@ -168,9 +174,6 @@ struct MaskinComposer: View {
 	}
 
 	private var canSend: Bool { model.canSend && gateBlocker == nil }
-
-	/// While Stop is showing the mic stays beside it, so dictation is never blocked by a busy agent.
-	var showsMicBesideStop: Bool { lastSlot == .stop && config.showsMic && micAvailable }
 
 	private var micAvailable: Bool {
 		#if os(iOS)
@@ -196,6 +199,13 @@ struct MaskinComposer: View {
 			if let gateBlocker {
 				Text(gateBlocker).maskinText(.caption).foregroundStyle(MaskinColor.ink2)
 					.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, MaskinSpace.s5)
+			}
+			// Who will reply: always there under the box, never while a sent message is being edited.
+			if let replyLine = config.replyLine, model.editing == nil {
+				Text(replyLine).maskinText(.caption)
+					.foregroundStyle(replyLine == ReplyCue.nobody ? MaskinColor.warning : MaskinColor.ink2)
+					.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, MaskinSpace.s5)
+					.accessibilityIdentifier("composer-reply-line")
 			}
 			#if os(iOS)
 			// Only when something is wrong (the phone took over, the server heard nothing): stays after Done.
@@ -283,16 +293,6 @@ struct MaskinComposer: View {
 			if isDictating {
 				ComposerDictationDone(action: finishDictation)
 			} else {
-				if let goLive = config.goLive, !model.hasContent {
-					ComposerCircleButton(
-						symbol: "waveform", fill: MaskinSurface.fill, foreground: MaskinColor.ink2,
-						label: "Start a live conversation", weight: .semibold
-					) {
-						MaskinHaptics.play(.medium)
-						goLive()
-					}
-					.transition(.opacity)
-				}
 				lastSlotButton
 			}
 		}
@@ -326,32 +326,22 @@ struct MaskinComposer: View {
 				micButton
 			case .send:
 				sendButton
-			case .sendWithMic:
-				// A picture with no caption yet: the mic stays so it can be dictated, the way it stays beside Stop.
-				HStack(spacing: 0) {
-					micButton
-					sendButton
-				}
 			case .stop:
-				HStack(spacing: 0) {
-					// Stop must not take dictation away: the mic stays beside it while an agent works.
-					if showsMicBesideStop { micButton }
-					Button {
-						MaskinHaptics.play(.selection)
-						onStop?()
-					} label: {
-						RoundedRectangle(cornerRadius: MaskinRadius.tag2, style: .continuous)
-							.fill(MaskinSurface.onInverse)
-							.frame(width: MaskinSpace.s7, height: MaskinSpace.s7)
-							.frame(width: Self.control, height: Self.control)
-							.background(MaskinSurface.inverse, in: Circle())
-							.frame(width: MaskinSpace.touchMin, height: MaskinSpace.touchMin)
-							.contentShape(Circle())
-					}
-					.buttonStyle(.maskinPressed(.shrink))
-					.accessibilityLabel("Stop")
-					.transition(.opacity)
+				Button {
+					MaskinHaptics.play(.selection)
+					onStop?()
+				} label: {
+					RoundedRectangle(cornerRadius: MaskinRadius.tag2, style: .continuous)
+						.fill(MaskinSurface.onInverse)
+						.frame(width: MaskinSpace.s7, height: MaskinSpace.s7)
+						.frame(width: Self.control, height: Self.control)
+						.background(MaskinSurface.inverse, in: Circle())
+						.frame(width: MaskinSpace.touchMin, height: MaskinSpace.touchMin)
+						.contentShape(Circle())
 				}
+				.buttonStyle(.maskinPressed(.shrink))
+				.accessibilityLabel("Stop")
+				.transition(.opacity)
 			case .none:
 				EmptyView()
 			}
@@ -412,9 +402,10 @@ struct MaskinComposer: View {
 		#if os(iOS)
 		ComposerAttachAction.available(
 			hasCamera: CameraPicker.isAvailable, canScan: DocumentScanner.isAvailable, clipboardHasImage: UIPasteboard.general.hasImages,
-			showsFormatting: showsFormatting)
+			showsFormatting: showsFormatting, offersLive: config.goLive != nil)
 		#else
-		ComposerAttachAction.available(hasCamera: false, clipboardHasImage: false, showsFormatting: showsFormatting)
+		ComposerAttachAction.available(
+			hasCamera: false, clipboardHasImage: false, showsFormatting: showsFormatting, offersLive: config.goLive != nil)
 		#endif
 	}
 
@@ -461,6 +452,9 @@ struct MaskinComposer: View {
 		case .showFormatting, .hideFormatting:
 			showsFormatting = action == .showFormatting
 			ComposerFormatting.setShown(showsFormatting, actorID: model.selfActorID)
+		case .live:
+			MaskinHaptics.play(.medium)
+			config.goLive?()
 		case .paste:
 			// The row is the system paste button and reports through `onPasteImages`, not through a pick.
 			break
@@ -488,7 +482,7 @@ struct MaskinComposer: View {
 	private var suggestionList: some View {
 		if !isDictating, let match = MentionTrigger.find(in: model.text) {
 			MentionSuggestions(
-				people: mentionCandidates(for: match.query),
+				people: mentionCandidates(for: match.query), query: match.query, inConversation: config.inConversation,
 				onPick: { person in
 					model.pick(person.mention)
 					focused = true
@@ -520,8 +514,9 @@ struct MaskinComposer: View {
 			.transition(.opacity.combined(with: .move(edge: .bottom)))
 		} else if let match = EmojiTrigger.find(in: model.text) {
 			let found = EmojiShortcodes.suggestions(for: match.query, limit: 5)
-			if !found.isEmpty {
-				EmojiSuggestions(items: found) { model.pickEmoji($0.emoji) }
+			// With nothing found today's picker stays away; the redesigned one says so (flag chat-header-threads).
+			if !found.isEmpty || redesignedPickers {
+				EmojiSuggestions(items: found, onPick: { model.pickEmoji($0.emoji) }, query: match.query)
 					.alignmentGuide(.top) { $0[.bottom] + MaskinSpace.s4 }
 					.transition(.opacity.combined(with: .move(edge: .bottom)))
 			}

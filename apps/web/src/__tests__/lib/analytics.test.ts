@@ -49,6 +49,7 @@ import {
 	trackObjectViewed,
 	trackObjectsListArrived,
 	trackObjectsListGroupToggled,
+	trackQuestionAnswered,
 	trackRelationshipCreated,
 	trackScrollToTop,
 	trackSearchFilterChanged,
@@ -1362,6 +1363,7 @@ describe('chat list use', () => {
 			source: 'list',
 			section: 'unread',
 			position_bucket: '4_10',
+			platform: 'web',
 			feature_area: 'chats',
 		})
 	})
@@ -1396,6 +1398,18 @@ describe('chat list use', () => {
 			marker: 'error',
 			filter: 'unread',
 			group_by: 'type',
+			platform: 'web',
+			feature_area: 'chats',
+		})
+	})
+
+	it('question_answered carries whole seconds since the card was shown, nothing else', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+
+		trackQuestionAnswered({ seconds_since_shown: 12.6 })
+
+		expect(capture).toHaveBeenCalledWith('question_answered', {
+			seconds_since_shown: 13,
 			feature_area: 'chats',
 		})
 	})

@@ -42,6 +42,7 @@ import {
 	isSpokenVoiceLine,
 	sessionsWithReceipts,
 } from '@/lib/voice-transcript'
+import { ArrowDown } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MessageActivity } from './message-activity'
 import { MessageBubble } from './message-bubble'
@@ -86,6 +87,8 @@ interface ThreadMessagesProps {
 	onOpenReplies?: (rootId: number) => void
 	/** Opens the edit card on this message, as if its pencil was tapped. One request per nonce. */
 	editRequest?: { messageId: number; nonce: number } | null
+	/** chat-page-v2: a pill that takes the reader back to the newest message, with a count of new ones. */
+	jumpToLatest?: boolean
 }
 
 export function ThreadMessages({
@@ -98,6 +101,7 @@ export function ThreadMessages({
 	sendingStep = false,
 	onOpenReplies,
 	editRequest,
+	jumpToLatest = false,
 }: ThreadMessagesProps) {
 	const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
 		useConversationMessages(conversationId, workspaceId)
@@ -165,6 +169,8 @@ export function ThreadMessages({
 	const [transcriptCall, setTranscriptCall] = useState<{
 		voiceSessionId: string
 		durationSeconds: number
+		agentName?: string
+		startedAt?: string
 	} | null>(null)
 	const transcriptLines = useMemo(
 		() => (transcriptCall ? buildVoiceTranscript(messages, transcriptCall.voiceSessionId) : []),
@@ -348,12 +354,32 @@ export function ThreadMessages({
 		if (delta > 0) scroller.scrollTop = anchor.scrollTop + delta
 	}, [pageCount])
 
+	// How many messages the thread held when the reader scrolled away from the bottom; null while
+	// they are at the bottom. The pill's count is what has arrived since.
+	const [awayAtCount, setAwayAtCount] = useState<number | null>(null)
+	// biome-ignore lint/correctness/useExhaustiveDependencies: conversationId is the trigger, its value is not read
+	useEffect(() => {
+		setAwayAtCount(null)
+	}, [conversationId])
 	const handleScroll = () => {
 		const el = scrollerRef.current
 		if (!el) return
 		const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
 		nearBottomRef.current = distanceFromBottom < 120
+		if (!jumpToLatest) return
+		// A screen away, so a short scroll up to re-read a line does not light the pill.
+		const away = distanceFromBottom > el.clientHeight
+		setAwayAtCount((prev) => (away ? (prev ?? timeline.length) : null))
 	}
+	const jumpToBottom = () => {
+		nearBottomRef.current = true
+		setAwayAtCount(null)
+		bottomAnchorRef.current?.scrollIntoView({
+			block: 'end',
+			behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+		})
+	}
+	const newSinceAway = awayAtCount === null ? 0 : Math.max(0, timeline.length - awayAtCount)
 
 	if (isLoading) {
 		return (
@@ -586,6 +612,8 @@ export function ThreadMessages({
 											setTranscriptCall({
 												voiceSessionId: voiceReceipt.voiceSessionId,
 												durationSeconds: voiceReceipt.durationSeconds,
+												agentName: message.actorName,
+												startedAt: message.createdAt ?? undefined,
 											})
 										}}
 									/>
@@ -674,6 +702,25 @@ export function ThreadMessages({
 				{renderHandoffCards(handoffsByNextMessage.get('end'))}
 			</div>
 			<div ref={bottomAnchorRef} />
+			{jumpToLatest && awayAtCount !== null ? (
+				// Zero-height sticky row at the end of the content: it rides the bottom of the visible
+				// transcript, wherever the reader has scrolled to. The scroller's scroll padding already
+				// holds the floating composer's height, so 12px above that is just over the composer.
+				<div className="pointer-events-none sticky bottom-3 z-10 -mt-1.5 flex h-0 justify-center overflow-visible">
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						onClick={jumpToBottom}
+						className="pointer-events-auto -translate-y-full rounded-full bg-background shadow-md pointer-coarse:h-11"
+					>
+						<ArrowDown size={14} aria-hidden />
+						{newSinceAway > 0
+							? `${newSinceAway} new ${newSinceAway === 1 ? 'message' : 'messages'}`
+							: 'Jump to latest'}
+					</Button>
+				</div>
+			) : null}
 			<VoiceTranscriptView
 				open={transcriptCall !== null}
 				onOpenChange={(open) => {
@@ -681,6 +728,8 @@ export function ThreadMessages({
 				}}
 				lines={transcriptLines}
 				durationSeconds={transcriptCall?.durationSeconds}
+				agentName={transcriptCall?.agentName}
+				startedAt={transcriptCall?.startedAt}
 				returnFocusTo={transcriptTriggerRef}
 			/>
 		</div>

@@ -82,7 +82,7 @@ export function SecretDetectedCard({
 				) : null}
 				<h3 id={headingId} className="text-sm font-semibold">
 					{high
-						? 'Maskin detected a secret in your message.'
+						? 'This looks like a key. It was not sent.'
 						: 'Maybe not a secret — asking to be sure.'}
 				</h3>
 			</div>
@@ -91,17 +91,17 @@ export function SecretDetectedCard({
 				{high ? (
 					<>
 						<p>
-							{diagnostic} ({mask}). Your message has been redacted from the transcript and is safe
-							to vault. Nothing has been sent to {agentName} yet.
+							{diagnostic} ({mask}). Your message was hidden from this transcript and nothing has
+							been sent to {agentName}.
 						</p>
 						{canVault ? (
 							<div className="rounded-md border border-border bg-background px-3 py-2 text-xs">
 								<p className="mb-1 font-mono text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-									Preview of what will be vaulted
+									What will be saved
 								</p>
 								<p>Service — {service}</p>
 								<p>Type — API key</p>
-								<p>Value — {mask} (only last 4 shown, ever)</p>
+								<p>Value — {mask}</p>
 							</div>
 						) : null}
 					</>
@@ -114,8 +114,8 @@ export function SecretDetectedCard({
 				{high && !canVault ? (
 					<p className="text-xs text-muted-foreground">
 						{restarting
-							? `Messages still send. Vaulting another secret waits until ${agentName} is back.`
-							: "This chat can't vault a key yet. Cancel, then add it from a chat with a live session."}
+							? `Messages still send. Saving another key waits until ${agentName} is back.`
+							: "This chat can't save a key yet. Cancel, then add it from a chat with a live session."}
 					</p>
 				) : null}
 			</div>
@@ -134,7 +134,7 @@ export function SecretDetectedCard({
 					canVault ? (
 						<Button ref={primaryRef} type="button" disabled={busy} onClick={onVault}>
 							{busy ? <Spinner /> : null}
-							Vault + assign scope →
+							Save key
 						</Button>
 					) : null
 				) : (
@@ -163,16 +163,17 @@ export function SecretDetectedCard({
 
 			{high ? (
 				<p className="text-xs text-muted-foreground">
-					You can rename the credential and pick which agents can use it on the next step.
-					Fail-closed by default — zero agents until you say so.
+					Next you can rename the key and pick which agents can use it. No agent can use it until
+					you say so.
 				</p>
 			) : null}
-			<p className="text-xs text-muted-foreground">
-				<span aria-hidden>{high ? '🔒 ' : '🟡 '}</span>
-				{high
-					? 'Sending blocked while a secret decision is pending.'
-					: 'Low-confidence match — action needed above.'}
-			</p>
+			{high && restarting ? null : (
+				<p className="text-xs text-muted-foreground">
+					{high
+						? 'Decide about the key to keep chatting.'
+						: 'Low-confidence match. Choose an option above.'}
+				</p>
+			)}
 		</div>
 	)
 }
@@ -239,7 +240,7 @@ export function VaultedCard({
 		<output className="flex flex-col gap-2 rounded-xl border border-success/40 bg-success/10 p-4 text-sm">
 			<div className="flex items-center justify-between gap-2">
 				<h3 className="font-semibold">
-					Vaulted. {credentialName} is now available to {agentCount}{' '}
+					Saved. {credentialName} can now be used by {agentCount}{' '}
 					{agentCount === 1 ? 'agent' : 'agents'}.
 				</h3>
 				{resuming ? (
@@ -249,13 +250,13 @@ export function VaultedCard({
 				)}
 			</div>
 			<p className="text-xs text-muted-foreground">
-				Encrypted. Redacted from this transcript. Every read shows up in the audit log.
+				Encrypted and hidden from this transcript. Every use is logged.
 			</p>
 			{resuming ? (
 				<output className="flex flex-col gap-0.5" aria-live="polite">
 					<p className="flex items-center gap-2 text-sm">
 						<Spinner />
-						Resuming with the new credential…
+						Restarting with the new key…
 					</p>
 					<p className="text-xs text-muted-foreground">
 						Restarting {agentName}. Your messages still send.
@@ -267,8 +268,8 @@ export function VaultedCard({
 					role="alert"
 					className="rounded-md border border-error/40 bg-error/10 px-3 py-2 text-xs text-error"
 				>
-					Couldn't restart {agentName}. The credential is saved, but the session is still running
-					without it.
+					Couldn't restart {agentName}. The key is saved, but the session is still running without
+					it.
 				</p>
 			) : null}
 			{error ? (

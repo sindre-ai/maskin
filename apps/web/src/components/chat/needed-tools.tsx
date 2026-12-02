@@ -1,10 +1,13 @@
 import { IntegrationConnectCard } from '@/components/chat/integration-connect-card'
+import { Button } from '@/components/ui/button'
 import { useActor } from '@/hooks/use-actors'
 import { useIntegrations, useProviders } from '@/hooks/use-integrations'
 import { integrationToolState } from '@/lib/integration-tool-state'
+import { WorkspaceContext } from '@/lib/workspace-context'
 import type { NeededTool } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
+import { useContext } from 'react'
 
 const MAX_ROWS = 3
 
@@ -18,11 +21,11 @@ interface NeededToolsProps {
 }
 
 /**
- * The tools an agent's intro says the job needs, one row each, 3 at most and in
- * the writer's order (rows never re-sort when a state changes). Status is read
- * live, never stored on the message, so a scrolled-back intro never shows a
- * stale button. A missing tool is the existing Connect card; a row says the
- * agent can use the tool only when it can.
+ * The tools an agent's intro says the job needs. Tools that are ready fold into one line that
+ * says which agent can use them; the ones that are not get a row each, three at most and in
+ * the writer's order, then "N more tools need setup". Status is read live, never stored on the
+ * message, so a scrolled-back intro never shows a stale button. A missing tool is the existing
+ * Connect card; a blocked tool says who can fix it.
  */
 export function NeededTools({
 	workspaceId,
@@ -31,19 +34,42 @@ export function NeededTools({
 	agentName,
 	tools,
 }: NeededToolsProps) {
-	const { data: providers } = useProviders()
-	const { data: integrations } = useIntegrations(workspaceId)
+	const providersQuery = useProviders()
+	const integrationsQuery = useIntegrations(workspaceId)
+	const { data: providers } = providersQuery
+	const { data: integrations } = integrationsQuery
 	const { data: agent } = useActor(agentId)
+	const role = useContext(WorkspaceContext)?.workspace.role
+	const isAdmin = role === 'owner' || role === 'admin'
 
-	// Until both lists have loaded there is nothing honest to draw, and a failed
-	// load draws nothing either. The card itself also draws nothing for an unknown
-	// provider.
+	// A failed load is said out loud: silence would read as "no tools needed".
+	if (providersQuery.isError || integrationsQuery.isError) {
+		return (
+			<div role="alert" className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+				<span>Couldn't check tools</span>
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					onClick={() => {
+						if (providersQuery.isError) providersQuery.refetch()
+						if (integrationsQuery.isError) integrationsQuery.refetch()
+					}}
+				>
+					Try again
+				</Button>
+			</div>
+		)
+	}
+
+	// Until both lists have loaded there is nothing honest to draw. The card itself also
+	// draws nothing for an unknown provider.
 	if (!providers || !integrations) return null
 
 	const agentMcpServers = (agent?.tools as { mcpServers?: Record<string, unknown> } | undefined)
 		?.mcpServers
 
-	const rows = tools.slice(0, MAX_ROWS).flatMap(({ provider }) => {
+	const rows = tools.flatMap(({ provider }) => {
 		const info = providers.find((p) => p.name === provider)
 		if (!info) return []
 		return [
@@ -55,22 +81,29 @@ export function NeededTools({
 	})
 	if (rows.length === 0) return null
 
-	if (rows.every((row) => row.state === 'ready')) {
-		return (
+	const ready = rows.filter((row) => row.state === 'ready')
+	const blocked = rows.filter((row) => row.state !== 'ready')
+	const readyLine =
+		ready.length > 0 ? (
 			<p className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
 				<Check size={13} aria-hidden className="shrink-0 text-success" />
-				<span>Connected: {rows.map((row) => row.info.displayName).join(', ')}</span>
+				<span>
+					Ready for {agentName}: {ready.map((row) => row.info.displayName).join(', ')}
+				</span>
 			</p>
-		)
-	}
+		) : null
+	if (blocked.length === 0) return readyLine
 
-	const needsSetup = rows.some((row) => row.state === 'connected_not_on_agent')
-	const sharingOff = rows.some((row) => row.state === 'sharing_off')
+	const shown = blocked.slice(0, MAX_ROWS)
+	const hidden = blocked.length - shown.length
+	const needsSetup = blocked.some((row) => row.state === 'connected_not_on_agent')
+	const sharingOff = blocked.some((row) => row.state === 'sharing_off')
 
 	return (
 		<section className="flex flex-col gap-1" data-testid="needed-tools">
 			<h3 className="eyebrow">Tools for this job</h3>
-			{rows.map(({ info, state }) => (
+			{readyLine}
+			{shown.map(({ info, state }) => (
 				<IntegrationConnectCard
 					key={info.name}
 					introState={state}
@@ -79,19 +112,38 @@ export function NeededTools({
 					provider={info.name}
 				/>
 			))}
+			{hidden > 0 ? (
+				<p className="text-[12.5px] text-muted-foreground">
+					{hidden} more {hidden === 1 ? 'tool needs' : 'tools need'} setup
+				</p>
+			) : null}
 			{needsSetup ? (
-				<Link
-					to="/$workspaceId/agents/$agentId"
-					params={{ workspaceId, agentId }}
-					className="mt-1 text-[12.5px] text-brand hover:underline"
-				>
-					Set up {agentName}'s tools →
-				</Link>
+				<Button asChild variant="outline" size="lg" className="mt-1 self-start md:h-9">
+					<Link to="/$workspaceId/agents/$agentId" params={{ workspaceId, agentId }}>
+						Set up {agentName}'s tools
+					</Link>
+				</Button>
 			) : null}
 			{sharingOff ? (
 				<p className="mt-1 text-[12.5px] text-muted-foreground">
-					Connected, but sharing with agents is off. An admin can switch it on in Settings,
-					Integrations.
+					Connected, but agents are not allowed to use it.{' '}
+					{isAdmin ? (
+						<Link
+							to="/$workspaceId/settings/integrations"
+							params={{ workspaceId }}
+							search={{
+								select_github: undefined,
+								error: undefined,
+								return_to: undefined,
+								provider: undefined,
+							}}
+							className="font-semibold text-foreground hover:underline"
+						>
+							Change this in Integrations settings
+						</Link>
+					) : (
+						'Ask an admin to allow it.'
+					)}
 				</p>
 			) : null}
 		</section>

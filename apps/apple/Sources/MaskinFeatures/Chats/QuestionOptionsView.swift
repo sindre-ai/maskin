@@ -23,6 +23,8 @@ struct QuestionOptionsView: View {
 	static let detailLines = 6
 
 	@State private var picked: [Int: [String]]
+	/// When the card first came on screen, for `question_answered`.
+	@State private var shownAt: Date?
 
 	init(
 		questions: [ChatQuestionItem], answers: [ChatQuestionAnswer.Answer]?,
@@ -55,6 +57,7 @@ struct QuestionOptionsView: View {
 			.overlay(cardShape.strokeBorder(MaskinSurface.line, lineWidth: 1))
 			.padding(.top, MaskinSpace.s3)
 			.accessibilityElement(children: .contain)
+			.onAppear { if shownAt == nil { shownAt = Date() } }
 		}
 	}
 
@@ -82,6 +85,10 @@ struct QuestionOptionsView: View {
 	private var sendButton: some View {
 		Button {
 			MaskinHaptics.play(.light)
+			// Counted on the tap, like the web. A typed reply in the composer and a dismiss are not
+			// question_answered, so the two apps count the same answer.
+			let seconds = Date().timeIntervalSince(shownAt ?? Date()).rounded()
+			Analytics.shared.questionAnswered(secondsSinceShown: Int(seconds))
 			onSubmit(picked)
 		} label: {
 			Text("Send answer")

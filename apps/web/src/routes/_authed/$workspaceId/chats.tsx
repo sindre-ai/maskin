@@ -1,19 +1,23 @@
 import type { ChatsFilter } from '@/components/chat/chats-filter-menu'
+import { ChatsLayoutContext } from '@/components/chat/chats-layout-context'
 import { ConversationList, ConversationListHeader } from '@/components/chat/conversation-list'
 import { ChatListColumn } from '@/components/chat/list-v2/chat-list-column'
+import { ChatListRail } from '@/components/chat/list-v2/chat-list-rail'
 import { PageHeader } from '@/components/layout/page-header'
 import { useChatUnreadCount } from '@/hooks/use-chat-unread'
 import { useConversationsInfinite } from '@/hooks/use-conversations'
 import { useDocumentTitle } from '@/hooks/use-document-title'
+import { useElementWidth } from '@/hooks/use-element-width'
 import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { LIST_WIDTH, LIST_WIDTH_NARROW, chatColumns } from '@/lib/chat-columns'
 import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import { useVoiceCallLive } from '@/lib/voice-call-view'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Outlet, createFileRoute, useMatches, useNavigate } from '@tanstack/react-router'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 interface ChatsSearch {
 	filter?: ChatsFilter
@@ -81,6 +85,22 @@ function ChatsLayout() {
 	const matches = useMatches()
 	const { filter = 'all', pill = 'all', wide } = Route.useSearch()
 	const chatListV2 = useFeatureFlag('chat-list-v2')
+	// One read for the whole page: the list folding to a rail so the conversation keeps its room.
+	const pageV2 = useFeatureFlag('chat-page-v2')
+	const isXl = useMediaQuery('(min-width: 1280px)')
+	const { ref: columnsRef, width: columnsWidth } = useElementWidth()
+	const [drawerOpen, setDrawerOpen] = useState(false)
+	const columns = chatColumns({
+		width: columnsWidth,
+		// Below lg the list is hidden while a chat is open, so it takes no room.
+		listWidth: isLg ? (isXl ? LIST_WIDTH : LIST_WIDTH_NARROW) : 0,
+		drawerOpen: pageV2 && drawerOpen && columnsWidth > 0,
+	})
+	const layoutValue = useMemo(
+		() => ({ setDrawerOpen, drawerMode: columns.drawer }),
+		[columns.drawer],
+	)
+	const listRail = pageV2 && isLg && columns.list === 'rail'
 	const leafMatch = matches[matches.length - 1]
 	const hasThread = !!leafMatch && THREAD_ROUTE_IDS.has(leafMatch.routeId)
 	const isDraft = leafMatch?.routeId === '/_authed/$workspaceId/chats/new'
@@ -159,6 +179,7 @@ function ChatsLayout() {
 			query={query}
 			onQueryChange={setQuery}
 			hideStartLink={isDraft}
+			selectable={pageV2}
 		/>
 	) : (
 		<>
@@ -206,10 +227,10 @@ function ChatsLayout() {
 	// Desktop: the list column always sits beside the thread pane; with nothing
 	// selected the pane holds the "pick a conversation" state.
 	return (
-		<>
+		<ChatsLayoutContext.Provider value={pageV2 ? layoutValue : null}>
 			{header}
 			{hasThread ? null : <ChatsListTitle />}
-			<div className={cn('flex min-h-0 flex-1', SHELL_BLEED)}>
+			<div ref={columnsRef} className={cn('flex min-h-0 flex-1', SHELL_BLEED)}>
 				{wide || (listAside && hasThread) || isDraft ? null : (
 					// Below lg (iPad portrait) the list and the thread take turns: the list fills the
 					// width until a chat is open, then the thread replaces it. From lg they sit side by side.
@@ -219,11 +240,14 @@ function ChatsLayout() {
 							// With a chat open the list is a fixed column from lg; with nothing selected it
 							// fills the width from md and the thread pane stays unmounted.
 							hasThread
-								? 'border-r border-border lg:w-70 lg:flex-none xl:w-100'
+								? cn(
+										'border-r border-border lg:flex-none',
+										pageV2 ? (listRail ? 'lg:w-16' : 'lg:w-70 xl:w-90') : 'lg:w-70 xl:w-100',
+									)
 								: 'md:flex md:flex-1',
 						)}
 					>
-						{listColumn}
+						{listRail ? <ChatListRail workspaceId={workspaceId} /> : listColumn}
 					</div>
 				)}
 				{/* One gutter variable for the whole thread pane — the header,
@@ -241,6 +265,6 @@ function ChatsLayout() {
 					</div>
 				) : null}
 			</div>
-		</>
+		</ChatsLayoutContext.Provider>
 	)
 }

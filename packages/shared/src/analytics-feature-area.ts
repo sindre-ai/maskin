@@ -37,6 +37,7 @@ const EXACT: Record<string, FeatureArea> = {
 	sindre_message_sent: 'chats',
 	turn_sent_back: 'chats',
 	turn_check_cap_hit: 'chats',
+	question_answered: 'chats',
 	foryou_card_action: 'for_you',
 	foryou_card_default_applied: 'for_you',
 	mark_read_clicked: 'for_you',

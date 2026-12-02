@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
 	flattenMessagesOldestFirst,
 	useConversation,
@@ -32,6 +33,8 @@ interface MessageThreadPaneProps {
 	conversationId: string
 	rootId: number
 	onClose: () => void
+	/** chat-page-v2: the close button is the drawer's size and shape, with a tooltip. */
+	v2?: boolean
 	className?: string
 }
 
@@ -46,6 +49,7 @@ export function MessageThreadPane({
 	conversationId,
 	rootId,
 	onClose,
+	v2 = false,
 	className,
 }: MessageThreadPaneProps) {
 	const self = getStoredActor()
@@ -182,16 +186,34 @@ export function MessageThreadPane({
 		>
 			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
 				<h2 className="text-sm font-semibold text-foreground">Thread</h2>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					className="h-6 w-6"
-					onClick={onClose}
-					aria-label="Close thread"
-				>
-					<X size={14} />
-				</Button>
+				{v2 ? (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon"
+								className="size-8 rounded-full pointer-coarse:size-11"
+								onClick={onClose}
+								aria-label="Close thread"
+							>
+								<X size={14} />
+							</Button>
+						</TooltipTrigger>
+						<TooltipContent>Close · Esc</TooltipContent>
+					</Tooltip>
+				) : (
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						className="h-6 w-6"
+						onClick={onClose}
+						aria-label="Close thread"
+					>
+						<X size={14} />
+					</Button>
+				)}
 			</div>
 			{resolving ? (
 				<div className="flex flex-1 items-center justify-center">
