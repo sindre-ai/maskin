@@ -3,7 +3,7 @@
 // onto the installer's loop object (metadata.entry_condition and so on) at install and on a
 // version push.
 
-import { loopTargetSchema, normalizeTags } from '@maskin/shared'
+import { itemTypeProposalSchema, loopTargetSchema, normalizeTags } from '@maskin/shared'
 import { z } from 'zod'
 
 // A shipped target never carries an owner: actor ids from the publishing workspace do not exist
@@ -42,6 +42,10 @@ export const loopSettingsSchema = z.object({
 	// With agentOnly: where the new agent should look first to fit the person, in plain words (for
 	// example knowledge pages and files for a design style). Passed to the hello scan.
 	firstLook: z.string().min(1).optional(),
+	// A workspace type the flow works with (for example Products). Install adds it only when the
+	// workspace has no such type yet and never changes or removes one, because it holds user data
+	// (see services/loop-item-type.ts). Not copied onto the flow object.
+	itemType: itemTypeProposalSchema.optional(),
 })
 export type LoopSettings = z.infer<typeof loopSettingsSchema>
 
