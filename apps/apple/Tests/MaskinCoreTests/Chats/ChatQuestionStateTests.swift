@@ -203,7 +203,7 @@ struct ChatQuestionStateTests {
 
 		let typed = said(2)
 		let closed = ChatQuestionState(messages: [ask(1), typed], viewerID: "me").notes[1]
-		#expect(closed == ChatQuestionState.Note(actorName: "me", date: typed.createdAt, text: "ok"))
+		#expect(closed == ChatQuestionState.Note(actorName: "me", date: typed.createdAt, text: "ok", byViewer: true))
 
 		let dismiss = chatMsg(
 			4, by: "me", "I dismissed this question.",
