@@ -1035,7 +1035,7 @@ export const tools = {
 	},
 	get_actor: {
 		description:
-			"Get an actor by ID. Returns `actor`, the full record: `description` (one-liner), `system_prompt` (longer context on who they are and how to work with them), `skills` (id and name), and `connectedTriggers`/`connectedLoops` (as in list_actors), plus `heroCard`, a display-only summary of the same actor; read `actor`. For an agent, `access` lists what it can use: each integration with its level (`none`, `read`, `read_write`), whether that level is the agent's own (`grant`) or the integration's default, whether its MCP server is attached, and each saved Keychain credential and whether it has access (the same as the Integrations, Keychain and agent pages; change it with update_integration_access). With `workspace_id`, `status` is the actor's membership role there (owner/admin/member). When a human is @mentioned on a comment, call this to pick up their instructions. Read-only: to change `system_prompt`, `tools` or skills use update_actor. In `tools`, env and header values show as `********` unless you are that actor or an owner/admin of a workspace it belongs to.",
+			"Get an actor by ID. Returns `actor`, the full record: `description` (one-liner), `system_prompt` (longer context on who they are and how to work with them), `skills` (id and name), and `connectedTriggers`/`connectedLoops` (as in list_actors), plus `heroCard`, a display-only summary of the same actor; read `actor`. For an agent, `access` lists what it can use: each integration with its level (`none`, `read`, `draft`, `read_write` = Full access), whether that level is the agent's own (`grant`) or the integration's default, whether its MCP server is attached, and each saved Keychain credential and whether it has access (the same as the Integrations, Keychain and agent pages; change it with update_integration_access). With `workspace_id`, `status` is the actor's membership role there (owner/admin/member). When a human is @mentioned on a comment, call this to pick up their instructions. Read-only: to change `system_prompt`, `tools` or skills use update_actor. In `tools`, env and header values show as `********` unless you are that actor or an owner/admin of a workspace it belongs to.",
 		inputSchema: z.object({
 			id: z.string().uuid(),
 			workspace_id: z
@@ -2634,13 +2634,15 @@ export const tools = {
 	},
 	request_integration_access: {
 		description:
-			'Ask the user, with an Allow / Not now card in the chat, to let you use a connected integration you may not use (or not at the level you need). Use it when a call was refused for access, or `list_integrations` shows no access or only read when you need to write. Use `connect_integration` when it is not connected, `request_keychain_access` for a saved key or login. Only a person can change your access (`update_integration_access` refuses agents). For Google Calendar, Google Meet, Gmail and Linear the card also offers Allow in this chat for 8 hours (write access in this chat only). If allowed you are restarted with it. After calling, end your turn without a closing message. Chat with a person only; otherwise say what you need in your reply.',
+			'Ask the user, with an Allow / Not now card in the chat, to let you use a connected integration you may not use (or not at the level you need). Ask for the lowest level that does the job (a drafting agent asking for Dinero asks for Draft). Use it when a call was refused for access, or `list_integrations` shows a lower level than you need. Use `connect_integration` when it is not connected, `request_keychain_access` for a saved key or login. Only a person can change your access (`update_integration_access` refuses agents). For Google Calendar, Google Meet, Gmail and Linear the card also offers Allow in this chat for 8 hours (this chat only). If allowed you are restarted with it. After calling, end your turn without a closing message. Chat with a person only; otherwise say what you need in your reply.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			integration_id: z.string().uuid().describe('Id from list_integrations.'),
 			level: z
-				.enum(['read', 'read_write'])
-				.describe('"read" to look up, "read_write" to also change.'),
+				.enum(['read', 'draft', 'read_write'])
+				.describe(
+					'"read" to look. "draft" to prepare something a person checks (only where the integration has a draft tool). "read_write" is Full access: also sends, posts, books, deletes.',
+				),
 			reason: z.string().min(1).max(300).optional().describe('What it is for, shown on the card.'),
 		}),
 	},
@@ -2712,7 +2714,7 @@ export const tools = {
 	},
 	update_integration_access: {
 		description:
-			'Change which agents may use an integration or a saved Keychain credential, and how. Only a person can (its connector or an admin): an agent is refused and should tell the user what it needs. `default_agent_access` is what agents without their own entry get: "read", "read_write" or "none" (not for a saved key or login, which are always explicit). `agent_access` sets individual agents: "read", "read_write" (an irreversible action such as sending Gmail still waits for a person), "none" (beats a read default), or "default" to remove the agent\'s own entry. A saved key or login is on or off per agent: "read_write" gives it, "default" takes it away. Applies to sessions started afterwards. Current access: `list_integrations` (`defaultAgentAccess`, `agentGrants`) or `get_actor` (`access`).',
+			'Change which agents may use an integration or a saved Keychain credential, and how. Only a person can (its connector or an admin): an agent is refused and should tell the user what it needs. Levels: "read", "draft" (prepares, a person checks it; only where the integration has a draft tool), "read_write" (Full access: also sends, posts, books, deletes) and "none". `default_agent_access` is what agents without their own entry get (not for a saved key or login, which are always explicit). `agent_access` sets individual agents ("none" beats a read default) or "default" to remove the agent\'s own entry. A saved key or login is on or off per agent: "read_write" gives it, "default" takes it away. Applies to sessions started afterwards. Current access: `list_integrations` (`defaultAgentAccess`, `agentGrants`) or `get_actor` (`access`).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			integration_id: z
@@ -2720,14 +2722,14 @@ export const tools = {
 				.uuid()
 				.describe('Integration or saved credential id, from list_integrations.'),
 			default_agent_access: z
-				.enum(['read', 'read_write', 'none'])
+				.enum(['read', 'draft', 'read_write', 'none'])
 				.optional()
 				.describe('For agents without their own entry. Not for a saved key or login.'),
 			agent_access: z
 				.array(
 					z.object({
 						agent_id: z.string().uuid(),
-						access: z.enum(['none', 'read', 'read_write', 'default']),
+						access: z.enum(['none', 'read', 'draft', 'read_write', 'default']),
 					}),
 				)
 				.max(50)

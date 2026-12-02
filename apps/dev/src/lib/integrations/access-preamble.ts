@@ -1,16 +1,17 @@
 import {
 	AGENT_ACCESS_EFFECT,
 	AGENT_ACCESS_LABELS,
+	type AgentAccessLevel,
 	SEND_PERMISSION_KINDS,
 	SEND_PERMISSION_KIND_LABELS,
 	type SendPermissionKind,
 	type SendPermissionMode,
 } from '@maskin/shared'
-import type { ActorIntegrationAccess, AgentAccess } from './agent-access'
+import type { ActorIntegrationAccess } from './agent-access'
 import { CUSTOM_MCP_PROVIDER } from './custom-mcp'
 import { getProvider } from './registry'
 
-const LEVEL_TEXT: Record<AgentAccess, string> = {
+const LEVEL_TEXT: Record<AgentAccessLevel, string> = {
 	read_write: `${AGENT_ACCESS_LABELS.read_write} (${AGENT_ACCESS_EFFECT.read_write})`,
 	draft: `${AGENT_ACCESS_LABELS.draft} (${AGENT_ACCESS_EFFECT.draft})`,
 	read: `${AGENT_ACCESS_LABELS.read} (${AGENT_ACCESS_EFFECT.read})`,
@@ -18,7 +19,7 @@ const LEVEL_TEXT: Record<AgentAccess, string> = {
 }
 
 // Strongest first, so a mixed provider lists its best level first.
-const LEVEL_ORDER: AgentAccess[] = ['read_write', 'draft', 'read', 'none']
+const LEVEL_ORDER: AgentAccessLevel[] = ['read_write', 'draft', 'read', 'none']
 
 /** A saved Gmail draft has not gone anywhere, and agents have reported one as sent. */
 const DRAFT_IS_NOT_SENT =
@@ -28,7 +29,7 @@ const kindList = (kinds: SendPermissionKind[]): string =>
 	kinds.map((k) => SEND_PERMISSION_KIND_LABELS[k]).join(', ')
 
 /**
- * Tells the agent which of its sends wait for a person and which are off. With Read & write an
+ * Tells the agent which of its sends wait for a person and which are off. With Full access an
  * agent sends directly, so nothing is said about the kinds that are set to always allow. Empty
  * when every kind sends directly.
  */
@@ -42,7 +43,7 @@ export function buildSendModeNote(
 	const lines = ['## Sending']
 	if (askFirst.length > 0) {
 		lines.push(
-			`With Read & write you send directly, with no draft or card. These are set to ask first for you: ${kindList(askFirst)}. For those, save the exact text as a task or object with the right metadata.kind, show it to the person (link it in the chat or put it on a decision card), and ask. They can edit the text on the card before approving, or just say yes in the chat (then call approve_draft_from_chat with the draft and their message id). Once it is approved, call the send tool with only object_id.`,
+			`With Full access you send directly, with no draft or card. These are set to ask first for you: ${kindList(askFirst)}. For those, save the exact text as a task or object with the right metadata.kind, show it to the person (link it in the chat or put it on a decision card), and ask. They can edit the text on the card before approving, or just say yes in the chat (then call approve_draft_from_chat with the draft and their message id). Once it is approved, call the send tool with only object_id.`,
 		)
 	}
 	if (denied.length > 0) {
@@ -78,12 +79,12 @@ export function buildAccessPreamble(
 		sendModes?: Partial<Record<SendPermissionKind, SendPermissionMode>>
 	} = {},
 ): string {
-	const byProvider = new Map<string, Set<AgentAccess>>()
+	const byProvider = new Map<string, Set<string>>()
 	for (const row of rows) {
 		if (row.providerMode !== 'registered') continue
 		// A custom tool server is simply there or not; it has no levels to explain.
 		if (row.provider === CUSTOM_MCP_PROVIDER) continue
-		const levels = byProvider.get(row.provider) ?? new Set<AgentAccess>()
+		const levels = byProvider.get(row.provider) ?? new Set<string>()
 		levels.add(row.access)
 		byProvider.set(row.provider, levels)
 	}
@@ -98,7 +99,10 @@ export function buildAccessPreamble(
 				ordered.length === 1
 					? ordered[0]
 					: `${ordered.slice(0, -1).join(', ')} on some accounts and ${ordered[ordered.length - 1]} on others`
-			const draftNote = provider === 'gmail' && levels.has('read_write') ? DRAFT_IS_NOT_SENT : ''
+			const draftNote =
+				provider === 'gmail' && (levels.has('read_write') || levels.has('draft'))
+					? DRAFT_IS_NOT_SENT
+					: ''
 			return `- ${label}: ${text}${draftNote}`
 		})
 

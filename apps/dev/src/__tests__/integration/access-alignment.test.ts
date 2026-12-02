@@ -173,7 +173,7 @@ interface Expected {
 const PROMPT_LABEL = {
 	none: /- Linear: No access/,
 	read: /- Linear: Read \(read tools only/,
-	read_write: /- Linear: Read & write/,
+	read_write: /- Linear: Full access/,
 }
 
 async function expectAligned(s: Setup, want: Expected, step: string) {

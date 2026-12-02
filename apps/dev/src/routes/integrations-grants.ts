@@ -5,7 +5,7 @@ import { agentChatGrants, agentGrants, integrations, sessions } from '@maskin/db
 import { and, eq } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
-import { accessCovers, levelNotAllowed } from '../lib/integrations/access-level'
+import { accessCovers, levelForClient, levelNotAllowed } from '../lib/integrations/access-level'
 import {
 	actorsAreWorkspaceAgents,
 	isKeychainMode,
@@ -99,12 +99,17 @@ app.openapi(getGrantsRoute, (async (c) => {
 		.from(agentGrants)
 		.where(eq(agentGrants.integrationId, id))
 
+	// An Apple build from before Draft is shown Draft as Read (see levelForClient).
+	const client = {
+		source: c.req.header('x-client-source'),
+		levels: c.req.header('x-client-levels'),
+	}
 	return c.json(
 		{
 			integrationId: id,
 			mode: isKeychainMode(row.providerMode) ? ('keychain' as const) : ('standard' as const),
-			defaultAgentAccess: row.defaultAgentAccess,
-			grants,
+			defaultAgentAccess: levelForClient(row.defaultAgentAccess, client),
+			grants: grants.map((g) => ({ ...g, access: levelForClient(g.access, client) })),
 		},
 		200,
 	)
@@ -931,7 +936,7 @@ const allowAccessRoute = createRoute({
 					schema: z
 						.object({
 							sessionId: z.string().uuid(),
-							level: z.enum(['read', 'read_write']),
+							level: z.enum(['read', 'draft', 'read_write']),
 							// 'chat': read_write for 8 hours in the conversation that asked, for the
 							// providers in chat-lift.ts only. 'always': a standing level, as in Settings.
 							scope: z.enum(['chat', 'always']).default('always'),
@@ -983,7 +988,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 		return c.json(
 			createApiError(
 				'BAD_REQUEST',
-				'Allow in this chat gives read and write for one chat, so it needs a chat session and the read_write level',
+				'Allow in this chat gives Full access for one chat, so it needs a chat session and the read_write level',
 			),
 			400,
 		)

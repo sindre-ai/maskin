@@ -104,7 +104,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 		await page.getByRole('combobox', { name: 'Add an agent' }).click()
 		await page.getByRole('option', { name: 'Code Reviewer' }).click()
 		await expect(page.getByRole('combobox', { name: 'Access for Code Reviewer' })).toContainText(
-			'Read & write',
+			'Full access',
 		)
 		await expect(toggle).toContainText('All agents can read · 1 can also write')
 		expect(state.agentGrants).toEqual([{ actorId: reviewer.id, access: 'read_write' }])
@@ -181,12 +181,12 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 		await page.getByRole('combobox', { name: 'Add an agent' }).click()
 		await page.getByRole('option', { name: 'Sales Rep' }).click()
 		const level = page.getByRole('combobox', { name: 'Access for Sales Rep' })
-		await expect(level).toContainText('Read & write')
+		await expect(level).toContainText('Full access')
 		expect(state.agentGrants).toEqual([{ actorId: writer.id, access: 'read_write' }])
 
 		// Exactly three levels: there is no separate "Ask first".
 		await level.click()
-		for (const name of ['Read', 'Read & write', 'No access']) {
+		for (const name of ['Read', 'Full access', 'No access']) {
 			await expect(page.getByRole('option', { name, exact: true })).toBeVisible()
 		}
 		await expect(page.getByRole('option', { name: 'Ask first' })).toHaveCount(0)

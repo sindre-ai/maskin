@@ -449,7 +449,21 @@ struct IntegrationAccessTests {
 	}
 
 	@Test func labelsMatchTheServer() {
-		#expect(AgentAccess.readWrite.label == "Read & write")
+		#expect(AgentAccess.readWrite.label == "Full access")
+		#expect(AgentAccess.draft.label == "Draft")
 		#expect(AgentAccess.none.label == "No access")
 	}
+
+	@Test func draftIsOfferedOnlyWhereTheProviderHasIt() {
+		#expect(AgentAccess.choices(provider: "dinero") == [.readWrite, .draft, .read, .none])
+		#expect(AgentAccess.choices(provider: "gmail").contains(.draft))
+		#expect(AgentAccess.choices(provider: "github") == [.readWrite, .read, .none])
+		#expect(AgentAccess.choices(provider: nil) == [.readWrite, .read, .none])
+	}
+
+	@Test func fullAccessOnResendSaysItSendsFromTheAgentsOwnAddress() {
+		#expect(AgentAccess.readWrite.effect(provider: "resend").contains("own address"))
+		#expect(AgentAccess.draft.effect(provider: "gmail") == "Prepares, a person approves it, then it goes out")
+	}
+
 }

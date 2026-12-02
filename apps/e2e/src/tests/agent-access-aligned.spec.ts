@@ -120,7 +120,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 		await page.goto(`/${account.workspaceId}/agents/${reviewer.id}`)
 		await openAgentTab(page, 'setup')
 		const access = page.getByRole('combobox', { name: 'Access to Linear' })
-		await expect(access).toContainText('Read & write', { timeout: 15_000 })
+		await expect(access).toContainText('Full access', { timeout: 15_000 })
 
 		// Change it there; the Integrations page follows.
 		await access.click()

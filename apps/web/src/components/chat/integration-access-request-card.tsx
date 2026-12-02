@@ -25,6 +25,7 @@ import { ApiError, type MessageIntegrationAccessRequest, api } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { queryKeys } from '@/lib/query-keys'
 import { useWorkspace } from '@/lib/workspace-context'
+import { AGENT_ACCESS_LABELS, agentAccessChoices, agentAccessEffectLine } from '@maskin/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { KeyRound } from 'lucide-react'
@@ -40,10 +41,18 @@ interface IntegrationAccessRequestCardProps {
 	request: MessageIntegrationAccessRequest
 }
 
-const RANK = { none: 0, read: 1, read_write: 2 } as const
+const RANK = { none: 0, read: 1, draft: 2, read_write: 3 } as const
 
-const levelText = (level: MessageIntegrationAccessRequest['level']) =>
-	level === 'read_write' ? 'read and write access' : 'read access'
+type RequestLevel = MessageIntegrationAccessRequest['level']
+
+const levelText = (level: RequestLevel) =>
+	level === 'read_write' ? 'Full access' : level === 'draft' ? 'Draft access' : 'Read access'
+
+/** The levels the person can pick: the one asked for, or lower, and only ones this provider has. */
+const lowerChoices = (provider: string, asked: RequestLevel): RequestLevel[] =>
+	(agentAccessChoices(provider).filter((l) => l !== 'none') as RequestLevel[]).filter(
+		(l) => RANK[l] <= RANK[asked],
+	)
 
 /**
  * The card an agent puts in chat via `request_integration_access` for an integration that is
@@ -81,7 +90,7 @@ export function IntegrationAccessRequestCard({
 	const [chatAllowedNow, setChatAllowedNow] = useState(false)
 	const [agentStillRunning, setAgentStillRunning] = useState(false)
 	// The level can be lowered before Allow, never raised above what the agent asked for.
-	const [chosen, setChosen] = useState<'read' | 'read_write'>(request.level)
+	const [chosen, setChosen] = useState<RequestLevel>(request.level)
 	const storedAnswer = useCardAnswer(conversationId, workspaceId, messageId)
 	const declined = declinedNow || storedAnswer === 'declined'
 	// Offered by the server for a write ask on a provider on the in-code list. Only the full level can be lifted.
@@ -130,7 +139,7 @@ export function IntegrationAccessRequestCard({
 			}
 			const content =
 				scope === 'chat'
-					? `I've allowed you read and write access to ${request.display_name} for the next ${lift?.hours ?? 8} hours, in this chat only. Carry on with the work.`
+					? `I've allowed you more access to ${request.display_name} for the next ${lift?.hours ?? 8} hours, in this chat only. Carry on with the work.`
 					: res.changed
 						? `I've allowed you ${levelText(chosen)} to ${request.display_name}. Carry on with the work.`
 						: `You already have ${levelText(chosen)} to ${request.display_name}. Carry on with the work.`
@@ -277,28 +286,32 @@ export function IntegrationAccessRequestCard({
 				<RequestCardRow label="The agent says">{request.reason}</RequestCardRow>
 			) : null}
 			<RequestCardRow label="Access">
-				{request.level === 'read_write' ? (
+				{lowerChoices(request.provider, request.level).length > 1 ? (
 					<RadioGroup
 						value={chosen}
-						onValueChange={(v) => setChosen(v === 'read' ? 'read' : 'read_write')}
+						onValueChange={(v) => setChosen(v as RequestLevel)}
 						aria-label="Access level"
-						className="flex flex-wrap gap-x-4 gap-y-1"
+						className="flex flex-col gap-y-1"
 					>
-						<div className="flex items-center gap-2 max-md:min-h-11">
-							<RadioGroupItem value="read" id={`ia-read-${messageId}`} />
-							<Label htmlFor={`ia-read-${messageId}`} className="font-normal">
-								Read
-							</Label>
-						</div>
-						<div className="flex items-center gap-2 max-md:min-h-11">
-							<RadioGroupItem value="read_write" id={`ia-rw-${messageId}`} />
-							<Label htmlFor={`ia-rw-${messageId}`} className="font-normal">
-								Read and write
-							</Label>
-						</div>
+						{lowerChoices(request.provider, request.level).map((level) => (
+							<div key={level} className="flex items-start gap-2 max-md:min-h-11">
+								<RadioGroupItem value={level} id={`ia-${level}-${messageId}`} className="mt-0.5" />
+								<Label htmlFor={`ia-${level}-${messageId}`} className="flex flex-col font-normal">
+									{AGENT_ACCESS_LABELS[level]}
+									<span className="text-xs text-muted-foreground">
+										{agentAccessEffectLine(level, request.provider)}
+									</span>
+								</Label>
+							</div>
+						))}
 					</RadioGroup>
 				) : (
-					'Read'
+					<>
+						{AGENT_ACCESS_LABELS[request.level]}
+						<span className="block text-xs text-muted-foreground">
+							{agentAccessEffectLine(request.level, request.provider)}
+						</span>
+					</>
 				)}
 			</RequestCardRow>
 			<RequestCardRow label="Lasts">

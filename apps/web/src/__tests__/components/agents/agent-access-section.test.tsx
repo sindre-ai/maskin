@@ -103,7 +103,7 @@ describe('AgentAccessSection', () => {
 		const user = userEvent.setup()
 		render(<AgentAccessSection agent={agent} />)
 		await user.click(screen.getByRole('combobox', { name: 'Access to Linear' }))
-		await user.click(await screen.findByRole('option', { name: 'Read & write' }))
+		await user.click(await screen.findByRole('option', { name: 'Full access' }))
 		expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-1', access: 'read_write' })
 
 		view = data({
@@ -130,12 +130,17 @@ describe('AgentAccessSection', () => {
 		expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-1', access: 'none' })
 	})
 
-	it('offers Read, Read & write and No access, and no Write-only level', async () => {
+	it('offers Read, Full access and No access, and no Write-only level', async () => {
 		const user = userEvent.setup()
 		render(<AgentAccessSection agent={agent} />)
 		await user.click(screen.getByRole('combobox', { name: 'Access to Linear' }))
 		const options = (await screen.findAllByRole('option')).map((o) => o.textContent)
-		expect(options).toEqual(['Default (Read)', 'Read', 'Read & write', 'No access'])
+		expect(options).toEqual([
+			'Default (Read)Read tools only; write tools are refused',
+			'ReadRead tools only; write tools are refused',
+			'Full accessAlso sends, posts, books and deletes',
+			'No accessNo tools',
+		])
 	})
 
 	it('is read-only for someone who did not connect it and is not an admin', () => {
@@ -156,7 +161,7 @@ describe('AgentAccessSection', () => {
 		const tools = screen.getByRole('list', { name: 'Tools' })
 		expect(within(tools).getByText('Maskin')).toBeInTheDocument()
 		expect(within(tools).queryByText(/Every agent has it/)).toBeNull()
-		expect(within(tools).getByText('Read & write')).toBeInTheDocument()
+		expect(within(tools).getByText('Full access')).toBeInTheDocument()
 		expect(within(tools).queryByRole('switch')).not.toBeInTheDocument()
 		expect(within(tools).queryByRole('combobox')).not.toBeInTheDocument()
 	})
@@ -191,7 +196,7 @@ describe('AgentAccessSection', () => {
 			expect(select).toHaveTextContent('Read')
 			expect(screen.queryByRole('switch', { name: 'Docs search for this agent' })).toBeNull()
 			await userEvent.setup().click(select)
-			await userEvent.setup().click(await screen.findByRole('option', { name: 'Read & write' }))
+			await userEvent.setup().click(await screen.findByRole('option', { name: 'Full access' }))
 			expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-1', access: 'read_write' })
 		})
 

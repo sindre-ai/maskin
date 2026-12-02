@@ -10382,7 +10382,7 @@ export function createMcpServer(config: McpConfig) {
 				}
 				if (status === 400) {
 					return fail(
-						'That integration cannot be asked for this way. For a saved key or login use list_keychain_credentials and request_keychain_access. A tool server that runs inside you cannot be limited to reading: ask for read_write.',
+						'That integration cannot be asked for this way. For a saved key or login use list_keychain_credentials and request_keychain_access. A tool server that runs inside you cannot be limited to reading: ask for read_write (Full access).',
 					)
 				}
 				throw err

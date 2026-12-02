@@ -148,7 +148,7 @@ export function McpServerRequestCard({
 				setSecretEnv({})
 				setSecretHeaders({})
 			}
-			// A server that runs inside the agent cannot be limited to reading, so it is always read & write.
+			// A server that runs inside the agent cannot be limited to reading, so it is always Full access.
 			const res = await api.integrations.allowAccess(
 				id,
 				workspaceId,
@@ -322,7 +322,7 @@ export function McpServerRequestCard({
 			</div>
 
 			{/* A server that runs inside the agent cannot be limited to reading. */}
-			<RequestCardRow label="Access">Read and write, this agent only</RequestCardRow>
+			<RequestCardRow label="Access">Full access, this agent only</RequestCardRow>
 
 			{savedServerId ? (
 				<p className="text-xs text-muted-foreground">

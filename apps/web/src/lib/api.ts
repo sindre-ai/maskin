@@ -1058,7 +1058,7 @@ export const api = {
 			id: string,
 			workspaceId: string,
 			sessionId: string,
-			level: 'read' | 'read_write',
+			level: 'read' | 'draft' | 'read_write',
 			scope: 'chat' | 'always' = 'always',
 		) =>
 			request<{ actorId: string; changed: boolean; relaunch: 'stopped' | 'failed' }>(
@@ -2938,10 +2938,10 @@ export interface SendPermissionsView {
 }
 
 /** 'none' is an explicit no that beats a read default. A saved credential only uses read_write. */
-export type AgentGrantAccess = 'none' | 'read' | 'read_write'
+export type AgentGrantAccess = 'none' | 'read' | 'draft' | 'read_write'
 
 /** What an agent with no grant of its own gets. */
-export type DefaultAgentAccess = 'read' | 'read_write' | 'none'
+export type DefaultAgentAccess = 'read' | 'draft' | 'read_write' | 'none'
 
 export interface AgentGrant {
 	actorId: string
@@ -3465,7 +3465,7 @@ export interface AgentAccessView {
 		integration_id: string
 		provider: string
 		name: string
-		access: 'none' | 'read' | 'read_write'
+		access: 'none' | 'read' | 'draft' | 'read_write'
 		source: 'grant' | 'default'
 		default_access: DefaultAgentAccess
 		server_attached: boolean
@@ -3508,7 +3508,7 @@ export interface MessageIntegrationAccessRequest {
 	integration_id: string
 	provider: string
 	display_name: string
-	level: 'read' | 'read_write'
+	level: 'read' | 'draft' | 'read_write'
 	reason?: string
 	/** Set by the server: the card can also allow write for a few hours in this chat only. */
 	chat_lift?: { hours: number; text: string; tool?: string }

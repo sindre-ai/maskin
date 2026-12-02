@@ -1,7 +1,6 @@
 import {
-	ACCESS_ORDER,
 	AgentAccess,
-	DEFAULT_ACCESS_ORDER,
+	accessOrderFor,
 	startingAccess,
 	summarizeAgentAccess,
 } from '@/components/integrations/agent-access'
@@ -69,12 +68,12 @@ describe('summarizeAgentAccess', () => {
 		expect(summarizeAgentAccess('read', [])).toBe('All agents can read')
 	})
 
-	it('counts the agents that can also write', () => {
+	it('counts the agents that have Full access', () => {
 		expect(summarizeAgentAccess('read', [{ access: 'read_write' }])).toBe(
-			'All agents can read · 1 can also write',
+			'All agents can read · 1 has Full access',
 		)
 		expect(summarizeAgentAccess('read', [{ access: 'read_write' }, { access: 'read_write' }])).toBe(
-			'All agents can read · 2 can also write',
+			'All agents can read · 2 have Full access',
 		)
 	})
 
@@ -100,17 +99,17 @@ describe('summarizeAgentAccess', () => {
 				{ access: 'none' },
 				{ access: 'read_write' },
 			]),
-		).toBe('All agents can read · 1 can also write · 2 have no access')
+		).toBe('All agents can read · 1 has Full access · 2 have no access')
 	})
 
 	it('does not count a No access entry as having access when the default is none', () => {
 		expect(summarizeAgentAccess('none', [{ access: 'none' }])).toBe('No agents have access')
 	})
 
-	it('says all agents can read & write, and counts the ones held back', () => {
-		expect(summarizeAgentAccess('read_write', [])).toBe('All agents can read & write')
+	it('says all agents have Full access, and counts the ones held back', () => {
+		expect(summarizeAgentAccess('read_write', [])).toBe('All agents have Full access')
 		expect(summarizeAgentAccess('read_write', [{ access: 'read_write' }])).toBe(
-			'All agents can read & write',
+			'All agents have Full access',
 		)
 		expect(
 			summarizeAgentAccess('read_write', [
@@ -118,7 +117,7 @@ describe('summarizeAgentAccess', () => {
 				{ access: 'none' },
 				{ access: 'none' },
 			]),
-		).toBe('All agents can read & write · 1 can only read · 2 have no access')
+		).toBe('All agents have Full access · 1 can only read · 2 have no access')
 	})
 })
 
@@ -132,9 +131,19 @@ describe('startingAccess', () => {
 })
 
 describe('access levels offered', () => {
-	it('offers the same three levels for every integration, Gmail included', () => {
-		expect(ACCESS_ORDER).toEqual(['read', 'read_write', 'none'])
-		expect(DEFAULT_ACCESS_ORDER).toEqual(['read', 'read_write', 'none'])
+	it('offers Read, Full access and No access where the provider has nothing to draft', () => {
+		expect(accessOrderFor('github')).toEqual(['read', 'read_write', 'none'])
+		expect(accessOrderFor(undefined)).toEqual(['read', 'read_write', 'none'])
+	})
+
+	it('offers Draft between Read and Full access on Gmail, Resend, LinkedIn, Slack, Numina and Dinero', () => {
+		for (const provider of ['gmail', 'resend', 'linkedin-unipile', 'slack', 'numina', 'dinero']) {
+			expect(accessOrderFor(provider)).toEqual(['read', 'draft', 'read_write', 'none'])
+		}
+	})
+
+	it('keeps a saved Draft in the list even on a provider that has none', () => {
+		expect(accessOrderFor('github', 'draft')).toContain('draft')
 	})
 })
 
@@ -143,7 +152,7 @@ describe('AgentAccess', () => {
 		const { open } = renderOpen({
 			agentGrants: [{ actorId: 'agent-1', access: 'read_write' }],
 		})
-		expect(screen.getByText('All agents can read · 1 can also write')).toBeInTheDocument()
+		expect(screen.getByText('All agents can read · 1 has Full access')).toBeInTheDocument()
 		expect(screen.queryByText('All other agents')).not.toBeInTheDocument()
 		await open()
 		expect(screen.getByText('All other agents')).toBeInTheDocument()
@@ -223,23 +232,52 @@ describe('AgentAccess', () => {
 		expect(setDefault).toHaveBeenCalledWith('none')
 	})
 
-	it('lets the default for all other agents be Read & write', async () => {
+	it('lets the default for all other agents be Full access', async () => {
 		const { open, user } = renderOpen()
 		await open()
 		await user.click(screen.getByRole('combobox', { name: 'Access for all other agents' }))
-		await user.click(await screen.findByRole('option', { name: 'Read & write' }))
+		await user.click(await screen.findByRole('option', { name: 'Full access' }))
 		expect(setDefault).toHaveBeenCalledWith('read_write')
 	})
 
-	it('offers Read & write as the default for Gmail too', async () => {
+	it('offers Full access as the default for Gmail too', async () => {
 		const { open, user } = renderOpen({ provider: 'gmail' })
 		await open()
 		await user.click(screen.getByRole('combobox', { name: 'Access for all other agents' }))
-		await user.click(await screen.findByRole('option', { name: 'Read & write' }))
+		await user.click(await screen.findByRole('option', { name: 'Full access' }))
 		expect(setDefault).toHaveBeenCalledWith('read_write')
 	})
 
-	it('adds an agent that has no override, starting at read & write when the default is read', async () => {
+	it('offers Draft as a level on Dinero, with a line on what each level does', async () => {
+		const { open, user } = renderOpen({ provider: 'dinero' })
+		await open()
+		await user.click(screen.getByRole('combobox', { name: 'Access for all other agents' }))
+		const options = await screen.findAllByRole('option')
+		expect(options.map((o) => o.textContent)).toEqual([
+			'ReadRead tools only; write tools are refused',
+			'DraftPrepares, a person checks it in the product',
+			'Full accessAlso books vouchers and deletes. A booked voucher is only reversed by a counter-posting',
+			'No accessNo tools',
+		])
+		await user.click(screen.getByRole('option', { name: 'Draft' }))
+		expect(setDefault).toHaveBeenCalledWith('draft')
+	})
+
+	it('does not offer Draft where the provider has nothing to prepare', async () => {
+		const { open, user } = renderOpen({ provider: 'github' })
+		await open()
+		await user.click(screen.getByRole('combobox', { name: 'Access for all other agents' }))
+		expect(screen.queryByRole('option', { name: 'Draft' })).not.toBeInTheDocument()
+	})
+
+	it('says on Resend that Full access sends from the agent’s own address', async () => {
+		const { open, user } = renderOpen({ provider: 'resend' })
+		await open()
+		await user.click(screen.getByRole('combobox', { name: 'Access for all other agents' }))
+		expect(await screen.findByText(/sends from the agent’s own address/)).toBeInTheDocument()
+	})
+
+	it('adds an agent that has no override, starting at Full access when the default is read', async () => {
 		const { open, user } = renderOpen({
 			agentGrants: [{ actorId: 'agent-1', access: 'read_write' }],
 		})

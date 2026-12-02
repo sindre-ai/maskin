@@ -12430,6 +12430,7 @@
 														"enum": [
 															"none",
 															"read",
+															"draft",
 															"read_write"
 														]
 													},
@@ -12444,6 +12445,7 @@
 														"type": "string",
 														"enum": [
 															"read",
+															"draft",
 															"read_write",
 															"none"
 														]
@@ -36513,6 +36515,7 @@
 											"type": "string",
 											"enum": [
 												"read",
+												"draft",
 												"read_write",
 												"none"
 											]
@@ -36531,6 +36534,7 @@
 														"enum": [
 															"none",
 															"read",
+															"draft",
 															"read_write"
 														]
 													}
@@ -36658,6 +36662,7 @@
 													"enum": [
 														"none",
 														"read",
+														"draft",
 														"read_write"
 													]
 												}
@@ -36700,6 +36705,7 @@
 														"enum": [
 															"none",
 															"read",
+															"draft",
 															"read_write"
 														]
 													}
@@ -36997,6 +37003,7 @@
 										"enum": [
 											"none",
 											"read",
+											"draft",
 											"read_write"
 										]
 									}
@@ -37026,6 +37033,7 @@
 											"enum": [
 												"none",
 												"read",
+												"draft",
 												"read_write"
 											]
 										}
@@ -37879,6 +37887,7 @@
 										"type": "string",
 										"enum": [
 											"read",
+											"draft",
 											"read_write",
 											"none"
 										]
@@ -37904,6 +37913,7 @@
 											"type": "string",
 											"enum": [
 												"read",
+												"draft",
 												"read_write",
 												"none"
 											]
@@ -38801,6 +38811,7 @@
 										"type": "string",
 										"enum": [
 											"read",
+											"draft",
 											"read_write"
 										]
 									},
@@ -40551,6 +40562,7 @@
 												"type": "string",
 												"enum": [
 													"read",
+													"draft",
 													"read_write",
 													"none"
 												]
@@ -40569,6 +40581,7 @@
 															"enum": [
 																"none",
 																"read",
+																"draft",
 																"read_write"
 															]
 														}
@@ -40980,6 +40993,7 @@
 											"type": "string",
 											"enum": [
 												"read",
+												"draft",
 												"read_write",
 												"none"
 											]
@@ -40998,6 +41012,7 @@
 														"enum": [
 															"none",
 															"read",
+															"draft",
 															"read_write"
 														]
 													}
@@ -41444,6 +41459,7 @@
 											"type": "string",
 											"enum": [
 												"read",
+												"draft",
 												"read_write",
 												"none"
 											]
@@ -41462,6 +41478,7 @@
 														"enum": [
 															"none",
 															"read",
+															"draft",
 															"read_write"
 														]
 													}
@@ -42277,6 +42294,7 @@
 											"type": "string",
 											"enum": [
 												"read",
+												"draft",
 												"read_write",
 												"none"
 											]
@@ -42295,6 +42313,7 @@
 														"enum": [
 															"none",
 															"read",
+															"draft",
 															"read_write"
 														]
 													}
@@ -51087,6 +51106,7 @@
 														"type": "string",
 														"enum": [
 															"read",
+															"draft",
 															"read_write"
 														]
 													},
@@ -54753,6 +54773,7 @@
 														"type": "string",
 														"enum": [
 															"read",
+															"draft",
 															"read_write"
 														]
 													},
@@ -62628,6 +62649,7 @@
 										"type": "string",
 										"enum": [
 											"read",
+											"draft",
 											"read_write"
 										]
 									},

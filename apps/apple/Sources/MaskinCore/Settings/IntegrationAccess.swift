@@ -1,16 +1,51 @@
 import Foundation
 import Observation
 
-/// What an agent may do with an integration. There is no write-only level.
+/// What an agent may do with an integration. There is no write-only level. Read looks, Draft
+/// prepares something a person checks, Full access (stored as `read_write`) also sends, posts,
+/// books and deletes.
 public enum AgentAccess: String, Sendable, Equatable, CaseIterable {
-	case none, read, readWrite = "read_write"
+	case none, read, draft, readWrite = "read_write"
 
 	/// The server's own wording (`AGENT_ACCESS_LABELS`).
 	public var label: String {
 		switch self {
 		case .none: "No access"
 		case .read: "Read"
-		case .readWrite: "Read & write"
+		case .draft: "Draft"
+		case .readWrite: "Full access"
+		}
+	}
+
+	/// Providers with a draft tool, so Draft is a real choice (`providerOffersDraft` in the shared
+	/// package). LinkedIn and Slack are left out: the API refuses Draft there.
+	private static let draftProviders: Set<String> = ["dinero", "gmail", "numina", "resend"]
+
+	public static func offersDraft(provider: String?) -> Bool {
+		provider.map { draftProviders.contains($0) } ?? false
+	}
+
+	/// The levels to pick from, strongest first. Draft only where the provider has it.
+	public static func choices(provider: String?) -> [AgentAccess] {
+		offersDraft(provider: provider) ? [.readWrite, .draft, .read, .none] : [.readWrite, .read, .none]
+	}
+
+	/// One line on what the level lets an agent do (`agentAccessEffectLine` in the shared package).
+	public func effect(provider: String?) -> String {
+		switch self {
+		case .none: return "No tools"
+		case .read: return "Read tools only; write tools are refused"
+		case .draft:
+			return provider == "dinero" || provider == "numina"
+				? "Prepares, a person checks it in the product"
+				: "Prepares, a person approves it, then it goes out"
+		case .readWrite:
+			switch provider {
+			case "resend": return "Also sends from the agent’s own address, and deletes"
+			case "dinero":
+				return "Also books vouchers and deletes. A booked voucher is only reversed by a counter-posting"
+			default: return "Also sends, posts, books and deletes"
+			}
 		}
 	}
 }
@@ -78,14 +113,18 @@ public final class IntegrationAccessStore {
 	public private(set) var actionError: String?
 	public let agents: [AgentRef]
 	public let canManage: Bool
+	/// The provider's id ("gmail"), which decides whether Draft is offered. Nil offers Read and Full.
+	public let provider: String?
 
 	@ObservationIgnored private let api: any IntegrationAccessAPI
 	@ObservationIgnored private let integrationId: String
 
 	public init(
-		api: any IntegrationAccessAPI, integrationId: String, agents: [AgentRef], canManage: Bool
+		api: any IntegrationAccessAPI, integrationId: String, agents: [AgentRef], canManage: Bool,
+		provider: String? = nil
 	) {
 		self.api = api
+		self.provider = provider
 		self.integrationId = integrationId
 		self.agents = agents.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 		self.canManage = canManage
