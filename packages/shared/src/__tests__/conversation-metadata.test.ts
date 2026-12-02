@@ -274,7 +274,7 @@ describe('sessionIntegrationAccessCardSchema', () => {
 
 	it('says what is asked for and where else it can be set, for readers that are not the chat UI', () => {
 		const text = formatIntegrationAccessRequestAsMarkdown('Slack', 'read_write', 'To post.')
-		expect(text).toContain('read and write access')
+		expect(text).toContain('Full access')
 		expect(text).toContain('**Slack**')
 		expect(text).toContain('To post.')
 		expect(text).toContain('Settings → Integrations')

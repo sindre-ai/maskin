@@ -415,7 +415,7 @@ describe('buildAccessPreamble', () => {
 		])
 		expect(text).toContain('## Integration access')
 		expect(text).toContain('- Slack: Read (read tools only')
-		expect(text).toMatch(/- linear: Read & write/i)
+		expect(text).toMatch(/- linear: Full access/i)
 		expect(text).toMatch(/- gmail: No access/i)
 		expect(text).toContain('do not retry the same call')
 		expect(text).not.toContain('workaround')
@@ -452,9 +452,19 @@ describe('buildAccessPreamble', () => {
 		expect(MISSING_TOOL_BLOCK.endsWith('\n\n')).toBe(true)
 	})
 
-	it('does not tell a Read & write agent that its emails wait for a person', () => {
+	it('says what Draft does, and that a saved Gmail draft is not a sent email', () => {
+		const text = buildAccessPreamble([
+			row('gmail', 'draft' as never),
+			row('dinero', 'draft' as never),
+		])
+		expect(text).toMatch(/- dinero: Draft \(prepares, a person checks it in the product\)/i)
+		expect(text).toMatch(/- gmail: Draft \(prepares, a person checks it in the product\)/i)
+		expect(text).toContain('A saved draft is not a sent email')
+	})
+
+	it('does not tell a Full access agent that its emails wait for a person', () => {
 		const text = buildAccessPreamble([row('gmail', 'read_write')])
-		expect(text).toMatch(/- gmail: Read & write \(all tools\)/i)
+		expect(text).toMatch(/- gmail: Full access \(also sends, posts, books and deletes\)/i)
 		expect(text).not.toContain('has to approve')
 		expect(text).not.toContain('## Sending')
 	})

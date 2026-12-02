@@ -292,7 +292,7 @@ export const messageKeychainAccessRequestSchema = z.object({
 })
 
 /** The levels an agent can ask for on an integration that is already connected. */
-export const INTEGRATION_ACCESS_REQUEST_LEVELS = ['read', 'read_write'] as const
+export const INTEGRATION_ACCESS_REQUEST_LEVELS = ['read', 'draft', 'read_write'] as const
 export type IntegrationAccessRequestLevel = (typeof INTEGRATION_ACCESS_REQUEST_LEVELS)[number]
 
 /**
@@ -886,7 +886,8 @@ export function formatIntegrationAccessRequestAsMarkdown(
 	level: IntegrationAccessRequestLevel,
 	reason?: string,
 ): string {
-	const what = level === 'read_write' ? 'read and write access' : 'read access'
+	const what =
+		level === 'read_write' ? 'Full access' : level === 'draft' ? 'Draft access' : 'Read access'
 	const why = reason ? ` ${reason}` : ''
 	return `I'd like ${what} to **${displayName}**.${why} Allow it with the card below, or in Settings → Integrations.`
 }
