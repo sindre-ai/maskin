@@ -76,21 +76,8 @@ vi.mock('@/hooks/use-sessions', async () => ({
 	useActiveSessionsForConversation: (...args: unknown[]) => mockUseActiveSessions(...args),
 }))
 
-// No turns: the header only needs to know that nothing is mid-turn.
-vi.mock('@/hooks/use-conversation-activity', () => ({
-	useConversationActivity: () => ({
-		byTriggerMessageId: new Map(),
-		byReplyMessageId: new Map(),
-		fallback: [],
-	}),
-}))
-
 vi.mock('@/hooks/use-actors', () => ({
 	useActors: (...args: unknown[]) => mockUseActors(...args),
-}))
-
-vi.mock('@/hooks/use-feature-flag', () => ({
-	useFeatureFlag: () => true,
 }))
 
 // The dialog only matters once it opens; the header suite just needs the trigger.
@@ -208,29 +195,18 @@ describe('ThreadHeader — v4 actions', () => {
 
 	describe('Status', () => {
 		const running = [{ id: 's1', actorId: 'agent-1', status: 'running' }]
-		const asked = buildMessage({
-			id: 2,
-			actorId: 'agent-1',
-			actorName: 'Billing Agent',
-			actorType: 'agent',
-			metadata: { question: { questions: [] } } as never,
-		})
 
 		it('says Waiting for you, not 1 working, while an agent waits on a question', () => {
 			mockUseConversation.mockReturnValue({ data: buildConversation() })
 			mockUseActiveSessions.mockReturnValue({ data: running })
-			mockUseConversationMessages.mockReturnValue({ data: messagesPages([asked]) })
-			renderHeader()
+			renderHeader({ waitingAgentId: 'agent-1' })
 			expect(screen.getByText('Waiting for you')).toBeInTheDocument()
 			expect(screen.queryByText(/working/)).not.toBeInTheDocument()
 		})
 
-		it('still says 1 working when the agent has no open question', () => {
+		it('still says 1 working when no agent is waiting', () => {
 			mockUseConversation.mockReturnValue({ data: buildConversation() })
 			mockUseActiveSessions.mockReturnValue({ data: running })
-			mockUseConversationMessages.mockReturnValue({
-				data: messagesPages([buildMessage({ id: 2, actorId: 'agent-1', actorType: 'agent' })]),
-			})
 			renderHeader()
 			expect(screen.getByText('1 working')).toBeInTheDocument()
 			expect(screen.queryByText('Waiting for you')).not.toBeInTheDocument()

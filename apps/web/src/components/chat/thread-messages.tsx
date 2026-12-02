@@ -90,6 +90,8 @@ interface ThreadMessagesProps {
 	onOpenReplies?: (rootId: number) => void
 	/** Opens the edit card on this message, as if its pencil was tapped. One request per nonce. */
 	editRequest?: { messageId: number; nonce: number } | null
+	/** Tells the header which agent waits on the person (null when none), so it needs no activity hook of its own. */
+	onWaitingAgentChange?: (actorId: string | null) => void
 }
 
 export function ThreadMessages({
@@ -102,6 +104,7 @@ export function ThreadMessages({
 	sendingStep = false,
 	onOpenReplies,
 	editRequest,
+	onWaitingAgentChange,
 }: ThreadMessagesProps) {
 	const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
 		useConversationMessages(conversationId, workspaceId)
@@ -199,9 +202,15 @@ export function ThreadMessages({
 	for (const turns of [...byTriggerMessageId.values(), fallback]) {
 		for (const turn of turns) if (turn.inProgress) liveActorIds.add(turn.actorId)
 	}
-	const waitingQuestionId = activityCard
-		? (waitingQuestionMessage(messages, answeredQuestionIds, liveActorIds)?.id ?? null)
+	const waitingQuestion = activityCard
+		? waitingQuestionMessage(messages, answeredQuestionIds, liveActorIds)
 		: null
+	const waitingQuestionId = waitingQuestion?.id ?? null
+	const waitingAgentId = waitingQuestion?.actorId ?? null
+	useEffect(() => {
+		onWaitingAgentChange?.(waitingAgentId)
+		return () => onWaitingAgentChange?.(null)
+	}, [onWaitingAgentChange, waitingAgentId])
 	// Turns the person redid in this view, with what had already failed at that
 	// moment. Those failed notices leave the timeline so the new attempt takes
 	// their place; a later failure of the new attempt stays visible.

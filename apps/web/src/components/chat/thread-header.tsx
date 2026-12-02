@@ -15,9 +15,7 @@ import {
 	useConversation,
 	useConversationMessages,
 } from '@/hooks/use-conversation'
-import { useConversationActivity } from '@/hooks/use-conversation-activity'
 import { useUpdateConversation, useUpdateConversationMe } from '@/hooks/use-conversations'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLoop } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
@@ -26,7 +24,6 @@ import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { copyChatLink } from '@/lib/copy-chat-link'
-import { answeredQuestionIds, waitingQuestionMessage } from '@/lib/question-answers'
 import { useVoiceCallView } from '@/lib/voice-call-view'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import {
@@ -57,6 +54,8 @@ interface ThreadHeaderProps {
 	/** Something changed since the Overview was last open: pulses a dot. */
 	overviewHasNew?: boolean
 	onToggleOverview?: () => void
+	/** The agent waiting on this person's answer, worked out by the thread (activity card flag on). */
+	waitingAgentId?: string | null
 }
 
 const LOOP_CHIP_MAX = 24
@@ -73,6 +72,7 @@ export function ThreadHeader({
 	overviewOpen = false,
 	overviewHasNew = false,
 	onToggleOverview,
+	waitingAgentId = null,
 }: ThreadHeaderProps) {
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
@@ -98,23 +98,6 @@ export function ThreadHeader({
 	const liveCall = useVoiceCallView()
 	const { data: loop } = useLoop(loopId ?? '', workspaceId)
 	const { data: sessions } = useActiveSessionsForConversation(workspaceId, conversationId)
-	const activityCard = useFeatureFlag('chat-activity-v2')
-	const chatMessages = flattenMessagesOldestFirst(messagesQuery.data)
-	const { byTriggerMessageId, fallback } = useConversationActivity(
-		workspaceId,
-		conversationId,
-		chatMessages,
-		{ threadRootId: null },
-	)
-	const waitingAgentId = (() => {
-		if (!activityCard) return null
-		const liveActorIds = new Set<string>()
-		for (const turns of [...byTriggerMessageId.values(), fallback]) {
-			for (const turn of turns) if (turn.inProgress) liveActorIds.add(turn.actorId)
-		}
-		const answered = answeredQuestionIds(chatMessages, getStoredActor()?.id)
-		return waitingQuestionMessage(chatMessages, answered, liveActorIds)?.actorId ?? null
-	})()
 	const [isEditingTitle, setIsEditingTitle] = useState(false)
 	const [titleDraft, setTitleDraft] = useState('')
 	const renameButtonRef = useRef<HTMLButtonElement>(null)
@@ -222,8 +205,7 @@ export function ThreadHeader({
 	const workingActorIds = new Set(
 		(sessions ?? []).filter((x) => ACTIVE_STATUSES.has(x.status)).map((x) => x.actorId),
 	)
-	const waitingActorId = waitingAgentId
-	if (waitingActorId) workingActorIds.delete(waitingActorId)
+	if (waitingAgentId) workingActorIds.delete(waitingAgentId)
 	const working = workingActorIds.size
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
@@ -313,7 +295,7 @@ export function ThreadHeader({
 							{roster}
 						</button>
 					</ParticipantsPopover>
-					{waitingActorId ? (
+					{waitingAgentId ? (
 						<span className="shrink-0 font-semibold text-foreground">Waiting for you</span>
 					) : null}
 					{working > 0 ? (
