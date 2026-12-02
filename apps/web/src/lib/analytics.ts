@@ -843,6 +843,17 @@ export function trackChatMentionInserted(
 	trackEvent('chat_mention_inserted', { ...fillBase(p), kind: p.kind })
 }
 
+// Full-screen message view (web). Numbers and flags only, never the message text: `char_count` is
+// the length of the draft. `composer_expanded` fires when the view opens, `composer_expanded_send`
+// when a message goes out from inside it.
+export function trackComposerExpanded(p: { char_count: number }): void {
+	trackEvent('composer_expanded', { platform: 'web', char_count: p.char_count })
+}
+
+export function trackComposerExpandedSend(p: { char_count: number }): void {
+	trackEvent('composer_expanded_send', { platform: 'web', char_count: p.char_count })
+}
+
 // Sidebar legibility bet — click-through proxy for the qualitative ship metric.
 // `workspace_id` already rides via the PostHog super-property registered on
 // workspace mount; the explicit `workspaceId` here is a duplicate the Analyst

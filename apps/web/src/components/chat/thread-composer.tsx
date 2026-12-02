@@ -285,6 +285,8 @@ export function ThreadComposer({
 		}
 	}, [onEditLast, reply, messagesQuery.data, self?.id])
 	const placeholder = reply ? todaysPlaceholder : (cue?.placeholder ?? todaysPlaceholder)
+	const recipientLabel = firstMentionName ?? counterpart
+	const expandTitle = recipientLabel ? `Message ${recipientLabel}` : 'Message'
 
 	return (
 		<>
@@ -317,6 +319,9 @@ export function ThreadComposer({
 				onEditLast={handleEditLast}
 				inlineTags
 				richText={richText}
+				// The full-screen view for long text, here and in thread replies. It is named for who the
+				// message goes to, as the placeholder is.
+				expandable={{ title: expandTitle }}
 				secretCapture={secretCapture}
 				secretRestarting={secretRestarting}
 				vaultModeBlocked={vaultModeBlocked}
