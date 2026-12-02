@@ -168,3 +168,32 @@ export function useUpdateConversationMe(workspaceId: string) {
 		},
 	})
 }
+
+/**
+ * Removes several chats from the list in one go: deleted for everyone (creator or admin only) or
+ * left. Each chat is its own call, so one refusal leaves the others done; the result says how many
+ * went through and the list is re-read either way.
+ */
+export function useRemoveConversations(workspaceId: string, actorId: string | undefined) {
+	const queryClient = useQueryClient()
+	return useMutation<
+		{ done: number; failed: number },
+		Error,
+		{ ids: string[]; mode: 'delete' | 'leave' }
+	>({
+		mutationFn: async ({ ids, mode }) => {
+			const results = await Promise.allSettled(
+				ids.map((id) =>
+					mode === 'delete'
+						? api.conversations.remove(id, workspaceId)
+						: api.conversations.removeParticipant(id, actorId ?? '', workspaceId),
+				),
+			)
+			const failed = results.filter((r) => r.status === 'rejected').length
+			return { done: results.length - failed, failed }
+		},
+		onSettled: () => {
+			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.all(workspaceId) })
+		},
+	})
+}

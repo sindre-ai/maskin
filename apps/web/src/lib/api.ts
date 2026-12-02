@@ -1940,6 +1940,9 @@ export const api = {
 				body: data,
 				workspaceId,
 			}),
+		/** Deletes a chat for everyone (soft: an admin can restore it for 30 days). Creator or admin only. */
+		remove: (id: string, workspaceId: string) =>
+			request<void>(`/conversations/${id}`, { method: 'DELETE', workspaceId }),
 		addParticipants: (id: string, workspaceId: string, actorIds: string[]) =>
 			request<ConversationParticipantResponse[]>(`/conversations/${id}/participants`, {
 				method: 'POST',
