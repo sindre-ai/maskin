@@ -80,6 +80,7 @@ import {
 	findDueWorkspaceIds,
 	sweepQueueRetention,
 } from './trigger-event-queue'
+import { type TriggerCronAction, parseCronAction, runHandler } from './trigger-handlers'
 import { commentPromptHeadline } from './workspace-briefing'
 
 /** Cap on scope-match rows appended to the action prompt so the payload stays bounded. */
@@ -1407,6 +1408,29 @@ export class TriggerRunner {
 			}
 		}
 
+		// A handler trigger runs reviewed server code instead of (or before) a model session. A
+		// config that cannot be read as a handler action stops here and never falls back to a
+		// session: a session is the cost this exists to avoid.
+		let action: TriggerCronAction
+		try {
+			action = parseCronAction(config)
+		} catch (err) {
+			logger.error(`Cron trigger '${trigger.name}' has an unusable action: ${String(err)}`)
+			await this.recordHandlerRun(trigger, {
+				status: 'error',
+				startedAt: tick,
+				endedAt: new Date(),
+				error: err instanceof Error ? err.message : String(err),
+			}).catch((recordErr) =>
+				logger.error('Recording handler run failed', { error: String(recordErr) }),
+			)
+			return
+		}
+		if (action.kind !== 'session') {
+			await this.fireHandlerTrigger(trigger, tick, action)
+			return
+		}
+
 		const scope = parseCronScope(config.scope)
 
 		// When a scope filter is present, the trigger only fires if the query
@@ -1510,6 +1534,119 @@ export class TriggerRunner {
 				}),
 			),
 		)
+	}
+
+	/**
+	 * A cron tick on a handler trigger: run the named handler, record the run, and for
+	 * 'handler_then_session' start one session with the list the handler found, or none when the
+	 * list is empty. Takes the same per-tick claim as the session path, so two instances holding
+	 * the job (a rolling deploy) run the handler once.
+	 */
+	private async fireHandlerTrigger(
+		trigger: typeof triggers.$inferSelect,
+		tick: Date,
+		action: Exclude<TriggerCronAction, { kind: 'session' }>,
+	): Promise<void> {
+		const claimed = await this.db
+			.insert(triggerDispatches)
+			.values({ triggerId: trigger.id, eventId: -Math.floor(tick.getTime() / 1000) })
+			.onConflictDoNothing()
+			.returning({ triggerId: triggerDispatches.triggerId })
+		if (claimed.length === 0) {
+			logger.info(
+				`Cron trigger '${trigger.name}' tick ${tick.toISOString()} already fired by another process`,
+			)
+			return
+		}
+
+		logger.info(`Cron trigger '${trigger.name}' running handler '${action.handler.name}'`)
+		const run = await runHandler({ db: this.db, trigger }, action)
+		const matches = run.result?.matches ?? []
+		const startsSession =
+			action.kind === 'handler_then_session' && run.status === 'ok' && matches.length > 0
+
+		await this.recordHandlerRun(trigger, run, {
+			handler: action.handler.name,
+			action_kind: action.kind,
+			session_started: startsSession,
+		}).catch((err) => logger.error('Recording handler run failed', { error: String(err) }))
+
+		if (run.status === 'error') {
+			logger.error(`Handler '${action.handler.name}' failed on trigger '${trigger.name}'`, {
+				triggerId: trigger.id,
+				error: run.error,
+			})
+			return
+		}
+		if (!startsSession) return
+
+		await recordEvent(this.db, {
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.targetActorId,
+			action: 'trigger_fired',
+			entityType: 'trigger',
+			entityId: trigger.id,
+			data: {
+				trigger_name: trigger.name,
+				prompt: trigger.actionPrompt,
+				target_actor_id: trigger.targetActorId,
+				handler: action.handler.name,
+				handler_matches: matches,
+			},
+		})
+		startSession({
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.targetActorId,
+			callerKind: 'trigger',
+			actionPrompt: `${trigger.actionPrompt}\n\nHandler matches: ${JSON.stringify(matches)}`,
+			triggerId: trigger.id,
+			triggerType: trigger.type,
+			createdBy: trigger.createdBy,
+			initiatedFromObjectId: null,
+			await: 'none',
+		}).catch((err) =>
+			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
+				logger.error('handleSessionCreateFailure persistence failed', {
+					workspaceId: trigger.workspaceId,
+					trigger: trigger.name,
+					error: String(persistErr),
+				}),
+			),
+		)
+	}
+
+	/**
+	 * One event per handler run, written on the trigger the way a session's start and end are:
+	 * start, end, result and error. The run is a record of what code did, not a session.
+	 */
+	private async recordHandlerRun(
+		trigger: typeof triggers.$inferSelect,
+		run: {
+			status: 'ok' | 'error'
+			startedAt: Date
+			endedAt: Date
+			result?: { summary: Record<string, unknown> }
+			error?: string
+		},
+		extra: Record<string, unknown> = {},
+	): Promise<void> {
+		await recordEvent(this.db, {
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.createdBy,
+			action: 'handler_run',
+			entityType: 'trigger',
+			entityId: trigger.id,
+			data: {
+				trigger_name: trigger.name,
+				status: run.status,
+				started_at: run.startedAt.toISOString(),
+				ended_at: run.endedAt.toISOString(),
+				duration_ms: run.endedAt.getTime() - run.startedAt.getTime(),
+				result: run.result?.summary ?? null,
+				error: run.error ?? null,
+				...extra,
+			},
+		})
 	}
 
 	/**
