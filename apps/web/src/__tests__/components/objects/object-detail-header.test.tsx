@@ -355,7 +355,9 @@ describe('ObjectDetailIdentity working badge', () => {
 		expect(screen.queryByRole('link', { name: /queued/i })).toBeNull()
 	})
 
-	it('gives the chip an accessible status name inside a polite live region', () => {
+	// The words sit in the chip's text, not in an aria-label: a label on a span with no role is
+	// ignored by many screen readers, which would then read only "Queued".
+	it('names the chip "Status: ..." in its text, inside a polite live region', () => {
 		const { rerender } = render(
 			<ObjectDetailIdentity
 				{...identityProps}
@@ -367,7 +369,7 @@ describe('ObjectDetailIdentity working badge', () => {
 			.getAllByRole('status')
 			.find((el) => el.getAttribute('aria-live') === 'polite')
 		expect(region).toBeDefined()
-		expect(screen.getByLabelText('Status: running')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Status: Running' })).toBeInTheDocument()
 
 		rerender(
 			<ObjectDetailIdentity
@@ -375,7 +377,9 @@ describe('ObjectDetailIdentity working badge', () => {
 				object={buildObjectResponse({ activeSessionId: 'sess-1', active_session_state: 'queued' })}
 			/>,
 		)
-		expect(screen.getByLabelText('Status: queued')).toBeInTheDocument()
+		const queued = screen.getByText('Queued')
+		expect(queued).toHaveTextContent('Status: Queued')
+		expect(queued).not.toHaveAttribute('aria-label')
 	})
 
 	it('sits after the status chip and before the owner chip', () => {
