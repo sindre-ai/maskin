@@ -108,7 +108,7 @@ test.describe('Chat request cards v3', () => {
 			await expect(access).toBeVisible()
 			await expect(access.getByText('Integration', { exact: true })).toBeVisible()
 			await expect(access.getByText('Lasts', { exact: true })).toBeVisible()
-			await expect(access.getByRole('radio', { name: 'Read and write' })).toBeChecked()
+			await expect(access.getByRole('radio', { name: /Full access/ })).toBeChecked()
 			const allow = access.getByRole('button', { name: 'Allow', exact: true })
 			const notNow = access.getByRole('button', { name: 'Not now' })
 			await expect(allow).toBeVisible()
@@ -119,7 +119,7 @@ test.describe('Chat request cards v3', () => {
 			await expect(tool).toBeVisible()
 			await expect(tool.getByText('Runs inside the agent')).toBeVisible()
 			await expect(tool.getByText('npx -y @ahrefs/mcp --read-only')).toBeVisible()
-			await expect(tool.getByText('Read and write, this agent only')).toBeVisible()
+			await expect(tool.getByText('Full access, this agent only')).toBeVisible()
 
 			if (viewport.width < 768) {
 				// 44px touch targets on phone widths, including the radio rows.

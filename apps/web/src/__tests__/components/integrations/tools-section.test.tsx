@@ -106,10 +106,10 @@ describe('ToolsSection', () => {
 		expect(screen.getByRole('button', { name: /Import from Claude/ })).toBeEnabled()
 	})
 
-	it('always shows Maskin as read & write and always on, with nothing to change', () => {
+	it('always shows Maskin as Full access and always on, with nothing to change', () => {
 		render(<ToolsSection workspaceId="ws-1" />)
 		expect(screen.getByText('Maskin')).toBeInTheDocument()
-		expect(screen.getByText(/Read & write · always on/)).toBeInTheDocument()
+		expect(screen.getByText(/Full access · always on/)).toBeInTheDocument()
 		expect(screen.queryByRole('switch')).not.toBeInTheDocument()
 	})
 
@@ -330,7 +330,7 @@ describe('ToolServerAccess', () => {
 		expect(screen.queryByText('Magnus')).not.toBeInTheDocument()
 	})
 
-	it('turns an agent on with a read & write grant', async () => {
+	it('turns an agent on with a Full access grant', async () => {
 		const user = await renderOpen()
 		await user.click(screen.getByRole('switch', { name: 'Docs search for Code Reviewer' }))
 		expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-2', access: 'read_write' })
@@ -364,7 +364,7 @@ describe('ToolServerAccess', () => {
 })
 
 describe('ToolServerAccess for a server Maskin sits in front of', () => {
-	it('has the Read / Read & write / No access controls of a built-in integration', async () => {
+	it('has the Read / Full access / No access controls of a built-in integration', async () => {
 		const user = userEvent.setup()
 		render(
 			<ToolServerAccess
