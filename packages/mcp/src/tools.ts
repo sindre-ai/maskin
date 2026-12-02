@@ -277,6 +277,34 @@ const metadataEqSchema = z
 		'Equality filter on custom metadata fields, e.g. {"segment": "enterprise"} (see get_workspace_schema).',
 	)
 
+/**
+ * Field filters beyond equality, shared with the cron scope gate on a trigger
+ * (packages/shared/src/schemas/object-filters.ts). Sent as query params of the list read.
+ */
+const objectFieldFilterInput = {
+	metadata_empty: z
+		.array(z.string())
+		.optional()
+		.describe('Metadata fields that are empty (missing, null, "" or []).'),
+	metadata_not_empty: z.array(z.string()).optional().describe('Metadata fields that hold a value.'),
+	metadata_older_than_days: z
+		.record(z.string(), z.number().int())
+		.optional()
+		.describe('Field to days: the date in it is older than N days, e.g. {"checked_at": 7}.'),
+	metadata_compare: z
+		.array(
+			z.object({
+				field: z.string(),
+				op: z.enum(['gt', 'gte', 'lt', 'lte', 'eq', 'ne']),
+				value: z.number(),
+			}),
+		)
+		.optional()
+		.describe(
+			'Number compare on a metadata field, e.g. [{"field":"score","op":"gte","value":50}].',
+		),
+}
+
 const LIST_ACTORS_INCLUDE_VALUES = ['triggers', 'loops']
 const LIST_ACTORS_INCLUDE_PATTERN = /^(triggers|loops)(\s*,\s*(triggers|loops))*$/
 
@@ -611,7 +639,7 @@ export const tools = {
 	},
 	list_objects: {
 		description:
-			'List or search objects. Filter by type, status (one or a list), driver, updated window or custom metadata. Without `q`, newest-created first unless `sort` says otherwise. With `q`, text search on title and content ranked by match (`sort` does not reorder it). Archived rows are hidden unless `include_archived: true`. Default 25, max 100. Pass `next_cursor` as `cursor` for the next page (same filters and `q`). The page block has `has_more` and `total` (null with `q`). `detail: "concise"` returns id, type, title, status, driver, updatedAt and url only.',
+			'List or search objects. Filter by type, status (one or a list), driver, updated window or custom metadata (also empty, older than N days, number compare). Without `q`, newest-created first unless `sort` says otherwise. With `q`, text search on title and content ranked by match (`sort` does not reorder it). Archived rows are hidden unless `include_archived: true`. Default 25, max 100. Pass `next_cursor` as `cursor` for the next page (same filters and `q`). The page block has `has_more` and `total` (null with `q`). `detail: "concise"` returns id, type, title, status, driver, updatedAt and url only.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			q: z
@@ -672,6 +700,7 @@ export const tools = {
 					'Opaque `next_cursor` from a prior response. Continues the snapshot-consistent walk, so rows added or (under an updated-at order) updated after the first call cannot leak in. Works for `q` searches too.',
 				),
 			metadata_eq: metadataEqSchema,
+			...objectFieldFilterInput,
 			include_archived: z
 				.boolean()
 				.default(false)

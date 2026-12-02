@@ -37,6 +37,7 @@ describe('admitPosthogEvent', () => {
 	it('never caps tier 1 events', () => {
 		for (const event of [
 			'agent_session_started',
+			'trigger_skipped',
 			'plan_limit_reached',
 			'chat_session_started',
 			'chat_session_seeded',
