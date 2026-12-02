@@ -33,6 +33,10 @@ import type { HandlerResult } from './types'
  * The text posted is the text under the --- POST --- marker, exactly as it stands. It is never
  * edited. The LinkedIn call itself is the same operation the LinkedIn tool runs and is logged in
  * the same action log.
+ *
+ * It fails closed. If the hold check or the send setting check cannot run (an error, or no owner
+ * set for the account), the post is skipped, the reason is logged, and the post goes on the model
+ * list. Code never sends on a guess.
  */
 
 const DEFAULT_LIMIT = 30
@@ -162,7 +166,18 @@ export async function runPublishDuePosts(
 	}
 
 	const toModel: ModelItem[] = []
-	const mayPost = await deps.mayPostNow()
+	// Fail closed: if the send setting cannot be read, nothing is posted by code and the model list
+	// carries the posts, so a person's approval still decides.
+	let mayPost = false
+	let sendCheckError: string | null = null
+	try {
+		mayPost = await deps.mayPostNow()
+	} catch (err) {
+		sendCheckError = err instanceof Error ? err.message : String(err)
+		logger.warn('Publish due posts: send setting check failed, nothing posted by code', {
+			error: sendCheckError,
+		})
+	}
 	for (const post of due) {
 		const meta = post.metadata
 		const platform = typeof meta.platform === 'string' ? meta.platform : ''
@@ -188,10 +203,33 @@ export async function runPublishDuePosts(
 			}
 		}
 
-		// Hold check before anything else is written to the post.
-		const approved = await store.approvedAt(post.id)
-		const comments = await store.commentsSince(post.id, approved)
-		const hold = findHold(comments, settings.accountOwners[account])
+		// Hold check before anything else is written to the post. Fail closed: with no owner to
+		// check, or a check that cannot run, the post is not sent by code.
+		const owner = settings.accountOwners[account]
+		if (!owner) {
+			toModel.push({
+				reason: `account ${account || '(none)'} has no owner in the handler settings, so the hold check cannot run`,
+				post,
+			})
+			continue
+		}
+		let hold: PostComment | null
+		try {
+			const approved = await store.approvedAt(post.id)
+			const comments = await store.commentsSince(post.id, approved)
+			hold = findHold(comments, owner)
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err)
+			logger.warn('Publish due posts: hold check failed, post skipped', {
+				postId: post.id,
+				error: message,
+			})
+			toModel.push({
+				reason: `the hold check could not run (${message.slice(0, 120)}), so it was not posted`,
+				post,
+			})
+			continue
+		}
 		if (hold) {
 			counts.held++
 			if (meta.hold_noted_for !== hold.at.toISOString()) {
@@ -218,8 +256,9 @@ export async function runPublishDuePosts(
 		}
 		if (!mayPost) {
 			toModel.push({
-				reason:
-					'the agent send setting for a LinkedIn post is not Always allow, so a person approves it',
+				reason: sendCheckError
+					? `the agent send setting could not be read (${sendCheckError.slice(0, 120)}), so it was not posted`
+					: 'the agent send setting for a LinkedIn post is not Always allow, so a person approves it',
 				post,
 			})
 			continue
