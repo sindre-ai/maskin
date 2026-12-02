@@ -12,6 +12,7 @@ const updateMutate = vi.fn()
 const approveMutate = vi.fn()
 const sendMutate = vi.fn()
 let sendPending = false
+let approveError: Error | null = null
 const chatMessages = vi.fn()
 
 vi.mock('@/hooks/use-conversation', async (importOriginal) => ({
@@ -27,7 +28,7 @@ vi.mock('@/hooks/use-objects', () => ({
 }))
 vi.mock('@/hooks/use-draft-editor', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@/hooks/use-draft-editor')>()),
-	useApproveDraft: () => ({ mutate: approveMutate, isPending: false, error: null }),
+	useApproveDraft: () => ({ mutate: approveMutate, isPending: false, error: approveError }),
 }))
 vi.mock('@/components/shared/file-preview', () => ({
 	FilePreview: ({ fileId }: { fileId: string }) => <div data-testid="file-preview">{fileId}</div>,
@@ -1246,5 +1247,169 @@ describe('LinkedCardOrLink', () => {
 		render(file)
 		expect(screen.queryByText('the original link')).not.toBeInTheDocument()
 		expect(screen.getByTestId('file-preview')).toBeInTheDocument()
+	})
+})
+
+// The new draft card, behind the chat-draft-card flag: one card, the text as sent, Edit in place.
+describe('LinkedObjectCard as a draft card', () => {
+	const preview = (overrides: Record<string, unknown> = {}) => ({
+		...DRAFT_PREVIEW,
+		recipients: [{ role: 'to', name: 'Catja Lund', address: 'catja@example.com' }],
+		...overrides,
+	})
+	const draftCard = (
+		overrides: Record<string, unknown> = {},
+		extra: Record<string, unknown> = {},
+	) => {
+		useObject.mockReturnValue({
+			data: objectRow({
+				content: 'Hej Catja, tillykke med fusionen.',
+				preview: preview(overrides),
+				...extra,
+			}),
+		})
+		return renderCard({ conversationId: CHAT, agentId: 'actor-1' })
+	}
+
+	beforeEach(() => {
+		localStorage.setItem('ff:chat-draft-card', 'on')
+		useObject.mockReset()
+		approveMutate.mockReset()
+		sendMutate.mockReset()
+		sendPending = false
+		approveError = null
+		chatMessages.mockReset()
+		chatMessages.mockReturnValue({ pages: [{ messages: [] }] })
+		clearDraftEdit(ID)
+	})
+	afterEach(() => {
+		localStorage.removeItem('ff:chat-draft-card')
+		clearDraftEdit(ID)
+	})
+
+	it('is one card: the text as sent, Copy, Skip, Edit and a Send button named for the channel, no option rows', () => {
+		draftCard()
+		expect(screen.getByText('Hej Catja, tillykke med fusionen.')).toBeInTheDocument()
+		expect(screen.getByText('Catja Lund <catja@example.com>')).toBeInTheDocument()
+		for (const name of ['Copy', 'Skip', 'Edit', 'Send email']) {
+			expect(screen.getByRole('button', { name: new RegExp(name) })).toBeInTheDocument()
+		}
+		expect(screen.queryByRole('button', { name: /Approve draft/ })).not.toBeInTheDocument()
+		expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+	})
+
+	it('names the send button for LinkedIn and Slack', () => {
+		const { unmount } = draftCard({ kind: 'linkedin_post', label: 'LinkedIn post' })
+		expect(screen.getByRole('button', { name: 'Post to LinkedIn' })).toBeInTheDocument()
+		unmount()
+		draftCard({ kind: 'slack_message', label: 'Slack message' })
+		expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument()
+	})
+
+	it('sends with the preview it showed and tells the chat', async () => {
+		draftCard()
+		await userEvent.click(screen.getByRole('button', { name: 'Send email' }))
+		expect(approveMutate).toHaveBeenCalledWith({
+			...approvedAs('hash-0'),
+			chat: { conversation_id: CHAT, agent_id: 'actor-1' },
+		})
+	})
+
+	it('edits in the same frame: Edit opens a text box, Done returns with an Edited tag and Undo changes', async () => {
+		draftCard()
+		await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+		const box = await screen.findByRole('textbox', { name: 'Edit the text' })
+		await userEvent.type(box, ' Tak!')
+		await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+		expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+		expect(screen.getByText('Edited')).toBeInTheDocument()
+		expect(screen.getByText(/Tak!/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Undo changes' }))
+		expect(getDraftEdit(ID)).toBeUndefined()
+		expect(screen.queryByText('Edited')).not.toBeInTheDocument()
+	})
+
+	it('shows Slack as stored with To and As rows and the agent and workspace line under it', () => {
+		draftCard({
+			kind: 'slack_message',
+			label: 'Slack message',
+			recipients: [],
+			subject: null,
+			details: [{ label: 'Channel', value: '#general' }],
+		})
+		expect(screen.getByText('To')).toBeInTheDocument()
+		expect(screen.getByText('#general')).toBeInTheDocument()
+		expect(screen.getByText('As')).toBeInTheDocument()
+		expect(screen.getAllByText(/Developer/).length).toBeGreaterThan(0)
+	})
+
+	it('leaves the From row out when the draft does not carry it, and draws it before Subject when it does', () => {
+		const { unmount } = draftCard()
+		expect(screen.queryByText('From')).not.toBeInTheDocument()
+		unmount()
+		draftCard({ details: [{ label: 'From', value: 'me@example.com' }] })
+		const labels = screen.getAllByRole('term').map((t) => t.textContent)
+		expect(labels.indexOf('From')).toBeLessThan(labels.indexOf('Subject'))
+	})
+
+	it('says Sent to the recipient at a time, with nothing left to press', () => {
+		draftCard({ delivery: { state: 'sent', at: '2026-12-02T09:30:00Z' } })
+		expect(screen.getByText(/Sent to Catja Lund/)).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Send email' })).not.toBeInTheDocument()
+	})
+
+	it('says Sending while the agent sends an approved draft', () => {
+		draftCard({ delivery: { state: 'approved', at: null } })
+		expect(screen.getByText('Sending')).toBeInTheDocument()
+	})
+
+	it('says Send failed with Try again, and keeps the text', async () => {
+		approveError = new Error('Gmail refused')
+		draftCard()
+		expect(screen.getByRole('alert')).toHaveTextContent('Send failed: Gmail refused')
+		await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+		expect(approveMutate).toHaveBeenCalled()
+	})
+
+	it('disables Send with no recipient and says so', () => {
+		draftCard({ recipients: [], missing: ['To'] })
+		expect(screen.getByRole('button', { name: 'Send email' })).toBeDisabled()
+		expect(screen.getByText(/No recipient/)).toBeInTheDocument()
+	})
+
+	it('counts characters on LinkedIn and holds Send when over the limit', () => {
+		draftCard({
+			kind: 'linkedin_post',
+			label: 'LinkedIn post',
+			recipients: [],
+			subject: null,
+			maxLength: 10,
+		})
+		expect(screen.getByText('33 / 10')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Post to LinkedIn' })).toBeDisabled()
+	})
+
+	it('shows Skipped with nothing sent once the person skipped it', () => {
+		chatMessages.mockReturnValue({
+			pages: [
+				{
+					messages: [
+						{
+							actorId: 'me',
+							content: SKIP_DRAFT_TEXT,
+							metadata: { context_objects: [{ id: ID }] },
+						},
+					],
+				},
+			],
+		})
+		draftCard()
+		expect(screen.getByText('Skipped. Nothing was sent.')).toBeInTheDocument()
+	})
+
+	it('keeps the old approval card when the flag is off', () => {
+		localStorage.removeItem('ff:chat-draft-card')
+		draftCard()
+		expect(screen.getByRole('button', { name: /Approve draft/ })).toBeInTheDocument()
 	})
 })

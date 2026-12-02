@@ -4,6 +4,10 @@ import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 
 interface ObjectPreviewMetaProps {
 	preview: ObjectPreview
+	/** Draws a detail row under another name (the draft card says To for a Slack channel). */
+	relabel?: Record<string, string>
+	/** Rows the card knows and the preview does not (who a Slack message is sent as). */
+	extraRows?: ReadonlyArray<{ label: string; value: string }>
 }
 
 /**
@@ -13,7 +17,7 @@ interface ObjectPreviewMetaProps {
  * Recipients show their name first and the address beside it, never one without the other
  * when both are known.
  */
-export function ObjectPreviewMeta({ preview }: ObjectPreviewMetaProps) {
+export function ObjectPreviewMeta({ preview, relabel, extraRows }: ObjectPreviewMetaProps) {
 	const to = preview.recipients.filter((r) => r.role === 'to')
 	const cc = preview.recipients.filter((r) => r.role === 'cc')
 	// `address` rows break only at an address's own separators, never mid-word.
@@ -22,9 +26,16 @@ export function ObjectPreviewMeta({ preview }: ObjectPreviewMetaProps) {
 		rows.push({ label: 'To', value: to.map(formatRecipient).join(', '), address: true })
 	if (cc.length > 0)
 		rows.push({ label: 'Cc', value: cc.map(formatRecipient).join(', '), address: true })
+	// Who it is sent from reads before the subject, as in a mail client.
+	const details = preview.details ?? []
+	for (const detail of details) if (detail.label === 'From') rows.push(detail)
 	if (preview.subject) rows.push({ label: 'Subject', value: preview.subject })
 	// Where else it goes or when: the account a post is published as, a Slack channel.
-	for (const detail of preview.details ?? []) rows.push(detail)
+	for (const detail of details) {
+		if (detail.label !== 'From')
+			rows.push({ ...detail, label: relabel?.[detail.label] ?? detail.label })
+	}
+	for (const row of extraRows ?? []) rows.push(row)
 	const problems = [
 		...(preview.missing.length > 0 ? [`Missing: ${preview.missing.join(', ')}`] : []),
 		...preview.warnings,
