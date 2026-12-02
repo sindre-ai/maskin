@@ -199,6 +199,7 @@ import {
 	LLM_ROUTE_OAUTH,
 	LlmCredentialsUnavailableError,
 	type LlmRoute,
+	MODEL_SOURCES,
 	type MaskinPlan,
 	type ModelSource,
 	type PinnedModel,
@@ -213,6 +214,7 @@ import {
 	getWorkspacePlanTokenUsage,
 	getWorkspacePlanUsdCentsUsage,
 	preflightLlmCredentials,
+	readRequestedModel,
 	resolveLlmRoute,
 	unreadableKeyError,
 	withCredentialResolutionTimeout,
@@ -3216,14 +3218,12 @@ ${cont.continues_prompt}
 		const pinnedModel: PinnedModel | null = session.modelName
 			? {
 					model: session.modelName,
-					source:
-						startedModelSource === 'agent' ||
-						startedModelSource === 'tier' ||
-						startedModelSource === 'workspace'
-							? startedModelSource
-							: 'agent',
+					source: MODEL_SOURCES.find((s) => s === startedModelSource) ?? 'agent',
 				}
 			: null
+		// A model the trigger that fired (or the session start) asked for. Only read when nothing is
+		// pinned yet: a resumed session keeps the model it started on, whatever the trigger says now.
+		const requestedModel = readRequestedModel(session.config)
 		try {
 			// Bounded by wall-clock: the fetch timeouts inside resolution cover
 			// sockets only, so a stuck DB step would otherwise leave the row in
@@ -3236,6 +3236,7 @@ ${cont.continues_prompt}
 					wsSettings,
 					enterprise,
 					pinned: pinnedModel,
+					requested: requestedModel,
 					subscriptionOnly:
 						(session.config as Record<string, unknown> | null)?.[
 							RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY

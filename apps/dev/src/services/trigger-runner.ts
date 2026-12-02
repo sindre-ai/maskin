@@ -54,6 +54,7 @@ import {
 	PlanCapExceededError,
 	SubscriptionStillLimitedError,
 	TrialNotStartedError,
+	requestedModelConfig,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
@@ -1189,6 +1190,8 @@ export class TriggerRunner {
 				triggerType: trigger.type,
 				createdBy: trigger.createdBy,
 				...initiatedFrom,
+				// The model this trigger asks for, if any; the launch decides whether it can run it.
+				config: requestedModelConfig(config.model, 'trigger'),
 				await: 'none',
 			})
 				.then(async (handle) => {
@@ -1469,9 +1472,11 @@ export class TriggerRunner {
 			// cron/reminder rows).
 			initiatedFromObjectId: null,
 			// Marks the run so DriverWaker reports whether it changed anything when it ends.
-			config: precheck
-				? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } }
-				: undefined,
+			config: {
+				...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
+				// The model this trigger asks for, if any; the launch decides whether it can run it.
+				...requestedModelConfig(config.model, 'trigger'),
+			},
 			await: 'none',
 		}).catch((err) =>
 			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
@@ -1818,6 +1823,7 @@ export class TriggerRunner {
 			scheduled_at: string
 			object_id?: string
 			step_id?: string
+			model?: string
 		}
 		const scheduledAt = new Date(config.scheduled_at)
 
@@ -1901,6 +1907,8 @@ export class TriggerRunner {
 				createdBy: trigger.createdBy,
 				// Null for an unpinned reminder: there is no originating object.
 				initiatedFromObjectId: config.object_id ?? null,
+				// The model this trigger asks for, if any; the launch decides whether it can run it.
+				config: requestedModelConfig(config.model, 'trigger'),
 				await: 'none',
 			})
 		} catch (err) {

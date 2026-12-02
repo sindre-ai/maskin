@@ -25,9 +25,11 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useCustomExtensions } from '@/hooks/use-custom-extensions'
 import { useEnabledModules } from '@/hooks/use-enabled-modules'
 import { useEntityEvents } from '@/hooks/use-events'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIntegrations, useProviders } from '@/hooks/use-integrations'
 import { useLoops } from '@/hooks/use-loops'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
+import { useTriggerModels } from '@/hooks/use-triggers'
 import type { ProviderEventDefinition, TriggerResponse, WorkspaceWithRole } from '@/lib/api'
 import { EMPTY_CHAT_SELECTION } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
@@ -136,6 +138,8 @@ const DEFAULT_OBJECT_ACTIONS = ['created', 'updated', 'status_changed', 'comment
 
 /** Agent-select value for "start whoever drives the item"; saved as config.target. */
 const ITEM_DRIVER_OPTION = '__item_driver__'
+/** Select value for "no model set on the trigger": the agent's own setting applies. */
+const AGENT_DEFAULT_MODEL = '__agent_default__'
 const ITEM_DRIVER_LABEL = "The item's driver"
 
 /** Human-readable label for each object action option in the "Changes to" dropdown. */
@@ -518,6 +522,12 @@ export function TriggerForm({
 	const savedItemDriver = initialValues?.type === 'event' && usesItemDriverTarget(initConfig)
 	const [targetsItemDriver, setTargetsItemDriver] = useState(savedItemDriver)
 	const [enabled, setEnabled] = useState(initialValues?.enabled ?? true)
+	// The model this trigger runs on. Empty is "Agent default": the field is left out of the config.
+	const showModelField = useFeatureFlag('trigger-model')
+	const { data: runnableModels } = useTriggerModels(workspaceId, { enabled: showModelField })
+	const [model, setModel] = useState(
+		typeof initConfig.model === 'string' ? initConfig.model : AGENT_DEFAULT_MODEL,
+	)
 	// Read both `from_status`/`to_status` (form-written) and `filter.status`
 	// (MCP-written) so agent-created triggers don't render as "any → any".
 	const initTransition =
@@ -742,14 +752,19 @@ export function TriggerForm({
 		// §5.4 fold 5). Pin is UI-side only — no server rewrite path.
 		const effectiveEntityType = action === 'commented' ? 'object' : entityType
 
+		// A saved model stays in the config while the field is hidden, so the flag only hides the field.
+		const modelConfig =
+			model && model !== AGENT_DEFAULT_MODEL ? { model } : ({} as { model?: string })
 		const config =
 			type === 'cron'
-				? { expression: buildCronExpression() }
+				? { expression: buildCronExpression(), ...modelConfig }
 				: type === 'reminder'
 					? {
 							scheduled_at: copenhagenWallToInstant(scheduledDate, scheduledTime)?.toISOString(),
+							...modelConfig,
 						}
 					: {
+							...modelConfig,
 							entity_type: effectiveEntityType,
 							action,
 							...(fromStatus && fromStatus !== '__any__' && { from_status: fromStatus }),
@@ -785,6 +800,7 @@ export function TriggerForm({
 		fromStatus,
 		toStatus,
 		usesItemDriver,
+		model,
 	])
 
 	// --- Auto-create: fire once when form first becomes valid ---
@@ -1422,6 +1438,35 @@ export function TriggerForm({
 									{agents.map((a) => (
 										<SelectItem key={a.id} value={a.id}>
 											{a.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</FieldColumn>
+					</div>
+				</section>
+			)}
+
+			{/* MODEL */}
+			{showModelField && agents.length > 0 && (
+				<section className="mt-5">
+					<h2 className="eyebrow">MODEL</h2>
+					<div className="mt-2.5 max-w-[280px]">
+						<FieldColumn label="Model" htmlFor="trigger-model">
+							<Select value={model} onValueChange={setModel}>
+								<SelectTrigger id="trigger-model" className="min-h-11 w-full sm:min-h-9">
+									<SelectValue placeholder="Agent default" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value={AGENT_DEFAULT_MODEL}>Agent default</SelectItem>
+									{/* A stored model the workspace can no longer run still shows, so it can be cleared. */}
+									{model !== AGENT_DEFAULT_MODEL &&
+										!runnableModels?.some((m) => m.id === model) && (
+											<SelectItem value={model}>{model}</SelectItem>
+										)}
+									{runnableModels?.map((m) => (
+										<SelectItem key={m.id} value={m.id}>
+											{m.displayName}
 										</SelectItem>
 									))}
 								</SelectContent>
