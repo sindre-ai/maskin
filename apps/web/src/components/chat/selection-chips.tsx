@@ -10,8 +10,8 @@ export interface SelectionChipsProps {
 	onRemoveNotification: (id: string) => void
 	onRemoveFile: (fileId: string) => void
 	/**
-	 * The current actor's id. Mention chips for this id use the warning-subtle
-	 * palette so the sender can see they've pinged themselves (mockup: the
+	 * The current actor's id. Mention chips for this id use the brand-subtle
+	 * tint so the sender can see they've pinged themselves (mockup: the
 	 * composer flags self-mentions rather than silently sending them).
 	 */
 	selfActorId?: string | null
@@ -55,7 +55,7 @@ export function SelectionChips({
 						label={label}
 						onRemove={() => onRemoveAgent(agentId)}
 						removeLabel={`Remove mention ${label}`}
-						variant={isSelf ? 'warning' : 'default'}
+						variant={isSelf ? 'self' : 'default'}
 					/>
 				)
 			})}
@@ -101,7 +101,7 @@ interface ChipProps {
 	label: string
 	onRemove: () => void
 	removeLabel: string
-	variant?: 'default' | 'warning'
+	variant?: 'default' | 'self'
 }
 
 function Chip({ icon, label, onRemove, removeLabel, variant = 'default' }: ChipProps) {
@@ -109,12 +109,12 @@ function Chip({ icon, label, onRemove, removeLabel, variant = 'default' }: ChipP
 		<li
 			className={cn(
 				'inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs',
-				variant === 'warning'
-					? 'bg-warning/10 text-warning'
+				variant === 'self'
+					? 'bg-brand-subtle text-brand-subtle-foreground'
 					: 'border border-border bg-card text-foreground',
 			)}
 		>
-			<span className={variant === 'warning' ? '' : 'text-muted-foreground'}>{icon}</span>
+			<span className={variant === 'self' ? '' : 'text-muted-foreground'}>{icon}</span>
 			<span className="max-w-[12rem] truncate">{label}</span>
 			<button
 				type="button"
@@ -122,8 +122,8 @@ function Chip({ icon, label, onRemove, removeLabel, variant = 'default' }: ChipP
 				aria-label={removeLabel}
 				className={cn(
 					'-mr-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-					variant === 'warning'
-						? 'text-warning hover:bg-warning/10'
+					variant === 'self'
+						? 'text-brand-subtle-foreground hover:bg-brand/10'
 						: 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
 				)}
 			>
