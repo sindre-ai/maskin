@@ -24,6 +24,9 @@ interface UninstallDialogProps {
 	// Override the internal loop-uninstall mutation (e.g. for individual items).
 	onConfirm?: (keepItems: boolean) => void
 	confirmPending?: boolean
+	// Called after a loop uninstall succeeds, with the choice made. Lets the flow page leave
+	// when the flow itself was deleted along with its parts.
+	onRemoved?: (keepItems: boolean) => void
 }
 
 export function UninstallDialog({
@@ -35,6 +38,7 @@ export function UninstallDialog({
 	isLocked,
 	onConfirm,
 	confirmPending,
+	onRemoved,
 }: UninstallDialogProps) {
 	const uninstall = useUninstallLoop(workspaceId)
 	const [keepItems, setKeepItems] = useState(false)
@@ -49,7 +53,12 @@ export function UninstallDialog({
 		if (!installedLoopId) return
 		uninstall.mutate(
 			{ installedLoopId, keepProvisionedItems: keepItems },
-			{ onSuccess: () => onOpenChange(false) },
+			{
+				onSuccess: () => {
+					onOpenChange(false)
+					onRemoved?.(keepItems)
+				},
+			},
 		)
 	}
 
