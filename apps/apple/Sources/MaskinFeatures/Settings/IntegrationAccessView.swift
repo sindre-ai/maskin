@@ -4,7 +4,7 @@ import MaskinUI
 import SwiftUI
 
 /// One integration's agent access (v3 GitHub page): each agent with its level. Tap an agent to
-/// choose Read, Read & write or No access.
+/// choose Read, Draft (where the provider has it), Full access or No access.
 struct IntegrationAccessView: View {
 	@State private var store: IntegrationAccessStore
 	@State private var target: IntegrationAccessStore.AgentRef?
@@ -61,9 +61,14 @@ struct IntegrationAccessView: View {
 			isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
 			titleVisibility: .visible, presenting: target
 		) { agent in
-			ForEach([AgentAccess.readWrite, .read, .none], id: \.self) { level in
+			ForEach(AgentAccess.choices(provider: store.provider), id: \.self) { level in
 				Button(level.label) { Task { await store.set(level, for: agent) } }
 			}
+		} message: { _ in
+			// One line per level, so the choice says what it does before it is made.
+			Text(
+				AgentAccess.choices(provider: store.provider).reversed()
+					.map { "\($0.label): \($0.effect(provider: store.provider))" }.joined(separator: "\n"))
 		}
 		.confirmationDialog(
 			chatTarget.map { "Remove chat access for \(agentName($0))?" } ?? "Chat access",
