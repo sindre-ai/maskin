@@ -98,6 +98,7 @@ describe('GATEWAY_PROVIDERS', () => {
 			'vercel',
 			'webflow',
 			'wix',
+			'wordpress',
 			'xero',
 			'zapier',
 			'zendesk',

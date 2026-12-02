@@ -494,6 +494,12 @@ const CATALOG: Record<string, CatalogEntry> = {
 		addedOn: '2026-11-24',
 		description: 'Read and update site pages and orders',
 	},
+	wordpress: {
+		category: 'Docs & data',
+		domain: 'wordpress.com',
+		addedOn: '2026-12-02',
+		description: 'Read and edit posts and pages on your WordPress.com sites',
+	},
 }
 
 /** A provider the catalog does not know yet is still listed, under Docs & data. */

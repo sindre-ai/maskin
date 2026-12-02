@@ -111,6 +111,7 @@ export const GATEWAY_PROVIDERS: ReadonlySet<string> = new Set([
 	'vercel',
 	'webflow',
 	'wix',
+	'wordpress',
 	'xero',
 	'zapier',
 	'zendesk',
