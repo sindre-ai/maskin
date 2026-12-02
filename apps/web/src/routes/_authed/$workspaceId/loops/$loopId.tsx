@@ -108,14 +108,7 @@ const SLOW_LOAD_MESSAGE = 'The server may be busy.'
 
 export const Route = createFileRoute('/_authed/$workspaceId/loops/$loopId')({
 	component: LoopDetailRoute,
-	errorComponent: ({ error, reset }) => (
-		<RouteError
-			error={error}
-			reset={reset}
-			title="This page could not load"
-			message="Something went wrong on our side. Try again, or reload the page."
-		/>
-	),
+	errorComponent: ({ error, reset }) => <RouteError error={error} reset={reset} />,
 })
 
 interface ProposedEdit {
