@@ -28,8 +28,9 @@ export const AGENT_ACCESS_EFFECT: Record<AgentAccessLevel, string> = {
 const DRAFT_PROVIDERS: ReadonlySet<string> = new Set([
 	'dinero',
 	'gmail',
+	'numina',
 	'resend',
-	'linkedin',
+	'linkedin-unipile',
 	'slack',
 ])
 
@@ -44,7 +45,7 @@ export function providerOffersDraft(provider: string | null | undefined): boolea
  */
 export function agentAccessEffectLine(level: AgentAccessLevel, provider?: string | null): string {
 	const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-	if (level === 'draft' && provider !== 'dinero') {
+	if (level === 'draft' && provider !== 'dinero' && provider !== 'numina') {
 		return 'Prepares, a person approves it, then it goes out'
 	}
 	if (level === 'read_write') {
