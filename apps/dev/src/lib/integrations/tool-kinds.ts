@@ -1,3 +1,5 @@
+import { NUMINA_READ_TOOLS, RESEND_READ_TOOLS } from './tool-levels-resend-numina'
+
 /**
  * Whether an integration tool only reads or can change something. The gate in
  * tool-gate.ts uses this to decide which tools a read-only agent may call.
@@ -133,6 +135,10 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 		'get_balance_summary',
 		'search_stripe_documentation',
 	]),
+	// Resend and Numina are curated by exact name (tool-levels-resend-numina.ts). Resend's names are
+	// dashed, so no read prefix matches them; a tool outside the set is a write.
+	resend: RESEND_READ_TOOLS,
+	numina: NUMINA_READ_TOOLS,
 	// Matched on the verb: LinkedIn tool names carry a per-identity prefix.
 	'linkedin-unipile': new Set([
 		'read_post_comments',
