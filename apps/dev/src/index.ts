@@ -52,6 +52,7 @@ import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
 import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
+import { withRunTiming } from './lib/run-timing'
 import { runSeededSkillSyncOnBoot } from './lib/seeded-skill-boot'
 import { getStripeClient } from './lib/stripe'
 import { isWorkspaceMember } from './lib/workspace-auth'
@@ -666,7 +667,7 @@ if (process.env.NODE_ENV === 'production') {
 		// seed-turn step for the local-Docker path; without this, remotely
 		// dispatched interactive sessions boot but their `claude` process blocks
 		// forever on stdin, never receiving the user's opening message.
-		seedInteractiveTurn: async (sessionId) => {
+		seedInteractiveTurn: async (sessionId, { firstStart }) => {
 			const [session] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1)
 			if (!session || !session.interactive) return
 			if (session.actionPrompt.trim().length > 0) {
@@ -675,7 +676,15 @@ if (process.env.NODE_ENV === 'production') {
 				)?.conversation?.message_id
 				await sessionManager.writeInput(
 					sessionId,
-					{ type: 'user', message: { role: 'user', content: session.actionPrompt } },
+					{
+						type: 'user',
+						// markDispatched has set startedAt by now: the moment the run left the queue.
+						// A resume reuses the row (same createdAt), so it gets no line.
+						message: {
+							role: 'user',
+							content: withRunTiming(session, firstStart ? session.startedAt : null),
+						},
+					},
 					undefined,
 					seedTurnMessageId,
 				)
