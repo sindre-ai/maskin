@@ -11280,6 +11280,7 @@ export function createMcpServer(config: McpConfig) {
 			let loops: Array<{
 				id: string
 				name: string
+				slug: string
 				description: string
 				use_case: string | null
 				item_types: string[]
@@ -11291,6 +11292,7 @@ export function createMcpServer(config: McpConfig) {
 					loops: Array<{
 						id: string
 						name: string
+						slug: string
 						description: string
 						use_case: string | null
 						item_types: string[]
@@ -11310,7 +11312,7 @@ export function createMcpServer(config: McpConfig) {
 			const loopLines = loops.map((l) => {
 				const types = l.item_types.length > 0 ? ` [${l.item_types.join(', ')}]` : ''
 				const useCase = l.use_case ? ` · ${l.use_case}` : ''
-				return `  • ${l.name}${useCase}${types}\n    ${l.description}\n    id: ${l.id}`
+				return `  • ${l.name}${useCase}${types}\n    ${l.description}\n    id: ${l.id}\n    slug: ${l.slug}`
 			})
 
 			return textResponse(
