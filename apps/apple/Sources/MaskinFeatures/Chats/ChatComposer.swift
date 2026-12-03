@@ -112,7 +112,7 @@ extension ChatComposer {
 			}))
 		let audio = LiveAudioSession()
 		do {
-			try audio.activate(title: "Live conversation", voice: controller)
+			try audio.activate(voice: controller)
 			liveAudio = audio
 		} catch {
 			voiceProblem = "Couldn't open the audio session (\(error.localizedDescription))."

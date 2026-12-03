@@ -146,7 +146,6 @@ final class LiveMeetingSession {
 		SpeechReader.shared.usesExternalAudioSession = true
 		do {
 			try audio.activate(
-				title: "Live with \(lead.name)",
 				handlers: .init(
 					interruptionBegan: { [weak self] in
 						guard let self, self.isDictating else { return }
@@ -160,9 +159,7 @@ final class LiveMeetingSession {
 					mediaServicesReset: { [weak self] in
 						guard let self, self.isDictating else { return }
 						self.dictation.audioReset()
-					},
-					setMuted: { [weak self] in self?.remoteMute($0) },
-					toggleMuted: { [weak self] in self?.remoteToggleMute() }))
+					}))
 			routeName = audio.routeName
 		} catch {
 			SpeechReader.shared.usesExternalAudioSession = false
@@ -196,27 +193,6 @@ final class LiveMeetingSession {
 
 	func toggleMute() {
 		voice.toggleMute()
-		refreshNowPlaying()
-	}
-
-	/// Mute from the lock screen or headphones. The system can send a play/pause as the audio session
-	/// or a Bluetooth route comes up; one in the first moments is not the person pressing mute.
-	private func remoteMute(_ muted: Bool) {
-		guard let startedAt, now().timeIntervalSince(startedAt) > 2 else { return }
-		if voice.isMuted != muted { toggleMute() }
-	}
-
-	private func remoteToggleMute() {
-		guard let startedAt, now().timeIntervalSince(startedAt) > 2 else { return }
-		toggleMute()
-	}
-
-	/// Keeps the lock screen's card and its elapsed time current.
-	func refreshNowPlaying() {
-		#if os(iOS)
-		guard isLive else { return }
-		audio.updateNowPlaying(muted: voice.isMuted, elapsed: elapsed(at: now()))
-		#endif
 	}
 
 	/// Follow the thread without depending on a view: a view's `onChange` is not delivered reliably
