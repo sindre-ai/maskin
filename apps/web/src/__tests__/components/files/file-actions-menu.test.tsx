@@ -37,7 +37,6 @@ function mount(
 	file: FileDetail = buildFile(),
 ) {
 	const handlers = {
-		onTogglePin: vi.fn(),
 		onToggleComments: vi.fn(),
 		onOpenProperties: vi.fn(),
 		onOpenLinked: vi.fn(),
@@ -49,7 +48,6 @@ function mount(
 			file={file}
 			buttonRef={{ current: null }}
 			commentCount={null}
-			isPinned={false}
 			variantOverride={null}
 			mockupPreset="desktop"
 			{...handlers}
@@ -81,7 +79,12 @@ describe('FileActionsMenu', () => {
 		]) {
 			expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
 		}
-		// Pin to sidebar is for hosted HTML pages only, as before.
+	})
+
+	it('has no Pin to sidebar item, for a markdown file or an HTML file', async () => {
+		const html = buildFile({ name: 'dash.html', mimeType: 'text/html', content: '<p>hi</p>' })
+		mount({}, html)
+		await openMenu()
 		expect(screen.queryByRole('menuitem', { name: /sidebar/ })).toBeNull()
 	})
 
@@ -130,21 +133,6 @@ describe('FileActionsMenu', () => {
 
 		expect(screen.queryByRole('menu')).toBeNull()
 		expect(await screen.findByRole('textbox', { name: 'Tag name' })).toBeInTheDocument()
-	})
-
-	it('offers Pin to sidebar on an HTML file and says when it is pinned', async () => {
-		const html = buildFile({ name: 'dash.html', mimeType: 'text/html', content: '<p>hi</p>' })
-		const handlers = mount({}, html)
-		const user = await openMenu()
-		await user.click(screen.getByRole('menuitem', { name: 'Pin to sidebar' }))
-		expect(handlers.onTogglePin).toHaveBeenCalledWith('file-1')
-	})
-
-	it('shows Pinned to sidebar for a pinned HTML file', async () => {
-		const html = buildFile({ name: 'dash.html', mimeType: 'text/html', content: '<p>hi</p>' })
-		mount({ isPinned: true }, html)
-		await openMenu()
-		expect(screen.getByRole('menuitem', { name: 'Pinned to sidebar' })).toBeInTheDocument()
 	})
 
 	it('merges View as into the menu for an HTML file only', async () => {
