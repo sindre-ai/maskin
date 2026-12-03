@@ -21,6 +21,7 @@ import {
 } from '@/lib/linked-objects'
 import {
 	type ComponentOverridesContext,
+	MARKDOWN_CARD_PROSE_CLASS,
 	MarkdownRenderer,
 	type MentionActor,
 	type RenderCodeBlockArgs,
@@ -250,7 +251,7 @@ type MarkdownContentProps = {
 	/** `doc` is the v2 document scale a detail page's body renders at (mockup
 	 *  1105–1122): a 15px lead paragraph, 12.5px bold micro-headings, 14px/1.65
 	 *  running copy, and em-dash list markers. Read-only rendering only. */
-	size?: 'sm' | 'xs' | 'doc'
+	size?: 'sm' | 'xs' | 'doc' | 'card'
 	disallowedElements?: string[]
 	mentionActors?: ActorListItem[]
 	onMentionClick?: (actor: ActorListItem) => void
@@ -505,7 +506,14 @@ export function MarkdownContent({
 			<EditorAdapter
 				content={renderProps.content}
 				onChange={onChange}
-				className={renderProps.className}
+				// The card size is drawn by the same rules in the editor, so a body you can click to edit
+				// reads like the page too.
+				// Joined, not merged: cn() drops rules it takes for conflicting (a font size and a leading).
+				className={
+					renderProps.size === 'card'
+						? [renderProps.className, MARKDOWN_CARD_PROSE_CLASS].filter(Boolean).join(' ')
+						: renderProps.className
+				}
 				editorLabel={editorLabel}
 				disallowedElements={renderProps.disallowedElements}
 				preserveSource={preserveSource}
