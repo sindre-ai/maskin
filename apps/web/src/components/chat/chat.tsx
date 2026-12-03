@@ -1424,6 +1424,16 @@ export function Composer({
 								onFocus={() => setTextareaFocused(true)}
 								onBlur={() => setTextareaFocused(false)}
 								onPasteCapture={handlePaste}
+								onKeyDownCapture={(e) => {
+									// Ctrl or Cmd+Z while the link bar is up undoes the paste: say so.
+									if (
+										linkCards &&
+										linkBar &&
+										(e.ctrlKey || e.metaKey) &&
+										e.key.toLowerCase() === 'z'
+									)
+										setLinkNote('Undone.')
+								}}
 								onClick={(e) => {
 									// A click on linked words brings the bar back, once the caret has moved into the link.
 									if (!linkCards || !(e.target as HTMLElement).closest('a')) return

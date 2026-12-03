@@ -1061,6 +1061,19 @@
 		}
 	}
 
+	/* Words a sender linked by hand in a chat message (chat-link-cards on, chat-one-box off):
+	   brand colour, underlined, as in the one-box style below. */
+	.chat-link-words .maskin-prose a {
+		color: var(--brand);
+		text-decoration: underline;
+		text-decoration-color: color-mix(in srgb, var(--brand) 40%, transparent);
+		text-underline-offset: 2px;
+	}
+	.chat-link-words .maskin-prose a:hover,
+	.chat-prose .maskin-prose a:hover {
+		text-decoration-color: var(--brand);
+	}
+
 	/* One text style for chat messages and cards (design spec section 18), behind the
 	   chat-one-box flag. It sits on top of .maskin-prose and only changes how the same
 	   markdown is drawn: body-coloured text, headings at body size, small dot bullets, a quote
@@ -1106,9 +1119,6 @@
 			text-decoration: underline;
 			text-decoration-color: color-mix(in srgb, var(--brand) 40%, transparent);
 			text-underline-offset: 2px;
-		}
-		& a:hover {
-			text-decoration-color: var(--brand);
 		}
 		& p.done-when {
 			border-left: 3px solid var(--success);

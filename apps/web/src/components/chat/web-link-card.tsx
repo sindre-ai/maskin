@@ -35,7 +35,7 @@ const CARD_SHELL =
 const CARD_LINK =
 	'flex min-w-0 gap-3 rounded-xl p-3 text-left no-underline focus-visible:outline-none'
 const CHIP =
-	'not-prose rounded-md bg-foreground/10 px-[0.4em] font-medium text-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:bg-foreground/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+	'not-prose whitespace-nowrap rounded-md bg-foreground/10 px-[0.4em] font-medium text-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:bg-foreground/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const TILE = 'bg-secondary text-secondary-foreground'
 
 /** A loading bar made of spans, so a card inside a paragraph stays valid HTML. */
@@ -207,6 +207,7 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 	}
 
 	const title = preview.title?.trim() || link.domain
+	const showThumb = Boolean(preview.image_url)
 	return (
 		<span
 			data-linked-card=""
@@ -244,7 +245,12 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 					aria-label="Remove preview"
 					title="Remove preview"
 					onClick={() => setStatus(preview.url, 'removed')}
-					className="absolute right-2.5 bottom-2 grid size-6 place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-180 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/web-card:opacity-100 any-pointer-coarse:opacity-100 max-md:size-8"
+					className={cn(
+						// In the footer row of the text column: its right edge is the column's, so the thumbnail
+						// (64px, 48px on a phone, plus the 12px gap) stays clear of it.
+						'absolute bottom-2 grid size-6 place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-180 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/web-card:opacity-100 any-pointer-coarse:opacity-100 max-md:bottom-1 max-md:size-8',
+						showThumb ? 'right-[5.5rem] max-md:right-[4.5rem]' : 'right-3',
+					)}
 				>
 					<X size={14} aria-hidden />
 				</button>

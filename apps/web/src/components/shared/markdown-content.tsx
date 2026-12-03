@@ -508,6 +508,7 @@ function RenderedMarkdownContent({
 			className={cn(
 				chatStyle === 'message' && 'chat-prose chat-prose-message',
 				chatStyle === 'card' && 'chat-prose chat-prose-card',
+				!chatStyle && webChipRenderer && 'chat-link-words',
 				className,
 			)}
 		>
