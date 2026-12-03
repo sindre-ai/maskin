@@ -28,7 +28,7 @@ export type IsSupportChat = (
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const GUARDED_ROUTES = /^\/api\/(conversations|sessions|search)(\/|$)/
+const GUARDED_ROUTES = /^\/api\/(conversations|sessions|search|notifications|events)(\/|$)/
 
 export const SUPPORT_SCOPE_MESSAGE =
 	'In a support chat you can read only this chat. Answer from what the customer wrote here.'
@@ -41,14 +41,22 @@ type Verdict = 'allow' | 'deny' | 'check_session'
  * - /api/sessions/{id}...: its own session, or a session of its own chat (checked by the caller).
  *   Lists are refused unless they ask for its own chat. Usage, stats and active are refused.
  * - /api/search: refused. It searches chat text across the workspace.
+ * - /api/notifications and /api/events, reads only: refused. A notification holds a preview of a
+ *   chat message (an agent's question, for one), and the event feed names chats and their titles.
+ *   Posting a comment (POST /api/events) and resolving a notification stay open, they reveal nothing.
  */
 export function judgePath(
 	path: string,
 	query: { conversation_id?: string | undefined },
 	scope: { conversationId: string; sessionId: string },
+	method = 'GET',
 ): { verdict: Verdict; sessionId?: string } {
 	const parts = path.replace(/\/+$/, '').split('/').filter(Boolean)
 	if (parts[0] !== 'api') return { verdict: 'allow' }
+
+	if (parts[1] === 'notifications' || parts[1] === 'events') {
+		return { verdict: method === 'GET' || method === 'HEAD' ? 'deny' : 'allow' }
+	}
 
 	if (parts[1] === 'search') return { verdict: 'deny' }
 
@@ -98,6 +106,7 @@ export function supportChatScope(db: Database, isSupportChat: IsSupportChat) {
 				c.req.path,
 				{ conversation_id: c.req.query('conversation_id') },
 				{ conversationId: chat.conversationId, sessionId: chat.sessionId },
+				c.req.method,
 			)
 			if (verdict === 'allow') return next()
 

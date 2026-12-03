@@ -34,8 +34,9 @@ function buildApp(isSupport = true, actorType = 'agent') {
 	})
 	app.use('/api/*', supportChatScope(db, isSupportChat))
 	app.all('/api/*', (c) => c.json({ reached: c.req.path }))
-	const call = (path: string, headers: Record<string, string> = {}) =>
+	const call = (path: string, headers: Record<string, string> = {}, method = 'GET') =>
 		app.request(path, {
+			method,
 			headers: { 'x-workspace-id': WS, 'x-maskin-session-id': SESSION, ...headers },
 		})
 	return { call, isSupportChat }
@@ -71,6 +72,14 @@ describe('judgePath', () => {
 			sessionId: OTHER_SESSION,
 		})
 	})
+	it('refuses reading notifications and the event feed, but not writing to them', () => {
+		expect(judgePath('/api/notifications', {}, scope).verdict).toBe('deny')
+		expect(judgePath(`/api/notifications/${OTHER_CHAT}`, {}, scope).verdict).toBe('deny')
+		expect(judgePath('/api/events/history', {}, scope).verdict).toBe('deny')
+		expect(judgePath('/api/events', {}, scope, 'GET').verdict).toBe('deny')
+		expect(judgePath('/api/events', {}, scope, 'POST').verdict).toBe('allow')
+		expect(judgePath(`/api/notifications/${OTHER_CHAT}`, {}, scope, 'PATCH').verdict).toBe('allow')
+	})
 	it('leaves other routes alone', () => {
 		expect(judgePath('/api/objects', {}, scope).verdict).toBe('allow')
 	})
@@ -86,10 +95,19 @@ describe('supportChatScope', () => {
 			'/api/conversations',
 			'/api/conversations/threads',
 			'/api/search?q=password',
+			'/api/notifications',
+			`/api/notifications/${OTHER_CHAT}`,
+			'/api/events/history?entity_type=conversation',
 		]) {
 			const res = await call(path)
 			expect(res.status, path).toBe(404)
 		}
+	})
+
+	it('still lets it post a comment and resolve a notification', async () => {
+		const { call } = buildApp()
+		expect((await call('/api/events', {}, 'POST')).status).toBe(200)
+		expect((await call(`/api/notifications/${OTHER_CHAT}`, {}, 'PATCH')).status).toBe(200)
 	})
 
 	it('lets it read and post in its own chat', async () => {
