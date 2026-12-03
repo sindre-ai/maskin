@@ -268,3 +268,39 @@ import Testing
 		#expect(LinkPreview.entries(in: nil).isEmpty)
 	}
 }
+
+@Suite("Link preview pictures and Remove preview") struct LinkPreviewWireTests {
+	private let base = URL(string: "https://app.test")!
+
+	@Test func aSavedPathIsReadAgainstTheAppAddress() {
+		let url = LinkCards.assetURL("/api/link-previews/3f2a", base: base)
+		#expect(url?.absoluteString == "https://app.test/api/link-previews/3f2a")
+	}
+
+	@Test func aFullAddressIsKept() {
+		#expect(LinkCards.assetURL("https://cdn.test/a.png", base: base)?.absoluteString == "https://cdn.test/a.png")
+		#expect(LinkCards.assetURL("https://cdn.test/a.png", base: nil)?.absoluteString == "https://cdn.test/a.png")
+	}
+
+	@Test func aPathWithoutTheAppAddressOrAnotherKindOfAddressLoadsNothing() {
+		#expect(LinkCards.assetURL("/api/link-previews/3f2a", base: nil) == nil)
+		#expect(LinkCards.assetURL("//evil.test/a.png", base: base) == nil)
+		#expect(LinkCards.assetURL("javascript:alert(1)", base: base) == nil)
+		#expect(LinkCards.assetURL("data:image/png;base64,AAAA", base: base) == nil)
+	}
+
+	@Test func removeIsAPatchOfTheMessagesPreviewsWithTheAddressAndStatus() async throws {
+		let previews = APILinkPreviews(
+			baseURL: base, clientSource: "iphone", credentials: { MaskinCredentials(apiKey: "k", workspaceId: "w") })
+		let body = try JSONEncoder().encode(["url": "https://example.com/a", "status": "removed"])
+		let url = base.appendingPathComponent("api/conversations/c1/messages/42/link-previews")
+		let request = await previews.makeRequest(url: url, method: "PATCH", body: body)
+		#expect(request.httpMethod == "PATCH")
+		#expect(request.url?.absoluteString == "https://app.test/api/conversations/c1/messages/42/link-previews")
+		#expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer k")
+		#expect(request.value(forHTTPHeaderField: "X-Workspace-Id") == "w")
+		#expect(request.value(forHTTPHeaderField: "Idempotency-Key") != nil)
+		let sent = try JSONDecoder().decode([String: String].self, from: request.httpBody ?? Data())
+		#expect(sent == ["url": "https://example.com/a", "status": "removed"])
+	}
+}

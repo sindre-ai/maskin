@@ -12,12 +12,15 @@ struct LinkPreviewCard: View {
 	let entries: [LinkPreview]
 	let sentAt: Date?
 	/// Set on a message you sent: the card then has a Remove preview button. Nil hides it. The closure is told
-	/// whether the preview is now removed (true) or put back by Undo (false).
-	var onSetRemoved: ((Bool) -> Void)?
+	/// whether the preview is now removed (true) or put back by Undo (false), and answers whether it was saved. The
+	/// card shows the change at once and takes it back when the answer is no.
+	var onSetRemoved: (@MainActor (Bool) async -> Bool)?
 
 	@Environment(\.openURL) private var openURL
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.dynamicTypeSize) private var typeSize
+	/// Present in the app; the saved picture is a path on the server, read against its address.
+	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@State private var now = Date()
 	@State private var pendingOpen = false
 	@State private var removed = false
@@ -135,7 +138,9 @@ struct LinkPreviewCard: View {
 					}
 				}
 				.frame(maxWidth: .infinity, alignment: .leading)
-				if let picture = entry.imageURL.flatMap({ URL(string: $0) }), !typeSize.isAccessibilitySize {
+				if let picture = entry.imageURL.flatMap({ LinkCards.assetURL($0, base: runtime?.environment.baseURL) }),
+					!typeSize.isAccessibilitySize
+				{
 					AsyncImage(url: picture) { image in
 						image.resizable().scaledToFill()
 					} placeholder: {
@@ -186,11 +191,13 @@ struct LinkPreviewCard: View {
 	}
 
 	/// 32pt target on a phone, always visible (there is no hover).
-	private func removeButton(_ onSetRemoved: @escaping (Bool) -> Void) -> some View {
+	private func removeButton(_ onSetRemoved: @escaping @MainActor (Bool) async -> Bool) -> some View {
 		Button {
 			MaskinHaptics.play(.selection)
 			removed = true
-			onSetRemoved(true)
+			Task { @MainActor in
+				if await onSetRemoved(true) == false { removed = false }
+			}
 		} label: {
 			Image(systemName: "xmark")
 				.maskinSymbol(MaskinFontSize.t12, weight: .semibold)
@@ -266,7 +273,11 @@ struct LinkPreviewCard: View {
 				Button {
 					MaskinHaptics.play(.selection)
 					removed = false
-					onSetRemoved?(false)
+					if let onSetRemoved {
+						Task { @MainActor in
+							if await onSetRemoved(false) == false { removed = true }
+						}
+					}
 				} label: {
 					Text("Undo").maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.sigInk)
 						.frame(minWidth: MaskinSpace.touchMin, minHeight: MaskinSpace.touchMin)

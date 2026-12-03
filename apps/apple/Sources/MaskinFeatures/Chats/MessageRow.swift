@@ -191,7 +191,7 @@ struct MessageRow: View {
 	var cardOwners: [String: String] = [:]
 	/// The sender took a link preview off (true) or put it back with Undo (false). Nil where the screen cannot
 	/// save that, so the card has no Remove preview button.
-	var onSetPreviewRemoved: ((_ address: String, _ removed: Bool) -> Void)?
+	var onSetPreviewRemoved: (@MainActor (_ address: String, _ removed: Bool) async -> Bool)?
 	@Environment(\.linkedItems) private var linked
 	@Environment(\.markdownInternalLinkInfo) private var linkInfo
 	/// Present in the app; lets an agent's avatar and name open its page. Absent in previews and tests.
@@ -378,9 +378,9 @@ struct MessageRow: View {
 	}
 
 	/// Only the sender can take a preview off, and only where the screen can save it.
-	private func removeAction(for address: String) -> ((Bool) -> Void)? {
+	private func removeAction(for address: String) -> (@MainActor (Bool) async -> Bool)? {
 		guard isOwn, let handler = onSetPreviewRemoved else { return nil }
-		return { removed in handler(address, removed) }
+		return { removed in await handler(address, removed) }
 	}
 
 	private func webBody(_ parts: [LinkCards.Part]) -> some View {
