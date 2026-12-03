@@ -11,6 +11,8 @@ import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from 'rea
  * Show all / Show less under it. Whether the body is taller than the cut is measured, not counted,
  * because a wrapped paragraph is as many lines as it looks. A short body draws plainly, with no
  * fade and no link. Reopens clamped when `resetKey` changes (the text underneath changed).
+ * While focus is inside the body (a click-to-edit body is open in its editor) the cut is lifted,
+ * so the caret and what is typed below the fold are never hidden; it is cut again on blur.
  */
 export function CardBodyClamp({
 	children,
@@ -22,6 +24,7 @@ export function CardBodyClamp({
 	className?: string
 }) {
 	const [open, setOpen] = useState(false)
+	const [editing, setEditing] = useState(false)
 	const [overflowing, setOverflowing] = useState(false)
 	const [openFor, setOpenFor] = useState(resetKey)
 	const boxRef = useRef<HTMLDivElement>(null)
@@ -33,12 +36,12 @@ export function CardBodyClamp({
 		setOpen(false)
 	}
 
-	// Measured only while clamped: once open the box has no cut to measure against, so it keeps
-	// the answer it had and Show less stays.
+	// Measured only while clamped: once open (or while the editor holds focus) the box has no cut
+	// to measure against, so it keeps the answer it had and Show less stays.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the text changes
 	useLayoutEffect(() => {
 		const box = boxRef.current
-		if (!box || open) return
+		if (!box || open || editing) return
 		const measure = () => setOverflowing(box.scrollHeight > box.clientHeight + 1)
 		measure()
 		const inner = innerRef.current
@@ -48,17 +51,29 @@ export function CardBodyClamp({
 		const observer = new ResizeObserver(measure)
 		observer.observe(inner)
 		return () => observer.disconnect()
-	}, [open, resetKey])
+	}, [open, editing, resetKey])
+
+	const lifted = open || editing
 
 	return (
 		<div data-card-body="" className={className}>
 			<div className="relative">
-				<div ref={boxRef} className={cn('px-4 pt-4', !open && 'max-h-76 overflow-hidden')}>
+				<div
+					ref={boxRef}
+					className={cn('px-4 pt-4', !lifted && 'max-h-76 overflow-hidden')}
+					// Only focus inside the text counts: the Show all button sits outside this box, so
+					// pressing it never keeps the cut lifted.
+					onFocus={() => setEditing(true)}
+					onBlur={(event) => {
+						// Focus moving to another control inside the body (a toolbar button) is still editing.
+						if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setEditing(false)
+					}}
+				>
 					<div ref={innerRef} className="pb-4">
 						{children}
 					</div>
 				</div>
-				{overflowing && !open ? (
+				{overflowing && !lifted ? (
 					<div
 						aria-hidden
 						data-card-body-fade=""

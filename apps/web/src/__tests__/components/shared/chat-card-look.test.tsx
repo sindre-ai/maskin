@@ -70,6 +70,33 @@ describe('CardBodyClamp', () => {
 			expect(screen.getByRole('button', { name: 'Show all' })).toBeInTheDocument()
 		})
 
+		it('lifts the cut while focus is in the body (an open editor) and cuts again on blur', async () => {
+			const { container } = render(
+				<CardBodyClamp resetKey="a">
+					<textarea aria-label="editor" />
+				</CardBodyClamp>,
+			)
+			expect(container.querySelector('[data-card-body] .overflow-hidden')).not.toBeNull()
+
+			await userEvent.click(screen.getByLabelText('editor'))
+			expect(container.querySelector('[data-card-body] .overflow-hidden')).toBeNull()
+			expect(container.querySelector('[data-card-body-fade]')).toBeNull()
+
+			await userEvent.tab()
+			expect(container.querySelector('[data-card-body] .overflow-hidden')).not.toBeNull()
+		})
+
+		it('cuts the body again after Show less even though the button holds focus', async () => {
+			const { container } = render(
+				<CardBodyClamp resetKey="a">
+					<p>long text</p>
+				</CardBodyClamp>,
+			)
+			await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
+			await userEvent.click(screen.getByRole('button', { name: 'Show less' }))
+			expect(container.querySelector('[data-card-body] .overflow-hidden')).not.toBeNull()
+		})
+
 		it('clamps again when the text changes underneath', async () => {
 			const { rerender } = render(
 				<CardBodyClamp resetKey="a">
