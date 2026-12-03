@@ -56,6 +56,7 @@ enum AnalyticsAllowlist {
 			"entity_id": .id, "entity_type": .oneOf(["session"]), "session_id": .id,
 			"chat_activity_card": .bool, "seconds_running": .int,
 		],
+		"question_answered": ["seconds_since_shown": .int],
 		"caller_id_status": [
 			"status": .oneOf(["enabled", "disabled", "unknown"]),
 			"numbers_bucket": .oneOf(["0", "1_100", "101_500", "501_1000", "1000_plus"]),
