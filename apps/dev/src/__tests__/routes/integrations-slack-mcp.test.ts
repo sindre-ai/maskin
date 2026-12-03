@@ -195,7 +195,7 @@ describe('POST /api/integrations/slack/mcp', () => {
 		expect(mockCreateSlackMcpServer).toHaveBeenCalledWith(
 			expect.objectContaining({
 				botToken: 'xoxb-real-bot-token',
-				agentLabel: 'Synthesizer · in mesh-firm',
+				agentLabel: 'Synthesizer · AI agent · in mesh-firm',
 				workspaceId: workspace.id,
 				actorId,
 			}),
