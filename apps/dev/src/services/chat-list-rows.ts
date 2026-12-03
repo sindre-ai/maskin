@@ -1,5 +1,6 @@
 import type { Database } from '@maskin/db'
 import { sessions } from '@maskin/db/schema'
+import { WORKING_STEP_WINDOW_MS } from '@maskin/shared'
 import { and, desc, inArray, sql } from 'drizzle-orm'
 import { LIVE_STATUSES, openInteractiveTurnsByLog } from './live-activity-push'
 
@@ -18,15 +19,16 @@ export function snippetText(content: string, metadata: unknown) {
 /**
  * A turn that has logged nothing for this long is treated as over, even if it never logged its end.
  * Shorter than the 20 minutes the live activity card allows: a list row that says "working" for a
- * turn that quietly died is wrong for as long as this lasts.
+ * turn that quietly died is wrong for as long as this lasts. The same 60 seconds as the footer
+ * count, which reads the sessions list's `last_step_at` (see `WORKING_STEP_WINDOW_MS`).
  */
-export const CHAT_LIST_QUIET_TURN_MS = 2 * 60 * 1000
+export const CHAT_LIST_QUIET_TURN_MS = WORKING_STEP_WINDOW_MS
 
 /**
  * Which agents are answering in each chat right now, and in which session. A chat session stays
  * `running` between turns, so a live status alone would keep the row "working" until the container
  * dies; an interactive session only counts while its turn is open (see `isInteractiveTurnOpenByLog`)
- * and has logged something in the last `CHAT_LIST_QUIET_TURN_MS`.
+ * and has logged a step in the last 60 seconds.
  * An agent also stops counting once it has posted a message (a reply, a thread reply or a question
  * card) newer than the last message from a person: that message is its answer. A chat with no
  * message from a person has nothing to compare with, so only the turn rules apply.

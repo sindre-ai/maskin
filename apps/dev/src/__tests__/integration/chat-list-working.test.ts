@@ -10,8 +10,8 @@ import {
 import { db, getTestActorId } from './global-setup'
 
 /**
- * The chat list says an agent is working only while its turn is open, it has logged something in
- * the last 2 minutes, and it has not posted a message newer than the last one from a person.
+ * The chat list says an agent is working only while its turn is open, it has logged a step in
+ * the last 60 seconds, and it has not posted a message newer than the last one from a person.
  */
 describe('loadWorkingByConversation', () => {
 	let workspaceId: string
@@ -105,15 +105,15 @@ describe('loadWorkingByConversation', () => {
 		expect(await workingIds()).toEqual([other.id])
 	})
 
-	it('stops showing a turn that has logged nothing for 2 minutes', async () => {
+	it('stops showing a turn that has logged nothing for 60 seconds', async () => {
 		await say(humanId, 'question')
-		await openTurn(3 * 60 * 1000)
+		await openTurn(90 * 1000)
 		expect(await workingIds()).toEqual([])
 	})
 
-	it('still shows a turn that logged within the last 2 minutes', async () => {
+	it('still shows a turn that logged within the last 60 seconds', async () => {
 		await say(humanId, 'question')
-		await openTurn(60 * 1000)
+		await openTurn(30 * 1000)
 		expect(await workingIds()).toEqual([agentId])
 	})
 

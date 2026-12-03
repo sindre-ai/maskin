@@ -4,6 +4,7 @@ import {
 	getActiveAgentSessions,
 	getLatestSession,
 	groupSessionsByAgent,
+	isWorkingNow,
 } from '@/lib/agent-status'
 import { describe, expect, it } from 'vitest'
 
@@ -190,5 +191,25 @@ describe('deriveAgentKind', () => {
 
 	it('returns Agent for a blank description', () => {
 		expect(deriveAgentKind({ description: '   ' })).toBe('Agent')
+	})
+})
+
+describe('isWorkingNow', () => {
+	const now = Date.parse('2026-12-03T12:00:00Z')
+	const ago = (ms: number) => new Date(now - ms).toISOString()
+
+	it('is true for a running session with a step in the last 60 seconds', () => {
+		expect(isWorkingNow({ status: 'running', last_step_at: ago(59_000) }, now)).toBe(true)
+	})
+
+	it('is false once the last step is older than 60 seconds', () => {
+		expect(isWorkingNow({ status: 'running', last_step_at: ago(61_000) }, now)).toBe(false)
+	})
+
+	it('is false with no step time, an unreadable one, or a session that is not running', () => {
+		expect(isWorkingNow({ status: 'running', last_step_at: null }, now)).toBe(false)
+		expect(isWorkingNow({ status: 'running' }, now)).toBe(false)
+		expect(isWorkingNow({ status: 'running', last_step_at: 'not a date' }, now)).toBe(false)
+		expect(isWorkingNow({ status: 'pending', last_step_at: ago(1_000) }, now)).toBe(false)
 	})
 })

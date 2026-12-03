@@ -41,11 +41,12 @@ export function useSession(id: string | null, workspaceId: string) {
  * the lean shape doesn't carry. A follow-up bet migrates each consumer to
  * the lean shape and drops this flag.
  */
-export function useWorkspaceSessions(workspaceId: string) {
+export function useWorkspaceSessions(workspaceId: string, opts?: { refetchIntervalMs?: number }) {
 	return useQuery({
 		queryKey: queryKeys.sessions.all(workspaceId),
 		queryFn: () => api.sessions.list(workspaceId, { verbose: 'true', limit: '100' }),
 		enabled: !!workspaceId,
+		refetchInterval: opts?.refetchIntervalMs,
 		// The stream refetches it once per window while sessions change; a remount in between
 		// reads the cache.
 		staleTime: 2 * 60_000,
