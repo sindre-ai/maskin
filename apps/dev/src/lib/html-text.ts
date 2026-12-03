@@ -63,7 +63,7 @@ export class HtmlTooDeepError extends Error {
  * moves a node that already has children (it does so to repair mis-nested
  * formatting tags), their depths are brought up to date too.
  */
-function depthLimitedAdapter(max: number): TreeAdapter<DefaultTreeAdapterMap> {
+export function depthLimitedAdapter(max: number): TreeAdapter<DefaultTreeAdapterMap> {
 	const depths = new WeakMap<object, number>()
 	const place = (parent: Node, child: Node) => {
 		const stack: Array<[Node, number]> = [[child, (depths.get(parent) ?? 0) + 1]]

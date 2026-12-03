@@ -13,6 +13,7 @@ import {
 	workspaceMembers,
 } from '@maskin/db/schema'
 import {
+	type MessageLinkPreview,
 	type MessageQuestion,
 	type MessageQuestionAnswered,
 	addConversationParticipantsSchema,
@@ -22,15 +23,18 @@ import {
 	createConversationSchema,
 	editMessageSchema,
 	markThreadReadSchema,
+	messageLinkPreviewSchema,
 	messageQuerySchema,
 	normalizeTags,
 	postMessageSchema,
 	removeReactionQuerySchema,
+	setLinkPreviewRemovedSchema,
 	stripServerOwnedMetadata,
 	threadListQuerySchema,
 	updateConversationParticipantStateSchema,
 	updateConversationSchema,
 } from '@maskin/shared'
+import type { StorageProvider } from '@maskin/storage'
 import {
 	type SQL,
 	and,
@@ -57,6 +61,7 @@ import { linkFilesToConversation } from '../lib/conversation-file-links'
 import { createApiError, formatZodError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { refuseRawSecret } from '../lib/integrations/raw-secret-backstop'
+import { saveLinkPreviews } from '../lib/link-preview/save-previews'
 import { evictListReadsFor } from '../lib/list-read-cache'
 import { logger } from '../lib/logger'
 import {
@@ -126,6 +131,7 @@ type Env = {
 		actorId: string
 		actorType: string
 		sessionManager: SessionManager
+		storageProvider: StorageProvider
 		maskinSessionId?: string
 		workspaceRole?: string
 	}
@@ -2026,6 +2032,16 @@ app.openapi(postMessageRoute, (async (c) => {
 		}),
 	)
 
+	// Pages named on a line of their own are read once, now that the message is saved, and the
+	// result is saved on it. Not waited for and never fails the post: no preview is the worst case.
+	void saveLinkPreviews(db, c.get('storageProvider'), {
+		workspaceId,
+		conversationId: id,
+		messageId: created.id,
+		actorId: callerId,
+		content: body.content,
+	})
+
 	// Independent of the responder, not chained to it: a slow or failing agent
 	// reply must not delay the title. No-ops unless this conversation is due
 	// for its initial or refined title (see conversation-titler.ts).
@@ -2838,6 +2854,98 @@ app.openapi(answerQuestionCardRoute, (async (c) => {
 
 	return c.json({ question_answered: answered, delivered })
 }) as RouteHandler<typeof answerQuestionCardRoute, Env>)
+
+// PATCH /:id/messages/:messageId/link-previews - The sender takes a link preview away, or puts it back
+const setLinkPreviewRemovedRoute = createRoute({
+	method: 'patch',
+	path: '/{id}/messages/{messageId}/link-previews',
+	'x-viewer-policy': 'writer',
+	tags: ['Conversations'],
+	summary: 'Remove a link preview from a message you sent, or put it back',
+	request: {
+		headers: workspaceIdHeader,
+		params: z.object({ id: z.string().uuid(), messageId: z.coerce.number().int().positive() }),
+		body: { content: { 'application/json': { schema: setLinkPreviewRemovedSchema } } },
+	},
+	responses: {
+		200: {
+			content: {
+				'application/json': {
+					schema: z.object({ link_previews: z.array(messageLinkPreviewSchema) }),
+				},
+			},
+			description: "The message's link previews as they are now",
+		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Not the sender',
+		},
+		404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not found' },
+	},
+})
+
+app.openapi(setLinkPreviewRemovedRoute, (async (c) => {
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { id, messageId } = c.req.valid('param')
+	const { url, removed } = c.req.valid('json')
+
+	const row = await loadConversationWithAuth(db, id, callerId)
+	if (!row || row.conversation.workspaceId !== workspaceId) {
+		return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404)
+	}
+
+	const [message] = await db
+		.select({
+			actorId: messages.actorId,
+			kind: messages.kind,
+			deletedAt: messages.deletedAt,
+			metadata: messages.metadata,
+		})
+		.from(messages)
+		.where(and(eq(messages.id, messageId), eq(messages.conversationId, id)))
+		.limit(1)
+	if (!message || message.kind !== 'message' || message.deletedAt) {
+		return c.json(createApiError('NOT_FOUND', 'Message not found'), 404)
+	}
+	// Only the sender: everyone else in the chat sees the preview the sender chose to keep.
+	if (message.actorId !== callerId) {
+		return c.json(createApiError('FORBIDDEN', 'Only the sender can remove a preview'), 403)
+	}
+
+	const stored = (message.metadata as { link_previews?: unknown } | null)?.link_previews
+	const previews = Array.isArray(stored) ? (stored as MessageLinkPreview[]) : []
+	if (!previews.some((p) => p.url === url)) {
+		return c.json(createApiError('NOT_FOUND', 'Link preview not found'), 404)
+	}
+
+	// Taking one away keeps what was saved, so it can be put back; putting a preview back that
+	// had nothing to show returns it to none, not to a card with nothing in it.
+	const next = previews.map((p): MessageLinkPreview => {
+		if (p.url !== url) return p
+		if (removed) return { ...p, status: 'removed' }
+		return { ...p, status: p.title || p.description ? 'ready' : 'none' }
+	})
+	await db
+		.update(messages)
+		.set({
+			metadata: sql`COALESCE(${messages.metadata}, '{}'::jsonb) || ${JSON.stringify({ link_previews: next })}::jsonb`,
+		})
+		.where(eq(messages.id, messageId))
+
+	await recordEvent(db, {
+		workspaceId,
+		actorId: callerId,
+		action: 'message_updated',
+		entityType: 'conversation',
+		entityId: id,
+		data: { message_id: messageId },
+	})
+
+	return c.json({ link_previews: next }, 200)
+}) as RouteHandler<typeof setLinkPreviewRemovedRoute, Env>)
 
 // DELETE /:id - Delete a chat for everyone (soft: an admin can restore it for 30 days)
 const deleteConversationRoute = createRoute({
