@@ -10981,6 +10981,10 @@
 										],
 										"format": "uuid"
 									},
+									"expected_updated_at": {
+										"type": "string",
+										"format": "date-time"
+									},
 									"chat": {
 										"type": "object",
 										"properties": {
@@ -11712,7 +11716,7 @@
 						}
 					},
 					"409": {
-						"description": "The object is no longer in expected_status",
+						"description": "The object is no longer in expected_status, or changed since expected_updated_at",
 						"content": {
 							"application/json": {
 								"schema": {

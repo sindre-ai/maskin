@@ -475,7 +475,7 @@ export const tools = {
 	},
 	update_objects: {
 		description:
-			'Update objects and/or create relationships between existing objects; send `updates`, `edges` or both. Call get_workspace_schema first for valid metadata fields and relationship types. To edit part of a long body send `append` or `replace` ({find, with, all?}) instead of `content`; a missing or ambiguous `replace` writes nothing and says why. Attach or detach files with `attach_file_ids` (upload first with create_file) and `detach_file_ids`. In human-facing text use titles, not UUIDs. When you move a draft or task to done because something was sent, update every page that lists it (drafts page, target list, contact) in the same turn; if a human says they sent something themselves, log it on the contact and the task. Example: update_objects({ updates: [{ id, status: "done" }] }).',
+			'Update objects and/or create relationships between existing objects; send `updates`, `edges` or both. Call get_workspace_schema first for valid metadata fields and relationship types. To edit part of a long body send `append` or `replace` ({find, with, all?}) instead of `content`; a missing or ambiguous `replace` writes nothing and says why. Send `expected_updated_at` (from get_objects) with a whole-body `content` write to refuse it if the object changed since. Several entries for one id run in order. Attach or detach files with `attach_file_ids` (upload first with create_file) and `detach_file_ids`. In human-facing text use titles, not UUIDs. When you move a draft or task to done because something was sent, update every page that lists it (drafts page, target list, contact) in the same turn; if a human says they sent something themselves, log it on the contact and the task. Example: update_objects({ updates: [{ id, status: "done" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			updates: z
@@ -517,6 +517,13 @@ export const tools = {
 							.optional()
 							.describe(
 								'Key-value metadata. Call get_workspace_schema to discover available fields and types.',
+							),
+						expected_updated_at: z
+							.string()
+							.datetime({ offset: true })
+							.optional()
+							.describe(
+								'The updatedAt from get_objects. If the object changed since, nothing is written and the error gives the new one.',
 							),
 						attach_file_ids: z
 							.array(z.string().uuid())

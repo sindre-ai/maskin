@@ -12,7 +12,8 @@ import { cn } from '@/lib/cn'
 import { type LoopPlan, parseLoopDescription } from '@/lib/loop-plan'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
-import { useCallback, useMemo, useState } from 'react'
+import { AlertCircle } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 const EXAMPLE_SENTENCES = [
@@ -21,36 +22,27 @@ const EXAMPLE_SENTENCES = [
 	'Track bets and tell me before anything goes at risk or needs a rescue.',
 ]
 
-// Clarify state (mockup 2094–2106). A sentence with no `when` clause and no
-// stop point can't be drawn as a loop — these chips name the two things that
-// are missing and append the clause so the parser can re-read the sentence.
+// Needs-more state. A sentence with no `when` clause and no stop point can't
+// be drawn as a flow — these chips name the two things that are missing and
+// append the clause so the parser can re-read the sentence.
 const FILL_IN_CHIPS = [
 	{ label: '…when it comes in', clause: 'when it comes in' },
-	{ label: '…when it changes status', clause: 'when it changes status' },
+	{ label: '…when it changes state', clause: 'when it changes status' },
 	{ label: '…and ask me before it goes out', clause: 'and ask me before it goes out' },
 ]
 
-// Refine chips (mockup 2119–2125) — offered once a plan exists, so the next
-// utterance is still language rather than a form.
+// Refine chips — offered once a plan exists, so the next utterance is still
+// language rather than a form.
 const REFINE_CHIPS = [
 	{ label: 'Add a weekly summary', clause: 'and send me a weekly summary' },
 	{ label: 'Ask me before it publishes', clause: 'and ask me before it publishes' },
-	{ label: 'Notify me when it closes', clause: 'and notify me when it closes' },
+	{ label: 'Tell me when it closes', clause: 'and notify me when it closes' },
 ]
 
 const PRIMER = [
-	{
-		label: 'ITEM TYPE',
-		body: 'the thing that moves, and the states it moves through',
-	},
-	{
-		label: 'TRIGGER',
-		body: 'watches one state, or one source, and hands the work on',
-	},
-	{
-		label: 'AGENT',
-		body: 'does the actual work when a trigger fires',
-	},
+	{ label: 'What starts it', body: 'a new item, or an item changing state' },
+	{ label: 'Who does the work', body: 'one of your agents' },
+	{ label: 'When it stops for you', body: 'the moments you want to decide yourself' },
 ] as const
 
 export const Route = createFileRoute('/_authed/$workspaceId/loops/new')({
@@ -70,7 +62,7 @@ function LoopBuilderPage() {
 	const createObject = useCreateObject(workspaceId)
 
 	// The workspace's own per-type status vocabulary — both the state chain the
-	// plan proposes and the `NEW TYPE` signal are derived from it.
+	// plan proposes and the "adds a new type of item" signal are derived from it.
 	const statusChains = useMemo(
 		() => (workspace.settings as { statuses?: Record<string, string[]> } | undefined)?.statuses,
 		[workspace.settings],
@@ -81,45 +73,83 @@ function LoopBuilderPage() {
 	const [plan, setPlan] = useState<LoopPlan | null>(null)
 	const [createdId, setCreatedId] = useState<string | null>(null)
 	const [creating, setCreating] = useState(false)
+	// Reading: the sentence is being parsed. The only state that pulses.
+	const [reading, setReading] = useState(false)
+	const [readFailed, setReadFailed] = useState(false)
+	// Below md the composer folds away once a plan exists.
+	const [editingSentence, setEditingSentence] = useState(false)
 
-	const applyDescription = useCallback(
-		(description: string) => {
-			const parsed = parseLoopDescription(description, { statusChains })
-			setUtterance(description)
-			setPlan(parsed)
-			setCreatedId(null)
-			setThread((prev) => [...prev, { role: 'user', content: description }])
-		},
+	// Reads the sentence on its own tick so the Reading state is on screen while
+	// it runs. A failed read keeps nothing half-built: the old plan is dropped,
+	// and the rejection leaves the sentence in the composer box.
+	const readSentence = useCallback(
+		(description: string, options: { addToThread: boolean }) =>
+			new Promise<void>((resolve, reject) => {
+				setUtterance(description)
+				setCreatedId(null)
+				setReadFailed(false)
+				setReading(true)
+				setEditingSentence(false)
+				if (options.addToThread) {
+					setThread((prev) => [...prev, { role: 'user', content: description }])
+				}
+				setTimeout(() => {
+					try {
+						setPlan(parseLoopDescription(description, { statusChains }))
+						setThread((prev) => [...prev, { role: 'plan', content: 'I drafted a flow from that.' }])
+						setReading(false)
+						resolve()
+					} catch {
+						setPlan(null)
+						setReading(false)
+						setReadFailed(true)
+						reject(new Error('We could not read that. Nothing was created.'))
+					}
+				}, 0)
+			}),
 		[statusChains],
 	)
 
 	const handleSend = useCallback(
-		async (content: string) => {
-			applyDescription(content)
-			setThread((prev) => [...prev, { role: 'plan', content: 'I drafted a flow from that.' }])
+		(content: string) => readSentence(content, { addToThread: true }),
+		[readSentence],
+	)
+
+	// Example cards and chips have no composer box to keep a draft in, so a
+	// failed read is shown by the error card and its Try again button.
+	const handleSendFromChip = useCallback(
+		(content: string) => {
+			handleSend(content).catch(() => {})
 		},
-		[applyDescription],
+		[handleSend],
 	)
 
 	// Chips extend the sentence the operator already said rather than replacing
-	// it — the loop is still built from one continuous piece of language.
+	// it — the flow is still built from one continuous piece of language.
 	const extendUtterance = useCallback(
 		(clause: string) => {
 			const base = utterance.trim().replace(/[.!?]+$/, '')
-			void handleSend(base ? `${base} ${clause}.` : `${clause}.`)
+			handleSendFromChip(base ? `${base} ${clause}.` : `${clause}.`)
 		},
-		[utterance, handleSend],
+		[utterance, handleSendFromChip],
 	)
+
+	const retryRead = useCallback(() => {
+		readSentence(utterance, { addToThread: false }).catch(() => {})
+	}, [readSentence, utterance])
 
 	const resetAll = useCallback(() => {
 		setPlan(null)
 		setUtterance('')
 		setCreatedId(null)
 		setThread([])
+		setReading(false)
+		setReadFailed(false)
+		setEditingSentence(false)
 	}, [])
 
 	const handleCreate = useCallback(async () => {
-		// Drafting a sentence is local; only creating the loop is a write.
+		// Drafting a sentence is local; only creating the flow is a write.
 		if (!plan || creating || !canWrite) return
 		const title = defaultLoopName(plan)
 		setCreating(true)
@@ -154,50 +184,74 @@ function LoopBuilderPage() {
 	}, [plan, creating, canWrite, createObject, workspaceId, utterance])
 
 	// A sentence Maskin can't draw: it named no source it listens to and no end
-	// it reports to, so there is nothing to wire between (mockup 2094–2106).
-	const needsClarifying = plan !== null && plan.triggers.length === 0 && !plan.stopForOperator
-	const showBlueprint = plan !== null && !needsClarifying
-	const asking = plan === null
+	// it reports to, so there is nothing to wire between.
+	const hasPlan = plan !== null && !reading && !readFailed
+	const needsClarifying = hasPlan && plan.triggers.length === 0 && !plan.stopForOperator
+	const showBlueprint = hasPlan && !needsClarifying
+	const asking = plan === null && !reading && !readFailed
 
-	// What Maskin actually did with the sentence (mockup 2108–2117). Derived
-	// from the plan, so it never claims a step the parser didn't take.
+	// Move focus to the plan card heading the first time a plan appears.
+	const hadBlueprint = useRef(false)
+	useEffect(() => {
+		if (showBlueprint && !hadBlueprint.current) {
+			document.getElementById('flow-plan-title')?.focus()
+		}
+		hadBlueprint.current = showBlueprint
+	}, [showBlueprint])
+
+	// What Maskin actually did with the sentence. Derived from the plan, so it
+	// never claims a step the parser didn't take. A step the sentence did not
+	// contain is a dash, not a tick.
 	const steps = useMemo(() => {
-		if (!plan) return []
-		const done: string[] = ['Read your sentence']
-		if (plan.objectTypes.length > 0) {
-			done.push(`Picked ${plan.objectTypes.map((t) => t.name).join(' and ')}`)
-		}
-		if (plan.triggers.length > 0) {
-			done.push(`Wrote ${plan.triggers.length} trigger${plan.triggers.length === 1 ? '' : 's'}`)
-		}
+		if (!plan || reading || needsClarifying) return []
+		const list: { text: string; done: boolean }[] = [{ text: 'Read your sentence', done: true }]
+		list.push(
+			plan.triggers.length > 0
+				? { text: 'Found what starts it', done: true }
+				: { text: 'No start in this sentence', done: false },
+		)
 		if (plan.agents.length > 0) {
-			done.push(`Assigned ${plan.agents.map((a) => a.name).join(' and ')}`)
+			list.push({
+				text: `Chose ${plan.agents.map((a) => a.name).join(' and ')} to do the work`,
+				done: true,
+			})
 		}
-		if (plan.stopForOperator) done.push('Marked where it stops for you')
-		return done
-	}, [plan])
+		list.push(
+			plan.stopForOperator
+				? { text: 'Found where it stops for you', done: true }
+				: { text: 'No stop for you in this sentence', done: false },
+		)
+		return list
+	}, [plan, reading, needsClarifying])
 
-	// The still-open step, rendered as the pulsing row under the ✓ list
-	// (mockup 2113–2115). Named from what the plan is actually missing, so it
-	// never pulses on a plan that is already complete.
-	const pendingStep = useMemo(() => {
-		if (!plan || needsClarifying) return null
-		if (plan.triggers.length === 0) return 'Still looking for what starts it'
-		if (!plan.stopForOperator) return 'Still working out where it should stop for you'
-		return null
-	}, [plan, needsClarifying])
+	const examples = (
+		<div className="mt-2.5 flex flex-col gap-2" aria-label="Example prompts">
+			{EXAMPLE_SENTENCES.map((sentence) => (
+				<button
+					key={sentence}
+					type="button"
+					onClick={() => handleSendFromChip(sentence)}
+					className="min-h-11 rounded-xl border border-border bg-card px-3.5 py-3 text-left text-sm leading-relaxed text-foreground transition-colors hover:border-border-strong hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					{sentence}
+				</button>
+			))}
+		</div>
+	)
 
 	return (
 		<>
-			{/* The breadcrumb (Loops › New flow) comes from the shared nav's routeConfig;
-			    the mockup's right-aligned caption rides in the same row via `actions`. */}
+			{/* The page publishes its own crumb so "New flow" is visible in the header
+			    at 375 wide: the route-derived breadcrumb is hidden below md. The compact
+			    crumb bar has no room for a subtitle, so "Nothing created yet" is dropped. */}
 			<PageHeader
 				title="New flow"
-				actions={
-					<span className="hidden whitespace-nowrap text-[11px] text-muted-foreground lg:inline">
-						no builder, no canvas — you describe it
-					</span>
-				}
+				crumb={{
+					parentLabel: 'Flows',
+					parentTo: '/$workspaceId/loops',
+					parentParams: { workspaceId },
+					label: 'New flow',
+				}}
 			/>
 			<div className="mx-auto flex w-full max-w-[1300px] flex-col gap-6 md:flex-row md:items-start md:gap-8 xl:gap-11">
 				{/* Left — conversation */}
@@ -211,18 +265,20 @@ function LoopBuilderPage() {
 								What should the flow do?
 							</h1>
 							<p className="mt-3 max-w-prose text-sm leading-relaxed text-muted-foreground">
-								Say it the way you'd say it to a colleague. Maskin picks the item types, writes the
-								triggers on their states, and assigns agents from your crew. You read it back before
-								anything exists.
+								Say it the way you would say it to a colleague. Maskin works out what starts the
+								flow, who does the work and when it stops for you. You read it back before anything
+								is created.
 							</p>
 
 							<div className="mt-5 flex flex-col overflow-hidden rounded-xl border border-border">
 								{PRIMER.map((row) => (
 									<div
 										key={row.label}
-										className="flex items-baseline gap-2.5 border-b border-border bg-muted px-3.5 py-3 last:border-b-0"
+										className="flex flex-col gap-0.5 border-b border-border bg-muted px-3.5 py-3 last:border-b-0 sm:flex-row sm:items-baseline sm:gap-2.5"
 									>
-										<span className="eyebrow w-[86px] shrink-0">{row.label}</span>
+										<span className="w-[132px] shrink-0 text-xs font-semibold text-foreground">
+											{row.label}
+										</span>
 										<span className="text-xs leading-relaxed text-muted-foreground">
 											{row.body}
 										</span>
@@ -230,19 +286,10 @@ function LoopBuilderPage() {
 								))}
 							</div>
 
-							<div className="eyebrow mt-6">OR START FROM ONE OF THESE</div>
-							<div className="mt-2.5 flex flex-col gap-2" aria-label="Example prompts">
-								{EXAMPLE_SENTENCES.map((sentence) => (
-									<button
-										key={sentence}
-										type="button"
-										onClick={() => void handleSend(sentence)}
-										className="rounded-xl border border-border bg-card px-3.5 py-3 text-left text-sm leading-relaxed text-foreground transition-colors hover:border-border-strong hover:bg-muted"
-									>
-										{sentence}
-									</button>
-								))}
+							<div className="mt-6 text-xs font-semibold text-muted-foreground">
+								Or start from one of these
 							</div>
+							{examples}
 						</>
 					) : null}
 
@@ -262,7 +309,7 @@ function LoopBuilderPage() {
 											<div className="max-w-[90%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
 												{item.content}
 											</div>
-											<span className="text-[10px] text-muted-foreground">you</span>
+											<span className="text-xs text-muted-foreground">you</span>
 										</>
 									) : (
 										<div className="flex gap-2.5">
@@ -282,6 +329,24 @@ function LoopBuilderPage() {
 						</div>
 					)}
 
+					{reading && (
+						<ul
+							aria-label="What Maskin is doing with your sentence"
+							className="mt-4 flex flex-col gap-2 border-l-2 border-border pl-3.5"
+						>
+							<li
+								aria-live="polite"
+								className="flex items-baseline gap-2.5 text-[12.5px] leading-snug text-muted-foreground"
+							>
+								<span
+									aria-hidden
+									className="size-[7px] shrink-0 animate-pulse rounded-full bg-muted-foreground motion-reduce:animate-none"
+								/>
+								Reading your sentence
+							</li>
+						</ul>
+					)}
+
 					{needsClarifying && (
 						<>
 							<div className="mt-4 flex flex-wrap gap-2" aria-label="Fill in what is missing">
@@ -290,54 +355,39 @@ function LoopBuilderPage() {
 										key={chip.clause}
 										size="sm"
 										variant="outline"
-										className="rounded-full border-foreground"
+										className="rounded-full border-foreground max-md:min-h-11"
 										onClick={() => extendUtterance(chip.clause)}
 									>
 										{chip.label}
 									</Button>
 								))}
 							</div>
-							<div className="eyebrow mt-5">OR START FROM ONE OF THESE</div>
-							<div className="mt-2.5 flex flex-col gap-2" aria-label="Example prompts">
-								{EXAMPLE_SENTENCES.map((sentence) => (
-									<button
-										key={sentence}
-										type="button"
-										onClick={() => void handleSend(sentence)}
-										className="rounded-xl border border-border bg-card px-3.5 py-3 text-left text-[12.5px] leading-relaxed text-foreground transition-colors hover:border-border-strong hover:bg-muted"
-									>
-										{sentence}
-									</button>
-								))}
+							<div className="mt-5 text-xs font-semibold text-muted-foreground">
+								Or start from one of these
 							</div>
+							{examples}
 						</>
 					)}
 
-					{steps.length > 0 && !needsClarifying && (
-						<ul className="mt-4 flex flex-col gap-2 border-l-2 border-border pl-3.5">
+					{steps.length > 0 && (
+						<ul
+							aria-label="What Maskin did with your sentence"
+							className="mt-4 flex flex-col gap-2 border-l-2 border-border pl-3.5"
+						>
 							{steps.map((step) => (
 								<li
-									key={step}
-									className="flex items-baseline gap-2.5 text-[12.5px] leading-snug text-muted-foreground"
-								>
-									<span aria-hidden className="shrink-0 text-[11px] text-success">
-										✓
-									</span>
-									{step}
-								</li>
-							))}
-							{pendingStep && (
-								<li
-									aria-live="polite"
+									key={step.text}
 									className="flex items-baseline gap-2.5 text-[12.5px] leading-snug text-muted-foreground"
 								>
 									<span
 										aria-hidden
-										className="size-[7px] shrink-0 animate-pulse rounded-full bg-muted-foreground motion-reduce:animate-none"
-									/>
-									{pendingStep}
+										className={cn('shrink-0 text-[11px]', step.done && 'text-success')}
+									>
+										{step.done ? '✓' : '–'}
+									</span>
+									{step.text}
 								</li>
-							)}
+							))}
 						</ul>
 					)}
 
@@ -348,7 +398,7 @@ function LoopBuilderPage() {
 									key={chip.clause}
 									size="sm"
 									variant="outline"
-									className="rounded-full"
+									className="rounded-full max-md:min-h-11"
 									onClick={() => extendUtterance(chip.clause)}
 								>
 									{chip.label}
@@ -357,12 +407,25 @@ function LoopBuilderPage() {
 						</div>
 					)}
 
-					<div className="mt-5">
+					{/* Phone: once a plan exists the composer folds behind this button. */}
+					{showBlueprint && !editingSentence && !createdId && (
+						<Button
+							type="button"
+							variant="outline"
+							className="mt-4 min-h-11 md:hidden"
+							onClick={() => setEditingSentence(true)}
+							disabled={!!createdId}
+						>
+							Change your sentence
+						</Button>
+					)}
+
+					<div className={cn('mt-5', showBlueprint && !editingSentence && 'max-md:hidden')}>
 						<Composer
 							workspaceId={workspaceId}
 							onSend={handleSend}
 							disabled={!!createdId}
-							pending={false}
+							pending={reading}
 							surface="pulse-bar"
 							placeholder="e.g. Notify me weekly with a summary of customer feedback…"
 							selection={EMPTY_CHAT_SELECTION}
@@ -373,17 +436,47 @@ function LoopBuilderPage() {
 							textareaLabel="Describe your flow"
 						/>
 						<p className="mt-2 text-[11px] text-muted-foreground">
-							Maskin only builds from language.
+							You describe it in words. Nothing is created until you press Create flow.
 						</p>
 					</div>
 				</section>
 
-				{/* Right — proposed loop / empty state */}
+				{/* Right — proposed flow / empty state */}
 				<section
 					aria-label="Proposed flow"
 					className="flex min-w-0 flex-1 flex-col md:basis-[430px] md:grow-[1.1]"
 				>
-					{showBlueprint && plan ? (
+					{reading ? (
+						<div
+							aria-busy="true"
+							aria-label="Reading your sentence"
+							className="flex flex-col gap-2 rounded-2xl border border-dashed border-border bg-muted p-6"
+						>
+							<div className="h-12 animate-pulse rounded-lg bg-background motion-reduce:animate-none" />
+							<div className="h-16 animate-pulse rounded-lg bg-background motion-reduce:animate-none" />
+							<div className="h-16 animate-pulse rounded-lg bg-background/70 motion-reduce:animate-none" />
+						</div>
+					) : readFailed ? (
+						<div
+							role="alert"
+							className="flex max-w-[46ch] flex-col gap-3 rounded-2xl border border-border bg-card px-5 py-5"
+						>
+							<div className="flex items-center gap-2">
+								<AlertCircle size={16} className="shrink-0 text-destructive" aria-hidden />
+								<h3 className="text-base font-semibold tracking-tight text-foreground">
+									We could not read that
+								</h3>
+							</div>
+							<p className="text-sm leading-relaxed text-muted-foreground">
+								Nothing was created. Try again.
+							</p>
+							<div>
+								<Button size="sm" className="max-md:min-h-11" onClick={retryRead}>
+									Try again
+								</Button>
+							</div>
+						</div>
+					) : showBlueprint && plan ? (
 						<LoopPlanCard
 							plan={plan}
 							workspaceId={workspaceId}
@@ -395,11 +488,16 @@ function LoopBuilderPage() {
 						/>
 					) : needsClarifying ? (
 						<div
-							aria-label="Nothing to draw yet"
-							className="max-w-[46ch] rounded-2xl border border-dashed border-border bg-muted px-5 py-6 text-xs leading-relaxed text-muted-foreground"
+							aria-label="Not enough to draw a flow yet"
+							className="max-w-[46ch] rounded-2xl border border-dashed border-border bg-muted px-5 py-6"
 						>
-							Nothing to draw yet. A flow needs a source it listens to and an end it reports to —
-							name both and the blueprint fills in.
+							<h3 className="text-sm font-semibold text-foreground">
+								Not enough to draw a flow yet
+							</h3>
+							<p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+								A flow needs something that starts it and a place where it reports back to you. Name
+								both, or pick one of the suggestions.
+							</p>
 						</div>
 					) : (
 						<div
@@ -407,8 +505,8 @@ function LoopBuilderPage() {
 							className="flex flex-col gap-3.5 rounded-2xl border border-dashed border-border bg-muted p-6"
 						>
 							<p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
-								The flow appears here as Maskin reads your sentence — item types first, then the
-								triggers, then who answers them. Nothing is created until you say so.
+								Your flow appears here as Maskin reads your sentence: what starts it, who does the
+								work, and when it stops for you. Nothing is created until you say so.
 							</p>
 							<div className="flex flex-col gap-2" aria-hidden>
 								<div className="h-12 rounded-lg bg-background" />

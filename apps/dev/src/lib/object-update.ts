@@ -45,6 +45,8 @@ export interface ApplyObjectUpdateResult {
 	row?: typeof objects.$inferSelect
 	/** Set when `onlyIfStatus` did not hold: the status the object is in now. */
 	staleStatus?: string | null
+	/** Set when `expected_updated_at` did not match: when the object last changed. Nothing was written. */
+	staleUpdatedAt?: Date | null
 }
 
 /** Thrown when an append or replace cannot be applied. Nothing is written. Maps to a 400. */
@@ -105,7 +107,12 @@ export async function applyObjectUpdate(
 	input: ApplyObjectUpdateInput,
 ): Promise<ApplyObjectUpdateResult> {
 	const { id, actorId, body, sessionId } = input
-	const { append: _append, replace: _replace, ...fields } = body
+	const {
+		append: _append,
+		replace: _replace,
+		expected_updated_at: expectedUpdatedAt,
+		...fields
+	} = body
 	const updateData: Omit<ObjectUpdate, 'append' | 'replace'> & { updatedAt: Date } = {
 		...fields,
 		updatedAt: new Date(),
@@ -141,6 +148,15 @@ export async function applyObjectUpdate(
 	// if the object has moved on since, leave it where it is.
 	if (input.onlyIfStatus !== undefined && current.status !== input.onlyIfStatus) {
 		return { staleStatus: current.status }
+	}
+
+	// The caller says which version it read: if the object changed since, write nothing. Compared
+	// to the millisecond, the precision the timestamp is read back with.
+	if (
+		expectedUpdatedAt !== undefined &&
+		current.updatedAt?.getTime() !== new Date(expectedUpdatedAt).getTime()
+	) {
+		return { staleUpdatedAt: current.updatedAt ?? null }
 	}
 
 	// An append or replace is applied to the body as stored under the lock, so two edits from
