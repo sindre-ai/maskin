@@ -28,8 +28,7 @@ export type IsSupportChat = (
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const GUARDED_ROUTES =
-	/^\/api\/(conversations|sessions|search|notifications|events|for-you)(\/|$)/
+const GUARDED_ROUTES = /^\/api\/(conversations|sessions|search|notifications|events|for-you)(\/|$)/
 
 export const SUPPORT_SCOPE_MESSAGE =
 	'In a support chat you can read only this chat. Answer from what the customer wrote here.'
