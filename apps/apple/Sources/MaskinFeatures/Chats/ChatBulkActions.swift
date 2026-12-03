@@ -11,8 +11,8 @@ struct ChatBulkActions {
 			switch self {
 			case .pin: "Pin"
 			case .unpin: "Unpin"
-			case .markRead: "Mark as read"
-			case .markUnread: "Mark as unread"
+			case .markRead: "Mark read"
+			case .markUnread: "Mark unread"
 			case .archive: "Archive"
 			}
 		}

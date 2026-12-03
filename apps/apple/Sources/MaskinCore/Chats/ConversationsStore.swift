@@ -42,6 +42,8 @@ public final class ConversationsStore {
 	public private(set) var threadsFailed = false
 	@ObservationIgnored private var refreshingThreads = false
 	public var threadSections: ThreadListSections { ThreadListSections(threads) }
+	/// Unread thread replies per chat, for the line under each chat row.
+	public var threadUnreadByChat: [String: Int] { ThreadUnreadLine.byChat(threads) }
 	/// Last mutation error (pin/archive/read), surfaced by the screen as a transient notice.
 	public var notice: String?
 	/// Display > Chats > Archived: the list shows the archived chats instead of the active ones.

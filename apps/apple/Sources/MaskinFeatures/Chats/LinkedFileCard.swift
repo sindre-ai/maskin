@@ -161,7 +161,7 @@ private struct LinkedMediaBody: View {
 				HStack(spacing: MaskinSpace.s4) {
 					Text("Couldn't load this file.").maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 					Spacer(minLength: 0)
-					Button("Retry") { Task { await load() } }
+					Button("Try again") { Task { await load() } }
 						.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: MaskinFontWeight.w650))
 						.foregroundStyle(MaskinColor.ink3)
 						.frame(minHeight: MaskinSpace.touchMin)

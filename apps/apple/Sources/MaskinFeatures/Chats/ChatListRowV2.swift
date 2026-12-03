@@ -12,6 +12,8 @@ struct ChatListRowV2: View {
 	let currentActorID: String?
 	/// "Now" for the time label; fixed in snapshot tests.
 	var now = Date()
+	/// Replies you have not read in this chat's threads; the row says so under the preview.
+	var threadUnread = 0
 
 	private var others: [ChatParticipant] { conversation.others(excluding: currentActorID) }
 
@@ -63,6 +65,12 @@ struct ChatListRowV2: View {
 						.lineLimit(1)
 				}
 				previewLine
+				if let line = ThreadUnreadLine.text(count: threadUnread) {
+					Text(line)
+						.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .medium, relativeTo: .footnote))
+						.foregroundStyle(MaskinColor.sigInk)
+						.lineLimit(1)
+				}
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 		}
@@ -138,6 +146,7 @@ struct ChatListRowV2: View {
 		if let snippet = conversation.snippet, conversation.previewMarker == nil {
 			parts.append(ChatPreviewText.plain(snippet))
 		}
+		if let line = ThreadUnreadLine.text(count: threadUnread) { parts.append(line) }
 		if conversation.isUnread { parts.append("Unread") }
 		if conversation.pinned { parts.append("Pinned") }
 		return parts.joined(separator: ", ")

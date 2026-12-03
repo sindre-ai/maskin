@@ -18,33 +18,17 @@ struct LinkedSheet: View {
 
 	var body: some View {
 		NavigationStack {
-			Group {
-				if entries.isEmpty {
-					EmptyState(
-						symbol: "link", title: "Nothing linked yet",
-						message: "Drafts, pages and objects that messages in this chat link to will appear here.")
-				} else {
-					ScrollView {
-						LazyVStack(alignment: .leading, spacing: MaskinSpace.s9) {
-							ForEach(entries) { entry in
-								row(entry)
-							}
-						}
-						.padding(.horizontal, MaskinSpace.s9)
-						.padding(.vertical, MaskinSpace.s6)
+			LinkedItemsContent(entries: entries, onJump: onJump, onApproved: onApproved)
+				.background(MaskinSurface.grouped)
+				.navigationTitle("Linked")
+				#if os(iOS)
+				.navigationBarTitleDisplayMode(.inline)
+				#endif
+				.toolbar {
+					ToolbarItem(placement: .confirmationAction) {
+						Button("Done") { dismiss() }
 					}
 				}
-			}
-			.background(MaskinSurface.grouped)
-			.navigationTitle("Linked")
-			#if os(iOS)
-			.navigationBarTitleDisplayMode(.inline)
-			#endif
-			.toolbar {
-				ToolbarItem(placement: .confirmationAction) {
-					Button("Done") { dismiss() }
-				}
-			}
 		}
 		.presentationDetents([.medium, .large])
 		.presentationDragIndicator(.visible)
@@ -57,6 +41,37 @@ struct LinkedSheet: View {
 		// A link into another workspace goes through the app's link handler, as a push tap does.
 		LinkedOpener.openAfterClosing(
 			target, close: { dismiss() }, runtime: runtime, elsewhere: store?.otherWorkspaceURL(for: target))
+	}
+}
+
+/// The linked entries as a list, or the empty state: the body of the Linked sheet and of the
+/// Overview sheet's Items tab.
+struct LinkedItemsContent: View {
+	let entries: [LinkedEntry]
+	let onJump: (LinkedEntry) -> Void
+	let onApproved: (LinkedEntry, _ title: String?, _ body: String) -> Void
+
+	@Environment(\.linkedItems) private var store
+	@Environment(\.dismiss) private var dismiss
+
+	var body: some View {
+		Group {
+			if entries.isEmpty {
+				EmptyState(
+					symbol: "link", title: "Nothing linked yet",
+					message: "Drafts, pages and objects that messages in this chat link to will appear here.")
+			} else {
+				ScrollView {
+					LazyVStack(alignment: .leading, spacing: MaskinSpace.s9) {
+						ForEach(entries) { entry in
+							row(entry)
+						}
+					}
+					.padding(.horizontal, MaskinSpace.s9)
+					.padding(.vertical, MaskinSpace.s6)
+				}
+			}
+		}
 	}
 
 	private func row(_ entry: LinkedEntry) -> some View {

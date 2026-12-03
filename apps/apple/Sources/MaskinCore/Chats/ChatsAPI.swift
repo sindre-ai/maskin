@@ -144,6 +144,9 @@ public protocol ChatAPI: Sendable {
 	func sessions(conversationID: String) async throws -> [ChatAgentSession]
 	func stopSession(sessionID: String) async throws
 	func resumeSession(sessionID: String) async throws
+	/// Answer a question a helper agent asked (`POST /api/sessions/{id}/input` with `question_answer`).
+	/// A helper is not in the chat, so the answer goes to its own session, as on web.
+	func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws
 }
 
 extension ChatAPI {
@@ -173,6 +176,9 @@ extension ChatAPI {
 	}
 	public func resumeSession(sessionID: String) async throws {
 		throw ChatsError("Resuming isn't available.")
+	}
+	public func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws {
+		throw ChatsError("Answering a helper isn't available here.")
 	}
 }
 

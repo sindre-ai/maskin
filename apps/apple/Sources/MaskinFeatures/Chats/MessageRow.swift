@@ -545,9 +545,8 @@ struct MessageRow: View {
 			if !message.questions.isEmpty && askNote == nil {
 				QuestionOptionsView(
 					questions: message.questions, answers: questionAnswers, note: questionNote, onSubmit: onAnswer,
-					// Not on a helper's question: iOS has no session-input path, so a chat message
-					// would leave the helper session blocked.
-					onDismiss: message.isHelperQuestion ? nil : onDismissQuestion)
+					// A helper's question closes through its own session, as its answer does.
+					onDismiss: onDismissQuestion)
 			}
 			if let access = KeychainAccessRequest(message: message) {
 				KeychainAccessCard(
