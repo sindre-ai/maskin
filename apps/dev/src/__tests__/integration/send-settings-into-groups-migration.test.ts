@@ -132,7 +132,7 @@ describe('migration 0183_send_settings_into_groups (Integration)', () => {
 		expect(await groupsOf(resend, s.agent.id)).toEqual({ own_address_email: 'draft' })
 	})
 
-	it('sets no group for an agent whose own row says always allow on Resend', async () => {
+	it('d) saves group Full for an agent whose own row says always allow on Resend, so it ends on a saved Full', async () => {
 		const s = await seed()
 		await toOldShape()
 		const resend = await integration(s, 'resend')
@@ -143,9 +143,56 @@ describe('migration 0183_send_settings_into_groups (Integration)', () => {
 		await runSqlFile(UP)
 
 		expect(await levelOf(resend, s.agent.id)).toBe('read_write')
-		expect(await groupsOf(resend, s.agent.id)).toBeNull()
+		expect(await groupsOf(resend, s.agent.id)).toEqual({ own_address_email: 'read_write' })
+		// It resolves to Full after the migration, and the agent with no saved row to Draft.
+		const resolve = async (actorId: string) =>
+			effectiveLevel(
+				{
+					provider: 'resend',
+					keychain: false,
+					saved: (await levelOf(resend, actorId)) as AgentAccess,
+					groups: effectiveGroupLevels('resend', await groupsOf(resend, actorId)),
+					chatAllowed: false,
+					inPilot: false,
+				},
+				'resend_send_email',
+			)
+		expect(await resolve(s.agent.id)).toBe('read_write')
 		expect(await levelOf(resend, s.other.id)).toBe('read_write')
 		expect(await groupsOf(resend, s.other.id)).toEqual({ own_address_email: 'draft' })
+		expect(await resolve(s.other.id)).toBe('draft')
+	})
+
+	it('saves group Full from a workspace default of always allow, on grants and the default, and never on Read', async () => {
+		const s = await seed()
+		await toOldShape()
+		const resend = await integration(s, 'resend', 'read_write')
+		await grant(s, resend, s.agent.id, 'read_write')
+		await grant(s, resend, s.other.id, 'read')
+		await setting(s, null, 'agent_email', 'always_allow')
+
+		await runSqlFile(UP)
+
+		expect(await groupsOf(resend, s.agent.id)).toEqual({ own_address_email: 'read_write' })
+		expect(await levelOf(resend, s.other.id)).toBe('read')
+		expect(await groupsOf(resend, s.other.id)).toBeNull()
+		expect((await defaultOf(resend))?.default_group_levels).toEqual({
+			own_address_email: 'read_write',
+		})
+	})
+
+	it('saves nothing for an always allow on any other group', async () => {
+		const s = await seed()
+		await toOldShape()
+		const gmail = await integration(s, 'gmail', 'read_write')
+		await grant(s, gmail, s.agent.id, 'read_write')
+		await setting(s, s.agent.id, 'email', 'always_allow')
+		await setting(s, null, 'email', 'always_allow')
+
+		await runSqlFile(UP)
+
+		expect(await groupsOf(gmail, s.agent.id)).toBeNull()
+		expect((await defaultOf(gmail))?.default_group_levels).toBeNull()
 	})
 
 	it('gives ask first the group level Draft and deny Read, the lowest kind of a group wins, and the level stays', async () => {
@@ -331,8 +378,17 @@ describe('migration 0183_send_settings_into_groups (Integration)', () => {
 		const gmail = await integration(s, 'gmail')
 		const slack = await integration(s, 'slack')
 		const linkedin = await integration(s, 'linkedin-unipile')
+		const resend = await integration(s, 'resend')
 		await runSqlFile(UP)
+		const third = await insertActor(db, { type: 'agent' })
+		await grant(s, resend, s.agent.id, 'read_write')
+		await grant(s, resend, s.other.id, 'read_write')
+		await grant(s, resend, third.id, 'read_write')
 		await grant(s, gmail, s.agent.id, 'read_write')
+		await sql`UPDATE agent_grants SET group_levels = ${sql.json({ own_address_email: 'read_write' })}
+			WHERE integration_id = ${resend} AND actor_id = ${s.agent.id}`
+		await sql`UPDATE agent_grants SET group_levels = ${sql.json({ own_address_email: 'draft' })}
+			WHERE integration_id = ${resend} AND actor_id = ${s.other.id}`
 		await grant(s, slack, s.agent.id, 'read_write')
 		await grant(s, linkedin, s.agent.id, 'read_write')
 		await sql`UPDATE agent_grants SET group_levels = ${sql.json({ send: 'draft' })}
@@ -351,6 +407,17 @@ describe('migration 0183_send_settings_into_groups (Integration)', () => {
 		expect(modes.linkedin_post_edit).toBe('deny')
 		expect(modes.linkedin_comment).toBe('ask_first')
 		expect(modes.linkedin_message).toBe('always_allow')
+		// Resend own address email: group Full is always allow, group Draft or no group is ask first.
+		const resendModes = async (agentId: string) =>
+			Object.fromEntries(
+				(
+					await sql<{ kind: string; mode: string }[]>`
+						SELECT kind, mode FROM send_permissions WHERE agent_id = ${agentId}`
+				).map((r) => [r.kind, r.mode]),
+			)
+		expect((await resendModes(s.agent.id)).agent_email).toBe('always_allow')
+		expect((await resendModes(s.other.id)).agent_email).toBe('ask_first')
+		expect((await resendModes(third.id)).agent_email).toBe('ask_first')
 		// Levels were never touched.
 		expect(await levelOf(gmail, s.agent.id)).toBe('read_write')
 

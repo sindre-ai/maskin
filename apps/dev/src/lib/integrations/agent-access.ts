@@ -121,6 +121,10 @@ export interface LevelInputs {
  * level a screen shows, or the check that the integration is usable at all). It is a required
  * argument so a caller has to say which it means. A tool in no group has the integration level.
  *
+ * The lookup for a tool in a group: the saved level of that group (the agent's own row, else the
+ * integration's default), else the group's built-in level if it has one, else the integration
+ * level. A tool in no group has the integration level.
+ *
  * A group may sit above or below the integration level, because a person chose it. An Allow for one
  * chat lifts the integration level and never a group a person set, so a person who blocked messages
  * stays blocked in an Allowed chat. The pilot cap applies on top of the group level: a send that
@@ -141,6 +145,11 @@ export function effectiveLevel(inputs: LevelInputs, tool: string | null): AgentA
 			// An Allow for just this chat lifts the agent for that conversation (to Draft where the
 			// provider has Draft, else to read_write). A saved key or login (on or off) lifts to on.
 			level = inputs.keychain ? 'read_write' : liftForChat(level, inputs.provider)
+		}
+		// A group nobody set has its built-in level if it has one (Resend own address email: Draft).
+		// It only caps, so Read and No access stay, and a chat Allow never lifts above it.
+		if (group?.defaultLevel && !inputs.keychain && RANK[level] > RANK[group.defaultLevel]) {
+			level = group.defaultLevel
 		}
 	}
 	// A tool in a group has a draft path only if its group does; any other tool, if its provider does.
