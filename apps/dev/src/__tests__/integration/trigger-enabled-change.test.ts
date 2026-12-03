@@ -29,7 +29,12 @@ type Env = {
 }
 
 type Stamp = { at: string; batch_id?: string; session_id?: string }
-type TriggerMeta = { last_enabled_change: Stamp; slack_setup?: unknown; auto_paused?: unknown }
+type TriggerMeta = {
+	last_enabled_change: Stamp
+	note?: unknown
+	slack_setup?: unknown
+	auto_paused?: unknown
+}
 
 function makeApp(actor: { id: string; type: string; sessionId?: string }) {
 	const app = new OpenAPIHono<Env>({
@@ -191,23 +196,23 @@ describe('Who last switched a trigger on or off', () => {
 			const trigger = await insertTrigger(db, workspaceId, personId, agentId, {
 				enabled: false,
 				metadata: {
-					slack_setup: { channel_ids: ['C1'] },
+					note: { channel_ids: ['C1'] },
 					auto_paused: { reason: 'bot_removed' },
 				},
 			})
 			await patchTrigger({ id: personId, type: 'human' }, trigger.id, { enabled: true })
 
 			const meta = (await readTrigger(trigger.id))?.metadata as TriggerMeta
-			expect(meta.slack_setup).toEqual({ channel_ids: ['C1'] })
+			expect(meta.note).toEqual({ channel_ids: ['C1'] })
 			expect(meta.auto_paused).toEqual({ reason: 'bot_removed' })
 			expect(meta.last_enabled_change.to).toBe(true)
 		})
 
-		it('keeps slack_setup when a resume also clears auto_paused', async () => {
+		it('keeps a sibling key when a resume also clears auto_paused', async () => {
 			const trigger = await insertTrigger(db, workspaceId, personId, agentId, {
 				enabled: false,
 				metadata: {
-					slack_setup: { channel_ids: ['C1'] },
+					note: { channel_ids: ['C1'] },
 					auto_paused: { reason: 'bot_removed' },
 				},
 			})
@@ -217,7 +222,7 @@ describe('Who last switched a trigger on or off', () => {
 			})
 
 			const meta = (await readTrigger(trigger.id))?.metadata as TriggerMeta
-			expect(meta.slack_setup).toEqual({ channel_ids: ['C1'] })
+			expect(meta.note).toEqual({ channel_ids: ['C1'] })
 			expect(meta).not.toHaveProperty('auto_paused')
 			expect(meta.last_enabled_change).toMatchObject({ from: false, to: true })
 		})
