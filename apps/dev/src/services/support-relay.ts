@@ -3,7 +3,6 @@ import {
 	actors,
 	conversationParticipants,
 	conversations,
-	messages,
 	supportRelayPairs,
 	workspaces,
 } from '@maskin/db/schema'
