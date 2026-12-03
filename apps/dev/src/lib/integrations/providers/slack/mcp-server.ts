@@ -113,6 +113,8 @@ async function slackPostMessage(
 		username: 'Maskin',
 	}
 	if (ctx.iconUrl) body.icon_url = ctx.iconUrl
+	// Machine-readable mark that an agent wrote this (AI Act Art. 50(2)); the visible text is unchanged.
+	body.metadata = { event_type: 'maskin_ai_generated', event_payload: { ai_generated: true } }
 	if (args.thread_ts) body.thread_ts = args.thread_ts
 	if (ctx.agentLabel?.trim()) {
 		body.blocks = [
