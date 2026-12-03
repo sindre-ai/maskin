@@ -18,9 +18,26 @@ struct LoopsListView: View {
 	var onNew: () -> Void = {}
 	/// The server's best-match order while words are typed. Nil keeps the chosen order.
 	var rank: PageSearchRank?
+	/// "Search everything" on the last row: hands the words and the group to the Search tab.
+	var onSearchEverything: (String) -> Void = { _ in }
+
+	/// Words or a pill are narrowing the list.
+	private var narrowed: Bool { !search.isEmpty || store.filter != .everything || store.tagFilter != nil }
+
+	@ViewBuilder private func countLine(_ shown: Int) -> some View {
+		if narrowed {
+			ListSearchCountLine(kind: .flows, shown: shown, total: store.loops.count, narrowed: true)
+		}
+	}
+
+	@ViewBuilder private func handoff(_ shown: Int) -> some View {
+		if narrowed, shown > 0 {
+			ListSearchHandoffRow(words: search) { onSearchEverything(search) }
+		}
+	}
 
 	var body: some View {
-		let loops = store.filtered(query: search, rank: rank?.order)
+		let loops = store.filtered(query: ListSearchMenu.textAfterPicking(search), rank: rank?.order)
 		Group {
 			if isGrid { grid(loops) } else { list(loops) }
 		}
@@ -61,6 +78,7 @@ struct LoopsListView: View {
 					FormError(notice).onTapGesture { store.notice = nil }
 				}
 				header
+				countLine(loops.count)
 				LazyVGrid(
 					columns: sizeClass == .regular
 						? Array(repeating: GridItem(.flexible(), spacing: MaskinSpace.s9, alignment: .top), count: 2)
@@ -73,6 +91,7 @@ struct LoopsListView: View {
 							.zoomSource(id: loop.id, in: zoomNamespace)
 					}
 				}
+				handoff(loops.count)
 			}
 			.padding(.horizontal, MaskinSpace.s14)
 			.padding(.vertical, MaskinSpace.s9)
@@ -96,6 +115,12 @@ struct LoopsListView: View {
 				.listRowInsets(EdgeInsets(top: 0, leading: MaskinSpace.s9, bottom: MaskinSpace.s4, trailing: MaskinSpace.s9))
 				.listRowSeparator(.hidden)
 				.listRowBackground(Color.clear)
+			if narrowed {
+				countLine(loops.count)
+					.listRowInsets(EdgeInsets(top: 0, leading: MaskinSpace.s9, bottom: 0, trailing: MaskinSpace.s9))
+					.listRowSeparator(.hidden)
+					.listRowBackground(Color.clear)
+			}
 			ForEach(loops) { loop in
 				card(loop)
 				.tag(loop.id)
@@ -117,6 +142,11 @@ struct LoopsListView: View {
 					}
 				}
 			}
+			if narrowed, !loops.isEmpty {
+				handoff(loops.count)
+					.listRowInsets(EdgeInsets(top: 0, leading: MaskinSpace.s9, bottom: 0, trailing: MaskinSpace.s9))
+					.listRowBackground(Color.clear)
+			}
 		}
 		.listStyle(.plain)
 	}
@@ -132,15 +162,11 @@ struct LoopsListView: View {
 			}
 		case .loaded:
 			if isEmpty {
-				if store.needsYouOnly {
-					// The pill is on but every flow that needed you was handled meanwhile.
-					EmptyState(symbol: "checkmark", title: "Nothing needs you right now") {
-						Button("Show all flows") { store.needsYouOnly = false }.buttonStyle(.secondaryAction)
-					}
-				} else if store.runningOnly {
-					EmptyState(symbol: "pause.circle", title: "No flows are running") {
-						Button("Show all flows") { store.filter = .everything }.buttonStyle(.secondaryAction)
-					}
+				if narrowed {
+					ListSearchEmpty(
+						kind: .flows, words: search, hasPills: store.filter != .everything || store.tagFilter != nil,
+						onClear: { store.filter = .everything; store.tagFilter = nil },
+						onSearchEverything: { onSearchEverything(search) })
 				} else if search.isEmpty {
 					EmptyState(
 						symbol: "arrow.triangle.2.circlepath", title: "No flows running",
@@ -148,8 +174,6 @@ struct LoopsListView: View {
 					) {
 						Button("Build a flow in chat", action: onNew).buttonStyle(.primaryAction)
 					}
-				} else {
-					ContentUnavailableView.search(text: search)
 				}
 			}
 		}

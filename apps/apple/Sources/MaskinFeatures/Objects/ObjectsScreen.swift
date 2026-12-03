@@ -78,6 +78,59 @@ public struct ObjectsScreen: View {
 			search: { searchPresented = true })
 	}
 
+	/// Type, Status and Driver pills read and write the store's own filters, so the Display menu and
+	/// the pills are one state. Status options come from the workspace's settings for the picked type.
+	private var searchFilters: ListSearchFilters {
+		let directory = services.directory
+		let types = store.presentTypes.map { ($0, directory.typeName($0)) }
+		let statuses = store.statusOptions.map { ($0, $0.replacingOccurrences(of: "_", with: " ").capitalized) }
+		let people = directory.actors.values.map { SearchPerson(id: $0.id, name: $0.name, isAgent: $0.isAgent) }
+		var catalog: [ListSearchSection] = []
+		if !types.isEmpty { catalog.append(ListSearchSection(id: "type", title: "Type", values: types)) }
+		if !statuses.isEmpty { catalog.append(ListSearchSection(id: "status", title: "Status", values: statuses)) }
+		if !people.isEmpty { catalog.append(ListSearchSection(id: "driver", title: "Driver", people: people)) }
+		var pills: [ListSearchPill] = []
+		if let type = store.typeFilter {
+			pills.append(ListSearchPill(sectionID: "type", valueID: type, title: "Type: \(directory.typeName(type))"))
+		}
+		if let status = store.statusFilter {
+			pills.append(
+				ListSearchPill(
+					sectionID: "status", valueID: status,
+					title: "Status: \(status.replacingOccurrences(of: "_", with: " ").capitalized)"))
+		}
+		if let driver = store.driverFilter, let name = directory.name(for: driver) {
+			pills.append(ListSearchPill(sectionID: "driver", valueID: driver, title: name))
+		}
+		return ListSearchFilters(
+			catalog: catalog, pills: pills,
+			pick: { option in
+				Task {
+					switch option.sectionID {
+					case "type": await store.setType(option.valueID)
+					case "status": await store.setStatus(option.valueID)
+					default: await store.setDriver(option.valueID)
+					}
+				}
+			},
+			remove: { pill in
+				Task {
+					switch pill.sectionID {
+					case "type": await store.setType(nil)
+					case "status": await store.setStatus(nil)
+					default: await store.setDriver(nil)
+					}
+				}
+			},
+			clearAll: {
+				Task {
+					await store.setStatus(nil)
+					await store.setDriver(nil)
+					await store.setType(nil)
+				}
+			})
+	}
+
 	// MARK: Asks
 
 	/// Approve / Hold on a row go through the feed's `DecisionService`, so the receipt, Undo and
@@ -118,14 +171,21 @@ public struct ObjectsScreen: View {
 			ObjectsListView(
 				store: store, board: board, selection: nil, zoomNamespace: zoom, picking: picking, intents: intents,
 				askActions: askActions, onOpen: { path.append(ObjectRoute(id: $0)) },
-				files: filesStore, onOpenFile: { openFile = PresentedID(id: $0) })
+				files: filesStore, onOpenFile: { openFile = PresentedID(id: $0) },
+				onSearchEverything: { words in
+					runtime?.searchEverything(.init(words: words, scopes: store.typeFilter == nil ? [] : [.objects], itemType: store.typeFilter))
+				})
 				.shellToolbar(environment: environment, title: nil, actions: shellActions)
-				.pageSearch(text: $searchText, isPresented: $searchPresented, prompt: "Search items")
+				.pageSearch(
+					text: $searchText, isPresented: $searchPresented, prompt: ListSearchKind.items.placeholder,
+					filters: searchFilters)
 				// Filters this page only; closing the field clears the filter.
 				.onChange(of: searchText) { _, text in
 					Task {
-						await store.setSearch(text)
-						await filesStore.setQuery(text)
+						// A half-typed "@word" is a menu, not a search.
+						let words = ListSearchMenu.textAfterPicking(text)
+						await store.setSearch(words)
+						await filesStore.setQuery(words)
 					}
 				}
 				.sheet(item: $openFile) { file in

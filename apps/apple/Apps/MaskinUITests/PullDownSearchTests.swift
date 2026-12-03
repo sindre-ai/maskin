@@ -31,8 +31,8 @@ final class PullDownSearchTests: XCTestCase {
 		XCTAssertFalse(field.exists, "\(tab): search starts closed", file: file, line: line)
 		pullDown()
 		XCTAssertTrue(field.waitForExistence(timeout: 5), "\(tab): pulling down opens \(prompt)", file: file, line: line)
-		app.buttons["Cancel"].tap()
-		XCTAssertTrue(field.waitForNonExistence(timeout: 3), "\(tab): Cancel closes search", file: file, line: line)
+		app.buttons["Close search"].tap()
+		XCTAssertTrue(field.waitForNonExistence(timeout: 3), "\(tab): Close search closes it", file: file, line: line)
 	}
 
 	func testChatsPullDownOpensSearch() { assertPullOpensSearch(tab: "Chats", prompt: "Search chats") }
