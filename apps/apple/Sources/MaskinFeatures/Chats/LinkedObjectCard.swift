@@ -83,7 +83,8 @@ struct LinkedObjectCard: View {
 			}
 		} else if pageLook, object.hasText, let text = object.content {
 			// The header and the footer open the object; the text sits between them on its own, so
-			// Show all is never inside the button that opens the object.
+			// Show all is never inside the button that opens the object. A tap on the text opens the
+			// object too (a button inside the body, Show all, wins over it).
 			ZStack(alignment: .topTrailing) {
 				VStack(alignment: .leading, spacing: MaskinSpace.s5) {
 					opener {
@@ -96,6 +97,10 @@ struct LinkedObjectCard: View {
 					.accessibilityHint("Opens in Maskin")
 					.accessibilityAddTraits(.isLink)
 					LinkedMarkdownBody(text: text)
+						.accessibilityElement(children: .contain)
+						.contentShape(Rectangle())
+						.onTapGesture { open(object.target) }
+						.accessibilityAction(named: "Open in Maskin") { open(object.target) }
 					opener { bottomBlock }
 						.accessibilityHidden(true)
 				}
