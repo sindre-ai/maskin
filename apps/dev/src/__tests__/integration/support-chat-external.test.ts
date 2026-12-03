@@ -310,10 +310,12 @@ describe('the email after 15 minutes', () => {
 		expect(await s.run()).toBe(2)
 		expect(s.send.mock.calls.map(([m]) => m.to)).not.toContain('bob@example.test')
 
-		// A second message, also old enough: still inside the hour, so nothing goes out.
+		// A second message, also old enough. Alice and Carol were mailed minutes ago, so the hour cap
+		// holds them back; Bob was not mailed (he had read the first one) and is now due.
 		await post(w.pair.internalConversationId, w.internal.id, w.founder.id, 'Second')
 		await age(w.pair.customerConversationId, 20)
-		expect(await s.run()).toBe(0)
+		expect(await s.run()).toBe(1)
+		expect(s.send.mock.calls.at(-1)?.[0].to).toBe('bob@example.test')
 		// And asking twice at once cannot send twice.
 		expect(await findDueSupportEmails(db)).toHaveLength(0)
 	})

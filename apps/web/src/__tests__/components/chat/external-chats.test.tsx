@@ -3,9 +3,20 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../setup'
 
+vi.mock('@tanstack/react-router', async () => {
+	const { mockTanStackRouter } = await import('../../mocks/router')
+	return mockTanStackRouter()
+})
+
+vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
+
 vi.mock('@/lib/api', () => ({
 	api: {
-		conversations: { get: vi.fn(), list: vi.fn() },
+		conversations: {
+			get: vi.fn(),
+			list: vi.fn(),
+			replyThreads: vi.fn().mockResolvedValue({ threads: [] }),
+		},
 	},
 }))
 
