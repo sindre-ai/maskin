@@ -23,6 +23,7 @@ const TIER1_EXACT = new Set([
 	'integration_disconnected',
 	'connect_checklist_started',
 	'integration_tool_called',
+	'driver_woken',
 	'meeting_transcript_landed',
 	'notification_sent',
 	'receipt_draft_booked',
@@ -69,11 +70,10 @@ const TIER1_PREFIXES = [
 // trend. Their full counts are in the daily "events by name" log line (seen), and
 // keychain_credential_accessed, runtime_session_ended and trigger_match_failed
 // also live in the credential access log, the sessions table and the trigger logs.
-// 3 Dec 2026: December ran at 30k to 35k a day. driver_woken (about 500 a day
-// until 26 Nov, 4.3k on 2 Dec) leaves tier 1 and knowledge_object_read (500 to
-// 900 a day, then 1.9k to 2.1k) was under the 2.5k ceiling and so never cut. Both
-// are sampled at 0.1. The daily "events by name" log line keeps the full counts
-// (seen), and every wake is also a driver_woken row in the events table.
+// 3 Dec 2026: knowledge_object_read ran at 500 to 900 a day, then 1.9k to 2.1k in
+// late Nov and December. That is under the 2.5k ceiling, so the ceiling never cut
+// it. It is sampled at 0.1. The daily "events by name" log line keeps the full
+// count (seen).
 const SAMPLE_RATES: Record<string, number> = {
 	provenance_edge_written: 0,
 	mcp_rate_limit_summary: 0,
@@ -95,7 +95,6 @@ const SAMPLE_RATES: Record<string, number> = {
 	runtime_session_ended: 0.02,
 	agent_session_started_with_prompt: 0.25,
 	mcp_misfire_schema_validation_error: 0.25,
-	driver_woken: 0.1,
 	knowledge_object_read: 0.1,
 }
 
