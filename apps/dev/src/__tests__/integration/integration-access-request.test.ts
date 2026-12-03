@@ -357,6 +357,84 @@ describe('POST /integrations/:id/allow-access (Integration)', () => {
 		)
 	})
 
+	it('gives it to the agent the person picked, audits that agent, and restarts that agent, not the asker', async () => {
+		const s = await setup()
+		const slack = await s.integration()
+		const other = await insertActor(db, { type: 'agent' })
+		await db
+			.insert(workspaceMembers)
+			.values({ workspaceId: s.ws.id, actorId: other.id, role: 'member' })
+		const otherSession = await insertSession(db, s.ws.id, other.id, s.human, {
+			interactive: true,
+			conversationId: s.conversation.id,
+			status: 'running',
+		})
+		stopSession.mockClear()
+		findActive.mockClear()
+		stopSession.mockImplementationOnce(async () => {
+			await db
+				.update(sessions)
+				.set({ status: 'user_stopped' })
+				.where(eq(sessions.id, otherSession.id))
+		})
+		findActive.mockResolvedValueOnce({ id: otherSession.id, status: 'running' } as never)
+
+		const res = await allow(s, slack.id, {
+			sessionId: s.session.id,
+			level: 'read_write',
+			agentId: other.id,
+		})
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toEqual({ actorId: other.id, changed: true, relaunch: 'stopped' })
+		expect((await grantsOf(slack.id)).map((g) => [g.actorId, g.access])).toEqual([
+			[other.id, 'read_write'],
+		])
+		// Looked for the picked agent's session in the chat, and stopped that one only.
+		expect(findActive).toHaveBeenCalledWith(s.conversation.id, other.id, null)
+		expect(stopSession).toHaveBeenCalledTimes(1)
+		expect(stopSession).toHaveBeenCalledWith(otherSession.id)
+		const ev = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, slack.id), eq(events.action, 'updated')))
+		expect(ev.map((e) => e.data)).toContainEqual(
+			expect.objectContaining({
+				change: 'agent_grant',
+				agent_id: other.id,
+				session_id: s.session.id,
+				via: 'chat_card',
+			}),
+		)
+	})
+
+	it('refuses a picked agent that is not an agent of this workspace, and an agent caller, and changes nothing', async () => {
+		const s = await setup()
+		const slack = await s.integration()
+		const outsider = await insertActor(db, { type: 'agent' })
+		const bad = await allow(s, slack.id, {
+			sessionId: s.session.id,
+			level: 'read_write',
+			agentId: outsider.id,
+		})
+		expect(bad.status).not.toBe(200)
+		const asAgent = await allow(
+			s,
+			slack.id,
+			{ sessionId: s.session.id, level: 'read_write', agentId: s.agent.id },
+			{ id: s.agent.id, type: 'agent' },
+		)
+		expect(asAgent.status).toBe(403)
+		const inChat = await allow(s, slack.id, {
+			sessionId: s.session.id,
+			level: 'read_write',
+			scope: 'chat',
+			agentId: s.agent.id,
+		})
+		expect(inChat.status).toBe(400)
+		expect(await grantsOf(slack.id)).toEqual([])
+	})
+
 	it('can give read only, and leaves every other agent as it was', async () => {
 		const s = await setup()
 		const slack = await s.integration()
