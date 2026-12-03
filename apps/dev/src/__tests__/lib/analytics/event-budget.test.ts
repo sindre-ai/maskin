@@ -43,6 +43,7 @@ describe('admitPosthogEvent', () => {
 			'integration_connect_started',
 			'integration_disconnected',
 			'integration_tool_called',
+			'driver_woken',
 			'receipt_draft_booked',
 			'foryou_card_action',
 			'signup_completed',
@@ -129,7 +130,6 @@ describe('admitPosthogEvent', () => {
 			['mention_guard_decision', 0.1],
 			['helper_return_skipped', 0.1],
 			['orphan_thread_detected', 0.1],
-			['driver_woken', 0.1],
 			['knowledge_object_read', 0.1],
 		])('samples %s at %s', (event, rate) => {
 			vi.spyOn(Math, 'random').mockReturnValue(0)
@@ -138,12 +138,12 @@ describe('admitPosthogEvent', () => {
 			expect(admitPosthogEvent(event).send).toBe(false)
 		})
 
-		it('counts a sampled-out driver_woken as seen for the daily log line', () => {
+		it('counts a sampled-out knowledge_object_read as seen for the daily log line', () => {
 			vi.useFakeTimers()
 			vi.setSystemTime(new Date('2026-12-03T23:59:00Z'))
 			const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
 			vi.spyOn(Math, 'random').mockReturnValue(0.99)
-			for (let i = 0; i < 3; i++) admitPosthogEvent('driver_woken')
+			for (let i = 0; i < 3; i++) admitPosthogEvent('knowledge_object_read')
 
 			vi.setSystemTime(new Date('2026-12-04T00:01:00Z'))
 			admitPosthogEvent('file_saved')
@@ -151,7 +151,7 @@ describe('admitPosthogEvent', () => {
 				expect.stringContaining('previous UTC day'),
 				expect.objectContaining({
 					day: '2026-12-03',
-					events: { driver_woken: { seen: 3, sent: 0, sampledOut: 3, capped: 0 } },
+					events: { knowledge_object_read: { seen: 3, sent: 0, sampledOut: 3, capped: 0 } },
 				}),
 			)
 		})
