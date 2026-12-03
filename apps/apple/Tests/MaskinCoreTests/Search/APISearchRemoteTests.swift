@@ -77,14 +77,19 @@ struct APISearchRemoteTests {
 			 "total":6,"capped":false,"partial":["automations"]}
 			"""
 		let answer = try APISearchRemote.decode(Data(json.utf8))
-		#expect(answer.results.map(\.id) == ["agent:a1", "chat:c1", "object:l1", "object:o1"], "people and automations have no phone screen")
+		#expect(answer.results.map(\.id) == ["agent:a1", "chat:c1", "object:l1", "person:p1", "object:o1", "automation:t1"])
 		#expect(answer.isPartial)
 		#expect(answer.results[1].subtitle == "Me, Sam")
 		#expect(answer.results[1].updatedAt != nil)
 		#expect(answer.results[2].isFlow)
 		#expect(answer.results[2].subtitle == "in progress")
-		#expect(answer.results[3].detail == "task")
-		#expect(answer.results[3].group == .objects)
+		#expect(answer.results[3].group == .people)
+		#expect(answer.results[3].subtitle == "p@example.test")
+		#expect(answer.results[3].updatedAt == nil, "a person row has no date")
+		#expect(answer.results[4].detail == "task")
+		#expect(answer.results[4].group == .objects)
+		#expect(answer.results[5].group == .automations)
+		#expect(answer.results[5].subtitle == "cron")
 	}
 
 	@Test("an unreadable reply says to update the app")
