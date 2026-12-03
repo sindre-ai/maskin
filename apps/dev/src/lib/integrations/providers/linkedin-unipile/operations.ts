@@ -1156,6 +1156,19 @@ function validateSendPayload(input: {
 	}
 }
 
+/**
+ * The slot a reply claims: one per inbound message in one chat. Short ids keep the plain
+ * `inbound:<thread>:<message>` key, so a reply claimed before a deploy still collides after it.
+ * Real chat ids (about 70 characters) and message ids (about 130) do not fit under the cap, so
+ * they fall back to a sha256 of the same pair. The hash is a pure function of the two ids, so
+ * the webhook path and the sweep path still land on the same key.
+ */
+export function deriveReplyKey(threadId: string, inReplyToMessageId: string): string {
+	const plain = `inbound:${threadId}:${inReplyToMessageId}`
+	if (plain.length < IDEMPOTENCY_KEY_MAX) return plain
+	return `inbound:${createHash('sha256').update(`${threadId}:${inReplyToMessageId}`).digest('hex')}`
+}
+
 function validateReplyPayload(input: {
 	thread_id?: unknown
 	body?: unknown
@@ -1180,13 +1193,7 @@ function validateReplyPayload(input: {
 		) {
 			return { ok: false, error: 'in_reply_to_message_id must be a non-empty string' }
 		}
-		const derivedKey = `inbound:${input.thread_id}:${input.in_reply_to_message_id}`
-		if (derivedKey.length >= IDEMPOTENCY_KEY_MAX) {
-			return {
-				ok: false,
-				error: 'thread_id and in_reply_to_message_id are too long to build an idempotency key',
-			}
-		}
+		const derivedKey = deriveReplyKey(input.thread_id, input.in_reply_to_message_id)
 		return {
 			ok: true,
 			payload: {
