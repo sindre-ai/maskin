@@ -22,6 +22,7 @@ import {
 	DEV_ACTOR_RETRO_KNOWLEDGE_AUTHOR_NAME,
 	KNOWLEDGE_WRITE_UNDO_WINDOW_MS,
 	OBJECT_DIFF_FIELDS,
+	type ObjectPreview,
 	SAFE_METADATA_FIELD_NAME_RE,
 	SIGNUP_CAPTURE_SOURCE,
 	boardObjectQuerySchema,
@@ -77,6 +78,7 @@ import { getLiveGoAhead } from '../lib/go-aheads'
 import { resolveEndpointTitles, sessionTitleFrom } from '../lib/graph/endpoint-titles'
 import { findKnowledgeDuplicate, isKnowledgeTitleUniqueViolation } from '../lib/knowledge-dedup'
 import { logger } from '../lib/logger'
+import { draftMailboxWarning } from '../lib/mailbox-gap'
 import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
 import { withDeliveryState } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
@@ -154,6 +156,28 @@ const sortColumns: Record<string, Column | SQL> = {
 	driver: objects.driver,
 	createdBy: objects.createdBy,
 	boardOrder: sql`coalesce((${objects.metadata}->>'board_order')::numeric, 2147483647)`,
+}
+
+/**
+ * An agent that reads an email draft it could not send is told so in the preview's warnings (not
+ * its missing list, so the draft still saves). Anyone else, and any other object, reads the
+ * preview unchanged.
+ */
+async function withMailboxWarning(
+	db: Database,
+	actorId: string,
+	actorType: string,
+	object: { workspaceId: string; content: string | null; metadata: unknown },
+	preview: ObjectPreview | null,
+): Promise<ObjectPreview | null> {
+	if (!preview) return null
+	const warning = await draftMailboxWarning(db, {
+		workspaceId: object.workspaceId,
+		actorId,
+		actorType,
+		object,
+	})
+	return warning ? { ...preview, warnings: [...preview.warnings, warning] } : preview
 }
 
 /** Resolve sort expression — built-in column or metadata->>'field_name'. Returns null for unknown/unsafe fields. */
@@ -1681,9 +1705,16 @@ app.openapi(getObjectGraphRoute, async (c) => {
 	}
 
 	const basePreview = buildObjectPreview(object)
-	const preview = basePreview
+	const shownPreview = basePreview
 		? await withDeliveryState(db, object.workspaceId, object.id, basePreview)
 		: null
+	const preview = await withMailboxWarning(
+		db,
+		c.get('actorId'),
+		c.get('actorType'),
+		object,
+		shownPreview,
+	)
 
 	return c.json(
 		{
@@ -2115,9 +2146,13 @@ app.openapi(getObjectRoute, async (c) => {
 			unread_count: unreadCount,
 			subscriber_count: subscriberCount,
 			is_starred_by_me: starred,
-			preview: basePreview
-				? await withDeliveryState(db, object.workspaceId, id, basePreview)
-				: null,
+			preview: await withMailboxWarning(
+				db,
+				actorId,
+				actorType,
+				object,
+				basePreview ? await withDeliveryState(db, object.workspaceId, id, basePreview) : null,
+			),
 		} as z.infer<typeof objectResponseSchema>,
 		200,
 	)
@@ -2293,7 +2328,19 @@ app.openapi(updateObjectRoute, async (c) => {
 		})
 	}
 
-	return c.json(serialize(updated) as z.infer<typeof objectResponseSchema>, 200)
+	const mailboxWarning = await draftMailboxWarning(db, {
+		workspaceId: updated.workspaceId,
+		actorId,
+		actorType: c.get('actorType'),
+		object: updated,
+	})
+	return c.json(
+		{
+			...serialize(updated),
+			...(mailboxWarning ? { warnings: [mailboxWarning] } : {}),
+		} as z.infer<typeof objectResponseSchema>,
+		200,
+	)
 })
 
 // POST /{id}/verification — human-only stamp/unstamp on a Knowledge Author write.
