@@ -1375,7 +1375,8 @@ struct ThreadTranscript: View {
 				onSkippedDraft: {
 					store.tellAgentOfSkip(linkedBy: message.actorID, author: message.author, cardMessageID: message.serverID)
 				},
-				cardOwners: cardOwners
+				cardOwners: cardOwners,
+				onSetPreviewRemoved: store.previewRemover(for: message, runtime: runtime)
 			)
 			// A hairline at the message's foot: once it scrolls into view the message has been read
 			// to its end, however many screens long it is.
