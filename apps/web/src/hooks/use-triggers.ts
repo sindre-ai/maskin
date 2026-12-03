@@ -57,6 +57,24 @@ export function useTriggerBackoffUntil(
 	})
 }
 
+/**
+ * Whether the runner could not register this cron trigger's schedule, so it is enabled but
+ * will never fire. Same single-trigger read as the backoff above (one request, shared).
+ */
+export function useTriggerRegistrationFailed(
+	id: string,
+	workspaceId: string,
+	options?: { enabled?: boolean },
+) {
+	return useQuery({
+		queryKey: queryKeys.triggers.detail(id),
+		queryFn: () => api.triggers.get(id, workspaceId),
+		select: (trigger) => Boolean(trigger.registrationFailure),
+		refetchInterval: 60_000,
+		enabled: options?.enabled,
+	})
+}
+
 export function useCreateTrigger(workspaceId: string) {
 	const queryClient = useQueryClient()
 	return useMutation({

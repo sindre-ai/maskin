@@ -106,3 +106,44 @@ export async function fetchActiveBackoff(
 	}
 	return out
 }
+
+/**
+ * The cron registration failure each given trigger is still under, as the time
+ * and the error the runner wrote on the trigger. Only a failure newer than the
+ * trigger's last edit counts: an edit makes the runner register it again, and a
+ * working schedule writes nothing, so the failure drops off. Triggers without
+ * one are missing from the map.
+ */
+export async function fetchRegistrationFailures(
+	db: Database,
+	workspaceId: string,
+	triggerIds: string[],
+): Promise<Map<string, { at: string; error: string | null }>> {
+	const out = new Map<string, { at: string; error: string | null }>()
+	if (triggerIds.length === 0) return out
+	const rows = await db
+		.select({
+			id: triggers.id,
+			failure: sql<{ created_at: Date | string; error: string | null } | null>`(
+				SELECT json_build_object('created_at', events.created_at, 'error', events.data->>'error')
+				FROM events
+				WHERE events.workspace_id = ${workspaceId}
+					AND events.entity_id = triggers.id
+					AND events.action = 'trigger_skipped'
+					AND events.data->>'reason' = 'registration_failed'
+					AND events.created_at > triggers.updated_at
+				ORDER BY events.id DESC LIMIT 1
+			)`,
+		})
+		.from(triggers)
+		.where(and(inArray(triggers.id, triggerIds), sql`${triggers.type} = 'cron'`))
+	for (const row of rows) {
+		if (row.failure) {
+			out.set(row.id, {
+				at: new Date(row.failure.created_at).toISOString(),
+				error: row.failure.error,
+			})
+		}
+	}
+	return out
+}

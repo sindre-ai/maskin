@@ -3219,6 +3219,7 @@ interface RawTrigger {
 	actionPrompt?: string | null
 	lastRunAt?: string | null
 	backoff?: { until: string; failureCount: number; reason: string | null } | null
+	registrationFailure?: { at: string; error: string | null } | null
 }
 
 // list_triggers cuts a page when its rows pass this many characters, so the

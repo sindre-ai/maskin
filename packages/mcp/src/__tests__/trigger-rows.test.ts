@@ -112,6 +112,16 @@ describe('trigger rows', () => {
 		})
 	})
 
+	it('shows an enabled cron whose schedule failed to register as registration_failed', () => {
+		const registrationFailure = { at: '2026-11-12T00:00:00.000Z', error: 'bad expression' }
+		expect(compactTrigger(row({ registrationFailure }), AGENT, NOW).status).toBe(
+			'registration_failed',
+		)
+		expect(compactTrigger(row({ registrationFailure, enabled: false }), AGENT, NOW).status).toBe(
+			'disabled',
+		)
+	})
+
 	it('leaves last_run out when it is not known and keeps null when it never ran', () => {
 		expect(compactTrigger(row(), AGENT, NOW)).not.toHaveProperty('last_run')
 		expect(compactTrigger(row({ lastRunAt: null }), AGENT, NOW).last_run).toBeNull()

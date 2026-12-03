@@ -31,7 +31,12 @@ import {
 } from '../lib/openapi-schemas'
 import { serialize, serializeArray } from '../lib/serialize'
 import { removeTriggerMetadataKey } from '../lib/trigger-metadata'
-import { fetchActiveBackoff, fetchLastRunAt, triggerSearchCondition } from '../lib/trigger-queries'
+import {
+	fetchActiveBackoff,
+	fetchLastRunAt,
+	fetchRegistrationFailures,
+	triggerSearchCondition,
+} from '../lib/trigger-queries'
 import { assertWorkspaceWriterRole, isWorkspaceWriter } from '../lib/workspace-auth'
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { assertScheduledWorkWithinCap } from '../services/self-start-limits'
@@ -357,14 +362,16 @@ app.openapi(listTriggersRoute, (async (c) => {
 	const withLastRun = async <T extends { id: string }>(rows: T[]) => {
 		if (query.include_last_run !== 'true') return rows
 		const ids = rows.map((r) => r.id)
-		const [lastRun, backoff] = await Promise.all([
+		const [lastRun, backoff, registrationFailure] = await Promise.all([
 			fetchLastRunAt(db, workspaceId, ids),
 			fetchActiveBackoff(db, ids),
+			fetchRegistrationFailures(db, workspaceId, ids),
 		])
 		return rows.map((r) => ({
 			...r,
 			lastRunAt: lastRun.get(r.id) ?? null,
 			backoff: backoff.get(r.id) ?? null,
+			registrationFailure: registrationFailure.get(r.id) ?? null,
 		}))
 	}
 
@@ -464,15 +471,17 @@ app.openapi(getTriggerRoute, (async (c) => {
 		.limit(1)
 	if (!row) return c.json(createApiError('NOT_FOUND', 'Trigger not found'), 404)
 
-	const [lastRun, backoff] = await Promise.all([
+	const [lastRun, backoff, registrationFailure] = await Promise.all([
 		fetchLastRunAt(db, workspaceId, [id]),
 		fetchActiveBackoff(db, [id]),
+		fetchRegistrationFailures(db, workspaceId, [id]),
 	])
 	return c.json(
 		serialize({
 			...row,
 			lastRunAt: lastRun.get(id) ?? null,
 			backoff: backoff.get(id) ?? null,
+			registrationFailure: registrationFailure.get(id) ?? null,
 		}) as z.infer<typeof triggerResponseSchema>,
 	)
 }) as RouteHandler<typeof getTriggerRoute, Env>)

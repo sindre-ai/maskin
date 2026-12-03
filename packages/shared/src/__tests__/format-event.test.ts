@@ -101,6 +101,17 @@ describe('formatEventDescription', () => {
 		)
 	})
 
+	it.each([
+		['workspace_suppressed', 'skipped a run, workspace paused'],
+		['idle', 'skipped a run, no human activity since the last run'],
+		['scope_matched_nothing', 'skipped a run, scope matched nothing'],
+		['already_claimed', 'skipped a run, already claimed by another process'],
+		['registration_failed', 'skipped a run, schedule could not be registered'],
+	])('says why a trigger run was skipped for %s', (reason, expected) => {
+		const event = buildEvent({ action: 'trigger_skipped', entityType: 'trigger', data: { reason } })
+		expect(formatEventDescription(event)).toBe(expected)
+	})
+
 	it('returns "verified {type}" for a verification stamp', () => {
 		const event = buildEvent({ action: 'verified', entityType: 'knowledge' })
 		expect(formatEventDescription(event)).toBe('verified knowledge')

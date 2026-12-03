@@ -18,6 +18,8 @@ export interface TriggerRowSource {
 	lastRunAt?: string | null
 	/** Set while the runner is skipping this trigger's ticks and events. */
 	backoff?: { until: string; failureCount: number; reason: string | null } | null
+	/** Set when the cron schedule could not be registered: enabled, but it will never fire. */
+	registrationFailure?: { at: string; error: string | null } | null
 	url?: string
 }
 
@@ -26,8 +28,11 @@ export type TriggerKind = 'recurring' | 'one-time' | 'event'
 export interface CompactTrigger {
 	id: string
 	name: string
-	/** `in_backoff` is an enabled trigger the runner is skipping until `backoff_until`. */
-	status: 'enabled' | 'disabled' | 'in_backoff'
+	/**
+	 * `in_backoff` is an enabled trigger the runner is skipping until `backoff_until`.
+	 * `registration_failed` is an enabled cron whose schedule could not be set up.
+	 */
+	status: 'enabled' | 'disabled' | 'in_backoff' | 'registration_failed'
 	kind: TriggerKind
 	schedule: string
 	/** The stored cron, which the server reads in UTC. Only on recurring triggers. */
@@ -104,7 +109,13 @@ export function compactTrigger(
 	return {
 		id: trigger.id,
 		name: trigger.name,
-		status: !trigger.enabled ? 'disabled' : trigger.backoff ? 'in_backoff' : 'enabled',
+		status: !trigger.enabled
+			? 'disabled'
+			: trigger.registrationFailure
+				? 'registration_failed'
+				: trigger.backoff
+					? 'in_backoff'
+					: 'enabled',
 		kind: triggerKind(trigger.type),
 		schedule: triggerSchedule(trigger, now),
 		...(trigger.type === 'cron' && typeof trigger.config?.expression === 'string'

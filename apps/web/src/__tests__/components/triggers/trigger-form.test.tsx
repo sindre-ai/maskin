@@ -348,6 +348,15 @@ describe('TriggerForm', () => {
 		expect(screen.queryByText('Enabled')).not.toBeInTheDocument()
 	})
 
+	it('shows an enabled trigger whose schedule failed to register as not registered, not enabled', () => {
+		render(<TriggerForm {...defaultProps} isCreated registrationFailed />, {
+			wrapper: TestWrapper,
+		})
+
+		expect(screen.getByText('Schedule not registered')).toBeInTheDocument()
+		expect(screen.queryByText('Enabled')).not.toBeInTheDocument()
+	})
+
 	it('pre-fills form when initialValues provided', () => {
 		const trigger = buildTriggerResponse({
 			name: 'My Trigger',
