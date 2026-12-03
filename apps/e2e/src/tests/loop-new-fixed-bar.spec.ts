@@ -14,10 +14,11 @@ import { VIEWPORTS } from '../helpers/viewports'
  * fits inside the reserve. The measured numbers go to the log and the report.
  */
 
-// Slack is named in the clause, and so is a GitHub pull request: two providers
-// the plan needs, neither connected in a fresh workspace.
+// Slack and GitHub are both named in the when clause: two providers the plan
+// needs, neither connected in a fresh workspace. The clause must not contain a
+// word the parser cuts at (have, then, ping, notify, message, ask, also).
 const TWO_CONNECTIONS_SENTENCE =
-	'When a slack message about a github pull request arrives, have a triage agent review it and ask me before it replies.'
+	'When a github pull request is opened or a slack thread starts, have a triage agent review it and ask me before it replies.'
 
 // The providers list is stubbed so both exist, with long display names. The
 // reminder in the bar names them, so this is the widest it gets in practice.
