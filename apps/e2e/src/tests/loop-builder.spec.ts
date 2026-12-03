@@ -101,6 +101,9 @@ test.describe('Loop builder — language-only create flow', () => {
 				timeout: 10000,
 			})
 			await expect(page.getByText('PROPOSED FLOW')).toBeHidden()
+			// The card says "pick one of the suggestions", with no side: on a phone the
+			// chips sit above the card, not on its left.
+			await expect(page.getByText(/Name both, or pick one of the suggestions\.$/)).toBeVisible()
 
 			// Tapping a fill-in chip extends the sentence and drafts the plan.
 			await page.getByRole('button', { name: '…when it comes in' }).click()

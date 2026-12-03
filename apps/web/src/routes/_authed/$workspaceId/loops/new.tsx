@@ -496,7 +496,7 @@ function LoopBuilderPage() {
 							</h3>
 							<p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
 								A flow needs something that starts it and a place where it reports back to you. Name
-								both, or pick one of the suggestions on the left.
+								both, or pick one of the suggestions.
 							</p>
 						</div>
 					) : (
