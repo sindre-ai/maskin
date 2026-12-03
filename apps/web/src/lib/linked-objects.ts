@@ -1,3 +1,5 @@
+import { MAX_WEB_CARDS, isBareAddress } from '@/lib/web-links'
+
 const UUID_SRC = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 
 // Not followed by more id-like characters, so `/objects/<uuid>x` or a longer slug is no match.
@@ -121,7 +123,7 @@ const APP_PATH = new RegExp(
 
 const OWN_KIND: Record<
 	string,
-	Exclude<OwnSegment, { kind: 'text' | 'github' | 'settings' }>['kind']
+	Exclude<OwnSegment, { kind: 'text' | 'github' | 'settings' | 'web' }>['kind']
 > = {
 	objects: 'object',
 	files: 'file',
@@ -227,6 +229,32 @@ export function githubTargetOf(href: unknown): GithubTarget | null {
 	return { type: match[2] === 'pull' ? 'pull' : 'issue', repo: match[1], number: Number(match[3]) }
 }
 
+/** A link to a page on the web: its address as written and the domain it names. */
+export interface WebLink {
+	address: string
+	domain: string
+}
+
+/**
+ * A web address (http or https) that is not a Maskin link, a GitHub pull request or issue, or a
+ * settings page: those keep the chips they have. Null for anything else, which stays a plain link.
+ */
+export function webLinkOf(href: unknown, workspaceId?: string, enterprise = false): WebLink | null {
+	if (typeof href !== 'string') return null
+	let url: URL
+	try {
+		url = new URL(href)
+	} catch {
+		return null
+	}
+	if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+	if (url.username || url.password || !url.hostname || isAppHost(url.host)) return null
+	if (githubTargetOf(href)) return null
+	if (workspaceId && settingsTargetOf(href, workspaceId, enterprise)) return null
+	if (targetOfHref(href)) return null
+	return { address: href, domain: url.hostname.replace(/^www\./i, '') }
+}
+
 /**
  * One run of a message you wrote: words, a link to an object, file, loop, trigger or agent in this
  * workspace, a settings page, or a GitHub pull request or issue. A link to an object, loop, trigger, agent or chat in another
@@ -243,6 +271,7 @@ export type OwnSegment =
 	  }
 	| { kind: 'github'; href: string; target: GithubTarget }
 	| { kind: 'settings'; target: SettingsTarget }
+	| { kind: 'web'; address: string; domain: string }
 
 /**
  * Your own message as an ordered run of words and links to this workspace's objects, files, loops, triggers and agents,
@@ -287,6 +316,13 @@ export function splitOwnLinks(
 			cursor = (m.index ?? 0) + address.length
 			continue
 		}
+		const web = webLinkOf(address, workspaceId, enterprise)
+		if (web) {
+			pushText(content.slice(cursor, m.index ?? 0))
+			segments.push({ kind: 'web', ...web })
+			cursor = (m.index ?? 0) + address.length
+			continue
+		}
 		const match = APP_PATH.exec(url.pathname)
 		if (!match || !isAppHost(url.host)) continue
 		const linkedWorkspace = match[1].toLowerCase()
@@ -321,8 +357,10 @@ export type OwnPlacement =
 	| { kind: 'text'; text: string }
 	| OwnCard
 	| { kind: 'chip' | 'file'; id: string; address: string }
+	/** A page on the web: a card when it stands on a line of its own, else a chip. */
+	| { kind: 'webcard' | 'webchip'; address: string; domain: string }
 	/** Any other link (loop, trigger, agent, chat, GitHub, settings, another workspace): its chip, as before. */
-	| { kind: 'other'; segment: Exclude<OwnSegment, { kind: 'text' }> }
+	| { kind: 'other'; segment: Exclude<OwnSegment, { kind: 'text' | 'web' }> }
 
 /** Cards in one message you wrote, as in any other author's message. */
 const MAX_OWN_CARDS = 3
@@ -352,6 +390,29 @@ export function placeOwnLinks(
 			return
 		}
 		afterCard = false
+		if (segment.kind === 'web') {
+			const before = segments[i - 1]
+			const after = segments[i + 1]
+			const alone =
+				(!before || (before.kind === 'text' && /(^|\n)[ \t]*$/.test(before.text))) &&
+				(!after || (after.kind === 'text' && /^[ \t]*(\n|$)/.test(after.text)))
+			const web = { address: segment.address, domain: segment.domain }
+			const fresh = !drawn.has(segment.address)
+			drawn.add(segment.address)
+			if (alone && fresh && cards < MAX_OWN_CARDS) {
+				cards += 1
+				const last = parts[parts.length - 1]
+				if (last?.kind === 'text') {
+					last.text = last.text.replace(/\n?[ \t]*$/, '')
+					if (!last.text) parts.pop()
+				}
+				parts.push({ kind: 'webcard', ...web })
+				afterCard = true
+			} else {
+				parts.push({ kind: 'webchip', ...web })
+			}
+			return
+		}
 		if (
 			(segment.kind !== 'object' && segment.kind !== 'file') ||
 			segment.otherWorkspaceId !== undefined
@@ -389,7 +450,7 @@ export function placeOwnLinks(
 /** A message that is nothing but one card: the card is the message, with no bubble around it. */
 export function isOnlyCard(parts: OwnPlacement[]): boolean {
 	const shown = parts.filter((p) => p.kind !== 'text' || p.text.trim())
-	return shown.length === 1 && shown[0].kind === 'card'
+	return shown.length === 1 && (shown[0].kind === 'card' || shown[0].kind === 'webcard')
 }
 
 /** The few fields of a hast node the placement rules read; `react-markdown` hands these out. */
@@ -617,10 +678,19 @@ export function placeLinkedCards(
 	tree: HastNode,
 	skipIds?: ReadonlySet<string>,
 	workspaceId?: string,
-	options: { chipsOnly?: boolean; draftsAndFiles?: boolean } = {},
+	options: {
+		chipsOnly?: boolean
+		draftsAndFiles?: boolean
+		/** Chat only: an address on the web is a card on a line of its own, else a chip. */
+		webLinks?: boolean
+		enterprise?: boolean
+	} = {},
 ): void {
-	const { chipsOnly = false, draftsAndFiles = true } = options
+	const { chipsOnly = false, draftsAndFiles = true, webLinks = false, enterprise } = options
 	const drawn = new Set<string>()
+	// Pages on the web: the addresses already given a card, and how many cards that is.
+	const webDrawn = new Set<string>()
+	let webCards = 0
 	const placed = { object: 0, file: 0 }
 	const trailed = new Set<string>()
 	const trailing: HastNode[] = []
@@ -684,6 +754,30 @@ export function placeLinkedCards(
 		return [element]
 	}
 
+	// The address a paragraph or line consists of and nothing else, when it is a page on the web and
+	// the words are the address itself (words the sender linked on purpose stay words).
+	const webAlone = (node: HastNode): WebLink | null => {
+		if (!webLinks) return null
+		const parts = flatten(node.children ?? []).filter((child) => child.tagName !== 'br')
+		const links = parts.filter((part) => part.tagName === 'a')
+		if (links.length !== 1) return null
+		const at = parts.indexOf(links[0])
+		const before = parts.slice(0, at)
+		const after = parts.slice(at + 1)
+		if (!before.every(isBlank)) return null
+		if (!after.every((part) => part.type === 'text')) return null
+		if (!TRAILING_PUNCTUATION.test(after.map(textOf).join(''))) return null
+		const web = webLinkOf(links[0].properties?.href, workspaceId, enterprise)
+		return web && isBareAddress(textOf(links[0]), web.address) ? web : null
+	}
+	const markWeb = (node: HastNode, web: WebLink): boolean => {
+		if (webDrawn.has(web.address) || webCards >= MAX_WEB_CARDS) return false
+		node.data = { ...node.data, webCard: web }
+		webDrawn.add(web.address)
+		webCards += 1
+		return true
+	}
+
 	const markCard = (node: HastNode, card: StandaloneCard) => {
 		node.data = { ...node.data, linkedCard: card }
 		drawn.add(key(card.target))
@@ -711,6 +805,13 @@ export function placeLinkedCards(
 		}
 		for (const line of lines) {
 			const probe = paragraph(line)
+			const web = webAlone(probe)
+			if (web && markWeb(probe, web)) {
+				flush()
+				pieces.push(probe)
+				found = true
+				continue
+			}
 			const hit = standaloneLink(probe, { allowLabel: true })
 			if (hit && cardable(hit.target, false)) {
 				flush()
@@ -726,6 +827,8 @@ export function placeLinkedCards(
 	}
 
 	const placeParagraph = (p: HastNode, inItem: boolean): HastNode[] => {
+		const web = inItem ? null : webAlone(p)
+		if (web && markWeb(p, web)) return [p]
 		const hit = standaloneLink(p, { allowLabel: true })
 		if (hit && cardable(hit.target, inItem)) {
 			markCard(p, { ...hit, bare: false, inList: inItem })
@@ -810,6 +913,16 @@ export function placeLinkedCards(
 	// Every link to an object that is not replaced by a card is a chip where it stands. A draft
 	// keeps its plain link only when its card follows; otherwise it is a chip like any object.
 	const markChips = (node: HastNode) => {
+		if (node.tagName === 'a' && webLinks) {
+			const web = webLinkOf(node.properties?.href, workspaceId, enterprise)
+			if (web) {
+				// The address itself in a sentence is a chip; the sender's own words stay words.
+				node.data = {
+					...node.data,
+					[isBareAddress(textOf(node), web.address) ? 'webChip' : 'webWords']: true,
+				}
+			}
+		}
 		if (node.tagName === 'a') {
 			const target = targetOfHref(node.properties?.href)
 			if (target && isLookedUp(target) && (fetchable.has(key(target)) || other(target))) {

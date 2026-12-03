@@ -14,10 +14,12 @@ import {
 	type LinkedTarget,
 	type SettingsTarget,
 	type StandaloneCard,
+	type WebLink,
 	githubTargetOf,
 	placeLinkedCards,
 	settingsTargetOf,
 	targetOfHref,
+	webLinkOf,
 } from '@/lib/linked-objects'
 import {
 	type ComponentOverridesContext,
@@ -223,6 +225,13 @@ export interface LinkedCardsOptions {
 	 * sentence or alone on a line. Without it such a link stays a plain link. Keep its identity stable.
 	 */
 	renderSettingsChip?: (target: SettingsTarget, context: { workspaceId: string }) => ReactNode
+	/**
+	 * Chat only: draws an address on the web that stands alone on a line as a page card. Without
+	 * it (and without `renderWebChip`) a web address stays the plain link it was. Keep its identity stable.
+	 */
+	renderWebCard?: (link: WebLink) => ReactNode
+	/** Chat only: draws an address on the web inside a sentence as a chip. Keep its identity stable. */
+	renderWebChip?: (link: WebLink) => ReactNode
 }
 
 // Decides where every linked card goes (see `placeLinkedCards`) before the tree is rendered.
@@ -231,9 +240,16 @@ function placeCardsPlugin(
 	workspaceId: string | undefined,
 	chipsOnly: boolean,
 	draftsAndFiles: boolean,
+	webLinks: boolean,
+	enterprise: boolean | undefined,
 ) {
 	return () => (tree: HastNode) =>
-		placeLinkedCards(tree, skipIds, workspaceId, { chipsOnly, draftsAndFiles })
+		placeLinkedCards(tree, skipIds, workspaceId, {
+			chipsOnly,
+			draftsAndFiles,
+			webLinks,
+			enterprise,
+		})
 }
 
 // A list item holding a card gives up its bullet (a numbered one keeps its number, so the
@@ -316,6 +332,8 @@ function RenderedMarkdownContent({
 	const chipRenderer = linkedCardsOption?.renderChip
 	const githubChipRenderer = linkedCardsOption?.renderGithubChip
 	const settingsChipRenderer = linkedCardsOption?.renderSettingsChip
+	const webCardRenderer = linkedCardsOption?.renderWebCard
+	const webChipRenderer = linkedCardsOption?.renderWebChip
 	const cardsSkipIds = linkedCardsOption?.skipIds
 	const chipsOnly = linkedCardsOption?.mode === 'chips'
 	const draftsAndFiles = linkedCardsOption?.draftsAndFiles !== false
@@ -338,6 +356,8 @@ function RenderedMarkdownContent({
 						renderChip: chipRenderer,
 						renderGithubChip: githubChipRenderer,
 						renderSettingsChip: settingsChipRenderer,
+						renderWebCard: webCardRenderer,
+						renderWebChip: webChipRenderer,
 					}
 				: undefined,
 		[
@@ -352,6 +372,8 @@ function RenderedMarkdownContent({
 			cardsUpdatedKey,
 			githubChipRenderer,
 			settingsChipRenderer,
+			webCardRenderer,
+			webChipRenderer,
 		],
 	)
 	// With linkedCards on, a paragraph or list item that is only a link renders as its card, and
@@ -360,7 +382,10 @@ function RenderedMarkdownContent({
 	const getComponentOverrides = useMemo(() => {
 		if (!linkedCards) return undefined
 		const withCard = (node: unknown, original: ReactNode, bare: ReactNode): ReactNode => {
-			const card = (node as HastNode | undefined)?.data?.linkedCard as StandaloneCard | undefined
+			const data = (node as HastNode | undefined)?.data
+			const web = data?.webCard as WebLink | undefined
+			if (web && linkedCards.renderWebCard) return linkedCards.renderWebCard(web)
+			const card = data?.linkedCard as StandaloneCard | undefined
 			if (!card) return original
 			return linkedCards.renderCard(card.target, card.bare ? bare : original, {
 				...linkedCards,
@@ -407,6 +432,12 @@ function RenderedMarkdownContent({
 							{wrap(children)}
 						</a>
 					)
+					if (node?.data?.webChip && linkedCards.renderWebChip && href) {
+						return linkedCards.renderWebChip({
+							address: href,
+							domain: webLinkOf(href)?.domain ?? href,
+						})
+					}
 					const target = node?.data?.linkedChip ? targetOfHref(href) : null
 					return target && linkedCards.renderChip
 						? linkedCards.renderChip(target, link, {
@@ -446,12 +477,31 @@ function RenderedMarkdownContent({
 	const rehypePlugins = useMemo(() => {
 		const plugins = [
 			...(linkedCards
-				? [placeCardsPlugin(cardsSkipIds, cardsWorkspaceId, chipsOnly, draftsAndFiles)]
+				? [
+						placeCardsPlugin(
+							cardsSkipIds,
+							cardsWorkspaceId,
+							chipsOnly,
+							draftsAndFiles,
+							!chipsOnly && draftsAndFiles && Boolean(webCardRenderer || webChipRenderer),
+							cardsEnterprise,
+						),
+					]
 				: []),
 			...(chatStyle ? [doneWhenPlugin] : []),
 		]
 		return plugins.length > 0 ? plugins : undefined
-	}, [linkedCards, cardsSkipIds, cardsWorkspaceId, chipsOnly, draftsAndFiles, chatStyle])
+	}, [
+		linkedCards,
+		cardsSkipIds,
+		cardsWorkspaceId,
+		cardsEnterprise,
+		chipsOnly,
+		draftsAndFiles,
+		chatStyle,
+		webCardRenderer,
+		webChipRenderer,
+	])
 
 	return (
 		<div

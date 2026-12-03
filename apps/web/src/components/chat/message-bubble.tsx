@@ -22,6 +22,7 @@ import { useConversation, useEditMessage, useRetryMessage } from '@/hooks/use-co
 import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFiles } from '@/hooks/use-files'
 import { useFitTextWidth } from '@/hooks/use-fit-text-width'
+import { useLinkPreviewStatus } from '@/hooks/use-link-preview-status'
 import { useLinkedChat } from '@/hooks/use-linked-chat'
 import { useLoop } from '@/hooks/use-loops'
 import { useToggleReaction } from '@/hooks/use-message-reactions'
@@ -85,6 +86,14 @@ import { type MessageSpawnInfo, SpawnChip } from './spawn-indicator'
 import { TagChip } from './tag-chip'
 import { useThreadsPane } from './threads-context'
 import { VoiceMessageMetaTag } from './voice-call-boundary'
+import {
+	LinkPreviewContext,
+	type LinkPreviewContextValue,
+	WebLinkCard,
+	WebLinkChip,
+	renderWebLinkCard,
+	renderWebLinkChip,
+} from './web-link-card'
 
 function copyMessage(content: string) {
 	void navigator.clipboard?.writeText(content).then(
@@ -137,7 +146,29 @@ const REPLY_BUTTON_CLASS =
  * message — human or agent — renders left-aligned on the page background
  * (not a card, mockup 648–658) with a `REFERENCED` rail beneath the body.
  */
-export function MessageBubble({
+export function MessageBubble(props: MessageBubbleProps) {
+	const { message, workspaceId } = props
+	const isOwn = message.actorId === getStoredActor()?.id
+	const setPreviewStatus = useLinkPreviewStatus(message.conversationId, workspaceId)
+	const previews = message.metadata?.link_previews
+	const sentAt = message.createdAt ? Date.parse(message.createdAt) : Number.NaN
+	// The saved page previews, for the cards and chips of the message. Only the sender may take one off.
+	const previewContext = useMemo<LinkPreviewContextValue>(
+		() => ({
+			previews,
+			sentAt: Number.isNaN(sentAt) ? undefined : sentAt,
+			setStatus: isOwn ? (url, status) => setPreviewStatus(message.id, url, status) : undefined,
+		}),
+		[previews, sentAt, isOwn, setPreviewStatus, message.id],
+	)
+	return (
+		<LinkPreviewContext.Provider value={previewContext}>
+			<MessageBubbleBody {...props} />
+		</LinkPreviewContext.Provider>
+	)
+}
+
+function MessageBubbleBody({
 	workspaceId,
 	message,
 	activity,
@@ -263,7 +294,11 @@ export function MessageBubble({
 	// One card and nothing else (no words, no attachments, not being edited): the card is the message.
 	const cardOnly = isOwn && !editing && attachments.length === 0 && isOnlyCard(placedParts)
 	// A bubble that holds a card is a fixed width so the card has room, instead of the width of its words.
-	const holdsCard = isOwn && !editing && !cardOnly && placedParts.some((p) => p.kind === 'card')
+	const holdsCard =
+		isOwn &&
+		!editing &&
+		!cardOnly &&
+		placedParts.some((p) => p.kind === 'card' || p.kind === 'webcard')
 
 	// Tags in your own words are drawn as chips where they stand: each tagged id claims its
 	// "@Name" in the text. A message sent before tags lived in the text has none of its ids in the
@@ -482,6 +517,8 @@ export function MessageBubble({
 													renderChip: renderLinkedChip,
 													renderGithubChip: renderLinkedGithubChip,
 													renderSettingsChip: renderLinkedSettingsChip,
+													renderWebCard: renderWebLinkCard,
+													renderWebChip: renderWebLinkChip,
 												}}
 											/>
 										</div>
@@ -684,6 +721,8 @@ export function MessageBubble({
 									renderChip: renderLinkedChip,
 									renderGithubChip: renderLinkedGithubChip,
 									renderSettingsChip: renderLinkedSettingsChip,
+									renderWebCard: renderWebLinkCard,
+									renderWebChip: renderWebLinkChip,
 								}}
 							/>
 						</DraftNotesContext.Provider>
@@ -936,17 +975,34 @@ function OwnMessageBody({
 	selfActorId: string | null
 	isAgent: (id: string) => boolean
 }) {
-	const runs: Array<{ card: OwnCard } | { inline: Exclude<OwnBodyPart, OwnCard>[] }> = []
+	type WebCardPart = Extract<OwnPlacement, { kind: 'webcard' }>
+	const runs: Array<
+		| { card: OwnCard }
+		| { webCard: WebCardPart }
+		| { inline: Exclude<OwnBodyPart, OwnCard | WebCardPart>[] }
+	> = []
 	for (const part of parts) {
 		const last = runs[runs.length - 1]
 		if (part.kind === 'card') runs.push({ card: part })
+		else if (part.kind === 'webcard') runs.push({ webCard: part })
 		else if (last && 'inline' in last) last.inline.push(part)
 		else runs.push({ inline: [part] })
 	}
 	return (
 		<>
 			{runs.map((run, index) =>
-				'card' in run ? (
+				'webCard' in run ? (
+					<WebLinkCard
+						// biome-ignore lint/suspicious/noArrayIndexKey: runs are positional by construction
+						key={index}
+						link={{ address: run.webCard.address, domain: run.webCard.domain }}
+						className={cn(
+							'my-0 w-full max-w-full',
+							inBubble && 'shadow-xs',
+							inBubble && index > 0 && 'mt-0.5',
+						)}
+					/>
+				) : 'card' in run ? (
 					<ObjectReferenceCard
 						// biome-ignore lint/suspicious/noArrayIndexKey: runs are positional by construction
 						key={index}
@@ -996,6 +1052,12 @@ function OwnMessageBody({
 							) : part.kind === 'text' ? (
 								// biome-ignore lint/suspicious/noArrayIndexKey: parts are positional by construction
 								<Fragment key={i}>{part.text}</Fragment>
+							) : part.kind === 'webchip' ? (
+								<WebLinkChip
+									// biome-ignore lint/suspicious/noArrayIndexKey: the same link can appear twice
+									key={i}
+									link={{ address: part.address, domain: part.domain }}
+								/>
 							) : part.kind === 'other' ? (
 								<OwnLinkChip
 									// biome-ignore lint/suspicious/noArrayIndexKey: the same link can appear twice

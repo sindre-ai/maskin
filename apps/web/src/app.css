@@ -261,6 +261,14 @@
 		}
 	}
 
+	/* A link card's content replacing its loading skeleton (180ms, off for reduced motion). */
+	--animate-card-fade-in: card-fade-in 180ms ease-out;
+	@keyframes card-fade-in {
+		from {
+			opacity: 0;
+		}
+	}
+
 	--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 	--ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
 	--ease-out: ease-out;
@@ -1098,6 +1106,9 @@
 			text-decoration: underline;
 			text-decoration-color: color-mix(in srgb, var(--brand) 40%, transparent);
 			text-underline-offset: 2px;
+		}
+		& a:hover {
+			text-decoration-color: var(--brand);
 		}
 		& p.done-when {
 			border-left: 3px solid var(--success);
