@@ -11,6 +11,12 @@ vi.mock('../../lib/workspace-scope', () => ({
 // The first-run funnel steps read the sessions table on create and settle. These tests queue
 // select results by position, so the steps are stubbed to keep the queues as written; their own
 // queries are covered in lib/analytics/onboarding-funnel.test.ts.
+// The made_change lookup reads three tables; these tests script the mock DB's selects one by
+// one, so it is stubbed here and covered in its own test.
+vi.mock('../../lib/session-made-change', () => ({
+	sessionMadeChange: vi.fn().mockResolvedValue(false),
+}))
+
 vi.mock('../../lib/analytics/onboarding-funnel', () => ({
 	trackFirstRunStarted: vi.fn().mockResolvedValue(undefined),
 	trackFirstRunSettled: vi.fn().mockResolvedValue(undefined),
