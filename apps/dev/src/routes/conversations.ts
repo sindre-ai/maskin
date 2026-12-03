@@ -107,6 +107,7 @@ import {
 	loadPendingSpawnedSessions,
 	loadSpawnedSessionsByMessage,
 } from '../services/spawned-sessions'
+import { isSupportRelayActor, supportChatSide } from '../services/support-relay'
 import {
 	type ThreadReplyDelivery,
 	routeThreadReplyToSubSession,
@@ -334,6 +335,31 @@ async function joinMentionedActors(
 		entityId: ctx.conversationId,
 		data: { added_actor_ids: ctx.toAdd, via: 'mention' },
 	})
+}
+
+/**
+ * The customer's copy of a support chat holds only people (and the one relay actor): no agent can
+ * be added to it, by hand or by an @mention. Splits the ids into those that may join and the
+ * agents that may not. Any other chat, and our own copy, allow everyone.
+ */
+async function splitAgentsOutOfCustomerCopy(
+	db: Database,
+	conversationId: string,
+	actorIds: string[],
+): Promise<{ allowed: string[]; refused: string[] }> {
+	if (actorIds.length === 0) return { allowed: [], refused: [] }
+	if ((await supportChatSide(db, conversationId)) !== 'customer') {
+		return { allowed: actorIds, refused: [] }
+	}
+	const agents = await db
+		.select({ id: actors.id })
+		.from(actors)
+		.where(and(inArray(actors.id, actorIds), ne(actors.type, 'human')))
+	const refused = new Set(agents.map((a) => a.id))
+	return {
+		allowed: actorIds.filter((id) => !refused.has(id)),
+		refused: actorIds.filter((id) => refused.has(id)),
+	}
 }
 
 /** Load a conversation and verify the caller is an active (non-left) participant. */
@@ -1356,6 +1382,14 @@ app.openapi(addParticipantsRoute, (async (c) => {
 		)
 	}
 
+	const { refused } = await splitAgentsOutOfCustomerCopy(db, id, body.actor_ids)
+	if (refused.length > 0) {
+		return c.json(
+			createApiError('BAD_REQUEST', 'Agents cannot be added to a chat with an outside workspace'),
+			400,
+		)
+	}
+
 	await addParticipantsToConversation(db, id, body.actor_ids, callerId)
 
 	await recordEvent(db, {
@@ -1411,6 +1445,11 @@ app.openapi(removeParticipantRoute, (async (c) => {
 			createApiError('FORBIDDEN', 'Only the conversation creator can remove other participants'),
 			403,
 		)
+	}
+
+	// The relay actor of a support chat carries the other side's text and never leaves.
+	if (await isSupportRelayActor(db, actorId)) {
+		return c.json(createApiError('FORBIDDEN', 'This participant cannot be removed'), 403)
 	}
 
 	const removed = await db
@@ -1781,11 +1820,13 @@ app.openapi(postMessageRoute, (async (c) => {
 		id,
 		mentionedIds,
 	)
+	// In the customer's copy of a support chat an @mention never pulls an agent in.
+	const { allowed: mentionedAllowed } = await splitAgentsOutOfCustomerCopy(db, id, mentionedToAdd)
 	await joinMentionedActors(db, {
 		workspaceId,
 		conversationId: id,
 		callerId,
-		toAdd: mentionedToAdd,
+		toAdd: mentionedAllowed,
 	})
 	if (mentionedIds.length > 0) {
 		void trackMessageSentTagged(db, {
@@ -1970,11 +2011,16 @@ app.openapi(editMessageRoute, (async (c) => {
 		.returning()
 	if (!updated) throw new Error('Failed to update message')
 
+	const { allowed: editMentionedAllowed } = await splitAgentsOutOfCustomerCopy(
+		db,
+		id,
+		mentionedToAdd,
+	)
 	await joinMentionedActors(db, {
 		workspaceId,
 		conversationId: id,
 		callerId,
-		toAdd: mentionedToAdd,
+		toAdd: editMentionedAllowed,
 	})
 	if (addedMentions.length > 0) {
 		void trackMessageEditedWithTags({

@@ -28,6 +28,7 @@ const TIER1_EXACT = new Set([
 	'notification_sent',
 	'receipt_draft_booked',
 	'send_executed',
+	'support_relay_message',
 	'renewal_paid',
 	'refund_issued',
 ])

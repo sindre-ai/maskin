@@ -103,7 +103,9 @@ export async function loadLatestSnippets(
 			sql`, `,
 		)}]) AS ids(conversation_id)
 		CROSS JOIN LATERAL (
-			SELECT m.content, m.metadata, m.actor_id, a.name AS actor_name
+			SELECT m.content, m.metadata, m.actor_id,
+				-- A message the support-chat relay copied shows its real sender's name, set by the server.
+				coalesce(m.metadata->'relay'->>'sender_name', a.name) AS actor_name
 			FROM messages m
 			LEFT JOIN actors a ON a.id = m.actor_id
 			WHERE m.conversation_id = ids.conversation_id
