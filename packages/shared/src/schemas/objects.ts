@@ -155,6 +155,15 @@ export const bulkUpdateObjectsSchema = z.object({
 		.refine((p) => p.status !== undefined || p.driver !== undefined || p.metadata !== undefined, {
 			message: 'patch must include at least one of status, driver, metadata',
 		}),
+	/** Report what would change (matched count and 10 sample ids) and write nothing. */
+	dry_run: z.boolean().optional(),
+	/** Records to leave untouched, returned as `skipped`. A record is skipped when it matches any rule. */
+	skip: z
+		.object({
+			statuses: z.array(z.string().min(1)).max(50).optional(),
+			metadata_eq: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/), z.string()).optional(),
+		})
+		.optional(),
 })
 
 export const bulkUpdateObjectsResultSchema = z.object({
@@ -165,6 +174,12 @@ export const bulkUpdateObjectsResultSchema = z.object({
 
 export const bulkUpdateObjectsResponseSchema = z.object({
 	results: z.array(bulkUpdateObjectsResultSchema),
+	/** Ids left untouched because they matched a `skip` rule. */
+	skipped: z.array(z.string().uuid()).optional(),
+	/** Present on a dry run: how many records would be written, and 10 sample ids. */
+	dry_run: z
+		.object({ matched: z.number().int(), sample_ids: z.array(z.string().uuid()) })
+		.optional(),
 })
 
 /** Bulk-migrate or delete every object of a given type within a workspace.

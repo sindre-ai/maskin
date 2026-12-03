@@ -616,6 +616,26 @@ export const tools = {
 			id: z.string().uuid(),
 		}),
 	},
+	bulk_update_objects: {
+		description:
+			'Write one patch to many objects in one cheap call (up to 200 ids). `patch.metadata` is merged into each record, never replaced; `patch.status` and `patch.driver` are optional. Returns only ids and success, never full records. Pass `dry_run: true` first: it writes nothing and returns the matching count and 10 sample ids. `skip` leaves records alone when they match any rule (a status in `statuses`, or a metadata field equal to a value in `metadata_eq`, for example held or do-not-contact markers) and returns their ids as `skipped`. Find the ids with list_objects (`metadata_missing` finds records with an empty field, `detail: "concise"` keeps the list small).',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			ids: z.array(z.string().uuid()).min(1).max(200),
+			patch: z.object({
+				status: z.string().optional(),
+				driver: z.string().uuid().nullable().optional(),
+				metadata: z.record(z.unknown()).optional(),
+			}),
+			dry_run: z.boolean().optional(),
+			skip: z
+				.object({
+					statuses: z.array(z.string().min(1)).max(50).optional(),
+					metadata_eq: z.record(z.string()).optional(),
+				})
+				.optional(),
+		}),
+	},
 	list_objects: {
 		description:
 			'List or search objects. Filter by type, status (one or a list), driver, updated window or custom metadata. Without `q`, newest-created first unless `sort` says otherwise. With `q`, text search on title and content ranked by match (`sort` does not reorder it). Archived rows are hidden unless `include_archived: true`. Default 25, max 100. Pass `next_cursor` as `cursor` for the next page (same filters and `q`). The page block has `has_more` and `total` (null with `q`). `detail: "concise"` returns id, type, title, status, driver, updatedAt and url only.',
@@ -679,6 +699,20 @@ export const tools = {
 					'Opaque `next_cursor` from a prior response. Continues the snapshot-consistent walk, so rows added or (under an updated-at order) updated after the first call cannot leak in. Works for `q` searches too.',
 				),
 			metadata_eq: metadataEqSchema,
+			metadata_fields: z
+				.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/))
+				.max(10)
+				.optional()
+				.describe(
+					'With `detail: "concise"`, also return these metadata fields per row (null when empty), e.g. ["business_type", "headcount"].',
+				),
+			metadata_missing: z
+				.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/))
+				.max(10)
+				.optional()
+				.describe(
+					'Keep only rows where every listed metadata field is missing or empty, e.g. ["business_type"] finds records not yet tagged.',
+				),
 			include_archived: z
 				.boolean()
 				.default(false)

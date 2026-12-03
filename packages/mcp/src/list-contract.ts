@@ -69,8 +69,16 @@ export function statusFilterParam(status: string | string[] | undefined): string
 }
 
 /** One row of `detail: "concise"`: the fields a caller needs to pick an object, no content. */
-export function conciseObjectRow(row: Record<string, unknown>): Record<string, unknown> {
+export function conciseObjectRow(
+	row: Record<string, unknown>,
+	metadataFields?: string[],
+): Record<string, unknown> {
+	const meta = (row.metadata ?? {}) as Record<string, unknown>
+	const picked = metadataFields?.length
+		? { metadata: Object.fromEntries(metadataFields.map((f) => [f, meta[f] ?? null])) }
+		: {}
 	return {
+		...picked,
 		id: row.id,
 		type: row.type,
 		title: row.title,

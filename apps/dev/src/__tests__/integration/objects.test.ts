@@ -202,6 +202,64 @@ describe('Objects Integration', () => {
 		})
 	})
 
+	describe('POST /api/objects/bulk-update dry run, skip and metadata_missing', () => {
+		it('dry run writes nothing, skip leaves held records alone, metadata_missing finds untagged', async () => {
+			const app = createApp()
+			const actor = getTestActorId()
+			const untagged = await insertObject(db, workspaceId, actor, {
+				type: 'task',
+				status: 'todo',
+				metadata: {},
+			})
+			const held = await insertObject(db, workspaceId, actor, {
+				type: 'task',
+				status: 'todo',
+				metadata: { hold: 'yes' },
+			})
+			const tagged = await insertObject(db, workspaceId, actor, {
+				type: 'task',
+				status: 'todo',
+				metadata: { business_type: 'saas' },
+			})
+			const headers = { 'x-workspace-id': workspaceId }
+			const ids = [untagged.id, held.id]
+			const patch = { metadata: { business_type: 'retail' } }
+			const skip = { metadata_eq: { hold: 'yes' } }
+
+			const dry = await (
+				await app.request(
+					jsonRequest(
+						'POST',
+						'/api/objects/bulk-update',
+						{ ids, patch, skip, dry_run: true },
+						headers,
+					),
+				)
+			).json()
+			expect(dry.dry_run).toEqual({ matched: 1, sample_ids: [untagged.id] })
+			expect(dry.skipped).toEqual([held.id])
+			const [still] = await db.select().from(objects).where(eq(objects.id, untagged.id))
+			expect(still?.metadata).toEqual({})
+
+			const real = await (
+				await app.request(
+					jsonRequest('POST', '/api/objects/bulk-update', { ids, patch, skip }, headers),
+				)
+			).json()
+			expect(real.results).toEqual([{ id: untagged.id, ok: true }])
+			expect(real.skipped).toEqual([held.id])
+			const [after] = await db.select().from(objects).where(eq(objects.id, untagged.id))
+			expect(after?.metadata).toEqual({ business_type: 'retail' })
+
+			const missing = await app.request(
+				jsonGet('/api/objects?type=task&metadata_missing=business_type', headers),
+			)
+			const rows = (await missing.json()) as { id: string }[]
+			expect(rows.map((r) => r.id)).toEqual([held.id])
+			expect(rows.map((r) => r.id)).not.toContain(tagged.id)
+		})
+	})
+
 	describe('POST /api/objects/bulk-update', () => {
 		it('updates many objects in one call and emits one event per object', async () => {
 			const app = createApp()
