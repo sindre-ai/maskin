@@ -18,6 +18,7 @@ import {
 	type GroupChatRoutingTrigger,
 	trackGroupChatMessageRouted,
 } from '../lib/analytics/group-chat-routing-events'
+import { trackFirstRunRefused } from '../lib/analytics/onboarding-funnel'
 import { logger } from '../lib/logger'
 import {
 	DEFAULT_AGENT_TIMEZONE,
@@ -1045,6 +1046,11 @@ async function spawnOrJoinConversationSession(params: {
 				conversationId,
 				error: String(err),
 			})
+			// A person's reply that started no run, with no run before it (no card, no key): the
+			// funnel would otherwise show nothing for the person stopped here.
+			if (message.authorType === 'human') {
+				void trackFirstRunRefused(db, { workspaceId, humanId: message.actorId, err })
+			}
 			return 'start_failed'
 		}
 	}

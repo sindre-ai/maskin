@@ -50,7 +50,7 @@ import {
 } from '../lib/analytics/chat-tag-events'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { maybeTrackOnboardingSecondMessage } from '../lib/analytics/onboarding-events'
-import { trackIntroReply } from '../lib/analytics/onboarding-funnel'
+import { trackIntroReply, trackWelcomeReply } from '../lib/analytics/onboarding-funnel'
 import { linkFilesToConversation } from '../lib/conversation-file-links'
 import { createApiError, formatZodError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
@@ -1799,6 +1799,7 @@ app.openapi(postMessageRoute, (async (c) => {
 	}
 
 	if (callerType === 'human') {
+		void trackWelcomeReply(db, { workspaceId, conversationId: id, humanId: callerId })
 		void maybeTrackOnboardingSecondMessage(db, {
 			workspaceId,
 			conversationId: id,
