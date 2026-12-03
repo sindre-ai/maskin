@@ -278,6 +278,22 @@ import Testing
 		#expect(url?.absoluteString == "https://app.test/api/link-previews/3f2a")
 	}
 
+	@Test func theSavedIconPathIsReadAgainstTheAppAddress() {
+		let metadata: JSONValue = .object([
+			"link_previews": .array([
+				.object([
+					"url": .string("https://example.com/a"), "status": .string("ready"),
+					"icon_url": .string("/api/link-previews/9c1e"),
+				]),
+				.object(["url": .string("https://example.com/b"), "status": .string("ready"), "icon_url": .string("  ")]),
+				.object(["url": .string("https://example.com/c"), "status": .string("ready")]),
+			])
+		])
+		let entries = LinkPreview.entries(in: metadata)
+		let icons = entries.map { $0.iconURL.flatMap { LinkCards.assetURL($0, base: base) }?.absoluteString }
+		#expect(icons == ["https://app.test/api/link-previews/9c1e", nil, nil])
+	}
+
 	@Test func aFullAddressIsKept() {
 		#expect(LinkCards.assetURL("https://cdn.test/a.png", base: base)?.absoluteString == "https://cdn.test/a.png")
 		#expect(LinkCards.assetURL("https://cdn.test/a.png", base: nil)?.absoluteString == "https://cdn.test/a.png")
