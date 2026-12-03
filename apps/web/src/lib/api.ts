@@ -3470,6 +3470,8 @@ export interface MessageKeychainRequest {
 export interface AgentAccessView {
 	/** The Maskin MCP server: on every agent, read & write, and not changeable. */
 	maskin_mcp: { name: string; access: 'read_write'; locked: true }
+	/** May send from its own address (Resend write, send setting not deny) but has no mailbox. */
+	mailbox_missing?: boolean
 	integrations: Array<{
 		integration_id: string
 		provider: string
