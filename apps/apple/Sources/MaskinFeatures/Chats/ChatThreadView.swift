@@ -169,6 +169,12 @@ struct ChatThreadView: View {
 	/// the ordinary composer (mic, no Go live).
 	private var isRoom: Bool { flow != nil }
 
+	/// The chat is the customer's copy of a support chat. The chat's own read says so; the list's row
+	/// covers the moment before it has loaded.
+	private var showsExternalNotice: Bool {
+		(store.external ?? conversations?.conversation(id: store.conversationID)?.external) == .customer
+	}
+
 	/// Who a live call from this thread is with: its first agent. Nil (no Live button) without one.
 	private var liveLead: ChatParticipant? { store.participants.first { $0.kind == .agent } }
 
@@ -177,6 +183,14 @@ struct ChatThreadView: View {
 			observedContent(proxy)
 				.ambientBackground()
 				.safeAreaInset(edge: .bottom, spacing: 0) { composerStack(proxy) }
+				// The customer's copy of a support chat says who can read it, in a line that stays put.
+				.safeAreaInset(edge: .top, spacing: 0) {
+					if showsExternalNotice {
+						ExternalNoticeLine()
+							.padding(.horizontal, MaskinSpace.s9)
+							.padding(.bottom, MaskinSpace.s4)
+					}
+				}
 				.navigationTitle(navTitle)
 				#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
