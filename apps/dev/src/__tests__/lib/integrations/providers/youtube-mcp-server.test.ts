@@ -700,6 +700,38 @@ describe('youtube write tools', () => {
 		)
 	})
 
+	it('takes an audio language on update_video_metadata and passes it on', async () => {
+		proposeYoutubeWrite.mockResolvedValueOnce(HELD)
+		const { client, ctx } = await connect()
+		const { tools } = await client.listTools()
+		const tool = tools.find((t) => t.name === 'youtube__update_video_metadata')
+		expect(Object.keys(tool?.inputSchema.properties ?? {})).toContain('audio_language')
+		expect(tool?.description).toContain('audio language')
+		expect(tool?.inputSchema.required ?? []).not.toContain('audio_language')
+
+		const result = await client.callTool({
+			name: 'youtube__update_video_metadata',
+			arguments: { object_id: OBJECT_ID, video_id: 'v1', audio_language: 'da' },
+		})
+
+		expect(result.isError).toBeUndefined()
+		expect(proposeYoutubeWrite).toHaveBeenCalledWith(
+			ctx,
+			{ object_id: OBJECT_ID, note: undefined },
+			{ tool: 'update_video_metadata', args: { video_id: 'v1', audio_language: 'da' } },
+		)
+	})
+
+	it.each(['Danish', 'd', 'da_DK', ''])('refuses the audio language %j', async (audio_language) => {
+		const { client } = await connect()
+		const result = await client.callTool({
+			name: 'youtube__update_video_metadata',
+			arguments: { object_id: OBJECT_ID, video_id: 'v1', audio_language },
+		})
+		expect(result.isError).toBe(true)
+		expect(proposeYoutubeWrite).not.toHaveBeenCalled()
+	})
+
 	it('passes integration_id on to a held write and to an upload, not only to reads', async () => {
 		proposeYoutubeWrite.mockResolvedValueOnce(HELD)
 		prepareUpload.mockResolvedValueOnce({ status: 'pending_approval', action_id: 'a1' })

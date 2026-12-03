@@ -507,7 +507,7 @@ function registerWriteTools(server: McpServer, ctx: YoutubeMcpContext): void {
 		server,
 		ctx,
 		'update_video_metadata',
-		`Ask to change the title, description, tags or category of one of your own videos. Give only what should change; the rest stays as it is. ${held}`,
+		`Ask to change the title, description, tags, category or audio language of one of your own videos. Give only what should change; the rest stays as it is, including the audio language. audio_language sets the language spoken in the video (defaultAudioLanguage), for example da for a Danish video. ${held}`,
 		{
 			object_id: objectIdField,
 			video_id: videoIdField,
@@ -523,6 +523,17 @@ function registerWriteTools(server: McpServer, ctx: YoutubeMcpContext): void {
 				.optional()
 				.describe('The full new list of tags.'),
 			category_id: z.string().min(1).max(8).optional().describe('New YouTube category id.'),
+			audio_language: z
+				.string()
+				.regex(
+					/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/,
+					'Use a language code such as da, en or pt-BR.',
+				)
+				.max(16)
+				.optional()
+				.describe(
+					'Language spoken in the video, as a BCP-47 code such as da or en. Sets the audio language of the video.',
+				),
 			note: noteField,
 		},
 		({ object_id, note, ...args }, client) =>
