@@ -76,6 +76,11 @@ describe('listMenu', () => {
 		expect(groups?.find((g) => g.section.id === 'with')?.empty).toBe('Nobody named “mark”.')
 	})
 
+	it('matches a name with a space typed after the @', () => {
+		const groups = listMenu('@product mark', [team])
+		expect(menuRowsOf(groups).map((r) => r.id)).toEqual(['team:Product Marketing'])
+	})
+
 	it('lists the whole section when its heading is typed', () => {
 		const groups = listMenu('@show', [show, team])
 		expect(menuRowsOf(groups).map((r) => r.id)).toEqual([

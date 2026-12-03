@@ -64,11 +64,12 @@ export function listPills(sections: ListSection[]): ListPill[] {
 	)
 }
 
+/** True when the text, or the text from the start of any word on, starts with the needle (lowercase). */
 function startsWithWord(text: string, needle: string): boolean {
-	return text
-		.toLowerCase()
-		.split(/\s+/)
-		.some((w) => w.startsWith(needle))
+	const lower = text.toLowerCase()
+	return [0, ...[...lower.matchAll(/\s+(?=\S)/g)].map((m) => (m.index ?? 0) + m[0].length)].some(
+		(at) => lower.startsWith(needle, at),
+	)
 }
 
 export interface MenuRow {
