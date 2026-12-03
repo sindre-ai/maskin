@@ -4,19 +4,31 @@ import userEvent from '@testing-library/user-event'
 import { buildEventResponse } from '../../factories'
 import { TestWrapper } from '../../setup'
 
-const { createMutate, editMutate } = vi.hoisted(() => ({
+type ViewedActor = { id: string; name: string; type: string; email: null }
+
+const { createMutate, editMutate, viewedActor } = vi.hoisted(() => ({
 	createMutate: vi.fn(),
 	editMutate: vi.fn(),
+	// The author useActor() resolves; a test swaps it to render an agent's comment.
+	viewedActor: {
+		current: { id: 'actor-1', name: 'Alice', type: 'human', email: null } as ViewedActor,
+	},
 }))
+
+// Keep the real router (other tests here rely on it) but give Link a plain anchor,
+// so an agent's name link renders without a router provider.
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+	const { mockTanStackRouter } = await import('../../mocks/router')
+	return { ...actual, Link: mockTanStackRouter().Link }
+})
 
 vi.mock('@/hooks/use-conversations', () => ({
 	useConversationsInfinite: () => ({ data: undefined }),
 }))
 
 vi.mock('@/hooks/use-actors', () => ({
-	useActor: () => ({
-		data: { id: 'actor-1', name: 'Alice', type: 'human', email: null },
-	}),
+	useActor: () => ({ data: viewedActor.current }),
 	useActors: () => ({
 		data: [
 			{ id: 'actor-1', name: 'Alice', type: 'human', email: null, isSystem: false },
@@ -621,7 +633,12 @@ describe('ActivityComment', () => {
 })
 
 describe('ActivityComment AI marker', () => {
+	afterEach(() => {
+		viewedActor.current = { id: 'actor-1', name: 'Alice', type: 'human', email: null }
+	})
+
 	it('marks a comment written by an agent with the AI badge', () => {
+		viewedActor.current = { id: 'actor-2', name: 'Bob', type: 'agent', email: null }
 		const event = buildEventResponse({
 			id: 1,
 			actorId: 'actor-2',
