@@ -1,38 +1,74 @@
+import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { AgentWorkingBadge } from '@/components/shared/agent-working-badge'
-import { CTA } from '@/components/shared/cta'
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
-import { QueryStateError } from '@/components/shared/query-state'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { TypeBadge } from '@/components/shared/type-badge'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
+import { Button } from '@/components/ui/button'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useObjectFileAttachments } from '@/hooks/use-object-file-attachments'
 import { useObjectGraph, useObjects } from '@/hooks/use-objects'
 import { useCreateRelationship, useDeleteRelationship } from '@/hooks/use-relationships'
-import type { ObjectResponse, RelationshipResponse } from '@/lib/api'
+import type { ActorListItem, ObjectResponse, RelationshipResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { getStatusColor, getTypeColor, statusLabel } from '@/lib/constants'
-import { relationshipTypeLabel } from '@/lib/constants'
+import { getStatusColor, getTypeColor, relationshipTypeLabel, statusLabel } from '@/lib/constants'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
-import { X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { MimeTile, formatBytes } from './file-tile'
-import { AddLinkForm } from './linked-objects'
-import type { ResolvedRow } from './related-objects-table'
-import { resolveRelatedRows } from './related-tab-utils'
+import { AddLinkForm, type LinkDirectionPill } from './linked-objects'
+import {
+	FILES_GROUP,
+	type RelatedGroup,
+	type RelatedWorkRow,
+	groupProgress,
+	groupRelatedRows,
+	resolveRelatedRows,
+	rowWorkState,
+	unfinishedBlockerCount,
+} from './related-tab-utils'
 
 const DEFAULT_RELATIONSHIP_TYPES = ['informs', 'breaks_into', 'blocks', 'relates_to', 'duplicates']
 
+// The pills the link picker offers, in reading order. `reversed` ones link the other way round.
+const KNOWN_PILLS: (LinkDirectionPill & { base: string })[] = [
+	{ id: 'breaks_into', label: 'Breaks into', type: 'breaks_into', base: 'breaks_into' },
+	{ id: 'part_of', label: 'Part of', type: 'breaks_into', reversed: true, base: 'breaks_into' },
+	{ id: 'blocks', label: 'Blocks', type: 'blocks', base: 'blocks' },
+	{ id: 'blocked_by', label: 'Blocked by', type: 'blocks', reversed: true, base: 'blocks' },
+	{ id: 'informs', label: 'Informs', type: 'informs', base: 'informs' },
+	{ id: 'informed_by', label: 'Informed by', type: 'informs', reversed: true, base: 'informs' },
+	{ id: 'relates_to', label: 'Relates to', type: 'relates_to', base: 'relates_to' },
+	{ id: 'duplicates', label: 'Duplicates', type: 'duplicates', base: 'duplicates' },
+]
+
+function buildPills(relationshipTypes: string[]): LinkDirectionPill[] {
+	const known = new Set(KNOWN_PILLS.map((p) => p.base))
+	const pills: LinkDirectionPill[] = KNOWN_PILLS.filter((p) =>
+		relationshipTypes.includes(p.base),
+	).map(({ id, label, type, reversed }) => ({ id, label, type, reversed }))
+	// A custom type has no known direction, so it keeps one pill with its own label.
+	for (const type of relationshipTypes) {
+		if (known.has(type) || type === 'attached') continue
+		pills.push({ id: `custom:${type}`, label: relationshipTypeLabel(type), type })
+	}
+	return pills
+}
+
 /**
- * Related tab for the object detail page (mockup 1155–1174): one bordered list
- * per edge type under a mono group label, each row reading
- * `dot · TYPE · name · status · when · ×`, then two dashed CTAs in a
- * responsive 2-column grid — `+ Link an item` / `+ Upload a file`. Empty
- * groups render the CTAs anyway; the point of D11 is that an empty group is
- * actionable, not just labelled. There is no table header and no sort — the
- * tab is a reading of the object's graph, and the Objects list is where
- * sorting lives.
+ * Related tab for the object detail page: a work view of what hangs off this item. Only groups
+ * that have links are drawn, in a fixed order, with the direction in the group name (Breaks into
+ * beside Part of). Breaks into carries a progress count, rows carry the owner and the live agent,
+ * a strip says when something unfinished blocks this item, and a file or item linked twice is one
+ * row with one removable chip per link. One Add button replaces the dashed buttons.
  */
 export function RelatedTab({ object }: { object: ObjectResponse }) {
 	const { workspaceId, workspace } = useWorkspace()
@@ -40,14 +76,17 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 		data: graph,
 		isLoading: isGraphLoading,
 		isError: isGraphError,
-		error: graphError,
+		refetch: refetchGraph,
 	} = useObjectGraph(workspaceId, object.id)
 	const { data: allObjects } = useObjects(workspaceId)
+	const { data: actors } = useActors(workspaceId)
 	const createRelationship = useCreateRelationship(workspaceId, object.id)
 	const deleteRelationship = useDeleteRelationship(workspaceId, object.id)
-	// Groups keep their own picker state so opening one doesn't close another.
-	const [pickerOpenForType, setPickerOpenForType] = useState<string | null>(null)
-	const fileInputRef = useRef<HTMLInputElement>(null)
+	// null: closed. Otherwise the pill the picker opens on (unset for the Add button).
+	const [picker, setPicker] = useState<{ pillId?: string } | null>(null)
+	const [foldOpen, setFoldOpen] = useState(false)
+	const addButtonRef = useRef<HTMLButtonElement>(null)
+	const uploadInputRef = useRef<HTMLInputElement>(null)
 	const canWrite = useCanWrite()
 	const { upload, isUploading } = useObjectFileAttachments({
 		workspaceId,
@@ -58,236 +97,165 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 	const settings = workspace.settings as Record<string, unknown>
 	const relationshipTypes =
 		(settings?.relationship_types as string[] | undefined) ?? DEFAULT_RELATIONSHIP_TYPES
+	const pills = useMemo(() => buildPills(relationshipTypes), [relationshipTypes])
 
-	// Same resolver the tab-trigger count uses, so the rows in this tab and the
-	// "Related (N)" count in the segmented control stay in lockstep.
 	const resolved = useMemo(
 		() => resolveRelatedRows(graph, allObjects, object.id),
 		[graph, allObjects, object.id],
 	)
+	const groups = useMemo(() => groupRelatedRows(resolved, object.id), [resolved, object.id])
+	const linkedCount = useMemo(() => groups.reduce((n, g) => n + g.rows.length, 0), [groups])
+	const blockerCount = unfinishedBlockerCount(groups)
 	const existingRelationships: RelationshipResponse[] = graph?.relationships ?? []
 
-	// Grouped by relationship type. The workspace's configured type list is
-	// the spine (so every group renders CTAs whether or not it has rows above)
-	// — any legacy edge whose type isn't in the config still gets its own
-	// group, appended after the configured ones, so no data is hidden. Files
-	// as first-class endpoints (Slice 1): `resolved` may include `kind:'file'`
-	// rows now, so the grouping key stays the relationship type but each row
-	// renders through its own branch below.
-	const groups = useMemo(() => {
-		const byType = new Map<string, ResolvedRow[]>()
-		for (const row of resolved) {
-			const existing = byType.get(row.rel.type)
-			if (existing) existing.push(row)
-			else byType.set(row.rel.type, [row])
-		}
-		const ordered: { type: string; rows: ResolvedRow[] }[] = []
-		// The `attached` group carries file endpoints in practice; give it a
-		// stable spine slot ahead of the workspace's configured types so a
-		// file attach shows up in a predictable place.
-		if (!relationshipTypes.includes('attached') && byType.has('attached')) {
-			ordered.push({ type: 'attached', rows: byType.get('attached') ?? [] })
-			byType.delete('attached')
-		}
-		for (const type of relationshipTypes) {
-			ordered.push({ type, rows: byType.get(type) ?? [] })
-			byType.delete(type)
-		}
-		for (const [type, rows] of byType) ordered.push({ type, rows })
-		return ordered
-	}, [resolved, relationshipTypes])
+	const openUpload = () => uploadInputRef.current?.click()
 
 	return (
 		<div className="flex w-full min-w-0 flex-col gap-4 pt-3">
 			{isGraphLoading ? (
 				<ListSkeleton rows={3} />
 			) : isGraphError ? (
-				<QueryStateError title="Couldn't load related items" error={graphError} />
+				<div
+					role="alert"
+					className="rounded-xl border border-status-failed-text/30 bg-status-failed-bg px-4 py-3 text-status-failed-text"
+				>
+					<div className="text-sm font-semibold">Couldn't load related items</div>
+					<p className="mt-1 text-xs">The request failed. Your links are safe.</p>
+					<Button
+						variant="outline"
+						size="sm"
+						className="mt-2 h-7 border-status-failed-text/30 text-[12px] text-status-failed-text"
+						onClick={() => void refetchGraph()}
+					>
+						Try again
+					</Button>
+				</div>
 			) : (
-				groups.map((group) => (
-					<div key={group.type}>
-						<div className="mb-[7px] flex items-baseline gap-[7px]">
-							<span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.09em] text-muted-foreground">
-								{relationshipTypeLabel(group.type)}
-							</span>
-							<span className="text-[10.5px] font-semibold tabular-nums text-border-strong">
-								{group.rows.length}
-							</span>
-						</div>
-						{group.rows.length > 0 && (
-							<div className="overflow-hidden rounded-xl border border-border">
-								{group.rows.map((row, index) => {
-									if (row.kind === 'file' && 'file' in row) {
-										// File endpoints render as a compact FileRow that
-										// stays consistent with the surrounding object rows
-										// (mime tile in the leading colour slot, filename in
-										// the title slot, mime/size mono meta in the trailing
-										// meta slot). No status or activeSession affordances —
-										// files carry neither.
-										return (
-											<div
-												key={row.rel.id}
-												className={cn(
-													'relative flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-muted',
-													index > 0 && 'border-t border-border',
-												)}
-											>
-												<MimeTile mimeType={row.file.mimeType} size="sm" />
-												<span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-foreground">
-													{row.file.name}
-												</span>
-												<span className="hidden shrink-0 truncate font-mono text-[10.5px] text-muted-foreground md:block">
-													{row.file.mimeType} · {formatBytes(row.file.sizeBytes)}
-												</span>
-												<TypeBadge type="file" variant="mono" className="shrink-0 text-[8.5px]" />
-												<a
-													href={row.file.url}
-													target="_blank"
-													rel="noreferrer"
-													aria-label={row.file.name}
-													className="absolute inset-0 z-[1]"
-												>
-													<span className="sr-only">{row.file.name}</span>
-												</a>
-												<ViewerTooltip>
-													<button
-														type="button"
-														aria-label={`Remove link to ${row.file.name}`}
-														title="Remove link"
-														disabled={!canWrite}
-														onClick={() => deleteRelationship.mutate(row.rel.id)}
-														className="relative z-[2] shrink-0 px-0.5 text-border transition-colors hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
-													>
-														<X size={13} />
-													</button>
-												</ViewerTooltip>
+				<>
+					<div className="flex items-center justify-between gap-3">
+						<span className="text-[12px] text-muted-foreground">
+							{linkedCount === 1 ? '1 linked item' : `${linkedCount} linked items`}
+						</span>
+						<ViewerTooltip>
+							<DropdownMenu>
+								<DropdownMenuTrigger asChild>
+									<Button
+										ref={addButtonRef}
+										variant="outline"
+										size="sm"
+										disabled={!canWrite || isUploading}
+										className="h-7 gap-1 text-[12px]"
+									>
+										<Plus size={13} aria-hidden="true" />
+										{isUploading ? 'Uploading…' : 'Add'}
+									</Button>
+								</DropdownMenuTrigger>
+								<DropdownMenuContent align="end">
+									<DropdownMenuItem onSelect={() => setPicker({})}>
+										<div>
+											<div className="text-[12.5px] font-medium">Link an item</div>
+											<div className="text-[11px] text-muted-foreground">
+												A task, bet, insight or any other item
 											</div>
-										)
-									}
-									return (
-										<div
-											key={row.rel.id}
-											className={cn(
-												'relative flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-muted/40',
-												index > 0 && 'border-t border-border',
-											)}
-										>
-											<span
-												aria-hidden="true"
-												className={cn(
-													'size-[7px] shrink-0 rounded-[2px]',
-													getTypeColor(row.object.type).bg,
-												)}
-											/>
-											<TypeBadge
-												type={row.object.type}
-												variant="mono"
-												className="shrink-0 text-[8.5px]"
-											/>
-											<span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-foreground">
-												{row.object.title ?? 'Untitled'}
-											</span>
-											{/* A linked object an agent is working on right now says so here —
-										    the row's status slot is where that live state belongs. */}
-											{row.object.activeSessionId ? (
-												<span className="relative z-[2] shrink-0">
-													<AgentWorkingBadge
-														sessionId={row.object.activeSessionId}
-														workspaceId={workspaceId}
-													/>
-												</span>
-											) : (
-												<span
-													className={cn(
-														'hidden max-w-[150px] shrink-0 truncate text-[11px] font-semibold md:block',
-														getStatusColor(row.object.status).text,
-													)}
-												>
-													{statusLabel(row.object.status)}
-												</span>
-											)}
-											<RelativeTime
-												date={row.object.updatedAt ?? row.object.createdAt}
-												compact
-												className="w-[38px] shrink-0 text-right text-[10px] uppercase tabular-nums text-border-strong"
-											/>
-											{/* The link covers the row so the whole thing opens the object;
-										    the remove button sits above it so × still hits ×. */}
-											<Link
-												to="/$workspaceId/objects/$objectId"
-												params={{ workspaceId, objectId: row.object.id }}
-												aria-label={row.object.title ?? 'Untitled'}
-												className="absolute inset-0 z-[1]"
-											/>
-											<ViewerTooltip>
-												<button
-													type="button"
-													aria-label={`Remove link to ${row.object.title ?? 'Untitled'}`}
-													title="Remove link"
-													disabled={!canWrite}
-													onClick={() => deleteRelationship.mutate(row.rel.id)}
-													className="relative z-[2] shrink-0 px-0.5 text-border transition-colors hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
-												>
-													<X size={13} />
-												</button>
-											</ViewerTooltip>
 										</div>
-									)
-								})}
-							</div>
-						)}
-						{pickerOpenForType === group.type && (
-							<div className="mt-2">
-								<AddLinkForm
-									objectId={object.id}
-									objectType={object.type}
-									allObjects={allObjects ?? []}
-									relationshipTypes={relationshipTypes}
-									existingRelationships={existingRelationships}
-									defaultRelationshipType={group.type}
-									onCreateRelationship={(data) =>
-										createRelationship.mutate({
-											...data,
-											source: 'relationships_tab_link_cta',
-										})
-									}
-									onClose={() => setPickerOpenForType(null)}
-								/>
-							</div>
-						)}
-						<div
-							className={cn(
-								'grid grid-cols-1 gap-2 md:grid-cols-2',
-								group.rows.length > 0 && 'mt-2',
-							)}
-						>
-							<ViewerTooltip className="flex">
-								<CTA
-									aria-label={`Link an item as ${relationshipTypeLabel(group.type)}`}
-									disabled={!canWrite}
-									onClick={() =>
-										setPickerOpenForType((prev) => (prev === group.type ? null : group.type))
-									}
-								>
-									+ Link an item
-								</CTA>
-							</ViewerTooltip>
-							<ViewerTooltip className="flex">
-								<CTA
-									aria-label={`Upload a file as ${relationshipTypeLabel(group.type)}`}
-									onClick={() => fileInputRef.current?.click()}
-									disabled={isUploading || !canWrite}
-								>
-									{isUploading ? 'Uploading…' : '+ Upload a file'}
-								</CTA>
-							</ViewerTooltip>
-						</div>
+									</DropdownMenuItem>
+									<DropdownMenuItem onSelect={openUpload}>
+										<div>
+											<div className="text-[12.5px] font-medium">Upload a file</div>
+											<div className="text-[11px] text-muted-foreground">Attached to this item</div>
+										</div>
+									</DropdownMenuItem>
+								</DropdownMenuContent>
+							</DropdownMenu>
+						</ViewerTooltip>
 					</div>
-				))
+
+					{picker && (
+						<AddLinkForm
+							objectId={object.id}
+							objectType={object.type}
+							allObjects={allObjects ?? []}
+							relationshipTypes={relationshipTypes}
+							existingRelationships={existingRelationships}
+							directionPills={pills}
+							defaultPillId={picker.pillId}
+							returnFocusRef={addButtonRef}
+							onCreateRelationship={(data, context) =>
+								createRelationship.mutate({
+									...data,
+									linkedTitle: context?.targetTitle,
+									anchorTitle: object.title ?? undefined,
+									source: 'relationships_tab_link_cta',
+								})
+							}
+							onClose={() => setPicker(null)}
+						/>
+					)}
+
+					{blockerCount > 0 && (
+						<output className="flex flex-wrap items-center gap-x-2 rounded-xl bg-status-blocked-bg px-3 py-2 text-status-blocked-text">
+							<span className="whitespace-nowrap text-[12.5px] font-semibold">
+								Blocked by {blockerCount}
+							</span>
+							<span className="text-[12px]">
+								{blockerCount === 1
+									? 'This item cannot move until this is done'
+									: 'This item cannot move until these are done'}
+							</span>
+						</output>
+					)}
+
+					{groups.length === 0 ? (
+						<div className="rounded-xl border border-dashed border-border bg-muted/40 px-4 py-6 text-center">
+							<div className="text-sm font-medium text-foreground">No links yet</div>
+							<p className="mt-1 text-xs text-muted-foreground">
+								Break this item into tasks, link the insights behind it, or attach a spec.
+							</p>
+							<div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+								<ViewerTooltip>
+									<Button
+										variant="outline"
+										size="sm"
+										disabled={!canWrite}
+										onClick={() => setPicker({})}
+									>
+										Link an item
+									</Button>
+								</ViewerTooltip>
+								<ViewerTooltip>
+									<Button
+										variant="outline"
+										size="sm"
+										disabled={!canWrite || isUploading}
+										onClick={openUpload}
+									>
+										Upload a file
+									</Button>
+								</ViewerTooltip>
+							</div>
+						</div>
+					) : (
+						groups.map((group) => (
+							<GroupSection
+								key={group.key}
+								group={group}
+								workspaceId={workspaceId}
+								actors={actors}
+								canWrite={canWrite}
+								foldOpen={foldOpen}
+								onToggleFold={() => setFoldOpen((open) => !open)}
+								onAdd={() =>
+									group.key === FILES_GROUP ? openUpload() : setPicker({ pillId: group.key })
+								}
+								onRemove={(relId) => deleteRelationship.mutate(relId)}
+							/>
+						))
+					)}
+				</>
 			)}
 
 			<input
-				ref={fileInputRef}
+				ref={uploadInputRef}
 				type="file"
 				multiple
 				className="hidden"
@@ -298,6 +266,266 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 					e.target.value = ''
 				}}
 			/>
+		</div>
+	)
+}
+
+function GroupSection({
+	group,
+	workspaceId,
+	actors,
+	canWrite,
+	foldOpen,
+	onToggleFold,
+	onAdd,
+	onRemove,
+}: {
+	group: RelatedGroup
+	workspaceId: string
+	actors: ActorListItem[] | undefined
+	canWrite: boolean
+	foldOpen: boolean
+	onToggleFold: () => void
+	onAdd: () => void
+	onRemove: (relationshipId: string) => void
+}) {
+	const progress = group.key === 'breaks_into' ? groupProgress(group.rows) : null
+	// Done rows fold away only where there is a progress count to explain them.
+	const doneRows = progress ? group.rows.filter((row) => rowWorkState(row) === 'done') : []
+	const shownRows =
+		progress && !foldOpen ? group.rows.filter((r) => !doneRows.includes(r)) : group.rows
+
+	return (
+		<section aria-label={group.label}>
+			<div className="mb-[7px] flex items-center gap-[7px]">
+				<span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.09em] text-muted-foreground">
+					{group.label}
+				</span>
+				<span className="text-[10.5px] font-semibold tabular-nums text-border-strong">
+					{group.rows.length}
+				</span>
+				{progress && (
+					<span className="flex items-center gap-1.5">
+						<span
+							role="progressbar"
+							aria-label="Progress"
+							aria-valuemin={0}
+							aria-valuemax={progress.total}
+							aria-valuenow={progress.done}
+							tabIndex={-1}
+							className="h-1 w-14 overflow-hidden rounded-full bg-muted"
+						>
+							<span
+								className="block h-full rounded-full bg-brand"
+								style={{ width: `${(progress.done / progress.total) * 100}%` }}
+							/>
+						</span>
+						<span className="text-[11px] tabular-nums text-muted-foreground">
+							{progress.done} of {progress.total} done
+						</span>
+					</span>
+				)}
+				<div className="flex-1" />
+				<ViewerTooltip>
+					<button
+						type="button"
+						aria-label={`Add to ${group.label}`}
+						disabled={!canWrite}
+						onClick={onAdd}
+						className="rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+					>
+						<Plus size={13} />
+					</button>
+				</ViewerTooltip>
+			</div>
+			<div className="overflow-hidden rounded-xl border border-border">
+				{shownRows.map((row, index) => (
+					<RelatedRow
+						key={row.endpointId}
+						row={row}
+						first={index === 0}
+						workspaceId={workspaceId}
+						actors={actors}
+						canWrite={canWrite}
+						onRemove={onRemove}
+					/>
+				))}
+				{doneRows.length > 0 && (
+					<button
+						type="button"
+						onClick={onToggleFold}
+						className={cn(
+							'w-full px-3 py-2 text-left text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+							shownRows.length > 0 && 'border-t border-border',
+						)}
+					>
+						{foldOpen ? 'Hide done' : `Show ${doneRows.length} done`}
+					</button>
+				)}
+			</div>
+		</section>
+	)
+}
+
+function RelatedRow({
+	row,
+	first,
+	workspaceId,
+	actors,
+	canWrite,
+	onRemove,
+}: {
+	row: RelatedWorkRow
+	first: boolean
+	workspaceId: string
+	actors: ActorListItem[] | undefined
+	canWrite: boolean
+	onRemove: (relationshipId: string) => void
+}) {
+	const merged = row.edges.length > 1
+	const resolved = row.resolved
+	const title =
+		resolved.kind === 'file' ? resolved.file.name : (resolved.object.title ?? 'Untitled')
+
+	const removeButton = (relationshipId: string, label: string, className?: string) => (
+		<ViewerTooltip>
+			<button
+				type="button"
+				aria-label={label}
+				title="Remove link"
+				disabled={!canWrite}
+				onClick={() => onRemove(relationshipId)}
+				className={cn(
+					'relative z-[2] shrink-0 px-0.5 text-border transition-colors hover:text-destructive focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+					className,
+				)}
+			>
+				<X size={13} />
+			</button>
+		</ViewerTooltip>
+	)
+
+	const chips = merged && (
+		<div className="relative z-[2] flex flex-wrap items-center gap-1.5 basis-full pl-[17px] md:basis-auto md:pl-0">
+			{row.edges.map((edge) => (
+				<span
+					key={edge.rel.id}
+					className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 py-0.5 pl-2 pr-1 text-[10.5px] font-medium text-muted-foreground"
+				>
+					{edge.label}
+					<button
+						type="button"
+						aria-label={`Remove ${edge.label} link to ${title}`}
+						disabled={!canWrite}
+						onClick={() => onRemove(edge.rel.id)}
+						className="rounded-full p-0.5 text-border-strong transition-colors hover:text-destructive focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+					>
+						<X size={10} />
+					</button>
+				</span>
+			))}
+		</div>
+	)
+
+	const rowClass = cn(
+		'relative flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2.5 transition-colors hover:bg-muted/40',
+		!first && 'border-t border-border',
+	)
+
+	if (resolved.kind === 'file') {
+		const file = resolved.file
+		return (
+			<div className={rowClass}>
+				<div className="flex min-w-0 basis-full items-center gap-2.5 pr-6 md:flex-1 md:basis-0 md:pr-0">
+					<MimeTile mimeType={file.mimeType} size="sm" />
+					<span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-foreground">
+						{file.name}
+					</span>
+					<span className="hidden shrink-0 truncate font-mono text-[10.5px] text-muted-foreground md:block">
+						{file.mimeType} · {formatBytes(file.sizeBytes)}
+					</span>
+					<TypeBadge type="file" variant="mono" className="shrink-0 text-[8.5px]" />
+				</div>
+				<a
+					href={file.url}
+					target="_blank"
+					rel="noreferrer"
+					aria-label={file.name}
+					className="absolute inset-0 z-[1]"
+				>
+					<span className="sr-only">{file.name}</span>
+				</a>
+				{!merged &&
+					removeButton(
+						row.edges[0].rel.id,
+						`Remove link to ${file.name}`,
+						'absolute right-3 top-2.5 md:static',
+					)}
+				{chips}
+			</div>
+		)
+	}
+
+	const object = resolved.object
+	const driver = object.driver ? actors?.find((a) => a.id === object.driver) : undefined
+	return (
+		<div className={rowClass}>
+			<div className="flex min-w-0 basis-full items-center gap-2.5 pr-6 md:flex-1 md:basis-0 md:pr-0">
+				<span
+					aria-hidden="true"
+					className={cn('size-[7px] shrink-0 rounded-[2px]', getTypeColor(object.type).bg)}
+				/>
+				<TypeBadge type={object.type} variant="mono" className="shrink-0 text-[8.5px]" />
+				<span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-foreground">
+					{title}
+				</span>
+			</div>
+			<div className="flex shrink-0 items-center gap-2.5 pl-[17px] md:pl-0">
+				{driver && (
+					<ActorAvatar
+						id={driver.id}
+						name={driver.name}
+						type={driver.type}
+						size="sm"
+						className="shrink-0"
+					/>
+				)}
+				{/* A linked item an agent is working on right now says so in the status slot. */}
+				{object.activeSessionId ? (
+					<span className="relative z-[2] shrink-0">
+						<AgentWorkingBadge sessionId={object.activeSessionId} workspaceId={workspaceId} />
+					</span>
+				) : (
+					<span
+						className={cn(
+							'max-w-[150px] shrink-0 truncate text-[11px] font-semibold',
+							getStatusColor(object.status).text,
+						)}
+					>
+						{statusLabel(object.status)}
+					</span>
+				)}
+				<RelativeTime
+					date={object.updatedAt ?? object.createdAt}
+					compact
+					className="w-[38px] shrink-0 text-right text-[10px] uppercase tabular-nums text-border-strong"
+				/>
+			</div>
+			{/* The link covers the row so the whole thing opens the item; the remove controls sit
+			    above it so × still hits ×. */}
+			<Link
+				to="/$workspaceId/objects/$objectId"
+				params={{ workspaceId, objectId: object.id }}
+				aria-label={title}
+				className="absolute inset-0 z-[1]"
+			/>
+			{!merged &&
+				removeButton(
+					row.edges[0].rel.id,
+					`Remove link to ${title}`,
+					'absolute right-3 top-2.5 md:static',
+				)}
+			{chips}
 		</div>
 	)
 }
