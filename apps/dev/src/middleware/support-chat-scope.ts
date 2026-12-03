@@ -28,6 +28,8 @@ export type IsSupportChat = (
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+const GUARDED_ROUTES = /^\/api\/(conversations|sessions|search)(\/|$)/
+
 export const SUPPORT_SCOPE_MESSAGE =
 	'In a support chat you can read only this chat. Answer from what the customer wrote here.'
 
@@ -83,6 +85,8 @@ export function supportChatScope(db: Database, isSupportChat: IsSupportChat) {
 			const workspaceId = c.req.header('x-workspace-id')
 			const actorId = c.get('actorId')
 			if (!header || !workspaceId || !actorId || c.get('actorType') !== 'agent') return next()
+			// Most calls are not about chats. Skip the lookups for them.
+			if (!GUARDED_ROUTES.test(c.req.path)) return next()
 
 			const chat = await resolveCallerChat(db, header, { workspaceId, actorId })
 			if (!chat) return next()

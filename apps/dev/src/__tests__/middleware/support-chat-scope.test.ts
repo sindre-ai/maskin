@@ -129,6 +129,14 @@ describe('supportChatScope', () => {
 		expect((await person.call(`/api/conversations/${OTHER_CHAT}`)).status).toBe(200)
 	})
 
+	it('skips the lookups for routes that are not about chats', async () => {
+		const { call, isSupportChat } = buildApp()
+		const res = await call('/api/objects')
+		expect(res.status).toBe(200)
+		expect(resolveCallerChat).not.toHaveBeenCalled()
+		expect(isSupportChat).not.toHaveBeenCalled()
+	})
+
 	it('names the session it checked against its own caller', async () => {
 		const { call } = buildApp()
 		await call(`/api/conversations/${OWN_CHAT}`)
