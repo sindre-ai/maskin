@@ -88,7 +88,7 @@ export function LoopPlanCard({
 		<div
 			className={cn(
 				'flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm',
-				barOnPhone && 'max-md:mb-[calc(7rem+env(safe-area-inset-bottom))]',
+				barOnPhone && 'max-md:mb-[calc(9rem+env(safe-area-inset-bottom))]',
 			)}
 		>
 			<div className="flex flex-col gap-2 border-b border-border px-5 py-4">
@@ -190,7 +190,7 @@ export function LoopPlanCard({
 								It does not stop for you. It runs on its own.
 							</p>
 							<p className="text-xs leading-relaxed text-muted-foreground">
-								Want to decide something first? Use “Ask me before it publishes” on the left.
+								Want to decide something first? Try “Ask me before it publishes”.
 							</p>
 						</div>
 					)}

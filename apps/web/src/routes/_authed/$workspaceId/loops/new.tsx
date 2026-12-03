@@ -468,8 +468,7 @@ function LoopBuilderPage() {
 								</h3>
 							</div>
 							<p className="text-sm leading-relaxed text-muted-foreground">
-								Something went wrong on our side. Your sentence is still in the box, nothing was
-								created.
+								Nothing was created. Try again.
 							</p>
 							<div>
 								<Button size="sm" className="max-md:min-h-11" onClick={retryRead}>

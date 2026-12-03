@@ -127,7 +127,9 @@ describe('LoopPlanCard', () => {
 	it('says the flow does not stop for you when the plan has no stop point', () => {
 		render(<LoopPlanCard {...baseProps({ plan: { ...plan, stopForOperator: null } })} />)
 		expect(screen.getByText('It does not stop for you. It runs on its own.')).toBeInTheDocument()
-		expect(screen.getByText(/Use “Ask me before it publishes”/)).toBeInTheDocument()
+		expect(
+			screen.getByText('Want to decide something first? Try “Ask me before it publishes”.'),
+		).toBeInTheDocument()
 		expect(screen.queryByText('Before it proceeds.')).not.toBeInTheDocument()
 	})
 
