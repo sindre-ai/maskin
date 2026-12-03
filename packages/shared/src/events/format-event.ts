@@ -47,6 +47,8 @@ export function formatEventDescription(event: EventLike, ctx?: FormatContext): s
 			return 'paused session'
 		case 'trigger_fired':
 			return 'fired trigger'
+		case 'trigger_skipped':
+			return formatTriggerSkipped(event.data)
 		case 'verified':
 			return `verified ${entityType}`
 		case 'unverified':
@@ -69,6 +71,14 @@ export function formatEventDescription(event: EventLike, ctx?: FormatContext): s
 		default:
 			return `${action.replace(/_/g, ' ')} ${entityType}`
 	}
+}
+
+/** A skipped run, with the backoff end when the trigger was skipped because of one. */
+function formatTriggerSkipped(data: unknown): string {
+	const until = (data as { backoff_until?: unknown } | null)?.backoff_until
+	const date = typeof until === 'string' ? new Date(until) : null
+	if (!date || Number.isNaN(date.getTime())) return 'skipped a run'
+	return `skipped a run, in backoff until ${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`
 }
 
 export function isErrorEvent(event: EventLike): boolean {

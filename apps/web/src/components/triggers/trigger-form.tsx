@@ -386,6 +386,7 @@ export function TriggerForm({
 	workspace,
 	agents,
 	initialValues,
+	backoffUntil,
 	onAutoCreate,
 	onSave,
 	onToggleEnabled,
@@ -398,6 +399,8 @@ export function TriggerForm({
 	workspace: WorkspaceWithRole
 	agents: { id: string; name: string }[]
 	initialValues?: TriggerResponse
+	/** Set while the runner is skipping this trigger: it shows as in backoff, not plain enabled. */
+	backoffUntil?: string | null
 	onAutoCreate?: (payload: TriggerFormPayload) => void
 	/** Return a promise to have the auto-save indicator wait on the real outcome
 	 *  rather than reporting success the moment the request is issued. */
@@ -932,6 +935,7 @@ export function TriggerForm({
 		() => (sessions ?? []).filter((s) => s.triggerId === initialValues?.id).length,
 		[sessions, initialValues?.id],
 	)
+	const inBackoff = enabled && Boolean(backoffUntil)
 	const firedLine =
 		firedCount === 0 ? 'never fired' : `fired ${firedCount} time${firedCount === 1 ? '' : 's'}`
 	const agentName = usesItemDriver
@@ -1471,17 +1475,30 @@ export function TriggerForm({
 					<span
 						className={cn(
 							'inline-flex h-[26px] items-center gap-1.5 rounded-full px-3 text-[11.5px] font-semibold',
-							enabled ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground',
+							inBackoff
+								? 'bg-warning/10 text-warning'
+								: enabled
+									? 'bg-success/10 text-success'
+									: 'bg-muted text-muted-foreground',
 						)}
 					>
 						<span
 							aria-hidden="true"
 							className={cn(
 								'size-1.5 rounded-full',
-								enabled ? 'bg-success' : 'bg-muted-foreground',
+								inBackoff ? 'bg-warning' : enabled ? 'bg-success' : 'bg-muted-foreground',
 							)}
 						/>
-						{enabled ? 'Enabled' : 'Disabled'}
+						{inBackoff
+							? `In backoff until ${new Date(backoffUntil as string).toLocaleString(undefined, {
+									month: 'short',
+									day: 'numeric',
+									hour: '2-digit',
+									minute: '2-digit',
+								})}`
+							: enabled
+								? 'Enabled'
+								: 'Disabled'}
 					</span>
 					<ViewerTooltip>
 						<Button

@@ -1,6 +1,6 @@
 import type { Database } from '@maskin/db'
-import { triggers } from '@maskin/db/schema'
-import { type SQL, and, inArray, or, sql } from 'drizzle-orm'
+import { triggerCooldowns, triggers } from '@maskin/db/schema'
+import { type SQL, and, gt, inArray, or, sql } from 'drizzle-orm'
 
 /** Escape LIKE wildcards (percent, underscore) and the escape character itself. */
 export function escapeLike(value: string): string {
@@ -62,6 +62,47 @@ export async function fetchLastRunAt(
 		.where(inArray(triggers.id, triggerIds))
 	for (const row of rows) {
 		if (row.lastRunAt) out.set(row.id, new Date(row.lastRunAt).toISOString())
+	}
+	return out
+}
+
+export interface TriggerBackoff {
+	until: string
+	failureCount: number
+	reason: string | null
+}
+
+/**
+ * The backoff each given trigger is in right now, read from the saved cooldown
+ * rows the runner writes. Triggers not in backoff (no row, or a window that has
+ * ended) are missing from the map.
+ */
+export async function fetchActiveBackoff(
+	db: Database,
+	triggerIds: string[],
+): Promise<Map<string, TriggerBackoff>> {
+	const out = new Map<string, TriggerBackoff>()
+	if (triggerIds.length === 0) return out
+	const rows = await db
+		.select({
+			triggerId: triggerCooldowns.triggerId,
+			until: triggerCooldowns.backoffUntil,
+			count: triggerCooldowns.count,
+			reason: triggerCooldowns.reason,
+		})
+		.from(triggerCooldowns)
+		.where(
+			and(
+				inArray(triggerCooldowns.triggerId, triggerIds),
+				gt(triggerCooldowns.backoffUntil, sql`now()`),
+			),
+		)
+	for (const row of rows) {
+		out.set(row.triggerId, {
+			until: row.until.toISOString(),
+			failureCount: row.count,
+			reason: row.reason,
+		})
 	}
 	return out
 }

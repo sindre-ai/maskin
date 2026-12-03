@@ -339,6 +339,15 @@ describe('TriggerForm', () => {
 		expect(screen.getByRole('button', { name: 'Enable' })).toBeInTheDocument()
 	})
 
+	it('shows an enabled trigger in backoff as in backoff until a time, not plain enabled', () => {
+		render(<TriggerForm {...defaultProps} isCreated backoffUntil="2030-01-05T08:30:00.000Z" />, {
+			wrapper: TestWrapper,
+		})
+
+		expect(screen.getByText(/^In backoff until /)).toBeInTheDocument()
+		expect(screen.queryByText('Enabled')).not.toBeInTheDocument()
+	})
+
 	it('pre-fills form when initialValues provided', () => {
 		const trigger = buildTriggerResponse({
 			name: 'My Trigger',
