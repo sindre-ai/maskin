@@ -17,6 +17,11 @@ vi.mock('@/hooks/use-identity-addon-pricing', () => ({
 }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ actor: { id: 'actor-1' } }) }))
 vi.mock('@/hooks/use-actors', () => ({ useActors: () => ({ data: [] }) }))
+// The access panel needs a workspace provider and is not what these tests are about.
+vi.mock('@/components/integrations/agent-access', () => ({
+	AgentAccess: () => null,
+	accessChipLabel: () => 'Read',
+}))
 
 import { ProviderConnectRow } from '@/components/integrations/provider-connect-row'
 
