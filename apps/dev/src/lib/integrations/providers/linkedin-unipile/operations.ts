@@ -1383,16 +1383,16 @@ export async function replyToLinkedInThread(
 }
 
 /**
- * Reads are NOT idempotency-tracked — only mutating verbs need dedup
- * (spec §5).
- */
-/**
  * LinkedIn (through the provider) answers 400 "limit: Expected number to be
  * less or equal to 25" for any larger page, so a bigger request is clamped
  * here instead of being sent and failing.
  */
 export const LIST_CONVERSATIONS_MAX_LIMIT = 25
 
+/**
+ * Reads are NOT idempotency-tracked — only mutating verbs need dedup
+ * (spec §5).
+ */
 export async function listLinkedInConversations(
 	ctx: LinkedInOperationContext,
 	input: { limit?: number; cursor?: string } = {},
