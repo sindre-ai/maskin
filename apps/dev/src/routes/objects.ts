@@ -2162,7 +2162,8 @@ const updateObjectRoute = createRoute({
 		},
 		409: {
 			content: { 'application/json': { schema: errorSchema } },
-			description: 'The object is no longer in expected_status',
+			description:
+				'The object is no longer in expected_status, or changed since expected_updated_at',
 		},
 	},
 })
@@ -2241,6 +2242,7 @@ app.openapi(updateObjectRoute, async (c) => {
 	// One transaction for the update, its status event and the notification fan-out.
 	let updated: typeof objects.$inferSelect | undefined
 	let staleStatus: string | null | undefined
+	let staleUpdatedAt: Date | null | undefined
 	try {
 		const result = await db.transaction((tx) =>
 			applyObjectUpdate(tx, {
@@ -2255,6 +2257,7 @@ app.openapi(updateObjectRoute, async (c) => {
 		)
 		updated = result.row
 		staleStatus = result.staleStatus
+		staleUpdatedAt = result.staleUpdatedAt
 	} catch (err) {
 		if (err instanceof OutcomeCheckError) {
 			return c.json(createApiError('CONFLICT', err.message), 409)
@@ -2272,6 +2275,17 @@ app.openapi(updateObjectRoute, async (c) => {
 				`This item is no longer ${expectedStatus}. It is ${staleStatus ?? 'gone'} now, so nothing was changed.`,
 				undefined,
 				'Read the item again and decide from its current status.',
+			),
+			409,
+		)
+	}
+	if (staleUpdatedAt !== undefined) {
+		return c.json(
+			createApiError(
+				'CONFLICT',
+				`This object changed after you read it. Read it again and redo your edit. Nothing was written. It was last changed at ${staleUpdatedAt?.toISOString() ?? 'an unknown time'} (updatedAt).`,
+				undefined,
+				'Read the object again, take its updatedAt, and send your edit again with that value.',
 			),
 			409,
 		)
