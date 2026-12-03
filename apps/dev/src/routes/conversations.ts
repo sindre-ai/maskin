@@ -2855,7 +2855,7 @@ app.openapi(answerQuestionCardRoute, (async (c) => {
 	return c.json({ question_answered: answered, delivered })
 }) as RouteHandler<typeof answerQuestionCardRoute, Env>)
 
-// PATCH /:id/messages/:messageId/link-previews - The sender takes a link preview away, or puts it back
+// PATCH /:id/messages/:messageId/link-previews - The sender takes a link preview away (removed), or puts it back (ready)
 const setLinkPreviewRemovedRoute = createRoute({
 	method: 'patch',
 	path: '/{id}/messages/{messageId}/link-previews',
@@ -2890,7 +2890,7 @@ app.openapi(setLinkPreviewRemovedRoute, (async (c) => {
 	const callerId = c.get('actorId')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	const { id, messageId } = c.req.valid('param')
-	const { url, removed } = c.req.valid('json')
+	const { url, status } = c.req.valid('json')
 
 	const row = await loadConversationWithAuth(db, id, callerId)
 	if (!row || row.conversation.workspaceId !== workspaceId) {
@@ -2925,7 +2925,7 @@ app.openapi(setLinkPreviewRemovedRoute, (async (c) => {
 	// had nothing to show returns it to none, not to a card with nothing in it.
 	const next = previews.map((p): MessageLinkPreview => {
 		if (p.url !== url) return p
-		if (removed) return { ...p, status: 'removed' }
+		if (status === 'removed') return { ...p, status: 'removed' }
 		return { ...p, status: p.title || p.description ? 'ready' : 'none' }
 	})
 	await db

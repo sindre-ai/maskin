@@ -536,10 +536,10 @@ export const messageLinkPreviewSchema = z.object({
 })
 export type MessageLinkPreview = z.infer<typeof messageLinkPreviewSchema>
 
-/** The sender takes a preview away, or puts it back. */
+/** The sender takes a preview away ('removed'), or puts it back ('ready'). */
 export const setLinkPreviewRemovedSchema = z.object({
 	url: z.string().min(1).max(2048),
-	removed: z.boolean(),
+	status: z.enum(['removed', 'ready']),
 })
 
 export const messageMetadataSchema = z.object({

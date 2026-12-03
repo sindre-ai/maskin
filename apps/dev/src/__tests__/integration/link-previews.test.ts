@@ -202,7 +202,7 @@ describe('removing a link preview', () => {
 
 		const removed = await call(w, w.alice.id, 'PATCH', `/messages/${m.id}/link-previews`, {
 			url: URL_A,
-			removed: true,
+			status: 'removed',
 		})
 		expect(removed.status).toBe(200)
 		expect((await previewsOf(m.id))?.[0]).toEqual({ ...readyPreview(URL_A), status: 'removed' })
@@ -210,7 +210,7 @@ describe('removing a link preview', () => {
 
 		const back = await call(w, w.alice.id, 'PATCH', `/messages/${m.id}/link-previews`, {
 			url: URL_A,
-			removed: false,
+			status: 'ready',
 		})
 		expect(back.status).toBe(200)
 		expect((await previewsOf(m.id))?.[0]).toEqual(readyPreview(URL_A))
@@ -221,11 +221,11 @@ describe('removing a link preview', () => {
 		const none = 'https://example.com/none'
 		await call(w, w.alice.id, 'PATCH', `/messages/${m.id}/link-previews`, {
 			url: none,
-			removed: true,
+			status: 'removed',
 		})
 		await call(w, w.alice.id, 'PATCH', `/messages/${m.id}/link-previews`, {
 			url: none,
-			removed: false,
+			status: 'ready',
 		})
 		expect((await previewsOf(m.id))?.[1]?.status).toBe('none')
 	})
@@ -234,7 +234,7 @@ describe('removing a link preview', () => {
 		const { w, m } = await withPreview()
 		const res = await call(w, w.bob.id, 'PATCH', `/messages/${m.id}/link-previews`, {
 			url: URL_A,
-			removed: true,
+			status: 'removed',
 		})
 		expect(res.status).toBe(403)
 		expect((await previewsOf(m.id))?.[0]?.status).toBe('ready')
@@ -245,13 +245,13 @@ describe('removing a link preview', () => {
 		const { w, m } = await withPreview()
 		const wrongUrl = await call(w, w.alice.id, 'PATCH', `/messages/${m.id}/link-previews`, {
 			url: 'https://example.com/other',
-			removed: true,
+			status: 'removed',
 		})
 		expect(wrongUrl.status).toBe(404)
 		const plain = await say(w, w.alice.id, 'no links here')
 		const noPreviews = await call(w, w.alice.id, 'PATCH', `/messages/${plain.id}/link-previews`, {
 			url: URL_A,
-			removed: true,
+			status: 'removed',
 		})
 		expect(noPreviews.status).toBe(404)
 	})
