@@ -104,10 +104,6 @@ interface MessageBubbleProps {
 	questionAnswer?: QuestionAnswer
 	/** The agent is idle on this question: it is drawn as the Waiting for you card instead of bare options. */
 	waitingCard?: boolean
-	/** S2 · bet 34706e2f, task 5. When set, this message spawned an agent
-	 *  session — render the persistent vertical --brand bar to the bubble's
-	 *  right and the spawn chip below it. */
-	spawnInfo?: MessageSpawnInfo
 	/**
 	 * This message is an agent's ask card drawn right under the words of its own turn (see
 	 * dockAskCards). It shows the question with no avatar, name or time: the words above carry them.
@@ -157,7 +153,6 @@ export function MessageBubble({
 	waitingCard,
 	docked = false,
 	dock,
-	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
 	onRetried,
