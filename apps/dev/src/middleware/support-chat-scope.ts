@@ -28,7 +28,8 @@ export type IsSupportChat = (
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const GUARDED_ROUTES = /^\/api\/(conversations|sessions|search|notifications|events)(\/|$)/
+const GUARDED_ROUTES =
+	/^\/api\/(conversations|sessions|search|notifications|events|for-you)(\/|$)/
 
 export const SUPPORT_SCOPE_MESSAGE =
 	'In a support chat you can read only this chat. Answer from what the customer wrote here.'
@@ -41,9 +42,11 @@ type Verdict = 'allow' | 'deny' | 'check_session'
  * - /api/sessions/{id}...: its own session, or a session of its own chat (checked by the caller).
  *   Lists are refused unless they ask for its own chat. Usage, stats and active are refused.
  * - /api/search: refused. It searches chat text across the workspace.
- * - /api/notifications and /api/events, reads only: refused. A notification holds a preview of a
- *   chat message (an agent's question, for one), and the event feed names chats and their titles.
- *   Posting a comment (POST /api/events) and resolving a notification stay open, they reveal nothing.
+ * - /api/notifications, /api/events and /api/for-you, reads only: refused. A notification holds a
+ *   preview of a chat message (an agent's question, for one), the event feed names chats and their
+ *   titles, and a For You card carries comment text and the object body behind it, for any member
+ *   an agent names. Posting a comment (POST /api/events), resolving a notification and dismissing
+ *   a For You card stay open, they reveal nothing.
  */
 export function judgePath(
 	path: string,
@@ -54,7 +57,7 @@ export function judgePath(
 	const parts = path.replace(/\/+$/, '').split('/').filter(Boolean)
 	if (parts[0] !== 'api') return { verdict: 'allow' }
 
-	if (parts[1] === 'notifications' || parts[1] === 'events') {
+	if (parts[1] === 'notifications' || parts[1] === 'events' || parts[1] === 'for-you') {
 		return { verdict: method === 'GET' || method === 'HEAD' ? 'deny' : 'allow' }
 	}
 
