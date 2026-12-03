@@ -1,4 +1,5 @@
 import Foundation
+import MaskinAPI
 
 /// Takes a link preview off a message you sent, or puts it back. Plain `URLSession` like `APIChatAttention`: the
 /// route is newer than the checked-in generated client.
