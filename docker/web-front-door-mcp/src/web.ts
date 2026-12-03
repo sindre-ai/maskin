@@ -7,6 +7,7 @@ import type { Config } from './config.js'
 import { decodeBody, htmlToText, isPdf, looksLikeChallenge, pdfToText } from './content.js'
 import { buildCrawlRequest, parseCrawlResponse } from './crawl4ai.js'
 import type { Outcome } from './events.js'
+import { bestExcerpts } from './excerpts.js'
 import { type FieldResult, type PageData, extractFields, pageData } from './extract.js'
 import { type FetchDeps, guardedFetch } from './fetcher.js'
 import { RefusedError, assertPublicUrl } from './guard.js'
@@ -115,6 +116,22 @@ function inSites(link: string, sites: string[]): boolean {
 	return sites.some((s) => host === s || host.endsWith(`.${s}`))
 }
 
+/** The answer to a read with a question: the best passages, or a plain note that none matched. */
+function excerptBody(title: string, text: string, query: string): Record<string, unknown> {
+	const excerpts = bestExcerpts(text, query)
+	return {
+		title,
+		query,
+		text_length: text.length,
+		excerpts,
+		...(excerpts.length === 0
+			? {
+					note: 'No passage on this page matches the query. Try other words, or read the page without a query.',
+				}
+			: {}),
+	}
+}
+
 function snapshotIso(stamp: string): string | null {
 	const m = stamp.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/)
 	return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : null
@@ -203,7 +220,7 @@ export class WebFrontDoor {
 		}
 	}
 
-	async read(args: { url: string; max_chars?: number }): Promise<Done<unknown>> {
+	async read(args: { url: string; max_chars?: number; query?: string }): Promise<Done<unknown>> {
 		const loaded = await this.load(args.url)
 		const max = Math.min(Math.max(Math.trunc(args.max_chars ?? DEFAULT_CHARS), 1), MAX_CHARS)
 		if (loaded.kind === 'none') return this.blockedDone('read', loaded)
@@ -215,13 +232,16 @@ export class WebFrontDoor {
 			...(blocked ? { blocked: true, blocked_reason: loaded.blockedReason } : {}),
 			...(loaded.archive ? { archive: loaded.archive } : {}),
 		}
+		const query = args.query?.trim()
 		const body = loaded.social
 			? { site: loaded.site, fields: loaded.social }
-			: {
-					title: loaded.title,
-					text: loaded.text.slice(0, max),
-					truncated: loaded.text.length > max,
-				}
+			: query
+				? excerptBody(loaded.title, loaded.text, query)
+				: {
+						title: loaded.title,
+						text: loaded.text.slice(0, max),
+						truncated: loaded.text.length > max,
+					}
 		return {
 			result: { ...base, ...body },
 			outcome: {
