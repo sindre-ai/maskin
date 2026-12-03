@@ -16,6 +16,13 @@ vi.mock('@tanstack/react-router', async () => {
 	return mockTanStackRouter()
 })
 
+const useSessionMock = vi.fn()
+vi.mock('@/hooks/use-sessions', async () => {
+	const actual =
+		await vi.importActual<typeof import('@/hooks/use-sessions')>('@/hooks/use-sessions')
+	return { ...actual, useSession: (...args: unknown[]) => useSessionMock(...args) }
+})
+
 const subscribeMock = vi.fn()
 const unsubscribeMock = vi.fn()
 
@@ -301,6 +308,11 @@ describe('ObjectDetailIdentity working badge', () => {
 		onDriverChange: vi.fn(),
 	}
 
+	beforeEach(() => {
+		// The session has not loaded unless a test says so.
+		useSessionMock.mockReturnValue({ data: undefined })
+	})
+
 	// One row per session state that counts as active, and what each must read as.
 	it.each([
 		['running', 'Running'],
@@ -343,6 +355,39 @@ describe('ObjectDetailIdentity working badge', () => {
 		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
 		const link = screen.getByRole('link', { name: /running/i })
 		expect(link).toHaveAttribute('href', '/$workspaceId/sessions/$sessionId')
+	})
+
+	it('reads "Running · 2m" and opens the Watch panel once the session has loaded', async () => {
+		const user = userEvent.setup()
+		useSessionMock.mockReturnValue({
+			data: {
+				id: 'sess-1',
+				actorId: 'a-2',
+				status: 'running',
+				startedAt: new Date(Date.now() - 2 * 60_000 - 5_000).toISOString(),
+				completedAt: null,
+			},
+		})
+		const object = buildObjectResponse({
+			activeSessionId: 'sess-1',
+			active_session_state: 'running',
+		})
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		const chip = screen.getByRole('button', { name: 'Status: Running · 2m' })
+		expect(screen.queryByRole('link', { name: /running/i })).toBeNull()
+		expect(screen.queryByRole('dialog')).toBeNull()
+		await user.click(chip)
+		expect(await screen.findByRole('dialog')).toBeInTheDocument()
+	})
+
+	it('keeps the Running chip, as a link, while the session has not loaded', () => {
+		const object = buildObjectResponse({
+			activeSessionId: 'sess-1',
+			active_session_state: 'running',
+		})
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		expect(screen.getByRole('link', { name: 'Status: Running' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /running/i })).toBeNull()
 	})
 
 	it('shows Queued without a link, since no session is running yet', () => {
