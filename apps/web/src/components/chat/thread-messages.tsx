@@ -24,6 +24,7 @@ import { dropPlainTail, parseIntroView } from '@/lib/agent-intro'
 import type { MessageMetadata, MessageResponse, SessionResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
+import { type DockedRow, dockAskCards } from '@/lib/dock-ask-cards'
 import {
 	type RedoneTurns,
 	dropRedoneFailedTurns,
@@ -249,6 +250,13 @@ export function ThreadMessages({
 		const answered = m.metadata?.question_answer?.question_message_id
 		return !(typeof answered === 'number' && helperQuestionIds.has(answered))
 	})
+
+	// chat-ask-dock: an agent's question card sits right under the words of its own turn, under one
+	// header. Read once, here; the rows below are the same messages with or without it.
+	const askDock = useFeatureFlag('chat-ask-dock')
+	const rows: DockedRow[] = askDock
+		? dockAskCards(visibleMessages, timeline)
+		: visibleMessages.map((message) => ({ message }))
 
 	// A turn a hidden nudge started (a card's Done or Save) has no bubble to hang under, so it
 	// hangs under the last message the person can see. Without it the wait for the agent's
@@ -538,19 +546,27 @@ export function ThreadMessages({
 				</div>
 			) : null}
 			<div ref={messagesContentRef} className="flex flex-col gap-4">
-				{visibleMessages.map((message, index) => {
-					const prev = visibleMessages[index - 1]
-					const isLast = index === visibleMessages.length - 1
+				{rows.map(({ message, card }, index) => {
+					const prev = rows[index - 1]?.message
+					const isLast = index === rows.length - 1
 					// Turns this message's own reply resulted from render above
 					// it; turns this message triggered (still in progress, no
 					// reply yet) render below it, in the gap before that reply
 					// lands — see useConversationActivity's doc comment.
-					const turnsAbove =
-						byReplyMessageId.get(message.id) ?? backfilledActivity.get(message.id) ?? []
+					// A docked card has no header of its own, so what hangs under its message or above
+					// it goes with the words.
+					const turnsAbove = [
+						...(byReplyMessageId.get(message.id) ?? backfilledActivity.get(message.id) ?? []),
+						...(card
+							? (byReplyMessageId.get(card.id) ?? backfilledActivity.get(card.id) ?? [])
+							: []),
+					]
 					const turnsBelow = dropRedoneFailedTurns(
 						[
 							...(byTriggerMessageId.get(message.id) ?? []),
 							...(turnsFromHidden.get(message.id) ?? []),
+							...(card ? (byTriggerMessageId.get(card.id) ?? []) : []),
+							...(card ? (turnsFromHidden.get(card.id) ?? []) : []),
 						],
 						message.id,
 						redoneTurns,
@@ -613,6 +629,7 @@ export function ThreadMessages({
 						!timeline.slice(timeline.indexOf(message) + 1).some((m) => m.actorType === 'human')
 					return (
 						<Fragment key={message.id}>
+							{card ? renderHandoffCards(handoffsByNextMessage.get(card.id)) : null}
 							{renderHandoffCards(handoffsByNextMessage.get(message.id))}
 							<div data-message-id={message.id} className="flex flex-col gap-1 scroll-mt-[60px]">
 								{/* A divider separates two days; there is nothing above the
@@ -663,6 +680,18 @@ export function ThreadMessages({
 											onOpenReplies
 												? () => onOpenReplies(message.threadRootId ?? message.id)
 												: undefined
+										}
+										dock={
+											card ? (
+												<div data-message-id={card.id} className="scroll-mt-[60px]">
+													<MessageBubble
+														workspaceId={workspaceId}
+														message={card}
+														docked
+														questionAnswer={answeredQuestionIds.get(card.id)}
+													/>
+												</div>
+											) : null
 										}
 										shownLinkedObjectIds={linkedPlacements.get(message.id)?.skipIds}
 										updatedLinkedObjectIds={linkedPlacements.get(message.id)?.updatedIds}

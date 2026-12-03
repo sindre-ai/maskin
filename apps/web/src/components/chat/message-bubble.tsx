@@ -109,6 +109,16 @@ interface MessageBubbleProps {
 	spawnInfo?: MessageSpawnInfo
 	/** The agent is idle on this question: it is drawn as the Waiting for you card instead of bare options. */
 	waitingCard?: boolean
+	/**
+	 * This message is an agent's ask card drawn right under the words of its own turn (see
+	 * dockAskCards). It shows the question with no avatar, name or time: the words above carry them.
+	 */
+	docked?: boolean
+	/**
+	 * An ask card from the same turn, drawn inside this message right under its words (see
+	 * dockAskCards). It sits above the action row, so the words and the card read as one message.
+	 */
+	dock?: React.ReactNode
 	/** Linked objects another message in the chat holds the card for: they are chips here. */
 	shownLinkedObjectIds?: ReadonlySet<string>
 	/** Linked drafts edited since an earlier message showed them: their card here is tagged Updated. */
@@ -146,6 +156,8 @@ export function MessageBubble({
 	activity,
 	questionAnswer,
 	waitingCard,
+	docked = false,
+	dock,
 	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
@@ -316,6 +328,26 @@ export function MessageBubble({
 
 	if (message.kind === 'system') {
 		return <MessageDivider label={message.content} />
+	}
+
+	// A card under the words of its own turn: no avatar, name or time (the words carry them), in the
+	// column of the words. Its own top margin is the 8px under them.
+	if (docked && question && !isOwn) {
+		return (
+			<div className="min-w-0 max-w-[660px] empty:hidden">
+				{draftQuestion ? null : (
+					<QuestionOptions
+						conversationId={message.conversationId}
+						workspaceId={workspaceId}
+						questionMessageId={message.id}
+						question={question}
+						answered={questionAnswer !== undefined}
+						answer={questionAnswer}
+						threadRootId={message.threadRootId}
+					/>
+				)}
+			</div>
+		)
 	}
 
 	const liftedAttachments =
@@ -700,6 +732,7 @@ export function MessageBubble({
 				{isPermanentFailure(message) ? (
 					<FailedTurnNotice message={message} workspaceId={workspaceId} onRetried={onRetried} />
 				) : null}
+				{dock}
 				{/* An agent's AskUserQuestion, surfaced as pickable options. The card carries
 				    the questions and each option's description; the message's markdown twin
 				    (`isQuestionTwin`) is only for readers that have no card. When the message also

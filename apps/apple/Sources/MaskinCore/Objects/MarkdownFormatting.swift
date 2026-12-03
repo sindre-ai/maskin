@@ -23,7 +23,7 @@ public enum MarkdownFormatting {
 		switch format {
 		case .bold: return wrap(chars, lower, upper, marker: "**")
 		case .italic: return wrap(chars, lower, upper, marker: "_")
-		case .link: return link(chars, lower, upper)
+		case .link: return link(chars, lower, upper, address: nil)
 		case .heading: return prefixLines(chars, lower, upper, prefix: "## ")
 		case .bullet: return prefixLines(chars, lower, upper, prefix: "- ")
 		case .strikethrough: return wrap(chars, lower, upper, marker: "~~")
@@ -32,6 +32,77 @@ public enum MarkdownFormatting {
 		case .quote: return prefixLines(chars, lower, upper, prefix: "> ")
 		case .codeBlock: return codeBlock(chars, lower, upper)
 		}
+	}
+
+	/// A markdown link `[words](address)` in the text, as character offsets.
+	public struct Link: Equatable, Sendable {
+		/// The whole `[words](address)`.
+		public var full: Range<Int>
+		/// The words between the brackets.
+		public var label: Range<Int>
+		public var address: String
+	}
+
+	/// The link whose words hold the selection (or the caret), if any. A caret in the address part is not in the link.
+	public static func link(in text: String, selection: Range<Int>) -> Link? {
+		let chars = Array(text)
+		let lower = max(selection.lowerBound, 0)
+		let upper = min(max(selection.upperBound, lower), chars.count)
+		var i = 0
+		while i < chars.count {
+			guard chars[i] == "[", i == 0 || chars[i - 1] != "!" else {
+				i += 1
+				continue
+			}
+			var j = i + 1
+			while j < chars.count, chars[j] != "]", chars[j] != "[", chars[j] != "\n" { j += 1 }
+			guard j + 1 < chars.count, chars[j] == "]", chars[j + 1] == "(" else {
+				i += 1
+				continue
+			}
+			var k = j + 2
+			while k < chars.count, chars[k] != ")", !chars[k].isWhitespace, chars[k] != "(" { k += 1 }
+			guard k < chars.count, chars[k] == ")", k > j + 2 else {
+				i += 1
+				continue
+			}
+			if lower >= i + 1, upper <= j {
+				return Link(full: i..<(k + 1), label: (i + 1)..<j, address: String(chars[(j + 2)..<k]))
+			}
+			i = k + 1
+		}
+		return nil
+	}
+
+	/// Links the selected words to `address`, or points the link the selection already sits in at it. Nil when
+	/// nothing is selected, or the words hold a line break or a bracket (those would break the link).
+	public static func linkSelection(_ text: String, selection: Range<Int>, address: String) -> MarkdownEdit? {
+		if let existing = link(in: text, selection: selection) {
+			return setAddress(text, of: existing, to: address)
+		}
+		let chars = Array(text)
+		guard selection.lowerBound >= 0, selection.upperBound <= chars.count, selection.lowerBound < selection.upperBound
+		else { return nil }
+		let words = chars[selection]
+		guard !words.contains(where: { $0 == "\n" || $0 == "[" || $0 == "]" }) else { return nil }
+		return link(chars, selection.lowerBound, selection.upperBound, address: address)
+	}
+
+	/// The same words pointing at a new address; the words stay selected.
+	public static func setAddress(_ text: String, of link: Link, to address: String) -> MarkdownEdit {
+		var chars = Array(text)
+		let addressStart = link.label.upperBound + 2
+		let addressEnd = link.full.upperBound - 1
+		chars.replaceSubrange(addressStart..<addressEnd, with: Array(address))
+		return make(chars, link.label.lowerBound, link.label.upperBound)
+	}
+
+	/// The words again, with no link around them; they stay selected.
+	public static func removeLink(_ text: String, _ link: Link) -> MarkdownEdit {
+		var chars = Array(text)
+		let words = Array(chars[link.label])
+		chars.replaceSubrange(link.full, with: words)
+		return make(chars, link.full.lowerBound, link.full.lowerBound + words.count)
 	}
 
 	/// Fences the selection on lines of its own, or removes fences that already surround it. With
@@ -83,12 +154,18 @@ public enum MarkdownFormatting {
 		return make(out, lower + n, upper + n)
 	}
 
-	private static func link(_ chars: [Character], _ lower: Int, _ upper: Int) -> MarkdownEdit {
+	/// Wraps the selection as `[words](address)`. The Link button passes no address and gets a `url`
+	/// placeholder selected, ready to be typed over; a pasted address links the words at once and keeps them selected.
+	private static func link(_ chars: [Character], _ lower: Int, _ upper: Int, address: String?) -> MarkdownEdit {
 		var out = chars
 		let label = lower == upper ? Array("text") : Array(chars[lower..<upper])
-		let url = Array("url")
-		let inserted = ["["] + label.map(String.init) + ["](", "url", ")"]
+		let url = Array(address ?? "url")
+		let inserted = ["["] + label.map(String.init) + ["](", String(url), ")"]
 		out.replaceSubrange(lower..<upper, with: inserted.joined())
+		if address != nil {
+			// The words stay selected, so the link bar can show where they point.
+			return make(out, lower + 1, lower + 1 + label.count)
+		}
 		// Select the placeholder URL, ready to be typed over.
 		let start = lower + 1 + label.count + 2
 		return make(out, start, start + url.count)

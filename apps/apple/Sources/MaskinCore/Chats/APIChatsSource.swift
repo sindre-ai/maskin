@@ -543,6 +543,22 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 		guard case .ok = output else { throw ChatsError("Couldn't resume the agent.") }
 	}
 
+	public func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws {
+		typealias Payload = Operations.post_sol_api_sol_sessions_sol__lcub_id_rcub__sol_input.Input.Body.jsonPayload
+		let output = try await client.post_sol_api_sol_sessions_sol__lcub_id_rcub__sol_input(
+			.init(
+				path: .init(id: sessionID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID),
+				body: .json(
+					Payload(
+						content: content,
+						question_answer: .init(
+							question_message_id: answer.questionMessageID,
+							answers: answer.answers.map { .init(header: $0.header, selected: $0.selected) })))))
+		guard case .ok = output else {
+			throw ChatsError("Couldn't tell the agent. It may have stopped waiting; send it a message instead.")
+		}
+	}
+
 	private static func spawned(
 		_ row: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Output.Ok.Body
 			.jsonPayload.messagesPayloadPayload.spawned_sessionsPayloadPayload

@@ -56,8 +56,8 @@ struct SearchRowMenuTests {
 	@Test("the chat menu says what Pin and Read do for the chat's current state")
 	func chatMenuLabels() {
 		#expect(chatMenu(pinned: true, unread: true).pinMenuLabel == "Unpin")
-		#expect(chatMenu(pinned: true, unread: true).readMenuLabel == "Mark as read")
-		#expect(chatMenu(pinned: false, unread: false).pinMenuLabel == "Pin to top")
-		#expect(chatMenu(pinned: false, unread: false).readMenuLabel == "Mark as unread")
+		#expect(chatMenu(pinned: true, unread: true).readMenuLabel == "Mark read")
+		#expect(chatMenu(pinned: false, unread: false).pinMenuLabel == "Pin")
+		#expect(chatMenu(pinned: false, unread: false).readMenuLabel == "Mark unread")
 	}
 }

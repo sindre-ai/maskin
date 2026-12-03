@@ -16,6 +16,7 @@ struct LinkedObjectCard: View {
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.dynamicTypeSize) private var typeSize
 	@Environment(\.linkedInBubble) private var inBubble
+	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@State private var folded: Bool
 	/// The card as the preview sheet shows it: no fold button, and the face does not open the object
 	/// (the sheet has its own Open).
@@ -39,6 +40,8 @@ struct LinkedObjectCard: View {
 	private var colors: MaskinColorPair { MaskinStatus.colors(for: object.status) }
 	private var statusLabel: String { MaskinStatus.sentenceLabel(for: object.status) }
 	private var stacked: Bool { typeSize.isAccessibilitySize }
+	/// The text reads like the object's page, under the header (flag chat-file-page-look). Off: as before.
+	private var pageLook: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatFilePageLook) == true }
 
 	var body: some View {
 		LinkedCardChrome {
@@ -69,7 +72,36 @@ struct LinkedObjectCard: View {
 					.accessibilityLabel(cardLabel)
 					.accessibilityHint("Opens in Maskin")
 					.accessibilityAddTraits(.isLink)
-					LinkedObjectActions(object: object, chat: chat)
+					LinkedObjectActions(object: object, chat: chat, pageLook: pageLook)
+					opener { bottomBlock }
+						.accessibilityHidden(true)
+				}
+				.padding(.leading, MaskinSpace.s7)
+				.padding(.trailing, MaskinSpace.s7)
+				.padding(.bottom, MaskinSpace.s7)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				foldButton
+			}
+		} else if pageLook, object.hasText, let text = object.content {
+			// The header and the footer open the object; the text sits between them on its own, so
+			// Show all is never inside the button that opens the object. A tap on the text opens the
+			// object too (a button inside the body, Show all, wins over it).
+			ZStack(alignment: .topTrailing) {
+				VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+					opener {
+						VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+							topRow
+							titleBlock(withSummary: false)
+						}
+					}
+					.accessibilityLabel(cardLabel)
+					.accessibilityHint("Opens in Maskin")
+					.accessibilityAddTraits(.isLink)
+					LinkedMarkdownBody(text: text)
+						.accessibilityElement(children: .contain)
+						.contentShape(Rectangle())
+						.onTapGesture { open(object.target) }
+						.accessibilityAction(named: "Open in Maskin") { open(object.target) }
 					opener { bottomBlock }
 						.accessibilityHidden(true)
 				}

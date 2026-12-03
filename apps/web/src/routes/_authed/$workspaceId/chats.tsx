@@ -12,6 +12,7 @@ import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { LIST_WIDTH, LIST_WIDTH_NARROW, chatColumns } from '@/lib/chat-columns'
+import { ChatHeaderThreadsProvider } from '@/lib/chat-header-threads'
 import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import { useVoiceCallLive } from '@/lib/voice-call-view'
@@ -70,7 +71,17 @@ function ChatsListTitle() {
 // in `$workspaceId.tsx`) so the split pane runs edge to edge. Keep in step.
 const SHELL_BLEED = '-mx-4 -my-4 md:-mx-8 md:-mt-3 md:-mb-8 lg:-mx-7'
 
+// The one read of chat-header-threads: everything under the Chats routes gets it in context.
 function ChatsLayout() {
+	const chatHeaderThreads = useFeatureFlag('chat-header-threads')
+	return (
+		<ChatHeaderThreadsProvider value={chatHeaderThreads}>
+			<ChatsLayoutBody />
+		</ChatHeaderThreadsProvider>
+	)
+}
+
+function ChatsLayoutBody() {
 	const { workspaceId } = useWorkspace()
 	const isMobile = useIsMobile()
 	// The list sits beside the thread; with the call panel open as well, the

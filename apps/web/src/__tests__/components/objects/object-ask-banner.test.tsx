@@ -11,6 +11,14 @@ describe('ObjectAskBanner', () => {
 		expect(screen.getByText(/Should we ship this\?/)).toBeInTheDocument()
 	})
 
+	it('is a soft grey fill with no border', () => {
+		const { container } = render(<ObjectAskBanner question="Ship it?" onAnswerClick={vi.fn()} />)
+		const banner = container.firstElementChild as HTMLElement
+		expect(banner.className).toContain('bg-secondary')
+		expect(banner.className).not.toMatch(/\bborder\b/)
+		expect(banner.className).not.toContain('ask-surface')
+	})
+
 	it('calls onAnswerClick when Answer it is clicked', async () => {
 		const user = userEvent.setup()
 		const onAnswerClick = vi.fn()

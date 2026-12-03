@@ -9,6 +9,7 @@ import SwiftUI
 struct LinkedFileCard: View {
 	let file: FileReference
 	@Environment(\.linkedItems) private var store
+	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@State private var expanded: Bool
 	private let open = LinkedOpener()
 
@@ -20,6 +21,8 @@ struct LinkedFileCard: View {
 	private var kind: FileContentKind { .classify(mimeType: file.mimeType, name: file.name) }
 	private var target: LinkedTarget { LinkedTarget(kind: .file, uuid: file.id) }
 	private var foldsOpen: Bool { kind == .markdown || kind == .text || kind == .audio || kind == .video }
+	/// Markdown reads like the file's page (flag chat-file-page-look). Off: the chat look, as before.
+	private var pageLook: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatFilePageLook) == true }
 
 	/// A page or document with nothing to read inline is one row: tile, name, kind. Pictures stay
 	/// inline, and text, audio and video still fold open.
@@ -116,7 +119,11 @@ struct LinkedFileCard: View {
 				VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 					Group {
 						if kind == .markdown {
-							MarkdownContent(text, style: .chat)
+							if pageLook {
+								LinkedMarkdownBody(text: text)
+							} else {
+								MarkdownContent(text, style: .chat)
+							}
 						} else {
 							Text(text).font(MaskinTypeface.mono(MaskinFontSize.t13, relativeTo: .footnote))
 								.foregroundStyle(MaskinColor.ink).frame(maxWidth: .infinity, alignment: .leading)
@@ -178,7 +185,7 @@ private struct LinkedMediaBody: View {
 				HStack(spacing: MaskinSpace.s4) {
 					Text("Couldn't load this file.").maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 					Spacer(minLength: 0)
-					Button("Retry") { Task { await load() } }
+					Button("Try again") { Task { await load() } }
 						.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: MaskinFontWeight.w650))
 						.foregroundStyle(MaskinColor.ink3)
 						.frame(minHeight: MaskinSpace.touchMin)

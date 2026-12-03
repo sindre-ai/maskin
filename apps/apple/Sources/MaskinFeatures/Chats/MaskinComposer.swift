@@ -215,11 +215,16 @@ struct MaskinComposer: View {
 			}
 			#endif
 		}
+		.animation(MaskinMotion.quick, value: model.linkBarOpen)
 		.animation(MaskinMotion.quick, value: lastSlot)
 		.animation(MaskinMotion.quick, value: isDictating)
 		.animation(MaskinMotion.quick, value: model.attachments.map(\.id))
 		.animation(MaskinMotion.quick, value: ComposerQuoteStrip.content(for: model)?.label)
 		.onChange(of: model.focusRequest) { _, _ in focused = true }
+		.onChange(of: model.pastedLink) { _, pasted in
+			guard let pasted else { return }
+			AccessibilityNotification.Announcement("Linked to \(pasted.address).").post()
+		}
 		.onChange(of: model.text) { _, _ in if trayOpen { trayOpen = false } }
 		.onChange(of: focused) { _, now in
 			if now, trayOpen { trayOpen = false }
@@ -252,6 +257,18 @@ struct MaskinComposer: View {
 					model.applyFormat(format)
 					focused = true
 				}
+				.transition(.opacity)
+			}
+			if !isDictating, let link = model.linkBar {
+				ComposerLinkStrip(
+					address: link.address, onOpen: { openLink(link.address) },
+					onApply: { model.setLinkAddress($0) },
+					onRemove: {
+						model.removeLinkUnderSelection()
+						focused = true
+					},
+					onClose: { model.closeLinkBar() }
+				)
 				.transition(.opacity)
 			}
 			row
@@ -311,7 +328,9 @@ struct MaskinComposer: View {
 			#if os(iOS)
 			.background {
 				ComposerImagePasteHook(
-					isFocused: focused, onImage: { model.attach([.image($0)]) }, onFile: { model.attach([.file($0)]) })
+					isFocused: focused, onImage: { model.attach([.image($0)]) }, onFile: { model.attach([.file($0)]) },
+					hasSelection: { model.selection.map { !$0.isEmpty } ?? false },
+					onLinkPaste: { model.pasteLink($0) })
 			}
 			#endif
 	}
@@ -459,6 +478,13 @@ struct MaskinComposer: View {
 			// The row is the system paste button and reports through `onPasteImages`, not through a pick.
 			break
 		}
+	}
+
+	/// Opens a link from the link strip outside the app.
+	private func openLink(_ address: String) {
+		#if os(iOS)
+		if let url = URL(string: address) { openURL(url) }
+		#endif
 	}
 
 	private func insertTrigger(_ trigger: String) {
@@ -801,7 +827,10 @@ private struct SelectionTextField: View {
 		}
 		.lineLimit(lines)
 		.focused(focused)
-		.onChange(of: selection) { _, new in model.selection = offsets(of: new) }
+		.onChange(of: selection) { _, new in
+			model.selection = offsets(of: new)
+			model.selectionMoved()
+		}
 		.onChange(of: model.selectionRequest) { _, request in
 			guard let request else { return }
 			selection = textSelection(for: request.range)
