@@ -165,11 +165,7 @@ struct ThreadScreen: View {
 			actions: actions, onRetrySend: { store.retrySend(message.id) },
 			onToggleReaction: { emoji in Task { await store.toggleReaction(emoji, on: message) } },
 			onAnswer: { picks in
-				if runtime?.featureFlags.isEnabled(FeatureFlagID.chatCardsFolded) == true {
-					Task { await store.answerCard(question: message, picks: picks) }
-				} else {
-					_ = store.answer(question: message, picks: picks)
-				}
+				Task { await store.answerCard(question: message, picks: picks) }
 			},
 			onDismissQuestion: { _ = store.dismiss(question: message) },
 			onKeychainReply: { text, metadata in

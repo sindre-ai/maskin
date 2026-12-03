@@ -3,7 +3,7 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// A question card once it has an outcome, in place of the card (flag chat-cards-folded): a check,
+/// A question card once it has an outcome, in place of the card: a check,
 /// the question (muted, two lines at most), the answer in a chip and the time. When the card had
 /// options the whole row opens to the question text, every option with the chosen ones ticked and
 /// the rest lighter, then who answered and when. Typed replies and dismissals have nothing to open.

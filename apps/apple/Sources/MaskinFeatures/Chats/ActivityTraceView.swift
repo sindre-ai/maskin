@@ -149,8 +149,6 @@ struct LiveActivityView: View {
 	/// Follow on the lock screen: nil hides the button (no session, or Live Activities unavailable).
 	var isFollowing = false
 	var onToggleFollow: (() -> Void)?
-	/// The plain card (flag chat-activity-v2): one unboxed working row and plain sentences in the list.
-	var plain = false
 	/// More than one agent can speak in this chat, so the plain row starts with the agent's name
 	/// instead of "Working".
 	var namesAgent = false
@@ -180,47 +178,14 @@ struct LiveActivityView: View {
 	@State private var openTurnID: String?
 
 	var body: some View {
-		Group {
-			if plain { workingRow } else { boxedCard }
-		}
-		.animation(MaskinMotion.quick, value: shownTurn?.steps.map(\.id))
-		.onAppear { if let turn { heldTurn = turn } }
-		.onChange(of: turn) { _, new in if let new { heldTurn = new } }
-		.accessibilityElement(children: .contain)
+		workingRow
+			.animation(MaskinMotion.quick, value: shownTurn?.steps.map(\.id))
+			.onAppear { if let turn { heldTurn = turn } }
+			.onChange(of: turn) { _, new in if let new { heldTurn = new } }
+			.accessibilityElement(children: .contain)
 	}
 
-	/// The card as it was: a boxed bubble with the avatar header, one line and the steps on a rule.
-	private var boxedCard: some View {
-		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-			header
-			TimelineView(.periodic(from: .now, by: 5)) { context in
-				line(
-					LiveActivityLine.resolve(
-						turn: shownTurn, fallbackActivity: fallbackActivity, startedAt: since, now: context.date))
-			}
-			.padding(.leading, Self.stepIndent)
-			if isOpen, let turn = shownTurn, !turn.steps.isEmpty {
-				let shown = Array(turn.steps.suffix(Self.visibleSteps))
-				ActivitySteps {
-					if turn.steps.count > shown.count {
-						Text("\(turn.steps.count - shown.count) earlier")
-							.maskinText(.caption).foregroundStyle(MaskinColor.ink5)
-					}
-					ForEach(shown) { step in
-						ActivityStepRow(step: step, emphasized: step.id == turn.currentStep?.id)
-					}
-				}
-				.padding(.leading, Self.stepIndent)
-				.transition(.opacity)
-			}
-		}
-		.padding(.vertical, BubbleShape.theirVertical)
-		.padding(.horizontal, BubbleShape.horizontal)
-		.frame(maxWidth: .infinity, alignment: .leading)
-		.background(MaskinSurface.card, in: BubbleShape.agent)
-	}
-
-	// MARK: One working row (flag chat-activity-v2)
+	// MARK: One working row
 
 	/// Indent of the open steps: past the 28pt avatar.
 	static let rowIndent: CGFloat = MaskinSpace.s13 + MaskinSpace.s4

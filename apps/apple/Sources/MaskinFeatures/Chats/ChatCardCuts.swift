@@ -3,7 +3,7 @@ import MaskinUI
 import SwiftUI
 
 /// A draft's text cut after about 12 lines, faded into the surface it sits on, with Show all and
-/// Show less when there is more (flag chat-cards-folded). A draft that fits shows in full with no
+/// Show less when there is more. A draft that fits shows in full with no
 /// button. The full height is measured from the content itself, so no character count stands in for
 /// the layout. The cut is a clip: the editor inside keeps all of its text.
 struct DraftCut<Content: View>: View {

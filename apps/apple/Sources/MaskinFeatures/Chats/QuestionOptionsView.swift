@@ -22,8 +22,6 @@ struct QuestionOptionsView: View {
 	/// A question's text (a whole draft, say) shows this many lines; the rest opens with Show all.
 	static let detailLines = 6
 
-	/// The answered row in place of the one-line summary (flag chat-cards-folded).
-	@Environment(\.foldsCards) private var foldsCards
 	@State private var picked: [Int: [String]]
 	/// When the card first came on screen, for `question_answered`.
 	@State private var shownAt: Date?
@@ -46,7 +44,7 @@ struct QuestionOptionsView: View {
 		if let answers {
 			// Answered by typing or dismissed with no record of who: nothing to summarise.
 			if !answers.isEmpty || note != nil {
-				if foldsCards { answeredRows(answers) } else { answeredSummary(answers) }
+				answeredRows(answers)
 			}
 		} else {
 			VStack(alignment: .leading, spacing: MaskinSpace.s8) {
@@ -185,7 +183,7 @@ struct QuestionOptionsView: View {
 		picked[question.index] = current
 	}
 
-	/// One answered row per question the answer covers (flag chat-cards-folded).
+	/// One answered row per question the answer covers.
 	@ViewBuilder private func answeredRows(_ answers: [ChatQuestionAnswer.Answer]) -> some View {
 		let rows = questions.enumerated().compactMap { offset, question -> (ChatQuestionItem, AnsweredOutcome)? in
 			AnsweredOutcome.resolve(question: question, offset: offset, answers: answers, note: note)

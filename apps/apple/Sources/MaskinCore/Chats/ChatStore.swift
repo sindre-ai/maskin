@@ -304,7 +304,7 @@ public final class ChatStore {
 		return state
 	}
 
-	/// Question cards this person answered from the card on this device (flag chat-cards-folded),
+	/// Question cards this person answered from the card on this device,
 	/// by the card's message id. Kept until the loaded row carries the server's own stamp.
 	public private(set) var cardAnswers: [Int: ChatQuestionStamp] = [:]
 
@@ -1017,7 +1017,7 @@ public final class ChatStore {
 				questionAnswer: ChatQuestionAnswer(questionMessageID: questionID, answers: answers)))
 	}
 
-	/// Answers a question card without posting a message (flag chat-cards-folded): the server stamps
+	/// Answers a question card without posting a message: the server stamps
 	/// the card and tells the agent, and the card turns into its answered row at once. Returns false
 	/// when nothing was saved; `notice` then says why (someone answered first, or no connection). A
 	/// server that has no such route is answered the older way, as a message.

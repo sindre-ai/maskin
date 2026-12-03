@@ -31,8 +31,6 @@ struct LinkedDraftCard: View {
 	var onSkipped: (() -> Void)?
 
 	@Environment(\.linkedItems) private var store
-	/// A long draft is cut at 12 lines and a long title at 3 (flag chat-cards-folded).
-	@Environment(\.foldsCards) private var foldsCards
 	@State private var expanded: Bool
 	/// What the reader has typed over the draft; nil while the draft reads as the agent wrote it.
 	@State private var edit: DraftEdit?
@@ -120,7 +118,7 @@ struct LinkedDraftCard: View {
 					Text(title)
 						.maskinText(.subhead).fontWeight(.semibold)
 						.foregroundStyle(MaskinColor.ink)
-						.lineLimit(expanded ? (foldsCards ? 3 : nil) : 1)
+						.lineLimit(expanded ? 3 : 1)
 						.multilineTextAlignment(.leading)
 						.frame(maxWidth: .infinity, alignment: .leading)
 				}
@@ -165,10 +163,10 @@ struct LinkedDraftCard: View {
 		.padding(.vertical, MaskinSpace.s5)
 	}
 
-	/// The draft text as it is, or cut at 12 lines with Show all when the flag is on.
+	/// The draft text cut at 12 lines with Show all.
 	@ViewBuilder
 	private func cutIfLong<Body: View>(fade: Color, @ViewBuilder _ body: () -> Body) -> some View {
-		if foldsCards { DraftCut(fade: fade) { body() } } else { body() }
+		DraftCut(fade: fade) { body() }
 	}
 
 	/// What the agent asked beside the draft, and why it suggests yes. Read only: the buttons below

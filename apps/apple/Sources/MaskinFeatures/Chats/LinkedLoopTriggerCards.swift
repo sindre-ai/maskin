@@ -105,7 +105,7 @@ struct LinkedKindCard: View {
 	let updatedAt: Date?
 	let accessibilityName: String
 	let open: () -> Void
-	/// Opens as one row (flag chat-cards-folded). The reader's own fold or unfold wins from then on.
+	/// Opens as one row. The reader's own fold or unfold wins from then on.
 	var startsFolded = false
 
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion

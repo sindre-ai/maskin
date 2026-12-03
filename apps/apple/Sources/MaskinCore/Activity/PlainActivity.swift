@@ -1,6 +1,6 @@
 import Foundation
 
-/// The plain words of the activity card (flag chat-activity-v2): one state line while an agent
+/// The plain words of the activity card: one state line while an agent
 /// works, one sentence per step, and the finished line. The wording matches the web's
 /// `plain-activity` and the card spec (Copy). A step row names its tool beside the sentence, and the
 /// state line says "Using <tool>" for a tool with no plain line (spec "Four fixes", 2 Dec).

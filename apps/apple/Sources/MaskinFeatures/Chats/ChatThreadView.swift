@@ -124,13 +124,10 @@ struct ChatThreadView: View {
 	private var presences: [(agent: ChatParticipant, presence: ChatAgentPresence)] { store.presences() }
 	/// An agent is typing, streaming or working: the composer shows Stop.
 	private var busy: Bool { !presences.isEmpty }
-	/// The one activity card (flag chat-activity-v2). Read here once and passed down; off changes nothing.
-	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
-	/// Stop in the box. With the one working row (flag chat-activity-v2) Stop sits on that row, so the
-	/// box keeps it only for an agent that is streaming its reply, which has no row.
+	/// Stop in the box. Stop sits on the one working row, so the box keeps it only for an agent that
+	/// is streaming its reply, which has no row.
 	private var composerBusy: Bool {
-		guard activityV2 else { return busy }
-		return presences.contains { store.liveReplyDraft(for: $0.agent.id) != nil }
+		presences.contains { store.liveReplyDraft(for: $0.agent.id) != nil }
 	}
 
 	/// The other party of a direct chat; nil for a group.
@@ -157,8 +154,8 @@ struct ChatThreadView: View {
 				LiveMeetingChrome.subline(
 					origin: call.origin, threadTitle: topic ?? store.title, leadName: call.lead.name, startedAt: startedAt))
 		}
-		// With the one working row (flag chat-activity-v2) the line under the title never says working.
-		if let live = ThreadNav.status(presences: activityV2 ? [] : presences, flow: flow) { return live }
+		// With the one working row the line under the title never says working.
+		if let live = ThreadNav.status(presences: [], flow: flow) { return live }
 		guard topic != nil, let name = counterpart?.name else { return nil }
 		return .quiet(name)
 	}
@@ -872,7 +869,7 @@ struct ChatThreadView: View {
 	}
 
 	/// Stop was pressed: one `chat_stop_clicked` per run that is about to be stopped, carrying whether
-	/// the new activity card was showing.
+	/// the activity card was showing.
 	private func trackStop() {
 		let now = Date()
 		for session in store.liveSessions() where session.status == .running {
@@ -880,7 +877,7 @@ struct ChatThreadView: View {
 				sentAt: store.awaitingReplySince, turnStartedAt: nil, sessionStartedAt: session.startedAt)
 			Analytics.shared.chatStopClicked(
 				sessionID: session.id, secondsRunning: since.map { Int(now.timeIntervalSince($0)) },
-				activityCard: activityV2)
+				activityCard: true)
 		}
 	}
 
@@ -1177,7 +1174,7 @@ struct ThreadTranscript: View {
 		let statusIDs = ThreadLayout.statusLineIDs(in: messages, currentActorID: store.currentActorID)
 		let namesAgents = namesAgents
 		let runs = ThreadLayout.runs(in: items)
-		// Questions held on the Waiting for you card (flag chat-activity-v2), found once for the whole thread.
+		// Questions held on the Waiting for you card, found once for the whole thread.
 		let questionsOnCard = Set(waitingQuestions.compactMap(\.question.serverID))
 		ForEach(items) { item in
 			row(
@@ -1229,8 +1226,8 @@ struct ThreadTranscript: View {
 						sentAt: store.awaitingReplySince, startedAt: session?.startedAt,
 						isFollowing: session.map { followController?.isFollowing($0.id) ?? false } ?? false,
 						onToggleFollow: session.flatMap { toggleFollow(session: $0, agent: row.agent) },
-						plain: activityV2, namesAgent: namesAgents,
-						onStop: activityV2 ? stopAction(for: session) : nil)
+						namesAgent: namesAgents,
+						onStop: stopAction(for: session))
 				}
 			}
 			.padding(.top, Self.listGap)
@@ -1245,14 +1242,7 @@ struct ThreadTranscript: View {
 		ForEach(
 			store.stoppedAgentIDs.sorted().filter { !liveIDs.contains($0) && !waitingIDs.contains($0) }, id: \.self
 		) { agentID in
-			if activityV2 {
-				StoppedCard(agent: store.participant(for: agentID)).padding(.top, Self.listGap)
-			} else {
-				StreamingReplyBubble(
-					agent: store.participant(for: agentID), text: store.liveReplyDraft(for: agentID), stopped: true,
-					namesAgent: namesAgents)
-					.padding(.top, Self.listGap)
-			}
+			StoppedCard(agent: store.participant(for: agentID)).padding(.top, Self.listGap)
 		}
 		if live.isEmpty, let stalled = store.stalledSession() {
 			ResumeBanner(agent: store.participant(for: stalled.actorID)) {
@@ -1262,19 +1252,9 @@ struct ThreadTranscript: View {
 		}
 	}
 
-	/// The one activity card (flag chat-activity-v2), read from the same flag store as the thread.
-	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
-	/// Folded cards and the answered row (flag chat-cards-folded): a card answer posts no message.
-	private var cardsFolded: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatCardsFolded) == true }
-
-	/// A tap on Send answer: the card turns into its answered row with no message in the chat when
-	/// the flag is on, and is sent as a message as before when it is off.
+	/// A tap on Send answer: the card turns into its answered row with no message in the chat.
 	private func answerQuestion(_ message: ChatMessage, _ picks: [Int: [String]]) {
-		if cardsFolded {
-			Task { await store.answerCard(question: message, picks: picks) }
-		} else {
-			_ = store.answer(question: message, picks: picks)
-		}
+		Task { await store.answerCard(question: message, picks: picks) }
 	}
 
 	/// Stop on the working row: stops this agent's run, counted like the box's Stop. Nil when the
@@ -1291,10 +1271,9 @@ struct ThreadTranscript: View {
 		}
 	}
 
-	/// The agents that are waiting on an answer, with the question, in chat order. Empty with the flag off.
+	/// The agents that are waiting on an answer, with the question, in chat order.
 	private var waitingQuestions: [WaitingAsk] {
-		guard activityV2 else { return [] }
-		return store.participants.filter { $0.kind == .agent }
+		store.participants.filter { $0.kind == .agent }
 			.compactMap { agent in
 				store.waitingQuestion(by: agent.id).map { WaitingAsk(agent: agent, question: $0) }
 			}
@@ -1309,19 +1288,15 @@ struct ThreadTranscript: View {
 			onDismiss: { _ = store.dismiss(question: asked.question) })
 	}
 
-	/// A finished turn's line under or above its message: the plain "Worked · n steps" with the flag on.
+	/// A finished turn's line under or above its message: the plain "Worked · n steps".
 	@ViewBuilder
 	private func finishedTrace(_ turn: ActivityTurn) -> some View {
-		if activityV2 {
-			let actorID = store.agentSessions.first { $0.id == turn.sessionID }?.actorID
-			FinishedWorkView(
-				turn: turn, agentName: actorID.map { store.participant(for: $0).name } ?? "The agent",
-				onTryAgain: {
-					Task { await store.retryTurn(messageID: turn.messageID, agentID: actorID) }
-				})
-		} else {
-			FinishedTraceView(turn: turn)
-		}
+		let actorID = store.agentSessions.first { $0.id == turn.sessionID }?.actorID
+		FinishedWorkView(
+			turn: turn, agentName: actorID.map { store.participant(for: $0).name } ?? "The agent",
+			onTryAgain: {
+				Task { await store.retryTurn(messageID: turn.messageID, agentID: actorID) }
+			})
 	}
 
 	private var followController: FollowActivityController? { FollowActivityController.shared }
@@ -1453,7 +1428,7 @@ struct ThreadTranscript: View {
 				sendStatus: statusIDs.contains(message.id) ? MessageSendStatus.of(message, readBy: store.readBy(message)) : nil,
 				messageOverride: store.override(for: message.id), isPinned: store.isPinned(message),
 				versionsLocked: store.replyInFlight,
-				working: !activityV2 && message.author == .agent && store.presence(of: message.actorID) != nil,
+				working: false,
 				actions: actions(for: message, isOwn: isOwn),
 				onRetrySend: { store.retrySend(message.id) },
 				onReply: canOpenThread(message) ? { onOpenThread(message) } : nil,

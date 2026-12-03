@@ -1,6 +1,6 @@
 import Foundation
 
-/// How one question of a card ended, for the answered row (flag chat-cards-folded): what was picked,
+/// How one question of a card ended, for the answered row: what was picked,
 /// what was typed instead, or that it was closed with the X. Nothing for a question the answer does
 /// not cover, which the card leaves out.
 public enum AnsweredOutcome: Equatable, Sendable {

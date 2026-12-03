@@ -32,7 +32,7 @@ struct LinkedObjectCard: View {
 		let editing = editable && !preview && object.isEditable
 		self.editable = editing
 		// An editable card opens like the web's: a task shows its text, any other object is folded.
-		// With flag chat-cards-folded every card in the thread starts folded (the preview sheet does not).
+		// Every card in the thread starts folded (the preview sheet does not).
 		_folded = State(initialValue: (defaultFolded && !preview) || (editing && !object.startsOpen))
 	}
 

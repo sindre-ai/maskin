@@ -9,8 +9,6 @@ import SwiftUI
 struct LinkedFileCard: View {
 	let file: FileReference
 	@Environment(\.linkedItems) private var store
-	/// A page or document with nothing to read inline is one row (flag chat-cards-folded).
-	@Environment(\.foldsCards) private var foldsCards
 	@State private var expanded: Bool
 	private let open = LinkedOpener()
 
@@ -23,8 +21,9 @@ struct LinkedFileCard: View {
 	private var target: LinkedTarget { LinkedTarget(kind: .file, uuid: file.id) }
 	private var foldsOpen: Bool { kind == .markdown || kind == .text || kind == .audio || kind == .video }
 
-	/// One row: tile, name, kind. Pictures stay inline, and text, audio and video still fold open.
-	private var isOneRow: Bool { foldsCards && kind != .image && !foldsOpen }
+	/// A page or document with nothing to read inline is one row: tile, name, kind. Pictures stay
+	/// inline, and text, audio and video still fold open.
+	private var isOneRow: Bool { kind != .image && !foldsOpen }
 
 	/// "HTML page" has no size; any other file says what it is.
 	private var kindLine: String {

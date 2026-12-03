@@ -3,9 +3,8 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-// The pieces of the one activity card that only show with the flag chat-activity-v2 on: plain
-// step rows, the Waiting for you card, the finished and failed line, and the stopped line. The
-// working card is `LiveActivityView(plain: true)`. With the flag off none of these is built.
+// The pieces of the one activity card: plain step rows, the Waiting for you card, the finished and
+// failed line, and the stopped line. The working card is `LiveActivityView`.
 
 /// One row of the Steps list: an icon, a plain sentence, then the tool's own name in mono, muted,
 /// before the mark that says where it stands. The sentence shortens first, never the tool name.
