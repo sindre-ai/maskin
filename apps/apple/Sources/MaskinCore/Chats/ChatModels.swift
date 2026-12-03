@@ -214,6 +214,9 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
 	public var thread: ThreadSummary?
 	/// Emoji on this message, in the order each was first used.
 	public var reactions: [MessageReaction]
+	/// The agent session that wrote this message, when the server recorded one. A question card and
+	/// the words of the same turn share it.
+	public var sessionID: String?
 
 	public init(
 		id: String, serverID: Int? = nil, conversationID: String, actorID: String, actorName: String,
