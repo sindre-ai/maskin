@@ -60,7 +60,7 @@ struct HandoffRow: View {
 			.accessibilityHint(expanded ? "Hide details" : "Show details")
 			if expanded { details.transition(.opacity) }
 		}
-		.padding(.horizontal, MaskinSpace.s7).padding(.vertical, MaskinSpace.s3)
+		.padding(.horizontal, MaskinSpace.s7).padding(.vertical, MaskinSpace.s2)
 		.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
 	}
 
