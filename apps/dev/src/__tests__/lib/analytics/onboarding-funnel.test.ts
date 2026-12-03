@@ -13,10 +13,13 @@ vi.mock('../../../lib/session-access', () => ({ startedByPerson: startedByPerson
 
 import {
 	firstRunErrorCategory,
+	startRefusalCategory,
+	trackFirstRunRefused,
 	trackFirstRunSettled,
 	trackFirstRunStarted,
 	trackIntroReply,
 	trackOnboardingStep,
+	trackWelcomeReply,
 } from '../../../lib/analytics/onboarding-funnel'
 
 // A db whose select chain resolves to the queued rows, one array per query.
@@ -165,5 +168,87 @@ describe('trackIntroReply', () => {
 	it('sends nothing when the chat does not open with an intro', async () => {
 		await trackIntroReply(dbWith([{ id: 7 }], [{ metadata: null }]), args)
 		expect(trackFlowStepMock).not.toHaveBeenCalled()
+	})
+})
+
+// A db whose every select resolves to the next queued row list, whatever the chain ends in.
+function anyChainDb(...rows: unknown[][]) {
+	const queue = [...rows]
+	const chain = (): unknown => {
+		const node: Record<string, unknown> = Promise.resolve(queue.shift() ?? []) as never
+		for (const m of ['from', 'where', 'limit', 'innerJoin', 'orderBy']) node[m] = () => node
+		return node
+	}
+	return { select: () => chain() } as never
+}
+
+describe('trackWelcomeReply', () => {
+	const args = { workspaceId: 'ws-1', conversationId: 'conv-1', humanId: 'human-1' }
+	const signupOpening = [{ metadata: { delivery: { kind: 'signup_onboarding' } } }]
+
+	it('sends welcome_replied on the person id for the first message in the sign-up chat', async () => {
+		await trackWelcomeReply(anyChainDb(signupOpening, [{ value: 1 }]), args)
+		expect(trackFlowStepMock).toHaveBeenCalledOnce()
+		expect(trackFlowStepMock).toHaveBeenCalledWith(
+			expect.objectContaining({ step: 'welcome_replied', actorId: 'human-1', flowId: 'human-1' }),
+		)
+	})
+
+	it('sends nothing for the second message', async () => {
+		await trackWelcomeReply(anyChainDb(signupOpening, [{ value: 2 }]), args)
+		expect(trackFlowStepMock).not.toHaveBeenCalled()
+	})
+
+	it('sends nothing in a chat that did not open at sign-up', async () => {
+		await trackWelcomeReply(anyChainDb([{ metadata: { delivery: { kind: 'agent_intro' } } }]), args)
+		await trackWelcomeReply(anyChainDb([{ metadata: null }]), args)
+		expect(trackFlowStepMock).not.toHaveBeenCalled()
+	})
+})
+
+describe('startRefusalCategory', () => {
+	it('reads a trial with no card and a missing key as missing_model_key', () => {
+		const trial = Object.assign(new Error('Your trial has not started.'), {
+			name: 'TrialNotStartedError',
+		})
+		const key = Object.assign(new Error('No credentials'), {
+			name: 'LlmCredentialsUnavailableError',
+		})
+		expect(startRefusalCategory(trial)).toBe('missing_model_key')
+		expect(startRefusalCategory(key)).toBe('missing_model_key')
+	})
+
+	it('reads anything else as unknown', () => {
+		expect(startRefusalCategory(new Error('boom'))).toBe('unknown')
+		expect(startRefusalCategory('boom')).toBe('unknown')
+	})
+})
+
+describe('trackFirstRunRefused', () => {
+	const trial = Object.assign(new Error('Your trial has not started. Add a card.'), {
+		name: 'TrialNotStartedError',
+	})
+	const args = { workspaceId: 'ws-1', humanId: 'human-1', err: trial }
+
+	it('sends a flow_error on first_run_started when the person has no earlier chat run', async () => {
+		await trackFirstRunRefused(dbWith([]), args)
+		expect(trackFlowErrorMock).toHaveBeenCalledWith({
+			workspaceId: 'ws-1',
+			actorId: 'human-1',
+			flow: 'signup_to_first_result',
+			step: 'first_run_started',
+			flowId: 'human-1',
+			errorCategory: 'missing_model_key',
+		})
+	})
+
+	it('sends nothing when the person already has a chat run', async () => {
+		await trackFirstRunRefused(dbWith([{ id: 'sess-0' }]), args)
+		expect(trackFlowErrorMock).not.toHaveBeenCalled()
+	})
+
+	it('never sends the error text', async () => {
+		await trackFirstRunRefused(dbWith([]), args)
+		expect(JSON.stringify(trackFlowErrorMock.mock.calls)).not.toContain('Add a card')
 	})
 })
