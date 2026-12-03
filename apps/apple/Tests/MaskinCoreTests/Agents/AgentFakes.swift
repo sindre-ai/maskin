@@ -16,11 +16,12 @@ func agentRow(
 
 func agentSession(
 	_ id: String, actor: String, status: String = "completed", at offset: TimeInterval = 0,
-	prompt: String = "Do the thing", activity: String? = nil
+	prompt: String = "Do the thing", activity: String? = nil, stepAt: TimeInterval? = nil
 ) -> AgentSession {
 	AgentSession(
 		id: id, actorID: actor, status: status, prompt: prompt, currentActivity: activity,
-		startedAt: agentT0.addingTimeInterval(offset), createdAt: agentT0.addingTimeInterval(offset))
+		startedAt: agentT0.addingTimeInterval(offset), createdAt: agentT0.addingTimeInterval(offset),
+		lastStepAt: stepAt.map { agentT0.addingTimeInterval($0) })
 }
 
 actor FakeAgentsAPI: AgentsAPI {

@@ -3831,6 +3831,8 @@ export interface SessionResponse {
 	threadRootId?: number | null
 	// Postgres `numeric` — serialized as a string; null until the session reports a cost.
 	totalCostUsd?: string | number | null
+	/** Verbose list only: when the session last logged a step. Null or absent means not working now. */
+	last_step_at?: string | null
 }
 
 export interface SessionInputAttachment {
