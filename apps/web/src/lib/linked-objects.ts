@@ -361,7 +361,8 @@ export type OwnPlacement =
 	| OwnCard
 	| { kind: 'chip' | 'file'; id: string; address: string }
 	/** A page on the web: a card when it stands on a line of its own, else a chip. */
-	| { kind: 'webcard' | 'webchip'; address: string; domain: string }
+	| { kind: 'webcard'; address: string; domain: string }
+	| { kind: 'webchip'; address: string; domain: string }
 	/** Any other link (loop, trigger, agent, chat, GitHub, settings, another workspace): its chip, as before. */
 	| { kind: 'other'; segment: Exclude<OwnSegment, { kind: 'text' | 'web' }> }
 
