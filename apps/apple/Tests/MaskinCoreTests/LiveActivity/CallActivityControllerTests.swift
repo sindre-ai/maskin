@@ -7,12 +7,16 @@ import Testing
 private final class RecordingCallHost: CallActivityHosting {
 	var areActivitiesEnabled = true
 	var started: [LiveCallActivityState] = []
+	var startedAgentIDs: [String?] = []
 	var updates: [LiveCallActivityState] = []
 	var endedAll = 0
 	func start(
 		callId: String, agentName: String, workspaceId: String, conversationId: String?,
-		state: LiveCallActivityState
-	) { started.append(state) }
+		agentID: String?, state: LiveCallActivityState
+	) {
+		started.append(state)
+		startedAgentIDs.append(agentID)
+	}
 	func update(state: LiveCallActivityState) async { updates.append(state) }
 	func endAll() async { endedAll += 1 }
 }
@@ -90,6 +94,15 @@ struct CallActivityControllerTests {
 		await settle()
 		#expect(host.endedAll == 1)
 		#expect(!controller.isShowing)
+	}
+
+	@Test func handsTheAgentIDToTheCardSoItCanFindThePicture() {
+		let host = RecordingCallHost()
+		let controller = CallActivityController(host: host)
+		controller.callStarted(
+			callId: "c1", agentName: "Relay", workspaceId: "ws", conversationId: "chat", agentID: "agent-1",
+			startedAt: t0, snapshot: snap())
+		#expect(host.startedAgentIDs == ["agent-1"])
 	}
 
 	@Test func aMuteChangeLandsAtOnceEvenInsideTheRateLimit() async {
