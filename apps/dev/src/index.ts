@@ -667,7 +667,7 @@ if (process.env.NODE_ENV === 'production') {
 		// seed-turn step for the local-Docker path; without this, remotely
 		// dispatched interactive sessions boot but their `claude` process blocks
 		// forever on stdin, never receiving the user's opening message.
-		seedInteractiveTurn: async (sessionId) => {
+		seedInteractiveTurn: async (sessionId, { firstStart }) => {
 			const [session] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1)
 			if (!session || !session.interactive) return
 			if (session.actionPrompt.trim().length > 0) {
@@ -679,7 +679,11 @@ if (process.env.NODE_ENV === 'production') {
 					{
 						type: 'user',
 						// markDispatched has set startedAt by now: the moment the run left the queue.
-						message: { role: 'user', content: withRunTiming(session, session.startedAt) },
+						// A resume reuses the row (same createdAt), so it gets no line.
+						message: {
+							role: 'user',
+							content: withRunTiming(session, firstStart ? session.startedAt : null),
+						},
 					},
 					undefined,
 					seedTurnMessageId,
