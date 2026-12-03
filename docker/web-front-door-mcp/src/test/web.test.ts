@@ -70,6 +70,138 @@ test('search returns title, link, snippet, engine and fetched_on', async () => {
 	assert.deepEqual(outcome, { call: 'search', kind: 'search', ok: true, blocked: false })
 })
 
+const searxRig = (
+	results: Record<string, unknown>[],
+	seenUrls: string[] = [],
+): ReturnType<typeof rig> =>
+	rig(
+		{},
+		{
+			env: { SEARXNG_URL: 'http://searxng:8080' },
+			http: (async (url: string) => {
+				seenUrls.push(String(url))
+				return Response.json({ results })
+			}) as typeof fetch,
+		},
+	)
+
+test('search without the new inputs sends the same request and returns the same shape', async () => {
+	const seenUrls: string[] = []
+	const r = searxRig(
+		[
+			{
+				title: 'A',
+				url: 'https://a.example/',
+				content: 'x',
+				engine: 'bing',
+				publishedDate: '2026-11-30',
+			},
+		],
+		seenUrls,
+	)
+	const { result } = await r.web.search({ query: 'acme' })
+	const out = asResult(result)
+	assert.deepEqual(Object.keys(out).sort(), ['count', 'fetched_on', 'query', 'results'])
+	assert.deepEqual(Object.keys((out.results as object[])[0] ?? {}).sort(), [
+		'engine',
+		'fetched_on',
+		'link',
+		'snippet',
+		'title',
+	])
+	assert.match(seenUrls[0] ?? '', /\/search\?q=acme&format=json$/)
+})
+
+test('search passes time_range to the search backend and shows published dates', async () => {
+	const seenUrls: string[] = []
+	const r = searxRig(
+		[
+			{
+				title: 'A',
+				url: 'https://a.example/',
+				content: 'x',
+				engine: 'bing',
+				publishedDate: '2026-11-30',
+			},
+			{ title: 'B', url: 'https://b.example/', content: 'y', engine: 'brave' },
+		],
+		seenUrls,
+	)
+	const { result } = await r.web.search({ query: 'acme', time_range: 'week' })
+	const out = asResult(result) as unknown as {
+		time_range: string
+		results: Record<string, string>[]
+	}
+	assert.match(seenUrls[0] ?? '', /\/search\?q=acme&format=json&time_range=week$/)
+	assert.equal(out.time_range, 'week')
+	assert.equal(out.results[0]?.published_on, '2026-11-30')
+	assert.equal('published_on' in (out.results[1] ?? {}), false)
+})
+
+test('search refuses a time_range outside day, week, month, year before any request', async () => {
+	const r = searxRig([])
+	await assert.rejects(
+		() => r.web.search({ query: 'acme', time_range: 'decade' }),
+		/time_range must be one of/,
+	)
+	assert.equal(r.httpCalls.length, 0)
+})
+
+test('search with sites asks for those sites and drops results from anywhere else', async () => {
+	const seenUrls: string[] = []
+	const r = searxRig(
+		[
+			{ title: 'A', url: 'https://www.gov.uk/a', content: '', engine: 'bing' },
+			{ title: 'B', url: 'https://evil-gov.uk/b', content: '', engine: 'bing' },
+			{ title: 'C', url: 'https://news.bbc.co.uk/c', content: '', engine: 'bing' },
+			{ title: 'D', url: 'https://other.example/d', content: '', engine: 'bing' },
+		],
+		seenUrls,
+	)
+	const { result } = await r.web.search({
+		query: 'tax rules',
+		sites: ['GOV.uk', 'www.bbc.co.uk', 'gov.uk'],
+	})
+	const out = asResult(result) as unknown as { sites: string[]; results: Record<string, string>[] }
+	const q = new URL(seenUrls[0] ?? '').searchParams.get('q')
+	assert.equal(q, '(site:gov.uk OR site:bbc.co.uk) tax rules')
+	assert.deepEqual(out.sites, ['gov.uk', 'bbc.co.uk'])
+	assert.deepEqual(
+		out.results.map((x) => x.link),
+		['https://www.gov.uk/a', 'https://news.bbc.co.uk/c'],
+	)
+})
+
+test('search with one site uses a plain site filter', async () => {
+	const seenUrls: string[] = []
+	const r = searxRig([], seenUrls)
+	await r.web.search({ query: 'pricing', sites: ['example.com'] })
+	assert.equal(new URL(seenUrls[0] ?? '').searchParams.get('q'), 'site:example.com pricing')
+})
+
+test('search refuses sites that are not plain domain names before any request', async () => {
+	const r = searxRig([])
+	for (const bad of [
+		'https://example.com/a',
+		'example.com OR site:evil.com',
+		'localhost',
+		'a b.com',
+		'',
+	]) {
+		await assert.rejects(
+			() => r.web.search({ query: 'x', sites: [bad] }),
+			/sites must be plain domain names/,
+			bad,
+		)
+	}
+	await assert.rejects(() => r.web.search({ query: 'x', sites: [] }), /1 to 10 domain names/)
+	await assert.rejects(
+		() => r.web.search({ query: 'x', sites: Array.from({ length: 11 }, (_, i) => `a${i}.com`) }),
+		/1 to 10 domain names/,
+	)
+	assert.equal(r.httpCalls.length, 0)
+})
+
 test('search says blocked when every engine failed', async () => {
 	const r = rig(
 		{},
