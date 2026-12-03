@@ -39,6 +39,7 @@ import { decrypt, encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { FLAGS, type FlagId, isFlagEnabled } from '../lib/feature-flags'
+import { readToolServerHealth } from '../lib/integration-tool-health'
 import { requireCredentials } from '../lib/integrations/credential-column'
 import { CUSTOM_MCP_PROVIDER } from '../lib/integrations/custom-mcp'
 import { disconnectIntegrationRow } from '../lib/integrations/disconnect'
@@ -305,6 +306,8 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 			missingScopes,
 			needsReconnect: missingScopes.length > 0,
 			grantedScopes,
+			// What the latest session that tried to start this tool server found, or null.
+			toolServerHealth: readToolServerHealth(rest.metadata),
 			agentGrants: grantsByIntegration.get(rest.id) ?? [],
 			chatGrants: chatsByIntegration.get(rest.id) ?? [],
 		}

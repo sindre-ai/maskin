@@ -129,6 +129,7 @@ import {
 	stripFailedIdentities,
 } from '../lib/github/preflight'
 import { HANDOFF_PROOF_BLOCK } from '../lib/handoff-rule'
+import { recordToolServerOutcome } from '../lib/integration-tool-health'
 import { MISSING_TOOL_BLOCK, buildAccessPreamble } from '../lib/integrations/access-preamble'
 import {
 	type ActorIntegrationAccess,
@@ -219,11 +220,15 @@ import {
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
+	type McpReportState,
 	type McpServerHealthMap,
+	type McpServerOutcome,
 	applyMcpEnvelope,
 	applyMcpToolUse,
+	changedOutcomes,
 	expireMcpPending,
 	hasPendingMcpServers,
+	initOutcomes,
 	parseMcpInit,
 	registerMcpInit,
 } from '../lib/mcp-health'
@@ -351,6 +356,17 @@ interface McpHealthSession {
 	timer?: NodeJS.Timeout
 	/** True once nothing non-terminal remains. Set before the final emit. */
 	resolved: boolean
+}
+
+/**
+ * What a session was configured with, kept for its MCP health check: every
+ * server name we put in its config, and which of them belong to a workspace
+ * integration (server name to integration id), so a failure can be stored on it.
+ */
+interface McpExpectation {
+	workspaceId: string
+	names: string[]
+	integrationByServer: Map<string, string>
 }
 
 /**
@@ -756,6 +772,15 @@ export class SessionManager extends EventEmitter {
 	 * since connected. Deleted only in clearActiveSession.
 	 */
 	private readonly mcpHealth = new Map<string, McpHealthSession>()
+
+	/**
+	 * Per-session record of the servers the launch configured, set in
+	 * buildLaunchSpec. The init envelope only lists what the runtime knows, so
+	 * this is what lets a configured server it never listed be reported. In
+	 * memory only, dropped in clearActiveSession: a backend restart between
+	 * launch and the init line loses the check for that one session.
+	 */
+	private readonly mcpExpected = new Map<string, McpExpectation>()
 
 	/**
 	 * Per-launch `agent_session_started_with_prompt` waiting for the first turn.
@@ -3447,6 +3472,9 @@ ${cont.continues_prompt}
 		// Keys attached because the agent has access to the integration (not GitHub's per-org
 		// entries), so a duplicate of an entry the agent already carries can be dropped.
 		const attachedKeys = new Set<string>()
+		// Which integration row each of those servers belongs to, so a session that cannot
+		// start one can say so on the integration's page.
+		const integrationByServer = new Map<string, string>()
 		const accessByIntegration = new Map(accessRows.map((a) => [a.integrationId, a.access]))
 		// What this agent may do with one integration. Access is what attaches its tools:
 		// whoever grants it should not also have to open each agent and add the server.
@@ -3588,6 +3616,7 @@ ${cont.continues_prompt}
 						const key = instanceSlug(cfg)
 						autoInjectedMcpServers[key] = linkedInIdentityServer(key)
 						attachedKeys.add(key)
+						integrationByServer.set(key, integration.id)
 					}
 				}
 				continue
@@ -3765,6 +3794,7 @@ ${cont.continues_prompt}
 				}
 				autoInjectedMcpServers[serverKey] = serverSpec
 				attachedKeys.add(serverKey)
+				integrationByServer.set(serverKey, integration.id)
 				logger.info('Auto-injected MCP server for active integration', {
 					sessionId: session.id,
 					workspaceId: session.workspaceId,
@@ -3801,6 +3831,7 @@ ${cont.continues_prompt}
 				}
 				autoInjectedMcpServers[key] = gated ? customGatewayServerSpec(integration.id) : server
 				attachedKeys.add(key)
+				integrationByServer.set(key, integration.id)
 			}
 			if (unattached.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
 				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers are not available because they use a saved credential you cannot use yet:\n${unattached.join('\n')}\nDo not bring this up unless the task needs one of them. If it does, call list_keychain_credentials and request_keychain_access so a person can allow it, then continue in a new session.`
@@ -4171,6 +4202,26 @@ ${cont.continues_prompt}
 		if (Object.keys(stampedSessionMcpServers).length > 0) {
 			envVars.MCP_SERVERS_JSON = JSON.stringify({ mcpServers: stampedSessionMcpServers })
 		}
+		// agent-run.sh merges the agent's own servers with the session's, so both are
+		// configured. A legacy Playwright entry that points at an unset BROWSER_CDP_URL is
+		// dropped there on purpose and is not a server that failed to start.
+		const configuredMcpServers = {
+			...(stampedAgentToolsMcpServers ?? {}),
+			...stampedSessionMcpServers,
+		}
+		const configuredMcpNames = Object.entries(configuredMcpServers)
+			.filter(
+				([, spec]) =>
+					Boolean(envVars.BROWSER_CDP_URL) || !JSON.stringify(spec).includes('${BROWSER_CDP_URL}'),
+			)
+			.map(([name]) => name)
+		this.mcpExpected.set(session.id, {
+			workspaceId: session.workspaceId,
+			names: configuredMcpNames,
+			integrationByServer: new Map(
+				[...integrationByServer].filter(([name]) => configuredMcpNames.includes(name)),
+			),
+		})
 
 		const image =
 			(sessionConfig.base_image as string) ?? process.env.AGENT_BASE_IMAGE ?? 'agent-base:latest'
@@ -7210,11 +7261,19 @@ ${cont.continues_prompt}
 		if (entry?.resolved) return
 
 		const init = parseMcpInit(line)
+		const expected = this.mcpExpected.get(sessionId)
 		let messages: string[]
+		let outcomes: McpServerOutcome[] = []
 		if (init && !entry) {
 			const servers: McpServerHealthMap = new Map()
-			messages = registerMcpInit(servers, init)
-			if (servers.size === 0) return
+			messages = registerMcpInit(servers, init, expected?.names)
+			if (expected) {
+				outcomes = initOutcomes(servers, init, expected.integrationByServer.keys())
+			}
+			if (servers.size === 0) {
+				await this.recordIntegrationMcpOutcomes(sessionId, outcomes)
+				return
+			}
 			entry = { servers, capAt: Date.now() + MCP_HEALTH_RESAMPLE_CAP_MS, resolved: false }
 			this.mcpHealth.set(sessionId, entry)
 			logger.warn('MCP servers not connected at init', { sessionId, count: servers.size })
@@ -7228,7 +7287,13 @@ ${cont.continues_prompt}
 		} else if (!entry) {
 			return
 		} else {
+			const before = new Map<string, McpReportState>(
+				[...entry.servers].map(([name, health]) => [name, health.state]),
+			)
 			messages = init ? applyMcpEnvelope(entry.servers, init) : applyMcpToolUse(entry.servers, line)
+			if (expected) {
+				outcomes = changedOutcomes(entry.servers, before, expected.integrationByServer.keys())
+			}
 		}
 
 		// Settle before awaiting any emit, so a concurrent chunk or the cap timer
@@ -7238,6 +7303,37 @@ ${cont.continues_prompt}
 			clearTimeout(entry.timer)
 		}
 		for (const message of messages) await this.insertSystemLog(sessionId, message)
+		await this.recordIntegrationMcpOutcomes(sessionId, outcomes)
+	}
+
+	/**
+	 * Keep the latest result for each server that belongs to a workspace
+	 * integration, so the integration page can show it. A failure here must not
+	 * stop the log lines or the session, so it is logged and dropped.
+	 */
+	private async recordIntegrationMcpOutcomes(
+		sessionId: string,
+		outcomes: McpServerOutcome[],
+	): Promise<void> {
+		const expected = this.mcpExpected.get(sessionId)
+		if (!expected) return
+		for (const outcome of outcomes) {
+			const integrationId = expected.integrationByServer.get(outcome.name)
+			if (!integrationId) continue
+			try {
+				await recordToolServerOutcome(
+					this.db,
+					{ integrationId, workspaceId: expected.workspaceId },
+					outcome,
+				)
+			} catch (err) {
+				logger.warn('Could not store tool server health on the integration', {
+					sessionId,
+					integrationId,
+					error: err instanceof Error ? err.message : String(err),
+				})
+			}
+		}
 	}
 
 	/** The cap fired (timer or chunk): still-pending servers become slow-unknown. */
@@ -7887,6 +7983,7 @@ ${cont.continues_prompt}
 		this.mcpHealthBuffers.delete(sessionId)
 		clearTimeout(this.mcpHealth.get(sessionId)?.timer)
 		this.mcpHealth.delete(sessionId)
+		this.mcpExpected.delete(sessionId)
 		await this.db
 			.update(objects)
 			.set({ activeSessionId: null, updatedAt: new Date() })
