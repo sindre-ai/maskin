@@ -2452,12 +2452,64 @@ function updateEntryHasChange(entry: {
 	detach_file_ids?: string[]
 	[key: string]: unknown
 }): boolean {
-	const { id: _id, attach_file_ids, detach_file_ids, ...fields } = entry
+	// expected_updated_at only guards a write, it is not one.
+	const {
+		id: _id,
+		attach_file_ids,
+		detach_file_ids,
+		expected_updated_at: _expected,
+		...fields
+	} = entry
 	return (
 		Object.values(fields).some((v) => v !== undefined) ||
 		Boolean(attach_file_ids?.length) ||
 		Boolean(detach_file_ids?.length)
 	)
+}
+
+/**
+ * Runs fn on every entry and returns the results in the order of the entries. Entries for
+ * different ids run side by side; entries for one id run one after the other, in the order sent,
+ * so the second edit to an object starts from what the first one left.
+ */
+async function mapInOrderPerId<T extends { id: string }, R>(
+	entries: readonly T[],
+	fn: (entry: T) => Promise<R>,
+): Promise<R[]> {
+	const out = new Array<R>(entries.length)
+	const chains = new Map<string, Promise<void>>()
+	entries.forEach((entry, i) => {
+		const previous = chains.get(entry.id) ?? Promise.resolve()
+		chains.set(
+			entry.id,
+			previous.then(async () => {
+				out[i] = await fn(entry)
+			}),
+		)
+	})
+	await Promise.all(chains.values())
+	return out
+}
+
+/**
+ * When one call edits an object more than once, every successful row for it reports the object as
+ * it was stored after the last edit, not the state after that row's own edit.
+ */
+function reportFinalObjectState(
+	rows: ReadonlyArray<{ type: string; id?: string; success: boolean; result?: unknown }>,
+): void {
+	const written = rows.filter((r) => r.type === 'object' && r.success && r.result != null)
+	const finalById = new Map<string, unknown>()
+	const counts = new Map<string, number>()
+	for (const r of written) {
+		const id = r.id as string
+		finalById.set(id, r.result)
+		counts.set(id, (counts.get(id) ?? 0) + 1)
+	}
+	for (const r of written) {
+		const id = r.id as string
+		if ((counts.get(id) ?? 0) > 1) r.result = finalById.get(id)
+	}
 }
 
 /** Extracts a workspace_id from tool args without coupling the wrapper to the schemas. */
@@ -4385,6 +4437,8 @@ export function createMcpServer(config: McpConfig) {
 						workspaceId: withUrl.workspaceId,
 					}
 					if (typeof withUrl.url === 'string') projectedObject.url = withUrl.url
+					// The version the caller read: send it back as expected_updated_at on a whole-body write.
+					if (typeof withUrl.updatedAt === 'string') projectedObject.updatedAt = withUrl.updatedAt
 					// A draft an integration can deliver always carries its preview: who it goes to,
 					// the subject, the exact text and whether a person approved it. Small, and the
 					// reason anyone reads it. Absent for every other object.
@@ -4508,10 +4562,11 @@ export function createMcpServer(config: McpConfig) {
 				)
 			}
 
-			// Update objects in parallel
+			// Update objects in parallel, but the entries for one object in the order sent
 			if (args.updates?.length) {
-				const objectResults = await Promise.all(
-					args.updates.map(async ({ id, attach_file_ids, detach_file_ids, ...body }) => {
+				const objectResults = await mapInOrderPerId(
+					args.updates,
+					async ({ id, attach_file_ids, detach_file_ids, ...body }) => {
 						const out: Array<{
 							type: string
 							id: string
@@ -4543,7 +4598,8 @@ export function createMcpServer(config: McpConfig) {
 						// source_type — matching what create_objects and the web UI write.
 						let objectType: string | undefined
 
-						const hasFieldUpdate = Object.values(body).some((v) => v !== undefined)
+						const { expected_updated_at: _expected, ...fieldsToWrite } = body
+						const hasFieldUpdate = Object.values(fieldsToWrite).some((v) => v !== undefined)
 						if (hasFieldUpdate) {
 							try {
 								const result = await apiCall(config, 'PATCH', `/api/objects/${id}`, body, wsOpts)
@@ -4720,8 +4776,9 @@ export function createMcpServer(config: McpConfig) {
 						}
 
 						return out
-					}),
+					},
 				)
+				reportFinalObjectState(objectResults.flat())
 				for (const entry of objectResults) results.push(...entry)
 			}
 
