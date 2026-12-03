@@ -101,6 +101,17 @@ describe('trigger rows', () => {
 		expect(JSON.stringify(compact)).not.toContain('Second line')
 	})
 
+	it('shows an enabled trigger in backoff as in_backoff, with when it ends', () => {
+		const backoff = { until: '2026-11-12T00:00:00.000Z', failureCount: 3, reason: null }
+		const compact = compactTrigger(row({ backoff }), AGENT, NOW)
+		expect(compact.status).toBe('in_backoff')
+		expect(compact.backoff_until).toBe('2026-11-12T00:00:00.000Z')
+		expect(compactTrigger(row({ backoff: null }), AGENT, NOW).status).toBe('enabled')
+		expect(compactTrigger(row({ backoff, enabled: false }), AGENT, NOW)).toMatchObject({
+			status: 'disabled',
+		})
+	})
+
 	it('leaves last_run out when it is not known and keeps null when it never ran', () => {
 		expect(compactTrigger(row(), AGENT, NOW)).not.toHaveProperty('last_run')
 		expect(compactTrigger(row({ lastRunAt: null }), AGENT, NOW).last_run).toBeNull()

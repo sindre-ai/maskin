@@ -16,6 +16,8 @@ export interface TriggerRowSource {
 	targetActorId?: string | null
 	actionPrompt?: string | null
 	lastRunAt?: string | null
+	/** Set while the runner is skipping this trigger's ticks and events. */
+	backoff?: { until: string; failureCount: number; reason: string | null } | null
 	url?: string
 }
 
@@ -24,13 +26,15 @@ export type TriggerKind = 'recurring' | 'one-time' | 'event'
 export interface CompactTrigger {
 	id: string
 	name: string
-	status: 'enabled' | 'disabled'
+	/** `in_backoff` is an enabled trigger the runner is skipping until `backoff_until`. */
+	status: 'enabled' | 'disabled' | 'in_backoff'
 	kind: TriggerKind
 	schedule: string
 	/** The stored cron, which the server reads in UTC. Only on recurring triggers. */
 	cron?: string
 	next_run: string | null
 	last_run?: string | null
+	backoff_until?: string
 	agent: { id: string | null; name: string | null }
 	purpose: string
 	url?: string
@@ -100,7 +104,7 @@ export function compactTrigger(
 	return {
 		id: trigger.id,
 		name: trigger.name,
-		status: trigger.enabled ? 'enabled' : 'disabled',
+		status: !trigger.enabled ? 'disabled' : trigger.backoff ? 'in_backoff' : 'enabled',
 		kind: triggerKind(trigger.type),
 		schedule: triggerSchedule(trigger, now),
 		...(trigger.type === 'cron' && typeof trigger.config?.expression === 'string'
@@ -108,6 +112,7 @@ export function compactTrigger(
 			: {}),
 		next_run: triggerNextRun(trigger, now),
 		...(trigger.lastRunAt !== undefined ? { last_run: trigger.lastRunAt } : {}),
+		...(trigger.enabled && trigger.backoff ? { backoff_until: trigger.backoff.until } : {}),
 		agent,
 		purpose: triggerPurpose(trigger.actionPrompt),
 		...(trigger.url ? { url: trigger.url } : {}),

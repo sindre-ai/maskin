@@ -31,7 +31,7 @@ import {
 } from '../lib/openapi-schemas'
 import { serialize, serializeArray } from '../lib/serialize'
 import { removeTriggerMetadataKey } from '../lib/trigger-metadata'
-import { fetchLastRunAt, triggerSearchCondition } from '../lib/trigger-queries'
+import { fetchActiveBackoff, fetchLastRunAt, triggerSearchCondition } from '../lib/trigger-queries'
 import { assertWorkspaceWriterRole, isWorkspaceWriter } from '../lib/workspace-auth'
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { assertScheduledWorkWithinCap } from '../services/self-start-limits'
@@ -356,12 +356,16 @@ app.openapi(listTriggersRoute, (async (c) => {
 
 	const withLastRun = async <T extends { id: string }>(rows: T[]) => {
 		if (query.include_last_run !== 'true') return rows
-		const lastRun = await fetchLastRunAt(
-			db,
-			workspaceId,
-			rows.map((r) => r.id),
-		)
-		return rows.map((r) => ({ ...r, lastRunAt: lastRun.get(r.id) ?? null }))
+		const ids = rows.map((r) => r.id)
+		const [lastRun, backoff] = await Promise.all([
+			fetchLastRunAt(db, workspaceId, ids),
+			fetchActiveBackoff(db, ids),
+		])
+		return rows.map((r) => ({
+			...r,
+			lastRunAt: lastRun.get(r.id) ?? null,
+			backoff: backoff.get(r.id) ?? null,
+		}))
 	}
 
 	// The cut happens in SQL so the long prompts never leave the database.
@@ -460,11 +464,16 @@ app.openapi(getTriggerRoute, (async (c) => {
 		.limit(1)
 	if (!row) return c.json(createApiError('NOT_FOUND', 'Trigger not found'), 404)
 
-	const lastRun = await fetchLastRunAt(db, workspaceId, [id])
+	const [lastRun, backoff] = await Promise.all([
+		fetchLastRunAt(db, workspaceId, [id]),
+		fetchActiveBackoff(db, [id]),
+	])
 	return c.json(
-		serialize({ ...row, lastRunAt: lastRun.get(id) ?? null }) as z.infer<
-			typeof triggerResponseSchema
-		>,
+		serialize({
+			...row,
+			lastRunAt: lastRun.get(id) ?? null,
+			backoff: backoff.get(id) ?? null,
+		}) as z.infer<typeof triggerResponseSchema>,
 	)
 }) as RouteHandler<typeof getTriggerRoute, Env>)
 

@@ -1783,6 +1783,7 @@ describe('TriggerRunner backoff', () => {
 	let bridge: EventEmitter & PgNotifyBridge
 	let sessionManager: ReturnType<typeof createMockSessionManager>
 	let mockResults: Record<string, unknown>
+	let calls: { inserts: unknown[]; updates: unknown[] }
 
 	beforeEach(() => {
 		vi.useFakeTimers()
@@ -1791,6 +1792,7 @@ describe('TriggerRunner backoff', () => {
 		sessionManager = createMockSessionManager()
 		const ctx = createTestContext()
 		mockResults = ctx.mockResults
+		calls = ctx.calls
 		configureSessionLifecycle({ db: ctx.db, sessionManager })
 		runner = new TriggerRunner(ctx.db, bridge, sessionManager)
 		;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -2298,6 +2300,87 @@ describe('TriggerRunner backoff', () => {
 			workspace_id: trigger.workspaceId,
 			trigger_id: 'trigger-cron-1',
 			backoff_until: expect.any(String),
+		})
+	})
+
+	describe('skipped cron ticks leave an event on the trigger', () => {
+		const cronTrigger = () =>
+			buildTrigger({
+				id: 'trigger-cron-1',
+				type: 'cron',
+				config: { expression: '*/1 * * * *' },
+			})
+
+		// Starts the runner, lets one tick fire, then fails the session so the
+		// trigger sits in backoff. Backoff windows are overridden by the test.
+		const putInBackoff = async (trigger: ReturnType<typeof cronTrigger>) => {
+			mockResults.selectQueue = [[trigger], []]
+			mockResults.insert = [{ triggerId: 't1' }]
+			await runner.start()
+			await vi.advanceTimersByTimeAsync(60 * 1000)
+			mockResults.selectQueue = [[], [{ triggerId: trigger.id }]]
+			bridge.emit('event', {
+				workspace_id: trigger.workspaceId,
+				actor_id: 'actor-1',
+				action: 'session_failed',
+				entity_type: 'session',
+				entity_id: 'session-1',
+				event_id: 'evt-fail-1',
+			} satisfies PgEvent)
+			await vi.advanceTimersByTimeAsync(0)
+			calls.inserts.length = 0
+		}
+
+		const skipEvents = () =>
+			(calls.inserts as { action?: string }[]).filter((row) => row.action === 'trigger_skipped')
+
+		it('writes a trigger_skipped event with the reason, backoff end and failure count', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = cronTrigger()
+			await putInBackoff(trigger)
+
+			await vi.advanceTimersByTimeAsync(60 * 1000)
+
+			expect(sessionManager.createSession).toHaveBeenCalledTimes(1)
+			expect(skipEvents()).toEqual([
+				expect.objectContaining({
+					action: 'trigger_skipped',
+					entityType: 'trigger',
+					entityId: 'trigger-cron-1',
+					data: expect.objectContaining({
+						reason: 'trigger_backoff',
+						backoff_until: expect.any(String),
+						failure_count: 1,
+						skipped_in_a_row: 1,
+					}),
+				}),
+			])
+		})
+
+		it('writes one event per tick up to 24 in a row, then one per day', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = cronTrigger()
+			await putInBackoff(trigger)
+			// A provider reset time: far longer than the 30 minute cap.
+			;(runner as unknown as { triggerFailures: Map<string, unknown> }).triggerFailures.set(
+				trigger.id,
+				{
+					count: 1,
+					lastFailedAt: new Date(),
+					backoffUntil: new Date('2026-01-05T00:00:00Z'),
+				},
+			)
+
+			await vi.advanceTimersByTimeAsync(24 * 60 * 1000)
+			expect(skipEvents()).toHaveLength(24)
+
+			// Ticks 25 onward in the same day write nothing.
+			await vi.advanceTimersByTimeAsync(60 * 60 * 1000)
+			expect(skipEvents()).toHaveLength(24)
+
+			// A day after the last event, the next skipped tick writes one more.
+			await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+			expect(skipEvents()).toHaveLength(25)
 		})
 	})
 })
