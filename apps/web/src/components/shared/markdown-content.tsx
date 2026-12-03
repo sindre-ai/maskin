@@ -250,7 +250,7 @@ type MarkdownContentProps = {
 	/** `doc` is the v2 document scale a detail page's body renders at (mockup
 	 *  1105–1122): a 15px lead paragraph, 12.5px bold micro-headings, 14px/1.65
 	 *  running copy, and em-dash list markers. Read-only rendering only. */
-	size?: 'sm' | 'xs' | 'doc'
+	size?: 'sm' | 'xs' | 'doc' | 'card'
 	disallowedElements?: string[]
 	mentionActors?: ActorListItem[]
 	onMentionClick?: (actor: ActorListItem) => void

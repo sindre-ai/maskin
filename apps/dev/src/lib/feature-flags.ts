@@ -322,6 +322,15 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
+	/**
+	 * Gates the page-like look of an opened markdown file card and object card in web chat (task
+	 * [Match chat file previews to the page look](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/5a11e5c6-558c-491d-8f27-54f029897ba1)):
+	 * the body at the page's sizes, a 12 line clamp with Show all, and a quiet properties line above
+	 * the title. Frontend only: read with useFeatureFlag in shared/file-preview and
+	 * chat/linked-object-preview, one read per card root. Off means both cards look as they do today.
+	 * Retire once the look is on for everyone.
+	 */
+	CHAT_CARD_LOOK: 'chat-card-look',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

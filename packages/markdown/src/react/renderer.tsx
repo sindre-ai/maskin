@@ -4,7 +4,7 @@ import { remarkPlugins } from '../plugins'
 import { type MentionActor, MentionedText } from './mentioned-text'
 import { MARKDOWN_PROSE_CLASS } from './prose'
 
-export type MarkdownRendererSize = 'sm' | 'xs' | 'doc'
+export type MarkdownRendererSize = 'sm' | 'xs' | 'doc' | 'card'
 
 /**
  * Optional slot for rendering fenced code blocks with a custom node — used by
@@ -128,6 +128,24 @@ const DOC_PROSE_CLASS = [
 	'[&_:is(h1,h2,h3,h4)]:font-bold [&_:is(h1,h2,h3,h4)]:tracking-[-0.01em] [&_:is(h1,h2,h3,h4)]:mb-1 [&_:is(h1,h2,h3,h4)]:mt-3.5',
 	'[&_li]:text-sm [&_li]:leading-[1.6] [&_li]:text-foreground [&_li]:my-0',
 	'[&_ul]:my-0 [&_ul]:mb-2.5 [&_ul]:flex [&_ul]:flex-col [&_ul]:gap-[5px]',
+].join(' ')
+
+// The page look at card scale, for a markdown body opened inside a chat card: a 20px bold title,
+// bold section titles, 13.5px muted running copy and a left aligned ruled table. Every rule is
+// important (the trailing !) because the chat message wrapper sets its own 16px paragraph and
+// foreground rules on everything inside it, and the chat text style sets heading and code sizes.
+// A card size here beats both without touching either, and every card gets it from one place.
+const CARD_PROSE_CLASS = [
+	'[&_p]:text-[13.5px]! [&_p]:leading-[1.6]! [&_p]:text-muted-foreground! [&_p]:mt-0 [&_p]:mb-2',
+	'[&_li]:text-[13.5px]! [&_li]:leading-[1.6]! [&_li]:text-muted-foreground!',
+	'[&_h1]:text-[20px]! [&_h1]:font-bold! [&_h1]:leading-[1.2]! [&_h1]:tracking-[-0.02em]! [&_h1]:text-foreground! [&_h1]:mt-0 [&_h1]:mb-2',
+	'[&_h2]:text-[15px]! [&_h2]:font-bold! [&_h2]:leading-snug! [&_h2]:text-foreground! [&_h2]:mt-4 [&_h2]:mb-1.5',
+	'[&_:is(h3,h4,h5,h6)]:text-[13.5px]! [&_:is(h3,h4,h5,h6)]:font-semibold! [&_:is(h3,h4,h5,h6)]:leading-snug! [&_:is(h3,h4,h5,h6)]:text-foreground! [&_:is(h3,h4,h5,h6)]:mt-3 [&_:is(h3,h4,h5,h6)]:mb-1',
+	'[&_table]:w-full [&_table]:text-[12.5px]! [&_table]:leading-[1.45]! [&_table]:text-left!',
+	'[&_th]:text-left! [&_th]:align-top! [&_th]:text-[11.5px]! [&_th]:font-semibold! [&_th]:text-foreground! [&_th]:py-2! [&_th]:px-3! [&_th]:border-b! [&_th]:border-border!',
+	'[&_td]:text-left! [&_td]:align-top! [&_td]:text-[12.5px]! [&_td]:text-muted-foreground! [&_td]:py-2! [&_td]:px-3! [&_td]:border-b! [&_td]:border-border-subtle!',
+	'[&_:is(th,td):first-child]:pl-0! [&_tr:last-child_td]:border-b-0!',
+	'[&_:not(pre)>code]:text-[12px]! [&_:not(pre)>code]:bg-muted! [&_pre]:text-[12px]',
 ].join(' ')
 
 /**
@@ -263,7 +281,9 @@ export function MarkdownRenderer({
 			? `${MARKDOWN_PROSE_CLASS} ${XS_PROSE_CLASS}`
 			: size === 'doc'
 				? `${MARKDOWN_PROSE_CLASS} ${DOC_PROSE_CLASS}`
-				: MARKDOWN_PROSE_CLASS
+				: size === 'card'
+					? `${MARKDOWN_PROSE_CLASS} ${CARD_PROSE_CLASS}`
+					: MARKDOWN_PROSE_CLASS
 
 	const effectiveUnwrap =
 		unwrapDisallowed ?? Boolean(disallowedElements && disallowedElements.length > 0)
