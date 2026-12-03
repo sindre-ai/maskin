@@ -85,6 +85,12 @@ describe('LinkedObjectCard, page look (flag chat-card-look)', () => {
 		expect(screen.getByText('File preview looks flat')).toBeInTheDocument()
 	})
 
+	it('has no divider under the header, only the outer hairline', () => {
+		const { container } = renderCard()
+		expect(container.querySelector('.border-b.border-border')).toBeNull()
+		expect(container.querySelector('[data-linked-card]')?.className).toContain('border-border')
+	})
+
 	it('shows a quiet line above the title with the driver and the age', () => {
 		const { container } = renderCard()
 		const line = container.querySelector('[data-card-properties]') as HTMLElement
@@ -118,6 +124,7 @@ describe('LinkedObjectCard, page look (flag chat-card-look)', () => {
 		cardLook = false
 		const { container } = renderCard()
 		expect(container.querySelector('[data-card-body]')).toBeNull()
+		expect(container.querySelector('.border-b.border-border')).not.toBeNull()
 		expect(container.querySelector('[data-card-properties]')).toBeNull()
 		expect((container.querySelector('.maskin-prose') as HTMLElement).className).not.toContain(
 			'[&_h1]:text-[20px]!',

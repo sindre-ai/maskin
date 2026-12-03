@@ -117,7 +117,11 @@ export function FilePreview({
 			)}
 		>
 			<div
-				className={cn('flex items-center gap-2 px-3 py-2', showBody && 'border-b border-border')}
+				className={cn(
+					'flex items-center gap-2 px-3 py-2',
+					// The page look has no divider under the header: header and body share the card fill.
+					showBody && !(cardLook && isMarkdown(mimeType)) && 'border-b border-border',
+				)}
 			>
 				{canOpen ? (
 					<button

@@ -76,6 +76,12 @@ describe('FilePreview, page look (flag chat-card-look)', () => {
 		expect(container.querySelector('.max-h-80')).toBeNull()
 	})
 
+	it('has no divider under the header, only the outer hairline', () => {
+		const { container } = renderCard()
+		expect(container.querySelector('.border-b.border-border')).toBeNull()
+		expect(container.querySelector('[data-linked-card]')?.className).toContain('border-border')
+	})
+
 	it('cuts a long body and opens and closes it with Show all and Show less', async () => {
 		vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900)
 		vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(304)
@@ -112,6 +118,7 @@ describe('FilePreview, page look (flag chat-card-look)', () => {
 		cardLook = false
 		const { container } = renderCard()
 		expect(container.querySelector('.max-h-80')).not.toBeNull()
+		expect(container.querySelector('.border-b.border-border')).not.toBeNull()
 		expect(container.querySelector('[data-card-body]')).toBeNull()
 		expect(container.querySelector('[data-card-properties]')).toBeNull()
 	})

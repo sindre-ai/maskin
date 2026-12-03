@@ -294,7 +294,8 @@ export function LinkedObjectCard({
 				<div
 					className={cn(
 						'flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2',
-						expanded && 'border-b border-border',
+						// The page look has no divider under the header: header and body share the card fill.
+						expanded && !cardLook && 'border-b border-border',
 					)}
 				>
 					{/* The chip yields first: it shrinks and truncates so the icon controls stay on this row. */}
