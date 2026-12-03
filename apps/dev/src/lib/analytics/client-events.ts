@@ -79,6 +79,16 @@ export const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 	// never the text.
 	composer_expanded: { platform: ['web', 'ios'], character_count: 'int' },
 	composer_expanded_send: { platform: ['web', 'ios'], character_count: 'int' },
+	// A result opened from the Search tab. Counts, kinds and ids only, never the words typed. The
+	// surface (iphone) is set by this route, so the phone does not send it.
+	search_result_opened: {
+		entity_id: 'id',
+		entity_type: 'id',
+		result_group: 'id',
+		position: 'int',
+		result_count: 'int',
+		has_query: 'bool',
+	},
 	caller_id_status: { status: CALLER_ID_STATUS, numbers_bucket: CALLER_ID_NUMBERS_BUCKET },
 	// The two generic step events from the plan, for flows with no screen of their own. The phone's
 	// first-launch steps (push permission shown, chat sent, reply received, first screen with

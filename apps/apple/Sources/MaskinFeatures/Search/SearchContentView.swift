@@ -113,7 +113,8 @@ struct SearchContentBody: View {
 		case .failed(let message):
 			EmptyState(
 				symbol: store.isOffline ? "wifi.slash" : "exclamationmark.triangle",
-				title: "Search didn't work", message: message
+				title: "Search did not work",
+				message: store.isOffline ? message : "Your words and filters are kept. Check your connection and try again."
 			) {
 				Button("Try again") { Task { await store.retry() } }
 					.buttonStyle(SecondaryActionButtonStyle())
@@ -243,7 +244,7 @@ struct SearchContentBody: View {
 		if store.recents.isEmpty && needsYou.isEmpty {
 			EmptyState(
 				symbol: "magnifyingglass", title: "Search everything",
-				message: "Objects, chats, agents and files in this workspace.")
+				message: "Chats, flows, agents, people, items, automations and files in this workspace.")
 		} else if store.recents.isEmpty {
 			EmptyView()
 		} else {
@@ -283,24 +284,33 @@ struct SearchContentBody: View {
 		}
 	}
 
-	/// One list in the server's order, best match first across chats, flows, agents and items (files
-	/// last), the same order as the web. Each row names its own kind.
+	/// "11 results for “words”", "1 result for …" or "Searching…", as on the web.
+	private var countLine: String {
+		if store.phase == .searching { return "Searching\u{2026}" }
+		let count = store.visibleCount
+		let noun = count == 1 ? "result" : "results"
+		return typed.isEmpty ? "\(count) \(noun)" : "\(count) \(noun) for \u{201C}\(typed)\u{201D}"
+	}
+
+	/// The groups in the web's order (Chats, Flows, Agents, People, Items, Automations, Files), each with
+	/// its count and Show only. Inside a group the server's order is kept. Narrowed to one group, the
+	/// rows come as one list.
 	@ViewBuilder private var results: some View {
 		let rows = store.rows
 		if rows.isEmpty {
 			noMatch
 		} else {
-			card {
-				ForEach(Array(rows.enumerated()), id: \.element.id) { index, result in
-					if index > 0 { Divider() }
-					Button { onSelect(result) } label: {
-						SearchResultRow(result: result, query: store.query)
-							.padding(.vertical, MaskinSpace.s3)
+			Text(countLine).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+				.accessibilityAddTraits(.updatesFrequently)
+			if store.scopes.isEmpty {
+				ForEach(store.sections) { section in
+					VStack(alignment: .leading, spacing: MaskinSpace.s4) {
+						groupHeader(section)
+						card { resultRows(section.results) }
 					}
-					.buttonStyle(.maskinPressed)
-					.maskinHover()
-					.contextMenu { rowMenu(result) }
 				}
+			} else {
+				card { resultRows(rows) }
 			}
 			if store.isPartial {
 				Label("Some results couldn't be loaded.", systemImage: "exclamationmark.circle")
@@ -310,11 +320,46 @@ struct SearchContentBody: View {
 		}
 	}
 
+	/// "Chats 4" with "Show only chats" at the right. Items has no Show only.
+	private func groupHeader(_ section: SearchSection) -> some View {
+		HStack {
+			SearchHeader("\(section.group.title) \(section.results.count)")
+				.accessibilityAddTraits(.isHeader)
+			Spacer()
+			if let word = section.group.showOnlyWord,
+				let scope = SearchScope.allCases.first(where: { $0.group == section.group })
+			{
+				Button("Show only \(word)") {
+					MaskinHaptics.play(.selection)
+					store.scope = scope
+				}
+				.maskinText(.caption)
+				.foregroundStyle(MaskinColor.ink4)
+				.frame(minHeight: MaskinSpace.touchMin)
+				.buttonStyle(.maskinPressed)
+			}
+		}
+	}
+
+	@ViewBuilder private func resultRows(_ rows: [SearchResult]) -> some View {
+		ForEach(Array(rows.enumerated()), id: \.element.id) { index, result in
+			if index > 0 { Divider() }
+			Button { onSelect(result) } label: {
+				SearchResultRow(result: result, query: store.query)
+					.padding(.vertical, MaskinSpace.s3)
+			}
+			.buttonStyle(.maskinPressed)
+			.maskinHover()
+			.contextMenu { rowMenu(result) }
+		}
+	}
+
 	/// Nothing in the chosen scope: offer to hand the question to Chief of Staff.
 	private var noMatch: some View {
 		VStack(spacing: MaskinSpace.s3) {
-			Text("Nothing matches that yet").maskinText(.title).foregroundStyle(MaskinColor.ink)
-			Text("An agent can look further than the index does.")
+			Text(typed.isEmpty ? "Nothing matches these filters" : "Nothing matches \u{201C}\(typed)\u{201D}")
+				.maskinText(.title).foregroundStyle(MaskinColor.ink)
+			Text("Check the spelling, use fewer words or clear the filters. An agent can look further than the index does.")
 				.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 				.multilineTextAlignment(.center)
 			Button { onAskChiefOfStaff(store.query) } label: {
@@ -341,7 +386,7 @@ struct SearchContentBody: View {
 	}
 }
 
-/// All, Team, Objects, Flows, Agents with counts, plus the type sub-chips under Objects. Narrows
+/// One chip per group with counts, in the web order, plus the type sub-chips under Items. Narrows
 /// the results without searching again.
 struct SearchScopeChips: View {
 	let store: SearchStore
@@ -354,7 +399,7 @@ struct SearchScopeChips: View {
 				}
 			}
 			let types = store.objectTypes
-			if store.scope == .objects, types.count > 1 {
+			if store.scopes == [.objects], types.count > 1 {
 				ScrollView(.horizontal, showsIndicators: false) {
 					HStack(spacing: MaskinSpace.s8) {
 						subChip(nil, label: "All types")
@@ -367,10 +412,10 @@ struct SearchScopeChips: View {
 	}
 
 	private func chip(_ scope: SearchScope) -> some View {
-		let selected = store.scope == scope
+		let selected = scope == .all ? store.scopes.isEmpty : store.scopes.contains(scope)
 		return Button {
 			MaskinHaptics.play(.selection)
-			store.scope = scope
+			store.toggle(scope)
 		} label: {
 			HStack(spacing: MaskinSpace.s2) {
 				Text(scope.title)
