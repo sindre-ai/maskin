@@ -1783,6 +1783,7 @@ describe('TriggerRunner backoff', () => {
 	let bridge: EventEmitter & PgNotifyBridge
 	let sessionManager: ReturnType<typeof createMockSessionManager>
 	let mockResults: Record<string, unknown>
+	let calls: { inserts: unknown[]; updates: unknown[] }
 
 	beforeEach(() => {
 		vi.useFakeTimers()
@@ -1791,6 +1792,7 @@ describe('TriggerRunner backoff', () => {
 		sessionManager = createMockSessionManager()
 		const ctx = createTestContext()
 		mockResults = ctx.mockResults
+		calls = ctx.calls
 		configureSessionLifecycle({ db: ctx.db, sessionManager })
 		runner = new TriggerRunner(ctx.db, bridge, sessionManager)
 		;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockResolvedValue({
