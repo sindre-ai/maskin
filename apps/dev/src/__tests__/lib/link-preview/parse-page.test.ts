@@ -42,7 +42,7 @@ describe('parsePage', () => {
 				'<meta property="og:description" content="Line one\n\n  line two"></head>',
 			PAGE,
 		)
-		expect(facts?.title).toBe('alert(1)Hello & welcome')
+		expect(facts?.title).toBe('alert(1) Hello & welcome')
 		expect(facts?.description).toBe('Line one line two')
 	})
 
