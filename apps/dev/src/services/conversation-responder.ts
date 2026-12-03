@@ -18,6 +18,7 @@ import {
 	type GroupChatRoutingTrigger,
 	trackGroupChatMessageRouted,
 } from '../lib/analytics/group-chat-routing-events'
+import { trackFirstRunRefused } from '../lib/analytics/onboarding-funnel'
 import { logger } from '../lib/logger'
 import {
 	DEFAULT_AGENT_TIMEZONE,
@@ -1044,6 +1045,12 @@ async function spawnOrJoinConversationSession(params: {
 				agentId,
 				conversationId,
 				error: String(err),
+			})
+			void trackFirstRunRefused(db, {
+				workspaceId,
+				humanId: message.actorId,
+				authorType: message.authorType,
+				error: err,
 			})
 			return 'start_failed'
 		}

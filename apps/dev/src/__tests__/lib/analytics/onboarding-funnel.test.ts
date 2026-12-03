@@ -13,11 +13,15 @@ vi.mock('../../../lib/session-access', () => ({ startedByPerson: startedByPerson
 
 import {
 	firstRunErrorCategory,
+	startRefusedErrorCategory,
+	trackFirstRunRefused,
 	trackFirstRunSettled,
 	trackFirstRunStarted,
 	trackIntroReply,
 	trackOnboardingStep,
+	trackWelcomeReply,
 } from '../../../lib/analytics/onboarding-funnel'
+import { LlmCredentialsUnavailableError, TrialNotStartedError } from '../../../lib/llm-routing'
 
 // A db whose select chain resolves to the queued rows, one array per query.
 function dbWith(...rows: unknown[][]) {
@@ -165,5 +169,73 @@ describe('trackIntroReply', () => {
 	it('sends nothing when the chat does not open with an intro', async () => {
 		await trackIntroReply(dbWith([{ id: 7 }], [{ metadata: null }]), args)
 		expect(trackFlowStepMock).not.toHaveBeenCalled()
+	})
+})
+
+describe('trackWelcomeReply', () => {
+	const args = { workspaceId: 'ws-1', conversationId: 'conv-1', humanId: 'human-1', messageId: 8 }
+
+	it('sends welcome_replied on the first message the person wrote in the sign-up chat', async () => {
+		await trackWelcomeReply(dbWith([{ id: 1 }], [{ id: 8 }]), args)
+		expect(trackFlowStepMock).toHaveBeenCalledOnce()
+		expect(trackFlowStepMock).toHaveBeenCalledWith(
+			expect.objectContaining({ step: 'welcome_replied', flowId: 'human-1', actorId: 'human-1' }),
+		)
+	})
+
+	it('sends nothing for a later message', async () => {
+		await trackWelcomeReply(dbWith([{ id: 1 }], [{ id: 5 }]), args)
+		expect(trackFlowStepMock).not.toHaveBeenCalled()
+	})
+
+	it('sends nothing in a chat without the sign-up briefing', async () => {
+		await trackWelcomeReply(dbWith([]), args)
+		expect(trackFlowStepMock).not.toHaveBeenCalled()
+	})
+})
+
+describe('startRefusedErrorCategory', () => {
+	it('calls a missing trial card or a missing key missing_model_key, anything else unknown', () => {
+		expect(startRefusedErrorCategory(new TrialNotStartedError())).toBe('missing_model_key')
+		expect(
+			startRefusedErrorCategory(
+				new LlmCredentialsUnavailableError('no key', false, { noCredentialsConfigured: true }),
+			),
+		).toBe('missing_model_key')
+		expect(startRefusedErrorCategory(new LlmCredentialsUnavailableError('rejected'))).toBe(
+			'unknown',
+		)
+		expect(startRefusedErrorCategory(new Error('boom'))).toBe('unknown')
+	})
+})
+
+describe('trackFirstRunRefused', () => {
+	const args = {
+		workspaceId: 'ws-1',
+		humanId: 'human-1',
+		authorType: 'human',
+		error: new TrialNotStartedError(),
+	}
+
+	it('sends flow_error on first_run_started when the person has no earlier chat run', async () => {
+		await trackFirstRunRefused(dbWith([]), args)
+		expect(trackFlowErrorMock).toHaveBeenCalledWith({
+			workspaceId: 'ws-1',
+			actorId: 'human-1',
+			flow: 'signup_to_first_result',
+			step: 'first_run_started',
+			flowId: 'human-1',
+			errorCategory: 'missing_model_key',
+		})
+	})
+
+	it('sends nothing when the person has an earlier chat run', async () => {
+		await trackFirstRunRefused(dbWith([{ id: 'sess-0' }]), args)
+		expect(trackFlowErrorMock).not.toHaveBeenCalled()
+	})
+
+	it('sends nothing for a message an agent wrote', async () => {
+		await trackFirstRunRefused(dbWith([]), { ...args, authorType: 'agent' })
+		expect(trackFlowErrorMock).not.toHaveBeenCalled()
 	})
 })

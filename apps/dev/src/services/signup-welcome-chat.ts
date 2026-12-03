@@ -1,6 +1,7 @@
 import type { Database } from '@maskin/db'
 import { conversationParticipants, conversations } from '@maskin/db/schema'
 import { SIGNUP_ONBOARDING_DELIVERY_KIND } from '../lib/analytics/onboarding-events'
+import { trackOnboardingStep } from '../lib/analytics/onboarding-funnel'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import { resolveAgentIdByName } from '../lib/onboarding/signup-welcome'
@@ -144,6 +145,9 @@ export async function startSignupWelcomeChat(
 		sessionId: null,
 	})
 	if (!welcome) throw new Error('Failed to post signup welcome message')
+
+	// The funnel step for the welcome chat, on the person's own flow_id. Fire and forget.
+	void trackOnboardingStep({ workspaceId, humanId: humanActorId, step: 'welcome_shown' })
 
 	return { conversationId: conversation.id, welcomeMessageId: welcome.id }
 }

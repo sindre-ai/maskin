@@ -2,10 +2,12 @@ import type { Database } from '@maskin/db'
 import { sessions } from '@maskin/db/schema'
 import { actors, messages } from '@maskin/db/schema'
 import type { FlowErrorCategory, FlowStepDetail, FlowStepName } from '@maskin/shared'
-import { and, asc, eq, isNotNull, lt, ne } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, lt, ne, sql } from 'drizzle-orm'
+import { LlmCredentialsUnavailableError, TrialNotStartedError } from '../llm-routing'
 import { logger } from '../logger'
 import { startedByPerson } from '../session-access'
 import { trackFlowError, trackFlowStep } from './flow-events'
+import { SIGNUP_ONBOARDING_DELIVERY_KIND } from './onboarding-events'
 
 // The server steps of the sign-up to first result flow (tracking plan, row 3). The web sends
 // the first sign-up and the result-opened steps. Every step is sent on the person's own id,
@@ -75,6 +77,56 @@ export async function trackIntroReply(
 		})
 	} catch (err) {
 		logger.warn('Failed to emit intro_clicked', {
+			conversationId: p.conversationId,
+			error: String(err),
+		})
+	}
+}
+
+/**
+ * `welcome_replied`, once, for the first message a person writes in their sign-up welcome chat.
+ * The chat is told by the delivery marker on its hidden briefing, and the briefing is not a
+ * message the person wrote, so it is not counted. This is the funnel step; the event
+ * onboarding_second_message is the rate reading on the person's next message, and the two are
+ * never added together. Best-effort: never throws.
+ */
+export async function trackWelcomeReply(
+	db: Database,
+	p: { workspaceId: string; conversationId: string; humanId: string; messageId: number },
+): Promise<void> {
+	try {
+		const [briefing] = await db
+			.select({ id: messages.id })
+			.from(messages)
+			.where(
+				and(
+					eq(messages.conversationId, p.conversationId),
+					sql`${messages.metadata}->'delivery'->>'kind' = ${SIGNUP_ONBOARDING_DELIVERY_KIND}`,
+				),
+			)
+			.limit(1)
+		if (!briefing) return
+		const [firstWritten] = await db
+			.select({ id: messages.id })
+			.from(messages)
+			.where(
+				and(
+					eq(messages.conversationId, p.conversationId),
+					eq(messages.actorId, p.humanId),
+					eq(messages.kind, 'message'),
+					sql`${messages.metadata}->>'hidden_from_chat' IS DISTINCT FROM 'true'`,
+				),
+			)
+			.orderBy(asc(messages.id))
+			.limit(1)
+		if (firstWritten?.id !== p.messageId) return
+		await trackOnboardingStep({
+			workspaceId: p.workspaceId,
+			humanId: p.humanId,
+			step: 'welcome_replied',
+		})
+	} catch (err) {
+		logger.warn('Failed to emit welcome_replied', {
 			conversationId: p.conversationId,
 			error: String(err),
 		})
@@ -180,5 +232,53 @@ export async function trackFirstRunSettled(
 		})
 	} catch (err) {
 		logger.warn('Failed to emit first run result', { sessionId, error: String(err) })
+	}
+}
+
+/** Why a chat run was refused before it started: no trial card or no key is missing_model_key, anything else unknown. */
+export function startRefusedErrorCategory(err: unknown): FlowErrorCategory {
+	if (err instanceof TrialNotStartedError) return 'missing_model_key'
+	if (err instanceof LlmCredentialsUnavailableError && err.noCredentialsConfigured)
+		return 'missing_model_key'
+	return 'unknown'
+}
+
+/**
+ * `flow_error` on first_run_started when a person's chat reply could not start a run and they
+ * have no earlier chat run. A refused run leaves no session row, so without this a person
+ * stopped at the card wall is invisible. Only the error's class is read, never its text.
+ * Best-effort: never throws.
+ */
+export async function trackFirstRunRefused(
+	db: Database,
+	p: { workspaceId: string; humanId: string; authorType: string; error: unknown },
+): Promise<void> {
+	if (p.authorType !== 'human') return
+	try {
+		const [earlier] = await db
+			.select({ id: sessions.id })
+			.from(sessions)
+			.where(
+				and(
+					eq(sessions.workspaceId, p.workspaceId),
+					eq(sessions.createdBy, p.humanId),
+					isNotNull(sessions.conversationId),
+				),
+			)
+			.limit(1)
+		if (earlier) return
+		await trackFlowError({
+			workspaceId: p.workspaceId,
+			actorId: p.humanId,
+			flow: FLOW,
+			step: 'first_run_started',
+			flowId: p.humanId,
+			errorCategory: startRefusedErrorCategory(p.error),
+		})
+	} catch (err) {
+		logger.warn('Failed to emit first run refusal', {
+			workspaceId: p.workspaceId,
+			error: String(err),
+		})
 	}
 }

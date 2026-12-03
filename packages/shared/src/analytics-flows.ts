@@ -13,6 +13,10 @@ export const FLOW_STEPS = {
 	signup_to_first_result: [
 		'workspace_ready',
 		'first_agent',
+		// The Chief of Staff welcome chat a normal sign-up lands in. It sits beside the agent
+		// intro steps, it does not replace them.
+		'welcome_shown',
+		'welcome_replied',
 		'intro_shown',
 		'intro_clicked',
 		'first_run_started',
