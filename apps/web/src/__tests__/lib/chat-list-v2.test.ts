@@ -1,6 +1,7 @@
 import type { ConversationListItemResponse } from '@/lib/api'
 import {
 	CHAT_PILLS,
+	chatType,
 	groupChats,
 	matchesPill,
 	operatorBeingTyped,
@@ -71,11 +72,22 @@ describe('pills', () => {
 		chat({ id: 'd', working: [{ agent_id: 'a1', session_id: 's1' }] }),
 		chat({ id: 'e', later: true, unread_count: 1, needs_you: true }),
 		chat({ id: 'f' }),
+		chat({ id: 'dm', directPairKey: 'a1:me' }),
+		chat({ id: 'dm-later', directPairKey: 'a2:me', later: true }),
 	]
 
 	it('has no Needs you pill and keeps Later chats out of every other pill', () => {
-		expect(CHAT_PILLS.map((p) => p.label)).toEqual(['All', 'Unread', 'Working', 'Later'])
-		expect(pillCounts(rows)).toEqual({ all: 5, unread: 1, working: 1, later: 1 })
+		expect(CHAT_PILLS.map((p) => p.label)).toEqual(['All', 'Direct', 'Unread', 'Working', 'Later'])
+		expect(pillCounts(rows)).toEqual({ all: 6, direct: 1, unread: 1, working: 1, later: 2 })
+	})
+
+	it('lists only a pair line under Direct, the same rule as the Type grouping', () => {
+		const direct = rows.filter((c) => matchesPill(c, 'direct')).map((c) => c.id)
+		expect(direct).toEqual(['dm'])
+		for (const c of rows) {
+			if (c.later) continue
+			expect(matchesPill(c, 'direct')).toBe(chatType(c, 'me') === 'direct')
+		}
 	})
 
 	it('lists a Later chat only under Later', () => {

@@ -32,7 +32,7 @@ describe('useChatRowActions', () => {
 		vi.mocked(api.conversations.retryMessage).mockResolvedValue({ retried: true })
 	})
 
-	it('Done archives the chat and offers Undo for 6 seconds', async () => {
+	it('Archive archives the chat and offers Undo for 6 seconds', async () => {
 		const { result } = renderHook(() => useChatRowActions('ws-1'), { wrapper: TestWrapper })
 		act(() => result.current.done(row, 'hover'))
 		await waitFor(() =>
@@ -40,7 +40,7 @@ describe('useChatRowActions', () => {
 		)
 		expect(track).toHaveBeenCalledWith({ action: 'done', via: 'hover' })
 		const [text, options] = toast.mock.calls[0]
-		expect(text).toBe('Marked done')
+		expect(text).toBe('Archived')
 		expect(options.duration).toBe(6000)
 		expect(options.action.label).toBe('Undo')
 		act(() => options.action.onClick())

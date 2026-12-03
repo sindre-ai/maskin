@@ -157,7 +157,7 @@ struct ChatListRowV2: View {
 	static let ring: CGFloat = 11
 }
 
-/// The pills above the list: All, Unread, Working, Later. 32pt pills with a 44pt tap
+/// The pills above the list: All, Direct, Unread, Working, Later. 32pt pills with a 44pt tap
 /// area; the selected one is filled ink with inverted text; the others show their count when it is
 /// above 0. They scroll sideways in one row.
 struct ChatListPills: View {

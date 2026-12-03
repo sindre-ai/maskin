@@ -25,6 +25,7 @@ extension ConversationSummary {
 /// The pills above the list. All is the default.
 public enum ChatListFilter: String, CaseIterable, Sendable, Identifiable {
 	case all
+	case direct
 	case unread
 	case working
 	case later
@@ -34,6 +35,7 @@ public enum ChatListFilter: String, CaseIterable, Sendable, Identifiable {
 	public var label: String {
 		switch self {
 		case .all: "All"
+		case .direct: "Direct"
 		case .unread: "Unread"
 		case .working: "Working"
 		case .later: "Later"
@@ -45,6 +47,8 @@ public enum ChatListFilter: String, CaseIterable, Sendable, Identifiable {
 		switch self {
 		case .later: c.later
 		case .all: !c.later
+		// The same rule as the Type grouping's Direct group: a pair's own line.
+		case .direct: !c.later && c.isDirect
 		case .unread: !c.later && c.isUnread
 		case .working: !c.later && !c.working.isEmpty
 		}
@@ -54,6 +58,7 @@ public enum ChatListFilter: String, CaseIterable, Sendable, Identifiable {
 	public var emptyText: String {
 		switch self {
 		case .all: "No chats yet. Start one with an agent."
+		case .direct: "No direct chats yet."
 		case .unread: "You are all caught up."
 		case .working: "No agent is working right now."
 		case .later: "Nothing is on Later. Move a chat here to hide it until it gets a new message."
@@ -82,14 +87,14 @@ public enum ChatListGroupBy: String, CaseIterable, Sendable, Identifiable {
 /// Every string the list and its toasts say that the addendum fixes. Kept in one place so the copy
 /// is checked against the spec in one test.
 public enum ChatListCopy {
-	public static let markedDone = "Marked done"
+	public static let archived = "Archived"
 	public static let movedToLater = "Moved to Later. A new message brings it back."
 	public static let retrying = "Retrying"
 	public static let undo = "Undo"
 	public static let retry = "Retry"
 	public static let listFailed = "Chats did not load."
 	public static let noMatches = "No chats match. Try fewer words or remove an operator."
-	/// How long a Done or Later toast offers Undo.
+	/// How long an Archive or Later toast offers Undo.
 	public static let undoSeconds = 6
 }
 

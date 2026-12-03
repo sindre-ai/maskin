@@ -15,6 +15,7 @@ export type ChatPill = ChatListFilter
 
 export const CHAT_PILLS: Array<{ value: ChatPill; label: string }> = [
 	{ value: 'all', label: 'All' },
+	{ value: 'direct', label: 'Direct' },
 	{ value: 'unread', label: 'Unread' },
 	{ value: 'working', label: 'Working' },
 	{ value: 'later', label: 'Later' },
@@ -51,6 +52,9 @@ export function matchesPill(c: ConversationListItemResponse, pill: ChatPill): bo
 	// Later chats leave every other list until a new message brings them back.
 	if (c.later) return false
 	switch (pill) {
+		case 'direct':
+			// The same rule as the Type grouping's Direct group: a pair's own line.
+			return chatType(c, null) === 'direct'
 		case 'unread':
 			return c.unread_count > 0
 		case 'working':
@@ -63,6 +67,7 @@ export function matchesPill(c: ConversationListItemResponse, pill: ChatPill): bo
 export function pillCounts(rows: ConversationListItemResponse[]): Record<ChatPill, number> {
 	const counts: Record<ChatPill, number> = {
 		all: 0,
+		direct: 0,
 		unread: 0,
 		working: 0,
 		later: 0,
