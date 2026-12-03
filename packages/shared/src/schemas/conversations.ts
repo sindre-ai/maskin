@@ -512,6 +512,36 @@ export const messageQuestionAnsweredSchema = z.object({
 })
 export type MessageQuestionAnswered = z.infer<typeof messageQuestionAnsweredSchema>
 
+/**
+ * The saved preview of one web address a message carries (metadata.link_previews is a list of
+ * these, one per address, at most 3 per message). Written by the server after it read the page once;
+ * the picture and the icon are our own copies, so a reader never contacts the site. Title and
+ * description are plain text. 'none' is a page that could not be read or had nothing to show,
+ * 'removed' is a preview the sender took away (the fields stay, so it can be put back).
+ *
+ * Backend-owned and read-only for clients, like card_resolved: a client never sends it
+ * (stripServerOwnedMetadata drops it), so it stays out of messageMetadataSchema.
+ */
+export const LINK_PREVIEW_STATUSES = ['ready', 'none', 'removed'] as const
+export const messageLinkPreviewSchema = z.object({
+	url: z.string().max(2048),
+	status: z.enum(LINK_PREVIEW_STATUSES),
+	title: z.string().max(200).nullable(),
+	description: z.string().max(300).nullable(),
+	site_name: z.string().max(100).nullable(),
+	/** Our copy of the page's picture (a path on this API), or null. */
+	image_url: z.string().max(300).nullable(),
+	/** Our copy of the site's icon (a path on this API), or null. */
+	icon_url: z.string().max(300).nullable(),
+})
+export type MessageLinkPreview = z.infer<typeof messageLinkPreviewSchema>
+
+/** The sender takes a preview away ('removed'), or puts it back ('ready'). */
+export const setLinkPreviewRemovedSchema = z.object({
+	url: z.string().min(1).max(2048),
+	status: z.enum(['removed', 'ready']),
+})
+
 export const messageMetadataSchema = z.object({
 	attachments: z.array(messageAttachmentSchema).max(MESSAGE_MAX_ATTACHMENTS).optional(),
 	mentions: z.array(z.string().uuid()).max(MESSAGE_MAX_MENTIONS).optional(),
@@ -614,7 +644,9 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 	if (!metadata) return metadata
 	// `plan` and `proposed_edit` are written by agents through the post tool, so only a person
 	// (or any non-agent caller) loses them.
-	const { plan: _plan, proposed_edit: _proposedEdit, ...kept } = metadata
+	// Link previews are saved by the server after it reads a page: nobody, agents included, may send one.
+	const { link_previews: _linkPreviews, ...unlinked } = metadata
+	const { plan: _plan, proposed_edit: _proposedEdit, ...kept } = unlinked
 	const {
 		source: _source,
 		final_output: _finalOutput,
@@ -636,7 +668,7 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 		card_resolved: _cardResolved,
 		question_answered: _questionAnswered,
 		...rest
-	} = options.callerType === 'agent' ? metadata : kept
+	} = options.callerType === 'agent' ? unlinked : kept
 	return rest as T
 }
 
