@@ -29,7 +29,6 @@ import {
 import { useFile } from '@/hooks/use-files'
 import { useIsDesktopViewport, useIsMobile } from '@/hooks/use-mobile'
 import { useViewerPreferences } from '@/hooks/use-viewer-preferences'
-import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import { trackFileViewerPinPlaced } from '@/lib/analytics'
 import { ApiError, type FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -38,8 +37,7 @@ import {
 	FileCommentsProvider,
 	useFileCommentsContext,
 } from '@/lib/file-comments-context'
-import { decodeBase64Utf8, downloadFile } from '@/lib/file-utils'
-import { isPinned, togglePinnedFile } from '@/lib/pinned-files'
+import { decodeBase64Utf8 } from '@/lib/file-utils'
 import {
 	type TextCommentScrollRequest,
 	type TextCommentsContextValue,
@@ -96,7 +94,7 @@ function FileViewerPage() {
 	const { fileId } = Route.useParams()
 	const search = Route.useSearch()
 	const navigate = useNavigate({ from: Route.fullPath })
-	const { workspace, workspaceId } = useWorkspace()
+	const { workspaceId } = useWorkspace()
 
 	const { data: file, isLoading, error, refetch } = useFile(workspaceId, fileId)
 	useDocumentTitle(file?.name)
@@ -111,8 +109,6 @@ function FileViewerPage() {
 		[actors],
 	)
 
-	const updateWorkspace = useUpdateWorkspace(workspaceId)
-	const pinned = useMemo(() => isPinned(workspace, fileId), [workspace, fileId])
 	const { variantOverride, mockupPreset, setVariantOverride, setMockupPreset } =
 		useViewerPreferences(fileId)
 
@@ -250,13 +246,6 @@ function FileViewerPage() {
 		document.addEventListener('keydown', onKeyDown)
 		return () => document.removeEventListener('keydown', onKeyDown)
 	}, [toggleProperties])
-
-	const handleTogglePin = useCallback(
-		(id: string) => {
-			updateWorkspace.mutate({ settings: { pinned_files: togglePinnedFile(workspace, id) } })
-		},
-		[updateWorkspace, workspace],
-	)
 
 	const handlePinPlace = useCallback(
 		(position: { x: number; y: number }, page: number | null) => {
@@ -610,8 +599,6 @@ function FileViewerPage() {
 					<TopBarActions
 						file={file}
 						menuButtonRef={menuButtonRef}
-						isPinned={pinned}
-						onTogglePin={handleTogglePin}
 						variantOverride={variantOverride}
 						mockupPreset={mockupPreset}
 						onVariantOverrideChange={setVariantOverride}
@@ -743,8 +730,6 @@ function ViewerShell({
 function TopBarActions({
 	file,
 	menuButtonRef,
-	isPinned: pinnedFlag,
-	onTogglePin,
 	variantOverride,
 	mockupPreset,
 	onVariantOverrideChange,
@@ -759,8 +744,6 @@ function TopBarActions({
 }: {
 	file: FileDetail
 	menuButtonRef: React.Ref<HTMLButtonElement>
-	isPinned: boolean
-	onTogglePin: (id: string) => void
 	variantOverride: ViewerVariantOverride
 	mockupPreset: MockupViewportPreset
 	onVariantOverrideChange: (next: ViewerVariantOverride) => void
@@ -799,8 +782,6 @@ function TopBarActions({
 				file={file}
 				buttonRef={menuButtonRef}
 				commentCount={commentCount}
-				isPinned={pinnedFlag}
-				onTogglePin={onTogglePin}
 				onToggleComments={onToggleComments}
 				onOpenProperties={onOpenProperties}
 				onOpenLinked={onOpenLinked}
