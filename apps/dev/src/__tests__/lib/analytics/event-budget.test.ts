@@ -43,7 +43,6 @@ describe('admitPosthogEvent', () => {
 			'integration_connect_started',
 			'integration_disconnected',
 			'integration_tool_called',
-			'driver_woken',
 			'receipt_draft_booked',
 			'foryou_card_action',
 			'signup_completed',
@@ -131,6 +130,7 @@ describe('admitPosthogEvent', () => {
 			['helper_return_skipped', 0.1],
 			['orphan_thread_detected', 0.1],
 			['knowledge_object_read', 0.1],
+			['driver_woken', 0.1],
 		])('samples %s at %s', (event, rate) => {
 			vi.spyOn(Math, 'random').mockReturnValue(0)
 			expect(admitPosthogEvent(event)).toEqual({ send: true, sampleRate: rate })
