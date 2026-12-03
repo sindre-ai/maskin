@@ -9,6 +9,8 @@ import SwiftUI
 struct LinkedObjectActions: View {
 	let object: LinkedObject
 	let chat: ObjectPatchChat?
+	/// The text reads like the object's page, cut at about 12 lines (flag chat-file-page-look).
+	var pageLook = false
 	@Environment(\.linkedItems) private var store
 	@State private var order: [String] = []
 	@State private var editingText = false
@@ -18,7 +20,13 @@ struct LinkedObjectActions: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-			if let content = object.content {
+			if let content = object.content, pageLook {
+				// A tap on the text edits it, as before. Not a Button: Show all is a button inside.
+				LinkedMarkdownBody(text: content)
+					.contentShape(Rectangle())
+					.onTapGesture { editingText = true }
+					.accessibilityAction(named: "Edit text") { editingText = true }
+			} else if let content = object.content {
 				Button { editingText = true } label: {
 					Text(content)
 						.font(MaskinTypeface.sans(MaskinFontSize.t13, relativeTo: .footnote))
