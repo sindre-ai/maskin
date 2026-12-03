@@ -113,6 +113,19 @@ struct ThreadListTests {
 		#expect(bare.snippet == "first words")
 	}
 
+	@Test("the chat row counts unread replies across the chat's threads, worded as on web")
+	func threadUnreadLine() {
+		#expect(ThreadUnreadLine.text(count: 0) == nil)
+		#expect(ThreadUnreadLine.text(count: 1) == "1 unread reply in threads")
+		#expect(ThreadUnreadLine.text(count: 3) == "3 unread replies in threads")
+		var other = item(5, unread: 4, at: 1)
+		other.conversationID = "c2"
+		let counts = ThreadUnreadLine.byChat([
+			item(1, unread: 1, at: 1), item(2, unread: 2, at: 2), item(3, unread: 0, at: 3), other,
+		])
+		#expect(counts == ["c1": 3, "c2": 4])
+	}
+
 	@Test("a reply is addressed to the root's author, then the chat's agents, never to you")
 	func targets() {
 		let people = [chatMe, chatRelay, chatSam]

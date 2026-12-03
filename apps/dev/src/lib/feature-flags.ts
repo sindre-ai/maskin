@@ -188,6 +188,25 @@ export const FLAGS = {
 	 */
 	CHAT_PAGE_V2: 'chat-page-v2',
 	/**
+	 * Gates the redesigned chat header, thread unread state and shared picker style on web (task
+	 * [Redo chat header, people and threads on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/43594b36-4def-4463-b826-95f88929d2df),
+	 * bet [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882)).
+	 * UI only, actor-scoped: the Chats route layout reads it once and passes it down in context. Off
+	 * means the header, thread rows, thread pill and the @, / and : pickers look as they do today.
+	 * Retire once the redesign is on for everyone.
+	 */
+	CHAT_HEADER_THREADS: 'chat-header-threads',
+	/**
+	 * Gates the order and grouping of an agent's question card on web chat (task [Connect ask cards
+	 * to their text on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/203c2b67-5743-4c40-be34-4d0ccd870f7a),
+	 * bet [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882)).
+	 * UI only, actor-scoped: the chat message list reads it once. On, an agent's reply and its question
+	 * card from the same session sit together, the words first and the card right under them with no
+	 * header of its own. Off means the card stays where the server posted it, above the reply. Retire
+	 * once it is on for everyone.
+	 */
+	CHAT_ASK_DOCK: 'chat-ask-dock',
+	/**
 	 * Gates the Create view with agent item in the menus on the Items list, an item's page and
 	 * a flow page (task [Add Create view with agent menu item](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/93b3749a-d33d-4d67-9513-4a79c11fc83c)).
 	 * Frontend only, actor-scoped: read with useFeatureFlag in use-create-view-with-agent. Off
@@ -313,6 +332,24 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
+	/**
+	 * Gates the page look for a markdown file card in chat on iPhone (task [Bring the page look to
+	 * iPhone file cards](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/8d05ff5e-3859-4d16-afde-a06079388dea),
+	 * bet [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882)):
+	 * the opened card draws the body in the page look, cut at about 12 lines with Show all.
+	 * iOS app only, actor-scoped: read from GET /api/feature-flags (FeatureFlagID). Off means the
+	 * card looks as it does today. The API is untouched. Retire once it is on for everyone.
+	 */
+	CHAT_FILE_PAGE_LOOK: 'chat-file-page-look',
+	/**
+	 * Gates the page-like look of an opened markdown file card and object card in web chat (task
+	 * [Match chat file previews to the page look](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/5a11e5c6-558c-491d-8f27-54f029897ba1)):
+	 * the body at the page's sizes, a 12 line clamp with Show all, and a quiet properties line above
+	 * the title. Frontend only: read with useFeatureFlag in shared/file-preview and
+	 * chat/linked-object-preview, one read per card root. Off means both cards look as they do today.
+	 * Retire once the look is on for everyone.
+	 */
+	CHAT_CARD_LOOK: 'chat-card-look',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

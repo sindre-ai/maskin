@@ -50,7 +50,10 @@ public struct LinkedObject: Equatable, Sendable {
 
 	/// Whether the card shows the text and lets a person change it and move the status: any object
 	/// with text except a contact or company (the web's `showsTextCard`).
-	public var isEditable: Bool {
+	public var isEditable: Bool { hasText }
+
+	/// Whether the object has text a card can show: any object with text except a contact or company.
+	public var hasText: Bool {
 		!Self.referenceOnlyTypes.contains(type) && content?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
 	}
 

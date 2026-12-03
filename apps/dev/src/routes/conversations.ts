@@ -13,21 +13,28 @@ import {
 	workspaceMembers,
 } from '@maskin/db/schema'
 import {
+	type MessageLinkPreview,
+	type MessageQuestion,
+	type MessageQuestionAnswered,
 	addConversationParticipantsSchema,
 	addReactionSchema,
+	answerQuestionCardSchema,
 	conversationListQuerySchema,
 	createConversationSchema,
 	editMessageSchema,
 	markThreadReadSchema,
+	messageLinkPreviewSchema,
 	messageQuerySchema,
 	normalizeTags,
 	postMessageSchema,
 	removeReactionQuerySchema,
+	setLinkPreviewRemovedSchema,
 	stripServerOwnedMetadata,
 	threadListQuerySchema,
 	updateConversationParticipantStateSchema,
 	updateConversationSchema,
 } from '@maskin/shared'
+import type { StorageProvider } from '@maskin/storage'
 import {
 	type SQL,
 	and,
@@ -54,6 +61,7 @@ import { linkFilesToConversation } from '../lib/conversation-file-links'
 import { createApiError, formatZodError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { refuseRawSecret } from '../lib/integrations/raw-secret-backstop'
+import { saveLinkPreviews } from '../lib/link-preview/save-previews'
 import { evictListReadsFor } from '../lib/list-read-cache'
 import { logger } from '../lib/logger'
 import {
@@ -74,13 +82,14 @@ import { serialize } from '../lib/serialize'
 import { serializeMessage } from '../lib/serialize-message'
 import { forgetConversationParticipants } from '../lib/session-frame-cache'
 import { findUnknownActorIds } from '../lib/unknown-actor-ids'
-import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
+import { assertWorkspaceWriterRole, getWorkspaceRole } from '../lib/workspace-auth'
 import {
 	type ChatErrorReason,
 	loadChatsWithOpenAsk,
 	loadLastPersonMessageIds,
 	readFailedTurn,
 } from '../services/chat-attention'
+import { wakeAgentFromCard } from '../services/chat-card-wake'
 import { loadLatestSnippets, loadWorkingByConversation } from '../services/chat-list-rows'
 import { visibleInDefaultListCondition } from '../services/chat-list-visibility'
 import { reportChatReply } from '../services/chat-reply-tracking'
@@ -98,7 +107,11 @@ import {
 	findOrCreateDirectChat,
 } from '../services/direct-chat'
 import { loadReactionsByMessage } from '../services/message-reactions'
-import { listCallerThreadRootIds, loadThreadSummaries } from '../services/message-threads'
+import {
+	listCallerThreadRootIds,
+	loadThreadSummaries,
+	loadUnreadThreadReplyCounts,
+} from '../services/message-threads'
 import { importObjectComments } from '../services/object-chat-sync'
 import type { SessionManager } from '../services/session-manager'
 import {
@@ -118,6 +131,7 @@ type Env = {
 		actorId: string
 		actorType: string
 		sessionManager: SessionManager
+		storageProvider: StorageProvider
 		maskinSessionId?: string
 		workspaceRole?: string
 	}
@@ -153,6 +167,20 @@ type ParticipantRow = {
  * Reads the caller's own participant row (the joined one), so another person's mark is never seen.
  */
 const laterActive = sql`(${conversationParticipants.laterAt} IS NOT NULL AND ${conversationParticipants.laterAt} >= ${conversations.lastMessageAt})`
+
+/**
+ * True while the chat holds a message from someone else after the caller's read mark. Table names
+ * (not Drizzle column refs) inside the correlated subquery: interpolating column objects renders
+ * unqualified and silently binds to the inner `messages` alias for names both tables share (see
+ * known-pitfalls.md's correlated-subquery entry). Reads the caller's own participant row, so it
+ * only works in a query that joins conversation_participants for the caller.
+ */
+const hasUnreadFor = (callerId: string) => sql`EXISTS (
+	SELECT 1 FROM messages m
+	WHERE m.conversation_id = conversations.id
+		AND m.actor_id != ${callerId}
+		AND m.id > COALESCE(conversation_participants.last_read_message_id, 0)
+)`
 
 async function loadParticipantsByConversation(
 	db: Database,
@@ -351,7 +379,7 @@ async function loadConversationWithAuth(db: Database, conversationId: string, ca
 				isNull(conversationParticipants.leftAt),
 			),
 		)
-		.where(eq(conversations.id, conversationId))
+		.where(and(eq(conversations.id, conversationId), isNull(conversations.deletedAt)))
 		.limit(1)
 	return row ?? null
 }
@@ -388,6 +416,7 @@ async function findSubjectConversation(
 				eq(conversations.workspaceId, workspaceId),
 				eq(conversations.subjectType, subject.type),
 				eq(conversations.subjectId, subject.id),
+				isNull(conversations.deletedAt),
 			),
 		)
 		.limit(1)
@@ -449,7 +478,9 @@ async function conversationDetailForCaller(
 		title: directChatTitleForViewer(conversation, participants ?? [], callerId),
 		pinned: mine?.pinned ?? false,
 		archived: mine?.archived ?? false,
+		muted: mine?.mutedAt != null,
 		unread_count: 0,
+		unread_thread_replies: 0,
 		last_read_message_id: mine?.lastReadMessageId ?? null,
 		participants: participants ?? [],
 	} as z.infer<typeof conversationDetailResponseSchema>
@@ -723,7 +754,9 @@ app.openapi(createConversationRoute, (async (c) => {
 			title: directChatTitleForViewer(conversation, createdParticipants, callerId),
 			pinned: false,
 			archived: false,
+			muted: false,
 			unread_count: 0,
+			unread_thread_replies: 0,
 			last_read_message_id: null,
 			participants: createdParticipants,
 		} as z.infer<typeof conversationDetailResponseSchema>,
@@ -768,6 +801,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 
 	const conditions = [
 		eq(conversations.workspaceId, workspaceId),
+		isNull(conversations.deletedAt),
 		eq(conversationParticipants.actorId, callerId),
 		isNull(conversationParticipants.leftAt),
 		eq(conversationParticipants.archived, query.archived),
@@ -790,16 +824,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 			)`,
 		)
 	}
-	// Table names (not Drizzle column refs) inside the correlated subquery —
-	// interpolating column objects here renders unqualified and silently
-	// binds to the inner `messages` alias for names both tables share (see
-	// known-pitfalls.md's correlated-subquery entry).
-	const hasUnread = sql`EXISTS (
-		SELECT 1 FROM messages m
-		WHERE m.conversation_id = conversations.id
-			AND m.actor_id != ${callerId}
-			AND m.id > COALESCE(conversation_participants.last_read_message_id, 0)
-	)`
+	const hasUnread = hasUnreadFor(callerId)
 	// Later: ended by the next message, which moves last_message_at past the mark. Compared in SQL so
 	// the filter and the flag on each row can never disagree. Only the caller's own row is read.
 	if (query.later) {
@@ -853,6 +878,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 		snippetByConversation,
 		workingByConversation,
 		openAskChats,
+		unreadThreadReplies,
 	] = await Promise.all([
 		loadParticipantsByConversation(db, conversationIds),
 		conversationIds.length === 0
@@ -881,6 +907,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 		loadLatestSnippets(db, conversationIds),
 		loadWorkingByConversation(db, conversationIds),
 		loadChatsWithOpenAsk(db, callerId, attentionIds),
+		loadUnreadThreadReplyCounts(db, callerId, conversationIds),
 	])
 
 	// A last turn that failed: the reason from the notice itself, and the caller's last message so
@@ -904,7 +931,9 @@ app.openapi(listConversationsRoute, (async (c) => {
 			),
 			pinned: r.participant.pinned,
 			archived: r.participant.archived,
+			muted: r.participant.mutedAt != null,
 			unread_count: unreadByConversation.get(r.conversation.id) ?? 0,
+			unread_thread_replies: unreadThreadReplies.get(r.conversation.id) ?? 0,
 			snippet: snippetByConversation.get(r.conversation.id)?.snippet ?? null,
 			snippet_actor_id: snippetByConversation.get(r.conversation.id)?.snippetActorId ?? null,
 			snippet_actor_name: snippetByConversation.get(r.conversation.id)?.snippetActorName ?? null,
@@ -944,6 +973,7 @@ const listThreadsRoute = createRoute({
 			},
 			description: 'Threads',
 		},
+		404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not found' },
 	},
 })
 
@@ -951,9 +981,23 @@ app.openapi(listThreadsRoute, (async (c) => {
 	const db = c.get('db')
 	const callerId = c.get('actorId')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
-	const { limit } = c.req.valid('query')
+	const { limit, conversation_id: conversationId } = c.req.valid('query')
 
-	const rootIds = await listCallerThreadRootIds(db, { callerId, workspaceId, limit })
+	// "Threads for this chat": only a chat the caller is in. Asked about any other, the answer is the
+	// same as for a chat that does not exist.
+	if (conversationId) {
+		const chat = await loadConversationWithAuth(db, conversationId, callerId)
+		if (!chat || chat.conversation.workspaceId !== workspaceId) {
+			return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404) as never
+		}
+	}
+
+	const rootIds = await listCallerThreadRootIds(db, {
+		callerId,
+		workspaceId,
+		limit,
+		conversationId,
+	})
 	if (rootIds.length === 0) return c.json({ threads: [] })
 
 	const roots = await db
@@ -1054,6 +1098,133 @@ app.openapi(markThreadReadRoute, (async (c) => {
 	return c.json({ last_read_message_id: cursor?.lastReadMessageId ?? lastRead }, 200)
 }) as RouteHandler<typeof markThreadReadRoute, Env>)
 
+// GET /counts - The real totals behind the Unread and Archived tabs
+const conversationCountsResponseSchema = z.object({
+	// Chats with a message the caller has not read, out of Archived and Later: what the Unread tab lists.
+	unread: z.number().int().nonnegative(),
+	// Chats the caller archived: what the Archived tab lists.
+	archived: z.number().int().nonnegative(),
+})
+
+const conversationCountsRoute = createRoute({
+	method: 'get',
+	path: '/counts',
+	tags: ['Conversations'],
+	summary: "Count the caller's unread and archived chats",
+	request: { headers: workspaceIdHeader },
+	responses: {
+		200: {
+			content: { 'application/json': { schema: conversationCountsResponseSchema } },
+			description: "Counts over all of the caller's chats, not only the loaded page",
+		},
+	},
+})
+
+app.openapi(conversationCountsRoute, (async (c) => {
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+
+	const mine = [
+		eq(conversations.workspaceId, workspaceId),
+		isNull(conversations.deletedAt),
+		eq(conversationParticipants.actorId, callerId),
+		isNull(conversationParticipants.leftAt),
+	]
+	const count = (...extra: SQL[]) =>
+		db
+			.select({ n: sql<number>`count(*)::int` })
+			.from(conversations)
+			.innerJoin(
+				conversationParticipants,
+				eq(conversationParticipants.conversationId, conversations.id),
+			)
+			.where(and(...mine, ...extra))
+	// The Unread tab is the default list narrowed to unread chats, so it leaves out Archived and
+	// Later in the same SQL as the list. The Archived tab counts every archived chat.
+	const [unreadRows, archivedRows] = await Promise.all([
+		count(eq(conversationParticipants.archived, false), not(laterActive), hasUnreadFor(callerId)),
+		count(eq(conversationParticipants.archived, true)),
+	])
+	return c.json({ unread: unreadRows[0]?.n ?? 0, archived: archivedRows[0]?.n ?? 0 })
+}) as RouteHandler<typeof conversationCountsRoute, Env>)
+
+// How long a deleted chat can be restored.
+const CHAT_RESTORE_DAYS = 30
+const chatRestoreCutoff = () => new Date(Date.now() - CHAT_RESTORE_DAYS * 24 * 60 * 60 * 1000)
+
+const isAdminRole = (role: string | null) => role === 'owner' || role === 'admin'
+
+// GET /deleted - Chats deleted in the last 30 days, for an admin to restore
+const listDeletedConversationsRoute = createRoute({
+	method: 'get',
+	path: '/deleted',
+	tags: ['Conversations'],
+	summary: 'List chats deleted in the last 30 days (owner or admin)',
+	request: { headers: workspaceIdHeader },
+	responses: {
+		200: {
+			content: {
+				'application/json': {
+					schema: z.object({
+						conversations: z.array(
+							z.object({
+								id: z.string().uuid(),
+								title: z.string(),
+								created_by: z.string().uuid(),
+								deleted_at: z.string(),
+								deleted_by: z.string().uuid().nullable(),
+								restorable_until: z.string(),
+							}),
+						),
+					}),
+				},
+			},
+			description: 'Deleted chats, newest first',
+		},
+		403: { content: { 'application/json': { schema: errorSchema } }, description: 'Not an admin' },
+	},
+})
+
+app.openapi(listDeletedConversationsRoute, (async (c) => {
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	if (!isAdminRole(await getWorkspaceRole(db, callerId, workspaceId))) {
+		return c.json(
+			createApiError('FORBIDDEN', 'Only a workspace owner or admin can see deleted chats'),
+			403,
+		)
+	}
+	const rows = await db
+		.select()
+		.from(conversations)
+		.where(
+			and(
+				eq(conversations.workspaceId, workspaceId),
+				isNotNull(conversations.deletedAt),
+				gt(conversations.deletedAt, chatRestoreCutoff()),
+			),
+		)
+		.orderBy(desc(conversations.deletedAt))
+		.limit(100)
+	return c.json({
+		conversations: rows.map((r) => {
+			const deletedAt = r.deletedAt ?? new Date()
+			return {
+				id: r.id,
+				title: r.title,
+				created_by: r.createdBy,
+				deleted_at: deletedAt.toISOString(),
+				deleted_by: r.deletedBy,
+				restorable_until: new Date(
+					deletedAt.getTime() + CHAT_RESTORE_DAYS * 24 * 60 * 60 * 1000,
+				).toISOString(),
+			}
+		}),
+	})
+}) as RouteHandler<typeof listDeletedConversationsRoute, Env>)
+
 // GET /:id - Conversation detail
 const getConversationRoute = createRoute({
 	method: 'get',
@@ -1081,10 +1252,13 @@ app.openapi(getConversationRoute, (async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404)
 	}
 
-	const [participantsByConversation, unreadByConversation] = await Promise.all([
-		loadParticipantsByConversation(db, [id]),
-		loadUnreadCounts(db, callerId, [id]),
-	])
+	const [participantsByConversation, unreadByConversation, unreadThreadReplies] = await Promise.all(
+		[
+			loadParticipantsByConversation(db, [id]),
+			loadUnreadCounts(db, callerId, [id]),
+			loadUnreadThreadReplyCounts(db, callerId, [id]),
+		],
+	)
 	return c.json({
 		...serialize(row.conversation),
 		title: directChatTitleForViewer(
@@ -1094,7 +1268,9 @@ app.openapi(getConversationRoute, (async (c) => {
 		),
 		pinned: row.participant.pinned,
 		archived: row.participant.archived,
+		muted: row.participant.mutedAt != null,
 		unread_count: unreadByConversation.get(id) ?? 0,
+		unread_thread_replies: unreadThreadReplies.get(id) ?? 0,
 		last_read_message_id: row.participant.lastReadMessageId ?? null,
 		participants: participantsByConversation.get(id) ?? [],
 	} as z.infer<typeof conversationDetailResponseSchema>)
@@ -1226,7 +1402,7 @@ const updateConversationRoute = createRoute({
 	path: '/{id}',
 	'x-viewer-policy': 'writer',
 	tags: ['Conversations'],
-	summary: 'Rename a conversation or change its tags',
+	summary: 'Rename a conversation, change its tags, or pin a message',
 	request: {
 		headers: workspaceIdHeader,
 		params: idParamSchema,
@@ -1237,7 +1413,10 @@ const updateConversationRoute = createRoute({
 			content: { 'application/json': { schema: conversationDetailResponseSchema } },
 			description: 'Conversation updated',
 		},
-		404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not found' },
+		404: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Conversation or message not found',
+		},
 	},
 })
 
@@ -1255,9 +1434,32 @@ app.openapi(updateConversationRoute, (async (c) => {
 	}
 
 	const tags = body.tags === undefined ? undefined : normalizeTags(body.tags)
+
+	// Pin: one live message of this chat, or null to unpin. Checked here so a pin can never point
+	// into another chat, at a deleted message, or at a message nobody in this chat can read.
+	if (body.pinned_message_id != null) {
+		const [target] = await db
+			.select({ id: messages.id })
+			.from(messages)
+			.where(
+				and(
+					eq(messages.id, body.pinned_message_id),
+					eq(messages.conversationId, id),
+					isNull(messages.deletedAt),
+					// A hidden nudge or a helper's result is not something a person reads.
+					sql`(${messages.metadata}->>'helper_return') IS NULL AND coalesce(${messages.metadata}->>'hidden_from_chat', 'false') <> 'true'`,
+				),
+			)
+			.limit(1)
+		if (!target) {
+			return c.json(createApiError('NOT_FOUND', 'Message not found in this conversation'), 404)
+		}
+	}
+
 	const [updated] = await db
 		.update(conversations)
 		.set({
+			...(body.pinned_message_id !== undefined && { pinnedMessageId: body.pinned_message_id }),
 			// A human rename permanently opts the conversation out of auto-titling
 			// (conversation-titler.ts) — otherwise the refinement pass would
 			// overwrite whatever they just typed. A tags-only change leaves the title alone.
@@ -1278,18 +1480,24 @@ app.openapi(updateConversationRoute, (async (c) => {
 		data: {
 			...(body.title !== undefined && { title: body.title }),
 			...(tags !== undefined && { tags }),
+			...(body.pinned_message_id !== undefined && { pinned_message_id: body.pinned_message_id }),
 		},
 	})
 
-	const [participantsByConversation, unreadByConversation] = await Promise.all([
-		loadParticipantsByConversation(db, [id]),
-		loadUnreadCounts(db, callerId, [id]),
-	])
+	const [participantsByConversation, unreadByConversation, unreadThreadReplies] = await Promise.all(
+		[
+			loadParticipantsByConversation(db, [id]),
+			loadUnreadCounts(db, callerId, [id]),
+			loadUnreadThreadReplyCounts(db, callerId, [id]),
+		],
+	)
 	return c.json({
 		...serialize(updated),
 		pinned: row.participant.pinned,
 		archived: row.participant.archived,
+		muted: row.participant.mutedAt != null,
 		unread_count: unreadByConversation.get(id) ?? 0,
+		unread_thread_replies: unreadThreadReplies.get(id) ?? 0,
 		last_read_message_id: row.participant.lastReadMessageId ?? null,
 		participants: participantsByConversation.get(id) ?? [],
 	} as z.infer<typeof conversationDetailResponseSchema>)
@@ -1824,6 +2032,16 @@ app.openapi(postMessageRoute, (async (c) => {
 		}),
 	)
 
+	// Pages named on a line of their own are read once, now that the message is saved, and the
+	// result is saved on it. Not waited for and never fails the post: no preview is the worst case.
+	void saveLinkPreviews(db, c.get('storageProvider'), {
+		workspaceId,
+		conversationId: id,
+		messageId: created.id,
+		actorId: callerId,
+		content: body.content,
+	})
+
 	// Independent of the responder, not chained to it: a slow or failing agent
 	// reply must not delay the title. No-ops unless this conversation is due
 	// for its initial or refined title (see conversation-titler.ts).
@@ -2093,6 +2311,12 @@ app.openapi(deleteMessageRoute, (async (c) => {
 		if (!updated) throw new Error('Failed to delete message')
 		deleted = updated
 
+		// A pinned message that is deleted takes its pin with it, so the chat never pins a blank.
+		await db
+			.update(conversations)
+			.set({ pinnedMessageId: null, updatedAt: new Date() })
+			.where(and(eq(conversations.id, id), eq(conversations.pinnedMessageId, messageId)))
+
 		await recordEvent(db, {
 			workspaceId,
 			actorId: callerId,
@@ -2315,7 +2539,7 @@ const updateMeRoute = createRoute({
 	method: 'patch',
 	path: '/{id}/me',
 	tags: ['Conversations'],
-	summary: "Update the caller's own pin/archive/later/read state for a conversation",
+	summary: "Update the caller's own pin/archive/later/mute/read state for a conversation",
 	request: {
 		headers: workspaceIdHeader,
 		params: idParamSchema,
@@ -2348,6 +2572,8 @@ app.openapi(updateMeRoute, (async (c) => {
 	// Later is the caller's own mark, stamped with the database clock so it compares with
 	// last_message_at on the same clock. false takes it back.
 	if (body.later !== undefined) setValues.laterAt = body.later ? sql`now()` : null
+	// Mute is the caller's own mark too, on their own row. Nothing ends it but them.
+	if (body.muted !== undefined) setValues.mutedAt = body.muted ? sql`now()` : null
 	// mark_unread is a reset, so it must bypass the GREATEST guard below — that
 	// guard is advance-only by design and would clamp any reset straight back up
 	// to the existing cursor, turning the write into a silent no-op. Null is the
@@ -2385,6 +2611,7 @@ app.openapi(updateMeRoute, (async (c) => {
 			last_read_message_id: body.last_read_message_id,
 			mark_unread: body.mark_unread,
 			later: body.later,
+			muted: body.muted,
 		},
 	})
 
@@ -2405,8 +2632,476 @@ app.openapi(updateMeRoute, (async (c) => {
 		pinned: updated.pinned,
 		archived: updated.archived,
 		later: laterRow?.onLater ?? false,
+		muted: updated.mutedAt != null,
 		last_read_message_id: updated.lastReadMessageId ?? null,
 	} as z.infer<typeof conversationParticipantStateResponseSchema>)
 }) as RouteHandler<typeof updateMeRoute, Env>)
+
+// What the agent is told when a person answers its question from the card.
+function answeredQuestionInstruction(answers: { header: string; selected: string[] }[]): string {
+	const lines = answers.map((a) => `- ${a.header}: ${a.selected.join(', ')}`).join('\n')
+	return `The person answered your question from its card in this chat:\n${lines}`
+}
+
+// POST /:id/messages/:messageId/answer - Answer a question card without posting a message
+const answerQuestionCardRoute = createRoute({
+	method: 'post',
+	path: '/{id}/messages/{messageId}/answer',
+	'x-viewer-policy': 'writer',
+	tags: ['Conversations'],
+	summary: 'Answer an agent question card; the agent is told, and no message is posted',
+	request: {
+		headers: workspaceIdHeader,
+		params: z.object({ id: z.string().uuid(), messageId: z.coerce.number().int().positive() }),
+		body: { content: { 'application/json': { schema: answerQuestionCardSchema } } },
+	},
+	responses: {
+		200: {
+			content: {
+				'application/json': {
+					schema: z.object({
+						question_answered: z.object({
+							at: z.string(),
+							by_actor_id: z.string().uuid(),
+							answers: z.array(z.object({ header: z.string(), selected: z.array(z.string()) })),
+						}),
+						// False when the agent could not be told (it is paused, or left the chat). The
+						// answer is still saved on the card.
+						delivered: z.boolean(),
+					}),
+				},
+			},
+			description: 'The answer saved on the card',
+		},
+		400: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Invalid answer',
+		},
+		404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not found' },
+		409: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Already answered, or the asking helper has stopped',
+		},
+	},
+})
+
+app.openapi(answerQuestionCardRoute, (async (c) => {
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const sessionManager = c.get('sessionManager')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { id, messageId } = c.req.valid('param')
+	const { answers } = c.req.valid('json')
+
+	const row = await loadConversationWithAuth(db, id, callerId)
+	if (!row || row.conversation.workspaceId !== workspaceId) {
+		return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404)
+	}
+
+	const [card] = await db
+		.select({ id: messages.id, actorId: messages.actorId, metadata: messages.metadata })
+		.from(messages)
+		.where(
+			and(
+				eq(messages.id, messageId),
+				eq(messages.conversationId, id),
+				isNull(messages.deletedAt),
+				sql`(${messages.metadata} -> 'question') IS NOT NULL`,
+			),
+		)
+		.limit(1)
+	if (!card) return c.json(createApiError('NOT_FOUND', 'Question not found'), 404)
+	const question = (card.metadata as { question?: MessageQuestion }).question
+	if (!question) return c.json(createApiError('NOT_FOUND', 'Question not found'), 404)
+
+	// One pick per question, and only labels the agent offered. A typed answer is a normal message.
+	const problems: { field: string; message: string }[] = []
+	for (const [i, answer] of answers.entries()) {
+		const asked = question.questions.find((q) => q.header === answer.header)
+		if (!asked) {
+			problems.push({
+				field: `answers.${i}.header`,
+				message: `No question with header ${answer.header}`,
+			})
+			continue
+		}
+		const offered = new Set(asked.options.map((o) => o.label))
+		if (answer.selected.some((label) => !offered.has(label))) {
+			problems.push({
+				field: `answers.${i}.selected`,
+				message: 'Pick from the options on the card',
+			})
+		}
+		if (!asked.multi_select && answer.selected.length !== 1) {
+			problems.push({ field: `answers.${i}.selected`, message: 'This question takes one answer' })
+		}
+	}
+	if (problems.length > 0) {
+		return c.json(
+			createApiError('BAD_REQUEST', 'The answer does not match the question', problems),
+			400,
+		)
+	}
+
+	// Answered already by a tap on the card, or by a pick sent as a message (the older way).
+	const [answeredByMessage] = await db
+		.select({ id: messages.id })
+		.from(messages)
+		.where(
+			and(
+				eq(messages.conversationId, id),
+				sql`${messages.metadata}->'question_answer'->>'question_message_id' = ${String(messageId)}`,
+			),
+		)
+		.limit(1)
+	if (answeredByMessage) {
+		return c.json(createApiError('CONFLICT', 'This question has already been answered'), 409)
+	}
+
+	// A question a helper asked is answered into the helper's own session, which must still be running.
+	const helperSessionId = question.reply_to_session ? question.session_id : null
+	let helperSession: { id: string; awaiting: boolean } | null = null
+	if (helperSessionId) {
+		const [session] = await db
+			.select({
+				id: sessions.id,
+				status: sessions.status,
+				interactive: sessions.interactive,
+				config: sessions.config,
+			})
+			.from(sessions)
+			.where(and(eq(sessions.id, helperSessionId), eq(sessions.workspaceId, workspaceId)))
+			.limit(1)
+		if (!session || !session.interactive || session.status !== 'running') {
+			return c.json(createApiError('CONFLICT', 'The agent that asked has stopped'), 409)
+		}
+		helperSession = {
+			id: session.id,
+			awaiting: !!(session.config as { awaiting?: unknown } | null)?.awaiting,
+		}
+	}
+
+	// The first answer wins: the stamp is written only while the card has none.
+	const answered: MessageQuestionAnswered = {
+		at: new Date().toISOString(),
+		by_actor_id: callerId,
+		answers,
+	}
+	const [stamped] = await db
+		.update(messages)
+		.set({
+			metadata: sql`${messages.metadata} || ${JSON.stringify({ question_answered: answered })}::jsonb`,
+		})
+		.where(
+			and(eq(messages.id, messageId), sql`(${messages.metadata} -> 'question_answered') IS NULL`),
+		)
+		.returning({ id: messages.id })
+	if (!stamped) {
+		return c.json(createApiError('CONFLICT', 'This question has already been answered'), 409)
+	}
+
+	const instruction = answeredQuestionInstruction(answers)
+	let delivered = false
+	if (helperSession) {
+		try {
+			await sessionManager.writeInput(
+				helperSession.id,
+				{ type: 'user', message: { role: 'user', content: instruction } },
+				undefined,
+				undefined,
+				{ maskin_actor_id: callerId },
+			)
+			if (helperSession.awaiting) {
+				await db
+					.update(sessions)
+					.set({ config: sql`${sessions.config} - 'awaiting'` })
+					.where(eq(sessions.id, helperSession.id))
+			}
+			delivered = true
+		} catch (err) {
+			// Take the stamp back so the card can be answered again instead of reading answered
+			// for an answer nobody received.
+			await db
+				.update(messages)
+				.set({ metadata: sql`${messages.metadata} - 'question_answered'` })
+				.where(eq(messages.id, messageId))
+			return c.json(
+				createApiError('BAD_REQUEST', err instanceof Error ? err.message : String(err)),
+				400,
+			)
+		}
+	} else {
+		delivered = await wakeAgentFromCard({
+			db,
+			sessionManager,
+			workspaceId,
+			callerId,
+			card: { conversation_id: id, agent_id: card.actorId },
+			instruction,
+		})
+	}
+
+	await recordEvent(db, {
+		workspaceId,
+		actorId: callerId,
+		action: 'conversation_question_answered',
+		entityType: 'conversation',
+		entityId: id,
+		// Ids and counts only: never the question or the labels picked.
+		data: { message_id: messageId, delivered, answer_count: answers.length },
+	})
+
+	return c.json({ question_answered: answered, delivered })
+}) as RouteHandler<typeof answerQuestionCardRoute, Env>)
+
+// PATCH /:id/messages/:messageId/link-previews - The sender takes a link preview away (removed), or puts it back (ready)
+const setLinkPreviewRemovedRoute = createRoute({
+	method: 'patch',
+	path: '/{id}/messages/{messageId}/link-previews',
+	'x-viewer-policy': 'writer',
+	tags: ['Conversations'],
+	summary: 'Remove a link preview from a message you sent, or put it back',
+	request: {
+		headers: workspaceIdHeader,
+		params: z.object({ id: z.string().uuid(), messageId: z.coerce.number().int().positive() }),
+		body: { content: { 'application/json': { schema: setLinkPreviewRemovedSchema } } },
+	},
+	responses: {
+		200: {
+			content: {
+				'application/json': {
+					schema: z.object({ link_previews: z.array(messageLinkPreviewSchema) }),
+				},
+			},
+			description: "The message's link previews as they are now",
+		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Not the sender',
+		},
+		404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not found' },
+	},
+})
+
+app.openapi(setLinkPreviewRemovedRoute, (async (c) => {
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { id, messageId } = c.req.valid('param')
+	const { url, status } = c.req.valid('json')
+
+	const row = await loadConversationWithAuth(db, id, callerId)
+	if (!row || row.conversation.workspaceId !== workspaceId) {
+		return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404)
+	}
+
+	const [message] = await db
+		.select({
+			actorId: messages.actorId,
+			kind: messages.kind,
+			deletedAt: messages.deletedAt,
+			metadata: messages.metadata,
+		})
+		.from(messages)
+		.where(and(eq(messages.id, messageId), eq(messages.conversationId, id)))
+		.limit(1)
+	if (!message || message.kind !== 'message' || message.deletedAt) {
+		return c.json(createApiError('NOT_FOUND', 'Message not found'), 404)
+	}
+	// Only the sender: everyone else in the chat sees the preview the sender chose to keep.
+	if (message.actorId !== callerId) {
+		return c.json(createApiError('FORBIDDEN', 'Only the sender can remove a preview'), 403)
+	}
+
+	const stored = (message.metadata as { link_previews?: unknown } | null)?.link_previews
+	const previews = Array.isArray(stored) ? (stored as MessageLinkPreview[]) : []
+	if (!previews.some((p) => p.url === url)) {
+		return c.json(createApiError('NOT_FOUND', 'Link preview not found'), 404)
+	}
+
+	// Taking one away keeps what was saved, so it can be put back; putting a preview back that
+	// had nothing to show returns it to none, not to a card with nothing in it.
+	const next = previews.map((p): MessageLinkPreview => {
+		if (p.url !== url) return p
+		if (status === 'removed') return { ...p, status: 'removed' }
+		return { ...p, status: p.title || p.description ? 'ready' : 'none' }
+	})
+	await db
+		.update(messages)
+		.set({
+			metadata: sql`COALESCE(${messages.metadata}, '{}'::jsonb) || ${JSON.stringify({ link_previews: next })}::jsonb`,
+		})
+		.where(eq(messages.id, messageId))
+
+	await recordEvent(db, {
+		workspaceId,
+		actorId: callerId,
+		action: 'message_updated',
+		entityType: 'conversation',
+		entityId: id,
+		data: { message_id: messageId },
+	})
+
+	return c.json({ link_previews: next }, 200)
+}) as RouteHandler<typeof setLinkPreviewRemovedRoute, Env>)
+
+// DELETE /:id - Delete a chat for everyone (soft: an admin can restore it for 30 days)
+const deleteConversationRoute = createRoute({
+	method: 'delete',
+	path: '/{id}',
+	'x-viewer-policy': 'writer',
+	tags: ['Conversations'],
+	summary: 'Delete a chat. The messages stay for 30 days and an admin can restore it.',
+	request: { headers: workspaceIdHeader, params: idParamSchema },
+	responses: {
+		204: { description: 'Deleted' },
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Several people are in the chat and the caller did not start it',
+		},
+		404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not found' },
+	},
+})
+
+app.openapi(deleteConversationRoute, (async (c) => {
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { id } = c.req.valid('param')
+
+	const row = await loadConversationWithAuth(db, id, callerId)
+	if (!row || row.conversation.workspaceId !== workspaceId) {
+		return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404)
+	}
+
+	// With more than one person in the chat, deleting takes it from the others too: only whoever
+	// started it, or an admin, may. Everyone else leaves (the participants route).
+	const participants = (await loadParticipantsByConversation(db, [id])).get(id) ?? []
+	const people = participants.filter((p) => p.actorType === 'human')
+	if (people.length > 1 && row.conversation.createdBy !== callerId) {
+		if (!isAdminRole(await getWorkspaceRole(db, callerId, workspaceId))) {
+			return c.json(
+				createApiError(
+					'FORBIDDEN',
+					'Only the person who started this chat or an admin can delete it for everyone. Leave the chat instead.',
+				),
+				403,
+			)
+		}
+	}
+
+	// A row, never a DELETE: the messages cascade from the chat and must stay restorable. The
+	// conditional update makes a second call a no-op.
+	const [deleted] = await db
+		.update(conversations)
+		.set({ deletedAt: sql`now()`, deletedBy: callerId, updatedAt: new Date() })
+		.where(and(eq(conversations.id, id), isNull(conversations.deletedAt)))
+		.returning({ id: conversations.id })
+	if (!deleted) return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404)
+
+	for (const p of participants) evictListReadsFor(p.actorId)
+	forgetConversationParticipants(id)
+	await recordEvent(db, {
+		workspaceId,
+		actorId: callerId,
+		action: 'conversation_deleted',
+		entityType: 'conversation',
+		entityId: id,
+		data: { participant_count: participants.length },
+	})
+
+	return c.body(null, 204)
+}) as RouteHandler<typeof deleteConversationRoute, Env>)
+
+// POST /:id/restore - Bring a deleted chat back (owner or admin, within 30 days)
+const restoreConversationRoute = createRoute({
+	method: 'post',
+	path: '/{id}/restore',
+	'x-viewer-policy': 'writer',
+	tags: ['Conversations'],
+	summary: 'Restore a chat deleted in the last 30 days (owner or admin)',
+	request: { headers: workspaceIdHeader, params: idParamSchema },
+	responses: {
+		200: {
+			content: { 'application/json': { schema: z.object({ id: z.string().uuid() }) } },
+			description: 'Restored',
+		},
+		403: { content: { 'application/json': { schema: errorSchema } }, description: 'Not an admin' },
+		404: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Not found, not deleted, or deleted more than 30 days ago',
+		},
+		409: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'A new chat took its place',
+		},
+	},
+})
+
+app.openapi(restoreConversationRoute, (async (c) => {
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { id } = c.req.valid('param')
+
+	if (!isAdminRole(await getWorkspaceRole(db, callerId, workspaceId))) {
+		return c.json(
+			createApiError('FORBIDDEN', 'Only a workspace owner or admin can restore a chat'),
+			403,
+		)
+	}
+
+	let restored: { id: string } | undefined
+	try {
+		;[restored] = await db
+			.update(conversations)
+			.set({ deletedAt: null, deletedBy: null, updatedAt: new Date() })
+			.where(
+				and(
+					eq(conversations.id, id),
+					eq(conversations.workspaceId, workspaceId),
+					isNotNull(conversations.deletedAt),
+					gt(conversations.deletedAt, chatRestoreCutoff()),
+				),
+			)
+			.returning({ id: conversations.id })
+	} catch (err) {
+		// The DM or subject chat was made again after the delete, and the unique index holds it.
+		const code =
+			(err as { code?: string; cause?: { code?: string } }).code ??
+			(err as { cause?: { code?: string } }).cause?.code
+		if (code === '23505') {
+			return c.json(
+				createApiError('CONFLICT', 'A new chat with the same people or subject already exists'),
+				409,
+			)
+		}
+		throw err
+	}
+	if (!restored) {
+		return c.json(
+			createApiError('NOT_FOUND', 'No deleted chat with this id that can still be restored'),
+			404,
+		)
+	}
+
+	const participants = (await loadParticipantsByConversation(db, [id])).get(id) ?? []
+	for (const p of participants) evictListReadsFor(p.actorId)
+	forgetConversationParticipants(id)
+	await recordEvent(db, {
+		workspaceId,
+		actorId: callerId,
+		action: 'conversation_restored',
+		entityType: 'conversation',
+		entityId: id,
+		data: {},
+	})
+
+	return c.json({ id })
+}) as RouteHandler<typeof restoreConversationRoute, Env>)
 
 export default app

@@ -129,7 +129,7 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 			await expect(
 				page.getByText('Saved. Cloudflare token can now be used by 1 agent.'),
 			).toBeVisible()
-			await expect(page.getByText('Resuming with the new credential…')).toBeVisible()
+			await expect(page.getByText('Restarting with the new key…')).toBeVisible()
 			await expect(page.getByText('Restarting', { exact: true })).toBeVisible()
 			await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
 
@@ -146,7 +146,7 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 
 			// The relaunched session shows up and writes its first line: the card goes Live.
 			sessions.bringUpNewSession()
-			await expect(page.getByText('Resuming with the new credential…')).toBeHidden({
+			await expect(page.getByText('Restarting with the new key…')).toBeHidden({
 				timeout: 15_000,
 			})
 			// Scoped to the card: the chat header now carries its own "Live" call button.
@@ -174,7 +174,7 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 		await openChat(page, account, live)
 
 		const vaulted = (await (await pasteAndVault(page, 1024)).json()) as { integrationId: string }
-		await expect(page.getByText('Resuming with the new credential…')).toBeVisible()
+		await expect(page.getByText('Restarting with the new key…')).toBeVisible()
 
 		const undoResponse = page.waitForResponse((r) =>
 			r.url().includes(`/api/integrations/${vaulted.integrationId}/undo`),
@@ -190,7 +190,7 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 			),
 		).toBeVisible()
 		await expect(page.getByText('Ended', { exact: true })).toBeVisible()
-		await expect(page.getByText('Resuming with the new credential…')).toBeHidden()
+		await expect(page.getByText('Restarting with the new key…')).toBeHidden()
 
 		const list = await page.request.get(`${BASE}/api/integrations`, {
 			headers: authHeaders(account.apiKey, account.workspaceId),

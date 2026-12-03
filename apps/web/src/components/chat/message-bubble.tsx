@@ -106,6 +106,16 @@ interface MessageBubbleProps {
 	 *  session — render the persistent vertical --brand bar to the bubble's
 	 *  right and the spawn chip below it. */
 	spawnInfo?: MessageSpawnInfo
+	/**
+	 * This message is an agent's ask card drawn right under the words of its own turn (see
+	 * dockAskCards). It shows the question with no avatar, name or time: the words above carry them.
+	 */
+	docked?: boolean
+	/**
+	 * An ask card from the same turn, drawn inside this message right under its words (see
+	 * dockAskCards). It sits above the action row, so the words and the card read as one message.
+	 */
+	dock?: React.ReactNode
 	/** Linked objects another message in the chat holds the card for: they are chips here. */
 	shownLinkedObjectIds?: ReadonlySet<string>
 	/** Linked drafts edited since an earlier message showed them: their card here is tagged Updated. */
@@ -142,6 +152,8 @@ export function MessageBubble({
 	message,
 	activity,
 	questionAnswer,
+	docked = false,
+	dock,
 	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
@@ -309,6 +321,26 @@ export function MessageBubble({
 
 	if (message.kind === 'system') {
 		return <MessageDivider label={message.content} />
+	}
+
+	// A card under the words of its own turn: no avatar, name or time (the words carry them), in the
+	// column of the words. Its own top margin is the 8px under them.
+	if (docked && question && !isOwn) {
+		return (
+			<div className="min-w-0 max-w-[660px] empty:hidden">
+				{draftQuestion ? null : (
+					<QuestionOptions
+						conversationId={message.conversationId}
+						workspaceId={workspaceId}
+						questionMessageId={message.id}
+						question={question}
+						answered={questionAnswer !== undefined}
+						answer={questionAnswer}
+						threadRootId={message.threadRootId}
+					/>
+				)}
+			</div>
+		)
 	}
 
 	const liftedAttachments =
@@ -692,6 +724,7 @@ export function MessageBubble({
 				{isPermanentFailure(message) ? (
 					<FailedTurnNotice message={message} workspaceId={workspaceId} onRetried={onRetried} />
 				) : null}
+				{dock}
 				{/* An agent's AskUserQuestion, surfaced as pickable options. The card carries
 				    the questions and each option's description; the message's markdown twin
 				    (`isQuestionTwin`) is only for readers that have no card. When the message also
@@ -1268,7 +1301,7 @@ function OwnObjectOrFileChip({
  * Renders an inline pill per mention on the message bubble. Each pill is an
  * inline-flex row with the actor's 14px avatar and name, `border-radius: 999px`,
  * no border (`bg-brand-subtle text-brand-subtle-foreground` maps to the spec's
- * brand-tinted chip). Self-mention swaps to `bg-warning/10 text-warning` so the
+ * brand-tinted chip). Self-mention swaps to `bg-brand-subtle` so the
  * sender sees they've pinged themselves. Clicking a pill navigates to the
  * actor's detail route — the closest primitive we have to the "profile drawer"
  * spec, which doesn't ship in the app yet.
@@ -1292,7 +1325,7 @@ function MentionPills({
 				const isSelf = selfActorId === id
 				const chipClasses = cn(
 					'inline-flex max-w-full items-center gap-1.5 rounded-full px-[6px] pl-1 py-[1px] text-[11.5px] font-semibold',
-					isSelf ? 'bg-warning/10 text-warning' : 'bg-brand/10 text-brand',
+					isSelf ? 'bg-brand-subtle text-brand-subtle-foreground' : 'bg-brand/10 text-brand',
 				)
 				const label = (
 					<>

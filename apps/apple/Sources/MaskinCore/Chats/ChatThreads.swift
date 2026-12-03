@@ -123,6 +123,25 @@ public struct ThreadListSections: Equatable, Sendable {
 	public var unreadCount: Int { new.count }
 }
 
+/// The line under a chat's preview that counts replies you have not read in its threads
+/// ("2 unread replies in threads"), worded as the web's chat list reads it.
+public enum ThreadUnreadLine {
+	/// Nil when there is nothing unread, so the row draws no line.
+	public static func text(count: Int) -> String? {
+		guard count > 0 else { return nil }
+		return "\(count) unread \(count == 1 ? "reply" : "replies") in threads"
+	}
+
+	/// Unread thread replies per chat: the sum over every thread of that chat.
+	public static func byChat(_ items: [ThreadListItem]) -> [String: Int] {
+		var counts: [String: Int] = [:]
+		for item in items where item.summary.unreadCount > 0 {
+			counts[item.conversationID, default: 0] += item.summary.unreadCount
+		}
+		return counts
+	}
+}
+
 /// Who a thread reply is addressed to. The reply is a plain message in the conversation, so the
 /// addressee is a mention: that is what wakes an agent. Candidates are the root's author (when not
 /// you) and then the conversation's agents.

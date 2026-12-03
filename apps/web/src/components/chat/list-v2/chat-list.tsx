@@ -1,11 +1,23 @@
 import { ConversationSearchResults } from '@/components/chat/conversation-search-results'
 import { EmptyState } from '@/components/shared/empty-state'
 import { Button } from '@/components/ui/button'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { useChatListSearch } from '@/hooks/use-chat-list-search'
 import { UNDO_MS, useChatRowActions } from '@/hooks/use-chat-row-actions'
 import { useReplyThreads } from '@/hooks/use-conversation'
-import { useConversationsInfinite, useUpdateConversationMe } from '@/hooks/use-conversations'
+import {
+	useConversationsInfinite,
+	useRemoveConversations,
+	useUpdateConversationMe,
+} from '@/hooks/use-conversations'
 import {
 	type ChatListGroupBy,
 	trackChatListSearchUsed,
@@ -22,10 +34,11 @@ import {
 } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import { type LoadedList, activityTime } from '@/lib/conversation-search'
+import { WorkspaceContext } from '@/lib/workspace-context'
 import { parseChatSearch } from '@maskin/shared'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { MessageCircle, MessageCircleWarning } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ChatPills } from './chat-pills'
 import { ChatRow } from './chat-row'
@@ -292,6 +305,44 @@ export function ChatListV2({
 		finishBulk()
 	}
 
+	// Delete takes the chat from everyone, so it is the creator's or an admin's. For anyone else
+	// the button is Leave, which only takes the caller out. A mixed pick leaves, never deletes.
+	const role = useContext(WorkspaceContext)?.workspace.role
+	const isAdmin = role === 'owner' || role === 'admin'
+	const removeChats = useRemoveConversations(workspaceId, viewerId)
+	const navigate = useNavigate()
+	const [confirmRemove, setConfirmRemove] = useState(false)
+	const canDeletePicked =
+		picked.length > 0 &&
+		picked.every((c) => isAdmin || (viewerId != null && c.createdBy === viewerId))
+	const removeMode = canDeletePicked ? 'delete' : 'leave'
+	const removeWord = removeMode === 'delete' ? 'Delete' : 'Leave'
+	const chatsWord = (n: number) => `${n} ${n === 1 ? 'chat' : 'chats'}`
+	const removePicked = () => {
+		const ids = picked.map((c) => c.id)
+		const mode = removeMode
+		removeChats.mutate(
+			{ ids, mode },
+			{
+				onSuccess: ({ done, failed }) => {
+					setConfirmRemove(false)
+					finishBulk()
+					if (done > 0) {
+						toast(`${mode === 'delete' ? 'Deleted' : 'Left'} ${chatsWord(done)}`)
+						// The chat on screen is gone from the list, so leave its page.
+						const open = ids.find((id) => window.location.pathname.includes(`/chats/${id}`))
+						if (open) navigate({ to: '/$workspaceId/chats', params: { workspaceId } })
+					}
+					if (failed > 0)
+						toast.error(
+							`${chatsWord(failed)} could not be ${mode === 'delete' ? 'deleted' : 'left'}. Try again.`,
+						)
+				},
+				onError: () => toast.error('Could not remove the chats. Try again.'),
+			},
+		)
+	}
+
 	const searching = needle !== ''
 	return (
 		<div data-testid="chat-list-v2" className={cn('flex min-h-0 flex-1 flex-col', className)}>
@@ -455,11 +506,55 @@ export function ChatListV2({
 					>
 						Mark read
 					</Button>
+					{viewerId ? (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={picked.length === 0}
+							onClick={() => setConfirmRemove(true)}
+						>
+							{removeWord}
+						</Button>
+					) : null}
 					<Button type="button" variant="ghost" size="sm" onClick={finishBulk}>
 						Cancel
 					</Button>
 				</div>
 			) : null}
+			<Dialog
+				open={confirmRemove}
+				onOpenChange={(open) => {
+					if (!removeChats.isPending) setConfirmRemove(open)
+				}}
+			>
+				<DialogContent className="max-w-sm">
+					<DialogHeader>
+						<DialogTitle>
+							{removeWord} {chatsWord(picked.length)}?
+						</DialogTitle>
+						<DialogDescription>
+							{removeMode === 'delete'
+								? 'This takes the chats away from everyone in them. An admin can restore them for 30 days.'
+								: 'You leave these chats and they leave your list. The other people keep them.'}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter className="gap-2 sm:gap-0">
+						<Button
+							variant="ghost"
+							onClick={() => setConfirmRemove(false)}
+							disabled={removeChats.isPending}
+						>
+							Cancel
+						</Button>
+						<Button variant="destructive" onClick={removePicked} disabled={removeChats.isPending}>
+							{removeChats.isPending
+								? `${removeWord === 'Delete' ? 'Deleting' : 'Leaving'}...`
+								: removeWord}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	)
 }

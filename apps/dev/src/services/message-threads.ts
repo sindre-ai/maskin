@@ -6,7 +6,7 @@ import {
 	messageThreadReads,
 	messages,
 } from '@maskin/db/schema'
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 
 export type ThreadParticipant = { actorId: string; actorName: string; actorType: string }
@@ -109,13 +109,50 @@ export async function loadThreadSummaries(
 }
 
 /**
+ * Replies the caller has not seen in the threads of each chat: the sum of every thread's own new
+ * count (loadThreadSummaries), so the number on a chat's row and the pills inside it always agree.
+ * A chat with none is absent from the result. Replies by the caller never count.
+ */
+export async function loadUnreadThreadReplyCounts(
+	db: Database,
+	callerId: string,
+	conversationIds: string[],
+): Promise<Map<string, number>> {
+	if (conversationIds.length === 0) return new Map()
+	const rows = await db
+		.select({
+			conversationId: messages.conversationId,
+			unreadCount: sql<number>`count(*)::int`,
+		})
+		.from(messages)
+		.leftJoin(
+			messageThreadReads,
+			and(
+				eq(messageThreadReads.rootMessageId, messages.threadRootId),
+				eq(messageThreadReads.actorId, callerId),
+			),
+		)
+		.where(
+			and(
+				inArray(messages.conversationId, conversationIds),
+				isNotNull(messages.threadRootId),
+				ne(messages.actorId, callerId),
+				sql`${messages.id} > COALESCE(${messageThreadReads.lastReadMessageId}, 0)`,
+				shownInThread,
+			),
+		)
+		.groupBy(messages.conversationId)
+	return new Map(rows.map((r) => [r.conversationId, r.unreadCount]))
+}
+
+/**
  * Root ids of the threads the caller is in — they wrote the root or replied to
  * it — across conversations they are an active participant of in the workspace,
  * most recently active first.
  */
 export async function listCallerThreadRootIds(
 	db: Database,
-	args: { callerId: string; workspaceId: string; limit: number },
+	args: { callerId: string; workspaceId: string; limit: number; conversationId?: string },
 ): Promise<number[]> {
 	const root = alias(messages, 'root')
 	const rows = await db
@@ -131,10 +168,22 @@ export async function listCallerThreadRootIds(
 				isNull(conversationParticipants.leftAt),
 			),
 		)
-		.where(and(eq(conversations.workspaceId, args.workspaceId), isNotNull(messages.threadRootId)))
+		.where(
+			and(
+				eq(conversations.workspaceId, args.workspaceId),
+				// A deleted chat has no threads to show.
+				isNull(conversations.deletedAt),
+				isNotNull(messages.threadRootId),
+				...(args.conversationId ? [eq(conversations.id, args.conversationId)] : []),
+			),
+		)
 		.groupBy(messages.threadRootId, root.actorId)
+		// Everything in one chat (the caller's participation, joined above, is what lets them see it);
+		// otherwise only threads the caller started or replied in.
 		.having(
-			sql`bool_or(${messages.actorId} = ${args.callerId}) OR ${root.actorId} = ${args.callerId}`,
+			args.conversationId
+				? undefined
+				: sql`bool_or(${messages.actorId} = ${args.callerId}) OR ${root.actorId} = ${args.callerId}`,
 		)
 		.orderBy(desc(sql`max(${messages.id})`))
 		.limit(args.limit)
