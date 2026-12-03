@@ -142,7 +142,7 @@ const actorLlmConfigSchema = z
 // Runs woken on a loop are shown this text as their finish line, so it says
 // what a good one looks like. A suggestion only; nothing validates it.
 const CLOSE_CONDITION_GUIDANCE =
-	'Runs in this loop are shown this text, so say what done looks like. A status reached, a summary written or a check that found nothing to do all count. Short is fine.'
+	'Runs in this loop are shown this text, so say what done looks like. Short is fine.'
 
 // Optional suggestion shown on every field an agent writes a trigger prompt
 // into (create_trigger, update_trigger, and the inline steps of create_loop /
@@ -475,7 +475,7 @@ export const tools = {
 	},
 	update_objects: {
 		description:
-			'Update objects and/or create relationships between existing objects; send `updates`, `edges` or both. Call get_workspace_schema first for valid metadata fields and relationship types. To edit part of a long body send `append` or `replace` ({find, with, all?}) instead of `content`; a missing or ambiguous `replace` writes nothing and says why. With a whole-body `content` write, send `expected_updated_at` (the updatedAt from get_objects): if the object changed since, nothing is written and you get the new updatedAt. Several entries for one id run in order and each returns the final stored object. Attach or detach files with `attach_file_ids` (upload first with create_file) and `detach_file_ids`. In human-facing text use titles, not UUIDs. When you move a draft or task to done because something was sent, update every page that lists it (drafts page, target list, contact) in the same turn; if a human says they sent something themselves, log it on the contact and the task. Example: update_objects({ updates: [{ id, status: "done" }] }).',
+			'Update objects and/or create relationships between existing objects; send `updates`, `edges` or both. Call get_workspace_schema first for valid metadata fields and relationship types. To edit part of a long body send `append` or `replace` ({find, with, all?}) instead of `content`; a missing or ambiguous `replace` writes nothing and says why. Send `expected_updated_at` (from get_objects) with a whole-body `content` write to refuse it if the object changed since. Several entries for one id run in order. Attach or detach files with `attach_file_ids` (upload first with create_file) and `detach_file_ids`. In human-facing text use titles, not UUIDs. When you move a draft or task to done because something was sent, update every page that lists it (drafts page, target list, contact) in the same turn; if a human says they sent something themselves, log it on the contact and the task. Example: update_objects({ updates: [{ id, status: "done" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			updates: z
@@ -523,7 +523,7 @@ export const tools = {
 							.datetime({ offset: true })
 							.optional()
 							.describe(
-								'The updatedAt you read (get_objects returns it). If the object changed since, nothing is written and the error gives the new updatedAt. Send it with a whole-body content write; append and replace need no read.',
+								'The updatedAt from get_objects. If the object changed since, nothing is written and the error gives the new one.',
 							),
 						attach_file_ids: z
 							.array(z.string().uuid())
@@ -851,7 +851,7 @@ export const tools = {
 	},
 	create_actor: {
 		description:
-			'Create an actor (human or agent); returns it with an API key (shown once). With workspace_id an agent joins as a member (role ignored) and a human is emailed an invitation. Agents default to auto_create_workspace=false, so workspace_id is effectively required for type "agent"; omitting both fails. Humans default to auto_create_workspace=true, which creates a new empty workspace. To add an existing agent to a workspace use update_actor. Setting tools or llm_config needs a human admin or owner caller (otherwise 403 and nothing is created): leave them out and set them later with update_actor. attach_skill_ids (needs workspace_id) gives the agent skills from the start. The requester automatically gets a "Meet {name}" chat from the new agent, so do not send another hello. Pass first_steps (2 to 3, specific to the agent\'s job) and needed_integrations. Details: docs/reference/mcp-tools.md.',
+			'Create an actor (human or agent); returns it with an API key (shown once). With workspace_id an agent joins as a member (role ignored) and a human is emailed an invitation. Agents default to auto_create_workspace=false, so workspace_id is effectively required for type "agent"; omitting both fails. Humans default to auto_create_workspace=true, which creates a new empty workspace. To add an existing agent to a workspace use update_actor. Setting tools or llm_config needs a human admin or owner caller (otherwise 403 and nothing is created): leave them out and set them later with update_actor. attach_skill_ids (needs workspace_id) gives the agent skills from the start. The requester automatically gets a "Meet {name}" chat from the new agent, so do not send another hello. Pass first_steps (2 to 3, specific to the agent\'s job) and needed_integrations.',
 		inputSchema: z.object({
 			type: z.enum(['human', 'agent']),
 			name: z.string().min(1),
@@ -1836,7 +1836,7 @@ export const tools = {
 	// wrong.
 	create_loop: {
 		description:
-			"Create a Loop: a persistent process where agents (and humans) work toward a goal. For a ready-made marketplace loop use list_marketplace. A STEP is a trigger that fires an agent on an object event or a schedule; add steps inline with `steps` or attach existing triggers with `trigger_ids`. Before adding a step, check with list_actors and list_triggers that the agent's role and system_prompt fit; never default to an unrelated agent, create one with create_actor if none fits. Member objects (any type) are linked by `in_loop` edges. Draft, paused and archived turn every trigger off. A loop is CLOSED when one step is a feedback step: an event trigger on the close condition whose agent captures learnings (an insight or knowledge object linked with `informs`), improves the loop or seeds the next object. To put a human on the loop, add a step whose agent @mentions them with create_comment. For custom object types pass `closed_statuses`, or `closed_when` for a metadata value such as loop_stage=live. Add more later with update_loop; read back with list_loops. Every loop needs a driver_id: an agent whose job covers the outcome. Details: docs/reference/loops.md.",
+			"Create a Loop: a persistent process where agents (and humans) work toward a goal. For a ready-made marketplace loop use list_marketplace. A STEP is a trigger that fires an agent on an object event or a schedule; add steps inline with `steps` or attach existing triggers with `trigger_ids`. Before adding a step, check with list_actors and list_triggers that the agent's role and system_prompt fit; never default to an unrelated agent, create one with create_actor if none fits. Member objects (any type) are linked by `in_loop` edges. Draft, paused and archived turn every trigger off. A loop is CLOSED when one step is a feedback step: an event trigger on the close condition whose agent captures learnings (an insight or knowledge object linked with `informs`), improves the loop or seeds the next object. To put a human on the loop, add a step whose agent @mentions them with create_comment. For custom object types pass `closed_statuses`, or `closed_when` for a metadata value such as loop_stage=live. Every loop needs a driver_id: an agent whose job covers the outcome.",
 		inputSchema: z.object({
 			workspace_id: requiredWorkspaceId,
 			name: z.string().min(1),
@@ -1889,7 +1889,7 @@ export const tools = {
 	},
 	update_loop: {
 		description:
-			"Update a Loop: rename it, change its status or entry/close conditions, add inline steps, attach or detach triggers (the loop's steps), add or remove member objects, and set closed_statuses (or closed_when) for custom object types. A step and a trigger are the same thing: see create_loop for `steps`/`trigger_ids` and how to pick a fitting agent. Use add_steps with an event `when` on the close condition to CLOSE an open loop (the feedback step that captures learnings and seeds the next object). Added trigger ids are validated against the workspace. Setting `status` to `draft`, `paused` or `archived` disables every trigger on the loop (including ones added in this call); a running status re-enables them. add_object_ids creates `in_loop` edges (idempotent), remove_object_ids deletes them. driver_id changes the driver (it cannot be cleared). Find loop ids with list_loops. Fails if the id is not a loop: use update_objects for other objects. Attach an existing trigger as a step with add_trigger_ids, never trigger_ids or steps. Unknown parameters are rejected.",
+			"Update a Loop: rename it, change its status or entry/close conditions, add inline steps, attach or detach triggers (the loop's steps), add or remove member objects, and set closed_statuses (or closed_when) for custom object types. A step is a trigger: see create_loop for how to pick the agent. Use add_steps with an event `when` on the close condition to CLOSE an open loop (the feedback step that captures learnings and seeds the next object). Setting `status` to `draft`, `paused` or `archived` disables every trigger on the loop; a running status re-enables them. add_object_ids creates `in_loop` edges (idempotent), remove_object_ids deletes them. driver_id changes the driver (it cannot be cleared). Fails if the id is not a loop: use update_objects for other objects. Attach an existing trigger as a step with add_trigger_ids, never trigger_ids or steps.",
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			id: z.string().uuid(),
