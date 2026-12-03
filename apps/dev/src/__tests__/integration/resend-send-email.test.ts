@@ -115,6 +115,11 @@ async function setup(
 			integrationId: resend.id,
 			actorId: agent.id,
 			access,
+			// Full on the integration alone sends from the own address only after approval: it takes a
+			// saved Full on the group. Always allow is that saved Full.
+			...(opts.sendMode === 'always_allow' && opts.access === undefined
+				? { groupLevels: { own_address_email: 'read_write' as const } }
+				: {}),
 		})
 	}
 	return { human, workspace, agent, resend, mailbox }

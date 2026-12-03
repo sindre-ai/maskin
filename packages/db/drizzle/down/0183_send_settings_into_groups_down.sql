@@ -1,7 +1,8 @@
 -- Rollback for 0183. Brings the send settings table back from the groups, the way the old code
 -- read it: a group at Draft becomes ask_first for each kind in the group, a group at Read becomes
--- deny, and a group that is not set becomes always_allow (written as a row, because agent_email
--- would otherwise fall back to its ask_first starting value). Levels are not touched: 0183 never
+-- deny, and a group that is not set becomes always_allow. Emails from the agent's own address
+-- (agent_email) are the exception, since Resend's own address email starts at Draft in the code:
+-- group Full is always_allow, and group Draft or no group is ask_first, the starting table. Levels are not touched: 0183 never
 -- changed them. The group columns stay until 0182 is rolled back.
 --
 -- Where one workspace has several integrations of one provider, the most restrictive mode wins
@@ -52,6 +53,8 @@ BEGIN
 		CASE
 			WHEN bool_or(i.default_group_levels ->> kg.grp = 'read') THEN 'deny'
 			WHEN bool_or(i.default_group_levels ->> kg.grp = 'draft') THEN 'ask_first'
+			WHEN kg.kind = 'agent_email' AND NOT bool_or(i.default_group_levels ->> kg.grp = 'read_write')
+				THEN 'ask_first'
 			ELSE 'always_allow'
 		END
 	FROM integrations i
@@ -66,6 +69,8 @@ BEGIN
 		CASE
 			WHEN bool_or(g.group_levels ->> kg.grp = 'read') THEN 'deny'
 			WHEN bool_or(g.group_levels ->> kg.grp = 'draft') THEN 'ask_first'
+			WHEN kg.kind = 'agent_email' AND NOT bool_or(g.group_levels ->> kg.grp = 'read_write')
+				THEN 'ask_first'
 			ELSE 'always_allow'
 		END
 	FROM agent_grants g
