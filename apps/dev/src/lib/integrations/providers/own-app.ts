@@ -14,6 +14,7 @@ export const OWN_APP_PROVIDERS = [
 	'ramp',
 	'squarespace',
 	'xero',
+	'wordpress',
 ] as const
 
 /** True when the server has a non-blank value for the vendor's app id. */
