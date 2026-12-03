@@ -9,12 +9,19 @@ import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
 import { useObjectGraph } from '@/hooks/use-objects'
 import { useSubscribe, useSubscribers, useUnsubscribe } from '@/hooks/use-subscriptions'
-import type { ActorListItem, MemberResponse, ObjectResponse, RelationshipResponse } from '@/lib/api'
+import type {
+	ActorListItem,
+	FileDetail,
+	MemberResponse,
+	ObjectResponse,
+	RelationshipResponse,
+} from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
+import { fileTypeLabel, formatSize } from '@/lib/file-utils'
 import { readDue } from '@/lib/object-detail-meta'
 import { Link } from '@tanstack/react-router'
 import { X } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { MetadataProperties } from './metadata-properties'
 import { ObjectFiles } from './object-files'
 import { OwnerSelect, StatusSelect } from './property-selects'
@@ -290,7 +297,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 }
 
 // 84px label column, mockup 1383.
-function CorePropertyRow({ label, children }: { label: string; children: React.ReactNode }) {
+export function CorePropertyRow({ label, children }: { label: string; children: React.ReactNode }) {
 	return (
 		<div className="flex items-center gap-2.5 py-1">
 			<span className="w-[84px] shrink-0 truncate text-[11.5px] text-muted-foreground">
@@ -303,10 +310,11 @@ function CorePropertyRow({ label, children }: { label: string; children: React.R
 
 // A rail-friendly toggle in the sidebar header: PanelRight icon button that
 // collapses the sidebar fully off-canvas (no persistent rail).
-function CollapseToggle() {
+export function CollapseToggle({ buttonRef }: { buttonRef?: React.Ref<HTMLButtonElement> }) {
 	const { toggleSidebar, state } = useSidebar()
 	return (
 		<Button
+			ref={buttonRef}
 			type="button"
 			variant="ghost"
 			size="icon"
@@ -327,4 +335,80 @@ function shouldShowUpdatedChip(createdAt: string | null, updatedAt: string | nul
 	const updated = Date.parse(updatedAt)
 	if (!Number.isFinite(created) || !Number.isFinite(updated)) return false
 	return updated - created >= 60_000
+}
+
+/**
+ * The file page's version of the drawer: the same shell and rows as the item page, with the
+ * rows a file has. Closed on every visit; the page owns the open state. Focus moves to the
+ * close button when it opens, and Escape closes it.
+ */
+export function FilePropertiesSidebar({
+	file,
+	authorName,
+	open,
+	onEscape,
+}: {
+	file: FileDetail
+	authorName: string | null
+	open: boolean
+	onEscape: () => void
+}) {
+	const closeRef = useRef<HTMLButtonElement>(null)
+	const { isMobile } = useSidebar()
+	useEffect(() => {
+		if (open) closeRef.current?.focus()
+	}, [open])
+
+	return (
+		<Sidebar side="right" collapsible="offcanvas" className="pointer-events-auto">
+			{/* On a phone the primitive's Sheet is already the dialog. */}
+			<div
+				role={isMobile ? undefined : 'dialog'}
+				aria-label={isMobile ? undefined : 'Properties'}
+				className="flex min-h-0 flex-1 flex-col"
+				onKeyDown={(e) => {
+					if (e.key !== 'Escape') return
+					e.stopPropagation()
+					onEscape()
+				}}
+			>
+				<SidebarHeader className="flex-row items-center justify-between gap-2 border-b border-border px-3 py-2">
+					<span className="eyebrow">properties</span>
+					<CollapseToggle buttonRef={closeRef} />
+				</SidebarHeader>
+				<SidebarContent className="min-h-0 flex-1 overflow-y-auto px-3 py-3.5">
+					<div className="flex flex-col">
+						<CorePropertyRow label="name">
+							<span className="block break-words text-[12.5px] font-semibold text-secondary-foreground">
+								{file.name}
+							</span>
+						</CorePropertyRow>
+						<CorePropertyRow label="type">
+							<span className="text-[12.5px] font-semibold text-secondary-foreground">
+								{fileTypeLabel(file)}
+							</span>
+						</CorePropertyRow>
+						<CorePropertyRow label="size">
+							<span className="text-[12.5px] font-semibold text-secondary-foreground">
+								{formatSize(file.sizeBytes)}
+							</span>
+						</CorePropertyRow>
+						{authorName && (
+							<CorePropertyRow label="added by">
+								<span className="block truncate text-[12.5px] font-semibold text-secondary-foreground">
+									{authorName}
+								</span>
+							</CorePropertyRow>
+						)}
+						<CorePropertyRow label="added">
+							<RelativeTime
+								date={file.createdAt}
+								className="text-[12.5px] font-semibold text-muted-foreground"
+							/>
+						</CorePropertyRow>
+					</div>
+				</SidebarContent>
+			</div>
+		</Sidebar>
+	)
 }

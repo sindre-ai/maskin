@@ -1,12 +1,10 @@
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-	ResponsivePopover,
-	ResponsivePopoverContent,
-	ResponsivePopoverTrigger,
-} from '@/components/ui/responsive-popover'
+import { PopoverAnchor } from '@/components/ui/popover'
+import { ResponsivePopover, ResponsivePopoverContent } from '@/components/ui/responsive-popover'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useFileTags, useUpdateFile } from '@/hooks/use-files'
+import { useIsMobile } from '@/hooks/use-mobile'
 import type { FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import {
@@ -15,12 +13,12 @@ import {
 	normalizeFileTag,
 	sortTagsAlphabetically,
 } from '@/lib/file-tags'
-import { Tag, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 
 /**
  * The file's tags as a band under the top bar. A file with no tags renders nothing, so it looks
- * the same as before; tags are added from `FileTagEditorButton`.
+ * the same as before; tags are added from the File actions menu (`FileTagEditorPopover`).
  */
 export function FileTagChips({ file }: { file: FileDetail }) {
 	const canWrite = useCanWrite()
@@ -61,11 +59,39 @@ export function FileTagChips({ file }: { file: FileDetail }) {
 const tagOptionId = (listId: string, index: number) => `${listId}-${index}`
 
 /**
- * Top bar button that adds tags. Existing tags in the workspace are offered A to Z with their file
- * counts, so a person picks one instead of typing a near copy; typing a new one also works.
+ * Adds tags to a file. Opened from the File actions menu, so the page owns the open state: closing
+ * the menu does not close it. `children` is the element the popover hangs from (the menu button).
+ * Existing tags in the workspace are offered A to Z with their file counts, so a person picks one
+ * instead of typing a near copy; typing a new one also works.
  */
-export function FileTagEditorButton({ file }: { file: FileDetail }) {
-	const canWrite = useCanWrite()
+export function FileTagEditorPopover({
+	file,
+	open,
+	onOpenChange,
+	children,
+}: {
+	file: FileDetail
+	open: boolean
+	onOpenChange: (open: boolean) => void
+	children: React.ReactNode
+}) {
+	const isMobile = useIsMobile()
+	return (
+		<ResponsivePopover open={open} onOpenChange={onOpenChange}>
+			{/* A phone shows the editor as a bottom sheet, which needs no anchor. */}
+			{isMobile ? children : <PopoverAnchor asChild>{children}</PopoverAnchor>}
+			<ResponsivePopoverContent
+				align="end"
+				accessibleTitle="Add a tag"
+				className="flex w-72 flex-col gap-2 p-3 max-md:pt-14"
+			>
+				<FileTagEditor file={file} />
+			</ResponsivePopoverContent>
+		</ResponsivePopover>
+	)
+}
+
+function FileTagEditor({ file }: { file: FileDetail }) {
 	const { data: counts } = useFileTags(file.workspaceId)
 	const update = useUpdateFile(file.workspaceId)
 	const [text, setText] = useState('')
@@ -104,85 +130,67 @@ export function FileTagEditorButton({ file }: { file: FileDetail }) {
 	}
 
 	return (
-		<ResponsivePopover>
-			<ResponsivePopoverTrigger asChild>
-				<Button
-					variant="ghost"
-					size="sm"
-					className="max-md:h-11"
-					disabled={!canWrite}
-					aria-label="Add tag"
-				>
-					<Tag size={14} />
-					<span className="hidden lg:inline">Tags</span>
-				</Button>
-			</ResponsivePopoverTrigger>
-			<ResponsivePopoverContent
-				align="end"
-				accessibleTitle="Add a tag"
-				className="flex w-72 flex-col gap-2 p-3 max-md:pt-14"
+		<>
+			<form
+				className="flex gap-2"
+				onSubmit={(event) => {
+					event.preventDefault()
+					const tag = highlighted ?? normalized
+					if (tag) add(tag)
+				}}
 			>
-				<form
-					className="flex gap-2"
-					onSubmit={(event) => {
-						event.preventDefault()
-						const tag = highlighted ?? normalized
-						if (tag) add(tag)
+				<Input
+					value={text}
+					onChange={(event) => {
+						setText(event.target.value)
+						setHighlight(-1)
 					}}
+					onKeyDown={(event) => {
+						if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+						event.preventDefault()
+						move(event.key === 'ArrowDown' ? 1 : -1)
+					}}
+					aria-controls={suggestions.length > 0 ? listId : undefined}
+					aria-activedescendant={highlight >= 0 ? tagOptionId(listId, highlight) : undefined}
+					placeholder="Add a tag"
+					aria-label="Tag name"
+					maxLength={MAX_TAG_LENGTH}
+					disabled={atLimit}
+				/>
+				<Button type="submit" size="sm" className="max-md:h-11" disabled={!normalized || atLimit}>
+					Add
+				</Button>
+			</form>
+			{atLimit && (
+				<p className="text-xs text-muted-foreground">
+					A file can have {MAX_TAGS_PER_FILE} tags at most.
+				</p>
+			)}
+			{suggestions.length > 0 && (
+				<ul
+					id={listId}
+					className="flex max-h-56 flex-col overflow-y-auto"
+					aria-label="Existing tags"
 				>
-					<Input
-						value={text}
-						onChange={(event) => {
-							setText(event.target.value)
-							setHighlight(-1)
-						}}
-						onKeyDown={(event) => {
-							if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-							event.preventDefault()
-							move(event.key === 'ArrowDown' ? 1 : -1)
-						}}
-						aria-controls={suggestions.length > 0 ? listId : undefined}
-						aria-activedescendant={highlight >= 0 ? tagOptionId(listId, highlight) : undefined}
-						placeholder="Add a tag"
-						aria-label="Tag name"
-						maxLength={MAX_TAG_LENGTH}
-						disabled={atLimit}
-					/>
-					<Button type="submit" size="sm" className="max-md:h-11" disabled={!normalized || atLimit}>
-						Add
-					</Button>
-				</form>
-				{atLimit && (
-					<p className="text-xs text-muted-foreground">
-						A file can have {MAX_TAGS_PER_FILE} tags at most.
-					</p>
-				)}
-				{suggestions.length > 0 && (
-					<ul
-						id={listId}
-						className="flex max-h-56 flex-col overflow-y-auto"
-						aria-label="Existing tags"
-					>
-						{suggestions.map(({ tag, count }, index) => (
-							<li key={tag}>
-								<button
-									type="button"
-									id={tagOptionId(listId, index)}
-									disabled={atLimit}
-									onClick={() => add(tag)}
-									className={cn(
-										'flex min-h-9 w-full items-center gap-2 rounded px-1 text-left text-sm hover:bg-muted/50 max-md:min-h-11',
-										index === highlight && 'bg-muted',
-									)}
-								>
-									<span className="min-w-0 flex-1 truncate">{tag}</span>
-									<span className="text-xs text-muted-foreground tabular-nums">{count}</span>
-								</button>
-							</li>
-						))}
-					</ul>
-				)}
-			</ResponsivePopoverContent>
-		</ResponsivePopover>
+					{suggestions.map(({ tag, count }, index) => (
+						<li key={tag}>
+							<button
+								type="button"
+								id={tagOptionId(listId, index)}
+								disabled={atLimit}
+								onClick={() => add(tag)}
+								className={cn(
+									'flex min-h-9 w-full items-center gap-2 rounded px-1 text-left text-sm hover:bg-muted/50 max-md:min-h-11',
+									index === highlight && 'bg-muted',
+								)}
+							>
+								<span className="min-w-0 flex-1 truncate">{tag}</span>
+								<span className="text-xs text-muted-foreground tabular-nums">{count}</span>
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
+		</>
 	)
 }
