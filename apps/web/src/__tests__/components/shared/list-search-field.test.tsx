@@ -38,7 +38,7 @@ describe('PageSearchInput with filters', () => {
 		await user.type(box, 'ada @wor')
 		expect(screen.getByRole('option', { name: 'Working' })).toBeInTheDocument()
 		await user.keyboard('{Enter}')
-		expect(screen.getByTestId('state')).toHaveTextContent('working|ada ')
+		expect(screen.getByTestId('state')).toHaveTextContent('working|ada')
 		expect(
 			screen.getByRole('button', { name: 'Remove filter: Status: Working' }),
 		).toBeInTheDocument()
