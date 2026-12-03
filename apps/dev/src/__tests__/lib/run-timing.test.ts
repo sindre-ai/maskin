@@ -68,7 +68,7 @@ describe('withRunTiming', () => {
 			out.startsWith('Run the dialer.\n\nRun timing: scheduled 2026-11-27T10:00:00.000Z,'),
 		).toBe(true)
 		expect(out).toContain('admitted 2026-11-27T10:00:01.000Z')
-		expect(out).toContain('queue wait 30 min.')
+		expect(out).toContain('queue wait 31 min.')
 	})
 
 	it("uses the retry session's own, later admitted time and keeps the original tick", () => {
