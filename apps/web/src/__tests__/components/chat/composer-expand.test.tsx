@@ -42,6 +42,7 @@ function composer(
 			onRemoveNotification={vi.fn()}
 			onRemoveFile={vi.fn()}
 			draftKey={props.draftKey}
+			longTextAsFile
 			expandable={props.expandable === false ? undefined : { title: 'Message Sindre' }}
 		/>
 	)
@@ -130,7 +131,9 @@ describe('Composer full-screen view', () => {
 		renderLong({ onSend })
 		await userEvent.click(screen.getByRole('button', EXPAND))
 		const box = screen.getByRole('textbox') as HTMLTextAreaElement
-		box.focus()
+		// The view puts the caret at the start on the next frame; wait for that before moving it.
+		await waitFor(() => expect(box).toHaveFocus())
+		await waitFor(() => expect(box.selectionStart).toBe(0))
 		box.setSelectionRange(box.value.length, box.value.length)
 		await userEvent.keyboard('{Enter}')
 		expect(onSend).not.toHaveBeenCalled()
