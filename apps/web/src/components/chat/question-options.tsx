@@ -175,7 +175,17 @@ export function QuestionOptions({
 		// Only a pick sent with Send answer counts, the same answer the iPhone card counts. A typed
 		// reply and a dismiss are not question_answered.
 		trackQuestionAnswered({ seconds_since_shown: (Date.now() - shownAt.current) / 1000 })
-		answerCard.mutate({ messageId: questionMessageId, answers })
+		if (!question.reply_to_session) {
+			answerCard.mutate({ messageId: questionMessageId, answers })
+			return
+		}
+		// A helper is not in this chat, so its answer goes to its own session as text. The content is
+		// what the helper reads, so it repeats the question alongside the pick: "API token" alone
+		// would be ambiguous across two questions.
+		const content = question.questions
+			.map((q, i) => `**${q.header}** — ${q.question}\n${(picked[i] ?? []).join(', ')}`)
+			.join('\n\n')
+		sendAnswer(content, { question_message_id: questionMessageId, answers })
 	}
 
 	return (

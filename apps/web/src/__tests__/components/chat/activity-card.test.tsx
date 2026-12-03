@@ -60,7 +60,7 @@ describe('ActivityCard', () => {
 		// No ring, no blink: the avatar only drifts.
 		// Only a ring drawn on an element counts: the Stop button's own focus-visible ring does not.
 		const ringed = Array.from(row.querySelectorAll('*')).filter((el) =>
-			Array.from(el.classList).some((c) => /^ring(-|$)/.test(c)),
+			Array.from(el.classList).some((c) => /^ring(-(?!offset)|$)/.test(c)),
 		)
 		expect(ringed).toHaveLength(0)
 		expect(row.querySelector('[class*="animate-pulse"]')).toBeNull()

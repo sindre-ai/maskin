@@ -299,7 +299,7 @@ describe('IntegrationAccessRequestCard', () => {
 
 		it('shows the fixed text, the tool and the agent’s words apart, with the chat button first', () => {
 			renderCard(lifted)
-			expect(screen.getByText('Lets this agent change your calendar.')).toBeInTheDocument()
+			expect(screen.getByText(/Lets this agent change your calendar\./)).toBeInTheDocument()
 			expect(screen.getByText('create_event')).toBeInTheDocument()
 			expect(screen.getByText('The agent says')).toBeInTheDocument()
 			expect(screen.getByText('To post the summary.')).toBeInTheDocument()

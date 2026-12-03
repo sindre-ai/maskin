@@ -108,7 +108,8 @@ describe('ThreadMessages — ask card connected to its words (chat-ask-dock)', (
 			renderThread()
 
 			expect(await screen.findByRole('button', { name: 'Prototype both' })).toBeInTheDocument()
-			expect(screen.getAllByText('Product Designer')).toHaveLength(1)
+			// The message header, and the name on the Waiting for you card that holds the open question.
+			expect(screen.getAllByText('Product Designer')).toHaveLength(2)
 		})
 
 		it('keeps an old card apart from the next turn when the person answered in between', async () => {
@@ -136,6 +137,7 @@ describe('ThreadMessages — ask card connected to its words (chat-ask-dock)', (
 		const words = await screen.findByText('Four problems, two slices.')
 		const option = screen.getByRole('button', { name: 'Prototype both' })
 		expect(isBefore(option, words)).toBe(true)
-		expect(screen.getAllByText('Product Designer')).toHaveLength(2)
+		// Two message headers, and the name on the Waiting for you card that holds the open question.
+		expect(screen.getAllByText('Product Designer')).toHaveLength(3)
 	})
 })
