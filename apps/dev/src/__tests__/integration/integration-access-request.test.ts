@@ -408,6 +408,42 @@ describe('POST /integrations/:id/allow-access (Integration)', () => {
 		)
 	})
 
+	it('for a helper with another agent picked: gives it to that agent and leaves the helper running', async () => {
+		const s = await setup()
+		const slack = await s.integration()
+		const other = await insertActor(db, { type: 'agent' })
+		await db
+			.insert(workspaceMembers)
+			.values({ workspaceId: s.ws.id, actorId: other.id, role: 'member' })
+		const helper = await insertSession(db, s.ws.id, s.agent.id, s.human, {
+			interactive: true,
+			conversationId: null,
+			status: 'running',
+			config: { stop_on_result: true, ask_conversation_id: s.conversation.id },
+		})
+		stopSession.mockClear()
+		findActive.mockClear()
+
+		const res = await allow(s, slack.id, {
+			sessionId: helper.id,
+			level: 'read_write',
+			agentId: other.id,
+		})
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toEqual({ actorId: other.id, changed: true, relaunch: 'stopped' })
+		expect((await grantsOf(slack.id)).map((g) => [g.actorId, g.access])).toEqual([
+			[other.id, 'read_write'],
+		])
+		// The helper is the asker, not the agent that got the server: it is not stopped.
+		expect(stopSession).not.toHaveBeenCalled()
+		const [row] = await db
+			.select({ status: sessions.status })
+			.from(sessions)
+			.where(eq(sessions.id, helper.id))
+		expect(row?.status).toBe('running')
+	})
+
 	it('refuses a picked agent that is not an agent of this workspace, and an agent caller, and changes nothing', async () => {
 		const s = await setup()
 		const slack = await s.integration()
@@ -417,7 +453,7 @@ describe('POST /integrations/:id/allow-access (Integration)', () => {
 			level: 'read_write',
 			agentId: outsider.id,
 		})
-		expect(bad.status).not.toBe(200)
+		expect(bad.status).toBe(400)
 		const asAgent = await allow(
 			s,
 			slack.id,

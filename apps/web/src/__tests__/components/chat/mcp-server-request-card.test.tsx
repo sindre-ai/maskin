@@ -185,7 +185,7 @@ describe('McpServerRequestCard', () => {
 
 		// Saved already: only giving access is left, so no secret is asked for again.
 		expect(screen.queryByLabelText('LINEAR_API_KEY')).not.toBeInTheDocument()
-		await user.click(screen.getByRole('button', { name: 'Give to this agent' }))
+		await user.click(screen.getByRole('button', { name: 'Give access' }))
 
 		await waitFor(() => expect(sendMutate).toHaveBeenCalledTimes(1))
 		expect(mockCreate).toHaveBeenCalledTimes(1)
@@ -246,7 +246,7 @@ describe('McpServerRequestCard', () => {
 		renderCard()
 		expect(screen.queryByText(/gave it to this agent/)).not.toBeInTheDocument()
 		expect(screen.queryByLabelText('LINEAR_API_KEY')).not.toBeInTheDocument()
-		await user.click(screen.getByRole('button', { name: 'Give to this agent' }))
+		await user.click(screen.getByRole('button', { name: 'Give access' }))
 
 		await waitFor(() =>
 			expect(mockAllow).toHaveBeenCalledWith(

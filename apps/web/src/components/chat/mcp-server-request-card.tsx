@@ -374,7 +374,7 @@ export function McpServerRequestCard({
 
 			{savedServerId ? (
 				<p className="text-xs text-muted-foreground">
-					The server is added. Give it to this agent to finish; nothing more to type.
+					The server is added. Give it to the agent you picked to finish; nothing more to type.
 				</p>
 			) : (
 				<>
@@ -420,7 +420,7 @@ export function McpServerRequestCard({
 			<FormError error={error ?? undefined} />
 			<div className={REQUEST_CARD_ACTIONS}>
 				<Button type="submit" className={REQUEST_CARD_PRIMARY} disabled={!canSubmit}>
-					{busy ? 'Adding…' : savedServerId ? 'Give to this agent' : 'Add'}
+					{busy ? 'Adding…' : savedServerId ? 'Give access' : 'Add'}
 				</Button>
 				<Button
 					type="button"
