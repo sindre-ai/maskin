@@ -15,10 +15,6 @@ vi.mock('@/hooks/use-files', () => ({
 	useFile: (...args: unknown[]) => useFileMock(...args),
 	useFiles: () => ({ data: undefined }),
 }))
-let cardLook = true
-vi.mock('@/hooks/use-feature-flag', () => ({
-	useFeatureFlag: (id: string) => id === 'chat-card-look' && cardLook,
-}))
 const attachers = vi.fn()
 vi.mock('@/hooks/use-attaching-objects', () => ({
 	useAttachingObjects: () => ({ data: attachers() }),
@@ -58,9 +54,8 @@ function renderCard() {
 	})
 }
 
-describe('FilePreview, page look (flag chat-card-look)', () => {
+describe('FilePreview, page look', () => {
 	beforeEach(() => {
-		cardLook = true
 		useFileMock.mockReset()
 		attachers.mockReset()
 		attachers.mockReturnValue([])
@@ -112,15 +107,6 @@ describe('FilePreview, page look (flag chat-card-look)', () => {
 		rerender(<FilePreview workspaceId={WS} fileId={ID} meta={META} defaultExpanded />)
 		const alone = container.querySelector('[data-card-properties]') as HTMLElement
 		expect(alone.textContent).toBe('49m ago')
-	})
-
-	it("keeps today's card with the flag off", () => {
-		cardLook = false
-		const { container } = renderCard()
-		expect(container.querySelector('.max-h-80')).not.toBeNull()
-		expect(container.querySelector('.border-b.border-border')).not.toBeNull()
-		expect(container.querySelector('[data-card-body]')).toBeNull()
-		expect(container.querySelector('[data-card-properties]')).toBeNull()
 	})
 
 	it('keeps the error and too large states as they are', () => {

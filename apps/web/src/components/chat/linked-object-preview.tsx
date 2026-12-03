@@ -109,10 +109,9 @@ export function LinkedObjectCard({
 	const { data: object } = useObject(objectId)
 	// The card's text is drawn in the one chat text style, with the Done when callout.
 	const oneBox = useFeatureFlag('chat-one-box')
-	// The page look of an opened body, and the quiet properties line above the title. One read for
-	// the card. A draft keeps its own card (out of scope), so only an object without a preview uses it.
-	const cardLookFlag = useFeatureFlag('chat-card-look')
-	const { data: actors } = useActors(workspaceId, { enabled: cardLookFlag })
+	// The page look of an opened body, and the quiet properties line above the title, need the
+	// workspace's actors for the driver's name. A draft keeps its own card (out of scope).
+	const { data: actors } = useActors(workspaceId)
 	const { workspace } = useWorkspace()
 	const typeLabel = useObjectTypeLabel()
 	const update = useUpdateObject(workspaceId)
@@ -206,7 +205,7 @@ export function LinkedObjectCard({
 	// told to send it. Which objects qualify, and how they are sent, is the integration's own
 	// declaration (`deliverables`), so this card knows nothing of LinkedIn.
 	const preview = object.preview ?? null
-	const cardLook = cardLookFlag && !preview
+	const cardLook = !preview
 	// Above the title, open only: who drives it and how old it is. Its status is the chip in the
 	// header and its priority and channel are in the line under the title, so neither is said twice.
 	const driverName = object.driver ? actors?.find((a) => a.id === object.driver)?.name : null

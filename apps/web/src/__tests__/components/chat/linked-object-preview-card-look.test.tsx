@@ -22,10 +22,6 @@ vi.mock('@/hooks/use-files', () => ({ useFiles: () => ({ data: undefined }) }))
 vi.mock('@/hooks/use-actors', () => ({
 	useActors: () => ({ data: [{ id: 'actor-1', name: 'Developer', type: 'agent' }] }),
 }))
-let cardLook = true
-vi.mock('@/hooks/use-feature-flag', () => ({
-	useFeatureFlag: (id: string) => id === 'chat-card-look' && cardLook,
-}))
 vi.mock('@/hooks/use-object-type-label', () => ({
 	useObjectTypeLabel: () => (type: string) => type,
 }))
@@ -69,9 +65,8 @@ function renderCard() {
 	})
 }
 
-describe('LinkedObjectCard, page look (flag chat-card-look)', () => {
+describe('LinkedObjectCard, page look', () => {
 	beforeEach(() => {
-		cardLook = true
 		useObject.mockReset()
 		useObject.mockReturnValue({ data: insight() })
 	})
@@ -118,16 +113,5 @@ describe('LinkedObjectCard, page look (flag chat-card-look)', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
 		await userEvent.click(screen.getByRole('button', { name: 'Show less' }))
 		expect(screen.getByRole('button', { name: 'Show all' })).toBeInTheDocument()
-	})
-
-	it("keeps today's card with the flag off", () => {
-		cardLook = false
-		const { container } = renderCard()
-		expect(container.querySelector('[data-card-body]')).toBeNull()
-		expect(container.querySelector('.border-b.border-border')).not.toBeNull()
-		expect(container.querySelector('[data-card-properties]')).toBeNull()
-		expect((container.querySelector('.maskin-prose') as HTMLElement).className).not.toContain(
-			'[&_h1]:text-[20px]!',
-		)
 	})
 })
