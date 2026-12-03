@@ -20,6 +20,15 @@ const RECENT_PAGE_SIZE = 20
 // Direct messages, pinned and unread chats are all loaded; this is the page size they stream in at
 // (the API's maximum), not a cap.
 const PRIORITY_PAGE_SIZE = 100
+// While any listed chat shows an agent as working, the list is read again this often. A quiet
+// agent sends no event, so without it "working…" would sit on a row until something else changed.
+// Matches the 15 second refresh of the footer count.
+export const WORKING_POLL_MS = 15_000
+
+/** True when any chat in the loaded pages shows a working agent. */
+export function hasWorkingRow(data: InfiniteData<ConversationListResponse> | undefined): boolean {
+	return !!data?.pages.some((page) => page.conversations.some((c) => (c.working?.length ?? 0) > 0))
+}
 
 export interface ConversationListFilters {
 	pinned?: boolean
@@ -73,6 +82,9 @@ export function useConversationsInfinite(
 		enabled: !!workspaceId && (options?.enabled ?? true),
 		// Conversation events refetch the list family once per window.
 		staleTime: 2 * 60_000,
+		// Events do not cover an agent going quiet, so poll while a row says "working…". The default
+		// pauses in a hidden tab, and stops as soon as no row is working.
+		refetchInterval: (query) => (hasWorkingRow(query.state.data) ? WORKING_POLL_MS : false),
 	})
 }
 
