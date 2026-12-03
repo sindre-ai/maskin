@@ -21,6 +21,7 @@ import {
 } from '@/lib/linked-objects'
 import {
 	type ComponentOverridesContext,
+	MARKDOWN_CARD_PROSE_CLASS,
 	MarkdownRenderer,
 	type MentionActor,
 	type RenderCodeBlockArgs,
@@ -505,7 +506,14 @@ export function MarkdownContent({
 			<EditorAdapter
 				content={renderProps.content}
 				onChange={onChange}
-				className={renderProps.className}
+				// The card size is drawn by the same rules in the editor, so a body you can click to edit
+				// reads like the page too.
+				// Joined, not merged: cn() drops rules it takes for conflicting (a font size and a leading).
+				className={
+					renderProps.size === 'card'
+						? [renderProps.className, MARKDOWN_CARD_PROSE_CLASS].filter(Boolean).join(' ')
+						: renderProps.className
+				}
 				editorLabel={editorLabel}
 				disallowedElements={renderProps.disallowedElements}
 				preserveSource={preserveSource}

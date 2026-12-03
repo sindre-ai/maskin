@@ -135,7 +135,8 @@ const DOC_PROSE_CLASS = [
 // important (the trailing !) because the chat message wrapper sets its own 16px paragraph and
 // foreground rules on everything inside it, and the chat text style sets heading and code sizes.
 // A card size here beats both without touching either, and every card gets it from one place.
-const CARD_PROSE_CLASS = [
+// Exported so the inline editor of an object card, which draws the same body, takes the same rules.
+export const MARKDOWN_CARD_PROSE_CLASS = [
 	'[&_p]:text-[13.5px]! [&_p]:leading-[1.6]! [&_p]:text-muted-foreground! [&_p]:mt-0 [&_p]:mb-2',
 	'[&_li]:text-[13.5px]! [&_li]:leading-[1.6]! [&_li]:text-muted-foreground!',
 	'[&_h1]:text-[20px]! [&_h1]:font-bold! [&_h1]:leading-[1.2]! [&_h1]:tracking-[-0.02em]! [&_h1]:text-foreground! [&_h1]:mt-0 [&_h1]:mb-2',
@@ -144,7 +145,7 @@ const CARD_PROSE_CLASS = [
 	'[&_table]:w-full [&_table]:text-[12.5px]! [&_table]:leading-[1.45]! [&_table]:text-left!',
 	'[&_th]:text-left! [&_th]:align-top! [&_th]:text-[11.5px]! [&_th]:font-semibold! [&_th]:text-foreground! [&_th]:py-2! [&_th]:px-3! [&_th]:border-b! [&_th]:border-border!',
 	'[&_td]:text-left! [&_td]:align-top! [&_td]:text-[12.5px]! [&_td]:text-muted-foreground! [&_td]:py-2! [&_td]:px-3! [&_td]:border-b! [&_td]:border-border-subtle!',
-	'[&_:is(th,td):first-child]:pl-0! [&_tr:last-child_td]:border-b-0!',
+	'[&_:is(th,td):first-child]:pl-0! [&_tr:last-child_td]:border-b-0! [&_:is(th,td)_p]:my-0! [&_:is(th,td)_p]:[font-size:inherit]! [&_:is(th,td)_p]:leading-[inherit]! [&_:is(th,td)_p]:text-inherit!',
 	'[&_:not(pre)>code]:text-[12px]! [&_:not(pre)>code]:bg-muted! [&_pre]:text-[12px]',
 ].join(' ')
 
@@ -282,7 +283,7 @@ export function MarkdownRenderer({
 			: size === 'doc'
 				? `${MARKDOWN_PROSE_CLASS} ${DOC_PROSE_CLASS}`
 				: size === 'card'
-					? `${MARKDOWN_PROSE_CLASS} ${CARD_PROSE_CLASS}`
+					? `${MARKDOWN_PROSE_CLASS} ${MARKDOWN_CARD_PROSE_CLASS}`
 					: MARKDOWN_PROSE_CLASS
 
 	const effectiveUnwrap =

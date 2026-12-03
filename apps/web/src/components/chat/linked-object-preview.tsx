@@ -381,6 +381,8 @@ export function LinkedObjectCard({
 						'px-3 text-sm font-semibold leading-snug text-foreground',
 						expanded ? (showPropertiesLine ? 'pt-1' : 'pt-3') : 'truncate pt-1',
 						!expanded && properties.length === 0 && 'pb-3',
+						// The message's own paragraph rules (15px) reach this line too; the page look keeps 14px.
+						cardLook && 'text-sm! leading-snug!',
 					)}
 				>
 					{object.title || 'Untitled'}
@@ -388,10 +390,17 @@ export function LinkedObjectCard({
 				{/* What the object is about, from its metadata: "LinkedIn message · P1". */}
 				{properties.length > 0 ? (
 					<p
-						className={cn(
-							'truncate px-3 pt-0.5 text-xs text-muted-foreground',
+						// Joined, not merged: cn() would drop the important 12px as a clash with the leading.
+						// The message's own paragraph rules (15px, body colour) reach this line too.
+						className={[
+							'truncate px-3 pt-0.5',
+							cardLook
+								? 'text-xs! leading-normal! text-muted-foreground!'
+								: 'text-xs text-muted-foreground',
 							!expanded && 'pb-3',
-						)}
+						]
+							.filter(Boolean)
+							.join(' ')}
 					>
 						{properties.join(' · ')}
 					</p>

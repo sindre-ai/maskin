@@ -105,7 +105,7 @@ export function CardPropertiesLine({
 	const present = presentCardProperties(items)
 	if (present.length === 0) return null
 	return (
-		<p
+		<div
 			data-card-properties=""
 			className={cn('flex flex-wrap gap-x-1 text-xs text-muted-foreground', className)}
 		>
@@ -116,6 +116,6 @@ export function CardPropertiesLine({
 					<span>{item}</span>
 				</Fragment>
 			))}
-		</p>
+		</div>
 	)
 }
