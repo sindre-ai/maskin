@@ -120,6 +120,15 @@ export function listMenu(text: string, sections: ListSection[]): MenuGroup[] | n
 		.filter((g) => g.rows.length > 0 || g.empty !== null)
 }
 
+/**
+ * The words a list searches for: the text without a trailing @word, which belongs to the menu
+ * and is not searched while it is typed (so the list does not empty on a bare @).
+ */
+export function wordsWithoutMention(text: string): string {
+	const mention = findMention(text)
+	return mention ? text.slice(0, mention.start) : text
+}
+
 /** Every selectable row in the order the arrow keys walk. */
 export function menuRowsOf(groups: MenuGroup[] | null): MenuRow[] {
 	return groups ? groups.flatMap((g) => g.rows) : []
@@ -165,10 +174,13 @@ export function sectionFromDisplay(
 		heading,
 		actors,
 		aliases,
+		capitalize,
 	}: {
 		heading?: string
 		actors?: ReadonlyMap<string, ListActor>
 		aliases?: Record<string, string[]>
+		/** Show the labels with a capital first letter (statuses are stored in lower case). */
+		capitalize?: boolean
 	} = {},
 ): ListSection {
 	const byId = new Map(model.options.map((o) => [o.id, o]))
@@ -177,7 +189,7 @@ export function sectionFromDisplay(
 		heading: heading ?? model.label,
 		options: model.options.map((o) => ({
 			id: o.id,
-			label: o.label,
+			label: capitalize ? o.label.charAt(0).toUpperCase() + o.label.slice(1) : o.label,
 			aliases: aliases?.[o.id],
 			actor: actors?.get(o.id),
 		})),
@@ -201,6 +213,7 @@ export function sectionsFromDisplay(
 		heading?: string
 		actors?: ReadonlyMap<string, ListActor>
 		aliases?: Record<string, string[]>
+		capitalize?: boolean
 	}>,
 ): ListSection[] {
 	return pick.flatMap(({ id, ...rest }) => {

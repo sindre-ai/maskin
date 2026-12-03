@@ -1842,7 +1842,7 @@ function ObjectsRoute() {
 		return [
 			...(typeOptions.length > 0 ? [type] : []),
 			...sectionsFromDisplay(filterSections, [
-				{ id: 'status' },
+				{ id: 'status', capitalize: true },
 				{ id: 'driver', actors: actorMap },
 			]),
 		]

@@ -4,7 +4,7 @@ import { useSearchEverything } from '@/hooks/use-search-everything'
 import type { ChatListGroupBy } from '@/lib/analytics'
 import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
 import { splitChatQuery } from '@/lib/chat-search-pills'
-import type { ListSection } from '@/lib/list-search'
+import { type ListSection, wordsWithoutMention } from '@/lib/list-search'
 import { useCallback, useMemo, useState } from 'react'
 import type { ChatsFilter } from '../chats-filter-menu'
 import { ChatListV2 } from './chat-list'
@@ -88,7 +88,12 @@ export function ChatListColumn({
 	)
 
 	// What is narrowing the list besides the words: the Show pill and the with: and team: pills.
-	const { pills: tokenPills, text: words } = useMemo(() => splitChatQuery(query), [query])
+	// A trailing @word belongs to the menu and is not searched while it is typed.
+	const searchQuery = wordsWithoutMention(query)
+	const { pills: tokenPills, text: words } = useMemo(
+		() => splitChatQuery(searchQuery),
+		[searchQuery],
+	)
 	const showOn = filter === 'archived' || activePill !== 'all'
 	const hasFilters = showOn || tokenPills.length > 0
 	const { data: actors } = useActors(workspaceId)
@@ -125,7 +130,7 @@ export function ChatListColumn({
 				<ConversationList
 					workspaceId={workspaceId}
 					filter={filter}
-					query={query}
+					query={searchQuery}
 					hideStartLink={hideStartLink}
 				/>
 			) : (
@@ -134,7 +139,7 @@ export function ChatListColumn({
 					pill={activePill}
 					onPillChange={onPillChange}
 					groupBy={groupBy}
-					query={query}
+					query={searchQuery}
 					hideStartLink={hideStartLink}
 					listSearch={{
 						words,

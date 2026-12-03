@@ -3,7 +3,7 @@ import { ListSearchPills } from '@/components/shared/list-search/list-search-par
 import { Button } from '@/components/ui/button'
 import { useListSearchMenu } from '@/hooks/use-list-search-menu'
 import { cn } from '@/lib/cn'
-import { type ListSection, listPills } from '@/lib/list-search'
+import { type ListSection, listPills, wordsWithoutMention } from '@/lib/list-search'
 import { focusField, usePageSearchShortcut } from '@/lib/page-search-shortcut'
 import { Search, X } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -99,14 +99,16 @@ export function PageSearchInput({
 	function handleChange(next: string) {
 		setText(next)
 		clearTimeout(timerRef.current)
+		// A trailing @word is the menu's, not a search word: the page gets the text without it.
+		const sent = sections ? wordsWithoutMention(next) : next
 		if (debounceMs <= 0) {
-			sentRef.current = next
-			onChange(next)
+			sentRef.current = sent
+			onChange(sent)
 			return
 		}
 		timerRef.current = setTimeout(() => {
-			sentRef.current = next
-			onChange(next)
+			sentRef.current = sent
+			onChange(sent)
 		}, debounceMs)
 	}
 
