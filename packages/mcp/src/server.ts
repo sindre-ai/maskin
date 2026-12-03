@@ -3269,6 +3269,7 @@ interface RawTrigger {
 	createdAt?: string | null
 	updatedAt?: string | null
 	actionPrompt?: string | null
+	metadata?: Record<string, unknown> | null
 	lastRunAt?: string | null
 	backoff?: { until: string; failureCount: number; reason: string | null } | null
 	registrationFailure?: { at: string; error: string | null } | null
@@ -8012,6 +8013,8 @@ export function createMcpServer(config: McpConfig) {
 				...summary,
 				actionPrompt: trigger.actionPrompt ?? null,
 				config: trigger.config,
+				// Who last switched it on or off, when, and through what. Null when it never was.
+				last_enabled_change: trigger.metadata?.last_enabled_change ?? null,
 				createdAt: trigger.createdAt ?? null,
 				updatedAt: trigger.updatedAt ?? null,
 			}

@@ -1,5 +1,5 @@
 import type { Transaction } from '@maskin/db'
-import { objects, subscriptions, triggers } from '@maskin/db/schema'
+import { objects, subscriptions } from '@maskin/db/schema'
 import { TARGET_TYPE } from '@maskin/ext-targets/shared'
 import {
 	OBJECT_DIFF_FIELDS,
@@ -8,7 +8,7 @@ import {
 	loopStatusTurnsTriggersOff,
 	type updateObjectSchema,
 } from '@maskin/shared'
-import { and, eq, inArray, ne } from 'drizzle-orm'
+import { and, eq, ne } from 'drizzle-orm'
 import type { z } from 'zod'
 import { trackSupportItemResolved } from './analytics/support-events'
 import { recordEvent } from './events/record-event'
@@ -20,6 +20,7 @@ import {
 	requiresOutcomeCheck,
 } from './outcome-check'
 import { withActualReadStamp } from './target-read-date'
+import { switchTriggersEnabled } from './trigger-enabled-change'
 
 type ObjectUpdate = z.infer<typeof updateObjectSchema>
 
@@ -262,12 +263,20 @@ export async function applyObjectUpdate(
 				? rawTriggerIds.filter((v): v is string => typeof v === 'string')
 				: []
 			if (triggerIds.length > 0) {
-				await tx
-					.update(triggers)
-					.set({ enabled: !isOff, updatedAt: new Date() })
-					.where(
-						and(eq(triggers.workspaceId, current.workspaceId), inArray(triggers.id, triggerIds)),
-					)
+				// Each trigger that really changes is stamped and gets its own event, all
+				// sharing one batch id and the flow id so the pause reads as one action.
+				await switchTriggersEnabled(tx, {
+					workspaceId: current.workspaceId,
+					triggerIds,
+					enabled: !isOff,
+					source: {
+						actorId,
+						actorType: input.actorType,
+						sessionId,
+						via: 'flow_status',
+						flow: { id, status: row.status },
+					},
+				})
 			}
 		}
 	}
