@@ -28,14 +28,6 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
-	 * Gates how the Agents page learns who is working: with it on, the roster paints from the agent
-	 * list at once, shows a neutral status until one small request for the active sessions
-	 * (GET /sessions/active) answers, and then takes working agents from that answer. Frontend only:
-	 * the agents route reads it once. Off means the page waits for the recent-sessions list as it does
-	 * today. The endpoint behind it is additive and read-only. Retire once it is on for everyone.
-	 */
-	AGENT_STATUS_LIVE: 'agent-status-live',
-	/**
 	 * Gates the "Ways to send receipts" panel on an Accounting flow's page: the receiving email
 	 * address and the command key (task: Let owners send receipts three ways). Frontend only: the
 	 * flow route reads it once and mounts the panel. Off means the flow page looks as it does today.
@@ -101,15 +93,6 @@ export const FLAGS = {
 	 * `CommentInput`. Off means all three look and act as before. Retire once it is on for everyone.
 	 */
 	CHAT_ONE_BOX: 'chat-one-box',
-	/**
-	 * Gates the 0 to 10 recommend question (bet
-	 * [Product analytics for web and iPhone](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c190a11a-ca7f-4927-8a39-4dc066b0f4f7)).
-	 * Frontend only: read once, in the workspace layout. Off means the browser never sends
-	 * nps_survey_due, which is the only thing that makes the PostHog survey appear. The survey
-	 * itself lives in PostHog (rating only, shown once, signed up 14+ days ago, not our team).
-	 * Retire once the question is on for everyone.
-	 */
-	NPS_SURVEY: 'nps-survey',
 	/**
 	 * Gates waking a driver when something it drives changes (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
 	 * rule 4): its child tasks all close, a blocker clears, its own object is moved by someone
@@ -359,24 +342,6 @@ export const FLAGS = {
 	 * events with chat_activity_card. Retire once the card is on for everyone.
 	 */
 	CHAT_ACTIVITY_V2: 'chat-activity-v2',
-	/**
-	 * Gates the page look for a markdown file card in chat on iPhone (task [Bring the page look to
-	 * iPhone file cards](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/8d05ff5e-3859-4d16-afde-a06079388dea),
-	 * bet [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882)):
-	 * the opened card draws the body in the page look, cut at about 12 lines with Show all.
-	 * iOS app only, actor-scoped: read from GET /api/feature-flags (FeatureFlagID). Off means the
-	 * card looks as it does today. The API is untouched. Retire once it is on for everyone.
-	 */
-	CHAT_FILE_PAGE_LOOK: 'chat-file-page-look',
-	/**
-	 * Gates the page-like look of an opened markdown file card and object card in web chat (task
-	 * [Match chat file previews to the page look](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/5a11e5c6-558c-491d-8f27-54f029897ba1)):
-	 * the body at the page's sizes, a 12 line clamp with Show all, and a quiet properties line above
-	 * the title. Frontend only: read with useFeatureFlag in shared/file-preview and
-	 * chat/linked-object-preview, one read per card root. Off means both cards look as they do today.
-	 * Retire once the look is on for everyone.
-	 */
-	CHAT_CARD_LOOK: 'chat-card-look',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

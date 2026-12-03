@@ -13,9 +13,6 @@ public enum FeatureFlagID {
 	public static let iosShareSuggestions = "ios-share-suggestions"
 	/// The redesigned chat header, thread unread state and picker style, on web and iPhone.
 	public static let chatHeaderThreads = "chat-header-threads"
-	/// A markdown file's card in chat reads like the file's page: page type scale, ruled tables and a
-	/// 12 line clamp with Show all. Same id on web and iPhone.
-	public static let chatFilePageLook = "chat-file-page-look"
 }
 
 /// Network seam for the resolved flags (`GET /api/feature-flags`).

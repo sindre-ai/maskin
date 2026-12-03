@@ -13,7 +13,6 @@ import { RelativeTime } from '@/components/shared/relative-time'
 import { Spinner } from '@/components/ui/spinner'
 import { useActors } from '@/hooks/use-actors'
 import { useAttachingObjects } from '@/hooks/use-attaching-objects'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFile, useFiles } from '@/hooks/use-files'
 import type { FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -86,8 +85,6 @@ export function FilePreview({
 }: FilePreviewProps) {
 	const [open, setOpen] = useState(defaultExpanded)
 	const linkedPanel = useLinkedPanel()
-	// The page look of an opened markdown body: one read for the card, passed down to the body.
-	const cardLook = useFeatureFlag('chat-card-look')
 	// Without metadata from the caller, look the file up by id first: a list row is a few
 	// hundred bytes, the file itself may be megabytes. An empty id list is a disabled query.
 	const lookup = useFiles(workspaceId, { ids: meta ? [] : [fileId] })
@@ -120,7 +117,7 @@ export function FilePreview({
 				className={cn(
 					'flex items-center gap-2 px-3 py-2',
 					// The page look has no divider under the header: header and body share the card fill.
-					showBody && !(cardLook && isMarkdown(mimeType)) && 'border-b border-border',
+					showBody && !isMarkdown(mimeType) && 'border-b border-border',
 				)}
 			>
 				{canOpen ? (
@@ -187,7 +184,6 @@ export function FilePreview({
 					mimeType={mimeType}
 					sizeBytes={sizeBytes}
 					failed={isError}
-					cardLook={cardLook}
 					workspaceId={workspaceId}
 					fileId={fileId}
 				/>
@@ -219,7 +215,6 @@ function FileBodyPreview({
 	mimeType,
 	sizeBytes,
 	failed,
-	cardLook,
 	workspaceId,
 	fileId,
 }: {
@@ -228,7 +223,6 @@ function FileBodyPreview({
 	mimeType: string | undefined
 	sizeBytes: number | undefined
 	failed: boolean
-	cardLook: boolean
 	workspaceId: string
 	fileId: string
 }) {
@@ -264,7 +258,6 @@ function FileBodyPreview({
 			file={file}
 			name={name}
 			mimeType={mimeType}
-			cardLook={cardLook}
 			workspaceId={workspaceId}
 			fileId={fileId}
 		/>
@@ -275,14 +268,12 @@ function LoadedBody({
 	file,
 	name,
 	mimeType,
-	cardLook,
 	workspaceId,
 	fileId,
 }: {
 	file: FileDetail
 	name: string
 	mimeType: string
-	cardLook: boolean
 	workspaceId: string
 	fileId: string
 }) {
@@ -325,23 +316,12 @@ function LoadedBody({
 		)
 	}
 	if (isMarkdown(mimeType)) {
-		if (cardLook) {
-			// The body reads like the file's page, cut at about 12 lines with Show all.
-			return (
-				<CardBodyClamp resetKey={text}>
-					<FileCardProperties
-						workspaceId={workspaceId}
-						fileId={fileId}
-						updatedAt={file.updatedAt}
-					/>
-					<MarkdownContent content={text} size="card" />
-				</CardBodyClamp>
-			)
-		}
+		// The body reads like the file's page, cut at about 12 lines with Show all.
 		return (
-			<div className="max-h-80 overflow-y-auto px-3 py-2 text-[13.5px]">
-				<MarkdownContent content={text} size="sm" />
-			</div>
+			<CardBodyClamp resetKey={text}>
+				<FileCardProperties workspaceId={workspaceId} fileId={fileId} updatedAt={file.updatedAt} />
+				<MarkdownContent content={text} size="card" />
+			</CardBodyClamp>
 		)
 	}
 	if (isPlainText(mimeType)) {
@@ -357,7 +337,7 @@ function LoadedBody({
 /**
  * The quiet line above a markdown file's title: who drives the item it is attached to, what it is
  * attached to, and how old it is. Only what the file holds is drawn; a file attached to nothing
- * shows its age alone. Mounted only in the page look, so the lookups run for nothing else.
+ * shows its age alone. Mounted only for a markdown body, so the lookups run for nothing else.
  */
 function FileCardProperties({
 	workspaceId,

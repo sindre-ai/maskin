@@ -70,6 +70,7 @@ import { listProviders } from '../lib/integrations/registry'
 import { logger } from '../lib/logger'
 import {
 	errorSchema,
+	sessionListRowSchema,
 	sessionLogResponseSchema,
 	sessionNotifyResponseSchema,
 	sessionResponseSchema,
@@ -100,6 +101,7 @@ import { findOrCreateDirectChat } from '../services/direct-chat'
 import { findDirectChatQuestion } from '../services/direct-chat-question'
 import { resolveSpawnLink } from '../services/helper-link'
 import { type HelperReturnOutcome, returnToSender } from '../services/helper-return'
+import { openTurnLastStepMs } from '../services/live-activity-push'
 import { ensureChatForSession } from '../services/session-chat'
 import { continueEndedSession } from '../services/session-continue'
 import { TERMINAL_STATUSES, startSession } from '../services/session-lifecycle'
@@ -144,6 +146,23 @@ function serializeSession<T extends { config: unknown } & Record<string, unknown
 			String(session.status),
 			session.result as typeof sessions.$inferSelect.result,
 		),
+	})
+}
+
+/**
+ * Adds `last_step_at` to serialized session rows: the time of the newest log step for a running
+ * session whose turn is open, null for every other row. One lookup for the whole page, and only
+ * for the running rows, so a page of finished sessions costs nothing extra.
+ */
+async function withLastStep<T extends { id: unknown; status: unknown }>(
+	db: Database,
+	rows: T[],
+): Promise<Array<T & { last_step_at: string | null }>> {
+	const runningIds = rows.filter((r) => r.status === 'running').map((r) => String(r.id))
+	const lastStep = await openTurnLastStepMs(db, runningIds)
+	return rows.map((row) => {
+		const ms = lastStep.get(String(row.id))
+		return { ...row, last_step_at: ms == null ? null : new Date(ms).toISOString() }
 	})
 }
 
@@ -350,7 +369,7 @@ const listSessionsRoute = createRoute({
 		200: {
 			content: {
 				'application/json': {
-					schema: z.union([z.array(sessionResponseSchema), z.array(sessionLeanRowSchema)]),
+					schema: z.union([z.array(sessionListRowSchema), z.array(sessionLeanRowSchema)]),
 				},
 			},
 			description:
@@ -425,7 +444,7 @@ app.openapi(listSessionsRoute, (async (c) => {
 				.limit(query.limit)
 				.offset(query.offset)
 
-			return c.json(fenced.map(serializeSession) as z.infer<typeof sessionResponseSchema>[])
+			return c.json(await withLastStep(db, fenced.map(serializeSession)))
 		}
 
 		const results = await db
@@ -436,7 +455,7 @@ app.openapi(listSessionsRoute, (async (c) => {
 			.offset(query.offset)
 			.orderBy(desc(sessions.updatedAt), desc(sessions.id))
 
-		return c.json(results.map(serializeSession) as z.infer<typeof sessionResponseSchema>[])
+		return c.json(await withLastStep(db, results.map(serializeSession)))
 	}
 
 	// Lean path: LEFT JOIN triggers for title synthesis (the trigger's name is

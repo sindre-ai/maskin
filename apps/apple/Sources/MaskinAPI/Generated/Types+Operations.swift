@@ -64696,6 +64696,8 @@ public enum Operations {
                             public var updatedAt: Swift.String?
                             /// - Remark: Generated from `#/paths/api/sessions/GET/responses/200/content/json/Value1Payload/failure_reason`.
                             public var failure_reason: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/sessions/GET/responses/200/content/json/Value1Payload/last_step_at`.
+                            public var last_step_at: Swift.String?
                             /// Creates a new `Value1PayloadPayload`.
                             ///
                             /// - Parameters:
@@ -64718,6 +64720,7 @@ public enum Operations {
                             ///   - createdAt:
                             ///   - updatedAt:
                             ///   - failure_reason:
+                            ///   - last_step_at:
                             public init(
                                 id: Swift.String,
                                 workspaceId: Swift.String,
@@ -64737,7 +64740,8 @@ public enum Operations {
                                 createdBy: Swift.String,
                                 createdAt: Swift.String? = nil,
                                 updatedAt: Swift.String? = nil,
-                                failure_reason: Swift.String? = nil
+                                failure_reason: Swift.String? = nil,
+                                last_step_at: Swift.String? = nil
                             ) {
                                 self.id = id
                                 self.workspaceId = workspaceId
@@ -64758,6 +64762,7 @@ public enum Operations {
                                 self.createdAt = createdAt
                                 self.updatedAt = updatedAt
                                 self.failure_reason = failure_reason
+                                self.last_step_at = last_step_at
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case id
@@ -64779,6 +64784,7 @@ public enum Operations {
                                 case createdAt
                                 case updatedAt
                                 case failure_reason
+                                case last_step_at
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/sessions/GET/responses/200/content/json/value1`.

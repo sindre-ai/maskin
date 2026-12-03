@@ -9,8 +9,6 @@ import SwiftUI
 struct LinkedObjectActions: View {
 	let object: LinkedObject
 	let chat: ObjectPatchChat?
-	/// The text reads like the object's page, cut at about 12 lines (flag chat-file-page-look).
-	var pageLook = false
 	@Environment(\.linkedItems) private var store
 	@State private var order: [String] = []
 	@State private var editingText = false
@@ -20,26 +18,15 @@ struct LinkedObjectActions: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-			if let content = object.content, pageLook {
-				// A tap on the text edits it, as before. Not a Button: Show all is a button inside.
+			if let content = object.content {
+				// The text reads like the object's page, cut at about 12 lines. A tap on the text edits it.
+				// Not a Button: Show all is a button inside.
 				// One container, so the "Edit text" action attaches and Show all stays its own element.
 				LinkedMarkdownBody(text: content)
 					.accessibilityElement(children: .contain)
 					.contentShape(Rectangle())
 					.onTapGesture { editingText = true }
 					.accessibilityAction(named: "Edit text") { editingText = true }
-			} else if let content = object.content {
-				Button { editingText = true } label: {
-					Text(content)
-						.font(MaskinTypeface.sans(MaskinFontSize.t13, relativeTo: .footnote))
-						.foregroundStyle(MaskinColor.ink2)
-						.multilineTextAlignment(.leading)
-						.frame(maxWidth: .infinity, alignment: .leading)
-						.contentShape(Rectangle())
-				}
-				.buttonStyle(.maskinPressed)
-				.accessibilityLabel("Edit text")
-				.accessibilityHint("Opens the text to change")
 			}
 			HStack(spacing: MaskinSpace.s4) {
 				if let next { moveButton(to: next) }

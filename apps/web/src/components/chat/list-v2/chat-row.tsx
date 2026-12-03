@@ -179,12 +179,6 @@ export function ChatRow({
 								aria-label={error ? ERROR_LABEL[error.reason] : 'Stopped'}
 								className="mt-[5px] size-2 shrink-0 rounded-full bg-error"
 							/>
-						) : marker === 'working' ? (
-							<span
-								role="img"
-								aria-label="Working"
-								className="mt-[3px] size-[11px] shrink-0 rounded-full border-[1.5px] border-muted-foreground border-t-foreground"
-							/>
 						) : null}
 						<span
 							className={cn('line-clamp-1 min-w-0', marker === 'error' && 'font-medium text-error')}

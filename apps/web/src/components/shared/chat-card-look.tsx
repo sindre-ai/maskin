@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 
-// The page look of an opened chat card (flag chat-card-look): the body is cut at about 12 lines
+// The page look of an opened chat card: the body is cut at about 12 lines
 // with a fade and a Show all link, and a quiet line of properties sits above the title. Both the
 // file card and the object card draw them from here, so the two cannot drift apart.
 
