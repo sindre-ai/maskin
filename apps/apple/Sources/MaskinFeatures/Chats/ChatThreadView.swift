@@ -185,8 +185,9 @@ struct ChatThreadView: View {
 				.navigationBarTitleDisplayMode(.inline)
 				// The tab bar would sit on top of the composer. iPad keeps it: the split view has room.
 				.toolbar(sizeClass == .compact ? .hidden : .automatic, for: .tabBar)
-				#endif
+				// The full-screen call has no bar over it.
 				.toolbar(callIsFullScreen ? .hidden : .automatic, for: .navigationBar)
+				#endif
 				.toolbar { toolbarContent }
 				// Arrow-only back button (user decision). The thread pushes the flow and the agent page.
 				.backChevronOnly()
