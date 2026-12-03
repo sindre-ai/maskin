@@ -75,7 +75,7 @@ struct LinkPreviewCard: View {
 	private var loadingCard: some View {
 		LinkedCardChrome {
 			VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-				eyebrow
+				eyebrow()
 				bar(width: 0.8)
 				bar(width: 0.5)
 			}
@@ -121,7 +121,7 @@ struct LinkPreviewCard: View {
 
 	private func readyContent(_ entry: LinkPreview) -> some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			eyebrow
+			eyebrow(icon: entry.iconURL.flatMap { LinkCards.assetURL($0, base: runtime?.environment.baseURL) })
 			HStack(alignment: .top, spacing: MaskinSpace.s6) {
 				VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 					if let title = entry.title {
@@ -164,10 +164,11 @@ struct LinkPreviewCard: View {
 		.contentShape(Rectangle())
 	}
 
-	/// The globe tile, the domain in the small mono label, and an arrow: the top row of every card.
-	private var eyebrow: some View {
+	/// The tile, the domain in the small mono label, and an arrow: the top row of every card. The tile is the
+	/// page's own icon on a Ready card that has one, the globe otherwise.
+	private func eyebrow(icon: URL? = nil) -> some View {
 		HStack(spacing: MaskinSpace.s5) {
-			tile
+			tile(icon: icon)
 			Text(domain.uppercased())
 				.maskinText(.microLabel)
 				.tracking(ChatType.mono11Tracking)
@@ -181,13 +182,31 @@ struct LinkPreviewCard: View {
 		}
 	}
 
-	private var tile: some View {
+	/// The page's icon when it has loaded, the globe otherwise (no icon, still loading or failed), so the tile never
+	/// shows a broken image or a gap.
+	private func tile(icon: URL? = nil) -> some View {
+		Group {
+			if let icon {
+				AsyncImage(url: icon) { phase in
+					if let image = phase.image {
+						image.resizable().scaledToFit().padding(MaskinSpace.s2)
+					} else {
+						globe
+					}
+				}
+			} else {
+				globe
+			}
+		}
+		.frame(width: MaskinSpace.s12, height: MaskinSpace.s12)
+		.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
+		.accessibilityHidden(true)
+	}
+
+	private var globe: some View {
 		Image(systemName: "globe")
 			.maskinSymbol(MaskinFontSize.t14, weight: .semibold)
 			.foregroundStyle(MaskinColor.ink)
-			.frame(width: MaskinSpace.s12, height: MaskinSpace.s12)
-			.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
-			.accessibilityHidden(true)
 	}
 
 	/// 32pt target on a phone, always visible (there is no hover).
@@ -219,7 +238,7 @@ struct LinkPreviewCard: View {
 		LinkedCardChrome {
 			Button { pendingOpen = true } label: {
 				HStack(spacing: MaskinSpace.s6) {
-					tile
+					tile()
 					VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 						Text(domain)
 							.maskinText(.subhead).fontWeight(.semibold)
