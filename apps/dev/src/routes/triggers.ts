@@ -30,6 +30,7 @@ import {
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
 import { serialize, serializeArray } from '../lib/serialize'
+import { stampEnabledChange } from '../lib/trigger-enabled-change'
 import { removeTriggerMetadataKey } from '../lib/trigger-metadata'
 import {
 	fetchActiveBackoff,
@@ -602,8 +603,35 @@ app.openapi(updateTriggerRoute, (async (c) => {
 	}
 
 	const updated = await db.transaction(async (tx) => {
+		// The stored value under the row lock, not the pre-transaction read: whether
+		// `enabled` really changes decides if the change is stamped and recorded.
+		const [before] = await tx
+			.select({ enabled: triggers.enabled })
+			.from(triggers)
+			.where(eq(triggers.id, id))
+			.for('update')
+			.limit(1)
+		if (!before) return null
+
 		const [row] = await tx.update(triggers).set(updateData).where(eq(triggers.id, id)).returning()
 		if (!row) return null
+
+		if (body.enabled !== undefined && body.enabled !== before.enabled) {
+			// Stamps metadata.last_enabled_change and records the update event with
+			// enabled from/to, so this event stands in for the plain one below.
+			const stamped = await stampEnabledChange(tx, {
+				workspaceId: trigger.workspaceId,
+				triggerId: id,
+				to: body.enabled,
+				source: {
+					actorId,
+					actorType: c.get('actorType'),
+					sessionId: c.get('maskinSessionId'),
+					via: 'trigger_patch',
+				},
+			})
+			return stamped ?? row
+		}
 
 		await recordEvent(tx, {
 			workspaceId: trigger.workspaceId,
