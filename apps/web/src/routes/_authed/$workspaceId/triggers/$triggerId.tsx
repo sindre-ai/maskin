@@ -25,6 +25,7 @@ import {
 	useDeleteTrigger,
 	useTrigger,
 	useTriggerBackoffUntil,
+	useTriggerRegistrationFailed,
 	useUpdateTrigger,
 } from '@/hooks/use-triggers'
 import { trackTriggerUpdated } from '@/lib/analytics'
@@ -47,6 +48,9 @@ function TriggerDetailRoute() {
 	useDocumentTitle(trigger?.name)
 	const { data: actors } = useActors(workspaceId)
 	const { data: backoffUntil } = useTriggerBackoffUntil(triggerId, workspaceId, {
+		enabled: Boolean(trigger),
+	})
+	const { data: registrationFailed } = useTriggerRegistrationFailed(triggerId, workspaceId, {
 		enabled: Boolean(trigger),
 	})
 	const createTrigger = useCreateTrigger(workspaceId)
@@ -237,6 +241,7 @@ function TriggerDetailRoute() {
 				agents={agents}
 				initialValues={trigger}
 				backoffUntil={backoffUntil}
+				registrationFailed={registrationFailed}
 				onAutoCreate={!isCreated ? handleAutoCreate : undefined}
 				onSave={isCreated ? handleSave : undefined}
 				onToggleEnabled={isCreated ? handleToggleEnabled : undefined}

@@ -266,6 +266,13 @@ export const triggerResponseSchema = z.object({
 		})
 		.nullable()
 		.optional(),
+	// Set when the runner could not register the cron schedule (a bad expression):
+	// the trigger is enabled but will never fire until it is edited. Same availability
+	// as lastRunAt; null when registration is fine.
+	registrationFailure: z
+		.object({ at: z.string(), error: z.string().nullable() })
+		.nullable()
+		.optional(),
 })
 
 export type TriggerResponse = z.infer<typeof triggerResponseSchema>

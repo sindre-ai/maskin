@@ -2357,6 +2357,121 @@ describe('TriggerRunner backoff', () => {
 			])
 		})
 
+		// The four other silent skips in fireCronTrigger, and a failed registration. Each
+		// writes one trigger_skipped event with a plain reason.
+		const skipReasons = () =>
+			(calls.inserts as { action?: string; data?: { reason?: string } }[])
+				.filter((row) => row.action === 'trigger_skipped')
+				.map((row) => row.data?.reason)
+
+		it('writes an event when the workspace is suppressed', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = cronTrigger()
+			mockResults.selectQueue = [[trigger], []]
+			mockResults.insert = [{ triggerId: 't1' }]
+			await runner.start()
+			;(
+				runner as unknown as { workspaceSuppressions: Map<string, unknown> }
+			).workspaceSuppressions.set(trigger.workspaceId, {
+				until: new Date('2026-01-01T02:00:00Z'),
+				reason: 'plan_cap',
+			})
+
+			await vi.advanceTimersByTimeAsync(60 * 1000)
+
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+			expect(skipEvents()).toEqual([
+				expect.objectContaining({
+					entityId: 'trigger-cron-1',
+					data: expect.objectContaining({
+						reason: 'workspace_suppressed',
+						suppressed_reason: 'plan_cap',
+					}),
+				}),
+			])
+		})
+
+		it('writes an event when skip_when_idle finds no human activity', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = buildTrigger({
+				id: 'trigger-cron-1',
+				type: 'cron',
+				config: { expression: '*/5 * * * *', skip_when_idle: true },
+			})
+			mockResults.selectQueue = [
+				[trigger],
+				[],
+				[],
+				[],
+				[{ createdAt: new Date('2025-12-31T09:00:00Z') }], // last trigger_fired
+				[], // human-authored events since then
+				[], // person-started sessions since then
+			]
+			mockResults.insert = [{ triggerId: 't1' }]
+			await runner.start()
+
+			await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+			expect(skipReasons()).toEqual(['idle'])
+		})
+
+		it('writes an event when the scope matched nothing', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = buildTrigger({
+				id: 'trigger-cron-1',
+				type: 'cron',
+				config: {
+					expression: '*/5 * * * *',
+					scope: { entity_type: 'knowledge', metadata_eq: { doc_type: 'profile' } },
+				},
+			})
+			mockResults.selectQueue = [[trigger], [], [], [], []] // last: scope query, 0 rows
+			mockResults.insert = [{ triggerId: 't1' }]
+			await runner.start()
+
+			await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+			expect(skipReasons()).toEqual(['scope_matched_nothing'])
+		})
+
+		it('writes an event when another process already claimed the tick', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			mockResults.selectQueue = [[cronTrigger()], []]
+			mockResults.insert = [] // the dispatch claim returns no row
+			await runner.start()
+
+			await vi.advanceTimersByTimeAsync(60 * 1000)
+
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+			expect(skipReasons()).toEqual(['already_claimed'])
+		})
+
+		it('writes an event when the cron schedule could not be registered', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = buildTrigger({
+				id: 'trigger-cron-1',
+				type: 'cron',
+				config: { expression: 'not a cron expression' },
+			})
+			mockResults.selectQueue = [[trigger], []]
+			mockResults.insert = [{ triggerId: 't1' }]
+
+			await runner.start()
+			await vi.advanceTimersByTimeAsync(0)
+
+			expect(skipEvents()).toEqual([
+				expect.objectContaining({
+					entityId: 'trigger-cron-1',
+					data: expect.objectContaining({
+						reason: 'registration_failed',
+						expression: 'not a cron expression',
+					}),
+				}),
+			])
+		})
+
 		it('writes one event per tick up to 24 in a row, then one per day', async () => {
 			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
 			const trigger = cronTrigger()
