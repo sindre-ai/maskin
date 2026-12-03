@@ -790,7 +790,7 @@ struct ChatThreadView: View {
 				inConversation: Set(store.participants.map(\.id)),
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
-				slash: slashSource),
+				slash: slashSource, offersExpand: true),
 			busy: busy,
 			onStop: {
 				trackStop()
