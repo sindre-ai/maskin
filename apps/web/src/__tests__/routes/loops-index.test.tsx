@@ -303,7 +303,7 @@ describe('LoopsPage', () => {
 			render(<LoopsPage />)
 
 			await user.type(screen.getAllByRole('searchbox', { name: 'Search flows' })[0], 'zzzz')
-			expect(screen.getByText('No flows match.')).toBeInTheDocument()
+			expect(screen.getByText('No flows match “zzzz”')).toBeInTheDocument()
 		})
 
 		it('offers an Area row with one option per first tag, A to Z, untagged last', () => {

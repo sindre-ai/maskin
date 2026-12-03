@@ -223,7 +223,7 @@ describe('AgentsIndexView', () => {
 			expect(screen.getByText('Brian')).toBeInTheDocument()
 			expect(screen.queryByText('Ada')).not.toBeInTheDocument()
 			await user.type(title.getByRole('searchbox', { name: 'Search agents' }), ' zzz')
-			expect(screen.getByText('No agents match.')).toBeInTheDocument()
+			expect(screen.getByText('No agents match “architect zzz”')).toBeInTheDocument()
 		})
 
 		it('lists a name match above a description match, and A to Z again once cleared', async () => {
