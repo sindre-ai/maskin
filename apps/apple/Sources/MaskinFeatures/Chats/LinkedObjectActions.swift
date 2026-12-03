@@ -22,7 +22,9 @@ struct LinkedObjectActions: View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
 			if let content = object.content, pageLook {
 				// A tap on the text edits it, as before. Not a Button: Show all is a button inside.
+				// One container, so the "Edit text" action attaches and Show all stays its own element.
 				LinkedMarkdownBody(text: content)
+					.accessibilityElement(children: .contain)
 					.contentShape(Rectangle())
 					.onTapGesture { editingText = true }
 					.accessibilityAction(named: "Edit text") { editingText = true }
