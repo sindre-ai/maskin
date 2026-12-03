@@ -2,6 +2,7 @@ import type { MessageResponse } from '@/lib/api'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../setup'
+import { unfoldCards } from '../../unfold-cards'
 
 vi.mock('@tanstack/react-router', async () => {
 	const { mockTanStackRouter } = await import('../../mocks/router')
@@ -415,6 +416,8 @@ describe('MessageBubble', () => {
 				}),
 			)
 			const plate = container.querySelector('.bg-secondary')
+			// The card starts as one folded row; open it to read what is inside.
+			unfoldCards()
 			const card = container.querySelector('[data-linked-card]')
 			expect(card).not.toBeNull()
 			expect(plate).toContainElement(card as HTMLElement)
@@ -543,6 +546,7 @@ describe('MessageBubble', () => {
 			}),
 		)
 		expect(container.querySelectorAll('[data-linked-card]')).toHaveLength(1)
+		unfoldCards()
 		expect(screen.getByText('Chat', { selector: '.eyebrow' })).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Chat: Launch plan' })).toBeInTheDocument()
 	})
