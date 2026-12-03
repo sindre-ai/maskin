@@ -48,12 +48,14 @@ BEGIN
 		('slack_message', 'slack', 'messages');
 
 	-- Workspace defaults, from each integration's default groups (most restrictive of its integrations).
+	-- bool_or is NULL when no group is saved, so the agent_email test coalesces it: no group is ask_first.
 	INSERT INTO send_permissions (workspace_id, agent_id, kind, mode)
 	SELECT i.workspace_id, NULL, kg.kind,
 		CASE
 			WHEN bool_or(i.default_group_levels ->> kg.grp = 'read') THEN 'deny'
 			WHEN bool_or(i.default_group_levels ->> kg.grp = 'draft') THEN 'ask_first'
-			WHEN kg.kind = 'agent_email' AND NOT bool_or(i.default_group_levels ->> kg.grp = 'read_write')
+			WHEN kg.kind = 'agent_email'
+				AND NOT COALESCE(bool_or(i.default_group_levels ->> kg.grp = 'read_write'), false)
 				THEN 'ask_first'
 			ELSE 'always_allow'
 		END
@@ -69,7 +71,8 @@ BEGIN
 		CASE
 			WHEN bool_or(g.group_levels ->> kg.grp = 'read') THEN 'deny'
 			WHEN bool_or(g.group_levels ->> kg.grp = 'draft') THEN 'ask_first'
-			WHEN kg.kind = 'agent_email' AND NOT bool_or(g.group_levels ->> kg.grp = 'read_write')
+			WHEN kg.kind = 'agent_email'
+				AND NOT COALESCE(bool_or(g.group_levels ->> kg.grp = 'read_write'), false)
 				THEN 'ask_first'
 			ELSE 'always_allow'
 		END
