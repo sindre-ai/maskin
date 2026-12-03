@@ -115,7 +115,12 @@ public struct MainShell: View {
 		.safeAreaInset(edge: .bottom, spacing: 0) {
 			if let call = liveCalls.current, liveCalls.showsPill {
 				LiveCallPill(
-					session: call, onOpen: { liveCalls.openConversation(call.chat.conversationID) },
+					session: call,
+					// Back to the call means back to the full-screen call, in its thread.
+					onOpen: {
+						call.isMinimized = false
+						liveCalls.openConversation(call.chat.conversationID)
+					},
 					onEnd: { liveCalls.end() }
 				)
 				.padding(.bottom, MaskinSpace.s4)
