@@ -272,7 +272,9 @@ function ConversationThreadPage() {
 		closeRepliesRef.current()
 		// The first tab is Threads (chat-header-threads), then Items on the new page, else Background.
 		setOverview((prev) =>
-			prev ? null : { tab: redesign ? 'replies' : pageV2 ? 'produced' : 'threads', sessionId: null },
+			prev
+				? null
+				: { tab: redesign ? 'replies' : pageV2 ? 'produced' : 'threads', sessionId: null },
 		)
 	}, [pageV2, redesign])
 	const openReplies = useCallback(
