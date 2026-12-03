@@ -32,7 +32,7 @@ const TAGGED_MENTION_CLASS =
 	'inline-flex items-center rounded-md px-1 font-semibold bg-brand/10 text-brand'
 
 const SELF_TAGGED_MENTION_CLASS =
-	'inline-flex items-center rounded-md px-1 font-semibold bg-warning/10 text-warning'
+	'inline-flex items-center rounded-md px-1 font-semibold bg-brand-subtle text-brand-subtle-foreground'
 
 const CLICKABLE_MENTION_CLASS = 'cursor-pointer hover:opacity-80 transition-opacity'
 
