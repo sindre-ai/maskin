@@ -1543,7 +1543,7 @@ export function Composer({
 										type="button"
 										variant="ghost"
 										size="icon"
-										className="absolute top-2.5 right-3 size-7 rounded-full text-muted-foreground/70 hover:bg-secondary hover:text-foreground max-md:size-9 [&_svg]:size-3"
+										className="absolute top-2.5 right-3 size-7 rounded-full text-muted-foreground/70 hover:bg-secondary hover:text-foreground max-md:size-11 [&_svg]:size-3"
 										onClick={openExpanded}
 										aria-label="Expand to full screen"
 									>
