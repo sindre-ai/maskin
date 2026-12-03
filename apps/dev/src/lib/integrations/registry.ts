@@ -137,6 +137,7 @@ import { config as vantaConfig } from './providers/vanta/config'
 import { config as vercelConfig } from './providers/vercel/config'
 import { config as webflowConfig } from './providers/webflow/config'
 import { config as wixConfig } from './providers/wix/config'
+import { config as woocommerceConfig } from './providers/woocommerce/config'
 import { config as wordpressSelfHostedConfig } from './providers/wordpress-self-hosted/config'
 import { config as wordpressConfig } from './providers/wordpress/config'
 import { config as xeroConfig } from './providers/xero/config'
@@ -365,6 +366,10 @@ providers.set('looker', {
 
 providers.set('power-bi', {
 	config: powerBiConfig,
+})
+
+providers.set('woocommerce', {
+	config: woocommerceConfig,
 })
 
 providers.set('zendesk', {
