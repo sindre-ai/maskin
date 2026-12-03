@@ -619,3 +619,29 @@ describe('ActivityComment', () => {
 		})
 	})
 })
+
+describe('ActivityComment AI marker', () => {
+	it('marks a comment written by an agent with the AI badge', () => {
+		const event = buildEventResponse({
+			id: 1,
+			actorId: 'actor-2',
+			action: 'commented',
+			data: { content: 'Done.' },
+		})
+		render(<ActivityComment event={event} workspaceId="ws-1" objectId="obj-1" />)
+
+		expect(screen.getByTestId('ai-badge')).toBeInTheDocument()
+	})
+
+	it('does not mark a comment written by a person', () => {
+		const event = buildEventResponse({
+			id: 1,
+			actorId: 'actor-1',
+			action: 'commented',
+			data: { content: 'Looks good.' },
+		})
+		render(<ActivityComment event={event} workspaceId="ws-1" objectId="obj-1" />)
+
+		expect(screen.queryByTestId('ai-badge')).not.toBeInTheDocument()
+	})
+})
