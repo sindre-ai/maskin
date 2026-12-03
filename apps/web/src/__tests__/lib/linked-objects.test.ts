@@ -534,7 +534,9 @@ describe('placeOwnLinks', () => {
 				? 'text'
 				: p.kind === 'other'
 					? `other:${p.segment.kind}`
-					: `${p.kind}:${p.id}`,
+					: p.kind === 'webcard' || p.kind === 'webchip'
+						? `${p.kind}:${p.address}`
+						: `${p.kind}:${p.id}`,
 		)
 
 	it('makes a card of a link on its own line, and takes the line break next to it', () => {

@@ -55,6 +55,7 @@ import { readEveryPage } from './data-query-pages'
 import { reportApiFailure } from './faro'
 import { limitConcurrency } from './limit-concurrency'
 import { reportServerFailure, reportServerOk } from './server-reachability'
+import type { LinkPreview } from './web-links'
 
 import type {
 	DailyBudget,
@@ -1998,6 +1999,20 @@ export const api = {
 				`/conversations/${id}/messages/${messageId}/reactions?emoji=${encodeURIComponent(emoji)}`,
 				{ method: 'DELETE', workspaceId },
 			),
+		// The sender takes a saved page preview off their message (`removed`) or puts it back
+		// (`ready`). Only the sender may; everyone then sees the address as a chip.
+		setLinkPreviewStatus: (
+			id: string,
+			workspaceId: string,
+			messageId: number,
+			url: string,
+			status: 'removed' | 'ready',
+		) =>
+			request<void>(`/conversations/${id}/messages/${messageId}/link-previews`, {
+				method: 'PATCH',
+				body: { url, status },
+				workspaceId,
+			}),
 		updateMe: (id: string, workspaceId: string, data: UpdateConversationParticipantStateInput) =>
 			request<ConversationParticipantStateResponse>(`/conversations/${id}/me`, {
 				method: 'PATCH',
@@ -3558,6 +3573,8 @@ export interface MessageMetadata {
 	mentions?: string[]
 	context_objects?: MessageContextObject[]
 	context_notifications?: MessageContextNotification[]
+	/** Backend-owned: what the server read from the pages linked on their own line, one entry per address. */
+	link_previews?: LinkPreview[]
 	/**
 	 * Backend-owned; stripped from anything a client sends. 'final_output'
 	 * marks an agent's automatically-posted end-of-turn reply, as opposed to
