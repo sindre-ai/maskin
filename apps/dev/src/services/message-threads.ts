@@ -178,8 +178,12 @@ export async function listCallerThreadRootIds(
 			),
 		)
 		.groupBy(messages.threadRootId, root.actorId)
+		// Everything in one chat (the caller's participation, joined above, is what lets them see it);
+		// otherwise only threads the caller started or replied in.
 		.having(
-			sql`bool_or(${messages.actorId} = ${args.callerId}) OR ${root.actorId} = ${args.callerId}`,
+			args.conversationId
+				? undefined
+				: sql`bool_or(${messages.actorId} = ${args.callerId}) OR ${root.actorId} = ${args.callerId}`,
 		)
 		.orderBy(desc(sql`max(${messages.id})`))
 		.limit(args.limit)

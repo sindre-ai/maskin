@@ -20,7 +20,7 @@ interface MentionedTextProps {
 	 * @name keeps `mentionClassName`, so text with no stored ids is unchanged.
 	 */
 	taggedActorIds?: string[]
-	/** The viewer. A tagged mention of them draws amber, as a tag of yourself does in chat. */
+	/** The viewer. A tagged mention of them draws in the brand tint, as a tag of yourself does in chat. */
 	selfActorId?: string | null
 }
 

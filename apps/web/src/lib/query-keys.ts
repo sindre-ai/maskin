@@ -51,7 +51,11 @@ export const queryKeys = {
 		// Sits under messagesPrefix, so the conversation SSE invalidation refreshes it too.
 		threadMessages: (id: string, rootId: number) =>
 			['conversations', 'detail', id, 'messages', { thread_root_id: rootId }] as const,
-		replyThreads: (workspaceId: string) => ['conversations', workspaceId, 'replyThreads'] as const,
+		// With a chat id the key sits under the plain one, so invalidating the plain key refreshes both.
+		replyThreads: (workspaceId: string, conversationId?: string) =>
+			conversationId
+				? (['conversations', workspaceId, 'replyThreads', conversationId] as const)
+				: (['conversations', workspaceId, 'replyThreads'] as const),
 		unreadCount: (workspaceId: string) => ['conversations', workspaceId, 'unreadCount'] as const,
 	},
 	actors: {

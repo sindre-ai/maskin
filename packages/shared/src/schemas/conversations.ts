@@ -812,7 +812,8 @@ export const messageQuerySchema = z.object({
 
 export const threadListQuerySchema = z.object({
 	limit: z.coerce.number().int().min(1).max(100).default(30),
-	// Only the threads of this chat ("Threads for this chat"). Must be a chat the caller is in.
+	// Every thread of this chat, including threads the caller neither started nor replied in ("Threads
+	// for this chat"). Must be a chat the caller is in. Without it only the caller's own threads.
 	conversation_id: z.string().uuid().optional(),
 })
 
