@@ -57,6 +57,7 @@ import {
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
+import { SCHEDULED_FOR_CONFIG_KEY } from '../lib/run-timing'
 import { returnsToChatByDefault } from './chat-origin-routing'
 import { resolveSpawnLink } from './helper-link'
 import { evaluateAgentMentionGuards, verifyHelperReturn } from './mention-guards'
@@ -1574,9 +1575,11 @@ export class TriggerRunner {
 			// cron/reminder rows).
 			initiatedFromObjectId: null,
 			// Marks the run so DriverWaker reports whether it changed anything when it ends.
-			config: precheck
-				? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } }
-				: undefined,
+			config: {
+				// The tick, so the run can be told how long it waited for a machine (lib/run-timing.ts).
+				[SCHEDULED_FOR_CONFIG_KEY]: tick.toISOString(),
+				...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
+			},
 			await: 'none',
 		}).catch((err) =>
 			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
@@ -2006,6 +2009,8 @@ export class TriggerRunner {
 				createdBy: trigger.createdBy,
 				// Null for an unpinned reminder: there is no originating object.
 				initiatedFromObjectId: config.object_id ?? null,
+				// The scheduled time, so the run can be told how long it waited for a machine.
+				config: { [SCHEDULED_FOR_CONFIG_KEY]: scheduledAt.toISOString() },
 				await: 'none',
 			})
 		} catch (err) {

@@ -52,6 +52,7 @@ import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
 import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
+import { withRunTiming } from './lib/run-timing'
 import { runSeededSkillSyncOnBoot } from './lib/seeded-skill-boot'
 import { getStripeClient } from './lib/stripe'
 import { isWorkspaceMember } from './lib/workspace-auth'
@@ -675,7 +676,11 @@ if (process.env.NODE_ENV === 'production') {
 				)?.conversation?.message_id
 				await sessionManager.writeInput(
 					sessionId,
-					{ type: 'user', message: { role: 'user', content: session.actionPrompt } },
+					{
+						type: 'user',
+						// markDispatched has set startedAt by now: the moment the run left the queue.
+						message: { role: 'user', content: withRunTiming(session, session.startedAt) },
+					},
 					undefined,
 					seedTurnMessageId,
 				)

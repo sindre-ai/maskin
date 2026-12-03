@@ -239,6 +239,7 @@ import {
 	stampMaskinSessionHeader,
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
+import { withRunTiming } from '../lib/run-timing'
 import { resolveAgentSendModes } from '../lib/send-permissions'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
@@ -3213,7 +3214,7 @@ ${cont.continues_prompt}
 			const sentBy = (session.config as Record<string, unknown> | null)?.sent_by_actor_id
 			const senderLine = typeof sentBy === 'string' ? await loadSenderLine(this.db, sentBy) : ''
 			const goAheadBlock = await this.resolveGoAheadBlock(session)
-			envVars.ACTION_PROMPT = `${startupBlock}${goalBlock}${goAheadBlock}${senderLine ? `${senderLine}\n\n` : ''}${session.actionPrompt}`
+			envVars.ACTION_PROMPT = `${startupBlock}${goalBlock}${goAheadBlock}${senderLine ? `${senderLine}\n\n` : ''}${withRunTiming(session, session.startedAt ? null : new Date())}`
 		}
 
 		// Resolve LLM credentials in priority order:
@@ -4550,7 +4551,11 @@ ${cont.continues_prompt}
 					session.id,
 					{
 						type: 'user',
-						message: { role: 'user', content: session.actionPrompt },
+						message: {
+							role: 'user',
+							// A first start only: a resume keeps the line it had.
+							content: withRunTiming(session, session.startedAt ? null : new Date()),
+						},
 					},
 					undefined,
 					seedTurnMessageId,
