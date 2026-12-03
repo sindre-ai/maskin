@@ -8,7 +8,7 @@ import { trackIntegrationToolCalled } from '../lib/analytics/integration-events'
 import { countReceiptDraft, receiptDraftConnector } from '../lib/analytics/receipt-events'
 import { createApiError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
-import { type AgentAccess, resolveAgentAccess } from '../lib/integrations/agent-access'
+import { type AgentLevels, flatLevels, loadAgentLevels } from '../lib/integrations/agent-access'
 import { resolveCallerChat } from '../lib/integrations/chat-lift'
 import {
 	CustomerValueError,
@@ -55,6 +55,7 @@ import {
 } from '../lib/integrations/providers/dinero/vat-check-tool'
 import { assertPublicHost } from '../lib/integrations/public-host'
 import { getProvider } from '../lib/integrations/registry'
+import { accessLevelForEvent } from '../lib/integrations/tool-gate'
 import type { ToolAnnotationsLike } from '../lib/integrations/tool-kinds'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
@@ -129,6 +130,11 @@ function rememberToolNames(key: string, names: Set<string>): void {
 	}
 	toolNameCache.set(key, names)
 }
+
+/** Refusal codes a route sets when it refuses for its own reason (the gate's own are in tool-gate and mcp-gateway). */
+const SEND_SETTING_DENIED = 'SEND_SETTING'
+const DINERO_BOOKING_DENIED = 'DINERO_BOOKING'
+const DINERO_PERIOD_LOCKED_DENIED = 'DINERO_PERIOD_LOCKED'
 
 /** Test seam. */
 export function clearGatewayAnnotationCache(): void {
@@ -231,10 +237,10 @@ async function handle(c: import('hono').Context<Env>): Promise<Response> {
 		workspaceId,
 		actorId,
 	})
-	const access =
-		(await resolveAgentAccess(db, workspaceId, integration.id, actorId, {
+	const levels =
+		(await loadAgentLevels(db, workspaceId, integration.id, actorId, {
 			conversationId: chat?.conversationId ?? null,
-		})) ?? 'none'
+		})) ?? flatLevels('none', provider)
 
 	return proxyMcp(c, {
 		workspaceId,
@@ -242,7 +248,7 @@ async function handle(c: import('hono').Context<Env>): Promise<Response> {
 		provider,
 		label,
 		integrationId: integration.id,
-		access,
+		levels,
 		// The id is part of the key: two accounts of one provider list the same tool names.
 		cacheKey: `${workspaceId}:${provider}:${integration.id}`,
 		// Named in the tool descriptions only when the agent picked one connection by id.
@@ -267,7 +273,9 @@ async function handle(c: import('hono').Context<Env>): Promise<Response> {
 			return withReadOnlyHeaders(
 				buildUpstreamHeaders(server.headers, envKey, token),
 				resolved.config.mcp?.readOnlyHeaders,
-				access,
+				// The whole integration (no tool): the vendor's read-only switch is one setting for all
+				// its tools, so it is on unless the agent may write.
+				levels.forTool(null),
 			)
 		},
 	})
@@ -281,7 +289,8 @@ export interface ProxyContext {
 	provider: string
 	label: string
 	integrationId: string
-	access: AgentAccess
+	/** The agent's level per tool (effectiveLevel): each call and each listed tool is judged at its own. */
+	levels: AgentLevels
 	/** Remembers each server's own tool annotations between a tools/list and a later call. */
 	cacheKey: string
 	/** The account behind this server (an email address), named in each tool description. Optional. */
@@ -305,7 +314,7 @@ export async function proxyMcp(
 	ctx: ProxyContext,
 ): Promise<Response> {
 	const db = c.get('db')
-	const { workspaceId, actorId, provider, label, access, cacheKey } = ctx
+	const { workspaceId, actorId, provider, label, levels, cacheKey } = ctx
 	const integration = { id: ctx.integrationId }
 	const server = { url: ctx.upstreamUrl }
 
@@ -332,6 +341,8 @@ export async function proxyMcp(
 
 	const rpc = message?.ok ? message.message : undefined
 	const toolName = rpc ? toolsCallName(rpc) : null
+	// The level this call is judged and counted at: the one for this tool (null: not a tool call).
+	const access = levels.forTool(toolName)
 	// A repeated key is read one way here (the last wins) and could be read the other way
 	// upstream. So what goes upstream is the re-serialized message that was judged, for every
 	// provider and custom server.
@@ -344,7 +355,7 @@ export async function proxyMcp(
 			providerLabel: label,
 			toolName,
 			args: rpc?.params?.arguments,
-			access,
+			levels,
 			annotations: annotationCache.get(cacheKey)?.get(toolName),
 			allowedTools: ctx.allowedTools,
 		})
@@ -369,6 +380,7 @@ export async function proxyMcp(
 				decision = {
 					...decision,
 					allowed: false,
+					code: SEND_SETTING_DENIED,
 					message: resendSendRefusal(toolName, send, pilot),
 				}
 			}
@@ -381,7 +393,9 @@ export async function proxyMcp(
 				rpc?.params?.arguments,
 				ctx.allowedTools?.includes('BookVoucher') === true,
 			)
-			if (refusal) decision = { ...decision, allowed: false, message: refusal }
+			if (refusal) {
+				decision = { ...decision, allowed: false, code: DINERO_BOOKING_DENIED, message: refusal }
+			}
 		}
 		// Dinero: once the owner approved the books for a period that includes today, nothing the
 		// flow does can change them. Reads still work.
@@ -391,7 +405,12 @@ export async function proxyMcp(
 			DINERO_LOGGED_TOOLS.has(toolName) &&
 			(await isDineroPeriodLocked(db, { workspaceId, integrationId: integration.id }))
 		) {
-			decision = { ...decision, allowed: false, message: DINERO_LOCKED_MESSAGE }
+			decision = {
+				...decision,
+				allowed: false,
+				code: DINERO_PERIOD_LOCKED_DENIED,
+				message: DINERO_LOCKED_MESSAGE,
+			}
 		}
 		// A write waits for a person while the calling session runs under a flow in pilot, unless the
 		// provider has a hold of its own (Gmail, Resend). Asked on every call, so a flow moved out of
@@ -413,6 +432,17 @@ export async function proxyMcp(
 			}
 		}
 		if (!decision.allowed) {
+			// One usage event per refusal, whichever check refused: the code says which, never text.
+			void trackIntegrationToolCalled({
+				provider,
+				tool: toolName,
+				outcome: 'denied',
+				errorCode: decision.code ?? null,
+				actorId,
+				sessionId: null,
+				workspaceId,
+				accessLevel: accessLevelForEvent(access),
+			})
 			try {
 				await recordEvent(db, {
 					workspaceId,
@@ -424,6 +454,7 @@ export async function proxyMcp(
 						provider,
 						tool: toolName,
 						kind: decision.kind,
+						level: decision.level,
 						access,
 						// Only a name the provider listed may be shown on an access card.
 						tool_listed: toolNameCache.get(cacheKey)?.has(toolName) === true,
@@ -459,6 +490,7 @@ export async function proxyMcp(
 			actorId,
 			sessionId: null,
 			workspaceId,
+			accessLevel: accessLevelForEvent(access),
 		})
 	}
 
@@ -646,7 +678,7 @@ export async function proxyMcp(
 		const out = annotateToolsList(withBridge as Parameters<typeof annotateToolsList>[0], {
 			provider,
 			providerLabel: label,
-			access,
+			levels,
 			allowedTools: ctx.allowedTools,
 			account: ctx.account,
 		})

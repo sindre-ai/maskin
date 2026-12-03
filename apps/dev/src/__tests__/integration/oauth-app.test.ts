@@ -12,7 +12,7 @@ vi.mock('../../lib/feature-flags', async (importOriginal) => ({
 }))
 
 import { createApiError } from '../../lib/errors'
-import { resolveAgentAccess } from '../../lib/integrations/agent-access'
+import { resolveEffectiveLevel } from '../../lib/integrations/agent-access'
 import { verifyCredentialAccessChain } from '../../lib/integrations/credential-audit'
 import {
 	OAuthAppInUseError,
@@ -166,7 +166,9 @@ describe('a workspace saves its own sign-in app', () => {
 			.update(integrations)
 			.set({ defaultAgentAccess: 'read' })
 			.where(eq(integrations.id, integrationId))
-		expect(await resolveAgentAccess(db, ws.id, integrationId, getTestActorId())).toBe('none')
+		expect(await resolveEffectiveLevel(db, ws.id, integrationId, getTestActorId(), null)).toBe(
+			'none',
+		)
 	})
 
 	it("never hands one workspace another workspace's app", async () => {

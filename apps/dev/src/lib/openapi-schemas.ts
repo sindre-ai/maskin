@@ -288,10 +288,10 @@ export const traverseGraphResponseSchema = z.object({
 	truncated_reason: z.enum(['max_nodes', 'max_depth']).nullable(),
 })
 
-export const agentGrantAccessSchema = z.enum(['none', 'read', 'read_write'])
+export const agentGrantAccessSchema = z.enum(['none', 'read', 'draft', 'read_write'])
 
 /** What an agent with no grant row of its own gets. */
-export const defaultAgentAccessSchema = z.enum(['read', 'read_write', 'none'])
+export const defaultAgentAccessSchema = z.enum(['read', 'draft', 'read_write', 'none'])
 
 export const agentGrantSchema = z.object({
 	actorId: z.string().uuid(),

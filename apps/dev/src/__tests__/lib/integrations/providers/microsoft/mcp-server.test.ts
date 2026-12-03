@@ -10,6 +10,7 @@ const recordEvent = vi.hoisted(() => vi.fn(async (): Promise<void> => undefined)
 vi.mock('../../../../../lib/events/record-event', () => ({ recordEvent }))
 
 import type { AgentAccess } from '../../../../../lib/integrations/agent-access'
+import { flatLevels } from '../../../../../lib/integrations/agent-access'
 import { IntegrationAuthRevokedError } from '../../../../../lib/integrations/errors'
 import {
 	type MicrosoftMcpContext,
@@ -74,7 +75,7 @@ async function connect(overrides: Partial<MicrosoftMcpContext> = {}, access?: Ag
 						integrationId: 'int-1',
 						provider: 'microsoft',
 						providerLabel: 'Microsoft',
-						access,
+						levels: flatLevels(access),
 					})
 			: undefined,
 	)

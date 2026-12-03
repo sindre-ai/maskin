@@ -11,10 +11,11 @@ import { startSession } from './session-lifecycle'
 /** Name of the skill the Chief of Staff runs when a tool is connected. */
 export const CONNECT_CHECKLIST_SKILL = 'integration-connect-checklist'
 
-type DefaultAgentAccess = 'read' | 'read_write' | 'none'
+type DefaultAgentAccess = 'read' | 'draft' | 'read_write' | 'none'
 
 const ACCESS_WORDS: Record<DefaultAgentAccess, string> = {
 	read: 'read',
+	draft: 'draft (can prepare things a person checks, but not send)',
 	read_write: 'read and write',
 	none: 'none yet (a person has not given agents access)',
 }

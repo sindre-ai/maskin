@@ -12,12 +12,13 @@ import { getProvider } from './registry'
 
 const LEVEL_TEXT: Record<AgentAccess, string> = {
 	read_write: `${AGENT_ACCESS_LABELS.read_write} (${AGENT_ACCESS_EFFECT.read_write})`,
+	draft: `${AGENT_ACCESS_LABELS.draft} (${AGENT_ACCESS_EFFECT.draft})`,
 	read: `${AGENT_ACCESS_LABELS.read} (${AGENT_ACCESS_EFFECT.read})`,
 	none: AGENT_ACCESS_LABELS.none,
 }
 
 // Strongest first, so a mixed provider lists its best level first.
-const LEVEL_ORDER: AgentAccess[] = ['read_write', 'read', 'none']
+const LEVEL_ORDER: AgentAccess[] = ['read_write', 'draft', 'read', 'none']
 
 /** A saved Gmail draft has not gone anywhere, and agents have reported one as sent. */
 const DRAFT_IS_NOT_SENT =

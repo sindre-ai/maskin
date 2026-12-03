@@ -33,7 +33,9 @@ const FORBIDDEN = [
 	'defaultAgentAccess',
 	'describeAgentAccess',
 	'listAgentAccess',
-	'resolveAgentAccess',
+	'resolveEffectiveLevel',
+	'loadAgentLevels',
+	'effectiveLevel',
 	'effectiveAccess',
 	'attachesServer',
 ]

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
 	classifyCall,
+	classifyLevel,
 	classifyPosthogCommand,
 	classifyPosthogInnerTool,
 	classifyTool,
@@ -89,6 +90,7 @@ describe('classifyPosthogCommand', () => {
 	it('refuses create, update and delete tools and names them', () => {
 		expect(classifyPosthogCommand('call dashboard-create {"name":"x"}')).toEqual({
 			kind: 'write',
+			level: 'full',
 			innerTool: 'dashboard-create',
 		})
 		expect(verdict('call feature-flag-update {}')).toBe('write')
@@ -190,7 +192,10 @@ describe('classifyCall', () => {
 			['custom-mcp', 'exec'],
 		]) {
 			expect(isCommandGated(provider, name)).toBe(false)
-			expect(classifyCall(provider, name, exec)).toEqual({ kind: classifyTool(provider, name) })
+			expect(classifyCall(provider, name, exec)).toEqual({
+				kind: classifyTool(provider, name),
+				level: classifyLevel(provider, name),
+			})
 		}
 	})
 

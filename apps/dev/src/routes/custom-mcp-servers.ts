@@ -8,7 +8,7 @@ import { restoreMaskedToolValues } from '../lib/actor-tools-redaction'
 import { encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
-import { resolveAgentAccess } from '../lib/integrations/agent-access'
+import { flatLevels, loadAgentLevels } from '../lib/integrations/agent-access'
 import {
 	CUSTOM_MCP_PROVIDER,
 	type CustomMcpServer,
@@ -465,7 +465,8 @@ async function gateway(c: import('hono').Context<{ Variables: Env['Variables'] }
 		return c.json(createApiError('NOT_FOUND', 'Tool server not found'), 404)
 	}
 	const url = server.url
-	const access = (await resolveAgentAccess(db, workspaceId, id, actorId)) ?? 'none'
+	const levels =
+		(await loadAgentLevels(db, workspaceId, id, actorId)) ?? flatLevels('none', CUSTOM_MCP_PROVIDER)
 	// The session the call comes from, so a credential allowed for only this chat counts. Taken
 	// only when it is this agent's own session in this workspace.
 	let session: { id: string; conversationId: string | null } | null = null
@@ -491,7 +492,7 @@ async function gateway(c: import('hono').Context<{ Variables: Env['Variables'] }
 		provider: CUSTOM_MCP_PROVIDER,
 		label,
 		integrationId: id,
-		access,
+		levels,
 		cacheKey: `${workspaceId}:${id}`,
 		upstreamUrl: url,
 		allowedTools: server.allowed_tools,

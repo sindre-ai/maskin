@@ -8,7 +8,7 @@ import {
 	canWrite,
 	effectiveAccess,
 	listAgentAccess,
-	resolveAgentAccess,
+	resolveEffectiveLevel,
 } from '../../lib/integrations/agent-access'
 import integrationsGrantsRoutes from '../../routes/integrations-grants'
 import { insertActor, insertAgentGrant, insertWorkspace } from '../factories'
@@ -114,7 +114,7 @@ describe('effectiveAccess (pure)', () => {
 	})
 })
 
-describe('resolveAgentAccess / listAgentAccess (Integration)', () => {
+describe('resolveEffectiveLevel / listAgentAccess (Integration)', () => {
 	it('gives agents default read, an override its own level, and humans full access', async () => {
 		const s = await setup()
 		const slack = await insertIntegration(s)
@@ -124,10 +124,12 @@ describe('resolveAgentAccess / listAgentAccess (Integration)', () => {
 			actorId: s.agentA.id,
 			access: 'read_write',
 		})
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentA.id)).toBe('read_write')
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentB.id)).toBe('read')
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.human)).toBe('read_write')
-		expect(await resolveAgentAccess(db, s.ws.id, crypto.randomUUID(), s.agentA.id)).toBeNull()
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentA.id, null)).toBe('read_write')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentB.id, null)).toBe('read')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.human, null)).toBe('read_write')
+		expect(
+			await resolveEffectiveLevel(db, s.ws.id, crypto.randomUUID(), s.agentA.id, null),
+		).toBeNull()
 
 		const listed = await listAgentAccess(db, s.ws.id, s.agentB.id)
 		expect(listed.map((r) => [r.provider, r.access])).toEqual([['slack', 'read']])
@@ -137,7 +139,7 @@ describe('resolveAgentAccess / listAgentAccess (Integration)', () => {
 		const s = await setup()
 		const other = await insertWorkspace(db, s.human)
 		const slack = await insertIntegration(s)
-		expect(await resolveAgentAccess(db, other.id, slack.id, s.agentA.id)).toBeNull()
+		expect(await resolveEffectiveLevel(db, other.id, slack.id, s.agentA.id, null)).toBeNull()
 	})
 
 	it('fails closed for a Keychain credential with no grant', async () => {
@@ -148,13 +150,13 @@ describe('resolveAgentAccess / listAgentAccess (Integration)', () => {
 			displayName: 'K',
 			defaultAgentAccess: 'none',
 		})
-		expect(await resolveAgentAccess(db, s.ws.id, key.id, s.agentA.id)).toBe('none')
+		expect(await resolveEffectiveLevel(db, s.ws.id, key.id, s.agentA.id, null)).toBe('none')
 		await insertAgentGrant(db, {
 			workspaceId: s.ws.id,
 			integrationId: key.id,
 			actorId: s.agentA.id,
 		})
-		expect(await resolveAgentAccess(db, s.ws.id, key.id, s.agentA.id)).toBe('read_write')
+		expect(await resolveEffectiveLevel(db, s.ws.id, key.id, s.agentA.id, null)).toBe('read_write')
 	})
 })
 
@@ -338,7 +340,7 @@ describe('grants routes (Integration)', () => {
 		expect(res.status).toBe(400)
 		expect(JSON.stringify(await res.json())).toContain('use read or none')
 		expect(await stored()).toBe('none')
-		expect(await resolveAgentAccess(db, s.ws.id, key.id, s.agentB.id)).toBe('none')
+		expect(await resolveEffectiveLevel(db, s.ws.id, key.id, s.agentB.id, null)).toBe('none')
 		// On and off still save.
 		expect(
 			(await req(app, 'PUT', `/${key.id}/default-access`, s.ws.id, { defaultAgentAccess: 'read' }))
@@ -369,14 +371,14 @@ describe('grants routes (Integration)', () => {
 			displayName: 'K',
 			defaultAgentAccess: 'none',
 		})
-		expect(await resolveAgentAccess(db, s.ws.id, key.id, s.agentB.id)).toBe('none')
+		expect(await resolveEffectiveLevel(db, s.ws.id, key.id, s.agentB.id, null)).toBe('none')
 
 		const app = appFor(s.human)
 		await req(app, 'PUT', `/${key.id}/default-access`, s.ws.id, { defaultAgentAccess: 'read' })
 		await req(app, 'PUT', `/${key.id}/grants/${s.agentA.id}`, s.ws.id, { access: 'none' })
 
-		expect(await resolveAgentAccess(db, s.ws.id, key.id, s.agentB.id)).toBe('read_write')
-		expect(await resolveAgentAccess(db, s.ws.id, key.id, s.agentA.id)).toBe('none')
+		expect(await resolveEffectiveLevel(db, s.ws.id, key.id, s.agentB.id, null)).toBe('read_write')
+		expect(await resolveEffectiveLevel(db, s.ws.id, key.id, s.agentA.id, null)).toBe('none')
 	})
 
 	it('lets a person switch the default to none, and back', async () => {
@@ -390,7 +392,7 @@ describe('grants routes (Integration)', () => {
 				})
 			).status,
 		).toBe(200)
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentB.id)).toBe('none')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentB.id, null)).toBe('none')
 		expect(
 			(
 				await req(app, 'PUT', `/${slack.id}/default-access`, s.ws.id, {
@@ -398,7 +400,7 @@ describe('grants routes (Integration)', () => {
 				})
 			).status,
 		).toBe(200)
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentB.id)).toBe('read')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentB.id, null)).toBe('read')
 	})
 
 	it('lets a person make Read & write the default for every agent, and one agent stay read-only', async () => {
@@ -412,11 +414,11 @@ describe('grants routes (Integration)', () => {
 
 		expect(res.status).toBe(200)
 		expect(await res.json()).toEqual({ defaultAgentAccess: 'read_write' })
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentA.id)).toBe('read_write')
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentB.id)).toBe('read_write')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentA.id, null)).toBe('read_write')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentB.id, null)).toBe('read_write')
 		await req(app, 'PUT', `/${slack.id}/grants/${s.agentA.id}`, s.ws.id, { access: 'read' })
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentA.id)).toBe('read')
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentB.id)).toBe('read_write')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentA.id, null)).toBe('read')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentB.id, null)).toBe('read_write')
 		const [row] = await db.select().from(integrations).where(eq(integrations.id, slack.id))
 		expect(row.defaultAgentAccess).toBe('read_write')
 		const [event] = await db
@@ -436,7 +438,7 @@ describe('grants routes (Integration)', () => {
 		})
 
 		expect(res.status).toBe(200)
-		expect(await resolveAgentAccess(db, s.ws.id, gmail.id, s.agentA.id)).toBe('read_write')
+		expect(await resolveEffectiveLevel(db, s.ws.id, gmail.id, s.agentA.id, null)).toBe('read_write')
 	})
 
 	it('rejects a default outside read/read_write/none at the database', async () => {
@@ -454,13 +456,13 @@ describe('grants routes (Integration)', () => {
 			(await req(app, 'PUT', `/${slack.id}/grants/${s.agentA.id}`, s.ws.id, { access: 'none' }))
 				.status,
 		).toBe(200)
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentA.id)).toBe('none')
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentB.id)).toBe('read')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentA.id, null)).toBe('none')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentB.id, null)).toBe('read')
 		const listed = await listAgentAccess(db, s.ws.id, s.agentA.id)
 		expect(listed.map((r) => [r.access, r.source])).toEqual([['none', 'grant']])
 		// Removing the entry puts the agent back on the default.
 		await req(app, 'DELETE', `/${slack.id}/grants/${s.agentA.id}`, s.ws.id)
-		expect(await resolveAgentAccess(db, s.ws.id, slack.id, s.agentA.id)).toBe('read')
+		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentA.id, null)).toBe('read')
 	})
 
 	it('rejects the retired write-only level', async () => {
@@ -503,7 +505,7 @@ describe('grants routes (Integration)', () => {
 			access: 'read_write',
 		})
 
-		const access = await resolveAgentAccess(db, s.ws.id, gmail.id, s.agentA.id)
+		const access = await resolveEffectiveLevel(db, s.ws.id, gmail.id, s.agentA.id, null)
 
 		expect(access).toBe('read_write')
 		expect(canRead(access as 'read_write')).toBe(true)

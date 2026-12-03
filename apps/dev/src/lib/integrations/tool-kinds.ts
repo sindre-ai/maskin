@@ -1,4 +1,8 @@
-import { NUMINA_READ_TOOLS, RESEND_READ_TOOLS } from './tool-levels-resend-numina'
+import {
+	NUMINA_READ_TOOLS,
+	RESEND_NUMINA_DRAFT_TOOLS,
+	RESEND_READ_TOOLS,
+} from './tool-levels-resend-numina'
 
 /**
  * Whether an integration tool only reads or can change something. The gate in
@@ -17,6 +21,13 @@ import { NUMINA_READ_TOOLS, RESEND_READ_TOOLS } from './tool-levels-resend-numin
  *   3. a conservative name heuristic for hosted servers that send no annotations.
  */
 export type ToolKind = 'read' | 'write'
+
+/**
+ * The lowest access level a tool needs. 'write' (the kind) is everything that is not a read:
+ * a tool at 'draft' only prepares something a person checks, a tool at 'full' sends, posts,
+ * books or deletes. Anything not placed in READ_TOOLS or DRAFT_TOOLS is full.
+ */
+export type ToolLevel = 'read' | 'draft' | 'full'
 
 export interface ToolAnnotationsLike {
 	readOnlyHint?: boolean
@@ -139,6 +150,16 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 	// dashed, so no read prefix matches them; a tool outside the set is a write.
 	resend: RESEND_READ_TOOLS,
 	numina: NUMINA_READ_TOOLS,
+	// Google's hosted Gmail server, the six reads it lists (live session, 13 Nov 2026). Curated, so a
+	// tool Google adds later is a write (full) until it is listed here. create_draft is in DRAFT_TOOLS.
+	gmail: new Set([
+		'get_draft',
+		'get_message',
+		'get_thread',
+		'list_drafts',
+		'list_labels',
+		'search_threads',
+	]),
 	// Matched on the verb: LinkedIn tool names carry a per-identity prefix.
 	'linkedin-unipile': new Set([
 		'read_post_comments',
@@ -155,6 +176,25 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 		'get_company',
 		'get_inmail_balance',
 	]),
+}
+
+/**
+ * Draft tools per provider, by exact name, never a prefix or a verb rule. A draft tool prepares
+ * something a person checks in the product itself and cannot send, book or delete. A provider is
+ * offered the Draft level only if it has at least one entry here (providerHasDraft). A tool that
+ * is in neither READ_TOOLS nor here is full, so a missed name is refused to a Draft agent, never
+ * opened by accident.
+ */
+const DRAFT_TOOLS: Record<string, ReadonlySet<string>> = {
+	// create_draft only saves a draft in Gmail. Sending is gmail_send_email, which needs full.
+	gmail: new Set(['create_draft']),
+	// Resend and Numina, by exact name (tool-levels-resend-numina.ts).
+	...RESEND_NUMINA_DRAFT_TOOLS,
+}
+
+/** Whether the Draft level means anything for this provider. */
+export function providerHasDraft(provider: string): boolean {
+	return Object.hasOwn(DRAFT_TOOLS, provider) && (DRAFT_TOOLS[provider]?.size ?? 0) > 0
 }
 
 /**
@@ -236,6 +276,20 @@ export function classifyTool(
 	return READ_PREFIXES.some((p) => verb.startsWith(p)) ? 'read' : 'write'
 }
 
+/**
+ * The level a tool needs: read, draft or full. A read stays a read whatever DRAFT_TOOLS says, and
+ * only an exact name in DRAFT_TOOLS is a draft, so no annotation or name can make a tool a draft.
+ */
+export function classifyLevel(
+	provider: string,
+	toolName: string,
+	annotations?: ToolAnnotationsLike | null,
+): ToolLevel {
+	if (classifyTool(provider, toolName, annotations) === 'read') return 'read'
+	const draft = DRAFT_TOOLS[provider]
+	return draft && (draft.has(toolName) || draft.has(verbOf(toolName))) ? 'draft' : 'full'
+}
+
 // ── PostHog exec ─────────────────────────────────────────────────────────
 
 /**
@@ -250,6 +304,7 @@ export function isCommandGated(provider: string, toolName: string): boolean {
 
 export interface CallVerdict {
 	kind: ToolKind
+	level: ToolLevel
 	/** The inner tool of a `call`, once its name parsed. Never the json input. */
 	innerTool?: string
 }
@@ -357,14 +412,14 @@ function isOneJsonValue(text: string): boolean {
  * The json input is parsed to prove it is one value and is never inspected.
  */
 export function classifyPosthogCommand(command: unknown): CallVerdict {
-	const refused: CallVerdict = { kind: 'write' }
+	const refused: CallVerdict = { kind: 'write', level: 'full' }
 	if (typeof command !== 'string') return refused
 	if (command.length > EXEC_MAX_COMMAND_CHARS || EXEC_FORBIDDEN_CHARS.test(command)) return refused
 	const word = /^[a-z]+/.exec(command)?.[0]
 	if (!word) return refused
 	const rest = command.slice(word.length)
 	if (EXEC_DISCOVERY.has(word)) {
-		return EXEC_DISCOVERY_TAIL.test(rest) ? { kind: 'read' } : refused
+		return EXEC_DISCOVERY_TAIL.test(rest) ? { kind: 'read', level: 'read' } : refused
 	}
 	if (word !== 'call') return refused
 
@@ -378,8 +433,9 @@ export function classifyPosthogCommand(command: unknown): CallVerdict {
 		if (!EXEC_TOOL_NAME.test(name)) return refused
 		const innerTool = name.slice(0, 100)
 		const input = tail.replace(/^[ \t]+|[ \t]+$/g, '')
-		if (input !== '' && !isOneJsonValue(input)) return { kind: 'write', innerTool }
-		return { kind: classifyPosthogInnerTool(name), innerTool }
+		if (input !== '' && !isOneJsonValue(input)) return { kind: 'write', level: 'full', innerTool }
+		const kind = classifyPosthogInnerTool(name)
+		return { kind, level: kind === 'read' ? 'read' : 'full', innerTool }
 	}
 }
 
@@ -395,7 +451,10 @@ export function classifyCall(
 	annotations?: ToolAnnotationsLike | null,
 ): CallVerdict {
 	if (!isCommandGated(provider, toolName)) {
-		return { kind: classifyTool(provider, toolName, annotations) }
+		return {
+			kind: classifyTool(provider, toolName, annotations),
+			level: classifyLevel(provider, toolName, annotations),
+		}
 	}
 	const command =
 		args && typeof args === 'object' ? (args as { command?: unknown }).command : undefined
