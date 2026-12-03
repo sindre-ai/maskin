@@ -28,7 +28,7 @@ import {
 	syncSupportChatMembers,
 } from '../../services/support-relay'
 import { insertActor, insertWorkspace } from '../factories'
-import { jsonRequest } from '../helpers'
+import { jsonGet, jsonRequest } from '../helpers'
 import { db } from './global-setup'
 
 vi.mock('../../lib/analytics/posthog', () => ({
@@ -499,6 +499,68 @@ describe('the routes', () => {
 		expect(await participantIds(w.pair.customerConversationId)).toContain(
 			w.pair.customerRelayActorId,
 		)
+	})
+})
+
+describe('what the chat shows for a copied message', () => {
+	it('lists the copy under the real sender, and lists the relay actor as a participant', async () => {
+		const w = await world()
+		await post(w.pair.customerConversationId, w.customer.id, w.alice.id, 'Hello team')
+		const founderApp = appAs(w.founder.id)
+		const headers = { 'x-workspace-id': w.internal.id }
+
+		// The message list: the copy is there, authored by the relay actor, shown under Alice's name.
+		const listRes = await founderApp.request(
+			jsonGet(`/api/conversations/${w.pair.internalConversationId}/messages`, headers),
+		)
+		expect(listRes.status).toBe(200)
+		const list = (await listRes.json()) as {
+			messages: Array<{ actorId: string; actorName: string; content: string }>
+		}
+		expect(list.messages).toHaveLength(1)
+		expect(list.messages[0]).toMatchObject({
+			actorId: w.pair.internalRelayActorId,
+			actorName: 'Alice Customer',
+			content: 'Hello team',
+		})
+
+		// The participant list: the relay actor is in the chat it belongs to, with the people.
+		const detailRes = await founderApp.request(
+			jsonGet(`/api/conversations/${w.pair.internalConversationId}`, headers),
+		)
+		expect(detailRes.status).toBe(200)
+		const detail = (await detailRes.json()) as { participants: Array<{ actorId: string }> }
+		const ids = detail.participants.map((p) => p.actorId)
+		expect(ids).toContain(w.pair.internalRelayActorId)
+		expect(ids).toContain(w.founder.id)
+		expect(ids).toContain(w.cs.id)
+
+		// The chat list preview says who is talking: the sender, not the relay actor.
+		const chatsRes = await founderApp.request(jsonGet('/api/conversations', headers))
+		const chats = (await chatsRes.json()) as {
+			conversations?: Array<{ id: string; snippet_actor_name?: string | null }>
+		}
+		const row = (chats.conversations ?? (chats as unknown as Array<{ id: string }>)).find(
+			(c: { id: string }) => c.id === w.pair.internalConversationId,
+		) as { snippet_actor_name?: string | null } | undefined
+		expect(row?.snippet_actor_name).toBe('Alice Customer')
+
+		// And the customer sees our person under their own name, with the relay actor listed too.
+		await post(w.pair.internalConversationId, w.internal.id, w.founder.id, 'Hi Alice')
+		const aliceApp = appAs(w.alice.id)
+		const theirRes = await aliceApp.request(
+			jsonGet(`/api/conversations/${w.pair.customerConversationId}/messages`, {
+				'x-workspace-id': w.customer.id,
+			}),
+		)
+		const theirs = (await theirRes.json()) as {
+			messages: Array<{ actorId: string; actorName: string; content: string }>
+		}
+		const reply = theirs.messages.find((m) => m.content === 'Hi Alice')
+		expect(reply).toMatchObject({
+			actorId: w.pair.customerRelayActorId,
+			actorName: 'Founder One',
+		})
 	})
 })
 
