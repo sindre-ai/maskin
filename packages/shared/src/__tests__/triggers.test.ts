@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+	batchWindowError,
 	conditionOperatorSchema,
 	createTriggerSchema,
 	cronConfigSchema,
@@ -299,6 +300,34 @@ describe('triggerParamsSchema', () => {
 
 	it('rejects non-uuid', () => {
 		expect(() => triggerParamsSchema.parse({ id: 'abc' })).toThrow()
+	})
+})
+
+describe('batch_window_seconds', () => {
+	const base = { entity_type: 'company', action: 'created' }
+
+	it('is optional and kept on an event config', () => {
+		expect(eventConfigSchema.parse(base).batch_window_seconds).toBeUndefined()
+		expect(
+			eventConfigSchema.parse({ ...base, batch_window_seconds: 300 }).batch_window_seconds,
+		).toBe(300)
+	})
+
+	it('rejects a window that is too short, too long or not whole seconds', () => {
+		for (const bad of [0, 29, 3601, 90.5, -60]) {
+			expect(() => eventConfigSchema.parse({ ...base, batch_window_seconds: bad })).toThrow()
+		}
+	})
+
+	it('batchWindowError allows event triggers and rejects other types and item_driver', () => {
+		expect(batchWindowError('event', { ...base, batch_window_seconds: 300 })).toBeNull()
+		expect(batchWindowError('event', base)).toBeNull()
+		expect(
+			batchWindowError('cron', { expression: '* * * * *', batch_window_seconds: 300 }),
+		).toMatch(/event triggers/)
+		expect(
+			batchWindowError('event', { ...base, target: 'item_driver', batch_window_seconds: 300 }),
+		).toMatch(/driver/)
 	})
 })
 
