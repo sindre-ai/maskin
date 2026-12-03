@@ -18,7 +18,6 @@ export const CHAT_PILLS: Array<{ value: ChatPill; label: string }> = [
 	{ value: 'unread', label: 'Unread' },
 	{ value: 'working', label: 'Working' },
 	{ value: 'later', label: 'Later' },
-	{ value: 'external', label: 'External' },
 ]
 
 export const CHAT_GROUP_BY: Array<{ value: ChatListGroupBy; label: string }> = [
@@ -49,7 +48,6 @@ export function trackedMarker(c: ConversationListItemResponse): ChatListMarker {
 
 export function matchesPill(c: ConversationListItemResponse, pill: ChatPill): boolean {
 	if (pill === 'later') return !!c.later
-	if (pill === 'external') return !!c.external
 	// Later chats leave every other list until a new message brings them back.
 	if (c.later) return false
 	switch (pill) {
@@ -68,7 +66,6 @@ export function pillCounts(rows: ConversationListItemResponse[]): Record<ChatPil
 		unread: 0,
 		working: 0,
 		later: 0,
-		external: 0,
 	}
 	for (const pill of Object.keys(counts) as ChatPill[]) {
 		counts[pill] = rows.filter((c) => matchesPill(c, pill)).length

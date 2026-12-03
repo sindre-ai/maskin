@@ -1,5 +1,6 @@
 import type { ChatsFilter } from '@/components/chat/chats-filter-menu'
 import { ConversationList, ConversationListHeader } from '@/components/chat/conversation-list'
+import { ExternalChatList, ExternalPill } from '@/components/chat/external-chats'
 import { ChatListColumn } from '@/components/chat/list-v2/chat-list-column'
 import { PageHeader } from '@/components/layout/page-header'
 import { useChatUnreadCount } from '@/hooks/use-chat-unread'
@@ -19,6 +20,8 @@ interface ChatsSearch {
 	filter?: ChatsFilter
 	/** The new chat list's pill (flag chat-list-v2). Undefined is All, so it never shows in the URL. */
 	pill?: ChatPill
+	/** The External pill is selected: the list shows the support chats with people outside the workspace. */
+	external?: boolean
 	/** Desktop focus mode — hides the list pane. */
 	wide?: boolean
 	/** S2 · Produced pane state (bet 34706e2f, task 5). Persisted in the URL
@@ -41,6 +44,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/chats')({
 		return {
 			filter: filter && filter !== 'all' ? filter : undefined,
 			pill: pill && pill !== 'all' ? pill : undefined,
+			external: search.external === true || search.external === 'true' ? true : undefined,
 			wide: search.wide === true || search.wide === 'true' ? true : undefined,
 			produced: search.produced === true || search.produced === 'true' ? true : undefined,
 		}
@@ -79,7 +83,7 @@ function ChatsLayout() {
 	const navigate = useNavigate()
 	const [query, setQuery] = useState('')
 	const matches = useMatches()
-	const { filter = 'all', pill = 'all', wide } = Route.useSearch()
+	const { filter = 'all', pill = 'all', wide, external } = Route.useSearch()
 	const chatListV2 = useFeatureFlag('chat-list-v2')
 	const leafMatch = matches[matches.length - 1]
 	const hasThread = !!leafMatch && THREAD_ROUTE_IDS.has(leafMatch.routeId)
@@ -109,6 +113,17 @@ function ChatsLayout() {
 		},
 		[navigate],
 	)
+
+	const toggleExternal = useCallback(() => {
+		navigate({
+			to: '.',
+			search: (prev: ChatsSearch) => ({ ...prev, external: prev.external ? undefined : true }),
+		})
+	}, [navigate])
+	const externalPill = (
+		<ExternalPill workspaceId={workspaceId} active={!!external} onToggle={toggleExternal} />
+	)
+	const externalList = external ? <ExternalChatList workspaceId={workspaceId} /> : null
 
 	// A pill replaces the legacy filter, so the two never disagree in the URL.
 	const handlePillChange = useCallback(
@@ -159,6 +174,8 @@ function ChatsLayout() {
 			query={query}
 			onQueryChange={setQuery}
 			hideStartLink={isDraft}
+			belowHeader={externalPill}
+			listOverride={externalList}
 		/>
 	) : (
 		<>
@@ -171,12 +188,15 @@ function ChatsLayout() {
 				query={query}
 				onQueryChange={setQuery}
 			/>
-			<ConversationList
-				workspaceId={workspaceId}
-				filter={filter}
-				query={query}
-				hideStartLink={isDraft}
-			/>
+			{externalPill}
+			{externalList ?? (
+				<ConversationList
+					workspaceId={workspaceId}
+					filter={filter}
+					query={query}
+					hideStartLink={isDraft}
+				/>
+			)}
 		</>
 	)
 
