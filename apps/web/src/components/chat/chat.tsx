@@ -1427,7 +1427,7 @@ export function Composer({
 							ref={tagWrapRef}
 							className={cn(
 								'min-w-0 flex-1 px-1 py-1.5 max-md:py-2',
-								showExpand && 'pr-9',
+								showExpand && !expanded && 'pr-9 max-md:pr-12',
 								expanded && EXPANDED_COLUMN,
 							)}
 							onFocus={() => setTextareaFocused(true)}
@@ -1464,7 +1464,7 @@ export function Composer({
 							ref={tagWrapRef}
 							className={cn(
 								'min-w-0 flex-1 px-1 py-1.5 max-md:py-2',
-								showExpand && 'pr-9',
+								showExpand && !expanded && 'pr-9 max-md:pr-12',
 								expanded && EXPANDED_COLUMN,
 							)}
 							onFocus={() => setTextareaFocused(true)}
@@ -1514,7 +1514,7 @@ export function Composer({
 							}
 							className={cn(
 								'max-h-40 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-base focus-visible:ring-0 focus-visible:ring-offset-0 max-md:min-h-11 max-md:py-2.5 md:text-base',
-								showExpand && 'pr-9',
+								showExpand && !expanded && 'pr-9 max-md:pr-12',
 								expanded &&
 									`max-h-none min-h-[60vh] flex-none overflow-hidden px-4 py-6 leading-7 md:px-8 md:py-10 md:text-base ${EXPANDED_COLUMN}`,
 							)}

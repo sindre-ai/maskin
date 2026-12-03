@@ -109,6 +109,8 @@ describe('Composer full-screen view', () => {
 		renderLong()
 		const text = (screen.getByRole('textbox') as HTMLTextAreaElement).value
 		await userEvent.click(screen.getByRole('button', EXPAND))
+		// Focus moves into the view on the next frame; Esc is read from there.
+		await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus())
 		await userEvent.keyboard('{Escape}')
 		expect(screen.queryByRole('dialog')).toBeNull()
 		expect(screen.getByRole('textbox')).toHaveValue(text)
