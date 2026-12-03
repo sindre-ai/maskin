@@ -20,6 +20,7 @@ import {
 import { useLinkedPanel } from '@/components/chat/linked-panel-context'
 import { StatusSelect } from '@/components/objects/property-selects'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
+import { CardBodyClamp } from '@/components/shared/chat-card-look'
 import { DraftReadOnlyBox, DraftTextEditor } from '@/components/shared/draft-text-editor'
 import { FilePreview, isPreviewableFile } from '@/components/shared/file-preview'
 import { type LinkedCardsOptions, MarkdownContent } from '@/components/shared/markdown-content'
@@ -228,6 +229,8 @@ export function LinkedObjectCard({
 	// told to send it. Which objects qualify, and how they are sent, is the integration's own
 	// declaration (`deliverables`), so this card knows nothing of LinkedIn.
 	const preview = object.preview ?? null
+	// A draft keeps its own card; every other object draws its opened text in the page look.
+	const cardLook = !preview
 	// Open, the preview block shows who it goes to and what kind of message it is; the line under
 	// the title then leaves those out. Contracted, that block is hidden and the line keeps them.
 	const properties = describeObjectProperties(
@@ -311,7 +314,8 @@ export function LinkedObjectCard({
 				<div
 					className={cn(
 						'flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2',
-						expanded && 'border-b border-border',
+						// The page look of an object has no divider under the header: header and body share the card fill.
+						expanded && !cardLook && 'border-b border-border',
 					)}
 				>
 					<span className="flex min-w-0 flex-1 items-center gap-2">
@@ -438,85 +442,106 @@ export function LinkedObjectCard({
 					{/* The text is a box a person can change; approving saves it and approves what they
 					    saw. Any other object: click the text to edit it, saved when you click away.
 					    A long draft is cut at about 12 lines with Show all, never a scroll box. */}
-					<div
-						ref={preview ? undefined : textRef}
-						className={cn(
-							'px-3 pt-2 text-[13.5px]',
-							!preview && clamped && !editorOpen && 'max-h-76 overflow-hidden',
-						)}
-					>
-						{preview ? (
-							<DraftTextEditor
-								workspaceId={workspaceId}
-								objectId={object.id}
-								fallback={shown}
-								// A clamped draft is read first (the gate below), so it is edited once opened in full.
-								canEdit={canEditText && !cutAtThree}
-								// The same box as the text box, so opening the text changes the height and nothing else.
-								readOnly={(text) =>
-									cutAtThree ? (
-										<DraftReadOnlyBox
-											text={edit ?? text}
-											clamped
-											lines={3}
-											fade={settledCut}
-											textRef={settledRef}
-										/>
-									) : (
-										<DraftReadOnlyBox
-											text={edit ?? text}
-											clamped={clamped}
-											fade={clamped && overflowing}
-											textRef={textRef}
-										/>
-									)
-								}
-							/>
-						) : shown ? (
-							<MarkdownContent
-								content={shown}
-								size="sm"
-								chatStyle={oneBox ? 'card' : undefined}
-								editable={canEditBody}
-								editorLabel="Edit the text"
-								onChange={async (value) => {
-									await update.mutateAsync({ id: object.id, data: { content: value } })
-								}}
-							/>
-						) : null}
-					</div>
-					{settled && (settledCut || showFullDraft) ? (
-						<div className="px-3 pt-1">
-							<Button
-								type="button"
-								variant="link"
-								size="sm"
-								className="h-auto px-0 py-1 text-xs"
-								aria-expanded={showFullDraft}
-								onClick={() => setShowFullDraft((value) => !value)}
+					{cardLook ? (
+						// The page look: the body at the file page's sizes, cut at about 12 lines with Show all.
+						// Click to edit and the chat text style are unchanged.
+						shown ? (
+							<CardBodyClamp resetKey={shown}>
+								<MarkdownContent
+									content={shown}
+									size="card"
+									chatStyle={oneBox ? 'card' : undefined}
+									editable={canEditBody}
+									editorLabel="Edit the text"
+									onChange={async (value) => {
+										await update.mutateAsync({ id: object.id, data: { content: value } })
+									}}
+								/>
+							</CardBodyClamp>
+						) : null
+					) : (
+						<>
+							<div
+								ref={preview ? undefined : textRef}
+								className={cn(
+									'px-3 pt-2 text-[13.5px]',
+									!preview && clamped && !editorOpen && 'max-h-76 overflow-hidden',
+								)}
 							>
-								{showFullDraft ? 'Hide draft' : 'Show full draft'}
-							</Button>
-						</div>
-					) : null}
-					{gated || (overflowing && !clamped) ? (
-						<div className="px-3 pt-1">
-							<Button
-								type="button"
-								variant="link"
-								size="sm"
-								className="h-auto px-0 py-1 text-xs"
-								aria-expanded={!gated}
-								onClick={() => {
-									// A different button, so a tap on Approve after it is its own choice.
-									revealedAt.current = 0
-									setRevealedHash(gated ? (draftHash ?? null) : null)
-								}}
-							>
-								{gated ? 'Show all' : 'Show less'}
-							</Button>
-						</div>
-					) : null}
+								{preview ? (
+									<DraftTextEditor
+										workspaceId={workspaceId}
+										objectId={object.id}
+										fallback={shown}
+										// A clamped draft is read first (the gate below), so it is edited once opened in full.
+										canEdit={canEditText && !cutAtThree}
+										// The same box as the text box, so opening the text changes the height and nothing else.
+										readOnly={(text) =>
+											cutAtThree ? (
+												<DraftReadOnlyBox
+													text={edit ?? text}
+													clamped
+													lines={3}
+													fade={settledCut}
+													textRef={settledRef}
+												/>
+											) : (
+												<DraftReadOnlyBox
+													text={edit ?? text}
+													clamped={clamped}
+													fade={clamped && overflowing}
+													textRef={textRef}
+												/>
+											)
+										}
+									/>
+								) : shown ? (
+									<MarkdownContent
+										content={shown}
+										size="sm"
+										chatStyle={oneBox ? 'card' : undefined}
+										editable={canEditBody}
+										editorLabel="Edit the text"
+										onChange={async (value) => {
+											await update.mutateAsync({ id: object.id, data: { content: value } })
+										}}
+									/>
+								) : null}
+							</div>
+							{settled && (settledCut || showFullDraft) ? (
+								<div className="px-3 pt-1">
+									<Button
+										type="button"
+										variant="link"
+										size="sm"
+										className="h-auto px-0 py-1 text-xs"
+										aria-expanded={showFullDraft}
+										onClick={() => setShowFullDraft((value) => !value)}
+									>
+										{showFullDraft ? 'Hide draft' : 'Show full draft'}
+									</Button>
+								</div>
+							) : null}
+							{gated || (overflowing && !clamped) ? (
+								<div className="px-3 pt-1">
+									<Button
+										type="button"
+										variant="link"
+										size="sm"
+										className="h-auto px-0 py-1 text-xs"
+										aria-expanded={!gated}
+										onClick={() => {
+											// A different button, so a tap on Approve after it is its own choice.
+											revealedAt.current = 0
+											setRevealedHash(gated ? (draftHash ?? null) : null)
+										}}
+									>
+										{gated ? 'Show all' : 'Show less'}
+									</Button>
+								</div>
+							) : null}
+						</>
+					)}
 					{preview ? (
 						<div
 							aria-live="polite"

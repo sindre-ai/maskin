@@ -1,6 +1,7 @@
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Spinner } from '@/components/ui/spinner'
 import { type ActorListItem, type NotificationResponse, type ObjectResponse, api } from '@/lib/api'
+import { useChatHeaderThreads } from '@/lib/chat-header-threads'
 import type {
 	ChatSelectionAgent,
 	ChatSelectionNotification,
@@ -532,6 +533,7 @@ interface KindMenuProps {
 }
 
 function KindMenu({ kinds, query, onPick }: KindMenuProps) {
+	const redesign = useChatHeaderThreads()
 	const needle = query.trim().toLowerCase()
 	const visible = needle ? kinds.filter((k) => k.label.toLowerCase().includes(needle)) : kinds
 	if (visible.length === 0) {
@@ -543,6 +545,7 @@ function KindMenu({ kinds, query, onPick }: KindMenuProps) {
 			className={cn(
 				'px-1 py-1 text-xs text-muted-foreground',
 				'[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1',
+				redesign && '[&_[cmdk-group-heading]]:font-semibold',
 			)}
 		>
 			{visible.map((kind) => (
@@ -550,11 +553,16 @@ function KindMenu({ kinds, query, onPick }: KindMenuProps) {
 					key={kind.id}
 					value={kind.id}
 					onSelect={() => onPick(kind.id)}
-					className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
+					className={cn(
+						'flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground',
+						redesign && 'min-h-9',
+					)}
 				>
 					<span className="text-muted-foreground">{kind.icon}</span>
 					<span className="flex-1 truncate">{kind.label}</span>
-					<span className="text-xs text-muted-foreground">{kind.multi ? 'multi' : 'single'}</span>
+					{redesign ? null : (
+						<span className="text-xs text-muted-foreground">{kind.multi ? 'multi' : 'single'}</span>
+					)}
 				</Command.Item>
 			))}
 		</Command.Group>

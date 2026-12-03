@@ -788,9 +788,8 @@ struct ChatStoreTests {
 		#expect(sent?.questionAnswers.map(\.header) == ["Env", "Region"])
 	}
 
-	@Test("a helper's question cannot be dismissed on iOS: there is no session path to tell the helper")
-	func helperQuestionCannotBeDismissed() async {
-		let helper: JSONValue = .object([
+	private var helperQuestionMeta: JSONValue {
+		.object([
 			"question": .object([
 				"session_id": .string("s1"), "reply_to_session": .bool(true),
 				"questions": .array([
@@ -801,10 +800,35 @@ struct ChatStoreTests {
 				]),
 			])
 		])
-		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: helper)
-		let h = ChatHarness(server: [q], online: false)
+	}
+
+	@Test("a helper's answer goes to the helper's session, not into the chat as a message")
+	func helperAnswerGoesToItsSession() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: helperQuestionMeta)
+		let h = ChatHarness(server: [q], online: true)
+		await h.store.start()
+		#expect(h.store.answer(question: q, picks: [0: ["Prod"]]) == nil)
+		await h.store.lastHelperAnswer?.value
+		#expect(await h.api.helperAnswers.count == 1)
+		let sent = await h.api.helperAnswers[0]
+		#expect(sent.sessionID == "s1")
+		#expect(sent.answer.questionMessageID == 7)
+		#expect(sent.answer.answers == [.init(header: "Env", selected: ["Prod"])])
+		#expect(sent.content.contains("Prod"))
+		#expect(h.store.allMessages.count == 1)
+	}
+
+	@Test("a helper's question can be dismissed: the helper session is told")
+	func helperQuestionDismissGoesToItsSession() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: helperQuestionMeta)
+		let h = ChatHarness(server: [q], online: true)
 		await h.store.start()
 		#expect(h.store.dismiss(question: q) == nil)
+		await h.store.lastHelperAnswer?.value
+		#expect(await h.api.helperAnswers.count == 1)
+		let sent = await h.api.helperAnswers[0]
+		#expect(sent.sessionID == "s1")
+		#expect(sent.answer.answers == [.init(header: "Env", selected: [ChatQuestionAnswer.dismissedPick])])
 		#expect(h.store.allMessages.count == 1)
 	}
 
@@ -846,6 +870,17 @@ struct ChatStoreTests {
 		#expect(edited.editedAt != nil)
 		#expect(await h.api.edits.map(\.1) == ["the plan"])
 		#expect(h.store.messages.first { $0.serverID == 1 }?.id == id)
+	}
+
+	@Test("any of your own messages can be edited, not only the newest")
+	func editAnOlderOwnMessage() async {
+		let h = ChatHarness(server: [chatMsg(1, by: "me", "first draft"), chatMsg(2, by: "me", "second")])
+		await h.store.start()
+		let older = h.store.messages.first { $0.serverID == 1 }!
+		#expect(older.canEdit(by: "me"))
+		await h.store.edit(older.id, to: "first, fixed")
+		#expect(h.store.messages.first { $0.serverID == 1 }?.content == "first, fixed")
+		#expect(await h.api.edits.map(\.1) == ["first, fixed"])
 	}
 
 	@Test("a refused edit puts the old text back with a notice")

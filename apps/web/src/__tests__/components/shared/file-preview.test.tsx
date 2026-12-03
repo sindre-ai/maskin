@@ -17,6 +17,9 @@ vi.mock('@/hooks/use-files', () => ({
 	useFile: (...args: unknown[]) => useFileMock(...args),
 	useFiles: (...args: unknown[]) => useFilesMock(...args),
 }))
+// A markdown card draws a properties line above the title; it looks up what the file is attached to.
+vi.mock('@/hooks/use-attaching-objects', () => ({ useAttachingObjects: () => ({ data: [] }) }))
+vi.mock('@/hooks/use-actors', () => ({ useActors: () => ({ data: [] }) }))
 
 const WS = 'ws-1'
 const ID = 'file-1'

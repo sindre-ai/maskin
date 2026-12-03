@@ -283,12 +283,13 @@ struct ChatThreadView: View {
 					SelectTextSheet(text: ChatPreviewText.selectable(message.content))
 				}
 				.sheet(isPresented: $showingLinked) {
-					LinkedSheet(
-						entries: linkedEntries,
+					OverviewSheet(
+						store: store, entries: linkedEntries,
 						onJump: { entry in jump(to: entry, proxy: proxy) },
 						onApproved: { entry, title, body in
 							store.tellAgentOfApproval(title: title, body: body, linkedBy: entry.actorID, author: entry.author)
-						})
+						},
+						onReply: { text, metadata in _ = store.send(text, metadata: metadata) })
 						.linkedItems(runtime)
 				}
 				.alert("Rename conversation", isPresented: $renaming) {
@@ -363,21 +364,18 @@ struct ChatThreadView: View {
 			}
 			Menu {
 				// The bar holds only this menu and Live (v3); what used to sit beside them lives here.
-				if !linkedEntries.isEmpty {
-					Button { showingLinked = true } label: {
-						Label("Linked items · \(linkedEntries.count)", systemImage: "square.stack")
-					}
-					.accessibilityHint("Shows the drafts, pages and objects this chat links to")
+				Button { showingLinked = true } label: {
+					Label("Overview", systemImage: "square.stack")
+				}
+				.accessibilityHint("Shows the items this chat links to, its background sessions and its computers")
+				Button {
+					newTitle = store.title
+					renaming = true
+				} label: {
+					Label("Rename", systemImage: "pencil")
 				}
 				Button(action: onShowParticipants) { Label("People", systemImage: "person.2") }
 				Button(action: onInvite) { Label("Invite people", systemImage: "person.badge.plus") }
-				if let conversations, let row = conversations.conversation(id: store.conversationID) {
-					Button {
-						Task { await conversations.setPinned(row.id, !row.pinned) }
-					} label: {
-						Label(row.pinned ? "Unpin" : "Pin", systemImage: row.pinned ? "pin.slash" : "pin")
-					}
-				}
 				if let link = chatLink {
 					Button {
 						Clipboard.copy(link.absoluteString)
@@ -386,18 +384,19 @@ struct ChatThreadView: View {
 						Label("Copy link", systemImage: "link")
 					}
 				}
+				if let conversations, let row = conversations.conversation(id: store.conversationID) {
+					Button {
+						Task { await conversations.setPinned(row.id, !row.pinned) }
+					} label: {
+						Label(row.pinned ? "Unpin" : "Pin", systemImage: row.pinned ? "pin.slash" : "pin")
+					}
+				}
 				if let conversations, let row = conversations.conversation(id: store.conversationID), row.unreadCount == 0 {
 					Button {
 						Task { _ = await conversations.markUnread(row.id) }
 					} label: {
-						Label("Mark as unread", systemImage: "envelope.badge")
+						Label("Mark unread", systemImage: "envelope.badge")
 					}
-				}
-				Button {
-					newTitle = store.title
-					renaming = true
-				} label: {
-					Label("Rename", systemImage: "pencil")
 				}
 				if !store.idleSessions().isEmpty {
 					Button(role: .destructive) {
@@ -411,7 +410,7 @@ struct ChatThreadView: View {
 					Button {
 						Task { await conversations.setArchived(row.id, !row.archived) }
 					} label: {
-						Label(row.archived ? "Unarchive chat" : "Archive chat", systemImage: "archivebox")
+						Label(row.archived ? "Unarchive" : "Archive", systemImage: "archivebox")
 					}
 				}
 			} label: {
@@ -1448,7 +1447,8 @@ struct ThreadTranscript: View {
 				onSkippedDraft: {
 					store.tellAgentOfSkip(linkedBy: message.actorID, author: message.author, cardMessageID: message.serverID)
 				},
-				cardOwners: cardOwners
+				cardOwners: cardOwners,
+				onSetPreviewRemoved: store.previewRemover(for: message, runtime: runtime)
 			)
 			// A hairline at the message's foot: once it scrolls into view the message has been read
 			// to its end, however many screens long it is.

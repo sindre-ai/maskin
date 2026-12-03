@@ -987,6 +987,8 @@ public final class ChatStore {
 	/// Answer an agent's question. Posts the ordinary chat message the web posts: the text repeats
 	/// each question with the pick (what the agent reads), and `question_answer` pairs it to the
 	/// question for the UI. Goes through the outbox like any send, so it survives being offline.
+	/// A helper's question goes to the helper's own session instead (it is not in this chat), and
+	/// the server writes the answer into the chat from there.
 	@discardableResult
 	public func answer(question message: ChatMessage, picks: [Int: [String]]) -> String? {
 		guard let questionID = message.serverID, !answeredQuestionIDs.contains(questionID) else { return nil }
@@ -999,30 +1001,52 @@ public final class ChatStore {
 		let content = items.map { item in
 			"**\(item.header)** \u{2014} \(item.question)\n\((picks[item.index] ?? []).joined(separator: ", "))"
 		}.joined(separator: "\n\n")
-		return send(
-			content,
-			metadata: ChatSendMetadata(
-				questionAnswer: ChatQuestionAnswer(questionMessageID: questionID, answers: answers)))
+		let answer = ChatQuestionAnswer(questionMessageID: questionID, answers: answers)
+		if message.isHelperQuestion {
+			answerHelper(message, content: content, answer: answer)
+			return nil
+		}
+		return send(content, metadata: ChatSendMetadata(questionAnswer: answer))
 	}
 
 	/// Close a question without answering it (the X on the card). Posts a hidden answer the way
 	/// `answer` posts a pick, with every question's header, so the card goes on every device and
-	/// the agent is told no answer is coming. Never for a helper's question: iOS has no
-	/// session-input path, so a chat message would leave the helper session blocked.
+	/// the agent is told no answer is coming. A helper's question closes through its own session.
 	@discardableResult
 	public func dismiss(question message: ChatMessage) -> String? {
 		guard let questionID = message.serverID, !answeredQuestionIDs.contains(questionID),
-			!message.questions.isEmpty, !message.isHelperQuestion
+			!message.questions.isEmpty
 		else { return nil }
-		return send(
-			"I dismissed this question. No answer needed, carry on with your best judgement.",
-			metadata: ChatSendMetadata(
-				questionAnswer: ChatQuestionAnswer(
-					questionMessageID: questionID,
-					answers: message.questions.map {
-						.init(header: $0.header, selected: [ChatQuestionAnswer.dismissedPick])
-					}),
-				hiddenFromChat: true))
+		let content = "I dismissed this question. No answer needed, carry on with your best judgement."
+		let answer = ChatQuestionAnswer(
+			questionMessageID: questionID,
+			answers: message.questions.map { .init(header: $0.header, selected: [ChatQuestionAnswer.dismissedPick]) })
+		if message.isHelperQuestion {
+			answerHelper(message, content: content, answer: answer)
+			return nil
+		}
+		return send(content, metadata: ChatSendMetadata(questionAnswer: answer, hiddenFromChat: true))
+	}
+
+	/// The newest helper answer in flight, so a test can wait for it.
+	@ObservationIgnored private(set) var lastHelperAnswer: Task<Void, Never>?
+
+	/// Sends a helper's answer to its session, then reads the chat again so the answer row shows.
+	/// A question with no session id cannot be answered from here; the notice says so.
+	private func answerHelper(_ message: ChatMessage, content: String, answer: ChatQuestionAnswer) {
+		guard let sessionID = message.questionSessionID else {
+			notice = "Couldn't tell the agent. Send it a message instead."
+			return
+		}
+		lastHelperAnswer = Task { [weak self] in
+			guard let self else { return }
+			do {
+				try await self.api.answerHelperQuestion(sessionID: sessionID, content: content, answer: answer)
+				await self.sync()
+			} catch {
+				self.notice = Self.message(error)
+			}
+		}
 	}
 
 	// MARK: - Participants, title, sessions

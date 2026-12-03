@@ -39,29 +39,31 @@ export function ChatSearchBar({
 	const reading = query.trim().length > 0 && hasNextPage && pages < MAX_PAGES
 	// Which match is shown, counted from the newest (1 is the newest). Reset with the word.
 	const [position, setPosition] = useState(1)
+	// A jump is owed after a new word or a step. It waits for a match to exist, so a word that
+	// only matches in older pages still scrolls once those pages have loaded.
+	const jumpOwed = useRef(false)
 	const inputRef = useRef<HTMLInputElement>(null)
 
 	useEffect(() => {
 		inputRef.current?.focus()
 	}, [])
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a new word is the trigger, its value is not read
-	useEffect(() => {
-		setPosition(1)
-	}, [query])
 	useEffect(() => {
 		if (reading && !isFetchingNextPage) void fetchNextPage()
 	}, [reading, isFetchingNextPage, fetchNextPage])
 
 	const total = matches.length
 	const current = total === 0 ? null : matches[total - Math.min(position, total)]
-	// Jump when the word first matches and on every step, not on each message that arrives.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: current and onJump are read; position and the word are the triggers
+	// Jump when the owed jump has a match to go to, not on each message that arrives.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: onJump is read; the match, step and word are the triggers
 	useEffect(() => {
-		if (current != null) onJump(current)
-	}, [position, query])
+		if (!jumpOwed.current || current == null) return
+		jumpOwed.current = false
+		onJump(current)
+	}, [current, position, query])
 
 	const step = (direction: 'older' | 'newer') => {
 		if (total === 0) return
+		jumpOwed.current = true
 		setPosition((p) => {
 			const next = direction === 'older' ? p + 1 : p - 1
 			return next > total ? 1 : next < 1 ? total : next
@@ -97,7 +99,11 @@ export function ChatSearchBar({
 				<Input
 					ref={inputRef}
 					value={query}
-					onChange={(e) => setQuery(e.target.value)}
+					onChange={(e) => {
+						setQuery(e.target.value)
+						setPosition(1)
+						jumpOwed.current = true
+					}}
 					onKeyDown={(e) => {
 						if (e.key === 'Enter') {
 							e.preventDefault()
