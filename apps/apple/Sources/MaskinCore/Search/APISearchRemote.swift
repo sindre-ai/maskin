@@ -116,8 +116,8 @@ public struct APISearchRemote: SearchRemote, PageSearchRanking {
 		}
 	}
 
-	/// Maps the server's rows onto results, keeping the server's order. People and automations have no
-	/// screen on the phone, so they are left out.
+	/// Maps the server's rows onto results, keeping the server's order. A group this version does not
+	/// know is left out.
 	static func decode(_ data: Data) throws -> SearchAnswer {
 		let response: ServerSearchDTO
 		do { response = try JSONDecoder().decode(ServerSearchDTO.self, from: data) } catch {
@@ -155,6 +155,14 @@ private struct ServerSearchDTO: Decodable {
 					snippet: snippet ?? "", updatedAt: date)
 			case "agents":
 				return SearchResult(kind: .agent, entityId: id, title: trimmed, snippet: snippet ?? "", updatedAt: date)
+			case "people":
+				// No date: a person's updated time is a profile edit, which misleads.
+				return SearchResult(
+					kind: .person, entityId: id, title: trimmed.isEmpty ? "Unnamed" : trimmed, subtitle: sub ?? "")
+			case "automations":
+				return SearchResult(
+					kind: .automation, entityId: id, title: trimmed.isEmpty ? "Untitled automation" : trimmed,
+					subtitle: sub ?? "", snippet: snippet ?? "", detail: humanStatus, updatedAt: date)
 			case "loops", "objects":
 				return SearchResult(
 					kind: .object, entityId: id, title: trimmed.isEmpty ? "Untitled" : trimmed, subtitle: humanStatus,

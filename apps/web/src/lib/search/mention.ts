@@ -26,12 +26,14 @@ export function findMention(text: string): Mention | null {
 	return { start: m.index + m[0].length - m[1].length - 1, query: m[1] }
 }
 
-/** True when the text, or any word in it, starts with the needle (lowercase). */
+/** True when the text, or the rest of it from the start of any word, starts with the needle (lowercase). */
 function startsWithWord(text: string, needle: string): boolean {
-	return text
-		.toLowerCase()
-		.split(/\s+/)
-		.some((w) => w.startsWith(needle))
+	const lower = text.toLowerCase()
+	if (lower.startsWith(needle)) return true
+	for (const m of lower.matchAll(/\s+/g)) {
+		if (lower.startsWith(needle, (m.index ?? 0) + m[0].length)) return true
+	}
+	return false
 }
 
 /**

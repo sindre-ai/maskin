@@ -259,7 +259,7 @@ function PillButton({
 				pill.kind === 'participant' && 'bg-accent',
 			)}
 		>
-			{label}
+			{pill.kind === 'type' ? `Type: ${label}` : label}
 			<button
 				type="button"
 				aria-label={`Remove filter: ${label}${typed}`}

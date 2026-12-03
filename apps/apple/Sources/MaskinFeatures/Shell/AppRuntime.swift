@@ -692,13 +692,19 @@ public final class AppRuntime {
 	/// A trigger opens in the triggers sheet, on that trigger.
 	public func openTrigger(_ id: String) { presentation = .triggers(id) }
 
-	/// Where a search result lands: objects, agents and files open in a sheet over the current
-	/// tab; a chat selects the Chats tab and requests the thread.
+	/// Where a search result lands: objects, agents, files and automations open in a sheet over the
+	/// current tab; a chat selects the Chats tab and requests the thread; a person starts a chat.
 	public func openSearchResult(_ result: SearchResult) {
 		switch result.kind {
 		case .object: openObject(result.entityId)
 		case .agent: openAgent(result.entityId)
 		case .file: openFile(result.entityId)
+		case .automation: openTrigger(result.entityId)
+		case .person:
+			// There is no profile page for a person on the phone: opening one starts a chat with them.
+			startChat(
+				with: ChatParticipant(id: result.entityId, name: result.title, kind: .human),
+				entryPoint: "person_message_row")
 		case .chat:
 			presentation = nil
 			selectedTab = .chats

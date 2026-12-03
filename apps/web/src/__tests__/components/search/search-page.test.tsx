@@ -212,6 +212,7 @@ describe('SearchPageV2 @ menu', () => {
 		expect(await screen.findByText('Search in')).toBeInTheDocument()
 		await user.click(await screen.findByRole('option', { name: /Chats/ }))
 		expect(await screen.findByRole('button', { name: 'Remove filter: Chats' })).toBeInTheDocument()
+		expect(screen.getByText('Type: Chats')).toBeInTheDocument()
 		expect(field()).toHaveValue('')
 		await waitFor(() => expect(lastParams()).toEqual({ types: 'chat' }))
 	})

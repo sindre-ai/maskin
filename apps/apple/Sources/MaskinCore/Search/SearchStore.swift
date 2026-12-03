@@ -22,8 +22,14 @@ public final class SearchStore {
 	public static let fileLimit = 25
 
 	public private(set) var query = ""
-	public var scope: SearchScope = .all {
-		didSet { if scope != oldValue { objectType = nil } }
+	/// The groups chosen with the chips; empty means every group. Several can be on at once.
+	public var scopes: Set<SearchScope> = [] {
+		didSet { if scopes != oldValue, scopes != [.objects] { objectType = nil } }
+	}
+	/// The single chosen group, or `.all` when none or several are on.
+	public var scope: SearchScope {
+		get { scopes.count == 1 ? (scopes.first ?? .all) : .all }
+		set { scopes = newValue == .all ? [] : [newValue] }
 	}
 	/// The type sub-chip under Objects; nil means every type.
 	public var objectType: String?
@@ -75,7 +81,7 @@ public final class SearchStore {
 	/// Results in the chosen scope, grouped in display order. Inside a group the server's order is kept.
 	public var sections: [SearchSection] {
 		SearchGroup.displayOrder.compactMap { group in
-			let rows = allResults.filter { $0.group == group && scope.includes($0, objectType: objectType) }
+			let rows = allResults.filter { $0.group == group && inScope($0) }
 			return rows.isEmpty ? nil : SearchSection(group: group, results: rows)
 		}
 	}
@@ -85,7 +91,7 @@ public final class SearchStore {
 
 	/// The results in the chosen scope, in the server's order across groups (files last).
 	public var rows: [SearchResult] {
-		allResults.filter { scope.includes($0, objectType: objectType) }
+		allResults.filter(inScope)
 	}
 
 	public var visibleCount: Int { rows.count }
@@ -95,6 +101,21 @@ public final class SearchStore {
 	public var mentionSuggestions: [SearchPerson] {
 		let others = people.filter { $0.id != currentActorId() }
 		return SearchMention.suggestions(for: query, in: others, excluding: participants)
+	}
+
+	private func inScope(_ result: SearchResult) -> Bool {
+		scopes.isEmpty || scopes.contains { $0.includes(result, objectType: objectType) }
+	}
+
+	/// A chip was tapped: All clears the choice; a group is added or taken off.
+	public func toggle(_ scope: SearchScope) {
+		if scope == .all {
+			scopes = []
+		} else if scopes.contains(scope) {
+			scopes.remove(scope)
+		} else {
+			scopes.insert(scope)
+		}
 	}
 
 	public func count(in scope: SearchScope) -> Int {
@@ -184,6 +205,11 @@ public final class SearchStore {
 	/// A result was opened: its query is worth remembering.
 	public func didOpen(_ result: SearchResult) {
 		remember(query)
+		let shown = rows
+		Analytics.shared.searchResultOpened(
+			entityId: result.entityId, entityType: result.kind.rawValue, resultGroup: result.group.analyticsKey,
+			position: (shown.firstIndex { $0.id == result.id }).map { $0 + 1 } ?? 0, resultCount: shown.count,
+			hasQuery: !query.isEmpty)
 		// Only a result of a typed search counts, never a tap from the recents screen.
 		guard !query.isEmpty, let opens else { return }
 		Task { await opens.recordOpen(entityId: result.entityId) }

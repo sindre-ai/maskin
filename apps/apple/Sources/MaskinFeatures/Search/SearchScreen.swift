@@ -14,8 +14,8 @@ private enum SearchRoute: Hashable {
 ///     SearchScreen(environment: env) { result in route(result) }
 ///
 /// Tapping a result calls `open`. Without `open`, objects and files push their detail screens
-/// here; chats and agents have no screen of their own in this package, so they are inert until
-/// the shell supplies `open`.
+/// here; chats, agents, people and automations go through the app runtime, so they open without
+/// the shell hook too.
 public struct SearchScreen: View {
 	private let environment: AppEnvironment
 	private let open: ((SearchResult) -> Void)?
@@ -97,7 +97,7 @@ private struct SearchScreenContent: View {
 				.shellToolbar(environment: environment, title: "Search")
 				.searchable(
 					text: Binding(get: { store.query }, set: { store.setQuery($0) }),
-					prompt: "Search"
+					prompt: "Search everything"
 				)
 				.onSubmit(of: .search) { Task { await store.commit() } }
 				.navigationDestination(for: SearchRoute.self) { route in
@@ -155,7 +155,7 @@ private struct SearchScreenContent: View {
 		switch result.kind {
 		case .object: path.append(.object(result.entityId))
 		case .file: path.append(.file(result.entityId))
-		case .chat, .agent: break
+		case .chat, .agent, .person, .automation: runtime?.openSearchResult(result)
 		}
 	}
 }
