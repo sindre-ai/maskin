@@ -311,7 +311,9 @@ export function CorePropertyRow({ label, children }: { label: string; children: 
 // A rail-friendly toggle in the sidebar header: PanelRight icon button that
 // collapses the sidebar fully off-canvas (no persistent rail).
 export function CollapseToggle({ buttonRef }: { buttonRef?: React.Ref<HTMLButtonElement> }) {
-	const { toggleSidebar, state } = useSidebar()
+	const { toggleSidebar, state, isMobile, openMobile } = useSidebar()
+	// A phone opens the drawer as a sheet, which has its own open bit.
+	const expanded = isMobile ? openMobile : state === 'expanded'
 	return (
 		<Button
 			ref={buttonRef}
@@ -320,8 +322,8 @@ export function CollapseToggle({ buttonRef }: { buttonRef?: React.Ref<HTMLButton
 			size="icon"
 			className="size-7 text-muted-foreground"
 			onClick={toggleSidebar}
-			aria-label={state === 'expanded' ? 'Collapse properties' : 'Expand properties'}
-			aria-expanded={state === 'expanded'}
+			aria-label={expanded ? 'Collapse properties' : 'Expand properties'}
+			aria-expanded={expanded}
 		>
 			<X size={16} />
 		</Button>

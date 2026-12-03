@@ -10,7 +10,7 @@ import { getTypeColor, typeIcons } from '@/lib/constants'
 import { decodeBase64Utf8, fileTypeLabel, splitHeadingTitle } from '@/lib/file-utils'
 import type { AttachingObject } from '@/lib/viewer-provenance'
 import { Link } from '@tanstack/react-router'
-import { ChevronRight, FileQuestion, MessageCircle } from 'lucide-react'
+import { ChevronRight, FileQuestion, FileText, MessageCircle } from 'lucide-react'
 import { useMemo } from 'react'
 
 function fileText(file: FileDetail): string {
@@ -100,7 +100,13 @@ export function FileReadView({
 					{title ?? file.name}
 				</h1>
 				<div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
-					<span>{fileTypeLabel(file)}</span>
+					<span className="inline-flex items-center gap-1.5">
+						<FileText
+							aria-hidden="true"
+							className={cn('size-[13px] shrink-0', getTypeColor('file').text)}
+						/>
+						{fileTypeLabel(file)}
+					</span>
 					{author && (
 						<>
 							<span aria-hidden="true">·</span>
