@@ -57,9 +57,8 @@ export interface DriverWokenProps {
 
 /**
  * One event per wake. Ids, counts and categories only: never an object title or comment text.
- * Sampled at 0.1 in event-budget.ts (3 Dec 2026), so a PostHog count is read as count / sample_rate;
- * the daily "events by name" log line has the full count. Best-effort: a capture failure never
- * blocks the wake.
+ * Tier 1 in event-budget.ts, so it is never sampled or capped. Best-effort: a capture failure
+ * never blocks the wake.
  */
 export async function trackDriverWoken(p: DriverWokenProps): Promise<void> {
 	try {
