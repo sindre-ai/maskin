@@ -166,6 +166,11 @@ export const ITEM_DRIVER_TARGET = 'item_driver'
 // Object events: the ones whose entity is an item that can have a driver.
 const ITEM_DRIVER_ACTIONS = ['created', 'updated', 'status_changed', 'commented']
 
+// Bounds for config.batch_window_seconds: long enough to catch a run of filings, short
+// enough that a company is not left waiting.
+export const BATCH_WINDOW_MIN_SECONDS = 30
+export const BATCH_WINDOW_MAX_SECONDS = 3600
+
 export const eventConfigSchema = z.object({
 	entity_type: z.string(),
 	action: z.string(),
@@ -174,6 +179,14 @@ export const eventConfigSchema = z.object({
 	conditions: z.array(triggerConditionSchema).optional(),
 	from_status: z.string().optional(),
 	to_status: z.string().optional(),
+	// Collect the matching events for this many seconds and start ONE session with the
+	// list, instead of one session per event. The window opens at the first event.
+	batch_window_seconds: z
+		.number()
+		.int()
+		.min(BATCH_WINDOW_MIN_SECONDS)
+		.max(BATCH_WINDOW_MAX_SECONDS)
+		.optional(),
 	...triggerReaderFields,
 })
 
@@ -218,6 +231,21 @@ export function itemDriverTargetError(type: string, config: unknown): string | n
 	const action = (config as { action?: unknown }).action
 	if (typeof action !== 'string' || !ITEM_DRIVER_ACTIONS.includes(action)) {
 		return `The item's driver is only available for ${ITEM_DRIVER_ACTIONS.join(', ')} events`
+	}
+	return null
+}
+
+/**
+ * Why a trigger cannot batch its events, or null when it can (or does not ask to).
+ * A batch starts one fixed agent; the item's driver differs per item.
+ */
+export function batchWindowError(type: string, config: unknown): string | null {
+	if (typeof config !== 'object' || config === null) return null
+	const c = config as { batch_window_seconds?: unknown; target?: unknown }
+	if (c.batch_window_seconds === undefined) return null
+	if (type !== 'event') return 'Only event triggers can batch events'
+	if (c.target === ITEM_DRIVER_TARGET) {
+		return "A trigger that starts the item's driver cannot batch events"
 	}
 	return null
 }

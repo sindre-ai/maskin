@@ -22,6 +22,7 @@ import { createMockSessionManager, createTestContext } from '../setup'
 vi.mock('../../services/trigger-event-queue', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../services/trigger-event-queue')>()),
 	findDueTriggerIds: vi.fn().mockResolvedValue([]),
+	findDueBatchTriggerIds: vi.fn().mockResolvedValue([]),
 	findDueWorkspaceIds: vi.fn().mockResolvedValue([]),
 	sweepQueueRetention: vi.fn().mockResolvedValue(undefined),
 }))

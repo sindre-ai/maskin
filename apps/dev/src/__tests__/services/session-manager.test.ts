@@ -11,6 +11,12 @@ vi.mock('../../lib/workspace-scope', () => ({
 // The first-run funnel steps read the sessions table on create and settle. These tests queue
 // select results by position, so the steps are stubbed to keep the queues as written; their own
 // queries are covered in lib/analytics/onboarding-funnel.test.ts.
+// The made_change lookup reads three tables; these tests script the mock DB's selects one by
+// one, so it is stubbed here and covered in its own test.
+vi.mock('../../lib/session-made-change', () => ({
+	sessionMadeChange: vi.fn().mockResolvedValue(false),
+}))
+
 vi.mock('../../lib/analytics/onboarding-funnel', () => ({
 	trackFirstRunStarted: vi.fn().mockResolvedValue(undefined),
 	trackFirstRunSettled: vi.fn().mockResolvedValue(undefined),
@@ -172,9 +178,25 @@ const { mockTrackStartedWithPrompt } = vi.hoisted(() => ({
 	mockTrackStartedWithPrompt: vi.fn().mockResolvedValue(undefined),
 }))
 
+const { mockTrackCompletedWithSkills } = vi.hoisted(() => ({
+	mockTrackCompletedWithSkills: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock('../../lib/analytics/agent-session-events', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../lib/analytics/agent-session-events')>()),
 	trackAgentSessionStartedWithPrompt: mockTrackStartedWithPrompt,
+	trackAgentSessionCompletedWithSkills: mockTrackCompletedWithSkills,
+}))
+
+// The made_change lookup runs real selects on the session-completed path. Against the ordered
+// selectQueue those reads would take the rows meant for the steps after them (the credit failover
+// tests), so it is mocked here. The lookup itself is covered in integration/session-made-change.test.ts.
+const { mockSessionMadeChange } = vi.hoisted(() => ({
+	mockSessionMadeChange: vi.fn().mockResolvedValue(false),
+}))
+
+vi.mock('../../lib/session-made-change', () => ({
+	sessionMadeChange: mockSessionMadeChange,
 }))
 
 import { execFile } from 'node:child_process'
@@ -6493,6 +6515,37 @@ describe('SessionManager', () => {
 					'result' in (u as Record<string, unknown>),
 			)
 			expect(sessionUpdate).toMatchObject({ status: 'completed' })
+		})
+	})
+
+	describe('emitCompletedWithSkills() — made_change', () => {
+		const emit = (session: ReturnType<typeof buildSession>) =>
+			(
+				manager as unknown as {
+					emitCompletedWithSkills(
+						s: unknown,
+						outcome: 'completed' | 'failed' | 'timeout',
+					): Promise<void>
+				}
+			).emitCompletedWithSkills(session, 'completed')
+
+		it('passes made_change through when the lookup answers', async () => {
+			mockSessionMadeChange.mockResolvedValueOnce(true)
+
+			await emit(buildSession({ status: 'completed' }))
+
+			expect(mockTrackCompletedWithSkills).toHaveBeenCalledWith(
+				expect.objectContaining({ madeChange: true }),
+			)
+		})
+
+		it('leaves made_change off when the lookup fails, and still emits the event', async () => {
+			mockSessionMadeChange.mockRejectedValueOnce(new Error('db down'))
+
+			await emit(buildSession({ status: 'completed' }))
+
+			expect(mockTrackCompletedWithSkills).toHaveBeenCalledTimes(1)
+			expect(mockTrackCompletedWithSkills.mock.calls[0]?.[0].madeChange).toBeUndefined()
 		})
 	})
 

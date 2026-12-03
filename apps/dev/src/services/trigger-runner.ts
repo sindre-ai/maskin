@@ -71,17 +71,30 @@ import { SessionNotAdmittedError } from './self-start-limits'
 import { startSession } from './session-lifecycle'
 import type { SessionManager } from './session-manager'
 import {
+	BATCH_QUEUE_REASON,
 	QUEUE_EVENT_ENTITY_TYPE,
 	QUEUE_RETENTION_MS,
 	QUEUE_SWEEP_INTERVAL_MS,
+	batchFlushAt,
+	discardBatch,
 	drainQueue,
 	enqueueDroppedEvent,
+	findDueBatchTriggerIds,
 	findDueTriggerIds,
 	findDueWorkspaceIds,
+	flushBatch,
 	sweepQueueRetention,
 } from './trigger-event-queue'
 import { type TriggerCronAction, parseCronAction, runHandler } from './trigger-handlers'
 import { commentPromptHeadline } from './workspace-briefing'
+
+/** The trigger's batch window in ms, or null when it does not batch. */
+function readBatchWindowMs(config: Record<string, unknown>): number | null {
+	const seconds = config.batch_window_seconds
+	return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0
+		? seconds * 1000
+		: null
+}
 
 /** Cap on scope-match rows appended to the action prompt so the payload stays bounded. */
 const SCOPE_MATCH_LIMIT = 100
@@ -1143,6 +1156,24 @@ export class TriggerRunner {
 				continue
 			}
 
+			// Batch window: hold the event and start ONE session for the whole window
+			// instead of one per event (flushTriggerBatch). A failed hold falls through to
+			// a session for this event alone, so the event is never lost to batching.
+			const batchWindowMs = readBatchWindowMs(config)
+			if (
+				batchWindowMs !== null &&
+				event.entity_type !== QUEUE_EVENT_ENTITY_TYPE &&
+				!usesItemDriverTarget(config)
+			) {
+				const flushAt = await batchFlushAt(this.db, trigger.id, new Date(), batchWindowMs)
+				const held = await enqueueDroppedEvent(this.db, event, {
+					reason: BATCH_QUEUE_REASON,
+					triggerId: trigger.id,
+					replayAfter: flushAt,
+				})
+				if (held === 'queued') continue
+			}
+
 			// A trigger set to the item's driver starts whoever drives the item at this
 			// moment, read from the same row the driver condition reads. No driver (or a
 			// person driving it) means nobody to wake: log it and fall back to no one.
@@ -1941,6 +1972,132 @@ export class TriggerRunner {
 		}
 		for (const workspaceId of await findDueWorkspaceIds(this.db, now)) {
 			await this.drainWorkspaceQueue(workspaceId, 'sweep')
+		}
+		for (const triggerId of await findDueBatchTriggerIds(this.db, now)) {
+			await this.flushTriggerBatch(triggerId)
+		}
+	}
+
+	/**
+	 * Starts one session for the batch a trigger has collected, once its window has
+	 * closed. Held while the trigger is cooling or the workspace is suppressed (the rows
+	 * stay pending), and dropped when the trigger is gone or switched off.
+	 */
+	private async flushTriggerBatch(triggerId: string): Promise<void> {
+		const scopeKey = `batch:${triggerId}`
+		if (this.drainingScopes.has(scopeKey)) return
+		this.drainingScopes.add(scopeKey)
+		try {
+			const [trigger] = await this.db.select().from(triggers).where(eq(triggers.id, triggerId))
+			if (!trigger || !trigger.enabled || trigger.type !== 'event') {
+				await discardBatch(this.db, triggerId)
+				return
+			}
+			const backoff = this.triggerFailures.get(triggerId)
+			if (
+				(backoff !== undefined && backoff.backoffUntil > new Date()) ||
+				this.isWorkspaceSuppressed(trigger.workspaceId)
+			) {
+				return
+			}
+			const handed = await flushBatch(this.db, triggerId, (events) =>
+				this.dispatchBatch(trigger, events),
+			)
+			if (handed > 0) {
+				logger.info(`Trigger '${trigger.name}' batch flushed — ${handed} events in one session`)
+			}
+		} catch (err) {
+			logger.error('Trigger batch flush failed — leaving rows pending', {
+				triggerId,
+				error: String(err),
+			})
+		} finally {
+			this.drainingScopes.delete(scopeKey)
+		}
+	}
+
+	/** Starts the one session for a closed batch; the prompt carries every event. */
+	private async dispatchBatch(
+		trigger: typeof triggers.$inferSelect,
+		events: PgEvent[],
+	): Promise<void> {
+		const withData: Array<PgEvent & { data: Record<string, unknown> | null }> = []
+		for (const e of events) withData.push({ ...e, data: await this.fetchEventData(e.event_id) })
+
+		await recordEvent(this.db, {
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.targetActorId,
+			action: 'trigger_fired',
+			entityType: 'trigger',
+			entityId: trigger.id,
+			data: {
+				trigger_name: trigger.name,
+				prompt: trigger.actionPrompt,
+				target_actor_id: trigger.targetActorId,
+				source_event: events[0],
+				batch_size: events.length,
+				source_event_ids: events.map((e) => e.event_id),
+			},
+		})
+
+		const prompt =
+			events.length === 1
+				? `${trigger.actionPrompt}\n\nTriggering event: ${JSON.stringify(withData[0])}`
+				: `${trigger.actionPrompt}\n\nThese ${events.length} events were collected in one batch window. Handle each one in turn, as if it had arrived alone. Triggering events: ${JSON.stringify(withData)}`
+		const initiatedFrom = await loadInitiatedFromObject(this.db, events[0]?.entity_id)
+		let handle: Awaited<ReturnType<typeof startSession>>
+		try {
+			handle = await startSession({
+				workspaceId: trigger.workspaceId,
+				actorId: trigger.targetActorId,
+				callerKind: 'trigger',
+				actionPrompt: prompt,
+				triggerId: trigger.id,
+				triggerType: trigger.type,
+				createdBy: trigger.createdBy,
+				...initiatedFrom,
+				await: 'none',
+			})
+		} catch (err) {
+			await this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name)
+			// A pause keeps the batch for when it lifts; any other failure drops it, as a
+			// single event's failed start always has.
+			if (this.isWorkspaceSuppressed(trigger.workspaceId)) throw err
+			return
+		}
+
+		// Diagnostic stamps only; the held rows and the dispatch claims are the guarantee.
+		const eventIds = events.map((e) => Number(e.event_id))
+		await this.db
+			.update(triggerDispatches)
+			.set({ sessionId: handle.sessionId })
+			.where(
+				and(
+					eq(triggerDispatches.triggerId, trigger.id),
+					inArray(triggerDispatches.eventId, eventIds),
+				),
+			)
+			.catch((err) =>
+				logger.debug('Could not stamp trigger_dispatches.session_id for batch', {
+					triggerId: trigger.id,
+					sessionId: handle.sessionId,
+					error: String(err),
+				}),
+			)
+		const entityIds = [
+			...new Set(events.map((e) => e.entity_id).filter((id) => id && UUID_RE.test(id))),
+		]
+		if (entityIds.length > 0) {
+			await this.db
+				.update(objects)
+				.set({ activeSessionId: handle.sessionId, updatedAt: new Date() })
+				.where(inArray(objects.id, entityIds))
+				.catch((err) =>
+					logger.debug('Could not link batch objects to active session', {
+						sessionId: handle.sessionId,
+						error: String(err),
+					}),
+				)
 		}
 	}
 
