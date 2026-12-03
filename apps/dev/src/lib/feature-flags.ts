@@ -332,6 +332,15 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
+	/**
+	 * Gates the page look for a markdown file card in chat on iPhone (task [Bring the page look to
+	 * iPhone file cards](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/8d05ff5e-3859-4d16-afde-a06079388dea),
+	 * bet [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882)):
+	 * the opened card draws the body in the page look, cut at about 12 lines with Show all.
+	 * iOS app only, actor-scoped: read from GET /api/feature-flags (FeatureFlagID). Off means the
+	 * card looks as it does today. The API is untouched. Retire once it is on for everyone.
+	 */
+	CHAT_FILE_PAGE_LOOK: 'chat-file-page-look',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]
