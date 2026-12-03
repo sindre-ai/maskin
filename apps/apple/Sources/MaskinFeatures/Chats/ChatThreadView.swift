@@ -1305,25 +1305,6 @@ struct ThreadTranscript: View {
 		return QuoteJump.original(of: quote, replyID: message.id, quotedID: quotedID, in: store.messages)
 	}
 
-	/// Saves taking a link preview off one of your messages, or putting it back. Nil until the message is saved on the
-	/// server (it has no number yet) or where there is no app to talk to (previews, snapshots).
-	private func previewRemover(for message: ChatMessage) -> (@MainActor (String, Bool) async -> Bool)? {
-		guard let env = runtime?.environment, let messageID = message.serverID else { return nil }
-		let previews = APILinkPreviews(
-			baseURL: env.baseURL, clientSource: env.clientSource, credentials: env.auth.credentialsProvider)
-		let conversationID = store.conversationID
-		return { address, removed in
-			do {
-				try await previews.setRemoved(
-					conversationID: conversationID, messageID: messageID, address: address, removed: removed)
-				return true
-			} catch {
-				MaskinHaptics.play(.warning)
-				return false
-			}
-		}
-	}
-
 	@ViewBuilder
 	private func row(
 		_ item: ThreadItem, answers: [Int: [ChatQuestionAnswer.Answer]], anchors: ActivityAnchors,
@@ -1395,7 +1376,7 @@ struct ThreadTranscript: View {
 					store.tellAgentOfSkip(linkedBy: message.actorID, author: message.author, cardMessageID: message.serverID)
 				},
 				cardOwners: cardOwners,
-				onSetPreviewRemoved: previewRemover(for: message)
+				onSetPreviewRemoved: store.previewRemover(for: message, runtime: runtime)
 			)
 			// A hairline at the message's foot: once it scrolls into view the message has been read
 			// to its end, however many screens long it is.
