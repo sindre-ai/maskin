@@ -10765,6 +10765,13 @@ public struct Client: APIProtocol {
                     name: "x-workspace-id",
                     value: input.headers.x_hyphen_workspace_hyphen_id
                 )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "external",
+                    value: input.query.external
+                )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
                     contentTypes: input.headers.accept
