@@ -1,6 +1,7 @@
 import { AgentCallButton } from '@/components/agents/agent-call-button'
 import type { VoiceCallAgent } from '@/components/agents/voice-call-dialog'
 import { ComposerFormatBar, useShowFormatting } from '@/components/chat/composer-format-bar'
+import { ComposerLinkBar, type ComposerLinkBarState } from '@/components/chat/composer-link-bar'
 import {
 	MentionPicker,
 	type MentionPickerActor,
@@ -10,6 +11,7 @@ import {
 } from '@/components/chat/mention-picker'
 import {
 	type ComposerFormat,
+	type ComposerLinkEvent,
 	type RichComposerHandle,
 	RichComposerInput,
 } from '@/components/chat/rich-composer-input'
@@ -572,6 +574,35 @@ export function Composer({
 		else if (inlineTags) tagRef.current?.focus()
 		else textareaRef.current?.focus()
 	}, [inlineTags, richText])
+
+	// The bar over a link in the box (opened by pasting an address over words, or a click on a link),
+	// and what a screen reader is told about it.
+	const [linkBar, setLinkBar] = useState<ComposerLinkBarState | null>(null)
+	const [linkAnnouncement, setLinkAnnouncement] = useState('')
+	const linkOpenings = useRef(0)
+	const openLinkBar = useCallback(() => {
+		// The box has moved the selection by the next frame, so the link is read then.
+		requestAnimationFrame(() => {
+			const anchor = richRef.current?.linkRect()
+			const href = richRef.current?.linkHref()
+			if (!anchor || !href) return
+			linkOpenings.current += 1
+			setLinkBar({ href, anchor, opening: linkOpenings.current })
+		})
+	}, [])
+	const handleLinkEvent = useCallback(
+		(event: ComposerLinkEvent) => {
+			if (event.type === 'pasted') {
+				setLinkAnnouncement(`Linked to ${event.href}. Press Control Z to undo.`)
+				openLinkBar()
+			} else if (event.type === 'clicked') openLinkBar()
+			else {
+				setLinkBar(null)
+				if (event.type === 'undone') setLinkAnnouncement('Undone.')
+			}
+		},
+		[openLinkBar],
+	)
 
 	// A fill request replaces the draft through the same setter typing uses, so the
 	// sessionStorage mirror keeps working, then puts the caret at the end. Seeded
@@ -1360,7 +1391,7 @@ export function Composer({
 						onDrop={handleDrop}
 						className={cn(
 							// shadow-md: the bar floats over the page, so it lifts off the content behind it.
-							'flex items-end gap-1.5 rounded-3xl bg-card p-1.5 shadow-md inset-ring inset-ring-input focus-within:inset-ring-border-strong max-md:p-1',
+							'relative flex items-end gap-1.5 rounded-3xl bg-card p-1.5 shadow-md inset-ring inset-ring-input focus-within:inset-ring-border-strong max-md:p-1',
 							// The formatting bar is the box's top edge, on a line of its own.
 							oneBox && 'flex-wrap',
 							dropTargeted && 'outline-2 outline-dashed outline-ring',
@@ -1409,6 +1440,26 @@ export function Composer({
 									}
 									onKeyDown={handleRichKeyDown}
 									onActiveFormatsChange={setActiveFormats}
+									onLinkEvent={handleLinkEvent}
+								/>
+								<ComposerLinkBar
+									state={linkBar}
+									announcement={linkAnnouncement}
+									onClose={(refocus) => {
+										setLinkBar(null)
+										if (refocus) focusInput()
+									}}
+									onApply={(href) => {
+										richRef.current?.setLink(href)
+										setLinkAnnouncement(`Link updated to ${href}.`)
+										openLinkBar()
+									}}
+									onRemove={() => {
+										richRef.current?.removeLink()
+										setLinkAnnouncement('Link removed.')
+										setLinkBar(null)
+										focusInput()
+									}}
 								/>
 							</div>
 						) : inlineTags ? (

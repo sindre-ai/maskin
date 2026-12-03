@@ -4,12 +4,13 @@ import { tagChipClass } from '@/components/chat/tag-chip'
 import { cn } from '@/lib/cn'
 import type {
 	ComposerFormat,
+	ComposerLinkEvent,
 	MarkdownComposerHandle,
 	MarkdownComposerProps,
 } from '@maskin/markdown/react/composer'
 import { Suspense, forwardRef, lazy } from 'react'
 
-export type { ComposerFormat, MarkdownComposerHandle as RichComposerHandle }
+export type { ComposerFormat, ComposerLinkEvent, MarkdownComposerHandle as RichComposerHandle }
 
 // Dynamic-imported so Tiptap stays out of the main bundle; the chat box is the only caller.
 const MarkdownComposer = lazy(() =>

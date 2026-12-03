@@ -15,6 +15,9 @@ import {
 	type SettingsTarget,
 	type StandaloneCard,
 	githubTargetOf,
+	isBareLink,
+	isWebAddress,
+	markWebAlone,
 	placeLinkedCards,
 	settingsTargetOf,
 	targetOfHref,
@@ -223,6 +226,17 @@ export interface LinkedCardsOptions {
 	 * sentence or alone on a line. Without it such a link stays a plain link. Keep its identity stable.
 	 */
 	renderSettingsChip?: (target: SettingsTarget, context: { workspaceId: string }) => ReactNode
+	/**
+	 * Draws a link to any other web page: a card when it stands alone on a line and the message has
+	 * a saved preview for it, else a chip. `words` is true when the author gave the link words of
+	 * their own, which stay words. Without it such a link stays a plain link. Keep its identity stable.
+	 */
+	renderWebLink?: (link: {
+		href: string
+		alone: boolean
+		words: boolean
+		children: ReactNode
+	}) => ReactNode
 }
 
 // Decides where every linked card goes (see `placeLinkedCards`) before the tree is rendered.
@@ -232,8 +246,10 @@ function placeCardsPlugin(
 	chipsOnly: boolean,
 	draftsAndFiles: boolean,
 ) {
-	return () => (tree: HastNode) =>
+	return () => (tree: HastNode) => {
 		placeLinkedCards(tree, skipIds, workspaceId, { chipsOnly, draftsAndFiles })
+		markWebAlone(tree)
+	}
 }
 
 // A list item holding a card gives up its bullet (a numbered one keeps its number, so the
@@ -315,6 +331,7 @@ function RenderedMarkdownContent({
 	const cardsRenderer = linkedCardsOption?.renderCard
 	const chipRenderer = linkedCardsOption?.renderChip
 	const githubChipRenderer = linkedCardsOption?.renderGithubChip
+	const webLinkRenderer = linkedCardsOption?.renderWebLink
 	const settingsChipRenderer = linkedCardsOption?.renderSettingsChip
 	const cardsSkipIds = linkedCardsOption?.skipIds
 	const chipsOnly = linkedCardsOption?.mode === 'chips'
@@ -337,6 +354,7 @@ function RenderedMarkdownContent({
 						renderCard: cardsRenderer,
 						renderChip: chipRenderer,
 						renderGithubChip: githubChipRenderer,
+						renderWebLink: webLinkRenderer,
 						renderSettingsChip: settingsChipRenderer,
 					}
 				: undefined,
@@ -351,6 +369,7 @@ function RenderedMarkdownContent({
 			chipRenderer,
 			cardsUpdatedKey,
 			githubChipRenderer,
+			webLinkRenderer,
 			settingsChipRenderer,
 		],
 	)
@@ -395,6 +414,15 @@ function RenderedMarkdownContent({
 						: null
 					if (settings && linkedCards.renderSettingsChip) {
 						return linkedCards.renderSettingsChip(settings, linkedCards)
+					}
+					if (linkedCards.renderWebLink && isWebAddress(href)) {
+						// Words the author wrote stay words; a bare address is a card or a chip.
+						return linkedCards.renderWebLink({
+							href,
+							alone: node?.data?.webAlone === true,
+							words: !isBareLink(node, href),
+							children: wrap(children),
+						})
 					}
 					// Same as the renderer's own link: an address on the web opens in a new tab.
 					const external = typeof href === 'string' && /^https?:\/\//.test(href)

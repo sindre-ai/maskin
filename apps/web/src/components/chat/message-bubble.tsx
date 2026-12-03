@@ -4,6 +4,7 @@ import {
 	renderLinkedChip,
 	renderLinkedGithubChip,
 	renderLinkedSettingsChip,
+	renderLinkedWebLink,
 } from '@/components/chat/linked-object-preview'
 import {
 	ObjectReferenceCard,
@@ -28,17 +29,20 @@ import { useToggleReaction } from '@/hooks/use-message-reactions'
 import { useObject } from '@/hooks/use-objects'
 import { useQuestionDraftNote } from '@/hooks/use-question-draft-notes'
 import { useTrigger } from '@/hooks/use-triggers'
+import { useWebLinks } from '@/hooks/use-web-links'
 import type { MessageContextNotification, MessageContextObject, MessageResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { isFailedReply } from '@/lib/failed-turns'
 import {
 	type GithubTarget,
+	type OwnBlock,
 	type OwnCard,
 	type OwnPlacement,
 	type SettingsTarget,
 	githubChipName,
 	githubChipText,
+	isBlock,
 	isOnlyCard,
 	placeOwnLinks,
 	settingsChipText,
@@ -64,7 +68,7 @@ import {
 	RotateCcw,
 	Settings as SettingsIcon,
 } from 'lucide-react'
-import { Fragment, type Ref, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, type Ref, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ComputerRequestCard } from './computer-request-card'
 import { EditMessageCard } from './edit-message-card'
@@ -85,6 +89,7 @@ import { type MessageSpawnInfo, SpawnChip } from './spawn-indicator'
 import { TagChip } from './tag-chip'
 import { useThreadsPane } from './threads-context'
 import { VoiceMessageMetaTag } from './voice-call-boundary'
+import { WebLinkCard, WebLinkChip, WebLinkContext, WebLinkRemoved } from './web-link'
 
 function copyMessage(content: string) {
 	void navigator.clipboard?.writeText(content).then(
@@ -131,13 +136,26 @@ const REPLY_BUTTON_CLASS =
 	'rounded p-2.5 text-muted-foreground transition-colors hover:text-foreground md:p-1 any-pointer-coarse:p-2.5'
 
 /**
+ * Renders one thread message. It hands the message's web link entries to its links (cards and
+ * chips for web addresses) and draws the message itself in {@link MessageBubbleView}.
+ */
+export function MessageBubble(props: MessageBubbleProps) {
+	const webLinks = useWebLinks(props.message, props.workspaceId)
+	return (
+		<WebLinkContext.Provider value={webLinks}>
+			<MessageBubbleView {...props} />
+		</WebLinkContext.Provider>
+	)
+}
+
+/**
  * Renders one thread message. The current actor's own messages render as a
  * right-aligned ink plate (mockup 631–646) with any attached objects lifted
  * out above it under a `YOU ATTACHED` eyebrow; every other participant's
  * message — human or agent — renders left-aligned on the page background
  * (not a card, mockup 648–658) with a `REFERENCED` rail beneath the body.
  */
-export function MessageBubble({
+function MessageBubbleView({
 	workspaceId,
 	message,
 	activity,
@@ -253,17 +271,22 @@ export function MessageBubble({
 					.map((a) => (answers.length > 1 ? `${a.header}: ` : '') + a.selected.join(', '))
 					.join('\n')
 			: message.content
+	const webLinks = useContext(WebLinkContext)
 	const placedParts = useMemo(
 		() =>
 			isOwn
-				? placeOwnLinks(splitOwnLinks(shownContent, workspaceId, enterprise), shownLinkedObjectIds)
+				? placeOwnLinks(
+						splitOwnLinks(shownContent, workspaceId, enterprise, { web: true }),
+						shownLinkedObjectIds,
+						{ previews: webLinks?.previews ?? [], removedHere: webLinks?.removedHere },
+					)
 				: [],
-		[isOwn, shownContent, workspaceId, enterprise, shownLinkedObjectIds],
+		[isOwn, shownContent, workspaceId, enterprise, shownLinkedObjectIds, webLinks],
 	)
 	// One card and nothing else (no words, no attachments, not being edited): the card is the message.
 	const cardOnly = isOwn && !editing && attachments.length === 0 && isOnlyCard(placedParts)
 	// A bubble that holds a card is a fixed width so the card has room, instead of the width of its words.
-	const holdsCard = isOwn && !editing && !cardOnly && placedParts.some((p) => p.kind === 'card')
+	const holdsCard = isOwn && !editing && !cardOnly && placedParts.some(isBlock)
 
 	// Tags in your own words are drawn as chips where they stand: each tagged id claims its
 	// "@Name" in the text. A message sent before tags lived in the text has none of its ids in the
@@ -481,6 +504,7 @@ export function MessageBubble({
 													renderCard: renderLinkedCard,
 													renderChip: renderLinkedChip,
 													renderGithubChip: renderLinkedGithubChip,
+													renderWebLink: renderLinkedWebLink,
 													renderSettingsChip: renderLinkedSettingsChip,
 												}}
 											/>
@@ -683,6 +707,7 @@ export function MessageBubble({
 									renderCard: renderLinkedCard,
 									renderChip: renderLinkedChip,
 									renderGithubChip: renderLinkedGithubChip,
+									renderWebLink: renderLinkedWebLink,
 									renderSettingsChip: renderLinkedSettingsChip,
 								}}
 							/>
@@ -936,22 +961,33 @@ function OwnMessageBody({
 	selfActorId: string | null
 	isAgent: (id: string) => boolean
 }) {
-	const runs: Array<{ card: OwnCard } | { inline: Exclude<OwnBodyPart, OwnCard>[] }> = []
+	const runs: Array<{ card: OwnBlock } | { inline: Exclude<OwnBodyPart, OwnBlock>[] }> = []
 	for (const part of parts) {
 		const last = runs[runs.length - 1]
-		if (part.kind === 'card') runs.push({ card: part })
+		if (part.kind !== 'tagged' && isBlock(part)) runs.push({ card: part })
 		else if (last && 'inline' in last) last.inline.push(part)
 		else runs.push({ inline: [part] })
 	}
 	return (
 		<>
 			{runs.map((run, index) =>
-				'card' in run ? (
+				'card' in run && run.card.kind === 'webCard' ? (
+					<WebLinkCard
+						// biome-ignore lint/suspicious/noArrayIndexKey: runs are positional by construction
+						key={index}
+						href={run.card.href}
+						preview={run.card.preview}
+						className={cn('my-0', inBubble && 'shadow-xs', inBubble && index > 0 && 'mt-0.5')}
+					/>
+				) : 'card' in run && run.card.kind === 'webRemoved' ? (
+					// biome-ignore lint/suspicious/noArrayIndexKey: runs are positional by construction
+					<WebLinkRemoved key={index} href={run.card.href} />
+				) : 'card' in run ? (
 					<ObjectReferenceCard
 						// biome-ignore lint/suspicious/noArrayIndexKey: runs are positional by construction
 						key={index}
 						workspaceId={workspaceId}
-						objectId={run.card.id}
+						objectId={(run.card as OwnCard).id}
 						newTab
 						// In a bubble the card fills it, 8px under the words (the bubble's gap is 6px) and
 						// with a light shadow; a lone card is the message and fills its wrapper.
@@ -996,6 +1032,9 @@ function OwnMessageBody({
 							) : part.kind === 'text' ? (
 								// biome-ignore lint/suspicious/noArrayIndexKey: parts are positional by construction
 								<Fragment key={i}>{part.text}</Fragment>
+							) : part.kind === 'webChip' ? (
+								// biome-ignore lint/suspicious/noArrayIndexKey: the same address can appear twice
+								<WebLinkChip key={i} href={part.href} />
 							) : part.kind === 'other' ? (
 								<OwnLinkChip
 									// biome-ignore lint/suspicious/noArrayIndexKey: the same link can appear twice

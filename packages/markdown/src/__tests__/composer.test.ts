@@ -2,10 +2,11 @@
 // pasted tables kept as markdown tables.
 
 import { Editor } from '@tiptap/core'
-import { DOMParser as ProseMirrorParser } from '@tiptap/pm/model'
+import { DOMParser as ProseMirrorParser, Slice } from '@tiptap/pm/model'
 import { describe, expect, it, vi } from 'vitest'
 import { buildExtensions } from '../extensions'
 import {
+	type ComposerLinkEvent,
 	type ComposerTag,
 	type ComposerValue,
 	type Handlers,
@@ -290,5 +291,78 @@ describe('pasted tables', () => {
 
 	it('leaves HTML without a table alone', () => {
 		expect(shapeTablesForMarkdown('<p>hi</p>')).toBe('<p>hi</p>')
+	})
+})
+
+describe('pasting an address over selected words', () => {
+	// What the page does on a paste: the editor's paste hooks see the clipboard text, and the first one to say yes wins.
+	function paste(editor: Editor, text: string): boolean {
+		const event = { clipboardData: { getData: () => text } } as unknown as ClipboardEvent
+		return Boolean(editor.view.someProp('handlePaste', (f) => f(editor.view, event, Slice.empty)))
+	}
+	const select = (editor: Editor, from: number, to: number) =>
+		editor.commands.setTextSelection({ from, to })
+
+	it('turns the words into the link, keeps them selected and tells the host', async () => {
+		const events: ComposerLinkEvent[] = []
+		const { editor, md } = await open('read the docs here', [], {
+			onLinkEvent: (e) => events.push(e),
+		})
+		select(editor, 10, 14)
+		expect(paste(editor, 'https://example.com/docs')).toBe(true)
+		expect(md()).toContain('read the [docs](https://example.com/docs) here')
+		expect(editor.state.selection.from).toBe(10)
+		expect(editor.state.selection.to).toBe(14)
+		expect(events).toEqual([{ type: 'pasted', href: 'https://example.com/docs' }])
+	})
+
+	it('undoes in one step', async () => {
+		const { editor, md } = await open('read the docs here')
+		select(editor, 10, 14)
+		paste(editor, 'https://example.com')
+		expect(editor.commands.undo()).toBe(true)
+		expect(md()).toBe('read the docs here')
+	})
+
+	it('gives a bare domain https and a mail address mailto', async () => {
+		const { editor, md } = await open('docs and mail')
+		select(editor, 1, 5)
+		paste(editor, 'example.com/docs')
+		expect(md()).toContain('[docs](https://example.com/docs)')
+		select(editor, 10, 14)
+		paste(editor, 'mailto:team@example.com')
+		expect(md()).toContain('[mail](mailto:team@example.com)')
+	})
+
+	it('puts the new address on words that are already a link', async () => {
+		const { editor, md } = await open('see [docs](https://old.example.com) now')
+		select(editor, 5, 9)
+		paste(editor, 'https://new.example.com')
+		expect(md()).toContain('[docs](https://new.example.com)')
+		expect(md()).not.toContain('old.example.com')
+	})
+
+	it('pastes as text when nothing is selected, or the clipboard is more than one address', async () => {
+		const { editor } = await open('read the docs here')
+		editor.commands.setTextSelection(3)
+		expect(paste(editor, 'https://example.com')).toBe(false)
+		select(editor, 10, 14)
+		expect(paste(editor, 'https://example.com and more')).toBe(false)
+		expect(paste(editor, 'https://example.com\nhttps://example.org')).toBe(false)
+		expect(paste(editor, 'docs')).toBe(false)
+	})
+
+	it('says when the caret leaves the link and when an undo takes it away', async () => {
+		const events: ComposerLinkEvent[] = []
+		const { editor } = await open('read the docs here', [], { onLinkEvent: (e) => events.push(e) })
+		select(editor, 10, 14)
+		paste(editor, 'https://example.com')
+		events.length = 0
+		editor.commands.setTextSelection(2)
+		expect(events).toEqual([{ type: 'left' }])
+		events.length = 0
+		select(editor, 10, 14)
+		editor.commands.undo()
+		expect(events).toEqual([{ type: 'undone' }])
 	})
 })

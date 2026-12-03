@@ -40,6 +40,7 @@ export function LinkedCardFace({
 	facts,
 	footer,
 	actions,
+	aside,
 }: {
 	icon: ReactNode
 	/** Colours of the tile: a type's pair, or `bg-secondary` for a kind without one. */
@@ -56,7 +57,26 @@ export function LinkedCardFace({
 	footer: ReactNode
 	/** At the right end of the footer: the preview's Copy link and Open. */
 	actions?: ReactNode
+	/** Beside the title and summary, on the right: a web page's thumbnail. */
+	aside?: ReactNode
 }) {
+	const text = (
+		<>
+			<span
+				className={cn(
+					'line-clamp-2 text-sm font-semibold leading-snug text-foreground',
+					!aside && 'mt-2',
+				)}
+			>
+				{title}
+			</span>
+			{summary ? (
+				<span className="mt-1 line-clamp-2 text-[12.5px] leading-snug text-muted-foreground">
+					{summary}
+				</span>
+			) : null}
+		</>
+	)
 	return (
 		<>
 			<span className="flex items-center gap-2">
@@ -70,14 +90,14 @@ export function LinkedCardFace({
 				<span className="ml-auto shrink-0">{state}</span>
 				{trailing}
 			</span>
-			<span className="mt-2 line-clamp-2 text-sm font-semibold leading-snug text-foreground">
-				{title}
-			</span>
-			{summary ? (
-				<span className="mt-1 line-clamp-2 text-[12.5px] leading-snug text-muted-foreground">
-					{summary}
+			{aside ? (
+				<span className="mt-2 flex items-start gap-3">
+					<span className="flex min-w-0 flex-1 flex-col">{text}</span>
+					{aside}
 				</span>
-			) : null}
+			) : (
+				text
+			)}
 			{facts && facts.length > 0 ? (
 				<span className="mt-2 flex flex-col gap-0.5">
 					{facts.map((fact) => (

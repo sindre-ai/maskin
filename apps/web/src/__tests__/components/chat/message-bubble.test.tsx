@@ -111,6 +111,11 @@ vi.mock('@/hooks/use-files', () => ({
 	}),
 }))
 
+const removalMutate = vi.fn()
+vi.mock('@/hooks/use-link-preview-removal', () => ({
+	useLinkPreviewRemoval: () => ({ mutate: removalMutate }),
+}))
+
 import { MessageBubble } from '@/components/chat/message-bubble'
 import { api } from '@/lib/api'
 
@@ -459,6 +464,88 @@ describe('MessageBubble', () => {
 		expect(pullChip).toHaveAttribute('target', '_blank')
 		expect(screen.getByRole('link', { name: 'Issue maskin #12, opens GitHub' })).toBeInTheDocument()
 		expect(container.querySelector('.bg-secondary')).toContainElement(pullChip)
+	})
+
+	describe('web links', () => {
+		const page = 'https://example.com/post'
+		const preview = {
+			url: page,
+			status: 'ready',
+			title: 'A good post',
+			description: 'What it says.',
+			image_url: '/files/post.png',
+		}
+		const mine = (content: string, link_previews?: unknown[]) =>
+			buildMessage({
+				id: 7,
+				actorId: 'me',
+				actorName: 'Me',
+				actorType: 'human',
+				content,
+				metadata: link_previews ? ({ link_previews } as MessageResponse['metadata']) : null,
+			})
+		beforeEach(() => removalMutate.mockClear())
+
+		it('draws an address on its own line with a saved preview as a card', () => {
+			renderBubble(mine(`look at this\n${page}`, [preview]))
+			expect(
+				screen.getByRole('link', { name: 'Open A good post on example.com, opens in a new tab' }),
+			).toHaveAttribute('href', page)
+			expect(screen.getByText('look at this')).toBeInTheDocument()
+		})
+
+		it('draws the same address as a chip when it sits in a sentence', () => {
+			renderBubble(mine(`read ${page} today`, [preview]))
+			expect(screen.getByRole('link', { name: `${page}, opens in a new tab` })).toBeInTheDocument()
+			expect(screen.queryByText('A good post')).not.toBeInTheDocument()
+		})
+
+		it('draws a message sent before previews existed with a chip', () => {
+			renderBubble(mine(page))
+			expect(screen.getByRole('link', { name: `${page}, opens in a new tab` })).toBeInTheDocument()
+		})
+
+		it('shows the loading card for a pending entry', () => {
+			renderBubble(mine(page, [{ url: page, status: 'pending' }]))
+			expect(screen.getByRole('status', { name: 'Loading link preview' })).toBeInTheDocument()
+		})
+
+		it('removes the preview for the sender, leaves a chip with a notice, and undoes it', () => {
+			renderBubble(mine(page, [preview]))
+			fireEvent.click(screen.getByRole('button', { name: 'Remove preview' }))
+			expect(removalMutate).toHaveBeenCalledWith({ messageId: 7, url: page, removed: true })
+			expect(screen.getByText('Preview removed.')).toBeInTheDocument()
+			expect(screen.getByRole('link', { name: `${page}, opens in a new tab` })).toBeInTheDocument()
+			expect(screen.queryByText('A good post')).not.toBeInTheDocument()
+			fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+			expect(removalMutate).toHaveBeenLastCalledWith({ messageId: 7, url: page, removed: false })
+			expect(screen.queryByText('Preview removed.')).not.toBeInTheDocument()
+		})
+
+		it('does not offer Remove preview on a message somebody else sent', () => {
+			renderBubble(
+				buildMessage({
+					content: `${page}`,
+					metadata: { link_previews: [preview] } as MessageResponse['metadata'],
+				}),
+			)
+			expect(screen.queryByRole('button', { name: 'Remove preview' })).not.toBeInTheDocument()
+		})
+
+		it('draws a bare address in an agent message as a card, and words the author linked as words', () => {
+			renderBubble(
+				buildMessage({
+					content: `Here it is:\n\n${page}\n\nAnd the [docs](https://example.org/docs) too.`,
+					metadata: { link_previews: [preview] } as MessageResponse['metadata'],
+				}),
+			)
+			expect(
+				screen.getByRole('link', { name: 'Open A good post on example.com, opens in a new tab' }),
+			).toBeInTheDocument()
+			const words = screen.getByRole('link', { name: 'docs' })
+			expect(words).toHaveAttribute('href', 'https://example.org/docs')
+			expect(words.className).toContain('text-brand')
+		})
 	})
 
 	it('draws a settings address in your own message as a settings chip that opens in a new tab', () => {

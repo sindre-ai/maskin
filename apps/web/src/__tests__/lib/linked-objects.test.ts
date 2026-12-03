@@ -1,5 +1,6 @@
 import {
 	CHIP_MAX_LENGTH,
+	type HastNode,
 	chatSummary,
 	cutLabel,
 	extractLinkedFileIds,
@@ -7,8 +8,11 @@ import {
 	githubChipName,
 	githubChipText,
 	githubTargetOf,
+	isBareLink,
 	isOnlyCard,
 	isOtherWorkspace,
+	isWebAddress,
+	markWebAlone,
 	peopleLine,
 	pickFacts,
 	placeOwnLinks,
@@ -860,5 +864,125 @@ describe('chatSummary', () => {
 		expect(chatSummary('Forge', '')).toBeNull()
 		expect(chatSummary('Forge', null)).toBeNull()
 		expect(chatSummary('Forge', undefined)).toBeNull()
+	})
+})
+
+describe('web addresses in your own message', () => {
+	const page = 'https://example.com/post'
+	const ready = { url: page, status: 'ready' as const, title: 'A post' }
+	const split = (text: string) => splitOwnLinks(text, WS, false, { web: true })
+	const place = (text: string, web: Parameters<typeof placeOwnLinks>[2]) =>
+		placeOwnLinks(split(text), undefined, web)
+
+	it('are words unless the caller asks for them', () => {
+		expect(splitOwnLinks(`see ${page}`, WS)).toEqual([{ kind: 'text', text: `see ${page}` }])
+		expect(split(`see ${page}.`)).toEqual([
+			{ kind: 'text', text: 'see ' },
+			{ kind: 'web', href: page },
+			{ kind: 'text', text: '.' },
+		])
+	})
+
+	it('leave Maskin, GitHub and settings addresses to their own chips', () => {
+		const github = 'https://github.com/sindre-ai/maskin/pull/1'
+		expect(split(github).map((s) => s.kind)).toEqual(['github'])
+		expect(split(`https://maskin.io/${WS}/settings/billing`).map((s) => s.kind)).toEqual([
+			'settings',
+		])
+		expect(split(`https://maskin.io/${WS}/objects/${A}`).map((s) => s.kind)).toEqual(['object'])
+		expect(split('https://maskin.io/pricing').map((s) => s.kind)).toEqual(['text'])
+	})
+
+	it('is a card on a line of its own when the message holds an entry for it', () => {
+		const parts = place(`look\n${page}\nthanks`, { previews: [ready] })
+		expect(parts).toEqual([
+			{ kind: 'text', text: 'look' },
+			{ kind: 'webCard', href: page, preview: ready },
+			{ kind: 'text', text: 'thanks' },
+		])
+		expect(isOnlyCard(place(page, { previews: [ready] }))).toBe(true)
+	})
+
+	it('is a chip inside a sentence, even with an entry', () => {
+		const parts = place(`read ${page} today`, { previews: [ready] })
+		expect(parts.map((p) => p.kind)).toEqual(['text', 'webChip', 'text'])
+	})
+
+	it('is a chip when the message holds no entry for it (an old message)', () => {
+		expect(place(page, { previews: [] }).map((p) => p.kind)).toEqual(['webChip'])
+		expect(
+			place(page, { previews: [{ url: 'https://other.dev', status: 'ready' }] }).map((p) => p.kind),
+		).toEqual(['webChip'])
+	})
+
+	it('is a chip on its own line when the sender removed the preview', () => {
+		const removed = { ...ready, status: 'removed' as const }
+		expect(place(page, { previews: [removed] }).map((p) => p.kind)).toEqual(['webChip'])
+	})
+
+	it('shows the chip with its notice, in the card place, for a preview removed just now', () => {
+		const parts = place(`a\n${page}\nb`, { previews: [ready], removedHere: new Set([page]) })
+		expect(parts.map((p) => p.kind)).toEqual(['text', 'webRemoved', 'text'])
+	})
+
+	it('draws at most three cards, and the same address once', () => {
+		const urls = [1, 2, 3, 4].map((n) => `https://example.com/${n}`)
+		const previews = urls.map((url) => ({ url, status: 'ready' as const, title: url }))
+		const parts = place(urls.join('\n'), { previews })
+		expect(parts.map((p) => p.kind)).toEqual(['webCard', 'webCard', 'webCard', 'webChip'])
+		const twice = place(`${page}\n${page}`, { previews: [ready] })
+		expect(twice.map((p) => p.kind).sort()).toEqual(['webCard', 'webChip'])
+	})
+
+	it('is a card for a loading entry', () => {
+		const parts = place(page, { previews: [{ url: page, status: 'pending' }] })
+		expect(parts[0]).toMatchObject({ kind: 'webCard', preview: { status: 'pending' } })
+	})
+})
+
+describe('web addresses in markdown', () => {
+	const el = (tagName: string, children: HastNode[] = [], properties = {}): HastNode => ({
+		type: 'element',
+		tagName,
+		properties,
+		children,
+	})
+	const text = (value: string): HastNode => ({ type: 'text', value })
+	const link = (href: string, words = href) => el('a', [text(words)], { href })
+
+	it('knows a web page from Maskin and GitHub addresses', () => {
+		expect(isWebAddress('https://example.com/a')).toBe(true)
+		expect(isWebAddress('mailto:a@example.com')).toBe(false)
+		expect(isWebAddress('https://github.com/a/b/pull/3')).toBe(false)
+		expect(isWebAddress(`https://maskin.io/${WS}/objects/${A}`)).toBe(false)
+		expect(isWebAddress(undefined)).toBe(false)
+	})
+
+	it('tells an address from words the author chose', () => {
+		expect(isBareLink(link('https://example.com/a'), 'https://example.com/a')).toBe(true)
+		expect(isBareLink(link('https://example.com/', 'example.com'), 'https://example.com/')).toBe(
+			true,
+		)
+		expect(isBareLink(link('https://example.com/a', 'the docs'), 'https://example.com/a')).toBe(
+			false,
+		)
+	})
+
+	it('marks a link alone on its line and not one in a sentence', () => {
+		const alone = link('https://example.com/a')
+		const inSentence = link('https://example.com/b')
+		const tree = el('root', [el('p', [alone]), el('p', [text('read '), inSentence, text(' now')])])
+		markWebAlone(tree)
+		expect(alone.data?.webAlone).toBe(true)
+		expect(inSentence.data?.webAlone).toBeUndefined()
+	})
+
+	it('marks a link on a line of its own inside a paragraph', () => {
+		const middle = link('https://example.com/c')
+		const tree = el('root', [
+			el('p', [text('first line'), el('br'), middle, el('br'), text('last')]),
+		])
+		markWebAlone(tree)
+		expect(middle.data?.webAlone).toBe(true)
 	})
 })

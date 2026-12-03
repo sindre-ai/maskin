@@ -79,6 +79,99 @@ export function normalizeLinkUrl(raw: string): string | null {
 	}
 }
 
+/**
+ * The link address field with Apply and Remove link: the content of the format bar's link popover,
+ * and the edit mode of the link bar. It shows its error under the field. Enter applies.
+ */
+export function LinkAddressForm({
+	initial,
+	onApply,
+	onRemove,
+	onEscape,
+	selectOnFocus = false,
+	insideForm = false,
+}: {
+	/** The address the field opens with; empty for a new link. Remove link shows when there is one. */
+	initial: string | null
+	onApply: (href: string) => void
+	onRemove: () => void
+	/** Escape in the field. Without it the surrounding popover handles it. */
+	onEscape?: () => void
+	/** Select the address when the field takes focus, so typing replaces it. */
+	selectOnFocus?: boolean
+	/** Drawn inside the message form (the link bar): a form cannot nest, so Enter and Apply are wired by hand. */
+	insideForm?: boolean
+}) {
+	const [url, setUrl] = useState(initial ?? '')
+	const [invalid, setInvalid] = useState(false)
+	const apply = () => {
+		const href = normalizeLinkUrl(url)
+		if (!href) return setInvalid(true)
+		onApply(href)
+	}
+	const submit = (e: FormEvent) => {
+		e.preventDefault()
+		// The popover renders outside the box in the page but inside it in React's tree, so without
+		// this the submit would reach the message form and send the message.
+		e.stopPropagation()
+		apply()
+	}
+	const content = (
+		<>
+			<Input
+				value={url}
+				onChange={(e) => {
+					setUrl(e.target.value)
+					setInvalid(false)
+				}}
+				onKeyDown={(e) => {
+					if (e.key === 'Escape' && onEscape) {
+						e.preventDefault()
+						e.stopPropagation()
+						onEscape()
+					} else if (e.key === 'Enter' && insideForm) {
+						// Enter in a field inside the message form would send the message.
+						e.preventDefault()
+						e.stopPropagation()
+						apply()
+					}
+				}}
+				onFocus={selectOnFocus ? (e) => e.currentTarget.select() : undefined}
+				placeholder="Paste or type a link"
+				aria-label="Link address"
+				aria-invalid={invalid || undefined}
+				autoFocus
+			/>
+			{invalid ? (
+				<p role="alert" className="text-error text-xs">
+					Enter a web address or an email link.
+				</p>
+			) : null}
+			<div className="flex justify-end gap-2">
+				{initial ? (
+					<Button type="button" size="sm" variant="ghost" onClick={onRemove}>
+						Remove link
+					</Button>
+				) : null}
+				<Button
+					type={insideForm ? 'button' : 'submit'}
+					size="sm"
+					onClick={insideForm ? apply : undefined}
+				>
+					Apply
+				</Button>
+			</div>
+		</>
+	)
+	return insideForm ? (
+		<div className="flex flex-col gap-2">{content}</div>
+	) : (
+		<form onSubmit={submit} className="flex flex-col gap-2">
+			{content}
+		</form>
+	)
+}
+
 interface ComposerFormatBarProps {
 	active: ComposerFormat[]
 	disabled?: boolean
@@ -116,10 +209,8 @@ export function ComposerFormatBar({
 	inside = false,
 }: ComposerFormatBarProps) {
 	const [linkOpen, setLinkOpen] = useState(false)
-	const [url, setUrl] = useState('')
 	// The address of the link the caret sits in, read once when the field opens.
 	const [existingHref, setExistingHref] = useState<string | null>(null)
-	const [invalid, setInvalid] = useState(false)
 	// The one button Tab lands on. Arrow keys move it, so the row is a single tab stop.
 	const [tabStop, setTabStop] = useState<string>(FORMATS[0].format)
 	const barRef = useRef<HTMLDivElement>(null)
@@ -164,17 +255,6 @@ export function ComposerFormatBar({
 		</button>
 	)
 
-	const submit = (e: FormEvent) => {
-		e.preventDefault()
-		// The popover renders outside the box in the page but inside it in React's tree, so without
-		// this the submit would reach the message form and send the message.
-		e.stopPropagation()
-		const href = normalizeLinkUrl(url)
-		if (!href) return setInvalid(true)
-		onSetLink(href)
-		setLinkOpen(false)
-	}
-
 	return (
 		<div
 			ref={barRef}
@@ -200,8 +280,6 @@ export function ComposerFormatBar({
 					if (next) {
 						const href = linkHref()
 						setExistingHref(href)
-						setUrl(href ?? '')
-						setInvalid(false)
 					}
 					setLinkOpen(next)
 				}}
@@ -232,42 +310,17 @@ export function ComposerFormatBar({
 						focusBox()
 					}}
 				>
-					<form onSubmit={submit} className="flex flex-col gap-2">
-						<Input
-							value={url}
-							onChange={(e) => {
-								setUrl(e.target.value)
-								setInvalid(false)
-							}}
-							placeholder="Paste or type a link"
-							aria-label="Link address"
-							aria-invalid={invalid || undefined}
-							autoFocus
-						/>
-						{invalid ? (
-							<p role="alert" className="text-error text-xs">
-								Enter a web address or an email link.
-							</p>
-						) : null}
-						<div className="flex justify-end gap-2">
-							{existingHref ? (
-								<Button
-									type="button"
-									size="sm"
-									variant="ghost"
-									onClick={() => {
-										onRemoveLink()
-										setLinkOpen(false)
-									}}
-								>
-									Remove link
-								</Button>
-							) : null}
-							<Button type="submit" size="sm">
-								Apply
-							</Button>
-						</div>
-					</form>
+					<LinkAddressForm
+						initial={existingHref}
+						onApply={(href) => {
+							onSetLink(href)
+							setLinkOpen(false)
+						}}
+						onRemove={() => {
+							onRemoveLink()
+							setLinkOpen(false)
+						}}
+					/>
 				</PopoverContent>
 			</Popover>
 			{inside ? <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" /> : null}

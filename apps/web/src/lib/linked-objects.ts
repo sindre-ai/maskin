@@ -1,3 +1,5 @@
+import { type LinkPreview, MAX_WEB_CARDS, previewFor } from '@/lib/link-previews'
+
 const UUID_SRC = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 
 // Not followed by more id-like characters, so `/objects/<uuid>x` or a longer slug is no match.
@@ -121,7 +123,7 @@ const APP_PATH = new RegExp(
 
 const OWN_KIND: Record<
 	string,
-	Exclude<OwnSegment, { kind: 'text' | 'github' | 'settings' }>['kind']
+	Exclude<OwnSegment, { kind: 'text' | 'github' | 'settings' | 'web' }>['kind']
 > = {
 	objects: 'object',
 	files: 'file',
@@ -243,6 +245,8 @@ export type OwnSegment =
 	  }
 	| { kind: 'github'; href: string; target: GithubTarget }
 	| { kind: 'settings'; target: SettingsTarget }
+	/** Any other web address, only when {@link splitOwnLinks} is asked for them. */
+	| { kind: 'web'; href: string }
 
 /**
  * Your own message as an ordered run of words and links to this workspace's objects, files, loops, triggers and agents,
@@ -254,6 +258,7 @@ export function splitOwnLinks(
 	content: string,
 	workspaceId: string,
 	enterprise = false,
+	options: { web?: boolean } = {},
 ): OwnSegment[] {
 	const segments: OwnSegment[] = []
 	let cursor = 0
@@ -287,6 +292,13 @@ export function splitOwnLinks(
 			cursor = (m.index ?? 0) + address.length
 			continue
 		}
+		// A web address that is not Maskin's own: a chip or a card, when the caller draws them.
+		if (options.web && !isAppHost(url.host) && !url.username && !url.password) {
+			pushText(content.slice(cursor, m.index ?? 0))
+			segments.push({ kind: 'web', href: address })
+			cursor = (m.index ?? 0) + address.length
+			continue
+		}
 		const match = APP_PATH.exec(url.pathname)
 		if (!match || !isAppHost(url.host)) continue
 		const linkedWorkspace = match[1].toLowerCase()
@@ -316,13 +328,37 @@ export interface OwnCard {
 	address: string
 }
 
+/** A web address on a line of its own that has an entry: a card. */
+export interface OwnWebCard {
+	kind: 'webCard'
+	href: string
+	preview: LinkPreview
+}
+
+/** A web address whose preview the sender just removed: the chip on its own line, with the notice. */
+export interface OwnWebRemoved {
+	kind: 'webRemoved'
+	href: string
+}
+
+/** A placement that is a block of its own (a card), as against words and chips in a line. */
+export type OwnBlock = OwnCard | OwnWebCard | OwnWebRemoved
+
+/** What {@link placeOwnLinks} needs to place web addresses. */
+export interface WebPlacement {
+	previews: readonly LinkPreview[]
+	/** Addresses whose preview the sender removed in this session, kept so Undo can bring the card back. */
+	removedHere?: ReadonlySet<string>
+}
+
 /** One drawn piece of a message you wrote, as {@link placeOwnLinks} decides it. */
 export type OwnPlacement =
 	| { kind: 'text'; text: string }
-	| OwnCard
+	| OwnBlock
+	| { kind: 'webChip'; href: string }
 	| { kind: 'chip' | 'file'; id: string; address: string }
 	/** Any other link (loop, trigger, agent, chat, GitHub, settings, another workspace): its chip, as before. */
-	| { kind: 'other'; segment: Exclude<OwnSegment, { kind: 'text' }> }
+	| { kind: 'other'; segment: Exclude<OwnSegment, { kind: 'text' | 'web' }> }
 
 /** Cards in one message you wrote, as in any other author's message. */
 const MAX_OWN_CARDS = 3
@@ -338,9 +374,12 @@ const MAX_OWN_CARDS = 3
 export function placeOwnLinks(
 	segments: OwnSegment[],
 	skipIds?: ReadonlySet<string>,
+	web?: WebPlacement,
 ): OwnPlacement[] {
 	const parts: OwnPlacement[] = []
 	const drawn = new Set<string>()
+	const drawnWeb = new Set<string>()
+	let webCards = 0
 	let cards = 0
 	// Words right after a card: the line break that ended the card's line belongs to the card.
 	let afterCard = false
@@ -352,6 +391,39 @@ export function placeOwnLinks(
 			return
 		}
 		afterCard = false
+		const beforeSegment = segments[i - 1]
+		const afterSegment = segments[i + 1]
+		if (segment.kind === 'web') {
+			const alone =
+				(!beforeSegment ||
+					(beforeSegment.kind === 'text' && /(^|\n)[ \t]*$/.test(beforeSegment.text))) &&
+				(!afterSegment || (afterSegment.kind === 'text' && /^[ \t]*(\n|$)/.test(afterSegment.text)))
+			const preview = previewFor(web?.previews, segment.href)
+			const fresh = !drawnWeb.has(segment.href)
+			drawnWeb.add(segment.href)
+			// Removed by the sender a moment ago: the chip with its notice, in the card's place.
+			const noticed = web?.removedHere?.has(segment.href) === true
+			// A card needs an entry (pending counts); an address with none is a chip.
+			const expected = preview !== null && preview.status !== 'removed'
+			const asCard = alone && fresh && web !== undefined && webCards < MAX_WEB_CARDS
+			if (asCard && (noticed || expected)) {
+				const last = parts[parts.length - 1]
+				if (last?.kind === 'text') {
+					last.text = last.text.replace(/\n?[ \t]*$/, '')
+					if (!last.text) parts.pop()
+				}
+				if (noticed) {
+					parts.push({ kind: 'webRemoved', href: segment.href })
+				} else {
+					webCards += 1
+					parts.push({ kind: 'webCard', href: segment.href, preview: preview as LinkPreview })
+				}
+				afterCard = true
+			} else {
+				parts.push({ kind: 'webChip', href: segment.href })
+			}
+			return
+		}
 		if (
 			(segment.kind !== 'object' && segment.kind !== 'file') ||
 			segment.otherWorkspaceId !== undefined
@@ -389,7 +461,12 @@ export function placeOwnLinks(
 /** A message that is nothing but one card: the card is the message, with no bubble around it. */
 export function isOnlyCard(parts: OwnPlacement[]): boolean {
 	const shown = parts.filter((p) => p.kind !== 'text' || p.text.trim())
-	return shown.length === 1 && shown[0].kind === 'card'
+	return shown.length === 1 && isBlock(shown[0])
+}
+
+/** Whether a placement is a card (an object's or a web page's) and not words or a chip. */
+export function isBlock(part: OwnPlacement): part is OwnBlock {
+	return part.kind === 'card' || part.kind === 'webCard' || part.kind === 'webRemoved'
 }
 
 /** The few fields of a hast node the placement rules read; `react-markdown` hands these out. */
@@ -540,6 +617,53 @@ const BLOCK_TAGS = new Set([
 ])
 
 const isBlank = (node: HastNode) => node.type === 'text' && !node.value?.trim()
+
+/** Whether a web address is Maskin's own, GitHub's pull request, issue or settings link: those keep their own chips. */
+function isOtherKindOfLink(href: string): boolean {
+	if (githubTargetOf(href)) return true
+	try {
+		return isAppHost(new URL(href).host)
+	} catch {
+		return true
+	}
+}
+
+/** Whether an address is a web page a card or chip can stand for: http or https, not Maskin's or GitHub's own. */
+export function isWebAddress(href: unknown): href is string {
+	return typeof href === 'string' && /^https?:\/\//i.test(href) && !isOtherKindOfLink(href)
+}
+
+/** Whether a link's words are only its address (a pasted or autolinked address), as against words the author chose. */
+export function isBareLink(node: HastNode | undefined, href: string): boolean {
+	const plain = (value: string) =>
+		value
+			.trim()
+			.replace(/^https?:\/\//i, '')
+			.replace(/\/$/, '')
+	return node ? plain(textOf(node)) === plain(href) : true
+}
+
+/**
+ * Marks each web link that stands alone on a line of a paragraph (`data.webAlone`), so the
+ * renderer can draw a card there and a chip everywhere else. Reading order and the line rules are
+ * those of the object cards: a soft break ends a line, and nothing else may share the line.
+ */
+export function markWebAlone(tree: HastNode): void {
+	const visit = (node: HastNode) => {
+		if (node.tagName === 'p') {
+			for (const line of linesOf(node.children ?? [])) {
+				const shown = line.filter((child) => !isBlank(child))
+				const [only] = shown
+				if (shown.length === 1 && only.tagName === 'a' && isWebAddress(only.properties?.href)) {
+					only.data = { ...only.data, webAlone: true }
+				}
+			}
+			return
+		}
+		for (const child of node.children ?? []) visit(child)
+	}
+	visit(tree)
+}
 
 const MAX_PLACED_PER_KIND = 3
 /** Cards for objects in plain paragraphs, per message. The fourth link on its own line is a chip. */

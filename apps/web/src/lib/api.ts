@@ -54,6 +54,7 @@ import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
 import { reportApiFailure } from './faro'
 import { limitConcurrency } from './limit-concurrency'
+import type { LinkPreview } from './link-previews'
 import { reportServerFailure, reportServerOk } from './server-reachability'
 
 import type {
@@ -1993,6 +1994,19 @@ export const api = {
 				body: { emoji },
 				workspaceId,
 			}),
+		// The sender only. Removing keeps what was read, so putting the preview back is instant.
+		setLinkPreviewRemoved: (
+			id: string,
+			workspaceId: string,
+			messageId: number,
+			url: string,
+			removed: boolean,
+		) =>
+			request<void>(`/conversations/${id}/messages/${messageId}/link-previews`, {
+				method: 'PATCH',
+				body: { url, removed },
+				workspaceId,
+			}),
 		unreactToMessage: (id: string, workspaceId: string, messageId: number, emoji: string) =>
 			request<void>(
 				`/conversations/${id}/messages/${messageId}/reactions?emoji=${encodeURIComponent(emoji)}`,
@@ -3603,6 +3617,8 @@ export interface MessageMetadata {
 	plain_tail?: number
 	/** Client-supplied: the intro step a message was sent from. */
 	from_suggested_step?: FromSuggestedStep
+	/** Backend-owned: what the server read from the web addresses on a line of their own, one entry each. */
+	link_previews?: LinkPreview[]
 }
 
 export interface MessageResponse {

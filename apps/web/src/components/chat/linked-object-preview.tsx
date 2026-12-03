@@ -15,6 +15,7 @@ import {
 	TriggerReferenceChip,
 } from '@/components/chat/linked-object-reference'
 import { useLinkedPanel } from '@/components/chat/linked-panel-context'
+import { WebLink } from '@/components/chat/web-link'
 import { StatusSelect } from '@/components/objects/property-selects'
 import { DraftReadOnlyBox, DraftTextEditor } from '@/components/shared/draft-text-editor'
 import { FilePreview, isPreviewableFile } from '@/components/shared/file-preview'
@@ -705,6 +706,16 @@ export function outsideChatLinkedCards(
 /** `MarkdownContent`'s `linkedCards.renderGithubChip`: a link to a GitHub pull request or issue, as a chip that opens GitHub. */
 export function renderLinkedGithubChip(target: GithubTarget, href: string): ReactNode {
 	return <GithubReferenceChip target={target} href={href} />
+}
+
+/** `MarkdownContent`'s `linkedCards.renderWebLink`: a web page as a card (alone on a line, with a saved preview) or a chip; the author's own words stay words. */
+export function renderLinkedWebLink(link: {
+	href: string
+	alone: boolean
+	words: boolean
+	children: ReactNode
+}): ReactNode {
+	return <WebLink {...link} />
 }
 
 /** `MarkdownContent`'s `linkedCards.renderSettingsChip`: a link to a settings page, as a chip wherever it stands. */

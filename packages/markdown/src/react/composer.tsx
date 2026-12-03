@@ -3,11 +3,12 @@
 // from a page or a sheet stays a markdown table, and text is written out as typed (no escaping),
 // so a secret the person types reaches the send check the way they typed it.
 
-import { Extension, Node, mergeAttributes } from '@tiptap/core'
+import { Extension, Node, getMarkRange, mergeAttributes } from '@tiptap/core'
 import type { Editor } from '@tiptap/core'
 import type { EditorState } from '@tiptap/pm/state'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
+import { pastedLinkAddress } from '../link-address'
 import { MarkdownEditor } from './editor'
 import { EmojiSuggestion, type EmojiSuggestionOptions, isEmojiMenuOpen } from './emoji-suggestion'
 
@@ -39,6 +40,24 @@ export type ComposerFormat =
 	| 'code'
 	| 'codeBlock'
 
+/**
+ * What happened to a link in the box that the host may show a bar for: words were linked by
+ * pasting an address, the person clicked a link, the caret left the link, or an undo took it away.
+ */
+export type ComposerLinkEvent =
+	| { type: 'pasted'; href: string }
+	| { type: 'clicked'; href: string }
+	| { type: 'left' }
+	| { type: 'undone' }
+
+/** Where the link at the caret is on screen, in viewport pixels. */
+export interface ComposerLinkRect {
+	left: number
+	right: number
+	top: number
+	bottom: number
+}
+
 export interface MarkdownComposerHandle {
 	focus(): void
 	/** Toggles a format at the caret or on the selection, the way its shortcut does. */
@@ -48,6 +67,8 @@ export interface MarkdownComposerHandle {
 	removeLink(): void
 	/** The address of the link at the caret, or null. */
 	linkHref(): string | null
+	/** The link at the caret or selection on screen, or null. */
+	linkRect(): ComposerLinkRect | null
 	/** Replaces the document. Each "@label" of a known tag becomes a chip. Reports through onChange. */
 	setMarkdown(markdown: string, tags: ComposerTag[]): void
 	/** Types an "@" at the caret (or the end), which opens the picker. */
@@ -74,6 +95,11 @@ export interface MarkdownComposerProps {
 	onChange: (value: ComposerValue) => void
 	/** The formats in force at the caret or selection, for the pressed state of the format row. */
 	onActiveFormatsChange?: (active: ComposerFormat[]) => void
+	/**
+	 * A link in the box was made by pasting an address over words, was clicked, or was left. With
+	 * words selected, pasting one address (and nothing else) makes them the link.
+	 */
+	onLinkEvent?: (event: ComposerLinkEvent) => void
 	onTriggerChange: (trigger: ComposerTrigger | null) => void
 	/**
 	 * Every key goes here first. Return true when it was used (the picker, Enter to send). Enter
@@ -343,6 +369,7 @@ export function createComposerExtensions(handlers: { current: Handlers }) {
 		triggerOpen = trigger !== null
 		handlers.current.props.onTriggerChange(trigger ? { query: trigger.query } : null)
 	}
+	let wasInLink = false
 	let lastActive = ''
 	const reportActive = (editor: Editor) => {
 		const active = ACTIVE_NAMES.filter(([, name]) => editor.isActive(name)).map(
@@ -376,6 +403,58 @@ export function createComposerExtensions(handlers: { current: Handlers }) {
 			onSelectionUpdate() {
 				reportTrigger(this.editor)
 				reportActive(this.editor)
+			},
+			onTransaction({ transaction }) {
+				const inLink = this.editor.isActive('link')
+				if (wasInLink && !inLink) {
+					// An undo that took the link away is not the caret leaving it.
+					const undone = Boolean(transaction.getMeta('history$')) && transaction.docChanged
+					handlers.current.props.onLinkEvent?.({ type: undone ? 'undone' : 'left' })
+				}
+				wasInLink = inLink
+			},
+		}),
+		Extension.create({
+			name: 'composerLinks',
+			// Ahead of the link mark's own paste handler, so this rule decides what a paste over words does.
+			priority: 1000,
+			addProseMirrorPlugins() {
+				return [
+					new Plugin({
+						key: new PluginKey('composerLinks'),
+						props: {
+							handlePaste: (view, event, slice) => {
+								const { selection } = view.state
+								if (selection.empty || !handlers.current.editor) return false
+								if (handlers.current.editor.isActive('codeBlock')) return false
+								const text =
+									event.clipboardData?.getData('text/plain') ||
+									slice.content.textBetween(0, slice.content.size, ' ')
+								const href = pastedLinkAddress(text)
+								if (!href) return false
+								// One command, so one undo step. A selection that is a link gets the new address.
+								const linked = handlers.current.editor
+									.chain()
+									.setMark('link', { href })
+									.setMeta('preventAutolink', true)
+									.run()
+								if (linked) handlers.current.props.onLinkEvent?.({ type: 'pasted', href })
+								return linked
+							},
+							handleClick: (view, pos) => {
+								const mark = view.state.doc
+									.resolve(pos)
+									.marks()
+									.find((m) => m.type.name === 'link')
+								const href = mark?.attrs.href
+								if (typeof href === 'string') {
+									handlers.current.props.onLinkEvent?.({ type: 'clicked', href })
+								}
+								return false
+							},
+						},
+					}),
+				]
 			},
 		}),
 		Extension.create({
@@ -483,6 +562,24 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
 					const editor = handlers.current.editor
 					if (!editor || editor.isDestroyed || !editor.isActive('link')) return null
 					return (editor.getAttributes('link').href as string | undefined) ?? null
+				},
+				linkRect: () => {
+					const editor = handlers.current.editor
+					const linkType = editor?.schema.marks.link
+					if (!editor || editor.isDestroyed || !linkType || !editor.isActive('link')) return null
+					const { selection } = editor.state
+					const range = getMarkRange(selection.$from, linkType) ?? {
+						from: selection.from,
+						to: selection.to,
+					}
+					const start = editor.view.coordsAtPos(range.from)
+					const end = editor.view.coordsAtPos(range.to)
+					return {
+						left: Math.min(start.left, end.left),
+						right: Math.max(start.right, end.right),
+						top: Math.min(start.top, end.top),
+						bottom: Math.max(start.bottom, end.bottom),
+					}
 				},
 				setMarkdown: (markdown, tags) => {
 					const editor = handlers.current.editor
