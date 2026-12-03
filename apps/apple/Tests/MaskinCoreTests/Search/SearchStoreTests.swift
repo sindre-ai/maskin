@@ -227,7 +227,7 @@ struct SearchStoreTests {
 			store.sections.map(\.group) == [.team, .flows, .agents, .people, .objects, .automations])
 		store.toggle(.people)
 		store.toggle(.automations)
-		#expect(store.rows.map(\.id) == ["person:p1", "automation:t1"])
+		#expect(store.rows.map(\.id) == ["automation:t1", "person:p1"], "the server order is kept")
 		store.toggle(.people)
 		#expect(store.rows.map(\.id) == ["automation:t1"])
 		store.toggle(.all)
