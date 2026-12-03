@@ -70,12 +70,14 @@ export function SearchField({
 		if (composing.current || e.nativeEvent.isComposing) return
 		const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey
 		if (menu?.open) {
-			if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			// With nothing to pick the menu only listens for Esc, so Enter still opens a result and the @word stays text.
+			const hasRows = menu.items.length > 0
+			if (hasRows && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
 				e.preventDefault()
 				menu.move(e.key === 'ArrowDown' ? 1 : -1)
 				return
 			}
-			if ((e.key === 'Enter' || e.key === 'Tab') && plain) {
+			if (hasRows && (e.key === 'Enter' || e.key === 'Tab') && plain) {
 				e.preventDefault()
 				menu.pickActive(e.key === 'Enter' ? 'keyboard' : 'tab')
 				return
