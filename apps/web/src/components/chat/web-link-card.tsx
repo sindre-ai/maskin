@@ -100,30 +100,27 @@ function useWaiting(hasPreview: boolean, sentAt: number | undefined): boolean {
 }
 
 /** An address on the web, inside a sentence or after its preview was removed: globe, address, arrow. */
-export function WebLinkChip({ link, after }: { link: WebLink; after?: ReactNode }) {
+export function WebLinkChip({ link }: { link: WebLink }) {
 	return (
-		<>
-			<a
-				href={link.address}
-				{...NEW_TAB}
-				title={link.address}
-				aria-label={`${webAddressText(link.address)}, opens in a new tab`}
-				className={CHIP}
-			>
-				<Globe
-					size="0.85em"
-					aria-hidden
-					className="mr-[0.4em] inline-block align-middle text-muted-foreground"
-				/>
-				{webChipText(link.address)}
-				<ArrowUpRight
-					size="0.85em"
-					aria-hidden
-					className="ml-[0.2em] inline-block align-middle text-muted-foreground"
-				/>
-			</a>
-			{after}
-		</>
+		<a
+			href={link.address}
+			{...NEW_TAB}
+			title={link.address}
+			aria-label={`${webAddressText(link.address)}, opens in a new tab`}
+			className={CHIP}
+		>
+			<Globe
+				size="0.85em"
+				aria-hidden
+				className="mr-[0.4em] inline-block align-middle text-muted-foreground"
+			/>
+			{webChipText(link.address)}
+			<ArrowUpRight
+				size="0.85em"
+				aria-hidden
+				className="ml-[0.2em] inline-block align-middle text-muted-foreground"
+			/>
+		</a>
 	)
 }
 
@@ -140,23 +137,21 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 
 	if (preview?.status === 'removed') {
 		return (
-			<WebLinkChip
-				link={link}
-				after={
-					setStatus ? (
-						<span className="ml-2 text-[12.5px] text-muted-foreground">
-							Preview removed.{' '}
-							<button
-								type="button"
-								onClick={() => setStatus(preview.url, 'ready')}
-								className="rounded-sm text-brand underline underline-offset-2 hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-							>
-								Undo
-							</button>
-						</span>
-					) : null
-				}
-			/>
+			<span className="flex flex-wrap items-baseline gap-x-2">
+				<WebLinkChip link={link} />
+				{setStatus ? (
+					<span className="text-[12.5px] text-muted-foreground">
+						Preview removed.{' '}
+						<button
+							type="button"
+							onClick={() => setStatus(preview.url, 'ready')}
+							className="rounded-sm text-brand underline underline-offset-2 hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						>
+							Undo
+						</button>
+					</span>
+				) : null}
+			</span>
 		)
 	}
 

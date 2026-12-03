@@ -283,6 +283,8 @@ export function splitOwnLinks(
 	content: string,
 	workspaceId: string,
 	enterprise = false,
+	/** An address on the web is its own segment (a card or a chip) instead of staying in the words. */
+	webLinks = false,
 ): OwnSegment[] {
 	const segments: OwnSegment[] = []
 	let cursor = 0
@@ -317,7 +319,8 @@ export function splitOwnLinks(
 			continue
 		}
 		const web = webLinkOf(address, workspaceId, enterprise)
-		if (web) {
+		// The address of a markdown link, `[words](address)`, belongs to the words and stays in them.
+		if (webLinks && web && !content.slice(0, m.index ?? 0).endsWith('](')) {
 			pushText(content.slice(cursor, m.index ?? 0))
 			segments.push({ kind: 'web', ...web })
 			cursor = (m.index ?? 0) + address.length
