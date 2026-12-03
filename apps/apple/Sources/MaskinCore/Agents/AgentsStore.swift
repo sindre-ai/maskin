@@ -75,7 +75,13 @@ public final class AgentsStore {
 		hydrateIfNeeded()
 	}
 
-	public var workingCount: Int { agents.filter { $0.status == .running }.count }
+	/// Agents with a running session that logged a step in the last 60 seconds. The footer and the
+	/// Agents subtitle read this, the same rule as the chat list row line. No step time, nothing.
+	public var workingCount: Int { countWorking(now: Date()) }
+
+	public func countWorking(now: Date) -> Int {
+		agents.filter { $0.latestSession?.isWorking(now: now) == true }.count
+	}
 
 	public func agent(id: String) -> AgentSummary? { agents.first { $0.id == id } }
 

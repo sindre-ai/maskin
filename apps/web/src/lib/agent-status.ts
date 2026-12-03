@@ -1,4 +1,4 @@
-import type { SessionStatsRow } from '@maskin/shared'
+import { type SessionStatsRow, WORKING_STEP_WINDOW_MS } from '@maskin/shared'
 
 export type AgentStatus = 'working' | 'idle' | 'failed'
 
@@ -12,6 +12,20 @@ export const ACTIVE_STATUSES = new Set(['running', 'starting', 'pending'])
 
 /** Sessions that are executing right now, not waiting to start. */
 export const RUNNING_STATUSES: ReadonlySet<string> = new Set(['running'])
+
+/**
+ * Whether a running session counts as working now: it logged a step in the last 60 seconds.
+ * A session with no step time (older server, closed turn, nothing logged) is not working, so
+ * the footer shows nothing rather than guessing. Same rule as the chat list row line.
+ */
+export function isWorkingNow(
+	session: { status: string; last_step_at?: string | null },
+	now: number = Date.now(),
+): boolean {
+	if (!RUNNING_STATUSES.has(session.status) || !session.last_step_at) return false
+	const at = new Date(session.last_step_at).getTime()
+	return Number.isFinite(at) && now - at <= WORKING_STEP_WINDOW_MS
+}
 
 export function getActiveAgentSessions<T extends SessionLike>(
 	sessions: T[],
