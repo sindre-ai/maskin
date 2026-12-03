@@ -64,6 +64,8 @@ export const NO_CHANGE_RUNS_BEFORE_NOTICE = 3
 /** Written on the object when a person is told about quiet runs; marks the person's reply. */
 export const BACKOFF_ASK_ACTION = 'self_start_backoff_ask'
 export const GATE_BOOKKEEPING_ACTIONS = ['self_start_cap_note', BACKOFF_ASK_ACTION]
+/** Wait before a retry is tried again when a refused start gave no time of its own: an hour. */
+export const BACKOFF_BASE_MS = 60 * 60_000
 /** Share of the daily budget at which the warning goes out. */
 export const BUDGET_WARN_SHARE = 0.8
 /** Newer than this many sessions on one object and agent are read when judging a streak. */
