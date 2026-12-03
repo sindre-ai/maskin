@@ -5007,6 +5007,74 @@ describe('SessionManager', () => {
 			// processing the stuck starting session through the boot-stall path
 		})
 
+		// A stall with no container and no agent server ran nothing, so the reaper hands it to the
+		// retry scheduler once. Reads the patch settleSession wrote when it failed the row.
+		async function reapStalledStart(overrides: Record<string, unknown>) {
+			const sixMinutesAgo = new Date(Date.now() - 6 * 60 * 1000)
+			const stuckSession = buildSession({
+				status: 'starting',
+				sessionState: 'starting',
+				stateEnteredAt: sixMinutesAgo,
+				containerId: null,
+				agentServerId: null,
+				attemptNumber: 1,
+				updatedAt: sixMinutesAgo,
+				startedAt: null,
+				...overrides,
+			})
+			mockResults.selectQueue = [
+				[], // 1. timedOut
+				[], // 2. idleChatCandidates
+				[], // 3. runningSessions
+				[], // 4. maskinPlanRunning
+				[], // 5. expiredPaused
+				[], // 6. queuedRescueCandidates
+				[], // 7. waitingStuck
+				[stuckSession], // 8. stuckStarting
+				[stuckSession], // 8b. settleSession's own SELECT for the stuck row
+				[{ settings: {} }], // 9. drainQueue > workspace
+				[{ count: 0 }], // 10. drainQueue > count
+				[], // 11. drainQueue > nextQueued (empty = break)
+				[], // 12. final queuedSessions
+			]
+			// The CAS update inside settleSession must return the row for the flip to land.
+			mockResults.updateQueue = [[{ id: stuckSession.id }]]
+
+			const before = Date.now()
+			await (manager as unknown as { runWatchdog(): Promise<void> }).runWatchdog()
+
+			const failedUpdate = calls.updates.find(
+				(u): u is { status: string; retryAt?: Date } =>
+					typeof u === 'object' && u !== null && (u as { status?: string }).status === 'failed',
+			)
+			expect(failedUpdate).toBeDefined()
+			return { failedUpdate, before }
+		}
+
+		it('queues one retry 10 minutes out for a stall on attempt 1 with no runtime assigned', async () => {
+			const { failedUpdate, before } = await reapStalledStart({})
+
+			const retryAt = failedUpdate?.retryAt
+			expect(retryAt).toBeInstanceOf(Date)
+			expect((retryAt as Date).getTime() - before).toBeGreaterThanOrEqual(10 * 60_000)
+			expect((retryAt as Date).getTime() - before).toBeLessThan(10 * 60_000 + 60_000)
+		})
+
+		it('does not queue a retry for a stall on attempt 2', async () => {
+			const { failedUpdate } = await reapStalledStart({ attemptNumber: 2 })
+			expect(failedUpdate?.retryAt).toBeUndefined()
+		})
+
+		it('does not queue a retry when an agent server was assigned', async () => {
+			const { failedUpdate } = await reapStalledStart({ agentServerId: randomUUID() })
+			expect(failedUpdate?.retryAt).toBeUndefined()
+		})
+
+		it('does not queue a retry when a container was assigned', async () => {
+			const { failedUpdate } = await reapStalledStart({ containerId: 'container-live' })
+			expect(failedUpdate?.retryAt).toBeUndefined()
+		})
+
 		it('does not fail sessions in starting for less than BOOT_STALL_MS', async () => {
 			const threeMinutesAgo = new Date(Date.now() - 3 * 60 * 1000)
 			const recentSession = buildSession({

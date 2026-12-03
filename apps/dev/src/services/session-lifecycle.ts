@@ -1227,7 +1227,10 @@ export async function settleSession(
 			actorId: row.actorId,
 			retryAt: outcome.retryAt,
 			cause:
-				outcome.failureReason?.reason_code === 'dispatch_failed' ? 'start_failed' : 'usage_limit',
+				outcome.failureReason?.reason_code === 'dispatch_failed' ||
+				outcome.failureReason?.reason_code === 'startup_stalled'
+					? 'start_failed'
+					: 'usage_limit',
 		})
 	}
 

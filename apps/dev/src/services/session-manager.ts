@@ -275,7 +275,7 @@ import { InteractiveTurnFinalizer } from './interactive-turn-finalizer'
 import { notifyPlanLimitReached } from './plan-limit-email'
 import { buildRunGoalBlock, saveRunGoal } from './run-goal'
 import { type RuntimeEndReason, RuntimeTelemetry } from './runtime-telemetry'
-import type { SessionDispatchQueue } from './session-dispatch-queue'
+import { DISPATCH_REQUEUE_DELAY_MS, type SessionDispatchQueue } from './session-dispatch-queue'
 import {
 	BOOT_STALL_MS,
 	TERMINAL_STATUSES,
@@ -6791,6 +6791,13 @@ ${cont.continues_prompt}
 				// skipped-none-live), so a stall that never made a sandbox is a
 				// no-op. Live rows never get here: step 6b heals status='running'
 				// rows first and the select above excludes them.
+				// A stall with no container and no agent server ran nothing, so one more
+				// try later is safe. Only the first attempt qualifies: the scheduler's rerun
+				// carries attempt_number 2, so a rerun that stalls again is not queued again.
+				const stalledRetryAt =
+					!reachedRuntime && session.attemptNumber === 1
+						? new Date(Date.now() + DISPATCH_REQUEUE_DELAY_MS)
+						: null
 				const settled = await settleSession(
 					session.id,
 					{
@@ -6800,6 +6807,7 @@ ${cont.continues_prompt}
 						reason: 'Session stuck in starting state',
 						exitCode: 0,
 						failureReason: stalledFailureReason,
+						...(stalledRetryAt ? { retryAt: stalledRetryAt } : {}),
 					},
 					this.buildSettleDeps({ skipPush: true }),
 				)
