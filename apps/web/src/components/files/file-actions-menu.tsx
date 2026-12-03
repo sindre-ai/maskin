@@ -20,7 +20,7 @@ import {
 	type ViewerVariantOverride,
 	resolveViewerVariant,
 } from '@/lib/viewer-detect'
-import { Download, Link2, MessageSquare, MoreHorizontal, PanelRight, Star, Tag } from 'lucide-react'
+import { Download, Link2, MessageSquare, MoreHorizontal, PanelRight, Tag } from 'lucide-react'
 import { type Ref, useMemo, useRef, useState } from 'react'
 
 const VIEW_AS_AUTO = 'auto'
@@ -38,18 +38,16 @@ const PRESET_LABELS: Record<MockupViewportPreset, string> = {
 }
 
 /**
- * The one button in the file page's top bar. Download, Comments, Properties, Pin to sidebar,
- * Edit tags and Linked items and files live in its menu; an HTML file also gets its View as and
- * Viewport sections. A small dot on the button shows while the file has open comments, and the
- * Comments item carries the count. The count is only known for text-first markdown files, so for
- * other files the item reads "Comments" with no number and the button shows no dot.
+ * The one button in the file page's top bar. Download, Comments, Properties, Edit tags and Linked
+ * items and files live in its menu; an HTML file also gets its View as and Viewport sections. A
+ * small dot on the button shows while the file has open comments, and the Comments item carries
+ * the count. The count is only known for text-first markdown files, so for other files the item
+ * reads "Comments" with no number and the button shows no dot.
  */
 export function FileActionsMenu({
 	file,
 	buttonRef,
 	commentCount,
-	isPinned,
-	onTogglePin,
 	onToggleComments,
 	onOpenProperties,
 	onOpenLinked,
@@ -61,8 +59,6 @@ export function FileActionsMenu({
 	file: FileDetail
 	buttonRef: Ref<HTMLButtonElement>
 	commentCount: number | null
-	isPinned: boolean
-	onTogglePin: (fileId: string) => void
 	onToggleComments: () => void
 	onOpenProperties: () => void
 	onOpenLinked: () => void
@@ -136,15 +132,6 @@ export function FileActionsMenu({
 							<PanelRight size={14} className="text-muted-foreground" />
 							Properties
 						</DropdownMenuItem>
-						{html && (
-							<DropdownMenuItem onSelect={() => onTogglePin(file.id)}>
-								<Star
-									size={14}
-									className={isPinned ? 'fill-current text-foreground' : 'text-muted-foreground'}
-								/>
-								{isPinned ? 'Pinned to sidebar' : 'Pin to sidebar'}
-							</DropdownMenuItem>
-						)}
 						<DropdownMenuItem disabled={!canWrite} onSelect={opens(() => setTagsOpen(true))}>
 							<Tag size={14} className="text-muted-foreground" />
 							Edit tags
