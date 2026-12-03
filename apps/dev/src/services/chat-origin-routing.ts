@@ -3,6 +3,7 @@ import { actors, conversationParticipants, conversations, sessions } from '@mask
 import { buildWebAppHref, resolveWebAppBaseUrl } from '@maskin/shared'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { logger } from '../lib/logger'
+import { isNotSupportRelayActor } from '../lib/support-relay-marker'
 import { insertConversationMessage } from './conversation-messages'
 import { originConversationOf, resolveHumanBehindSession } from './session-origin'
 
@@ -111,6 +112,8 @@ async function directChatState(
 			and(
 				eq(conversationParticipants.conversationId, args.conversationId),
 				isNull(conversationParticipants.leftAt),
+				// A support-chat relay actor is not a person and does not make a chat a group.
+				isNotSupportRelayActor,
 			),
 		)
 	if (rows.length === 0 || rows.some((r) => r.workspaceId !== args.workspaceId)) return 'missing'

@@ -11,6 +11,7 @@ import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import { type Notification, insertNotificationsWithEvents } from '../lib/notifications'
+import { isNotSupportRelayActor } from '../lib/support-relay-marker'
 
 /**
  * Producers for the push notifications a chat generates. Push is driven only
@@ -83,6 +84,8 @@ export async function humanParticipants(
 				isNull(conversationParticipants.leftAt),
 				eq(conversationParticipants.archived, false),
 				eq(actors.type, 'human'),
+				// A support-chat relay actor is not a person: nothing is ever sent to it.
+				isNotSupportRelayActor,
 				ne(conversationParticipants.actorId, excludeActorId),
 			),
 		)
@@ -106,6 +109,7 @@ export async function directChatPeer(
 			actorId: conversationParticipants.actorId,
 			type: actors.type,
 			archived: conversationParticipants.archived,
+			relay: sql<boolean>`((${actors.metadata} -> 'support_relay') IS NOT NULL)`,
 		})
 		.from(conversationParticipants)
 		.innerJoin(actors, eq(actors.id, conversationParticipants.actorId))
@@ -118,7 +122,7 @@ export async function directChatPeer(
 	if (rows.length !== 2) return null
 	if (!rows.some((r) => r.actorId === authorId)) return null
 	const peer = rows.find((r) => r.actorId !== authorId)
-	if (!peer || peer.type !== 'human' || peer.archived) return null
+	if (!peer || peer.type !== 'human' || peer.archived || peer.relay) return null
 	return peer.actorId
 }
 
