@@ -113,7 +113,7 @@ async function directChatState(
 				eq(conversationParticipants.conversationId, args.conversationId),
 				isNull(conversationParticipants.leftAt),
 				// A support-chat relay actor is not a person and does not make a chat a group.
-				isNotSupportRelayActor,
+				isNotSupportRelayActor(),
 			),
 		)
 	if (rows.length === 0 || rows.some((r) => r.workspaceId !== args.workspaceId)) return 'missing'

@@ -85,7 +85,7 @@ export async function humanParticipants(
 				eq(conversationParticipants.archived, false),
 				eq(actors.type, 'human'),
 				// A support-chat relay actor is not a person: nothing is ever sent to it.
-				isNotSupportRelayActor,
+				isNotSupportRelayActor(),
 				ne(conversationParticipants.actorId, excludeActorId),
 			),
 		)

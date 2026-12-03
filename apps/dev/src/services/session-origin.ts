@@ -92,7 +92,7 @@ async function humanInChat(
 				eq(conversationParticipants.conversationId, conversationId),
 				isNull(conversationParticipants.leftAt),
 				eq(actors.type, 'human'),
-				isNotSupportRelayActor,
+				isNotSupportRelayActor(),
 			),
 		)
 	const humanIds = humans.map((h) => h.id)

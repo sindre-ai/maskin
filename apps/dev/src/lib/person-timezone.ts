@@ -49,7 +49,7 @@ export async function findChatPersonId(
 				eq(conversationParticipants.conversationId, args.conversationId),
 				isNull(conversationParticipants.leftAt),
 				eq(actors.type, 'human'),
-				isNotSupportRelayActor,
+				isNotSupportRelayActor(),
 			),
 		)
 		.orderBy(asc(conversationParticipants.joinedAt))

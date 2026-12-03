@@ -11,5 +11,9 @@ export const SUPPORT_RELAY_MARKER = 'support_relay'
 /**
  * SQL: the actor is not a relay actor. Add it to any query that lists, counts or notifies people
  * through the actors table or a chat's participants, so a relay actor never counts as one.
+ * A function, not a constant: it reads the actors table only when called, so a test that mocks
+ * the schema without actors can still import the files that use it.
  */
-export const isNotSupportRelayActor = sql`((${actors.metadata} -> 'support_relay') IS NULL)`
+export function isNotSupportRelayActor() {
+	return sql`((${actors.metadata} -> 'support_relay') IS NULL)`
+}
