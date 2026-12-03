@@ -57,7 +57,7 @@ test.describe('Inline tags — design fidelity fixes', () => {
 		await expect(page.getByText('please start').first()).toBeVisible()
 	})
 
-	test('a tag of yourself in an object comment is amber, not the brand colour', async ({
+	test('a tag of yourself in an object comment is in the brand tint, like in chat', async ({
 		page,
 		account,
 	}, testInfo) => {
@@ -78,9 +78,9 @@ test.describe('Inline tags — design fidelity fixes', () => {
 		await page.goto(`/${ws}/objects/${bet.id}?tab=activity`)
 		const chip = page.getByRole('button', { name: `@${me.name}` })
 		await expect(chip).toBeVisible({ timeout: 10_000 })
-		await expect(chip).toHaveClass(/bg-warning\/10/)
+		await expect(chip).toHaveClass(/bg-brand-subtle/)
 		await expect(chip).not.toHaveClass(/bg-brand\/10/)
-		await picture(page, testInfo, 'comment-self-tag-amber')
+		await picture(page, testInfo, 'comment-self-tag-brand-tint')
 	})
 
 	test('a thread reply keeps the default recipient pill, shows no "You mentioned" row, and a typed tag is no pill', async ({
