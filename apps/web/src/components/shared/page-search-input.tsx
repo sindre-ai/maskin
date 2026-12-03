@@ -1,9 +1,15 @@
+import { ListSearchMenu } from '@/components/shared/list-search/list-search-menu'
+import { ListSearchPills } from '@/components/shared/list-search/list-search-parts'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { useListSearchMenu } from '@/hooks/use-list-search-menu'
 import { cn } from '@/lib/cn'
+import { type ListSection, listPills } from '@/lib/list-search'
 import { focusField, usePageSearchShortcut } from '@/lib/page-search-shortcut'
 import { Search, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+
+const INPUT_CLASS =
+	'h-8 min-w-[6ch] flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden'
 
 /**
  * The list pages' own search (Items, Flows, Agents), mounted through
@@ -17,6 +23,11 @@ import { useEffect, useRef, useState } from 'react'
  * popover), with a close control. Cmd/Ctrl+F reaches the same field (it registers
  * with `usePageSearchShortcut`), opening it first where it is collapsed.
  *
+ * With `sections` the field also takes filters. Typing @ opens a menu with one section per filter
+ * the page has; picking an option adds a pill inside the field. The pills are read from the
+ * sections (the page's own filter state), so a pill and the page's chip are one state. With pills
+ * on, the wide field grows from 224px to 360px. Backspace in an empty field removes the last pill.
+ *
  * `debounceMs` holds typing back from `onChange` for pages whose search is a
  * server filter (Items), while the field itself stays responsive. A change of
  * `value` from outside (a removed filter pill) replaces the text. Esc clears the text and
@@ -28,6 +39,7 @@ export function PageSearchInput({
 	label,
 	debounceMs = 0,
 	className,
+	sections,
 }: {
 	value: string
 	onChange: (value: string) => void
@@ -35,6 +47,8 @@ export function PageSearchInput({
 	label: string
 	debounceMs?: number
 	className?: string
+	/** The page's filters. Without them the field is plain words, as before. */
+	sections?: ListSection[]
 }) {
 	const [text, setText] = useState(value)
 	const [open, setOpen] = useState(false)
@@ -96,64 +110,154 @@ export function PageSearchInput({
 		}, debounceMs)
 	}
 
+	const noSections = useMemo<ListSection[]>(() => [], [])
+	const live = sections ?? noSections
+	const pills = useMemo(() => listPills(live), [live])
+	const menu = useListSearchMenu({ text, sections: live, onTextChange: handleChange })
+	const hasContent = text !== '' || pills.length > 0
+
+	function removePill(pill: { sectionId: string; optionId: string }) {
+		live.find((section) => section.id === pill.sectionId)?.onRemove(pill.optionId)
+	}
+
+	function clearAll() {
+		handleChange('')
+		for (const pill of pills) removePill(pill)
+	}
+
+	// The keys of the @ menu and of the pills; Esc is left to the caller, which knows its field.
+	function onFieldKeyDown(e: KeyboardEvent<HTMLInputElement>, onEscape: () => void) {
+		if (e.nativeEvent.isComposing) return
+		const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey
+		if (menu.open && menu.rows.length > 0) {
+			if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+				e.preventDefault()
+				menu.move(e.key === 'ArrowDown' ? 1 : -1)
+				return
+			}
+			if ((e.key === 'Enter' || e.key === 'Tab') && plain) {
+				e.preventDefault()
+				menu.pickActive()
+				return
+			}
+		}
+		if (e.key === 'Escape') {
+			// Esc puts the menu away first, then clears the words and leaves the field.
+			if (menu.open) {
+				e.preventDefault()
+				menu.dismiss()
+				return
+			}
+			onEscape()
+			return
+		}
+		if (e.key === 'Backspace' && pills.length > 0) {
+			const { selectionStart, selectionEnd } = e.currentTarget
+			if (selectionStart === 0 && selectionEnd === 0) {
+				e.preventDefault()
+				const last = pills[pills.length - 1]
+				if (last) removePill(last)
+			}
+		}
+	}
+
+	const comboProps = {
+		'aria-autocomplete': (live.length > 0 ? 'list' : undefined) as 'list' | undefined,
+		'aria-controls': menu.open ? menu.listboxId : undefined,
+		'aria-activedescendant': menu.activeId,
+	}
+
+	const clearButton = hasContent ? (
+		<button
+			type="button"
+			aria-label="Clear search"
+			onClick={() => {
+				clearAll()
+				;(wideOpen ? wideInputRef : mobileInputRef).current?.focus()
+			}}
+			className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-[1024.02px]:size-11"
+		>
+			<X aria-hidden="true" className="size-3.5" />
+		</button>
+	) : null
+
 	const field = (ref?: React.Ref<HTMLInputElement>) => (
 		<div className="relative min-w-0 flex-1">
-			<Search
-				size={14}
-				aria-hidden
-				className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-			/>
-			<Input
-				ref={ref}
-				type="search"
-				value={text}
-				onChange={(e) => handleChange(e.target.value)}
-				onKeyDown={(e) => {
-					if (e.key === 'Escape') {
-						handleChange('')
-						closeNarrow()
+			<div className="flex h-8 min-w-0 items-center gap-1.5 overflow-x-auto rounded-full border border-input bg-muted pr-1.5 pl-3 [scrollbar-width:none] focus-within:ring-2 focus-within:ring-ring/30 [&::-webkit-scrollbar]:hidden">
+				<Search aria-hidden size={14} className="shrink-0 text-muted-foreground" />
+				<ListSearchPills pills={pills} onRemove={removePill} />
+				<input
+					ref={ref}
+					type="search"
+					value={text}
+					onChange={(e) => handleChange(e.target.value)}
+					onKeyDown={(e) =>
+						onFieldKeyDown(e, () => {
+							handleChange('')
+							closeNarrow()
+						})
 					}
-				}}
-				placeholder={label}
-				aria-label={label}
-				className="h-8 rounded-full bg-muted pl-9"
-			/>
+					placeholder={pills.length > 0 ? 'Add words…' : label}
+					aria-label={label}
+					autoComplete="off"
+					spellCheck={false}
+					{...comboProps}
+					className={INPUT_CLASS}
+				/>
+				{clearButton}
+			</div>
+			<ListSearchMenu menu={menu} className="absolute top-full right-0 left-0 mt-1" />
 		</div>
 	)
 
 	return (
 		<>
 			{/* The wide field. The input keeps its full width so it stays focusable while
-			    collapsed; the 32px clip box is what animates. */}
-			<div
-				className={cn(
-					'relative hidden h-8 shrink-0 cursor-text overflow-hidden rounded-full border border-control bg-muted transition-[width] duration-300 ease-out xl:block',
-					wideOpen || text ? 'w-56' : 'w-8 cursor-pointer',
-					className,
-				)}
-			>
-				<Search
-					size={15}
-					aria-hidden
-					className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
-				/>
-				<Input
-					ref={wideInputRef}
-					type="search"
-					value={text}
-					onChange={(e) => handleChange(e.target.value)}
-					onFocus={() => setWideOpen(true)}
-					onBlur={() => setWideOpen(false)}
-					onKeyDown={(e) => {
-						if (e.key === 'Escape') {
-							handleChange('')
-							e.currentTarget.blur()
+			    collapsed; the 32px clip box is what animates. The menu hangs outside the clip. */}
+			<div className={cn('relative hidden shrink-0 xl:block', className)}>
+				<div
+					onMouseDown={(e) => {
+						if (e.target === e.currentTarget) {
+							e.preventDefault()
+							wideInputRef.current?.focus()
 						}
 					}}
-					placeholder={label}
-					aria-label={label}
-					className="-mt-px -ml-px h-8 w-56 rounded-full border-transparent bg-transparent pl-9"
-				/>
+					className={cn(
+						'flex h-8 cursor-text items-center gap-1.5 overflow-hidden rounded-full border border-control bg-muted pr-1.5 pl-2 transition-[width] duration-300 ease-out',
+						wideOpen || hasContent
+							? pills.length > 0
+								? 'w-[360px]'
+								: 'w-56'
+							: 'w-8 cursor-pointer',
+					)}
+				>
+					<Search aria-hidden size={15} className="shrink-0 text-muted-foreground" />
+					<ListSearchPills pills={pills} onRemove={removePill} />
+					<input
+						ref={wideInputRef}
+						type="search"
+						value={text}
+						onChange={(e) => handleChange(e.target.value)}
+						onFocus={() => setWideOpen(true)}
+						onBlur={() => setWideOpen(false)}
+						onKeyDown={(e) =>
+							onFieldKeyDown(e, () => {
+								handleChange('')
+								e.currentTarget.blur()
+							})
+						}
+						placeholder={pills.length > 0 ? 'Add words…' : label}
+						aria-label={label}
+						autoComplete="off"
+						spellCheck={false}
+						{...comboProps}
+						className={cn(INPUT_CLASS, !(wideOpen || hasContent) && 'min-w-56 flex-none')}
+					/>
+					{clearButton}
+				</div>
+				{wideOpen ? (
+					<ListSearchMenu menu={menu} className="absolute top-full right-0 mt-1 w-72" />
+				) : null}
 			</div>
 			<Button
 				type="button"
@@ -165,11 +269,11 @@ export function PageSearchInput({
 				onClick={(e) => openCollapsed(e.currentTarget.closest('header'))}
 				className={cn(
 					'touch-hit relative size-8 shrink-0 rounded-full border border-control bg-muted text-muted-foreground hover:bg-muted xl:hidden',
-					text && 'text-foreground',
+					hasContent && 'text-foreground',
 				)}
 			>
 				<Search aria-hidden size={15} />
-				{text && (
+				{hasContent && (
 					<span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
 				)}
 			</Button>
