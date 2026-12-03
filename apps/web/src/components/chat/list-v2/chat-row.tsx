@@ -14,7 +14,7 @@ import { previewMarker } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import { plainPreview } from '@/lib/linked-objects'
 import { Link } from '@tanstack/react-router'
-import { MoreHorizontal } from 'lucide-react'
+import { MessageCircle, MoreHorizontal } from 'lucide-react'
 import { ConversationAvatarStack } from '../conversation-avatar-stack'
 
 type RowActions = ReturnType<typeof useChatRowActions>
@@ -119,7 +119,15 @@ export function ChatRow({
 						size="md"
 						className="mt-px size-8 shrink-0"
 					/>
-				) : null}
+				) : (
+					// No known participant: the conversation glyph, never initials made from the title.
+					<span
+						aria-hidden="true"
+						className="mt-px grid size-8 shrink-0 place-items-center rounded-[30%] bg-type-conversation-bg text-muted-foreground"
+					>
+						<MessageCircle className="size-4" />
+					</span>
+				)}
 				<div className="min-w-0 flex-1">
 					<div className="flex items-center gap-2">
 						<span

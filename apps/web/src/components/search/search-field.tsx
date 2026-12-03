@@ -25,6 +25,7 @@ interface SearchFieldProps {
 	onDismissSuggestion: () => void
 	onBackspaceToWord: () => void
 	onRemovePill: (index: number) => void
+	/** The X, shown with words or pills: clears both. */
 	onClearText: () => void
 	onMoveActive: (delta: 1 | -1) => void
 	onOpenActive: () => void
@@ -214,11 +215,14 @@ export function SearchField({
 				) : null}
 			</div>
 
-			{parts.text ? (
+			{parts.text || parts.pills.length > 0 ? (
 				<button
 					type="button"
 					aria-label="Clear search"
-					onClick={onClearText}
+					onClick={() => {
+						onClearText()
+						inputRef.current?.focus()
+					}}
 					className="grid size-[30px] shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-[1024.02px]:size-11"
 				>
 					<X aria-hidden="true" className="size-4" />
