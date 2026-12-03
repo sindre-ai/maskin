@@ -72,13 +72,16 @@ describe('judgePath', () => {
 			sessionId: OTHER_SESSION,
 		})
 	})
-	it('refuses reading notifications and the event feed, but not writing to them', () => {
+	it('refuses reading notifications, the event feed and For You, but not writing to them', () => {
 		expect(judgePath('/api/notifications', {}, scope).verdict).toBe('deny')
 		expect(judgePath(`/api/notifications/${OTHER_CHAT}`, {}, scope).verdict).toBe('deny')
 		expect(judgePath('/api/events/history', {}, scope).verdict).toBe('deny')
 		expect(judgePath('/api/events', {}, scope, 'GET').verdict).toBe('deny')
 		expect(judgePath('/api/events', {}, scope, 'POST').verdict).toBe('allow')
 		expect(judgePath(`/api/notifications/${OTHER_CHAT}`, {}, scope, 'PATCH').verdict).toBe('allow')
+		expect(judgePath('/api/for-you', {}, scope).verdict).toBe('deny')
+		expect(judgePath('/api/for-you/recap', {}, scope).verdict).toBe('deny')
+		expect(judgePath('/api/for-you/dismissals', {}, scope, 'POST').verdict).toBe('allow')
 	})
 	it('leaves other routes alone', () => {
 		expect(judgePath('/api/objects', {}, scope).verdict).toBe('allow')
@@ -98,16 +101,20 @@ describe('supportChatScope', () => {
 			'/api/notifications',
 			`/api/notifications/${OTHER_CHAT}`,
 			'/api/events/history?entity_type=conversation',
+			'/api/for-you',
+			`/api/for-you?for_actor_id=${OTHER_CHAT}`,
+			'/api/for-you/recap?since=2026-12-01T00:00:00Z',
 		]) {
 			const res = await call(path)
 			expect(res.status, path).toBe(404)
 		}
 	})
 
-	it('still lets it post a comment and resolve a notification', async () => {
+	it('still lets it post a comment, resolve a notification and dismiss a card', async () => {
 		const { call } = buildApp()
 		expect((await call('/api/events', {}, 'POST')).status).toBe(200)
 		expect((await call(`/api/notifications/${OTHER_CHAT}`, {}, 'PATCH')).status).toBe(200)
+		expect((await call('/api/for-you/dismissals', {}, 'POST')).status).toBe(200)
 	})
 
 	it('lets it read and post in its own chat', async () => {
