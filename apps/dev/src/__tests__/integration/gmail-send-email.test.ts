@@ -1359,7 +1359,8 @@ describe('gmail_send_email: with an Allow in this chat on Gmail', () => {
 		expect(res.status).toBe(403)
 		const text = JSON.stringify(await res.json())
 		expect(text).toContain('needs Full access to Gmail')
-		expect(text).toContain('"Draft"')
+		// The text is JSON-stringified, so the quotes round the level name come back escaped.
+		expect(text).toContain('Your access to Gmail is \\"Draft\\"')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
