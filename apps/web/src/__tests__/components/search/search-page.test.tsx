@@ -259,7 +259,7 @@ describe('SearchPageV2 results', () => {
 		expect(screen.getByRole('group', { name: 'Flows' })).toBeInTheDocument()
 	})
 
-	it('shows the chat snippet but no snippet on other rows', async () => {
+	it('shows a readable snippet, the kind and status, and a short age on every row', async () => {
 		searchState.current = { q: 'hans' }
 		vi.mocked(api.search.query).mockResolvedValue(
 			response({
@@ -270,18 +270,55 @@ describe('SearchPageV2 results', () => {
 						type: 'loop',
 						title: 'Hans follow-up flow',
 						sub: null,
-						snippet: 'a flow body that must not show',
+						snippet: '> **In one line:** a flow body',
 						status: 'live',
 						statusGroup: 'in_progress',
-						updatedAt: null,
+						updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+					},
+					{
+						id: ROW_IDS.company,
+						group: 'people',
+						type: 'person',
+						title: 'Hans Person',
+						sub: null,
+						snippet: null,
+						status: 'member',
+						statusGroup: 'in_progress',
+						updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
 					},
 				],
-				total: 1,
+				total: 2,
 			}),
 		)
 		renderPage()
-		await screen.findByRole('option', { name: /Hans follow-up flow/ })
-		expect(screen.queryByText(/a flow body that must not show/)).not.toBeInTheDocument()
+		const flow = await screen.findByRole('option', { name: /Hans follow-up flow/ })
+		expect(flow).toHaveTextContent('In one line: a flow body')
+		expect(flow).not.toHaveTextContent('**')
+		expect(flow).toHaveTextContent('Flow')
+		expect(flow).toHaveTextContent('live')
+		expect(flow).toHaveTextContent(/3h$/)
+		// A person's update time is a profile edit, so it shows no age.
+		const person = screen.getByRole('option', { name: /Hans Person/ })
+		expect(person).not.toHaveTextContent(/\d+h$/)
+	})
+
+	it('puts the count line before the filters', async () => {
+		searchState.current = { q: 'hans' }
+		renderPage()
+		await screen.findByRole('option', { name: /Hans on pricing/ })
+		const count = screen.getByText(/2 results/, { selector: 'p' })
+		const types = screen.getByRole('region', { name: 'Type' })
+		expect(count.compareDocumentPosition(types) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	})
+
+	it('offers Ask Chief of Staff when nothing matches', async () => {
+		searchState.current = { q: 'zzzz' }
+		vi.mocked(api.search.query).mockResolvedValueOnce(empty())
+		vi.mocked(api.actors.list).mockResolvedValue([
+			{ id: 'cos-1', type: 'agent', name: 'Chief of Staff' },
+		] as never)
+		renderPage()
+		expect(await screen.findByRole('button', { name: 'Ask Chief of Staff' })).toBeInTheDocument()
 	})
 
 	it('shows skeletons while the first answer is on its way', async () => {

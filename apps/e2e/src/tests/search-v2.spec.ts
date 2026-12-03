@@ -67,7 +67,11 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			await expect(page).toHaveURL(/types=agent/)
 
 			// Counts sit in the Type rows and come from the endpoint: one agent, one result.
-			const typeRows = page.getByRole('region', { name: 'Type' })
+			// Below 1024px the rows live in the Filters sheet; from 1024px they sit in the rail.
+			const narrow = vp.width < 1024
+			if (narrow) await page.getByRole('button', { name: /^Filters/ }).click()
+			const filters = narrow ? page.getByRole('dialog', { name: 'Filters' }) : page
+			const typeRows = filters.getByRole('region', { name: 'Type' })
 			const agentsRow = typeRows.getByRole('button', { name: 'Agents 1' })
 			await expect(page.getByText(/^1 result for/)).toBeVisible({ timeout: 20_000 })
 			await expect(page.getByRole('option', { name: new RegExp(`${TOKEN} Agent`) })).toBeVisible()
@@ -81,11 +85,12 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			await expect(agentsRow).toBeFocused()
 
 			// The Status rows narrow by group. An idle agent is In progress.
-			await page
+			await filters
 				.getByRole('region', { name: 'Status' })
 				.getByRole('button', { name: /^In progress/ })
 				.click()
 			await expect(page).toHaveURL(/statuses=in_progress/)
+			if (narrow) await page.keyboard.press('Escape')
 
 			// A reload restores the same view.
 			await page.reload()
