@@ -83,7 +83,8 @@ export type SnippetRow = {
  * card button's nudge (`helper_return`, `hidden_from_chat`), are delivered to the agent but hidden
  * from the chat, so they must not be the row's preview either. Mirrors the filter in apps/web
  * `thread-messages.tsx`. The sender comes back with the preview so the row can say who is talking.
- * Left-joined: a message from an actor that has since been deleted still yields its text rather
+ * A message the support chat relay copied over names its real sender (metadata.relay.sender_name),
+ * not the relay actor that carries it. Left-joined: a message from an actor that has since been deleted still yields its text rather
  * than dropping the snippet. A conversation with no visible message has no entry.
  */
 export async function loadLatestSnippets(

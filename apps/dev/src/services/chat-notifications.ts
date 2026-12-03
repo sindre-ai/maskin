@@ -4,10 +4,12 @@ import {
 	conversationParticipants,
 	messages,
 	notifications,
+	supportRelayPairs,
 	workspaceMembers,
 } from '@maskin/db/schema'
 import type { MessageMetadata } from '@maskin/shared'
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import { type Notification, insertNotificationsWithEvents } from '../lib/notifications'
@@ -287,6 +289,73 @@ export async function notifyAgentQuestion(
 	}
 }
 
+/** Marks a notification row as one made for a support chat (see support-chat-email-scheduler.ts). */
+export const SUPPORT_CHAT_NOTIFICATION_KEY = 'support_chat'
+
+/** True when the chat is our own copy of a customer's support chat (the quiet side). */
+async function isTeamSupportCopy(db: Db, conversationId: string): Promise<boolean> {
+	const [row] = await db
+		.select({ id: supportRelayPairs.id })
+		.from(supportRelayPairs)
+		.where(eq(supportRelayPairs.internalConversationId, conversationId))
+		.limit(1)
+	return Boolean(row)
+}
+
+/**
+ * A message from the Maskin side (a person, or Customer Success) was copied into a customer's copy
+ * of the support chat: every customer person in it gets a push. A copied message is authored by the
+ * workspace's relay actor, and a message in a group chat notifies nobody on its own, so the push is
+ * made here, once per person. The relay actor is not a person and never a target (humanParticipants
+ * skips it), and anyone who left or archived the chat gets none. The title is the real sender's
+ * name. The row carries the support_chat mark so the email check (15 minutes unread) can find it.
+ * Best effort: logged and swallowed, never blocks the copy.
+ */
+export async function notifyCustomerOfTeamMessage(
+	db: Db,
+	args: {
+		workspaceId: string
+		relayActorId: string
+		conversationId: string
+		messageId: number
+		senderName: string
+		content: string
+	},
+): Promise<void> {
+	try {
+		const targets = await humanParticipants(db, args.conversationId, args.relayActorId)
+		const rows = await createChatNotifications(db, {
+			workspaceId: args.workspaceId,
+			authorId: args.relayActorId,
+			conversationId: args.conversationId,
+			messageId: args.messageId,
+			targets,
+			type: 'good_news',
+			status: 'seen',
+			title: args.senderName,
+			content: previewText(args.content),
+			extraMetadata: {
+				push_category: 'conversation',
+				push_delay_seconds: CHAT_REPLY_PUSH_DELAY_SECONDS,
+				[PUSH_ONLY_METADATA_KEY]: true,
+				[SUPPORT_CHAT_NOTIFICATION_KEY]: true,
+			},
+		})
+		for (const _row of rows) {
+			void capturePosthogEvent('support_chat_notified', args.relayActorId, {
+				channel: 'in_app',
+				customer_workspace_id: args.workspaceId,
+			})
+		}
+	} catch (err) {
+		logger.warn('Failed to create notification for a support chat reply', {
+			conversationId: args.conversationId,
+			messageId: args.messageId,
+			error: String(err),
+		})
+	}
+}
+
 /** True for a final-output message that is a real reply, not a failure notice. */
 function isSuccessfulFinalOutput(metadata: MessageMetadata | null | undefined): boolean {
 	if (metadata?.source !== 'final_output') return false
@@ -328,6 +397,9 @@ export async function notifyChatReply(
 	},
 ): Promise<void> {
 	if ((msg.kind ?? 'message') !== 'message') return
+	// A message the support-chat relay copied over is pushed by notifyCustomerOfTeamMessage on the
+	// customer side and never on ours: nothing generic fires for it.
+	if ((msg.metadata as { relay?: unknown } | null | undefined)?.relay) return
 	try {
 		const author = await actorProfile(db, msg.authorId)
 		if (!author) return
@@ -355,7 +427,13 @@ export async function notifyChatReply(
 		}
 		if (!isSuccessfulFinalOutput(msg.metadata)) return
 		if (author.type !== 'agent') return
-		const targets = await humanParticipants(db, msg.conversationId, msg.authorId)
+		let targets = await humanParticipants(db, msg.conversationId, msg.authorId)
+		// Our copy of a customer chat is quiet: Customer Success answering there buzzes nobody. A
+		// person it @mentions is the one exception, so it can still ask for help.
+		if (await isTeamSupportCopy(db, msg.conversationId)) {
+			const mentioned = new Set(msg.metadata?.mentions ?? [])
+			targets = targets.filter((id) => mentioned.has(id))
+		}
 		const asksQuestion = Boolean(msg.metadata?.question)
 		await createChatNotifications(db, {
 			workspaceId: msg.workspaceId,

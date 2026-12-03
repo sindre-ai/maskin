@@ -35,6 +35,7 @@ export const EMPTY_COPY: Record<ChatPill, string> = {
 	unread: 'You are all caught up.',
 	working: 'No agent is working right now.',
 	later: 'Nothing is on Later. Move a chat here to hide it until it gets a new message.',
+	external: 'No chats with people outside this workspace yet.',
 }
 export const EMPTY_SEARCH_COPY = 'No chats match. Try fewer words or remove an operator.'
 export const LOAD_ERROR_COPY = 'Chats did not load.'
@@ -88,10 +89,14 @@ export function ChatListV2({
 	const priority = useConversationsInfinite(workspaceId, { scope: 'priority', hide_quiet: true })
 	const recent = useConversationsInfinite(workspaceId, { scope: 'recent', hide_quiet: true })
 	const laterQuery = useConversationsInfinite(workspaceId, { later: true })
+	// The support chats with people outside the workspace (our copy shows once it holds a message).
+	// Their own fetch, so the External pill is whole whatever the default list leaves out as quiet.
+	const externalQuery = useConversationsInfinite(workspaceId, { external: true })
 	const wholeList = pill !== 'all'
 
 	useLoadAll(priority, true)
 	useLoadAll(laterQuery, true)
+	useLoadAll(externalQuery, true)
 	useLoadAll(recent, wholeList)
 
 	const fetched = useMemo(() => {
@@ -113,16 +118,32 @@ export function ChatListV2({
 		[laterQuery.data],
 	)
 
+	const externalRows = useMemo(
+		() =>
+			(externalQuery.data?.pages ?? [])
+				.flatMap((page) => page.conversations)
+				.filter((c) => c.external && !c.archived),
+		[externalQuery.data],
+	)
+
 	const isLoading =
 		pill === 'later'
 			? laterQuery.isLoading
-			: priority.isLoading ||
-				recent.isLoading ||
-				(priority.hasNextPage && !priority.isFetchNextPageError) ||
-				(wholeList && !!recent.hasNextPage && !recent.isFetchNextPageError)
-	const isError = pill === 'later' ? laterQuery.isError : priority.isError || recent.isError
+			: pill === 'external'
+				? externalQuery.isLoading
+				: priority.isLoading ||
+					recent.isLoading ||
+					(priority.hasNextPage && !priority.isFetchNextPageError) ||
+					(wholeList && !!recent.hasNextPage && !recent.isFetchNextPageError)
+	const isError =
+		pill === 'later'
+			? laterQuery.isError
+			: pill === 'external'
+				? externalQuery.isError
+				: priority.isError || recent.isError
 	const refetch = () => {
 		if (pill === 'later') laterQuery.refetch()
+		else if (pill === 'external') externalQuery.refetch()
 		else {
 			priority.refetch()
 			recent.refetch()
@@ -133,11 +154,22 @@ export function ChatListV2({
 		const all = [...fetched, ...laterRows]
 		const c = pillCounts(all)
 		c.later = laterRows.length
+		c.external = externalRows.length
 		return c
-	}, [fetched, laterRows])
+	}, [fetched, laterRows, externalRows])
+	// An unread message in a support chat is a dot on the External pill, never a buzz.
+	const externalUnread = useMemo(
+		() => externalRows.some((c) => c.unread_count > 0 && !c.later),
+		[externalRows],
+	)
 	const rows = useMemo(
-		() => (pill === 'later' ? laterRows : fetched.filter((c) => matchesPill(c, pill))),
-		[pill, fetched, laterRows],
+		() =>
+			pill === 'later'
+				? laterRows
+				: pill === 'external'
+					? externalRows
+					: fetched.filter((c) => matchesPill(c, pill)),
+		[pill, fetched, laterRows, externalRows],
 	)
 	const groups = useMemo(() => groupChats(rows, groupBy, { viewerId }), [rows, groupBy, viewerId])
 
@@ -255,6 +287,7 @@ export function ChatListV2({
 				value={pill}
 				onChange={onPillChange}
 				counts={isLoading || isError ? null : counts}
+				externalUnread={externalUnread}
 			/>
 			<div
 				ref={scrollRef}

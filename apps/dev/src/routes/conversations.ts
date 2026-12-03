@@ -107,7 +107,11 @@ import {
 	loadPendingSpawnedSessions,
 	loadSpawnedSessionsByMessage,
 } from '../services/spawned-sessions'
-import { isSupportRelayActor, supportChatSide } from '../services/support-relay'
+import {
+	isSupportRelayActor,
+	loadSupportChatSides,
+	supportChatSide,
+} from '../services/support-relay'
 import {
 	type ThreadReplyDelivery,
 	routeThreadReplyToSubSession,
@@ -841,6 +845,27 @@ app.openapi(listConversationsRoute, (async (c) => {
 	} else if (!query.archived && !query.subject_type && !query.subject_id) {
 		conditions.push(not(laterActive))
 	}
+	// Our copy of a customer's support chat shows only once it holds a message, so a customer who
+	// never writes adds nothing to the list. Literal, table-qualified SQL like the subqueries above.
+	conditions.push(
+		sql`NOT EXISTS (
+			SELECT 1 FROM support_relay_pairs srp
+			WHERE srp.internal_conversation_id = conversations.id
+				AND NOT EXISTS (
+					SELECT 1 FROM messages sm
+					WHERE sm.conversation_id = conversations.id AND sm.kind = 'message'
+				)
+		)`,
+	)
+	if (query.external) {
+		conditions.push(
+			sql`EXISTS (
+				SELECT 1 FROM support_relay_pairs srx
+				WHERE srx.customer_conversation_id = conversations.id
+					OR srx.internal_conversation_id = conversations.id
+			)`,
+		)
+	}
 	if (query.unread_only) conditions.push(hasUnread)
 	if (query.hide_quiet) conditions.push(visibleInDefaultListCondition(hasUnread))
 	if (query.scope) {
@@ -887,6 +912,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 		snippetByConversation,
 		workingByConversation,
 		openAskChats,
+		externalByConversation,
 	] = await Promise.all([
 		loadParticipantsByConversation(db, conversationIds),
 		conversationIds.length === 0
@@ -915,6 +941,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 		loadLatestSnippets(db, conversationIds),
 		loadWorkingByConversation(db, conversationIds),
 		loadChatsWithOpenAsk(db, callerId, attentionIds),
+		loadSupportChatSides(db, conversationIds),
 	])
 
 	// A last turn that failed: the reason from the notice itself, and the caller's last message so
@@ -954,6 +981,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 				!r.onLater &&
 				(openAskChats.has(r.conversation.id) || failedByConversation.has(r.conversation.id)),
 			later: r.onLater,
+			external: externalByConversation.get(r.conversation.id) ?? null,
 			error: failedByConversation.has(r.conversation.id)
 				? {
 						reason: failedByConversation.get(r.conversation.id)?.reason ?? 'other',
@@ -1116,10 +1144,12 @@ app.openapi(getConversationRoute, (async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404)
 	}
 
-	const [participantsByConversation, unreadByConversation] = await Promise.all([
-		loadParticipantsByConversation(db, [id]),
-		loadUnreadCounts(db, callerId, [id]),
-	])
+	const [participantsByConversation, unreadByConversation, externalByConversation] =
+		await Promise.all([
+			loadParticipantsByConversation(db, [id]),
+			loadUnreadCounts(db, callerId, [id]),
+			loadSupportChatSides(db, [id]),
+		])
 	return c.json({
 		...serialize(row.conversation),
 		loop_id: loopIdFor(row.conversation),
@@ -1133,6 +1163,7 @@ app.openapi(getConversationRoute, (async (c) => {
 		unread_count: unreadByConversation.get(id) ?? 0,
 		last_read_message_id: row.participant.lastReadMessageId ?? null,
 		participants: participantsByConversation.get(id) ?? [],
+		external: externalByConversation.get(id) ?? null,
 	} as z.infer<typeof conversationDetailResponseSchema>)
 }) as RouteHandler<typeof getConversationRoute, Env>)
 

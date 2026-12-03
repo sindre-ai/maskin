@@ -2,19 +2,24 @@ import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 
 /**
- * The filter pills under the list head: All, Unread, Working, Later. Selected is ink
+ * The filter pills under the list head: All, Unread, Working, Later, External. Selected is ink
  * with inverted text. An inactive pill shows its count when above 0, and no count at all while the
- * list loads. Below 640px the row scrolls sideways in one line.
+ * list loads. External is for the support chats with people outside the workspace: it only shows
+ * when there is one (or while it is selected), and carries a dot, not a count, when one is unread.
+ * Below 640px the row scrolls sideways in one line.
  */
 export function ChatPills({
 	value,
 	onChange,
 	counts,
+	externalUnread = false,
 }: {
 	value: ChatPill
 	onChange: (next: ChatPill) => void
 	/** Null while the list is loading: the pills render at once, without numbers. */
 	counts: Record<ChatPill, number> | null
+	/** A support chat is unread: External shows a dot. */
+	externalUnread?: boolean
 }) {
 	return (
 		<fieldset
@@ -24,6 +29,9 @@ export function ChatPills({
 			{CHAT_PILLS.map((pill) => {
 				const active = pill.value === value
 				const count = counts?.[pill.value] ?? 0
+				// Nobody outside the workspace to talk to: no External pill at all.
+				if (pill.value === 'external' && !active && count === 0) return null
+				const external = pill.value === 'external'
 				return (
 					<button
 						key={pill.value}
@@ -38,7 +46,16 @@ export function ChatPills({
 						)}
 					>
 						{pill.label}
-						{!active && counts && count > 0 ? (
+						{external ? (
+							!active && externalUnread ? (
+								<span
+									role="img"
+									aria-label="Unread"
+									data-testid="external-unread-dot"
+									className="size-[7px] rounded-full bg-brand"
+								/>
+							) : null
+						) : !active && counts && count > 0 ? (
 							<span className="font-medium text-muted-foreground">{count}</span>
 						) : null}
 					</button>

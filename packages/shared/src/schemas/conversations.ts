@@ -719,6 +719,9 @@ export const conversationListQuerySchema = z.object({
 	// the chats on Later (the Later filter). false or left out: everything else. Ignored for the
 	// archived list and for a lookup by subject, which still find a chat that is on Later.
 	later: booleanQueryParam.optional(),
+	// true: only the chats that are one half of a support chat between a customer workspace and ours
+	// (the External filter). Left out: no such narrowing.
+	external: booleanQueryParam.optional(),
 	limit: z.coerce.number().int().min(1).max(100).default(30),
 	offset: z.coerce.number().int().min(0).default(0),
 })

@@ -7,10 +7,11 @@ import {
 	workspaces,
 } from '@maskin/db/schema'
 import type { MessageMetadata, MessageRelay } from '@maskin/shared'
-import { eq, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, ne, notExists, or, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { logger } from '../lib/logger'
 import { SUPPORT_RELAY_MARKER } from '../lib/support-relay-marker'
+import { notifyCustomerOfTeamMessage } from './chat-notifications'
 import { insertConversationMessage } from './conversation-messages'
 
 /**
@@ -34,7 +35,7 @@ export const CUSTOMER_SUCCESS_NAME = 'Customer Success'
 /** What the customer sees as the author of a copied message when no sender name applies. */
 const CUSTOMER_SIDE_RELAY_NAME = 'Maskin team'
 const INTERNAL_SIDE_RELAY_NAME = 'Customers'
-const CUSTOMER_COPY_TITLE = 'Maskin'
+const CUSTOMER_COPY_TITLE = 'Talk to the Maskin team'
 
 /** The one line a sender sees when part of their message stayed behind. */
 export const SUPPORT_RELAY_DROPPED_NOTICE =
@@ -122,6 +123,36 @@ export async function supportChatSide(
 	const pair = await findSupportPairByConversation(db, conversationId)
 	if (!pair) return null
 	return pair.customerConversationId === conversationId ? 'customer' : 'internal'
+}
+
+/**
+ * Which chats of a list are a copy of a support chat, and which copy: 'customer' for the one in
+ * a customer workspace, 'team' for ours. One read for the whole page. A chat in no pair is left
+ * out of the map, so every other chat shows nothing new.
+ */
+export async function loadSupportChatSides(
+	db: Db,
+	conversationIds: string[],
+): Promise<Map<string, 'customer' | 'team'>> {
+	const sides = new Map<string, 'customer' | 'team'>()
+	if (conversationIds.length === 0) return sides
+	const rows = await db
+		.select({
+			customer: supportRelayPairs.customerConversationId,
+			internal: supportRelayPairs.internalConversationId,
+		})
+		.from(supportRelayPairs)
+		.where(
+			or(
+				inArray(supportRelayPairs.customerConversationId, conversationIds),
+				inArray(supportRelayPairs.internalConversationId, conversationIds),
+			),
+		)
+	for (const r of rows) {
+		sides.set(r.customer, 'customer')
+		sides.set(r.internal, 'team')
+	}
+	return sides
 }
 
 /**
@@ -293,6 +324,80 @@ export async function ensureSupportChatPair(db: Database, customerWorkspaceId: s
 	return await find()
 }
 
+/**
+ * ensureSupportChatPair for the moment a workspace is created: never throws, so a support chat can
+ * never fail a sign-up or a workspace create. Nothing happens when the relay is off.
+ */
+export async function ensureSupportChatPairQuietly(
+	db: Database,
+	customerWorkspaceId: string,
+): Promise<void> {
+	try {
+		await ensureSupportChatPair(db, customerWorkspaceId)
+	} catch (err) {
+		logger.warn('Support chat creation failed', {
+			workspaceId: customerWorkspaceId,
+			error: String(err),
+		})
+	}
+}
+
+export interface SupportChatBackfillCounts {
+	/** Outside workspaces that had no pair when the run read them. */
+	missing: number
+	/** Pairs made; with apply false this stays 0 and missing is the number that would be made. */
+	made: number
+	failed: number
+}
+
+/**
+ * Gives every existing outside workspace its pair (the one-off for workspaces made before the
+ * creation hook). Our own workspace is never a customer. Safe to run again: a workspace that has a
+ * pair is not read as missing, and ensureSupportChatPair returns the existing pair either way.
+ * Without apply it only counts. Run by scripts/backfill-support-chats.ts.
+ */
+export async function backfillSupportChatPairs(
+	db: Database,
+	opts: { apply: boolean; workspaceId?: string; onWorkspace?: (id: string, ok: boolean) => void },
+): Promise<SupportChatBackfillCounts> {
+	const counts: SupportChatBackfillCounts = { missing: 0, made: 0, failed: 0 }
+	const internalId = supportRelayInternalWorkspaceId()
+	if (!internalId) return counts
+	const rows = await db
+		.select({ id: workspaces.id })
+		.from(workspaces)
+		.where(
+			and(
+				ne(workspaces.id, internalId),
+				notExists(
+					db
+						.select({ one: sql`1` })
+						.from(supportRelayPairs)
+						.where(eq(supportRelayPairs.customerWorkspaceId, workspaces.id)),
+				),
+				...(opts.workspaceId ? [eq(workspaces.id, opts.workspaceId)] : []),
+			),
+		)
+		.orderBy(workspaces.createdAt)
+	counts.missing = rows.length
+	if (!opts.apply) return counts
+	for (const row of rows) {
+		try {
+			const pair = await ensureSupportChatPair(db, row.id)
+			if (pair) counts.made++
+			opts.onWorkspace?.(row.id, Boolean(pair))
+		} catch (err) {
+			counts.failed++
+			logger.warn('Support chat backfill failed for a workspace', {
+				workspaceId: row.id,
+				error: String(err),
+			})
+			opts.onWorkspace?.(row.id, false)
+		}
+	}
+	return counts
+}
+
 // ── The copy ───────────────────────────────────────────────────────────────
 
 /** Metadata blocks that are not plain text. Present on a message means that part is dropped. */
@@ -446,6 +551,20 @@ export async function relaySupportMessage(db: Db, msg: RelayableMessage): Promis
 	})
 	// Null: this message was copied before (the unique copy index refused a second one).
 	if (!copy) return
+
+	// A message from our side reaches every customer person with a push. A copy in a group chat
+	// notifies nobody by itself, so the push is made here. A customer's message into our copy makes
+	// none: our people see the unread dot, and Customer Success @mentions a person when it needs one.
+	if (relay.direction === 'to_customer') {
+		await notifyCustomerOfTeamMessage(db, {
+			workspaceId: targetWorkspaceId,
+			relayActorId: targetRelayId,
+			conversationId: targetChatId,
+			messageId: copy.id,
+			senderName,
+			content: text,
+		})
+	}
 
 	await trackRelayMessage(db, {
 		relay,
