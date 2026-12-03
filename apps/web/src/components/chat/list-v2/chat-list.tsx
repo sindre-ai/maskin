@@ -111,9 +111,21 @@ export function ChatListV2({
 	// messages, pinned, unread) streams in until done, and "recent" pages on scroll. Under a pill
 	// the rest streams in too, so the pill's list is whole. Later chats are their own fetch: every
 	// other list leaves them out.
-	const priority = useConversationsInfinite(workspaceId, { scope: 'priority', hide_quiet: true })
-	const recent = useConversationsInfinite(workspaceId, { scope: 'recent', hide_quiet: true })
-	const laterQuery = useConversationsInfinite(workspaceId, { later: true })
+	const priority = useConversationsInfinite(
+		workspaceId,
+		{ scope: 'priority', hide_quiet: true },
+		{ pollWhileWorking: true },
+	)
+	const recent = useConversationsInfinite(
+		workspaceId,
+		{ scope: 'recent', hide_quiet: true },
+		{ pollWhileWorking: true },
+	)
+	const laterQuery = useConversationsInfinite(
+		workspaceId,
+		{ later: true },
+		{ pollWhileWorking: true },
+	)
 	const wholeList = pill !== 'all'
 
 	useLoadAll(priority, true)
