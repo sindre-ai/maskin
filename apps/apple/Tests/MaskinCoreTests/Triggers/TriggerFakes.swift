@@ -28,6 +28,8 @@ actor FakeTriggersAPI: TriggersAPI {
 	private(set) var listCalls = 0
 	var updateDelay: Duration?
 	var listComplete = true
+	var backoffs: [String: TriggerBackoff] = [:]
+	var failBackoff = false
 	var deleteDelay: Duration?
 	/// Throw after applying a write, like a response lost on the wire.
 	var dropNextResponse = false
@@ -44,6 +46,13 @@ actor FakeTriggersAPI: TriggersAPI {
 	func setDeleteDelay(_ value: Duration?) { deleteDelay = value }
 	func setListComplete(_ value: Bool) { listComplete = value }
 	func setDropNextResponse(_ value: Bool) { dropNextResponse = value }
+	func setBackoff(_ value: TriggerBackoff?, for id: String) { backoffs[id] = value }
+	func setFailBackoff(_ value: Bool) { failBackoff = value }
+
+	func backoff(triggerID: String) async throws -> TriggerBackoff? {
+		if failBackoff { throw AutomationError("offline") }
+		return backoffs[triggerID]
+	}
 
 	func listPage() async throws -> TriggerListing {
 		TriggerListing(triggers: try await list(), isComplete: listComplete)
