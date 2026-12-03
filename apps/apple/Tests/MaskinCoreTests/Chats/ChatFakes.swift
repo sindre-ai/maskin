@@ -37,6 +37,9 @@ actor FakeChatAPI: ChatAPI {
 	var sentContents: [String] = []
 	var sentMetadata: [ChatSendMetadata?] = []
 	var sessionList: [ChatAgentSession] = []
+	var sessionEventList: [ChatSessionEvent] = []
+	var sessionEventRequests: [(after: Date, before: Date?)] = []
+	var failSessionEvents = false
 	var stopped: [String] = []
 	var helperAnswers: [(sessionID: String, content: String, answer: ChatQuestionAnswer)] = []
 	var resumed: [String] = []
@@ -81,6 +84,8 @@ actor FakeChatAPI: ChatAPI {
 	func setMessagesError(_ e: (any Error)?) { messagesError = e }
 	func setFailMutations(_ v: Bool) { failMutations = v }
 	func setSessions(_ s: [ChatAgentSession]) { sessionList = s }
+	func setSessionEvents(_ e: [ChatSessionEvent]) { sessionEventList = e }
+	func setFailSessionEvents(_ v: Bool) { failSessionEvents = v }
 	func setActors(_ a: [ChatActor]) { actorList = a }
 	func setMessagesGate(_ f: (@Sendable () async -> Void)?) { messagesGate = f }
 	func setResponseConversationID(_ id: String?) { responseConversationID = id }
@@ -168,6 +173,11 @@ actor FakeChatAPI: ChatAPI {
 	}
 
 	func sessions(conversationID: String) async throws -> [ChatAgentSession] { sessionList }
+	func sessionEvents(after: Date, before: Date?, maxEvents: Int) async throws -> [ChatSessionEvent] {
+		sessionEventRequests.append((after, before))
+		if failSessionEvents { throw URLError(.notConnectedToInternet) }
+		return sessionEventList
+	}
 	private var stopFails = false
 	func failStop(_ fails: Bool) { stopFails = fails }
 	func stopSession(sessionID: String) async throws {

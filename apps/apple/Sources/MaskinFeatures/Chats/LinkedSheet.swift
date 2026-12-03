@@ -48,6 +48,9 @@ struct LinkedSheet: View {
 /// Overview sheet's Items tab.
 struct LinkedItemsContent: View {
 	let entries: [LinkedEntry]
+	/// What the chat's runs made that no message links to, after the linked ones. Empty on the Linked sheet.
+	var produced: [ChatProducedItem] = []
+	var isLoadingProduced = false
 	let onJump: (LinkedEntry) -> Void
 	let onApproved: (LinkedEntry, _ title: String?, _ body: String) -> Void
 
@@ -56,20 +59,39 @@ struct LinkedItemsContent: View {
 
 	var body: some View {
 		Group {
-			if entries.isEmpty {
-				EmptyState(
-					symbol: "link", title: "Nothing linked yet",
-					message: "Drafts, pages and objects that messages in this chat link to will appear here.")
+			if entries.isEmpty && produced.isEmpty {
+				if isLoadingProduced {
+					ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+				} else {
+					EmptyState(
+						symbol: "link", title: "Nothing here yet",
+						message:
+							"Drafts, pages and objects that messages link to, or that agents make in this chat, will appear here.")
+				}
 			} else {
 				ScrollView {
 					LazyVStack(alignment: .leading, spacing: MaskinSpace.s9) {
 						ForEach(entries) { entry in
 							row(entry)
 						}
+						producedGroup("Items", produced.filter { !$0.isFile })
+						producedGroup("Files", produced.filter(\.isFile))
 					}
 					.padding(.horizontal, MaskinSpace.s9)
 					.padding(.vertical, MaskinSpace.s6)
 				}
+			}
+		}
+	}
+
+	@ViewBuilder
+	private func producedGroup(_ title: String, _ items: [ChatProducedItem]) -> some View {
+		if !items.isEmpty {
+			VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+				Text("\(title) · \(items.count)".uppercased())
+					.maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)
+					.accessibilityAddTraits(.isHeader)
+				ForEach(items) { ProducedItemRow(item: $0) }
 			}
 		}
 	}
@@ -120,5 +142,20 @@ struct LinkedItemsContent: View {
 				.frame(height: MaskinSpace.s14 + MaskinSpace.s14)
 				.accessibilityLabel("Loading")
 		}
+	}
+}
+
+/// One thing the chat's runs made: its name and kind, one tap from opening it. Not a card that
+/// edits, as on the web, where these are references.
+private struct ProducedItemRow: View {
+	let item: ChatProducedItem
+	@Environment(\.linkedItems) private var store
+
+	var body: some View {
+		let shown = item.display(resolved: store?.item(for: item.target))
+		LinkedPlainRow(
+			target: item.target, title: shown.title, kindLabel: shown.kindLabel,
+			symbol: item.isFile ? "doc" : "doc.text")
+			.task(id: item.id) { await store?.resolveWithRetries([item.target]) }
 	}
 }
