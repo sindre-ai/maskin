@@ -1,3 +1,9 @@
+# 1.3.3
+
+- iPad: the tab bar at the top is the only navigation. The left rail and the bottom bar are gone.
+- iPad: your avatar is at the top right of every screen, with Switch workspace and Profile.
+- iPad: the chat list stays beside the open chat in portrait and landscape. Hide or show it with the button at the top left.
+
 # 1.3.2
 
 - iPad: the chat list stays beside the open chat.

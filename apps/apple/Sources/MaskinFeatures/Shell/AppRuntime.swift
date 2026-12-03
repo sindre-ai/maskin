@@ -69,6 +69,9 @@ public final class AppRuntime {
 	/// The Team filter pill the tab bar carries as its bottom accessory (iPhone, iOS 26.1+).
 	let teamPill = TeamPillModel()
 
+	/// The workspace switcher sheet, asked for by the iPad avatar menu. `MainShell` shows it.
+	var showWorkspaceSwitcher = false
+
 	/// iPad portrait: a chat is open beside the chat list. `ChatsScreen` sets it; the bottom bar
 	/// reads it to shrink to icons under the list.
 	var chatOpenBesideList = false
