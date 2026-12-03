@@ -23,7 +23,6 @@ const TIER1_EXACT = new Set([
 	'integration_disconnected',
 	'connect_checklist_started',
 	'integration_tool_called',
-	'driver_woken',
 	'meeting_transcript_landed',
 	'notification_sent',
 	'receipt_draft_booked',
@@ -74,6 +73,11 @@ const TIER1_PREFIXES = [
 // late Nov and December. That is under the 2.5k ceiling, so the ceiling never cut
 // it. It is sampled at 0.1. The daily "events by name" log line keeps the full
 // count (seen).
+// 3 Dec 2026: driver_woken (about 9k a day) is sampled at 0.1, agreed by the CPO
+// the same day. It left tier 1 for this. The owner-heartbeat and "Agents take the
+// lead" bets read it for their Won, Lost or Inconclusive call, so they must read
+// a day as count / 0.1 and not call a result off a day with fewer than about 30
+// sampled events.
 const SAMPLE_RATES: Record<string, number> = {
 	provenance_edge_written: 0,
 	mcp_rate_limit_summary: 0,
@@ -96,6 +100,7 @@ const SAMPLE_RATES: Record<string, number> = {
 	agent_session_started_with_prompt: 0.25,
 	mcp_misfire_schema_validation_error: 0.25,
 	knowledge_object_read: 0.1,
+	driver_woken: 0.1,
 }
 
 interface Counts {
