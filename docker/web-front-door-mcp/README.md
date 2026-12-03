@@ -1,6 +1,6 @@
-# web-front-door-mcp
+# Deep research (web-front-door-mcp)
 
-Search and reading front door for agents. Three calls, one answer shape, every value with its source and the date it was fetched. Public pages only: the server has no input for a login, cookie or token, and it never saves anything.
+Deep research for agents: search and reading. Three calls, one answer shape, every value with its source and the date it was fetched. Public pages only: the server has no input for a login, cookie or token, and it never saves anything. The folder, package and app keep the old name web-front-door-mcp, so the build path does not change.
 
 Run: npm ci, npm run build, ACCESS_SECRET=... SEARXNG_URL=(optional, see below) PORT=8080 npm start. Endpoint: POST /mcp (streamable HTTP, JSON). Health: GET /health.
 
