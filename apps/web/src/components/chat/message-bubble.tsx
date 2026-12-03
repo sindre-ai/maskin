@@ -82,7 +82,6 @@ import { MessageDivider } from './message-divider'
 import { ReactButton, ReactionChips } from './message-reactions'
 import { MessageToolbar } from './message-toolbar'
 import { QuestionOptions } from './question-options'
-import { type MessageSpawnInfo, SpawnChip } from './spawn-indicator'
 import { TagChip } from './tag-chip'
 import { useThreadsPane } from './threads-context'
 import { VoiceMessageMetaTag } from './voice-call-boundary'
@@ -103,10 +102,6 @@ interface MessageBubbleProps {
 	activity?: React.ReactNode
 	/** What a later message in the thread answered to this message's question; absent while it is open. */
 	questionAnswer?: QuestionAnswer
-	/** S2 · bet 34706e2f, task 5. When set, this message spawned an agent
-	 *  session — render the persistent vertical --brand bar to the bubble's
-	 *  right and the spawn chip below it. */
-	spawnInfo?: MessageSpawnInfo
 	/** The agent is idle on this question: it is drawn as the Waiting for you card instead of bare options. */
 	waitingCard?: boolean
 	/** Linked objects another message in the chat holds the card for: they are chips here. */
@@ -146,7 +141,6 @@ export function MessageBubble({
 	activity,
 	questionAnswer,
 	waitingCard,
-	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
 	onRetried,
@@ -159,9 +153,6 @@ export function MessageBubble({
 	const chatFormatting = useFeatureFlag('chat-formatting')
 	// One floating toolbar over the message, in place of the small icon rows under it.
 	const oneBox = useFeatureFlag('chat-one-box')
-	// With the activity card on, the card says what the turn is doing, so the session chip would say it twice
-	// and the finished Worked line sits under the reply instead of above it.
-	const activityCard = useFeatureFlag('chat-activity-v2')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -511,7 +502,6 @@ export function MessageBubble({
 						</>
 					) : null}
 				</div>
-				{spawnInfo && !activityCard ? <SpawnChip info={spawnInfo} /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}
@@ -662,7 +652,6 @@ export function MessageBubble({
 					/>
 					{isVoice ? <VoiceMessageMetaTag /> : null}
 				</div>
-				{activity && !activityCard ? <div className="mt-0.5">{activity}</div> : null}
 				{liftedAttachments ? <div className="mt-1.5">{liftedAttachments}</div> : null}
 				{message.content.length > 0 && !isQuestionTwin ? (
 					<div className="mt-0.5 text-base leading-[1.45] [&_li]:text-foreground [&_p]:text-base [&_p]:leading-[1.45] [&_p]:text-foreground">
@@ -696,7 +685,8 @@ export function MessageBubble({
 						</DraftNotesContext.Provider>
 					</div>
 				) : null}
-				{activity && activityCard ? <div className="mt-1">{activity}</div> : null}
+				{/* The activity card says what the turn is doing, and the finished Worked line sits under the reply. */}
+				{activity ? <div className="mt-1">{activity}</div> : null}
 				{isPermanentFailure(message) ? (
 					<FailedTurnNotice message={message} workspaceId={workspaceId} onRetried={onRetried} />
 				) : null}
@@ -837,7 +827,6 @@ export function MessageBubble({
 						))}
 					</div>
 				) : null}
-				{spawnInfo && !activityCard ? <SpawnChip info={spawnInfo} className="mt-1.5" /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}

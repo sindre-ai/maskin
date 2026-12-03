@@ -109,20 +109,15 @@ describe('IntegrationAccessRequestCard', () => {
 		expect(screen.getByRole('button', { name: 'Not now' })).toBeEnabled()
 	})
 
-	it('puts the two buttons side by side and folds Integration and Lasts into the reason (flag chat-fold-cards)', () => {
-		localStorage.setItem('ff:chat-fold-cards', 'on')
-		try {
-			renderCard()
-			const allow = screen.getByRole('button', { name: 'Allow' })
-			const decline = screen.getByRole('button', { name: 'Not now' })
-			expect(allow.parentElement).toBe(decline.parentElement)
-			expect(allow.parentElement?.className).toContain('flex-row')
-			expect(screen.queryByText('Integration')).not.toBeInTheDocument()
-			expect(screen.queryByText('Lasts')).not.toBeInTheDocument()
-			expect(screen.getByText(/Lasts until you remove it in Integrations/)).toBeInTheDocument()
-		} finally {
-			localStorage.removeItem('ff:chat-fold-cards')
-		}
+	it('puts the two buttons side by side and folds Integration and Lasts into the reason', () => {
+		renderCard()
+		const allow = screen.getByRole('button', { name: 'Allow' })
+		const decline = screen.getByRole('button', { name: 'Not now' })
+		expect(allow.parentElement).toBe(decline.parentElement)
+		expect(allow.parentElement?.className).toContain('flex-row')
+		expect(screen.queryByText('Integration')).not.toBeInTheDocument()
+		expect(screen.queryByText('Lasts')).not.toBeInTheDocument()
+		expect(screen.getByText(/Lasts until you remove it in Integrations/)).toBeInTheDocument()
 	})
 
 	it('lets the level be lowered to Read before Allow, and grants only that', async () => {

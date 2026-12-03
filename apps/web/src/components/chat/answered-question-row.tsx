@@ -7,9 +7,6 @@ import { splitQuestionText } from '@/lib/question-text-split'
 import { Check, X } from 'lucide-react'
 import { useId, useState } from 'react'
 
-// Behind the flag chat-fold-cards. QuestionOptions reads the flag once and picks this row or the
-// summary it replaces; nothing here reads it.
-
 const DISMISSED = 'Dismissed'
 
 /** Clock time today, "22 Nov, 14:03" on any other day. */

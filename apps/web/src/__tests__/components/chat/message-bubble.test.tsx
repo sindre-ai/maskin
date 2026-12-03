@@ -263,34 +263,19 @@ describe('MessageBubble', () => {
 		expect(screen.queryByText('Me')).not.toBeInTheDocument()
 	})
 
-	describe('activity card flag', () => {
-		afterEach(() => localStorage.removeItem('ff:chat-activity-v2'))
-		const withActivity = (message: MessageResponse) =>
+	describe('activity card', () => {
+		it('puts the Worked line under the reply', () => {
 			render(
 				<MessageBubble
 					workspaceId="ws-1"
-					message={message}
+					message={buildMessage()}
 					activity={<p data-testid="turn-line">Worked · 2 steps</p>}
-					spawnInfo={{ status: 'failed', startedAt: null, completedAt: null } as never}
 				/>,
 				{ wrapper: TestWrapper },
 			)
-
-		it('keeps the line above the reply and the session chip with the flag off', () => {
-			withActivity(buildMessage())
-			const line = screen.getByTestId('turn-line')
-			const reply = screen.getByText('Here is what I found.')
-			expect(line.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-			expect(screen.getByTestId('spawn-chip')).toBeInTheDocument()
-		})
-
-		it('puts the Worked line under the reply and drops the session chip with the flag on', () => {
-			localStorage.setItem('ff:chat-activity-v2', 'on')
-			withActivity(buildMessage())
 			const line = screen.getByTestId('turn-line')
 			const reply = screen.getByText('Here is what I found.')
 			expect(reply.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-			expect(screen.queryByTestId('spawn-chip')).not.toBeInTheDocument()
 		})
 	})
 

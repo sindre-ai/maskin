@@ -330,27 +330,6 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
-	/**
-	 * Gates the one activity card in a web chat (bet
-	 * [One clear activity card in chat](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/ac4b8cf5-6be1-412f-86d1-91d4429820c5)):
-	 * a live turn, a waiting question, a failed or stopped turn and the finished "Worked" line
-	 * all draw as one card. Frontend only: MessageActivity reads it once and swaps the whole row,
-	 * and the thread reads it once to put an unanswered question on the card. Off means the chat
-	 * looks as it does today. Also read by the analytics module only to tag the Stop and resend
-	 * events with chat_activity_card. Retire once the card is on for everyone.
-	 */
-	CHAT_ACTIVITY_V2: 'chat-activity-v2',
-	/**
-	 * Gates the folded cards in a web chat (bet
-	 * [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882),
-	 * task Fold cards and add answered rows on web): a card for a task, bet, insight, flow, trigger,
-	 * agent, chat or file starts as one folded row, several handoffs of one message share one card,
-	 * request cards put their two buttons side by side, an answered question becomes one answered row
-	 * and posts no message, and an approved draft keeps a status line and a 3 line draft. Frontend
-	 * only: read where each card is chosen. Off means every card looks and acts as before. Retire
-	 * once it is on for everyone.
-	 */
-	CHAT_FOLD_CARDS: 'chat-fold-cards',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

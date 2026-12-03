@@ -9,7 +9,6 @@ import {
 } from '@/components/files/file-body'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 import { Spinner } from '@/components/ui/spinner'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFile, useFiles } from '@/hooks/use-files'
 import type { FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -81,7 +80,6 @@ export function FilePreview({
 	className,
 }: FilePreviewProps) {
 	const [open, setOpen] = useState(defaultExpanded)
-	const foldCards = useFeatureFlag('chat-fold-cards')
 	const linkedPanel = useLinkedPanel()
 	// Without metadata from the caller, look the file up by id first: a list row is a few
 	// hundred bytes, the file itself may be megabytes. An empty id list is a disabled query.
@@ -143,8 +141,8 @@ export function FilePreview({
 						</span>
 					</div>
 				)}
-				{/* Flag chat-fold-cards: an HTML page has no size worth showing. */}
-				{foldCards && isHtml(mimeType) ? null : (
+				{/* An HTML page has no size worth showing. */}
+				{isHtml(mimeType) ? null : (
 					<span className="hidden shrink-0 font-mono text-xs text-muted-foreground @sm:inline">
 						{formatSize(sizeBytes)}
 					</span>

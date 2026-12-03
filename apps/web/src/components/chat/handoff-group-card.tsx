@@ -8,9 +8,6 @@ import { failureText, handoffTitle, statusToPill, threadPill } from '@/lib/hande
 import { ChevronDown } from 'lucide-react'
 import { useId, useState } from 'react'
 
-// Behind the flag chat-fold-cards. The thread reads the flag once and picks this card or the one
-// card per handoff it replaces; nothing here reads it.
-
 const STATE_WORDS = {
 	QUEUED: 'Queued',
 	WORKING: 'Working',

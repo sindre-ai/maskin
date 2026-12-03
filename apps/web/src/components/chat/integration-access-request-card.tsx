@@ -19,7 +19,6 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useCardAnswer, useSendMessage } from '@/hooks/use-conversation'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIntegrations } from '@/hooks/use-integrations'
 import { useContinueSession, useSendSessionInput } from '@/hooks/use-sessions'
 import { ApiError, type MessageIntegrationAccessRequest, api } from '@/lib/api'
@@ -73,8 +72,6 @@ export function IntegrationAccessRequestCard({
 	const sendInput = useSendSessionInput(workspaceId)
 	// Allowing access and declining both answer the agent, which a viewer cannot do.
 	const canWrite = useCanWrite()
-	// Flag chat-fold-cards: the Integration and Lasts rows are folded into the reason line.
-	const foldCards = useFeatureFlag('chat-fold-cards')
 	const agentName = useAskingAgentName(conversationId, workspaceId, askingAgentId)
 
 	const [busy, setBusy] = useState(false)
@@ -273,13 +270,8 @@ export function IntegrationAccessRequestCard({
 					: request.reason
 						? `${request.reason}`
 						: `${capFirst(agentName)} needs it to carry on.`}
-				{foldCards
-					? ` Lasts ${lift ? `${lift.hours} hours in this chat, or until you remove it in Integrations.` : 'until you remove it in Integrations.'}`
-					: ''}
+				{` Lasts ${lift ? `${lift.hours} hours in this chat, or until you remove it in Integrations.` : 'until you remove it in Integrations.'}`}
 			</RequestCardHeader>
-			{foldCards ? null : (
-				<RequestCardRow label="Integration">{request.display_name}</RequestCardRow>
-			)}
 			{lift?.tool ? <RequestCardRow label="Tool asked for">{lift.tool}</RequestCardRow> : null}
 			{lift && request.reason ? (
 				<RequestCardRow label="The agent says">{request.reason}</RequestCardRow>
@@ -309,13 +301,6 @@ export function IntegrationAccessRequestCard({
 					'Read'
 				)}
 			</RequestCardRow>
-			{foldCards ? null : (
-				<RequestCardRow label="Lasts">
-					{lift
-						? `Allow in this chat: ${lift.hours} hours. Always allow: until you remove it in Integrations`
-						: 'Until you remove it in Integrations'}
-				</RequestCardRow>
-			)}
 			<FormError error={error ?? undefined} />
 			<RequestCardActions>
 				{lift && chosen === 'read_write' ? (

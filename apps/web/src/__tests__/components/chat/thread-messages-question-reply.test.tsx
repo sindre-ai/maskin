@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../setup'
 
@@ -7,10 +7,7 @@ vi.mock('@tanstack/react-router', async () => {
 	return mockTanStackRouter()
 })
 
-const flags = vi.hoisted(() => ({ activityCard: false }))
-vi.mock('@/hooks/use-feature-flag', () => ({
-	useFeatureFlag: (id: string) => (id === 'chat-activity-v2' ? flags.activityCard : false),
-}))
+vi.mock('@/hooks/use-feature-flag', () => ({ useFeatureFlag: () => false }))
 
 vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
 
@@ -58,7 +55,6 @@ const QUESTION = {
 
 describe('ThreadMessages — an agent question the person answered by typing', () => {
 	beforeEach(() => {
-		flags.activityCard = false
 		vi.mocked(api.conversations.get).mockReset()
 		vi.mocked(api.conversations.messages).mockReset()
 		vi.mocked(api.conversations.get).mockResolvedValue({
@@ -124,48 +120,5 @@ describe('ThreadMessages — an agent question the person answered by typing', (
 		render(<ThreadMessages conversationId="conv-1" workspaceId="ws-1" />, { wrapper: TestWrapper })
 
 		expect(await screen.findByRole('button', { name: 'Publish Sunday' })).toBeInTheDocument()
-	})
-
-	it('tells the header which agent waits, and clears it when the thread goes away', async () => {
-		flags.activityCard = true
-		vi.mocked(api.conversations.messages).mockResolvedValue({
-			messages: [agentQuestion],
-			has_more: false,
-		} as never)
-		const onWaitingAgentChange = vi.fn()
-
-		const { unmount } = render(
-			<ThreadMessages
-				conversationId="conv-1"
-				workspaceId="ws-1"
-				onWaitingAgentChange={onWaitingAgentChange}
-			/>,
-			{ wrapper: TestWrapper },
-		)
-
-		await screen.findByRole('button', { name: 'Publish Sunday' })
-		await waitFor(() => expect(onWaitingAgentChange).toHaveBeenLastCalledWith('agent-1'))
-		unmount()
-		expect(onWaitingAgentChange).toHaveBeenLastCalledWith(null)
-	})
-
-	it('reports no waiting agent with the activity card flag off', async () => {
-		vi.mocked(api.conversations.messages).mockResolvedValue({
-			messages: [agentQuestion],
-			has_more: false,
-		} as never)
-		const onWaitingAgentChange = vi.fn()
-
-		render(
-			<ThreadMessages
-				conversationId="conv-1"
-				workspaceId="ws-1"
-				onWaitingAgentChange={onWaitingAgentChange}
-			/>,
-			{ wrapper: TestWrapper },
-		)
-
-		await screen.findByRole('button', { name: 'Publish Sunday' })
-		expect(onWaitingAgentChange).not.toHaveBeenCalledWith('agent-1')
 	})
 })

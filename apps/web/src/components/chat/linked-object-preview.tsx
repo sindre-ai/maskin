@@ -112,9 +112,8 @@ export function LinkedObjectCard({
 	const { data: object } = useObject(objectId)
 	// The card's text is drawn in the one chat text style, with the Done when callout.
 	const oneBox = useFeatureFlag('chat-one-box')
-	// Flag chat-fold-cards: one header row, a card starts folded unless it is a draft to approve, and
-	// the driver and working state show on the row.
-	const fold = useFeatureFlag('chat-fold-cards')
+	// One header row; a card starts folded unless it is a draft to approve, and the driver and
+	// working state show on the row.
 	const driver = useDriver(workspaceId, object)
 	const { workspace } = useWorkspace()
 	const typeLabel = useObjectTypeLabel()
@@ -125,12 +124,11 @@ export function LinkedObjectCard({
 	const edit = useDraftEdit(objectId)
 	const linkedPanel = useLinkedPanel()
 	// A draft is always a full card (its text and Approve are what the person came for), so it
-	// starts open, and so does a task (its text is what the person came for). Any other object starts contracted, showing the header and title; the text and
+	// starts open. Any other object starts contracted, showing the header and title; the text and
 	// the next-phase button appear once the top of the card is clicked. `toggled` is the person's
 	// own choice and wins once made.
 	const [toggled, setToggled] = useState<boolean | null>(null)
-	const expanded =
-		toggled ?? (defaultExpanded || Boolean(object?.preview) || (!fold && object?.type === 'task'))
+	const expanded = toggled ?? (defaultExpanded || Boolean(object?.preview))
 	// A long draft shows about 12 lines until the person asks for all of it. `revealedHash` is the
 	// text they opened in full, so a draft that changes underneath them is clamped again.
 	const [revealedHash, setRevealedHash] = useState<string | null>(null)
@@ -176,11 +174,10 @@ export function LinkedObjectCard({
 		)
 	}, [chatMessages, objectId])
 	const skipped = skippedMessage !== undefined
-	// Flag chat-fold-cards: once a draft is approved, sent or declined it keeps a status line and
-	// shows 3 lines of its text, with Show full draft for the rest. A draft that waits for Approve
-	// stays open, and an approved draft that was edited again waits for its new approval.
+	// Once a draft is approved, sent or declined it keeps a status line and shows 3 lines of its
+	// text, with Show full draft for the rest. A draft that waits for Approve stays open, and an
+	// approved draft that was edited again waits for its new approval.
 	const settled =
-		fold &&
 		Boolean(object?.preview) &&
 		(object?.preview?.delivery?.state === 'sent' ||
 			(object?.preview?.delivery?.state === 'approved' && edit === undefined) ||
@@ -317,61 +314,45 @@ export function LinkedObjectCard({
 						expanded && 'border-b border-border',
 					)}
 				>
-					{fold ? (
-						<span className="flex min-w-0 flex-1 items-center gap-2">
-							<span
-								aria-hidden="true"
-								className={cn(
-									'grid size-6 shrink-0 place-items-center rounded-md',
-									typeTileClass(object.type),
-								)}
-							>
-								<TypeIcon size={14} aria-hidden />
-							</span>
-							<span className="sr-only">{preview?.label ?? typeLabel(object.type)}:</span>
-							<span
-								className={cn(
-									'min-w-0 text-sm font-semibold leading-snug text-foreground',
-									expanded ? 'break-words' : 'line-clamp-2 @sm:line-clamp-1',
-								)}
-							>
-								{object.title || 'Untitled'}
-							</span>
-							{updated ? (
-								<span
-									data-linked-card-updated=""
-									className="shrink-0 rounded-md bg-brand-subtle px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
-								>
-									Updated
-								</span>
-							) : null}
+					<span className="flex min-w-0 flex-1 items-center gap-2">
+						<span
+							aria-hidden="true"
+							className={cn(
+								'grid size-6 shrink-0 place-items-center rounded-md',
+								typeTileClass(object.type),
+							)}
+						>
+							<TypeIcon size={14} aria-hidden />
 						</span>
-					) : null}
-					{fold && !expanded ? (
-						<FoldedDriver driver={driver} working={object.active_session_state === 'running'} />
-					) : null}
-					{/* The chip yields first: it shrinks and truncates so the icon controls stay on this row. */}
-					<span className={cn('min-w-0 flex-1', fold && 'hidden')}>
-						<span className="inline-block max-w-full truncate rounded-md bg-secondary px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground">
-							{preview?.label ?? typeLabel(object.type)}
+						<span className="sr-only">{preview?.label ?? typeLabel(object.type)}:</span>
+						<span
+							className={cn(
+								'min-w-0 text-sm font-semibold leading-snug text-foreground',
+								expanded ? 'break-words' : 'line-clamp-2 @sm:line-clamp-1',
+							)}
+						>
+							{object.title || 'Untitled'}
 						</span>
 						{updated ? (
 							<span
 								data-linked-card-updated=""
-								className="ml-1.5 inline-block rounded-md bg-brand-subtle px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
+								className="shrink-0 rounded-md bg-brand-subtle px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
 							>
 								Updated
 							</span>
 						) : null}
 					</span>
+					{!expanded ? (
+						<FoldedDriver driver={driver} working={object.active_session_state === 'running'} />
+					) : null}
 					{canAct && statuses.length > 0 ? (
 						expanded ? (
 							// On a narrow card the status menu takes a row of its own instead of being cut off.
 							<span
 								className={cn(
 									'order-last w-full @sm:order-none @sm:w-auto',
-									// Folded cards: a 28px chip, 44px on touch.
-									fold && '[&_button]:h-7! [&_button]:pointer-coarse:h-11!',
+									// A 28px chip, 44px on touch.
+									'[&_button]:h-7! [&_button]:pointer-coarse:h-11!',
 								)}
 								onClick={(e) => e.stopPropagation()}
 								onKeyDown={(e) => e.stopPropagation()}
@@ -400,7 +381,7 @@ export function LinkedObjectCard({
 							className={cn(
 								'inline-flex shrink-0 items-center rounded p-1 text-muted-foreground hover:text-foreground',
 								// Folded and narrow: the row keeps its room for the title.
-								fold && !expanded && 'hidden @sm:inline-flex',
+								!expanded && 'hidden @sm:inline-flex',
 							)}
 						>
 							<PanelRight size={14} aria-hidden />
@@ -412,7 +393,7 @@ export function LinkedObjectCard({
 						onClick={(e) => e.stopPropagation()}
 						className={cn(
 							'inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground',
-							fold && !expanded && 'hidden @sm:inline-flex',
+							!expanded && 'hidden @sm:inline-flex',
 						)}
 					>
 						<span className="sr-only @sm:not-sr-only">Open</span>
@@ -431,27 +412,10 @@ export function LinkedObjectCard({
 						/>
 					</button>
 				</div>
-				{fold ? null : (
-					<p
-						className={cn(
-							'px-3 text-sm font-semibold leading-snug text-foreground',
-							expanded ? 'pt-3' : 'truncate pt-1',
-							!expanded && properties.length === 0 && 'pb-3',
-						)}
-					>
-						{object.title || 'Untitled'}
-					</p>
-				)}
 				{/* What the object is about, from its metadata: "LinkedIn message · P1". One folded row
 				    shows no second line. */}
-				{properties.length > 0 && !(fold && !expanded) ? (
-					<p
-						className={cn(
-							'truncate px-3 text-xs text-muted-foreground',
-							fold ? 'pt-2' : 'pt-0.5',
-							!expanded && 'pb-3',
-						)}
-					>
+				{properties.length > 0 && expanded ? (
+					<p className={cn('truncate px-3 pt-2 text-xs text-muted-foreground')}>
 						{properties.join(' · ')}
 					</p>
 				) : null}
@@ -613,9 +577,7 @@ export function LinkedObjectCard({
 						</div>
 					) : canAct && nextStatus ? (
 						<div className="flex items-center justify-end gap-2 px-3 pb-3 pt-1">
-							{fold ? (
-								<DriverLine driver={driver} updatedAt={object.updatedAt} working={working} />
-							) : null}
+							<DriverLine driver={driver} updatedAt={object.updatedAt} working={working} />
 							{shown ? <CopyButton text={shown} label ariaLabel="Copy the text" /> : null}
 							<Button
 								type="button"
@@ -629,9 +591,7 @@ export function LinkedObjectCard({
 						</div>
 					) : (
 						<div className="flex items-center justify-end px-3 pb-3 pt-1">
-							{fold ? (
-								<DriverLine driver={driver} updatedAt={object.updatedAt} working={working} />
-							) : null}
+							<DriverLine driver={driver} updatedAt={object.updatedAt} working={working} />
 							{shown ? <CopyButton text={shown} label ariaLabel="Copy the text" /> : null}
 						</div>
 					)}

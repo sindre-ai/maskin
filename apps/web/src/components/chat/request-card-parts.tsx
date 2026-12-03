@@ -1,11 +1,6 @@
-import {
-	REQUEST_CARD,
-	REQUEST_CARD_ACTIONS,
-	REQUEST_CARD_BUTTON,
-} from '@/components/chat/request-card-styles'
+import { REQUEST_CARD, REQUEST_CARD_BUTTON } from '@/components/chat/request-card-styles'
 import { Button } from '@/components/ui/button'
 import { useConversation } from '@/hooks/use-conversation'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { cn } from '@/lib/cn'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -150,20 +145,12 @@ export function useAskingAgentName(
 }
 
 /**
- * The card's answer buttons. With the flag chat-fold-cards they sit side by side: the first, the
- * primary, takes the free width and the rest keep the size of their words, wrapping under it on a
- * narrow card. Without the flag they stack, as before.
+ * The card's answer buttons. They sit side by side: the first, the primary, takes the free width
+ * and the rest keep the size of their words, wrapping under it on a narrow card.
  */
 export function RequestCardActions({ children }: { children: ReactNode }) {
-	const sideBySide = useFeatureFlag('chat-fold-cards')
 	return (
-		<div
-			className={
-				sideBySide
-					? 'flex flex-row flex-wrap items-center gap-2 [&>*:first-child]:min-w-40 [&>*:first-child]:flex-1 [&>*:not(:first-child)]:w-auto! [&>*:not(:first-child)]:px-4'
-					: REQUEST_CARD_ACTIONS
-			}
-		>
+		<div className="flex flex-row flex-wrap items-center gap-2 [&>*:first-child]:min-w-40 [&>*:first-child]:flex-1 [&>*:not(:first-child)]:w-auto! [&>*:not(:first-child)]:px-4">
 			{children}
 		</div>
 	)

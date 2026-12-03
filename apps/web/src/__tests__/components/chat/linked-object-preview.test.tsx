@@ -3,6 +3,7 @@ import { render as rtlRender, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../setup'
+import { unfoldCards } from '../../unfold-cards'
 
 // The draft box reads the query client, as the real card's tree provides it.
 const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TestWrapper })
@@ -422,13 +423,15 @@ describe('LinkedObjectCard', () => {
 		expect(screen.getByRole('link', { name: /Open/ })).toBeInTheDocument()
 	})
 
-	it('says what the object is about, from its metadata, on the contracted card', () => {
+	it('says what the object is about, from its metadata, on the open card and not on the folded row', async () => {
 		useObject.mockReturnValue({
 			data: objectRow({
 				metadata: { source: 'sales_conversation', channel: 'linkedin_dm', priority: 'P1' },
 			}),
 		})
 		renderCard()
+		expect(screen.queryByText('LinkedIn message · P1')).not.toBeInTheDocument()
+		await expand()
 		expect(screen.getByText('LinkedIn message · P1')).toBeInTheDocument()
 	})
 
@@ -448,14 +451,6 @@ describe('LinkedObjectCard', () => {
 			expect(screen.getAllByText('Liz Benison')).toHaveLength(1)
 			expect(screen.queryByText(/Recipient: Liz Benison/)).not.toBeInTheDocument()
 			expect(screen.getByText('P1')).toBeInTheDocument()
-		})
-
-		it('still shows the recipient under the title when contracted', async () => {
-			useObject.mockReturnValue({ data: filed() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			// A draft starts open; the person folds it.
-			await userEvent.click(screen.getByRole('button', { name: 'Contract preview' }))
-			expect(screen.getByText('LinkedIn message · P1 · Recipient: Liz Benison')).toBeInTheDocument()
 		})
 	})
 
@@ -609,8 +604,7 @@ describe('LinkedObjectCard', () => {
 	it('shows the status as a plain chip, with no menu, while contracted', async () => {
 		useObject.mockReturnValue({ data: objectRow() })
 		renderCard({ conversationId: CHAT, agentId: AGENT })
-		// A task starts open; the person contracts it.
-		await userEvent.click(screen.getByText('LinkedIn note to Catja'))
+		// A task starts folded.
 		expect(screen.queryByLabelText('Status')).not.toBeInTheDocument()
 		expect(screen.getByText('in review')).toBeInTheDocument()
 		await expand()
@@ -1056,10 +1050,14 @@ describe('LinkedObjectCard', () => {
 describe('LinkedCardOrLink', () => {
 	const FILE = '5e0c0f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6'
 	const link = <a href="/x">the original link</a>
-	const renderObject = () =>
-		render(
+	// A reference card starts folded; open it to test what is inside.
+	const renderObject = () => {
+		const view = render(
 			<LinkedCardOrLink workspaceId={WS} target={{ kind: 'object', id: ID }} fallback={link} />,
 		)
+		unfoldCards()
+		return view
+	}
 
 	beforeEach(() => {
 		useObject.mockReset()
@@ -1113,11 +1111,13 @@ describe('LinkedCardOrLink', () => {
 		expect(screen.queryByRole('button', { name: /approve/i })).not.toBeInTheDocument()
 	})
 
-	it('draws a task with text alone on its own line as a card with its text, with no Approve', () => {
+	it('draws a task with text alone on its own line as a folded card that opens to its text, with no Approve', async () => {
 		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
 		renderObject()
 		expect(screen.queryByText('the original link')).not.toBeInTheDocument()
 		expect(screen.getByText('LinkedIn note to Catja')).toBeInTheDocument()
+		expect(screen.queryByText(/tillykke med fusionen/)).not.toBeInTheDocument()
+		await userEvent.click(screen.getByText('LinkedIn note to Catja'))
 		expect(screen.getByText(/tillykke med fusionen/)).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument()
 	})
@@ -1159,6 +1159,7 @@ describe('LinkedCardOrLink', () => {
 				draftsAndFiles={false}
 			/>,
 		)
+		unfoldCards()
 		expect(screen.queryByText('the original link')).not.toBeInTheDocument()
 		expect(screen.getByRole('link')).toHaveTextContent('LinkedIn note to Catja')
 		expect(screen.queryByRole('button', { name: 'Copy the text' })).not.toBeInTheDocument()
@@ -1169,6 +1170,7 @@ describe('LinkedCardOrLink', () => {
 		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
 		useObject.mockReturnValue({ data: objectRow(), isLoading: false })
 		renderObject()
+		await userEvent.click(screen.getByText('LinkedIn note to Catja'))
 		await userEvent.click(screen.getByRole('button', { name: 'Copy the text' }))
 		expect(writeText).toHaveBeenCalledWith('Hej Catja, tillykke med fusionen.')
 	})
@@ -1249,14 +1251,12 @@ describe('LinkedCardOrLink', () => {
 	})
 })
 
-describe('LinkedObjectCard with folded cards (flag chat-fold-cards)', () => {
+describe('LinkedObjectCard folded cards', () => {
 	beforeEach(() => {
 		useObject.mockReset()
 		sendMutate.mockReset()
 		chatMessages.mockReset()
-		localStorage.setItem('ff:chat-fold-cards', 'on')
 	})
-	afterEach(() => localStorage.removeItem('ff:chat-fold-cards'))
 
 	it('starts a task as one folded row with the driver, and opens on one tap', async () => {
 		useObject.mockReturnValue({ data: objectRow({ driver: 'actor-1' }) })

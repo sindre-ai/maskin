@@ -14,7 +14,6 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { TRIGGER_TYPE_ICON, describeTrigger } from '@/components/triggers/trigger-row'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useActorRecheck, useActors } from '@/hooks/use-actors'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLinkedChat } from '@/hooks/use-linked-chat'
 import { useLoop } from '@/hooks/use-loops'
 import { useObjectTypeLabel } from '@/hooks/use-object-type-label'
@@ -729,7 +728,7 @@ const FOLD_BUTTON =
 
 /**
  * A card on its own line that can be folded to one row: its type (or kind), title and state. The
- * state is in this page only and every card starts open (folded with the flag chat-fold-cards). No motion, so the thread does not jump.
+ * state is in this page only and every card starts folded. No motion, so the thread does not jump.
  * The fold button is a second tab stop after the card's link; focus stays on it as it swaps.
  */
 function FoldableCard({
@@ -749,9 +748,8 @@ function FoldableCard({
 	/** The card's link, drawn without a shell of its own. */
 	children: ReactNode
 }) {
-	// Flag chat-fold-cards: a card starts as one row, one tap opens it.
-	const startFolded = useFeatureFlag('chat-fold-cards')
-	const [folded, setFolded] = useState(startFolded)
+	// A card starts as one row, one tap opens it.
+	const [folded, setFolded] = useState(true)
 	const root = useRef<HTMLSpanElement>(null)
 	const toggled = useRef(false)
 
