@@ -97,8 +97,11 @@ private struct SearchScreenContent: View {
 				.shellToolbar(environment: environment, title: "Search")
 				.searchable(
 					text: Binding(get: { store.query }, set: { store.setQuery($0) }),
+					tokens: Binding(get: { store.tokens }, set: { store.setTokens($0) }),
 					prompt: "Search everything"
-				)
+				) { token in
+					Text(token.title)
+				}
 				.onSubmit(of: .search) { Task { await store.commit() } }
 				.navigationDestination(for: SearchRoute.self) { route in
 					switch route {
