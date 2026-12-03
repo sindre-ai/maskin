@@ -3630,6 +3630,8 @@ interface ListObjectsArgs {
 	limit?: number
 	cursor?: string
 	metadata_eq?: Record<string, string>
+	metadata_missing?: string[]
+	metadata_fields?: string[]
 	include_archived?: boolean
 	/** Start offset of a ranked walk when no cursor carries one. Only search_objects sends it. */
 	offset?: number
@@ -3680,6 +3682,7 @@ async function listObjectsPage(
 	for (const [field, value] of Object.entries(args.metadata_eq ?? {})) {
 		if (typeof value === 'string' && value.length > 0) params.set(`metadata.${field}`, value)
 	}
+	if (args.metadata_missing?.length) params.set('metadata_missing', args.metadata_missing.join(','))
 	if (args.include_archived) params.set('include_archived', 'true')
 	const apiOptions = { workspaceId: args.workspace_id }
 	const sortValueOf = (row: RawObject) =>
@@ -3762,7 +3765,10 @@ async function listObjectsPage(
 				}),
 			)
 		: (result as unknown as Record<string, unknown>[])
-	const rows = args.detail === 'concise' ? enriched.map(conciseObjectRow) : enriched
+	const rows =
+		args.detail === 'concise'
+			? enriched.map((row) => conciseObjectRow(row, args.metadata_fields))
+			: enriched
 	return {
 		_meta: uiMeta(toolName, config, args.workspace_id, pickCollectionResourceUri(heroCard)),
 		content: [
@@ -4990,6 +4996,26 @@ export function createMcpServer(config: McpConfig) {
 			})
 			return {
 				_meta: meta('delete_object', config, (args as { workspace_id?: string }).workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'bulk_update_objects',
+		{
+			description: tools.bulk_update_objects.description,
+			inputSchema: tools.bulk_update_objects.inputSchema.shape,
+			_meta: { ui: { resourceUri: UI_RESOURCES.objects, csp: CSP } },
+		},
+		async (args) => {
+			const { workspace_id, ...body } = args
+			const result = await apiCall(config, 'POST', '/api/objects/bulk-update', body, {
+				workspaceId: workspace_id,
+			})
+			return {
+				_meta: meta('bulk_update_objects', config, workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
 			}
 		},

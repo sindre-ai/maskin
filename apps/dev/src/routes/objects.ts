@@ -259,6 +259,24 @@ function extractMetadataFilters(
 	return { ok: true, filters }
 }
 
+/**
+ * `metadata_missing=a,b` keeps rows where every named metadata field is absent, null or empty.
+ * Field names are inlined via `sql.raw`, so each is checked against SAFE_METADATA_FIELD_NAME_RE.
+ */
+function extractMissingFieldConditions(
+	raw: string | string[] | undefined,
+): { ok: true; conditions: SQL[] } | { ok: false; invalidField: string } {
+	const value = Array.isArray(raw) ? raw[0] : raw
+	const conditions: SQL[] = []
+	for (const field of (value ?? '').split(',')) {
+		const name = field.trim()
+		if (!name) continue
+		if (!SAFE_METADATA_FIELD_NAME_RE.test(name)) return { ok: false, invalidField: name }
+		conditions.push(sql`coalesce(${objects.metadata}->>'${sql.raw(name)}', '') = ''`)
+	}
+	return { ok: true, conditions }
+}
+
 function invalidMetadataFieldError(fieldName: string) {
 	return createApiError('BAD_REQUEST', `Invalid metadata filter field name: '${fieldName}'`, [
 		{
@@ -952,11 +970,14 @@ app.openapi(listObjectsRoute, async (c) => {
 		return c.json(invalidMetadataFieldError(parsedMetadataFilters.invalidField), 400)
 	}
 
-	const { conditions: filterConditions, searchRankExpr } = buildObjectListConditions(
-		query,
-		parsedMetadataFilters.filters,
-		{ actorId },
-	)
+	const missingFields = extractMissingFieldConditions(c.req.query('metadata_missing'))
+	if (!missingFields.ok) {
+		return c.json(invalidMetadataFieldError(missingFields.invalidField), 400)
+	}
+
+	const built = buildObjectListConditions(query, parsedMetadataFilters.filters, { actorId })
+	const filterConditions = [...built.conditions, ...missingFields.conditions]
+	const searchRankExpr = built.searchRankExpr
 	// When `q` tokenizes to a non-empty set the ORDER BY switches to
 	// rank-by-token-hits, and the `(createdAt, id)` keyset seek in
 	// `buildCursorConditions` no longer matches the walk order — silently
@@ -2951,7 +2972,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	const actorId = c.get('actorId')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
-	const { ids, patch } = c.req.valid('json')
+	const { ids, patch, dry_run: dryRun, skip } = c.req.valid('json')
 
 	await assertInWorkspace(db, workspaceId, { actors: [patch.driver] })
 
@@ -2984,6 +3005,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	}
 	const plans: Plan[] = []
 	const results: ResultEntry[] = []
+	const skipped: string[] = []
 	const now = new Date()
 
 	for (const id of uniqueIds) {
@@ -2991,6 +3013,17 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		if (!existing) {
 			results.push({ id, ok: false, error: 'Object not found' })
 			continue
+		}
+
+		if (skip) {
+			const meta = (existing.metadata ?? {}) as Record<string, unknown>
+			const hit =
+				(skip.statuses?.includes(existing.status) ?? false) ||
+				Object.entries(skip.metadata_eq ?? {}).some(([k, v]) => String(meta[k] ?? '') === v)
+			if (hit) {
+				skipped.push(id)
+				continue
+			}
 		}
 
 		if (patch.status !== undefined) {
@@ -3040,6 +3073,18 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 			resultEntry,
 		})
 		results.push(resultEntry)
+	}
+
+	if (dryRun) {
+		const okIds = results.filter((r) => r.ok).map((r) => r.id)
+		return c.json(
+			{
+				results: results.filter((r) => !r.ok),
+				skipped,
+				dry_run: { matched: okIds.length, sample_ids: okIds.slice(0, 10) },
+			},
+			200,
+		)
 	}
 
 	if (plans.length > 0) {
@@ -3097,7 +3142,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		failed: uniqueIds.length - okCount,
 	})
 
-	return c.json({ results }, 200)
+	return c.json({ results, ...(skipped.length > 0 ? { skipped } : {}) }, 200)
 })
 
 app.openapi(deleteObjectRoute, async (c) => {
