@@ -142,7 +142,7 @@ function withParticipantFilter() {
 	] as never)
 }
 
-const menu = () => screen.queryByRole('listbox', { name: 'People and agents' })
+const menu = () => screen.queryByRole('listbox', { name: 'Search in, and people and agents' })
 const lastParams = () => vi.mocked(api.search.query).mock.calls.at(-1)?.[1]
 
 describe('SearchPageV2 @ menu', () => {
@@ -191,15 +191,30 @@ describe('SearchPageV2 @ menu', () => {
 		)
 	})
 
-	it('keeps an @ that matches nobody as plain words', async () => {
+	it('keeps an @ that matches nothing as plain words, with one muted line per section', async () => {
 		withParticipantFilter()
 		const user = userEvent.setup()
 		renderPage()
 		await user.type(field(), '@zzz')
 		await waitFor(() => expect(lastParams()).toEqual({ q: '@zzz' }))
-		expect(menu()).not.toBeInTheDocument()
+		expect(menu()).toBeInTheDocument()
+		expect(screen.getByText('No type starts with “@zzz”.')).toBeInTheDocument()
+		expect(screen.getByText('Nobody named “zzz”.')).toBeInTheDocument()
 		await user.keyboard('{Enter}')
 		expect(screen.queryByRole('button', { name: /Remove filter/ })).not.toBeInTheDocument()
+	})
+
+	it('offers the types in a Search in section, and picking one adds a type pill that filters', async () => {
+		withParticipantFilter()
+		const user = userEvent.setup()
+		renderPage()
+		await user.type(field(), '@ch')
+		expect(await screen.findByText('Search in')).toBeInTheDocument()
+		await user.click(await screen.findByRole('option', { name: /Chats/ }))
+		expect(await screen.findByRole('button', { name: 'Remove filter: Chats' })).toBeInTheDocument()
+		expect(screen.getByText('Type: Chats')).toBeInTheDocument()
+		expect(field()).toHaveValue('')
+		await waitFor(() => expect(lastParams()).toEqual({ types: 'chat' }))
 	})
 
 	it('Esc closes the menu and keeps the typed text', async () => {

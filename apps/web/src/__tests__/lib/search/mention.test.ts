@@ -2,11 +2,14 @@ import {
 	MAX_MENU_ROWS,
 	findMention,
 	matchParticipants,
+	matchTypes,
 	mentionRows,
+	menuRows,
 	pickParticipant,
+	pickTypes,
 } from '@/lib/search/mention'
 import { EMPTY_PARTS, addPill, removePill } from '@/lib/search/parts'
-import type { ParticipantOption } from '@/lib/search/vocabulary'
+import { type ParticipantOption, buildVocabulary } from '@/lib/search/vocabulary'
 import { describe, expect, it } from 'vitest'
 
 const opt = (id: string, name: string, type: 'human' | 'agent' = 'agent'): ParticipantOption => ({
@@ -40,9 +43,10 @@ describe('findMention', () => {
 })
 
 describe('matchParticipants', () => {
-	it('matches anywhere in the name, names that start with the query first', () => {
+	it('matches the start of the name or of any word in it, names that start with the query first', () => {
 		const rows = matchParticipants(OPTIONS, 'ma', [])
 		expect(rows.map((r) => r.name)).toEqual(['Maya Lindqvist', 'Product Marketing'])
+		expect(matchParticipants(OPTIONS, 'arket', [])).toEqual([])
 	})
 
 	it('reads a name with a space and ignores case and a trailing space', () => {
@@ -95,5 +99,55 @@ describe('pickParticipant', () => {
 		const removed = removePill(picked, 0)
 		expect(removed.pills).toEqual([])
 		expect(removed.text).toBe('')
+	})
+})
+
+const VOCAB = buildVocabulary([
+	{ key: 'bet', label: 'Bet' },
+	{ key: 'task', label: 'Task' },
+	{ key: 'insight', label: 'Insight' },
+])
+const at = (text: string) => ({ ...EMPTY_PARTS, text })
+
+describe('matchTypes', () => {
+	it('lists the scopes for a bare @ and keeps item types out until letters start them', () => {
+		const labels = matchTypes(VOCAB, '', at('@')).map((o) => o.label)
+		expect(labels).toEqual(['Chats', 'Flows', 'Agents', 'People', 'Items', 'Automations'])
+	})
+
+	it('filters by the start of a word in the name or the alias', () => {
+		expect(matchTypes(VOCAB, 'ch', at('@ch')).map((o) => o.label)).toEqual(['Chats'])
+		expect(matchTypes(VOCAB, 'be', at('@be')).map((o) => o.label)).toEqual(['Bets'])
+		expect(matchTypes(VOCAB, 'i', at('@i')).map((o) => o.label)).toEqual(['Items', 'Insights'])
+		expect(matchTypes(VOCAB, 'p', at('@p')).map((o) => o.label)).toEqual(['People'])
+		expect(matchTypes(VOCAB, 'xy', at('@xy'))).toEqual([])
+	})
+
+	it('leaves out a type that already has a pill', () => {
+		const parts = addPill(at('@'), { kind: 'type', value: 'chat' })
+		expect(matchTypes(VOCAB, '', parts).map((o) => o.label)).not.toContain('Chats')
+	})
+
+	it('has no Items row in a workspace without bets, tasks or insights', () => {
+		expect(matchTypes(buildVocabulary([]), '', at('@')).map((o) => o.label)).not.toContain('Items')
+	})
+})
+
+describe('menuRows', () => {
+	it('is null without an @word and has both sections, possibly empty, with one', () => {
+		expect(menuRows(at('plain'), VOCAB, OPTIONS)).toBeNull()
+		const rows = menuRows(at('@zzz'), VOCAB, OPTIONS)
+		expect(rows).toEqual({ query: 'zzz', types: [], people: [] })
+	})
+})
+
+describe('pickTypes', () => {
+	it('takes the @word out of the text and adds one type pill per key', () => {
+		const parts = pickTypes(at('pricing @i'), ['bet', 'task'])
+		expect(parts.text).toBe('pricing ')
+		expect(parts.pills).toEqual([
+			{ kind: 'type', value: 'bet' },
+			{ kind: 'type', value: 'task' },
+		])
 	})
 })

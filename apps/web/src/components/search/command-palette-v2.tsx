@@ -426,7 +426,7 @@ function LauncherPanel({
 		inputRef.current?.focus()
 	}, [])
 
-	const { onTextChange, onAcceptSuggestion, onBackspaceToWord, onRemovePill, onPickParticipant } =
+	const { onTextChange, onAcceptSuggestion, onBackspaceToWord, onRemovePill, onPickMenuItem } =
 		useSearchFieldHandlers({
 			surface: 'command_palette',
 			parts,
@@ -439,7 +439,8 @@ function LauncherPanel({
 	const menu = useParticipantMenu({
 		parts,
 		options: participantOptions,
-		onPick: onPickParticipant,
+		vocab,
+		onPick: onPickMenuItem,
 	})
 
 	const hasQuery = query !== ''
@@ -945,7 +946,8 @@ function LauncherPanel({
 				{/* The @ menu takes the results' place while it is open; the results stay mounted underneath. */}
 				{menu.open ? (
 					<ParticipantMenu
-						rows={menu.rows}
+						sections={menu.sections}
+						items={menu.items}
 						activeIndex={menu.activeIndex}
 						listboxId={menu.listboxId}
 						onPick={menu.pick}
