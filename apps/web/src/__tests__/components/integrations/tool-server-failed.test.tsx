@@ -65,15 +65,19 @@ describe('a tool server a session could not start', () => {
 		at: '2026-12-02T10:00:00.000Z',
 	}
 
-	it('shows a Failed badge with the reason on a single-install connected card', () => {
+	it('shows a Failed badge with the reason on a single-install connected card', async () => {
 		renderRow(slack, [install({ provider: 'slack', toolServerHealth })])
-		expect(screen.getByText('Failed')).toBeInTheDocument()
-		expect(screen.getByTitle(/did not start/)).toHaveTextContent('Failed')
+		// The card is collapsed: the badge is in the header, the note opens with the chevron.
+		const header = screen.getByRole('button', { name: /Slack/ })
+		expect(header).toHaveAttribute('aria-expanded', 'false')
+		expect(within(header).getByText('Failed')).toBeInTheDocument()
+		expect(within(header).getByTitle(/did not start/)).toHaveTextContent('Failed')
+		await userEvent.click(header)
 		expect(screen.getByTestId('tool-server-failed-note')).toHaveTextContent(toolServerHealth.reason)
 		expect(screen.getByTestId('tool-server-failed-note')).toHaveTextContent('Last seen')
 	})
 
-	it('shows it beside the Reconnect state on a single-install card, not instead of it', () => {
+	it('shows it beside the Reconnect state on a single-install card, not instead of it', async () => {
 		renderRow(slack, [
 			install({
 				provider: 'slack',
@@ -83,6 +87,7 @@ describe('a tool server a session could not start', () => {
 			}),
 		])
 		expect(screen.getByText('Failed')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: /Slack/ }))
 		expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument()
 	})
 
@@ -110,9 +115,10 @@ describe('a tool server a session could not start', () => {
 		expect(screen.getAllByText('Failed')).toHaveLength(2)
 	})
 
-	it('shows nothing on a connected card when the last session found it connected', () => {
+	it('shows nothing on a connected card when the last session found it connected', async () => {
 		// Same connected single-install card as the badge test, only the health differs.
 		renderRow(slack, [install({ provider: 'slack', toolServerHealth: null })])
+		await userEvent.click(screen.getByRole('button', { name: /Slack/ }))
 		expect(screen.getByRole('button', { name: /Disconnect/ })).toBeInTheDocument()
 		expect(screen.queryByText('Failed')).not.toBeInTheDocument()
 		expect(screen.queryByTestId('tool-server-failed-note')).not.toBeInTheDocument()

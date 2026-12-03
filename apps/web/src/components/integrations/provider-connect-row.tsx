@@ -253,7 +253,14 @@ export function ProviderRow({
 					: undefined
 			}
 			name={provider.displayName}
-			badge={isDrive && <StatusPill tone="new">{DRIVE_COPY.providerCard.pill}</StatusPill>}
+			badge={
+				isDrive || toolServerHealth ? (
+					<>
+						{isDrive && <StatusPill tone="new">{DRIVE_COPY.providerCard.pill}</StatusPill>}
+						{toolServerHealth && <ToolServerFailedBadge health={toolServerHealth} />}
+					</>
+				) : undefined
+			}
 			layout={layout}
 			compact={introState !== undefined}
 			chat={variant === 'chat'}
@@ -303,7 +310,6 @@ export function ProviderRow({
 				isConnected ? (
 					<div className="flex shrink-0 items-center gap-2">
 						{driveDetailsLink}
-						{toolServerHealth && <ToolServerFailedBadge health={toolServerHealth} />}
 						{needsReconnect && (
 							<ViewerTooltip>
 								<Button
