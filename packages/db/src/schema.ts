@@ -4026,7 +4026,7 @@ export const youtubeQuotaUsage = pgTable(
 // rebuild them; a workspace skill stores its agent_skills attachments there too.
 //
 // The row is a copy, not a soft-delete flag, so no existing read path changes and
-// nothing deleted can leak back into a list. Added in migration 0179.
+// nothing deleted can leak back into a list. Added in migration 0181.
 export const trash = pgTable(
 	'trash',
 	{

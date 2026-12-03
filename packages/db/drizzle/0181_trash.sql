@@ -13,7 +13,7 @@
 --
 -- The table is new and empty, so no lock or backfill concern. Row-level security is on
 -- because 0111_enable_rls_public_tables ran before this table existed.
--- Down: drizzle/down/0179_trash_down.sql.
+-- Down: drizzle/down/0181_trash_down.sql.
 CREATE TABLE IF NOT EXISTS "trash" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL REFERENCES "workspaces"("id") ON DELETE CASCADE,
