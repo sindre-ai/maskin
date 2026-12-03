@@ -36,6 +36,7 @@ import {
 	delay,
 	isAccountStatusRevoked,
 	isLinkedInIntegrationError,
+	redactedUpstreamReason,
 } from './errors'
 import {
 	type InmailBalance,
@@ -399,6 +400,16 @@ export async function callLinkedInWithRetry<T>(
 		const code = classifyLinkedInResponse(result.status, result.body)
 		if (code === null) {
 			return { status: result.status, body: result.body as T, headers: result.headers }
+		}
+		if (code === 'INVALID_INPUT') {
+			// Every upstream 4xx without a class of its own, and every 501, lands here. Keep the
+			// upstream status and a redacted reason so the next failure says which one it was.
+			const upstreamReason = redactedUpstreamReason(result.body)
+			throw new LinkedInIntegrationError(
+				code,
+				`LinkedIn rejected the request with HTTP ${result.status}${upstreamReason ? `: ${upstreamReason}` : ' and gave no reason'}`,
+				{ httpStatus: result.status, upstreamStatus: result.status, upstreamReason },
+			)
 		}
 		const message = extractUpstreamMessage(result.body, code)
 		lastAttemptError = new LinkedInIntegrationError(code, message, { httpStatus: result.status })
