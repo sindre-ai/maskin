@@ -1,9 +1,10 @@
 // Seed which groups of Maskin's own tools each agent keeps (see packages/mcp tool-groups.ts).
 //
-// An agent keeps every group it used in the window (the Maskin tool names in its session logs)
-// and every group whose tools are named in its prompt, its skills, its triggers' prompts or the
-// loops it is part of, so a tool a scheduled run needs is kept even when the window did not see
-// it. The result is written to the agent's tools config as maskin_tool_groups. Agents that
+// An agent keeps every group it called in the window (real Maskin tool calls in its session
+// logs, not tool names that only appear in the start-up tool list or in search results) and
+// every group whose tools are named in its prompt, its skills or its triggers' prompts, so a
+// tool a scheduled run needs is kept even when the window did not see it. Loops are not read.
+// The result is written to the agent's tools config as maskin_tool_groups. Agents that
 // already have the list are left alone, so a re-run changes nothing, and nothing is read or
 // written unless MASKIN_TOOL_GROUPS is switched on later: the list alone changes no session.
 //
@@ -13,6 +14,10 @@
 //   DATABASE_URL=... pnpm --filter @maskin/dev exec tsx scripts/seed-maskin-tool-groups.ts
 //   ... --apply                  write the lists
 //   ... --days=30 --workspace=<uuid>
+//
+// --workspace only narrows which logs are read, not which agents are seeded. Agents in other
+// workspaces then have no usage and keep only the groups named in their prompts. Leave it off
+// when applying.
 
 import { pathToFileURL } from 'node:url'
 import { type Database, createDb } from '@maskin/db'
@@ -46,12 +51,14 @@ export async function seedMaskinToolGroups(db: Database, opts: SeedOptions): Pro
 		.from(actors)
 		.where(eq(actors.type, 'agent'))
 
-	// Tool names called in the window, per agent: one scan of the logs, names only.
+	// Tool names called in the window, per agent: one scan of the logs, names only. Only a tool
+	// call entry counts ("name":"mcp__maskin__X"). A bare mention does not: the first log line of
+	// every session lists all tools, so a bare match would make every agent look like it used all.
 	const used = await db.execute<{ actor_id: string; tool: string }>(sql`
 		select distinct s.actor_id, m[1] as tool
 		from session_logs l
 		join sessions s on s.id = l.session_id
-		cross join lateral regexp_matches(l.content, 'mcp__maskin__([a-z_]+)', 'g') as m
+		cross join lateral regexp_matches(l.content, '"name":"mcp__maskin__([a-z_]+)"', 'g') as m
 		where l.created_at > now() - make_interval(days => ${opts.days})
 		${opts.workspaceId ? sql`and s.workspace_id = ${opts.workspaceId}` : sql``}
 	`)
