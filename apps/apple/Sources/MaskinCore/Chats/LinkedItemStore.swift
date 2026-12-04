@@ -131,6 +131,9 @@ public final class LinkedItemStore {
 	public private(set) var actorsByID: [String: ActorRef] = [:]
 	public private(set) var approvals: [String: DraftApprovalPhase] = [:]
 	public private(set) var fileTexts: [String: LinkedFileText] = [:]
+	/// Who made each opened file, what it is attached to and when it was made, by file id.
+	public private(set) var fileProperties: [String: FileProperties] = [:]
+	@ObservationIgnored private var propertyReads: Set<String> = []
 	/// A file larger than this is opened, not previewed in the message.
 	public static let maxPreviewBytes = 1_000_000
 	/// How much of a text the card keeps; the viewer has the rest.
@@ -499,6 +502,22 @@ public final class LinkedItemStore {
 		} catch {
 			remember(.error, for: file.id)
 		}
+	}
+
+	/// Reads who made a file, what it is attached to and its age, once per file. The card calls it when
+	/// it opens. A read of the file itself that fails leaves nothing held, so the next open asks again;
+	/// a failed read of the attached object only leaves that one item out.
+	public func loadProperties(of file: FileReference) async {
+		guard fileProperties[file.id] == nil, !propertyReads.contains(file.id) else { return }
+		propertyReads.insert(file.id)
+		defer { propertyReads.remove(file.id) }
+		loadActorsOnce()
+		let id = file.id.lowercased()
+		guard let found = try? await files.summaries(ids: [file.id]).first(where: { $0.id.lowercased() == id })
+		else { return }
+		let title = try? await files.attachedObjectTitle(ofFile: file.id)
+		fileProperties[file.id] = FileProperties(
+			creatorID: found.createdBy, createdAt: found.createdAt ?? found.updatedAt, attachedTitle: title)
 	}
 
 	/// The whole file, for a card that plays it (audio) rather than reading its text.

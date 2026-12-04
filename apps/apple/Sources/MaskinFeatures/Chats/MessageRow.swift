@@ -587,7 +587,9 @@ struct MessageRow: View {
 				} else if !attachmentsOnly && !message.isQuestionTwin {
 					VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 						if let quote { QuoteBlock(author: quote.author, text: quote.text, onTap: onQuoteTap) }
-						if !bodyText.isEmpty {
+						if message.isErrorReply {
+							FailedRunCard(message: message, onTryAgain: actions.onTryAgain)
+						} else if !bodyText.isEmpty {
 							if let layout {
 								linkedBody(layout.parts, askNote: askNote)
 							} else if let webParts {
@@ -597,12 +599,6 @@ struct MessageRow: View {
 							}
 						}
 						if message.editedAt != nil { EditedMark().foregroundStyle(MaskinColor.ink2) }
-						if message.isErrorReply, let onTryAgain = actions.onTryAgain {
-							Button(action: onTryAgain) { Label("Try again", systemImage: "arrow.clockwise") }
-								.buttonStyle(SecondaryActionButtonStyle())
-								.fixedSize(horizontal: true, vertical: false)
-								.padding(.top, MaskinSpace.s2)
-						}
 					}
 					.foregroundStyle(MaskinColor.ink2)
 					.padding(.vertical, plainAgent ? 0 : BubbleShape.theirVertical)

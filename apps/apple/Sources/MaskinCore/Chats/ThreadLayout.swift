@@ -85,6 +85,7 @@ public enum ThreadLayout {
 		calls: [LiveCallRecord] = [], callSummaries: Bool = false, inlineTranscript: Bool = true,
 		calendar: Calendar = .current, now: Date = Date()
 	) -> [ThreadItem] {
+		let messages = questionsAfterTheirWords(messages)
 		var items: [ThreadItem] = []
 		// Each message belongs to at most one call; the card sits where the call's first message was.
 		var callOf: [String: Int] = [:]
@@ -235,6 +236,42 @@ public enum ThreadLayout {
 		LiveMeetingChrome.insertDividers(
 			LiveMeetingChrome.spans(messages: messages, records: calls, now: now), into: &items, calendar: calendar)
 		return items
+	}
+
+	/// Metadata keys of the cards an agent posts; a message holding one is a card, not words.
+	private static let cardKeys = [
+		"question", "integration_connect", "integration_access_request", "keychain_request",
+		"keychain_access_request", "computer_request", "mcp_server_request",
+	]
+
+	/// An agent's plain words: text, no card, not a failure notice.
+	private static func isPlainWords(_ message: ChatMessage) -> Bool {
+		message.author == .agent && message.kind == "message"
+			&& !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+			&& !message.isErrorReply && cardKeys.allSatisfy { message.metadata?[$0] == nil }
+	}
+
+	/// The server posts a question card when the agent asks and the words of the same turn when the
+	/// turn ends, so the card lands first. A question card directly followed by the same agent's
+	/// plain words from the same session swaps places with them: the words come first, the card
+	/// sits right under them, and the run logic then shows one name and time for both. A card with
+	/// no such words after it stays where it is and keeps its own header.
+	static func questionsAfterTheirWords(_ messages: [ChatMessage]) -> [ChatMessage] {
+		var result = messages
+		var index = 0
+		while index + 1 < result.count {
+			let card = result[index]
+			let words = result[index + 1]
+			if card.author == .agent, !card.questions.isEmpty, isPlainWords(words), words.actorID == card.actorID,
+				let session = card.sessionID, session == words.sessionID, card.threadRootID == words.threadRootID
+			{
+				result.swapAt(index, index + 1)
+				index += 2
+			} else {
+				index += 1
+			}
+		}
+		return result
 	}
 
 	/// A server DECIDED row this close after a dock answer (or just before it, for clock skew) is that

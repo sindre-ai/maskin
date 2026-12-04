@@ -627,7 +627,7 @@ export function MessageBubble({
 
 	// Optimistic bubbles (id ≤ 0) get no action row. Copy is always available;
 	// Retry only applies to a persisted agent message.
-	const canRetryAgent = message.id > 0 && message.kind === 'message'
+	const canRetryAgent = message.id > 0 && message.kind === 'message' && !isPermanentFailure(message)
 	return (
 		<div className="group flex items-start gap-[11px]">
 			<ActorAvatar
@@ -685,7 +685,7 @@ export function MessageBubble({
 					{isVoice ? <VoiceMessageMetaTag /> : null}
 				</div>
 				{liftedAttachments ? <div className="mt-1.5">{liftedAttachments}</div> : null}
-				{message.content.length > 0 && !isQuestionTwin ? (
+				{message.content.length > 0 && !isQuestionTwin && !isPermanentFailure(message) ? (
 					<div className="mt-0.5 text-base leading-[1.45] [&_li]:text-foreground [&_p]:text-base [&_p]:leading-[1.45] [&_p]:text-foreground">
 						{/* `renderVisuals` turns a ```chart fenced block into the bounded
 						    data-viz card (mockup 660–679). Agents are told how to emit one

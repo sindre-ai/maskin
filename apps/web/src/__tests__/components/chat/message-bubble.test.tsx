@@ -774,6 +774,29 @@ describe('MessageBubble — agent hover row (v4)', () => {
 	})
 })
 
+describe('MessageBubble — failed run', () => {
+	it('draws one card with one Try again and no second Retry or plain line', () => {
+		renderBubble(
+			buildMessage({
+				content: 'Maskin could not run this. Nothing was created.',
+				metadata: {
+					source: 'final_output',
+					final_output: {
+						dedupe_key: 'k',
+						is_error: true,
+						error_kind: 'permanent',
+						error_detail: 'Credit too low',
+					},
+				},
+			}),
+		)
+		expect(screen.getByRole('alert')).toBeInTheDocument()
+		expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+		expect(screen.queryByText('Maskin could not run this. Nothing was created.')).toBeNull()
+	})
+})
+
 describe('MessageBubble — agent data-viz', () => {
 	it('renders a fenced chart block from an incoming agent message as a visual', () => {
 		renderBubble(buildMessage({ content: CHART_MESSAGE }))
