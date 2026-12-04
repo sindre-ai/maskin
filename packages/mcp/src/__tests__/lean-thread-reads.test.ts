@@ -9,8 +9,12 @@ vi.mock('@modelcontextprotocol/ext-apps/server', () => ({
 	RESOURCE_MIME_TYPE: 'text/html',
 }))
 vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
-	McpServer: vi.fn().mockImplementation(() => ({ registerResource: vi.fn(), connect: vi.fn() })),
-	ResourceTemplate: vi.fn().mockImplementation(() => ({})),
+	// Plain classes, not vi.fn(): vi.restoreAllMocks() in afterEach would wipe a vi.fn implementation.
+	McpServer: class {
+		registerResource() {}
+		connect() {}
+	},
+	ResourceTemplate: class {},
 }))
 vi.mock('node:fs', () => ({
 	readFileSync: vi.fn().mockReturnValue('<html>mock</html>'),
@@ -213,7 +217,7 @@ describe('write receipts', () => {
 		const call = handlersFor({ omitHeroCard: true })
 		const updates = [{ id: OBJECT_ID, status: 'done' }]
 		const [receipt] = parse(await call('update_objects', { updates })).results
-		expect(receipt.result).toEqual({
+		expect(receipt.result).toMatchObject({
 			id: OBJECT_ID,
 			type: 'task',
 			title: 'A task',
@@ -221,6 +225,7 @@ describe('write receipts', () => {
 			updatedAt: '2026-12-03T10:00:00.000Z',
 			url: expect.stringContaining(OBJECT_ID),
 		})
+		expect(JSON.stringify(receipt.result)).not.toContain(BODY)
 		const [full] = parse(await call('update_objects', { updates, full_reply: true })).results
 		expect(full.result.content).toBe(BODY)
 	})
@@ -247,12 +252,13 @@ describe('write receipts', () => {
 		const call = handlersFor({ omitHeroCard: true })
 		const args = { entity_id: OBJECT_ID, content: 'hi' }
 		const receipt = parse(await call('create_comment', args))
-		expect(receipt).toEqual({
+		expect(receipt).toMatchObject({
 			id: 31,
 			entityId: OBJECT_ID,
 			createdAt: '2026-12-03T10:01:00.000Z',
 			parentEventId: 10,
 		})
+		expect(receipt.data).toBeUndefined()
 		const full = parse(await call('create_comment', { ...args, full_reply: true }))
 		expect(full.data.content).toBe(BODY)
 		const posts = vi

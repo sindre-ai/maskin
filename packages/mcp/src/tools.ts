@@ -340,9 +340,7 @@ export const LIST_OBJECTS_SORTS = [
 const fullReplyField = z
 	.boolean()
 	.optional()
-	.describe(
-		'Agent sessions get a short receipt from this write (id, title, status, url, updatedAt). Send true to get the whole record back.',
-	)
+	.describe('true: return the whole record, not the agent receipt.')
 
 export const tools = {
 	// ─── Get Started ─────────────────────────────────────────
@@ -440,7 +438,7 @@ export const tools = {
 	},
 	get_objects: {
 		description:
-			"Get objects by ID. Returns {id, type, title, status, contextLine, url, workspaceId} plus an always-on `setup` block ({checks, next_steps, prose}) flagging gaps such as thin content or no driver. Add blocks with `include`: `content`, `metadata`, `relationships` (edges with sourceTitle and targetTitle), `connected_objects`, `events` (recent changes and comments; narrow with `events_limit` or `events_since`), `files`. Relationships and connected objects cap at 100 per object (see `relationships_page` / `connected_objects_page`); page the rest with list_relationships and `object_id`. For a loop's deeper setup check call get_loop. In human-facing text use `title`, not the UUID. Before telling anyone whether something was sent, done, approved or on hold, read the task and its contact here: drafts pages, target lists and search snapshots can lag, and the task wins.",
+			"Get objects by ID. Returns {id, type, title, status, contextLine, url, workspaceId} plus an always-on `setup` block ({checks, next_steps, prose}) flagging gaps such as thin content or no driver. Add blocks with `include`: `content`, `metadata`, `relationships` (edges with sourceTitle and targetTitle), `connected_objects`, `events` (recent changes and comments), `files`. Relationships and connected objects cap at 100 per object (see `relationships_page` / `connected_objects_page`); page the rest with list_relationships and `object_id`. For a loop's deeper setup check call get_loop. In human-facing text use `title`, not the UUID. Before telling anyone whether something was sent, done, approved or on hold, read the task and its contact here: drafts pages, target lists and search snapshots can lag, and the task wins.",
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			ids: z
@@ -466,21 +464,13 @@ export const tools = {
 				.describe(
 					'Blocks to add to each object. Allowed values: content, metadata, relationships, connected_objects, events, files. The default `[]` returns the core fields plus `setup`. `setup` is always attached; listing it is accepted and does nothing.',
 				),
-			events_limit: z
-				.number()
-				.int()
-				.min(1)
-				.max(100)
-				.optional()
-				.describe('With `include: ["events"]`: only the newest this many events. Default 100.'),
+			events_limit: z.number().int().min(1).max(100).optional().describe('Events only: newest N.'),
 			events_since: z
 				.number()
 				.int()
 				.positive()
 				.optional()
-				.describe(
-					'With `include: ["events"]`: only events newer than this event id, so a repeat read gets just what is new.',
-				),
+				.describe('Events only: newer than this event id.'),
 			wait_for_status: z
 				.array(z.string().min(1))
 				.min(1)
@@ -1535,7 +1525,7 @@ export const tools = {
 	},
 	get_comments: {
 		description:
-			'Get comments on an object, newest first. Replies point to the comment they answer through data.parentEventId. Pass `limit` for only the newest few, or `since` (a comment id you already read) for only what is new. Pass `next_cursor` back as `cursor` for the next page.',
+			'Get comments on an object, newest first. Replies point to the comment they answer through data.parentEventId. Pass `next_cursor` back as `cursor` for the next page.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			entity_id: z.string().uuid(),
@@ -1545,9 +1535,7 @@ export const tools = {
 				.int()
 				.positive()
 				.optional()
-				.describe(
-					'Only comments newer than this comment id. Pass the id of the newest comment you already read to get just what is new.',
-				),
+				.describe('Only comments newer than this comment id.'),
 			cursor: z.string().optional().describe('The `next_cursor` from a prior response.'),
 		}),
 	},
