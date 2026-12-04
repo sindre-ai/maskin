@@ -116,6 +116,39 @@ struct ShareSheetModelNewChatTests {
 		#expect(model.recentAgents.map(\.id) == ["agent-cpo", "agent-researcher"])
 	}
 
+	@Test("the quick strip holds four agents: recent first, then the Chief of Staff, then the list")
+	func stripAgents() async {
+		let store = memory()
+		store.remember("agent-researcher", workspaceId: "ws-1")
+		store.remember("agent-cpo", workspaceId: "ws-1")
+		let model = await started(memory: store)
+		#expect(model.stripAgents.map(\.id) == ["agent-cpo", "agent-researcher", "agent-chief"])
+		#expect(model.pickerRecentAgents.map(\.id) == ["agent-cpo", "agent-researcher"])
+	}
+
+	@Test("an agent picked from the full list keeps a place in the strip")
+	func stripKeepsSelection() async {
+		let remote = FakeShareRemote()
+		remote.agentsResult = .success((1...6).map { ShareAgent(id: "a\($0)", name: "A\($0)") })
+		let model = await started(remote: remote)
+		#expect(model.stripAgents.count == 4)
+		model.selectAgent("a6")
+		#expect(model.stripAgents.count == 4)
+		#expect(model.stripAgents.contains { $0.id == "a6" })
+	}
+
+	@Test("the sheet draws the agent's saved picture and its chosen letters")
+	func pictureLookup() async {
+		let remote = FakeShareRemote()
+		remote.agentsResult = .success([
+			ShareAgent(id: "a", name: "A", pictureURL: URL(string: "https://maskin.io/p/a.png"), initials: "ZZ")
+		])
+		let model = await started(remote: remote)
+		#expect(model.pictureURL(for: "a") == URL(string: "https://maskin.io/p/a.png"))
+		#expect(model.chosenInitials(for: "a") == "ZZ")
+		#expect(model.pictureURL(for: "missing") == nil)
+	}
+
 	@Test("one value per workspace: another workspace's last agent is not used here")
 	func memoryPerWorkspace() {
 		let store = memory()
