@@ -667,6 +667,10 @@ const createObjectRoute = createRoute({
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Invalid request',
 		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Flow limit for the workspace plan reached (FLOW_CAP_EXCEEDED)',
+		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Workspace not found',
