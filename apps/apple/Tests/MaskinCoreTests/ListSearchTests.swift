@@ -39,7 +39,7 @@ struct ListSearchTests {
 	@Test func pillTitles() {
 		let option = catalog[0].options[0]
 		#expect(option.pill.title == "Show: Unread")
-		#expect(catalog[1].options[0].pill.title == "Ada")
+		#expect(catalog[1].options[1].pill.title == "Ada")
 	}
 
 	@Test func countLine() {
