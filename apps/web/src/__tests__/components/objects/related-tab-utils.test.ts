@@ -1,8 +1,13 @@
 import type { ResolvedRow } from '@/components/objects/related-objects-table'
 import {
+	MAP_LANE_LIMIT,
+	buildRelatedMap,
 	countDistinctRelated,
 	groupProgress,
 	groupRelatedRows,
+	groupRowsByStatus,
+	groupRowsByType,
+	mergeRelatedRows,
 	relatedGroupKey,
 	unfinishedBlockerCount,
 	workState,
@@ -168,5 +173,93 @@ describe('unfinishedBlockerCount', () => {
 	it('is 0 once every blocker is finished or dropped, and with no Blocked by group', () => {
 		expect(unfinishedBlockerCount(groupsFor(['done', 'validated', 'discarded']))).toBe(0)
 		expect(unfinishedBlockerCount([])).toBe(0)
+	})
+})
+
+describe('groupRowsByType', () => {
+	it('groups by item type with files last and merged rows kept as one', () => {
+		const rows = mergeRelatedRows(
+			[
+				objectRow('r1', 'breaks_into', 'out', { id: 't1', type: 'task', status: 'todo' }),
+				objectRow('r2', 'informs', 'in', { id: 'i1', type: 'insight', status: 'new' }),
+				objectRow('r3', 'blocks', 'out', { id: 't1', type: 'task', status: 'todo' }),
+				fileRow('r4', 'attached', 'f1'),
+				objectRow('r5', 'relates_to', 'out', { id: 'b1', type: 'bet', status: 'active' }),
+			],
+			OWNER,
+		)
+		const groups = groupRowsByType(rows)
+		expect(groups.map((g) => g.key)).toEqual(['bet', 'task', 'insight', 'files'])
+		expect(groups[1].rows).toHaveLength(1)
+		expect(groups[1].rows[0].edges).toHaveLength(2)
+	})
+})
+
+describe('groupRowsByStatus', () => {
+	it('sorts into Needs a person, In progress, Not started and Done, then Files', () => {
+		const rows = mergeRelatedRows(
+			[
+				objectRow('r1', 'breaks_into', 'out', { id: 'a', type: 'task', status: 'done' }),
+				objectRow('r2', 'breaks_into', 'out', { id: 'b', type: 'task', status: 'in_review' }),
+				objectRow('r3', 'breaks_into', 'out', { id: 'c', type: 'task', status: 'blocked' }),
+				objectRow('r4', 'breaks_into', 'out', { id: 'd', type: 'task', status: 'in_progress' }),
+				objectRow('r5', 'breaks_into', 'out', { id: 'e', type: 'task', status: 'backlog' }),
+				fileRow('r6', 'attached', 'f1'),
+			],
+			OWNER,
+		)
+		const groups = groupRowsByStatus(rows)
+		expect(groups.map((g) => g.key)).toEqual([
+			'needs_person',
+			'in_progress',
+			'not_started',
+			'done',
+			'files',
+		])
+		expect(groups[0].rows).toHaveLength(2)
+	})
+
+	it('drops nothing: custom statuses and types land in Not started', () => {
+		const rows = mergeRelatedRows(
+			[
+				objectRow('r1', 'relates_to', 'out', { id: 'a', type: 'contact', status: 'weird_status' }),
+				objectRow('r2', 'relates_to', 'out', { id: 'b', type: 'task', status: 'discarded' }),
+			],
+			OWNER,
+		)
+		const groups = groupRowsByStatus(rows)
+		expect(groups.flatMap((g) => g.rows)).toHaveLength(2)
+		expect(groups.find((g) => g.key === 'not_started')?.rows).toHaveLength(1)
+		expect(groups.find((g) => g.key === 'done')?.rows).toHaveLength(1)
+	})
+})
+
+describe('buildRelatedMap', () => {
+	it('puts incoming left, outgoing right, symmetric and custom sideways, files apart', () => {
+		const rows = mergeRelatedRows(
+			[
+				objectRow('r1', 'blocks', 'in', { id: 'a', type: 'task', status: 'todo' }),
+				objectRow('r2', 'breaks_into', 'out', { id: 'b', type: 'task', status: 'todo' }),
+				objectRow('r3', 'relates_to', 'out', { id: 'c', type: 'task', status: 'todo' }),
+				objectRow('r4', 'my_custom', 'out', { id: 'd', type: 'task', status: 'todo' }),
+				fileRow('r5', 'attached', 'f1'),
+			],
+			OWNER,
+		)
+		const map = buildRelatedMap(rows)
+		expect(map.incoming.nodes).toHaveLength(1)
+		expect(map.outgoing.nodes).toHaveLength(1)
+		expect(map.sideways.nodes).toHaveLength(2)
+		expect(map.files.nodes).toHaveLength(1)
+	})
+
+	it('draws an item with two links once, and caps a lane with a more count', () => {
+		const many = Array.from({ length: MAP_LANE_LIMIT + 3 }, (_, i) =>
+			objectRow(`r${i}`, 'breaks_into', 'out', { id: `t${i}`, type: 'task', status: 'todo' }),
+		)
+		const twice = objectRow('x', 'informs', 'out', { id: 't0', type: 'task', status: 'todo' })
+		const map = buildRelatedMap(mergeRelatedRows([...many, twice], OWNER))
+		expect(map.outgoing.nodes).toHaveLength(MAP_LANE_LIMIT)
+		expect(map.outgoing.more).toBe(3)
 	})
 })
