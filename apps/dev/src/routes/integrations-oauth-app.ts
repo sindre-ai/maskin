@@ -87,7 +87,7 @@ async function guard(
 		code: 'NOT_FOUND',
 		message: `Unknown provider: ${providerName}`,
 	} as const
-	if (!providerVisible(providerName, actorId)) return unknown
+	if (!providerVisible(providerName)) return unknown
 	let resolved: ReturnType<typeof getProvider>
 	try {
 		resolved = getProvider(providerName)
