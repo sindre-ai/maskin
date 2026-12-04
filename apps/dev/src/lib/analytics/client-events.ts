@@ -24,15 +24,6 @@ const CARD_KIND = ['decision', 'thread'] as const
 const CALLER_ID_STATUS = ['enabled', 'disabled', 'unknown'] as const
 const CALLER_ID_NUMBERS_BUCKET = ['0', '1_100', '101_500', '501_1000', '1000_plus'] as const
 
-// The full-screen message view events. The phone sends platform iphone and char_count, as the web
-// does. The older builds sent platform ios and character_count, still accepted so their batches
-// are not refused.
-const COMPOSER_PROPS: Record<string, ValueRule> = {
-	platform: ['web', 'iphone', 'ios'],
-	char_count: 'int',
-	character_count: 'int',
-}
-
 export const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 	app_installed: {},
 	first_sign_in: {},
@@ -85,9 +76,9 @@ export const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 		seconds_running: 'int',
 	},
 	// The full-screen message view: opened, and a message sent from it. Platform and length only,
-	// never the text.
-	composer_expanded: COMPOSER_PROPS,
-	composer_expanded_send: COMPOSER_PROPS,
+	// never the text. Same names as the web events (platform web, char_count).
+	composer_expanded: { platform: ['web', 'iphone'], char_count: 'int' },
+	composer_expanded_send: { platform: ['web', 'iphone'], char_count: 'int' },
 	caller_id_status: { status: CALLER_ID_STATUS, numbers_bucket: CALLER_ID_NUMBERS_BUCKET },
 	// The two generic step events from the plan, for flows with no screen of their own. The phone's
 	// first-launch steps (push permission shown, chat sent, reply received, first screen with
