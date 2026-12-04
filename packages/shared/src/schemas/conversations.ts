@@ -370,6 +370,26 @@ export const messageMcpServerRequestSchema = z.object({
 })
 
 /**
+ * An agent's card asking the person who just connected an integration to pick its one owner
+ * agent and set each agent's access. Never accepted from a client. Holds only names and ids:
+ * the person's choices are saved by their own calls to the grants and owner routes, so an
+ * agent can never widen its own access from here.
+ */
+export const messageIntegrationOwnerRequestSchema = z.object({
+	/** The session whose turn asked. Ties the card back to the right agent. */
+	session_id: z.string().uuid(),
+	reply_to_session: replyToSessionSchema(),
+	/** The connected integration the owner is for. */
+	integration_id: z.string().uuid(),
+	/** Its provider name, e.g. 'slack'. */
+	provider: z.string().min(1).max(100),
+	/** The name the person knows it by, e.g. "Slack". */
+	display_name: z.string().min(1).max(100),
+	/** The person this card is for: the one who just connected it. Nobody else sees the buttons. */
+	for_actor_id: z.string().uuid(),
+})
+
+/**
  * An agent's request for the person to act on the agent's own computer, shown as a card
  * in the chat. Never accepted from a client. Holds nothing sensitive: it only says what
  * the person should do. The card opens the live view of the asking agent's computer
@@ -466,6 +486,7 @@ export const REQUEST_CARD_METADATA_KEYS = [
 	'integration_access_request',
 	'mcp_server_request',
 	'computer_request',
+	'integration_owner_request',
 ] as const
 export type RequestCardMetadataKey = (typeof REQUEST_CARD_METADATA_KEYS)[number]
 
@@ -528,6 +549,8 @@ export const messageMetadataSchema = z.object({
 	mcp_server_request: messageMcpServerRequestSchema.optional(),
 	/** Backend-owned: an agent asking the person to act on its computer, shown as a card. */
 	computer_request: messageComputerRequestSchema.optional(),
+	/** Backend-owned: an agent's card asking the person to pick an integration's owner and set access. */
+	integration_owner_request: messageIntegrationOwnerRequestSchema.optional(),
 	/** Agent-written: the steps the agent plans, shown as a plan card. Old apps show the text. */
 	plan: messagePlanSchema
 		.describe(
@@ -608,6 +631,7 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 		integration_access_request: _integrationAccessRequest,
 		mcp_server_request: _mcpServerRequest,
 		computer_request: _computerRequest,
+		integration_owner_request: _integrationOwnerRequest,
 		comment_event_id: _commentEventId,
 		card_resolved: _cardResolved,
 		...rest
@@ -920,6 +944,17 @@ export const sessionComputerCardSchema = z.object({
 /** The plain-markdown rendering of a computer card, for every reader that isn't the chat UI. */
 export function formatComputerRequestAsMarkdown(task: string): string {
 	return `I need you to do something on my computer: ${task}\n\nOpen it with the card below. Press Done there when you have finished, and I will carry on.`
+}
+
+/** The `integration-owner-card` request body: the tool input, minus the session the server knows. */
+export const sessionIntegrationOwnerCardSchema = z.object({
+	/** The connected integration, from list_integrations. */
+	integration_id: z.string().uuid(),
+})
+
+/** The plain-markdown rendering of an owner card, for every reader that isn't the chat UI. */
+export function formatIntegrationOwnerRequestAsMarkdown(name: string): string {
+	return `${name} is connected. Pick the one agent that owns it and set what each agent may do with it, with the card below or in Settings → Integrations.`
 }
 
 /** The `ask` request body: the tool input, as the in-container hook forwards it. */

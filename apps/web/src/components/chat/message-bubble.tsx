@@ -74,6 +74,7 @@ import { HandedOffStrip } from './handed-off-strip'
 import { HandoffCard } from './handoff-card'
 import { IntegrationAccessRequestCard } from './integration-access-request-card'
 import { IntegrationConnectCard } from './integration-connect-card'
+import { IntegrationOwnerRequestCard } from './integration-owner-request-card'
 import { KeychainAccessRequestCard } from './keychain-access-request-card'
 import { KeychainRequestCard } from './keychain-request-card'
 import { McpServerRequestCard } from './mcp-server-request-card'
@@ -156,6 +157,7 @@ export function MessageBubble({
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
 	const chatFormatting = useFeatureFlag('chat-formatting')
+	const ownerCardEnabled = useFeatureFlag('integration-owner-card')
 	// With the activity card on, the card says what the turn is doing, so the session chip would say it twice
 	// and the finished Worked line sits under the reply instead of above it.
 	const activityCard = useFeatureFlag('chat-activity-v2')
@@ -695,6 +697,16 @@ export function MessageBubble({
 						messageId={message.id}
 						askingAgentId={message.actorId}
 						request={message.metadata.integration_access_request}
+					/>
+				) : null}
+				{/* An agent's request_integration_owner call: pick the owner agent and set each agent's access.
+				    Behind the integration-owner-card flag; off, the message text above stands alone. */}
+				{message.metadata?.integration_owner_request && ownerCardEnabled ? (
+					<IntegrationOwnerRequestCard
+						workspaceId={workspaceId}
+						conversationId={message.conversationId}
+						messageId={message.id}
+						request={message.metadata.integration_owner_request}
 					/>
 				) : null}
 				{/* An agent's add_mcp_server call: the server's details ready to Add, with an input for

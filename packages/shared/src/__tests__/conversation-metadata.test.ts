@@ -296,6 +296,7 @@ const BACKEND_OWNED_KEYS = [
 	'integration_access_request',
 	'mcp_server_request',
 	'computer_request',
+	'integration_owner_request',
 	'helper_return',
 	'delivery',
 	'suggested_steps',

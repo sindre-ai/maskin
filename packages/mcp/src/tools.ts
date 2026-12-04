@@ -2644,6 +2644,14 @@ export const tools = {
 			reason: z.string().min(1).max(300).optional().describe('What it is for, shown on the card.'),
 		}),
 	},
+	request_integration_owner: {
+		description:
+			'After a person connects an integration, show them one card in the chat to pick the one agent that owns it and set what each agent may do with it. Call it once per newly connected integration, with the id from `list_integrations`; it does nothing if the integration already has an owner. Only the person who connected it can answer, and only a person can name an owner or change access. After calling, end your turn without a closing message. Chat with a person only.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			integration_id: z.string().uuid().describe('Id from list_integrations.'),
+		}),
+	},
 	add_mcp_server: {
 		description:
 			'Add a tool (MCP) server for the user when you know how to run or reach it. It shows an Add card; when the user presses Add, the server is saved, given to you, and you are restarted with it. Do not explain Settings: call this tool. First check `list_integrations` that it is not already added (if added but unusable, call `request_integration_access`). Give either `command` (with `args`) for a server that runs inside you, or `url` for a remote one, never both. Never put a key, token or password in any value or in `args`: name each in `secret_env` (environment variable) or `secret_headers` (e.g. "Authorization") and the user types it into the card. A key already in the Keychain can be referenced in the value, like `${KEYCHAIN_BYO_APIKEY_LINEAR}` (see `list_keychain_credentials`). If unsure of exact names, check the server\'s documentation. After calling, end your turn without a closing message. Chat with a person only; otherwise say what you need in your reply.',
