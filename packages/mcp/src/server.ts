@@ -1015,6 +1015,25 @@ function mergeTargetRows(stored: unknown, sent: FlowTargetRow[]): unknown[] {
 }
 
 /**
+ * update_loop `remove_target_labels` for a flow with no target objects: drops the stored rows
+ * with these labels and keeps the rest in order. A label that matches no row is an error and
+ * nothing is written, so a typo never looks like a removal.
+ */
+function removeTargetRows(stored: unknown, labels: string[]): unknown[] {
+	const kept = Array.isArray(stored) ? (stored as Array<{ label?: unknown }>) : []
+	const have = kept.flatMap((row) => (typeof row?.label === 'string' ? [row.label] : []))
+	const unknown = labels.filter((label) => !have.includes(label))
+	if (unknown.length > 0) {
+		const names = have.map((l) => `"${l}"`).join(', ') || 'none'
+		throw new Error(
+			`No target on this flow is called ${unknown.map((l) => `"${l}"`).join(', ')} (it has: ${names}). Nothing was written.`,
+		)
+	}
+	const drop = new Set(labels)
+	return kept.filter((row) => !(typeof row?.label === 'string' && drop.has(row.label)))
+}
+
+/**
  * update_loop `targets` for a flow that has target objects. The flow page reads those objects
  * and ignores the rows in metadata.targets, so the rows are applied to the objects instead:
  * each row goes to the object with the same label (as its title), setting source, actual and
@@ -8282,6 +8301,7 @@ export function createMcpServer(config: McpConfig) {
 				closed_when,
 				tags,
 				targets,
+				remove_target_labels,
 				add_steps,
 				add_trigger_ids,
 				remove_trigger_ids,
@@ -8316,7 +8336,14 @@ export function createMcpServer(config: McpConfig) {
 				// A flow that has target objects shows those, not metadata.targets, so the rows
 				// go to the objects (or are refused) before anything else is written.
 				const targetObjects =
-					targets !== undefined ? await fetchFlowTargetObjects(config, id, workspace_id) : []
+					targets !== undefined || remove_target_labels !== undefined
+						? await fetchFlowTargetObjects(config, id, workspace_id)
+						: []
+				if (remove_target_labels !== undefined && targetObjects.length > 0) {
+					throw new Error(
+						"This flow shows target objects, so remove_target_labels cannot take one off. Set the target object's status to dropped with update_objects. Nothing was written.",
+					)
+				}
 				const targetObjectWrites =
 					targets !== undefined && targetObjects.length > 0
 						? planTargetObjectWrites(targets as FlowTargetRow[], targetObjects).updates
@@ -8396,6 +8423,12 @@ export function createMcpServer(config: McpConfig) {
 					if (tags !== undefined) metadataPatch.tags = tags
 					if (targets !== undefined && targetObjects.length === 0)
 						metadataPatch.targets = mergeTargetRows(currentMeta.targets, targets as FlowTargetRow[])
+					if (remove_target_labels !== undefined) {
+						metadataPatch.targets = removeTargetRows(
+							metadataPatch.targets ?? currentMeta.targets,
+							remove_target_labels,
+						)
+					}
 
 					const body: Record<string, unknown> = {}
 					if (name !== undefined) body.title = name
