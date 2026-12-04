@@ -9074,6 +9074,7 @@ export function createMcpServer(config: McpConfig) {
 			if (args.status) params.set('status', args.status)
 			if (args.type) params.set('type', args.type)
 			if (args.kind) params.set('kind', args.kind)
+			if (args.order) params.set('order', args.order)
 			if (args.limit) params.set('limit', String(args.limit))
 			if (args.offset) params.set('offset', String(args.offset))
 			const result = await apiCall(config, 'GET', `/api/notifications?${params}`, undefined, {
