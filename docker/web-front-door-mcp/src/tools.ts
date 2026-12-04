@@ -48,7 +48,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 	return [
 		{
 			name: 'web_search',
-			description: `Search the web. Returns results with title, link, snippet, engine and fetched_on. Optional time_range (day, week, month, year) keeps to recent results, though engines that cannot filter by date ignore it, so check published_on when it is given. Optional sites (up to 10 plain domain names, for example ["gov.uk"]) keeps to results from those sites and their subdomains. ${SHAPE}`,
+			description: `Search the web. Returns results with title, link, snippet, engine and fetched_on. Optional time_range (day, week, month, year) keeps to recent results, though engines that cannot filter by date ignore it, so check published_on when it is given. Optional sites (up to 10 plain domain names, for example ["gov.uk"]) keeps to results from those sites and their subdomains. Optional language (for example da or da-DK) asks the engines for that language; it is set to da-DK on its own when the query has Danish letters or words like cvr. Results with a broken link are dropped and counted in dropped_broken_links. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
@@ -61,6 +61,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 						minItems: 1,
 						maxItems: 10,
 					},
+					language: { type: 'string', pattern: '^[a-z]{2}(-[A-Za-z]{2})?$' },
 					...ids,
 				},
 				required: ['query'],
@@ -73,6 +74,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 						limit: optInt(args.limit),
 						time_range: optString(args.time_range, 'time_range'),
 						sites: optStringList(args.sites, 'sites'),
+						language: optString(args.language, 'language'),
 					}),
 				),
 		},
