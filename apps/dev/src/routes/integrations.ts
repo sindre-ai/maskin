@@ -40,6 +40,7 @@ import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { FLAGS, type FlagId, isFlagEnabled } from '../lib/feature-flags'
 import { readToolServerHealth } from '../lib/integration-tool-health'
+import { recordConnectError } from '../lib/integrations/connect-error'
 import { requireCredentials } from '../lib/integrations/credential-column'
 import { CUSTOM_MCP_PROVIDER } from '../lib/integrations/custom-mcp'
 import { disconnectIntegrationRow } from '../lib/integrations/disconnect'
@@ -2102,6 +2103,7 @@ app.openapi(callbackRoute, (async (c) => {
 			workspaceId: stateData.workspaceId,
 			error: err instanceof Error ? err.message : String(err),
 		})
+		await recordConnectError(db, pendingIntegration.id, 'token_exchange', err)
 		if (native) return nativeEnd({ status: 'error', reason: 'token_exchange_failed' })
 		const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173'
 		return c.redirect(
@@ -2274,6 +2276,7 @@ app.openapi(callbackRoute, (async (c) => {
 				workspaceId: stateData.workspaceId,
 				error: err instanceof Error ? err.message : String(err),
 			})
+			await recordConnectError(db, pendingIntegration.id, 'people_id_fetch', err)
 			clearOAuthNonceCookie(c, providerName)
 			if (native) return nativeEnd({ status: 'error', reason: 'people_id_fetch_failed' })
 			const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173'
@@ -2403,6 +2406,7 @@ app.openapi(callbackRoute, (async (c) => {
 				integrationId,
 				error: err instanceof Error ? err.message : String(err),
 			})
+			await recordConnectError(db, integrationId, 'post_install', err)
 			fail('provider_error')
 			// Mark the integration as failed so the user can retry. Don't 500 — let them
 			// see the error in the UI redirect query string.
