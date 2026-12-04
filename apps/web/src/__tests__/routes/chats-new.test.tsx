@@ -62,7 +62,11 @@ vi.mock('@/hooks/use-undo-send', async (importOriginal) => {
 		},
 	}
 })
-vi.mock('@/components/chat/rich-composer-input', () => import('../rich-composer-stub'))
+vi.mock('@/components/chat/chat', async (importOriginal) =>
+	(await import('../chat-test-seams')).withPlainComposer(
+		await importOriginal<typeof import('@/components/chat/chat')>(),
+	),
+)
 
 const toastCapture = vi.hoisted(() => ({ warning: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { warning: toastCapture.warning } }))

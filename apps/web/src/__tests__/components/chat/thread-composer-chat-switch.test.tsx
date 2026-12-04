@@ -7,7 +7,12 @@ import { createWorkspaceWrapper } from '../../setup'
 
 const mockPostMessage = vi.hoisted(() => vi.fn())
 
-vi.mock('@/components/chat/rich-composer-input', () => import('../../rich-composer-stub'))
+vi.mock('@/components/chat/chat', async (importOriginal) =>
+	(await import('../../chat-test-seams')).withPlainComposer(
+		await importOriginal<typeof import('@/components/chat/chat')>(),
+	),
+)
+
 vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
 vi.mock('@/hooks/use-actors', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@/hooks/use-actors')>()),

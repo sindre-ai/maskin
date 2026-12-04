@@ -6,6 +6,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { buildActorResponse } from '../../factories'
 import { createWorkspaceWrapper } from '../../setup'
 
+vi.mock('@/components/chat/chat', async (importOriginal) =>
+	(await import('../../chat-test-seams')).withPlainComposer(
+		await importOriginal<typeof import('@/components/chat/chat')>(),
+	),
+)
+
 vi.mock('@/hooks/use-conversation', () => ({
 	useSendMessage: () => ({ mutateAsync: vi.fn(), isPending: false }),
 	useConversation: () => ({ data: undefined }),
