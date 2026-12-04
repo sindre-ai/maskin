@@ -32,12 +32,21 @@ public struct ShareAgent: Sendable, Equatable, Identifiable {
 	/// The agent's role line (its description), when it has one.
 	public var role: String?
 	public var isChiefOfStaff: Bool
+	/// Where the agent's profile picture is served, when it has one.
+	public var pictureURL: URL?
+	/// The letters the agent chose for its avatar, when it set any.
+	public var initials: String?
 
-	public init(id: String, name: String, role: String? = nil, isChiefOfStaff: Bool = false) {
+	public init(
+		id: String, name: String, role: String? = nil, isChiefOfStaff: Bool = false,
+		pictureURL: URL? = nil, initials: String? = nil
+	) {
 		self.id = id
 		self.name = name
 		self.role = role
 		self.isChiefOfStaff = isChiefOfStaff
+		self.pictureURL = pictureURL
+		self.initials = initials
 	}
 }
 
@@ -93,9 +102,13 @@ public struct APIShareRemote: ShareRemote {
 	/// The same relationship the web writes when a file is attached to an object.
 	static let attachedRelation = "attached"
 
-	public init(client: Client, workspaceID: String) {
+	/// Where pictures are served from. Without it agents come back without a picture address.
+	private let baseURL: URL?
+
+	public init(client: Client, workspaceID: String, baseURL: URL? = nil) {
 		self.client = client
 		self.workspaceID = workspaceID
+		self.baseURL = baseURL
 	}
 
 	public func workspace() async throws -> ShareWorkspace {
@@ -135,10 +148,19 @@ public struct APIShareRemote: ShareRemote {
 	public func agents() async throws -> [ShareAgent] {
 		do {
 			let actors = try await APIChatsSource(client: client, workspaceID: workspaceID).actors()
+			// Pictures are a nicety: a failed lookup leaves the initials.
+			let looks =
+				(try? await APIActorPicturesSource(client: client, workspaceID: workspaceID).pictures())
+				?? ActorLooks()
 			return actors.filter { $0.participant.kind == .agent }
-				.map {
+				.map { actor in
 					ShareAgent(
-						id: $0.id, name: $0.participant.name, role: $0.summary, isChiefOfStaff: $0.isChiefOfStaff)
+						id: actor.id, name: actor.participant.name, role: actor.summary,
+						isChiefOfStaff: actor.isChiefOfStaff,
+						pictureURL: looks.picturePaths[actor.id].flatMap { path in
+							baseURL.flatMap { URL(string: path, relativeTo: $0)?.absoluteURL }
+						},
+						initials: looks.initials[actor.id])
 				}
 				.sorted { ($0.isChiefOfStaff ? 0 : 1, $0.name) < ($1.isChiefOfStaff ? 0 : 1, $1.name) }
 		} catch { throw Self.map(error) }

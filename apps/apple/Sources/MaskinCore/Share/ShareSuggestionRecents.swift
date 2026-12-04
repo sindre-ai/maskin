@@ -5,7 +5,7 @@ import Foundation
 /// what keeps the row short: an agent that falls off the end is no longer donated.
 public final class ShareSuggestionRecents: @unchecked Sendable {
 	/// The most agents the row offers.
-	public static let limit = 7
+	public static let limit = 4
 
 	public struct Entry: Codable, Equatable, Sendable {
 		public var id: String
