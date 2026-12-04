@@ -119,6 +119,7 @@ async function recordDenial(
 		sessionId: null,
 		workspaceId: cfg.workspaceId,
 		accessLevel: accessLevelForEvent(access),
+		integrationId: cfg.integrationId,
 	})
 	try {
 		await recordEvent(cfg.db, {

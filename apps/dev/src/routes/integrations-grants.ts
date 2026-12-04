@@ -3,6 +3,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database, Transaction } from '@maskin/db'
 import { agentChatGrants, agentGrants, integrations, sessions } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
+import { trackIntegrationOwnerSet } from '../lib/analytics/integration-events'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { accessCovers, levelNotAllowed } from '../lib/integrations/access-level'
@@ -416,6 +417,105 @@ app.openapi(putGrantRoute, (async (c) => {
 	}
 	return c.json({ actorId, access }, 200)
 }) as RouteHandler<typeof putGrantRoute, Env>)
+
+// ── PUT /api/integrations/:id/owner ──────────────────────────────────────
+
+const putOwnerRoute = createRoute({
+	method: 'put',
+	path: '/{id}/owner',
+	'x-viewer-policy': 'writer',
+	tags: ['integrations'],
+	summary: 'Pick the one agent that owns an integration, or clear it (humans only)',
+	request: {
+		headers: workspaceIdHeader,
+		params: idParams,
+		body: {
+			content: {
+				'application/json': {
+					schema: z.object({ actorId: z.string().uuid().nullable() }).strict(),
+				},
+			},
+			required: true,
+		},
+	},
+	responses: {
+		200: {
+			description: 'Saved',
+			content: {
+				'application/json': {
+					schema: z.object({ ownerActorId: z.string().uuid().nullable() }),
+				},
+			},
+		},
+		...errorResponses,
+	},
+})
+
+app.openapi(putOwnerRoute, (async (c) => {
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	const { id } = c.req.valid('param')
+	const { actorId } = c.req.valid('json')
+
+	// The owner is picked by a person, never by an agent for itself.
+	if (c.get('actorType') !== 'human') {
+		return c.json(createApiError('FORBIDDEN', 'Only a person can pick an integration owner'), 403)
+	}
+
+	const outcome = await db.transaction(async (tx) => {
+		const target = await loadEditable(db, tx, { id, workspaceId, callerId })
+		if (!target.ok) return target.reason
+		if (actorId && !(await actorsAreWorkspaceAgents(tx, workspaceId, [actorId]))) {
+			return 'outside' as const
+		}
+		const [previous] = await tx
+			.select({ owner: integrations.ownerActorId })
+			.from(integrations)
+			.where(eq(integrations.id, id))
+			.limit(1)
+		await tx
+			.update(integrations)
+			.set({ ownerActorId: actorId, updatedAt: new Date() })
+			.where(and(eq(integrations.id, id), eq(integrations.workspaceId, workspaceId)))
+		await recordEvent(tx, {
+			workspaceId,
+			actorId: callerId,
+			action: 'updated',
+			entityType: 'integration',
+			entityId: id,
+			data: {
+				change: 'owner',
+				provider: target.provider,
+				owner_before: previous?.owner ?? null,
+				owner_after: actorId,
+			},
+		})
+		return { provider: target.provider }
+	})
+
+	if (typeof outcome === 'string') {
+		const f = failure(outcome)
+		return c.json(f.error, f.status)
+	}
+	if (actorId) {
+		// The level the new owner has now, read after the save. Never fails the save.
+		const level = await resolveEffectiveLevel(db, workspaceId, id, actorId, null).catch(() => null)
+		void trackIntegrationOwnerSet({
+			integrationId: id,
+			provider: outcome.provider,
+			workspaceId,
+			actorId: callerId,
+			ownerActorId: actorId,
+			accessLevel: level ?? 'none',
+			// Set by the daily check task, and the readme by its own task: neither exists yet.
+			dailyCheckTriggerId: null,
+			hasReadme: false,
+		})
+	}
+	return c.json({ ownerActorId: actorId }, 200)
+}) as RouteHandler<typeof putOwnerRoute, Env>)
 
 // ── DELETE /api/integrations/:id/grants/:actorId ─────────────────────────
 

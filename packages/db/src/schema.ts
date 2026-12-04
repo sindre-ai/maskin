@@ -534,6 +534,11 @@ export const integrations = pgTable(
 			.$type<IntegrationDefaultAccess>()
 			.notNull()
 			.default('read'),
+		// The one agent that owns this integration: checks it, reports on it. NULL until a person
+		// picks one on the owner card. Cleared if the agent is deleted (ON DELETE SET NULL).
+		ownerActorId: uuid('owner_actor_id').references((): AnyPgColumn => actors.id, {
+			onDelete: 'set null',
+		}),
 		// Master-key-wrapped per-credential DEK. NULL = legacy row, decrypted under
 		// INTEGRATION_ENCRYPTION_KEY and upgraded to envelope on its next write.
 		dekCiphertext: text('dek_ciphertext'),

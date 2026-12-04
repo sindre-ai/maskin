@@ -336,6 +336,8 @@ export const integrationResponseSchema = z.object({
 	// agentGrants are the explicit rows. Keychain credentials are explicit-only.
 	defaultAgentAccess: defaultAgentAccessSchema.optional(),
 	agentGrants: z.array(agentGrantSchema).optional(),
+	// The one agent a person picked to own the integration; null until then.
+	ownerActorId: z.string().uuid().nullable().optional(),
 	// Saved credentials shared with an agent for one chat only ("Allow in this chat").
 	chatGrants: z
 		.array(
