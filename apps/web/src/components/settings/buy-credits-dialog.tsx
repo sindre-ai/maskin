@@ -13,9 +13,10 @@ import {
 import { useBuyCredits } from '@/hooks/use-billing'
 import { cn } from '@/lib/cn'
 import {
-	CREDIT_TOPUP_MAX_USD,
-	CREDIT_TOPUP_MIN_USD,
-	CREDIT_TOPUP_SUGGESTED_USD,
+	CREDIT_TOPUP_MAX_DKK,
+	CREDIT_TOPUP_MIN_DKK,
+	CREDIT_TOPUP_PRESETS_DKK,
+	formatKroner,
 } from '@maskin/shared'
 import { useEffect, useState } from 'react'
 
@@ -25,30 +26,29 @@ interface BuyCreditsDialogProps {
 	workspaceId: string
 }
 
+/** The amount being bought is the one place a kroner figure is shown: it is a price, not usage. */
 export function BuyCreditsDialog({ open, onOpenChange, workspaceId }: BuyCreditsDialogProps) {
 	const buyCredits = useBuyCredits(workspaceId)
-	const [amountUsd, setAmountUsd] = useState<number>(CREDIT_TOPUP_SUGGESTED_USD[1])
+	const [amount, setAmount] = useState<number>(CREDIT_TOPUP_PRESETS_DKK[1])
 
 	// Reset to the default preset + clear any prior error each time the dialog opens.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: mutation handle is stable; including it would rerun this on every render
 	useEffect(() => {
 		if (open) {
-			setAmountUsd(CREDIT_TOPUP_SUGGESTED_USD[1])
+			setAmount(CREDIT_TOPUP_PRESETS_DKK[1])
 			buyCredits.reset()
 		}
 	}, [open])
 
 	const valid =
-		Number.isFinite(amountUsd) &&
-		amountUsd >= CREDIT_TOPUP_MIN_USD &&
-		amountUsd <= CREDIT_TOPUP_MAX_USD
+		Number.isInteger(amount) && amount >= CREDIT_TOPUP_MIN_DKK && amount <= CREDIT_TOPUP_MAX_DKK
 
 	const handleBuy = () => {
 		if (!valid) return
 		const base = window.location.href.split('?')[0]
 		buyCredits.mutate(
 			{
-				amount_usd_cents: Math.round(amountUsd * 100),
+				amount_dkk: amount,
 				success_url: `${base}?billing=credit_success`,
 				cancel_url: `${base}?billing=credit_cancel`,
 			},
@@ -64,44 +64,44 @@ export function BuyCreditsDialog({ open, onOpenChange, workspaceId }: BuyCredits
 		<ResponsiveDialog open={open} onOpenChange={onOpenChange}>
 			<ResponsiveDialogContent>
 				<ResponsiveDialogHeader>
-					<ResponsiveDialogTitle>Buy usage credits</ResponsiveDialogTitle>
+					<ResponsiveDialogTitle>Buy a top-up</ResponsiveDialogTitle>
 					<ResponsiveDialogDescription>
-						Prepay a balance that's drawn down once you go past your plan's included tokens. No
-						auto-billing — you choose when to top up.
+						Add more usage whenever you need it. It is used once your plan's included usage runs
+						out, and it is added as soon as the payment goes through.
 					</ResponsiveDialogDescription>
 				</ResponsiveDialogHeader>
 
 				<div className="space-y-3">
 					<div className="flex flex-wrap gap-2">
-						{CREDIT_TOPUP_SUGGESTED_USD.map((preset) => (
+						{CREDIT_TOPUP_PRESETS_DKK.map((preset) => (
 							<Button
 								key={preset}
 								type="button"
 								size="sm"
-								variant={amountUsd === preset ? 'default' : 'outline'}
-								onClick={() => setAmountUsd(preset)}
+								variant={amount === preset ? 'default' : 'outline'}
+								onClick={() => setAmount(preset)}
 							>
-								${preset}
+								{formatKroner(preset)}
 							</Button>
 						))}
 					</div>
 
 					<div>
 						<Label htmlFor="credit-amount" className="mb-1">
-							Custom amount (USD)
+							Amount (kr)
 						</Label>
 						<Input
 							id="credit-amount"
 							type="number"
-							min={CREDIT_TOPUP_MIN_USD}
-							max={CREDIT_TOPUP_MAX_USD}
+							min={CREDIT_TOPUP_MIN_DKK}
+							max={CREDIT_TOPUP_MAX_DKK}
 							step={1}
-							value={amountUsd}
-							onChange={(e) => setAmountUsd(e.target.valueAsNumber)}
+							value={Number.isFinite(amount) ? amount : ''}
+							onChange={(e) => setAmount(e.target.valueAsNumber)}
 							className={cn(!valid && 'border-error')}
 						/>
 						<p className="mt-1 text-xs text-muted-foreground">
-							${CREDIT_TOPUP_MIN_USD}–${CREDIT_TOPUP_MAX_USD}
+							At least {formatKroner(CREDIT_TOPUP_MIN_DKK)}, excluding VAT.
 						</p>
 					</div>
 
@@ -125,7 +125,9 @@ export function BuyCreditsDialog({ open, onOpenChange, workspaceId }: BuyCredits
 					<Button onClick={handleBuy} disabled={!valid || buyCredits.isPending}>
 						{buyCredits.isPending
 							? 'Redirecting…'
-							: `Buy $${Number.isFinite(amountUsd) ? amountUsd : 0}`}
+							: valid
+								? `Buy ${formatKroner(amount)}`
+								: 'Buy top-up'}
 					</Button>
 				</ResponsiveDialogFooter>
 			</ResponsiveDialogContent>
