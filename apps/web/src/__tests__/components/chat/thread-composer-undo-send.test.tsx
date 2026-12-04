@@ -7,7 +7,7 @@ import { createWorkspaceWrapper } from '../../setup'
 
 const mockMutateAsync = vi.fn()
 
-vi.mock('@/components/chat/rich-composer-input', () => import('../rich-composer-stub'))
+vi.mock('@/components/chat/rich-composer-input', () => import('../../rich-composer-stub'))
 vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
 vi.mock('@/hooks/use-actors', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@/hooks/use-actors')>()),
