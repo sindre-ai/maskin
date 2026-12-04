@@ -97,7 +97,7 @@ describe('groupRelatedRows', () => {
 		expect(groups).toHaveLength(1)
 		expect(groups[0].key).toBe('files')
 		expect(groups[0].rows).toHaveLength(1)
-		expect(groups[0].rows[0].edges.map((e) => e.label)).toEqual(['attached', 'informs'])
+		expect(groups[0].rows[0].edges.map((e) => e.label)).toEqual(['Attached', 'Informs'])
 	})
 })
 

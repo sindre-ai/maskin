@@ -87,6 +87,9 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 	const [foldOpen, setFoldOpen] = useState(false)
 	const addButtonRef = useRef<HTMLButtonElement>(null)
 	const uploadInputRef = useRef<HTMLInputElement>(null)
+	// Set when "Link an item" opens the picker so the menu's close-focus (back to the Add
+	// button) doesn't steal focus from the picker's search field.
+	const pickerOpenedFromMenuRef = useRef(false)
 	const canWrite = useCanWrite()
 	const { upload, isUploading } = useObjectFileAttachments({
 		workspaceId,
@@ -150,8 +153,21 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 										{isUploading ? 'Uploading…' : 'Add'}
 									</Button>
 								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end">
-									<DropdownMenuItem onSelect={() => setPicker({})}>
+								<DropdownMenuContent
+									align="end"
+									onCloseAutoFocus={(e) => {
+										if (pickerOpenedFromMenuRef.current) {
+											e.preventDefault()
+											pickerOpenedFromMenuRef.current = false
+										}
+									}}
+								>
+									<DropdownMenuItem
+										onSelect={() => {
+											pickerOpenedFromMenuRef.current = true
+											setPicker({})
+										}}
+									>
 										<div>
 											<div className="text-[12.5px] font-medium">Link an item</div>
 											<div className="text-[11px] text-muted-foreground">

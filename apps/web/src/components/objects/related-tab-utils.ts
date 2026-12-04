@@ -102,6 +102,12 @@ export function relatedGroupLabel(key: string): string {
 	return relationshipTypeLabel(raw)
 }
 
+/** The chip label for a file link: "Attached", the group name for a known type, else the raw type. */
+function fileEdgeLabel(type: string, isSource: boolean): string {
+	if (type === 'attached') return 'Attached'
+	return relatedGroupLabel(relatedGroupKey(type, isSource))
+}
+
 /** The group one link belongs to, from its type and which end this item is. */
 export function relatedGroupKey(type: string, isSource: boolean): string {
 	const directional = DIRECTIONAL[type]
@@ -146,7 +152,7 @@ export function groupRelatedRows(resolved: ResolvedRow[], ownerId: string): Rela
 		const isSource = row.rel.sourceId === ownerId
 		const edge: RelatedEdge =
 			row.kind === 'file'
-				? { rel: row.rel, group: FILES_GROUP, label: relationshipTypeLabel(row.rel.type) }
+				? { rel: row.rel, group: FILES_GROUP, label: fileEdgeLabel(row.rel.type, isSource) }
 				: {
 						rel: row.rel,
 						group: relatedGroupKey(row.rel.type, isSource),
