@@ -2615,6 +2615,55 @@ describe('tool handlers', () => {
 				expect(patches[0]?.metadata).toEqual({ targets: [cadence, stored[1], reach] })
 			})
 
+			describe('remove_target_labels on a flow with no target objects', () => {
+				function mockStored(stored: Array<Record<string, unknown>>) {
+					const patches: Array<Record<string, unknown>> = []
+					vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+						const u = String(url)
+						const method = (init as RequestInit | undefined)?.method
+						if (u.includes('/api/relationships?target_id=loop-1&type=target_of')) return okJson([])
+						if (u.endsWith('/api/objects/loop-1') && method === 'GET')
+							return okJson({
+								id: 'loop-1',
+								type: 'loop',
+								workspaceId: 'ws-default-123',
+								metadata: { targets: stored },
+							})
+						if (u.endsWith('/api/objects/loop-1') && method === 'PATCH') {
+							patches.push(JSON.parse((init as RequestInit).body as string))
+							return okJson({ id: 'loop-1', type: 'loop', workspaceId: 'ws-default-123' })
+						}
+						throw new Error(`Unexpected fetch: ${method ?? 'GET'} ${u}`)
+					})
+					return patches
+				}
+				const rows = [
+					{ label: 'Cadence', source: 'a', actual: 1, target: 4 },
+					{ label: 'Reach', source: 'b', actual: 2, target: 5 },
+					{ label: 'Score', source: 'c', actual: 3, target: 6 },
+				]
+
+				it('removes one of several and leaves the others in place', async () => {
+					const patches = mockStored(rows)
+					await getHandler('update_loop')({ id: 'loop-1', remove_target_labels: ['Reach'] })
+					expect(patches[0]?.metadata).toEqual({ targets: [rows[0], rows[2]] })
+				})
+
+				it('refuses an unknown label and writes nothing', async () => {
+					const patches = mockStored(rows)
+					await expect(
+						getHandler('update_loop')({ id: 'loop-1', remove_target_labels: ['Nope'] }),
+					).rejects.toThrow(/No target on this flow is called "Nope".*Nothing was written/)
+					expect(patches).toEqual([])
+				})
+
+				it('removes the last remaining target', async () => {
+					const patches = mockStored([rows[0] as Record<string, unknown>])
+					await getHandler('update_loop')({ id: 'loop-1', remove_target_labels: ['Cadence'] })
+					expect(patches[0]?.metadata).toEqual({ targets: [] })
+				})
+			})
+
 			describe('targets on a flow that has target objects', () => {
 				const targetObject = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
 					id,

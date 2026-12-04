@@ -1914,6 +1914,14 @@ export const tools = {
 			closed_when: closedWhenSchema,
 			tags: loopTagsSchema.optional(),
 			targets: loopTargetsSchema.optional(),
+			remove_target_labels: z
+				.array(z.string().min(1))
+				.min(1)
+				.max(50)
+				.optional()
+				.describe(
+					'Labels of targets to remove from the flow. The other targets stay as they are. A label the flow does not have is refused and nothing is written. Where the flow shows target objects, set the object to dropped instead.',
+				),
 			add_steps: z
 				.array(loopStepSchema)
 				.max(20)
