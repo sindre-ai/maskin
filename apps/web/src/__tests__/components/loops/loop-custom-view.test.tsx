@@ -266,6 +266,12 @@ describe('LoopCustomView', () => {
 			)
 			const savedAt = new Date(2026, 10, 4, 9, 5).getTime()
 
+			// Saved answers expire after 30 days, so the clock is pinned a day after the save.
+			beforeEach(() => {
+				vi.useFakeTimers({ toFake: ['Date'] })
+				vi.setSystemTime(new Date(2026, 10, 5, 9, 5))
+			})
+
 			function save(result: object) {
 				localStorage.setItem(
 					`maskin-loop-view:ws-1:${SPEC_KEY}`,
