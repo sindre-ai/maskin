@@ -364,6 +364,7 @@ describe('workspace deletion (integration)', () => {
 		const storage = fakeStorage([
 			`agents/${target.ws.id}/${target.agent.id}/extra.md`,
 			`workspaces/${target.ws.id}/skills/s/SKILL.md`,
+			`briefs/${target.ws.id}/2026-01-01.json`,
 			`agents/${bystander.ws.id}/${bystander.agent.id}/keep.md`,
 		])
 		const res = await del(target.ws.id, 'Doomed', appFor(me.id, 'human', storage))
@@ -414,6 +415,9 @@ describe('workspace deletion (integration)', () => {
 				// Finished sessions are deleted in batches before the final purge; their snapshot
 				// keys must still reach storage.
 				target.first.snapshotPath as string,
+				// The sandbox's exit snapshot is named after the session and is not on the row.
+				`session-workspaces/${target.first.id}.tar.gz`,
+				`briefs/${target.ws.id}/2026-01-01.json`,
 			]),
 		)
 		expect(storage.deleted.some((k) => k.includes(bystander.ws.id))).toBe(false)
