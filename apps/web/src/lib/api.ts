@@ -979,6 +979,8 @@ export const api = {
 	},
 	integrations: {
 		list: (workspaceId: string) => request<IntegrationResponse[]>('/integrations', { workspaceId }),
+		readme: (id: string, workspaceId: string) =>
+			request<IntegrationReadme>(`/integrations/${id}/readme`, { workspaceId }),
 		chatCapture: (workspaceId: string, body: ChatCaptureInput) =>
 			request<ChatCaptureResponse>('/integrations/chat-capture', {
 				method: 'POST',
@@ -2912,6 +2914,17 @@ export interface ToolServerHealth {
 	reason: string
 	/** ISO time of the session that reported it. */
 	at: string
+}
+
+export interface IntegrationReadme {
+	integrationId: string
+	provider: string
+	name: string
+	owner: { actorId: string; name: string } | null
+	defaultAgentAccess: DefaultAgentAccess
+	tools: { name: string; kind: 'read' | 'write'; description: string | null }[] | null
+	note: string | null
+	markdown: string
 }
 
 export interface IntegrationResponse {
