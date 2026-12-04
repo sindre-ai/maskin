@@ -1897,3 +1897,64 @@ describe('Objects Routes', () => {
 		})
 	})
 })
+
+describe('POST /api/objects - flow cap', () => {
+	// A flow is an object of type 'loop'. The mock db answers the workspace lookup first,
+	// then the flow count.
+	async function createFlow(
+		billing: Record<string, unknown> | null,
+		flowCount: number,
+		wsOverrides: Record<string, unknown> = {},
+	) {
+		const base = buildWorkspace({ id: wsId })
+		const ws = {
+			...base,
+			enterpriseGranted: false,
+			...wsOverrides,
+			settings: { ...base.settings, ...(billing ? { billing } : {}) },
+		}
+		const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')
+		mockResults.selectQueue = [[ws], [{ n: flowCount }]]
+		mockResults.insert = [buildObject({ workspaceId: wsId, type: 'loop' })]
+		return app.request(
+			jsonRequest(
+				'POST',
+				'/api/objects',
+				buildCreateObjectBody({ type: 'loop', status: 'running' }),
+				{
+					'x-workspace-id': wsId,
+				},
+			),
+		)
+	}
+
+	it('lets Free create flows up to 3', async () => {
+		expect((await createFlow({ plan: 'trial' }, 2)).status).toBe(201)
+	})
+
+	it('blocks the 4th flow on Free', async () => {
+		const res = await createFlow({ plan: 'trial' }, 3)
+		expect(res.status).toBe(403)
+		const body = await res.json()
+		expect(body.error).toMatchObject({ code: 'FLOW_CAP_EXCEEDED', plan: 'trial', used: 3, cap: 3 })
+	})
+
+	it('treats a workspace with no billing settings as Free', async () => {
+		expect((await createFlow(null, 3)).status).toBe(403)
+	})
+
+	it('lets Starter create its 3rd flow and blocks the 4th', async () => {
+		expect((await createFlow({ plan: 'starter' }, 2)).status).toBe(201)
+		const res = await createFlow({ plan: 'starter' }, 3)
+		expect(res.status).toBe(403)
+		expect((await res.json()).error).toMatchObject({ code: 'FLOW_CAP_EXCEEDED', plan: 'starter' })
+	})
+
+	it.each(['pro', 'ultra', 'enterprise'])('does not limit flows on %s', async (plan) => {
+		expect((await createFlow({ plan }, 50)).status).toBe(201)
+	})
+
+	it('does not limit an enterprise-granted workspace on the Free plan', async () => {
+		expect((await createFlow({ plan: 'trial' }, 50, { enterpriseGranted: true })).status).toBe(201)
+	})
+})

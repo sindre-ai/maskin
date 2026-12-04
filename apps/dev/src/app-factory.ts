@@ -22,8 +22,10 @@ import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
 import { Sentry, resolveClientSourceTag } from './lib/sentry'
 import {
+	FlowCapExceededError,
 	OwnershipCapExceededError,
 	SeatCapExceededError,
+	flowCapErrorBody,
 	ownershipCapErrorBody,
 	seatCapErrorBody,
 } from './lib/workspace-capacity'
@@ -280,6 +282,15 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 				cap: err.cap,
 			})
 			return c.json(seatCapErrorBody(err), 403)
+		}
+		if (err instanceof FlowCapExceededError) {
+			logger.warn('Workspace flow cap exceeded', {
+				workspaceId: err.workspaceId,
+				plan: err.plan,
+				used: err.used,
+				cap: err.cap,
+			})
+			return c.json(flowCapErrorBody(err), 403)
 		}
 		if (err instanceof OwnershipCapExceededError) {
 			logger.warn('Workspace ownership cap exceeded', {
