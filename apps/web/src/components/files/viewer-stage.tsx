@@ -10,6 +10,20 @@ import {
 } from '@/lib/analytics'
 import { type FileDetail, api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import {
+	DESIGN_CLEARED_MESSAGE,
+	DESIGN_CLEAR_MESSAGE,
+	DESIGN_COMMENT_MESSAGE,
+	DESIGN_PAGE_MESSAGE,
+	DESIGN_PARENT_MESSAGE,
+	DESIGN_READY_MESSAGE,
+	DESIGN_SELECT_MESSAGE,
+	DESIGN_SET_MESSAGE,
+	type DesignPage,
+	type DesignSelection,
+	readDesignPage,
+	readDesignSelection,
+} from '@/lib/design-mode'
 import { base64ToBytes, decodeBase64Utf8, downloadFile } from '@/lib/file-utils'
 import { handleBridgeMessage } from '@/lib/loop-view-bridge'
 import {
@@ -49,8 +63,10 @@ import {
 	ChevronLeft,
 	ChevronRight,
 	Code,
+	CornerLeftUp,
 	Download,
 	Maximize2,
+	MessageSquarePlus,
 	Minus,
 	Plus,
 } from 'lucide-react'
@@ -100,6 +116,9 @@ function roundZoom(k: number): number {
 export interface StagePin {
 	id: string
 	page: number | null
+	// Design mode: the mockup page the pin was made on. A pin with one shows only while that page
+	// is on screen. Absent for pins made outside design mode.
+	pageId?: string | null
 	positionDoc: { x: number; y: number }
 	kind: 'saved' | 'draft'
 	label?: string
@@ -122,6 +141,22 @@ interface ViewerStageProps {
 	onPinPlace?: (position: { x: number; y: number }, page: number | null) => void
 	// Kept at the slide on screen (zero-based) so a host outside the stage can export it.
 	pageRef?: MutableRefObject<number>
+	// Design mode (flag design-mode, plain HTML only). `designEnabled` loads the element picker
+	// and page reporter into the frame; `designMode` turns picking on. A click then selects a
+	// whole element and Comment hands it to onElementComment, in normalized doc space.
+	designEnabled?: boolean
+	designMode?: boolean
+	onElementComment?: (element: ElementMark) => void
+	onDesignPage?: (page: DesignPage) => void
+}
+
+/** An element picked in design mode, ready to become a comment. */
+export interface ElementMark {
+	path: string
+	text: string
+	bounds: { x: number; y: number; w: number; h: number }
+	positionDoc: { x: number; y: number }
+	page: DesignPage
 }
 
 export function ViewerStage({
@@ -132,6 +167,10 @@ export function ViewerStage({
 	pins,
 	onPinPlace,
 	pageRef,
+	designEnabled = false,
+	designMode = false,
+	onElementComment,
+	onDesignPage,
 }: ViewerStageProps) {
 	const editableMarkdown = useEditableMarkdown(file)
 	// Large files arrive without bytes: only media with a storage URL can be shown.
@@ -149,6 +188,10 @@ export function ViewerStage({
 				pins={pins}
 				onPinPlace={onPinPlace}
 				pageRef={pageRef}
+				designEnabled={designEnabled}
+				designMode={designMode}
+				onElementComment={onElementComment}
+				onDesignPage={onDesignPage}
 			/>
 		)
 	if (editableMarkdown)
@@ -267,6 +310,10 @@ function HtmlViewerStage({
 	pins,
 	onPinPlace,
 	pageRef,
+	designEnabled = false,
+	designMode = false,
+	onElementComment,
+	onDesignPage,
 }: {
 	file: FileDetail
 	variantOverride: ViewerVariantOverride
@@ -275,6 +322,10 @@ function HtmlViewerStage({
 	pins?: StagePin[]
 	onPinPlace?: (position: { x: number; y: number }, page: number | null) => void
 	pageRef?: MutableRefObject<number>
+	designEnabled?: boolean
+	designMode?: boolean
+	onElementComment?: (element: ElementMark) => void
+	onDesignPage?: (page: DesignPage) => void
 }) {
 	const navigate = useNavigate()
 	const html = useMemo(() => fileText(file), [file])
@@ -301,12 +352,15 @@ function HtmlViewerStage({
 	const showRefreshBar = lists.size > 0
 	const bridged = showRefreshBar && !isPaged
 	const refresh = useViewRefresh(file.workspaceId, file.id, lists)
+	// The element picker needs the plain document: a deck shows one slide at a time and a bridged
+	// view runs in a second frame, so neither gets it.
+	const designOn = designEnabled && !isPaged && !bridged
 	const srcDoc = useMemo(
 		() =>
 			bridged
 				? prepareIsolatedViewHtml(html, { forwardWheel: true })
-				: prepareViewerHtml(html, { paged: isPaged }),
-		[html, isPaged, bridged],
+				: prepareViewerHtml(html, { paged: isPaged, design: designOn }),
+		[html, isPaged, bridged, designOn],
 	)
 
 	const viewportRef = useRef<HTMLDivElement>(null)
@@ -336,6 +390,85 @@ function HtmlViewerStage({
 	// (agent HTML blocked the reporter, empty doc, malformed markup). `blocked`
 	// short-circuits to the fallback tile.
 	const [blocked, setBlocked] = useState(false)
+
+	// Design mode: the element picked in the frame, and the mockup page on screen. The frame
+	// script reports both by postMessage (see lib/design-mode.ts); the viewer draws the toolbar.
+	const [selection, setSelection] = useState<DesignSelection | null>(null)
+	const [designPage, setDesignPage] = useState<DesignPage | null>(null)
+	const selectionRef = useRef<DesignSelection | null>(null)
+	selectionRef.current = selection
+	const designModeRef = useRef(designMode)
+	designModeRef.current = designMode
+	const markSourceRef = useRef<Size | null>(null)
+	markSourceRef.current = pageSize ?? docSize
+	const onElementCommentRef = useRef(onElementComment)
+	onElementCommentRef.current = onElementComment
+	const onDesignPageRef = useRef(onDesignPage)
+	onDesignPageRef.current = onDesignPage
+
+	const postToFrame = useCallback((message: Record<string, unknown>) => {
+		iframeRef.current?.contentWindow?.postMessage(message, '*')
+	}, [])
+
+	// Turn the element picker in the frame on or off with the mode.
+	useEffect(() => {
+		if (!designOn) return
+		postToFrame({ type: DESIGN_SET_MESSAGE, on: designMode })
+		if (!designMode) setSelection(null)
+	}, [designOn, designMode, postToFrame])
+
+	// Hand the selected element to the route as a comment, in normalized doc space like a pin.
+	const commentOnSelection = useCallback(() => {
+		const sel = selectionRef.current
+		const source = markSourceRef.current
+		const done = onElementCommentRef.current
+		if (!sel || !source || !done) return
+		const b = sel.bounds
+		const clamp = (n: number) => Math.min(1, Math.max(0, n))
+		done({
+			path: sel.path,
+			text: sel.text,
+			bounds: { x: b.x / source.w, y: b.y / source.h, w: b.w / source.w, h: b.h / source.h },
+			positionDoc: { x: clamp((b.x + b.w / 2) / source.w), y: clamp((b.y + b.h / 2) / source.h) },
+			page: sel.page,
+		})
+		setSelection(null)
+		postToFrame({ type: DESIGN_CLEAR_MESSAGE })
+	}, [postToFrame])
+	const selectParent = useCallback(
+		() => postToFrame({ type: DESIGN_PARENT_MESSAGE }),
+		[postToFrame],
+	)
+
+	// Same source-window check as the other frame listeners: only our own iframe may speak here.
+	useEffect(() => {
+		if (!designOn) return
+		function onMessage(event: MessageEvent) {
+			const iframe = iframeRef.current
+			if (!iframe || event.source !== iframe.contentWindow) return
+			const data = event.data as Record<string, unknown> | null
+			if (!data || typeof data.type !== 'string') return
+			if (data.type === DESIGN_READY_MESSAGE) {
+				iframe.contentWindow?.postMessage(
+					{ type: DESIGN_SET_MESSAGE, on: designModeRef.current },
+					'*',
+				)
+			} else if (data.type === DESIGN_PAGE_MESSAGE) {
+				const page = readDesignPage(data.page)
+				setDesignPage(page)
+				onDesignPageRef.current?.(page)
+				setSelection(null)
+			} else if (data.type === DESIGN_SELECT_MESSAGE) {
+				setSelection(readDesignSelection(data))
+			} else if (data.type === DESIGN_CLEARED_MESSAGE) {
+				setSelection(null)
+			} else if (data.type === DESIGN_COMMENT_MESSAGE) {
+				commentOnSelection()
+			}
+		}
+		window.addEventListener('message', onMessage)
+		return () => window.removeEventListener('message', onMessage)
+	}, [designOn, commentOnSelection])
 
 	// Track the viewport size so computeFit re-derives k on window resize / a
 	// sidebar toggle that changes the stage width. ResizeObserver is the
@@ -720,8 +853,28 @@ function HtmlViewerStage({
 			// still work. `+` / `-` on the numpad don't need shift; on the
 			// number row, `Shift` + `=` produces `+`, which we still want to
 			// accept.
+			if (designOn && designMode && selection && event.altKey && event.key === 'ArrowUp') {
+				event.preventDefault()
+				event.stopPropagation()
+				selectParent()
+				return
+			}
 			if (event.metaKey || event.ctrlKey || event.altKey) return
 			const key = event.key
+			if (designOn && designMode && selection && (key === 'c' || key === 'C')) {
+				// C comments on the selected element, so it must not reach the route's panel toggle.
+				event.preventDefault()
+				event.stopPropagation()
+				commentOnSelection()
+				return
+			}
+			if (designOn && designMode && selection && key === 'Escape') {
+				event.preventDefault()
+				event.stopPropagation()
+				setSelection(null)
+				postToFrame({ type: DESIGN_CLEAR_MESSAGE })
+				return
+			}
 			if (key === '0') {
 				event.preventDefault()
 				event.stopPropagation()
@@ -756,7 +909,21 @@ function HtmlViewerStage({
 				gotoPage((page?.index ?? 0) + 1)
 			}
 		},
-		[handleFit, handleStepZoom, toggleFullscreen, isPaged, page, gotoPage, annotateMode],
+		[
+			handleFit,
+			handleStepZoom,
+			toggleFullscreen,
+			isPaged,
+			page,
+			gotoPage,
+			annotateMode,
+			designOn,
+			designMode,
+			selection,
+			selectParent,
+			commentOnSelection,
+			postToFrame,
+		],
 	)
 
 	// While the zoom sits at the fit, the scaled box is the stage size give or take
@@ -825,7 +992,7 @@ function HtmlViewerStage({
 							)}
 							data-annotate-mode={annotateMode || undefined}
 							onClick={(event) => {
-								if (!annotateMode || !onPinPlace || !fitSize) return
+								if (!annotateMode || !onPinPlace || !fitSize || (designOn && designMode)) return
 								const source = pageSize ?? docSize
 								if (!source) return
 								const rect = event.currentTarget.getBoundingClientRect()
@@ -877,7 +1044,7 @@ function HtmlViewerStage({
 										// In annotate mode the iframe must not swallow clicks:
 										// events inside a sandboxed frame never bubble to the
 										// viewport's pin-placement handler.
-										pointerEvents: annotateMode ? 'none' : undefined,
+										pointerEvents: annotateMode && !(designOn && designMode) ? 'none' : undefined,
 									}}
 								/>
 								<PinOverlay
@@ -885,7 +1052,16 @@ function HtmlViewerStage({
 									docSize={pageSize ?? docSize}
 									zoom={zoom}
 									pageIndex={page?.index ?? null}
+									designPageId={designOn ? (designPage?.id ?? null) : undefined}
 								/>
+								{designOn && designMode && selection && fitSize && (
+									<DesignToolbar
+										selection={selection}
+										zoom={zoom}
+										onComment={commentOnSelection}
+										onParent={selectParent}
+									/>
+								)}
 							</div>
 						</div>
 					</div>
@@ -1071,14 +1247,25 @@ function PinOverlay({
 	docSize,
 	zoom,
 	pageIndex,
+	designPageId,
 }: {
 	pins: StagePin[] | undefined
 	docSize: Size | null
 	zoom: number
 	pageIndex: number | null
+	// Design mode: the mockup page on screen (null when it shows no page marker). Undefined when
+	// the page is not being tracked, so every pin shows as before.
+	designPageId?: string | null
 }) {
 	if (!pins || pins.length === 0 || !docSize || zoom <= 0) return null
-	const visible = pins.filter((p) => (p.page === null ? true : p.page === pageIndex))
+	// A pin made on a mockup page shows only while that page is on screen.
+	const visible = pins.filter((p) =>
+		p.pageId && designPageId !== undefined
+			? p.pageId === designPageId
+			: p.page === null
+				? true
+				: p.page === pageIndex,
+	)
 	return (
 		<div
 			className="pointer-events-none absolute inset-0"
@@ -1110,6 +1297,57 @@ function PinOverlay({
 					</div>
 				)
 			})}
+		</div>
+	)
+}
+
+// Toolbar over the selected element: Comment, and Select parent to walk up to the card or
+// section around it. Placed in stage space (doc pixels times zoom) so it stays full size at
+// any zoom; above the element, or below it when there is no room. 44px tap targets on mobile.
+function DesignToolbar({
+	selection,
+	zoom,
+	onComment,
+	onParent,
+}: {
+	selection: DesignSelection
+	zoom: number
+	onComment: () => void
+	onParent: () => void
+}) {
+	const { x, y, h } = selection.bounds
+	const above = y * zoom - 40
+	const top = above >= 0 ? above : (y + h) * zoom + 4
+	return (
+		<div
+			role="toolbar"
+			aria-label="Element actions"
+			data-testid="design-toolbar"
+			className="absolute z-10 flex items-center gap-1 rounded-md border border-border bg-popover p-1 shadow-lg"
+			style={{ left: Math.max(0, x * zoom), top }}
+		>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
+				onClick={onComment}
+				aria-label="Comment"
+			>
+				<MessageSquarePlus size={14} />
+				<span className="hidden sm:inline">Comment</span>
+			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
+				onClick={onParent}
+				aria-label="Select parent"
+			>
+				<CornerLeftUp size={14} />
+				<span className="hidden sm:inline">Select parent</span>
+			</Button>
 		</div>
 	)
 }

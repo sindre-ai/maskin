@@ -26,6 +26,7 @@
 // host answers (only after a click, only contract fields) and who has the flag.
 
 import { type DataQuerySpec, dataQuerySpecSchema } from '@maskin/shared'
+import { DESIGN_FRAME_SCRIPT } from './design-mode'
 import {
 	LIST_REFUSED_MESSAGE,
 	type ListSourceEntry,
@@ -331,10 +332,18 @@ export function prepareStoryHtml(html: string, start = 0): string {
 // deck render mode to additionally inject the paging controller. Both scripts
 // ride the same fragment, so this stays a single `injectIntoHtml` call — see
 // the header comment on `injectIntoHtml` above.
-export function prepareViewerHtml(html: string, options?: { paged?: boolean }): string {
+export function prepareViewerHtml(
+	html: string,
+	options?: { paged?: boolean; design?: boolean },
+): string {
 	const scrubbed = stripMetaRefresh(stripAgentCsp(html))
 	const paging = options?.paged ? VIEWER_PAGING_CONTROLLER : ''
-	return injectIntoHtml(scrubbed, CSP_META + DATA_SLOT_BOOTSTRAP + VIEWER_REPORTER + paging)
+	// Design mode (flag design-mode): the element picker and page reporter ride the same fragment.
+	const design = options?.design ? DESIGN_FRAME_SCRIPT : ''
+	return injectIntoHtml(
+		scrubbed,
+		CSP_META + DATA_SLOT_BOOTSTRAP + VIEWER_REPORTER + paging + design,
+	)
 }
 
 // ---------------------------------------------------------------------------

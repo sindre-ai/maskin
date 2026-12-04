@@ -48,6 +48,8 @@ export interface ReviewPanelProps {
 		lockedDriverName: string | null
 		lockedDriverType: 'human' | 'agent' | null
 	}
+	// Design mode: id of the mockup page on screen, so its group comes first. Absent otherwise.
+	currentDesignPageId?: string | null
 	// Callbacks
 	onSendRound: (targetObjectId: string) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
@@ -92,6 +94,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		onFilterChange,
 		provenance,
 		sendState,
+		currentDesignPageId,
 		onSendRound,
 		onUpdateDraftBody,
 		onRemoveDraft,
@@ -147,9 +150,9 @@ export function ReviewPanel(props: ReviewPanelProps) {
 	// pins that lost their page during migration) get their own "No page" bucket
 	// pinned at the end.
 	const groups = useMemo(() => {
-		const byPage = groupByPage(pinned)
+		const byPage = groupByPage(pinned, currentDesignPageId)
 		return textGroup ? [textGroup, ...byPage] : byPage
-	}, [pinned, textGroup])
+	}, [pinned, textGroup, currentDesignPageId])
 
 	const emptyCopy = emptyStateCopy(filter, roundComments.length, roundFilter !== null, textMode)
 
@@ -350,9 +353,24 @@ function splitTextComments(comments: FileCommentDto[]): {
 	}
 }
 
-function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
+function groupByPage(
+	comments: FileCommentDto[],
+	currentDesignPageId?: string | null,
+): PageGroupData[] {
 	const byPage = new Map<string, FileCommentDto[]>()
+	// Marks made in design mode group under the mockup page they were made on, headed by the
+	// page's own name. Their keys start with "design:" so they never mix with numeric pages.
+	const designNames = new Map<string, string>()
 	for (const c of comments) {
+		const mark = c.designMark
+		if (mark?.pageId) {
+			const key = `design:${mark.pageId}`
+			designNames.set(key, mark.pageName || mark.pageId)
+			const arr = byPage.get(key)
+			if (arr) arr.push(c)
+			else byPage.set(key, [c])
+			continue
+		}
 		const key = c.page === null ? '__nopage' : String(c.page)
 		const arr = byPage.get(key)
 		if (arr) arr.push(c)
@@ -361,7 +379,7 @@ function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
 	const groups: PageGroupData[] = []
 	// Numeric pages first, ascending, then the no-page bucket.
 	for (const [key, list] of byPage.entries()) {
-		if (key === '__nopage') continue
+		if (key === '__nopage' || key.startsWith('design:')) continue
 		groups.push({
 			key,
 			pageLabel: `Page ${Number(key) + 1}`,
@@ -369,6 +387,18 @@ function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
 		})
 	}
 	groups.sort((a, b) => Number(a.key) - Number(b.key))
+	// Mockup pages next, the page on screen first.
+	const design: PageGroupData[] = []
+	for (const [key, list] of byPage.entries()) {
+		if (!key.startsWith('design:')) continue
+		design.push({ key, pageLabel: designNames.get(key) ?? 'Page', comments: list })
+	}
+	design.sort(
+		(a, b) =>
+			Number(b.key === `design:${currentDesignPageId}`) -
+			Number(a.key === `design:${currentDesignPageId}`),
+	)
+	groups.unshift(...design)
 	if (byPage.has('__nopage')) {
 		groups.push({
 			key: '__nopage',
@@ -699,7 +729,13 @@ function DraftCard({
 				<span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[9px] font-medium uppercase text-warning">
 					Draft
 				</span>
-				{!textAnchor && (
+				{!textAnchor && draft.designMark && (
+					<span className="min-w-0 truncate">
+						{draft.designMark.pageName || draft.designMark.pageId || 'No page'} ·{' '}
+						{draft.designMark.elementText || draft.selector}
+					</span>
+				)}
+				{!textAnchor && !draft.designMark && (
 					<span>
 						{draft.page !== null ? `Page ${draft.page + 1}` : 'Unpaged'} · pin (
 						{Math.round(draft.positionDoc.x * 100)}%, {Math.round(draft.positionDoc.y * 100)}%)
