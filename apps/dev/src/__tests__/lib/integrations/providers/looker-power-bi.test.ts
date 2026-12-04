@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const lookupMock = vi.hoisted(() => vi.fn())
 vi.mock('node:dns/promises', () => ({ lookup: lookupMock }))
 
-import { FLAGS } from '../../../../lib/feature-flags'
 import { GATEWAY_PROVIDERS } from '../../../../lib/integrations/mcp-gateway'
 import { OAuth2Handler } from '../../../../lib/integrations/oauth/handler'
 import { config as looker } from '../../../../lib/integrations/providers/looker/config'
@@ -66,12 +65,11 @@ describe('Power BI provider config', () => {
 })
 
 describe('Looker and Power BI wiring', () => {
-	it('are registered, behind the customer-app-tools flag, and counted by the gateway', () => {
+	it('are registered and counted by the gateway', () => {
 		expect(getProvider('looker').config).toBe(looker)
 		expect(getProvider('power-bi').config).toBe(powerBi)
 		expect(GATEWAY_PROVIDERS.has('looker')).toBe(true)
 		expect(GATEWAY_PROVIDERS.has('power-bi')).toBe(true)
-		expect(FLAGS.CUSTOMER_APP_TOOLS).toBe('customer-app-tools')
 	})
 })
 

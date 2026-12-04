@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FLAGS } from '../../../../lib/feature-flags'
 import {
 	CustomerValueError,
 	fillCustomerValue,
@@ -38,10 +37,9 @@ describe('Zendesk provider config', () => {
 		expect(zendesk.mcp?.envKey).toBe('ZENDESK_TOKEN')
 	})
 
-	it('is registered, behind the customer-app-tools flag, and counted by the gateway', () => {
+	it('is registered and counted by the gateway', () => {
 		expect(getProvider('zendesk').config).toBe(zendesk)
 		expect(GATEWAY_PROVIDERS.has('zendesk')).toBe(true)
-		expect(FLAGS.CUSTOMER_APP_TOOLS).toBe('customer-app-tools')
 	})
 })
 
