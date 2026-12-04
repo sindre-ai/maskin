@@ -15,6 +15,16 @@ export function useIntegrations(workspaceId: string) {
 	})
 }
 
+/** The readme of one integration. Fetched only when `enabled`, because it asks the provider live. */
+export function useIntegrationReadme(workspaceId: string, integrationId: string, enabled: boolean) {
+	return useQuery({
+		queryKey: queryKeys.integrations.readme(workspaceId, integrationId),
+		queryFn: () => api.integrations.readme(integrationId, workspaceId),
+		enabled,
+		staleTime: 5 * 60_000,
+	})
+}
+
 export function useProviders() {
 	return useQuery({
 		queryKey: queryKeys.integrations.providers(),

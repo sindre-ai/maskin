@@ -83,6 +83,7 @@ import integrationsLinkedinRoutes from './routes/integrations-linkedin-unipile'
 import integrationsLinkedinMcpRoutes from './routes/integrations-linkedin-unipile-mcp'
 import integrationsMicrosoftMcpRoutes from './routes/integrations-microsoft-mcp'
 import integrationsOAuthAppRoutes from './routes/integrations-oauth-app'
+import integrationsReadmeRoutes from './routes/integrations-readme'
 import integrationsResendRoutes from './routes/integrations-resend'
 import integrationsSkjaldConnectRoutes from './routes/integrations-skjald-connect'
 import integrationsSlackMcpRoutes from './routes/integrations-slack-mcp'
@@ -657,6 +658,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/integrations', integrationsOAuthAppRoutes)
 	app.route('/api/keychain', keychainAdminRoutes)
 	app.route('/api/integrations', integrationsGrantsRoutes)
+	app.route('/api/integrations', integrationsReadmeRoutes)
 	app.route('/api/integrations', integrationsGatewayRoutes)
 	// Gmail send (the gmail_send_email tool's route), before the generic catch-all.
 	app.route('/api/integrations/gmail', integrationsGmailRoutes)

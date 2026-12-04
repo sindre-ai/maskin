@@ -1,0 +1,128 @@
+import { integrations } from '@maskin/db/schema'
+import { Hono } from 'hono'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { probeMock, sourcesMock } = vi.hoisted(() => ({ probeMock: vi.fn(), sourcesMock: vi.fn() }))
+vi.mock('../../lib/capabilities/probe', () => ({ probeSource: probeMock }))
+vi.mock('../../lib/capabilities/sources', () => ({ enumerateSources: sourcesMock }))
+
+import { createApiError } from '../../lib/errors'
+import integrationsReadmeRoutes from '../../routes/integrations-readme'
+import { insertActor, insertWorkspace } from '../factories'
+import { db, getTestActorId } from './global-setup'
+
+function appFor(actorId: string) {
+	const app = new Hono<{ Variables: { db: typeof db; actorId: string } }>()
+	app.use('*', async (c, next) => {
+		c.set('db', db)
+		c.set('actorId', actorId)
+		await next()
+	})
+	app.onError((_e, c) => c.json(createApiError('INTERNAL_ERROR', 'Internal server error'), 500))
+	app.route('/api/integrations', integrationsReadmeRoutes)
+	return app
+}
+
+async function setup(over: Partial<typeof integrations.$inferInsert> = {}) {
+	const human = getTestActorId()
+	const ws = await insertWorkspace(db, human)
+	const owner = await insertActor(db, { type: 'human', name: 'Ada Owner' })
+	const [row] = await db
+		.insert(integrations)
+		.values({
+			workspaceId: ws.id,
+			provider: 'slack',
+			status: 'active',
+			credentials: 'x',
+			createdBy: owner.id,
+			...over,
+		})
+		.returning()
+	return { human, ws, owner, row }
+}
+
+function get(app: ReturnType<typeof appFor>, workspaceId: string, id: string) {
+	return app.request(`/api/integrations/${id}/readme`, {
+		headers: { 'x-workspace-id': workspaceId },
+	})
+}
+
+describe('GET /api/integrations/:id/readme', () => {
+	beforeEach(() => {
+		probeMock.mockReset()
+		sourcesMock.mockReset()
+	})
+
+	it('lists the owner and the tools the provider server returned', async () => {
+		const { human, ws, owner, row } = await setup()
+		sourcesMock.mockResolvedValue([
+			{ key: 'k', entityId: row.id, probe: 'in_process', provider: 'slack', integrationId: row.id },
+		])
+		probeMock.mockImplementation(async (_db, _ws, _source, onListed) => {
+			onListed([
+				{ name: 'slack_send_message', description: 'Send a message.\nMore text' },
+				{ name: 'slack_list_channels' },
+			])
+			return { tools: {}, specHash: null }
+		})
+
+		const res = await get(appFor(human), ws.id, row.id)
+		expect(res.status).toBe(200)
+		const body = await res.json()
+		expect(body.owner).toEqual({ actorId: owner.id, name: 'Ada Owner' })
+		expect(body.note).toBeNull()
+		expect(body.tools.map((t: { name: string }) => t.name)).toEqual([
+			'slack_list_channels',
+			'slack_send_message',
+		])
+		expect(body.markdown).toContain('Owner: Ada Owner')
+		expect(body.markdown).toContain('- slack_send_message: Send a message.')
+	})
+
+	it('answers 404 for an integration in another workspace', async () => {
+		const { human, row } = await setup()
+		const other = await insertWorkspace(db, human)
+		const res = await get(appFor(human), other.id, row.id)
+		expect(res.status).toBe(404)
+		expect(probeMock).not.toHaveBeenCalled()
+	})
+
+	it('does not ask the provider when the integration is not active', async () => {
+		const { human, ws, row } = await setup({ status: 'revoked' })
+		const res = await get(appFor(human), ws.id, row.id)
+		expect(res.status).toBe(200)
+		const body = await res.json()
+		expect(body.tools).toBeNull()
+		expect(body.note).toBe('Connect this tool to see what it offers.')
+		expect(probeMock).not.toHaveBeenCalled()
+	})
+
+	it('says so when the provider has no tool list Maskin can read', async () => {
+		const { human, ws, row } = await setup({ provider: 'gmail' })
+		sourcesMock.mockResolvedValue([])
+		const res = await get(appFor(human), ws.id, row.id)
+		const body = await res.json()
+		expect(body.tools).toBeNull()
+		expect(body.note).toBe('This tool has no tool list Maskin can read.')
+		expect(probeMock).not.toHaveBeenCalled()
+	})
+
+	it('still answers 200 with a retry note when reading the tool list fails', async () => {
+		const { human, ws, row } = await setup()
+		sourcesMock.mockResolvedValue([
+			{
+				key: 'k',
+				entityId: row.id,
+				probe: 'hosted_http',
+				provider: 'slack',
+				integrationId: row.id,
+			},
+		])
+		probeMock.mockRejectedValue(new Error('upstream down'))
+		const res = await get(appFor(human), ws.id, row.id)
+		expect(res.status).toBe(200)
+		const body = await res.json()
+		expect(body.tools).toEqual([])
+		expect(body.note).toBe('The tool list could not be read right now. Try again in a moment.')
+	})
+})

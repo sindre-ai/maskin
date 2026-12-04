@@ -2464,6 +2464,14 @@ export const tools = {
 			"List integration providers, their events and MCP surface. A provider with one returns `{ envKey, autoInject, server }`. `server` is the value to paste into an agent's `tools.mcpServers.<provider>` via create_actor/update_actor, `${TOKEN}` placeholders included. If `autoInject` is true it is already in every agent session (github: one `github-<owner>` entry per organisation) and `server` may be absent. If false (the default), connecting gives NO tools until you attach `server` to the agent.",
 		inputSchema: z.object({}),
 	},
+	get_integration_readme: {
+		description:
+			"Read the readme of one connected integration: its owner (who connected it), the default agent access, and the tools its server offers, split into read and write, each with its first description line. Built live from the provider's own tool list, so it asks the provider each time. Some providers have no tool list Maskin can read; the readme then says so. Find the id with list_integrations. The response has `markdown` (the readme as text) plus the same facts as fields.",
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			id: z.string().uuid().describe('Integration id, from list_integrations.'),
+		}),
+	},
 	connect_integration: {
 		description:
 			'Ask the user to connect an integration (e.g. "linear"). Also the way to re-authenticate a connection whose status is not active (revoked, expired, needs reconnect; see list_integrations): call it instead of sending the user to Settings. In a chat it shows a Connect card; end your turn afterwards. Never ask for an API key or paste a link yourself, and never write card text without calling this tool. Outside a chat, OAuth providers return an install_url to open in a browser; API-key providers (e.g. "posthog") use `api_key` and activate at once.',
