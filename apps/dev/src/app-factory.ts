@@ -206,6 +206,8 @@ export interface CreateAppOptions {
 const STATIC_FILE_PATH_RE =
 	/^\/(assets|fonts)\/|\.(js|mjs|css|map|json|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|txt|xml|webmanifest)$/i
 
+const INDEX_HTML_CACHE_CONTROL = 'no-cache'
+
 /** Sets Cache-Control on a 200 that has none. A 404 for a missing file stays no-store. */
 function cacheWhenFound(value: string): MiddlewareHandler {
 	return async (c, next) => {
@@ -801,6 +803,10 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		// files keep their names and get a day.
 		app.use('/assets/*', cacheWhenFound('public, max-age=31536000, immutable'))
 		app.use('/fonts/*', cacheWhenFound('public, max-age=86400'))
+		// The page file names the current hashed bundle, so a copy kept by a browser or the CDN
+		// keeps showing an old build. no-cache lets it store the file but ask every load.
+		app.use('/', cacheWhenFound(INDEX_HTML_CACHE_CONTROL))
+		app.use('/index.html', cacheWhenFound(INDEX_HTML_CACHE_CONTROL))
 		app.use(
 			'*',
 			serveStatic({
@@ -819,6 +825,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 			}
 			try {
 				const html = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf-8')
+				c.header('Cache-Control', INDEX_HTML_CACHE_CONTROL)
 				return c.html(html)
 			} catch {
 				return c.json(createApiError('NOT_FOUND', 'Page not found'), 404)
