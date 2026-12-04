@@ -20,6 +20,9 @@ struct LinkedFileCard: View {
 	private var kind: FileContentKind { .classify(mimeType: file.mimeType, name: file.name) }
 	private var target: LinkedTarget { LinkedTarget(kind: .file, uuid: file.id) }
 	private var foldsOpen: Bool { kind == .markdown || kind == .text || kind == .audio || kind == .video }
+	/// An opened card that folds (not a picture or a page) says who made the file, what it is attached
+	/// to and its age, above the title.
+	private var showsProperties: Bool { foldsOpen && expanded }
 
 	/// A page or document with nothing to read inline is one row: tile, name, kind. Pictures stay
 	/// inline, and text, audio and video still fold open.
@@ -58,6 +61,9 @@ struct LinkedFileCard: View {
 			}
 		}
 		.accessibilityElement(children: .contain)
+		.task(id: showsProperties) {
+			if showsProperties { await store?.loadProperties(of: file) }
+		}
 	}
 
 	private var headLabel: some View {
@@ -67,6 +73,10 @@ struct LinkedFileCard: View {
 				Text(FileStore.sizeText(file.sizeBytes)).maskinText(.microLabel).foregroundStyle(MaskinColor.ink5)
 				Spacer(minLength: 0)
 				if foldsOpen { LinkedChevron(expanded: expanded) }
+			}
+			if showsProperties {
+				let properties = store?.fileProperties[file.id]
+				LinkedFilePropertiesLine(properties: properties, creator: store?.owner(for: properties?.creatorID))
 			}
 			Text(file.name)
 				.maskinText(.subhead).fontWeight(.semibold)
