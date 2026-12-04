@@ -3126,6 +3126,9 @@ export const fileComments = pgTable(
 		// Text comments: the quoted passage plus a little context each side, so
 		// the editor can find it again by matching. Null for pin comments.
 		textAnchor: jsonb('text_anchor').$type<{ quote: string; prefix: string; suffix: string }>(),
+		// Design mode: a comment on a whole element. Page of the mockup, element text, bounds
+		// and kind (shape: designMarkSchema in packages/shared). Null for pins and old rows.
+		designMark: jsonb('design_mark').$type<Record<string, unknown>>(),
 		authorId: uuid('author_id')
 			.notNull()
 			.references(() => actors.id),
