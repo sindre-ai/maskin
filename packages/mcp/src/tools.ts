@@ -333,6 +333,15 @@ export const LIST_OBJECTS_SORTS = [
 	'relevance',
 ] as const
 
+/**
+ * A Maskin agent session gets a short receipt back from a write (id, title, status, url), not the
+ * row it just sent. Send true to get the whole record back.
+ */
+const fullReplyField = z
+	.boolean()
+	.optional()
+	.describe('true: return the whole record, not the agent receipt.')
+
 export const tools = {
 	// ─── Get Started ─────────────────────────────────────────
 	list_marketplace: {
@@ -366,6 +375,7 @@ export const tools = {
 			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
+			full_reply: fullReplyField,
 			nodes: z
 				.array(
 					z.object({
@@ -454,6 +464,13 @@ export const tools = {
 				.describe(
 					'Blocks to add to each object. Allowed values: content, metadata, relationships, connected_objects, events, files. The default `[]` returns the core fields plus `setup`. `setup` is always attached; listing it is accepted and does nothing.',
 				),
+			events_limit: z.number().int().min(1).max(100).optional().describe('Events only: newest N.'),
+			events_since: z
+				.number()
+				.int()
+				.positive()
+				.optional()
+				.describe('Events only: newer than this event id.'),
 			wait_for_status: z
 				.array(z.string().min(1))
 				.min(1)
@@ -478,6 +495,7 @@ export const tools = {
 			'Update objects and/or create relationships between existing objects; send `updates`, `edges` or both. Call get_workspace_schema first for valid metadata fields and relationship types. To edit part of a long body send `append` or `replace` ({find, with, all?}) instead of `content`; a missing or ambiguous `replace` writes nothing and says why. Send `expected_updated_at` (from get_objects) with a whole-body `content` write to refuse it if the object changed since. Several entries for one id run in order. Attach or detach files with `attach_file_ids` (upload first with create_file) and `detach_file_ids`. In human-facing text use titles, not UUIDs. When you move a draft or task to done because something was sent, update every page that lists it (drafts page, target list, contact) in the same turn; if a human says they sent something themselves, log it on the contact and the task. Example: update_objects({ updates: [{ id, status: "done" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
+			full_reply: fullReplyField,
 			updates: z
 				.array(
 					z.object({
@@ -1512,6 +1530,12 @@ export const tools = {
 			workspace_id: optionalWorkspaceId,
 			entity_id: z.string().uuid(),
 			limit: z.number().int().min(1).max(100).default(50).describe('Defaults to 50.'),
+			since: z
+				.number()
+				.int()
+				.positive()
+				.optional()
+				.describe('Only comments newer than this comment id.'),
 			cursor: z.string().optional().describe('The `next_cursor` from a prior response.'),
 		}),
 	},
@@ -1521,6 +1545,7 @@ export const tools = {
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			...createCommentSchema.shape,
+			full_reply: fullReplyField,
 			no_thread: z
 				.boolean()
 				.optional()

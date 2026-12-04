@@ -50,11 +50,15 @@ import {
 	extensionToolTitle,
 } from './annotations.js'
 import {
+	commentReceipt,
 	isBulkReply,
+	receiptResults,
 	slimCreatedEdges,
 	slimCreatedNodes,
 	slimLoopRow,
+	slimObjectEvents,
 	slimResults,
+	wantsReceipt,
 } from './bulk-reply.js'
 import { addCopenhagenTimesToResponse } from './copenhagen-times.js'
 import {
@@ -4260,7 +4264,10 @@ export function createMcpServer(config: McpConfig) {
 					})
 				: graphResult.nodes
 			// A big batch echoes ids and titles only, so the reply stays under the tool cap.
-			const bulkReply = isBulkReply(Math.max(nodes.length, edges?.length ?? 0))
+			// An agent session also gets ids and titles only: it just wrote the bodies.
+			const bulkReply =
+				isBulkReply(Math.max(nodes.length, edges?.length ?? 0)) ||
+				wantsReceipt(config, args.full_reply)
 			const enrichedResult = bulkReply
 				? {
 						...graphResult,
@@ -4437,7 +4444,19 @@ export function createMcpServer(config: McpConfig) {
 						if (page) extras.connected_objects_page = page
 					}
 					if (includeSet.has('events') && graph && 'events' in graph) {
-						extras.events = graph.events
+						// Newest first. events_since keeps only what is newer than an event the caller
+						// already read, events_limit only the newest few. An agent session also loses the
+						// ids and body previews every row repeats.
+						let shown = Array.isArray(graph.events)
+							? (graph.events as Array<{ id?: unknown }>)
+							: null
+						if (shown && args.events_since !== undefined) {
+							const since = args.events_since
+							shown = shown.filter((event) => Number(event.id) > since)
+						}
+						if (shown && args.events_limit !== undefined) shown = shown.slice(0, args.events_limit)
+						const events = shown ?? graph.events
+						extras.events = config.omitHeroCard ? slimObjectEvents(events) : events
 					}
 					if (includeSet.has('files') && graph && 'files' in graph) {
 						extras.files = graph.files
@@ -4823,7 +4842,13 @@ export function createMcpServer(config: McpConfig) {
 			const setup = mergeBetSetupBlocks(perObjectSetup)
 			// A big batch reports each item's id, success and error, not its full row.
 			const bulkReply = isBulkReply(Math.max(args.updates?.length ?? 0, args.edges?.length ?? 0))
-			const responseBody = { results: bulkReply ? slimResults(results) : results, setup }
+			// An agent session gets a receipt per row (id, title, status, url, updatedAt), not the body it sent.
+			const shownResults = bulkReply
+				? slimResults(results)
+				: wantsReceipt(config, args.full_reply)
+					? receiptResults(results)
+					: results
+			const responseBody = { results: shownResults, setup }
 
 			return {
 				_meta: meta('update_objects', config, (args as { workspace_id?: string }).workspace_id),
@@ -7081,6 +7106,8 @@ export function createMcpServer(config: McpConfig) {
 			params.set('entity_type', 'object')
 			params.set('entity_id', args.entity_id)
 			params.set('action', 'commented')
+			// The events route keeps only events with an id above this one.
+			if (args.since !== undefined) params.set('since', String(args.since))
 			const { page: pagedRows, nextCursor } = await fetchEventHistoryPage(
 				config,
 				params,
@@ -7130,10 +7157,11 @@ export function createMcpServer(config: McpConfig) {
 			_meta: { ui: { resourceUri: UI_RESOURCES.events, csp: CSP } },
 		},
 		async (args) => {
-			const { workspace_id, no_thread, wait, ...body } = args as {
+			const { workspace_id, no_thread, wait, full_reply, ...body } = args as {
 				workspace_id?: string
 				no_thread?: boolean
 				wait?: boolean
+				full_reply?: boolean
 				parent_event_id?: number
 				[key: string]: unknown
 			}
@@ -7202,10 +7230,12 @@ export function createMcpServer(config: McpConfig) {
 						lookupErrors.length > 0 ? { ...replies, lookup_errors: lookupErrors } : replies
 				}
 			}
+			// An agent session gets the comment's id and place back, not the text it just wrote.
+			const reply = wantsReceipt(config, full_reply) ? commentReceipt(result) : result
 			const payload =
-				waitResult && result && typeof result === 'object'
-					? { ...(result as object), wait: waitResult }
-					: result
+				waitResult && reply && typeof reply === 'object'
+					? { ...(reply as object), wait: waitResult }
+					: reply
 			return {
 				_meta: meta('create_comment', config, (args as { workspace_id?: string }).workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(payload) }],
