@@ -216,6 +216,7 @@ import {
 	preflightLlmCredentials,
 	resolveLlmRoute,
 	unreadableKeyError,
+	usageWindowStartMs,
 	withCredentialResolutionTimeout,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
@@ -5838,8 +5839,10 @@ ${cont.continues_prompt}
 		const capCents = getWorkspacePlanCap(wsSettings)
 		if (capCents === null) return
 
-		const periodStartMs =
-			typeof billing?.period_start === 'number' ? billing.period_start * 1000 : undefined
+		const periodStartMs = usageWindowStartMs(
+			plan,
+			typeof billing?.period_start === 'number' ? billing.period_start * 1000 : undefined,
+		)
 		const [persistedUsedCents, liveUsage] = await Promise.all([
 			getWorkspacePlanUsdCentsUsage(this.db, session.workspaceId, periodStartMs),
 			// Only this session's results not yet saved on its row: the saved ones are already in
