@@ -60,6 +60,8 @@ test.describe('Chat — a linked loop and trigger draw like an object', () => {
 			await expect(triggerCard).toBeVisible()
 			await expect(triggerCard).toContainText('Trigger')
 			await expect(triggerCard).toContainText('On')
+			// A reference card starts folded to its header row; opening it shows when it runs.
+			await triggerCard.getByText('Morning sweep').click()
 			await expect(triggerCard).toContainText(/Runs /)
 			await expect(thread).not.toContainText(INSTRUCTION)
 			await expect(thread).not.toContainText('0 9 * * 1-5')

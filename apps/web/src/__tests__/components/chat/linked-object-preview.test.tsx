@@ -271,7 +271,8 @@ describe('LinkedObjectCard', () => {
 			})
 			renderCard({ conversationId: CHAT, agentId: AGENT })
 			await expand()
-			expect(screen.getByText('Skipped')).toBeInTheDocument()
+			expect(screen.getByText('Declined')).toBeInTheDocument()
+			expect(screen.getByText(/^Not sent/)).toBeInTheDocument()
 			expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
 			expect(screen.queryByRole('button', { name: /Approve draft/ })).not.toBeInTheDocument()
 		})
@@ -325,7 +326,7 @@ describe('LinkedObjectCard', () => {
 			renderCard({ conversationId: CHAT, agentId: AGENT })
 			await expand()
 			expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
-			expect(screen.getByText('Approved, waiting for send')).toBeInTheDocument()
+			expect(screen.getByText(/^Sending…/)).toBeInTheDocument()
 		})
 	})
 
@@ -352,7 +353,7 @@ describe('LinkedObjectCard', () => {
 			})
 			withNote({ question: 'Send this to Catja today?' })
 			await expand()
-			expect(screen.getByText('Approved, waiting for send')).toBeInTheDocument()
+			expect(screen.getByText(/^Sending…/)).toBeInTheDocument()
 			expect(screen.queryByText('Send this to Catja today?')).not.toBeInTheDocument()
 		})
 
@@ -374,7 +375,7 @@ describe('LinkedObjectCard', () => {
 			})
 			withNote({ question: 'Send this to Catja today?' })
 			await expand()
-			expect(screen.getByText('Skipped')).toBeInTheDocument()
+			expect(screen.getByText('Declined')).toBeInTheDocument()
 			expect(screen.queryByText('Send this to Catja today?')).not.toBeInTheDocument()
 		})
 
@@ -410,7 +411,7 @@ describe('LinkedObjectCard', () => {
 		})
 		renderCard({ conversationId: CHAT, agentId: AGENT })
 		await expand()
-		expect(screen.getByText('Sent')).toBeInTheDocument()
+		expect(screen.getAllByText('Sent').length).toBeGreaterThan(0)
 		expect(screen.queryByRole('button', { name: /Approve draft/ })).not.toBeInTheDocument()
 	})
 
@@ -671,7 +672,7 @@ describe('LinkedObjectCard', () => {
 		it('says what kind of message it is, not that it is a task', () => {
 			useObject.mockReturnValue({ data: draft() })
 			renderCard()
-			expect(screen.getByText('Email')).toBeInTheDocument()
+			expect(screen.getByText('Email:')).toBeInTheDocument()
 			expect(screen.queryByText('task')).not.toBeInTheDocument()
 		})
 
@@ -738,13 +739,13 @@ describe('LinkedObjectCard', () => {
 
 		it('shows that it is approved, and that it has been sent, instead of the button', async () => {
 			for (const [state, label] of [
-				['approved', 'Approved, waiting for send'],
+				['approved', 'Sending…'],
 				['sent', 'Sent'],
 			] as const) {
 				useObject.mockReturnValue({ data: draft({ delivery: { state, at: null } }) })
 				const { unmount } = renderCard()
 				await expandDraft()
-				expect(screen.getByText(label)).toBeInTheDocument()
+				expect(screen.getAllByText(new RegExp(`^${label}`)).length).toBeGreaterThan(0)
 				expect(screen.queryByRole('button', { name: 'Approve draft' })).not.toBeInTheDocument()
 				unmount()
 			}
@@ -768,7 +769,7 @@ describe('LinkedObjectCard', () => {
 				),
 			})
 			renderCard({ conversationId: CHAT, agentId: AGENT })
-			expect(screen.getByText('LinkedIn post')).toBeInTheDocument()
+			expect(screen.getByText('LinkedIn post:')).toBeInTheDocument()
 			await expandDraft()
 			expect(screen.getByText('Most agent demos fail on the handoff.')).toBeInTheDocument()
 			expect(screen.getByText('sebk_personal')).toBeInTheDocument()
