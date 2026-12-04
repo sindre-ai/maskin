@@ -157,7 +157,7 @@ struct ShareSheetModelNewChatTests {
 		store.remember("a", workspaceId: "ws-1")
 		store.remember("b", workspaceId: "ws-1")
 		store.remember("c", workspaceId: "ws-1")
-		#expect(store.recent(workspaceId: "ws-1") == ["c", "b"])
+		#expect(store.recent(workspaceId: "ws-1") == ["c", "b", "a"])
 	}
 
 	@Test("a last agent that left the workspace falls back to the Chief of Staff")
