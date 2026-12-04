@@ -234,7 +234,7 @@ struct IntegrationsConnectStoreTests {
 			"airtable", "amplitude", "atlassian", "attio", "canva", "clickup", "deepdots", "github", "gmail",
 			"google-calendar", "google-drive", "google-meet", "google-search-console", "linear",
 			"linkedin-unipile", "microsoft", "miro", "mixpanel", "notion", "sentry", "slack", "stripe",
-			"ubersuggest", "vercel", "webflow", "zapier",
+			"ubersuggest", "vercel", "webflow", "youtube", "zapier",
 		]
 		let store = make(FakeSettings(), FakeWebAuth())
 		#expect(Set(oauth) == IntegrationsStore.nativeConnectProviders)
