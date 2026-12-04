@@ -28,14 +28,6 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
-	 * Gates how the Agents page learns who is working: with it on, the roster paints from the agent
-	 * list at once, shows a neutral status until one small request for the active sessions
-	 * (GET /sessions/active) answers, and then takes working agents from that answer. Frontend only:
-	 * the agents route reads it once. Off means the page waits for the recent-sessions list as it does
-	 * today. The endpoint behind it is additive and read-only. Retire once it is on for everyone.
-	 */
-	AGENT_STATUS_LIVE: 'agent-status-live',
-	/**
 	 * Gates the "Ways to send receipts" panel on an Accounting flow's page: the receiving email
 	 * address and the command key (task: Let owners send receipts three ways). Frontend only: the
 	 * flow route reads it once and mounts the panel. Off means the flow page looks as it does today.
@@ -306,14 +298,6 @@ export const FLAGS = {
 	 * customer site has connected and it is on for everyone.
 	 */
 	WORDPRESS_SELF_HOSTED: 'wordpress-self-hosted',
-	/**
-	 * Gates the ChatGPT tab in Settings, MCP (task
-	 * [Add ChatGPT tab to MCP settings](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/ed2ca427-6de9-46fe-8054-d42941bdab1e)).
-	 * Frontend only: read once in McpConnectionSection with useFeatureFlag. Off means Settings looks
-	 * as it does today. The sign-in behind it is merged and not gated. Retire once the tab is on for
-	 * everyone.
-	 */
-	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
 	/**
 	 * Gates the one activity card in a web chat (bet
 	 * [One clear activity card in chat](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/ac4b8cf5-6be1-412f-86d1-91d4429820c5)):
