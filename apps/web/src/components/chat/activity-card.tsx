@@ -296,7 +296,7 @@ function EndedCard({
 						<p
 							role={failed ? 'alert' : 'status'}
 							className={cn(
-								'min-w-0 text-[14px] font-bold',
+								'min-w-0 break-words text-[14px] font-bold',
 								failed ? 'text-error' : 'text-foreground',
 							)}
 						>
@@ -306,7 +306,7 @@ function EndedCard({
 				</div>
 				<p
 					role={headline ? undefined : 'status'}
-					className={cn('text-[12px] text-muted-foreground', headline && 'mt-0.5')}
+					className={cn('break-words text-[12px] text-muted-foreground', headline && 'mt-0.5')}
 				>
 					{detail}
 				</p>
@@ -345,13 +345,13 @@ function TryAgain({
 	const canWrite = useCanWrite()
 	const retryMessage = useRetryMessage(retry.conversationId, workspaceId)
 	return (
-		<ViewerTooltip className="inline-flex">
+		<ViewerTooltip className="inline-flex max-w-full">
 			<Button
 				type="button"
 				variant="outline"
 				size="sm"
 				aria-label={`Try ${name} again`}
-				className="min-h-11 md:min-h-8"
+				className="min-h-11 max-w-full whitespace-normal md:min-h-8"
 				disabled={retryMessage.isPending || !canWrite}
 				onClick={() =>
 					retryMessage.mutate(
@@ -416,7 +416,7 @@ function StepsRow({
 	if (rows.length === 0 && !action) return null
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
-			<div className="mt-1 flex items-center gap-2">
+			<div className="mt-1 flex flex-wrap items-center gap-2">
 				{rows.length > 0 ? (
 					<CollapsibleTrigger className="flex min-h-11 cursor-pointer items-center gap-1 py-px text-[10.5px] text-muted-foreground hover:opacity-65 md:min-h-0">
 						<span>{label}</span>
@@ -430,7 +430,7 @@ function StepsRow({
 						/>
 					</CollapsibleTrigger>
 				) : null}
-				{action ? <div className="ml-auto shrink-0">{action}</div> : null}
+				{action ? <div className="ml-auto min-w-0 max-w-full">{action}</div> : null}
 			</div>
 			<CollapsibleContent>
 				<StepList rows={rows} live={live} className="mt-1" />
