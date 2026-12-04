@@ -71,13 +71,13 @@ struct ComposerExpandTests {
 		analytics.composerExpandedSend(characterCount: 8_412)
 
 		#expect(sink.events.map(\.name) == ["composer_expanded", "composer_expanded_send"])
-		#expect(sink.events[0].properties["platform"] == "ios")
-		#expect(sink.events[0].properties["character_count"] == 8_400)
-		#expect(sink.events[1].properties["character_count"] == 8_412)
+		#expect(sink.events[0].properties["platform"] == "iphone")
+		#expect(sink.events[0].properties["char_count"] == 8_400)
+		#expect(sink.events[1].properties["char_count"] == 8_412)
 		for event in sink.events {
 			let allowed = AnalyticsAllowlist.events[event.name] ?? [:]
 			let own = event.properties.keys.filter { allowed[$0] != nil }
-			#expect(Set(own) == ["platform", "character_count"])
+			#expect(Set(own) == ["platform", "char_count"])
 		}
 	}
 }
