@@ -33,6 +33,7 @@ async function setup(over: Partial<typeof integrations.$inferInsert> = {}) {
 			workspaceId: ws.id,
 			provider: 'slack',
 			status: 'active',
+			credentials: 'x',
 			createdBy: owner.id,
 			...over,
 		})
