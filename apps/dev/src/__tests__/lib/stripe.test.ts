@@ -431,7 +431,7 @@ describe('createCreditCheckoutSession', () => {
 			stripe,
 			{
 				workspaceId: 'ws-1',
-				amountUsdCents: 2_500,
+				amountMinor: 2_500,
 				successUrl: 'https://app.test/success',
 				cancelUrl: 'https://app.test/cancel',
 				existingCustomerId: 'cus_existing',
@@ -472,7 +472,7 @@ describe('createCreditCheckoutSession', () => {
 				stripe,
 				{
 					workspaceId: 'ws-1',
-					amountUsdCents: 2_500,
+					amountMinor: 2_500,
 					successUrl: 'https://app.test/success',
 					cancelUrl: 'https://app.test/cancel',
 				},
@@ -556,7 +556,7 @@ describe('Delta 1 — Stripe Tax params attached', () => {
 			stripe,
 			{
 				workspaceId: 'ws-vat',
-				amountUsdCents: CREDIT_TOPUP_BOUNDS_MINOR.eur.preset, // 4500 EUR minor
+				amountMinor: CREDIT_TOPUP_BOUNDS_MINOR.eur.preset, // 4500 EUR minor
 				successUrl: 'https://app.test/success',
 				cancelUrl: 'https://app.test/cancel',
 				existingCustomerId: 'cus_existing_eu',
@@ -596,7 +596,7 @@ describe('Delta 1 — Stripe Tax params attached', () => {
 			stripe,
 			{
 				workspaceId: 'ws-vat',
-				amountUsdCents: 5000,
+				amountMinor: 5000,
 				successUrl: 'https://app.test/success',
 				cancelUrl: 'https://app.test/cancel',
 				existingCustomerId: 'cus_x',

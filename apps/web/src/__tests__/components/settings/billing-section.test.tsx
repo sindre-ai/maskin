@@ -90,7 +90,7 @@ describe('BillingSection', () => {
 			</TestWrapper>,
 		)
 
-		expect(await screen.findByText('$1.25 / $2.86 used')).toBeInTheDocument()
+		expect(await screen.findByText('44% of plan used')).toBeInTheDocument()
 		// Free (non-paid-active) plans start with the comparison grid expanded.
 		for (const plan of ['Starter', 'Pro', 'Ultra']) {
 			expect(screen.getByRole('button', { name: `Upgrade to ${plan}` })).toBeInTheDocument()
@@ -445,7 +445,7 @@ describe('BillingSection', () => {
 			</TestWrapper>,
 		)
 
-		await screen.findByText('$1.25 / $2.86 used')
+		await screen.findByText('44% of plan used')
 		const currentPlanButton = screen.getByRole('button', { name: 'Current plan' })
 		expect(currentPlanButton).toBeDisabled()
 	})
@@ -469,7 +469,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Pro — 995 kr/user/mo')
-		expect(screen.getByText('$40.00 usage credits')).toBeInTheDocument()
+		expect(screen.getByText('Usage credits from top-ups left')).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Buy usage credits' })).toBeInTheDocument()
 		// A spendable balance is expected, already-paid-for usage — the bar must not read as an error.
 		const bar = screen.getByRole('progressbar')
@@ -495,7 +495,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Pro — 995 kr/user/mo')
-		expect(screen.getByText('$40.00 usage credits')).toBeInTheDocument()
+		expect(screen.getByText('Usage credits from top-ups left')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Buy usage credits' })).not.toBeInTheDocument()
 	})
 
@@ -565,7 +565,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Pro — 995 kr/user/mo')
-		expect(screen.getByText('$0.00 usage credits')).toBeInTheDocument()
+		expect(screen.getByText('Need more usage? Top up any time.')).toBeInTheDocument()
 		const bar = screen.getByRole('progressbar')
 		expect(bar.className).toContain('bg-error')
 	})
@@ -602,13 +602,13 @@ describe('BillingSection', () => {
 		await user.click(screen.getByRole('button', { name: 'Buy usage credits' }))
 		expect(await screen.findByRole('dialog')).toBeInTheDocument()
 
-		await user.click(screen.getByRole('button', { name: '$25' }))
-		await user.click(screen.getByRole('button', { name: 'Buy $25' }))
+		await user.click(screen.getByRole('button', { name: '799 kr' }))
+		await user.click(screen.getByRole('button', { name: 'Buy 799 kr' }))
 
 		await vi.waitFor(() => {
 			expect(api.billing.buyCredits).toHaveBeenCalledWith(
 				'ws-1',
-				expect.objectContaining({ amount_usd_cents: 2_500 }),
+				expect.objectContaining({ amount_dkk: 799 }),
 			)
 		})
 		await vi.waitFor(() => {
