@@ -110,6 +110,11 @@ import {
 	isWorkspaceMember,
 	isWorkspaceWriter,
 } from '../lib/workspace-auth'
+import {
+	FlowCapExceededError,
+	assertFlowCapacity,
+	flowCapErrorBody,
+} from '../lib/workspace-capacity'
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { movedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
 import { loadObjectLastSession } from '../services/object-last-session'
@@ -662,6 +667,10 @@ const createObjectRoute = createRoute({
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Invalid request',
 		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Flow limit for the workspace plan reached (FLOW_CAP_EXCEEDED)',
+		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Workspace not found',
@@ -735,6 +744,16 @@ app.openapi(createObjectRoute, async (c) => {
 	if (taskStatusError) return c.json(taskStatusError, 400)
 
 	await assertInWorkspace(db, workspaceId, { actors: [body.driver] })
+
+	// A flow is an object of type 'loop'; the plan caps how many a workspace holds.
+	if (body.type === 'loop') {
+		try {
+			await assertFlowCapacity(db, workspace)
+		} catch (err) {
+			if (err instanceof FlowCapExceededError) return c.json(flowCapErrorBody(err), 403)
+			throw err
+		}
+	}
 
 	if (body.type === 'knowledge') {
 		const duplicate = await findKnowledgeDuplicate(db, workspaceId, body.title)
