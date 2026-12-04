@@ -266,10 +266,11 @@ describe('LoopCustomView', () => {
 			)
 			const savedAt = new Date(2026, 10, 4, 9, 5).getTime()
 
-			// Saved answers expire after 30 days, so the clock is pinned a day after the save.
+			// A saved answer older than 30 days is ignored, so the clock is pinned to the day after
+			// it was saved. Only Date is faked: timers and promises keep running as normal.
 			beforeEach(() => {
 				vi.useFakeTimers({ toFake: ['Date'] })
-				vi.setSystemTime(new Date(2026, 10, 5, 9, 5))
+				vi.setSystemTime(new Date(2026, 10, 5, 12, 0))
 			})
 
 			function save(result: object) {
