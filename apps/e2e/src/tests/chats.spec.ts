@@ -144,8 +144,8 @@ test.describe('Chats — full-screen multi-party chat', () => {
 			email: secondHuman.email,
 		})
 		await partnerPage.goto(`/${account.workspaceId}/chats`)
-		const row = partnerPage.getByRole('link', { name: /E2E multi-party chat/ })
-		await expect(row.getByLabel(/unread/)).toBeVisible({ timeout: 10_000 })
+		const row = partnerPage.getByTestId('chat-row').filter({ hasText: /E2E multi-party chat/ })
+		await expect(row.getByRole('img', { name: 'Unread' })).toBeVisible({ timeout: 10_000 })
 
 		await partnerPage.context().close()
 	})
@@ -206,7 +206,10 @@ test.describe('Chats — full-screen multi-party chat', () => {
 
 		await partnerPage.goto(`/${account.workspaceId}/chats`)
 		await expect(
-			partnerPage.getByRole('link', { name: /E2E multi-party chat/ }).getByLabel(/unread/),
+			partnerPage
+				.getByTestId('chat-row')
+				.filter({ hasText: /E2E multi-party chat/ })
+				.getByRole('img', { name: 'Unread' }),
 		).toBeVisible({ timeout: 10_000 })
 
 		await partnerPage.context().close()
@@ -268,8 +271,8 @@ test.describe('Chats — full-screen multi-party chat', () => {
 			// can collide with the sidebar's "Switch workspace" button, whose
 			// aria-label embeds the actor's auto-generated test name (which itself
 			// contains this test's title, including the word "unread").
-			const row = partnerPage.getByRole('link', { name: /E2E multi-party chat/ })
-			const badge = row.getByLabel(/unread/)
+			const row = partnerPage.getByTestId('chat-row').filter({ hasText: /E2E multi-party chat/ })
+			const badge = row.getByRole('img', { name: 'Unread' })
 			await expect(badge).toBeVisible({ timeout: 10_000 })
 		}
 		await partnerPage.context().close()

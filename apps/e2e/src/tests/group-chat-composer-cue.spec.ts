@@ -79,7 +79,7 @@ test.describe('Group chat composer cue', () => {
 			// Picking a tag leaves the chip in the box, so the placeholder gives way to it.
 			await box.press('@')
 			await page.getByRole('option', { name: /Cue Agent 0/ }).click()
-			await expect(box.locator('[data-tag-id]')).toHaveText(/Cue Agent 0/)
+			await expect(box.locator('[data-composer-tag]')).toHaveText(/Cue Agent 0/)
 			await expect(placeholderOf(box)).toHaveCount(0)
 		})
 	}

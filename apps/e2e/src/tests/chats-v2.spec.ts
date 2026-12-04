@@ -52,49 +52,45 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 async function openFilter(page: Page, label: string) {
-	await page.getByRole('button', { name: /^Filter conversations/ }).click()
-	await page.getByRole('menuitemradio', { name: label }).click()
+	await page.getByRole('button', { name: 'Group and filter chats' }).click()
+	await page.getByRole('menuitem', { name: label }).click()
 }
 
 test.describe('Chats v2 — filter menu', () => {
 	test('filters the list, writes the URL, and survives a reload', async ({ page, account }) => {
 		const chats = await seedChats(account.api, account.workspaceId)
-		const list = page.getByTestId('conversation-list')
+		const list = page.getByTestId('chat-list-v2')
 
 		await page.goto(`/${account.workspaceId}/chats`)
 		await expect(list.getByText(chats.plain)).toBeVisible({ timeout: 15_000 })
 
-		await openFilter(page, 'Pinned')
-		await expect(page).toHaveURL(/[?&]filter=pinned/)
-		await expect(list.getByText(chats.pinned)).toBeVisible()
-		await expect(list.getByText(chats.plain)).toBeHidden()
-		// The desktop list head draws the filter as an icon, so the active filter is in its name.
-		await expect(page.getByRole('button', { name: /^Filter conversations/ })).toHaveAccessibleName(
-			/Pinned/,
-		)
+		// Archived is one of the two lists the pills do not cover; it opens from the menu.
+		await openFilter(page, 'Archived')
+		await expect(page).toHaveURL(/[?&]filter=archived/)
+		const archivedList = page.getByTestId('conversation-list')
+		await expect(archivedList.getByText(chats.archived)).toBeVisible({ timeout: 15_000 })
+		await expect(archivedList.getByText(chats.plain)).toBeHidden()
 
 		await page.reload()
-		await expect(page).toHaveURL(/[?&]filter=pinned/)
-		await expect(list.getByText(chats.pinned)).toBeVisible({ timeout: 15_000 })
-		await expect(list.getByText(chats.plain)).toBeHidden()
+		await expect(page).toHaveURL(/[?&]filter=archived/)
+		await expect(archivedList.getByText(chats.archived)).toBeVisible({ timeout: 15_000 })
+		await expect(archivedList.getByText(chats.plain)).toBeHidden()
 
-		await openFilter(page, 'Archived')
-		await expect(list.getByText(chats.archived)).toBeVisible({ timeout: 15_000 })
-		await expect(list.getByText('Archived', { exact: true })).toBeVisible()
-
-		await openFilter(page, 'All')
+		await openFilter(page, 'All chats')
 		await expect(page).not.toHaveURL(/filter=/)
-		await expect(list.getByText(chats.plain)).toBeVisible()
+		await expect(page.getByTestId('chat-list-v2').getByText(chats.plain)).toBeVisible({
+			timeout: 15_000,
+		})
 	})
 
 	test('shows the filter-specific empty copy when nothing matches', async ({ page, account }) => {
 		await page.goto(`/${account.workspaceId}/chats`)
-		await expect(page.getByTestId('conversation-list')).toBeVisible({ timeout: 15_000 })
+		await expect(page.getByTestId('chat-list-v2')).toBeVisible({ timeout: 15_000 })
 
 		await openFilter(page, 'Archived')
 		await expect(page.getByText('Nothing archived yet')).toBeVisible({ timeout: 15_000 })
-		// A new chat is never archived — offering one here would send the reader
-		// somewhere this filter still cannot show (mockup 542–544).
+		// A new chat is never archived: offering one here would send the reader
+		// somewhere this filter still cannot show.
 		await expect(page.getByRole('link', { name: 'Start a new one →' })).toHaveCount(0)
 		await expect(page.getByRole('link', { name: 'View all chats →' })).toBeVisible()
 	})
@@ -103,13 +99,13 @@ test.describe('Chats v2 — filter menu', () => {
 test.describe('Chats v2 — grouped list', () => {
 	test('labels the group a fresh conversation lands in', async ({ page, account }) => {
 		const chats = await seedChats(account.api, account.workspaceId)
-		const list = page.getByTestId('conversation-list')
+		const list = page.getByTestId('chat-list-v2')
 
 		await page.goto(`/${account.workspaceId}/chats`)
 		await expect(list.getByText(chats.plain)).toBeVisible({ timeout: 15_000 })
-		// Pinned sorts above Unread and Earlier; a chat the viewer wrote last is read.
+		// Grouped by date: the pinned chat sits in Pinned and a fresh one lands in Today.
 		await expect(list.getByText('Pinned', { exact: true })).toBeVisible()
-		await expect(list.getByText('Earlier', { exact: true })).toBeVisible()
+		await expect(list.getByText('Today', { exact: true })).toBeVisible()
 	})
 })
 
@@ -118,7 +114,7 @@ test.describe('Chats v2 — layout', () => {
 		test(`list, thread and back navigation work at ${vp.label}`, async ({ page, account }) => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
 			const chats = await seedChats(account.api, account.workspaceId)
-			const list = page.getByTestId('conversation-list')
+			const list = page.getByTestId('chat-list-v2')
 
 			await page.goto(`/${account.workspaceId}/chats`)
 			await expect(list.getByText(chats.plain)).toBeVisible({ timeout: 15_000 })
@@ -151,7 +147,7 @@ test.describe('Chats v2 — layout', () => {
 		await seedChats(account.api, account.workspaceId)
 
 		await page.goto(`/${account.workspaceId}/chats`)
-		await expect(page.getByTestId('conversation-list')).toBeVisible({ timeout: 15_000 })
+		await expect(page.getByTestId('chat-list-v2')).toBeVisible({ timeout: 15_000 })
 
 		// The title and New share the nav row: wrapping drops New to a second line,
 		// which is what this asserts against. The header has no search button.
@@ -162,32 +158,17 @@ test.describe('Chats v2 — layout', () => {
 		expect(newButton).not.toBeNull()
 		expect(Math.abs((newButton?.y ?? 0) - (title?.y ?? 0))).toBeLessThan(24)
 
-		// The list's filter pill stays named for assistive tech and inside the viewport.
-		const filter = page.getByRole('button', { name: /^Filter conversations/ })
+		// The Group and filter button stays named for assistive tech and inside the viewport.
+		const filter = page.getByRole('button', { name: 'Group and filter chats' })
 		await expect(filter).toBeVisible()
 		const box = await filter.boundingBox()
 		expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(VIEWPORTS.mobile.width)
 	})
 
-	test('the search and filter pills are the same height', async ({ page, account }) => {
-		await seedChats(account.api, account.workspaceId)
-		await page.goto(`/${account.workspaceId}/chats`)
-		await expect(page.getByTestId('conversation-list')).toBeVisible({ timeout: 15_000 })
-
-		const heights = await Promise.all(
-			[
-				page.getByRole('searchbox', { name: 'Search chats' }).locator('xpath=..'),
-				page.getByRole('button', { name: /^Filter conversations/ }),
-			].map(async (l) => (await l.boundingBox())?.height ?? 0),
-		)
-		expect(heights.every((h) => h > 0)).toBe(true)
-		expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1)
-	})
-
 	test('focus mode hides the list and restores it', async ({ page, account }) => {
 		await page.setViewportSize(VIEWPORTS.tabletLandscape)
 		const chats = await seedChats(account.api, account.workspaceId)
-		const list = page.getByTestId('conversation-list')
+		const list = page.getByTestId('chat-list-v2')
 
 		await page.goto(`/${account.workspaceId}/chats`)
 		await list.getByText(chats.plain).click()
@@ -204,32 +185,21 @@ test.describe('Chats v2 — layout', () => {
 	})
 })
 
-test.describe('Chats v2 — filter pill (v16)', () => {
+test.describe('Chats v2 — group and filter menu', () => {
 	for (const vp of SHIP_GATE_VIEWPORTS) {
-		test(`the filter pill sits under the search field and opens at ${vp.label}`, async ({
-			page,
-			account,
-		}) => {
+		test(`the group and filter menu opens at ${vp.label}`, async ({ page, account }) => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
 			const chats = await seedChats(account.api, account.workspaceId)
 			await page.goto(`/${account.workspaceId}/chats`)
-			await expect(page.getByTestId('conversation-list').getByText(chats.plain)).toBeVisible({
+			await expect(page.getByTestId('chat-list-v2').getByText(chats.plain)).toBeVisible({
 				timeout: 15_000,
 			})
-			const pill = page.getByRole('button', { name: /^Filter conversations/ })
-			const search = page.getByRole('searchbox', { name: 'Search chats' })
-			const pillBox = await pill.boundingBox()
-			const searchBox = await search.boundingBox()
-			if (vp.width < 768) {
-				expect(pillBox?.height).toBe(44)
-				expect((pillBox?.y ?? 0) >= (searchBox?.y ?? 0) + (searchBox?.height ?? 0)).toBe(true)
-			} else {
-				// v3 list head: the search is a round icon and the filter a 32px round icon beside it.
-				expect(pillBox?.height).toBe(32)
-				expect(pillBox?.width).toBe(32)
-			}
-			await pill.click()
-			await expect(page.getByRole('menuitemradio', { name: 'Pinned' })).toBeVisible()
+			const button = page.getByRole('button', { name: 'Group and filter chats' })
+			const box = await button.boundingBox()
+			expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(vp.width)
+			await button.click()
+			await expect(page.getByRole('menuitemradio', { name: 'Date' })).toBeVisible()
+			await expect(page.getByRole('menuitem', { name: 'Archived' })).toBeVisible()
 		})
 	}
 })
@@ -242,7 +212,7 @@ test.describe('Chats v2 — list title and column', () => {
 		}) => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
 			const chats = await seedChats(account.api, account.workspaceId)
-			const list = page.getByTestId('conversation-list')
+			const list = page.getByTestId('chat-list-v2')
 
 			await page.goto(`/${account.workspaceId}/chats`)
 			await expect(list.getByText(chats.plain)).toBeVisible({ timeout: 15_000 })
@@ -260,7 +230,7 @@ test.describe('Chats v2 — list title and column', () => {
 			if (vp.width < 768) expect(Math.abs((box?.y ?? 0) - 20)).toBeLessThanOrEqual(3)
 
 			// Section headers are present, and the list sits below the title row.
-			await expect(list.getByText('Earlier', { exact: true })).toBeVisible()
+			await expect(list.getByText('Today', { exact: true })).toBeVisible()
 			expect((listBox?.y ?? 0) >= (box?.y ?? 0) + (box?.height ?? 0) - 1).toBe(true)
 			await expectNoHorizontalOverflow(page)
 
@@ -293,7 +263,7 @@ test.describe('Chats v2 — list title and column', () => {
 			await page.emulateMedia({ colorScheme: scheme })
 			const chats = await seedChats(account.api, account.workspaceId)
 			await page.goto(`/${account.workspaceId}/chats`)
-			await expect(page.getByTestId('conversation-list').getByText(chats.plain)).toBeVisible({
+			await expect(page.getByTestId('chat-list-v2').getByText(chats.plain)).toBeVisible({
 				timeout: 15_000,
 			})
 			const title = page.getByRole('heading', { name: 'Chats', exact: true })
@@ -392,7 +362,7 @@ test.describe('Chats v2 — light and dark', () => {
 		}) => {
 			await page.emulateMedia({ colorScheme: scheme })
 			const chats = await seedChats(account.api, account.workspaceId)
-			const list = page.getByTestId('conversation-list')
+			const list = page.getByTestId('chat-list-v2')
 
 			await page.goto(`/${account.workspaceId}/chats`)
 			await expect(list.getByText(chats.plain)).toBeVisible({ timeout: 15_000 })

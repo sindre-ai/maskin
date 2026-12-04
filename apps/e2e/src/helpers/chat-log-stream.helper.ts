@@ -146,9 +146,10 @@ export async function openLiveChat(
 	await page.goto(`/${account.workspaceId}/chats/${live.conversationId}`)
 	await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 10_000 })
 	const liveTurn = page.getByTestId('message-activity-live')
-	// The live step list is closed by default; these specs read the steps.
-	await liveTurn.getByRole('button', { name: 'Show steps' }).click()
-	return { liveTurn, activitySteps: liveTurn.getByLabel('Agent activity') }
+	// The live step list is closed by default; these specs read the steps. The card draws each step
+	// as a plain sentence ("Used a tool"), never the tool name, so the specs count rows.
+	await liveTurn.getByRole('button', { name: /^Steps/ }).click()
+	return { liveTurn, activitySteps: liveTurn.getByRole('list', { name: 'Steps' }) }
 }
 
 /**
@@ -259,7 +260,7 @@ export async function readPersistedCursor(page: Page, sessionId: string): Promis
  * carrying an id, and the poll never touches it — so a non-null cursor is
  * proof the stream delivered at least one row.
  *
- * Each name must be distinct: the transcript renders one step per `tool_use`,
+ * Each name must be distinct: the transcript renders one step row per `tool_use`,
  * and the specs assert each renders exactly once.
  */
 export async function warmUpStream(

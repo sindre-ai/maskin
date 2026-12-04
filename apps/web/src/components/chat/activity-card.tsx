@@ -34,9 +34,6 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
-// Behind the flag chat-activity-v2. MessageActivity reads the flag once and picks this card or the
-// row it replaces; nothing here reads it.
-
 interface ActivityCardProps {
 	workspaceId: string
 	turn: MessageTurnActivity
