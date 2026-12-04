@@ -1919,9 +1919,7 @@ export const tools = {
 				.min(1)
 				.max(50)
 				.optional()
-				.describe(
-					'Labels of targets to remove. Unknown label: refused, nothing written. Not for flows that show target objects.',
-				),
+				.describe('Labels of targets to remove.'),
 			add_steps: z
 				.array(loopStepSchema)
 				.max(20)
