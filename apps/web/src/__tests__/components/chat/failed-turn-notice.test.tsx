@@ -53,7 +53,7 @@ describe('FailedTurnNotice', () => {
 		expect(fold).not.toBeNull()
 		expect(fold?.open).toBe(false)
 		expect(screen.getByText('Details')).toBeInTheDocument()
-		expect(screen.getByText(/402 Payment Required/)).toBeInTheDocument()
+		expect(container.querySelector('pre')).toHaveTextContent(/402 Payment Required/)
 	})
 
 	it('has no fold when no raw text was kept', () => {
