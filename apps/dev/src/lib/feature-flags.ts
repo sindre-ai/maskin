@@ -28,6 +28,15 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates design mode in the file viewer (bet Design mode in the file viewer, task Mark elements
+	 * and send one round): on an HTML mockup, hover outlines a whole element, a click selects it,
+	 * and Comment adds it to the review panel with its path, text and page. Frontend only: the
+	 * file route reads it once and passes it to the stage. Off means the viewer looks as it does
+	 * today, with pin Annotate. The column and the round comment behind it are additive and read
+	 * nothing unless a comment carries a design mark. Retire once it is on for everyone.
+	 */
+	DESIGN_MODE: 'design-mode',
+	/**
 	 * Gates how the Agents page learns who is working: with it on, the roster paints from the agent
 	 * list at once, shows a neutral status until one small request for the active sessions
 	 * (GET /sessions/active) answers, and then takes working agents from that answer. Frontend only:

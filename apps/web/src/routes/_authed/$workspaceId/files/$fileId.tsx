@@ -1,10 +1,11 @@
 import { useEditableMarkdown } from '@/components/files/editable-markdown-stage'
 import { FileActionsMenu } from '@/components/files/file-actions-menu'
+import { isHtml } from '@/components/files/file-body'
 import { FileLoadError, FileReadSkeleton, FileReadView } from '@/components/files/file-read-view'
 import { FileTagChips } from '@/components/files/file-tags'
 import { ProvenanceStrip } from '@/components/files/provenance-strip'
 import { type ReviewFilter, ReviewPanel } from '@/components/files/review-panel'
-import { type StagePin, ViewerStage } from '@/components/files/viewer-stage'
+import { type ElementMark, type StagePin, ViewerStage } from '@/components/files/viewer-stage'
 import { PageHeader } from '@/components/layout/page-header'
 import { LinkedObjectsForFile } from '@/components/objects/linked-objects'
 import { FilePropertiesSidebar } from '@/components/objects/object-properties-sidebar'
@@ -20,6 +21,7 @@ import { useActors } from '@/hooks/use-actors'
 import { useAttachingObjects } from '@/hooks/use-attaching-objects'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useDocumentTitle } from '@/hooks/use-document-title'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	useCreateFileComment,
 	useFileComments,
@@ -286,6 +288,7 @@ function FileViewerPage() {
 					positionDoc: draft.positionDoc,
 					selector: draft.selector,
 					textAnchor: draft.textAnchor,
+					designMark: draft.designMark,
 					parentId: draft.parentId,
 				},
 				{
@@ -296,6 +299,42 @@ function FileViewerPage() {
 			)
 		},
 		[createComment, removeDraft],
+	)
+
+	// Design mode (flag design-mode): a whole-element comment on an HTML mockup. Picking an element
+	// and pressing Comment adds a draft that carries the element path, its text, where it sits and
+	// the mockup page it was made on. The existing panel lists it and the existing Send posts it.
+	const designFlag = useFeatureFlag('design-mode')
+	const canWrite = useCanWrite()
+	const designEnabled = designFlag && !!file && isHtml(file.mimeType)
+	const [designPageId, setDesignPageId] = useState<string | null>(null)
+	// Design mode starts on for an HTML file the person can edit; the header button turns it off.
+	const designDefaulted = useRef<string | null>(null)
+	useEffect(() => {
+		if (!designEnabled || !canWrite || designDefaulted.current === fileId) return
+		designDefaulted.current = fileId
+		setAnnotateMode(true)
+	}, [designEnabled, canWrite, fileId, setAnnotateMode])
+	const handleElementComment = useCallback(
+		(mark: ElementMark) => {
+			addDraft({
+				fileId,
+				page: null,
+				positionDoc: mark.positionDoc,
+				selector: mark.path,
+				designMark: {
+					kind: 'comment',
+					pageId: mark.page.id,
+					pageSource: mark.page.source,
+					pageName: mark.page.name,
+					elementText: mark.text,
+					bounds: mark.bounds,
+				},
+				body: '',
+			})
+			setPanelOpen(true)
+		},
+		[addDraft, fileId],
 	)
 
 	const handleSendRound = useCallback(
@@ -323,6 +362,7 @@ function FileViewerPage() {
 							positionDoc: draft.positionDoc,
 							selector: draft.selector,
 							textAnchor: draft.textAnchor,
+							designMark: draft.designMark,
 							parentId: draft.parentId,
 						})
 						commentIds.push(posted.id)
@@ -462,6 +502,7 @@ function FileViewerPage() {
 		const fromComments: StagePin[] = comments.map((c, idx) => ({
 			id: c.id,
 			page: c.page,
+			pageId: c.designMark?.pageId,
 			positionDoc: c.positionDoc,
 			kind: 'saved',
 			label: String(idx + 1),
@@ -471,6 +512,7 @@ function FileViewerPage() {
 			.map((d) => ({
 				id: d.tempId,
 				page: d.page,
+				pageId: d.designMark?.pageId,
 				positionDoc: d.positionDoc,
 				kind: 'draft',
 			}))
@@ -564,6 +606,7 @@ function FileViewerPage() {
 			lockedDriverName,
 			lockedDriverType,
 		},
+		currentDesignPageId: designEnabled ? designPageId : undefined,
 		onSendRound: handleSendRound,
 		onUpdateDraftBody: updateDraftBody,
 		onRemoveDraft: removeDraft,
@@ -607,6 +650,7 @@ function FileViewerPage() {
 						onOpenProperties={toggleProperties}
 						onOpenLinked={() => setLinkedOpen(true)}
 						showAnnotate={!textMode}
+						designLabel={designEnabled}
 						annotateMode={annotateMode}
 						onToggleAnnotate={() => {
 							setAnnotateMode(!annotateMode)
@@ -643,6 +687,10 @@ function FileViewerPage() {
 									annotateMode={annotateMode}
 									pins={stagePins}
 									onPinPlace={handlePinPlace}
+									designEnabled={designEnabled}
+									designMode={designEnabled && annotateMode}
+									onElementComment={handleElementComment}
+									onDesignPage={(page) => setDesignPageId(page.id)}
 								/>
 							</TextCommentsProvider>
 						)}
@@ -738,6 +786,7 @@ function TopBarActions({
 	onOpenProperties,
 	onOpenLinked,
 	showAnnotate,
+	designLabel,
 	annotateMode,
 	onToggleAnnotate,
 	commentCount,
@@ -754,6 +803,8 @@ function TopBarActions({
 	// Files that open in the stage (HTML, decks, images) keep the Annotate button. A text-first
 	// markdown file has none: people comment there by selecting text.
 	showAnnotate: boolean
+	// Design mode (flag design-mode) on an HTML file: the same button reads Design mode.
+	designLabel: boolean
 	annotateMode: boolean
 	onToggleAnnotate: () => void
 	// Only text-first markdown files know their comment count; for the rest it is null.
@@ -770,11 +821,11 @@ function TopBarActions({
 						className="max-md:h-11"
 						onClick={onToggleAnnotate}
 						disabled={!canWrite}
-						aria-label="Toggle annotate mode"
+						aria-label={designLabel ? 'Toggle design mode' : 'Toggle annotate mode'}
 						aria-pressed={annotateMode}
 					>
 						<MapPin size={14} className="md:hidden" />
-						<span className="hidden lg:inline">Annotate</span>
+						<span className="hidden lg:inline">{designLabel ? 'Design mode' : 'Annotate'}</span>
 					</Button>
 				</ViewerTooltip>
 			)}
