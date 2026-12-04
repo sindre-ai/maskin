@@ -41,6 +41,16 @@ export function IntegrationReadme({
 							<p>
 								Owner: <span className="text-foreground">{data.owner?.name ?? 'not set'}</span>
 							</p>
+							<p>
+								Default agent access:{' '}
+								<span className="text-foreground">
+									{
+										{ read: 'Read', read_write: 'Read and write', none: 'None' }[
+											data.defaultAgentAccess
+										]
+									}
+								</span>
+							</p>
 							{tools.length > 0 ? (
 								<>
 									<p>
