@@ -8,7 +8,11 @@ vi.mock('@/hooks/use-conversation', () => ({
 	useRetryMessage: () => ({ mutate: retryMutate, isPending: false }),
 }))
 
-import { FailedTurnNotice, isPermanentFailure } from '@/components/chat/failed-turn-notice'
+import {
+	FailedTurnNotice,
+	failureCause,
+	isPermanentFailure,
+} from '@/components/chat/failed-turn-notice'
 import type { MessageResponse } from '@/lib/api'
 
 const failed = (final_output: Record<string, unknown>): MessageResponse =>
@@ -16,6 +20,7 @@ const failed = (final_output: Record<string, unknown>): MessageResponse =>
 		id: 42,
 		conversationId: 'conv-1',
 		actorId: 'agent-1',
+		actorName: 'Prospector',
 		actorType: 'agent',
 		kind: 'message',
 		content: 'Maskin could not run this. Nothing was created.',
@@ -55,14 +60,14 @@ describe('FailedTurnNotice', () => {
 		const { container } = renderNotice(failed({ error_kind: 'permanent' }))
 
 		expect(container.querySelector('details')).toBeNull()
-		expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
 	})
 
-	it("Retry asks the same agent to answer the person's message again", async () => {
+	it("Try again asks the same agent to answer the person's message again", async () => {
 		const onRetried = vi.fn()
 		renderNotice(permanent, onRetried)
 
-		await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
 		expect(retryMutate).toHaveBeenCalledWith(
 			{ messageId: 41, agentId: 'agent-1' },
@@ -70,6 +75,39 @@ describe('FailedTurnNotice', () => {
 		)
 		retryMutate.mock.calls[0]?.[1].onSuccess()
 		expect(onRetried).toHaveBeenCalledWith(permanent)
+	})
+})
+
+describe('FailedTurnNotice card', () => {
+	it('is one card with the agent title, the cause, Nothing was created and one Try again', () => {
+		renderNotice(
+			failed({ error_kind: 'permanent', error_detail: 'Credit balance is too low\nstatus 402' }),
+		)
+
+		expect(screen.getByRole('alert')).toHaveTextContent("Prospector couldn't finish")
+		expect(
+			screen.getByText(/Credit balance is too low\. Nothing was created\./),
+		).toBeInTheDocument()
+		expect(screen.getAllByRole('button')).toHaveLength(1)
+	})
+
+	it('falls back to Something went wrong when no cause is known', () => {
+		renderNotice(failed({ error_kind: 'permanent' }))
+		expect(screen.getByText(/Something went wrong\./)).toBeInTheDocument()
+	})
+
+	it('leaves out Nothing was created when steps may already be done', () => {
+		const message = failed({ error_kind: 'permanent', error_detail: 'Boom' })
+		message.content = 'Maskin could not run this. Some steps may already be done.'
+		renderNotice(message)
+		expect(screen.queryByText(/Nothing was created/)).toBeNull()
+	})
+})
+
+describe('failureCause', () => {
+	it('takes the first line and ends it with a full stop', () => {
+		expect(failureCause('Rate limited\nmore')).toBe('Rate limited.')
+		expect(failureCause(undefined)).toBe('Something went wrong.')
 	})
 })
 
