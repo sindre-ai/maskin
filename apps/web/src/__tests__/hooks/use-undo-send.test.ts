@@ -2,9 +2,6 @@ import { UNDO_SEND_WINDOW_MS, useUndoSend } from '@/hooks/use-undo-send'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const flag = vi.hoisted(() => ({ on: true }))
-vi.mock('@/hooks/use-feature-flag', () => ({ useFeatureFlag: () => flag.on }))
-
 function held(send = vi.fn().mockResolvedValue(undefined)) {
 	return {
 		send,
@@ -16,7 +13,6 @@ function held(send = vi.fn().mockResolvedValue(undefined)) {
 
 describe('useUndoSend', () => {
 	beforeEach(() => {
-		flag.on = true
 		vi.useFakeTimers()
 	})
 	afterEach(() => {
@@ -125,18 +121,5 @@ describe('useUndoSend', () => {
 
 		expect(m.restore).toHaveBeenCalledTimes(1)
 		expect(m.onError).toHaveBeenCalledWith(boom)
-	})
-
-	it('with the flag off sends at once and lets a failure reach the caller', async () => {
-		flag.on = false
-		const { result } = renderHook(() => useUndoSend())
-		const ok = held()
-		await act(() => result.current.hold(ok))
-		expect(ok.send).toHaveBeenCalledTimes(1)
-		expect(result.current.isHeld).toBe(false)
-
-		const failing = held(vi.fn().mockRejectedValue(new Error('nope')))
-		await expect(result.current.hold(failing)).rejects.toThrow('nope')
-		expect(failing.restore).not.toHaveBeenCalled()
 	})
 })

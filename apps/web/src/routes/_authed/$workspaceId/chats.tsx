@@ -1,11 +1,9 @@
 import type { ChatsFilter } from '@/components/chat/chats-filter-menu'
-import { ConversationList, ConversationListHeader } from '@/components/chat/conversation-list'
 import { ChatListColumn } from '@/components/chat/list-v2/chat-list-column'
 import { PageHeader } from '@/components/layout/page-header'
 import { useChatUnreadCount } from '@/hooks/use-chat-unread'
 import { useConversationsInfinite } from '@/hooks/use-conversations'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
@@ -17,7 +15,7 @@ import { useCallback, useState } from 'react'
 
 interface ChatsSearch {
 	filter?: ChatsFilter
-	/** The new chat list's pill (flag chat-list-v2). Undefined is All, so it never shows in the URL. */
+	/** The chat list's pill. Undefined is All, so it never shows in the URL. */
 	pill?: ChatPill
 	/** Desktop focus mode — hides the list pane. */
 	wide?: boolean
@@ -80,7 +78,6 @@ function ChatsLayout() {
 	const [query, setQuery] = useState('')
 	const matches = useMatches()
 	const { filter = 'all', pill = 'all', wide } = Route.useSearch()
-	const chatListV2 = useFeatureFlag('chat-list-v2')
 	const leafMatch = matches[matches.length - 1]
 	const hasThread = !!leafMatch && THREAD_ROUTE_IDS.has(leafMatch.routeId)
 	const isDraft = leafMatch?.routeId === '/_authed/$workspaceId/chats/new'
@@ -147,7 +144,7 @@ function ChatsLayout() {
 			hideBar={listTitleInColumn || (!isMobile && isDraft)}
 		/>
 	)
-	const listColumn = chatListV2 ? (
+	const listColumn = (
 		<ChatListColumn
 			workspaceId={workspaceId}
 			titled={!isMobile}
@@ -160,24 +157,6 @@ function ChatsLayout() {
 			onQueryChange={setQuery}
 			hideStartLink={isDraft}
 		/>
-	) : (
-		<>
-			<ConversationListHeader
-				workspaceId={workspaceId}
-				titled={!isMobile}
-				pageTitle={!isDraft}
-				filter={filter}
-				onFilterChange={handleFilterChange}
-				query={query}
-				onQueryChange={setQuery}
-			/>
-			<ConversationList
-				workspaceId={workspaceId}
-				filter={filter}
-				query={query}
-				hideStartLink={isDraft}
-			/>
-		</>
 	)
 
 	// Full-bleed: reclaim the workspace shell's page padding so the split pane gets

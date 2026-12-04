@@ -87,13 +87,6 @@ export const FLAGS = {
 	 */
 	LIVING_VIEW_REFRESH: 'living-view-refresh',
 	/**
-	 * Gates formatting in chat messages you write: bold, lists, quotes, code and tables in your
-	 * own sent messages draw formatted, as other people's already do. Frontend only: read once,
-	 * in `MessageBubble`. Off means your own message is drawn exactly as before. The chat typing
-	 * box formatting reads the same id. Retire once it is on for everyone.
-	 */
-	CHAT_FORMATTING: 'chat-formatting',
-	/**
 	 * Gates the 0 to 10 recommend question (bet
 	 * [Product analytics for web and iPhone](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c190a11a-ca7f-4927-8a39-4dc066b0f4f7)).
 	 * Frontend only: read once, in the workspace layout. Off means the browser never sends
@@ -163,14 +156,6 @@ export const FLAGS = {
 	 */
 	DECISION_DEFAULT: 'decision-default',
 	/**
-	 * Gates undo send in chat: a sent message is held in the client for a few seconds
-	 * behind an Undo bar, and nothing is posted until the window ends. Frontend only: web reads
-	 * it once, in `useUndoSend`, and iOS reads it from `GET /api/feature-flags` (`FeatureFlagID`).
-	 * Off means a send posts at once, as before. The API is untouched. Retire once undo send is
-	 * on for everyone.
-	 */
-	CHAT_UNDO_SEND: 'chat-undo-send',
-	/**
 	 * Gates the mail to the billing owner when a workspace uses up its plan (task [Email when a
 	 * workspace uses up its plan](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/456ff70b-5c4a-4e2a-80c6-fded357ea84a)).
 	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in
@@ -180,14 +165,6 @@ export const FLAGS = {
 	 * approved. Retire once it is on for everyone.
 	 */
 	PLAN_LIMIT_EMAIL: 'plan-limit-email',
-	/**
-	 * Gates the new chat list on web (bet [Chat list: date groups, attention markers, filter
-	 * search](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/57d0ac81-c1c3-4e5f-9a70-b0bcb941945e)).
-	 * UI only, actor-scoped: the Chats route layout reads it once and swaps the list column. Off
-	 * means the list looks as it does today. The server's new list fields are additive and safe for
-	 * everyone without it. Retire once the new list is on for everyone.
-	 */
-	CHAT_LIST_V2: 'chat-list-v2',
 	/**
 	 * Gates the Create view with agent item in the menus on the Items list, an item's page and
 	 * a flow page (task [Add Create view with agent menu item](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/93b3749a-d33d-4d67-9513-4a79c11fc83c)).
@@ -314,16 +291,6 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
-	/**
-	 * Gates the one activity card in a web chat (bet
-	 * [One clear activity card in chat](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/ac4b8cf5-6be1-412f-86d1-91d4429820c5)):
-	 * a live turn, a waiting question, a failed or stopped turn and the finished "Worked" line
-	 * all draw as one card. Frontend only: MessageActivity reads it once and swaps the whole row,
-	 * and the thread reads it once to put an unanswered question on the card. Off means the chat
-	 * looks as it does today. Also read by the analytics module only to tag the Stop and resend
-	 * events with chat_activity_card. Retire once the card is on for everyone.
-	 */
-	CHAT_ACTIVITY_V2: 'chat-activity-v2',
 	/**
 	 * Gates the Settings → Trash view, where a person restores a deleted object, flow,
 	 * file, trigger, link or workspace skill (task [Add undo for agent deletes]).

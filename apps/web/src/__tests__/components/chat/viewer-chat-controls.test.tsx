@@ -51,7 +51,7 @@ describe('viewer fixture: chat composer and Stop', () => {
 
 	it('disables Stop on a live agent turn', () => {
 		render(<MessageActivity workspaceId="ws-1" turn={liveTurn} />, { wrapper: viewer() })
-		expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled()
+		expect(screen.getByRole('button', { name: /^Stop/ })).toBeDisabled()
 	})
 })
 
@@ -67,6 +67,6 @@ describe('member fixture: chat composer and Stop stay as they were', () => {
 
 	it('keeps Stop enabled on a live agent turn', () => {
 		render(<MessageActivity workspaceId="ws-1" turn={liveTurn} />, { wrapper: member() })
-		expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled()
+		expect(screen.getByRole('button', { name: /^Stop/ })).toBeEnabled()
 	})
 })

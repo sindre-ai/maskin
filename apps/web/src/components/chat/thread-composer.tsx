@@ -7,7 +7,6 @@ import {
 	useConversationMessages,
 	useSendMessage,
 } from '@/hooks/use-conversation'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
 import { useUndoSend } from '@/hooks/use-undo-send'
 import { type ConversationParticipantResponse, type MessageMetadata, api } from '@/lib/api'
@@ -88,7 +87,6 @@ export function ThreadComposer({
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
 	const { data: workspaceActors } = useActors(workspaceId)
-	const richText = useFeatureFlag('chat-formatting')
 
 	const self = getStoredActor()
 	// Where a pasted provider secret gets vaulted: the running session of this chat and
@@ -318,7 +316,7 @@ export function ThreadComposer({
 				fillRequest={fillRequest}
 				onEditLast={handleEditLast}
 				inlineTags
-				richText={richText}
+				richText
 				// The full-screen view for long text, here and in thread replies. It is named for who the
 				// message goes to, as the placeholder is.
 				expandable={{ title: expandTitle }}

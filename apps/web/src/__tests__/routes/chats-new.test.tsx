@@ -46,9 +46,23 @@ vi.mock('@/hooks/use-objects', () => ({
 }))
 
 const flags = vi.hoisted(() => ({ undoSend: false }))
-vi.mock('@/hooks/use-feature-flag', () => ({
-	useFeatureFlag: (id: string) => id === 'chat-undo-send' && flags.undoSend,
-}))
+// Undo send is always on in the app. Outside the undo describe the hold is skipped, so a send
+// posts at once instead of waiting out the five-second window.
+vi.mock('@/hooks/use-undo-send', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/hooks/use-undo-send')>()
+	return {
+		...actual,
+		useUndoSend: (scopeKey?: string) => {
+			const real = actual.useUndoSend(scopeKey)
+			if (flags.undoSend) return real
+			return {
+				...real,
+				hold: async (next: { send: () => Promise<unknown> }) => void (await next.send()),
+			}
+		},
+	}
+})
+vi.mock('@/components/chat/rich-composer-input', () => import('../rich-composer-stub'))
 
 const toastCapture = vi.hoisted(() => ({ warning: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { warning: toastCapture.warning } }))
@@ -438,7 +452,7 @@ describe('New chat', () => {
 		})
 	})
 
-	describe('undo send (chat-undo-send on)', () => {
+	describe('undo send', () => {
 		beforeEach(() => {
 			flags.undoSend = true
 			vi.useFakeTimers({ shouldAdvanceTime: true })
