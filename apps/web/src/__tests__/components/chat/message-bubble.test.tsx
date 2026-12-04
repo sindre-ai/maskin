@@ -761,7 +761,12 @@ describe('MessageBubble — failed run', () => {
 				content: 'Maskin could not run this. Nothing was created.',
 				metadata: {
 					source: 'final_output',
-					final_output: { is_error: true, error_kind: 'permanent', error_detail: 'Credit too low' },
+					final_output: {
+						dedupe_key: 'k',
+						is_error: true,
+						error_kind: 'permanent',
+						error_detail: 'Credit too low',
+					},
 				},
 			}),
 		)
