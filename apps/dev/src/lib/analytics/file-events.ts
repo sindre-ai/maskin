@@ -80,3 +80,32 @@ export async function trackDesktopFileMoved(p: DesktopFileMovedProps): Promise<v
 		size_bucket: desktopFileSizeBucket(p.sizeBytes),
 	})
 }
+
+interface DesignRoundSentProps {
+	workspaceId: string
+	fileId: string
+	actorId: string
+	actorType: 'human' | 'agent'
+	/** Marked items in the round. */
+	changes: number
+	/** Of those, the ones that are comments. */
+	comments: number
+	/** Count per kind, for example { comment: 3 }. Later kinds add their own keys. */
+	kinds: Record<string, number>
+}
+
+/**
+ * A review round that carries design-mode marks was sent. Sent by the server from the round-send
+ * path, once, after the round has committed: a replayed retry never reaches it. Counts and the
+ * file id only. No comment text, no titles, no element names.
+ */
+export async function trackDesignRoundSent(p: DesignRoundSentProps): Promise<void> {
+	await capturePosthogEvent('design_round_sent', p.actorId, {
+		workspace_id: p.workspaceId,
+		file_id: p.fileId,
+		actor_type: p.actorType,
+		changes_count: p.changes,
+		comments_count: p.comments,
+		kinds: p.kinds,
+	})
+}

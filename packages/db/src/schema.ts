@@ -1,5 +1,6 @@
 import type {
 	AgentState,
+	DesignMark,
 	WebhookConfig as ExtensionWebhookConfig,
 	FileAnnotation,
 	McpConfig,
@@ -3128,7 +3129,7 @@ export const fileComments = pgTable(
 		textAnchor: jsonb('text_anchor').$type<{ quote: string; prefix: string; suffix: string }>(),
 		// Design mode: a comment on a whole element. Page of the mockup, element text, bounds
 		// and kind (shape: designMarkSchema in packages/shared). Null for pins and old rows.
-		designMark: jsonb('design_mark').$type<Record<string, unknown>>(),
+		designMark: jsonb('design_mark').$type<DesignMark>(),
 		authorId: uuid('author_id')
 			.notNull()
 			.references(() => actors.id),

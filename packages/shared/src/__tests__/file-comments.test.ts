@@ -66,3 +66,50 @@ describe('fileCommentSchema text anchor', () => {
 		expect(fileCommentSchema.safeParse(row).success).toBe(true)
 	})
 })
+
+describe('createFileCommentSchema design mark', () => {
+	const mark = {
+		kind: 'comment',
+		pageId: 'list',
+		pageSource: 'hash',
+		pageName: 'All items',
+		elementText: 'Buy milk',
+		bounds: { x: 0.1, y: 0.2, w: 0.3, h: 0.05 },
+	}
+
+	it('accepts a comment without a design mark and with a null one', () => {
+		expect(createFileCommentSchema.safeParse(base).success).toBe(true)
+		expect(createFileCommentSchema.safeParse({ ...base, designMark: null }).success).toBe(true)
+	})
+
+	it('accepts a design mark, with no page for a single-page mockup', () => {
+		expect(createFileCommentSchema.safeParse({ ...base, designMark: mark }).success).toBe(true)
+		const single = { ...mark, pageId: null, pageSource: null, pageName: null }
+		expect(createFileCommentSchema.safeParse({ ...base, designMark: single }).success).toBe(true)
+	})
+
+	it('caps the element text at 300 characters', () => {
+		const ok = { ...mark, elementText: 'x'.repeat(300) }
+		const tooLong = { ...mark, elementText: 'x'.repeat(301) }
+		expect(createFileCommentSchema.safeParse({ ...base, designMark: ok }).success).toBe(true)
+		expect(createFileCommentSchema.safeParse({ ...base, designMark: tooLong }).success).toBe(false)
+	})
+
+	it('rejects extra keys, so a picture cannot be smuggled in as base64', () => {
+		const withImage = { ...mark, image: 'data:image/png;base64,AAAA' }
+		expect(createFileCommentSchema.safeParse({ ...base, designMark: withImage }).success).toBe(
+			false,
+		)
+	})
+
+	it('rejects an unknown kind and an unknown page source', () => {
+		expect(
+			createFileCommentSchema.safeParse({ ...base, designMark: { ...mark, kind: 'delete' } })
+				.success,
+		).toBe(false)
+		expect(
+			createFileCommentSchema.safeParse({ ...base, designMark: { ...mark, pageSource: 'url' } })
+				.success,
+		).toBe(false)
+	})
+})
