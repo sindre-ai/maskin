@@ -1920,7 +1920,7 @@ export const tools = {
 				.max(50)
 				.optional()
 				.describe(
-					'Labels of targets to remove from the flow. The other targets stay as they are. A label the flow does not have is refused and nothing is written. Where the flow shows target objects, set the object to dropped instead.',
+					'Labels of targets to remove. Unknown label: refused, nothing written. Not for flows that show target objects.',
 				),
 			add_steps: z
 				.array(loopStepSchema)
