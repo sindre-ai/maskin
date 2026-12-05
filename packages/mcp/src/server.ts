@@ -25,6 +25,7 @@ import {
 	isPilotHeldMaskinTool,
 	loopStatusTurnsTriggersOff,
 	normalizeLoopViewName,
+	objectFieldFiltersToQuery,
 	readLoopViews,
 	resolveToolKind,
 	resolveWebAppBaseUrl,
@@ -3653,6 +3654,14 @@ interface ListObjectsArgs {
 	limit?: number
 	cursor?: string
 	metadata_eq?: Record<string, string>
+	metadata_empty?: string[]
+	metadata_not_empty?: string[]
+	metadata_older_than_days?: Record<string, number>
+	metadata_compare?: {
+		field: string
+		op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'ne'
+		value: number
+	}[]
 	include_archived?: boolean
 	/** Start offset of a ranked walk when no cursor carries one. Only search_objects sends it. */
 	offset?: number
@@ -3702,6 +3711,16 @@ async function listObjectsPage(
 	}
 	for (const [field, value] of Object.entries(args.metadata_eq ?? {})) {
 		if (typeof value === 'string' && value.length > 0) params.set(`metadata.${field}`, value)
+	}
+	for (const [key, value] of Object.entries(
+		objectFieldFiltersToQuery({
+			metadata_empty: args.metadata_empty,
+			metadata_not_empty: args.metadata_not_empty,
+			metadata_older_than_days: args.metadata_older_than_days,
+			metadata_compare: args.metadata_compare,
+		}),
+	)) {
+		if (value) params.set(key, value)
 	}
 	if (args.include_archived) params.set('include_archived', 'true')
 	const apiOptions = { workspaceId: args.workspace_id }

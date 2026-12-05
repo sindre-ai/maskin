@@ -24,6 +24,7 @@ const TIER1_EXACT = new Set([
 	'connect_checklist_started',
 	'integration_tool_called',
 	'driver_woken',
+	'trigger_skipped',
 	'meeting_transcript_landed',
 	'notification_sent',
 	'receipt_draft_booked',
