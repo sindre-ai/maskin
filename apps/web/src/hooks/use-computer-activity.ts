@@ -8,8 +8,10 @@ const STARTING = new Set(['pending', 'starting', 'queued'])
 
 /**
  * What one agent did in this chat: the commands it ran and the files it read, newest last.
- * Reads the agent's running session, and earlier sessions of the same chat one at a time
- * through `showEarlier`, so opening the tab does not fetch a whole chat's history.
+ * Reads the agent's running session. With none running, the newest finished one shows by
+ * default, so a reload never says "Nothing yet" for an agent that did work. Older sessions of
+ * the same chat come one at a time through `showEarlier`, so opening the tab does not fetch a
+ * whole chat's history.
  */
 export function useComputerActivity(workspaceId: string, conversationId: string, agentId: string) {
 	const { data: sessions } = useActiveSessionsForConversation(workspaceId, conversationId)
@@ -18,8 +20,9 @@ export function useComputerActivity(workspaceId: string, conversationId: string,
 	// Newest first, as the sessions route returns them.
 	const mine = (sessions ?? []).filter((s) => s.actorId === agentId)
 	const live = mine.filter((s) => s.status === 'running')
-	const earlier = mine.filter((s) => s.status !== 'running' && !STARTING.has(s.status))
-	const watched = [...live, ...earlier.slice(0, earlierShown)]
+	const finished = mine.filter((s) => s.status !== 'running' && !STARTING.has(s.status))
+	const finishedShown = (live.length > 0 ? 0 : 1) + earlierShown
+	const watched = [...live, ...finished.slice(0, finishedShown)]
 
 	const { queries, loadOlder, backfill } = useSessionActivityLogs(
 		workspaceId,
@@ -37,7 +40,7 @@ export function useComputerActivity(workspaceId: string, conversationId: string,
 	const oldest = watched[watched.length - 1]
 	const oldestLogs = oldest ? (queries[watched.length - 1]?.data ?? []) : []
 	const oldestBackfill = oldest ? backfill.get(oldest.id) : undefined
-	const moreSessions = earlierShown < earlier.length
+	const moreSessions = finishedShown < finished.length
 	// A session holds more than one page of logs only when a full page came back.
 	const morePages = oldestBackfill?.hasOlder ?? oldestLogs.length >= PAGE_SIZE
 
