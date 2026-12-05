@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +33,8 @@ async function connect(
 			provider,
 			status: 'active',
 			credentials: 'x',
+			// One connection per workspace and provider unless the account differs.
+			externalId: randomUUID(),
 			createdBy: getTestActorId(),
 			...over,
 		})

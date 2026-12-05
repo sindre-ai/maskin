@@ -142,19 +142,13 @@ describe('tool levels', () => {
 
 	it('offers Draft only on a provider with at least one draft tool', () => {
 		expect(providerHasDraft('gmail')).toBe(true)
-		for (const provider of [
-			'dinero',
-			'linear',
-			'slack',
-			'posthog',
-			'google-calendar',
-			'toString',
-		]) {
+		expect(providerHasDraft('dinero')).toBe(true)
+		for (const provider of ['linear', 'slack', 'posthog', 'google-calendar', 'toString']) {
 			expect(providerHasDraft(provider), provider).toBe(false)
 		}
 		// Every other provider's tools are read or full, whatever they are called.
 		expect(classifyLevel('slack', 'slack_send_message')).toBe('full')
-		expect(classifyLevel('dinero', 'CreateFinanceVoucher')).toBe('full')
+		expect(classifyLevel('dinero', 'CreateFinanceVoucher')).toBe('draft')
 		expect(classifyLevel('dinero', 'BookVoucher')).toBe('full')
 	})
 })

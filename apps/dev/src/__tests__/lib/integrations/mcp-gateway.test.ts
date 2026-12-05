@@ -489,7 +489,7 @@ describe('annotateToolsList on Dinero, below Full access', () => {
 		],
 	}
 	const ctx = { provider: 'dinero', providerLabel: 'Dinero' }
-	const descriptions = (access: 'read' | 'read_write') =>
+	const descriptions = (access: 'draft' | 'read_write') =>
 		Object.fromEntries(
 			(
 				annotateToolsList(result, { ...ctx, levels: flatLevels(access) }).result as {
@@ -499,7 +499,7 @@ describe('annotateToolsList on Dinero, below Full access', () => {
 		)
 
 	it('says a person books in Dinero and never points at BookVoucher', () => {
-		const out = descriptions('read')
+		const out = descriptions('draft')
 		expect(out.CreatePurchaseVoucher).toContain('bogføres af en person i Dinero')
 		expect(out.CreatePurchaseVoucher).toContain('Et købsbilag er enten et kontantkøb.')
 		expect(out.get_purchase_voucher).toBe(
@@ -522,7 +522,7 @@ describe('annotateToolsList on Dinero, below Full access', () => {
 			provider: 'custom-mcp',
 			allowedTools: ['CreatePurchaseVoucher'],
 		}).result as { tools: Array<{ description: string }> }
-		expect(out.tools[0].description).toBe(create)
+		expect(out.tools[0].description).toContain(create)
 	})
 })
 
