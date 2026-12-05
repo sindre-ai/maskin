@@ -64,6 +64,8 @@ public struct DraftCardChannel: Equatable, Sendable {
 	public static let dontSendLabel = "Don't send"
 	public static let showFullDraftLabel = "Show full draft"
 	public static let hideDraftLabel = "Hide draft"
+	/// The primary button while the draft is cut: its first tap opens the full text and sends nothing.
+	public static let readFullDraftLabel = "Read full draft to send"
 	public static let noRecipientValue = "No recipient"
 
 	/// What the card asks, naming the action and who it goes to: "Send this email to Dana?". A kind
@@ -102,17 +104,18 @@ public struct DraftCardChannel: Equatable, Sendable {
 	public func sentLine(at time: String? = nil) -> String {
 		let line: String =
 			switch kind {
-			case .linkedinPost: "Posted to your LinkedIn profile"
+			case .linkedinPost: "Posted to LinkedIn"
 			case .linkedinMessage: recipientName.map { "Sent to \($0) on LinkedIn" } ?? "Sent on LinkedIn"
 			case .email, .slack, .other: recipientName.map { "Sent to \($0)" } ?? "Sent"
 			}
 		return time.map { "\(line) at \($0)" } ?? line
 	}
 
-	/// The line after Don't send: "Not sent. You declined at 20:31." Without a time (a reload) it
-	/// reads "Not sent. You declined."
-	public static func declinedLine(at time: String? = nil) -> String {
-		time.map { "Not sent. You declined at \($0)." } ?? "Not sent. You declined."
+	/// The line after Don't send: "Not sent. You declined at 20:31." (a post: "Not posted."). Without a
+	/// time (a reload) it reads "Not sent. You declined."
+	public func declinedLine(at time: String? = nil) -> String {
+		let head = kind == .linkedinPost ? "Not posted." : "Not sent."
+		return time.map { "\(head) You declined at \($0)." } ?? "\(head) You declined."
 	}
 
 	/// The title of the error card: "Couldn't send the email".
@@ -149,10 +152,10 @@ public struct DraftCardChannel: Equatable, Sendable {
 
 	/// The cause under the error title, then that nothing was sent. The text the reader typed stays
 	/// in the card.
-	public static func failureLine(_ reason: String, keptChanges: Bool) -> String {
+	public func failureLine(_ reason: String, keptChanges: Bool) -> String {
 		let cleaned = reason.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "."))
 		let head = cleaned.isEmpty ? "" : "\(cleaned). "
-		return head + "Nothing was sent." + (keptChanges ? " Your changes are kept." : "")
+		return head + (kind == .linkedinPost ? "Nothing was posted." : "Nothing was sent.") + (keptChanges ? " Your changes are kept." : "")
 	}
 
 	/// The agent name and workspace line under a Slack message, as Slack shows it.

@@ -94,7 +94,8 @@ struct DraftCardChannelTests {
 		#expect(DraftCardChannel(preview: email()).sentLine(at: "20:31") == "Sent to Sarah at 20:31")
 		#expect(DraftCardChannel(preview: email(to: [.init(role: "to", address: "a@b.dk")])).sentLine() == "Sent to a@b.dk")
 		let post = ObjectPreview(kind: "linkedin_post", label: "LinkedIn post", body: "b", contentHash: "h")
-		#expect(DraftCardChannel(preview: post).sentLine() == "Posted to your LinkedIn profile")
+		#expect(DraftCardChannel(preview: post).sentLine() == "Posted to LinkedIn")
+		#expect(DraftCardChannel(preview: post).sentLine(at: "20:31") == "Posted to LinkedIn at 20:31")
 		let message = ObjectPreview(
 			kind: "linkedin_message", label: "LinkedIn message", recipients: [.init(role: "to", name: "Mette")],
 			body: "b", contentHash: "h")
@@ -126,16 +127,20 @@ struct DraftCardChannelTests {
 		#expect(DraftCardChannel.previewLineLimit == 2)
 		#expect(DraftCardChannel.showFullDraftLabel == "Show full draft")
 		#expect(DraftCardChannel.hideDraftLabel == "Hide draft")
+		#expect(DraftCardChannel.readFullDraftLabel == "Read full draft to send")
 	}
 
 	@Test("declined and failed lines say nothing was sent, and the View link matches the kind")
 	func outcomes() {
-		#expect(DraftCardChannel.declinedLine(at: "20:31") == "Not sent. You declined at 20:31.")
-		#expect(DraftCardChannel.declinedLine() == "Not sent. You declined.")
+		#expect(DraftCardChannel(preview: email()).declinedLine(at: "20:31") == "Not sent. You declined at 20:31.")
+		#expect(DraftCardChannel(preview: email()).declinedLine() == "Not sent. You declined.")
 		#expect(DraftCardChannel(preview: email()).failureTitle == "Couldn't send the email")
 		#expect(DraftCardChannel(preview: email()).viewLabel == "View email")
 		let post = ObjectPreview(kind: "linkedin_post", label: "LinkedIn post", body: "b", contentHash: "h")
 		#expect(DraftCardChannel(preview: post).failureTitle == "Couldn't post to LinkedIn")
+		#expect(DraftCardChannel(preview: post).declinedLine(at: "20:31") == "Not posted. You declined at 20:31.")
+		#expect(DraftCardChannel(preview: post).declinedLine() == "Not posted. You declined.")
+		#expect(DraftCardChannel(preview: post).failureLine("Offline", keptChanges: false) == "Offline. Nothing was posted.")
 		#expect(DraftCardChannel(preview: post).viewLabel == "View post")
 	}
 
@@ -150,10 +155,10 @@ struct DraftCardChannelTests {
 	@Test("a failed send gives the cause, then that nothing was sent, and that changes are kept only when there are some")
 	func failure() {
 		#expect(
-			DraftCardChannel.failureLine("Gmail refused it: the sign-in has expired.", keptChanges: true)
+			DraftCardChannel(preview: email()).failureLine("Gmail refused it: the sign-in has expired.", keptChanges: true)
 				== "Gmail refused it: the sign-in has expired. Nothing was sent. Your changes are kept.")
-		#expect(DraftCardChannel.failureLine("Offline", keptChanges: false) == "Offline. Nothing was sent.")
-		#expect(DraftCardChannel.failureLine("  ", keptChanges: false) == "Nothing was sent.")
+		#expect(DraftCardChannel(preview: email()).failureLine("Offline", keptChanges: false) == "Offline. Nothing was sent.")
+		#expect(DraftCardChannel(preview: email()).failureLine("  ", keptChanges: false) == "Nothing was sent.")
 	}
 
 	@Test("a draft without text or an email without a subject cannot be sent, and says why")
