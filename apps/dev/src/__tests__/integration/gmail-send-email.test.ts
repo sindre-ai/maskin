@@ -1336,31 +1336,38 @@ describe('gmail_send_email: with an Allow in this chat on Gmail', () => {
 			body: JSON.stringify(body),
 		})
 
-	// An Allow in this chat lifts Gmail to Draft: drafts and everything but sending. The send tool
-	// needs Full until sending follows the level (the task that makes Draft send an approved draft).
-	it('refuses a send at the lifted Draft level, naming Full, and sends nothing', async () => {
+	it('still refuses an email nobody approved, and sends nothing', async () => {
 		const s = await setup({ agentAccess: 'read' })
 		const { session } = await liftedChat(s)
 
 		const res = await postIn(s, session.id, DIRECT)
 
 		expect(res.status).toBe(403)
+		// The access check passed (the lift is on); the approval is what refused it.
 		const text = JSON.stringify(await res.json())
-		expect(text).toContain('needs Full access to Gmail')
-		// The text is JSON-stringified, so the quotes round the level name come back escaped.
-		expect(text).toContain('Your access to Gmail is \\"Draft\\"')
+		expect(text).toContain('approve')
+		expect(text).not.toContain('needs Full access to Gmail')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('refuses an approved email at the lifted Draft level too', async () => {
+	it('sends the email a person approved, with the text they approved', async () => {
 		const s = await setup({ agentAccess: 'read' })
 		const { session } = await liftedChat(s)
 		const { card } = await insertApprovalCard(s)
+		fetchMock.mockResolvedValueOnce(gmailOk())
 
 		const res = await postIn(s, session.id, { approval_comment_id: card.id })
 
-		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('needs Full access to Gmail')
+		expect(res.status).toBe(200)
+		expect(await res.json()).toMatchObject({ message_id: 'sent-1', mode: 'approved_draft' })
+	})
+
+	it('gives an email the person did not answer no way through', async () => {
+		const s = await setup({ agentAccess: 'read' })
+		const { session } = await liftedChat(s)
+		const { card } = await insertApprovalCard(s, { answers: [] })
+
+		expect((await postIn(s, session.id, { approval_comment_id: card.id })).status).toBe(409)
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
