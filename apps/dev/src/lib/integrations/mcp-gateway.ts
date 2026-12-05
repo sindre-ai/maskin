@@ -394,9 +394,14 @@ export function annotateToolsList(
 	// Draft agent does not see BookVoucher or the four tools that email a customer, a Full agent does.
 	const aboveLevel = (tool: ListedTool) =>
 		ctx.provider === 'dinero' &&
-		!allows(ctx.access, classifyLevel(ctx.provider, tool.name, tool.annotations))
+		!allows(ctx.levels.forTool(tool.name), classifyLevel(ctx.provider, tool.name, tool.annotations))
 	const listed = (result.tools ?? []).filter(
 		(tool) => (!allowed || allowed.includes(tool.name)) && !aboveLevel(tool),
+	)
+	// Below Full the agent cannot book, so a description that points at BookVoucher is rewritten.
+	const canBook = allows(
+		ctx.levels.forTool('BookVoucher'),
+		classifyLevel(ctx.provider, 'BookVoucher'),
 	)
 	const tools = listed.map((tool) => {
 		if (tool.annotations) upstreamAnnotations.set(tool.name, tool.annotations)
@@ -408,7 +413,7 @@ export function annotateToolsList(
 		const usable = allows(access, level)
 		const note = TOOL_DESCRIPTION_NOTES[ctx.provider]?.[tool.name]
 		const upstream =
-			ctx.provider === 'dinero' && ctx.access !== 'read_write'
+			ctx.provider === 'dinero' && !canBook
 				? withoutBookVoucherPointer(tool.description ?? '')
 				: (tool.description ?? '')
 		const described = note ? `${upstream} ${note}`.trim() : upstream
