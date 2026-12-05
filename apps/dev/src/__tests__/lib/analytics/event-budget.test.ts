@@ -130,11 +130,31 @@ describe('admitPosthogEvent', () => {
 			['mention_guard_decision', 0.1],
 			['helper_return_skipped', 0.1],
 			['orphan_thread_detected', 0.1],
+			['knowledge_object_read', 0.1],
+			['driver_woken', 0.1],
 		])('samples %s at %s', (event, rate) => {
 			vi.spyOn(Math, 'random').mockReturnValue(0)
 			expect(admitPosthogEvent(event)).toEqual({ send: true, sampleRate: rate })
 			vi.spyOn(Math, 'random').mockReturnValue(0.99)
 			expect(admitPosthogEvent(event).send).toBe(false)
+		})
+
+		it('counts a sampled-out knowledge_object_read as seen for the daily log line', () => {
+			vi.useFakeTimers()
+			vi.setSystemTime(new Date('2026-12-03T23:59:00Z'))
+			const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+			vi.spyOn(Math, 'random').mockReturnValue(0.99)
+			for (let i = 0; i < 3; i++) admitPosthogEvent('knowledge_object_read')
+
+			vi.setSystemTime(new Date('2026-12-04T00:01:00Z'))
+			admitPosthogEvent('file_saved')
+			expect(info).toHaveBeenCalledWith(
+				expect.stringContaining('previous UTC day'),
+				expect.objectContaining({
+					day: '2026-12-03',
+					events: { knowledge_object_read: { seen: 3, sent: 0, sampledOut: 3, capped: 0 } },
+				}),
+			)
 		})
 
 		it('does not use up the cap on events that were sampled out', () => {
