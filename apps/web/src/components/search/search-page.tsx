@@ -1,5 +1,7 @@
 import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { useActors } from '@/hooks/use-actors'
 import { useAvailableObjectTypes } from '@/hooks/use-available-object-types'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useOnlineStatus } from '@/hooks/use-online-status'
@@ -16,6 +18,7 @@ import { humanize, useSearchVocabulary } from '@/hooks/use-search-vocabulary'
 import { type SearchEntry, trackCommandPaletteOpened } from '@/lib/analytics'
 import { useCommandPalette } from '@/lib/command-palette-context'
 import { focusField, usePageSearchShortcut } from '@/lib/page-search-shortcut'
+import { findChiefOfStaff } from '@/lib/palette/ask'
 import { pushRecentObject } from '@/lib/search-recents'
 import {
 	recordSearchOpen,
@@ -33,17 +36,22 @@ import { explainEmpty } from '@/lib/search/empty-state'
 import { navigateToSearchRow } from '@/lib/search/open-row'
 import { hasPill, queryText } from '@/lib/search/parts'
 import { pushRecentSearchEntry } from '@/lib/search/recents'
-import { parseSearchState, serializeSearchState } from '@/lib/search/url-state'
+import {
+	type SearchSort,
+	type UpdatedFilter,
+	parseSearchState,
+	serializeSearchState,
+} from '@/lib/search/url-state'
 import { useWorkspace } from '@/lib/workspace-context'
 import type { SearchResponse, SearchResultRow } from '@maskin/shared'
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { SortPill, UpdatedPill } from './display-menu'
+import { SORT_OPTIONS, SortPill, UPDATED_OPTIONS } from './display-menu'
 import { ParticipantMenu } from './participant-menu'
 import { ParticipantFilter } from './search-chips'
 import { SearchField } from './search-field'
-import { FormRow, FormSection, StatusRows, TypeRows } from './search-form'
+import { FormRow, FormSection, OptionRows, StatusRows, TypeChipRow, TypeRows } from './search-form'
 import { SearchResultList, optionId, orderRows } from './search-results'
 import {
 	CapNotice,
@@ -334,12 +342,62 @@ export function SearchPageV2() {
 		for (const chip of chips) if (chip.selected) toggleFilter(kind, chip.key)
 	}
 
+	const { data: actors } = useActors(workspaceId)
+	const chiefOfStaff = findChiefOfStaff(actors)
+	const [sheetOpen, setSheetOpen] = useState(false)
+	const filterCount = parts.pills.length + (updated !== '' ? 1 : 0)
+
+	const changeUpdated = (value: UpdatedFilter) => {
+		track({
+			dimension: 'updated',
+			action: value === '' ? 'reset' : 'set',
+			value: value || 'any',
+			kind: 'display_menu',
+			via: 'click',
+		})
+		dispatch({ type: 'setUpdated', value })
+	}
+	const changeSort = (value: SearchSort) => {
+		track({
+			dimension: 'sort',
+			action: value === 'rel' ? 'reset' : 'set',
+			value,
+			kind: 'display_menu',
+			via: 'click',
+		})
+		dispatch({ type: 'setSort', value })
+	}
+	const askChiefOfStaff = chiefOfStaff
+		? () =>
+				navigate({
+					to: '/$workspaceId/chats/new',
+					params: { workspaceId },
+					search: { agentId: chiefOfStaff.id, agentName: chiefOfStaff.name, text: query },
+				})
+		: undefined
+
+	const participantFilter = participantOptions ? (
+		<FormRow label="Participants">
+			<ParticipantFilter
+				options={participantOptions}
+				selectedIds={participants}
+				onToggle={(option) => {
+					const index = parts.pills.findIndex(
+						(p) => p.kind === 'participant' && p.value === option.id,
+					)
+					if (index >= 0) onRemovePill(index)
+					else onPickMenuItem({ kind: 'participant', id: option.id, option }, 'click')
+				}}
+			/>
+		</FormRow>
+	) : null
+
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background">
 			{/* The page draws its own title; the nav row keeps the document title. */}
 			<PageHeader title="Search" hideTitle />
 
-			<div className="flex w-full flex-col gap-6 pb-10 pt-1">
+			<div className="flex w-full flex-col gap-4 pb-10 pt-1">
 				<div className="flex flex-col gap-1.5">
 					<Button
 						variant="ghost"
@@ -352,33 +410,6 @@ export function SearchPageV2() {
 						Back
 					</Button>
 					<h1 className="page-title">Search</h1>
-					<p className="min-h-5 min-w-0 max-w-full truncate text-[15px] text-muted-foreground">
-						{showSkeleton ? (
-							'Searching…'
-						) : countText ? (
-							<>
-								{countText}
-								{countQuery ? (
-									<>
-										{' for '}
-										<strong className="font-semibold text-foreground">“{countQuery}”</strong>
-									</>
-								) : null}
-							</>
-						) : null}
-					</p>
-					{participants.length > 0 ? (
-						<p className="text-[11.5px] text-muted-foreground">
-							Showing chats only. Flows, agents and items have no people to filter by.
-						</p>
-					) : null}
-					{!online && data && !failed ? <OfflineNotice /> : null}
-					{pace === 'slow' && data ? <SlowNotice /> : null}
-					{partial ? <PartialNotice onRetry={retry} /> : null}
-					<output className="sr-only">
-						{isFetching ? 'Searching…' : (countText ?? '')}
-						{announcement ? ` ${announcement}` : ''}
-					</output>
 				</div>
 
 				<FormSection label="Words">
@@ -422,128 +453,197 @@ export function SearchPageV2() {
 					</FormRow>
 				</FormSection>
 
-				<FormSection label="Type">
-					<TypeRows
-						chips={typeChips}
-						showCounts
-						onToggle={(key) => toggleFilter('type', key)}
-						onClear={() => clearGroup('type', typeChips)}
-					/>
-				</FormSection>
-
-				<FormSection label="Status">
-					<StatusRows
-						chips={statusChips}
-						showCounts
-						onToggle={(key) => toggleFilter('status', key)}
-						onClear={() => clearGroup('status', statusChips)}
-					/>
-				</FormSection>
-
-				<FormSection label="Refine">
-					{participantOptions ? (
-						<FormRow label="Participants">
-							<ParticipantFilter
-								options={participantOptions}
-								selectedIds={participants}
-								onToggle={(option) => {
-									const index = parts.pills.findIndex(
-										(p) => p.kind === 'participant' && p.value === option.id,
-									)
-									if (index >= 0) onRemovePill(index)
-									else onPickMenuItem({ kind: 'participant', id: option.id, option }, 'click')
-								}}
-							/>
-						</FormRow>
-					) : null}
-					<FormRow label="Updated">
-						<UpdatedPill
-							value={updated}
-							onChange={(value) => {
-								track({
-									dimension: 'updated',
-									action: value === '' ? 'reset' : 'set',
-									value: value || 'any',
-									kind: 'display_menu',
-									via: 'click',
-								})
-								dispatch({ type: 'setUpdated', value })
-							}}
-						/>
-					</FormRow>
-					<FormRow label="Sort">
-						<SortPill
-							value={sort}
-							onChange={(value) => {
-								track({
-									dimension: 'sort',
-									action: value === 'rel' ? 'reset' : 'set',
-									value,
-									kind: 'display_menu',
-									via: 'click',
-								})
-								dispatch({ type: 'setSort', value })
-							}}
-						/>
-					</FormRow>
-				</FormSection>
-
-				{filtersActive ? (
-					<div>
+				{/* The count line and the results come first; filters follow in a rail (1024px and up) or a sheet. */}
+				<div className="flex flex-col gap-1.5">
+					<div className="flex items-center justify-between gap-3">
+						<p className="min-h-5 min-w-0 max-w-full truncate text-[15px] text-muted-foreground">
+							{showSkeleton ? (
+								'Searching…'
+							) : countText ? (
+								<>
+									{countText}
+									{countQuery ? (
+										<>
+											{' for '}
+											<strong className="font-semibold text-foreground">“{countQuery}”</strong>
+										</>
+									) : null}
+								</>
+							) : null}
+						</p>
+						<div className="max-lg:hidden">
+							<SortPill value={sort} onChange={changeSort} />
+						</div>
 						<Button
 							type="button"
 							variant="outline"
 							size="sm"
-							className="max-[1024.02px]:min-h-11"
-							onClick={clearFilters}
+							className="min-h-11 shrink-0 gap-1.5 lg:hidden"
+							onClick={() => setSheetOpen(true)}
 						>
-							Clear filters
+							<SlidersHorizontal aria-hidden="true" className="size-4" />
+							Filters
+							{filterCount > 0 ? (
+								<span className="grid min-w-5 place-items-center rounded-full bg-brand px-1.5 text-xs font-semibold tabular-nums text-brand-foreground">
+									{filterCount}
+								</span>
+							) : null}
 						</Button>
 					</div>
-				) : null}
-
-				<div className="flex flex-1 flex-col">
-					{failed ? (
-						<ResultsError offline={!online} onRetry={retry} />
-					) : showSkeleton ? (
-						<ResultsSkeleton />
-					) : showEmpty && data ? (
-						<EmptyResults
-							explanation={explainEmpty({
-								parts,
-								vocab,
-								updated,
-								relaxed: data.relaxed,
-							})}
-							query={query}
-							onApplyWord={(hit) => {
-								track({
-									dimension: hit.kind,
-									action: 'add',
-									value: hit.value,
-									kind: 'chip',
-									via: 'click',
-								})
-								dispatch({ type: 'applyWord', hit })
-							}}
-							onClearFilters={clearFilters}
-						/>
-					) : showList && data ? (
-						<>
-							<SearchResultList
-								rows={data.results}
-								sort={sort}
-								query={query}
-								listboxId={listboxId}
-								activeId={activeId}
-								dimmed={isPlaceholderData}
-								onOpen={openRow}
-							/>
-							{data.capped ? <CapNotice shown={data.results.length} total={data.total} /> : null}
-						</>
+					{participants.length > 0 ? (
+						<p className="text-[11.5px] text-muted-foreground">
+							Showing chats only. Flows, agents and items have no people to filter by.
+						</p>
 					) : null}
+					{!online && data && !failed ? <OfflineNotice /> : null}
+					{pace === 'slow' && data ? <SlowNotice /> : null}
+					{partial ? <PartialNotice onRetry={retry} /> : null}
+					<output className="sr-only">
+						{isFetching ? 'Searching…' : (countText ?? '')}
+						{announcement ? ` ${announcement}` : ''}
+					</output>
+					<div className="lg:hidden">
+						<TypeChipRow chips={typeChips} onToggle={(key) => toggleFilter('type', key)} />
+					</div>
+				</div>
+
+				<div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-8">
+					<aside aria-label="Filters" className="flex w-52 shrink-0 flex-col gap-6 max-lg:hidden">
+						<FormSection label="Type">
+							<TypeRows
+								chips={typeChips}
+								showCounts
+								onToggle={(key) => toggleFilter('type', key)}
+								onClear={() => clearGroup('type', typeChips)}
+							/>
+						</FormSection>
+						<FormSection label="Status">
+							<StatusRows
+								chips={statusChips}
+								showCounts
+								onToggle={(key) => toggleFilter('status', key)}
+								onClear={() => clearGroup('status', statusChips)}
+							/>
+						</FormSection>
+						<FormSection label="Updated">
+							<OptionRows options={UPDATED_OPTIONS} value={updated} onChange={changeUpdated} />
+						</FormSection>
+						{participantFilter ? (
+							<FormSection label="Refine">{participantFilter}</FormSection>
+						) : null}
+						{filtersActive ? (
+							<div>
+								<Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+									Clear filters
+								</Button>
+							</div>
+						) : null}
+					</aside>
+
+					<div className="flex min-w-0 flex-1 flex-col">
+						{failed ? (
+							<ResultsError offline={!online} onRetry={retry} />
+						) : showSkeleton ? (
+							<ResultsSkeleton />
+						) : showEmpty && data ? (
+							<EmptyResults
+								explanation={explainEmpty({
+									parts,
+									vocab,
+									updated,
+									relaxed: data.relaxed,
+								})}
+								query={query}
+								onApplyWord={(hit) => {
+									track({
+										dimension: hit.kind,
+										action: 'add',
+										value: hit.value,
+										kind: 'chip',
+										via: 'click',
+									})
+									dispatch({ type: 'applyWord', hit })
+								}}
+								onClearFilters={clearFilters}
+								onAsk={askChiefOfStaff}
+								askName={chiefOfStaff?.name}
+							/>
+						) : showList && data ? (
+							<>
+								<SearchResultList
+									rows={data.results}
+									sort={sort}
+									query={query}
+									listboxId={listboxId}
+									activeId={activeId}
+									dimmed={isPlaceholderData}
+									onOpen={openRow}
+								/>
+								{data.capped ? <CapNotice shown={data.results.length} total={data.total} /> : null}
+							</>
+						) : null}
+					</div>
 				</div>
 			</div>
+
+			<Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+				<SheetContent
+					side="bottom"
+					hideCloseButton
+					className="flex max-h-[92dvh] flex-col gap-0 rounded-t-2xl p-0"
+				>
+					<div className="border-b border-border px-4 py-3">
+						<SheetTitle className="text-base font-semibold">Filters</SheetTitle>
+						<SheetDescription className="sr-only">
+							Narrow the results by type, status and time, and choose the order.
+						</SheetDescription>
+					</div>
+					<div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4">
+						<FormSection label="Type">
+							<TypeRows
+								chips={typeChips}
+								showCounts
+								onToggle={(key) => toggleFilter('type', key)}
+								onClear={() => clearGroup('type', typeChips)}
+							/>
+						</FormSection>
+						<FormSection label="Status">
+							<StatusRows
+								chips={statusChips}
+								showCounts
+								onToggle={(key) => toggleFilter('status', key)}
+								onClear={() => clearGroup('status', statusChips)}
+							/>
+						</FormSection>
+						<FormSection label="Updated">
+							<OptionRows options={UPDATED_OPTIONS} value={updated} onChange={changeUpdated} />
+						</FormSection>
+						<FormSection label="Sort">
+							<OptionRows options={SORT_OPTIONS} value={sort} onChange={changeSort} />
+						</FormSection>
+						{participantFilter ? (
+							<FormSection label="Refine">{participantFilter}</FormSection>
+						) : null}
+					</div>
+					<div className="flex gap-3 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+						<Button
+							type="button"
+							variant="outline"
+							className="min-h-11"
+							disabled={!filtersActive && sort === 'rel'}
+							onClick={() => {
+								clearFilters()
+								if (sort !== 'rel') changeSort('rel')
+							}}
+						>
+							Reset
+						</Button>
+						<Button type="button" className="min-h-11 flex-1" onClick={() => setSheetOpen(false)}>
+							Show {data?.total ?? 0} result{data?.total === 1 ? '' : 's'}
+						</Button>
+					</div>
+				</SheetContent>
+			</Sheet>
 		</div>
 	)
 }
