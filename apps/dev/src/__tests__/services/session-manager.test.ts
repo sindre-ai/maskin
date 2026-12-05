@@ -1245,6 +1245,7 @@ describe('SessionManager', () => {
 			}
 			const systemPrompt = createArgs.env.SYSTEM_PROMPT
 			expect(systemPrompt).toContain('Do not post progress notes while you work')
+			expect(systemPrompt).toContain('<!--sources {"version":1')
 			expect(systemPrompt).not.toContain('heads-up')
 		})
 	})
