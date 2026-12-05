@@ -2,7 +2,9 @@ import { COMPUTER_DONE_MESSAGE } from '@/components/chat/computer-request-card'
 import { ExpandableDesktop } from '@/components/desktop/expandable-desktop'
 import { EmptyState } from '@/components/shared/empty-state'
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
+import { RelativeTime } from '@/components/shared/relative-time'
 import { Button } from '@/components/ui/button'
+import { useComputerActivity } from '@/hooks/use-computer-activity'
 import {
 	flattenMessagesOldestFirst,
 	useConversation,
@@ -11,7 +13,7 @@ import {
 } from '@/hooks/use-conversation'
 import type { MessageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { Monitor } from 'lucide-react'
+import { FileText, Monitor, Terminal } from 'lucide-react'
 import { useMemo } from 'react'
 
 /**
@@ -29,10 +31,76 @@ export function pendingComputerTasks(messages: MessageResponse[]): Map<string, s
 	return pending
 }
 
+/** What one agent ran and read in this chat, newest last. */
+function ComputerActivity({
+	workspaceId,
+	conversationId,
+	agentId,
+	agentName,
+}: { workspaceId: string; conversationId: string; agentId: string; agentName: string }) {
+	const { rows, isLoading, hasEarlier, isLoadingEarlier, showEarlier } = useComputerActivity(
+		workspaceId,
+		conversationId,
+		agentId,
+	)
+	const headingId = `computer-activity-${agentId}`
+	return (
+		<section aria-labelledby={headingId} className="mt-2 flex min-w-0 flex-col gap-2">
+			<h3 id={headingId} className="text-[13px] font-bold">
+				Activity
+			</h3>
+			{hasEarlier ? (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					className="self-start max-md:h-11"
+					disabled={isLoadingEarlier}
+					onClick={showEarlier}
+				>
+					Show earlier
+				</Button>
+			) : null}
+			{rows.length > 0 ? (
+				<ul className="flex list-none flex-col gap-0.5">
+					{rows.map((row) => {
+						const Icon = row.kind === 'command' ? Terminal : FileText
+						return (
+							<li key={row.id} className="flex items-start gap-2.5 rounded-lg px-1 py-1.5">
+								<Icon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+								<span className="min-w-0 flex-1 text-[12.5px]">
+									{row.sentence}
+									<span className="block truncate font-mono text-[10.5px] text-muted-foreground">
+										{row.detail}
+									</span>
+								</span>
+								<RelativeTime
+									date={row.at}
+									format="clock"
+									className="shrink-0 font-mono text-[10.5px] text-muted-foreground"
+								/>
+							</li>
+						)
+					})}
+				</ul>
+			) : isLoading ? (
+				<output className="block" aria-label="Loading activity">
+					<ListSkeleton rows={2} />
+				</output>
+			) : (
+				<div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-[12.5px] text-muted-foreground">
+					Nothing yet. Commands {agentName} runs and files it reads appear here.
+				</div>
+			)}
+		</section>
+	)
+}
+
 /**
  * The right rail's Computers tab: a small live view of each agent's computer in the
- * chat. Expanding one opens it large, where the person can take control; when the agent
- * asked for help, Done sits under the view, in both sizes.
+ * chat. A line above each view says who has control, with one button to switch it; taking
+ * control opens the view large. When the agent asked for help, Done takes that button's place.
+ * Under the view, an Activity list shows the commands the agent ran and the files it read.
  */
 export function ComputersPane({
 	workspaceId,
@@ -93,11 +161,13 @@ export function ComputersPane({
 								agentId={agent.actorId}
 								agentName={agent.actorName}
 								from="chat_computers_pane"
+								controlLine
 								actions={
 									task ? (
 										<Button
 											type="button"
 											size="sm"
+											className="max-md:h-11"
 											disabled={sendMessage.isPending}
 											onClick={() =>
 												sendMessage.mutate({
@@ -110,6 +180,12 @@ export function ComputersPane({
 										</Button>
 									) : undefined
 								}
+							/>
+							<ComputerActivity
+								workspaceId={workspaceId}
+								conversationId={conversationId}
+								agentId={agent.actorId}
+								agentName={agent.actorName}
 							/>
 						</section>
 					)
