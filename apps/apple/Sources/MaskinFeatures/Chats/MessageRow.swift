@@ -598,6 +598,9 @@ struct MessageRow: View {
 								MarkdownContent(chipText(markdownText), style: .chat, hardBreaks: message.author == .human)
 							}
 						}
+						if let sources = message.answerSources, !message.isErrorReply {
+							AnswerSourcesFooter(sources: sources)
+						}
 						if message.editedAt != nil { EditedMark().foregroundStyle(MaskinColor.ink2) }
 					}
 					.foregroundStyle(MaskinColor.ink2)

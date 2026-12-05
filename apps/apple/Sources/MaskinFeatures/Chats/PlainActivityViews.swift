@@ -162,7 +162,7 @@ struct WaitingForYouCard: View {
 	}
 }
 
-/// A finished turn on the plain card: "Worked · 6 steps" that opens the Steps list. A failed turn
+/// A finished turn on the plain card: one quiet line, "Looked up 2 lists · 41s", that opens the Steps list. A failed turn
 /// says so in one short line with the reason under it, then a Steps toggle (closed) and Try again on
 /// one row. A turn with no steps shows nothing.
 struct FinishedWorkView: View {
@@ -171,6 +171,7 @@ struct FinishedWorkView: View {
 	/// Asks the agent to answer again. Nil leaves Try again off the failed card.
 	var onTryAgain: (() -> Void)?
 	@State private var expanded = false
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	var body: some View {
 		if turn.failed {
@@ -226,22 +227,29 @@ struct FinishedWorkView: View {
 	private var finished: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s2) {
 			stepsToggle(
-				label: PlainActivity.finishedLine(stepCount: turn.steps.count, duration: turn.duration),
-				spoken: PlainActivity.finishedSpoken(
-					stepCount: turn.steps.count, duration: turn.duration, expanded: expanded))
+				label: PlainActivity.finishedLine(steps: turn.steps, duration: turn.duration),
+				spoken: PlainActivity.finishedSpoken(steps: turn.steps, duration: turn.duration, expanded: expanded),
+				symbol: PlainActivity.summarySymbol(for: turn.steps))
 			stepsList
 		}
 		.padding(.leading, FinishedTraceView.indent)
 	}
 
-	private func stepsToggle(label: String, spoken: String? = nil) -> some View {
+	/// The line that opens the steps: a small icon (finished turns only), the words, a chevron that
+	/// turns 90 degrees when open (150ms, not at all with Reduce Motion).
+	private func stepsToggle(label: String, spoken: String? = nil, symbol: String? = nil) -> some View {
 		Button {
-			withAnimation(MaskinMotion.quick) { expanded.toggle() }
+			withAnimation(reduceMotion ? nil : MaskinMotion.quick) { expanded.toggle() }
 		} label: {
 			HStack(spacing: MaskinSpace.s3) {
+				if let symbol {
+					Image(systemName: symbol).font(.caption2).foregroundStyle(MaskinColor.ink5)
+						.accessibilityHidden(true)
+				}
 				Text(label).maskinText(.caption).foregroundStyle(MaskinColor.ink4).lineLimit(1)
-				Image(systemName: "chevron.down").font(.caption2)
-					.rotationEffect(.degrees(expanded ? 180 : 0))
+				// The failed card keeps the chevron it had (spec: failed does not change).
+				Image(systemName: symbol == nil ? "chevron.down" : "chevron.right").font(.caption2)
+					.rotationEffect(.degrees(symbol == nil ? (expanded ? 180 : 0) : (expanded ? 90 : 0)))
 					.foregroundStyle(MaskinColor.ink5).accessibilityHidden(true)
 			}
 			.frame(minHeight: MaskinSpace.touchMin - MaskinSpace.s8, alignment: .leading)
@@ -277,5 +285,20 @@ struct StoppedCard: View {
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.accessibilityElement(children: .combine)
+	}
+}
+
+/// The foot of an answer that says where its numbers came from: "Sources: Tasks list, done in the
+/// last 7 days · As of 5 Dec, 20:16". One muted line that cuts at the end on a narrow phone and is
+/// read in full by VoiceOver. An answer with no sources has no footer at all.
+struct AnswerSourcesFooter: View {
+	let sources: AnswerSources
+
+	var body: some View {
+		Text(sources.footer())
+			.maskinText(.caption).foregroundStyle(MaskinColor.ink5)
+			.lineLimit(1).truncationMode(.tail)
+			.frame(maxWidth: .infinity, alignment: .leading)
+			.accessibilityLabel(sources.footer())
 	}
 }
