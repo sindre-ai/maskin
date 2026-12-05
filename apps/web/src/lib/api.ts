@@ -3316,6 +3316,9 @@ export interface ConversationListItemResponse {
 	later?: boolean
 	/** The last turn failed. `last_person_message_id` is the person's last message, the one Retry re-runs. */
 	error?: ChatListError | null
+	/** One half of a support chat: `customer` is the copy in the customer's workspace, `team` is ours.
+	 *  Both show under the External pill. Null or absent on every other chat. */
+	external?: 'customer' | 'team' | null
 }
 
 export interface ChatListWorking {
@@ -3353,6 +3356,8 @@ export interface ConversationDetailResponse {
 	// no chip, so the payload can start emitting it without a client-side
 	// change.
 	loop_id?: string | null
+	/** `customer` on the customer's copy of a support chat (the notice line shows), `team` on ours. */
+	external?: 'customer' | 'team' | null
 	participants: ConversationParticipantResponse[]
 }
 
