@@ -20,7 +20,7 @@ import {
 import { useLinkedPanel } from '@/components/chat/linked-panel-context'
 import { StatusSelect } from '@/components/objects/property-selects'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
-import { CardBodyClamp } from '@/components/shared/chat-card-look'
+import { CardBodyClamp, CardPropertiesLine } from '@/components/shared/chat-card-look'
 import { DraftReadOnlyBox, DraftTextEditor } from '@/components/shared/draft-text-editor'
 import { FilePreview, isPreviewableFile } from '@/components/shared/file-preview'
 import { type LinkedCardsOptions, MarkdownContent } from '@/components/shared/markdown-content'
@@ -231,6 +231,8 @@ export function LinkedObjectCard({
 	const preview = object.preview ?? null
 	// A draft keeps its own card; every other object draws its opened text in the page look.
 	const cardLook = !preview
+	// Open, an object that is not a draft draws the page look header; folded, and a draft, keep the one row.
+	const pageLook = cardLook && expanded
 	// Open, the preview block shows who it goes to and what kind of message it is; the line under
 	// the title then leaves those out. Contracted, that block is hidden and the line keeps them.
 	const properties = describeObjectProperties(
@@ -318,34 +320,51 @@ export function LinkedObjectCard({
 						expanded && !cardLook && 'border-b border-border',
 					)}
 				>
-					<span className="flex min-w-0 flex-1 items-center gap-2">
-						<span
-							aria-hidden="true"
-							className={cn(
-								'grid size-6 shrink-0 place-items-center rounded-md',
-								typeTileClass(object.type),
-							)}
-						>
-							<TypeIcon size={14} aria-hidden />
-						</span>
-						<span className="sr-only">{preview?.label ?? typeLabel(object.type)}:</span>
-						<span
-							className={cn(
-								'min-w-0 text-sm font-semibold leading-snug text-foreground',
-								expanded ? 'break-words' : 'line-clamp-2 @sm:line-clamp-1',
-							)}
-						>
-							{object.title || 'Untitled'}
-						</span>
-						{updated ? (
-							<span
-								data-linked-card-updated=""
-								className="shrink-0 rounded-md bg-brand-subtle px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
-							>
-								Updated
+					{pageLook ? (
+						// Open, the page look: the type chip and Updated here, the driver line and the title under the row.
+						<span className="min-w-0 flex-1">
+							<span className="inline-block max-w-full truncate rounded-md bg-secondary px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground">
+								{typeLabel(object.type)}
 							</span>
-						) : null}
-					</span>
+							{updated ? (
+								<span
+									data-linked-card-updated=""
+									className="ml-1.5 inline-block rounded-md bg-brand-subtle px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
+								>
+									Updated
+								</span>
+							) : null}
+						</span>
+					) : (
+						<span className="flex min-w-0 flex-1 items-center gap-2">
+							<span
+								aria-hidden="true"
+								className={cn(
+									'grid size-6 shrink-0 place-items-center rounded-md',
+									typeTileClass(object.type),
+								)}
+							>
+								<TypeIcon size={14} aria-hidden />
+							</span>
+							<span className="sr-only">{preview?.label ?? typeLabel(object.type)}:</span>
+							<span
+								className={cn(
+									'min-w-0 text-sm font-semibold leading-snug text-foreground',
+									expanded ? 'break-words' : 'line-clamp-2 @sm:line-clamp-1',
+								)}
+							>
+								{object.title || 'Untitled'}
+							</span>
+							{updated ? (
+								<span
+									data-linked-card-updated=""
+									className="shrink-0 rounded-md bg-brand-subtle px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
+								>
+									Updated
+								</span>
+							) : null}
+						</span>
+					)}
 					{!expanded ? (
 						<FoldedDriver driver={driver} working={object.active_session_state === 'running'} />
 					) : null}
@@ -416,10 +435,25 @@ export function LinkedObjectCard({
 						/>
 					</button>
 				</div>
+				{pageLook ? (
+					<>
+						<CardPropertiesLine
+							className="px-3 pt-3"
+							items={[
+								driverText(driver),
+								object.updatedAt ? <RelativeTime key="age" date={object.updatedAt} /> : null,
+								working ? <WorkingNow key="working" /> : null,
+							]}
+						/>
+						<p className="px-3 pt-1 text-sm! font-semibold leading-snug! text-foreground break-words">
+							{object.title || 'Untitled'}
+						</p>
+					</>
+				) : null}
 				{/* What the object is about, from its metadata: "LinkedIn message · P1". One folded row
 				    shows no second line. */}
 				{properties.length > 0 && expanded ? (
-					<p className={cn('truncate px-3 pt-2 text-xs text-muted-foreground')}>
+					<p className={cn('truncate px-3 pt-0.5 text-xs text-muted-foreground')}>
 						{properties.join(' · ')}
 					</p>
 				) : null}
@@ -602,7 +636,6 @@ export function LinkedObjectCard({
 						</div>
 					) : canAct && nextStatus ? (
 						<div className="flex items-center justify-end gap-2 px-3 pb-3 pt-1">
-							<DriverLine driver={driver} updatedAt={object.updatedAt} working={working} />
 							{shown ? <CopyButton text={shown} label ariaLabel="Copy the text" /> : null}
 							<Button
 								type="button"
@@ -614,12 +647,11 @@ export function LinkedObjectCard({
 								<ArrowRight size={14} aria-hidden />
 							</Button>
 						</div>
-					) : (
+					) : shown ? (
 						<div className="flex items-center justify-end px-3 pb-3 pt-1">
-							<DriverLine driver={driver} updatedAt={object.updatedAt} working={working} />
-							{shown ? <CopyButton text={shown} label ariaLabel="Copy the text" /> : null}
+							<CopyButton text={shown} label ariaLabel="Copy the text" />
 						</div>
-					)}
+					) : null}
 				</>
 			) : null}
 			{update.error ? (
@@ -719,38 +751,12 @@ function FoldedDriver({ driver, working }: { driver: Driver; working: boolean })
 	)
 }
 
-/** On an open card: who has it, when it last changed and, while a session runs, Working now. */
-function DriverLine({
-	driver,
-	updatedAt,
-	working,
-}: {
-	driver: Driver
-	updatedAt: string | null | undefined
-	working: boolean
-}) {
-	return (
-		<span className="mr-auto inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-			<span className="inline-flex min-w-0 items-center gap-1.5">
-				<DriverAvatar driver={driver} />
-				<span className="truncate text-foreground">
-					{driver.state === 'known'
-						? driver.actor.name
-						: driver.state === 'none'
-							? 'Unassigned'
-							: driver.state === 'gone'
-								? 'Unknown'
-								: ''}
-				</span>
-			</span>
-			{updatedAt ? (
-				<span>
-					Updated <RelativeTime date={updatedAt} />
-				</span>
-			) : null}
-			{working ? <WorkingNow /> : null}
-		</span>
-	)
+/** The driver as the open card's quiet line says it. */
+function driverText(driver: Driver): string | null {
+	if (driver.state === 'known') return `Driver ${driver.actor.name}`
+	if (driver.state === 'none') return 'Unassigned'
+	if (driver.state === 'gone') return 'Driver unknown'
+	return null
 }
 
 /**
