@@ -39,7 +39,11 @@ describe('useComputerActivity()', () => {
 
 	it('shows the newest finished session when none is running, then one more at a time', () => {
 		// Newest first, as the sessions route returns them.
-		sessionsState.data = [session('s3', 'completed'), session('s2', 'completed'), session('s1', 'failed')]
+		sessionsState.data = [
+			session('s3', 'completed'),
+			session('s2', 'completed'),
+			session('s1', 'failed'),
+		]
 		const { result } = renderHook(() => useComputerActivity('ws', 'c1', 'a1'))
 
 		expect(lastWatched()).toEqual(['s3'])
@@ -53,7 +57,7 @@ describe('useComputerActivity()', () => {
 		expect(result.current.hasEarlier).toBe(false)
 	})
 
-	it('shows only the running session while one runs, with the finished ones behind Show earlier', () => {
+	it('shows only the running session while one runs, with finished ones behind Show earlier', () => {
 		sessionsState.data = [session('s4', 'running'), session('s3', 'completed')]
 		const { result } = renderHook(() => useComputerActivity('ws', 'c1', 'a1'))
 

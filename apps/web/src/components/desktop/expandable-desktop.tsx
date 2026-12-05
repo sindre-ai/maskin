@@ -100,7 +100,7 @@ export function ExpandableDesktop({
 							type="button"
 							variant="outline"
 							size="sm"
-							className="shrink-0"
+							className="shrink-0 max-md:h-11"
 							onClick={() => {
 								if (controlling) {
 									setControlling(false)

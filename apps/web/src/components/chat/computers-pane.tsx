@@ -54,7 +54,7 @@ function ComputerActivity({
 					type="button"
 					variant="ghost"
 					size="sm"
-					className="self-start"
+					className="self-start max-md:h-11"
 					disabled={isLoadingEarlier}
 					onClick={showEarlier}
 				>
@@ -167,6 +167,7 @@ export function ComputersPane({
 										<Button
 											type="button"
 											size="sm"
+											className="max-md:h-11"
 											disabled={sendMessage.isPending}
 											onClick={() =>
 												sendMessage.mutate({
