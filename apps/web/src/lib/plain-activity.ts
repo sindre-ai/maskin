@@ -28,7 +28,7 @@ const VERB_LABELS: [prefix: string, label: string][] = [
 	['update_', 'Saving changes'],
 ]
 
-function baseToolName(name: string): string {
+export function baseToolName(name: string): string {
 	if (!name.startsWith('mcp__')) return name
 	const rest = name.slice('mcp__'.length)
 	const serverEnd = rest.indexOf('__')

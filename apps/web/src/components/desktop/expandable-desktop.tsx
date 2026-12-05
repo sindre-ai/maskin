@@ -25,6 +25,7 @@ export function ExpandableDesktop({
 	onOpenAgent,
 	actions,
 	from,
+	controlLine = false,
 }: {
 	workspaceId: string
 	agentId: string
@@ -34,9 +35,17 @@ export function ExpandableDesktop({
 	onOpenAgent?: (agentId: string) => void
 	/** Buttons shown under the view, inline and in the popup (the chat's Done). */
 	actions?: ReactNode
+	/**
+	 * One line above the picture that says who has control, with the one button that switches it.
+	 * While `actions` is set the agent is waiting for the person, so the line says that and `actions`
+	 * (Done) takes the button's place instead of sitting under the picture.
+	 */
+	controlLine?: boolean
 }) {
 	const [expanded, setExpanded] = useState(false)
 	const [settled, setSettled] = useState(false)
+	// Held here, not in the viewer, so the line above the picture can read and flip it.
+	const [controlling, setControlling] = useState(false)
 	// One flow for the whole view: the inline picture and the popup share it.
 	const [flow] = useState(() => createComputerViewFlow(from))
 
@@ -48,6 +57,8 @@ export function ExpandableDesktop({
 	useEffect(() => {
 		if (!expanded) {
 			setSettled(false)
+			// Control belongs to the popup: closing it hands the computer back.
+			setControlling(false)
 			return
 		}
 		const timer = setTimeout(() => setSettled(true), DIALOG_SETTLE_MS)
@@ -71,8 +82,39 @@ export function ExpandableDesktop({
 		</>
 	)
 
+	const lifted = controlLine ? { controlling, onControllingChange: setControlling } : {}
+
 	return (
 		<>
+			{controlLine && (
+				<div className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2">
+					<p aria-live="polite" className="min-w-0 text-[12.5px] text-muted-foreground">
+						{actions
+							? `Waiting for you. ${agentName} has paused.`
+							: controlling
+								? 'You have control.'
+								: `${agentName} has control.`}
+					</p>
+					{actions ?? (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="shrink-0"
+							onClick={() => {
+								if (controlling) {
+									setControlling(false)
+									return
+								}
+								setControlling(true)
+								setExpanded(true)
+							}}
+						>
+							{controlling ? 'Hand back' : 'Take control'}
+						</Button>
+					)}
+				</div>
+			)}
 			{!expanded && (
 				<div className="flex min-w-0 flex-col gap-2">
 					{/* The picture is a preview only: the whole card is one button that opens
@@ -85,10 +127,11 @@ export function ExpandableDesktop({
 							onOpen={() => setExpanded(true)}
 							onOpenAgent={onOpenAgent}
 							flow={flow}
+							{...lifted}
 						/>
 					</div>
 					<p className="text-center text-sm text-muted-foreground">{agentName}'s screen</p>
-					{actions ? <div className="flex justify-center">{actions}</div> : null}
+					{actions && !controlLine ? <div className="flex justify-center">{actions}</div> : null}
 				</div>
 			)}
 
@@ -127,6 +170,7 @@ export function ExpandableDesktop({
 								variant="immersive"
 								flow={flow}
 								toolbarEnd={popupEnd}
+								{...lifted}
 							/>
 						) : (
 							<div className="flex min-w-0 flex-col gap-2 sm:gap-1">
