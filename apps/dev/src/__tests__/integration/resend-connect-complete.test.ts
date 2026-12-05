@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { promises as dns } from 'node:dns'
-import { integrations } from '@maskin/db/schema'
+import { events, integrations } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 import { decrypt } from '../../lib/crypto'
@@ -438,6 +438,13 @@ describe('POST /api/integrations/:id/complete — parse-then-merge fallback', ()
 		}
 		expect(parsed.accessToken).toBe('re_seeded_key')
 		expect(parsed.webhookSecret).toBe('whsec_test_webhook_secret')
+
+		const connected = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, seeded.id), eq(events.action, 'connected')))
+		expect(connected).toHaveLength(1)
+		expect(connected[0].data).toEqual({ provider: 'resend', reconnect: false })
 	})
 
 	it('stores the raw string when the row was seeded Skjald-style (no JSON blob)', async () => {
