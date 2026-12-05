@@ -181,3 +181,32 @@ export function plainStepRow(
 		}
 	}
 }
+
+/**
+ * One plain summary for a finished turn's line: what the agent did, counted by kind ("Looked up 2
+ * things, read a file"), at most two kinds. Thoughts, replies and plans are not work worth naming,
+ * so a turn made only of those has no summary (null) and the line falls back to counting steps.
+ */
+export function plainTurnSummary(icons: StepIcon[]): string | null {
+	const count = (icon: StepIcon) => icons.filter((i) => i === icon).length
+	const lookup = count('lookup')
+	const read = count('read')
+	const edit = count('edit')
+	const save = count('save')
+	const web = count('web')
+	const command = count('command')
+	const ask = count('ask')
+	const tool = count('tool')
+	const parts: string[] = []
+	if (lookup) parts.push(lookup === 1 ? 'looked something up' : `looked up ${lookup} things`)
+	if (read) parts.push(read === 1 ? 'read a file' : `read ${read} files`)
+	if (edit) parts.push(edit === 1 ? 'edited a file' : `edited ${edit} files`)
+	if (save) parts.push(save === 1 ? 'saved a change' : `saved ${save} changes`)
+	if (web) parts.push('searched the web')
+	if (command) parts.push(command === 1 ? 'ran a command' : `ran ${command} commands`)
+	if (ask) parts.push('asked you a question')
+	if (tool) parts.push(tool === 1 ? 'used a tool' : `used ${tool} tools`)
+	if (parts.length === 0) return null
+	const [first = '', ...rest] = parts.slice(0, 2)
+	return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(', ')
+}
