@@ -167,6 +167,7 @@ export function MessageBubble({
 	const chatFormatting = useFeatureFlag('chat-formatting')
 	// One floating toolbar over the message, in place of the small icon rows under it.
 	const oneBox = useFeatureFlag('chat-one-box')
+	const draftCardOn = useFeatureFlag('chat-draft-card')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -255,9 +256,13 @@ export function MessageBubble({
 		question,
 		shownLinkedObjectIds,
 	)
+	// Only a yes or no question is folded into the draft's card, flag on or off; one that offers
+	// more keeps its own card (the flag only moves it above the new draft card).
+	const questionFolded = draftQuestion?.folded ?? false
 	const draftNotes = useMemo(
-		() => new Map(draftQuestion ? [[draftQuestion.draftId, draftQuestion.note]] : []),
-		[draftQuestion],
+		() =>
+			new Map(draftQuestion && questionFolded ? [[draftQuestion.draftId, draftQuestion.note]] : []),
+		[draftQuestion, questionFolded],
 	)
 	const shownContent =
 		isOwn && answers && answers.length > 0 && message.content.startsWith('**')
@@ -328,7 +333,7 @@ export function MessageBubble({
 	if (docked && question && !isOwn) {
 		return (
 			<div className="min-w-0 max-w-[660px] empty:hidden">
-				{draftQuestion ? null : (
+				{questionFolded ? null : (
 					<QuestionOptions
 						conversationId={message.conversationId}
 						workspaceId={workspaceId}
@@ -631,6 +636,22 @@ export function MessageBubble({
 	// Optimistic bubbles (id ≤ 0) get no action row. Copy is always available;
 	// Retry only applies to a persisted agent message.
 	const canRetryAgent = message.id > 0 && message.kind === 'message' && !isPermanentFailure(message)
+	// A question that offers more than Send, Edit and Skip keeps its own card. With the new draft
+	// card it sits above the draft, so the person answers it and then reads the text it is about.
+	const questionCard =
+		message.metadata?.question && !questionFolded ? (
+			<QuestionOptions
+				conversationId={message.conversationId}
+				workspaceId={workspaceId}
+				questionMessageId={message.id}
+				question={message.metadata.question}
+				answered={questionAnswer !== undefined}
+				answer={questionAnswer}
+				threadRootId={message.threadRootId}
+			/>
+		) : null
+	const questionAbove = draftCardOn && Boolean(draftQuestion) && questionCard !== null
+
 	return (
 		<div className="group flex items-start gap-[11px]">
 			<ActorAvatar
@@ -689,6 +710,7 @@ export function MessageBubble({
 				</div>
 				{activity ? <div className="mt-0.5">{activity}</div> : null}
 				{liftedAttachments ? <div className="mt-1.5">{liftedAttachments}</div> : null}
+				{questionAbove ? questionCard : null}
 				{message.content.length > 0 && !isQuestionTwin && !isPermanentFailure(message) ? (
 					<div className="mt-0.5 text-base leading-[1.45] [&_li]:text-foreground [&_p]:text-base [&_p]:leading-[1.45] [&_p]:text-foreground">
 						{/* `renderVisuals` turns a ```chart fenced block into the bounded
@@ -730,17 +752,7 @@ export function MessageBubble({
 				    (`isQuestionTwin`) is only for readers that have no card. When the message also
 				    links a draft that can still be approved, the question is a note in the draft's
 				    card instead (`draftQuestion`), so the person is asked once. */}
-				{message.metadata?.question && !draftQuestion ? (
-					<QuestionOptions
-						conversationId={message.conversationId}
-						workspaceId={workspaceId}
-						questionMessageId={message.id}
-						question={message.metadata.question}
-						answered={questionAnswer !== undefined}
-						answer={questionAnswer}
-						threadRootId={message.threadRootId}
-					/>
-				) : null}
+				{!questionAbove ? questionCard : null}
 				{/* An agent's connect_integration call, surfaced as a Connect card. Like
 				    the question chips, the message's markdown already says what to
 				    connect; the card adds the button / key input. */}

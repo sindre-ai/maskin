@@ -1,3 +1,4 @@
+import { DraftCard } from '@/components/chat/draft-card'
 import {
 	AgentReferenceCard,
 	AgentReferenceChip,
@@ -40,6 +41,7 @@ import type { QuestionDraftNote } from '@/hooks/use-question-draft-notes'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { statusLabel } from '@/lib/constants'
+import { clearDraftEdit } from '@/lib/draft-edits'
 import {
 	type GithubTarget,
 	type LinkedTarget,
@@ -109,6 +111,9 @@ export function LinkedObjectCard({
 	const { data: object } = useObject(objectId)
 	// The card's text is drawn in the one chat text style, with the Done when callout.
 	const oneBox = useFeatureFlag('chat-one-box')
+	// A draft in chat is drawn as the one draft card (see `DraftCard`); off keeps the approval card.
+	const draftCardOn = useFeatureFlag('chat-draft-card')
+	const [editing, setEditing] = useState(false)
 	// The page look of an opened body, and the quiet properties line above the title, need the
 	// workspace's actors for the driver's name. A draft keeps its own card (out of scope).
 	const { data: actors } = useActors(workspaceId)
@@ -153,7 +158,9 @@ export function LinkedObjectCard({
 		object?.preview?.delivery?.state !== 'sent' &&
 		measured &&
 		!(clamped && overflowing)
-	const editorOpen = Boolean(object?.preview) && canEditText
+	const drawsDraftCard = draftCardOn && Boolean(object?.preview) && (inChat || standalone)
+	// The new card edits only when the person presses Edit; the old one always shows the text box.
+	const editorOpen = drawsDraftCard ? editing : Boolean(object?.preview) && canEditText
 	const note = useContext(DraftNotesContext).get(objectId)
 	// Skip is a message to the agent in this chat. Whether it was sent is read back from the chat's
 	// messages, so the card says Skipped again after a reload.
@@ -275,6 +282,46 @@ export function LinkedObjectCard({
 				context_objects: [{ id: object.id, type: object.type, title: object.title?.slice(0, 500) }],
 			},
 		})
+	}
+
+	if (drawsDraftCard && preview) {
+		return (
+			<DraftCard
+				workspaceId={workspaceId}
+				object={object}
+				preview={preview}
+				agentName={actors?.find((a) => a.id === agentId)?.name}
+				workspaceName={workspace.name}
+				updated={updated}
+				note={note}
+				shown={shown}
+				edit={edit}
+				textRef={textRef}
+				clamped={clamped}
+				overflowing={overflowing}
+				editing={editing}
+				canAct={canAct && delivery !== 'sent'}
+				canSkip={inChat}
+				skipped={skipped}
+				busy={approve.isPending || update.isPending || sendMessage.isPending}
+				sending={approve.isPending || update.isPending}
+				error={approve.error}
+				onEdit={() => {
+					// Editing needs the whole text, so a cut draft is opened first.
+					setRevealedHash(draftHash ?? null)
+					setEditing(true)
+				}}
+				onDone={() => setEditing(false)}
+				onUndo={() => clearDraftEdit(object.id)}
+				onShowAll={() => {
+					revealedAt.current = 0
+					setRevealedHash(draftHash ?? null)
+				}}
+				onShowLess={() => setRevealedHash(null)}
+				onSend={approveDraft}
+				onSkip={skipDraft}
+			/>
+		)
 	}
 
 	return (

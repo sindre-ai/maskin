@@ -188,6 +188,15 @@ export const FLAGS = {
 	 */
 	CHAT_PAGE_V2: 'chat-page-v2',
 	/**
+	 * Gates the new draft card in chat on web (task [Show drafts as one editable card on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/eefa4d4c-b6eb-46ff-a51e-67f6e5e39a95),
+	 * bet Chat redesign): a draft an agent asks to send is one card with a framed preview of the text
+	 * as sent, Edit in place, and one Send button named for the channel, instead of the approval card
+	 * with a text box. UI only, actor-scoped: `LinkedObjectCard` reads it once and `MessageBubble`
+	 * reads it to place a question above the card. Off means drafts look as they do today. Retire once
+	 * it is on for everyone.
+	 */
+	CHAT_DRAFT_CARD: 'chat-draft-card',
+	/**
 	 * Gates the redesigned chat header, thread unread state and shared picker style on web (task
 	 * [Redo chat header, people and threads on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/43594b36-4def-4463-b826-95f88929d2df),
 	 * bet [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882)).
