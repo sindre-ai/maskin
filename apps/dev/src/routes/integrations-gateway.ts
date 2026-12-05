@@ -34,11 +34,10 @@ import {
 import { loadOAuthApp } from '../lib/integrations/oauth-app'
 import { TokenManager } from '../lib/integrations/oauth/token-manager'
 import {
-	DINERO_LOGGED_TOOLS,
 	dineroCallRefusal,
+	isDineroLoggedTool,
 	recordDineroAction,
 } from '../lib/integrations/providers/dinero/action-log'
-import { fixedAllowedTools } from '../lib/integrations/providers/dinero/allowed-tools'
 import {
 	DINERO_BRIDGE_TOOLS,
 	callDineroBridge,
@@ -254,7 +253,6 @@ async function handle(c: import('hono').Context<Env>): Promise<Response> {
 		// Named in the tool descriptions only when the agent picked one connection by id.
 		account: integrationId ? (integration.externalId ?? undefined) : undefined,
 		upstreamUrl,
-		allowedTools: fixedAllowedTools(provider, integration.config as IntegrationConfig | null),
 		upstreamHeaders: async () => {
 			let token: string
 			try {
@@ -296,7 +294,7 @@ export interface ProxyContext {
 	/** The account behind this server (an email address), named in each tool description. Optional. */
 	account?: string
 	upstreamUrl: string
-	/** A fixed list of allowed tools (a custom server's, or Dinero's): any other tool is refused and left out of tools/list. */
+	/** A custom server's fixed list of allowed tools: any other tool is refused and left out of tools/list. */
 	allowedTools?: readonly string[]
 	/** The headers that sign in upstream. Throws GatewayUpstreamError when it cannot. */
 	upstreamHeaders: () => Promise<Record<string, string>>
@@ -386,13 +384,9 @@ export async function proxyMcp(
 			}
 		}
 		// Dinero: a booking or payment must carry the version stamp of the voucher the agent read, and a
-		// group voucher only saves a draft while booking is off.
+		// group voucher only saves a draft (book false) unless the agent's level is Full.
 		if (decision.allowed && provider === 'dinero') {
-			const refusal = dineroCallRefusal(
-				toolName,
-				rpc?.params?.arguments,
-				ctx.allowedTools?.includes('BookVoucher') === true,
-			)
+			const refusal = dineroCallRefusal(toolName, rpc?.params?.arguments, access === 'read_write')
 			if (refusal) {
 				decision = { ...decision, allowed: false, code: DINERO_BOOKING_DENIED, message: refusal }
 			}
@@ -402,7 +396,7 @@ export async function proxyMcp(
 		if (
 			decision.allowed &&
 			provider === 'dinero' &&
-			DINERO_LOGGED_TOOLS.has(toolName) &&
+			isDineroLoggedTool(toolName) &&
 			(await isDineroPeriodLocked(db, { workspaceId, integrationId: integration.id }))
 		) {
 			decision = {
@@ -538,14 +532,14 @@ export async function proxyMcp(
 			}),
 			{ status: 200, headers: { 'content-type': 'application/json' } },
 		)
-		if (DINERO_LOGGED_TOOLS.has(toolName)) {
+		if (isDineroLoggedTool(toolName)) {
 			void recordDineroAction({
 				db,
 				upstream: answer,
 				requestId: rpc?.id,
 				tool: toolName,
 				args: rpc?.params?.arguments,
-				booking: ctx.allowedTools?.includes('BookVoucher') === true,
+				full: access === 'read_write',
 				integrationId: integration.id,
 				workspaceId,
 				actorId,
@@ -627,14 +621,14 @@ export async function proxyMcp(
 	}
 
 	// A Dinero call that changes something goes in the owner's action log once Dinero has answered.
-	if (provider === 'dinero' && toolName && allowed && DINERO_LOGGED_TOOLS.has(toolName)) {
+	if (provider === 'dinero' && toolName && allowed && isDineroLoggedTool(toolName)) {
 		void recordDineroAction({
 			db,
 			upstream,
 			requestId: rpc?.id,
 			tool: toolName,
 			args: rpc?.params?.arguments,
-			booking: ctx.allowedTools?.includes('BookVoucher') === true,
+			full: access === 'read_write',
 			integrationId: integration.id,
 			workspaceId,
 			actorId,
@@ -665,8 +659,8 @@ export async function proxyMcp(
 	const rewritten = payloads.map((p) => {
 		const m = p as { result?: { tools?: unknown[] } }
 		if (!m?.result || !Array.isArray(m.result.tools)) return p
-		// The bridge tools are added before the list is judged, so the fixed list leaves them out
-		// while booking is off, and each is marked a write.
+		// The bridge tools are added before the list is judged, so each is sorted by level like any
+		// other Dinero tool.
 		const upstreamResult = m.result as Parameters<typeof annotateToolsList>[0]
 		const withBridge =
 			provider === 'dinero'

@@ -1,13 +1,13 @@
 import type { Database } from '@maskin/db'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-	DINERO_LOGGED_TOOLS,
 	dineroCallRefusal,
+	isDineroLoggedTool,
 	loggedArguments,
 	recordDineroAction,
 	toolAnswerText,
 } from '../../../../lib/integrations/providers/dinero/action-log'
-import { DINERO_WITH_BOOKING_TOOLS } from '../../../../lib/integrations/providers/dinero/allowed-tools'
+import { DINERO_BRIDGE_TOOL_NAMES } from '../../../../lib/integrations/providers/dinero/bridge'
 
 const { recordEvent } = vi.hoisted(() => ({ recordEvent: vi.fn() }))
 vi.mock('../../../../lib/events/record-event', () => ({ recordEvent }))
@@ -15,38 +15,40 @@ vi.mock('../../../../lib/events/record-event', () => ({ recordEvent }))
 beforeEach(() => recordEvent.mockReset())
 
 describe('Dinero action log', () => {
-	it('logs every tool that changes something and that an agent may call', () => {
-		for (const tool of DINERO_LOGGED_TOOLS) expect(DINERO_WITH_BOOKING_TOOLS).toContain(tool)
-		expect([...DINERO_LOGGED_TOOLS].sort()).toEqual([
+	it('logs every tool that changes something, named or not, and no read', () => {
+		for (const tool of [
 			'BookVoucher',
 			'CreateFinanceVoucher',
 			'CreatePurchaseVoucher',
 			'add_invoice_payment',
-			'add_invoice_reminder',
 			'add_purchase_payment',
 			'attach_file_to_voucher_card',
 			'book_finance_voucher',
-			'book_invoice_reminder',
 			'create_contact',
 			'create_invoice',
 			'create_product',
 			'create_sales_credit_note',
 			'create_trade_offer',
-			'delete_finance_voucher_draft',
-			'delete_invoice_draft',
-			'delete_purchase_credit_note_draft',
-			'delete_purchase_voucher_draft',
-			'delete_sales_credit_note_draft',
-			'generate_invoice_from_trade_offer',
-			'send_invoice_email',
-			'send_invoice_reminder_email',
-			'send_trade_offer',
 			'update_contact',
-			'update_purchase_voucher_draft',
 			'upload_file',
-		])
+			'delete_invoice_draft',
+			'delete_sales_credit_note_draft',
+			'delete_purchase_voucher_draft',
+			'delete_purchase_credit_note_draft',
+			'generate_invoice_from_trade_offer',
+			'send_trade_offer',
+			'submit_feedback',
+			// A tool Dinero adds later counts as a change until it is listed as a read.
+			'a_tool_dinero_adds_later',
+			// Every bridge tool but the read of posted entries.
+			...DINERO_BRIDGE_TOOL_NAMES.filter((t) => t !== 'list_posted_entries'),
+		]) {
+			expect(isDineroLoggedTool(tool), tool).toBe(true)
+		}
 		// A read is not logged: a period run makes hundreds of them.
-		expect(DINERO_LOGGED_TOOLS.has('list_posted_entries')).toBe(false)
+		for (const tool of ['list_posted_entries', 'list_vouchers', 'get_vat_report', 'get_report']) {
+			expect(isDineroLoggedTool(tool), tool).toBe(false)
+		}
 	})
 
 	it('needs the version stamp on a booking or payment, and on nothing else', () => {
@@ -75,7 +77,7 @@ describe('Dinero action log', () => {
 		expect(dineroCallRefusal('create_trade_offer', {})).toBeNull()
 	})
 
-	it('lets CreateFinanceVoucher through only as a draft while booking is off', () => {
+	it('lets CreateFinanceVoucher through at Draft only as a draft, and as it is at Full', () => {
 		const tool = 'CreateFinanceVoucher'
 		expect(dineroCallRefusal(tool, { organizationId: 1, book: false })).toBeNull()
 		expect(dineroCallRefusal(tool, { book: false, lines: [{ amount: 4000 }] })).toBeNull()
@@ -93,35 +95,16 @@ describe('Dinero action log', () => {
 			{ book: false, voucher: { book: true } },
 			{ book: false, lines: [{ bookNow: true }] },
 		]) {
-			expect(dineroCallRefusal(tool, args)).toContain('booking is off')
+			expect(dineroCallRefusal(tool, args)).toContain('Booking needs Full access')
 		}
-		// With the owner's switch on, the arguments are the agent's to set.
+		// At Full the arguments are the agent's to set.
 		expect(dineroCallRefusal(tool, { book: true }, true)).toBeNull()
 		expect(dineroCallRefusal(tool, {}, true)).toBeNull()
 	})
 
-	it('lets create_invoice and create_sales_credit_note through only as a draft while booking is off', () => {
-		for (const tool of ['create_invoice', 'create_sales_credit_note']) {
-			expect(dineroCallRefusal(tool, { organizationId: 1, contactGuid: 'c' })).toBeNull()
-			expect(dineroCallRefusal(tool, { book: false })).toBeNull()
-			expect(dineroCallRefusal(tool, { lines: [{ amount: 100 }], sendEmail: false })).toBeNull()
-			for (const args of [
-				{ book: true },
-				{ book: 'false' },
-				{ Book: 1 },
-				{ autoBook: true },
-				{ invoice: { bookAfterCreate: true } },
-				{ sendToCustomer: true },
-				{ lines: [{ send: 'yes' }] },
-			]) {
-				expect(dineroCallRefusal(tool, args)).toContain('booking is off')
-			}
-			// With the owner's switch on, the arguments are the agent's to set.
-			expect(dineroCallRefusal(tool, { book: true }, true)).toBeNull()
-		}
-		// The other new tools carry no book or send argument to check.
-		for (const tool of ['create_contact', 'update_contact', 'create_product']) {
-			expect(dineroCallRefusal(tool, { book: true })).toBeNull()
+	it('checks no argument on the tools that need Full to be called at all', () => {
+		for (const tool of ['create_invoice', 'create_sales_credit_note', 'create_contact']) {
+			expect(dineroCallRefusal(tool, { book: true, sendEmail: true })).toBeNull()
 		}
 	})
 
@@ -180,7 +163,7 @@ describe('Dinero action log', () => {
 			requestId: 3,
 			tool: 'upload_file',
 			args: { organizationId: 1, fileName: 'receipt.pdf', file: 'A'.repeat(2_000_000) },
-			booking: true,
+			full: true,
 			integrationId: 'i-1',
 			workspaceId: 'w-1',
 			actorId: 'a-1',
@@ -189,6 +172,7 @@ describe('Dinero action log', () => {
 		expect(recordEvent).toHaveBeenCalledOnce()
 		const data = recordEvent.mock.calls[0][1].data
 		expect(data.arguments).toMatchObject({ fileName: 'receipt.pdf', file: { length: 2_000_000 } })
+		expect(data.access_level).toBe('full')
 		expect(JSON.stringify(data).length).toBeLessThan(1000)
 	})
 })
