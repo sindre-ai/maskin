@@ -434,6 +434,33 @@ export const messageSourcesSchema = z.object({
 export type MessageSources = z.infer<typeof messageSourcesSchema>
 
 /**
+ * An agent ends its closing answer with one hidden last line that names where its figures came
+ * from: <!--sources {"version":1,"items":[{"name":"...","as_of":"2026-12-05T20:16:00+01:00"}]}-->
+ * The server takes that line out of the text and saves it as the message's `sources`, so the
+ * reader sees clean text and an app that knows `sources` can draw a footer. Only the last line
+ * counts, and only JSON in the saved shape is kept: anything else (broken, cut off halfway, too
+ * long, empty) gives no sources. The line is removed either way, because it is not for people, so
+ * nothing is drawn or made up. A line that is the whole answer leaves empty text.
+ */
+const SOURCES_LINE = /(?:^|\n)[ \t]*<!--[ \t]*sources\b([^\n]*)$/
+
+export function extractAnswerSources(text: string): {
+	text: string
+	sources: MessageSources | null
+} {
+	const match = SOURCES_LINE.exec(text)
+	if (!match) return { text, sources: null }
+	const stripped = text.slice(0, match.index).trimEnd()
+	const payload = (match[1] ?? '').trim().replace(/-->$/, '').trim()
+	try {
+		const parsed = messageSourcesSchema.safeParse(JSON.parse(payload))
+		return { text: stripped, sources: parsed.success ? parsed.data : null }
+	} catch {
+		return { text: stripped, sources: null }
+	}
+}
+
+/**
  * A change an agent proposes to one field of one object (a loop is an object, so a loop
  * setting is a `metadata.<key>` field). The app shows before and after with Apply and
  * Dismiss. Apply is the normal object update (PATCH /objects/:id) made by the person, with

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+	extractAnswerSources,
 	messageMetadataSchema,
 	messagePlanSchema,
 	messageProposedEditSchema,
@@ -113,5 +114,63 @@ describe('message sources', () => {
 	it('is kept for an agent and dropped for a person', () => {
 		expect(stripServerOwnedMetadata({ sources }, { callerType: 'agent' })).toEqual({ sources })
 		expect(stripServerOwnedMetadata({ sources }, { callerType: 'human' })).toEqual({})
+	})
+})
+
+describe('extractAnswerSources', () => {
+	const sources = {
+		version: 1,
+		items: [{ name: 'Tasks list, done in the last 7 days', as_of: '2026-12-05T20:16:00+01:00' }],
+	}
+	const line = (value: unknown) => `<!--sources ${JSON.stringify(value)}-->`
+
+	it('takes a valid last line out of the text and returns the sources', () => {
+		expect(extractAnswerSources(`21 tasks.\n${line(sources)}`)).toEqual({
+			text: '21 tasks.',
+			sources,
+		})
+	})
+
+	it('leaves text without the line exactly as it was', () => {
+		expect(extractAnswerSources('Plain answer.')).toEqual({ text: 'Plain answer.', sources: null })
+	})
+
+	it('removes a broken, empty or wrong-version line and saves no sources', () => {
+		for (const bad of [{ version: 1, items: [] }, { version: 2, items: sources.items }, 'x']) {
+			expect(extractAnswerSources(`Answer.\n${line(bad)}`)).toEqual({
+				text: 'Answer.',
+				sources: null,
+			})
+		}
+		expect(extractAnswerSources('Answer.\n<!--sources {not json-->')).toEqual({
+			text: 'Answer.',
+			sources: null,
+		})
+	})
+
+	it('removes a last line that was cut off halfway and saves no sources', () => {
+		const whole = line(sources)
+		for (const cut of [whole.slice(0, 20), whole.slice(0, 45), whole.slice(0, -8)]) {
+			expect(extractAnswerSources(`Answer.\n${cut}`)).toEqual({ text: 'Answer.', sources: null })
+		}
+	})
+
+	it('removes a too long line and saves no sources', () => {
+		const long = { version: 1, items: [{ name: 'x'.repeat(500), as_of: '2026-12-05T20:16:00Z' }] }
+		expect(extractAnswerSources(`Answer.\n${line(long)}`)).toEqual({
+			text: 'Answer.',
+			sources: null,
+		})
+	})
+
+	it('only reads the last line, not a mention in the middle', () => {
+		const text = `Use ${line(sources)} to cite.\nMore text.`
+		expect(extractAnswerSources(text)).toEqual({ text, sources: null })
+		const second = `${line(sources)}\nMore text after it.`
+		expect(extractAnswerSources(second)).toEqual({ text: second, sources: null })
+	})
+
+	it('leaves empty text when the line is all there was', () => {
+		expect(extractAnswerSources(line(sources))).toEqual({ text: '', sources })
 	})
 })

@@ -1,11 +1,16 @@
 import { createHash } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import { messages, sessionLogs, sessions } from '@maskin/db/schema'
-import { MESSAGE_MAX_LENGTH, classifyTurnLine, parseResultLine, splitLines } from '@maskin/shared'
+import {
+	MESSAGE_MAX_LENGTH,
+	classifyTurnLine,
+	extractAnswerSources,
+	parseResultLine,
+	splitLines,
+} from '@maskin/shared'
 import * as Sentry from '@sentry/node'
 import { and, asc, desc, eq, gt, gte, isNull, like, lte, or, sql } from 'drizzle-orm'
 import { trackTurnCheckCapHit, trackTurnSentBack } from '../lib/analytics/turn-check-events'
-import { extractAnswerSources } from '../lib/answer-sources'
 import { markApiKeyOutOfCredit } from '../lib/api-key-credit-mark'
 import {
 	classifyBannerResult,
@@ -704,6 +709,13 @@ export class InteractiveTurnFinalizer {
 			}
 		}
 
+		// The hidden sources line is not part of what the person reads: it leaves the text here, the
+		// one place a closing answer is read before it is saved, and rides on the message as
+		// `sources`. An answer that was only that line has no text left and counts as silent.
+		const answer = extractAnswerSources(text)
+		text = answer.text
+		const sources = answer.sources
+
 		// A turn that produced no text AND whose last model call came back empty
 		// (right after a tool result, or at the very start) is not silence by
 		// choice: the human asked and got nothing. Retry it, then fall back, then
@@ -758,19 +770,15 @@ export class InteractiveTurnFinalizer {
 		// either way: the human reads what the agent did, then the correction runs as the next turn.
 		const workLeft = await this.assessWorkLeft(sessionId, text, result, logId)
 
-		// The hidden sources line is not part of what the person reads: it leaves the text and
-		// rides on the message as `sources`.
-		const answer = extractAnswerSources(text)
-
 		await this.postTurnMessage(
 			sessionId,
 			gate,
 			gate.conversationId,
 			result,
 			logId,
-			answer.text,
+			text,
 			recovered ? { recovered: true } : {},
-			answer.sources ? { sources: answer.sources } : {},
+			sources ? { sources } : {},
 		)
 
 		if (workLeft) this.sendTurnBack(sessionId, gate, workLeft.match, workLeft.origin)

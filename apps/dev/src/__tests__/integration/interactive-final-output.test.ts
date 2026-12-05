@@ -242,6 +242,29 @@ describe('Interactive turn finalizer', () => {
 		for (const row of rows) expect(row.metadata as object).not.toHaveProperty('sources')
 	})
 
+	it('never posts a sources line that was cut off halfway, or an answer that is only the line', () => {
+		const sessionPromise = seedSession()
+		return sessionPromise.then(async (session) => {
+			if (!session) throw new Error('no session')
+
+			await feed(
+				session.id,
+				`${resultLine({ result: 'Twelve.\n<!--sources {"version":1,"items":[{"name":"Tas' })}\n`,
+			)
+			await feed(
+				session.id,
+				`${resultLine({
+					result:
+						'<!--sources {"version":1,"items":[{"name":"Tasks","as_of":"2026-12-05T20:16:00Z"}]}-->',
+				})}\n`,
+			)
+
+			const rows = await messagesFor(conversationId)
+			expect(rows.map((r) => r.content)).toEqual(['Twelve.'])
+			expect(rows[0]?.metadata as object).not.toHaveProperty('sources')
+		})
+	})
+
 	it('bumps lastMessageAt and logs a message_posted event', async () => {
 		const session = await seedSession()
 		if (!session) throw new Error('no session')
