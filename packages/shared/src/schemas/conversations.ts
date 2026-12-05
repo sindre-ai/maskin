@@ -440,9 +440,10 @@ export type MessageSources = z.infer<typeof messageSourcesSchema>
  * reader sees clean text and an app that knows `sources` can draw a footer. Only the last line
  * counts, and only JSON in the saved shape is kept: anything else (broken, cut off halfway, too
  * long, empty) gives no sources. The line is removed either way, because it is not for people, so
- * nothing is drawn or made up. A line that is the whole answer leaves empty text.
+ * nothing is drawn or made up. A line that is the whole answer leaves empty text. Whitespace or a
+ * newline after the line is allowed: the live web text is not trimmed before it is parsed.
  */
-const SOURCES_LINE = /(?:^|\n)[ \t]*<!--[ \t]*sources\b([^\n]*)$/
+const SOURCES_LINE = /(?:^|\n)[ \t]*<!--[ \t]*sources\b([^\n]*)(?:\n\s*)?$/
 
 export function extractAnswerSources(text: string): {
 	text: string
