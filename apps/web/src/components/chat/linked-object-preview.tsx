@@ -164,15 +164,16 @@ export function LinkedObjectCard({
 	const { data: chatMessages } = useConversationMessages(conversationId ?? '', workspaceId, {
 		enabled: inChat && Boolean(object?.preview),
 	})
-	const skipped = useMemo(() => {
+	const skipMessage = useMemo(() => {
 		const me = getStoredActor()?.id
-		return flattenMessagesOldestFirst(chatMessages).some(
+		return flattenMessagesOldestFirst(chatMessages).find(
 			(m) =>
 				m.actorId === me &&
 				m.content === SKIP_DRAFT_TEXT &&
 				m.metadata?.context_objects?.some((o) => o.id === objectId),
 		)
 	}, [chatMessages, objectId])
+	const skipped = Boolean(skipMessage)
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the text or the open state changes
 	useLayoutEffect(() => {
@@ -294,6 +295,7 @@ export function LinkedObjectCard({
 				canAct={canAct && delivery !== 'sent'}
 				canSkip={inChat}
 				skipped={skipped}
+				skippedAt={skipMessage?.createdAt}
 				busy={approve.isPending || update.isPending || sendMessage.isPending}
 				sending={approve.isPending || update.isPending}
 				error={approve.error}

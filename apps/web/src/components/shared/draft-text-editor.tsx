@@ -26,8 +26,10 @@ const DRAFT_EDIT_BARE_CLASS =
 
 interface DraftReadOnlyBoxProps {
 	text: string
-	/** Cuts the text at about 12 lines. Off draws all of it. */
+	/** Cuts the text at about 12 lines (two with `compact`). Off draws all of it. */
 	clamped?: boolean
+	/** The cut is two lines, for the chat approval card's short preview. */
+	compact?: boolean
 	/** Fades the cut edge into the box. Only for text that is really cut. */
 	fade?: boolean
 	/** The text itself, not the padded box: its height against its own cut says whether it overflows. */
@@ -44,6 +46,7 @@ interface DraftReadOnlyBoxProps {
 export function DraftReadOnlyBox({
 	text,
 	clamped = false,
+	compact = false,
 	fade = false,
 	textRef,
 	bare = false,
@@ -55,7 +58,10 @@ export function DraftReadOnlyBox({
 		>
 			<div
 				ref={textRef}
-				className={cn('whitespace-pre-wrap break-words', clamped && 'max-h-[12lh] overflow-hidden')}
+				className={cn(
+					'whitespace-pre-wrap break-words',
+					clamped && (compact ? 'max-h-[2lh] overflow-hidden' : 'max-h-[12lh] overflow-hidden'),
+				)}
 			>
 				{text}
 			</div>
