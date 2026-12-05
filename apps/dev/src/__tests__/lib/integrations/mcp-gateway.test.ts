@@ -15,6 +15,7 @@ import {
 	toSse,
 	toolsCallName,
 } from '../../../lib/integrations/mcp-gateway'
+import type { ToolLevel } from '../../../lib/integrations/tool-kinds'
 
 const UPSTREAMS = new Map([
 	['linear', 'https://mcp.linear.app/mcp'],
@@ -448,10 +449,13 @@ describe('annotateToolsList with a list of allowed tools', () => {
 describe('decideToolCall with tool levels', () => {
 	const base = { provider: 'custom-mcp', providerLabel: 'Books' }
 	const toolLevels = { list_vouchers: 'read', create_voucher_draft: 'draft' } as const
+	type Level = 'read' | 'draft' | 'read_write'
+	type Placed = Readonly<Record<string, ToolLevel>>
+	const decide = (access: Level, toolName: string, placed: Placed = toolLevels) =>
+		decideToolCall({ ...base, levels: flatLevels(access), toolName, toolLevels: placed })
 
 	it('covers a tool at or below the agent level: Read reads, Draft also drafts, Full does all', () => {
-		const verdict = (access: 'read' | 'draft' | 'read_write', toolName: string) =>
-			decideToolCall({ ...base, access, toolName, toolLevels }).allowed
+		const verdict = (access: Level, toolName: string) => decide(access, toolName).allowed
 		expect(verdict('read', 'list_vouchers')).toBe(true)
 		expect(verdict('read', 'create_voucher_draft')).toBe(false)
 		expect(verdict('draft', 'list_vouchers')).toBe(true)
@@ -461,44 +465,38 @@ describe('decideToolCall with tool levels', () => {
 
 	it('treats a tool nobody placed as Full, even one that reads by name', () => {
 		for (const toolName of ['book_voucher', 'list_docs', 'get_balance']) {
-			const draft = decideToolCall({ ...base, access: 'draft', toolName, toolLevels })
+			const draft = decide('draft', toolName)
 			expect(draft.allowed, toolName).toBe(false)
 			expect(draft.level, toolName).toBe('full')
 			expect(draft.message, toolName).toContain('needs Full access')
-			expect(
-				decideToolCall({ ...base, access: 'read_write', toolName, toolLevels }).allowed,
-				toolName,
-			).toBe(true)
+			expect(decide('read_write', toolName).allowed, toolName).toBe(true)
 		}
 	})
 
 	it('lets a placed level win over the sorter, in both directions', () => {
 		const levels = { delete_voucher: 'read', list_vouchers: 'full' } as const
-		expect(
-			decideToolCall({ ...base, access: 'read', toolName: 'delete_voucher', toolLevels: levels })
-				.allowed,
-		).toBe(true)
-		expect(
-			decideToolCall({ ...base, access: 'draft', toolName: 'list_vouchers', toolLevels: levels })
-				.allowed,
-		).toBe(false)
+		expect(decide('read', 'delete_voucher', levels).allowed).toBe(true)
+		expect(decide('draft', 'list_vouchers', levels).allowed).toBe(false)
 	})
 
 	it('matches the name exactly, not by prefix, case or fan-out suffix', () => {
 		for (const toolName of ['list_vouchers_all', 'List_Vouchers', 'x__list_vouchers']) {
-			expect(decideToolCall({ ...base, access: 'read', toolName, toolLevels }).allowed).toBe(false)
+			expect(decide('read', toolName).allowed).toBe(false)
 		}
 	})
 
 	it('does not read a name off Object.prototype as placed', () => {
-		const d = decideToolCall({ ...base, access: 'read', toolName: 'constructor', toolLevels })
+		const d = decide('read', 'constructor')
 		expect(d.allowed).toBe(false)
 		expect(d.level).toBe('full')
 	})
 
 	it('leaves the sorter in charge when the server places nothing', () => {
-		expect(decideToolCall({ ...base, access: 'read', toolName: 'list_docs' }).allowed).toBe(true)
-		expect(decideToolCall({ ...base, access: 'draft', toolName: 'create_doc' }).allowed).toBe(false)
+		const levels = (access: Level) => flatLevels(access)
+		const read = decideToolCall({ ...base, levels: levels('read'), toolName: 'list_docs' })
+		const draft = decideToolCall({ ...base, levels: levels('draft'), toolName: 'create_doc' })
+		expect(read.allowed).toBe(true)
+		expect(draft.allowed).toBe(false)
 	})
 })
 
@@ -515,7 +513,7 @@ describe('annotateToolsList with tool levels', () => {
 			annotateToolsList(result, {
 				provider: 'custom-mcp',
 				providerLabel: 'Books',
-				access,
+				levels: flatLevels(access),
 				toolLevels,
 			}).result.tools as Array<{
 				name: string
