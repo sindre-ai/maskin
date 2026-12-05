@@ -14,7 +14,9 @@ import { createMcpServer } from '../server'
 // their wording.
 // Raised 1 Dec 2026 for loop_ids (flow membership) in trigger conditions: 225,062 bytes after
 // trimming the create_trigger and update_trigger wording, about 600 fewer than the first draft.
-const WIRE_TOOL_LIST_BUDGET = 226_000
+// Raised 2 Dec 2026 for the model input on create_sub_chat, create_chat and schedule_next_step:
+// 226,609 bytes after trimming its wording, about 700 fewer than the first draft.
+const WIRE_TOOL_LIST_BUDGET = 227_000
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {
