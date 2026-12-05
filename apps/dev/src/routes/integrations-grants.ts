@@ -18,7 +18,7 @@ import {
 } from '../lib/integrations/agent-grants'
 import { chatLiftExpiry, isChatLiftable } from '../lib/integrations/chat-lift'
 import { insertCredentialAccessLog } from '../lib/integrations/credential-audit'
-import { isGatedRow } from '../lib/integrations/custom-mcp'
+import { hasDraftRow, isGatedRow } from '../lib/integrations/custom-mcp'
 import { logger } from '../lib/logger'
 import {
 	agentGrantAccessSchema,
@@ -113,7 +113,14 @@ app.openapi(getGrantsRoute, (async (c) => {
 // ── shared: who may change grants, on what ───────────────────────────────
 
 type Editable =
-	| { ok: true; provider: string; providerMode: string; gated: boolean; before: unknown }
+	| {
+			ok: true
+			provider: string
+			providerMode: string
+			gated: boolean
+			drafts: boolean
+			before: unknown
+	  }
 	| { ok: false; reason: 'not_found' | 'forbidden' | 'not_editable' }
 
 /** Locks the row and checks the caller may change its grants. Humans only. */
@@ -148,6 +155,7 @@ async function loadEditable(
 		provider: row.provider,
 		providerMode: row.providerMode,
 		gated: isGatedRow(row.config),
+		drafts: hasDraftRow(row.config),
 		before: row.defaultAgentAccess,
 	}
 }

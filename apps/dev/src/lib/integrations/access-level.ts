@@ -10,7 +10,7 @@ import { providerHasDraft } from './tool-kinds'
  * only for a provider with at least one draft tool: elsewhere it would be Read under another name.
  */
 export function levelNotAllowed(
-	target: { provider: string; providerMode: string; gated: boolean },
+	target: { provider: string; providerMode: string; gated: boolean; drafts?: boolean },
 	access: string,
 ): 'keychain_access' | 'custom_access' | 'draft_unavailable' | null {
 	if (isKeychainMode(target.providerMode as never)) {
@@ -19,7 +19,9 @@ export function levelNotAllowed(
 	if (target.provider === CUSTOM_MCP_PROVIDER && !target.gated && access === 'read') {
 		return 'custom_access'
 	}
-	if (access === 'draft' && !providerHasDraft(target.provider)) return 'draft_unavailable'
+	if (access === 'draft' && !providerHasDraft(target.provider, target.drafts)) {
+		return 'draft_unavailable'
+	}
 	return null
 }
 

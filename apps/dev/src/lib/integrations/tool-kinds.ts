@@ -199,8 +199,12 @@ const DRAFT_TOOLS: Record<string, ReadonlySet<string>> = {
 	dinero: new Set(DINERO_DRAFT_TOOLS),
 }
 
-/** Whether the Draft level means anything for this provider. */
-export function providerHasDraft(provider: string): boolean {
+/**
+ * Whether the Draft level means anything for this provider. A custom server places its own tools,
+ * so it passes serverHasDraft: true when one of them is placed at Draft.
+ */
+export function providerHasDraft(provider: string, serverHasDraft = false): boolean {
+	if (serverHasDraft) return true
 	return Object.hasOwn(DRAFT_TOOLS, provider) && (DRAFT_TOOLS[provider]?.size ?? 0) > 0
 }
 

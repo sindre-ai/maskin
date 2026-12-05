@@ -1,6 +1,7 @@
 import { PILOT_REFUSAL } from '@maskin/shared'
 import { MASKIN_SESSION_HEADER, MASKIN_SESSION_HEADER_VALUE } from '../mcp-session-header'
 import { type AgentAccess, type AgentLevels, canRead, canWrite } from './agent-access'
+import { placedToolLevel } from './custom-mcp'
 import { withoutBookVoucherPointer } from './providers/dinero/descriptions'
 import { ACCESS_LEVEL_DENIED, accessDeniedMessage, allows, unavailableNote } from './tool-gate'
 import {
@@ -289,13 +290,13 @@ export function decideToolCall(input: {
 	annotations?: ToolAnnotationsLike | null
 	/** A custom server's allowed tools. Set, a tool outside it is refused whatever the access. */
 	allowedTools?: readonly string[]
+	/** A custom server's tool levels. Set, only the named tools are placed and any other tool is Full. */
+	toolLevels?: Readonly<Record<string, ToolLevel>>
 }): GatewayDecision {
-	const { kind, level, innerTool } = classifyCall(
-		input.provider,
-		input.toolName,
-		input.args,
-		input.annotations,
-	)
+	const verdict = classifyCall(input.provider, input.toolName, input.args, input.annotations)
+	const { innerTool } = verdict
+	const level = placedToolLevel(input.toolLevels, input.toolName) ?? verdict.level
+	const kind: ToolKind = level === 'read' ? 'read' : 'write'
 	if (input.allowedTools && !input.allowedTools.includes(input.toolName)) {
 		return {
 			allowed: false,
@@ -384,6 +385,8 @@ export function annotateToolsList(
 		levels: AgentLevels
 		/** A custom server's allowed tools. Set, every other tool is left out of the list. */
 		allowedTools?: readonly string[]
+		/** A custom server's tool levels. Set, only the named tools are placed and any other tool is Full. */
+		toolLevels?: Readonly<Record<string, ToolLevel>>
 		/** The account behind this server (an email address), named in every tool description. */
 		account?: string
 	},
@@ -409,7 +412,9 @@ export function annotateToolsList(
 		if (isCommandGated(ctx.provider, tool.name)) {
 			return annotateCommandGatedTool(tool, { providerLabel: ctx.providerLabel, access })
 		}
-		const level = classifyLevel(ctx.provider, tool.name, tool.annotations)
+		const level =
+			placedToolLevel(ctx.toolLevels, tool.name) ??
+			classifyLevel(ctx.provider, tool.name, tool.annotations)
 		const usable = allows(access, level)
 		const note = TOOL_DESCRIPTION_NOTES[ctx.provider]?.[tool.name]
 		const upstream =

@@ -62,6 +62,7 @@ import {
 } from '../lib/integrations/chat-lift'
 import {
 	customMcpServerSchema,
+	hasDraftRow,
 	isCredentialReference,
 	isGatedRow,
 } from '../lib/integrations/custom-mcp'
@@ -2534,6 +2535,7 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 				provider: integration.provider,
 				providerMode: integration.providerMode,
 				gated: isGatedRow(integration.config),
+				drafts: hasDraftRow(integration.config),
 			},
 			level,
 		)
