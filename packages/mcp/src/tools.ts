@@ -2375,13 +2375,13 @@ export const tools = {
 	},
 	list_notifications: {
 		description:
-			'List raw notifications for every person, in creation order. Does NOT answer "what needs this person": use list_for_you.',
+			'List raw notifications for every person, oldest first by default. Pass order desc for newest first. status takes one value, not a list. Does NOT answer "what needs this person": use list_for_you.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			status: z
 				.enum(['pending', 'seen', 'resolved', 'dismissed'])
 				.optional()
-				.describe('Filter by notification status'),
+				.describe('Filter by notification status. One value only.'),
 			type: z.enum(['needs_input', 'recommendation', 'good_news', 'alert']).optional(),
 			kind: z
 				.string()
@@ -2389,6 +2389,10 @@ export const tools = {
 				.max(64)
 				.optional()
 				.describe('Only notifications with this metadata.kind, e.g. "for_you".'),
+			order: z
+				.enum(['asc', 'desc'])
+				.optional()
+				.describe('Sort by creation time. asc (default) is oldest first, desc is newest first.'),
 			limit: z.number().int().min(1).max(100).default(50),
 			offset: z.number().int().min(0).default(0),
 		}),
