@@ -15,6 +15,9 @@ import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Check, X } from 'lucide-react'
 import { type Ref, useEffect, useRef } from 'react'
 
+/** Below 768px every button on the card is at least 44px high. */
+const TOUCH_TARGET = 'max-md:min-h-11'
+
 // Text lines here are divs, not paragraphs: the chat message wraps its cards in a rule that sets
 // every paragraph to the message's own size and colour, which would undo the small muted lines.
 
@@ -161,6 +164,9 @@ export function DraftCard({
 	const sending = !sent && (sendInFlight || (delivery === 'approved' && !edited))
 	const sentAt = clock(preview.delivery?.at)
 	const noun = nounOf(preview.kind)
+	// The verb follows the action: a LinkedIn post is posted, everything else is sent.
+	const isPost = preview.kind === 'linkedin_post'
+	const title = approvalTitle(preview.kind, recipient)
 	const declined = skipped && !sent
 	const failed = Boolean(error) && !sending && !sent && !declined
 	const folded = sent || declined
@@ -200,8 +206,10 @@ export function DraftCard({
 					}
 				>
 					{sent
-						? `Sent${recipient ? ` to ${recipient}` : ''}${at ? ` at ${at}` : ''}`
-						: `Not sent. You declined${at ? ` at ${at}` : ''}.`}
+						? isPost
+							? `Posted to LinkedIn${at ? ` at ${at}` : ''}`
+							: `Sent${recipient ? ` to ${recipient}` : ''}${at ? ` at ${at}` : ''}`
+						: `${isPost ? 'Not posted' : 'Not sent'}. You declined${at ? ` at ${at}` : ''}.`}
 				</RequestCardSummary>
 			</div>
 		)
@@ -220,12 +228,14 @@ export function DraftCard({
 				)}
 			>
 				<div className="min-w-0">
-					<div className={REQUEST_CARD_TITLE}>{`Couldn't send the ${noun}`}</div>
+					<div className={REQUEST_CARD_TITLE}>
+						{isPost ? "Couldn't post to LinkedIn" : `Couldn't send the ${noun}`}
+					</div>
 					<div className="mt-0.5 break-words text-[13px] text-muted-foreground">
-						{`${error.message.replace(/[.\s]+$/, '')}. Nothing was sent.`}
+						{`${error.message.replace(/[.\s]+$/, '')}. Nothing was ${isPost ? 'posted' : 'sent'}.`}
 					</div>
 				</div>
-				<Button type="button" className={REQUEST_CARD_PRIMARY} onClick={onSend}>
+				<Button type="button" className={cn(REQUEST_CARD_PRIMARY, TOUCH_TARGET)} onClick={onSend}>
 					Try again
 				</Button>
 			</div>
@@ -233,7 +243,10 @@ export function DraftCard({
 	}
 
 	return (
+		// biome-ignore lint/a11y/useSemanticElements: a fieldset would bring its own border and legend styling
 		<div
+			role="group"
+			aria-label={title}
 			data-draft-card=""
 			className="@container not-prose mt-2 max-w-[660px] overflow-hidden rounded-xl border border-border bg-card"
 		>
@@ -270,7 +283,7 @@ export function DraftCard({
 					data-draft-card-title=""
 					className="text-sm font-semibold leading-snug text-foreground"
 				>
-					{approvalTitle(preview.kind, recipient)}
+					{title}
 				</div>
 				<div data-draft-card-rule="" className="text-[12.5px] text-muted-foreground">
 					{APPROVAL_RULES[preview.kind] ?? DEFAULT_APPROVAL_RULE}
@@ -338,7 +351,7 @@ export function DraftCard({
 							type="button"
 							variant="link"
 							size="sm"
-							className="h-auto px-0 py-1 text-xs"
+							className={cn('h-auto px-0 py-1 text-xs', TOUCH_TARGET)}
 							aria-expanded={!gated}
 							onClick={gated ? onShowAll : onShowLess}
 						>
@@ -360,12 +373,13 @@ export function DraftCard({
 					</div>
 				) : null}
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<CopyButton text={text} label ariaLabel="Copy the text" />
+					<CopyButton text={text} label ariaLabel="Copy the text" className={TOUCH_TARGET} />
 					{canSkip ? (
 						<Button
 							type="button"
 							variant="outline"
 							size="sm"
+							className={TOUCH_TARGET}
 							onClick={onSkip}
 							disabled={busy || sending}
 						>
@@ -373,17 +387,37 @@ export function DraftCard({
 						</Button>
 					) : null}
 					{edited && !editing ? (
-						<Button type="button" variant="ghost" size="sm" onClick={onUndo} disabled={sending}>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							className={TOUCH_TARGET}
+							onClick={onUndo}
+							disabled={sending}
+						>
 							Undo changes
 						</Button>
 					) : null}
 					{canAct ? (
 						editing ? (
-							<Button type="button" variant="outline" size="sm" onClick={onDone}>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								className={TOUCH_TARGET}
+								onClick={onDone}
+							>
 								Done
 							</Button>
 						) : (
-							<Button type="button" variant="outline" size="sm" onClick={onEdit} disabled={sending}>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								className={TOUCH_TARGET}
+								onClick={onEdit}
+								disabled={sending}
+							>
 								Edit
 							</Button>
 						)
@@ -391,7 +425,7 @@ export function DraftCard({
 					<Button
 						type="button"
 						size="sm"
-						className="w-full @sm:w-auto"
+						className={cn('w-full @sm:w-auto', TOUCH_TARGET)}
 						disabled={!canAct || busy || sending || preview.missing.length > 0 || overLimit}
 						onClick={onSend}
 					>

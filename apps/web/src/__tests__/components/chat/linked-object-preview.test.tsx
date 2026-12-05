@@ -1406,6 +1406,46 @@ describe('LinkedObjectCard as a draft card', () => {
 		expect(screen.getByRole('link', { name: 'View post' })).toBeInTheDocument()
 	})
 
+	it('names the open card for screen readers with its title', () => {
+		draftCard()
+		expect(
+			screen.getByRole('group', { name: 'Send this email to Catja Lund?' }),
+		).toBeInTheDocument()
+	})
+
+	it('says posted, not sent, for a LinkedIn post all the way through', () => {
+		const { unmount } = draftCard({
+			kind: 'linkedin_post',
+			label: 'LinkedIn post',
+			recipients: [],
+			delivery: { state: 'sent', at: '2026-12-02T09:30:00Z' },
+		})
+		expect(screen.getByText(/^Posted to LinkedIn at \d/)).toBeInTheDocument()
+		unmount()
+		chatMessages.mockReturnValue({
+			pages: [
+				{
+					messages: [
+						{
+							actorId: 'me',
+							content: SKIP_DRAFT_TEXT,
+							createdAt: '2026-12-02T09:31:00Z',
+							metadata: { context_objects: [{ id: ID }] },
+						},
+					],
+				},
+			],
+		})
+		const declined = draftCard({ kind: 'linkedin_post', label: 'LinkedIn post', recipients: [] })
+		expect(screen.getByText(/^Not posted\. You declined at \d.*\.$/)).toBeInTheDocument()
+		declined.unmount()
+		chatMessages.mockReturnValue({ pages: [{ messages: [] }] })
+		approveError = new Error('LinkedIn refused it')
+		draftCard({ kind: 'linkedin_post', label: 'LinkedIn post', recipients: [] })
+		expect(screen.getByRole('alert')).toHaveTextContent("Couldn't post to LinkedIn")
+		expect(screen.getByRole('alert')).toHaveTextContent('LinkedIn refused it. Nothing was posted.')
+	})
+
 	it('disables both buttons and reads Sending... while the agent sends an approved draft', () => {
 		draftCard({ delivery: { state: 'approved', at: null } })
 		expect(screen.getByRole('button', { name: 'Sending...' })).toBeDisabled()
