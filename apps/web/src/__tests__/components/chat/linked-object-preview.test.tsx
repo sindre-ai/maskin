@@ -894,11 +894,36 @@ describe('LinkedObjectCard as a draft card', () => {
 		clearDraftEdit(ID)
 	})
 
-	it('is one card: the text as sent, Copy, Skip, Edit and a Send button named for the channel, no option rows', () => {
+	it('asks what goes out and to whom, with the rule sentence under it', () => {
+		draftCard()
+		expect(screen.getByText('Send this email to Catja Lund?')).toBeInTheDocument()
+		expect(
+			screen.getByText('Sending something to other people always asks you first.'),
+		).toBeInTheDocument()
+	})
+
+	it('words the title for each action and leaves the name out when there is no recipient', () => {
+		const { unmount } = draftCard({ recipients: [], missing: ['To'] })
+		expect(screen.getByText('Send this email?')).toBeInTheDocument()
+		unmount()
+		const post = draftCard({ kind: 'linkedin_post', label: 'LinkedIn post', recipients: [] })
+		expect(screen.getByText('Post this to LinkedIn?')).toBeInTheDocument()
+		post.unmount()
+		draftCard({
+			kind: 'slack_message',
+			label: 'Slack message',
+			recipients: [],
+			details: [{ label: 'Channel', value: '#general' }],
+		})
+		expect(screen.getByText('Send this message to #general?')).toBeInTheDocument()
+	})
+
+	it("is one card: the text as sent, Copy, Don't send, Edit and a Send button named for the channel, no option rows", () => {
 		draftCard()
 		expect(screen.getByText('Hej Catja, tillykke med fusionen.')).toBeInTheDocument()
 		expect(screen.getByText('Catja Lund <catja@example.com>')).toBeInTheDocument()
-		for (const name of ['Copy', 'Skip', 'Edit', 'Send email']) {
+		expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
+		for (const name of ['Copy', "Don't send", 'Edit', 'Send email']) {
 			expect(screen.getByRole('button', { name: new RegExp(name) })).toBeInTheDocument()
 		}
 		expect(screen.queryByRole('button', { name: /Approve draft/ })).not.toBeInTheDocument()
@@ -959,25 +984,89 @@ describe('LinkedObjectCard as a draft card', () => {
 		expect(labels.indexOf('From')).toBeLessThan(labels.indexOf('Subject'))
 	})
 
-	it('says Sent to the recipient at a time, with nothing left to press', () => {
-		draftCard({ delivery: { state: 'sent', at: '2026-12-02T09:30:00Z' } })
-		expect(screen.getByText(/Sent to Catja Lund/)).toBeInTheDocument()
+	it('folds to one line when sent: Sent to the recipient at a time, with View email and no open card', () => {
+		const { container } = draftCard({ delivery: { state: 'sent', at: '2026-12-02T09:30:00Z' } })
+		expect(screen.getByText(/^Sent to Catja Lund at \d/)).toBeInTheDocument()
 		// A paragraph would take the chat message's own text size and colour.
-		expect(screen.getByText(/Sent to Catja Lund/).closest('p')).toBeNull()
+		expect(screen.getByText(/^Sent to Catja Lund/).closest('p')).toBeNull()
+		expect(screen.getByRole('link', { name: 'View email' })).toBeInTheDocument()
+		expect(container.querySelector('[data-draft-card]')).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Send email' })).not.toBeInTheDocument()
+		expect(screen.queryByText('Hej Catja, tillykke med fusionen.')).not.toBeInTheDocument()
+	})
+
+	it('names the thing in View when it was a message or a post', () => {
+		const { unmount } = draftCard({
+			kind: 'linkedin_message',
+			label: 'LinkedIn message',
+			delivery: { state: 'sent', at: null },
+		})
+		expect(screen.getByRole('link', { name: 'View message' })).toBeInTheDocument()
+		expect(screen.getByText('Sent to Catja Lund')).toBeInTheDocument()
+		unmount()
+		draftCard({
+			kind: 'linkedin_post',
+			label: 'LinkedIn post',
+			recipients: [],
+			delivery: { state: 'sent', at: null },
+		})
+		expect(screen.getByRole('link', { name: 'View post' })).toBeInTheDocument()
+	})
+
+	it('disables both buttons and reads Sending... while the agent sends an approved draft', () => {
+		draftCard({ delivery: { state: 'approved', at: null } })
+		expect(screen.getByRole('button', { name: 'Sending...' })).toBeDisabled()
+		expect(screen.getByRole('button', { name: "Don't send" })).toBeDisabled()
 		expect(screen.queryByRole('button', { name: 'Send email' })).not.toBeInTheDocument()
 	})
 
-	it('says Sending while the agent sends an approved draft', () => {
-		draftCard({ delivery: { state: 'approved', at: null } })
-		expect(screen.getByText('Sending')).toBeInTheDocument()
-	})
-
-	it('says Send failed with Try again, and keeps the text', async () => {
-		approveError = new Error('Gmail refused')
-		draftCard()
-		expect(screen.getByRole('alert')).toHaveTextContent('Send failed: Gmail refused')
+	it("replaces the card with Couldn't send the email, the cause and Try again, and keeps the text", async () => {
+		approveError = new Error('Gmail refused it: the sign-in has expired')
+		const { container } = draftCard()
+		expect(container.querySelector('[data-draft-card]')).toBeNull()
+		expect(screen.getByRole('alert')).toHaveTextContent("Couldn't send the email")
+		expect(screen.getByRole('alert')).toHaveTextContent(
+			'Gmail refused it: the sign-in has expired. Nothing was sent.',
+		)
 		await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
 		expect(approveMutate).toHaveBeenCalled()
+	})
+
+	it('moves focus to the folded line when the card gives way to it', () => {
+		const { rerender } = draftCard()
+		expect(document.activeElement).toBe(document.body)
+		useObject.mockReturnValue({
+			data: objectRow({
+				content: 'Hej Catja, tillykke med fusionen.',
+				preview: preview({ delivery: { state: 'sent', at: null } }),
+			}),
+		})
+		rerender(
+			<LinkedObjectCard workspaceId={WS} objectId={ID} conversationId={CHAT} agentId="actor-1" />,
+		)
+		expect(document.activeElement).toBe(
+			document.querySelector('[data-draft-card-folded]') as HTMLElement,
+		)
+	})
+
+	it('does not take focus when it loads already folded', () => {
+		draftCard({ delivery: { state: 'sent', at: null } })
+		expect(document.activeElement).toBe(document.body)
+	})
+
+	it('cuts a long draft at two lines with Show full draft, and Hide draft cuts it again', async () => {
+		vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(300)
+		vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40)
+		const { container } = draftCard()
+		expect(container.querySelector('[data-draft-box="read-only"] > div')?.className).toContain(
+			'max-h-[2lh]',
+		)
+		await userEvent.click(screen.getByRole('button', { name: 'Show full draft' }))
+		expect(screen.getByRole('button', { name: 'Hide draft' })).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Send email' })).toBeEnabled()
+		await userEvent.click(screen.getByRole('button', { name: 'Hide draft' }))
+		expect(screen.getByRole('button', { name: 'Show full draft' })).toBeInTheDocument()
+		vi.restoreAllMocks()
 	})
 
 	it('disables Send with no recipient and says so', () => {
@@ -998,17 +1087,17 @@ describe('LinkedObjectCard as a draft card', () => {
 		expect(screen.getByText('Missing: Subject')).toBeInTheDocument()
 	})
 
-	it('says nothing about Sending while a skip is being sent', () => {
+	it('says nothing about Sending while a decline is being sent', () => {
 		sendPending = true
 		draftCard()
-		expect(screen.queryByText('Sending')).not.toBeInTheDocument()
-		expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled()
+		expect(screen.queryByRole('button', { name: 'Sending...' })).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: "Don't send" })).toBeDisabled()
 	})
 
-	it('ends Send failed with one full stop when the reason has its own', () => {
+	it('ends the cause with one full stop when the reason has its own', () => {
 		approveError = new Error('Gmail refused.')
 		draftCard()
-		expect(screen.getByRole('alert')).toHaveTextContent('Send failed: Gmail refused. Your changes')
+		expect(screen.getByRole('alert')).toHaveTextContent('Gmail refused. Nothing was sent.')
 		expect(screen.getByRole('alert').textContent).not.toContain('..')
 	})
 
@@ -1039,7 +1128,28 @@ describe('LinkedObjectCard as a draft card', () => {
 		expect(screen.getByRole('button', { name: 'Post to LinkedIn' })).toBeDisabled()
 	})
 
-	it('shows Skipped with nothing sent once the person skipped it', () => {
+	it('folds to Not sent with the time once the person declined it', () => {
+		chatMessages.mockReturnValue({
+			pages: [
+				{
+					messages: [
+						{
+							actorId: 'me',
+							content: SKIP_DRAFT_TEXT,
+							createdAt: '2026-12-02T09:31:00Z',
+							metadata: { context_objects: [{ id: ID }] },
+						},
+					],
+				},
+			],
+		})
+		const { container } = draftCard()
+		expect(screen.getByText(/^Not sent\. You declined at \d.*\.$/)).toBeInTheDocument()
+		expect(container.querySelector('[data-draft-card]')).toBeNull()
+		expect(screen.queryByRole('link', { name: /^View/ })).not.toBeInTheDocument()
+	})
+
+	it('leaves the time out when the decline carries none', () => {
 		chatMessages.mockReturnValue({
 			pages: [
 				{
@@ -1054,6 +1164,6 @@ describe('LinkedObjectCard as a draft card', () => {
 			],
 		})
 		draftCard()
-		expect(screen.getByText('Skipped. Nothing was sent.')).toBeInTheDocument()
+		expect(screen.getByText('Not sent. You declined.')).toBeInTheDocument()
 	})
 })

@@ -324,6 +324,7 @@ export function LinkedObjectCard({
 				canAct={canAct && delivery !== 'sent'}
 				canSkip={inChat}
 				skipped={skipped}
+				skippedAt={skippedMessage?.createdAt}
 				busy={approve.isPending || update.isPending || sendMessage.isPending}
 				sending={approve.isPending || update.isPending}
 				error={approve.error}

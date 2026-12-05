@@ -26,7 +26,7 @@ const DRAFT_EDIT_BARE_CLASS =
 
 interface DraftReadOnlyBoxProps {
 	text: string
-	/** Cuts the text at about 12 lines. Off draws all of it. */
+	/** Cuts the text at about 12 lines (`lines` sets another count). Off draws all of it. */
 	clamped?: boolean
 	/** With `clamped`, cuts at this many lines instead of 12 (an approved draft shows 3). */
 	lines?: number
