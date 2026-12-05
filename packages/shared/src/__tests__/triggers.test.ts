@@ -69,6 +69,25 @@ describe('cronConfigSchema skip_when_idle', () => {
 	})
 })
 
+describe('cronConfigSchema skip_when_nothing_due', () => {
+	it('accepts the opt-in flag and keeps it', () => {
+		const result = cronConfigSchema.parse({ expression: '0 9 * * *', skip_when_nothing_due: true })
+		expect(result.skip_when_nothing_due).toBe(true)
+	})
+
+	it('leaves the flag unset when absent', () => {
+		expect(
+			cronConfigSchema.parse({ expression: '0 9 * * *' }).skip_when_nothing_due,
+		).toBeUndefined()
+	})
+
+	it('rejects a non-boolean flag', () => {
+		expect(() =>
+			cronConfigSchema.parse({ expression: '0 9 * * *', skip_when_nothing_due: 'yes' }),
+		).toThrow()
+	})
+})
+
 describe('cronScopeSchema', () => {
 	it('accepts entity_type alone', () => {
 		const result = cronScopeSchema.parse({ entity_type: 'knowledge' })
