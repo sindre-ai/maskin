@@ -239,7 +239,7 @@ export function SearchPageV2() {
 		onAcceptSuggestion,
 		onBackspaceToWord,
 		onRemovePill,
-		onPickParticipant,
+		onPickMenuItem,
 	} = useSearchFieldHandlers({
 		surface: 'search_view',
 		parts,
@@ -253,7 +253,8 @@ export function SearchPageV2() {
 	const menu = useParticipantMenu({
 		parts,
 		options: participantOptions,
-		onPick: onPickParticipant,
+		vocab,
+		onPick: onPickMenuItem,
 	})
 	const onDismissSuggestion = () => {
 		dispatch({ type: 'dismiss' })
@@ -385,7 +386,7 @@ export function SearchPageV2() {
 						(p) => p.kind === 'participant' && p.value === option.id,
 					)
 					if (index >= 0) onRemovePill(index)
-					else onPickParticipant(option, 'click')
+					else onPickMenuItem({ kind: 'participant', id: option.id, option }, 'click')
 				}}
 			/>
 		</FormRow>
@@ -440,7 +441,8 @@ export function SearchPageV2() {
 							/>
 							{menu.open ? (
 								<ParticipantMenu
-									rows={menu.rows}
+									sections={menu.sections}
+									items={menu.items}
 									activeIndex={menu.activeIndex}
 									listboxId={menu.listboxId}
 									onPick={menu.pick}

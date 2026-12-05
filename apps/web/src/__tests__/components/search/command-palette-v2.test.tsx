@@ -736,7 +736,7 @@ describe('launcher: a teammate first', () => {
 		expect(first).toHaveTextContent('You: Booked the room')
 		expect(first).toHaveTextContent('Direct message')
 		// The age sits at the right, not inside the grey line.
-		expect(first).toHaveTextContent(/2h$/)
+		expect(within(first).getByText('2h')).toBeInTheDocument()
 		expect(first).toHaveAttribute('aria-selected', 'true')
 
 		await user.keyboard('{Enter}')

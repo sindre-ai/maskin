@@ -201,9 +201,45 @@ struct SearchStoreTests {
 		#expect(store.count(in: .all) == 4)
 	}
 
-	@Test("the search tab offers All, Team, Objects, Flows and Agents")
+	@Test("the search tab offers one chip per group, in the web's order")
 	func chipOrder() {
-		#expect(SearchScope.chips.map(\.title) == ["All", "Items", "Chats", "Flows", "Files"])
+		#expect(
+			SearchScope.chips.map(\.title)
+				== ["All", "Chats", "Flows", "Agents", "People", "Items", "Automations", "Files"])
+		#expect(SearchGroup.displayOrder.map(\.title) == Array(SearchScope.chips.dropFirst().map(\.title)))
+	}
+
+	@Test("chips are multi-select, All clears them, and groups come in the web's order")
+	func multiSelect() async {
+		let remote = FakeSearchRemote()
+		await remote.setServer { _ in
+			[
+				object("o1", "Launch plan"),
+				SearchResult(kind: .automation, entityId: "t1", title: "Launch nightly"),
+				SearchResult(kind: .person, entityId: "p1", title: "Launch Person"),
+				chat("c1", "Launch chat"), agent("a1", "Launch agent"), flow("l1", "Launch flow"),
+			]
+		}
+		let store = makeStore(remote)
+		store.setQuery("launch")
+		await store.settle()
+		#expect(
+			store.sections.map(\.group) == [.team, .flows, .agents, .people, .objects, .automations])
+		store.toggle(.people)
+		store.toggle(.automations)
+		#expect(store.rows.map(\.id) == ["automation:t1", "person:p1"], "the server order is kept")
+		store.toggle(.people)
+		#expect(store.rows.map(\.id) == ["automation:t1"])
+		store.toggle(.all)
+		#expect(store.scopes.isEmpty)
+		#expect(store.visibleCount == 6)
+	}
+
+	@Test("every group but Items has a Show only word")
+	func showOnly() {
+		#expect(SearchGroup.team.showOnlyWord == "chats")
+		#expect(SearchGroup.automations.showOnlyWord == "automations")
+		#expect(SearchGroup.objects.showOnlyWord == nil)
 	}
 
 	@Test("a failing files search still yields the server's results and flags the list as partial")
