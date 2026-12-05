@@ -275,11 +275,6 @@ export const HAND_GATED_ROUTES: OpenRoute[] = [
 	['POST', '/api/integrations/slack/mcp', 'MCP endpoint, tools post as the workspace bot'],
 	['POST', '/api/integrations/youtube/mcp', 'MCP endpoint, tools read as the workspace'],
 	[
-		'PUT',
-		'/api/send-permissions',
-		'human admin or owner only, checked in the handler (a viewer gets 403)',
-	],
-	[
 		'POST',
 		'/api/integrations/:provider/gateway',
 		'MCP gateway, forwards tool calls with the provider token',

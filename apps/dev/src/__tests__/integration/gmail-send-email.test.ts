@@ -6,7 +6,6 @@ import {
 	conversations,
 	integrations,
 	objects,
-	sendPermissions,
 	triggers,
 	workspaceMembers,
 } from '@maskin/db/schema'
@@ -20,7 +19,6 @@ import {
 	insertAgentGrant,
 	insertObject,
 	insertRelationship,
-	insertSendMode,
 	insertSession,
 	insertWorkspace,
 } from '../factories'
@@ -89,12 +87,15 @@ const DIRECT = { to: 'ada@example.com', subject: 'Intro', body: 'Hi Ada' }
 
 /**
  * A workspace with Gmail connected, a person, and an agent that has (or lacks) write access.
- * The agent's send setting for emails is ask first unless a test says otherwise, since most of
- * these tests are about the approval path.
+ * The agent is on Draft unless a test says otherwise, since most of these tests are about the
+ * approval path. `sendMode` is shorthand for the level: always_allow is Full, ask_first is
+ * Draft, deny is Read. An explicit `agentAccess` wins.
  */
+const LEVEL_OF_MODE = { always_allow: 'read_write', ask_first: 'draft', deny: 'read' } as const
+
 async function setup(
 	opts: {
-		agentAccess?: 'read' | 'read_write' | null
+		agentAccess?: 'read' | 'draft' | 'read_write' | null
 		sendMode?: 'always_allow' | 'ask_first' | 'deny'
 	} = {},
 ) {
@@ -104,12 +105,6 @@ async function setup(
 	await db
 		.insert(workspaceMembers)
 		.values({ workspaceId: workspace.id, actorId: agent.id, role: 'member' })
-	await insertSendMode(db, {
-		workspaceId: workspace.id,
-		agentId: agent.id,
-		kind: 'email',
-		mode: opts.sendMode ?? 'ask_first',
-	})
 	const [gmail] = await db
 		.insert(integrations)
 		.values({
@@ -124,7 +119,8 @@ async function setup(
 		})
 		.returning()
 	if (!gmail) throw new Error('gmail integration was not inserted')
-	const access = opts.agentAccess === undefined ? 'read_write' : opts.agentAccess
+	const access =
+		opts.agentAccess === undefined ? LEVEL_OF_MODE[opts.sendMode ?? 'ask_first'] : opts.agentAccess
 	if (access) {
 		await insertAgentGrant(db, {
 			workspaceId: workspace.id,
@@ -303,7 +299,7 @@ describe('gmail_send_email: who may send', () => {
 		const res = await post(s.agent.id, s.workspace.id, DIRECT)
 
 		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('needs Full access to Gmail')
+		expect(JSON.stringify(await res.json())).toContain('needs Draft access to Gmail')
 		expect(fetchMock).not.toHaveBeenCalled()
 		expect(await sendEvents(s.workspace.id, s.gmail.id)).toHaveLength(0)
 	})
@@ -323,9 +319,9 @@ describe('gmail_send_email: who may send', () => {
 	})
 })
 
-describe('gmail_send_email: Ask first still needs a person', () => {
+describe('gmail_send_email: Draft still needs a person', () => {
 	it('refuses a direct send, whoever the recipient is, and says how to get it approved', async () => {
-		const s = await setup({ agentAccess: 'read_write' })
+		const s = await setup()
 
 		const res = await post(s.agent.id, s.workspace.id, DIRECT)
 
@@ -338,7 +334,7 @@ describe('gmail_send_email: Ask first still needs a person', () => {
 	})
 
 	it('still cannot send when nobody has answered the card', async () => {
-		const s = await setup({ agentAccess: 'read_write' })
+		const s = await setup()
 		const { card } = await insertApprovalCard(s, { answers: [] })
 
 		expect((await post(s.agent.id, s.workspace.id, { approval_comment_id: card.id })).status).toBe(
@@ -472,8 +468,8 @@ describe('gmail_send_email: several Gmail accounts', () => {
 	})
 })
 
-describe('gmail_send_email: the send setting', () => {
-	it('sends an email given as to, subject and body when the agent is set to always allow', async () => {
+describe('gmail_send_email: Full sends, Draft waits', () => {
+	it('sends an email given as to, subject and body when the agent is on Full', async () => {
 		const s = await setup({ sendMode: 'always_allow' })
 		fetchMock.mockResolvedValueOnce(gmailOk())
 
@@ -500,7 +496,7 @@ describe('gmail_send_email: the send setting', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('sends a draft nobody approved when the agent is set to always allow, once', async () => {
+	it('sends a draft nobody approved when the agent is on Full, once', async () => {
 		const s = await setup({ sendMode: 'always_allow' })
 		const object = await insertObject(db, s.workspace.id, s.human, {
 			type: 'task',
@@ -519,15 +515,7 @@ describe('gmail_send_email: the send setting', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('sends directly when no setting was ever saved, because a workspace starts by sending', async () => {
-		const s = await setup()
-		await db.delete(sendPermissions).where(eq(sendPermissions.workspaceId, s.workspace.id))
-		fetchMock.mockResolvedValueOnce(gmailOk())
-
-		expect((await post(s.agent.id, s.workspace.id, DIRECT)).status).toBe(200)
-	})
-
-	it('refuses everything when the agent is set to deny, even an approved card', async () => {
+	it('refuses everything when the agent is on Read, even an approved card', async () => {
 		const s = await setup({ sendMode: 'deny' })
 		const { card } = await insertApprovalCard(s)
 
@@ -536,12 +524,12 @@ describe('gmail_send_email: the send setting', () => {
 
 		expect(direct.status).toBe(403)
 		expect(approved.status).toBe(403)
-		expect(JSON.stringify(await approved.json())).toContain('turned off')
+		expect(JSON.stringify(await approved.json())).toContain('needs Draft access to Gmail')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('still cannot send for an agent with only Read access, whatever the setting', async () => {
-		const s = await setup({ agentAccess: 'read', sendMode: 'always_allow' })
+	it('still cannot send for an agent with only Read access', async () => {
+		const s = await setup({ agentAccess: 'read' })
 
 		expect((await post(s.agent.id, s.workspace.id, DIRECT)).status).toBe(403)
 		expect(fetchMock).not.toHaveBeenCalled()
@@ -1348,31 +1336,38 @@ describe('gmail_send_email: with an Allow in this chat on Gmail', () => {
 			body: JSON.stringify(body),
 		})
 
-	// An Allow in this chat lifts Gmail to Draft: drafts and everything but sending. The send tool
-	// needs Full until sending follows the level (the task that makes Draft send an approved draft).
-	it('refuses a send at the lifted Draft level, naming Full, and sends nothing', async () => {
+	it('still refuses an email nobody approved, and sends nothing', async () => {
 		const s = await setup({ agentAccess: 'read' })
 		const { session } = await liftedChat(s)
 
 		const res = await postIn(s, session.id, DIRECT)
 
 		expect(res.status).toBe(403)
+		// The access check passed (the lift is on); the approval is what refused it.
 		const text = JSON.stringify(await res.json())
-		expect(text).toContain('needs Full access to Gmail')
-		// The text is JSON-stringified, so the quotes round the level name come back escaped.
-		expect(text).toContain('Your access to Gmail is \\"Draft\\"')
+		expect(text).toContain('approve')
+		expect(text).not.toContain('needs Full access to Gmail')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('refuses an approved email at the lifted Draft level too', async () => {
+	it('sends the email a person approved, with the text they approved', async () => {
 		const s = await setup({ agentAccess: 'read' })
 		const { session } = await liftedChat(s)
 		const { card } = await insertApprovalCard(s)
+		fetchMock.mockResolvedValueOnce(gmailOk())
 
 		const res = await postIn(s, session.id, { approval_comment_id: card.id })
 
-		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('needs Full access to Gmail')
+		expect(res.status).toBe(200)
+		expect(await res.json()).toMatchObject({ message_id: 'sent-1', mode: 'approved_draft' })
+	})
+
+	it('gives an email the person did not answer no way through', async () => {
+		const s = await setup({ agentAccess: 'read' })
+		const { session } = await liftedChat(s)
+		const { card } = await insertApprovalCard(s, { answers: [] })
+
+		expect((await postIn(s, session.id, { approval_comment_id: card.id })).status).toBe(409)
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 

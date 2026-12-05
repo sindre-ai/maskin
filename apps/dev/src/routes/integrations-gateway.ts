@@ -54,7 +54,7 @@ import {
 } from '../lib/integrations/providers/dinero/vat-check-tool'
 import { assertPublicHost } from '../lib/integrations/public-host'
 import { getProvider } from '../lib/integrations/registry'
-import { accessLevelForEvent } from '../lib/integrations/tool-gate'
+import { ACCESS_LEVEL_DENIED, accessLevelForEvent } from '../lib/integrations/tool-gate'
 import type { ToolAnnotationsLike, ToolLevel } from '../lib/integrations/tool-kinds'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
@@ -131,7 +131,7 @@ function rememberToolNames(key: string, names: Set<string>): void {
 }
 
 /** Refusal codes a route sets when it refuses for its own reason (the gate's own are in tool-gate and mcp-gateway). */
-const SEND_SETTING_DENIED = 'SEND_SETTING'
+const SEND_NEEDS_APPROVAL_DENIED = 'SEND_NEEDS_APPROVAL'
 const DINERO_BOOKING_DENIED = 'DINERO_BOOKING'
 const DINERO_PERIOD_LOCKED_DENIED = 'DINERO_PERIOD_LOCKED'
 
@@ -360,13 +360,24 @@ export async function proxyMcp(
 			allowedTools: ctx.allowedTools,
 			toolLevels: ctx.toolLevels,
 		})
-		// Read & write lets an agent use Resend's send tools, unless its send setting for emails from its own address holds
-		// or turns off its sends: then they are refused and it is pointed at resend_send_email.
+		// Full lets an agent use Resend's send tools, unless the flow it runs under is in pilot: then
+		// they are refused and it is pointed at resend_send_email. A Draft agent never reaches them
+		// (they need Full): it gets the same pointer instead of a bare level refusal.
+		if (
+			!decision.allowed &&
+			decision.code === ACCESS_LEVEL_DENIED &&
+			provider === 'resend' &&
+			RESEND_SEND_TOOLS.has(toolName) &&
+			access === 'draft'
+		) {
+			decision = { ...decision, message: resendSendRefusal(toolName, 'needs_approval') }
+		}
 		if (decision.allowed && provider === 'resend' && RESEND_SEND_TOOLS.has(toolName)) {
 			const send = await decideSend(db, {
 				workspaceId,
 				agentId: actorId,
-				kind: 'agent_email',
+				integrationId: integration.id,
+				tool: toolName,
 				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
 			})
 			if (send !== 'send_now') {
@@ -375,13 +386,14 @@ export async function proxyMcp(
 					(await pilotIsReason(db, {
 						workspaceId,
 						agentId: actorId,
-						kind: 'agent_email',
+						integrationId: integration.id,
+						tool: toolName,
 						sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
 					}))
 				decision = {
 					...decision,
 					allowed: false,
-					code: SEND_SETTING_DENIED,
+					code: SEND_NEEDS_APPROVAL_DENIED,
 					message: resendSendRefusal(toolName, send, pilot),
 				}
 			}
