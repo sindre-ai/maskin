@@ -27,6 +27,15 @@ export interface ActionGroup {
 	 * never silently mean Read.
 	 */
 	draft: boolean
+	/**
+	 * A built-in level for a group nobody has set, used instead of the integration level. Today only
+	 * Draft, and only on Resend's own address email (see effectiveLevel): the send settings table
+	 * used to start that kind at Ask first, and a group with no saved level would otherwise follow
+	 * the integration level and let a new agent on Full send directly. It only caps: an agent on
+	 * Read or No access stays there, and only a saved Full on the group lifts it. Other groups
+	 * have no default.
+	 */
+	defaultLevel?: 'draft'
 }
 
 export const ACTION_GROUPS: Readonly<Record<string, readonly ActionGroup[]>> = {
@@ -112,6 +121,7 @@ export const ACTION_GROUPS: Readonly<Record<string, readonly ActionGroup[]>> = {
 				'forward-inbox-thread-email',
 			],
 			draft: true,
+			defaultLevel: 'draft',
 		},
 	],
 }
