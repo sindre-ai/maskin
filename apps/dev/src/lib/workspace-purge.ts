@@ -37,6 +37,7 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm'
 import { TERMINAL_STATUSES } from '../services/session-lifecycle'
+import { purgeSupportChatsForWorkspace } from '../services/support-relay'
 import { evictBillingUsage } from './billing-usage-cache'
 import { logger } from './logger'
 
@@ -99,6 +100,7 @@ export const WORKSPACE_PURGE_EXPLICIT = [
 	'integrations',
 	'events',
 	'sessions',
+	'support_relay_pairs',
 	'conversations',
 	'triggers',
 	'objects',
@@ -449,6 +451,10 @@ export async function purgeWorkspace(
 	await tx.delete(imports).where(eq(imports.workspaceId, workspaceId))
 	await tx.delete(integrations).where(eq(integrations.workspaceId, workspaceId))
 	await tx.delete(events).where(eq(events.workspaceId, workspaceId))
+
+	// Support chats: this workspace's half of every pair, the other side's copy of it, and the relay
+	// actor made for it. Before the workspace's own chats go, so both sides end up clean.
+	await purgeSupportChatsForWorkspace(tx, workspaceId)
 
 	// One statement per table: sessions reference each other (retry_of), and NO ACTION is checked
 	// at the end of the statement, so deleting them together is fine.

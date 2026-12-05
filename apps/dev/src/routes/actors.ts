@@ -102,6 +102,7 @@ import { createEmailOnPreferences } from '../services/email-preferences'
 import { stopSessionsForActors } from '../services/session-cleanup'
 import { startSession } from '../services/session-lifecycle'
 import type { SessionManager } from '../services/session-manager'
+import { syncSupportChatMembersQuietly } from '../services/support-relay'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
 import {
 	createWorkspaceDesktopService,
@@ -469,6 +470,8 @@ app.openapi(createActorRoute, async (c) => {
 				}
 				return inserted
 			})
+			// A new person (or Customer Success) in a workspace with a support chat joins its copy.
+			if (actor) await syncSupportChatMembersQuietly(db, memberWorkspaceId)
 		} else {
 			actor = await db.transaction((tx) => insertActorWithKey(tx))
 		}

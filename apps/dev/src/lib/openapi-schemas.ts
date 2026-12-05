@@ -471,6 +471,10 @@ export const conversationListItemResponseSchema = z.object({
 	// True while the caller has the chat on Later: set by the caller, ended by the next message.
 	// Only the caller's own mark is ever read.
 	later: z.boolean(),
+	// Set when the chat is one half of a support chat between a customer workspace and ours:
+	// 'customer' for the copy in the customer's workspace, 'team' for ours. Both show under the
+	// External pill at the top of the chat list. Null for every other chat.
+	external: z.enum(['customer', 'team']).nullable(),
 	// Set when the chat's last turn failed: why, and the caller's last message in the chat, so
 	// Retry can run the retry route on it (null when the caller never wrote one).
 	error: z
@@ -493,9 +497,13 @@ export const conversationDetailResponseSchema = conversationListItemResponseSche
 		later: true,
 		error: true,
 		directPairKey: true,
+		external: true,
 	})
 	.extend({
 		last_read_message_id: z.number().nullable(),
+		// Same meaning as on the list item. Read by the chat page for the notice line. Left out of
+		// the replies of the create and update routes, so a client treats a missing value as null.
+		external: z.enum(['customer', 'team']).nullable().optional(),
 	})
 
 export const conversationParticipantStateResponseSchema = z.object({
