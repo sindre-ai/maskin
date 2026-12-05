@@ -107,6 +107,7 @@ import {
 	loadPendingSpawnedSessions,
 	loadSpawnedSessionsByMessage,
 } from '../services/spawned-sessions'
+import { wakeCustomerSuccessHook } from '../services/support-chat-wake'
 import {
 	isSupportRelayActor,
 	loadSupportChatSides,
@@ -1749,6 +1750,8 @@ app.openapi(postMessageRoute, (async (c) => {
 		sessionId,
 		threadRootId: body.thread_root_id ?? turnThreadRootId,
 		threadAlsoInChannel: body.thread_root_id !== undefined && body.also_in_channel === true,
+		// A customer's message copied into our support chat wakes Customer Success (insert alone never wakes).
+		onCopiedToTeam: wakeCustomerSuccessHook({ db, sessionManager }),
 	})
 	if (!created) throw new Error('Failed to create message')
 

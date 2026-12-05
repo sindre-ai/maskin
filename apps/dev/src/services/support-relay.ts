@@ -469,6 +469,25 @@ export interface RelayableMessage {
 
 type Author = { type: string; name: string }
 
+/** A customer message that was just copied into our copy of its support chat. */
+export interface TeamCopy {
+	/** Our copy of the chat, the one the copy was written to. */
+	conversationId: string
+	workspaceId: string
+	/** The copy's own message id, not the customer's original. */
+	messageId: number
+}
+
+export interface RelayHooks {
+	/**
+	 * Called once for each customer message that is freshly copied into our chat, never for a copy
+	 * that already existed, a message from our side, a notice or a Customer Success reply. The
+	 * caller that holds the session manager uses it to wake Customer Success. A throw is logged and
+	 * never undoes the copy.
+	 */
+	onCopiedToTeam?: (copy: TeamCopy) => Promise<void> | void
+}
+
 /**
  * Who may speak across the boundary, and under what name. A person always, under their own name.
  * Customer Success, the one agent of ours that answers customers, under its own name. Any other
@@ -489,7 +508,11 @@ function senderNameFor(side: 'customer' | 'internal', author: Author): string | 
  * Success's end-of-turn reply) is covered. Best effort: a failure is logged and never blocks the
  * message that was already saved. Edits, deletes, reactions and thread replies are not copied.
  */
-export async function relaySupportMessage(db: Db, msg: RelayableMessage): Promise<void> {
+export async function relaySupportMessage(
+	db: Db,
+	msg: RelayableMessage,
+	hooks: RelayHooks = {},
+): Promise<void> {
 	// Cheap exits first: this runs for every message in every chat.
 	if (msg.kind !== 'message' || msg.threadRootId !== null) return
 	if ((msg.metadata as { relay?: unknown } | null)?.relay !== undefined) return
@@ -551,6 +574,22 @@ export async function relaySupportMessage(db: Db, msg: RelayableMessage): Promis
 	})
 	// Null: this message was copied before (the unique copy index refused a second one).
 	if (!copy) return
+
+	if (relay.direction === 'to_team' && hooks.onCopiedToTeam) {
+		try {
+			await hooks.onCopiedToTeam({
+				conversationId: targetChatId,
+				workspaceId: targetWorkspaceId,
+				messageId: copy.id,
+			})
+		} catch (err) {
+			logger.warn('Support chat wake hook failed', {
+				conversationId: targetChatId,
+				messageId: copy.id,
+				error: String(err),
+			})
+		}
+	}
 
 	// A message from our side reaches every customer person with a push. A copy in a group chat
 	// notifies nobody by itself, so the push is made here. A customer's message into our copy makes

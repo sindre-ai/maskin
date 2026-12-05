@@ -9,7 +9,7 @@ import { logger } from '../lib/logger'
 import { resolveCardFromAnswerMessage } from './card-resolution'
 import { messageNeedsPerson, reopenArchivedChat } from './chat-needs-person'
 import { notifyChatMention, notifyChatReply, resolveAnsweredQuestions } from './chat-notifications'
-import { relaySupportMessage } from './support-relay'
+import { type TeamCopy, relaySupportMessage } from './support-relay'
 
 export type InsertConversationMessageArgs = {
 	conversationId: string
@@ -28,6 +28,12 @@ export type InsertConversationMessageArgs = {
 	skipObjectMirror?: boolean
 	/** Do not copy this message to the other half of a support-chat pair (set by the relay itself, never by a caller). */
 	skipRelay?: boolean
+	/**
+	 * Called once when this message is a customer's and was freshly copied into our copy of the
+	 * support chat. Only the post route passes it, because only it holds the session manager that
+	 * can wake Customer Success. Insert itself never wakes anyone.
+	 */
+	onCopiedToTeam?: (copy: TeamCopy) => Promise<void> | void
 }
 
 export type InsertedConversationMessage = typeof messages.$inferSelect
@@ -191,16 +197,20 @@ export async function insertConversationMessage(
 	// skipRelay, so a copy is never copied again. Never throws: the message is already saved.
 	if (!args.skipRelay) {
 		try {
-			await relaySupportMessage(db, {
-				id: created.id,
-				conversationId: args.conversationId,
-				workspaceId: args.workspaceId,
-				actorId: args.actorId,
-				content: args.content,
-				metadata: args.metadata,
-				kind: args.kind ?? 'message',
-				threadRootId: args.threadRootId ?? null,
-			})
+			await relaySupportMessage(
+				db,
+				{
+					id: created.id,
+					conversationId: args.conversationId,
+					workspaceId: args.workspaceId,
+					actorId: args.actorId,
+					content: args.content,
+					metadata: args.metadata,
+					kind: args.kind ?? 'message',
+					threadRootId: args.threadRootId ?? null,
+				},
+				{ onCopiedToTeam: args.onCopiedToTeam },
+			)
 		} catch (err) {
 			logger.error('Support relay copy failed', {
 				conversationId: args.conversationId,
