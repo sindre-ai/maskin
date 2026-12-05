@@ -391,7 +391,11 @@ function FinishedLine({
 	const summary =
 		plainTurnSummary(rows.map((row) => row.icon)) ??
 		(rows.length === 1 ? 'Worked · 1 step' : `Worked · ${rows.length} steps`)
-	const line = seconds === undefined ? summary : `${summary} · ${formatDurationMs(seconds * 1000)}`
+	// A turn under a second has no time worth saying.
+	const line =
+		seconds === undefined || seconds < 1
+			? summary
+			: `${summary} · ${formatDurationMs(seconds * 1000)}`
 	return (
 		<Collapsible
 			open={open}
@@ -408,7 +412,7 @@ function FinishedLine({
 				<ChevronRight
 					size={11}
 					className={cn(
-						'shrink-0 text-border-strong transition-transform duration-150 motion-reduce:transition-none',
+						'shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none',
 						open && 'rotate-90',
 					)}
 					aria-hidden

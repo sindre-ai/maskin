@@ -716,9 +716,10 @@ export function MessageBubble({
 								}}
 							/>
 						</DraftNotesContext.Provider>
-						<AnswerSources sources={message.sources} />
 					</div>
 				) : null}
+				{/* Outside the text's own box: its paragraph rules would make the footer full size. */}
+				<AnswerSources sources={message.sources} />
 				{/* The activity card says what the turn is doing, and the finished Worked line sits under the reply. */}
 				{activity ? <div className="mt-1">{activity}</div> : null}
 				{isPermanentFailure(message) ? (
