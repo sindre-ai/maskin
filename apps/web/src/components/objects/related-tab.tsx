@@ -167,24 +167,27 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 						<div className="ml-auto flex items-center gap-2">
 							{linkedCount > 0 && (
 								<>
-									<Select
-										value={groupBy}
-										onValueChange={(value) => setGroupBy(value as RelatedGroupBy)}
-									>
-										<SelectTrigger
-											size="chip"
-											aria-label="Group by"
-											className="h-7 w-auto gap-1.5 text-[12px]"
+									{/* The map ignores Group by, so the control only shows with the list. */}
+									{!mapShown && (
+										<Select
+											value={groupBy}
+											onValueChange={(value) => setGroupBy(value as RelatedGroupBy)}
 										>
-											<span className="text-muted-foreground">Group by</span>
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="relationship">Relationship</SelectItem>
-											<SelectItem value="type">Type</SelectItem>
-											<SelectItem value="status">Status</SelectItem>
-										</SelectContent>
-									</Select>
+											<SelectTrigger
+												size="chip"
+												aria-label="Group by"
+												className="h-7 w-auto gap-1.5 text-[12px]"
+											>
+												<span className="text-muted-foreground">Group by</span>
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												<SelectItem value="relationship">Relationship</SelectItem>
+												<SelectItem value="type">Type</SelectItem>
+												<SelectItem value="status">Status</SelectItem>
+											</SelectContent>
+										</Select>
+									)}
 									<ButtonGroup aria-label="View">
 										<Button
 											type="button"

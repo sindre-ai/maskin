@@ -46,8 +46,10 @@ function MapNode({
 			aria-pressed={selected}
 			title={`${relatedGroupLabel(primaryGroupKey(row))}: ${title}`}
 			className={cn(
-				'flex w-full min-w-0 items-center gap-2 rounded-lg border bg-background px-2.5 py-1.5 text-left transition-colors hover:bg-muted/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-				selected ? 'border-border-strong' : 'border-border',
+				'flex w-full min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+				selected
+					? 'border-border-strong bg-muted'
+					: 'border-border bg-background hover:bg-muted/40',
 			)}
 		>
 			<span
@@ -66,7 +68,7 @@ function Connector({ dashed, blocked }: { dashed?: boolean; blocked?: boolean })
 		<span
 			aria-hidden="true"
 			className={cn(
-				'h-0 w-5 shrink-0 border-t',
+				'hidden h-0 w-5 shrink-0 border-t lg:block',
 				blocked ? 'border-status-blocked-text' : 'border-border-strong',
 				(dashed || blocked) && 'border-dashed',
 			)}
@@ -150,8 +152,8 @@ export function RelatedMap({
 	return (
 		<div className="flex flex-col gap-3">
 			<div className="rounded-xl border border-border p-3">
-				<div className="grid grid-cols-[1fr_minmax(0,1.1fr)_1fr] items-center gap-y-4">
-					<div className="min-w-0">
+				<div className="grid grid-cols-1 items-center gap-y-4 lg:grid-cols-[1fr_minmax(0,1.1fr)_1fr]">
+					<div className="min-w-0 max-lg:empty:hidden">
 						<Lane
 							lane={lanes.incoming}
 							title={LANE_TITLES.incoming}
@@ -166,7 +168,7 @@ export function RelatedMap({
 							{object.title ?? 'Untitled'}
 						</span>
 					</div>
-					<div className="min-w-0">
+					<div className="min-w-0 max-lg:empty:hidden">
 						<Lane
 							lane={lanes.outgoing}
 							title={LANE_TITLES.outgoing}
@@ -176,7 +178,7 @@ export function RelatedMap({
 						/>
 					</div>
 					{(lanes.sideways.nodes.length > 0 || lanes.files.nodes.length > 0) && (
-						<div className="col-span-3 grid grid-cols-1 gap-4 border-t border-border pt-3 md:grid-cols-2">
+						<div className="col-span-1 grid grid-cols-1 gap-4 lg:col-span-3 border-t border-border pt-3 md:grid-cols-2">
 							<Lane
 								lane={lanes.sideways}
 								title={LANE_TITLES.sideways}
