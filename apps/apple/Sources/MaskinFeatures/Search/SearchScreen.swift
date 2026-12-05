@@ -113,15 +113,27 @@ private struct SearchScreenContent: View {
 				}
 		}
 		.onAppear {
+			applyPending()
 			store.reloadRecents()
 			store.expireStaleDirectories()
 			rowActions.open = select
 		}
+		.onChange(of: runtime?.pendingSearch) { applyPending() }
 		// The menus need the rows of what was found: read them once the results are in.
 		.task(id: store.phase == .results ? store.query : "") {
 			let words = store.query.trimmingCharacters(in: .whitespacesAndNewlines)
 			if store.phase == .results, !words.isEmpty { await rowActions.load(query: words) }
 		}
+	}
+
+	/// What a list's "Search everything" row handed over: its words, its group and its item type.
+	private func applyPending() {
+		guard let pending = runtime?.pendingSearch else { return }
+		runtime?.pendingSearch = nil
+		store.resetFilters()
+		store.setQuery(pending.words)
+		store.scopes = pending.scopes
+		store.objectType = pending.itemType
 	}
 
 	/// The decisions waiting on the person (For you's "Needs you"), as plain rows.

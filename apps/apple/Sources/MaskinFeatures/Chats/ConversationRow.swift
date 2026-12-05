@@ -225,11 +225,12 @@ struct TeamWorkingBars: View {
 }
 
 /// A flow room's 40pt tile: the flow icon on `sigTint`.
+/// The # tile of a team channel (a flow's room in the Team list). Never initials, never an avatar.
 struct FlowTile: View {
 	var size: CGFloat = ConversationRow.avatarSize
 	var body: some View {
-		Image(systemName: "arrow.triangle.2.circlepath")
-			.maskinSymbol(size * 0.46, weight: .medium)
+		Image(systemName: "number")
+			.maskinSymbol(size * 0.46, weight: .semibold)
 			.foregroundStyle(MaskinColor.sigInk)
 			.frame(width: size, height: size)
 			.background(MaskinColor.sigTint, in: RoundedRectangle(cornerRadius: size * 0.35, style: .continuous))
