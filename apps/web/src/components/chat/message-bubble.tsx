@@ -256,9 +256,9 @@ export function MessageBubble({
 		question,
 		shownLinkedObjectIds,
 	)
-	// With the flag off every question asked with a draft is folded into the draft's card, as before;
-	// with it on only a yes or no question is, and one that offers more keeps its own card.
-	const questionFolded = draftQuestion !== null && (!draftCardOn || draftQuestion.folded)
+	// Only a yes or no question is folded into the draft's card, flag on or off; one that offers
+	// more keeps its own card (the flag only moves it above the new draft card).
+	const questionFolded = draftQuestion?.folded ?? false
 	const draftNotes = useMemo(
 		() =>
 			new Map(draftQuestion && questionFolded ? [[draftQuestion.draftId, draftQuestion.note]] : []),
