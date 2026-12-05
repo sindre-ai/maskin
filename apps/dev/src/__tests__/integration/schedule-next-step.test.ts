@@ -59,9 +59,9 @@ function appAs(actorId: string, actorType = 'agent') {
 const inMinutes = (m: number) => new Date(Date.now() + m * 60_000).toISOString()
 const tomorrow = () => inMinutes(24 * 60)
 
-async function setup() {
+async function setup(workspaceOverrides?: Record<string, unknown>) {
 	const human = getTestActorId()
-	const workspace = await insertWorkspace(db, human)
+	const workspace = await insertWorkspace(db, human, workspaceOverrides)
 	const agent = await insertActor(db, { type: 'agent', name: 'Owner agent' })
 	await ensureWorkspaceMember(db, workspace.id, agent.id)
 	const bet = await insertObject(db, workspace.id, human, {
@@ -134,7 +134,8 @@ describe('scheduling the next step for yourself', () => {
 	})
 
 	it('keeps a model named for the wake-up on the reminder, for the session it starts', async () => {
-		const { agent, bet } = await setup()
+		// The factory makes workspaces enterprise, which do not run the funded deepseek route.
+		const { agent, bet } = await setup({ enterpriseGranted: false })
 		const res = await schedule(agent.id, bet.id, {
 			action: 'Sort the inbox',
 			due_at: tomorrow(),
