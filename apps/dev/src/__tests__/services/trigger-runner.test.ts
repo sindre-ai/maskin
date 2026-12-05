@@ -22,6 +22,7 @@ import { createMockSessionManager, createTestContext } from '../setup'
 vi.mock('../../services/trigger-event-queue', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../services/trigger-event-queue')>()),
 	findDueTriggerIds: vi.fn().mockResolvedValue([]),
+	findDueBatchTriggerIds: vi.fn().mockResolvedValue([]),
 	findDueWorkspaceIds: vi.fn().mockResolvedValue([]),
 	sweepQueueRetention: vi.fn().mockResolvedValue(undefined),
 }))
@@ -1783,6 +1784,7 @@ describe('TriggerRunner backoff', () => {
 	let bridge: EventEmitter & PgNotifyBridge
 	let sessionManager: ReturnType<typeof createMockSessionManager>
 	let mockResults: Record<string, unknown>
+	let calls: { inserts: unknown[]; updates: unknown[] }
 
 	beforeEach(() => {
 		vi.useFakeTimers()
@@ -1791,6 +1793,7 @@ describe('TriggerRunner backoff', () => {
 		sessionManager = createMockSessionManager()
 		const ctx = createTestContext()
 		mockResults = ctx.mockResults
+		calls = ctx.calls
 		configureSessionLifecycle({ db: ctx.db, sessionManager })
 		runner = new TriggerRunner(ctx.db, bridge, sessionManager)
 		;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -2298,6 +2301,202 @@ describe('TriggerRunner backoff', () => {
 			workspace_id: trigger.workspaceId,
 			trigger_id: 'trigger-cron-1',
 			backoff_until: expect.any(String),
+		})
+	})
+
+	describe('skipped cron ticks leave an event on the trigger', () => {
+		const cronTrigger = () =>
+			buildTrigger({
+				id: 'trigger-cron-1',
+				type: 'cron',
+				config: { expression: '*/1 * * * *' },
+			})
+
+		// Starts the runner, lets one tick fire, then fails the session so the
+		// trigger sits in backoff. Backoff windows are overridden by the test.
+		const putInBackoff = async (trigger: ReturnType<typeof cronTrigger>) => {
+			mockResults.selectQueue = [[trigger], []]
+			mockResults.insert = [{ triggerId: 't1' }]
+			await runner.start()
+			await vi.advanceTimersByTimeAsync(60 * 1000)
+			mockResults.selectQueue = [[], [{ triggerId: trigger.id }]]
+			bridge.emit('event', {
+				workspace_id: trigger.workspaceId,
+				actor_id: 'actor-1',
+				action: 'session_failed',
+				entity_type: 'session',
+				entity_id: 'session-1',
+				event_id: 'evt-fail-1',
+			} satisfies PgEvent)
+			await vi.advanceTimersByTimeAsync(0)
+			calls.inserts.length = 0
+		}
+
+		const skipEvents = () =>
+			(calls.inserts as { action?: string }[]).filter((row) => row.action === 'trigger_skipped')
+
+		it('writes a trigger_skipped event with the reason, backoff end and failure count', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = cronTrigger()
+			await putInBackoff(trigger)
+
+			await vi.advanceTimersByTimeAsync(60 * 1000)
+
+			expect(sessionManager.createSession).toHaveBeenCalledTimes(1)
+			expect(skipEvents()).toEqual([
+				expect.objectContaining({
+					action: 'trigger_skipped',
+					entityType: 'trigger',
+					entityId: 'trigger-cron-1',
+					data: expect.objectContaining({
+						reason: 'trigger_backoff',
+						backoff_until: expect.any(String),
+						failure_count: 1,
+						skipped_in_a_row: 1,
+					}),
+				}),
+			])
+		})
+
+		// The four other silent skips in fireCronTrigger, and a failed registration. Each
+		// writes one trigger_skipped event with a plain reason.
+		const skipReasons = () =>
+			(calls.inserts as { action?: string; data?: { reason?: string } }[])
+				.filter((row) => row.action === 'trigger_skipped')
+				.map((row) => row.data?.reason)
+
+		it('writes an event when the workspace is suppressed', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = cronTrigger()
+			mockResults.selectQueue = [[trigger], []]
+			mockResults.insert = [{ triggerId: 't1' }]
+			await runner.start()
+			;(
+				runner as unknown as { workspaceSuppressions: Map<string, unknown> }
+			).workspaceSuppressions.set(trigger.workspaceId, {
+				until: new Date('2026-01-01T02:00:00Z'),
+				reason: 'plan_cap',
+			})
+
+			await vi.advanceTimersByTimeAsync(60 * 1000)
+
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+			expect(skipEvents()).toEqual([
+				expect.objectContaining({
+					entityId: 'trigger-cron-1',
+					data: expect.objectContaining({
+						reason: 'workspace_suppressed',
+						suppressed_reason: 'plan_cap',
+					}),
+				}),
+			])
+		})
+
+		it('writes an event when skip_when_idle finds no human activity', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = buildTrigger({
+				id: 'trigger-cron-1',
+				type: 'cron',
+				config: { expression: '*/5 * * * *', skip_when_idle: true },
+			})
+			mockResults.selectQueue = [
+				[trigger],
+				[],
+				[],
+				[],
+				[{ createdAt: new Date('2025-12-31T09:00:00Z') }], // last trigger_fired
+				[], // human-authored events since then
+				[], // person-started sessions since then
+			]
+			mockResults.insert = [{ triggerId: 't1' }]
+			await runner.start()
+
+			await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+			expect(skipReasons()).toEqual(['idle'])
+		})
+
+		it('writes an event when the scope matched nothing', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = buildTrigger({
+				id: 'trigger-cron-1',
+				type: 'cron',
+				config: {
+					expression: '*/5 * * * *',
+					scope: { entity_type: 'knowledge', metadata_eq: { doc_type: 'profile' } },
+				},
+			})
+			mockResults.selectQueue = [[trigger], [], [], [], []] // last: scope query, 0 rows
+			mockResults.insert = [{ triggerId: 't1' }]
+			await runner.start()
+
+			await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+			expect(skipReasons()).toEqual(['scope_matched_nothing'])
+		})
+
+		it('writes an event when another process already claimed the tick', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			mockResults.selectQueue = [[cronTrigger()], []]
+			mockResults.insert = [] // the dispatch claim returns no row
+			await runner.start()
+
+			await vi.advanceTimersByTimeAsync(60 * 1000)
+
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+			expect(skipReasons()).toEqual(['already_claimed'])
+		})
+
+		it('writes an event when the cron schedule could not be registered', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = buildTrigger({
+				id: 'trigger-cron-1',
+				type: 'cron',
+				config: { expression: 'not a cron expression' },
+			})
+			mockResults.selectQueue = [[trigger], []]
+			mockResults.insert = [{ triggerId: 't1' }]
+
+			await runner.start()
+			await vi.advanceTimersByTimeAsync(0)
+
+			expect(skipEvents()).toEqual([
+				expect.objectContaining({
+					entityId: 'trigger-cron-1',
+					data: expect.objectContaining({
+						reason: 'registration_failed',
+						expression: 'not a cron expression',
+					}),
+				}),
+			])
+		})
+
+		it('writes one event per tick up to 24 in a row, then one per day', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = cronTrigger()
+			await putInBackoff(trigger)
+			// A provider reset time: far longer than the 30 minute cap.
+			;(runner as unknown as { triggerFailures: Map<string, unknown> }).triggerFailures.set(
+				trigger.id,
+				{
+					count: 1,
+					lastFailedAt: new Date(),
+					backoffUntil: new Date('2026-01-05T00:00:00Z'),
+				},
+			)
+
+			await vi.advanceTimersByTimeAsync(24 * 60 * 1000)
+			expect(skipEvents()).toHaveLength(24)
+
+			// Ticks 25 onward in the same day write nothing.
+			await vi.advanceTimersByTimeAsync(60 * 60 * 1000)
+			expect(skipEvents()).toHaveLength(24)
+
+			// A day after the last event, the next skipped tick writes one more.
+			await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+			expect(skipEvents()).toHaveLength(25)
 		})
 	})
 })

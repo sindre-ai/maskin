@@ -35,11 +35,6 @@ final class LiveMeetingSession {
 	/// What was said in a voice call, as it was transcribed. Observed, so the thread's card follows it.
 	private(set) var lines: [LiveCallLine] = []
 
-	/// Answers given from the dock's "Deciding now" card, newest last. Also kept in the call's record,
-	/// which is what the thread draws its DECIDED row from until the server's own row arrives; this
-	/// copy is observed, so the thread redraws on a new answer.
-	private(set) var decisions: [LiveCallDecision] = []
-
 	@ObservationIgnored private let now: () -> Date
 	@ObservationIgnored let dictation: LiveVoiceController
 	@ObservationIgnored private let log: LiveCallLog
@@ -108,24 +103,6 @@ final class LiveMeetingSession {
 
 	func sendNow() { dictation.sendNow() }
 
-	/// Note a dock answer for the thread's DECIDED row.
-	func recordDecision(label: String, question: String) {
-		let decision = LiveCallDecision(at: now(), question: question, choice: label)
-		decisions.append(decision)
-		if let id = callRef.id { log.update(id) { $0.decisions.append(decision) } }
-	}
-
-	/// Tell the agent on the call what the person just did in the dock, so it carries on. The
-	/// Realtime call takes it as a spoken-turn note; the dictation call, which lives in the chat,
-	/// gets it as a message from the person.
-	func tellAgent(_ text: String) {
-		if let realtime = voice as? RealtimeVoiceCall {
-			realtime.tell(text)
-		} else {
-			_ = chat.send(text)
-		}
-	}
-
 	var isLive: Bool { startedAt != nil && endedAt == nil }
 
 	func elapsed(at date: Date) -> TimeInterval {
@@ -146,7 +123,6 @@ final class LiveMeetingSession {
 		SpeechReader.shared.usesExternalAudioSession = true
 		do {
 			try audio.activate(
-				title: "Live with \(lead.name)",
 				handlers: .init(
 					interruptionBegan: { [weak self] in
 						guard let self, self.isDictating else { return }
@@ -160,9 +136,7 @@ final class LiveMeetingSession {
 					mediaServicesReset: { [weak self] in
 						guard let self, self.isDictating else { return }
 						self.dictation.audioReset()
-					},
-					setMuted: { [weak self] in self?.remoteMute($0) },
-					toggleMuted: { [weak self] in self?.remoteToggleMute() }))
+					}))
 			routeName = audio.routeName
 		} catch {
 			SpeechReader.shared.usesExternalAudioSession = false
@@ -196,27 +170,6 @@ final class LiveMeetingSession {
 
 	func toggleMute() {
 		voice.toggleMute()
-		refreshNowPlaying()
-	}
-
-	/// Mute from the lock screen or headphones. The system can send a play/pause as the audio session
-	/// or a Bluetooth route comes up; one in the first moments is not the person pressing mute.
-	private func remoteMute(_ muted: Bool) {
-		guard let startedAt, now().timeIntervalSince(startedAt) > 2 else { return }
-		if voice.isMuted != muted { toggleMute() }
-	}
-
-	private func remoteToggleMute() {
-		guard let startedAt, now().timeIntervalSince(startedAt) > 2 else { return }
-		toggleMute()
-	}
-
-	/// Keeps the lock screen's card and its elapsed time current.
-	func refreshNowPlaying() {
-		#if os(iOS)
-		guard isLive else { return }
-		audio.updateNowPlaying(muted: voice.isMuted, elapsed: elapsed(at: now()))
-		#endif
 	}
 
 	/// Follow the thread without depending on a view: a view's `onChange` is not delivered reliably

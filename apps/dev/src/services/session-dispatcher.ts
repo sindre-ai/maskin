@@ -57,8 +57,15 @@ export type AgentServerClientFactory = (server: AgentServerRow) => AgentServerCl
  * interactive branch blocks forever reading `claude`'s stdin from
  * `/sessions/:id/input/stream` until something POSTs `/sessions/:id/input`.
  * No-ops for non-interactive sessions (their prompt already went in via env).
+ *
+ * `firstStart` is false when the row had already been dispatched before (a resume
+ * after a pause reuses the same row), so the caller can tell a first start from a
+ * resume.
  */
-export type SeedInteractiveTurnFn = (sessionId: string) => Promise<void>
+export type SeedInteractiveTurnFn = (
+	sessionId: string,
+	opts: { firstStart: boolean },
+) => Promise<void>
 
 export interface SessionDispatcherDeps {
 	db: Database
@@ -206,7 +213,7 @@ export class SessionDispatcher {
 			}
 			if (this.seedInteractiveTurn) {
 				try {
-					await this.seedInteractiveTurn(sessionId)
+					await this.seedInteractiveTurn(sessionId, { firstStart: marked.firstStart })
 				} catch (err) {
 					// Don't fail the dispatch over this — the sandbox is already up and
 					// the session is still usable via a later /input call, just without
@@ -461,12 +468,13 @@ export class SessionDispatcher {
 		sessionId: string,
 		serverId: string,
 		sandboxName: string,
-	): Promise<boolean> {
+	): Promise<{ firstStart: boolean } | null> {
 		const [session] = await this.db
 			.select({
 				config: sessions.config,
 				workspaceId: sessions.workspaceId,
 				actorId: sessions.actorId,
+				startedAt: sessions.startedAt,
 			})
 			.from(sessions)
 			.where(eq(sessions.id, sessionId))
@@ -511,7 +519,8 @@ export class SessionDispatcher {
 				data: {},
 			})
 		}
-		return Boolean(updated)
+		// A row that already had a startedAt is a resume (same row, re-queued after a pause).
+		return updated ? { firstStart: !session?.startedAt } : null
 	}
 
 	/**

@@ -1,4 +1,5 @@
 import type { FileDetail } from '@/lib/api'
+import { isMarkdownFile } from '@maskin/shared'
 
 export function base64ToBytes(base64: string): Uint8Array {
 	if (typeof atob === 'undefined') return new Uint8Array()
@@ -67,4 +68,35 @@ export function downloadFile(file: FileDetail): void {
 	a.click()
 	document.body.removeChild(a)
 	URL.revokeObjectURL(url)
+}
+
+/**
+ * The text of a markdown file split into its title and the rest. The title is the first
+ * non-empty line, and only when that line is a heading; a heading further down never becomes
+ * the title. The heading line is left out of `body` so it is not drawn twice.
+ */
+export function splitHeadingTitle(text: string): { title: string | null; body: string } {
+	const lines = text.split('\n')
+	const first = lines.findIndex((line) => line.trim() !== '')
+	if (first === -1) return { title: null, body: text }
+	const match = /^\s{0,3}#{1,6}[ \t]+(.+?)[ \t]*$/.exec(lines[first] ?? '')
+	if (!match) return { title: null, body: text }
+	const title = (match[1] ?? '')
+		.replace(/[ \t]+#+$/, '')
+		.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+		.replace(/[*_`]/g, '')
+		.trim()
+	if (!title) return { title: null, body: text }
+	return { title, body: lines.slice(first + 1).join('\n') }
+}
+
+/** What kind of file this is, in one word for a person: Markdown, HTML, PDF, Image, or the extension. */
+export function fileTypeLabel(file: { mimeType: string; name: string }): string {
+	const mime = file.mimeType
+	if (isMarkdownFile(file)) return 'Markdown'
+	if (mime === 'text/html' || mime === 'application/xhtml+xml') return 'HTML'
+	if (mime === 'application/pdf') return 'PDF'
+	if (mime.startsWith('image/')) return 'Image'
+	const dot = file.name.lastIndexOf('.')
+	return dot > 0 && dot < file.name.length - 1 ? file.name.slice(dot + 1).toUpperCase() : 'File'
 }
