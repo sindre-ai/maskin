@@ -57,6 +57,7 @@ import {
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
+import { SCHEDULED_FOR_CONFIG_KEY } from '../lib/run-timing'
 import { returnsToChatByDefault } from './chat-origin-routing'
 import { resolveSpawnLink } from './helper-link'
 import { evaluateAgentMentionGuards, verifyHelperReturn } from './mention-guards'
@@ -126,6 +127,19 @@ interface TriggerFailureState {
 	/** Why the window opened; 'retry_at_x' rows are queued under that reason. */
 	reason?: string
 }
+
+/** A cron trigger skipped this many ticks in a row writes one skip event a day, not one per tick. */
+const CRON_SKIP_EVENT_PER_TICK_LIMIT = 24
+const CRON_SKIP_EVENT_INTERVAL_MS = 24 * 60 * 60_000
+
+/** Why a cron tick was dropped; written as `reason` on the trigger_skipped event. */
+type CronSkipReason =
+	| 'trigger_backoff'
+	| 'retry_at_x'
+	| 'workspace_suppressed'
+	| 'idle'
+	| 'scope_matched_nothing'
+	| 'already_claimed'
 
 /** Maximum backoff duration: 30 minutes */
 const MAX_BACKOFF_MS = 30 * 60_000
@@ -321,6 +335,12 @@ export class TriggerRunner {
 	private eventHandler: ((event: PgEvent) => void) | null = null
 	private sessionEventHandler: ((event: PgEvent) => void) | null = null
 	private triggerFailures: Map<string, TriggerFailureState> = new Map()
+	/**
+	 * triggerId -> cron ticks skipped in a row, and when the last skip event was
+	 * written. Throttles the visible signal (see `recordCronSkip`). In-memory: after a restart the next skip writes
+	 * an event again, which is the safe direction.
+	 */
+	private cronBackoffSkips: Map<string, { consecutive: number; lastEventAt: number }> = new Map()
 	/**
 	 * triggerId -> fingerprint of the editable config as of the last created or
 	 * updated event. Lets `handleTriggerChange` tell a real edit from an updated
@@ -1276,6 +1296,7 @@ export class TriggerRunner {
 			// removed the persisted row — no DB write needed here beyond clearing
 			// the in-memory Map.
 			this.triggerFailures.delete(triggerId)
+			this.cronBackoffSkips.delete(triggerId)
 			logger.info(`Trigger '${triggerId}' removed (deleted)`)
 			return
 		}
@@ -1350,6 +1371,70 @@ export class TriggerRunner {
 				triggerId: trigger.id,
 				error: String(err),
 			})
+			// An enabled trigger with no schedule never fires: leave the reason on the trigger.
+			void recordEvent(this.db, {
+				workspaceId: trigger.workspaceId,
+				actorId: trigger.targetActorId,
+				action: 'trigger_skipped',
+				entityType: 'trigger',
+				entityId: trigger.id,
+				data: {
+					trigger_name: trigger.name,
+					reason: 'registration_failed',
+					expression: typeof expression === 'string' ? expression : null,
+					error: String(err),
+				},
+			}).catch((recordErr) =>
+				logger.error('Failed to record cron registration failure', {
+					triggerId: trigger.id,
+					error: String(recordErr),
+				}),
+			)
+		}
+	}
+
+	/**
+	 * Leaves a trace on the trigger itself when a cron tick is dropped, so an enabled
+	 * trigger cannot go quiet unseen (the dialer trigger made no session for about 27
+	 * hours). One `trigger_skipped` event per tick; after CRON_SKIP_EVENT_PER_TICK_LIMIT
+	 * skips in a row, one per day. The count resets when a tick fires. Never throws: a
+	 * failed write must not stop the tick handler.
+	 */
+	private async recordCronSkip(
+		trigger: typeof triggers.$inferSelect,
+		tick: Date,
+		reason: CronSkipReason,
+		extra: Record<string, unknown> = {},
+	): Promise<void> {
+		const nowMs = Date.now()
+		const prev = this.cronBackoffSkips.get(trigger.id)
+		const consecutive = (prev?.consecutive ?? 0) + 1
+		const throttled = consecutive > CRON_SKIP_EVENT_PER_TICK_LIMIT
+		if (throttled && prev && nowMs - prev.lastEventAt < CRON_SKIP_EVENT_INTERVAL_MS) {
+			this.cronBackoffSkips.set(trigger.id, { consecutive, lastEventAt: prev.lastEventAt })
+			return
+		}
+		this.cronBackoffSkips.set(trigger.id, { consecutive, lastEventAt: nowMs })
+		try {
+			await recordEvent(this.db, {
+				workspaceId: trigger.workspaceId,
+				actorId: trigger.targetActorId,
+				action: 'trigger_skipped',
+				entityType: 'trigger',
+				entityId: trigger.id,
+				data: {
+					trigger_name: trigger.name,
+					reason,
+					...extra,
+					tick: tick.toISOString(),
+					skipped_in_a_row: consecutive,
+				},
+			})
+		} catch (err) {
+			logger.error('Failed to record skipped cron tick', {
+				triggerId: trigger.id,
+				error: String(err),
+			})
 		}
 	}
 
@@ -1357,7 +1442,14 @@ export class TriggerRunner {
 		// Checked before the scope query and the `trigger_fired` event insert:
 		// a suppressed workspace should cost nothing per tick, and must not
 		// write an audit row claiming a trigger fired when no session follows.
-		if (this.isWorkspaceSuppressed(trigger.workspaceId, trigger.name)) return
+		if (this.isWorkspaceSuppressed(trigger.workspaceId, trigger.name)) {
+			const suppression = this.workspaceSuppressions.get(trigger.workspaceId)
+			await this.recordCronSkip(trigger, tick, 'workspace_suppressed', {
+				suppressed_until: suppression?.until.toISOString(),
+				suppressed_reason: suppression?.reason,
+			})
+			return
+		}
 
 		const cronBackoff = this.triggerFailures.get(trigger.id)
 		if (cronBackoff && cronBackoff.backoffUntil > new Date()) {
@@ -1369,6 +1461,15 @@ export class TriggerRunner {
 				triggerId: trigger.id,
 				backoffUntil: cronBackoff.backoffUntil,
 			})
+			await this.recordCronSkip(
+				trigger,
+				tick,
+				cronBackoff.reason === 'retry_at_x' ? 'retry_at_x' : 'trigger_backoff',
+				{
+					backoff_until: cronBackoff.backoffUntil.toISOString(),
+					failure_count: cronBackoff.count,
+				},
+			)
 			return
 		}
 
@@ -1389,6 +1490,7 @@ export class TriggerRunner {
 				logger.info(
 					`Cron trigger '${trigger.name}' skipped — no human activity in workspace ${trigger.workspaceId} since its last run`,
 				)
+				await this.recordCronSkip(trigger, tick, 'idle')
 				return
 			}
 		}
@@ -1406,6 +1508,7 @@ export class TriggerRunner {
 				logger.info(
 					`Cron trigger '${trigger.name}' skipped — scope matched 0 rows in workspace ${trigger.workspaceId}`,
 				)
+				await this.recordCronSkip(trigger, tick, 'scope_matched_nothing')
 				return
 			}
 		}
@@ -1426,8 +1529,11 @@ export class TriggerRunner {
 			logger.info(
 				`Cron trigger '${trigger.name}' tick ${tick.toISOString()} already fired by another process`,
 			)
+			await this.recordCronSkip(trigger, tick, 'already_claimed')
 			return
 		}
+		// The trigger is firing: the run of skipped ticks is over.
+		this.cronBackoffSkips.delete(trigger.id)
 
 		// Record-only: ask whether this daily heartbeat has anything to do, log the answer, and run
 		// it either way. After the claim, so one instance writes it, and before trigger_fired is
@@ -1469,9 +1575,11 @@ export class TriggerRunner {
 			// cron/reminder rows).
 			initiatedFromObjectId: null,
 			// Marks the run so DriverWaker reports whether it changed anything when it ends.
-			config: precheck
-				? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } }
-				: undefined,
+			config: {
+				// The tick, so the run can be told how long it waited for a machine (lib/run-timing.ts).
+				[SCHEDULED_FOR_CONFIG_KEY]: tick.toISOString(),
+				...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
+			},
 			await: 'none',
 		}).catch((err) =>
 			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
@@ -1901,6 +2009,8 @@ export class TriggerRunner {
 				createdBy: trigger.createdBy,
 				// Null for an unpinned reminder: there is no originating object.
 				initiatedFromObjectId: config.object_id ?? null,
+				// The scheduled time, so the run can be told how long it waited for a machine.
+				config: { [SCHEDULED_FOR_CONFIG_KEY]: scheduledAt.toISOString() },
 				await: 'none',
 			})
 		} catch (err) {

@@ -285,6 +285,45 @@ describe('every LinkedIn tool call is logged once', () => {
 		expect(row?.refId).toBeNull()
 	})
 
+	it('keeps the upstream status and a redacted reason for an upstream 4xx, in the row and the tool text', async () => {
+		const { client } = stubClient()
+		const cursor = 'Y3Vyc29yOjEyMzQ1Njc4OTBhYmNkZWZnaGlqa2xtbm9w'
+		vi.mocked(client.listConversations).mockResolvedValueOnce({
+			status: 400,
+			body: {
+				status: 400,
+				type: 'errors/invalid_parameters',
+				detail: `Invalid cursor ${cursor} for liz@example.com`,
+			},
+			headers: {},
+		})
+		__setLinkedInClientForTests(() => client)
+		const { cfg, mcp, integrationId } = await connect()
+
+		const result = await mcp.callTool({
+			name: toolName(cfg, 'list_conversations'),
+			arguments: { cursor },
+		})
+
+		expect(result.isError).toBe(true)
+		const text = JSON.stringify(result.content)
+		expect(text).toContain('INVALID_INPUT')
+		expect(text).toContain('HTTP 400')
+		expect(text).toContain('errors/invalid_parameters')
+		expect(text).not.toContain(cursor)
+		expect(text).not.toContain('liz@example.com')
+		const [row] = await rowsFor(integrationId)
+		expect(row).toMatchObject({
+			tool: 'list_conversations',
+			outcome: 'error',
+			errorCode: 'INVALID_INPUT',
+			data: {
+				upstream_status: 400,
+				upstream_reason: 'errors/invalid_parameters: Invalid cursor [id] for [email]',
+			},
+		})
+	})
+
 	it('logs a repeated send of the same draft as an error, never a second ok row', async () => {
 		const { client, sendMessage } = stubClient()
 		__setLinkedInClientForTests(() => client)

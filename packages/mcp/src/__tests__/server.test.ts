@@ -2615,6 +2615,55 @@ describe('tool handlers', () => {
 				expect(patches[0]?.metadata).toEqual({ targets: [cadence, stored[1], reach] })
 			})
 
+			describe('remove_target_labels on a flow with no target objects', () => {
+				function mockStored(stored: Array<Record<string, unknown>>) {
+					const patches: Array<Record<string, unknown>> = []
+					vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+						const u = String(url)
+						const method = (init as RequestInit | undefined)?.method
+						if (u.includes('/api/relationships?target_id=loop-1&type=target_of')) return okJson([])
+						if (u.endsWith('/api/objects/loop-1') && method === 'GET')
+							return okJson({
+								id: 'loop-1',
+								type: 'loop',
+								workspaceId: 'ws-default-123',
+								metadata: { targets: stored },
+							})
+						if (u.endsWith('/api/objects/loop-1') && method === 'PATCH') {
+							patches.push(JSON.parse((init as RequestInit).body as string))
+							return okJson({ id: 'loop-1', type: 'loop', workspaceId: 'ws-default-123' })
+						}
+						throw new Error(`Unexpected fetch: ${method ?? 'GET'} ${u}`)
+					})
+					return patches
+				}
+				const rows = [
+					{ label: 'Cadence', source: 'a', actual: 1, target: 4 },
+					{ label: 'Reach', source: 'b', actual: 2, target: 5 },
+					{ label: 'Score', source: 'c', actual: 3, target: 6 },
+				]
+
+				it('removes one of several and leaves the others in place', async () => {
+					const patches = mockStored(rows)
+					await getHandler('update_loop')({ id: 'loop-1', remove_target_labels: ['Reach'] })
+					expect(patches[0]?.metadata).toEqual({ targets: [rows[0], rows[2]] })
+				})
+
+				it('refuses an unknown label and writes nothing', async () => {
+					const patches = mockStored(rows)
+					await expect(
+						getHandler('update_loop')({ id: 'loop-1', remove_target_labels: ['Nope'] }),
+					).rejects.toThrow(/No target on this flow is called "Nope".*Nothing was written/)
+					expect(patches).toEqual([])
+				})
+
+				it('removes the last remaining target', async () => {
+					const patches = mockStored([rows[0] as Record<string, unknown>])
+					await getHandler('update_loop')({ id: 'loop-1', remove_target_labels: ['Cadence'] })
+					expect(patches[0]?.metadata).toEqual({ targets: [] })
+				})
+			})
+
 			describe('targets on a flow that has target objects', () => {
 				const targetObject = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
 					id,
@@ -2989,32 +3038,21 @@ describe('tool handlers', () => {
 				await expect(handler({ id: 'obj-7' })).rejects.toThrow(/not 'loop'/)
 			})
 
-			it('deletes every in_loop edge then the loop object, leaving members untouched', async () => {
-				const relationshipDeletes: string[] = []
+			it('deletes the loop object and returns the member ids the API detached', async () => {
 				let objectDeleted = false
-				// Two membership rows exist; each GET at offset=0 returns whatever is
-				// left after the previous page's deletes, mirroring how the real API
-				// behaves once rows are removed.
-				const remaining = [
-					{ id: 'rel-1', targetId: 'obj-a' },
-					{ id: 'rel-2', targetId: 'obj-b' },
-				]
+				const methodCalls: string[] = []
+				// The API delete route now captures the loop's in_loop edges for the trash and
+				// removes them itself, returning the detached member ids. The tool makes one
+				// DELETE and does no per-relationship cleanup.
 				vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
 					const u = String(url)
 					const method = (init as RequestInit | undefined)?.method
+					methodCalls.push(`${method ?? 'GET'} ${u}`)
 					if (u.endsWith('/api/objects/loop-1') && method === 'GET')
 						return okJson({ id: 'loop-1', type: 'loop', workspaceId: 'ws-default-123' })
-					if (u.includes('/api/relationships?source_id=loop-1')) return okJson([...remaining])
-					if (u.startsWith('http://localhost:3000/api/relationships/') && method === 'DELETE') {
-						const relId = u.split('/').pop() as string
-						relationshipDeletes.push(relId)
-						const idx = remaining.findIndex((r) => r.id === relId)
-						if (idx >= 0) remaining.splice(idx, 1)
-						return okJson({ deleted: true })
-					}
 					if (u.endsWith('/api/objects/loop-1') && method === 'DELETE') {
 						objectDeleted = true
-						return okJson({ deleted: true })
+						return okJson({ deleted: true, removed_member_object_ids: ['obj-a', 'obj-b'] })
 					}
 					throw new Error(`Unexpected fetch: ${method ?? 'GET'} ${u}`)
 				})
@@ -3022,8 +3060,12 @@ describe('tool handlers', () => {
 				const handler = getHandler('delete_loop')
 				const result = (await handler({ id: 'loop-1' })) as { content: Array<{ text: string }> }
 
-				expect(relationshipDeletes.sort()).toEqual(['rel-1', 'rel-2'])
 				expect(objectDeleted).toBe(true)
+				expect(
+					methodCalls.some(
+						(call) => call.startsWith('DELETE ') && call.includes('/api/relationships/'),
+					),
+				).toBe(false)
 
 				const parsed = JSON.parse(result.content[0].text)
 				expect(parsed.deleted).toBe(true)

@@ -107,6 +107,8 @@ public struct MainShell: View {
 				runtime.selectedTab = .chats
 				runtime.requestedConversationId = id
 			}
+			// The agent's picture on the call card.
+			liveCalls.pictureURL = { [pictures] in pictures.url(for: $0) }
 		}
 		// While a call runs, every screen where its own panel is not on show carries a pill to get
 		// back to it. The pill follows the panel itself, not a marker for which thread is open.

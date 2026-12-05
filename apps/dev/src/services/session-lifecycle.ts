@@ -273,6 +273,17 @@ export async function startSession(
 
 	const session = await sessionManager.createSession(input.workspaceId, params)
 
+	// The agent already has a live session on this object, so createSession made no row and returned
+	// that one. It was admitted when it started: no hold, no second admission record, no patch.
+	// Like an idempotency hit, the handle carries no fresh row.
+	if (session.startDeduped) {
+		return {
+			sessionId: session.id,
+			state: (session.sessionState as SessionLifecycleState) ?? 'queued',
+			createdAt: session.createdAt ?? new Date(),
+		}
+	}
+
 	// Held at the daily limit: park the row, or start it as usual when it cannot be parked (no
 	// dispatch queue, or the queue write failed): a gate that cannot hold must not stop work.
 	const held =

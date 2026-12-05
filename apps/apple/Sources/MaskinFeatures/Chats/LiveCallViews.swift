@@ -174,7 +174,7 @@ private struct CallControlLabel: View {
 
 /// The call card: it takes the composer's place at the bottom of the thread while a call runs in it.
 /// Who the call is with (in an orb that follows the sound), one state line, a waveform and the clock; the
-/// agent's latest words as captions; the Deciding now card; then Mic, Speaker, Captions, Pull up and End
+/// agent's latest words as captions; then Mic, Speaker, Captions, Pull up and End
 /// (touch and hold Pull up for invite, pace and the objects mentioned). The chevron folds it
 /// to a pill. The conversation itself is the thread above.
 struct LiveCallPanel: View {
@@ -209,28 +209,6 @@ struct LiveCallPanel: View {
 
 	private var speaking: Bool { session.voice.phase == .speaking && !session.voice.isMuted && !session.voice.isYourTurn }
 
-	/// The open decisions the card walks through. "Related to this thread" is decided in
-	/// `LiveDecisionQueue.isRelated`: the object was mentioned in the thread, or the agent who asked
-	/// is in the conversation. Those come first, then the rest of the ranked feed.
-	private var decisions: [ForYouCard] {
-		guard let store = runtime?.forYou.store else { return [] }
-		let thread = LiveDecisionQueue.Thread(
-			participantIDs: Set(session.chat.participants.map(\.id)).union([session.lead.id]),
-			objectIDs: Set(mentioned.map(\.id)))
-		return LiveDecisionQueue.queue(from: store.entries, thread: thread)
-	}
-
-	/// One tap answers as the person, through the same path as the For You card, then tells the
-	/// agent on the call what was chosen so it carries on.
-	private func choose(_ option: DecisionOption, on card: ForYouCard) {
-		guard let store = runtime?.forYou.store else { return }
-		MaskinHaptics.play(.light)
-		let question = LiveDecisionQueue.question(of: card)
-		store.choose(option, on: card)
-		session.recordDecision(label: option.label, question: question)
-		session.tellAgent(LiveDecisionQueue.chosenText(label: option.label, question: question))
-	}
-
 	/// Search and objects without ending the call: the dock folds to the bar, which follows the
 	/// person to the search screen (the pill shows wherever the call's panel is not).
 	private func pullUp() {
@@ -262,7 +240,8 @@ struct LiveCallPanel: View {
 					Text(session.lead.name).maskinText(.headline).foregroundStyle(MaskinColor.ink).lineLimit(1)
 					Text(session.statusLine(interruptible: speaking)).maskinText(.subhead)
 						.foregroundStyle(session.voice.failure == nil ? MaskinColor.ink3 : MaskinColor.danger)
-						.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+						// A failure is a full sentence with the next step: let it run to 3 lines, never cut to one.
+						.lineLimit(session.voice.failure == nil ? 2 : 3).fixedSize(horizontal: false, vertical: true)
 				}
 				.frame(maxWidth: .infinity, alignment: .leading)
 				CallWaveform(active: speaking, height: 28)
@@ -280,7 +259,6 @@ struct LiveCallPanel: View {
 				.accessibilityLabel("Minimise call")
 			}
 			if session.showsCaptions { captions }
-			LiveCallDecisionCard(queue: decisions, onChoose: { choose($0, on: $1) })
 			controls
 		}
 		.padding(.horizontal, MaskinSpace.s8)
@@ -292,10 +270,6 @@ struct LiveCallPanel: View {
 				.strokeBorder(MaskinSurface.line, lineWidth: 1))
 		.shadow(color: MaskinColor.overlayDim.opacity(0.18), radius: MaskinSpace.s9, y: MaskinSpace.s4)
 		.accessibilityElement(children: .contain)
-		.task {
-			// The decisions come from the For You feed; make sure it has been loaded this launch.
-			if let store = runtime?.forYou.store, store.phase == .idle { await store.load() }
-		}
 	}
 
 	private var captions: some View {

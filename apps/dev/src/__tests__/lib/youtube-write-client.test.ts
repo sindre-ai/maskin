@@ -42,6 +42,19 @@ describe('googleWriteClient', () => {
 		expect(init.method).toBe('PUT')
 	})
 
+	it('sends the audio language in the snippet it puts to the video', async () => {
+		fetchMock.mockResolvedValue(new Response('{}', { status: 200 }))
+		const body = {
+			id: 'v',
+			snippet: { title: 'T', categoryId: '22', defaultAudioLanguage: 'da' },
+		}
+		expect(await run('update_video_metadata', body)).toEqual({ ok: true, code: 'ok' })
+		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+		expect(url).toBe('https://www.googleapis.com/youtube/v3/videos?part=snippet')
+		expect(init.method).toBe('PUT')
+		expect(JSON.parse(init.body as string)).toEqual(body)
+	})
+
 	it('rates a video with no body', async () => {
 		fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
 		await run('like', { id: 'v' })

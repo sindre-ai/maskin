@@ -189,6 +189,11 @@ describe('checkout.session.completed guard (spec Delta 2 three-way branch)', () 
 				CUSTOMER_ID,
 				expect.objectContaining({ awaiting_vies: true }),
 			)
+			expect(
+				vi
+					.mocked(capturePosthogEvent)
+					.mock.calls.filter((c) => c[0] === 'checkout_session_completed'),
+			).toHaveLength(1)
 		})
 	})
 
@@ -250,6 +255,30 @@ describe('checkout.session.completed guard (spec Delta 2 three-way branch)', () 
 				CUSTOMER_ID,
 				expect.objectContaining({ awaiting_vies: false }),
 			)
+		})
+	})
+
+	it('customerless session still emits checkout_session_completed once, keyed on the session id', async () => {
+		await withFlag(true, async () => {
+			const { db } = fakeDb()
+			const retrieve = vi.fn()
+			const stripe = fakeStripe({ customers: { retrieve } } as unknown as Partial<Stripe>)
+
+			const out = await applyVatEventIfHandled(
+				db,
+				WORKSPACE_ID,
+				event('checkout.session.completed', completedSession({ customer: null })),
+				stripe,
+			)
+
+			expect(out).toEqual({ handled: false })
+			expect(retrieve).not.toHaveBeenCalled()
+			const emits = vi
+				.mocked(capturePosthogEvent)
+				.mock.calls.filter((c) => c[0] === 'checkout_session_completed')
+			expect(emits).toHaveLength(1)
+			expect(emits[0][1]).toBe('cs_test_1')
+			expect(emits[0][2]).toMatchObject({ awaiting_vies: false, workspace_id: WORKSPACE_ID })
 		})
 	})
 

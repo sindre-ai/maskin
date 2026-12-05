@@ -354,6 +354,7 @@ app.openapi(postFileTranscriptionRoute, async (c) => {
 						sessionId: c.get('maskinSessionId'),
 						sourceName: file.name,
 						text: result.text,
+						timed: result.timed,
 					})
 		return c.json(
 			{

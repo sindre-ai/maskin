@@ -205,11 +205,21 @@ export class LinkedInIntegrationError extends Error {
 	readonly httpStatus: number
 	readonly retryable: boolean
 	readonly cause?: unknown
+	/** The HTTP status LinkedIn answered with, when the error was built from an upstream response. */
+	readonly upstreamStatus?: number
+	/** A short redacted reason read from the upstream body (see `redactedUpstreamReason`). */
+	readonly upstreamReason?: string
 
 	constructor(
 		code: LinkedInErrorCode,
 		message: string,
-		options?: { httpStatus?: number; retryable?: boolean; cause?: unknown },
+		options?: {
+			httpStatus?: number
+			retryable?: boolean
+			cause?: unknown
+			upstreamStatus?: number
+			upstreamReason?: string
+		},
 	) {
 		super(message)
 		this.name = 'LinkedInIntegrationError'
@@ -217,7 +227,44 @@ export class LinkedInIntegrationError extends Error {
 		this.httpStatus = options?.httpStatus ?? DEFAULT_HTTP_STATUS[code]
 		this.retryable = options?.retryable ?? IS_RETRYABLE[code]
 		this.cause = options?.cause
+		this.upstreamStatus = options?.upstreamStatus
+		this.upstreamReason = options?.upstreamReason
 	}
+}
+
+const UPSTREAM_REASON_MAX_LENGTH = 200
+
+/**
+ * A short, safe reason read from an upstream error body, for the action log and the tool error
+ * text. INVALID_INPUT covers every upstream 4xx and 501 that has no class of its own, and the body
+ * used to be dropped, so two different upstream failures read the same. Only the string fields
+ * Unipile's error envelope uses (`type`, `title`, `detail`, `message`, `error`) are read, never the
+ * whole body. Anything that could identify a person or a record is blanked: emails, URLs, URNs and
+ * any long opaque token (cursors, provider ids, chat ids). Collapsed to one line and clipped.
+ */
+export function redactedUpstreamReason(body: unknown): string | undefined {
+	if (!body || typeof body !== 'object') return undefined
+	const rec = body as Record<string, unknown>
+	const parts: string[] = []
+	for (const key of ['type', 'title', 'detail', 'message', 'error']) {
+		const value = rec[key]
+		if (typeof value !== 'string' || value.trim().length === 0) continue
+		let part = value
+			.replace(/\s+/g, ' ')
+			.trim()
+			.replace(/[^\s@]+@[^\s@]+/g, '[email]')
+			.replace(/https?:\/\/\S+/gi, '[url]')
+			.replace(/urn:li:\S+/gi, '[urn]')
+		// `type` is a fixed label like errors/invalid_parameters, not free text, so a long one is
+		// not an opaque token.
+		if (key !== 'type') part = part.replace(/[A-Za-z0-9_\-=+/.%]{24,}/g, '[id]')
+		if (!parts.includes(part)) parts.push(part)
+	}
+	if (parts.length === 0) return undefined
+	const redacted = parts.join(': ')
+	return redacted.length > UPSTREAM_REASON_MAX_LENGTH
+		? `${redacted.slice(0, UPSTREAM_REASON_MAX_LENGTH)}...`
+		: redacted
 }
 
 export function isLinkedInIntegrationError(err: unknown): err is LinkedInIntegrationError {

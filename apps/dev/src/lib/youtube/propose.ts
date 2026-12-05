@@ -61,6 +61,8 @@ export interface MetadataInput {
 	description?: string
 	tags?: string[]
 	category_id?: string
+	/** BCP-47 code of the spoken language, for example da or en. Sets defaultAudioLanguage. */
+	audio_language?: string
 }
 
 export interface ThumbnailInput {
@@ -166,6 +168,7 @@ interface VideoRead {
 			tags?: string[]
 			categoryId?: string
 			defaultLanguage?: string
+			defaultAudioLanguage?: string
 		}
 	}>
 }
@@ -350,9 +353,13 @@ async function buildMetadata(
 		input.title === undefined &&
 		input.description === undefined &&
 		input.tags === undefined &&
-		input.category_id === undefined
+		input.category_id === undefined &&
+		input.audio_language === undefined
 	) {
-		throw invalid('Nothing to change.', 'Give a title, description, tags or category_id.')
+		throw invalid(
+			'Nothing to change.',
+			'Give a title, description, tags, category_id or audio_language.',
+		)
 	}
 	const video = await youtubeRead<VideoRead>(ctx, {
 		tool: 'youtube__update_video_metadata',
@@ -373,17 +380,22 @@ async function buildMetadata(
 	// videos.update replaces the snippet and drops any editable field left out, so the request
 	// carries the whole snippet with the change applied. The card then shows the result.
 	const tags = input.tags ?? current.tags
+	// The audio language is carried through like the other fields, so an edit of something else
+	// never resets it. Google drops it from the snippet when it is left out.
+	const audioLanguage = input.audio_language ?? current.defaultAudioLanguage
 	const snippet: Record<string, unknown> = {
 		title: input.title ?? current.title,
 		description: input.description ?? current.description ?? '',
 		categoryId: input.category_id ?? current.categoryId,
 		...(tags && tags.length > 0 ? { tags } : {}),
 		...(current.defaultLanguage ? { defaultLanguage: current.defaultLanguage } : {}),
+		...(audioLanguage ? { defaultAudioLanguage: audioLanguage } : {}),
 	}
 	const unchanged =
 		snippet.title === current.title &&
 		snippet.description === (current.description ?? '') &&
 		snippet.categoryId === current.categoryId &&
+		snippet.defaultAudioLanguage === current.defaultAudioLanguage &&
 		JSON.stringify(snippet.tags ?? []) === JSON.stringify(current.tags ?? [])
 	if (unchanged) throw invalid('The video already has these details.')
 	return {

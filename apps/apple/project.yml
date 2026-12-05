@@ -442,6 +442,7 @@ targets:
       - path: Apps/MaskinLiveActivity
         excludes:
           - Info.plist
+          - MaskinLiveActivity.entitlements
       - path: Apps/LiveActivityShared
       - path: Apps/Maskin/Resources/Fonts
         type: folder
@@ -473,6 +474,8 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
+        # App Group: the agent's picture for the call card (CallAvatarFile).
+        CODE_SIGN_ENTITLEMENTS: Apps/MaskinLiveActivity/MaskinLiveActivity.entitlements
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # DEVELOPMENT_TEAM comes from the optional gitignored Config/Local.xcconfig.
         CODE_SIGN_STYLE: Automatic

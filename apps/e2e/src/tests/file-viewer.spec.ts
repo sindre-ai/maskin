@@ -131,7 +131,7 @@ test.describe('File viewer stage — shell, controls, and solid surfaces', () =>
 			expect(stageBg).not.toBe('rgb(0, 0, 0)')
 		})
 
-		test(`keeps Review and More actions on screen at ${viewport.label}`, async ({
+		test(`keeps File actions on screen and reaches Comments at ${viewport.label}`, async ({
 			page,
 			account,
 		}) => {
@@ -143,28 +143,22 @@ test.describe('File viewer stage — shell, controls, and solid surfaces', () =>
 			await page.goto(`/${account.workspaceId}/files/${file.id}`)
 			await expect(stageFor(page, file.name)).toBeVisible({ timeout: 10000 })
 
-			// The top button row wraps instead of clipping: both controls must sit
-			// fully inside the viewport, not just be "visible" in the DOM.
-			for (const name of ['Toggle review panel', 'More actions']) {
-				const button = page.getByRole('button', { name, exact: true })
-				await expect(button).toBeVisible()
-				const box = await button.boundingBox()
-				if (!box) throw new Error(`${name} has no box`)
-				expect(box.x).toBeGreaterThanOrEqual(0)
-				expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
-			}
+			// The top bar wraps instead of clipping: the one button must sit fully
+			// inside the viewport, not just be "visible" in the DOM.
+			const actions = page.getByRole('button', { name: 'File actions', exact: true })
+			await expect(actions).toBeVisible()
+			const box = await actions.boundingBox()
+			if (!box) throw new Error('File actions has no box')
+			expect(box.x).toBeGreaterThanOrEqual(0)
+			expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
 
-			// And the row is genuinely clickable: Review opens the panel.
-			const review = page.getByRole('button', { name: 'Toggle review panel', exact: true })
-			const pressedBefore = await review.getAttribute('aria-pressed')
-			await review.click()
-			if (viewport.width < 1024) {
-				// Below lg the panel is a modal sheet, which hides the rest of the page
-				// (the button included) from the accessibility tree while it is open.
-				await expect(page.locator('[data-review-panel-sheet]')).toBeVisible()
-			} else {
-				await expect(review).not.toHaveAttribute('aria-pressed', pressedBefore ?? 'false')
-			}
+			// The menu holds View as for an HTML file, and Comments opens the review panel.
+			await actions.click()
+			await expect(page.getByText('View as')).toBeVisible()
+			await page.getByRole('menuitem', { name: 'Comments' }).click()
+			await expect(
+				page.locator('[data-review-panel], [data-review-panel-sheet]').first(),
+			).toBeVisible()
 		})
 	}
 })
