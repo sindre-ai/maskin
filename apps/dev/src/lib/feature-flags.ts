@@ -324,6 +324,14 @@ export const FLAGS = {
 	 * events with chat_activity_card. Retire once the card is on for everyone.
 	 */
 	CHAT_ACTIVITY_V2: 'chat-activity-v2',
+	/**
+	 * Gates the Model field in the trigger form (bet Choose the model per trigger and session,
+	 * task Let a trigger carry a model). Frontend only: the form reads it once. Off means the form
+	 * looks as it does today. The config field, the save check, the launch order and the MCP tools
+	 * behind it are additive and inert until a trigger names a model. Retire once the field is on
+	 * for everyone.
+	 */
+	TRIGGER_MODEL: 'trigger-model',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

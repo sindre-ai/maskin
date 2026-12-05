@@ -170,6 +170,7 @@
 			"action_prompt",
 			"config",
 			"enabled",
+			"model",
 			"name",
 			"run_at",
 			"target_actor_id",
@@ -567,6 +568,7 @@
 			"config",
 			"enabled",
 			"id",
+			"model",
 			"name",
 			"target_actor_id",
 			"workspace_id"

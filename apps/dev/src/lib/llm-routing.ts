@@ -99,16 +99,61 @@ export interface LlmRoutingResult {
 	 * truth for `claude_oauth` and the API-key routes, whatever is stamped.
 	 */
 	modelName?: string
-	/** Where `modelName` came from: the agent's own setting, the tier default, or workspace config. */
+	/**
+	 * Where `modelName` came from: the trigger or session start that named it, the agent's own
+	 * setting, the tier default, or workspace config.
+	 */
 	modelSource?: ModelSource
 }
 
-export type ModelSource = 'agent' | 'tier' | 'workspace'
+export type ModelSource = 'trigger' | 'session' | 'agent' | 'tier' | 'workspace'
+
+/** The sources a model can be requested from, ahead of the agent's own setting. */
+export type RequestedModelSource = 'trigger' | 'session'
+
+export const MODEL_SOURCES: readonly ModelSource[] = [
+	'trigger',
+	'session',
+	'agent',
+	'tier',
+	'workspace',
+]
+
+/** Where a requested model rides on `sessions.config`, from the trigger runner to the launch. */
+export const REQUESTED_MODEL_CONFIG_KEY = 'requested_model'
+
+/** The config entry that carries a trigger's model onto the session it starts. */
+export function requestedModelConfig(
+	model: unknown,
+	source: RequestedModelSource,
+): Record<string, RequestedModel> | undefined {
+	const id = typeof model === 'string' ? model.trim() : ''
+	return id ? { [REQUESTED_MODEL_CONFIG_KEY]: { model: id, source } } : undefined
+}
+
+/** Reads the requested model back off a session's config; null when absent or malformed. */
+export function readRequestedModel(config: unknown): RequestedModel | null {
+	const raw = (config as Record<string, unknown> | null | undefined)?.[REQUESTED_MODEL_CONFIG_KEY]
+	if (typeof raw !== 'object' || raw === null) return null
+	const { model, source } = raw as { model?: unknown; source?: unknown }
+	if (typeof model !== 'string' || !model.trim()) return null
+	if (source !== 'trigger' && source !== 'session') return null
+	return { model: model.trim(), source }
+}
 
 /** The model a session started on, handed back in on resume so it never changes mid-session. */
 export interface PinnedModel {
 	model: string
 	source: ModelSource
+}
+
+/**
+ * A model asked for by the thing that started the session: the trigger that fired, or the session
+ * start itself. Wins over the agent's setting and loses to a pinned (resumed) model.
+ */
+export interface RequestedModel {
+	model: string
+	source: RequestedModelSource
 }
 
 export interface FallbackConfig {
@@ -759,15 +804,17 @@ function requireTierEntry(route: 'subscription' | 'openrouter'): CatalogModel {
 
 /**
  * The model for a session on the Claude-subscription route. Order: the model
- * the session already started on (a resume never changes model), the agent's
- * own catalog model, then the Standard tier. An agent value the route cannot
- * run (stale, or a model of another route) is not obeyed and not hidden: the
- * session runs on the tier default, `source` says 'tier', and a warning names
- * the value. update_actor refuses such values for new settings.
+ * the session already started on (a resume never changes model), the model the
+ * session start or trigger asked for, the agent's own catalog model, then the
+ * Standard tier. A value the route cannot run (stale, or a model of another
+ * route) is not obeyed and not hidden: the next in order is used, `source`
+ * names the one that actually ran, and a warning names the value. update_actor
+ * and the trigger save refuse such values for new settings.
  */
 function resolveSubscriptionModel(
 	agentModel: string | null | undefined,
 	pinned: PinnedModel | null | undefined,
+	requested?: RequestedModel | null,
 ): ResolvedModel {
 	const usable = (id: string | null | undefined) => {
 		const entry = getCatalogModel(id)
@@ -776,6 +823,15 @@ function resolveSubscriptionModel(
 	const pinnedEntry = usable(pinned?.model)
 	if (pinned && pinnedEntry)
 		return { model: pinnedEntry.id, source: pinned.source, entry: pinnedEntry }
+	const requestedEntry = usable(requested?.model)
+	if (requested && requestedEntry)
+		return { model: requestedEntry.id, source: requested.source, entry: requestedEntry }
+	if (requested) {
+		logger.warn(
+			'Requested model cannot run on the Claude subscription route; using the agent setting',
+			{ requestedModel: requested.model, requestedBy: requested.source },
+		)
+	}
 	const agentEntry = usable(agentModel)
 	if (agentEntry) return { model: agentEntry.id, source: 'agent', entry: agentEntry }
 	if (agentModel) {
@@ -797,6 +853,7 @@ function resolveFundedModel(
 	agentModel: string | null | undefined,
 	pinned: PinnedModel | null | undefined,
 	fallback: FallbackConfig,
+	requested?: RequestedModel | null,
 ): ResolvedModel {
 	const defaultModel = fallback.model ?? FUNDED_DEFAULT_MODEL
 	const defaultEntry = requireTierEntry('openrouter')
@@ -808,6 +865,15 @@ function resolveFundedModel(
 	const pinnedEntry = entryFor(pinned?.model)
 	if (pinned && pinnedEntry)
 		return { model: pinned.model, source: pinned.source, entry: pinnedEntry }
+	const requestedEntry = entryFor(requested?.model)
+	if (requested && requestedEntry)
+		return { model: requested.model, source: requested.source, entry: requestedEntry }
+	if (requested) {
+		logger.warn('Requested model cannot run on the Maskin-funded route; using the agent setting', {
+			requestedModel: requested.model,
+			requestedBy: requested.source,
+		})
+	}
 	const agentEntry = entryFor(agentModel)
 	if (agentModel && agentEntry) return { model: agentModel, source: 'agent', entry: agentEntry }
 	if (agentModel) {
@@ -829,7 +895,11 @@ function buildMaskinPlanEnv(
 	billing: WorkspaceSettings['billing'],
 	fallback: FallbackConfig,
 	enterprise: boolean,
-	request: { agentModel: string | null | undefined; pinned: PinnedModel | null | undefined },
+	request: {
+		agentModel: string | null | undefined
+		pinned: PinnedModel | null | undefined
+		requested?: RequestedModel | null
+	},
 ): { env: Record<string, string>; resolved: ResolvedModel } | null {
 	// Enterprise is never Maskin-funded, whatever the stored plan says. The plan
 	// alone is not a safe gate: `plan: 'enterprise'` is only written once a BYO
@@ -841,7 +911,12 @@ function buildMaskinPlanEnv(
 	if (enterprise) return null
 	if (!isMaskinPlanRouted(billing)) return null
 	if (!fallback.apiKey) return null
-	const resolved = resolveFundedModel(request.agentModel, request.pinned, fallback)
+	const resolved = resolveFundedModel(
+		request.agentModel,
+		request.pinned,
+		fallback,
+		request.requested,
+	)
 	const { model, entry } = resolved
 	const smallModel =
 		model === (fallback.model ?? FUNDED_DEFAULT_MODEL)
@@ -959,6 +1034,14 @@ export async function resolveLlmRoute(params: {
 	 */
 	pinned?: PinnedModel | null
 	/**
+	 * A model asked for by the trigger that fired or by the session start. Comes after `pinned`
+	 * and before the agent's setting, so the order lives here and nowhere else: resumed, session
+	 * start, trigger, agent, tier. Routes that run a model as typed (the agent's own key, the
+	 * workspace Anthropic key) use it in place of the agent's model; the custom endpoint keeps
+	 * the model from workspace config, and says so with source 'workspace'.
+	 */
+	requested?: RequestedModel | null
+	/**
 	 * Overrides the default `probeClaudeSubscription` probe used by the
 	 * failover path. Only tests
 	 * need to pass this — production callers can omit it and
@@ -979,7 +1062,24 @@ export async function resolveLlmRoute(params: {
 	 */
 	subscriptionOnly?: boolean
 }): Promise<LlmRoutingResult | null> {
-	const { db, workspaceId, actorId, wsSettings, agent, enterprise, claudeProbe, pinned } = params
+	const {
+		db,
+		workspaceId,
+		actorId,
+		wsSettings,
+		agent,
+		enterprise,
+		claudeProbe,
+		pinned,
+		requested,
+	} = params
+	// The model the as-typed routes (agent key, workspace key) will send, and who chose it.
+	const typedModel = requested?.model || agent.model
+	const typedModelSource: ModelSource = requested?.model
+		? requested.source
+		: agent.model
+			? 'agent'
+			: 'tier'
 
 	/** Set when route #2 failed; folded into the error when nothing else resolves. */
 	let oauthFailure: string | null = null
@@ -1005,13 +1105,13 @@ export async function resolveLlmRoute(params: {
 			if (enterprise) {
 				const envVars: Record<string, string> = {
 					ANTHROPIC_API_KEY: agent.apiKey,
-					ANTHROPIC_MODEL: agent.model || CLAUDE_SUBSCRIPTION_MODEL,
+					ANTHROPIC_MODEL: typedModel || CLAUDE_SUBSCRIPTION_MODEL,
 				}
 				return {
 					route: LLM_ROUTE_AGENT,
 					envVars,
 					modelName: envVars.ANTHROPIC_MODEL,
-					modelSource: agent.model ? 'agent' : 'tier',
+					modelSource: typedModelSource,
 				}
 			}
 		} else {
@@ -1059,7 +1159,7 @@ export async function resolveLlmRoute(params: {
 				}
 				// Main model, small fast model and effort come from the one catalog
 				// entry, so the session cannot mix models.
-				const resolved = resolveSubscriptionModel(agent.model, pinned)
+				const resolved = resolveSubscriptionModel(agent.model, pinned, requested)
 				envVars.ANTHROPIC_MODEL = resolved.model
 				envVars.ANTHROPIC_SMALL_FAST_MODEL = resolved.entry.smallFastModel
 				if (resolved.entry.effort) envVars.MASKIN_CLAUDE_EFFORT = resolved.entry.effort
@@ -1171,13 +1271,13 @@ export async function resolveLlmRoute(params: {
 				} else {
 					const envVars: Record<string, string> = {
 						ANTHROPIC_API_KEY: openSecret(storedAnthropic, 'llm_keys.anthropic'),
-						ANTHROPIC_MODEL: agent.model || CLAUDE_SUBSCRIPTION_MODEL,
+						ANTHROPIC_MODEL: typedModel || CLAUDE_SUBSCRIPTION_MODEL,
 					}
 					return {
 						route: LLM_ROUTE_API_KEY,
 						envVars,
 						modelName: envVars.ANTHROPIC_MODEL,
-						modelSource: agent.model ? 'agent' : 'tier',
+						modelSource: typedModelSource,
 					}
 				}
 			}
@@ -1196,6 +1296,7 @@ export async function resolveLlmRoute(params: {
 	const maskinPlan = buildMaskinPlanEnv(wsSettings.billing, fallback, enterprise, {
 		agentModel: agent.model,
 		pinned,
+		requested,
 	})
 	if (maskinPlan) {
 		await checkPlanCap({ db, workspaceId, wsSettings, enterprise })

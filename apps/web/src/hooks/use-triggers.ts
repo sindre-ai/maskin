@@ -38,6 +38,16 @@ export function useTrigger(id: string, workspaceId: string) {
 	}
 }
 
+/** The models this workspace can run, for the trigger form's Model field. */
+export function useTriggerModels(workspaceId: string, options?: { enabled?: boolean }) {
+	return useQuery({
+		queryKey: queryKeys.triggers.models(workspaceId),
+		queryFn: () => api.triggers.models(workspaceId),
+		enabled: options?.enabled,
+		staleTime: 5 * 60 * 1000,
+	})
+}
+
 export function useCreateTrigger(workspaceId: string) {
 	const queryClient = useQueryClient()
 	return useMutation({

@@ -54,6 +54,7 @@ import {
 	PlanCapExceededError,
 	SubscriptionStillLimitedError,
 	TrialNotStartedError,
+	requestedModelConfig,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
@@ -1189,6 +1190,8 @@ export class TriggerRunner {
 				triggerType: trigger.type,
 				createdBy: trigger.createdBy,
 				...initiatedFrom,
+				// The model this trigger asks for, if any; the launch decides whether it can run it.
+				config: requestedModelConfig(config.model, 'trigger'),
 				await: 'none',
 			})
 				.then(async (handle) => {
@@ -1456,6 +1459,14 @@ export class TriggerRunner {
 			? `${trigger.actionPrompt}\n\nScope matches: ${JSON.stringify(scopeMatches)}`
 			: trigger.actionPrompt
 
+		// driver_wake marks the run so DriverWaker reports whether it changed anything when it ends.
+		// requested_model is the model this trigger asks for, if any; the launch decides whether it
+		// can run it. No config at all when neither applies.
+		const sessionConfig = {
+			...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
+			...requestedModelConfig(config.model, 'trigger'),
+		}
+
 		startSession({
 			workspaceId: trigger.workspaceId,
 			actorId: trigger.targetActorId,
@@ -1468,10 +1479,7 @@ export class TriggerRunner {
 			// correct value when no single originating object exists (spec §3.3,
 			// cron/reminder rows).
 			initiatedFromObjectId: null,
-			// Marks the run so DriverWaker reports whether it changed anything when it ends.
-			config: precheck
-				? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } }
-				: undefined,
+			config: Object.keys(sessionConfig).length > 0 ? sessionConfig : undefined,
 			await: 'none',
 		}).catch((err) =>
 			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
@@ -1818,6 +1826,7 @@ export class TriggerRunner {
 			scheduled_at: string
 			object_id?: string
 			step_id?: string
+			model?: string
 		}
 		const scheduledAt = new Date(config.scheduled_at)
 
@@ -1901,6 +1910,8 @@ export class TriggerRunner {
 				createdBy: trigger.createdBy,
 				// Null for an unpinned reminder: there is no originating object.
 				initiatedFromObjectId: config.object_id ?? null,
+				// The model this trigger asks for, if any; the launch decides whether it can run it.
+				config: requestedModelConfig(config.model, 'trigger'),
 				await: 'none',
 			})
 		} catch (err) {
