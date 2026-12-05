@@ -176,7 +176,7 @@ Sign-in without a key is not supported for Gemini CLI yet. Maskin's sign-in acce
 
 ## Configuration
 
-Set these in `.env` (copy [`.env.example`](.env.example), which documents every variable) or in the container environment. `pnpm dev` fills in `DATABASE_URL` and `INTEGRATION_ENCRYPTION_KEY` for you if they are missing.
+Set these in `.env` (copy [`.env.example`](.env.example), which lists most of them) or in the container environment. `pnpm dev` fills in `DATABASE_URL` and `INTEGRATION_ENCRYPTION_KEY` for you if they are missing.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
@@ -190,7 +190,7 @@ Set these in `.env` (copy [`.env.example`](.env.example), which documents every 
 | `S3_SECRET_KEY` | No | `admin` | S3 secret key |
 | `S3_REGION` | No | `us-east-1` | S3 region |
 | `S3_PUBLIC_ENDPOINT` | No | `S3_ENDPOINT` | Address browsers use for presigned uploads and downloads of large files. Set it when `S3_ENDPOINT` is an internal host. The bucket needs CORS: see [docs/runbooks/large-file-uploads.md](docs/runbooks/large-file-uploads.md) |
-| `FRONTEND_URL` | No | `http://localhost:5173` | Where the web app lives. Used for OAuth return links |
+| `FRONTEND_URL` | Yes in production | `http://localhost:5173` outside production | Where the web app lives. Used for OAuth return links and file links. In production the server refuses to build file links without it |
 | `APP_URL` | For invite and password-reset emails | none | Public base URL of the web app, no trailing slash |
 | `MASKIN_PUBLIC_URL` | For some integrations | `http://localhost:3000` | Public base URL of this API, used to build integration callback and webhook URLs |
 | `CORS_ORIGIN` | No | `http://localhost:5173` | Comma-separated list of allowed browser origins |
@@ -198,7 +198,7 @@ Set these in `.env` (copy [`.env.example`](.env.example), which documents every 
 | `RESEND_API_KEY` | No | none | Sends invite and summary emails. Set it together with `APP_URL` |
 | `MASKIN_AUTO_BOOTSTRAP` | No | on in local dev | Set to `false` to skip creating the default actor, workspace and API key in local dev |
 
-Integrations (GitHub, Slack, Google and others), billing, analytics and rate limits have their own variables, all documented in [`.env.example`](.env.example).
+Integrations (GitHub, Slack, Google and others), billing, analytics and rate limits have their own variables, listed in [`.env.example`](.env.example).
 
 ## Development
 
