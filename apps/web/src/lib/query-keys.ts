@@ -178,6 +178,7 @@ export const queryKeys = {
 		firstOutput: (workspaceId: string, sessionId: string) =>
 			['sessions', workspaceId, 'first-output', sessionId] as const,
 		stats: (workspaceId: string) => ['sessions', workspaceId, 'stats'] as const,
+		active: (workspaceId: string) => ['sessions', workspaceId, 'active'] as const,
 		usage: (
 			workspaceId: string,
 			actorId: string,

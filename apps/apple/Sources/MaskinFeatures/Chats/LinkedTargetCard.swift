@@ -30,11 +30,11 @@ struct LinkedTargetCard: View {
 		case .file(let file)?:
 			LinkedFileCard(file: file, defaultExpanded: defaultExpanded)
 		case .object(let object)?:
-			LinkedObjectCard(object: object, editable: editable, chat: chat)
+			LinkedObjectCard(object: object, defaultFolded: true, editable: editable, chat: chat)
 		case .loop(let loop)?:
-			LinkedLoopCard(loop: loop)
+			LinkedLoopCard(loop: loop, startsFolded: true)
 		case .trigger(let trigger)?:
-			LinkedTriggerCard(trigger: trigger)
+			LinkedTriggerCard(trigger: trigger, startsFolded: true)
 		case .deleted?:
 			LinkedDeletedCard(kind: Self.deletedKind(of: target))
 		case .otherWorkspace(let link)?:

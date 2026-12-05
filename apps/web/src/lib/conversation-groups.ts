@@ -21,6 +21,8 @@ interface GroupOptions {
 	mode?: ConversationGroupMode
 	/** Injectable clock so the bucketing is testable across day boundaries. */
 	now?: Date
+	/** `unread` mode only: chats that stay in the Unread group although they now read as caught up. */
+	keepUnread?: ReadonlySet<string>
 }
 
 /**
@@ -35,7 +37,7 @@ interface GroupOptions {
  */
 export function groupConversations(
 	conversations: ConversationListItemResponse[],
-	{ mode = 'default', now = new Date() }: GroupOptions = {},
+	{ mode = 'default', now = new Date(), keepUnread }: GroupOptions = {},
 ): ConversationGroup[] {
 	if (conversations.length === 0) return []
 
@@ -60,11 +62,13 @@ export function groupConversations(
 		// The v11 list: what waits on the viewer first, everything else under Earlier.
 		const pinned = topical.filter((c) => c.pinned)
 		const rest = topical.filter((c) => !c.pinned)
+		const isUnread = (c: ConversationListItemResponse) =>
+			c.unread_count > 0 || !!keepUnread?.has(c.id)
 		return [
 			directGroup,
 			{ key: 'pinned', label: 'Pinned', items: pinned },
-			{ key: 'unread', label: 'Unread', items: rest.filter((c) => c.unread_count > 0) },
-			{ key: 'earlier', label: 'Earlier', items: rest.filter((c) => c.unread_count === 0) },
+			{ key: 'unread', label: 'Unread', items: rest.filter((c) => isUnread(c)) },
+			{ key: 'earlier', label: 'Earlier', items: rest.filter((c) => !isUnread(c)) },
 		].filter((g) => g.items.length > 0)
 	}
 

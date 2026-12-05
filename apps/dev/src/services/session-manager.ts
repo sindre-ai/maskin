@@ -87,6 +87,7 @@ import {
 import { trackChatSessionRotated } from '../lib/analytics/chat-session-events'
 import { FirstCallObserver, type FirstTurnResult } from '../lib/analytics/first-call-size'
 import { claimLoopActiveDay, trackLoopActiveDay, utcDayString } from '../lib/analytics/loop-events'
+import { trackFirstRunStarted } from '../lib/analytics/onboarding-funnel'
 import { trackPlanLimitReached } from '../lib/analytics/plan-limit-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { markApiKeyOutOfCredit } from '../lib/api-key-credit-mark'
@@ -1042,6 +1043,8 @@ export class SessionManager extends EventEmitter {
 		if (!session) {
 			throw new Error('Failed to create session')
 		}
+
+		void trackFirstRunStarted(this.db, session)
 
 		await recordEvent(this.db, {
 			workspaceId,

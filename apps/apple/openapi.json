@@ -93611,7 +93611,7 @@
 					"Desktop"
 				],
 				"summary": "Save a file from an agent's computer into the workspace",
-				"description": "The computer sends the file straight to storage, so its bytes never pass through the caller. Always makes a new file; never overwrites one. Only a regular file under the computer's home folder, outside hidden folders, up to 100 MB, and at most 20 saves per computer per hour. On any failure the stored copy is deleted and no file is made.",
+				"description": "The computer sends the file straight to storage, so its bytes never pass through the caller. Always makes a new file; never overwrites one. Only a regular file under the computer's home folder, outside hidden folders. There is no size cap, but the upload is stopped after two minutes. On any failure the stored copy is deleted and no file is made.",
 				"parameters": [
 					{
 						"schema": {
@@ -93698,7 +93698,7 @@
 						}
 					},
 					"400": {
-						"description": "The path is not allowed, the file is empty, or it is over the size cap",
+						"description": "The path is not allowed or the file is empty",
 						"content": {
 							"application/json": {
 								"schema": {

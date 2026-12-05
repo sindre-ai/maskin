@@ -860,11 +860,13 @@ function HtmlViewerStage({
 									ref={iframeRef}
 									title={`Preview of ${file.name}`}
 									srcDoc={srcDoc}
-									// `allow-scripts` only — no `allow-same-origin`,
-									// so the frame's fetch/XHR sees a null origin and
-									// same-origin checks against the app fail closed.
-									// The reporter script runs inside this sandbox.
-									sandbox="allow-scripts"
+									// No `allow-same-origin`, so the frame's fetch/XHR sees a
+									// null origin and same-origin checks against the app fail
+									// closed. The reporter script runs inside this sandbox.
+									// `allow-popups` lets a plain click on a target=_blank link
+									// open a tab; `allow-popups-to-escape-sandbox` keeps the
+									// opened page from inheriting this sandbox.
+									sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 									style={{
 										width: fitSize?.w ?? '100%',
 										height: fitSize?.h ?? '100%',

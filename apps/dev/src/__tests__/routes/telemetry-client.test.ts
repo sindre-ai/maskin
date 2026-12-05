@@ -107,6 +107,98 @@ describe('POST /api/telemetry/client', () => {
 		expect(bodies[1]?.properties).toMatchObject({ surface: 'iphone', workspace_id: wsId })
 	})
 
+	it('accepts the two Chats list events with their bucket values', async () => {
+		const res = await post([
+			event({
+				name: 'chat_opened_from_list',
+				properties: { source: 'list', section: 'recent', position_bucket: '2_3' },
+			}),
+			event({ name: 'chat_list_search_used', properties: { result_count_bucket: '26_plus' } }),
+		])
+
+		expect(res.status).toBe(202)
+		expect(sent().map((body) => body.event)).toEqual([
+			'chat_opened_from_list',
+			'chat_list_search_used',
+		])
+	})
+
+	it('accepts the five first-launch steps as flow_step with the shared flow and step names', async () => {
+		const steps = [
+			'push_permission_shown',
+			'chat_sent',
+			'reply_received',
+			'first_content',
+			'computer_view_opened',
+		]
+		const res = await post(
+			steps.map((step, i) =>
+				event({
+					name: 'flow_step',
+					properties: {
+						flow: 'iphone_first_launch',
+						step,
+						flow_id: actorId,
+						...(i > 0 ? { duration_ms: 1200 } : {}),
+					},
+				}),
+			),
+		)
+
+		expect(res.status).toBe(202)
+		const bodies = sent()
+		expect(bodies.map((body) => body.properties.step)).toEqual(steps)
+		expect(bodies[0]).toMatchObject({
+			event: 'flow_step',
+			properties: { flow: 'iphone_first_launch', surface: 'iphone', actor_type: 'human' },
+		})
+	})
+
+	it.each([
+		['a step that is not in the flow', { flow: 'iphone_first_launch', step: 'tapped_logo' }],
+		['a flow that does not exist', { flow: 'made_up_flow', step: 'chat_sent' }],
+		['a step from another flow', { flow: 'iphone_first_launch', step: 'result_opened' }],
+		['a flow with no step', { flow: 'iphone_first_launch' }],
+	])('refuses flow_step with %s', async (_label, properties) => {
+		const res = await post([
+			event({ name: 'flow_step', properties: { ...properties, flow_id: actorId } }),
+		])
+
+		expect(res.status).toBe(400)
+		expect((await res.json()).error.details[0].field).toBe('events[0].properties.step')
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('refuses free text on a first-launch step', async () => {
+		const res = await post([
+			event({
+				name: 'flow_step',
+				properties: {
+					flow: 'iphone_first_launch',
+					step: 'chat_sent',
+					flow_id: actorId,
+					message: 'hello there',
+				},
+			}),
+		])
+
+		expect(res.status).toBe(400)
+		expect((await res.json()).error.message).toContain('free text')
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('refuses flow_error with a step that is not in the flow', async () => {
+		const res = await post([
+			event({
+				name: 'flow_error',
+				properties: { flow: 'iphone_first_launch', step: 'tapped_logo', error_category: 'network' },
+			}),
+		])
+
+		expect(res.status).toBe(400)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
 	it('accepts caller_id_status with a status and a numbers bucket, and nothing else', async () => {
 		const ok = await post([
 			event({

@@ -28,6 +28,23 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates how the Agents page learns who is working: with it on, the roster paints from the agent
+	 * list at once, shows a neutral status until one small request for the active sessions
+	 * (GET /sessions/active) answers, and then takes working agents from that answer. Frontend only:
+	 * the agents route reads it once. Off means the page waits for the recent-sessions list as it does
+	 * today. The endpoint behind it is additive and read-only. Retire once it is on for everyone.
+	 */
+	AGENT_STATUS_LIVE: 'agent-status-live',
+	/**
+	 * Gates the 0 to 10 recommend question (bet
+	 * [Product analytics for web and iPhone](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c190a11a-ca7f-4927-8a39-4dc066b0f4f7)).
+	 * Frontend only: read once, in the workspace layout. Off means the browser never sends
+	 * nps_survey_due, which is the only thing that makes the PostHog survey appear. The survey
+	 * itself lives in PostHog (rating only, shown once, signed up 14+ days ago, not our team).
+	 * Retire once the question is on for everyone.
+	 */
+	NPS_SURVEY: 'nps-survey',
+	/**
 	 * Gates the "Ways to send receipts" panel on an Accounting flow's page: the receiving email
 	 * address and the command key (task: Let owners send receipts three ways). Frontend only: the
 	 * flow route reads it once and mounts the panel. Off means the flow page looks as it does today.
@@ -332,6 +349,16 @@ export const FLAGS = {
 	 * everyone.
 	 */
 	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
+	/**
+	 * Gates the one activity card in a web chat (bet
+	 * [One clear activity card in chat](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/ac4b8cf5-6be1-412f-86d1-91d4429820c5)):
+	 * a live turn, a waiting question, a failed or stopped turn and the finished "Worked" line
+	 * all draw as one card. Frontend only: MessageActivity reads it once and swaps the whole row,
+	 * and the thread reads it once to put an unanswered question on the card. Off means the chat
+	 * looks as it does today. Also read by the analytics module only to tag the Stop and resend
+	 * events with chat_activity_card. Retire once the card is on for everyone.
+	 */
+	CHAT_ACTIVITY_V2: 'chat-activity-v2',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

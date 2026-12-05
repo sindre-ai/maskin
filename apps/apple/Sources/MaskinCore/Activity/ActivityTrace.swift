@@ -19,11 +19,15 @@ public struct ActivityStep: Identifiable, Equatable, Sendable, Codable {
 	public var category: ToolCategory?
 	/// A short preview of what the tool returned (or why it failed). Nil until it has.
 	public var output: String?
+	/// The tool's own name without its server prefix (`Read`, `ask_user_question`). Only the plain
+	/// activity card reads it, to pick a plain sentence; it is never shown. Nil for other kinds,
+	/// for steps decoded from the server's activity body and for older cached traces.
+	public var tool: String?
 
 	public init(
 		id: String, kind: Kind, label: String, detail: String? = nil, startedAt: Date? = nil,
 		finishedAt: Date? = nil, status: Status = .completed, category: ToolCategory? = nil,
-		output: String? = nil
+		output: String? = nil, tool: String? = nil
 	) {
 		self.id = id
 		self.kind = kind
@@ -34,6 +38,7 @@ public struct ActivityStep: Identifiable, Equatable, Sendable, Codable {
 		self.status = status
 		self.category = category
 		self.output = output
+		self.tool = tool
 	}
 
 	public var isRunning: Bool { status == .running }

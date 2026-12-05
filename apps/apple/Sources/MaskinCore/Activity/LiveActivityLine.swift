@@ -55,3 +55,11 @@ public struct LiveActivityLine: Equatable, Sendable {
 		return LiveActivityLine(phase: .active, text: known, step: step, lastActivityAt: last)
 	}
 }
+
+extension LiveActivityLine {
+	/// The line on the plain activity card: one plain verb from the newest
+	/// step, never "Starting…" or "Still working…".
+	public static func plain(for steps: [ActivityStep]) -> LiveActivityLine {
+		LiveActivityLine(phase: .active, text: PlainActivity.stateLine(for: steps), step: nil, lastActivityAt: nil)
+	}
+}

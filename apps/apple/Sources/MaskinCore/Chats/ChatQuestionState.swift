@@ -29,15 +29,24 @@ public struct ChatQuestionState: Sendable, Equatable {
 		public var date: Date?
 		/// The typed reply, or `ChatQuestionAnswer.dismissedPick`; nil when the answer is a pick.
 		public var text: String?
+		/// The person looking answered it themselves ("Answered by you").
+		public var byViewer: Bool
 
-		public init(actorName: String, date: Date?, text: String?) {
+		public init(actorName: String, date: Date?, text: String?, byViewer: Bool = false) {
 			self.actorName = actorName
 			self.date = date
 			self.text = text
+			self.byViewer = byViewer
 		}
 	}
 
-	public init(messages: [ChatMessage], viewerID: String) {
+	/// - Parameters:
+	///   - names: Display names by actor id, for an answer stamped on the card (it carries an id only).
+	///   - stamps: Answers saved from this device that the loaded rows do not show yet.
+	public init(
+		messages: [ChatMessage], viewerID: String, names: [String: String] = [:],
+		stamps: [Int: ChatQuestionStamp] = [:]
+	) {
 		for message in messages {
 			guard let id = message.usableAnsweredQuestionID else { continue }
 			answered.insert(id)
@@ -45,8 +54,20 @@ public struct ChatQuestionState: Sendable, Equatable {
 				answers[id] = message.dismissedQuestion ? [] : message.questionAnswers
 				notes[id] = Note(
 					actorName: message.actorName, date: message.createdAt,
-					text: message.dismissedQuestion ? ChatQuestionAnswer.dismissedPick : nil)
+					text: message.dismissedQuestion ? ChatQuestionAnswer.dismissedPick : nil,
+					byViewer: message.actorID == viewerID)
 			}
+		}
+		// A card answered from the card itself: no message, the stamp on the card is the record.
+		for message in messages where !message.questions.isEmpty {
+			guard let id = message.serverID, answers[id] == nil,
+				let stamp = stamps[id] ?? message.questionStamp
+			else { continue }
+			answered.insert(id)
+			answers[id] = stamp.answers
+			notes[id] = Note(
+				actorName: names[stamp.actorID] ?? "", date: stamp.at, text: nil,
+				byViewer: stamp.actorID == viewerID)
 		}
 		var replies: [(id: Int, place: Int?, message: ChatMessage)] = []
 		var questions: [(id: Int, place: Int?)] = []
@@ -69,7 +90,8 @@ public struct ChatQuestionState: Sendable, Equatable {
 			if answers[target] == nil {
 				answers[target] = []
 				notes[target] = Note(
-					actorName: reply.message.actorName, date: reply.message.createdAt, text: reply.message.content)
+					actorName: reply.message.actorName, date: reply.message.createdAt, text: reply.message.content,
+					byViewer: true)
 			}
 		}
 	}
