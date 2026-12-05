@@ -146,6 +146,29 @@ describe('chat plan and proposed edit', () => {
 		expect(res.status).toBe(400)
 	})
 
+	it('returns an agent answer with two sources, and none when it gave none', async () => {
+		const s = await setup()
+		const sources = {
+			version: 1,
+			items: [
+				{ name: 'Tasks list, done in the last 7 days', as_of: '2026-12-05T20:16:00+01:00' },
+				{ name: 'Bets list, active', as_of: '2026-12-05T20:17:00+01:00' },
+			],
+		}
+		const withRes = await postMessage(s, 'agent', 'Sourced answer', { sources })
+		expect(withRes.status).toBe(201)
+		await postMessage(s, 'agent', 'Unsourced answer', {})
+		await postMessage(s, 'human', 'Forged sources', { sources })
+
+		const read = await readMessages(s)
+		expect(read.find((m) => m.content === 'Sourced answer')?.sources).toEqual(sources)
+		const unsourced = read.find((m) => m.content === 'Unsourced answer')
+		expect(unsourced).not.toHaveProperty('sources')
+		const forged = read.find((m) => m.content === 'Forged sources')
+		expect(forged).not.toHaveProperty('sources')
+		expect(forged?.metadata ?? {}).not.toHaveProperty('sources')
+	})
+
 	it('applies a proposed edit once, through the normal object update and its event', async () => {
 		const s = await setup()
 		const proposed = edit(s)
