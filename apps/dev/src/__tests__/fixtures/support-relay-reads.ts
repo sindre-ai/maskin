@@ -223,6 +223,10 @@ export const CHAT_PARTICIPANT_READS: Readonly<
 		why: 'inserts participants of the welcome chat',
 	},
 	'services/spawned-sessions.ts': { verdict: 'fine', why: 'checks the caller is in the chat' },
+	'services/support-chat-email-scheduler.ts': {
+		verdict: 'fine',
+		why: 'mails customer people only (human actors with an email and no support_relay mark), so the relay actor is never picked',
+	},
 	'services/voice-chat-history.ts': { verdict: 'fine', why: "the caller's own chats" },
 	'services/voice-transcript.ts': { verdict: 'fine', why: 'inserts participants of a voice chat' },
 }
