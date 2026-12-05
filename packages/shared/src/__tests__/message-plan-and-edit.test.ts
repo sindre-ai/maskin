@@ -3,6 +3,7 @@ import {
 	messageMetadataSchema,
 	messagePlanSchema,
 	messageProposedEditSchema,
+	messageSourcesSchema,
 	proposedEditToUpdate,
 	stripServerOwnedMetadata,
 } from '../schemas/conversations'
@@ -79,5 +80,38 @@ describe('stripServerOwnedMetadata with plan and proposed_edit', () => {
 		expect(messageMetadataSchema.parse({ mentions: [OBJECT_ID] })).toEqual({
 			mentions: [OBJECT_ID],
 		})
+	})
+})
+
+describe('message sources', () => {
+	const sources = {
+		version: 1,
+		items: [
+			{ name: 'Tasks list, done in the last 7 days', as_of: '2026-12-05T20:16:00+01:00' },
+			{ name: 'Bets list, active', as_of: '2026-12-05T19:17:00Z' },
+		],
+	}
+
+	it('accepts a list of sources, each with a name and a time', () => {
+		expect(messageSourcesSchema.safeParse(sources).success).toBe(true)
+	})
+
+	it('rejects an unknown version, no items, a missing time and too many items', () => {
+		expect(messageSourcesSchema.safeParse({ ...sources, version: 2 }).success).toBe(false)
+		expect(messageSourcesSchema.safeParse({ version: 1, items: [] }).success).toBe(false)
+		expect(
+			messageSourcesSchema.safeParse({ version: 1, items: [{ name: 'Tasks list' }] }).success,
+		).toBe(false)
+		expect(
+			messageSourcesSchema.safeParse({
+				version: 1,
+				items: Array.from({ length: 6 }, () => sources.items[0]),
+			}).success,
+		).toBe(false)
+	})
+
+	it('is kept for an agent and dropped for a person', () => {
+		expect(stripServerOwnedMetadata({ sources }, { callerType: 'agent' })).toEqual({ sources })
+		expect(stripServerOwnedMetadata({ sources }, { callerType: 'human' })).toEqual({})
 	})
 })

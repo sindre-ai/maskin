@@ -409,6 +409,31 @@ export const messagePlanSchema = z.object({
 })
 
 /**
+ * Where the numbers or lists in an answer came from, and how fresh they are: one name and one
+ * time per source (for example "Tasks list, done in the last 7 days", as of 5 Dec 20:16). Written
+ * by an agent (never by a person, see stripServerOwnedMetadata), additive and versioned like
+ * messagePlanSchema. Names and times only: no message text, no query text. An answer whose agent
+ * gave no source carries none, and nothing is drawn or made up for it.
+ */
+export const MESSAGE_SOURCES_VERSION = 1
+export const MESSAGE_SOURCES_MAX_ITEMS = 5
+export const messageSourcesSchema = z.object({
+	version: z.literal(MESSAGE_SOURCES_VERSION),
+	items: z
+		.array(
+			z.object({
+				/** What the figures were read from, in plain words. */
+				name: z.string().min(1).max(120),
+				/** When that data was read (ISO 8601 with offset). */
+				as_of: z.string().datetime({ offset: true }),
+			}),
+		)
+		.min(1)
+		.max(MESSAGE_SOURCES_MAX_ITEMS),
+})
+export type MessageSources = z.infer<typeof messageSourcesSchema>
+
+/**
  * A change an agent proposes to one field of one object (a loop is an object, so a loop
  * setting is a `metadata.<key>` field). The app shows before and after with Apply and
  * Dismiss. Apply is the normal object update (PATCH /objects/:id) made by the person, with
@@ -588,6 +613,12 @@ export const messageMetadataSchema = z.object({
 			'Steps you plan, shown as a plan card. Also write the steps in the message text. Set version to 1.',
 		)
 		.optional(),
+	/** Agent-written: the sources and times behind the numbers in the message. Old apps ignore it. */
+	sources: messageSourcesSchema
+		.describe(
+			'Where the numbers or lists in your message came from: one name and one as_of time per source. Set version to 1. Only name what you really read.',
+		)
+		.optional(),
 	/** Agent-written: a before and after for one field, shown with Apply and Dismiss. */
 	proposed_edit: messageProposedEditSchema
 		.describe(
@@ -642,11 +673,11 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 	options: { callerType?: string } = {},
 ): T {
 	if (!metadata) return metadata
-	// `plan` and `proposed_edit` are written by agents through the post tool, so only a person
-	// (or any non-agent caller) loses them.
+	// `plan`, `proposed_edit` and `sources` are written by agents through the post tool, so only a
+	// person (or any non-agent caller) loses them.
 	// Link previews are saved by the server after it reads a page: nobody, agents included, may send one.
 	const { link_previews: _linkPreviews, ...unlinked } = metadata
-	const { plan: _plan, proposed_edit: _proposedEdit, ...kept } = unlinked
+	const { plan: _plan, proposed_edit: _proposedEdit, sources: _sources, ...kept } = unlinked
 	const {
 		source: _source,
 		final_output: _finalOutput,

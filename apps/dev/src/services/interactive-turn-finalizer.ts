@@ -5,6 +5,7 @@ import { MESSAGE_MAX_LENGTH, classifyTurnLine, parseResultLine, splitLines } fro
 import * as Sentry from '@sentry/node'
 import { and, asc, desc, eq, gt, gte, isNull, like, lte, or, sql } from 'drizzle-orm'
 import { trackTurnCheckCapHit, trackTurnSentBack } from '../lib/analytics/turn-check-events'
+import { extractAnswerSources } from '../lib/answer-sources'
 import { markApiKeyOutOfCredit } from '../lib/api-key-credit-mark'
 import {
 	classifyBannerResult,
@@ -757,14 +758,19 @@ export class InteractiveTurnFinalizer {
 		// either way: the human reads what the agent did, then the correction runs as the next turn.
 		const workLeft = await this.assessWorkLeft(sessionId, text, result, logId)
 
+		// The hidden sources line is not part of what the person reads: it leaves the text and
+		// rides on the message as `sources`.
+		const answer = extractAnswerSources(text)
+
 		await this.postTurnMessage(
 			sessionId,
 			gate,
 			gate.conversationId,
 			result,
 			logId,
-			text,
+			answer.text,
 			recovered ? { recovered: true } : {},
+			answer.sources ? { sources: answer.sources } : {},
 		)
 
 		if (workLeft) this.sendTurnBack(sessionId, gate, workLeft.match, workLeft.origin)
@@ -1456,6 +1462,7 @@ export class InteractiveTurnFinalizer {
 		logId: number,
 		text: string,
 		extraMetadata: Record<string, unknown>,
+		messageMetadata: Record<string, unknown> = {},
 	): Promise<void> {
 		const dedupeKey = createHash('sha256').update(result.raw).digest('hex').slice(0, 32)
 		if (this.seen.has(dedupeKey)) return
@@ -1476,6 +1483,7 @@ export class InteractiveTurnFinalizer {
 			content,
 			metadata: {
 				source: 'final_output',
+				...messageMetadata,
 				final_output: {
 					dedupe_key: dedupeKey,
 					message_id: turnMessageId,

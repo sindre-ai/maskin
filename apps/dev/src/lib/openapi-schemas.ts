@@ -6,6 +6,7 @@ import {
 	goAheadResponseSchema,
 	messagePlanSchema,
 	messageProposedEditSchema,
+	messageSourcesSchema,
 	nextStepResponseSchema,
 	objectPreviewSchema,
 	providerMcpInfoSchema,
@@ -522,6 +523,8 @@ export const messageResponseSchema = z.object({
 	plan: messagePlanSchema.optional(),
 	/** The edit the message proposes, typed. Absent when it has none or the version is unknown. */
 	proposed_edit: messageProposedEditSchema.optional(),
+	/** The sources and times behind the figures in the message, typed. Absent when it has none. */
+	sources: messageSourcesSchema.optional(),
 	sessionId: z.string().uuid().nullable(),
 	createdAt: z.string().nullable(),
 	editedAt: z.string().nullable(),

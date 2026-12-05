@@ -205,6 +205,43 @@ describe('Interactive turn finalizer', () => {
 		expect((rows[0]?.metadata as { source?: string })?.source).toBe('final_output')
 	})
 
+	it('saves the hidden sources line with the answer and keeps it out of the text', async () => {
+		const session = await seedSession()
+		if (!session) throw new Error('no session')
+		const sources = {
+			version: 1,
+			items: [
+				{ name: 'Tasks list, done in the last 7 days', as_of: '2026-12-05T20:16:00+01:00' },
+				{ name: 'Bets list, active', as_of: '2026-12-05T20:17:00+01:00' },
+			],
+		}
+
+		await feed(
+			session.id,
+			`${resultLine({ result: `21 tasks were done.\n<!--sources ${JSON.stringify(sources)}-->` })}\n`,
+		)
+
+		const rows = await messagesFor(conversationId)
+		expect(rows).toHaveLength(1)
+		expect(rows[0]?.content).toBe('21 tasks were done.')
+		expect((rows[0]?.metadata as { sources?: unknown })?.sources).toEqual(sources)
+	})
+
+	it('saves no sources for an answer without the line, or with a broken one', async () => {
+		const session = await seedSession()
+		if (!session) throw new Error('no session')
+
+		await feed(session.id, `${resultLine({ result: 'No numbers here.' })}\n`)
+		await feed(
+			session.id,
+			`${resultLine({ result: 'Twelve.\n<!--sources {"version":1,"items":[]}-->' })}\n`,
+		)
+
+		const rows = await messagesFor(conversationId)
+		expect(rows.map((r) => r.content)).toEqual(['No numbers here.', 'Twelve.'])
+		for (const row of rows) expect(row.metadata as object).not.toHaveProperty('sources')
+	})
+
 	it('bumps lastMessageAt and logs a message_posted event', async () => {
 		const session = await seedSession()
 		if (!session) throw new Error('no session')
