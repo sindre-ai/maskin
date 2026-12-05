@@ -493,7 +493,13 @@ describe('buildAccessPreamble', () => {
 })
 
 describe('effectiveLevel', () => {
-	const gmail = { provider: 'gmail', keychain: false, chatAllowed: false, inPilot: false }
+	const gmail = {
+		provider: 'gmail',
+		keychain: false,
+		groups: {},
+		chatAllowed: false,
+		inPilot: false,
+	}
 	const calendar = { ...gmail, provider: 'google-calendar' }
 
 	it('is the integration level for any tool, and for the integration as a whole', () => {
@@ -514,7 +520,14 @@ describe('effectiveLevel', () => {
 		// A saved key or login is on or off: an Allow turns it on.
 		expect(
 			effectiveLevel(
-				{ provider: 'byo', keychain: true, saved: 'none', chatAllowed: true, inPilot: false },
+				{
+					provider: 'byo',
+					keychain: true,
+					saved: 'none',
+					groups: {},
+					chatAllowed: true,
+					inPilot: false,
+				},
 				null,
 			),
 		).toBe('read_write')
