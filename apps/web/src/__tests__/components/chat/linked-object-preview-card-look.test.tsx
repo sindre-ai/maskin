@@ -94,7 +94,7 @@ describe('LinkedObjectCard, page look', () => {
 		expect(line).toHaveTextContent('Working now')
 		const title = screen.getByText('File preview looks flat')
 		expect(line.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-		expect(screen.getAllByText('Developer')).toHaveLength(0)
+		expect(screen.queryAllByText('Developer')).toHaveLength(0)
 		expect(screen.getByText('insight')).toBeInTheDocument()
 	})
 
