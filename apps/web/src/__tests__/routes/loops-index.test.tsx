@@ -293,11 +293,13 @@ describe('LoopsPage', () => {
 			render(<LoopsPage />)
 
 			await user.type(screen.getAllByRole('searchbox', { name: 'Search flows' })[0], 'cco')
-			// The typed words are highlighted in the title, so the name is split across a mark.
+			// The typed words are highlighted in the title, so the name is split across a mark. On the
+			// Cards view the title is the card's link; on the List view it is a paragraph.
 			const names = screen
 				.getAllByText(
 					(_, el) =>
-						el?.tagName === 'P' && /^(Alpha growth|CCO pipeline)$/.test(el.textContent ?? ''),
+						(el?.tagName === 'A' || el?.tagName === 'P') &&
+						/^(Alpha growth|CCO pipeline)$/.test(el.textContent ?? ''),
 				)
 				.map((el) => el.textContent)
 			expect(names).toEqual(['CCO pipeline', 'Alpha growth'])
