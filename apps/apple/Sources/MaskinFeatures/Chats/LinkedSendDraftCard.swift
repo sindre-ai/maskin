@@ -34,6 +34,10 @@ struct LinkedSendDraftCard: View {
 	@State private var showAll = false
 	@State private var fullHeight: CGFloat = 0
 	@State private var cutHeight: CGFloat = 0
+	/// The reader has opened the full text (Show full draft, or Edit). Until then a cut draft cannot be
+	/// sent from the first tap: the primary reads Read full draft to send.
+	@State private var readFull = false
+	@AccessibilityFocusState private var replacementFocused: Bool
 	/// A person skipped this draft on another device or before a reload (read from the chat).
 	private let skippedInChat: Bool
 	/// The agent's question posted with this draft, when the card carries the whole decision.
@@ -81,6 +85,8 @@ struct LinkedSendDraftCard: View {
 	/// A draft not yet approved or sent can be edited (read only while it is being approved).
 	private var canEdit: Bool { store != nil && isOpenDraft && !isSkipped && !isApproving }
 	private var textCut: Bool { fullHeight > cutHeight + 1 }
+	/// A draft longer than the cut has not been read in full yet: Send opens the text and sends nothing.
+	private var mustReadFirst: Bool { textCut && !showAll && !readFull && !editing }
 
 	private func keep(_ new: DraftEdit) {
 		edit = new == original ? nil : new
@@ -99,13 +105,20 @@ struct LinkedSendDraftCard: View {
 					Rectangle().fill(MaskinSurface.separator).frame(height: 1)
 					content
 				}
+				.accessibilityElement(children: .contain)
+				.accessibilityLabel(question)
 			}
 		}
 		.accessibilityElement(children: .contain)
+		// When the open card is replaced by the folded line or the error card, VoiceOver moves to it.
+		.onChange(of: foldedLine != nil || failureMessage != nil) { _, replaced in
+			if replaced { replacementFocused = true }
+		}
 		// A draft that was read again (it changed, or it was approved) starts from its new text.
 		.onChange(of: preview.contentHash) {
 			edit = nil
 			editing = false
+			readFull = false
 		}
 	}
 
@@ -199,7 +212,7 @@ struct LinkedSendDraftCard: View {
 		.accessibilityElement(children: .combine)
 	}
 
-	/// The text as sent. Cut after a dozen lines; a hidden copy with no limit says whether it was cut.
+	/// The text as sent. Cut after two lines; a hidden copy with no limit says whether it was cut.
 	private var bodyText: some View {
 		Text(current.body)
 			.font(MaskinTypeface.sans(MaskinFontSize.t15))
@@ -223,6 +236,7 @@ struct LinkedSendDraftCard: View {
 	private var showAllButton: some View {
 		Button {
 			withAnimation(MaskinMotion.standard) { showAll.toggle() }
+			if showAll { readFull = true }
 		} label: {
 			Text(showAll ? DraftCardChannel.hideDraftLabel : DraftCardChannel.showFullDraftLabel)
 				.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .semibold))
@@ -276,7 +290,7 @@ struct LinkedSendDraftCard: View {
 		case .draft, nil:
 			if isSkipped {
 				return FoldedLine(
-					text: DraftCardChannel.declinedLine(at: declinedAt), systemImage: "xmark", showsView: false)
+					text: channel.declinedLine(at: declinedAt), systemImage: "xmark", showsView: false)
 			}
 			return nil
 		}
@@ -293,6 +307,7 @@ struct LinkedSendDraftCard: View {
 		HStack(spacing: MaskinSpace.s3) {
 			status(line.text, systemImage: line.systemImage, progress: line.systemImage == nil)
 				.frame(maxWidth: .infinity, alignment: .leading)
+				.accessibilityFocused($replacementFocused)
 			if line.showsView {
 				Button {
 					open(LinkedTarget(kind: .object, uuid: object.id))
@@ -319,7 +334,8 @@ struct LinkedSendDraftCard: View {
 				.maskinText(.subhead).fontWeight(.semibold)
 				.foregroundStyle(MaskinColor.danger)
 				.frame(maxWidth: .infinity, alignment: .leading)
-			Text(DraftCardChannel.failureLine(message, keptChanges: edit != nil))
+				.accessibilityFocused($replacementFocused)
+			Text(channel.failureLine(message, keptChanges: edit != nil))
 				.maskinText(.caption)
 				.foregroundStyle(MaskinColor.ink3)
 				.multilineTextAlignment(.leading)
@@ -415,7 +431,12 @@ struct LinkedSendDraftCard: View {
 			HStack(spacing: MaskinSpace.s4) {
 				secondary("Copy") { Clipboard.copy(current.body) }
 				if onSkipped != nil { dontSendButton }
-				if canEdit { secondary("Edit") { editing = true } }
+				if canEdit {
+					secondary("Edit") {
+						readFull = true
+						editing = true
+					}
+				}
 			}
 		}
 	}
@@ -440,7 +461,7 @@ struct LinkedSendDraftCard: View {
 				.foregroundStyle(MaskinColor.ink)
 				.lineLimit(1)
 				.minimumScaleFactor(0.8)
-				.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin - MaskinSpace.s3)
+				.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin)
 				.background(MaskinSurface.fill, in: Capsule())
 		}
 		.buttonStyle(.maskinPressed(.shrink))
@@ -458,22 +479,39 @@ struct LinkedSendDraftCard: View {
 		let enabled =
 			preview.canApprove && current.isApprovable(isEmail: isEmail) && !channel.hasNoRecipient && !isApproving
 			&& !isSkipped && store != nil
-		let label = isApproving ? DraftCardChannel.sendingLabel : (failed ? DraftCardChannel.tryAgainLabel : channel.sendLabel)
-		return Button(action: send) {
+		let reading = mustReadFirst && !failed && !isApproving
+		let label =
+			isApproving
+			? DraftCardChannel.sendingLabel
+			: (failed ? DraftCardChannel.tryAgainLabel : (reading ? DraftCardChannel.readFullDraftLabel : channel.sendLabel))
+		return Button(action: {
+			if reading {
+				MaskinHaptics.play(.light)
+				withAnimation(MaskinMotion.standard) {
+					showAll = true
+					readFull = true
+				}
+			} else {
+				send()
+			}
+		}) {
 			HStack(spacing: MaskinSpace.s3) {
 				if isApproving { ProgressView().controlSize(.small).tint(MaskinSurface.onInverse) }
 				Text(label)
 			}
 			.maskinText(.subhead).fontWeight(.semibold)
 			.foregroundStyle(MaskinSurface.onInverse)
-			.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin - MaskinSpace.s3)
+			.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin)
 			.background(MaskinSurface.inverse, in: Capsule())
 			.opacity(enabled ? 1 : 0.4)
 		}
 		.buttonStyle(.maskinPressed(.shrink))
 		.disabled(!enabled)
 		.accessibilityLabel("\(label): \(question)")
-		.accessibilityHint(enabled ? "Sends the text exactly as shown" : "Something the draft needs is missing")
+		.accessibilityHint(
+			enabled
+				? (reading ? "Opens the full text. Nothing is sent yet" : "Sends the text exactly as shown")
+				: "Something the draft needs is missing")
 	}
 
 	private func send() {
