@@ -68,13 +68,14 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 
 			// Counts sit in the Type rows and come from the endpoint: one agent, one result.
 			// Below 1024px the rows live in the Filters sheet; from 1024px they sit in the rail.
+			// The results come first, so check them before the sheet (a modal) hides the page.
+			await expect(page.getByText(/^1 result for/)).toBeVisible({ timeout: 20_000 })
+			await expect(page.getByRole('option', { name: new RegExp(`${TOKEN} Agent`) })).toBeVisible()
 			const narrow = vp.width < 1024
 			if (narrow) await page.getByRole('button', { name: /^Filters/ }).click()
 			const filters = narrow ? page.getByRole('dialog', { name: 'Filters' }) : page
 			const typeRows = filters.getByRole('region', { name: 'Type' })
 			const agentsRow = typeRows.getByRole('button', { name: 'Agents 1' })
-			await expect(page.getByText(/^1 result for/)).toBeVisible({ timeout: 20_000 })
-			await expect(page.getByRole('option', { name: new RegExp(`${TOKEN} Agent`) })).toBeVisible()
 			await expect(agentsRow).toBeVisible()
 			await expect(agentsRow).toContainText('Selected')
 
@@ -249,8 +250,10 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			).toBeVisible({
 				timeout: 20_000,
 			})
-			await expect(panel.getByRole('option', { name: /Agent AGENT/ })).toBeVisible()
-			await expect(panel.getByRole('option', { name: /CHAT/ })).toHaveCount(0)
+			await expect(panel.getByRole('option', { name: new RegExp(`${TOKEN} Agent`) })).toBeVisible()
+			await expect(
+				panel.getByRole('option', { name: new RegExp(`${TOKEN}.*\\bChat\\b`) }),
+			).toHaveCount(0)
 
 			// ⌘↵ hands over: the page opens with the same words and pill.
 			await field.press('ControlOrMeta+Enter')
@@ -311,7 +314,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			).toBeVisible({
 				timeout: 20_000,
 			})
-			await expect(panel.getByRole('option', { name: /Agent AGENT/ })).toBeVisible()
+			await expect(panel.getByRole('option', { name: new RegExp(`${TOKEN} Agent`) })).toBeVisible()
 			await field.press('Enter')
 			await expect(page).toHaveURL(new RegExp(`/agents/${agent.id}`))
 		})
