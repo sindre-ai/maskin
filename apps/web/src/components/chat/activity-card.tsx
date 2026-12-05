@@ -13,12 +13,14 @@ import { useSession, useStopSession } from '@/hooks/use-sessions'
 import { secondsSince, trackChatStopClicked } from '@/lib/analytics'
 import type { MessageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { type StepIcon, plainStateLine, plainStepRow } from '@/lib/plain-activity'
+import { formatDurationMs } from '@/lib/format-duration'
+import { type StepIcon, plainStateLine, plainStepRow, plainTurnSummary } from '@/lib/plain-activity'
 import {
 	AlertTriangle,
 	Brain,
 	Check,
 	ChevronDown,
+	ChevronRight,
 	FileText,
 	Globe,
 	ListChecks,
@@ -142,7 +144,9 @@ export function ActivityCard({
 		)
 	}
 	if (rows.length === 0) return null
-	return <FinishedLine rows={rows} name={name} indented={layout === 'block'} />
+	return (
+		<FinishedLine rows={rows} name={name} seconds={turn.seconds} indented={layout === 'block'} />
+	)
 }
 
 interface Row {
@@ -367,9 +371,27 @@ function TryAgain({
 	)
 }
 
-/** A finished turn: the one line under the reply. Opening it lists what the agent did. */
-function FinishedLine({ rows, name, indented }: { rows: Row[]; name: string; indented: boolean }) {
+/**
+ * A finished turn: one quiet line under the reply, a small icon, a plain summary ("Looked up 2
+ * things"), how long it took when the turn's start and end are known, and a chevron. Opening it
+ * lists what the agent did, one plain sentence per step with the tool's own name at the right.
+ */
+function FinishedLine({
+	rows,
+	name,
+	seconds,
+	indented,
+}: {
+	rows: Row[]
+	name: string
+	seconds?: number
+	indented: boolean
+}) {
 	const [open, setOpen] = useState(false)
+	const summary =
+		plainTurnSummary(rows.map((row) => row.icon)) ??
+		(rows.length === 1 ? 'Worked · 1 step' : `Worked · ${rows.length} steps`)
+	const line = seconds === undefined ? summary : `${summary} · ${formatDurationMs(seconds * 1000)}`
 	return (
 		<Collapsible
 			open={open}
@@ -378,20 +400,27 @@ function FinishedLine({ rows, name, indented }: { rows: Row[]; name: string; ind
 			data-testid="message-activity-done"
 		>
 			<CollapsibleTrigger
-				className="flex min-h-11 w-full max-w-full cursor-pointer items-center gap-1.5 py-px text-left text-[11px] text-muted-foreground hover:opacity-65 md:min-h-0"
+				className="flex min-h-11 w-full max-w-full cursor-pointer items-center gap-1.5 rounded-sm py-px text-left text-[11.5px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0"
 				aria-label={`Toggle ${name} steps`}
 			>
-				<span className="min-w-0 truncate">
-					{rows.length === 1 ? 'Worked · 1 step' : `Worked · ${rows.length} steps`}
-				</span>
-				<ChevronDown
+				<ListChecks size={12} className="shrink-0" aria-hidden />
+				<span className="min-w-0 truncate">{line}</span>
+				<ChevronRight
 					size={11}
-					className={cn('shrink-0 text-border-strong transition-transform', open && 'rotate-180')}
+					className={cn(
+						'shrink-0 text-border-strong transition-transform duration-150 motion-reduce:transition-none',
+						open && 'rotate-90',
+					)}
 					aria-hidden
 				/>
 			</CollapsibleTrigger>
 			<CollapsibleContent>
-				<StepList rows={rows} live={false} className="mt-1.5 ml-0.5 max-h-56 overflow-y-auto" />
+				<StepList
+					rows={rows}
+					live={false}
+					toolAtEnd
+					className="mt-1.5 ml-0.5 max-h-56 overflow-y-auto"
+				/>
 			</CollapsibleContent>
 		</Collapsible>
 	)
@@ -444,17 +473,33 @@ function StepsRow({
  * per row. While the turn is live the newest row is the one the agent is on, so it holds ink and
  * bold and the rest are muted. A tool call opens on a tap to show what it was given (no results).
  */
-function StepList({ rows, live, className }: { rows: Row[]; live: boolean; className?: string }) {
+function StepList({
+	rows,
+	live,
+	toolAtEnd = false,
+	className,
+}: {
+	rows: Row[]
+	live: boolean
+	/** The finished turn's list puts the tool name in mono at the right edge, with no done marks. */
+	toolAtEnd?: boolean
+	className?: string
+}) {
 	return (
 		<ul className={cn('flex list-none flex-col gap-0.5', className)} aria-label="Steps">
 			{rows.map((row, index) => (
-				<StepItem key={row.id} row={row} current={live && index === rows.length - 1} />
+				<StepItem
+					key={row.id}
+					row={row}
+					current={live && index === rows.length - 1}
+					toolAtEnd={toolAtEnd}
+				/>
 			))}
 		</ul>
 	)
 }
 
-function StepItem({ row, current }: { row: Row; current: boolean }) {
+function StepItem({ row, current, toolAtEnd }: { row: Row; current: boolean; toolAtEnd: boolean }) {
 	const [open, setOpen] = useState(false)
 	const failed = row.icon === 'error'
 	const Icon = STEP_ICONS[row.icon]
@@ -464,12 +509,17 @@ function StepItem({ row, current }: { row: Row; current: boolean }) {
 			<Icon size={13} className="shrink-0" aria-hidden />
 			<span className="min-w-0 flex-1 text-pretty">
 				{row.sentence}
-				{row.tool ? (
+				{row.tool && !toolAtEnd ? (
 					<span className="ml-2 font-mono text-[11px] font-normal text-muted-foreground">
 						{row.tool}
 					</span>
 				) : null}
 			</span>
+			{row.tool && toolAtEnd ? (
+				<span className="ml-2 max-w-[45%] shrink-0 truncate font-mono text-[11px] font-normal text-muted-foreground">
+					{row.tool}
+				</span>
+			) : null}
 			{current ? (
 				<>
 					<Loader2
@@ -481,6 +531,8 @@ function StepItem({ row, current }: { row: Row; current: boolean }) {
 				</>
 			) : failed ? (
 				<span className="sr-only">failed</span>
+			) : toolAtEnd ? (
+				<span className="sr-only">done</span>
 			) : (
 				<>
 					<Check size={12} className="shrink-0 text-success" aria-hidden />

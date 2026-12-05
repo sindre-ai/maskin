@@ -1,3 +1,4 @@
+import { AnswerSources } from '@/components/chat/answer-sources'
 import {
 	DraftNotesContext,
 	renderLinkedCard,
@@ -715,6 +716,7 @@ export function MessageBubble({
 								}}
 							/>
 						</DraftNotesContext.Provider>
+						<AnswerSources sources={message.sources} />
 					</div>
 				) : null}
 				{/* The activity card says what the turn is doing, and the finished Worked line sits under the reply. */}
