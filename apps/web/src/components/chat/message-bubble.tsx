@@ -66,6 +66,7 @@ import {
 } from 'lucide-react'
 import { Fragment, type Ref, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { AiBadge } from '../shared/ai-badge'
 import { WaitingCard } from './activity-card'
 import { ComputerRequestCard } from './computer-request-card'
 import { EditMessageCard } from './edit-message-card'
@@ -579,13 +580,16 @@ export function MessageBubble({
 			<div className={'relative min-w-0 flex-1'}>
 				<div className="flex items-baseline gap-1.5">
 					{message.actorType === 'agent' && message.actorId ? (
-						<Link
-							to="/$workspaceId/agents/$agentId"
-							params={{ workspaceId, agentId: message.actorId }}
-							className="truncate text-[13px] font-semibold text-foreground hover:underline"
-						>
-							{message.actorName}
-						</Link>
+						<>
+							<Link
+								to="/$workspaceId/agents/$agentId"
+								params={{ workspaceId, agentId: message.actorId }}
+								className="truncate text-[13px] font-semibold text-foreground hover:underline"
+							>
+								{message.actorName}
+							</Link>
+							<AiBadge />
+						</>
 					) : (
 						<span className="truncate text-[13px] font-semibold text-foreground">
 							{message.actorName}

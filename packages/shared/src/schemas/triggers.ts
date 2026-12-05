@@ -371,6 +371,23 @@ export const triggerResponseSchema = z.object({
 	// When the trigger last fired. Only on a single-trigger read, or a list asked
 	// for it with include_last_run; null when it has never fired.
 	lastRunAt: z.string().nullable().optional(),
+	// Set while the trigger is in backoff: the runner skips its ticks and events
+	// until `until`. Same availability as lastRunAt; null when not in backoff.
+	backoff: z
+		.object({
+			until: z.string(),
+			failureCount: z.number().int(),
+			reason: z.string().nullable(),
+		})
+		.nullable()
+		.optional(),
+	// Set when the runner could not register the cron schedule (a bad expression):
+	// the trigger is enabled but will never fire until it is edited. Same availability
+	// as lastRunAt; null when registration is fine.
+	registrationFailure: z
+		.object({ at: z.string(), error: z.string().nullable() })
+		.nullable()
+		.optional(),
 })
 
 export type TriggerResponse = z.infer<typeof triggerResponseSchema>

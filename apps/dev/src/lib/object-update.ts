@@ -1,5 +1,5 @@
 import type { Transaction } from '@maskin/db'
-import { objects, subscriptions, triggers } from '@maskin/db/schema'
+import { objects, subscriptions } from '@maskin/db/schema'
 import { TARGET_TYPE } from '@maskin/ext-targets/shared'
 import {
 	OBJECT_DIFF_FIELDS,
@@ -8,7 +8,7 @@ import {
 	loopStatusTurnsTriggersOff,
 	type updateObjectSchema,
 } from '@maskin/shared'
-import { and, eq, inArray, ne } from 'drizzle-orm'
+import { and, eq, ne } from 'drizzle-orm'
 import type { z } from 'zod'
 import { trackSupportItemResolved } from './analytics/support-events'
 import { recordEvent } from './events/record-event'
@@ -20,6 +20,7 @@ import {
 	requiresOutcomeCheck,
 } from './outcome-check'
 import { withActualReadStamp } from './target-read-date'
+import { switchTriggersEnabled } from './trigger-enabled-change'
 
 type ObjectUpdate = z.infer<typeof updateObjectSchema>
 
@@ -44,6 +45,8 @@ export interface ApplyObjectUpdateResult {
 	row?: typeof objects.$inferSelect
 	/** Set when `onlyIfStatus` did not hold: the status the object is in now. */
 	staleStatus?: string | null
+	/** Set when `expected_updated_at` did not match: when the object last changed. Nothing was written. */
+	staleUpdatedAt?: Date | null
 }
 
 /** Thrown when an append or replace cannot be applied. Nothing is written. Maps to a 400. */
@@ -104,7 +107,12 @@ export async function applyObjectUpdate(
 	input: ApplyObjectUpdateInput,
 ): Promise<ApplyObjectUpdateResult> {
 	const { id, actorId, body, sessionId } = input
-	const { append: _append, replace: _replace, ...fields } = body
+	const {
+		append: _append,
+		replace: _replace,
+		expected_updated_at: expectedUpdatedAt,
+		...fields
+	} = body
 	const updateData: Omit<ObjectUpdate, 'append' | 'replace'> & { updatedAt: Date } = {
 		...fields,
 		updatedAt: new Date(),
@@ -140,6 +148,15 @@ export async function applyObjectUpdate(
 	// if the object has moved on since, leave it where it is.
 	if (input.onlyIfStatus !== undefined && current.status !== input.onlyIfStatus) {
 		return { staleStatus: current.status }
+	}
+
+	// The caller says which version it read: if the object changed since, write nothing. Compared
+	// to the millisecond, the precision the timestamp is read back with.
+	if (
+		expectedUpdatedAt !== undefined &&
+		current.updatedAt?.getTime() !== new Date(expectedUpdatedAt).getTime()
+	) {
+		return { staleUpdatedAt: current.updatedAt ?? null }
 	}
 
 	// An append or replace is applied to the body as stored under the lock, so two edits from
@@ -246,12 +263,20 @@ export async function applyObjectUpdate(
 				? rawTriggerIds.filter((v): v is string => typeof v === 'string')
 				: []
 			if (triggerIds.length > 0) {
-				await tx
-					.update(triggers)
-					.set({ enabled: !isOff, updatedAt: new Date() })
-					.where(
-						and(eq(triggers.workspaceId, current.workspaceId), inArray(triggers.id, triggerIds)),
-					)
+				// Each trigger that really changes is stamped and gets its own event, all
+				// sharing one batch id and the flow id so the pause reads as one action.
+				await switchTriggersEnabled(tx, {
+					workspaceId: current.workspaceId,
+					triggerIds,
+					enabled: !isOff,
+					source: {
+						actorId,
+						actorType: input.actorType,
+						sessionId,
+						via: 'flow_status',
+						flow: { id, status: row.status },
+					},
+				})
 			}
 		}
 	}

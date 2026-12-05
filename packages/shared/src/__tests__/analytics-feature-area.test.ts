@@ -7,6 +7,8 @@ describe('featureAreaForEvent', () => {
 		['chat_session_seeded', 'chats'],
 		['chat_reply_posted', 'chats'],
 		['turn_sent_back', 'chats'],
+		['composer_expanded', 'chats'],
+		['composer_expanded_send', 'chats'],
 		['turn_check_cap_hit', 'chats'],
 		['agent_chat_started_message', 'chats'],
 		['foryou_card_shown', 'for_you'],

@@ -13,6 +13,10 @@ import {
 } from '@/components/integrations/provider-dialogs'
 import { ProviderLogo } from '@/components/integrations/provider-logo'
 import { ResendConnectDialog } from '@/components/integrations/resend/resend-connect-dialog'
+import {
+	ToolServerFailedBadge,
+	ToolServerFailedNote,
+} from '@/components/integrations/tool-server-failed'
 import { DineroIntegrationPanel } from '@/components/settings/dinero-integration-panel'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
@@ -27,7 +31,7 @@ import {
 	useLinkableGithubInstallations,
 	useOAuthApp,
 } from '@/hooks/use-integrations'
-import type { IntegrationResponse, ProviderInfo } from '@/lib/api'
+import type { IntegrationResponse, ProviderInfo, ToolServerHealth } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { DRIVE_COPY } from '@/lib/drive-copy'
 import { DRIVE_PROVIDER } from '@/lib/drive-humans'
@@ -198,6 +202,10 @@ export function ProviderRow({
 
 	const tagline = variant === 'settings' ? descriptionFor(provider.name) : undefined
 
+	// What the last session that tried to start this tool server found. Shown on a connected
+	// card only: a row that is not connected has nothing a session could have started.
+	const toolServerHealth = isConnected ? (integration?.toolServerHealth ?? null) : null
+
 	const connectedLabel = isConnected
 		? needsReconnect
 			? missingSlackHistoryScopes
@@ -245,7 +253,14 @@ export function ProviderRow({
 					: undefined
 			}
 			name={provider.displayName}
-			badge={isDrive && <StatusPill tone="new">{DRIVE_COPY.providerCard.pill}</StatusPill>}
+			badge={
+				isDrive || toolServerHealth ? (
+					<>
+						{isDrive && <StatusPill tone="new">{DRIVE_COPY.providerCard.pill}</StatusPill>}
+						{toolServerHealth && <ToolServerFailedBadge health={toolServerHealth} />}
+					</>
+				) : undefined
+			}
 			layout={layout}
 			compact={introState !== undefined}
 			chat={variant === 'chat'}
@@ -269,6 +284,7 @@ export function ProviderRow({
 			notes={
 				<>
 					{statusNote && <p className="text-xs text-muted-foreground">{statusNote}</p>}
+					{toolServerHealth && <ToolServerFailedNote health={toolServerHealth} />}
 					{changeAppLink}
 					{isDrive && (
 						<>
@@ -442,6 +458,14 @@ export function GroupedProviderRow({
 
 	const unitLabel = isActorScoped || isEmailAccount ? 'connected account' : 'active installation'
 
+	// The install lists are collapsed by default, so a failure on any one of them shows on the
+	// header too (the most recent report, since the reader can open the list for each install).
+	const toolServerHealth = installations.reduce<ToolServerHealth | null>((latest, installation) => {
+		const health = installation.toolServerHealth
+		if (!health) return latest
+		return !latest || health.at > latest.at ? health : latest
+	}, null)
+
 	// Same $49/identity disclosure ProviderRow makes, which a workspace on its
 	// second LinkedIn account would otherwise never see again.
 	const { isFree: isFreeIdentityAddon, isPaid: isPaidIdentityAddon } = useIdentityAddonPricing(
@@ -545,6 +569,7 @@ export function GroupedProviderRow({
 						</p>
 					)}
 				</div>
+				{toolServerHealth && <ToolServerFailedBadge health={toolServerHealth} />}
 				<ChevronDown
 					className={cn(
 						'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
@@ -685,6 +710,9 @@ function NestedInstallationRow({
 			<StatusPill soft tone={needsReconnect ? 'warn' : 'ok'}>
 				{needsReconnect ? 'Reconnect needed' : 'Active'}
 			</StatusPill>
+			{integration.toolServerHealth && (
+				<ToolServerFailedBadge health={integration.toolServerHealth} />
+			)}
 			{needsReconnect && (
 				<ViewerTooltip>
 					<Button

@@ -48,12 +48,19 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 	return [
 		{
 			name: 'web_search',
-			description: `Search the web. Returns results with title, link, snippet, engine and fetched_on. ${SHAPE}`,
+			description: `Search the web. Returns results with title, link, snippet, engine and fetched_on. Optional time_range (day, week, month, year) keeps to recent results, though engines that cannot filter by date ignore it, so check published_on when it is given. Optional sites (up to 10 plain domain names, for example ["gov.uk"]) keeps to results from those sites and their subdomains. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
 					query: { type: 'string', minLength: 1, maxLength: 400 },
 					limit: { type: 'integer', minimum: 1, maximum: 20 },
+					time_range: { type: 'string', enum: ['day', 'week', 'month', 'year'] },
+					sites: {
+						type: 'array',
+						items: { type: 'string', minLength: 3, maxLength: 253 },
+						minItems: 1,
+						maxItems: 10,
+					},
 					...ids,
 				},
 				required: ['query'],
@@ -61,17 +68,23 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 			},
 			handler: (args, header) =>
 				run('search', args, header, () =>
-					web.search({ query: str(args.query, 'query'), limit: optInt(args.limit) }),
+					web.search({
+						query: str(args.query, 'query'),
+						limit: optInt(args.limit),
+						time_range: optString(args.time_range, 'time_range'),
+						sites: optStringList(args.sites, 'sites'),
+					}),
 				),
 		},
 		{
 			name: 'web_read',
-			description: `Read a public page, PDF or public LinkedIn or Facebook profile. Returns clean text with url, fetched_on and kind (page, pdf, social, archive). LinkedIn returns name, headline, location and first job only. Facebook returns Page name, likes and followers only. Public pages only: there is no login, and internal addresses are refused. ${SHAPE}`,
+			description: `Read a public page, PDF or public LinkedIn or Facebook profile. Returns clean text with url, fetched_on and kind (page, pdf, social, archive). Pass query (a question or a few keywords) on a long page to get back only the best matching passages, each with its start and end position in the page text, instead of the whole text. If nothing matches, excerpts is empty and a note says so. query is ignored for LinkedIn and Facebook. LinkedIn returns name, headline, location and first job only. Facebook returns Page name, likes and followers only. Public pages only: there is no login, and internal addresses are refused. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
 					url: { type: 'string', minLength: 1, maxLength: 2000 },
 					max_chars: { type: 'integer', minimum: 1, maximum: 100000 },
+					query: { type: 'string', minLength: 1, maxLength: 400 },
 					...ids,
 				},
 				required: ['url'],
@@ -79,7 +92,11 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 			},
 			handler: (args, header) =>
 				run('read', args, header, () =>
-					web.read({ url: str(args.url, 'url'), max_chars: optInt(args.max_chars) }),
+					web.read({
+						url: str(args.url, 'url'),
+						max_chars: optInt(args.max_chars),
+						query: typeof args.query === 'string' ? args.query : undefined,
+					}),
 				),
 		},
 		{
@@ -135,6 +152,20 @@ function stripUndefined<T extends object>(value: T): Partial<T> {
 function str(value: unknown, name: string): string {
 	if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`)
 	return value
+}
+
+function optString(value: unknown, name: string): string | undefined {
+	if (value === undefined || value === null) return undefined
+	if (typeof value !== 'string') throw new Error(`${name} must be text`)
+	return value
+}
+
+function optStringList(value: unknown, name: string): string[] | undefined {
+	if (value === undefined || value === null) return undefined
+	if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) {
+		throw new Error(`${name} must be a list of text values`)
+	}
+	return value as string[]
 }
 
 function optInt(value: unknown): number | undefined {

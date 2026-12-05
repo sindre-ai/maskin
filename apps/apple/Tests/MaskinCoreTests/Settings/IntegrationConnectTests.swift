@@ -234,7 +234,7 @@ struct IntegrationsConnectStoreTests {
 			"airtable", "amplitude", "atlassian", "attio", "canva", "clickup", "deepdots", "github", "gmail",
 			"google-calendar", "google-drive", "google-meet", "google-search-console", "linear",
 			"linkedin-unipile", "microsoft", "miro", "mixpanel", "notion", "sentry", "slack", "stripe",
-			"ubersuggest", "vercel", "webflow", "zapier",
+			"ubersuggest", "vercel", "webflow", "youtube", "zapier",
 		]
 		let store = make(FakeSettings(), FakeWebAuth())
 		#expect(Set(oauth) == IntegrationsStore.nativeConnectProviders)
@@ -468,5 +468,57 @@ struct ConnectWithKeyStoreTests {
 		await store.save()
 		#expect(store.error == "That key was refused.")
 		#expect(!store.didConnect && store.key == "bad")
+	}
+}
+
+@MainActor
+@Suite("Connect card: revoked, unresolved and failed load")
+struct IntegrationConnectCardStateTests {
+	private func make(_ fake: FakeSettings) -> IntegrationsStore {
+		IntegrationsStore(api: fake, currentRole: .admin, webAuth: FakeWebAuth())
+	}
+
+	@Test("a revoked row reads as Reconnect, a live one as connected, none as Connect")
+	func revokedRow() async {
+		let fake = FakeSettings()
+		fake.providerList = [IntegrationProvider(id: "youtube", displayName: "YouTube", authKind: .oauth)]
+		fake.connectedList = [ConnectedIntegration(id: "i1", provider: "youtube", state: .disconnected)]
+		let store = make(fake)
+		await store.load()
+		#expect(store.needsReconnect("youtube"))
+		#expect(!store.isConnected("youtube"))
+		#expect(store.canStartConnect("youtube"))
+		// Another provider with no row is a plain Connect.
+		#expect(!store.needsReconnect("slack"))
+		// A live row (even next to a stale one) is connected, not a reconnect.
+		fake.connectedList.append(ConnectedIntegration(id: "i2", provider: "youtube", state: .connected))
+		await store.load()
+		#expect(store.isConnected("youtube"))
+		#expect(!store.needsReconnect("youtube"))
+	}
+
+	@Test("before the provider list loads, YouTube still has a name and a usable Connect")
+	func unresolvedProvider() {
+		let store = make(FakeSettings())
+		#expect(store.provider(for: "youtube") == nil)
+		#expect(store.connectName("youtube") == "YouTube")
+		#expect(store.canStartConnect("youtube"))
+	}
+
+	@Test("a failed load keeps the card usable and a retry recovers")
+	func failedLoad() async {
+		let fake = FakeSettings()
+		fake.providerList = [IntegrationProvider(id: "youtube", displayName: "YouTube", authKind: .oauth)]
+		fake.connectedList = [ConnectedIntegration(id: "i1", provider: "youtube", state: .disconnected)]
+		fake.failure = SettingsError("Couldn't load integrations.")
+		let store = make(fake)
+		await store.load()
+		#expect(store.phase == .failed("Couldn't load integrations."))
+		#expect(store.connectName("youtube") == "YouTube")
+		#expect(store.canStartConnect("youtube"))
+		fake.failure = nil
+		await store.load()
+		#expect(store.phase == .loaded)
+		#expect(store.needsReconnect("youtube"))
 	}
 }

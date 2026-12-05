@@ -39,6 +39,7 @@ import { decrypt, encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { FLAGS, type FlagId, isFlagEnabled } from '../lib/feature-flags'
+import { readToolServerHealth } from '../lib/integration-tool-health'
 import { requireCredentials } from '../lib/integrations/credential-column'
 import { CUSTOM_MCP_PROVIDER } from '../lib/integrations/custom-mcp'
 import { disconnectIntegrationRow } from '../lib/integrations/disconnect'
@@ -143,6 +144,7 @@ import {
 	sendEphemeralResponse,
 	slackInteractiveDeliveryId,
 } from '../lib/integrations/providers/slack/interactive'
+import { WOOCOMMERCE_PROVIDER } from '../lib/integrations/providers/woocommerce/config'
 import { WORDPRESS_SELF_HOSTED_PROVIDER } from '../lib/integrations/providers/wordpress-self-hosted/config'
 import { WORK_INTEGRATIONS_PROVIDERS } from '../lib/integrations/providers/work-integrations'
 import { ZENDESK_PROVIDER } from '../lib/integrations/providers/zendesk/config'
@@ -304,6 +306,8 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 			missingScopes,
 			needsReconnect: missingScopes.length > 0,
 			grantedScopes,
+			// What the latest session that tried to start this tool server found, or null.
+			toolServerHealth: readToolServerHealth(rest.metadata),
 			agentGrants: grantsByIntegration.get(rest.id) ?? [],
 			chatGrants: chatsByIntegration.get(rest.id) ?? [],
 		}
@@ -335,6 +339,7 @@ const FLAGGED_PROVIDERS: ReadonlyMap<string, FlagId> = new Map([
 	[BOX_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
 	[LATTICE_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
 	[LOOKER_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
+	[WOOCOMMERCE_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
 	[POWER_BI_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
 	[ZENDESK_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
 	...MEETING_NOTES_PROVIDERS.map((name): [string, FlagId] => [

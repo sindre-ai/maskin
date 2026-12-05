@@ -72,7 +72,17 @@ const GRAPH_PAYLOAD = {
 	],
 }
 
-const CORE_OBJECT_KEYS = ['id', 'type', 'title', 'status', 'contextLine', 'url', 'workspaceId']
+const CORE_OBJECT_KEYS = [
+	'id',
+	'type',
+	'title',
+	'status',
+	'contextLine',
+	'url',
+	'workspaceId',
+	'updatedAt',
+	'updatedAt_copenhagen',
+]
 const EXPANSION_BLOCK_KEYS = ['relationships', 'connected_objects', 'events', 'files'] as const
 type ExpansionBlockKey = (typeof EXPANSION_BLOCK_KEYS)[number]
 
@@ -163,6 +173,12 @@ describe('get_objects `include:` expansions', () => {
 			expect(projected.status).toBe('active')
 			expect(typeof projected.contextLine).toBe('string')
 			expect(typeof projected.url).toBe('string')
+		})
+
+		it('returns updatedAt in the core fields, so a caller can pass it back as expected_updated_at', async () => {
+			const result = await callGetObjects({ ids: ['bet-9'] })
+			const projected = result.structuredContent.objects[0].object as Record<string, unknown>
+			expect(projected.updatedAt).toBe(GRAPH_PAYLOAD.object.updatedAt)
 		})
 
 		it('behaves the same when `include` is omitted altogether', async () => {

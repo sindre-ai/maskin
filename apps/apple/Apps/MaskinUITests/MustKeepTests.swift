@@ -482,4 +482,30 @@ final class MustKeepTests: XCTestCase {
 		if !sent.waitForExistence(timeout: 30) { dumpScreen("mk09-sent") }
 		XCTAssertTrue(sent.exists, "the chat shows the short message that points at the attached file")
 	}
+
+	/// Paste a long text, open the full-screen view from the bar, close it (the text stays in the bar), open it
+	/// again and send from there: the view closes and the chat shows the message.
+	func testMK09b_FullScreenComposerOpensClosesAndSends() throws {
+		UIPasteboard.general.string = String(repeating: "Long message words. ", count: 410)
+		openChat(with: "Chief of Staff", preview: "Signups are at 210")
+		dismissNotNow()
+		let field = composerField()
+		XCTAssertTrue(field.waitForExistence(timeout: 15), "the chat shows its message field")
+		field.tap()
+		pasteIntoField(field)
+		let expand = app.buttons["Expand to full screen"].firstMatch
+		XCTAssertTrue(expand.waitForExistence(timeout: 10), "a long text shows the expand control in the bar")
+		expand.tap()
+		let close = app.buttons["Close"].firstMatch
+		XCTAssertTrue(close.waitForExistence(timeout: 10), "the full-screen view opens with a Close button")
+		close.tap()
+		XCTAssertTrue(expand.waitForExistence(timeout: 10), "closing returns to the bar with the text still in it")
+		expand.tap()
+		let send = app.buttons["Send message"].firstMatch
+		XCTAssertTrue(send.waitForExistence(timeout: 10), "the full-screen view has its own Send")
+		send.tap()
+		let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'is attached as message-'")).firstMatch
+		if !sent.waitForExistence(timeout: 30) { dumpScreen("mk09b-sent") }
+		XCTAssertTrue(sent.exists, "sending from the full-screen view shows the message in the chat")
+	}
 }

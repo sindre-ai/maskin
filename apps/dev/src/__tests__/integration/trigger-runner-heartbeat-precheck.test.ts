@@ -122,7 +122,10 @@ describe('cron heartbeat pre-check (integration)', () => {
 
 		expect(await prechecks(trigger.id)).toHaveLength(0)
 		expect(startSessionMock).toHaveBeenCalledTimes(1)
-		expect(startSessionMock.mock.calls[0]?.[0].config).toBeUndefined()
+		// No heartbeat marker, but the run still carries its scheduled tick (lib/run-timing.ts).
+		const config = startSessionMock.mock.calls[0]?.[0].config
+		expect(config).not.toHaveProperty('driver_wake')
+		expect(config).toHaveProperty('scheduled_for')
 		expect(woken()).toHaveLength(0)
 	})
 

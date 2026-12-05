@@ -47,6 +47,8 @@ export function formatEventDescription(event: EventLike, ctx?: FormatContext): s
 			return 'paused session'
 		case 'trigger_fired':
 			return 'fired trigger'
+		case 'trigger_skipped':
+			return formatTriggerSkipped(event.data)
 		case 'verified':
 			return `verified ${entityType}`
 		case 'unverified':
@@ -69,6 +71,28 @@ export function formatEventDescription(event: EventLike, ctx?: FormatContext): s
 		default:
 			return `${action.replace(/_/g, ' ')} ${entityType}`
 	}
+}
+
+const SKIP_REASON_TEXT: Record<string, string> = {
+	workspace_suppressed: 'workspace paused',
+	idle: 'no human activity since the last run',
+	scope_matched_nothing: 'scope matched nothing',
+	already_claimed: 'already claimed by another process',
+	registration_failed: 'schedule could not be registered',
+}
+
+/** A skipped run, with the reason: the backoff end, or one of the plain reasons above. */
+function formatTriggerSkipped(data: unknown): string {
+	const { backoff_until: until, reason } = (data ?? {}) as {
+		backoff_until?: unknown
+		reason?: unknown
+	}
+	const date = typeof until === 'string' ? new Date(until) : null
+	if (date && !Number.isNaN(date.getTime())) {
+		return `skipped a run, in backoff until ${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+	}
+	const text = typeof reason === 'string' ? SKIP_REASON_TEXT[reason] : undefined
+	return text ? `skipped a run, ${text}` : 'skipped a run'
 }
 
 export function isErrorEvent(event: EventLike): boolean {

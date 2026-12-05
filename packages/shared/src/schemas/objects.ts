@@ -141,6 +141,11 @@ export const updateObjectSchema = z.object({
 	status: z.string().optional(),
 	metadata: safeMetadataSchema.optional(),
 	driver: z.string().uuid().nullable().optional(),
+	/**
+	 * The updatedAt the caller read. Checked under the row lock: if the object changed since,
+	 * nothing is written and the answer is 409. Send it with a whole-body content write.
+	 */
+	expected_updated_at: z.string().datetime({ offset: true }).optional(),
 })
 
 /** Bulk-update many objects in one call. Status/owner/metadata are validated

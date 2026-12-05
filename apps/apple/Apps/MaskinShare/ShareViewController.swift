@@ -26,7 +26,8 @@ final class ShareViewController: UIViewController {
 			secretStore: KeychainSecretStore(),
 			loadContent: { await ShareExtractor().extract(from: sources, context: context) },
 			makeRemote: { ShareSession.remote(baseURL: baseURL, credentials: $0) },
-			queue: ShareQueue.shared(), drafts: ShareDraftStore(), memory: ShareAgentMemory.shared())
+			queue: ShareQueue.shared(), drafts: ShareDraftStore(), memory: ShareAgentMemory.shared(),
+			pictures: ShareAgentPictures.shared())
 		// Opened from an agent in the system sheet's top row: start with that agent chosen.
 		if let intent = extensionContext?.intent as? INSendMessageIntent {
 			model.suggestion = ShareSuggestion(conversationIdentifier: intent.conversationIdentifier)

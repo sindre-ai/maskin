@@ -142,3 +142,32 @@ test('the PostHog sink posts the event name and the fixed properties, and does n
 	assert.equal(sent[0]?.body.event, 'web_read_completed')
 	assert.equal(sent[0]?.body.distinct_id, ACTOR)
 })
+
+test('web_search takes time_range and sites, and its schema lists both', async () => {
+	const seen: string[] = []
+	const { byName } = tools(
+		{},
+		{
+			env: { SEARXNG_URL: 'http://searxng:8080' },
+			http: (async (url: string) => {
+				seen.push(String(url))
+				return Response.json({ results: [{ title: 'A', url: 'https://gov.uk/a', content: '' }] })
+			}) as typeof fetch,
+		},
+	)
+	const schema = byName.web_search?.inputSchema as { properties: Record<string, unknown> }
+	assert.ok('time_range' in schema.properties && 'sites' in schema.properties)
+	const out = (await byName.web_search?.handler({
+		query: 'tax',
+		time_range: 'month',
+		sites: ['gov.uk'],
+	})) as { time_range: string; sites: string[]; count: number }
+	assert.equal(out.time_range, 'month')
+	assert.deepEqual(out.sites, ['gov.uk'])
+	assert.equal(out.count, 1)
+	assert.match(seen[0] ?? '', /time_range=month/)
+	await assert.rejects(
+		() => byName.web_search?.handler({ query: 'tax', sites: 'gov.uk' }) as Promise<unknown>,
+		/sites must be a list/,
+	)
+})
