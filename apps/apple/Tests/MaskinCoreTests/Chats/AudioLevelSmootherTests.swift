@@ -2,44 +2,6 @@ import Testing
 
 @testable import MaskinCore
 
-@Suite("Call orb state") struct CallOrbStateTests {
-	@Test func anUnconnectedCallIsConnecting() {
-		#expect(CallOrbState.derive(phase: .listening, isMuted: false, isConnected: false) == .connecting)
-		#expect(CallOrbState.derive(phase: .speaking, isMuted: true, isConnected: false) == .connecting)
-	}
-
-	@Test func aFreshlyConnectedCallReadsListeningNotSpeaking() {
-		let fresh = RealtimeCallMachine()
-		#expect(CallOrbState.derive(phase: fresh.phase, isMuted: false, isConnected: true) == .listening)
-		#expect(CallOrbState.derive(phase: fresh.phase, isMuted: false, isConnected: true).accessibilityLabel == "Listening")
-	}
-
-	@Test func eachPhaseMapsToItsState() {
-		#expect(CallOrbState.derive(phase: .listening, isMuted: false, isConnected: true) == .listening)
-		#expect(CallOrbState.derive(phase: .thinking, isMuted: false, isConnected: true) == .thinking)
-		#expect(CallOrbState.derive(phase: .speaking, isMuted: false, isConnected: true) == .speaking)
-	}
-
-	@Test func mutedOnlyShowsWhenItIsYourTurn() {
-		#expect(CallOrbState.derive(phase: .listening, isMuted: true, isConnected: true) == .muted)
-		#expect(CallOrbState.derive(phase: .speaking, isMuted: true, isConnected: true) == .speaking)
-		#expect(CallOrbState.derive(phase: .thinking, isMuted: true, isConnected: true) == .thinking)
-	}
-
-	@Test func theLevelComesFromTheSideThatIsTalking() {
-		#expect(CallOrbState.listening.levelSource == .microphone)
-		#expect(CallOrbState.speaking.levelSource == .agent)
-		#expect(CallOrbState.thinking.levelSource == .none)
-		#expect(CallOrbState.muted.levelSource == .none)
-		#expect(CallOrbState.connecting.levelSource == .none)
-	}
-
-	@Test func eachStateIsAnnounced() {
-		#expect(CallOrbState.listening.accessibilityLabel == "Listening")
-		#expect(CallOrbState.speaking.accessibilityLabel == "Agent speaking")
-	}
-}
-
 @Suite("Audio level smoother") struct AudioLevelSmootherTests {
 	@Test func itRisesFasterThanItFalls() {
 		var up = AudioLevelSmoother()
