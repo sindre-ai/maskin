@@ -317,7 +317,7 @@ const BACKEND_OWNED_KEYS = [
 ]
 
 // Keys an agent writes through the post tool: kept for an agent caller, dropped for anyone else.
-const AGENT_WRITTEN_KEYS = ['plan', 'proposed_edit']
+const AGENT_WRITTEN_KEYS = ['plan', 'proposed_edit', 'sources']
 
 // Keys the schema comments mark "Client-supplied", or that a client sets by design.
 const CLIENT_SUPPLIED_KEYS = [
