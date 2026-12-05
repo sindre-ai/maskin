@@ -170,6 +170,21 @@ describe('extractAnswerSources', () => {
 		expect(extractAnswerSources(second)).toEqual({ text: second, sources: null })
 	})
 
+	it('takes the line out when a newline or spaces follow it', () => {
+		for (const tail of ['\n', '\n\n', '  ', ' \t\n  ']) {
+			expect(extractAnswerSources(`21 tasks.\n${line(sources)}${tail}`)).toEqual({
+				text: '21 tasks.',
+				sources,
+			})
+		}
+		expect(extractAnswerSources(`${line(sources)}\n`)).toEqual({ text: '', sources })
+	})
+
+	it('still leaves a line alone when more text follows it after a blank line', () => {
+		const text = `${line(sources)}\n\nMore text after it.`
+		expect(extractAnswerSources(text)).toEqual({ text, sources: null })
+	})
+
 	it('leaves empty text when the line is all there was', () => {
 		expect(extractAnswerSources(line(sources))).toEqual({ text: '', sources })
 	})
