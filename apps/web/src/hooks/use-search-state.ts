@@ -53,6 +53,7 @@ export type SearchAction =
 	| { type: 'setUpdated'; value: UpdatedFilter }
 	| { type: 'setSort'; value: SearchSort }
 	| { type: 'clearFilters' }
+	| { type: 'clearAll' }
 	| { type: 'hydrate'; state: SearchUrlState }
 
 export const INITIAL_SEARCH_STATE: SearchState = { parts: EMPTY_PARTS, updated: '', sort: 'rel' }
@@ -96,6 +97,9 @@ export function createSearchReducer(vocab: Vocabulary) {
 				return { ...state, updated: action.value }
 			case 'setSort':
 				return { ...state, sort: action.value }
+			case 'clearAll':
+				// The X in the field: words and pills go, Updated and Sort stay.
+				return { ...state, parts: EMPTY_PARTS }
 			case 'clearFilters':
 				// Keeps the words and the sort, drops pills and the Updated filter.
 				return { ...state, parts: { ...parts, pills: [] }, updated: '' }

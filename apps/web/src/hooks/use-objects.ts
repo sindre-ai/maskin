@@ -131,11 +131,15 @@ export function useSearchObjects(
 // Exact totals for the Objects page. Every number the page shows — tab counts,
 // group headers, filter chips — comes from here, never from counting whichever
 // rows have loaded, so nothing changes under the user as they scroll.
-export function useObjectFacets(workspaceId: string, params: Record<string, string>) {
+export function useObjectFacets(
+	workspaceId: string,
+	params: Record<string, string>,
+	{ enabled = true }: { enabled?: boolean } = {},
+) {
 	return useQuery({
 		queryKey: queryKeys.objects.facets(workspaceId, params),
 		queryFn: () => api.objects.facets(workspaceId, params),
-		enabled: !!workspaceId,
+		enabled: !!workspaceId && enabled,
 		placeholderData: keepPreviousData,
 		// Remounts and refocus within 10s reuse the counts. Mutations and SSE still
 		// refresh them: invalidateQueries ignores staleTime on active queries.

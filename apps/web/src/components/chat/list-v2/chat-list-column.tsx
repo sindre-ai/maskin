@@ -1,7 +1,11 @@
 import { ConversationList } from '@/components/chat/conversation-list'
+import { useActors } from '@/hooks/use-actors'
+import { useSearchEverything } from '@/hooks/use-search-everything'
 import type { ChatListGroupBy } from '@/lib/analytics'
-import type { ChatPill } from '@/lib/chat-list-v2'
-import { useCallback, useState } from 'react'
+import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
+import { splitChatQuery } from '@/lib/chat-search-pills'
+import { type ListSection, wordsWithoutMention } from '@/lib/list-search'
+import { useCallback, useMemo, useState } from 'react'
 import type { ChatsFilter } from '../chats-filter-menu'
 import { ChatListV2 } from './chat-list'
 import { ChatListHeader } from './chat-list-header'
@@ -61,6 +65,53 @@ export function ChatListColumn({
 	// A link that still says ?filter=unread lands on the Unread pill.
 	const activePill: ChatPill = filter === 'unread' ? 'unread' : pill
 	const legacyList = filter === 'archived' || filter === 'threads' || filter === 'pinned'
+
+	// The Show filter of the @ menu. It reads and writes the same state as the pills under the
+	// search box, so a pill and a pill-button are one filter.
+	const showSection = useMemo<ListSection>(
+		() => ({
+			id: 'show',
+			heading: 'Show',
+			options: [
+				...CHAT_PILLS.filter((p) => p.value !== 'all').map((p) => ({
+					id: p.value,
+					label: p.label,
+				})),
+				{ id: 'archived', label: 'Archived' },
+			],
+			selected: filter === 'archived' ? ['archived'] : activePill !== 'all' ? [activePill] : [],
+			onSelect: (id) =>
+				id === 'archived' ? onFilterChange('archived') : onPillChange(id as ChatPill),
+			onRemove: (id) => (id === 'archived' ? onFilterChange('all') : onPillChange('all')),
+		}),
+		[filter, activePill, onFilterChange, onPillChange],
+	)
+
+	// What is narrowing the list besides the words: the Show pill and the with: and team: pills.
+	// A trailing @word belongs to the menu and is not searched while it is typed.
+	const searchQuery = wordsWithoutMention(query)
+	const { pills: tokenPills, text: words } = useMemo(
+		() => splitChatQuery(searchQuery),
+		[searchQuery],
+	)
+	const showOn = filter === 'archived' || activePill !== 'all'
+	const hasFilters = showOn || tokenPills.length > 0
+	const { data: actors } = useActors(workspaceId)
+	const searchEverything = useSearchEverything(workspaceId)
+	const handOver = () => {
+		const names = tokenPills.filter((p) => p.operator === 'with').map((p) => p.value.toLowerCase())
+		searchEverything(words.trim(), {
+			types: ['chat'],
+			participants: (actors ?? [])
+				.filter((a) => names.includes(a.name.toLowerCase()))
+				.map((a) => a.id),
+		})
+	}
+	// A pill change also drops the legacy filter, so one call clears the Show filter.
+	const clearFilters = () => {
+		onPillChange('all')
+		onQueryChange(words)
+	}
 	return (
 		<>
 			<ChatListHeader
@@ -73,12 +124,13 @@ export function ChatListColumn({
 				onGroupByChange={setGroupBy}
 				query={query}
 				onQueryChange={onQueryChange}
+				showSection={showSection}
 			/>
 			{legacyList ? (
 				<ConversationList
 					workspaceId={workspaceId}
 					filter={filter}
-					query={query}
+					query={searchQuery}
 					hideStartLink={hideStartLink}
 				/>
 			) : (
@@ -87,8 +139,14 @@ export function ChatListColumn({
 					pill={activePill}
 					onPillChange={onPillChange}
 					groupBy={groupBy}
-					query={query}
+					query={searchQuery}
 					hideStartLink={hideStartLink}
+					listSearch={{
+						words,
+						hasFilters,
+						onClearFilters: clearFilters,
+						onSearchEverything: handOver,
+					}}
 				/>
 			)}
 		</>
