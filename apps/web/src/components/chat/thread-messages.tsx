@@ -1,4 +1,4 @@
-import { HandoffCard } from '@/components/chat/handoff-card'
+import { HandoffGroupCard } from '@/components/chat/handoff-group-card'
 import { HelperQuestionCard } from '@/components/chat/helper-question-card'
 import { PREVIEW_BOUNDS_ATTR } from '@/components/chat/linked-object-reference'
 import { useThreadsPane } from '@/components/chat/threads-context'
@@ -19,9 +19,8 @@ import {
 import { useConversationThreads } from '@/hooks/use-conversation-threads'
 import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLinkedCardPlacements } from '@/hooks/use-linked-card-placements'
-import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
 import { dropPlainTail, parseIntroView } from '@/lib/agent-intro'
-import type { MessageMetadata, MessageResponse, SessionResponse } from '@/lib/api'
+import type { MessageMetadata, MessageResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { type DockedRow, dockAskCards } from '@/lib/dock-ask-cards'
@@ -35,7 +34,10 @@ import {
 import { groupHandoffsByNextMessage } from '@/lib/handed-off-strip'
 import { extractLinkedObjectIds, splitOwnLinks } from '@/lib/linked-objects'
 import { isTimelineMessage } from '@/lib/message-threads'
-import { answeredQuestionIds as answeredQuestionIdsFor } from '@/lib/question-answers'
+import {
+	answeredQuestionIds as answeredQuestionIdsFor,
+	waitingQuestionMessage,
+} from '@/lib/question-answers'
 import { starterPromptsForAgents } from '@/lib/starter-prompts'
 import { parseVoiceReceipt } from '@/lib/voice-receipts'
 import {
@@ -52,7 +54,6 @@ import { MessageDivider, isNewDay } from './message-divider'
 import { NeededTools } from './needed-tools'
 import { MessageThreadPill } from './replies/message-thread-pill'
 import { ResumeBanner } from './resume-banner'
-import { type MessageSpawnInfo, deriveMessageSpawnMap } from './spawn-indicator'
 import { StarterPrompts } from './starter-prompts'
 import { SuggestedSteps } from './suggested-steps'
 import { VoiceCallBoundary, deriveVoiceCallBoundaries } from './voice-call-boundary'
@@ -108,6 +109,9 @@ export function ThreadMessages({
 	const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
 		useConversationMessages(conversationId, workspaceId)
 	const { data: conversation } = useConversation(conversationId, workspaceId)
+	// With more than one agent in the chat, a working row says which agent it is.
+	const groupChat =
+		(conversation?.participants ?? []).filter((p) => p.actorType === 'agent').length > 1
 	const threadsPane = useThreadsPane()
 	// `messages` is everything the pages hold, replies included: activity pairing, answered
 	// questions and failed-turn logic need the full list. `timeline` is what the main chat draws.
@@ -125,12 +129,11 @@ export function ThreadMessages({
 		if (!showHandoffCards) return new Map<number | 'end', typeof handoffs>()
 		return groupHandoffsByNextMessage(handoffs, timeline)
 	}, [handoffs, timeline, showHandoffCards])
+	// The handoffs that sit before one message share one card.
 	const renderHandoffCards = (items: typeof handoffs | undefined) =>
 		items && items.length > 0 && threadsPane ? (
 			<div className="ml-[39px] flex max-w-[660px] flex-col gap-2">
-				{items.map((session) => (
-					<HandoffCard key={session.id} session={session} onViewThread={threadsPane.openThread} />
-				))}
+				<HandoffGroupCard sessions={items} onViewThread={threadsPane.openThread} />
 			</div>
 		) : null
 	// The main chat draws the main sessions only; a thread's session shows in its own pane.
@@ -146,18 +149,6 @@ export function ThreadMessages({
 	const fallbackIsInThread = !!newestMessage && !isTimelineMessage(newestMessage)
 	// Replies copied in from a background run, whose thinking and tool calls live in that run's log.
 	const backfilledActivity = useBackfilledRunActivity(workspaceId, messages)
-	// Every session `useActiveSessionsForConversation` returns already carries
-	// `config.conversation.message_id` — the message that triggered its spawn.
-	// Building the map here keeps MessageBubble stateless about sessions and
-	// the query cache-shared with useConversationActivity above (same key).
-	const { data: sessionList } = useActiveSessionsForConversation(workspaceId, conversationId, {
-		poll: true,
-	})
-	const spawnByMessageId = useMemo<Map<number, MessageSpawnInfo>>(
-		() => deriveMessageSpawnMap((sessionList ?? []) as SessionResponse[]),
-		[sessionList],
-	)
-
 	// Head/tail dividers for each run of voice-call messages. Derived from the
 	// messages themselves (metadata.source === 'voice').
 	const voiceBoundaries = useMemo(() => deriveVoiceCallBoundaries(timeline), [timeline])
@@ -195,6 +186,14 @@ export function ThreadMessages({
 	const helperQuestionIds = new Set(
 		messages.filter((m) => m.metadata?.question?.reply_to_session).map((m) => m.id),
 	)
+	// An agent that asked a question and has gone idle reads as Waiting for you: the newest open
+	// question holds the card, unless that agent is still working on something else.
+	const liveActorIds = new Set<string>()
+	for (const turns of [...byTriggerMessageId.values(), fallback]) {
+		for (const turn of turns) if (turn.inProgress) liveActorIds.add(turn.actorId)
+	}
+	const waitingQuestion = waitingQuestionMessage(messages, answeredQuestionIds, liveActorIds)
+	const waitingQuestionId = waitingQuestion?.id ?? null
 	// Turns the person redid in this view, with what had already failed at that
 	// moment. Those failed notices leave the timeline so the new attempt takes
 	// their place; a later failure of the new attempt stays visible.
@@ -209,6 +208,13 @@ export function ThreadMessages({
 			new Map(prev).set(key, snapshotRedo(messages, byTriggerMessageId.get(key) ?? [])),
 		)
 	}
+	// What a failed card's Try again needs: the message that started the turn, and what to do once
+	// the agent was asked again (the same redo the message's own retry button does).
+	const retryFor = (trigger: MessageResponse) => ({
+		conversationId,
+		messageId: redoKey(trigger),
+		onRetried: () => handleRetried(trigger),
+	})
 	const visibleMessages = timeline.filter((m) => {
 		if (supersededFailedIds.has(m.id)) return false
 		// A helper's result handed to the agent that started it: the agent gets it, the
@@ -640,7 +646,7 @@ export function ThreadMessages({
 										workspaceId={workspaceId}
 										message={bubbleMessage}
 										questionAnswer={answeredQuestionIds.get(message.id)}
-										spawnInfo={spawnByMessageId.get(message.id)}
+										waitingCard={message.id === waitingQuestionId}
 										onRetried={handleRetried}
 										editRequestNonce={
 											editRequest?.messageId === message.id ? editRequest.nonce : undefined
@@ -674,6 +680,8 @@ export function ThreadMessages({
 												workspaceId={workspaceId}
 												turn={turn}
 												layout="inline"
+												retry={retryFor(message)}
+												groupChat={groupChat}
 											/>
 										))}
 									/>
@@ -718,6 +726,8 @@ export function ThreadMessages({
 										key={`${turn.sessionId}-below-${turnIndex}`}
 										workspaceId={workspaceId}
 										turn={turn}
+										retry={retryFor(message)}
+										groupChat={groupChat}
 									/>
 								))}
 								{voiceBoundaries.get(message.id)?.end ? (

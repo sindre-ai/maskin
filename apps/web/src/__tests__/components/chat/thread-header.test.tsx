@@ -17,6 +17,7 @@ const {
 	mockUseConversationMessages,
 	mockUseLoop,
 	mockUseActors,
+	mockUseActiveSessions,
 } = vi.hoisted(() => ({
 	mockNavigate: vi.fn(),
 	mockToastSuccess: vi.fn(),
@@ -27,6 +28,7 @@ const {
 	mockUseConversationMessages: vi.fn(),
 	mockUseLoop: vi.fn(),
 	mockUseActors: vi.fn(),
+	mockUseActiveSessions: vi.fn(),
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -69,12 +71,13 @@ vi.mock('@/hooks/use-conversation', async () => {
 	}
 })
 
-vi.mock('@/hooks/use-actors', () => ({
-	useActors: (...args: unknown[]) => mockUseActors(...args),
+vi.mock('@/hooks/use-sessions', async () => ({
+	...(await vi.importActual<typeof import('@/hooks/use-sessions')>('@/hooks/use-sessions')),
+	useActiveSessionsForConversation: (...args: unknown[]) => mockUseActiveSessions(...args),
 }))
 
-vi.mock('@/hooks/use-feature-flag', () => ({
-	useFeatureFlag: () => true,
+vi.mock('@/hooks/use-actors', () => ({
+	useActors: (...args: unknown[]) => mockUseActors(...args),
 }))
 
 // The dialog only matters once it opens; the header suite just needs the trigger.
@@ -185,7 +188,21 @@ describe('ThreadHeader — v4 actions', () => {
 		mockUseLoop.mockReturnValue({ data: undefined })
 		mockUseActors.mockReset()
 		mockUseActors.mockReturnValue({ data: [] })
+		mockUseActiveSessions.mockReset()
+		mockUseActiveSessions.mockReturnValue({ data: [] })
 		mockUseConversationMessages.mockReturnValue({ data: messagesPages([]) })
+	})
+
+	describe('Status', () => {
+		it('shows people only, with no status word, while an agent is running', () => {
+			mockUseConversation.mockReturnValue({ data: buildConversation() })
+			mockUseActiveSessions.mockReturnValue({
+				data: [{ id: 's1', actorId: 'agent-1', status: 'running' }],
+			})
+			renderHeader()
+			expect(screen.queryByText('Waiting for you')).not.toBeInTheDocument()
+			expect(screen.queryByText(/working/)).not.toBeInTheDocument()
+		})
 	})
 
 	describe('Loop chip', () => {

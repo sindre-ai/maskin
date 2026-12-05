@@ -14,6 +14,10 @@ export const COMPACT_CAPTURE_DELAY_MS = 3000
 // this class of error can be reported from. Both SDKs are notified here for
 // the same reason they both run in main.tsx: the Faro-vs-Sentry comparison is
 // only meaningful if they see the same errors. See lib/faro.ts.
+export const DEFAULT_ERROR_TITLE = 'This page could not load'
+export const DEFAULT_ERROR_MESSAGE =
+	'Something went wrong on our side. Try again, or reload the page.'
+
 export function reportRouteError(error: Error): void {
 	captureException(error)
 	pushFaroError(error)
@@ -22,8 +26,8 @@ export function reportRouteError(error: Error): void {
 export function RouteError({
 	error,
 	compact,
-	title = 'Something went wrong',
-	message,
+	title = DEFAULT_ERROR_TITLE,
+	message = DEFAULT_ERROR_MESSAGE,
 	onRetry,
 	reset,
 	className,
@@ -32,7 +36,7 @@ export function RouteError({
 	/** Inline variant for panels — no min-h, no vertical centering, tighter spacing. */
 	compact?: boolean
 	title?: string
-	/** Plain words shown in place of `error.message`, for pages where the code error means nothing to the person. */
+	/** Plain words shown to the person. The raw `error.message` sits behind a Details fold. */
 	message?: string
 	/** Override the default retry (e.g. `query.refetch`). */
 	onRetry?: () => void
@@ -70,11 +74,20 @@ export function RouteError({
 		reset?.()
 	}
 
+	// The raw code error stays reachable for support and bug reports, but not in the first line.
+	const details = error.message ? (
+		<details className="text-xs text-muted-foreground">
+			<summary className="cursor-pointer select-none">Details</summary>
+			<p className="mt-1 break-words">{error.message}</p>
+		</details>
+	) : null
+
 	if (compact) {
 		return (
 			<div className={cn('py-8 text-center', className)}>
 				<p className="text-sm font-medium text-foreground">{title}</p>
-				<p className="mt-1 text-xs text-muted-foreground">{message ?? error.message}</p>
+				<p className="mt-1 text-xs text-muted-foreground">{message}</p>
+				{details && <div className="mt-2">{details}</div>}
 				<Button variant="outline" size="sm" onClick={handleRetry} className="mt-3">
 					Try again
 				</Button>
@@ -86,7 +99,8 @@ export function RouteError({
 		<div className={cn('flex min-h-[50vh] items-center justify-center', className)}>
 			<div className="text-center space-y-4 max-w-md">
 				<h2 className="text-lg font-semibold text-foreground">{title}</h2>
-				<p className="text-sm text-muted-foreground">{message ?? error.message}</p>
+				<p className="text-sm text-muted-foreground">{message}</p>
+				{details}
 				<Button onClick={handleRetry}>Try again</Button>
 			</div>
 		</div>

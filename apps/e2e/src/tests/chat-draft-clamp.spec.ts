@@ -110,7 +110,7 @@ test.describe('Chat — a long draft is clamped and gated', () => {
 			// The first tap opens the full text and approves nothing. The text box looks the same:
 			// same width, font and line height, only taller.
 			await read.click()
-			await expect(thread.getByText('Approved, waiting for send')).toHaveCount(0)
+			await expect(thread.getByText(/Approved, waiting for send|Sending…/)).toHaveCount(0)
 			const editBox = card.getByRole('textbox', { name: 'Edit the text' })
 			await expect(editBox).toHaveValue(/Line 30 of the long draft\./)
 			const editStyle = await editBox.evaluate((el) => {
@@ -128,7 +128,7 @@ test.describe('Chat — a long draft is clamped and gated', () => {
 			await thread.getByRole('button', { name: 'Show all' }).click()
 
 			await approve.click()
-			await expect(thread.getByText('Approved, waiting for send', { exact: true })).toBeVisible()
+			await expect(thread.getByText(/Approved, waiting for send|Sending…/)).toBeVisible()
 			await expect(thread.getByRole('button', { name: 'Approve draft' })).toHaveCount(0)
 
 			await assertNoHorizontalOverflow(page, vp.label)
@@ -210,7 +210,7 @@ test.describe('Chat — a long draft is clamped and gated', () => {
 			)
 
 			await thread.getByRole('button', { name: 'Approve draft' }).click()
-			await expect(thread.getByText('Approved, waiting for send', { exact: true })).toBeVisible()
+			await expect(thread.getByText(/Approved, waiting for send|Sending…/)).toBeVisible()
 			await assertNoHorizontalOverflow(page, vp.label)
 		})
 

@@ -28,6 +28,14 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates how the Agents page learns who is working: with it on, the roster paints from the agent
+	 * list at once, shows a neutral status until one small request for the active sessions
+	 * (GET /sessions/active) answers, and then takes working agents from that answer. Frontend only:
+	 * the agents route reads it once. Off means the page waits for the recent-sessions list as it does
+	 * today. The endpoint behind it is additive and read-only. Retire once it is on for everyone.
+	 */
+	AGENT_STATUS_LIVE: 'agent-status-live',
+	/**
 	 * Gates the "Ways to send receipts" panel on an Accounting flow's page: the receiving email
 	 * address and the command key (task: Let owners send receipts three ways). Frontend only: the
 	 * flow route reads it once and mounts the panel. Off means the flow page looks as it does today.
@@ -93,6 +101,15 @@ export const FLAGS = {
 	 * `CommentInput`. Off means all three look and act as before. Retire once it is on for everyone.
 	 */
 	CHAT_ONE_BOX: 'chat-one-box',
+	/**
+	 * Gates the 0 to 10 recommend question (bet
+	 * [Product analytics for web and iPhone](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c190a11a-ca7f-4927-8a39-4dc066b0f4f7)).
+	 * Frontend only: read once, in the workspace layout. Off means the browser never sends
+	 * nps_survey_due, which is the only thing that makes the PostHog survey appear. The survey
+	 * itself lives in PostHog (rating only, shown once, signed up 14+ days ago, not our team).
+	 * Retire once the question is on for everyone.
+	 */
+	NPS_SURVEY: 'nps-survey',
 	/**
 	 * Gates waking a driver when something it drives changes (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
 	 * rule 4): its child tasks all close, a blocker clears, its own object is moved by someone

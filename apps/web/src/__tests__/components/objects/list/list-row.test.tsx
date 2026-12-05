@@ -246,4 +246,59 @@ describe('ListRow narrow layout', () => {
 		expect(wrapper?.className.split(' ')).not.toContain('hidden')
 		expect(wrapper?.querySelector('.actor-avatar-working-ring')).not.toBeNull()
 	})
+
+	// Ring presence follows the active set; spin follows the running set. A queued
+	// agent shows the dashed static ring, never the spinning one.
+	it.each(['running', 'snapshotting'])('spins the ring for a %s session', (state) => {
+		const driver = buildActorListItem({ id: 'agent-1', name: 'Scout', type: 'agent' })
+		const { container } = renderRow({
+			object: buildObjectResponse({
+				id: 'obj-1',
+				type: 'bet',
+				driver: driver.id,
+				activeSessionId: 'sess-1',
+				active_session_state: state,
+			}),
+			actors: [driver],
+		})
+		expect(container.querySelector('.actor-avatar-working-ring')).not.toBeNull()
+		expect(container.querySelector('.actor-avatar-queued-ring')).toBeNull()
+	})
+
+	it.each(['pending', 'queued', 'starting'])(
+		'draws the dashed static ring for a %s session',
+		(state) => {
+			const driver = buildActorListItem({ id: 'agent-1', name: 'Scout', type: 'agent' })
+			const { container } = renderRow({
+				object: buildObjectResponse({
+					id: 'obj-1',
+					type: 'bet',
+					driver: driver.id,
+					activeSessionId: 'sess-1',
+					active_session_state: state,
+				}),
+				actors: [driver],
+			})
+			expect(container.querySelector('.actor-avatar-queued-ring')).not.toBeNull()
+			expect(container.querySelector('.actor-avatar-working-ring')).toBeNull()
+			const wrapper = container.querySelector('.sm\\:inline-flex')
+			expect(wrapper?.className.split(' ')).not.toContain('hidden')
+		},
+	)
+
+	it.each(['completed', 'paused', null])('draws no ring for a %s session', (state) => {
+		const driver = buildActorListItem({ id: 'agent-1', name: 'Scout', type: 'agent' })
+		const { container } = renderRow({
+			object: buildObjectResponse({
+				id: 'obj-1',
+				type: 'bet',
+				driver: driver.id,
+				activeSessionId: 'sess-1',
+				active_session_state: state,
+			}),
+			actors: [driver],
+		})
+		expect(container.querySelector('.actor-avatar-working-ring')).toBeNull()
+		expect(container.querySelector('.actor-avatar-queued-ring')).toBeNull()
+	})
 })

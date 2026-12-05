@@ -13,17 +13,43 @@ public enum AnalyticsValue: Sendable, Equatable, ExpressibleByStringLiteral,
 	public init(stringLiteral value: String) { self = .string(value) }
 	public init(integerLiteral value: Int) { self = .int(value) }
 	public init(booleanLiteral value: Bool) { self = .bool(value) }
+}
 
-	public var anyValue: Any {
+extension AnalyticsValue: Codable {
+	public init(from decoder: any Decoder) throws {
+		let container = try decoder.singleValueContainer()
+		if let flag = try? container.decode(Bool.self) {
+			self = .bool(flag)
+		} else if let number = try? container.decode(Int.self) {
+			self = .int(number)
+		} else {
+			self = .string(try container.decode(String.self))
+		}
+	}
+
+	public func encode(to encoder: any Encoder) throws {
+		var container = encoder.singleValueContainer()
 		switch self {
-		case .string(let value): value
-		case .int(let value): value
-		case .bool(let value): value
+		case .string(let value): try container.encode(value)
+		case .int(let value): try container.encode(value)
+		case .bool(let value): try container.encode(value)
 		}
 	}
 }
 
 public typealias AnalyticsProperties = [String: AnalyticsValue]
+
+/// The first-launch steps the phone reports, as `flow_step` events on the flow `iphone_first_launch`
+/// (the web's shared step list in `packages/shared/src/analytics-flows.ts`). Each is sent once per
+/// person, the first time it happens. The names must stay in that list: the server refuses a step
+/// that is not in it.
+public enum FirstLaunchStep: String, Sendable, CaseIterable {
+	case pushPermissionShown = "push_permission_shown"
+	case firstContent = "first_content"
+	case chatSent = "chat_sent"
+	case replyReceived = "reply_received"
+	case computerViewOpened = "computer_view_opened"
+}
 
 /// Whether the person has agreed to share product usage from this phone. Nothing is sent while it
 /// is `undecided` or `denied`.
@@ -31,12 +57,12 @@ public enum AnalyticsConsent: String, Sendable, Equatable {
 	case undecided, granted, denied
 }
 
-/// Where the analytics tool lives. The real one wraps the PostHog SDK (`PostHogSink` in
-/// MaskinFeatures); tests record calls instead. `Analytics` only calls a sink once the person has
-/// agreed, and calls `stop()` when they take it back.
+/// Where events go. The real one queues them and posts them to the server route
+/// (`ServerRouteSink`, which applies the workspace's privacy settings); tests record calls instead.
+/// `Analytics` only calls a sink once the person has agreed, and calls `stop()` when they take it back.
 @MainActor
 public protocol AnalyticsSink: AnyObject {
-	/// Starts the SDK. Called after consent, and again on later launches. Safe to repeat.
+	/// Starts sending. Called after consent, and again on later launches. Safe to repeat.
 	func start()
 	func identify(_ distinctId: String)
 	func group(type: String, key: String)
@@ -45,6 +71,16 @@ public protocol AnalyticsSink: AnyObject {
 	func reset()
 	/// Consent taken back: stop sending and forget the person.
 	func stop()
+	/// Sends what is waiting, if the sink holds events back. Called when the app goes to the
+	/// background or someone signs in.
+	func flush()
+	/// A workspace turned usage sharing off: forget the events waiting for it.
+	func discardQueued(workspaceId: String)
+}
+
+extension AnalyticsSink {
+	public func flush() {}
+	public func discardQueued(workspaceId: String) {}
 }
 
 /// Small key-value store for the consent answer and the once-only events.
@@ -80,8 +116,11 @@ public struct UserDefaultsAnalyticsStorage: AnalyticsStorage, @unchecked Sendabl
 ///   `feature_area` when the event has one.
 /// - Property keys that usually hold names or text are dropped. Callers pass ids and short labels.
 ///
-/// `shared` is inert until `configure(sink:)` runs, which only happens when the build has a
-/// PostHog project token. Without one every call is a no-op.
+/// - Nothing is sent for a workspace that has usage sharing off (`WorkspaceSummary.shareUsage`),
+///   the same setting the server applies. Anonymise is applied by the server.
+///
+/// `shared` is inert until `configure(sink:)` runs, which only happens in release builds on iPhone.
+/// Without a sink every call is a no-op.
 @MainActor
 @Observable
 public final class Analytics {
@@ -96,6 +135,9 @@ public final class Analytics {
 	@ObservationIgnored private var workspaceId: String?
 	@ObservationIgnored private var identifiedActorId: String?
 	@ObservationIgnored private var groupedWorkspaceId: String?
+	/// Whether each workspace the person belongs to shares usage. Unknown means it does, the same
+	/// default as the server.
+	@ObservationIgnored private var workspaceSharing: [String: Bool] = [:]
 	/// The app came to the front while consent was given but nobody was signed in yet (a cold start
 	/// restores the session a moment later). The `app_opened` is sent once the person is known.
 	@ObservationIgnored private var openWaitingForSignIn = false
@@ -106,6 +148,14 @@ public final class Analytics {
 	static let installedKey = "analytics.sent.app_installed.v1"
 	static let activeDayKey = "analytics.sent.app_active_day.v1"
 	static func firstSignInKey(_ actorId: String) -> String { "analytics.sent.first_sign_in.v1.\(actorId)" }
+	static let firstLaunchFlow = "iphone_first_launch"
+	static func firstLaunchKey(_ step: FirstLaunchStep, _ actorId: String) -> String {
+		"analytics.sent.\(firstLaunchFlow).\(step.rawValue).v1.\(actorId)"
+	}
+	/// When the person's last first-launch step went out, for `duration_ms` on the next one.
+	static func firstLaunchLastKey(_ actorId: String) -> String {
+		"analytics.last.\(firstLaunchFlow).v1.\(actorId)"
+	}
 
 	/// Keys that usually hold a person's words or identity. Dropped from every event.
 	static let blockedKeys: Set<String> = [
@@ -131,8 +181,12 @@ public final class Analytics {
 	/// True when this build can send at all (it has a project token).
 	public var isAvailable: Bool { sink != nil }
 
-	/// True when the person has agreed and the build can send.
-	public var isActive: Bool { sink != nil && consent == .granted }
+	/// True when the person has agreed, the build can send and the selected workspace shares usage.
+	public var isActive: Bool { sink != nil && consent == .granted && workspaceSharesUsage }
+
+	private var workspaceSharesUsage: Bool {
+		workspaceId.map { workspaceSharing[$0] ?? true } ?? true
+	}
 
 	/// The one-time question is owed: the build can send, the person is signed in, and they have
 	/// not answered yet.
@@ -153,6 +207,14 @@ public final class Analytics {
 		}
 	}
 
+	/// The workspaces the person belongs to, with each one's usage-sharing setting. Events waiting
+	/// for a workspace that does not share are forgotten at once.
+	public func workspacesLoaded(_ workspaces: [WorkspaceSummary]) {
+		workspaceSharing = Dictionary(workspaces.map { ($0.id, $0.shareUsage) }) { _, last in last }
+		for workspace in workspaces where !workspace.shareUsage { sink?.discardQueued(workspaceId: workspace.id) }
+		syncIdentity()
+	}
+
 	/// Called whenever the signed-in actor or workspace changes (nil actor = signed out).
 	public func sessionChanged(actorId: String?, workspaceId: String?) {
 		let signedOut = actorId == nil && self.actorId != nil
@@ -164,12 +226,14 @@ public final class Analytics {
 			groupedWorkspaceId = nil
 		}
 		syncIdentity()
+		if isActive, actorId != nil { sink?.flush() }
 	}
 
 	/// Identifies the person, joins the workspace group and sends the once-only events that were
-	/// waiting for consent or for a sign-in.
+	/// waiting for consent or for a sign-in. The server needs the workspace on every event, so
+	/// nothing is marked as sent before there is one.
 	private func syncIdentity() {
-		guard isActive, let sink, let actorId else { return }
+		guard isActive, let sink, let actorId, workspaceId != nil else { return }
 		if identifiedActorId != actorId {
 			sink.identify(actorId)
 			identifiedActorId = actorId
@@ -199,7 +263,7 @@ public final class Analytics {
 		guard isActive else { return }
 		// No actor yet: nothing goes out and the day must not be marked as sent. Remember the open
 		// so it goes out as soon as the session is restored.
-		guard actorId != nil else {
+		guard actorId != nil, workspaceId != nil else {
 			openWaitingForSignIn = true
 			return
 		}
@@ -209,6 +273,13 @@ public final class Analytics {
 			storage.set(day, for: Self.activeDayKey)
 			track("app_active", ["utc_day": .string(day)])
 		}
+		sink?.flush()
+	}
+
+	/// Sends what the sink is holding back (the app is going to the background).
+	public func flush() {
+		guard isActive else { return }
+		sink?.flush()
 	}
 
 	/// A main screen came on show.
@@ -231,6 +302,29 @@ public final class Analytics {
 	/// on screen to the tap: a number only, never the question, the options or the answer.
 	public func questionAnswered(secondsSinceShown: Int) {
 		track("question_answered", ["seconds_since_shown": .int(max(0, secondsSinceShown))])
+	}
+
+	/// One step of the person's first launch happened: `flow_step` with flow `iphone_first_launch`,
+	/// the person's own id as `flow_id` (as the web does for its once-per-person steps) and
+	/// `duration_ms` since their previous first-launch step. Sent once per person, so the call sites
+	/// can call it every time the moment comes round. Nothing is marked as sent while sending is off
+	/// or nobody is signed in, so the step still counts once they are.
+	public func firstLaunch(_ step: FirstLaunchStep) {
+		guard isActive, let actorId, workspaceId != nil else { return }
+		let key = Self.firstLaunchKey(step, actorId)
+		guard storage.value(for: key) == nil else { return }
+		storage.set("1", for: key)
+		var props: AnalyticsProperties = [
+			"flow": .string(Self.firstLaunchFlow), "step": .string(step.rawValue),
+			"flow_id": .string(actorId),
+		]
+		let nowMs = Int(clock().timeIntervalSince1970 * 1000)
+		let lastKey = Self.firstLaunchLastKey(actorId)
+		if let last = storage.value(for: lastKey).flatMap({ Int($0) }) {
+			props["duration_ms"] = .int(max(0, nowMs - last))
+		}
+		storage.set(String(nowMs), for: lastKey)
+		track("flow_step", props)
 	}
 
 	/// A chat was created on the server. `participants` are the people and agents the person picked

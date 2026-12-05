@@ -13,8 +13,6 @@ export const REQUEST_CARD_BUTTON =
 /** "Not now": a quiet text button beside the black primary one, so the choice is clear. */
 export const REQUEST_CARD_QUIET_BUTTON = `${REQUEST_CARD_BUTTON} text-muted-foreground`
 
-/** The card's answer buttons, stacked: the black primary full width, "Not now" quiet beneath. */
-export const REQUEST_CARD_ACTIONS = 'flex flex-col items-stretch gap-1'
 export const REQUEST_CARD_PRIMARY =
 	'h-[38px] w-full rounded-full text-[13.5px] font-bold max-md:h-11'
 export const REQUEST_CARD_DECLINE =

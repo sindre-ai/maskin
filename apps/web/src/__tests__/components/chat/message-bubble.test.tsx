@@ -2,6 +2,7 @@ import type { MessageResponse } from '@/lib/api'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../setup'
+import { unfoldCards } from '../../unfold-cards'
 
 vi.mock('@tanstack/react-router', async () => {
 	const { mockTanStackRouter } = await import('../../mocks/router')
@@ -263,6 +264,22 @@ describe('MessageBubble', () => {
 		expect(screen.queryByText('Me')).not.toBeInTheDocument()
 	})
 
+	describe('activity card', () => {
+		it('puts the Worked line under the reply', () => {
+			render(
+				<MessageBubble
+					workspaceId="ws-1"
+					message={buildMessage()}
+					activity={<p data-testid="turn-line">Worked · 2 steps</p>}
+				/>,
+				{ wrapper: TestWrapper },
+			)
+			const line = screen.getByTestId('turn-line')
+			const reply = screen.getByText('Here is what I found.')
+			expect(reply.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		})
+	})
+
 	describe('formatting in your own message', () => {
 		const own = (content: string, extra: Partial<MessageResponse> = {}) =>
 			buildMessage({ actorId: 'me', actorName: 'Me', actorType: 'human', content, ...extra })
@@ -399,6 +416,8 @@ describe('MessageBubble', () => {
 				}),
 			)
 			const plate = container.querySelector('.bg-secondary')
+			// The card starts as one folded row; open it to read what is inside.
+			unfoldCards()
 			const card = container.querySelector('[data-linked-card]')
 			expect(card).not.toBeNull()
 			expect(plate).toContainElement(card as HTMLElement)
@@ -527,6 +546,7 @@ describe('MessageBubble', () => {
 			}),
 		)
 		expect(container.querySelectorAll('[data-linked-card]')).toHaveLength(1)
+		unfoldCards()
 		expect(screen.getByText('Chat', { selector: '.eyebrow' })).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Chat: Launch plan' })).toBeInTheDocument()
 	})

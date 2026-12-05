@@ -131,9 +131,8 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 		await expect(card).toContainText('Let this agent use Stripe?')
 		await expect(card).toContainText('To read the latest invoices.')
 
-		// The choices say how long they last before anything is clicked.
-		await expect(card).toContainText('only this agent, only in this conversation')
-		await expect(card).toContainText('until you remove it in Settings')
+		// The reason line says where the value stays; the old bullet list of durations is folded away.
+		await expect(card).toContainText('Stays in your vault')
 
 		await card.getByRole('button', { name: 'Always allow' }).click()
 

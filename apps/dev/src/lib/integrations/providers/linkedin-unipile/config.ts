@@ -101,6 +101,13 @@ export const config: ProviderConfig = {
 			// The sales loop files its replies as tasks with `channel: linkedin_dm`; they are
 			// drafts of a message without anyone having to add a kind.
 			alsoMatches: [{ key: 'channel', value: 'linkedin_dm' }],
+			// A reply (it quotes what it answers) must carry its conversation, or a first
+			// message's recipient, so the first send does not fail on a missing thread.
+			requireOneOf: {
+				whenFiled: 'reply_to',
+				oneOf: ['thread_id', 'recipient_provider_id'],
+				label: 'Conversation',
+			},
 			fields: [
 				// A reply goes into a conversation the agent already holds, so a recipient is not
 				// required to send; it is recommended, so the card can say who it goes to. A

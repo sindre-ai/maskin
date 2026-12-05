@@ -226,7 +226,7 @@ const loopTargetsSchema = z
 	.array(loopTargetSchema)
 	.max(50)
 	.describe(
-		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId and pace_policy ("strict" | "window"). Replaces the current targets; [] clears. A bad row is rejected with its position and field.',
+		'Targets the loop is measured against: a list of { label, source, actual, target } rows, optionally with ownerActorId and pace_policy ("strict" | "window"). A row replaces the current one with the same label and a new label adds one; targets not sent stay as they are, and [] clears them all. `source` is any text of 1 to 500 characters: a metric key, or a line such as "Week of 23 Nov: 2 of 26 kept" that the flow page shows on the card. A bad row is rejected with its position and field. Where the flow already has target objects (what its page shows), update_loop saves each row onto the target object with the same label (source, actual, target, and the owner when sent) and leaves the other targets alone; a row with no matching label, [] and pace_policy are refused with a message and nothing is written.',
 	)
 
 const loopDriverIdSchema = z
@@ -2983,7 +2983,7 @@ export const tools = {
 	},
 	desktop_save_file: {
 		description:
-			'Save a file from YOUR computer (the desktop VM) into the workspace as a new file and get its file id. Do it as soon as a finished render, cut list or working package exists: your computer can be reset at any time and everything on it is lost; a saved file is safe, and desktop_put_file brings it back. Returns file_id, name, size_bytes, sha256 and a url. Every call makes a new file. Limits: a regular, non-empty file under your home folder, not inside a hidden folder (the browser keeps its logins there); up to 100 MB (bigger is refused: cut or split it, or re-fetch raw footage from its source such as Drive); at most 20 saves per hour, so zip small files together. A file over 50 MB is not returned inline by get_file: you get a download link. Only your own computer is reachable.',
+			'Save a file from YOUR computer (the desktop VM) into the workspace as a new file and get its file id. Do it as soon as a finished render, cut list or working package exists: your computer can be reset at any time and everything on it is lost; a saved file is safe, and desktop_put_file brings it back. Returns file_id, name, size_bytes, sha256 and a url. Every call makes a new file. Limits: a regular, non-empty file under your home folder, not inside a hidden folder (the browser keeps its logins there). No size cap, but a very large file can time out after two minutes and then nothing is saved: cut or split it. A file over 50 MB is not returned inline by get_file: you get a download link. Only your own computer is reachable.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			agent_id: optionalDesktopAgentId,

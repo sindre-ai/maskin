@@ -21,6 +21,7 @@ const TIER1_EXACT = new Set([
 	'chat_session_seeded',
 	'chat_session_rotated',
 	'integration_connect_started',
+	'integration_disconnected',
 	'connect_checklist_started',
 	'integration_tool_called',
 	'driver_woken',

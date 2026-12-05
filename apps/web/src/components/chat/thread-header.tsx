@@ -18,8 +18,6 @@ import {
 import { useUpdateConversation, useUpdateConversationMe } from '@/hooks/use-conversations'
 import { useLoop } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
 import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { useChatHeaderThreads } from '@/lib/chat-header-threads'
@@ -107,7 +105,6 @@ export function ThreadHeader({
 	}, [conversation?.participants])
 	const liveCall = useVoiceCallView()
 	const { data: loop } = useLoop(loopId ?? '', workspaceId)
-	const { data: sessions } = useActiveSessionsForConversation(workspaceId, conversationId)
 	const [isEditingTitle, setIsEditingTitle] = useState(false)
 	const [titleDraft, setTitleDraft] = useState('')
 	const renameButtonRef = useRef<HTMLButtonElement>(null)
@@ -217,9 +214,8 @@ export function ThreadHeader({
 		: names.join(', ')
 	const agentCount = participants.filter((p) => p.actorType === 'agent').length
 	const tileLabel = String(agentCount || participants.length)
-	const working = new Set(
-		(sessions ?? []).filter((x) => ACTIVE_STATUSES.has(x.status)).map((x) => x.actorId),
-	).size
+	// A running agent is said once, on the working row in the thread: the line under the title
+	// shows people only, with no status word.
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
 	const tip = (label: string, node: ReactNode) =>
@@ -340,9 +336,6 @@ export function ThreadHeader({
 							<span className={cn(redesign && 'truncate')}>{roster}</span>
 						</button>
 					</ParticipantsPopover>
-					{working > 0 ? (
-						<span className="shrink-0 font-semibold text-success">{working} working</span>
-					) : null}
 					{loopId && loopLabel ? (
 						<Tooltip>
 							<TooltipTrigger asChild>

@@ -66,6 +66,7 @@ import {
 } from 'lucide-react'
 import { Fragment, type Ref, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { WaitingCard } from './activity-card'
 import { ComputerRequestCard } from './computer-request-card'
 import { EditMessageCard } from './edit-message-card'
 import { FailedTurnNotice, isPermanentFailure } from './failed-turn-notice'
@@ -81,7 +82,6 @@ import { MessageDivider } from './message-divider'
 import { ReactButton, ReactionChips } from './message-reactions'
 import { MessageToolbar } from './message-toolbar'
 import { QuestionOptions } from './question-options'
-import { type MessageSpawnInfo, SpawnChip } from './spawn-indicator'
 import { TagChip } from './tag-chip'
 import { useThreadsPane } from './threads-context'
 import { VoiceMessageMetaTag } from './voice-call-boundary'
@@ -102,10 +102,8 @@ interface MessageBubbleProps {
 	activity?: React.ReactNode
 	/** What a later message in the thread answered to this message's question; absent while it is open. */
 	questionAnswer?: QuestionAnswer
-	/** S2 · bet 34706e2f, task 5. When set, this message spawned an agent
-	 *  session — render the persistent vertical --brand bar to the bubble's
-	 *  right and the spawn chip below it. */
-	spawnInfo?: MessageSpawnInfo
+	/** The agent is idle on this question: it is drawn as the Waiting for you card instead of bare options. */
+	waitingCard?: boolean
 	/**
 	 * This message is an agent's ask card drawn right under the words of its own turn (see
 	 * dockAskCards). It shows the question with no avatar, name or time: the words above carry them.
@@ -152,9 +150,9 @@ export function MessageBubble({
 	message,
 	activity,
 	questionAnswer,
+	waitingCard,
 	docked = false,
 	dock,
-	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
 	onRetried,
@@ -536,7 +534,6 @@ export function MessageBubble({
 						</>
 					) : null}
 				</div>
-				{spawnInfo ? <SpawnChip info={spawnInfo} /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}
@@ -687,7 +684,6 @@ export function MessageBubble({
 					/>
 					{isVoice ? <VoiceMessageMetaTag /> : null}
 				</div>
-				{activity ? <div className="mt-0.5">{activity}</div> : null}
 				{liftedAttachments ? <div className="mt-1.5">{liftedAttachments}</div> : null}
 				{message.content.length > 0 && !isQuestionTwin && !isPermanentFailure(message) ? (
 					<div className="mt-0.5 text-base leading-[1.45] [&_li]:text-foreground [&_p]:text-base [&_p]:leading-[1.45] [&_p]:text-foreground">
@@ -721,6 +717,8 @@ export function MessageBubble({
 						</DraftNotesContext.Provider>
 					</div>
 				) : null}
+				{/* The activity card says what the turn is doing, and the finished Worked line sits under the reply. */}
+				{activity ? <div className="mt-1">{activity}</div> : null}
 				{isPermanentFailure(message) ? (
 					<FailedTurnNotice message={message} workspaceId={workspaceId} onRetried={onRetried} />
 				) : null}
@@ -730,7 +728,9 @@ export function MessageBubble({
 				    (`isQuestionTwin`) is only for readers that have no card. When the message also
 				    links a draft that can still be approved, the question is a note in the draft's
 				    card instead (`draftQuestion`), so the person is asked once. */}
-				{message.metadata?.question && !draftQuestion ? (
+				{message.metadata?.question && !draftQuestion && waitingCard ? (
+					<WaitingCard workspaceId={workspaceId} message={message} />
+				) : message.metadata?.question && !draftQuestion ? (
 					<QuestionOptions
 						conversationId={message.conversationId}
 						workspaceId={workspaceId}
@@ -860,7 +860,6 @@ export function MessageBubble({
 						))}
 					</div>
 				) : null}
-				{spawnInfo ? <SpawnChip info={spawnInfo} className="mt-1.5" /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}

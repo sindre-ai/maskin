@@ -261,6 +261,18 @@
 		}
 	}
 
+	/* The working row's avatar drifts 1.5px up and down while its agent works (chat activity card). */
+	--animate-working-drift: working-drift 2.6s ease-in-out infinite;
+	@keyframes working-drift {
+		0%,
+		100% {
+			transform: translateY(0);
+		}
+		50% {
+			transform: translateY(-1.5px);
+		}
+	}
+
 	--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 	--ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
 	--ease-out: ease-out;
@@ -851,6 +863,23 @@
 		to {
 			transform: rotate(360deg);
 		}
+	}
+
+	/* Queued: same footprint as the working ring, but a dashed static violet
+	   outline. Motion is reserved for sessions that are actually running. */
+	.actor-avatar-queued-ring {
+		position: relative;
+		padding: 2px;
+		border-radius: 9999px;
+	}
+
+	.actor-avatar-queued-ring::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		border: 2px dashed var(--violet);
+		pointer-events: none;
 	}
 
 	/* The phone sheet of a chat chip: it rises over --duration-slide, the backdrop fades in over 180ms.

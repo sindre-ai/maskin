@@ -104,9 +104,10 @@ describe('useActiveAgents', () => {
 		expect(result.current.activeSessionCount).toBe(3)
 	})
 
-	it('ignores pending and starting sessions in both the agents and the count', () => {
-		// A retry burst leaves many sessions waiting to start. They are not running,
-		// so they must not show up as working agents or as running sessions.
+	it('ignores pending, queued and starting sessions in both the agents and the count', () => {
+		// A retry burst leaves many sessions waiting for a slot (starting, pending or
+		// queued). They read Queued, not Running, so they must not show up as working
+		// agents or as running sessions.
 		mockSessions.mockReturnValue([
 			buildSessionResponse({
 				id: 's-1',
@@ -116,7 +117,7 @@ describe('useActiveAgents', () => {
 			}),
 			buildSessionResponse({ id: 's-2', actorId: 'a-2', status: 'pending' }),
 			buildSessionResponse({ id: 's-3', actorId: 'a-3', status: 'starting' }),
-			buildSessionResponse({ id: 's-4', actorId: 'a-1', status: 'pending' }),
+			buildSessionResponse({ id: 's-4', actorId: 'a-1', status: 'queued' }),
 		])
 		mockActors.mockReturnValue([
 			{ id: 'a-1', name: 'Planner', type: 'agent' },
