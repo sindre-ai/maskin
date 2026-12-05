@@ -36,6 +36,7 @@ import {
 	delay,
 	isAccountStatusRevoked,
 	isLinkedInIntegrationError,
+	redactedUpstreamReason,
 } from './errors'
 import {
 	type InmailBalance,
@@ -399,6 +400,16 @@ export async function callLinkedInWithRetry<T>(
 		const code = classifyLinkedInResponse(result.status, result.body)
 		if (code === null) {
 			return { status: result.status, body: result.body as T, headers: result.headers }
+		}
+		if (code === 'INVALID_INPUT') {
+			// Every upstream 4xx without a class of its own, and every 501, lands here. Keep the
+			// upstream status and a redacted reason so the next failure says which one it was.
+			const upstreamReason = redactedUpstreamReason(result.body)
+			throw new LinkedInIntegrationError(
+				code,
+				`LinkedIn rejected the request with HTTP ${result.status}${upstreamReason ? `: ${upstreamReason}` : ' and gave no reason'}`,
+				{ httpStatus: result.status, upstreamStatus: result.status, upstreamReason },
+			)
 		}
 		const message = extractUpstreamMessage(result.body, code)
 		lastAttemptError = new LinkedInIntegrationError(code, message, { httpStatus: result.status })
@@ -1372,6 +1383,13 @@ export async function replyToLinkedInThread(
 }
 
 /**
+ * LinkedIn (through the provider) answers 400 "limit: Expected number to be
+ * less or equal to 25" for any larger page, so a bigger request is clamped
+ * here instead of being sent and failing.
+ */
+export const LIST_CONVERSATIONS_MAX_LIMIT = 25
+
+/**
  * Reads are NOT idempotency-tracked — only mutating verbs need dedup
  * (spec §5).
  */
@@ -1394,7 +1412,8 @@ export async function listLinkedInConversations(
 	>(() =>
 		client.listConversations({
 			account_id: pre.credentials.account_id,
-			limit: input.limit,
+			limit:
+				input.limit === undefined ? undefined : Math.min(input.limit, LIST_CONVERSATIONS_MAX_LIMIT),
 			cursor: input.cursor,
 			...(inboxId ? { inbox_id: inboxId } : {}),
 		}),

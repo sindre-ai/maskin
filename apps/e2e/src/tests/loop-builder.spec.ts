@@ -20,8 +20,8 @@ test.describe('Loop builder — language-only create flow', () => {
 			await page.goto(`/${account.workspaceId}/loops/new`)
 
 			// AC-2 / empty state: nothing is drafted until a description is given.
-			// v2 empty state carries copy that begins "The flow appears here…".
-			await expect(page.getByText(/The flow appears here/i)).toBeVisible({ timeout: 10000 })
+			// The empty state carries copy that begins "Your flow appears here…".
+			await expect(page.getByText(/Your flow appears here/i)).toBeVisible({ timeout: 10000 })
 
 			// Layout gate: single-column stacked below md, two-pane side-by-side at md+.
 			// The design spec puts the split at md: (≥768px) — regressing to lg: would
@@ -67,7 +67,6 @@ test.describe('Loop builder — language-only create flow', () => {
 			await expect(page.getByRole('heading', { name: 'Flow created' })).toBeVisible({
 				timeout: 10000,
 			})
-			await expect(page.getByText('FLOW CREATED', { exact: true })).toBeVisible()
 
 			const loopsAfter = (await account.api.listObjects(account.workspaceId)).filter(
 				(o) => o.type === 'loop',
@@ -81,7 +80,7 @@ test.describe('Loop builder — language-only create flow', () => {
 
 			// Start over clears back to a fresh draft.
 			await page.getByRole('button', { name: /^start over$/i }).click()
-			await expect(page.getByText(/The flow appears here/i)).toBeVisible()
+			await expect(page.getByText(/Your flow appears here/i)).toBeVisible()
 		})
 
 		test(`an under-specified sentence asks for the missing half at ${viewport.label}`, async ({
@@ -91,17 +90,20 @@ test.describe('Loop builder — language-only create flow', () => {
 			await page.setViewportSize({ width: viewport.width, height: viewport.height })
 
 			await page.goto(`/${account.workspaceId}/loops/new`)
-			await expect(page.getByText(/The flow appears here/i)).toBeVisible({ timeout: 10000 })
+			await expect(page.getByText(/Your flow appears here/i)).toBeVisible({ timeout: 10000 })
 
 			const composer = page.getByRole('textbox', { name: /describe your flow/i })
 			await composer.fill('track customer feedback')
 			await sendFromComposer(page, composer, viewport.width)
 
 			// No source it listens to and no end it reports to — nothing to draw.
-			await expect(
-				page.getByText(/Nothing to draw yet\. A flow needs a source it listens to/),
-			).toBeVisible({ timeout: 10000 })
+			await expect(page.getByText('Not enough to draw a flow yet')).toBeVisible({
+				timeout: 10000,
+			})
 			await expect(page.getByText('PROPOSED FLOW')).toBeHidden()
+			// The card says "pick one of the suggestions", with no side: on a phone the
+			// chips sit above the card, not on its left.
+			await expect(page.getByText(/Name both, or pick one of the suggestions\.$/)).toBeVisible()
 
 			// Tapping a fill-in chip extends the sentence and drafts the plan.
 			await page.getByRole('button', { name: '…when it comes in' }).click()

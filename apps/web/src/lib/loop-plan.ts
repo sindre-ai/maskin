@@ -520,46 +520,89 @@ function hasWord(text: string, word: string): boolean {
 	return new RegExp(`(^|[^a-z])${stem}([^a-z]|$)`, 'i').test(text)
 }
 
-/** One-line read-back of the drafted loop, shown under the card title
- *  (mockup 2157–2158 `lbDesc`). Describes *this* plan, never fixed copy. */
+/** One-line read-back of the drafted flow, shown under the card title. Plain
+ *  words from the plan itself, never fixed copy. */
 export function describeLoopPlan(plan: LoopPlan): string {
 	if (plan.objectTypes.length === 0 && plan.triggers.length === 0) {
-		return 'Nothing is drafted yet — say what should happen.'
+		return 'Nothing is drafted yet. Say what should happen.'
 	}
 	const sentences: string[] = []
 	const primary = plan.objectTypes[0]
 	if (primary) {
-		const noun = primary.name.toLowerCase()
 		const chain = primary.stateChain
 		sentences.push(
 			chain.length > 1
-				? `Moves ${noun} from ${chain[0]} to ${chain[chain.length - 1]}.`
-				: `Tracks ${noun}.`,
+				? `Moves ${primary.name} from ${humanState(chain[0])} to ${humanState(chain[chain.length - 1])}.`
+				: `Tracks ${primary.name}.`,
 		)
 	}
 	if (plan.triggers.length > 0) {
-		const n = plan.triggers.length
 		const agents = Array.from(new Set(plan.triggers.map((t) => t.targetAgent)))
-		sentences.push(
-			`${n} trigger${n === 1 ? '' : 's'} hand${n === 1 ? 's' : ''} the work to ${joinNames(agents)}.`,
-		)
+		sentences.push(`${joinNames(agents)} ${agents.length === 1 ? 'does' : 'do'} the work.`)
 	}
 	sentences.push(
 		plan.stopForOperator
 			? `It stops for you ${plan.stopForOperator}.`
-			: 'It never stops for you — it runs on its own.',
+			: 'It does not stop for you.',
 	)
 	return sentences.join(' ')
 }
 
-/** Footer reading of what would be created (mockup 2272 `lbSummary`). */
+/** Footer reading of what Create flow will add. Counts only what is new. */
 export function summariseLoopPlan(plan: LoopPlan): string {
+	const newTypes = plan.objectTypes.filter((t) => t.isNew).length
 	const counts = [
-		countLabel(plan.objectTypes.length, 'item type'),
-		countLabel(plan.triggers.length, 'trigger'),
+		...(newTypes > 0 ? [countLabel(newTypes, 'new item type')] : []),
+		countLabel(plan.triggers.length, 'step'),
 		countLabel(plan.agents.length, 'agent'),
 	]
-	return `${counts.join(' · ')} — nothing exists in your workspace yet.`
+	return `${counts.join(', ')}. Nothing is created until you press Create flow.`
+}
+
+/** "new" -> "New", "at_risk" -> "At risk". The workspace's own status names,
+ *  said the way a person would say them. */
+export function humanState(state: string): string {
+	const words = state.replace(/_/g, ' ').trim()
+	return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** "when it comes in" -> "When it comes in." The trigger's clause as a sentence. */
+export function describeTriggerStart(trigger: PlanTrigger): string {
+	// A clause cut at a following instruction ("when it comes in and") loses the
+	// dangling joiner.
+	const clause = trigger.whenClause.trim().replace(/\s+(?:and|then|also)$/i, '')
+	return `${clause.charAt(0).toUpperCase()}${clause.slice(1)}.`
+}
+
+/** What a trigger does once it fires, in the user's words: "moves Feedback to
+ *  Approved", "creates a Feedback", "tells you". Never an act name. Several
+ *  state changes on one type read as one move: "moves Feedback to Triage, then
+ *  Approved". */
+export function describeTriggerActions(trigger: PlanTrigger, plan: LoopPlan): string[] {
+	const nameOf = (type?: string) =>
+		plan.objectTypes.find((t) => t.type === type)?.name ?? (type ? humanState(type) : 'item')
+	// A move stays where its first state change sat; later ones join it.
+	const parts: Array<string | { type?: string; states: string[] }> = []
+	for (const w of trigger.thenWrites) {
+		if (w.act === 'notify') parts.push('tells you')
+		else if (w.act === 'create') parts.push(`creates a ${nameOf(w.type)}`)
+		else if (!w.state) parts.push(`moves ${nameOf(w.type)}`)
+		else {
+			const move = parts.find((p) => typeof p !== 'string' && p.type === w.type)
+			if (move && typeof move !== 'string') move.states.push(humanState(w.state))
+			else parts.push({ type: w.type, states: [humanState(w.state)] })
+		}
+	}
+	return parts.map((p) =>
+		typeof p === 'string' ? p : `moves ${nameOf(p.type)} to ${p.states.join(', then ')}`,
+	)
+}
+
+/** "Before it publishes." The one place the flow stops for the user, or null. */
+export function describeStop(plan: LoopPlan): string | null {
+	const stop = plan.stopForOperator?.trim()
+	if (!stop) return null
+	return `${stop.charAt(0).toUpperCase()}${stop.slice(1)}.`
 }
 
 function countLabel(n: number, noun: string): string {

@@ -53,6 +53,7 @@ public final class ShareSheetModel {
 	@ObservationIgnored private let queue: ShareQueue?
 	@ObservationIgnored private let drafts: ShareDraftStore?
 	@ObservationIgnored private let memory: ShareAgentMemory?
+	@ObservationIgnored private let pictures: ShareAgentPictures?
 	@ObservationIgnored private var postTask: Task<Void, Never>?
 	@ObservationIgnored private var poster: SharePoster?
 	@ObservationIgnored private var credentials: ShareCredentials?
@@ -60,8 +61,10 @@ public final class ShareSheetModel {
 	public init(
 		secretStore: any SecretStore, loadContent: @escaping @Sendable () async -> ShareContent,
 		makeRemote: @escaping @Sendable (ShareCredentials) -> any ShareRemote,
-		queue: ShareQueue? = nil, drafts: ShareDraftStore? = nil, memory: ShareAgentMemory? = nil
+		queue: ShareQueue? = nil, drafts: ShareDraftStore? = nil, memory: ShareAgentMemory? = nil,
+		pictures: ShareAgentPictures? = nil
 	) {
+		self.pictures = pictures
 		self.queue = queue
 		self.drafts = drafts
 		self.memory = memory
@@ -104,6 +107,40 @@ public final class ShareSheetModel {
 	public var recentAgents: [ShareAgent] {
 		guard let workspace = credentials?.workspaceId, let memory else { return [] }
 		return memory.recent(workspaceId: workspace).compactMap { id in agents.first { $0.id == id } }
+	}
+
+	/// How many recent agents the picker lists under RECENT.
+	public static let pickerRecentCount = 2
+	/// How many agents the quick strip under the To row shows (More comes after them).
+	public static let stripCount = 4
+
+	/// The picker's RECENT: the last two agents used.
+	public var pickerRecentAgents: [ShareAgent] { Array(recentAgents.prefix(Self.pickerRecentCount)) }
+
+	/// The quick strip: the recent agents, then the Chief of Staff, then the rest in list order, up to
+	/// four. The chosen agent always has a place, so the ring never disappears when it was picked from
+	/// the full list.
+	public var stripAgents: [ShareAgent] {
+		var strip: [ShareAgent] = []
+		for agent in recentAgents + agents.filter(\.isChiefOfStaff) + agents where !strip.contains(where: { $0.id == agent.id }) {
+			strip.append(agent)
+		}
+		strip = Array(strip.prefix(Self.stripCount))
+		if let selected = selectedAgent, !strip.contains(where: { $0.id == selected.id }), !strip.isEmpty {
+			strip[strip.count - 1] = selected
+		}
+		return strip
+	}
+
+	/// The picture to draw for an agent: the saved copy, else its address.
+	public func pictureURL(for agentID: String) -> URL? {
+		guard let agent = agents.first(where: { $0.id == agentID }) else { return nil }
+		return pictures?.displayURL(for: agent) ?? agent.pictureURL
+	}
+
+	/// The letters an agent chose for its avatar, when it set any.
+	public func chosenInitials(for agentID: String) -> String? {
+		agents.first { $0.id == agentID }?.initials
 	}
 
 	/// Agents whose name or role contains `query`, in list order. Everyone for a blank query.

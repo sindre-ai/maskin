@@ -51,6 +51,45 @@ export const OWNERSHIP_CAPS: Record<BillingPlan, number | null> = {
 	enterprise: null,
 }
 
+/**
+ * Max flows (non-archived) a workspace on this plan may hold. `null` = unlimited.
+ * Free (`trial`) and Starter stop at 3: creating a 4th is refused. Pro, Ultra,
+ * the legacy Team plan and Enterprise are unlimited. A workspace with
+ * `enterprise_granted` is unlimited whatever its plan says.
+ */
+export const FLOW_CAPS: Record<BillingPlan, number | null> = {
+	trial: 3,
+	starter: 3,
+	pro: null,
+	team: null,
+	ultra: null,
+	enterprise: null,
+}
+
+/** Plans that show a warning once the workspace has used every flow it may hold. Free gets none, it is just blocked. */
+export const FLOW_CAP_WARNING_PLANS: readonly BillingPlan[] = ['starter']
+
+export type FlowLimitState = {
+	/** Flows the workspace may hold, `null` = unlimited. */
+	cap: number | null
+	/** True when one more flow would be refused. */
+	blocked: boolean
+	/** True when the workspace is at the cap and the plan warns instead of staying silent. */
+	warn: boolean
+}
+
+/** Where a workspace stands against its flow cap, given its plan and how many flows it holds. */
+export function flowLimitState(
+	plan: BillingPlan,
+	flowCount: number,
+	enterpriseGranted = false,
+): FlowLimitState {
+	const cap = enterpriseGranted ? null : FLOW_CAPS[plan]
+	if (cap === null) return { cap: null, blocked: false, warn: false }
+	const blocked = flowCount >= cap
+	return { cap, blocked, warn: blocked && FLOW_CAP_WARNING_PLANS.includes(plan) }
+}
+
 /** Higher of two plan tiers, per PLAN_TIER_ORDER (enterprise > ultra > team > pro > starter > trial). */
 export function higherTier(a: BillingPlan, b: BillingPlan): BillingPlan {
 	return PLAN_TIER_ORDER.indexOf(a) >= PLAN_TIER_ORDER.indexOf(b) ? a : b

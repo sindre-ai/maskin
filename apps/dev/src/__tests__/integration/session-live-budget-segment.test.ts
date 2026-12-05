@@ -176,6 +176,9 @@ describe('SessionManager.enforceRunningSessionBudget — live usage (Integration
 			checkPlanCap({ db, workspaceId, wsSettings: settings, enterprise: false }),
 		).rejects.toBeInstanceOf(PlanCapExceededError)
 
+		// The event goes out after a token read that neither caller waits for, so wait for it.
+		// The second call is dropped by the once-per-period key before any await.
+		await vi.waitFor(() => expect(capturePosthogEventMock).toHaveBeenCalled())
 		expect(capturePosthogEventMock).toHaveBeenCalledTimes(1)
 	})
 })

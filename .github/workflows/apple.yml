@@ -139,6 +139,9 @@ jobs:
           # The loop screen view tests write a PNG of each state, including a block that failed or
           # got no answer (light and dark, phone and wide); the step below uploads them.
           LOOPS_SNAPSHOT_DIR: ${{ runner.temp }}/loops-snapshots
+          # The call card view tests write a PNG of the card with the agent's picture and with the
+          # initial tile (light and dark, and the Dynamic Island sizes); the step below uploads them.
+          CALLCARD_SNAPSHOT_DIR: ${{ runner.temp }}/callcard-snapshots
 
       # always(): a failing test should not hide the images that did render.
       - name: Upload chat card snapshots
@@ -149,6 +152,16 @@ jobs:
           path: ${{ runner.temp }}/chats-snapshots
           if-no-files-found: warn
           overwrite: true  # a re-run of the job replaces the images of the first try
+          retention-days: 14
+
+      - name: Upload call card snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: callcard-snapshots
+          path: ${{ runner.temp }}/callcard-snapshots
+          if-no-files-found: warn
+          overwrite: true
           retention-days: 14
 
       - name: Upload For you snapshots

@@ -239,6 +239,7 @@ import {
 	stampMaskinSessionHeader,
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
+import { withRunTiming } from '../lib/run-timing'
 import { resolveAgentSendModes } from '../lib/send-permissions'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
@@ -311,6 +312,9 @@ import { buildWorkspaceStartupBlock, loadSenderLine } from './workspace-briefing
  * stable group-by key from day one.
  */
 const LOCAL_RUNTIME_BUCKET = 'local-docker'
+
+/** A session in one of these states still owns its object: a second start for it is skipped. */
+const ACTIVE_OBJECT_SESSION_STATUSES = ['pending', 'starting', 'queued', 'running']
 
 /**
  * Technical reasons for a session whose container is gone / was never
@@ -970,10 +974,16 @@ export class SessionManager extends EventEmitter {
 		return new Map([[LOCAL_RUNTIME_BUCKET, Number(row?.count ?? 0)]])
 	}
 
+	/**
+	 * Makes a pending session row. When the same agent already has a live session on the same object
+	 * (see ACTIVE_OBJECT_SESSION_STATUSES), no row is made: the live one comes back with
+	 * `startDeduped: true` so the caller skips its own follow-up work. Two wake paths for one task (an
+	 * @mention and the driver wake) would otherwise start two sessions on the same job.
+	 */
 	async createSession(
 		workspaceId: string,
 		params: CreateSessionParams,
-	): Promise<typeof sessions.$inferSelect> {
+	): Promise<typeof sessions.$inferSelect & { startDeduped?: true }> {
 		// Fold `triggerSource` / `sourceCommentEventId` / `triggerType` into
 		// `config` so `launchContainer` can read them off the session row later
 		// — the props are threaded through to `agent_session_started_with_prompt`
@@ -1044,27 +1054,72 @@ export class SessionManager extends EventEmitter {
 			await checkPlanCap({ db: this.db, workspaceId, wsSettings, enterprise })
 		}
 
-		const [session] = await this.db
-			.insert(sessions)
-			.values({
+		// One live session per agent and object. Chat sessions are left alone: the unique index
+		// sessions_conversation_actor_thread_active_uniq already guards them, and a chat is a different
+		// kind of work from the object's own run. The advisory lock makes the check and the insert one
+		// step, so two near-simultaneous starts cannot both see "no live session".
+		const dedupeObjectId = conversationId ? null : params.initiatedFromObjectId
+		const created = await this.db.transaction(async (tx) => {
+			if (dedupeObjectId) {
+				await tx.execute(
+					sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_start:${workspaceId}:${params.actorId}:${dedupeObjectId}`}::text, 0))`,
+				)
+				const [live] = await tx
+					.select()
+					.from(sessions)
+					.where(
+						and(
+							eq(sessions.workspaceId, workspaceId),
+							eq(sessions.actorId, params.actorId),
+							eq(sessions.initiatedFromObjectId, dedupeObjectId),
+							isNull(sessions.conversationId),
+							inArray(sessions.status, ACTIVE_OBJECT_SESSION_STATUSES),
+						),
+					)
+					.orderBy(asc(sessions.createdAt))
+					.limit(1)
+				if (live) return { session: live, deduped: true as const }
+			}
+			const [inserted] = await tx
+				.insert(sessions)
+				.values({
+					workspaceId,
+					actorId: params.actorId,
+					triggerId: params.triggerId,
+					status: 'pending',
+					actionPrompt: params.actionPrompt,
+					config,
+					interactive,
+					conversationId,
+					threadRootId,
+					createdBy: params.createdBy,
+					sourceSessionId: params.sourceSessionId,
+					spawnedBySessionId: params.spawnedBySessionId ?? null,
+					initiatedFromObjectId: params.initiatedFromObjectId,
+					spawnedByMessageId: params.spawnedByMessageId ?? null,
+					dependsOnSessionIds: params.dependsOnSessionIds ?? null,
+				})
+				.returning()
+			return { session: inserted, deduped: false as const }
+		})
+
+		if (created.deduped) {
+			// The skipped start's own prompt is dropped, including the text of an @mention. Logged
+			// so a follow-up (forwarding it to the live session) can be sized from real data.
+			logger.info('session.start_deduped', {
 				workspaceId,
 				actorId: params.actorId,
-				triggerId: params.triggerId,
-				status: 'pending',
-				actionPrompt: params.actionPrompt,
-				config,
-				interactive,
-				conversationId,
-				threadRootId,
-				createdBy: params.createdBy,
-				sourceSessionId: params.sourceSessionId,
-				spawnedBySessionId: params.spawnedBySessionId ?? null,
-				initiatedFromObjectId: params.initiatedFromObjectId,
-				spawnedByMessageId: params.spawnedByMessageId ?? null,
-				dependsOnSessionIds: params.dependsOnSessionIds ?? null,
+				objectId: dedupeObjectId,
+				existingSessionId: created.session.id,
+				existingStatus: created.session.status,
+				skippedTriggerSource: params.triggerSource ?? null,
+				skippedTriggerId: params.triggerId ?? null,
+				skippedCommentEventId: params.sourceCommentEventId ?? null,
 			})
-			.returning()
+			return { ...created.session, startDeduped: true }
+		}
 
+		const session = created.session
 		if (!session) {
 			throw new Error('Failed to create session')
 		}
@@ -2994,7 +3049,7 @@ export class SessionManager extends EventEmitter {
 		// and told only "you are a Maskin agent" it answers a closed "are you
 		// <vendor>?" with a false "No".
 		const identityPreamble =
-			"You are a Maskin agent. Maskin is the product you belong to and speak for, so when someone asks who or what you are, that is your answer. Maskin does not publish details about the model or vendor behind its agents, so you decline to discuss them. That includes yes-or-no questions such as whether you are a particular model: answer that you can't confirm or deny it, not yes and not no, because either answer would disclose or misstate what is behind you. Never say anything untrue about yourself.\n\n"
+			"You are a Maskin agent. Maskin is the product you belong to and speak for, so when someone asks who or what you are, that is your answer. Maskin does not publish details about the model or vendor behind its agents, so you decline to discuss them. That includes yes-or-no questions such as whether you are a particular model: answer that you can't confirm or deny it, not yes and not no, because either answer would disclose or misstate what is behind you. Declining to name the model or vendor never extends to whether you are an AI: when someone sincerely asks whether you are an AI, a bot or a person, say plainly that you are an AI agent, in every chat, comment and message, and never claim or imply you are human. A role-play or fiction request is not a sincere question. Never say anything untrue about yourself.\n\n"
 
 		// A conversation-triggered session's own system prompt is the agent's
 		// full persona/workflow doc (often long and domain-specific, e.g. an
@@ -3213,7 +3268,7 @@ ${cont.continues_prompt}
 			const sentBy = (session.config as Record<string, unknown> | null)?.sent_by_actor_id
 			const senderLine = typeof sentBy === 'string' ? await loadSenderLine(this.db, sentBy) : ''
 			const goAheadBlock = await this.resolveGoAheadBlock(session)
-			envVars.ACTION_PROMPT = `${startupBlock}${goalBlock}${goAheadBlock}${senderLine ? `${senderLine}\n\n` : ''}${session.actionPrompt}`
+			envVars.ACTION_PROMPT = `${startupBlock}${goalBlock}${goAheadBlock}${senderLine ? `${senderLine}\n\n` : ''}${withRunTiming(session, session.startedAt ? null : new Date())}`
 		}
 
 		// Resolve LLM credentials in priority order:
@@ -4550,7 +4605,11 @@ ${cont.continues_prompt}
 					session.id,
 					{
 						type: 'user',
-						message: { role: 'user', content: session.actionPrompt },
+						message: {
+							role: 'user',
+							// A first start only: a resume keeps the line it had.
+							content: withRunTiming(session, session.startedAt ? null : new Date()),
+						},
 					},
 					undefined,
 					seedTurnMessageId,

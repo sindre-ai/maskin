@@ -67,6 +67,23 @@ public struct Trigger: Identifiable, Equatable, Sendable, Codable {
 	}
 }
 
+/// While the runner is skipping a trigger's ticks and events after repeated failures: until when,
+/// how many failures led to it, and why. Only sent by a server that knows about backoff.
+public struct TriggerBackoff: Equatable, Sendable {
+	public var until: Date
+	public var failureCount: Int
+	public var reason: String?
+
+	public init(until: Date, failureCount: Int = 0, reason: String? = nil) {
+		self.until = until
+		self.failureCount = failureCount
+		self.reason = reason
+	}
+
+	/// A window that has ended no longer holds the trigger back.
+	public func isActive(at now: Date = Date()) -> Bool { until > now }
+}
+
 /// Human-readable trigger summaries — a port of `describeTrigger` in the web app.
 public enum TriggerDescriber {
 	public static func describe(kind: Trigger.Kind, config: JSONValue, now: Date = Date()) -> String {
