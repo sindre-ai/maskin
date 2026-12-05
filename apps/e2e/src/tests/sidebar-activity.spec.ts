@@ -40,6 +40,8 @@ interface MockSession {
 	createdAt: string | null
 	updatedAt: string | null
 	currentActivity: string | null
+	// A running session counts as working only with a step logged in the last 60 seconds.
+	last_step_at: string | null
 }
 
 interface MockActor {
@@ -71,6 +73,7 @@ function buildSession(
 		createdAt: '2026-01-01T00:00:00Z',
 		updatedAt: null,
 		currentActivity: null,
+		last_step_at: new Date().toISOString(),
 		...overrides,
 	}
 }

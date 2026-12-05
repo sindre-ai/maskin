@@ -197,6 +197,25 @@ export const FLAGS = {
 	 */
 	CHAT_DRAFT_CARD: 'chat-draft-card',
 	/**
+	 * Gates the redesigned chat header, thread unread state and shared picker style on web (task
+	 * [Redo chat header, people and threads on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/43594b36-4def-4463-b826-95f88929d2df),
+	 * bet [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882)).
+	 * UI only, actor-scoped: the Chats route layout reads it once and passes it down in context. Off
+	 * means the header, thread rows, thread pill and the @, / and : pickers look as they do today.
+	 * Retire once the redesign is on for everyone.
+	 */
+	CHAT_HEADER_THREADS: 'chat-header-threads',
+	/**
+	 * Gates the order and grouping of an agent's question card on web chat (task [Connect ask cards
+	 * to their text on web](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/203c2b67-5743-4c40-be34-4d0ccd870f7a),
+	 * bet [Chat redesign](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/79f95722-f98a-4006-a37f-ca1041586882)).
+	 * UI only, actor-scoped: the chat message list reads it once. On, an agent's reply and its question
+	 * card from the same session sit together, the words first and the card right under them with no
+	 * header of its own. Off means the card stays where the server posted it, above the reply. Retire
+	 * once it is on for everyone.
+	 */
+	CHAT_ASK_DOCK: 'chat-ask-dock',
+	/**
 	 * Gates the Create view with agent item in the menus on the Items list, an item's page and
 	 * a flow page (task [Add Create view with agent menu item](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/93b3749a-d33d-4d67-9513-4a79c11fc83c)).
 	 * Frontend only, actor-scoped: read with useFeatureFlag in use-create-view-with-agent. Off

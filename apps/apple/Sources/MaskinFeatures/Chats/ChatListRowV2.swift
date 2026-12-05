@@ -12,6 +12,8 @@ struct ChatListRowV2: View {
 	let currentActorID: String?
 	/// "Now" for the time label; fixed in snapshot tests.
 	var now = Date()
+	/// Replies you have not read in this chat's threads; the row says so under the preview.
+	var threadUnread = 0
 
 	private var others: [ChatParticipant] { conversation.others(excluding: currentActorID) }
 
@@ -63,6 +65,12 @@ struct ChatListRowV2: View {
 						.lineLimit(1)
 				}
 				previewLine
+				if let line = ThreadUnreadLine.text(count: threadUnread) {
+					Text(line)
+						.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .medium, relativeTo: .footnote))
+						.foregroundStyle(MaskinColor.sigInk)
+						.lineLimit(1)
+				}
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 		}
@@ -94,16 +102,7 @@ struct ChatListRowV2: View {
 					.foregroundStyle(MaskinColor.danger)
 					.lineLimit(1)
 			case .working:
-				// A still ring with the top edge in ink: no animation in the list.
-				Circle()
-					.strokeBorder(MaskinColor.ink5, lineWidth: 1.5)
-					.overlay {
-						// The top quarter of the ring in ink.
-						Circle().inset(by: 0.75).trim(from: 0.625, to: 0.875)
-							.stroke(MaskinColor.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-					}
-					.frame(width: Self.ring, height: Self.ring)
-					.padding(.top, MaskinSpace.s2).accessibilityHidden(true)
+				// One line of text, no ring.
 				Text(workingText).font(MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .subheadline))
 					.foregroundStyle(MaskinColor.ink4).lineLimit(1)
 			case nil:
@@ -138,6 +137,7 @@ struct ChatListRowV2: View {
 		if let snippet = conversation.snippet, conversation.previewMarker == nil {
 			parts.append(ChatPreviewText.plain(snippet))
 		}
+		if let line = ThreadUnreadLine.text(count: threadUnread) { parts.append(line) }
 		if conversation.isUnread { parts.append("Unread") }
 		if conversation.pinned { parts.append("Pinned") }
 		return parts.joined(separator: ", ")

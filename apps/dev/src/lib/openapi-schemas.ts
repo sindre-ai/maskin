@@ -6,6 +6,7 @@ import {
 	goAheadResponseSchema,
 	messagePlanSchema,
 	messageProposedEditSchema,
+	messageSourcesSchema,
 	nextStepResponseSchema,
 	objectPreviewSchema,
 	providerMcpInfoSchema,
@@ -400,6 +401,15 @@ export const sessionResponseSchema = z.object({
 	failure_reason: z.string().nullable().optional(),
 })
 
+// A row of the verbose sessions list: the session plus when it last logged a step.
+export const sessionListRowSchema = sessionResponseSchema.extend({
+	// When the session last logged a step (a tool call, a message or a file), as an ISO time. Set only
+	// for a running session whose turn is open, null otherwise or when it cannot be told. Clients
+	// count a session as working only if this is within the last 60 seconds. Optional and nullable,
+	// so an older client that ignores it keeps working.
+	last_step_at: z.string().nullable().optional(),
+})
+
 // PATCH /sessions/:id answer when notify_on_complete was requested: what happened
 // to the return, not just that the flag was saved.
 export const sessionNotifyResponseSchema = sessionResponseSchema.extend({
@@ -513,6 +523,8 @@ export const messageResponseSchema = z.object({
 	plan: messagePlanSchema.optional(),
 	/** The edit the message proposes, typed. Absent when it has none or the version is unknown. */
 	proposed_edit: messageProposedEditSchema.optional(),
+	/** The sources and times behind the figures in the message, typed. Absent when it has none. */
+	sources: messageSourcesSchema.optional(),
 	sessionId: z.string().uuid().nullable(),
 	createdAt: z.string().nullable(),
 	editedAt: z.string().nullable(),

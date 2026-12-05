@@ -106,6 +106,16 @@ interface MessageBubbleProps {
 	 *  session — render the persistent vertical --brand bar to the bubble's
 	 *  right and the spawn chip below it. */
 	spawnInfo?: MessageSpawnInfo
+	/**
+	 * This message is an agent's ask card drawn right under the words of its own turn (see
+	 * dockAskCards). It shows the question with no avatar, name or time: the words above carry them.
+	 */
+	docked?: boolean
+	/**
+	 * An ask card from the same turn, drawn inside this message right under its words (see
+	 * dockAskCards). It sits above the action row, so the words and the card read as one message.
+	 */
+	dock?: React.ReactNode
 	/** Linked objects another message in the chat holds the card for: they are chips here. */
 	shownLinkedObjectIds?: ReadonlySet<string>
 	/** Linked drafts edited since an earlier message showed them: their card here is tagged Updated. */
@@ -142,6 +152,8 @@ export function MessageBubble({
 	message,
 	activity,
 	questionAnswer,
+	docked = false,
+	dock,
 	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
@@ -244,9 +256,13 @@ export function MessageBubble({
 		question,
 		shownLinkedObjectIds,
 	)
+	// With the flag off every question asked with a draft is folded into the draft's card, as before;
+	// with it on only a yes or no question is, and one that offers more keeps its own card.
+	const questionFolded = draftQuestion !== null && (!draftCardOn || draftQuestion.folded)
 	const draftNotes = useMemo(
-		() => new Map(draftQuestion?.folded ? [[draftQuestion.draftId, draftQuestion.note]] : []),
-		[draftQuestion],
+		() =>
+			new Map(draftQuestion && questionFolded ? [[draftQuestion.draftId, draftQuestion.note]] : []),
+		[draftQuestion, questionFolded],
 	)
 	const shownContent =
 		isOwn && answers && answers.length > 0 && message.content.startsWith('**')
@@ -310,6 +326,26 @@ export function MessageBubble({
 
 	if (message.kind === 'system') {
 		return <MessageDivider label={message.content} />
+	}
+
+	// A card under the words of its own turn: no avatar, name or time (the words carry them), in the
+	// column of the words. Its own top margin is the 8px under them.
+	if (docked && question && !isOwn) {
+		return (
+			<div className="min-w-0 max-w-[660px] empty:hidden">
+				{questionFolded ? null : (
+					<QuestionOptions
+						conversationId={message.conversationId}
+						workspaceId={workspaceId}
+						questionMessageId={message.id}
+						question={question}
+						answered={questionAnswer !== undefined}
+						answer={questionAnswer}
+						threadRootId={message.threadRootId}
+					/>
+				)}
+			</div>
+		)
 	}
 
 	const liftedAttachments =
@@ -599,11 +635,11 @@ export function MessageBubble({
 
 	// Optimistic bubbles (id ≤ 0) get no action row. Copy is always available;
 	// Retry only applies to a persisted agent message.
-	const canRetryAgent = message.id > 0 && message.kind === 'message'
+	const canRetryAgent = message.id > 0 && message.kind === 'message' && !isPermanentFailure(message)
 	// A question that offers more than Send, Edit and Skip keeps its own card. With the new draft
 	// card it sits above the draft, so the person answers it and then reads the text it is about.
 	const questionCard =
-		message.metadata?.question && !draftQuestion?.folded ? (
+		message.metadata?.question && !questionFolded ? (
 			<QuestionOptions
 				conversationId={message.conversationId}
 				workspaceId={workspaceId}
@@ -675,7 +711,7 @@ export function MessageBubble({
 				{activity ? <div className="mt-0.5">{activity}</div> : null}
 				{liftedAttachments ? <div className="mt-1.5">{liftedAttachments}</div> : null}
 				{questionAbove ? questionCard : null}
-				{message.content.length > 0 && !isQuestionTwin ? (
+				{message.content.length > 0 && !isQuestionTwin && !isPermanentFailure(message) ? (
 					<div className="mt-0.5 text-base leading-[1.45] [&_li]:text-foreground [&_p]:text-base [&_p]:leading-[1.45] [&_p]:text-foreground">
 						{/* `renderVisuals` turns a ```chart fenced block into the bounded
 						    data-viz card (mockup 660–679). Agents are told how to emit one
@@ -710,6 +746,7 @@ export function MessageBubble({
 				{isPermanentFailure(message) ? (
 					<FailedTurnNotice message={message} workspaceId={workspaceId} onRetried={onRetried} />
 				) : null}
+				{dock}
 				{/* An agent's AskUserQuestion, surfaced as pickable options. The card carries
 				    the questions and each option's description; the message's markdown twin
 				    (`isQuestionTwin`) is only for readers that have no card. When the message also

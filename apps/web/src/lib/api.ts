@@ -2005,8 +2005,12 @@ export const api = {
 				workspaceId,
 			}),
 		// Threads the caller started or replied in, across their conversations.
-		replyThreads: (workspaceId: string, params?: { limit?: number }) => {
-			const qs = params?.limit ? `?limit=${params.limit}` : ''
+		// With conversationId: every thread of that one chat, not only the caller's own.
+		replyThreads: (workspaceId: string, params?: { limit?: number; conversationId?: string }) => {
+			const search = new URLSearchParams()
+			if (params?.limit) search.set('limit', String(params.limit))
+			if (params?.conversationId) search.set('conversation_id', params.conversationId)
+			const qs = search.size > 0 ? `?${search.toString()}` : ''
 			return request<ReplyThreadListResponse>(`/conversations/threads${qs}`, { workspaceId })
 		},
 		markThreadRead: (id: string, workspaceId: string, rootId: number, lastReadMessageId: number) =>
@@ -3800,6 +3804,8 @@ export interface SessionResponse {
 	threadRootId?: number | null
 	// Postgres `numeric` — serialized as a string; null until the session reports a cost.
 	totalCostUsd?: string | number | null
+	/** Verbose list only: when the session last logged a step. Null or absent means not working now. */
+	last_step_at?: string | null
 }
 
 export interface SessionInputAttachment {

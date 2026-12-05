@@ -1,15 +1,18 @@
 import { ComputersPane } from '@/components/chat/computers-pane'
 import { type LinkedFocus, LinkedPane } from '@/components/chat/linked-pane'
+import { ReplyThreadList } from '@/components/chat/replies/reply-thread-list'
 import { ThreadsPane } from '@/components/chat/threads-pane'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { LinkedItem } from '@/hooks/use-conversation-linked'
 import type { ProducedFileItem, ProducedObjectItem } from '@/hooks/use-conversation-produced'
+import { useChatHeaderThreads } from '@/lib/chat-header-threads'
 import { cn } from '@/lib/cn'
-import { Hand, Layers, Monitor, X } from 'lucide-react'
+import { Hand, Layers, MessageSquare, Monitor, X } from 'lucide-react'
 
-export type OverviewTab = 'threads' | 'produced' | 'computers'
+/** 'replies' is the reply threads of this chat (flag chat-header-threads); 'threads' is background sessions. */
+export type OverviewTab = 'replies' | 'threads' | 'produced' | 'computers'
 
 interface OverviewPaneProps {
 	workspaceId: string
@@ -17,6 +20,8 @@ interface OverviewPaneProps {
 	tab: OverviewTab
 	onTabChange: (tab: OverviewTab) => void
 	threadsCount: number
+	/** Reply threads in this chat with news; the Threads tab carries it. */
+	unreadReplyThreads?: number
 	/** How many agents in the chat have a computer to show. */
 	computersCount: number
 	/** Session open in the Threads tab; null shows the list. */
@@ -56,6 +61,7 @@ export function OverviewPane({
 	tab,
 	onTabChange,
 	threadsCount,
+	unreadReplyThreads = 0,
 	computersCount,
 	openSessionId,
 	onOpenSession,
@@ -70,6 +76,7 @@ export function OverviewPane({
 	v2 = false,
 	className,
 }: OverviewPaneProps) {
+	const redesign = useChatHeaderThreads()
 	const threadOpen = tab === 'threads' && openSessionId !== null
 	// A produced item that a message also links to is one item, not two.
 	const linkedKeys = new Set(linkedItems.map((i) => `${i.kind}:${i.id}`))
@@ -99,6 +106,13 @@ export function OverviewPane({
 						className="min-w-0 overflow-x-auto"
 					>
 						<TabsList>
+							{redesign ? (
+								<TabsTrigger value="replies" className="gap-1">
+									<MessageSquare size={13} aria-hidden />
+									Threads
+									{unreadReplyThreads > 0 ? <CountPill n={unreadReplyThreads} /> : null}
+								</TabsTrigger>
+							) : null}
 							{v2 ? itemsTab : null}
 							<TabsTrigger value="threads" className="gap-1">
 								{v2 ? null : <Hand size={13} aria-hidden />}
@@ -143,7 +157,13 @@ export function OverviewPane({
 					)}
 				</div>
 			)}
-			{tab === 'threads' ? (
+			{tab === 'replies' ? (
+				<ReplyThreadList
+					workspaceId={workspaceId}
+					conversationId={conversationId}
+					className="pt-2"
+				/>
+			) : tab === 'threads' ? (
 				<ThreadsPane
 					workspaceId={workspaceId}
 					conversationId={conversationId}

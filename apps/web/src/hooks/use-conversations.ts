@@ -33,10 +33,25 @@ export interface ConversationListFilters {
 	later?: boolean
 }
 
+// A quiet turn sends no conversation event, so a row can keep saying "working…" until the agent's
+// last step ages out of the server's 60 second window. While any loaded row shows working, the
+// list asks again at this pace; once none does, it stops.
+export const WORKING_REFRESH_MS = 15_000
+
+/** The refresh pace for a chat list's loaded pages: 15 seconds while any row is working, else off. */
+export function workingRefetchInterval(
+	data: InfiniteData<ConversationListResponse> | undefined,
+): number | false {
+	const anyWorking = data?.pages.some((page) =>
+		page.conversations.some((c) => (c.working?.length ?? 0) > 0),
+	)
+	return anyWorking ? WORKING_REFRESH_MS : false
+}
+
 export function useConversationsInfinite(
 	workspaceId: string,
 	filters?: ConversationListFilters,
-	options?: { enabled?: boolean },
+	options?: { enabled?: boolean; pollWhileWorking?: boolean },
 ) {
 	const pageSize =
 		filters?.scope === 'priority'
@@ -73,6 +88,9 @@ export function useConversationsInfinite(
 		enabled: !!workspaceId && (options?.enabled ?? true),
 		// Conversation events refetch the list family once per window.
 		staleTime: 2 * 60_000,
+		refetchInterval: options?.pollWhileWorking
+			? (query) => workingRefetchInterval(query.state.data)
+			: false,
 	})
 }
 

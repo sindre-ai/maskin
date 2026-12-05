@@ -78,6 +78,36 @@ struct LinkedObjectCard: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 				foldButton
 			}
+		} else if object.hasText, let text = object.content {
+			// The text reads like the object's page, under the header.
+			// The header and the footer open the object; the text sits between them on its own, so
+			// Show all is never inside the button that opens the object. A tap on the text opens the
+			// object too (a button inside the body, Show all, wins over it).
+			ZStack(alignment: .topTrailing) {
+				VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+					opener {
+						VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+							topRow
+							titleBlock(withSummary: false)
+						}
+					}
+					.accessibilityLabel(cardLabel)
+					.accessibilityHint("Opens in Maskin")
+					.accessibilityAddTraits(.isLink)
+					LinkedMarkdownBody(text: text)
+						.accessibilityElement(children: .contain)
+						.contentShape(Rectangle())
+						.onTapGesture { open(object.target) }
+						.accessibilityAction(named: "Open in Maskin") { open(object.target) }
+					opener { bottomBlock }
+						.accessibilityHidden(true)
+				}
+				.padding(.leading, MaskinSpace.s7)
+				.padding(.trailing, MaskinSpace.s7)
+				.padding(.bottom, MaskinSpace.s7)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				foldButton
+			}
 		} else {
 			ZStack(alignment: .topTrailing) {
 				Button { open(object.target) } label: { face }
