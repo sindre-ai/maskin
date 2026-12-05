@@ -91,14 +91,13 @@ struct SearchContentBody: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s9) {
 			if showsChips { SearchScopeChips(store: store) }
-			SearchParticipantPills(store: store)
-			let suggestions = store.mentionSuggestions
-			if suggestions.isEmpty {
+			SearchParticipantNote(store: store)
+			if let menu = store.atMenu {
+				atMenu(menu)
+			} else {
 				if !typed.isEmpty, askRowShows { askRow }
 				phaseContent
 				if !typed.isEmpty, onCreate != nil, store.phase == .results { createSection }
-			} else {
-				mentionMenu(suggestions)
 			}
 		}
 	}
@@ -176,32 +175,68 @@ struct SearchContentBody: View {
 		}
 	}
 
-	/// The "@" menu: people and agents that match what was typed after the "@". Tapping one makes it
-	/// a pill. When nobody matches, this is not shown and the text is searched as it is.
-	private func mentionMenu(_ suggestions: [SearchPerson]) -> some View {
-		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-			SearchHeader("People and agents").accessibilityAddTraits(.isHeader)
-			card {
-				ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, person in
-					if index > 0 { Divider() }
-					Button { store.pick(person) } label: {
-						HStack(spacing: MaskinSpace.s5) {
-							ActorAvatar(
-								name: person.name, kind: person.isAgent ? .agent : .human, size: MaskinSpace.s11,
-								seed: person.id)
-							Text(person.name).maskinText(.body).foregroundStyle(MaskinColor.ink).lineLimit(1)
+	/// The "@" menu in two sections, as on the web: "Search in" (groups, and item types once the
+	/// letters start them) and "Only chats with" (people and agents). Tapping a row makes it a pill.
+	/// While an "@word" is being typed this replaces the results.
+	private func atMenu(_ menu: SearchAtMenu) -> some View {
+		VStack(alignment: .leading, spacing: MaskinSpace.s9) {
+			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
+				SearchHeader("Search in").accessibilityAddTraits(.isHeader)
+				card {
+					if let line = menu.typeEmptyLine { emptyMenuLine(line) }
+					ForEach(Array(menu.typeOptions.enumerated()), id: \.element.id) { index, option in
+						if index > 0 { Divider() }
+						Button {
+							MaskinHaptics.play(.selection)
+							store.pick(option)
+						} label: {
+							HStack(spacing: MaskinSpace.s5) {
+								VStack(alignment: .leading, spacing: MaskinSpace.s1) {
+									Text(option.title).maskinText(.body).foregroundStyle(MaskinColor.ink)
+									Text(option.hint).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+								}
 								.frame(maxWidth: .infinity, alignment: .leading)
-							Text(person.isAgent ? "Agent" : "Person").maskinText(.caption)
-								.foregroundStyle(MaskinColor.ink5)
+								Text(option.alias).maskinText(.caption).foregroundStyle(MaskinColor.ink5)
+							}
+							.padding(.vertical, MaskinSpace.s3)
+							.frame(minHeight: MaskinSpace.touchMin)
+							.contentShape(Rectangle())
 						}
-						.padding(.vertical, MaskinSpace.s3)
-						.frame(minHeight: MaskinSpace.touchMin)
-						.contentShape(Rectangle())
+						.buttonStyle(.maskinPressed)
 					}
-					.buttonStyle(.maskinPressed)
+				}
+			}
+			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
+				SearchHeader("Only chats with").accessibilityAddTraits(.isHeader)
+				card {
+					if let line = menu.peopleEmptyLine { emptyMenuLine(line) }
+					ForEach(Array(menu.people.enumerated()), id: \.element.id) { index, person in
+						if index > 0 { Divider() }
+						Button { store.pick(person) } label: {
+							HStack(spacing: MaskinSpace.s5) {
+								ActorAvatar(
+									name: person.name, kind: person.isAgent ? .agent : .human, size: MaskinSpace.s11,
+									seed: person.id)
+								Text(person.name).maskinText(.body).foregroundStyle(MaskinColor.ink).lineLimit(1)
+									.frame(maxWidth: .infinity, alignment: .leading)
+								Text(person.isAgent ? "Agent" : "Person").maskinText(.caption)
+									.foregroundStyle(MaskinColor.ink5)
+							}
+							.padding(.vertical, MaskinSpace.s3)
+							.frame(minHeight: MaskinSpace.touchMin)
+							.contentShape(Rectangle())
+						}
+						.buttonStyle(.maskinPressed)
+					}
 				}
 			}
 		}
+	}
+
+	/// The muted line that stands in for an empty menu section.
+	private func emptyMenuLine(_ text: String) -> some View {
+		Text(text).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+			.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin, alignment: .leading)
 	}
 
 	/// Live items waiting on the person (the open decisions of For you), most pressing first.
@@ -362,6 +397,17 @@ struct SearchContentBody: View {
 			Text("Check the spelling, use fewer words or clear the filters. An agent can look further than the index does.")
 				.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 				.multilineTextAlignment(.center)
+			if store.hasActiveFilters {
+				Button {
+					MaskinHaptics.play(.selection)
+					store.clearFilters()
+				} label: {
+					Text("Clear filters").maskinText(.headline).foregroundStyle(MaskinColor.ink)
+						.frame(minHeight: MaskinSpace.touchMin)
+						.contentShape(Rectangle())
+				}
+				.buttonStyle(.maskinPressed)
+			}
 			Button { onAskChiefOfStaff(store.query) } label: {
 				Text("Ask Chief of Staff")
 					.maskinText(.headline)
@@ -390,13 +436,17 @@ struct SearchContentBody: View {
 /// the results without searching again.
 struct SearchScopeChips: View {
 	let store: SearchStore
+	@State private var showsFilters = false
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			ScrollView(.horizontal, showsIndicators: false) {
-				HStack(spacing: MaskinSpace.s2) {
-					ForEach(SearchScope.chips) { scope in chip(scope) }
+			HStack(spacing: MaskinSpace.s3) {
+				ScrollView(.horizontal, showsIndicators: false) {
+					HStack(spacing: MaskinSpace.s2) {
+						ForEach(SearchScope.chips) { scope in chip(scope) }
+					}
 				}
+				filtersButton
 			}
 			let types = store.objectTypes
 			if store.scopes == [.objects], types.count > 1 {
@@ -409,6 +459,38 @@ struct SearchScopeChips: View {
 				}
 			}
 		}
+		.sheet(isPresented: $showsFilters) {
+			SearchFiltersSheet(store: store)
+				.presentationDetents([.medium, .large])
+				.presentationDragIndicator(.visible)
+		}
+	}
+
+	/// "Filters" with the number of choices on; opens the sheet with Type, Status, Updated and Sort.
+	private var filtersButton: some View {
+		let count = store.activeFilterCount
+		return Button {
+			MaskinHaptics.play(.selection)
+			showsFilters = true
+		} label: {
+			HStack(spacing: MaskinSpace.s2) {
+				Image(systemName: "line.3.horizontal.decrease").accessibilityHidden(true)
+				Text("Filters")
+				if count > 0 {
+					Text("\(count)").maskinText(.caption).foregroundStyle(MaskinSurface.onInverse)
+						.padding(.horizontal, MaskinSpace.s3)
+						.background(MaskinSurface.inverse, in: Capsule())
+				}
+			}
+			.maskinText(.subhead)
+			.foregroundStyle(MaskinColor.ink)
+			.padding(.horizontal, MaskinSpace.s6)
+			.frame(minHeight: MaskinSpace.s14)
+			.background(MaskinSurface.fill, in: Capsule())
+			.contentShape(Capsule())
+		}
+		.buttonStyle(.maskinPressed)
+		.accessibilityLabel(count > 0 ? "Filters, \(count) on" : "Filters")
 	}
 
 	private func chip(_ scope: SearchScope) -> some View {
@@ -452,38 +534,15 @@ struct SearchScopeChips: View {
 	}
 }
 
-/// The people and agents picked with "@", as removable pills, with a line saying what is shown.
-struct SearchParticipantPills: View {
+/// The line under the chips saying what picking people with "@" does. The pills themselves are
+/// search tokens in the field, so Backspace removes them.
+struct SearchParticipantNote: View {
 	let store: SearchStore
 
 	var body: some View {
 		if !store.participants.isEmpty {
-			VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-				ScrollView(.horizontal, showsIndicators: false) {
-					HStack(spacing: MaskinSpace.s3) {
-						ForEach(store.participants) { person in pill(person) }
-					}
-				}
-				Text("Only chats with everyone picked are shown.")
-					.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
-			}
+			Text("Only chats with everyone picked are shown.")
+				.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 		}
-	}
-
-	private func pill(_ person: SearchPerson) -> some View {
-		HStack(spacing: MaskinSpace.s3) {
-			ActorAvatar(
-				name: person.name, kind: person.isAgent ? .agent : .human, size: MaskinSpace.s11, seed: person.id)
-			Text(person.name).maskinText(.subhead).foregroundStyle(MaskinColor.ink).lineLimit(1)
-			Button { store.removeParticipant(person) } label: {
-				Image(systemName: "xmark").foregroundStyle(MaskinColor.ink5)
-					.frame(minWidth: MaskinSpace.touchMin, minHeight: MaskinSpace.touchMin)
-					.contentShape(Rectangle())
-			}
-			.buttonStyle(.maskinPressed)
-			.accessibilityLabel("Remove \(person.name)")
-		}
-		.padding(.leading, MaskinSpace.s5)
-		.background(MaskinSurface.fill, in: Capsule())
 	}
 }

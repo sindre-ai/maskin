@@ -175,10 +175,13 @@ public struct SearchAnswer: Sendable, Equatable {
 	public var results: [SearchResult]
 	/// Some sources failed while the others answered, so counts may be understated.
 	public var isPartial: Bool
+	/// How many rows each status holds for these words, from the server; nil when it sent none.
+	public var statusCounts: [SearchStatus: Int]?
 
-	public init(results: [SearchResult], isPartial: Bool = false) {
+	public init(results: [SearchResult], isPartial: Bool = false, statusCounts: [SearchStatus: Int]? = nil) {
 		self.results = results
 		self.isPartial = isPartial
+		self.statusCounts = statusCounts
 	}
 }
 
@@ -189,6 +192,8 @@ public protocol SearchRemote: Sendable {
 	/// answer in the same order as the web. `participants` (actor ids) keeps only the chats all of
 	/// them are in; the other sources then answer nothing.
 	func search(query: String, participants: [String], limit: Int) async throws -> SearchAnswer
+	/// The same with the Filters sheet's choices (status, updated, sort) sent along.
+	func search(query: String, participants: [String], filters: SearchFilters, limit: Int) async throws -> SearchAnswer
 	/// `GET /api/files?q=` (server-side match on file name). Files are not in the server search.
 	func searchFiles(query: String, limit: Int) async throws -> [SearchResult]
 	/// Every person and agent in the workspace, for the @ menu.
@@ -197,4 +202,8 @@ public protocol SearchRemote: Sendable {
 
 extension SearchRemote {
 	public func people() async throws -> [SearchPerson] { [] }
+	/// A remote that knows no filters answers as if none were set.
+	public func search(query: String, participants: [String], filters: SearchFilters, limit: Int) async throws -> SearchAnswer {
+		try await search(query: query, participants: participants, limit: limit)
+	}
 }
