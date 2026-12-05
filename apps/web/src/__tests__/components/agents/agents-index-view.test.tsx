@@ -765,7 +765,7 @@ describe('AgentsIndexView', () => {
 			}
 			mount([agentAda(), agentBrian()], [brianRunningSession()], undefined, undefined, 'api')
 			await flushHydrateAndWriteThrough()
-			expect(screen.getByText('No agents in that state right now.')).toBeInTheDocument()
+			expect(screen.getByText('No agents match these filters')).toBeInTheDocument()
 			expect(screen.queryByRole('link', { name: /Ada/ })).not.toBeInTheDocument()
 		}, 10_000)
 
