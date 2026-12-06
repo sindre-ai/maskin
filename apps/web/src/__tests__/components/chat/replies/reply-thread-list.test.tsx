@@ -78,7 +78,7 @@ describe('ConversationList — Threads filter', () => {
 
 		expect(await screen.findByText('Billing retries')).toBeInTheDocument()
 		expect(screen.getByText(/the root/)).toBeInTheDocument()
-		expect(screen.getByText(/2 replies · Sam: the last reply/)).toBeInTheDocument()
+		expect(screen.getByText(/2 replies · last from Sam/)).toBeInTheDocument()
 	})
 
 	it('marks a thread with unread replies and links to it in its chat', async () => {
@@ -87,7 +87,7 @@ describe('ConversationList — Threads filter', () => {
 		})
 		render(<ConversationList workspaceId="ws-1" filter="threads" />, { wrapper: TestWrapper })
 
-		expect(await screen.findByLabelText('2 unread')).toBeInTheDocument()
+		expect(await screen.findByTestId('thread-row-unread-dot')).toBeInTheDocument()
 		const link = screen.getByRole('link')
 		expect(link).toHaveAttribute(
 			'data-params',
@@ -107,6 +107,6 @@ describe('ConversationList — Threads filter', () => {
 		vi.mocked(api.conversations.replyThreads).mockRejectedValue(new Error('boom'))
 		render(<ConversationList workspaceId="ws-1" filter="threads" />, { wrapper: TestWrapper })
 
-		expect(await screen.findByText("Couldn't load your threads")).toBeInTheDocument()
+		expect(await screen.findByText('Couldn\u2019t load threads')).toBeInTheDocument()
 	})
 })
