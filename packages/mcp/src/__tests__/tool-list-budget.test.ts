@@ -29,7 +29,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // trimming their wording.
 // Raised 1 Dec 2026 for loop_ids (flow membership) in trigger conditions: 206,024 characters
 // after trimming the create_trigger and update_trigger wording, about 600 fewer than the first draft.
-const TOOL_LIST_BUDGET = 207_000
+// Raised 6 Dec 2026 for the Read, Draft and Full wording in request_integration_access and
+// update_integration_access: 207,159 characters (the bet branch was already at the old limit).
+const TOOL_LIST_BUDGET = 207_500
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_000,
 	post_conversation_message: 7_000,
