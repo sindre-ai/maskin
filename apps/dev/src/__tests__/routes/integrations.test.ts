@@ -785,7 +785,12 @@ describe('Integrations Routes', () => {
 		it('refreshes an existing active api_key integration instead of inserting a duplicate', async () => {
 			try {
 				const { app, mockResults, calls } = createTestApp(integrationsRoutes, '/api/integrations')
-				mockResults.selectQueue = [[{ id: 'existing-integration-id' }]]
+				// First select: the prior-row lookup (makes this a reconnect). Second: the
+				// fallback lookup after the upsert returns no id.
+				mockResults.selectQueue = [
+					[{ id: 'existing-integration-id' }],
+					[{ id: 'existing-integration-id' }],
+				]
 
 				const res = await app.request(
 					jsonRequest(
@@ -800,6 +805,15 @@ describe('Integrations Routes', () => {
 
 				expect(res.status).toBe(200)
 				expect(calls.inserts.length).toBeGreaterThanOrEqual(1)
+				expect(
+					calls.inserts.find(
+						(entry: Record<string, unknown>) =>
+							entry.action === 'connected' && entry.entityType === 'integration',
+					),
+				).toMatchObject({
+					entityId: 'existing-integration-id',
+					data: { provider: 'posthog', reconnect: true },
+				})
 				expect(
 					calls.inserts.find(
 						(entry: Record<string, unknown>) =>
