@@ -94,7 +94,10 @@ const refuse = (
 	code: ChatApprovalFailure['code'],
 	message: string,
 	suggestion?: string,
-): ChatApprovalResult => ({ ok: false, failure: { status, code, message, suggestion } })
+): { ok: false; failure: ChatApprovalFailure } => ({
+	ok: false,
+	failure: { status, code, message, suggestion },
+})
 
 const SHOW_AGAIN =
 	'Post a message in this chat that links the draft so the person sees its current text, wait for their yes, then call this again with that message id.'
