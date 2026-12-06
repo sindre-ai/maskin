@@ -65,6 +65,7 @@ import fileCommentsRoutes from './routes/file-comments'
 import fileProposalsRoutes from './routes/file-proposals'
 import filesRoutes from './routes/files'
 import forYouRoutes from './routes/for-you'
+import gateRecordsRoutes from './routes/gate-records'
 import graphRoutes from './routes/graph'
 import guardrailsRoutes from './routes/guardrails'
 import heldSendsRoutes, { objectHeldSendsRoutes } from './routes/held-sends'
@@ -690,6 +691,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/send-permissions', sendPermissionsRoutes)
 	// Pilot flows hold outbound steps: the MCP server and the GitHub relay ask here before one runs.
 	app.route('/api/pilot-gate', pilotGateRoutes)
+	// The records of every gate decision, the Why view and the Replay. Reads only.
+	app.route('/api/gate-records', gateRecordsRoutes)
 	app.route('/api/guardrails', guardrailsRoutes)
 	// Stripe webhook mounted at /api/webhooks/stripe BEFORE the integrations
 	// catchall (`/api/webhooks/:provider`) so the more-specific match wins.
