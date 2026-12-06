@@ -2658,6 +2658,32 @@ export const tools = {
 				.describe("Id of the person's chat message that says yes."),
 		}),
 	},
+	submit_check_result: {
+		description:
+			'Checker only. Report what you found on the exact text of a drafted object (email, LinkedIn or Slack draft) before it goes out without a person reading it. Read the draft with get_objects, then pass its preview content_hash and one line per check. Each line: id (a check from the list the error names), source (the one that check belongs to: law, standard, experience, process or source_fact), result (pass, fail or unknown) and a short evidence line that quotes nothing private. Use unknown when you cannot establish a check; never pass what you did not read. The server works out the verdict from your lines: any fail is a fail, any unknown is an unknown. A result counts only for that exact text, so an edit makes it stale; you cannot check a draft you wrote; and a fail or an unknown sends the draft to a person. Refused unless an admin gave you the checker role.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			object_id: z.string().uuid().describe('The draft object you read.'),
+			content_hash: z
+				.string()
+				.min(1)
+				.max(100)
+				.describe("The draft preview's content_hash, exactly as you read it."),
+			checks: z
+				.array(
+					z.object({
+						id: z.string().min(1).max(60).describe('The check id.'),
+						source: z
+							.enum(['law', 'standard', 'experience', 'process', 'source_fact'])
+							.describe('Where the check comes from.'),
+						result: z.enum(['pass', 'fail', 'unknown']),
+						evidence: z.string().min(1).max(500).describe('What you read and what it showed.'),
+					}),
+				)
+				.min(1)
+				.max(30),
+		}),
+	},
 	approve_object_draft: {
 		description:
 			'A person approves a drafted object (email, LinkedIn message) exactly as it reads. Called by the Approve button; agents are refused and the tool is hidden from the model.',

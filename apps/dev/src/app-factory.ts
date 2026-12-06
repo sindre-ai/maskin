@@ -35,6 +35,7 @@ import { inFlightCap } from './middleware/in-flight-cap'
 import { listReadCache } from './middleware/list-read-cache'
 import accountRoutes from './routes/account'
 import actorAvatarRoutes from './routes/actor-avatar'
+import actorCheckerRoleRoutes from './routes/actor-checker-role'
 import actorsRoutes from './routes/actors'
 import adminLandingFunnelRoutes from './routes/admin-landing-funnel'
 import adminLinkedinUnipileRoutes from './routes/admin-linkedin-unipile'
@@ -106,6 +107,7 @@ import oauthClientMetadataRoutes from './routes/oauth-client-metadata'
 import oauthDiscoveryRoutes from './routes/oauth-discovery'
 import oauthTokenRoutes from './routes/oauth-token'
 import objectApprovalsRoutes from './routes/object-approvals'
+import objectCheckResultsRoutes from './routes/object-check-results'
 import objectDoneWhenRoutes from './routes/object-done-when'
 import objectGoAheadRoutes from './routes/object-go-ahead'
 import objectNextStepRoutes from './routes/object-next-step'
@@ -604,6 +606,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.use('/api/*', listReadCache())
 
 	app.route('/api/objects', objectApprovalsRoutes)
+	app.route('/api/objects', objectCheckResultsRoutes)
 	app.route('/api/objects', objectDoneWhenRoutes)
 	app.route('/api/objects', objectOutcomeRoutes)
 	app.route('/api/objects', objectGoAheadRoutes)
@@ -617,6 +620,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// Not surfaced as an MCP tool per spec §10 R11 item 3 — humans/ops only.
 	app.route('/api/admin/linkedin-unipile', adminLinkedinUnipileRoutes)
 	app.route('/api/actors', actorsRoutes)
+	app.route('/api/actors', actorCheckerRoleRoutes)
 	app.route('/api/auth', authRoutes)
 	app.route('/api/device-auth', deviceAuthRoutes)
 	app.route('/api/account', accountRoutes)

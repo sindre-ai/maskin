@@ -9695,6 +9695,43 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'submit_check_result',
+		{
+			description: tools.submit_check_result.description,
+			inputSchema: tools.submit_check_result.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('submit_check_result', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const stored = (await apiCall(
+					config,
+					'POST',
+					`/api/objects/${args.object_id}/check-result`,
+					{ content_hash: args.content_hash, checks: args.checks },
+					{ workspaceId: args.workspace_id },
+				)) as { result_id: string; verdict: string }
+				return reply(
+					`Stored. Verdict ${stored.verdict}. It counts only for this exact text; if the draft is edited, check it again.`,
+				)
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not stored. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'resend_send_email',
 		{
 			description: tools.resend_send_email.description,

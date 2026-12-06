@@ -28,6 +28,7 @@ import { isActorHumanPaused } from '../lib/agent-pause'
 import { trackAgentCommentPosted } from '../lib/analytics/comment-events'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { maybeTrackOnboardingResearchAnswered } from '../lib/analytics/onboarding-events'
+import { recordShadowForApproval } from '../lib/check/shadow'
 import {
 	claimCommentResponder,
 	releaseCommentResponderClaim,
@@ -664,6 +665,16 @@ app.openapi(createCommentRoute, (async (c) => {
 		return c.json(createApiError(refused.code, refused.message), refused.status as never)
 	}
 	const { comment, unresolvedMentions } = result
+
+	// The approvals have committed: store what the checker would have said about each (shadow check).
+	for (const approval of replyApprovals) {
+		await recordShadowForApproval(db, {
+			workspaceId,
+			objectId: approval.objectId,
+			kind: approval.preview.kind,
+			actorId,
+		})
+	}
 
 	// The approval has committed: run the approved change from the server, once.
 	if (youtubeTap && youtubeDecision?.ok && youtubeDecision.decision === 'approve') {

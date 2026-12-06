@@ -5,6 +5,7 @@ import { objectPreviewSchema } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import { checkApprovalOwner } from '../lib/approval-owner'
 import { approveDraftFromChat } from '../lib/chat-approval'
+import { recordShadowForApproval } from '../lib/check/shadow'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordObjectApproval, withDeliveryState } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
@@ -162,6 +163,12 @@ app.openapi(approveRoute, async (c) => {
 		preview,
 		via: 'approval',
 	})
+	await recordShadowForApproval(db, {
+		workspaceId: object.workspaceId,
+		objectId: object.id,
+		kind: preview.kind,
+		actorId,
+	})
 
 	if (body.chat) {
 		// Not awaited: the approval is saved, and waking the agent may start its session.
@@ -261,6 +268,14 @@ app.openapi(chatApproveRoute, async (c) => {
 	if (!result.ok) {
 		const { status, code, message, suggestion } = result.failure
 		return c.json(createApiError(code, message, undefined, suggestion), status)
+	}
+	if (!result.alreadyApproved && result.approverId) {
+		await recordShadowForApproval(db, {
+			workspaceId: object.workspaceId,
+			objectId: object.id,
+			kind: result.preview.kind,
+			actorId: result.approverId,
+		})
 	}
 	return c.json(
 		{

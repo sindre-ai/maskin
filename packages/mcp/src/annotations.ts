@@ -209,6 +209,7 @@ const ROWS: Record<string, Row> = {
 	get_session_activity: row('Get session activity'),
 	approve_draft_from_chat: row('Approve draft from chat', { openWorld: true }),
 	approve_object_draft: row('Approve object draft', { openWorld: true }),
+	submit_check_result: row('Submit check result'),
 	gmail_send_email: row('Send Gmail email', { openWorld: true }),
 	gmail_save_attachment: row('Save Gmail attachment', { openWorld: true }),
 	gmail_search_mail: row('Search Gmail', { openWorld: true }),

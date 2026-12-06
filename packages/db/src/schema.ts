@@ -4057,3 +4057,91 @@ export const trash = pgTable(
 		),
 	],
 )
+
+// ── Check before release ───────────────────────────────────────────────────
+//
+// check_results: what a checker found when it read the exact text of a draft. The send gate
+// reads this table and nothing else about checks. One row per submit_check_result call. A row
+// counts only for the content hash it was written for, only when the checker is not the
+// draft's author, and only when its verdict is pass (a fail, an unknown or no row at all means
+// Ask). The verdict is worked out by the server from the check lines, never taken from the
+// caller. Added in migration 0182.
+export const checkResults = pgTable(
+	'check_results',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		objectId: uuid('object_id').notNull(),
+		/** The preview content hash the checker read. A changed draft has another hash. */
+		contentHash: text('content_hash').notNull(),
+		kind: text('kind').notNull(),
+		checkerActorId: uuid('checker_actor_id')
+			.notNull()
+			.references(() => actors.id),
+		/** The draft's author when the check ran, so a later reader can see the two differed. */
+		authorActorId: uuid('author_actor_id').references(() => actors.id),
+		/** pass | fail | unknown, derived from `checks`. */
+		verdict: text('verdict').notNull(),
+		/** One line per check: { id, source, result, evidence }. Counts and ids, no message text. */
+		checks: jsonb('checks').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		index('check_results_object_idx').on(t.workspaceId, t.objectId, t.createdAt),
+		check('check_results_verdict_check', sql`${t.verdict} IN ('pass','fail','unknown')`),
+	],
+)
+
+// check_eval_cases: one case per past or live person verdict on a draft, with what the
+// checker would have said. The replay set and the shadow check share this one shape. The send
+// gate never reads it: a verdict stored here releases nothing. `source` says where the case
+// came from: ask_card (a person answered an Ask live, the shadow check), past_draft (built from
+// the event log) or rehearsal. Only the person's verdict is truth. Added in migration 0182.
+export const checkEvalCases = pgTable(
+	'check_eval_cases',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		kind: text('kind').notNull(),
+		objectId: uuid('object_id').notNull(),
+		source: text('source').notNull(),
+		/** What the agent proposed (the draft before the person touched it). */
+		proposedText: text('proposed_text'),
+		/** What the person ended with: the edit, or the proposal when approved as is. Null when rejected. */
+		finalText: text('final_text'),
+		/** as_is | edited | rejected. */
+		personVerdict: text('person_verdict').notNull(),
+		/** For an edit: whether it changed the meaning, not only the wording. Null when unjudged. */
+		meaningChanged: boolean('meaning_changed'),
+		/** pass | fail | unknown, or null while the checker has not looked at the case. */
+		checkerVerdict: text('checker_verdict'),
+		checks: jsonb('checks'),
+		/** Why the checker verdict is unknown, when it is (daily cap, no checker found). */
+		unknownReason: text('unknown_reason'),
+		answeredBy: uuid('answered_by').references(() => actors.id),
+		/** When the checker's verdict was stored. The daily cap counts these, not creation. */
+		judgedAt: timestamp('judged_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		// One case per draft, whatever its source: a live answer and the backfill must not count twice.
+		uniqueIndex('check_eval_cases_object_idx').on(t.workspaceId, t.objectId),
+		index('check_eval_cases_kind_idx').on(t.workspaceId, t.kind, t.createdAt),
+		check(
+			'check_eval_cases_source_check',
+			sql`${t.source} IN ('ask_card','past_draft','rehearsal')`,
+		),
+		check(
+			'check_eval_cases_person_verdict_check',
+			sql`${t.personVerdict} IN ('as_is','edited','rejected')`,
+		),
+		check(
+			'check_eval_cases_checker_verdict_check',
+			sql`${t.checkerVerdict} IS NULL OR ${t.checkerVerdict} IN ('pass','fail','unknown')`,
+		),
+	],
+)
