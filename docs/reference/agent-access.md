@@ -2,7 +2,7 @@
 title: Agent access (grants)
 slug: agent-access
 description: Which agents may use an integration or a saved credential, and how — read, read & write, or none — how it is enforced, and how an agent is told.
-last_updated: 2026-10-21
+last_updated: 2026-12-02
 ---
 
 # Agent access (grants)
@@ -23,7 +23,7 @@ Access lives in `agent_grants` plus `integrations.default_agent_access`, resolve
 | `list_keychain_credentials` | `describeAgentAccess` | `request_keychain_access` (a person allows) |
 | Launch prompt and attached servers | `listAgentAccess` / `attachesServer` | (never written: read at launch) |
 
-`GET /api/guardrails` is a read-only roll-up for the Autonomy and guardrails page: per agent its send mode per kind (from `send_permissions`, resolved by `loadSendSettings`) and how many integrations it has at each level (from `describeAgentAccess`), plus the workspace's daily target. It stores nothing. `daily_budget_enforced` is false until a session start path checks the target; do not show a limit as in force before that.
+`GET /api/guardrails` is a read-only roll-up for the Autonomy and guardrails page: per agent how many integrations it has at each level (from `describeAgentAccess`; the level also decides sending), plus the workspace's daily target. It stores nothing. `daily_budget_enforced` is false until a session start path checks the target; do not show a limit as in force before that.
 
 Rules that keep it that way:
 
@@ -68,19 +68,21 @@ An MCP server a person adds by hand (a command to run, or a URL to call) is a wo
 
 ## Read & write and sending
 
-`read_write` lets an agent use every tool of the integration, including the ones that send in the company's or a person's name (Slack posts, LinkedIn messages, posts and invitations, email through Gmail and Resend). Whether a send goes out at once or waits for a person is a separate, per-agent setting for each kind of send (`send_permissions`, resolved by `decideSend` in `apps/dev/src/lib/send-gate.ts`):
+`read_write` (Full) lets an agent use every tool of the integration, including the ones that send in the company's or a person's name (Slack posts, LinkedIn messages, posts and invitations, email through Gmail and Resend). **The level alone decides whether a send goes out at once or waits for a person.** There is no separate send setting: the `send_permissions` table was folded into the level and its action groups by migration 0183. `decideSend` in `apps/dev/src/lib/send-gate.ts` takes the send tool, works out its [action group](#action-groups) and reads the agent's effective level for that tool (`resolveEffectiveLevel`: the group's level if a person set one, else the integration level) on every call:
 
-- **Always allow** sends the call as given. A workspace with no saved setting starts here for every kind except `agent_email`, the email an agent sends from its own address through Resend, which starts at Ask first. It is a kind of its own, so a level set for Gmail `email` never opens it, and the other way round.
-- **Ask first** needs a draft and a person's approval of that exact text: on its card (editing the text there first if they want), or by saying yes in a chat (`approve_draft_from_chat`). See [drafts](./drafts.md).
-- **Deny** refuses the send tool, whatever the agent says.
+- **Full** sends the call as given.
+- **Draft** needs a draft and a person's approval of that exact text: on its card (editing the text there first if they want), or by saying yes in a chat (`approve_draft_from_chat`). See [drafts](./drafts.md). The send tools are the Draft level's tools on Gmail (`gmail_send_email`), Resend (`resend_send_email`), LinkedIn and Slack (`DRAFT_TOOLS` in `tool-kinds.ts`), so there is no second Draft form of a send.
+- **Read** and **No access** refuse the send, whatever the agent says.
 
-Read, or no access, cannot send at all. An agent is told which kinds ask first or are off in the "Sending" note of its launch prompt (`buildSendModeNote`); nothing is said for kinds that send directly. An earlier "Ask first" access level was folded into Read & write by migration 0107, which turned every `ask_first` grant into `read_write`; its down migration puts Gmail `read_write` grants back on `ask_first`. The send setting is what now holds a send.
+The effective level is the saved level, lifted by an Allow for one chat (to Draft where the provider has Draft, so a chat never opens a direct send), and capped at Draft when the calling session runs under a flow in pilot (`forSendSessionId` in `loadAgentLevels`; the agent's saved level is unchanged and a refusal says the flow is the reason). An agent is told which integrations wait for a person in the "Sending" note of its launch prompt (`buildSendLevelNote`); nothing is said for integrations on Full.
+
+Migration 0183 left every integration level as it was and moved the old modes into groups. Per agent and group it took the lowest mode of the group's kinds in force (agent row, then workspace default, then the starting table): deny became group Read, ask first became group Draft, always allow saved nothing. Workspace defaults went into the integration's default groups the same way. A group is only saved when it is below the level it sits in, so nothing opened. An agent can again be Full for email and ask-first for LinkedIn posts inside one integration, as a group level.
 
 ## Sending email through Gmail
 
 Google's hosted Gmail tool can only create drafts, so Maskin serves the send itself: the `gmail_send_email` MCP tool, `POST /api/integrations/gmail/send` (`apps/dev/src/routes/integrations-gmail.ts`).
 
-- **Sending needs Read & write, and then the agent's send setting for emails decides.** An agent with **Read** or no access cannot send, not even an approved email. With **always allow** it passes `to`/`subject`/`body` (or an `object_id` draft nobody approved) and the email goes out; the response says `mode: direct`, a repeat of the same text within 24 hours is refused, and a draft that already went is refused. With **ask first** a direct send is refused with instructions to ask, and only an approved draft or an answered approval card goes out (`mode: approved_draft`). With **deny** every call is refused. There is no per-recipient exception (a protected contact, an opt-out) in this route.
+- **Sending needs Draft or Full, and then the level decides.** An agent with **Read** or no access cannot send, not even an approved email. With **Full** it passes `to`/`subject`/`body` (or an `object_id` draft nobody approved) and the email goes out; the response says `mode: direct`, a repeat of the same text within 24 hours is refused, and a draft that already went is refused. With **Draft** a direct send is refused with instructions to ask, and only an approved draft or an answered approval card goes out (`mode: approved_draft`). There is no per-recipient exception (a protected contact, an opt-out) in this route.
 - **Asking is the For You approval card.** The agent posts a comment with a `decision` whose `draft` is the email (`to` with a real address, the text starting with a "Subject: ..." line so the person approves the subject too) and exactly one `destructive` option, the send. A person's tap is stored as a reply under the card. The agent then calls the tool with `approval_comment_id`.
 - **The server reads the approval back rather than trusting the agent.** The card must be the caller's own. The latest answer under it must come from a person (an agent's reply never counts) and equal the send option. The draft's text must not have changed since that answer, because the person approved other text: only a logged edit to its content counts (moving the task to another status or changing its driver does not), and an object that moved on with no logged reason is treated as changed. Then the email goes out exactly as the card shows it.
 - **One approval, one email.** The send claims the approval before calling Gmail (`send_claim` events on the integration, serialised with an advisory lock). Gmail refusing it releases the claim; an unclear failure (5xx, dropped connection) locks it, since sending again could deliver it twice. A direct send is also refused if the same email went out in the last 24 hours.
@@ -90,12 +92,12 @@ Google's hosted Gmail tool can only create drafts, so Maskin serves the send its
 
 Maskin serves the Resend send as well: the `resend_send_email` MCP tool, `POST /api/integrations/resend/send` (`apps/dev/src/routes/integrations-resend.ts`). It works like the Gmail send above, with these differences:
 
-- **Its own send setting.** `resend_send_email` and Resend's own send tools follow the `agent_email` kind ("Email from own address"), not `email`. It starts at Ask first for every agent, and only a human admin can change it from the app (the same rule as every send setting; an agent or an MCP call is refused).
+- **Its own level.** `resend_send_email` and Resend's own send tools follow the agent's level on Resend, not its level on Gmail, so one never opens the other. An agent that had no saved setting for emails from its own address started at Ask first, so it stayed Full on Resend and got the own address email group at Draft when the send settings folded into groups (migration 0183); only a human admin can raise it.
 
 - **Only `object_id`.** The email is the draft object (`metadata.kind = "email"`) as it reads now. A `to`, `subject`, `body` or `from` in the call is refused, not ignored.
 - **The sender is the agent's mailbox, read on the server.** It lives in `actors.metadata.mailbox`. Only a human workspace admin or owner can set it (`PATCH /api/actors/:id` with `mailbox`; an address is one plain address and one agent holds it). The `email` column is not used: any workspace member can change it. No mailbox, no send. The draft cannot name a sender either.
-- **The approval is the idempotency key** (`maskin-email-{object_id}-{approval event id}`), so Resend delivers a retry once. A draft sent without an approval (an agent set to always allow; the response says `mode: direct`) uses `maskin-email-{object_id}-direct-{content hash}` and is refused once it has a `delivered` event. A refusal or an unclear failure releases the approval (`resend_action: send_released` on the integration) and the same call can be made again; a confirmed send locks it.
-- Resend's own send tools through the gateway (`send-email`, `send-batch-emails`, `send-broadcast`, `send-inbox-draft`, `send-new-inbox-email`, `reply-to-inbox-thread-email`, `forward-inbox-thread-email`) work for a Read & write agent set to always allow for `agent_email`, and are refused with a pointer to `resend_send_email` for one set to ask first, or with a plain refusal for one set to deny (`RESEND_SEND_TOOLS` in `mcp-gateway.ts`). `resend_send_email` itself sends the draft at once for always allow, and only an approved draft for ask first.
+- **The approval is the idempotency key** (`maskin-email-{object_id}-{approval event id}`), so Resend delivers a retry once. A draft sent without an approval (an agent on Full; the response says `mode: direct`) uses `maskin-email-{object_id}-direct-{content hash}` and is refused once it has a `delivered` event. A refusal or an unclear failure releases the approval (`resend_action: send_released` on the integration) and the same call can be made again; a confirmed send locks it.
+- Resend's own send tools through the gateway (`send-email`, `send-batch-emails`, `send-broadcast`, `send-inbox-draft`, `send-new-inbox-email`, `reply-to-inbox-thread-email`, `forward-inbox-thread-email`) work for an agent whose level for them is Full (unless its flow is in pilot), and are refused with a pointer to `resend_send_email` for one whose own address email group is on Draft (`RESEND_SEND_TOOLS` in `mcp-gateway.ts`). `resend_send_email` itself sends the draft at once on Full, and only an approved draft on Draft.
 
 ## API
 

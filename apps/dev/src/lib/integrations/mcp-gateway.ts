@@ -254,8 +254,9 @@ export const RESEND_SEND_TOOLS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The refusal for one of those tools when the agent's send setting for emails is not "always
- * allow". Read & write alone lets an agent send; the setting is what can hold or turn it off.
+ * The refusal for one of those tools when the agent may not send directly: it is on Draft, or
+ * the flow it runs under is in pilot. Full alone lets an agent use them. Both are pointed at
+ * resend_send_email, which sends a draft once a person approved it.
  */
 export function resendSendRefusal(
 	toolName: string,
@@ -263,9 +264,11 @@ export function resendSendRefusal(
 	pilot = false,
 ): string {
 	return send === 'denied'
-		? `${toolName} is turned off for this agent: sending emails from its own address is set to deny in the workspace's send settings. Nothing was sent. Do not retry or look for another way to send it.`
+		? `${toolName} is not available to this agent: sending emails from its own address needs Draft or Full access to Resend. Nothing was sent. Do not retry or look for another way to send it.`
 		: `${toolName} is not available to this agent because ${
-				pilot ? PILOT_REFUSAL : 'its emails from its own address ask first'
+				pilot
+					? PILOT_REFUSAL
+					: 'it has Draft access to Resend, so a person approves its emails first'
 			}. Nothing was sent. Save the email as a task or object with metadata.kind email (to, subject; the text as its content), show it to a person (link it in the chat or put it on a decision card), and once they approved it (from the card, or by saying yes in the chat, then call approve_draft_from_chat), call resend_send_email with only object_id.`
 }
 

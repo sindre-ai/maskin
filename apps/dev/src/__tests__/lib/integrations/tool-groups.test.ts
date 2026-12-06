@@ -1,5 +1,4 @@
 import type { Database } from '@maskin/db'
-import { SEND_PERMISSION_KINDS } from '@maskin/shared'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -66,6 +65,17 @@ const levelsOf = (i: LevelInputs): AgentLevels => ({
 	forTool: (tool) => effectiveLevel(i, tool),
 })
 
+/** The groups whose tools send something, so Draft means something there. */
+const SENDS = new Set([
+	'linkedin-unipile.posts',
+	'linkedin-unipile.comments',
+	'linkedin-unipile.messages',
+	'linkedin-unipile.connection_requests',
+	'gmail.send',
+	'slack.messages',
+	'resend.own_address_email',
+])
+
 describe('the group map', () => {
 	it('has groups on LinkedIn, Gmail, Slack and Resend only', () => {
 		expect(Object.keys(ACTION_GROUPS).sort()).toEqual([LINKEDIN, 'gmail', 'resend', 'slack'].sort())
@@ -87,20 +97,6 @@ describe('the group map', () => {
 		expect(keys('resend')).toEqual(['own_address_email'])
 	})
 
-	it('puts every send kind in exactly one group (manual_message has no tool)', () => {
-		const inGroups = Object.values(ACTION_GROUPS)
-			.flat()
-			.flatMap((g) => g.sendKinds)
-		for (const kind of SEND_PERMISSION_KINDS) {
-			if (kind === 'manual_message') continue
-			expect(
-				inGroups.filter((k) => k === kind),
-				kind,
-			).toHaveLength(1)
-		}
-		expect(inGroups).not.toContain('manual_message')
-	})
-
 	it('puts a tool in one group of its provider only, and every group tool is a write', () => {
 		for (const [provider, groups] of Object.entries(ACTION_GROUPS)) {
 			const seen = new Set<string>()
@@ -116,9 +112,9 @@ describe('the group map', () => {
 	})
 
 	it('offers Draft exactly on the groups that send, so it never silently means Read', () => {
-		for (const groups of Object.values(ACTION_GROUPS)) {
+		for (const [provider, groups] of Object.entries(ACTION_GROUPS)) {
 			for (const group of groups) {
-				expect(group.draft, group.key).toBe(group.sendKinds.length > 0)
+				expect(group.draft, group.key).toBe(SENDS.has(`${provider}.${group.key}`))
 				expect(groupLevelsAllowed(group).includes('draft')).toBe(group.draft)
 			}
 		}
@@ -278,8 +274,8 @@ describe('effectiveLevel with groups', () => {
 
 	it('lifts the integration level for a chat Allow and never raises a group a person set', () => {
 		const i = inputs(LINKEDIN, 'read', { messages: 'read' }, { chatAllowed: true })
-		// LinkedIn has no Draft tools, so an Allow lifts to Full: a post follows it, a blocked message does not.
-		expect(level(i, 'publish_post')).toBe('read_write')
+		// LinkedIn sends through Draft tools, so an Allow lifts to Draft: a post follows it, a blocked message does not.
+		expect(level(i, 'publish_post')).toBe('draft')
 		expect(level(i, 'send_message')).toBe('read')
 		// A group set above the lift is not lowered either.
 		const gmail = inputs('gmail', 'read', { send: 'read_write' }, { chatAllowed: true })
@@ -313,7 +309,8 @@ describe('effectiveLevel with groups', () => {
 		)
 		expect(level(i, 'delete_post')).toBe('read_write')
 		expect(level(i, 'send_message')).toBe('read')
-		expect(level(i, 'get_profile')).toBe('read_write')
+		// A tool in no group follows the provider, which has a draft path now, so Full caps to Draft.
+		expect(level(i, 'get_profile')).toBe('draft')
 		expect(
 			effectiveLevel(inputs('slack', 'read_write', {}, { inPilot: true }), 'slack_delete_message'),
 		).toBe('read_write')

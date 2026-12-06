@@ -143,13 +143,54 @@ describe('tool levels', () => {
 	it('offers Draft only on a provider with at least one draft tool', () => {
 		expect(providerHasDraft('gmail')).toBe(true)
 		expect(providerHasDraft('dinero')).toBe(true)
-		for (const provider of ['linear', 'slack', 'posthog', 'google-calendar', 'toString']) {
+		for (const provider of ['linear', 'posthog', 'google-calendar', 'toString']) {
 			expect(providerHasDraft(provider), provider).toBe(false)
 		}
+		// The providers that send have Draft through their send tools: the send gate decides.
+		for (const provider of ['gmail', 'resend', 'linkedin-unipile', 'slack']) {
+			expect(providerHasDraft(provider), provider).toBe(true)
+		}
 		// Every other provider's tools are read or full, whatever they are called.
-		expect(classifyLevel('slack', 'slack_send_message')).toBe('full')
 		expect(classifyLevel('dinero', 'CreateFinanceVoucher')).toBe('draft')
 		expect(classifyLevel('dinero', 'BookVoucher')).toBe('full')
+	})
+})
+
+describe('send tools are Draft tools', () => {
+	it('places the Slack and LinkedIn send tools at Draft, and their other writes at full', () => {
+		for (const name of ['slack_send_message', 'slack_update_message']) {
+			expect(classifyLevel('slack', name), name).toBe('draft')
+		}
+		for (const name of ['slack_delete_message', 'slack_add_reaction', 'slack_join_channel']) {
+			expect(classifyLevel('slack', name), name).toBe('full')
+		}
+		for (const verb of [
+			'publish_post',
+			'comment_on_post',
+			'reply_to_comment',
+			'edit_post',
+			'send_message',
+			'reply',
+			'send_connection_request',
+		]) {
+			expect(classifyLevel('linkedin-unipile', `linkedin-acc-personal__${verb}`), verb).toBe(
+				'draft',
+			)
+		}
+		for (const verb of ['delete_post', 'withdraw_invitation']) {
+			expect(classifyLevel('linkedin-unipile', `linkedin-acc-personal__${verb}`), verb).toBe('full')
+		}
+	})
+
+	it("keeps Resend's own send tools at full, so a Draft agent is sent to resend_send_email", () => {
+		for (const name of [
+			'send-email',
+			'send-batch-emails',
+			'send-broadcast',
+			'reply-to-inbox-thread-email',
+		]) {
+			expect(classifyLevel('resend', name), name).toBe('full')
+		}
 	})
 })
 
@@ -265,6 +306,7 @@ describe('gateMcpServer (through a real MCP client)', () => {
 			{ description: 'Send a message.', inputSchema: { text: z.string() } },
 			writes,
 		)
+		server.registerTool('slack_delete_message', { description: 'Delete a message.' }, writes)
 		const client = new Client({ name: 'c', version: '0.0.0' })
 		const [a, b] = InMemoryTransport.createLinkedPair()
 		await Promise.all([server.connect(a), client.connect(b)])
@@ -293,7 +335,8 @@ describe('gateMcpServer (through a real MCP client)', () => {
 		).toBeFalsy()
 		const denied = await client.callTool({ name: 'slack_send_message', arguments: { text: 'hi' } })
 		expect(denied.isError).toBe(true)
-		expect(JSON.stringify(denied.content)).toContain('needs Full access to Slack')
+		// A send tool sits at Draft, so a Read agent is told it needs Draft.
+		expect(JSON.stringify(denied.content)).toContain('needs Draft access to Slack')
 		expect(reads).toHaveBeenCalledOnce()
 		expect(writes).not.toHaveBeenCalled()
 		expect(recordEvent).toHaveBeenCalledOnce()
@@ -312,20 +355,27 @@ describe('gateMcpServer (through a real MCP client)', () => {
 		)
 	})
 
+	it('lets a Draft agent call a send tool, since the send gate then holds it for approval', async () => {
+		const { client, writes } = await connect('draft')
+		const sent = await client.callTool({ name: 'slack_send_message', arguments: { text: 'hi' } })
+		expect(sent.isError).toBeFalsy()
+		expect(writes).toHaveBeenCalledOnce()
+	})
+
 	it('refuses a full tool for a Draft agent, saying it needs Full access and what the agent has', async () => {
 		const { client, reads, writes } = await connect('draft')
 		expect(
 			(await client.callTool({ name: 'slack_list_channels', arguments: {} })).isError,
 		).toBeFalsy()
-		const denied = await client.callTool({ name: 'slack_send_message', arguments: { text: 'hi' } })
+		const denied = await client.callTool({ name: 'slack_delete_message', arguments: {} })
 		expect(denied.isError).toBe(true)
 		const text = (denied.content as Array<{ text: string }>)[0]?.text ?? ''
-		expect(text).toContain('slack_send_message needs Full access to Slack')
+		expect(text).toContain('slack_delete_message needs Full access to Slack')
 		expect(text).toContain('Your access to Slack is "Draft"')
 		expect(reads).toHaveBeenCalledOnce()
 		expect(writes).not.toHaveBeenCalled()
 		const { tools } = await client.listTools()
-		expect(tools.find((t) => t.name === 'slack_send_message')?.description).toContain(
+		expect(tools.find((t) => t.name === 'slack_delete_message')?.description).toContain(
 			'[Unavailable: needs Full access to Slack; your access is "Draft".]',
 		)
 	})
@@ -346,7 +396,7 @@ describe('gateMcpServer (through a real MCP client)', () => {
 		const { tools } = await client.listTools()
 		const send = tools.find((t) => t.name === 'slack_send_message')
 		const list = tools.find((t) => t.name === 'slack_list_channels')
-		expect(send?.description).toContain('[Unavailable: needs Full access to Slack')
+		expect(send?.description).toContain('[Unavailable: needs Draft access to Slack')
 		expect(list?.description).toBe('List channels.')
 		expect(list?.annotations?.readOnlyHint).toBe(true)
 		expect(send?.annotations?.readOnlyHint).toBe(false)
@@ -455,26 +505,29 @@ describe('buildAccessPreamble', () => {
 		expect(text).not.toContain('## Sending')
 	})
 
-	it('names the kinds that ask first or are off, and nothing else, in a Sending note', () => {
-		const text = buildAccessPreamble([row('gmail', 'read_write')], {
-			sendModes: {
-				email: 'ask_first',
-				linkedin_message: 'ask_first',
-				slack_message: 'always_allow',
-				linkedin_post: 'deny',
-			},
-		})
+	it('names the integrations on Draft where something is sent, and nothing else, in a Sending note', () => {
+		const text = buildAccessPreamble([
+			row('gmail', 'draft'),
+			row('linkedin-unipile', 'draft'),
+			row('slack', 'read_write'),
+			row('github', 'read'),
+		])
 		expect(text).toContain('## Sending')
-		expect(text).toContain('set to ask first for you: Email, LinkedIn message')
-		expect(text).toContain('Turned off for you: LinkedIn post')
+		expect(text).toMatch(
+			/You are on Draft for: .*Gmail.*LinkedIn|You are on Draft for: .*LinkedIn.*Gmail/,
+		)
 		expect(text).toContain('approve_draft_from_chat')
-		expect(text).not.toContain('Slack message')
+		expect(text).not.toMatch(/on Draft for: .*Slack/)
+		// Draft where something is sent says the sends wait for a person, not that they are refused.
+		expect(text).toContain('sends that wait for a person to approve the exact text')
 	})
 
-	it('adds no Sending note when every kind sends directly', () => {
-		const text = buildAccessPreamble([row('gmail', 'read_write')], {
-			sendModes: { email: 'always_allow', slack_message: 'always_allow' },
-		})
+	it('adds no Sending note when no integration that sends is on Draft', () => {
+		const text = buildAccessPreamble([
+			row('gmail', 'read_write'),
+			row('slack', 'read'),
+			row('dinero', 'draft'),
+		])
 		expect(text).not.toContain('## Sending')
 	})
 

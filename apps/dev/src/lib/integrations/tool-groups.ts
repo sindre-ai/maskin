@@ -1,5 +1,4 @@
 import type { AgentGroupLevel, GroupLevels } from '@maskin/db/schema'
-import type { SendPermissionKind } from '@maskin/shared'
 import { verbOf } from './tool-kinds'
 
 /**
@@ -21,12 +20,11 @@ export interface ActionGroup {
 	label: string
 	/** Exact tool names that write. */
 	tools: readonly string[]
-	/** The send kinds (send-permissions.ts) this group's tools send, for the send gate. */
-	sendKinds: readonly SendPermissionKind[]
 	/**
 	 * Whether Draft means something here: the tool sends, and the draft a person approves exists
-	 * (save the draft, a person approves it, then it goes out). A group with no draft path takes
-	 * Read or Full only, so Draft can never silently mean Read.
+	 * (save the draft, a person approves it, then it goes out). The send gate decides a send by the
+	 * level of the tool's group. A group with no draft path takes Read or Full only, so Draft can
+	 * never silently mean Read.
 	 */
 	draft: boolean
 }
@@ -37,49 +35,43 @@ export const ACTION_GROUPS: Readonly<Record<string, readonly ActionGroup[]>> = {
 			key: 'posts',
 			label: 'Posts',
 			tools: ['publish_post', 'edit_post'],
-			sendKinds: ['linkedin_post', 'linkedin_post_edit'],
 			draft: true,
 		},
 		{
 			key: 'comments',
 			label: 'Comments',
 			tools: ['comment_on_post', 'reply_to_comment'],
-			sendKinds: ['linkedin_comment', 'linkedin_comment_reply'],
 			draft: true,
 		},
 		{
 			key: 'messages',
 			label: 'Messages',
 			tools: ['send_message', 'reply'],
-			sendKinds: ['linkedin_message', 'linkedin_inmail'],
 			draft: true,
 		},
 		{
 			key: 'connection_requests',
 			label: 'Connection requests',
 			tools: ['send_connection_request'],
-			sendKinds: ['linkedin_connection_request'],
 			draft: true,
 		},
-		// Neither tool has a send kind or a draft: Read or Full only, and never inside posts or
+		// Neither tool sends or has a draft: Read or Full only, and never inside posts or
 		// connection requests, where a group at Draft would silently mean Read.
 		{
 			key: 'withdraw_delete',
 			label: 'Withdraw and delete',
 			tools: ['delete_post', 'withdraw_invitation'],
-			sendKinds: [],
 			draft: false,
 		},
 	],
-	// Gmail has one tool that sends: gmail_send_email, which reaches the send gate as the email
-	// kind. A reply is the same tool (with reply_to). Google's hosted server has no reply or
-	// forward tool, so there is no group for either.
+	// Gmail has one tool that sends: gmail_send_email, which reaches the send gate. A reply is the
+	// same tool (with reply_to). Google's hosted server has no reply or forward tool, so there is
+	// no group for either.
 	gmail: [
 		{
 			key: 'send',
 			label: 'Send email',
 			tools: ['gmail_send_email'],
-			sendKinds: ['email'],
 			draft: true,
 		},
 	],
@@ -88,25 +80,22 @@ export const ACTION_GROUPS: Readonly<Record<string, readonly ActionGroup[]>> = {
 			key: 'messages',
 			label: 'Messages',
 			tools: ['slack_send_message', 'slack_update_message'],
-			sendKinds: ['slack_message'],
 			draft: true,
 		},
 		{
 			key: 'reactions',
 			label: 'Reactions',
 			tools: ['slack_add_reaction'],
-			sendKinds: [],
 			draft: false,
 		},
 		{
 			key: 'deletes',
 			label: 'Deletes',
 			tools: ['slack_delete_message'],
-			sendKinds: [],
 			draft: false,
 		},
 	],
-	// The tools the send gate holds as the agent_email kind: resend_send_email (served by Maskin) and
+	// The tools the send gate holds for emails from the agent's own address: resend_send_email (served by Maskin) and
 	// the send tools of Resend's own server. Everything else on Resend follows the integration level.
 	resend: [
 		{
@@ -122,7 +111,6 @@ export const ACTION_GROUPS: Readonly<Record<string, readonly ActionGroup[]>> = {
 				'reply-to-inbox-thread-email',
 				'forward-inbox-thread-email',
 			],
-			sendKinds: ['agent_email'],
 			draft: true,
 		},
 	],
