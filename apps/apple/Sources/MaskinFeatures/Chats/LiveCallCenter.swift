@@ -48,6 +48,9 @@ final class LiveCallCenter {
 
 	/// Opens a conversation's thread (set by the shell: selects the Chats tab and requests it).
 	@ObservationIgnored var openConversation: (String) -> Void = { _ in }
+	/// Where an actor's uploaded picture is served, by actor id (set by the shell). The call card shows
+	/// it as the agent's avatar.
+	@ObservationIgnored var pictureURL: (String) -> URL? = { _ in nil }
 	@ObservationIgnored private var ticker: Task<Void, Never>?
 	/// The current call has been up at least once, so a drop is "reconnecting", not "connecting".
 	@ObservationIgnored private var hasConnected = false
@@ -120,11 +123,19 @@ final class LiveCallCenter {
 		LiveCallControl.shared.register(
 			toggleMute: { [weak self] in self?.toggleMute() }, hangUp: { [weak self] in self?.end() })
 		guard let workspaceId, let startedAt = session.startedAt else { return }
-		CallActivityController.shared?.callStarted(
-			callId: session.chat.conversationID + "@" + String(startedAt.timeIntervalSince1970),
-			agentName: session.lead.name, workspaceId: workspaceId,
-			conversationId: session.chat.conversationID, startedAt: startedAt,
-			snapshot: snapshot(of: session))
+		let agentID = session.lead.id
+		let picture = pictureURL(agentID)
+		// The card draws the agent's picture from a file the app saves first, so it starts once the
+		// picture is saved (or given up on). A call that ended meanwhile gets no card.
+		Task { [weak self] in
+			await CallAvatarSaver.save(agentID: agentID, pictureURL: picture)
+			guard let self, self.current === session else { return }
+			CallActivityController.shared?.callStarted(
+				callId: session.chat.conversationID + "@" + String(startedAt.timeIntervalSince1970),
+				agentName: session.lead.name, workspaceId: workspaceId,
+				conversationId: session.chat.conversationID, agentID: agentID, startedAt: startedAt,
+				snapshot: self.snapshot(of: session))
+		}
 	}
 
 	private func syncCallActivity(immediate: Bool = false) {
@@ -173,14 +184,13 @@ final class LiveCallCenter {
 		}
 	}
 
-	/// Keeps the lock screen's elapsed time current while the call runs.
+	/// Keeps the call card's phase current while the call runs.
 	private func startTicker() {
 		ticker?.cancel()
 		ticker = Task { [weak self] in
 			while !Task.isCancelled {
 				try? await Task.sleep(for: .seconds(1))
 				guard let self, let session = self.current, session.isLive else { return }
-				session.refreshNowPlaying()
 				self.syncCallActivity()
 			}
 		}

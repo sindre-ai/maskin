@@ -56,6 +56,7 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 		'youtube__search',
 		'youtube__get_public_channel',
 		'youtube__get_public_videos',
+		'youtube__list_public_uploads',
 		'youtube__get_upload_status',
 		'youtube__list_comments',
 		'youtube__list_held_comments',

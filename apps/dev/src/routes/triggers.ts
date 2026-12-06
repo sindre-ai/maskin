@@ -2,6 +2,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import { objects, triggers } from '@maskin/db/schema'
 import {
+	batchWindowError,
 	configSchemaForType,
 	createTriggerSchema,
 	itemDriverTargetError,
@@ -30,6 +31,8 @@ import {
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
 import { serialize, serializeArray } from '../lib/serialize'
+import { moveToTrash } from '../lib/trash'
+import { stampEnabledChange } from '../lib/trigger-enabled-change'
 import { removeTriggerMetadataKey } from '../lib/trigger-metadata'
 import {
 	fetchActiveBackoff,
@@ -207,8 +210,11 @@ app.openapi(createTriggerRoute, async (c) => {
 		}
 	}
 
-	const itemDriverError = itemDriverTargetError(body.type, await readRawConfig(c))
+	const rawConfig = await readRawConfig(c)
+	const itemDriverError = itemDriverTargetError(body.type, rawConfig)
 	if (itemDriverError) return c.json(createApiError('VALIDATION_ERROR', itemDriverError), 400)
+	const batchError = batchWindowError(body.type, rawConfig)
+	if (batchError) return c.json(createApiError('VALIDATION_ERROR', batchError), 400)
 	// A trigger that starts the item's driver has no fixed agent; the column still
 	// needs an actor, so it keeps the caller as a placeholder the runner ignores.
 	const targetActorId = usesItemDriverTarget(body.config) ? actorId : body.target_actor_id
@@ -560,8 +566,11 @@ app.openapi(updateTriggerRoute, (async (c) => {
 
 	// Same rules as create: the item's driver is for event triggers on object events,
 	// and a trigger moved off it has to name the agent to start.
-	const itemDriverError = itemDriverTargetError(effectiveType, await readRawConfig(c))
+	const rawConfig = await readRawConfig(c)
+	const itemDriverError = itemDriverTargetError(effectiveType, rawConfig)
 	if (itemDriverError) return c.json(createApiError('VALIDATION_ERROR', itemDriverError), 400)
+	const batchError = batchWindowError(effectiveType, rawConfig)
+	if (batchError) return c.json(createApiError('VALIDATION_ERROR', batchError), 400)
 	if (
 		body.config &&
 		!usesItemDriverTarget(body.config) &&
@@ -602,8 +611,35 @@ app.openapi(updateTriggerRoute, (async (c) => {
 	}
 
 	const updated = await db.transaction(async (tx) => {
+		// The stored value under the row lock, not the pre-transaction read: whether
+		// `enabled` really changes decides if the change is stamped and recorded.
+		const [before] = await tx
+			.select({ enabled: triggers.enabled })
+			.from(triggers)
+			.where(eq(triggers.id, id))
+			.for('update')
+			.limit(1)
+		if (!before) return null
+
 		const [row] = await tx.update(triggers).set(updateData).where(eq(triggers.id, id)).returning()
 		if (!row) return null
+
+		if (body.enabled !== undefined && body.enabled !== before.enabled) {
+			// Stamps metadata.last_enabled_change and records the update event with
+			// enabled from/to, so this event stands in for the plain one below.
+			const stamped = await stampEnabledChange(tx, {
+				workspaceId: trigger.workspaceId,
+				triggerId: id,
+				to: body.enabled,
+				source: {
+					actorId,
+					actorType: c.get('actorType'),
+					sessionId: c.get('maskinSessionId'),
+					via: 'trigger_patch',
+				},
+			})
+			return stamped ?? row
+		}
 
 		await recordEvent(tx, {
 			workspaceId: trigger.workspaceId,
@@ -665,6 +701,27 @@ app.openapi(deleteTriggerRoute, (async (c) => {
 	}
 
 	await db.transaction(async (tx) => {
+		// Capture the flows whose step list the prune below will drop this trigger from, so
+		// a restore can put the id back in them.
+		const affectedFlows = await tx
+			.select({ id: objects.id })
+			.from(objects)
+			.where(
+				and(
+					eq(objects.workspaceId, existing.workspaceId),
+					eq(objects.type, 'loop'),
+					sql`${objects.metadata} -> 'trigger_ids' ? ${id}`,
+				),
+			)
+
+		await moveToTrash(tx, {
+			workspaceId: existing.workspaceId,
+			kind: 'trigger',
+			entityId: id,
+			row: existing,
+			extra: affectedFlows.length > 0 ? { flow_ids: affectedFlows.map((flow) => flow.id) } : null,
+			deletedBy: actorId,
+		})
 		await tx.delete(triggers).where(eq(triggers.id, id))
 
 		// Cascade-prune the deleted trigger's id from every loop's

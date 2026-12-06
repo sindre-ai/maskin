@@ -25,6 +25,7 @@ import {
 	workspaceSkills,
 	workspaces,
 } from '@maskin/db/schema'
+import { FLOW_CAPS } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
@@ -41,6 +42,12 @@ import { errorSchema, idParamSchema, jsonbField } from '../lib/openapi-schemas'
 import { resolveClientSourceTag } from '../lib/sentry'
 import { serialize } from '../lib/serialize'
 import { isWorkspaceMember, isWorkspaceWriter } from '../lib/workspace-auth'
+import {
+	FlowCapExceededError,
+	countFlows,
+	flowCapErrorBody,
+	resolvePlanTier,
+} from '../lib/workspace-capacity'
 import { greetInstalledAgent } from '../services/agent-only-install'
 import type { AgentStorageManager } from '../services/agent-storage'
 import { startLoopChecklistSession } from '../services/loop-checklist-provisioning'
@@ -320,17 +327,41 @@ app.openapi(installLoopRoute, async (c) => {
 	let checklistStart: ChecklistStart | null
 	let agentOnly: AgentOnlyInstall | null
 	try {
-		;({ installed, provisioned, checklistStart, agentOnly } = await db.transaction((tx) =>
-			installLoopInTransaction(tx, {
+		;({ installed, provisioned, checklistStart, agentOnly } = await db.transaction(async (tx) => {
+			// An install that adds a flow counts toward the plan's flow cap. Agent-only listings
+			// and adopted hand-made flows add none, so compare the count before and after and
+			// let the throw roll the whole install back.
+			const [ws] = await tx
+				.select({
+					id: workspaces.id,
+					settings: workspaces.settings,
+					enterpriseGranted: workspaces.enterpriseGranted,
+				})
+				.from(workspaces)
+				.where(eq(workspaces.id, workspaceId))
+				.limit(1)
+			const before = ws ? await countFlows(tx, workspaceId) : 0
+			const result = await installLoopInTransaction(tx, {
 				workspaceId,
 				actorId,
 				loop,
 				items,
 				agentStorage,
 				storageProvider: c.get('storageProvider'),
-			}),
-		))
+			})
+			if (ws && (await countFlows(tx, workspaceId)) > before) {
+				// Check as if the flow were not there yet: at the cap already means refuse.
+				const plan = resolvePlanTier(ws.settings)
+				const cap = ws.enterpriseGranted === true ? null : FLOW_CAPS[plan]
+				const after = before + 1
+				if (cap !== null && after > cap) {
+					throw new FlowCapExceededError({ workspaceId, plan, used: before, cap })
+				}
+			}
+			return result
+		}))
 	} catch (err) {
+		if (err instanceof FlowCapExceededError) return c.json(flowCapErrorBody(err), 403)
 		if (err instanceof SkillNameConflictError) {
 			return c.json(
 				createApiError(

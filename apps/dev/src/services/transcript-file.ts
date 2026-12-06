@@ -38,8 +38,10 @@ export async function saveTranscriptFile(params: {
 	sessionId?: string
 	sourceName: string
 	text: string
+	/** False when the speech model returned text only, with no segment times. */
+	timed: boolean
 }): Promise<SavedTranscript | null> {
-	const { db, storage, workspaceId, actorId, sessionId, sourceName, text } = params
+	const { db, storage, workspaceId, actorId, sessionId, sourceName, text, timed } = params
 	const fileId = randomUUID()
 	const storageKey = fileStorageKey(workspaceId, fileId)
 	const bytes = Buffer.from(text, 'utf8')
@@ -60,7 +62,9 @@ export async function saveTranscriptFile(params: {
 				id: fileId,
 				workspaceId,
 				name,
-				description: `Transcript of ${sourceName}`,
+				description: timed
+					? `Transcript of ${sourceName}`
+					: `Transcript of ${sourceName}. No segment times: the speech model returned text only.`,
 				tags: ['transcript'],
 				mimeType: 'text/plain',
 				sizeBytes: bytes.byteLength,
