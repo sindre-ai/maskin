@@ -76,6 +76,7 @@ export const OAUTH_ALLOWED_ROUTES: readonly string[] = [
 	'DELETE /api/workspaces/:workspaceId/skills/:name',
 	'GET /api/integrations',
 	'GET /api/integrations/providers',
+	'GET /api/integrations/:id/readme',
 	'GET /api/claude-oauth/status',
 	'POST /api/telemetry/mcp',
 ]
