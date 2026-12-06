@@ -254,6 +254,8 @@ export function ChatSearchField({
 						aria-label="Clear search"
 						onClick={(e) => {
 							e.preventDefault()
+							// The Show pill is the list's own filter, so the X lets it go with the words and tokens.
+							for (const id of showSection?.selected ?? []) showSection?.onRemove(id)
 							onChange('')
 							setActive(0)
 							e.currentTarget.parentElement?.querySelector('input')?.focus()
