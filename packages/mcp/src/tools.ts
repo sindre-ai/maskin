@@ -1624,6 +1624,15 @@ export const tools = {
 			cursor: z.string().optional().describe('The `next_cursor` from a prior response.'),
 		}),
 	},
+	archive_chat: {
+		description:
+			"Archive a chat you are in once it is done: goal met, no next step. It leaves list_chats; people can still open it. `archived: false` undoes it. Refused while a person's newest message is unanswered. Changes it for you only.",
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			conversation_id: z.string().uuid(),
+			archived: z.boolean().default(true).describe('false unarchives.'),
+		}),
+	},
 	list_conversation_messages: {
 		description:
 			'List messages in a conversation, newest first. Page with before_id (older) or after_id (newer), using the id of a message you already have. The main list holds top-level messages; one with replies carries a `thread` summary with its reply count. To read a thread, pass the root message id as `thread_root_id`: you get only its replies, newest first. Each row carries `metadata`; uploaded files are in `metadata.attachments`, an array of `{file_id, name, mime_type, size_bytes}`; fetch one with get_file. An upload is on the message it was sent with, so page back with before_id to find an older one. To answer inside a thread use post_conversation_message with the same `thread_root_id`.',

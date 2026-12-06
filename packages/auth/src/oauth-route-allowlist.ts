@@ -124,6 +124,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/conversations',
 	'PATCH /api/conversations/:id',
 	'PATCH /api/conversations/:id/me',
+	'POST /api/conversations/:id/archive',
 	'DELETE /api/conversations/:id/messages/:messageId',
 	'PATCH /api/conversations/:id/messages/:messageId',
 	'POST /api/conversations/:id/messages/:messageId/retry',
