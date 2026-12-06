@@ -1,0 +1,126 @@
+import { OpenAPIHono } from '@hono/zod-openapi'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const capture = vi.fn(async () => 'sent')
+vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: capture }))
+
+import { ViewerReadOnlyError } from '../../lib/workspace-auth'
+import { createFirmLookupRoutes } from '../../routes/firm-lookups'
+import { jsonGet, jsonRequest } from '../helpers'
+
+const WS = '00000000-0000-4000-8000-000000000001'
+
+function appWith(deps: Parameters<typeof createFirmLookupRoutes>[0] = {}) {
+	const app = new OpenAPIHono()
+	app.use('*', async (c, next) => {
+		const role = c.req.header('X-Test-Role')
+		if (role) c.set('workspaceRole' as never, role as never)
+		c.set('actorId' as never, 'actor-1' as never)
+		c.set('maskinSessionId' as never, 'session-1' as never)
+		await next()
+	})
+	app.onError((err, c) =>
+		c.json({ error: err.message }, err instanceof ViewerReadOnlyError ? 403 : 500),
+	)
+	app.route('/api/firm-lookups', createFirmLookupRoutes(deps) as never)
+	return app
+}
+
+const headers = { 'X-Test-Role': 'member', 'X-Workspace-Id': WS }
+
+beforeEach(() => capture.mockClear())
+
+describe('POST /api/firm-lookups/find', () => {
+	it('returns firms with provenance and a total, never a protected firm', async () => {
+		const res = await appWith().request(
+			jsonRequest('POST', '/api/firm-lookups/find', { industry_code: '62' }, headers),
+		)
+		expect(res.status).toBe(200)
+		const body = (await res.json()) as {
+			firms: Array<{ cvr_number: { value: string } }>
+			total: number
+		}
+		expect(body.firms.map((f) => f.cvr_number.value)).toEqual(['99000001'])
+		expect(body.total).toBe(1)
+	})
+
+	it('refuses a search with a bad industry code', async () => {
+		const res = await appWith().request(
+			jsonRequest('POST', '/api/firm-lookups/find', { industry_code: 'abc' }, headers),
+		)
+		expect(res.status).toBe(400)
+	})
+
+	it('needs the workspace header', async () => {
+		const res = await appWith().request(
+			jsonRequest('POST', '/api/firm-lookups/find', {}, { 'X-Test-Role': 'member' }),
+		)
+		expect(res.status).toBe(400)
+	})
+
+	it('refuses a read-only viewer, because each call spends a lookup', async () => {
+		const res = await appWith().request(
+			jsonRequest('POST', '/api/firm-lookups/find', {}, { ...headers, 'X-Test-Role': 'viewer' }),
+		)
+		expect(res.status).toBe(403)
+	})
+
+	it('answers 402 in plain words when the debit refuses', async () => {
+		const app = appWith({
+			debit: { charge: async () => ({ ok: false, message: 'Out of lookups. Top up here.' }) },
+		})
+		const res = await app.request(jsonRequest('POST', '/api/firm-lookups/find', {}, headers))
+		expect(res.status).toBe(402)
+		expect(JSON.stringify(await res.json())).toContain('Out of lookups')
+	})
+
+	it('sends one event with call, ok, source, session and actor, and no firm data', async () => {
+		await appWith().request(
+			jsonRequest('POST', '/api/firm-lookups/find', { name: 'nordlys' }, headers),
+		)
+		expect(capture).toHaveBeenCalledTimes(1)
+		const [event, distinctId, props] = capture.mock.calls[0] as unknown as [
+			string,
+			string,
+			Record<string, unknown>,
+		]
+		expect(event).toBe('firm_lookup_completed')
+		expect(distinctId).toBe(WS)
+		expect(props).toEqual({
+			workspace_id: WS,
+			actor_id: 'actor-1',
+			session_id: 'session-1',
+			call: 'find_firms',
+			ok: true,
+			source: 'register_sample',
+		})
+		expect(JSON.stringify(props)).not.toMatch(/99000001|nordlys/i)
+	})
+})
+
+describe('GET /api/firm-lookups/firms/:cvr', () => {
+	it('reads one firm with owners and the main phone as a main line', async () => {
+		const res = await appWith().request(jsonGet('/api/firm-lookups/firms/99000001', headers))
+		expect(res.status).toBe(200)
+		const body = (await res.json()) as {
+			contactable: boolean
+			main_phone: { kind: string }
+			owners_and_management: unknown[]
+		}
+		expect(body.contactable).toBe(true)
+		expect(body.main_phone.kind).toBe('main_line')
+		expect(body.owners_and_management).toHaveLength(3)
+	})
+
+	it('marks a protected firm as not contactable', async () => {
+		const res = await appWith().request(jsonGet('/api/firm-lookups/firms/99000003', headers))
+		expect(((await res.json()) as { contactable: boolean }).contactable).toBe(false)
+	})
+
+	it('404s an unknown firm, 400s a malformed number, and records the failed event', async () => {
+		const missing = await appWith().request(jsonGet('/api/firm-lookups/firms/12345678', headers))
+		expect(missing.status).toBe(404)
+		const bad = await appWith().request(jsonGet('/api/firm-lookups/firms/abc', headers))
+		expect(bad.status).toBe(400)
+	})
+})

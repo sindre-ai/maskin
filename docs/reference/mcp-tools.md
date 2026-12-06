@@ -218,3 +218,30 @@ A step and a trigger are the same thing: **steps** authors new triggers inline, 
 ### request_keychain_credential: where the secret lands
 
 The user types the value into the card and it goes to the encrypted vault; the agent never sees a login. An API key reaches the restarted agent as **KEYCHAIN_BYO_APIKEY_NAME** (name in capitals, other characters as underscores). A login is typed on the agent's computer with desktop_type using **{{keychain:Name.username}}** and **{{keychain:Name.password}}**.
+
+### Looking up Danish firms: `find_firms` and `get_firm`
+
+Two tools for agents already in a workspace. `find_firms` searches by industry code, employee
+band, postcodes or a postcode range, legal form, status, age and name, in pages of up to 50 with
+a `total`. `get_firm` reads one firm by 8-digit CVR number: owners and managers (name, role,
+since), legal form, the advertising-protection flag, and the register main phone marked
+`kind: "main_line"`.
+
+- Every value is `{ value, source, fetched_on, confidence }` with confidence `stated`, `derived`
+  or `conflicting`. A value the register did not give has `missing: true`. A conflicting value
+  carries every candidate.
+- Firms with advertising protection true, or where the register is silent, are left out of
+  `find_firms` before paging (so `total` is right) and are checked again in the service.
+  `get_firm` still answers for them, with `contactable: false`.
+- Both call one `RegisterAdapter` (`apps/dev/src/lib/firm-lookup/types.ts`). Today the only
+  adapter wired is a sample file shaped like the register answer
+  (`fixture-adapter.ts`, picked in `register-adapter.ts`). The real adapter replaces it there
+  with no change to the service, the routes or the tools. The open filing data is not used: it
+  holds annual reports, not employee band, industry code or search.
+- Each call goes through `LookupDebit` (`debit.ts`). The per-call debit task fills it in; until
+  then the wired debit allows every call and charges nothing, which is safe only because the
+  routes are for workspace members and a Claude connector token is refused.
+- Routes: `POST /api/firm-lookups/find`, `GET /api/firm-lookups/firms/:cvr`. Writer role,
+  `X-Workspace-Id` required, member of that workspace (checked by `authMiddleware`).
+- Event: `firm_lookup_completed` with `call`, `ok`, `source`, `session_id`, `actor_id` and
+  `workspace_id`. No CVR number, name or search text.

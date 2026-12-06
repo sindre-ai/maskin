@@ -1,0 +1,146 @@
+{
+	"_note": "Sample register answer. Invented firms and people, shaped like the real register answer. Not real data.",
+	"fetched_on": "2026-12-06T00:00:00.000Z",
+	"firms": [
+		{
+			"cvr": "99000001",
+			"name": "Nordlys Software ApS",
+			"address": "Eksempelvej 1, 8000 Aarhus C",
+			"postcode": 8000,
+			"legal_form": "Anpartsselskab",
+			"legal_form_class": "aps",
+			"status": "NORMAL",
+			"industry_code": "620100",
+			"industry_text": "Computerprogrammering",
+			"founded": "2014-03-01",
+			"employee_band": "20-49",
+			"website": "nordlys-software.example",
+			"advertising_protected": false,
+			"main_phone": "70000001",
+			"people": [
+				{ "name": "Anna Example", "kind": "person", "role": "Direktion", "since": "2014-03-01" },
+				{
+					"name": "Anna Example",
+					"kind": "person",
+					"role": "Ejer",
+					"since": "2014-03-01",
+					"ownership_percent": 60
+				},
+				{
+					"name": "Bo Sample",
+					"kind": "person",
+					"role": "Ejer",
+					"since": "2018-06-15",
+					"ownership_percent": 40
+				}
+			]
+		},
+		{
+			"cvr": "99000002",
+			"name": "Havn og Handel A/S",
+			"address": "Prøvekaj 7, 9000 Aalborg",
+			"postcode": 9000,
+			"legal_form": "Aktieselskab",
+			"legal_form_class": "as",
+			"status": "NORMAL",
+			"industry_code": "466900",
+			"industry_text": "Engroshandel med maskiner og udstyr",
+			"founded": "1998-09-01",
+			"employee_band": "100-199",
+			"website": "havnoghandel.example",
+			"advertising_protected": false,
+			"main_phone": "70000002",
+			"people": [
+				{ "name": "Carl Prøve", "kind": "person", "role": "Direktion", "since": "2009-01-01" },
+				{
+					"name": "Holding Prøve ApS",
+					"kind": "company",
+					"role": "Ejer",
+					"since": "2009-01-01",
+					"ownership_percent": 100
+				}
+			]
+		},
+		{
+			"cvr": "99000003",
+			"name": "Skyggen Reklamebeskyttet ApS",
+			"address": "Beskyttet Allé 3, 2100 København Ø",
+			"postcode": 2100,
+			"legal_form": "Anpartsselskab",
+			"legal_form_class": "aps",
+			"status": "NORMAL",
+			"industry_code": "620100",
+			"industry_text": "Computerprogrammering",
+			"founded": "2019-05-01",
+			"employee_band": "20-49",
+			"website": "skyggen.example",
+			"advertising_protected": true,
+			"main_phone": "70000003",
+			"people": [
+				{ "name": "Dorte Skygge", "kind": "person", "role": "Direktion", "since": "2019-05-01" }
+			]
+		},
+		{
+			"cvr": "99000004",
+			"name": "Ukendt Status ApS",
+			"address": "Mangler Vej 9, 5000 Odense C",
+			"postcode": 5000,
+			"legal_form": "Anpartsselskab",
+			"legal_form_class": "aps",
+			"status": "NORMAL",
+			"industry_code": "620200",
+			"industry_text": "Konsulentbistand vedrørende informationsteknologi",
+			"founded": "2021-02-01",
+			"employee_band": "10-19",
+			"website": null,
+			"advertising_protected": null,
+			"main_phone": null,
+			"people": []
+		},
+		{
+			"cvr": "99000005",
+			"name": "Midtjysk Maskinværksted ApS",
+			"address": "Værkstedsvej 12, 8600 Silkeborg",
+			"postcode": 8600,
+			"legal_form": "Anpartsselskab",
+			"legal_form_class": "aps",
+			"status": "NORMAL",
+			"industry_code": "251100",
+			"industry_text": "Fremstilling af metalkonstruktioner",
+			"founded": "2005-11-01",
+			"employee_band": ["50-99", "20-49"],
+			"website": "midtjysk-maskin.example",
+			"advertising_protected": false,
+			"main_phone": ["70000005", "70000555"],
+			"people": [
+				{ "name": "Erik Værksted", "kind": "person", "role": "Direktion", "since": "2005-11-01" },
+				{
+					"name": "Erik Værksted",
+					"kind": "person",
+					"role": "Ejer",
+					"since": "2005-11-01",
+					"ownership_percent": 100
+				}
+			]
+		},
+		{
+			"cvr": "99000006",
+			"name": "Lukket Konsulent ApS",
+			"address": "Slukket Gade 2, 1000 København K",
+			"postcode": 1000,
+			"legal_form": "Anpartsselskab",
+			"legal_form_class": "aps",
+			"status": "OPLØST",
+			"industry_code": "702200",
+			"industry_text": "Virksomhedsrådgivning",
+			"founded": "2012-01-01",
+			"employee_band": "10-19",
+			"website": null,
+			"advertising_protected": false,
+			"main_phone": "70000006",
+			"people": [
+				{ "name": "Freja Lukket", "kind": "person", "role": "Direktion", "since": "2012-01-01" }
+			]
+		}
+	]
+}

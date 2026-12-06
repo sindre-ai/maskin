@@ -61,6 +61,7 @@ import featureFlagsRoutes from './routes/feature-flags'
 import fileCommentsRoutes from './routes/file-comments'
 import fileProposalsRoutes from './routes/file-proposals'
 import filesRoutes from './routes/files'
+import firmLookupRoutes from './routes/firm-lookups'
 import forYouRoutes from './routes/for-you'
 import graphRoutes from './routes/graph'
 import guardrailsRoutes from './routes/guardrails'
@@ -725,6 +726,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// app.route('/api/desktop/teach', desktopTeachRoutes)
 	app.route('/api/voice-sessions', voiceSessionsRoutes)
 	app.route('/api/transcriptions', transcriptionsRoutes)
+	// Firm lookups for agents already in a workspace: member-only, against the register adapter.
+	app.route('/api/firm-lookups', firmLookupRoutes)
 
 	if (options.includeExtensions !== false) {
 		const moduleEnv = { db, notifyBridge, sessionManager, agentStorage, storageProvider }

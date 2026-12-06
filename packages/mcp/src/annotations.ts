@@ -144,6 +144,9 @@ const ROWS: Record<string, Row> = {
 	// Not openWorld: that set is pinned (surface-pin.test.ts) to tools that start an agent, reach an
 	// integration or send mail. This one spends plan usage on Maskin's own speech provider.
 	transcribe_file: row('Transcribe file'),
+	// Not openWorld: the register answer comes from Maskin's own server, and the surface pin is for tools that reach outside.
+	find_firms: row('Find firms'),
+	get_firm: row('Get firm'),
 	update_file: row('Update file', { idempotent: true }),
 	propose_file_changes: row('Propose file changes'),
 	delete_file: row('Delete file', { idempotent: true }),

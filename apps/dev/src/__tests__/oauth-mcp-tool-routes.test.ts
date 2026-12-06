@@ -31,6 +31,7 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'GET /api/conversations', // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/conversations/x/files', // list_files with conversation_id: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/data/query', // newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/firm-lookups/firms/x', // get_firm: spends a lookup, for agents already in a workspace only, never a person's own AI tool
 	'GET /api/for-you', // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/installed-loops', // list_marketplace: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/integrations/gmail/search', // gmail_search_mail: newer MCP tool, route not yet checked for the token's workspace pin
@@ -47,6 +48,7 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'POST /api/files/tags/merge', // merge_file_tags: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/files/tags/rename', // rename_file_tag: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/files/x/proposals', // propose_file_changes: newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/firm-lookups/find', // find_firms: spends a lookup, for agents already in a workspace only, never a person's own AI tool
 	'POST /api/for-you/withdrawals', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/installed-loops/x/fork', // fork_loop: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/gmail/save-attachment', // newer MCP tool, route not yet checked for the token's workspace pin

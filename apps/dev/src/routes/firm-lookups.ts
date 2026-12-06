@@ -1,0 +1,183 @@
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
+import type { Database } from '@maskin/db'
+import { createApiError, validationFailureHook } from '../lib/errors'
+import { type LookupDebit, passThroughDebit } from '../lib/firm-lookup/debit'
+import { trackFirmLookupCompleted } from '../lib/firm-lookup/events'
+import { getRegisterAdapter } from '../lib/firm-lookup/register-adapter'
+import { LookupRefused, MAX_PAGE_SIZE, createFirmLookupService } from '../lib/firm-lookup/service'
+import { EMPLOYEE_BANDS, type RegisterAdapter } from '../lib/firm-lookup/types'
+import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
+
+type Env = {
+	Variables: {
+		db: Database
+		actorId: string
+		workspaceRole?: string
+		maskinSessionId?: string
+	}
+}
+
+const findBody = z
+	.object({
+		industry_code: z
+			.string()
+			.regex(/^\d{2,6}$/, 'industry_code must be 2 to 6 digits')
+			.optional()
+			.openapi({
+				description: 'Industry code, 2 to 6 digits. Fewer digits match the whole branch.',
+			}),
+		employee_band: z
+			.array(z.enum(EMPLOYEE_BANDS))
+			.min(1)
+			.optional()
+			.openapi({ description: 'Employee bands, for example 20-49.' }),
+		postcodes: z.array(z.number().int().min(1000).max(9999)).min(1).max(100).optional(),
+		postcode_from: z.number().int().min(1000).max(9999).optional(),
+		postcode_to: z.number().int().min(1000).max(9999).optional(),
+		legal_form: z
+			.array(z.enum(['sole_proprietor', 'aps', 'as', 'other']))
+			.min(1)
+			.optional(),
+		status: z.string().min(1).max(50).optional(),
+		min_age_years: z.number().min(0).max(300).optional(),
+		max_age_years: z.number().min(0).max(300).optional(),
+		name: z.string().min(1).max(200).optional(),
+		page: z.number().int().min(1).max(200).default(1),
+		page_size: z.number().int().min(1).max(MAX_PAGE_SIZE).default(20),
+	})
+	.openapi('FirmFindBody')
+
+const cvrParam = z.object({
+	cvr: z.string().regex(/^\d{8}$/, 'cvr must be 8 digits'),
+})
+
+const anyJson = z.record(z.unknown())
+
+export interface FirmLookupDeps {
+	adapter?: RegisterAdapter
+	debit?: LookupDebit
+}
+
+/**
+ * Firm lookups for agents already in a workspace. Both calls go through the register adapter
+ * and the per-call debit. X-Workspace-Id is required, and authMiddleware has already checked the
+ * caller is a member of it, so an outsider has no way in.
+ */
+export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
+	const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
+	const adapter = deps.adapter ?? getRegisterAdapter()
+	const service = createFirmLookupService({ adapter, debit: deps.debit ?? passThroughDebit })
+
+	function caller(c: {
+		get: (k: 'workspaceRole' | 'actorId' | 'maskinSessionId') => string | undefined
+		req: { header: (n: string) => string | undefined }
+	}) {
+		const role = c.get('workspaceRole')
+		const workspaceId = c.req.header('X-Workspace-Id')
+		const actorId = c.get('actorId')
+		if (role === undefined || !workspaceId || !actorId) return null
+		assertWorkspaceWriterRole(role)
+		return { workspaceId, actorId, sessionId: c.get('maskinSessionId') ?? null }
+	}
+
+	async function run<T>(
+		call: 'find_firms' | 'get_firm',
+		who: { workspaceId: string; actorId: string; sessionId: string | null },
+		fn: () => Promise<T>,
+	) {
+		let ok = false
+		try {
+			const out = await fn()
+			ok = true
+			return out
+		} finally {
+			// Fire and forget: capture never throws and never holds the answer back.
+			void trackFirmLookupCompleted({ ...who, call, ok, source: adapter.source })
+		}
+	}
+
+	const findRoute = createRoute({
+		method: 'post',
+		path: '/find',
+		'x-viewer-policy': 'writer',
+		tags: ['Firm lookups'],
+		summary: 'Find Danish firms that fit',
+		description:
+			'Searches the company register for firms by industry code, employee band, postcode or range, legal form, status, age and name. Paged, with a total. Firms with advertising protection, or where the register does not say, are left out. Every value carries source, fetched-on date and stated, derived or conflicting. Requires X-Workspace-Id and a member of that workspace. Each call is debited once.',
+		request: {
+			headers: workspaceIdHeader,
+			body: { content: { 'application/json': { schema: findBody } }, required: true },
+		},
+		responses: {
+			200: { description: 'A page of firms', content: { 'application/json': { schema: anyJson } } },
+			400: {
+				description: 'Invalid search',
+				content: { 'application/json': { schema: errorSchema } },
+			},
+			402: {
+				description: 'Out of allowance',
+				content: { 'application/json': { schema: errorSchema } },
+			},
+		},
+	})
+
+	app.openapi(findRoute, async (c) => {
+		const who = caller(c as never)
+		if (!who) return c.json(createApiError('BAD_REQUEST', 'X-Workspace-Id header is required'), 400)
+		const search = c.req.valid('json')
+		try {
+			const result = await run('find_firms', who, () =>
+				service.findFirms(search, { workspaceId: who.workspaceId, actorId: who.actorId }),
+			)
+			return c.json(result as Record<string, unknown>, 200)
+		} catch (err) {
+			if (err instanceof LookupRefused)
+				return c.json(createApiError('PLAN_CAP_EXCEEDED', err.message), 402)
+			throw err
+		}
+	})
+
+	const getRoute = createRoute({
+		method: 'get',
+		path: '/firms/{cvr}',
+		'x-viewer-policy': 'writer',
+		tags: ['Firm lookups'],
+		summary: 'Read one Danish firm',
+		description:
+			'Reads one firm by CVR number: owners and managers with role and since, legal form, the advertising protection flag, and the register main phone marked as a main line. contactable is true only when the register states the firm is not advertising protected. Requires X-Workspace-Id and a member of that workspace. Each call is debited once.',
+		request: { headers: workspaceIdHeader, params: cvrParam },
+		responses: {
+			200: { description: 'The firm', content: { 'application/json': { schema: anyJson } } },
+			402: {
+				description: 'Out of allowance',
+				content: { 'application/json': { schema: errorSchema } },
+			},
+			404: {
+				description: 'No such firm',
+				content: { 'application/json': { schema: errorSchema } },
+			},
+		},
+	})
+
+	app.openapi(getRoute, async (c) => {
+		const who = caller(c as never)
+		if (!who) return c.json(createApiError('BAD_REQUEST', 'X-Workspace-Id header is required'), 400)
+		const { cvr } = c.req.valid('param')
+		try {
+			const result = await run('get_firm', who, () =>
+				service.getFirm(cvr, { workspaceId: who.workspaceId, actorId: who.actorId }),
+			)
+			if (!result) return c.json(createApiError('NOT_FOUND', 'No firm with that number'), 404)
+			return c.json(result as unknown as Record<string, unknown>, 200)
+		} catch (err) {
+			if (err instanceof LookupRefused)
+				return c.json(createApiError('PLAN_CAP_EXCEEDED', err.message), 402)
+			throw err
+		}
+	})
+
+	return app
+}
+
+export default createFirmLookupRoutes()
