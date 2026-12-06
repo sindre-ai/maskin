@@ -511,7 +511,7 @@ describe('buildAccessPreamble', () => {
 			row('dinero', 'draft' as never),
 		])
 		expect(text).toMatch(/- dinero: Draft \(prepares, a person checks it in the product\)/i)
-		expect(text).toMatch(/- gmail: Draft \(prepares, a person checks it in the product\)/i)
+		expect(text).toMatch(/- gmail: Draft \(read tools, drafts, and sends that wait for a person/i)
 		expect(text).toContain('A saved draft is not a sent email')
 	})
 
