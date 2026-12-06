@@ -36,15 +36,6 @@ export const FLAGS = {
 	 */
 	AGENT_STATUS_LIVE: 'agent-status-live',
 	/**
-	 * Gates the "Ways to send receipts" panel on an Accounting flow's page: the receiving email
-	 * address and the command key (task: Let owners send receipts three ways). Frontend only: the
-	 * flow route reads it once and mounts the panel. Off means the flow page looks as it does today.
-	 * The tables and routes behind it are additive and inert until an owner switches a way on, and
-	 * the email route does nothing until the receiving domain is set in the environment. Retire once
-	 * the panel is on for everyone.
-	 */
-	RECEIPT_INTAKE: 'receipt-intake',
-	/**
 	 * Gates the Daily budget setting in Settings, Billing (bet [A daily token budget,
 	 * spent on the right work first](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0f3ae096-7efc-4412-aba0-7a21a91ba040),
 	 * slice 1a). UI only: the route layout reads it once and mounts the section
@@ -94,30 +85,6 @@ export const FLAGS = {
 	 * would-wake list was compared with what is really stuck and the self-start limits are live.
 	 */
 	NEXT_STEP_SWEEP_WAKE: 'next-step-sweep-wake',
-	/**
-	 * Gates the item card beside a loop view (bet [Act on items inside loop views](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d9bdf0fe-d570-4c0f-93d9-744e18def585)):
-	 * when a view asks to open an item, the loop page shows its card in a side panel, where the
-	 * person can change its status or approve it, instead of going to the object's page. Frontend
-	 * only: read once, in `LoopViewTab`. Off means Open goes to the object's page as before. Retire
-	 * once it is on for everyone.
-	 */
-	LOOP_VIEW_ITEM_PANEL: 'loop-view-item-panel',
-	/**
-	 * Gates date and time changes from a loop view (bet [Act on items inside loop views](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d9bdf0fe-d570-4c0f-93d9-744e18def585)):
-	 * when a view proposes a new day or post time for an item, the loop page asks the person
-	 * "Move to 14 Nov?" and saves only after they confirm. Frontend only: read once, in
-	 * `LoopViewTab`. Off means a view's proposal is ignored and nothing can be changed from a view.
-	 * Retire once it is on for everyone.
-	 */
-	LOOP_VIEW_DATE_CHANGE: 'loop-view-date-change',
-	/**
-	 * Gates Export in the three-dot menu of a custom view: Markdown, PDF or PNG of what the view
-	 * shows now, built in the browser and saved by the person's click (task [Export a view as
-	 * Markdown, PDF or PNG](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e5494586-905b-4845-80d8-33314a419635)).
-	 * Frontend only: read once, in `LoopViewTab`. Off means the menu has no Export. Retire once it
-	 * is on for everyone.
-	 */
-	LOOP_VIEW_EXPORT: 'loop-view-export',
 	/**
 	 * Gates the default on silence for decision cards (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
 	 * task [Let decision cards carry a default on silence](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/bcfed848-7a51-418e-a5d0-172999385c9c)).
