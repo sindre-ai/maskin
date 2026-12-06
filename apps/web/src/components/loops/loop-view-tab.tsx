@@ -14,7 +14,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFile } from '@/hooks/use-files'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { decodeBase64Utf8 } from '@/lib/file-utils'
@@ -44,7 +43,7 @@ const EXPORT_CHOICES: { format: ExportFormat; label: string }[] = [
  * `onRename` / `onRemove` are omitted for a view the flow does not own (the
  * Briefings view), which then shows only Refresh.
  *
- * With the flag loop-view-export, the menu also offers Export (Markdown, PDF, PNG): the file is
+ * The menu also offers Export (Markdown, PDF, PNG): the file is
  * built in the browser from what the view shows now, and a failure says so and saves nothing.
  *
  * A view that is a deck or briefing page shows in the same tall, fitted and paged viewer as the
@@ -52,12 +51,10 @@ const EXPORT_CHOICES: { format: ExportFormat; label: string }[] = [
  * keep the frame.
  *
  * When a view asks to open an item, its card shows beside the view (a sheet on a phone), where
- * the person can change its status or approve it. With the flag off, Open goes to the object's
- * page as before.
+ * the person can change its status or approve it.
  *
  * When a view proposes a new day or time for an item, the page asks the person to confirm and
- * saves only on yes (flag loop-view-date-change; off, the proposal is ignored). The view never
- * saves anything itself.
+ * saves only on yes. The view never saves anything itself.
  */
 export function LoopViewTab({
 	workspaceId,
@@ -80,8 +77,6 @@ export function LoopViewTab({
 }) {
 	const [failure, setFailure] = useState<string | null>(null)
 	const [openId, setOpenId] = useState<string | null>(null)
-	const itemPanel = useFeatureFlag('loop-view-item-panel')
-	const dateChange = useFeatureFlag('loop-view-date-change')
 	const [proposed, setProposed] = useState<ProposedChange | null>(null)
 	// Raised on each saved change so the view reloads its lists and shows the new value.
 	// Also raised by the menu's Refresh, which is the same reload run by hand.
@@ -94,7 +89,6 @@ export function LoopViewTab({
 	const { data: file } = useFile(workspaceId, fileId)
 	const isDeck = useMemo(() => (file ? isDeckView(file) : false), [file])
 	const trimmed = draft.trim()
-	const exportEnabled = useFeatureFlag('loop-view-export')
 	// Filled by the view on screen; the page asks it for its pages only when Export is chosen.
 	const exportRef = useRef<(() => Promise<ExportPage[]>) | null>(null)
 	// The slide on screen, kept by the deck viewer.
@@ -179,20 +173,18 @@ export function LoopViewTab({
 					>
 						<RefreshCw size={14} /> Refresh
 					</DropdownMenuItem>
-					{exportEnabled && (
-						<DropdownMenuSub>
-							<DropdownMenuSubTrigger disabled={!file || Boolean(failure) || exporting}>
-								<Download size={14} /> Export
-							</DropdownMenuSubTrigger>
-							<DropdownMenuSubContent>
-								{EXPORT_CHOICES.map(({ format, label }) => (
-									<DropdownMenuItem key={format} onSelect={() => void runExport(format)}>
-										{label}
-									</DropdownMenuItem>
-								))}
-							</DropdownMenuSubContent>
-						</DropdownMenuSub>
-					)}
+					<DropdownMenuSub>
+						<DropdownMenuSubTrigger disabled={!file || Boolean(failure) || exporting}>
+							<Download size={14} /> Export
+						</DropdownMenuSubTrigger>
+						<DropdownMenuSubContent>
+							{EXPORT_CHOICES.map(({ format, label }) => (
+								<DropdownMenuItem key={format} onSelect={() => void runExport(format)}>
+									{label}
+								</DropdownMenuItem>
+							))}
+						</DropdownMenuSubContent>
+					</DropdownMenuSub>
 					{onRename && (
 						<DropdownMenuItem
 							onSelect={() => {
@@ -240,7 +232,7 @@ export function LoopViewTab({
 		)
 	}
 	const panel =
-		itemPanel && openId !== null ? (
+		openId !== null ? (
 			<LoopViewItemPanel
 				workspaceId={workspaceId}
 				loopId={loopId}
@@ -259,8 +251,8 @@ export function LoopViewTab({
 						workspaceId={workspaceId}
 						fileId={fileId}
 						onFailure={setFailure}
-						onOpenItem={itemPanel ? setOpenId : undefined}
-						onProposeChange={dateChange ? setProposed : undefined}
+						onOpenItem={setOpenId}
+						onProposeChange={setProposed}
 						onRefreshingChange={setRefreshing}
 						reloadToken={reloadToken}
 						exportRef={exportRef}
@@ -284,18 +276,16 @@ export function LoopViewTab({
 						</SheetContent>
 					</Sheet>
 				) : null}
-				{dateChange ? (
-					<LoopViewChangePrompt
-						workspaceId={workspaceId}
-						loopId={loopId}
-						change={proposed}
-						onCancel={() => setProposed(null)}
-						onSaved={() => {
-							setProposed(null)
-							setReloadToken((n) => n + 1)
-						}}
-					/>
-				) : null}
+				<LoopViewChangePrompt
+					workspaceId={workspaceId}
+					loopId={loopId}
+					change={proposed}
+					onCancel={() => setProposed(null)}
+					onSaved={() => {
+						setProposed(null)
+						setReloadToken((n) => n + 1)
+					}}
+				/>
 			</div>
 		</>
 	)

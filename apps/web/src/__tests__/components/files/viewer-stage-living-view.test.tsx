@@ -11,8 +11,6 @@ import {
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { flagOn } = vi.hoisted(() => ({ flagOn: { value: true } }))
-vi.mock('@/hooks/use-feature-flag', () => ({ useFeatureFlag: () => flagOn.value }))
 vi.mock('@/lib/analytics', async () => ({
 	...(await vi.importActual<typeof import('@/lib/analytics')>('@/lib/analytics')),
 	trackViewRefreshed: vi.fn(),
@@ -90,25 +88,12 @@ async function ask(view: ReturnType<typeof viewWindow>, name: string, id = 1) {
 
 describe('ViewerStage: living view', () => {
 	beforeEach(() => {
-		flagOn.value = true
 		vi.mocked(api.objects.list).mockReset()
 		vi.mocked(api.data.query).mockReset()
 		vi.mocked(trackViewRefreshed).mockClear()
 	})
 
-	describe('flag off', () => {
-		it('is exactly the viewer as before: no Refresh bar and no bridge', () => {
-			flagOn.value = false
-			render(<ViewerStage file={htmlFile(LIST_VIEW)} />)
-
-			expect(screen.queryByTestId('view-refresh-bar')).toBeNull()
-			const srcDoc = (screen.getByTitle(TITLE) as HTMLIFrameElement).getAttribute('srcdoc') ?? ''
-			expect(srcDoc).not.toContain(BRIDGE_QUERY_MESSAGE)
-			expect(srcDoc).toContain(VIEWER_DOC_SIZE_MESSAGE)
-		})
-	})
-
-	describe('flag on', () => {
+	describe('with a list view', () => {
 		it('hosts a file that names a list on the isolation frame, with the wheel forwarded', () => {
 			render(<ViewerStage file={htmlFile(LIST_VIEW)} />)
 

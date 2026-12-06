@@ -228,6 +228,11 @@ export interface ComposerProps {
 	 */
 	fillRequest?: { text?: string; append?: boolean; nonce: number } | null
 	/**
+	 * Files dropped somewhere else on the chat window: attach them like a drop on the box. One
+	 * request per nonce, and one already there when the composer mounted never fires.
+	 */
+	fileDrop?: { files: File[]; nonce: number } | null
+	/**
 	 * Writes in the shared tag input instead of a textarea: an `@` tag stays in the sentence as
 	 * a chip and the tagged ids reach the selection (`add_agent` / `remove_agent`) from the chips
 	 * alone, so a typed `@name` that never went through the picker sends no id. The selection's
@@ -374,6 +379,7 @@ export function Composer({
 	leading,
 	attachAtEnd = false,
 	fillRequest,
+	fileDrop,
 	inlineTags: inlineTagsProp = false,
 	richText = false,
 	onEditLast,
@@ -1197,6 +1203,13 @@ export function Composer({
 		},
 		[uploadPickedFile, canWrite],
 	)
+
+	const handledDropNonceRef = useRef(fileDrop?.nonce)
+	useEffect(() => {
+		if (!fileDrop || fileDrop.nonce === handledDropNonceRef.current) return
+		handledDropNonceRef.current = fileDrop.nonce
+		attachFiles(fileDrop.files)
+	}, [fileDrop, attachFiles])
 
 	const handleFileSelection = useCallback(
 		(event: ChangeEvent<HTMLInputElement>) => {

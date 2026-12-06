@@ -201,7 +201,9 @@ describe('percent display', () => {
 		)
 
 		expect(
-			await screen.findByText('Work will wait at 100%. Choose a plan to keep going.'),
+			await screen.findByText(
+				'Work will wait at 100%. Buy a top-up or choose a plan to keep going.',
+			),
 		).toBeInTheDocument()
 	})
 

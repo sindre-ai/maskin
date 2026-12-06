@@ -22,7 +22,9 @@ import { createMcpServer } from '../server'
 // 226,953 bytes after trimming the wording to a few words each.
 // Raised 5 Dec 2026 when the filter bet branch met main: both sets of additions together, estimated
 // at 228,657 bytes from the two measured raises (not measured by running the test).
-const WIRE_TOOL_LIST_BUDGET = 228_900
+// Raised 6 Dec 2026 for the archive_chat tool: 229,139 bytes (measured) after trimming its
+// wording, about 240 fewer than the first draft (229,379).
+const WIRE_TOOL_LIST_BUDGET = 229_400
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

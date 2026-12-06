@@ -7316,6 +7316,29 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'archive_chat',
+		{
+			description: tools.archive_chat.description,
+			inputSchema: tools.archive_chat.inputSchema.shape,
+			_meta: { ui: { resourceUri: UI_RESOURCES.events, csp: CSP } },
+		},
+		async (args) => {
+			const result = await apiCall(
+				config,
+				'POST',
+				`/api/conversations/${args.conversation_id}/archive`,
+				{ archived: args.archived ?? true },
+				{ workspaceId: args.workspace_id },
+			)
+			return {
+				_meta: meta('archive_chat', config, (args as { workspace_id?: string }).workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'list_chats',
 		{
 			description: tools.list_chats.description,
