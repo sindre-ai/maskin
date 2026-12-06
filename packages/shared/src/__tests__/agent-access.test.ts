@@ -17,20 +17,11 @@ describe('access level words', () => {
 	})
 
 	it('offers Draft only on providers that have something to prepare for a person to check', () => {
-		for (const p of ['dinero', 'gmail', 'numina', 'resend']) {
+		for (const p of ['dinero', 'gmail', 'numina', 'resend', 'slack', 'linkedin-unipile']) {
 			expect(providerOffersDraft(p)).toBe(true)
 			expect(agentAccessChoices(p)).toEqual(['none', 'read', 'draft', 'read_write'])
 		}
-		for (const p of [
-			'github',
-			'google-calendar',
-			'posthog',
-			'custom-mcp',
-			'linkedin-unipile',
-			'slack',
-			null,
-			undefined,
-		]) {
+		for (const p of ['github', 'google-calendar', 'posthog', 'custom-mcp', null, undefined]) {
 			expect(providerOffersDraft(p)).toBe(false)
 			expect(agentAccessChoices(p)).toEqual(['none', 'read', 'read_write'])
 		}

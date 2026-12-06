@@ -32,10 +32,18 @@ export const AGENT_ACCESS_EFFECT: Record<AgentAccessLevel, string> = {
 
 /**
  * Providers with a draft tool, so Draft is a real choice. Keep in step with DRAFT_TOOLS in
- * apps/dev/src/lib/integrations/tool-kinds.ts: the API refuses Draft on any other provider.
- * LinkedIn and Slack are left out until a group has a draft path.
+ * apps/dev/src/lib/integrations/tool-kinds.ts: the API refuses Draft on any other provider (a test
+ * fails when the two differ). On Slack and LinkedIn a send tool is the draft tool: at Draft it
+ * sends only what a person approved.
  */
-const DRAFT_PROVIDERS: ReadonlySet<string> = new Set(['dinero', 'gmail', 'numina', 'resend'])
+const DRAFT_PROVIDERS: ReadonlySet<string> = new Set([
+	'dinero',
+	'gmail',
+	'numina',
+	'resend',
+	'slack',
+	'linkedin-unipile',
+])
 
 /** Draft is offered only where the provider has something to prepare for a person to check. */
 export function providerOffersDraft(provider: string | null | undefined): boolean {
