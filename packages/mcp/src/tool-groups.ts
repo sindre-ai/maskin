@@ -135,6 +135,7 @@ export const TOOL_GROUPS = {
 		'approve_draft_from_chat',
 		'approve_object_draft',
 		'record_go_ahead',
+		'reject_draft_from_chat',
 		'skip_done_when',
 		'submit_check_result',
 		'take_back_go_ahead',

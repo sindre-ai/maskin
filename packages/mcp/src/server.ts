@@ -9695,6 +9695,41 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'reject_draft_from_chat',
+		{
+			description: tools.reject_draft_from_chat.description,
+			inputSchema: tools.reject_draft_from_chat.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('reject_draft_from_chat', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				await apiCall(
+					config,
+					'POST',
+					`/api/objects/${args.object_id}/chat-rejection`,
+					{ message_id: args.message_id, ...(args.reason ? { reason: args.reason } : {}) },
+					{ workspaceId: args.workspace_id },
+				)
+				return reply('Logged as a rejection of this draft. Do not send it.')
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not logged. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'submit_check_result',
 		{
 			description: tools.submit_check_result.description,
