@@ -147,6 +147,35 @@ struct BillingTests {
 		#expect(usage(10, 286).percentText == "3% of plan used")
 	}
 
+	@Test("the Prospecting line shows 0, half and full as a percent with no money and no tokens")
+	func prospectingLine() {
+		func line(_ percent: Int, wait: Bool = false) -> BillingUsage.Prospecting {
+			BillingUsage.Prospecting(percentUsed: percent, lookupsWait: wait)
+		}
+		#expect(line(0).text == "0% of your Prospecting lookups used")
+		#expect(line(50).text == "50% of your Prospecting lookups used")
+		#expect(line(100).text == "100% of your Prospecting lookups used")
+		// Same points as the plan meter, and kept within 0 to 100.
+		#expect(line(79).tone == .primary)
+		#expect(line(80).tone == .warning)
+		#expect(line(100).tone == .error)
+		#expect(line(140).percent == 100)
+		// The stop line only when the server says lookups wait.
+		#expect(line(100).waitCaption == nil)
+		let stop = line(100, wait: true).waitCaption
+		#expect(stop == "Lookups wait until next month. Upgrade your plan or add credit to keep going.")
+		#expect(stop?.contains("kr") == false)
+		#expect(stop?.lowercased().contains("token") == false)
+		// A workspace without a tier has no line, and the plan percent is unchanged next to it.
+		var usage = BillingUsage(
+			plan: "pro", status: .active, usedCents: 143, capCents: 286, creditBalanceCents: 0,
+			resetsInMs: 86_400_000)
+		#expect(usage.prospecting == nil)
+		usage.prospecting = line(50)
+		#expect(usage.percent == 50)
+		#expect(usage.prospecting?.percent == 50)
+	}
+
 	@Test("tone is primary under 80, warning from 80, error at 100")
 	func tone() {
 		func tone(_ used: Int) -> BillingUsage.PercentTone? {
