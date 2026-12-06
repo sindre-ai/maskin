@@ -1,4 +1,9 @@
-import { accessChanges, currentAccess, wideningChanges } from '@/lib/integration-owner-access'
+import {
+	accessChanges,
+	currentAccess,
+	fitsIntegration,
+	wideningChanges,
+} from '@/lib/integration-owner-access'
 import { describe, expect, it } from 'vitest'
 
 describe('currentAccess', () => {
@@ -22,5 +27,30 @@ describe('accessChanges and wideningChanges', () => {
 	it('no change, no widening', () => {
 		const same = { a: 'read' } as const
 		expect(accessChanges(same, same)).toEqual([])
+	})
+})
+
+describe('fitsIntegration', () => {
+	const agent = (
+		over: Partial<{ id: string; name: string; description: string | null; tags: string[] }>,
+	) => ({
+		id: 'x',
+		name: 'Copywriter',
+		description: null,
+		...over,
+	})
+	it('fits on its own grant, but not a none grant', () => {
+		expect(fitsIntegration(agent({}), [{ actorId: 'x', access: 'read' }], ['dinero'])).toBe(true)
+		expect(fitsIntegration(agent({}), [{ actorId: 'x', access: 'none' }], ['dinero'])).toBe(false)
+	})
+	it('fits when the name, description or tags name the provider as a whole word', () => {
+		expect(
+			fitsIntegration(agent({ description: 'Books invoices in Dinero.' }), [], ['dinero']),
+		).toBe(true)
+		expect(fitsIntegration(agent({ tags: ['google-calendar'] }), [], ['google_calendar'])).toBe(
+			true,
+		)
+		expect(fitsIntegration(agent({ description: 'Writes posts' }), [], ['dinero'])).toBe(false)
+		expect(fitsIntegration(agent({ description: 'Slacker' }), [], ['slack'])).toBe(false)
 	})
 })

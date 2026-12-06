@@ -34,6 +34,7 @@ import {
 	accessChanges,
 	accessLabel,
 	currentAccess,
+	fitsIntegration,
 	wideningChanges,
 } from '@/lib/integration-owner-access'
 import { queryKeys } from '@/lib/query-keys'
@@ -77,6 +78,7 @@ export function IntegrationOwnerRequestCard({
 	const [picked, setPicked] = useState<Record<string, AgentGrantAccess>>({})
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<string | null>(null)
+	const [showAll, setShowAll] = useState(false)
 	const [skippedNow, setSkippedNow] = useState(false)
 	const [appliedNow, setAppliedNow] = useState(false)
 
@@ -88,6 +90,14 @@ export function IntegrationOwnerRequestCard({
 		agents.map((a) => [a.id, currentAccess(grants, defaultAccess, a.id)]),
 	) as Record<string, AgentGrantAccess>
 	const levelOf = (id: string) => picked[id] ?? current[id] ?? 'none'
+	// Agents that fit come first; the rest wait behind "Show all agents". An agent the person has
+	// already touched stays in view, and with no fit at all the whole list shows.
+	const fitNames = [request.provider, request.display_name]
+	const fits = agents.filter(
+		(a) => fitsIntegration(a, grants, fitNames) || a.id === owner || a.id in picked,
+	)
+	const listed = showAll || fits.length === 0 ? agents : fits
+	const hiddenCount = agents.length - listed.length
 
 	const changes = accessChanges(
 		Object.fromEntries(agents.map((a) => [a.id, levelOf(a.id)])),
@@ -203,8 +213,8 @@ export function IntegrationOwnerRequestCard({
 			<RequestCardHeader icon={UserCheck} title={`Who owns ${request.display_name}?`}>
 				Pick the one agent that owns it, then set what each agent may do with it.
 			</RequestCardHeader>
-			<div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
-				{agents.map((agent) => (
+			<div className="flex max-h-[28rem] flex-col gap-1 overflow-y-auto sm:max-h-72">
+				{listed.map((agent) => (
 					<div
 						key={agent.id}
 						className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted px-2.5 py-[7px] text-[12.5px]"
@@ -237,6 +247,17 @@ export function IntegrationOwnerRequestCard({
 					</div>
 				))}
 			</div>
+			{hiddenCount > 0 ? (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					className="self-start"
+					onClick={() => setShowAll(true)}
+				>
+					Show all agents ({hiddenCount} more)
+				</Button>
+			) : null}
 			{widening.length > 0 ? (
 				<output className="block rounded-lg bg-muted px-2.5 py-[7px] text-[12.5px]">
 					<p className="font-semibold">Applying gives these agents more access:</p>

@@ -39,3 +39,24 @@ export function wideningChanges(changes: AccessChange[]): AccessChange[] {
 export function accessLabel(access: AgentGrantAccess): string {
 	return AGENT_ACCESS_LABELS[access]
 }
+
+const words = (text: string) =>
+	text
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, ' ')
+		.trim()
+
+/**
+ * Whether an agent is a likely owner for an integration: it already has its own grant on it
+ * (above none), or its name, description or tags name the provider. Used to put these first and
+ * keep the rest behind "Show all agents".
+ */
+export function fitsIntegration(
+	agent: { id: string; name: string; description: string | null; tags?: string[] },
+	grants: { actorId: string; access: AgentGrantAccess }[],
+	names: string[],
+): boolean {
+	if (grants.some((g) => g.actorId === agent.id && g.access !== 'none')) return true
+	const haystack = ` ${words([agent.name, agent.description ?? '', ...(agent.tags ?? [])].join(' '))} `
+	return names.map(words).some((n) => n.length > 2 && haystack.includes(` ${n} `))
+}

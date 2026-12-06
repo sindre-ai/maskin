@@ -118,6 +118,12 @@ export function ProviderRow({
 	const canWrite = useCanWrite()
 	const ownerEnabled = useFeatureFlag('integration-owner-card')
 	const isConnected = !!integration
+	const { data: ownerActors } = useActors(workspaceId, {
+		enabled: ownerEnabled && !!integration?.ownerActorId,
+	})
+	const ownerName = ownerEnabled
+		? (ownerActors ?? []).find((a) => a.id === integration?.ownerActorId)?.name
+		: undefined
 	// The Drive card carries a pill, a one-line pitch and a link to its detail page
 	// in Settings; the chat card stays the plain row every provider gets.
 	const isDrive = provider.name === DRIVE_PROVIDER && variant === 'settings'
@@ -244,7 +250,15 @@ export function ProviderRow({
 			}
 			chip={
 				integration
-					? accessChipLabel(integration.defaultAgentAccess ?? 'read', integration.agentGrants ?? [])
+					? [
+							accessChipLabel(
+								integration.defaultAgentAccess ?? 'read',
+								integration.agentGrants ?? [],
+							),
+							ownerName ? `Owner: ${ownerName}` : null,
+						]
+							.filter(Boolean)
+							.join(' · ')
 					: undefined
 			}
 			name={provider.displayName}
