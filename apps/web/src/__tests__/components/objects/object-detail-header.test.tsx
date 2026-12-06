@@ -373,7 +373,11 @@ describe('ObjectDetailIdentity working badge', () => {
 			active_session_state: 'running',
 		})
 		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
-		const chip = screen.getByRole('button', { name: 'Status: Running · 2m' })
+		const chip = screen.getByRole('button', { name: 'Status: Running' })
+		// The time is on screen but hidden from assistive tech, so the live region does not
+		// announce a new time every 30 seconds.
+		expect(chip).toHaveTextContent('Running · 2m')
+		expect(screen.getByText('· 2m')).toHaveAttribute('aria-hidden', 'true')
 		expect(screen.queryByRole('link', { name: /running/i })).toBeNull()
 		expect(screen.queryByRole('dialog')).toBeNull()
 		await user.click(chip)

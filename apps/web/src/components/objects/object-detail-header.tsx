@@ -195,7 +195,10 @@ function RunningChip({ sessionId, workspaceId }: { sessionId: string; workspaceI
 			>
 				<Spinner aria-hidden="true" className="size-3 shrink-0 motion-reduce:animate-none" />
 				<span className="sr-only">Status: </span>
-				Running{time && ` · ${time}`}
+				Running
+				{/* The time changes every 30 seconds. Hidden from assistive tech so the polite live region
+				    announces the state, not a new time every minute. */}
+				{time && <span aria-hidden="true">· {time}</span>}
 			</button>
 			{panelMounted && (
 				<SessionDetailPanel
