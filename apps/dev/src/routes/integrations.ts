@@ -38,7 +38,6 @@ import { markSlackMention } from '../lib/analytics/slack-attribution'
 import { decrypt, encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
-import { FLAGS, type FlagId, isFlagEnabled } from '../lib/feature-flags'
 import { readToolServerHealth } from '../lib/integration-tool-health'
 import { requireCredentials } from '../lib/integrations/credential-column'
 import { CUSTOM_MCP_PROVIDER } from '../lib/integrations/custom-mcp'
@@ -64,9 +63,6 @@ import { generateCodeVerifier } from '../lib/integrations/oauth/pkce'
 import { frontendUrlForReturn, sanitizeReturnPath } from '../lib/integrations/oauth/return-path'
 import { type OAuthStatePayload, decodeState, encodeState } from '../lib/integrations/oauth/state'
 import { TokenManager } from '../lib/integrations/oauth/token-manager'
-import { AZURE_DEVOPS_PROVIDER } from '../lib/integrations/providers/azure-devops/config'
-import { BOX_PROVIDER } from '../lib/integrations/providers/box/config'
-import { DEVELOPER_DATA_PROVIDERS } from '../lib/integrations/providers/developer-data'
 import {
 	DiscoveryError,
 	NoGithubInstallationsError,
@@ -87,14 +83,10 @@ import {
 } from '../lib/integrations/providers/google-drive/watch'
 import { processDriveWebhook } from '../lib/integrations/providers/google-drive/webhook-handler'
 import { resolveMeetPeopleId } from '../lib/integrations/providers/google-meet/resolve-id'
-import { LATTICE_PROVIDER } from '../lib/integrations/providers/lattice/config'
-import { LOOKER_PROVIDER } from '../lib/integrations/providers/looker/config'
-import { MEETING_NOTES_PROVIDERS } from '../lib/integrations/providers/meeting-notes'
 import { MICROSOFT_PROVIDER } from '../lib/integrations/providers/microsoft/config'
 import { OWN_APP_PROVIDERS, appIdIsSet } from '../lib/integrations/providers/own-app'
 import { checkPostHogFirstData } from '../lib/integrations/providers/posthog/first-data-check'
 import { parsePostHogProjectId } from '../lib/integrations/providers/posthog/project-pin'
-import { POWER_BI_PROVIDER } from '../lib/integrations/providers/power-bi/config'
 import { fetchResendBodyWithRetry } from '../lib/integrations/providers/resend/body-fetch'
 import {
 	isSubdomainName,
@@ -114,8 +106,6 @@ import {
 	resendEmailReceivedSchema,
 } from '../lib/integrations/providers/resend/schemas'
 import { verifyResendSvix } from '../lib/integrations/providers/resend/svix'
-import { SALES_AUTOMATION_PROVIDERS } from '../lib/integrations/providers/sales-automation'
-import { SALESFORCE_PROVIDER } from '../lib/integrations/providers/salesforce/config'
 import {
 	upsertSkjaldMeeting,
 	upsertSkjaldOutcomeMeeting,
@@ -144,11 +134,6 @@ import {
 	sendEphemeralResponse,
 	slackInteractiveDeliveryId,
 } from '../lib/integrations/providers/slack/interactive'
-import { WOOCOMMERCE_PROVIDER } from '../lib/integrations/providers/woocommerce/config'
-import { WORDPRESS_SELF_HOSTED_PROVIDER } from '../lib/integrations/providers/wordpress-self-hosted/config'
-import { WORK_INTEGRATIONS_PROVIDERS } from '../lib/integrations/providers/work-integrations'
-import { ZENDESK_PROVIDER } from '../lib/integrations/providers/zendesk/config'
-import { ZOOM_PROVIDER } from '../lib/integrations/providers/zoom/config'
 import { getProvider, listProviders } from '../lib/integrations/registry'
 import { integrationScopeGaps, parseScopes } from '../lib/integrations/scope-drift'
 import type {
@@ -331,34 +316,6 @@ const listProvidersRoute = createRoute({
 	},
 })
 
-/** Providers that show up only for the testers of their flag (apps/dev/src/lib/feature-flags.ts). */
-const FLAGGED_PROVIDERS: ReadonlyMap<string, FlagId> = new Map([
-	[AZURE_DEVOPS_PROVIDER, FLAGS.AZURE_DEVOPS],
-	[ZOOM_PROVIDER, FLAGS.ZOOM],
-	[SALESFORCE_PROVIDER, FLAGS.SALESFORCE],
-	[BOX_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
-	[LATTICE_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
-	[LOOKER_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
-	[WOOCOMMERCE_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
-	[POWER_BI_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
-	[ZENDESK_PROVIDER, FLAGS.CUSTOMER_APP_TOOLS],
-	...MEETING_NOTES_PROVIDERS.map((name): [string, FlagId] => [
-		name,
-		FLAGS.MEETING_NOTES_INTEGRATIONS,
-	]),
-	...DEVELOPER_DATA_PROVIDERS.map((name): [string, FlagId] => [
-		name,
-		FLAGS.DEVELOPER_DATA_INTEGRATIONS,
-	]),
-	...SALES_AUTOMATION_PROVIDERS.map((name): [string, FlagId] => [
-		name,
-		FLAGS.SALES_AUTOMATION_INTEGRATIONS,
-	]),
-	[WORDPRESS_SELF_HOSTED_PROVIDER, FLAGS.WORDPRESS_SELF_HOSTED],
-	...OWN_APP_PROVIDERS.map((name): [string, FlagId] => [name, FLAGS.OWN_APP_INTEGRATIONS]),
-	...WORK_INTEGRATIONS_PROVIDERS.map((name): [string, FlagId] => [name, FLAGS.WORK_INTEGRATIONS]),
-])
-
 const OWN_APP_NAMES: ReadonlySet<string> = new Set(OWN_APP_PROVIDERS)
 
 /**
@@ -371,17 +328,12 @@ const providerAppReady = (providerName: string): boolean => {
 	return auth.type !== 'oauth2' || appIdIsSet(auth.config.clientIdEnv)
 }
 
-export const providerVisible = (providerName: string, actorId: string | undefined): boolean => {
-	const flag = FLAGGED_PROVIDERS.get(providerName)
-	if (flag && !(actorId && isFlagEnabled(actorId, flag))) return false
-	return providerAppReady(providerName)
-}
+export const providerVisible = (providerName: string): boolean => providerAppReady(providerName)
 
 app.openapi(listProvidersRoute, (async (c) => {
-	const actorId = c.get('actorId')
 	const providers = listProviders()
 		.filter((p) => p.config.name !== CUSTOM_MCP_PROVIDER)
-		.filter((p) => providerVisible(p.config.name, actorId))
+		.filter((p) => providerVisible(p.config.name))
 		.map((p) => ({
 			name: p.config.name,
 			displayName: p.config.displayName,
@@ -1049,7 +1001,7 @@ app.openapi(connectRoute, (async (c) => {
 		)
 	}
 
-	if (!providerVisible(providerName, actorId)) {
+	if (!providerVisible(providerName)) {
 		return c.json(createApiError('BAD_REQUEST', `Unknown provider: ${providerName}`), 400)
 	}
 

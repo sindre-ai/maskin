@@ -100,8 +100,8 @@ app.openapi(connectRoute, async (c) => {
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
 
-	// Off for everyone but the testers of its flag: the same answer as a provider that does not exist.
-	if (!providerVisible(PROVIDER, actorId)) {
+	// A hidden provider gets the same answer as one that does not exist.
+	if (!providerVisible(PROVIDER)) {
 		return c.json(createApiError('NOT_FOUND', `Unknown provider: ${PROVIDER}`), 404)
 	}
 

@@ -1,4 +1,4 @@
-/** Providers behind the developer-data-integrations flag (apps/dev/src/lib/feature-flags.ts). */
+/** Providers in this group (listed for every workspace). */
 export const DEVELOPER_DATA_PROVIDERS = [
 	'cloudflare',
 	'supabase',

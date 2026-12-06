@@ -4,8 +4,8 @@ import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 /**
  * The paste form for a tool whose vendor lets only the customer's own admin create the sign-in app
- * (Salesforce). Salesforce is behind a tester flag the e2e actor does not have, so the provider
- * list and the two app calls are stubbed. The backend half (the secret stored as an envelope, the
+ * (Salesforce). The provider list and the app calls are stubbed, so the form is driven without a
+ * real vendor app. The backend half (the secret stored as an envelope, the
  * workspace's own app on the sign-in URL, another workspace's app never read) is covered against
  * real Postgres in apps/dev's oauth-app integration test.
  */
@@ -36,8 +36,9 @@ async function stubSalesforce(page: import('@playwright/test').Page, saved: { va
 		(url) => url.pathname === '/api/integrations/providers',
 		async (route) => {
 			const response = await route.fetch()
-			const providers = (await response.json()) as unknown[]
-			await route.fulfill({ response, json: [...providers, SALESFORCE] })
+			const providers = (await response.json()) as Array<{ name: string }>
+			const others = providers.filter((p) => p.name !== SALESFORCE.name)
+			await route.fulfill({ response, json: [...others, SALESFORCE] })
 		},
 	)
 	const puts: unknown[] = []
@@ -132,8 +133,9 @@ test.describe('Settings — Integrations own sign-in app form', () => {
 				(url) => url.pathname === '/api/integrations/providers',
 				async (route) => {
 					const response = await route.fetch()
-					const providers = (await response.json()) as unknown[]
-					await route.fulfill({ response, json: [...providers, LOOKER] })
+					const providers = (await response.json()) as Array<{ name: string }>
+					const others = providers.filter((p) => p.name !== LOOKER.name)
+					await route.fulfill({ response, json: [...others, LOOKER] })
 				},
 			)
 			const puts: unknown[] = []
