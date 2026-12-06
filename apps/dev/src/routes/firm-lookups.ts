@@ -52,7 +52,7 @@ const cvrParam = z.object({
 	cvr: z.string().regex(/^\d{8}$/, 'cvr must be 8 digits'),
 })
 
-const anyJson = z.record(z.unknown())
+const anyJson = z.record(z.string(), z.any())
 
 export interface FirmLookupDeps {
 	adapter?: RegisterAdapter
@@ -149,6 +149,10 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 		request: { headers: workspaceIdHeader, params: cvrParam },
 		responses: {
 			200: { description: 'The firm', content: { 'application/json': { schema: anyJson } } },
+			400: {
+				description: 'Missing X-Workspace-Id or malformed CVR number',
+				content: { 'application/json': { schema: errorSchema } },
+			},
 			402: {
 				description: 'Out of allowance',
 				content: { 'application/json': { schema: errorSchema } },
