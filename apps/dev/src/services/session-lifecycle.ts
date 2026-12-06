@@ -36,10 +36,10 @@ import { logger } from '../lib/logger'
 import { getSessionContextSize } from '../lib/session-context-size'
 import { MAX_RETRY_ATTEMPTS } from '../lib/subscription-limit-reset'
 import { assertInWorkspace } from '../lib/workspace-scope'
-import { postRetryNotice } from './chat-retry-notice'
+import { postFailureNotice, postRetryNotice } from './chat-retry-notice'
 import { recordSessionAdmission } from './daily-budget-events'
 import { returnDeferredHelpers, returnToSender } from './helper-return'
-import { alertOwnersOncePerDay } from './run-death-alerts'
+import { alertOwnersOnChatFailure, alertOwnersOncePerDay } from './run-death-alerts'
 import { admitSessionStart } from './self-start-limits'
 import type { CreateSessionParams, SessionManager } from './session-manager'
 
@@ -1243,6 +1243,35 @@ export async function settleSession(
 					? 'start_failed'
 					: 'usage_limit',
 		})
+	}
+
+	// A chat session that failed with no retry coming (no credentials, invalid key, login expired,
+	// credit too low, retries used up) would leave the chat silent. Say so in the chat, and tell the
+	// workspace owners once per reason per day so someone who can fix it hears about it. A death
+	// nothing recognised already has its own owner card below.
+	if (
+		flipped &&
+		outcome.kind === 'fail' &&
+		existing.conversationId &&
+		!(outcome.retryAt && existing.attemptNumber < MAX_RETRY_ATTEMPTS)
+	) {
+		const reasonCode = outcome.failureReason?.reason_code
+		await postFailureNotice(deps.db, {
+			conversationId: existing.conversationId,
+			workspaceId: row.workspaceId,
+			actorId: row.actorId,
+			sessionId,
+			humanMessage: outcome.failureReason?.human_message,
+		})
+		if (reasonCode !== 'unclassified') {
+			await alertOwnersOnChatFailure(deps.db, {
+				workspaceId: row.workspaceId,
+				conversationId: existing.conversationId,
+				sessionId,
+				reasonCode: reasonCode ?? 'unknown',
+				humanMessage: outcome.failureReason?.human_message,
+			})
+		}
 	}
 
 	// A death nothing recognised reaches the workspace owners: one card per cause per day, however
