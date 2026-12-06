@@ -18,8 +18,8 @@ import {
 	type GroupChatRoutingTrigger,
 	trackGroupChatMessageRouted,
 } from '../lib/analytics/group-chat-routing-events'
-import { requestedModelConfig } from '../lib/llm-routing'
 import { trackFirstRunRefused } from '../lib/analytics/onboarding-funnel'
+import { requestedModelConfig } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
 	DEFAULT_AGENT_TIMEZONE,
