@@ -135,10 +135,10 @@ Two MCP tools, used inside a chat:
 
 ## Action groups
 
-On LinkedIn, Gmail, Slack and Resend a person can set a level for a named group of actions inside the same row: LinkedIn posts at Full while messages stay at Draft. A group left alone follows the level of the row.
+On LinkedIn, Gmail, Slack, Resend and GitHub a person can set a level for a named group of actions inside the same row: LinkedIn posts at Full while messages stay at Draft. A group left alone follows the level of the row.
 
 - **Storage.** `agent_grants.group_levels` and `integrations.default_group_levels`, a nullable json object of group key to `read`, `draft` or `read_write`. No new table. An agent with its own row uses that row's groups, an agent with no row uses the integration default's (the same rule as the level).
-- **The map.** `tool-groups.ts` lists, per provider, each group with its exact tool names, its send kinds and whether Draft means something (`draft`). Groups: LinkedIn posts, comments, messages, connection requests, withdraw and delete (Read or Full only); Gmail send; Slack messages, reactions (Read or Full only), deletes (Read or Full only); Resend email from the agent's own address. A write tool in no group follows the level of the row, and a test fails when a tool Slack or LinkedIn registers is neither in a group nor listed in `NO_GROUP_TOOLS`.
+- **The map.** `tool-groups.ts` lists, per provider, each group with its exact tool names, its send kinds and whether Draft means something (`draft`). Groups: LinkedIn posts, comments, messages, connection requests, withdraw and delete (Read or Full only); Gmail send; Slack messages, reactions (Read or Full only), deletes (Read or Full only); Resend email from the agent's own address; GitHub issues and comments, branches and pushes, pull requests and merges, and repository admin (each Read or Full only, reads follow the level of the row). A write tool in no group follows the level of the row, and a test fails when a tool Slack or LinkedIn registers is neither in a group nor listed in `NO_GROUP_TOOLS`.
 - **The one function.** `effectiveLevel(inputs, tool)` in `agent-access.ts` gives the level that decides one call: its group's level if the row sets that group, else the level of the row (lifted by a chat Allow, capped in a flow in pilot). The tool list the agent sees, the gateway, the Maskin-hosted servers (`gateMcpServer`), `gmail_send_email` and `resend_send_email` all ask it through `loadAgentLevels(...).forTool(tool)`, and `listAgentAccess` reports the groups beside the level.
 - **Rules.** Level none switches everything off and the groups are ignored. A group may sit above or below the level. An Allow for one chat lifts the level and never a group a person set. A session under a flow in pilot caps every group that sends (set or following Full) at Draft. A stored key the code no longer knows is ignored, and a level a group cannot take reads as Read. `checkGroupLevels` is the check for a write: Draft is refused on a group with no draft path, and unknown keys are dropped.
 - **Not yet.** Draft on a group is stored and read, but the send tools still need Full at the tool gate until the send gate reads the group level.
@@ -151,7 +151,7 @@ When you add a tool to a provider Maskin hosts, add it to `READ_TOOLS` if it onl
 
 ## What is not gated
 
-- **GitHub.** Its MCP server runs in the container with the installation token, which git itself also needs. Its limit is the GitHub App's permissions.
+- **GitHub.** Its MCP server runs in the container with the installation token, which git itself also needs. Its limit is the GitHub App's permissions. The GitHub groups name where each tool belongs, but nothing enforces them yet: the server runs in the container, so a group level does not stop a call until the GitHub gate lands. `apps/dev/scripts/seed-github-tool-groups.ts` saves every GitHub group at Full for the pipeline agents that are on a Full GitHub grant, which is what they have today (dry run unless `--apply`).
 - **Resend, Ubersuggest.** API-key services the agent also calls over plain HTTP.
 - **The Maskin MCP.** Exempt by design.
 

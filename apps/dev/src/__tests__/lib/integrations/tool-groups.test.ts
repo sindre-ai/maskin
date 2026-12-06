@@ -76,9 +76,70 @@ const SENDS = new Set([
 	'resend.own_address_email',
 ])
 
+/**
+ * The tools GitHub's own server lists to an agent (the github-<owner> entry, names unprefixed),
+ * read 6 Dec 2026 from the tool list an agent sees. The server runs in the agent's container, so
+ * the list is pinned here and a new tool fails the group test until someone places it.
+ */
+const GITHUB_READ_TOOLS = [
+	'actions_get',
+	'actions_list',
+	'get_commit',
+	'get_file_contents',
+	'get_job_logs',
+	'get_label',
+	'get_latest_release',
+	'get_me',
+	'get_release_by_tag',
+	'get_repository_tree',
+	'get_tag',
+	'get_team_members',
+	'get_teams',
+	'issue_read',
+	'list_branches',
+	'list_commits',
+	'list_issue_fields',
+	'list_issue_types',
+	'list_issues',
+	'list_pull_requests',
+	'list_releases',
+	'list_repository_collaborators',
+	'list_tags',
+	'pull_request_read',
+	'search_code',
+	'search_commits',
+	'search_issues',
+	'search_pull_requests',
+	'search_repositories',
+	'search_users',
+]
+const GITHUB_WRITE_TOOLS = [
+	'actions_run_trigger',
+	'add_comment_to_pending_review',
+	'add_issue_comment',
+	'add_reply_to_pull_request_comment',
+	'create_branch',
+	'create_or_update_file',
+	'create_pull_request',
+	'create_repository',
+	'delete_file',
+	'delete_repository',
+	'fork_repository',
+	'issue_write',
+	'merge_pull_request',
+	'pull_request_review_write',
+	'push_files',
+	'sub_issue_write',
+	'update_issue_comment',
+	'update_pull_request',
+	'update_pull_request_branch',
+]
+
 describe('the group map', () => {
-	it('has groups on LinkedIn, Gmail, Slack and Resend only', () => {
-		expect(Object.keys(ACTION_GROUPS).sort()).toEqual([LINKEDIN, 'gmail', 'resend', 'slack'].sort())
+	it('has groups on LinkedIn, Gmail, Slack, Resend and GitHub only', () => {
+		expect(Object.keys(ACTION_GROUPS).sort()).toEqual(
+			[LINKEDIN, 'github', 'gmail', 'resend', 'slack'].sort(),
+		)
 		expect(providerHasGroups('dinero')).toBe(false)
 		expect(groupsOf('dinero')).toEqual([])
 	})
@@ -95,6 +156,12 @@ describe('the group map', () => {
 		expect(keys('gmail')).toEqual(['send'])
 		expect(keys('slack')).toEqual(['messages', 'reactions', 'deletes'])
 		expect(keys('resend')).toEqual(['own_address_email'])
+		expect(keys('github')).toEqual([
+			'issues_comments',
+			'branches_pushes',
+			'pull_requests_merges',
+			'admin',
+		])
 	})
 
 	it('puts a tool in one group of its provider only, and every group tool is a write', () => {
@@ -147,6 +214,34 @@ describe('the group map', () => {
 		expect(groupOfTool('gmail', 'create_draft')).toBeUndefined()
 		expect(groupOfTool('gmail', 'reply')).toBeUndefined()
 		expect(groupOfTool('gmail', 'forward')).toBeUndefined()
+	})
+
+	it('places every write tool of the GitHub server in one GitHub group, and no read', () => {
+		const grouped = groupsOf('github').flatMap((g) => g.tools)
+		expect([...grouped].sort()).toEqual([...GITHUB_WRITE_TOOLS].sort())
+		for (const tool of GITHUB_READ_TOOLS) expect(groupOfTool('github', tool), tool).toBeUndefined()
+		// Every tool GitHub lists is a read or in a group: a new one fails here until it is placed.
+		for (const tool of [...GITHUB_READ_TOOLS, ...GITHUB_WRITE_TOOLS]) {
+			expect(GITHUB_READ_TOOLS.includes(tool) || groupOfTool('github', tool), tool).toBeTruthy()
+		}
+	})
+
+	it('puts GitHub pushes, merges and admin in their own groups', () => {
+		expect(groupOfTool('github', 'push_files')?.key).toBe('branches_pushes')
+		expect(groupOfTool('github', 'create_or_update_file')?.key).toBe('branches_pushes')
+		expect(groupOfTool('github', 'create_pull_request')?.key).toBe('pull_requests_merges')
+		expect(groupOfTool('github', 'merge_pull_request')?.key).toBe('pull_requests_merges')
+		expect(groupOfTool('github', 'pull_request_review_write')?.key).toBe('pull_requests_merges')
+		expect(groupOfTool('github', 'add_issue_comment')?.key).toBe('issues_comments')
+		expect(groupOfTool('github', 'delete_repository')?.key).toBe('admin')
+		expect(groupOfTool('github', 'actions_run_trigger')?.key).toBe('admin')
+	})
+
+	it('offers Read or Full only on every GitHub group, since none has a draft path', () => {
+		for (const group of groupsOf('github')) {
+			expect(group.draft, group.key).toBe(false)
+			expect(groupLevelsAllowed(group)).toEqual(['read', 'read_write'])
+		}
 	})
 
 	it('puts nothing outside a provider with groups in a group', () => {
@@ -320,6 +415,65 @@ describe('effectiveLevel with groups', () => {
 	it('ignores groups on a saved key or login', () => {
 		const i = inputs(LINKEDIN, 'read_write', { posts: 'read' }, { keychain: true })
 		expect(level(i, 'publish_post')).toBe('read_write')
+	})
+})
+
+describe('GitHub groups change no decision for an agent that does not set them', () => {
+	const ALL_TOOLS = [...GITHUB_READ_TOOLS, ...GITHUB_WRITE_TOOLS]
+	const SEEDED: LevelInputs['groups'] = Object.fromEntries(
+		groupsOf('github').map((g) => [g.key, 'read_write' as const]),
+	)
+
+	for (const saved of ['none', 'read', 'read_write'] as const) {
+		it(`reads every GitHub tool at the saved level ${saved} when no group is set`, () => {
+			for (const tool of ALL_TOOLS) {
+				expect(effectiveLevel(inputs('github', saved), tool), tool).toBe(saved)
+			}
+		})
+	}
+
+	it('keeps a pipeline agent seeded at Full on every group at Full, as at the integration level', () => {
+		for (const tool of ALL_TOOLS) {
+			expect(effectiveLevel(inputs('github', 'read_write', SEEDED), tool), tool).toBe(
+				effectiveLevel(inputs('github', 'read_write'), tool),
+			)
+		}
+	})
+
+	it('keeps a seeded pipeline agent at Full even in a flow in pilot, since no group has a draft path', () => {
+		for (const tool of ALL_TOOLS) {
+			expect(
+				effectiveLevel(inputs('github', 'read_write', SEEDED, { inPilot: true }), tool),
+				tool,
+			).toBe('read_write')
+		}
+	})
+
+	it('lets a person lower one GitHub group and leaves the others and every read alone', () => {
+		const groups: LevelInputs['groups'] = { pull_requests_merges: 'read' }
+		expect(effectiveLevel(inputs('github', 'read_write', groups), 'merge_pull_request')).toBe(
+			'read',
+		)
+		expect(effectiveLevel(inputs('github', 'read_write', groups), 'push_files')).toBe('read_write')
+		expect(effectiveLevel(inputs('github', 'read_write', groups), 'get_file_contents')).toBe(
+			'read_write',
+		)
+	})
+
+	it('ignores GitHub groups at level none, and attaches the server at Read and Full as before', () => {
+		const row = (access: AgentAccess) => ({
+			providerMode: 'registered' as const,
+			status: 'active',
+			exposed: true,
+			access,
+		})
+		expect(effectiveLevel(inputs('github', 'none', SEEDED), 'push_files')).toBe('none')
+		for (const saved of ['read', 'read_write'] as const) {
+			expect(attachesServer(row(effectiveLevel(inputs('github', saved, SEEDED), null)), true)).toBe(
+				true,
+			)
+		}
+		expect(attachesServer(row(effectiveLevel(inputs('github', 'none'), null)), true)).toBe(false)
 	})
 })
 

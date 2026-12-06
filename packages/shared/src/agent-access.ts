@@ -9,7 +9,7 @@
  * it sends as given. The level alone decides sending: there is no separate send setting
  * (apps/dev/src/lib/send-gate.ts).
  *
- * On LinkedIn, Gmail, Slack and Resend a person can also set a level for a named group of actions
+ * On LinkedIn, Gmail, Slack, Resend and GitHub a person can also set a level for a named group of actions
  * (LinkedIn posts, Slack deletes) in the same row. A group left alone follows the level. The groups
  * and the tools in each are in apps/dev/src/lib/integrations/tool-groups.ts.
  */
