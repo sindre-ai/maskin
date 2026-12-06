@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { LookupDebit } from '../../../lib/firm-lookup/debit'
 import { createFixtureAdapter } from '../../../lib/firm-lookup/fixture-adapter'
-import { LookupRefused, createFirmLookupService } from '../../../lib/firm-lookup/service'
+import {
+	type FirmReadResult,
+	type FirmWithheld,
+	LookupRefused,
+	WITHHELD_MESSAGE,
+	createFirmLookupService,
+} from '../../../lib/firm-lookup/service'
 
 const ctx = { workspaceId: 'ws-1', actorId: 'actor-1' }
 const allow: LookupDebit = { charge: vi.fn(async () => ({ ok: true as const })) }
@@ -97,7 +103,7 @@ describe('find firms', () => {
 
 describe('get firm', () => {
 	it('returns owners and managers with role and since, and the main phone as a main line', async () => {
-		const firm = await service().getFirm('99000001', ctx)
+		const firm = (await service().getFirm('99000001', ctx)) as FirmReadResult | null
 		expect(firm?.contactable).toBe(true)
 		expect(firm?.main_phone).toMatchObject({ value: '70000001', kind: 'main_line' })
 		const owner = firm?.owners_and_management.find((p) => p.role.value === 'Ejer')
@@ -106,22 +112,54 @@ describe('get firm', () => {
 		expect(owner?.ownership_percent?.value).toBe(60)
 	})
 
-	it('answers for a protected firm but never as contactable', async () => {
+	it('returns only the register number, the flag, the date and a plain line for a protected firm', async () => {
 		const firm = await service().getFirm('99000003', ctx)
-		expect(firm?.advertising_protected.value).toBe(true)
-		expect(firm?.contactable).toBe(false)
+		expect(firm).toEqual({
+			withheld: true,
+			contactable: false,
+			cvr_number: expect.objectContaining({ value: '99000003' }),
+			advertising_protected: expect.objectContaining({ value: true, confidence: 'stated' }),
+			read_on: '2026-12-06T00:00:00.000Z',
+			message: WITHHELD_MESSAGE,
+		})
+		expect(Object.keys(firm ?? {}).sort()).toEqual([
+			'advertising_protected',
+			'contactable',
+			'cvr_number',
+			'message',
+			'read_on',
+			'withheld',
+		])
+		const text = JSON.stringify(firm)
+		for (const leaked of ['Skyggen', '70000003', 'main_phone', 'owners_and_management'])
+			expect(text).not.toContain(leaked)
 	})
 
-	it('does not call a firm contactable when the flag is missing', async () => {
+	it('returns the same withheld answer when the flag is missing', async () => {
 		const firm = await service().getFirm('99000004', ctx)
-		expect(firm?.advertising_protected.missing).toBe(true)
-		expect(firm?.contactable).toBe(false)
-		expect(firm?.main_phone.missing).toBe(true)
-		expect(firm?.main_phone.value).toBeNull()
+		expect(firm).toMatchObject({ withheld: true, contactable: false, message: WITHHELD_MESSAGE })
+		expect((firm as FirmWithheld).advertising_protected.missing).toBe(true)
+		expect(Object.keys(firm ?? {}).sort()).toEqual([
+			'advertising_protected',
+			'contactable',
+			'cvr_number',
+			'message',
+			'read_on',
+			'withheld',
+		])
+		expect(JSON.stringify(firm)).not.toContain('Ukendt')
+	})
+
+	it('withholds even when the adapter returns full detail for a protected firm', async () => {
+		const full = await createFixtureAdapter().getFirm('99000003')
+		const adapter = { ...createFixtureAdapter(), getFirm: async () => full }
+		const firm = await createFirmLookupService({ adapter, debit: allow }).getFirm('99000003', ctx)
+		expect(firm).toMatchObject({ withheld: true })
+		expect(JSON.stringify(firm)).not.toContain('Skyggen')
 	})
 
 	it('returns conflicting phones with every candidate', async () => {
-		const firm = await service().getFirm('99000005', ctx)
+		const firm = (await service().getFirm('99000005', ctx)) as FirmReadResult | null
 		expect(firm?.main_phone.confidence).toBe('conflicting')
 		expect(firm?.main_phone.candidates).toEqual(['70000005', '70000555'])
 	})

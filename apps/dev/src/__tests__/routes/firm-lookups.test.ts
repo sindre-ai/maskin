@@ -112,9 +112,23 @@ describe('GET /api/firm-lookups/firms/:cvr', () => {
 		expect(body.owners_and_management).toHaveLength(3)
 	})
 
-	it('marks a protected firm as not contactable', async () => {
-		const res = await appWith().request(jsonGet('/api/firm-lookups/firms/99000003', headers))
-		expect(((await res.json()) as { contactable: boolean }).contactable).toBe(false)
+	it('returns only the number, the flag, the date and a plain line for protected and unknown-flag firms', async () => {
+		for (const cvr of ['99000003', '99000004']) {
+			const res = await appWith().request(jsonGet(`/api/firm-lookups/firms/${cvr}`, headers))
+			expect(res.status).toBe(200)
+			const body = (await res.json()) as Record<string, unknown>
+			expect(Object.keys(body).sort()).toEqual([
+				'advertising_protected',
+				'contactable',
+				'cvr_number',
+				'message',
+				'read_on',
+				'withheld',
+			])
+			expect(body.contactable).toBe(false)
+			expect(body.withheld).toBe(true)
+			expect(JSON.stringify(body)).not.toMatch(/Skyggen|Ukendt|main_phone|owners_and_management/)
+		}
 	})
 
 	it('404s an unknown firm, 400s a malformed number, and records the failed event', async () => {

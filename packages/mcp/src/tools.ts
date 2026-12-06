@@ -1424,7 +1424,7 @@ export const tools = {
 	},
 	get_firm: {
 		description:
-			'Read one Danish firm by 8-digit CVR number: owners and managers (name, role, since), legal form, advertising-protection flag and the register main phone, marked as a main line. `contactable` is true only when the register states the firm is not advertising protected; if false, do not contact it. Values carry source, fetched_on and confidence; missing ones have `missing: true`. One lookup per call. 404 if the register has no such firm.',
+			'Read one Danish firm by 8-digit CVR number: owners and managers (name, role, since), legal form, advertising-protection flag and the register main phone, marked as a main line. Protected firms or a missing flag return only number, flag, `read_on`, `message` (`withheld`): never contact. Values carry source, fetched_on and confidence; missing ones have `missing: true`. One lookup per call. 404 if the register has no such firm.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			cvr: z.string().regex(/^\d{8}$/, 'cvr must be 8 digits'),

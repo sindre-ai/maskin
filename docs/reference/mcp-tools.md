@@ -232,7 +232,9 @@ since), legal form, the advertising-protection flag, and the register main phone
   carries every candidate.
 - Firms with advertising protection true, or where the register is silent, are left out of
   `find_firms` before paging (so `total` is right) and are checked again in the service.
-  `get_firm` still answers for them, with `contactable: false`.
+  `get_firm` still answers for them, but with only the register number, the flag, the date read
+  (`read_on`) and a plain `message`, with `withheld: true` and `contactable: false`. No name, phone,
+  email, address or owners (CVR data use rule).
 - Both call one `RegisterAdapter` (`apps/dev/src/lib/firm-lookup/types.ts`). Today the only
   adapter wired is a sample file shaped like the register answer
   (`fixture-adapter.ts`, picked in `register-adapter.ts`). The real adapter replaces it there

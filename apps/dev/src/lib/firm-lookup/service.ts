@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { LookupCall, LookupDebit } from './debit'
-import type { FirmDetail, FirmPage, FirmRecord, FirmSearch, RegisterAdapter } from './types'
+import type { FirmDetail, FirmPage, FirmRecord, FirmSearch, Prov, RegisterAdapter } from './types'
 
 export const MAX_PAGE_SIZE = 50
 
@@ -13,12 +13,26 @@ export type FirmFindResult = {
 }
 
 export type FirmReadResult = FirmDetail & {
-	/**
-	 * True only when the register says the firm is NOT advertising protected. A firm that is
-	 * protected, or where the register is silent or conflicting, is not contactable.
-	 */
-	contactable: boolean
+	/** Always true here: the register states the firm is NOT advertising protected. */
+	contactable: true
 }
+
+/**
+ * What a firm read returns for a firm that is advertising protected, or where the register is
+ * silent or conflicting on the flag. Nothing but the register number, the flag and the date read,
+ * plus a plain line. No name, phone, email, address or owners (CVR data use rule).
+ */
+export type FirmWithheld = {
+	withheld: true
+	contactable: false
+	cvr_number: Prov<string>
+	advertising_protected: Prov<boolean>
+	read_on: string
+	message: string
+}
+
+export const WITHHELD_MESSAGE =
+	'Details withheld: this firm is advertising protected, or the register does not say it is not.'
 
 export class LookupRefused extends Error {
 	constructor(message: string) {
@@ -72,11 +86,26 @@ export function createFirmLookupService(deps: { adapter: RegisterAdapter; debit:
 				return { firms, total: page.total, page: search.page, page_size: search.page_size }
 			})
 		},
-		getFirm(cvrNumber: string, ctx: LookupContext): Promise<FirmReadResult | null> {
+		/**
+		 * One firm. A firm that is not stated unprotected comes back as FirmWithheld: only the
+		 * register number, the flag, the date read and a plain line. The rest is dropped here, so
+		 * an adapter that returns full detail for a protected firm cannot leak it.
+		 */
+		getFirm(cvrNumber: string, ctx: LookupContext): Promise<FirmReadResult | FirmWithheld | null> {
 			return charged('get_firm', ctx, async () => {
 				const firm = await deps.adapter.getFirm(cvrNumber)
 				if (!firm) return null
-				return { ...firm, contactable: isContactable(firm) }
+				if (!isContactable(firm)) {
+					return {
+						withheld: true as const,
+						contactable: false as const,
+						cvr_number: firm.cvr_number,
+						advertising_protected: firm.advertising_protected,
+						read_on: firm.advertising_protected.fetched_on,
+						message: WITHHELD_MESSAGE,
+					}
+				}
+				return { ...firm, contactable: true as const }
 			})
 		},
 	}

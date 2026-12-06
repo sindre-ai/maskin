@@ -145,7 +145,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 		tags: ['Firm lookups'],
 		summary: 'Read one Danish firm',
 		description:
-			'Reads one firm by CVR number: owners and managers with role and since, legal form, the advertising protection flag, and the register main phone marked as a main line. contactable is true only when the register states the firm is not advertising protected. Requires X-Workspace-Id and a member of that workspace. Each call is debited once.',
+			'Reads one firm by CVR number: owners and managers with role and since, legal form, the advertising protection flag, and the register main phone marked as a main line. A firm that is advertising protected, or where the register does not say, returns only its number, the flag, the date read and a plain line (withheld true). Requires X-Workspace-Id and a member of that workspace. Each call is debited once.',
 		request: { headers: workspaceIdHeader, params: cvrParam },
 		responses: {
 			200: { description: 'The firm', content: { 'application/json': { schema: anyJson } } },
