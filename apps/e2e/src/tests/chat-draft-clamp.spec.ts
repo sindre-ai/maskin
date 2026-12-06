@@ -256,7 +256,8 @@ test.describe('Chat — a long draft is clamped and gated', () => {
 			const thread = page.getByTestId('thread-messages')
 			await expect(thread).toBeVisible({ timeout: 10_000 })
 
-			await expect(thread.getByText('Sent', { exact: true })).toBeVisible()
+			// The folded row's Sent chip and the card's Sent status line both read Sent.
+			await expect(thread.getByText('Sent', { exact: true }).first()).toBeVisible()
 			await expect(thread.getByRole('button', { name: 'Approve draft' })).toHaveCount(0)
 			await assertNoHorizontalOverflow(page, vp.label)
 		})
