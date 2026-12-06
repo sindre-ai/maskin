@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import type { Database } from '@maskin/db'
-import { lookupCalls, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
+import { lookupCalls, lookupFreeUses, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
 import { and, count, eq, gte, sql } from 'drizzle-orm'
 import { evictBillingUsage } from './billing-usage-cache'
 import { normalizeToUsdMinor } from './credit-billing'
@@ -20,7 +20,11 @@ import type { WorkspaceSettings } from './types'
 // carries `accountedOverageCents: 0`, so the session-end debit never counts a lookup and a lookup
 // never shrinks a session's overage slice.
 
-/** Free lookups per person, one time. Keyed on the normalised email, not on the workspace. */
+/**
+ * Free lookups per person, one time. Keyed on the normalised email, not on the workspace. The count
+ * lives in lookup_free_uses, which has no link to workspaces, so deleting a workspace never gives
+ * free lookups back.
+ */
 export const FREE_LOOKUPS_PER_PERSON = 2
 
 /** Price of one lookup bought with credits: 2 kr, in kroner minor units (øre). */
@@ -77,7 +81,8 @@ export function normalizeEmailForAllowance(email: string): string | null {
 }
 
 /**
- * Keyed hash of the normalised email (HMAC-SHA256, hex). Returns null when the email is not an
+ * Keyed hash of the normalised email (HMAC-SHA256, hex). The secret LOOKUP_FREE_KEY_SECRET must
+ * never be rotated: a new secret gives every person a new key and wipes everyone's free history. Returns null when the email is not an
  * address or when no key is configured: the free allowance then refuses rather than count against
  * an unkeyed value.
  */
@@ -161,11 +166,7 @@ export async function chargeLookup(params: ChargeParams): Promise<LookupChargeRe
 			}
 		}
 
-		const insertRow = async (
-			source: LookupSource,
-			priceChargedCents: number,
-			freeKeyHash: string | null,
-		) => {
+		const insertRow = async (source: LookupSource, priceChargedCents: number) => {
 			await tx.insert(lookupCalls).values({
 				workspaceId,
 				callId,
@@ -174,18 +175,23 @@ export async function chargeLookup(params: ChargeParams): Promise<LookupChargeRe
 				sessionId: params.sessionId ?? null,
 				source,
 				priceChargedCents,
-				freeKeyHash,
 			})
 		}
 
 		// 1. Free allowance, per person.
 		if (freeKey) {
-			const [used] = await tx
-				.select({ n: count() })
-				.from(lookupCalls)
-				.where(eq(lookupCalls.freeKeyHash, freeKey))
-			if ((used?.n ?? 0) < FREE_LOOKUPS_PER_PERSON) {
-				await insertRow('free', 0, freeKey)
+			// One atomic step: take a unit only while the person has fewer than the allowance.
+			const taken = await tx
+				.insert(lookupFreeUses)
+				.values({ freeKeyHash: freeKey, used: 1 })
+				.onConflictDoUpdate({
+					target: lookupFreeUses.freeKeyHash,
+					set: { used: sql`${lookupFreeUses.used} + 1`, updatedAt: new Date() },
+					setWhere: sql`${lookupFreeUses.used} < ${FREE_LOOKUPS_PER_PERSON}`,
+				})
+				.returning({ used: lookupFreeUses.used })
+			if (taken.length > 0) {
+				await insertRow('free', 0)
 				return { status: 'charged', source: 'free', priceChargedCents: 0 }
 			}
 		}
@@ -209,7 +215,7 @@ export async function chargeLookup(params: ChargeParams): Promise<LookupChargeRe
 					),
 				)
 			if ((used?.n ?? 0) < included) {
-				await insertRow('tier', 0, null)
+				await insertRow('tier', 0)
 				return { status: 'charged', source: 'tier', priceChargedCents: 0 }
 			}
 		}
@@ -221,7 +227,7 @@ export async function chargeLookup(params: ChargeParams): Promise<LookupChargeRe
 		const spendable = billing.status !== 'past_due' && billing.status !== 'canceled'
 		if (spendable && balance >= LOOKUP_PRICE_USD_CENTS) {
 			const balanceAfter = balance - LOOKUP_PRICE_USD_CENTS
-			await insertRow('credit', LOOKUP_PRICE_USD_CENTS, null)
+			await insertRow('credit', LOOKUP_PRICE_USD_CENTS)
 			await tx.insert(workspaceCreditLedger).values({
 				workspaceId,
 				type: 'debit',

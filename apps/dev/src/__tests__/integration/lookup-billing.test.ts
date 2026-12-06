@@ -1,4 +1,4 @@
-import { lookupCalls, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
+import { lookupCalls, lookupFreeUses, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
 import { workspaceSettingsSchema } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import {
 	FREE_LOOKUPS_PER_PERSON,
 	LOOKUP_PRICE_USD_CENTS,
 	chargeLookup,
+	freeAllowanceKey,
 } from '../../lib/lookup-billing'
 import type { WorkspaceSettings } from '../../lib/types'
 import { insertSession, insertWorkspace } from '../factories'
@@ -124,7 +125,6 @@ describe('chargeLookup (Integration)', () => {
 					'callId',
 					'callName',
 					'createdAt',
-					'freeKeyHash',
 					'id',
 					'priceChargedCents',
 					'sessionId',
@@ -206,8 +206,29 @@ describe('chargeLookup (Integration)', () => {
 			await call(ws, { freeAllowanceEmail: 'Hidden.Person@example.com' })
 			const [row] = await rowsFor(ws)
 			expect(row?.source).toBe('free')
-			expect(row?.freeKeyHash).toMatch(/^[0-9a-f]{64}$/)
-			expect(JSON.stringify(row)).not.toMatch(/hidden|person|example/i)
+			const key = freeAllowanceKey('Hidden.Person@example.com') as string
+			const [use] = await db
+				.select()
+				.from(lookupFreeUses)
+				.where(eq(lookupFreeUses.freeKeyHash, key))
+			expect(use?.freeKeyHash).toMatch(/^[0-9a-f]{64}$/)
+			expect(use?.used).toBe(1)
+			expect(JSON.stringify([row, use])).not.toMatch(/hidden|person|example/i)
+		})
+
+		it('gives no new free lookups when the workspace is deleted', async () => {
+			const email = 'delete.me@example.com'
+			const first = await seedWorkspace()
+			const used = [await call(first, { freeAllowanceEmail: email })]
+			used.push(await call(first, { freeAllowanceEmail: email }))
+			expect(used.map((r) => r.status)).toEqual(['charged', 'charged'])
+			await db.delete(workspaces).where(eq(workspaces.id, first))
+			expect(await rowsFor(first)).toHaveLength(0)
+			const second = await seedWorkspace()
+			expect(await call(second, { freeAllowanceEmail: email })).toMatchObject({
+				status: 'out_of_allowance',
+			})
+			expect(await rowsFor(second)).toHaveLength(0)
 		})
 
 		it('has no free lookups for a caller without an email (a member)', async () => {
@@ -386,17 +407,9 @@ describe('chargeLookup (Integration)', () => {
 	})
 
 	describe('table rules', () => {
-		it('refuses a free row without a key and a key on a non-free row', async () => {
+		it('refuses an unknown source', async () => {
 			const ws = await seedWorkspace()
 			const base = { workspaceId: ws, callId: nextCallId(), callName: 'x', actorId }
-			await expect(
-				db.insert(lookupCalls).values({ ...base, source: 'free', freeKeyHash: null }),
-			).rejects.toThrow()
-			await expect(
-				db
-					.insert(lookupCalls)
-					.values({ ...base, callId: nextCallId(), source: 'credit', freeKeyHash: 'abc' }),
-			).rejects.toThrow()
 			await expect(
 				db.insert(lookupCalls).values({ ...base, callId: nextCallId(), source: 'other' }),
 			).rejects.toThrow()

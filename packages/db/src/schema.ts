@@ -2520,8 +2520,7 @@ export const workspaceCreditLedger = pgTable(
 // is one row and one debit. `source` says what paid: 'free' (the per-person free allowance, which
 // also carries `free_key_hash`), 'tier' (included lookups of a prospecting tier) or 'credit' (the
 // workspace credit balance; `price_charged_cents` is the USD cents taken, 0 for the other two).
-// `free_key_hash` is a keyed hash of the normalised email, never the email. No names and no
-// company numbers are stored. See 0180_lookup_calls.sql and lib/lookup-billing.ts.
+// No names and no company numbers are stored. See 0180_lookup_calls.sql and lib/lookup-billing.ts.
 export const lookupCalls = pgTable(
 	'lookup_calls',
 	{
@@ -2535,19 +2534,27 @@ export const lookupCalls = pgTable(
 		sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'set null' }),
 		source: text('source').notNull(),
 		priceChargedCents: integer('price_charged_cents').notNull().default(0),
-		freeKeyHash: text('free_key_hash'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [
 		uniqueIndex('lookup_calls_workspace_call_uniq').on(t.workspaceId, t.callId),
-		index('lookup_calls_free_key_idx').on(t.freeKeyHash).where(sql`${t.freeKeyHash} IS NOT NULL`),
 		index('lookup_calls_workspace_source_created_idx').on(t.workspaceId, t.source, t.createdAt),
 		check('lookup_calls_source_check', sql`${t.source} IN ('free','tier','credit')`),
-		check(
-			'lookup_calls_free_key_check',
-			sql`(${t.source} = 'free') = (${t.freeKeyHash} IS NOT NULL)`,
-		),
 	],
+)
+
+// How many free lookups each person has used, keyed on a keyed hash of the normalised email (never
+// the email). Deliberately no foreign key to workspaces or actors: deleting a workspace must not
+// give the person their free lookups back. The hash secret (LOOKUP_FREE_KEY_SECRET) must never be
+// rotated, or every person's free history is lost. See lib/lookup-billing.ts.
+export const lookupFreeUses = pgTable(
+	'lookup_free_uses',
+	{
+		freeKeyHash: text('free_key_hash').primaryKey(),
+		used: integer('used').notNull().default(0),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [check('lookup_free_uses_used_check', sql`${t.used} >= 0`)],
 )
 
 // ── Workspace AI Usage ──────────────────────────────────────────────────────
