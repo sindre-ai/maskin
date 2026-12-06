@@ -10,6 +10,7 @@ import {
 	freeAllowanceKey,
 } from '../../lib/lookup-billing'
 import type { WorkspaceSettings } from '../../lib/types'
+import { purgeWorkspace } from '../../lib/workspace-purge'
 import { insertSession, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
@@ -222,7 +223,8 @@ describe('chargeLookup (Integration)', () => {
 			const used = [await call(first, { freeAllowanceEmail: email })]
 			used.push(await call(first, { freeAllowanceEmail: email }))
 			expect(used.map((r) => r.status)).toEqual(['charged', 'charged'])
-			await db.delete(workspaces).where(eq(workspaces.id, first))
+			// Delete it the way the app does, so the test does not trip over unrelated foreign keys.
+			await db.transaction((tx) => purgeWorkspace(tx, first))
 			expect(await rowsFor(first)).toHaveLength(0)
 			const second = await seedWorkspace()
 			expect(await call(second, { freeAllowanceEmail: email })).toMatchObject({

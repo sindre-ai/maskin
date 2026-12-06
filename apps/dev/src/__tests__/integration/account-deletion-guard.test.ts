@@ -64,6 +64,8 @@ const KEPT: Record<string, string> = {
 	saved_views:
 		'created_by on a shared workspace view (ON DELETE SET NULL); the view stays when its author leaves',
 	workspace_skills: 'created_by on workspace content',
+	lookup_calls:
+		'actor_id is ON DELETE SET NULL; the row holds only ids, a call name and a price, no names, so it stays as the record of what was charged',
 	workspace_ai_usage:
 		'plan-spend ledger of a kept workspace (actor_id is ON DELETE SET NULL); the cost stays billed',
 	workspaces: 'created_by / billing_owner_id; deletion is blocked until billing is handed over',
