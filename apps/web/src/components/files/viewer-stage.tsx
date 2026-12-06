@@ -163,7 +163,7 @@ interface ViewerStageProps {
 	// for the latest change (Ctrl or Cmd Z); the host owns the list, so it answers both through
 	// designApiRef.revert.
 	onElementChange?: (change: ElementChange) => void
-	onDesignUndo?: () => void
+	onDesignStepBack?: () => void
 	onDesignRevert?: (id: string) => void
 	designApiRef?: MutableRefObject<DesignFrameApi | null>
 }
@@ -204,7 +204,7 @@ export function ViewerStage({
 	onElementComment,
 	onDesignPage,
 	onElementChange,
-	onDesignUndo,
+	onDesignStepBack,
 	onDesignRevert,
 	designApiRef,
 }: ViewerStageProps) {
@@ -229,7 +229,7 @@ export function ViewerStage({
 				onElementComment={onElementComment}
 				onDesignPage={onDesignPage}
 				onElementChange={onElementChange}
-				onDesignUndo={onDesignUndo}
+				onDesignStepBack={onDesignStepBack}
 				onDesignRevert={onDesignRevert}
 				designApiRef={designApiRef}
 			/>
@@ -355,7 +355,7 @@ function HtmlViewerStage({
 	onElementComment,
 	onDesignPage,
 	onElementChange,
-	onDesignUndo,
+	onDesignStepBack,
 	onDesignRevert,
 	designApiRef,
 }: {
@@ -371,7 +371,7 @@ function HtmlViewerStage({
 	onElementComment?: (element: ElementMark) => void
 	onDesignPage?: (page: DesignPage) => void
 	onElementChange?: (change: ElementChange) => void
-	onDesignUndo?: () => void
+	onDesignStepBack?: () => void
 	onDesignRevert?: (id: string) => void
 	designApiRef?: MutableRefObject<DesignFrameApi | null>
 }) {
@@ -455,8 +455,8 @@ function HtmlViewerStage({
 	onDesignPageRef.current = onDesignPage
 	const onElementChangeRef = useRef(onElementChange)
 	onElementChangeRef.current = onElementChange
-	const onDesignUndoRef = useRef(onDesignUndo)
-	onDesignUndoRef.current = onDesignUndo
+	const onDesignStepBackRef = useRef(onDesignStepBack)
+	onDesignStepBackRef.current = onDesignStepBack
 	const onDesignRevertRef = useRef(onDesignRevert)
 	onDesignRevertRef.current = onDesignRevert
 	// The toast after a delete: Undo for 5 seconds, then it goes. `restored` swaps the words
@@ -557,7 +557,7 @@ function HtmlViewerStage({
 			} else if (data.type === DESIGN_COMMENT_MESSAGE) {
 				commentOnSelection()
 			} else if (data.type === DESIGN_UNDO_MESSAGE) {
-				onDesignUndoRef.current?.()
+				onDesignStepBackRef.current?.()
 			} else if (data.type === DESIGN_CHANGE_MESSAGE) {
 				const change = readDesignChange(data)
 				const source = markSourceRef.current
@@ -989,7 +989,7 @@ function HtmlViewerStage({
 			) {
 				event.preventDefault()
 				event.stopPropagation()
-				onDesignUndoRef.current?.()
+				onDesignStepBackRef.current?.()
 				return
 			}
 			if (event.metaKey || event.ctrlKey || event.altKey) return

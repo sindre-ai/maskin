@@ -348,7 +348,7 @@ function FileViewerPage() {
 
 	// Edits, deletes and duplicates made in the mockup. The frame shows each one at once and names
 	// it by an id; the draft carries it into the panel. Both maps tie the two together so Discard,
-	// Undo and the toast can put a change back in the frame as well as drop it from the list.
+	// the toast and Ctrl or Cmd Z can put a change back in the frame as well as drop it from the list.
 	const designApiRef = useRef<DesignFrameApi | null>(null)
 	const draftByChange = useRef(new Map<string, string>())
 	const changeByDraft = useRef(new Map<string, string>())
@@ -408,7 +408,7 @@ function FileViewerPage() {
 		[removeDraft],
 	)
 	// Ctrl or Cmd Z: the latest change that is still in the list.
-	const handleUndoLastChange = useCallback(() => {
+	const handleStepBackLastChange = useCallback(() => {
 		const last = [...draftsRef.current].reverse().find((d) => changeByDraft.current.has(d.tempId))
 		const changeId = last ? changeByDraft.current.get(last.tempId) : undefined
 		if (changeId) handleRevertChange(changeId)
@@ -834,7 +834,7 @@ function FileViewerPage() {
 									onElementComment={handleElementComment}
 									onDesignPage={(page) => setDesignPageId(page.id)}
 									onElementChange={handleElementChange}
-									onDesignUndo={handleUndoLastChange}
+									onDesignStepBack={handleStepBackLastChange}
 									onDesignRevert={handleRevertChange}
 									designApiRef={designApiRef}
 								/>
