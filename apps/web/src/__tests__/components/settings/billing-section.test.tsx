@@ -173,7 +173,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Pro — 995 kr/user/mo')
-		expect(screen.getByText(/\$2\.50 \/ \$7\.14 used/)).toBeInTheDocument()
+		expect(screen.getByText('35% of plan used')).toBeInTheDocument()
 		expect(screen.getByText(/resets in 23d/)).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: /Manage in Stripe/ })).toBeInTheDocument()
 
@@ -238,7 +238,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Starter — 349 kr/user/mo')
-		expect(screen.getByText(/\$1\.00 \/ \$2\.86 used/)).toBeInTheDocument()
+		expect(screen.getByText('35% of plan used')).toBeInTheDocument()
 	})
 
 	it('labels an Ultra workspace, shows its cap and offers no upgrade', async () => {
@@ -260,7 +260,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Ultra — 4.995 kr/mo')
-		expect(screen.getByText(/\$1\.00 \/ \$42\.86 used/)).toBeInTheDocument()
+		expect(screen.getByText('2% of plan used')).toBeInTheDocument()
 		await user.click(screen.getByRole('button', { name: 'Compare plans' }))
 		expect(screen.queryByRole('button', { name: /Upgrade/ })).not.toBeInTheDocument()
 	})
@@ -657,7 +657,7 @@ describe('BillingSection', () => {
 				<BillingSection workspaceId="ws-1" enterprise />
 			</TestWrapper>,
 		)
-		await screen.findByText('$0.00 / $2.86 used')
+		await screen.findByText('0% of plan used')
 		expect(screen.queryByText('LinkedIn Identity')).not.toBeInTheDocument()
 		expect(screen.queryByTestId('linkedin-identity-addon')).not.toBeInTheDocument()
 	})
