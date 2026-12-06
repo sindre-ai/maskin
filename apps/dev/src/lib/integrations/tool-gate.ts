@@ -7,7 +7,10 @@ import {
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { recordEvent } from '../events/record-event'
 import { logger } from '../logger'
-import { checkPilotHold } from '../pilot-hold'
+import { loadMandateRows } from '../mandates/rows'
+import { decideToolCallByRules } from '../mandates/tool-call'
+import { wordDecision } from '../mandates/wording'
+import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
 import { type AgentAccess, canRead, canWrite, resolveAgentAccess } from './agent-access'
 import { type ToolKind, classifyTool } from './tool-kinds'
 
@@ -97,6 +100,62 @@ async function recordDenial(cfg: ToolGateConfig, toolName: string, kind: ToolKin
 }
 
 /**
+ * The mandate rules for one write call. Returns the refusal to give the agent, or null when the
+ * call may go on. A rule that asks holds the call on a card with its arguments, in a flow or not.
+ * With no rows and no group map for the provider the answer is Allow, which is today's behaviour.
+ * Not being able to read the rules holds the call: a rule that cannot be read must not be skipped.
+ */
+async function ruleStop(
+	cfg: ToolGateConfig,
+	call: {
+		sessionId: string
+		tool: string
+		name: string
+		args: unknown
+		annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
+	},
+): Promise<{ isError: true; content: Array<{ type: 'text'; text: string }> } | null> {
+	const refusal = (text: string) => ({
+		isError: true as const,
+		content: [{ type: 'text' as const, text }],
+	})
+	try {
+		const rows = await loadMandateRows(cfg.db, cfg.workspaceId)
+		const decision = decideToolCallByRules({
+			provider: cfg.provider,
+			toolName: call.name,
+			args: call.args,
+			annotations: call.annotations,
+			access: cfg.access,
+			agentId: cfg.actorId,
+			rows,
+			approvalPath: true,
+		})
+		if (decision.outcome === 'allow') return null
+		const wording = wordDecision(decision, `${cfg.providerLabel} tools`)
+		if (decision.outcome === 'refuse') return refusal(wording.text)
+		// ask, and check until the check exists: a person decides on the exact call.
+		const hold = await holdOutsideFlow(cfg.db, {
+			workspaceId: cfg.workspaceId,
+			agentId: cfg.actorId,
+			sessionId: call.sessionId,
+			tool: call.tool,
+			args: call.args,
+		})
+		return hold.held ? refusal(`${hold.message} ${wording.cause} ${wording.changedBy}`) : null
+	} catch (err) {
+		logger.error('Could not read the mandate rules, holding the call', {
+			workspaceId: cfg.workspaceId,
+			integrationId: cfg.integrationId,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+		return refusal(
+			'This call was held because the rules for it could not be read just now. Nothing was done. Try again shortly.',
+		)
+	}
+}
+
+/**
  * Wraps `server.registerTool` so every tool registered afterwards is gated. Call it
  * immediately after `new McpServer(...)` and before any tool is registered.
  */
@@ -129,21 +188,35 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 		if (ok) {
 			// A write through an outside integration waits in pilot, unless it has its own hold
 			// (Slack, LinkedIn). Asked on every call, so a flow moved out of pilot applies at once.
-			if (!cfg.sessionId || !isPilotHeldIntegrationTool(cfg.provider, kind)) {
+			// Separately, a write asks or is refused when a mandate rule or an unplaced tool says so.
+			// Both need a session: a person chatting has no session and nothing is held.
+			const sessionId = cfg.sessionId
+			const pilotHeld = !!sessionId && isPilotHeldIntegrationTool(cfg.provider, kind)
+			const ruleChecked = !!sessionId && kind === 'write'
+			if (!sessionId || (!pilotHeld && !ruleChecked)) {
 				return register(name, nextConfig, cb)
 			}
-			const sessionId = cfg.sessionId
 			return register(name, nextConfig, async (...cbArgs: unknown[]) => {
-				const hold = await checkPilotHold(cfg.db, {
-					workspaceId: cfg.workspaceId,
-					agentId: cfg.actorId,
-					sessionId,
-					tool: `${cfg.provider}__${name}`,
-					// A tool with no input schema is called with only the request extras.
-					args: config.inputSchema ? cbArgs[0] : undefined,
-				})
-				if (!hold.held) return cb(...cbArgs)
-				return { isError: true, content: [{ type: 'text' as const, text: hold.message }] }
+				// A tool with no input schema is called with only the request extras.
+				const args = config.inputSchema ? cbArgs[0] : undefined
+				const tool = `${cfg.provider}__${name}`
+				if (ruleChecked) {
+					const stopped = await ruleStop(cfg, { sessionId, tool, name, args, annotations })
+					if (stopped) return stopped
+				}
+				if (pilotHeld) {
+					const hold = await checkPilotHold(cfg.db, {
+						workspaceId: cfg.workspaceId,
+						agentId: cfg.actorId,
+						sessionId,
+						tool,
+						args,
+					})
+					if (hold.held) {
+						return { isError: true, content: [{ type: 'text' as const, text: hold.message }] }
+					}
+				}
+				return cb(...cbArgs)
 			})
 		}
 		return register(name, nextConfig, async () => {

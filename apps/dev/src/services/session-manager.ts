@@ -220,6 +220,8 @@ import {
 	withCredentialResolutionTimeout,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
+import { loadMandateRows } from '../lib/mandates/rows'
+import { decideServerAttach, serverRefusedNote } from '../lib/mandates/server-attach'
 import {
 	type McpReportState,
 	type McpServerHealthMap,
@@ -3871,11 +3873,21 @@ ${cont.continues_prompt}
 		// runs in the container gets its credentials from the env just built, so without them it
 		// would start with an empty key: leave it out and tell the agent why.
 		const unattached: string[] = []
+		const refusedServers: string[] = []
 		if (customServers.length > 0) {
 			const index = await credentialIndex(this.db, session.workspaceId)
+			// A server Maskin cannot front can only be allowed or refused whole, here, by a mandate
+			// row. No row attaches it, as before. Read only when such a server exists.
+			const mandateRows = customServers.some(({ integration }) => !isGatedRow(integration.config))
+				? await loadMandateRows(this.db, session.workspaceId)
+				: []
 			for (const { integration, server } of customServers) {
 				const key = customServerKey(integration)
 				const gated = isGatedRow(integration.config)
+				if (!gated && !decideServerAttach(mandateRows, session.actorId).attach) {
+					refusedServers.push(serverRefusedNote(integration.displayName))
+					continue
+				}
 				const missing = gated ? [] : referencedVars(server).filter((v) => !(v in keychainEnv))
 				if (missing.length > 0) {
 					// A login is never put in the container, so asking for access cannot fix it.
@@ -3889,6 +3901,9 @@ ${cont.continues_prompt}
 				autoInjectedMcpServers[key] = gated ? customGatewayServerSpec(integration.id) : server
 				attachedKeys.add(key)
 				integrationByServer.set(key, integration.id)
+			}
+			if (refusedServers.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
+				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers were refused by a person and are not available:\n${refusedServers.join('\n')}\nDo not look for another way to reach them. If the task needs one, say so in your reply; an owner or admin can change the rule.`
 			}
 			if (unattached.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
 				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers are not available because they use a saved credential you cannot use yet:\n${unattached.join('\n')}\nDo not bring this up unless the task needs one of them. If it does, call list_keychain_credentials and request_keychain_access so a person can allow it, then continue in a new session.`
