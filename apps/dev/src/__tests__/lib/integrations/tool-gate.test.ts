@@ -306,6 +306,7 @@ describe('gateMcpServer (through a real MCP client)', () => {
 			{ description: 'Send a message.', inputSchema: { text: z.string() } },
 			writes,
 		)
+		server.registerTool('slack_delete_message', { description: 'Delete a message.' }, writes)
 		const client = new Client({ name: 'c', version: '0.0.0' })
 		const [a, b] = InMemoryTransport.createLinkedPair()
 		await Promise.all([server.connect(a), client.connect(b)])
@@ -334,7 +335,8 @@ describe('gateMcpServer (through a real MCP client)', () => {
 		).toBeFalsy()
 		const denied = await client.callTool({ name: 'slack_send_message', arguments: { text: 'hi' } })
 		expect(denied.isError).toBe(true)
-		expect(JSON.stringify(denied.content)).toContain('needs Full access to Slack')
+		// A send tool sits at Draft, so a Read agent is told it needs Draft.
+		expect(JSON.stringify(denied.content)).toContain('needs Draft access to Slack')
 		expect(reads).toHaveBeenCalledOnce()
 		expect(writes).not.toHaveBeenCalled()
 		expect(recordEvent).toHaveBeenCalledOnce()
@@ -353,20 +355,27 @@ describe('gateMcpServer (through a real MCP client)', () => {
 		)
 	})
 
+	it('lets a Draft agent call a send tool, since the send gate then holds it for approval', async () => {
+		const { client, writes } = await connect('draft')
+		const sent = await client.callTool({ name: 'slack_send_message', arguments: { text: 'hi' } })
+		expect(sent.isError).toBeFalsy()
+		expect(writes).toHaveBeenCalledOnce()
+	})
+
 	it('refuses a full tool for a Draft agent, saying it needs Full access and what the agent has', async () => {
 		const { client, reads, writes } = await connect('draft')
 		expect(
 			(await client.callTool({ name: 'slack_list_channels', arguments: {} })).isError,
 		).toBeFalsy()
-		const denied = await client.callTool({ name: 'slack_send_message', arguments: { text: 'hi' } })
+		const denied = await client.callTool({ name: 'slack_delete_message', arguments: {} })
 		expect(denied.isError).toBe(true)
 		const text = (denied.content as Array<{ text: string }>)[0]?.text ?? ''
-		expect(text).toContain('slack_send_message needs Full access to Slack')
+		expect(text).toContain('slack_delete_message needs Full access to Slack')
 		expect(text).toContain('Your access to Slack is "Draft"')
 		expect(reads).toHaveBeenCalledOnce()
 		expect(writes).not.toHaveBeenCalled()
 		const { tools } = await client.listTools()
-		expect(tools.find((t) => t.name === 'slack_send_message')?.description).toContain(
+		expect(tools.find((t) => t.name === 'slack_delete_message')?.description).toContain(
 			'[Unavailable: needs Full access to Slack; your access is "Draft".]',
 		)
 	})
@@ -387,7 +396,7 @@ describe('gateMcpServer (through a real MCP client)', () => {
 		const { tools } = await client.listTools()
 		const send = tools.find((t) => t.name === 'slack_send_message')
 		const list = tools.find((t) => t.name === 'slack_list_channels')
-		expect(send?.description).toContain('[Unavailable: needs Full access to Slack')
+		expect(send?.description).toContain('[Unavailable: needs Draft access to Slack')
 		expect(list?.description).toBe('List channels.')
 		expect(list?.annotations?.readOnlyHint).toBe(true)
 		expect(send?.annotations?.readOnlyHint).toBe(false)

@@ -274,8 +274,8 @@ describe('effectiveLevel with groups', () => {
 
 	it('lifts the integration level for a chat Allow and never raises a group a person set', () => {
 		const i = inputs(LINKEDIN, 'read', { messages: 'read' }, { chatAllowed: true })
-		// LinkedIn has no Draft tools, so an Allow lifts to Full: a post follows it, a blocked message does not.
-		expect(level(i, 'publish_post')).toBe('read_write')
+		// LinkedIn sends through Draft tools, so an Allow lifts to Draft: a post follows it, a blocked message does not.
+		expect(level(i, 'publish_post')).toBe('draft')
 		expect(level(i, 'send_message')).toBe('read')
 		// A group set above the lift is not lowered either.
 		const gmail = inputs('gmail', 'read', { send: 'read_write' }, { chatAllowed: true })
@@ -309,7 +309,8 @@ describe('effectiveLevel with groups', () => {
 		)
 		expect(level(i, 'delete_post')).toBe('read_write')
 		expect(level(i, 'send_message')).toBe('read')
-		expect(level(i, 'get_profile')).toBe('read_write')
+		// A tool in no group follows the provider, which has a draft path now, so Full caps to Draft.
+		expect(level(i, 'get_profile')).toBe('draft')
 		expect(
 			effectiveLevel(inputs('slack', 'read_write', {}, { inPilot: true }), 'slack_delete_message'),
 		).toBe('read_write')

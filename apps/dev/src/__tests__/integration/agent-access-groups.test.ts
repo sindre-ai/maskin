@@ -186,9 +186,10 @@ describe('a chat Allow with groups', () => {
 		expect(await s.levels()).toMatchObject({ whole: 'read', post: 'read', message: 'read' })
 		// The Allow opens a post (no group set, follows the lifted level), but a person who blocked
 		// messages stays blocked in the Allowed chat.
+		// LinkedIn sends through Draft tools, so an Allow lifts to Draft, not Full.
 		expect(await s.levels({ conversationId })).toMatchObject({
-			whole: 'read_write',
-			post: 'read_write',
+			whole: 'draft',
+			post: 'draft',
 			message: 'read',
 		})
 	})
@@ -200,8 +201,8 @@ describe('a chat Allow with groups', () => {
 		// An Allow lifts a connected integration from none, as before. Level none switches the groups
 		// off, so the lifted level stands alone.
 		expect(await s.levels({ conversationId })).toMatchObject({
-			whole: 'read_write',
-			post: 'read_write',
+			whole: 'draft',
+			post: 'draft',
 		})
 	})
 })
@@ -217,7 +218,8 @@ describe('a flow in pilot caps sends at Draft per group', () => {
 			comment: 'draft',
 			// No draft path: unchanged, its writes wait through the pilot hold.
 			delete: 'read_write',
-			read: 'read_write',
+			// Not in a group: it follows the provider, which has a draft path, so Full caps to Draft.
+			read: 'draft',
 		})
 		inPilotMock.mockResolvedValue(false)
 		expect(await s.levels({ forSendSessionId: 'session-1' })).toMatchObject({
