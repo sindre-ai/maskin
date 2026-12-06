@@ -193,7 +193,8 @@ export const bulkUpdateObjectsSchema = z
 		/**
 		 * Records to leave untouched, returned as `skipped`. A record is skipped when it matches any
 		 * rule. Records marked held, parked, do-not-contact or needs-review (BULK_PROTECTED_MARKERS), and
-		 * records erased on request, are always skipped unless `include_protected` is true.
+		 * records erased on request, are skipped by default when the caller is an agent. Send
+		 * `include_protected: true` to write them anyway, or `false` to skip them for a person too.
 		 */
 		skip: z
 			.object({

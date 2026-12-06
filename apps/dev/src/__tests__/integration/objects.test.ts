@@ -252,7 +252,7 @@ describe('Objects Integration', () => {
 			expect(rowIds.filter((id) => ours.includes(id))).toEqual([held.id])
 		})
 
-		it('skips held, do-not-contact and erased records by default, and writes them when protection is lifted', async () => {
+		it('skips held, do-not-contact and erased records when protection is on, and writes them when lifted', async () => {
 			const app = createApp()
 			const actor = getTestActorId()
 			const open = await insertObject(db, workspaceId, actor, {
@@ -281,7 +281,13 @@ describe('Objects Integration', () => {
 			const ids = [open.id, held.id, dnc.id, erased.id, notDnc.id]
 			const patch = { metadata: { business_type: 'retail' } }
 
-			const real = await (await post(app, { ids, patch })).json()
+			// A person's call writes marked records unless it asks for protection.
+			const person = await (await post(app, { ids: [held.id], patch, dry_run: true })).json()
+			expect(person.dry_run.matched).toBe(1)
+
+			const real = await (
+				await post(app, { ids, patch, skip: { include_protected: false } })
+			).json()
 			expect(real.results.map((r: { id: string }) => r.id).sort()).toEqual(
 				[open.id, notDnc.id].sort(),
 			)

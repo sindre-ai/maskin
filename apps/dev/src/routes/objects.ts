@@ -3003,6 +3003,10 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		flow_id: flowId,
 	} = c.req.valid('json')
 	const patch = patchIn ?? {}
+	// Protection is on by default for an agent, which may run unattended over a long list. A person
+	// (the board drag, for one) moves a card they chose, so it is off unless the call asks for it.
+	const protectMarked =
+		skip?.include_protected === undefined ? c.get('actorType') === 'agent' : !skip.include_protected
 	const hasPatch = Object.values(patch).some((v) => v !== undefined)
 
 	await assertInWorkspace(db, workspaceId, { actors: [patch.driver] })
@@ -3069,7 +3073,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 
 		const meta = (existing.metadata ?? {}) as Record<string, unknown>
 		const hit =
-			(!skip?.include_protected && isBulkProtected(existing.status, meta)) ||
+			(protectMarked && isBulkProtected(existing.status, meta)) ||
 			(skip?.statuses?.includes(existing.status) ?? false) ||
 			Object.entries(skip?.metadata_eq ?? {}).some(([k, v]) => String(meta[k] ?? '') === v)
 		if (hit) {
