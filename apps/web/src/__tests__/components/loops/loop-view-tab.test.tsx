@@ -240,7 +240,7 @@ describe('LoopViewTab', () => {
 		expect(onRemove).toHaveBeenCalled()
 	})
 
-	it('puts Refresh first in the menu, above Rename and Remove view', async () => {
+	it('puts Refresh first in the menu, above Export, Rename and Remove view', async () => {
 		const user = userEvent.setup()
 		render(
 			<LoopViewTab
@@ -256,17 +256,18 @@ describe('LoopViewTab', () => {
 		const items = await screen.findAllByRole('menuitem')
 		expect(items.map((item) => item.textContent?.trim())).toEqual([
 			'Refresh',
+			'Export',
 			'Rename',
 			'Remove view',
 		])
 	})
 
-	it('shows the menu with only Refresh for a view the flow does not own', async () => {
+	it('shows only Refresh and Export for a view the flow does not own', async () => {
 		const user = userEvent.setup()
 		render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" name="Briefings" />)
 		await user.click(screen.getByRole('button', { name: 'View actions' }))
-		expect(await screen.findAllByRole('menuitem')).toHaveLength(1)
-		expect(screen.getByRole('menuitem', { name: /Refresh/ })).toBeInTheDocument()
+		const items = await screen.findAllByRole('menuitem')
+		expect(items.map((item) => item.textContent?.trim())).toEqual(['Refresh', 'Export'])
 	})
 
 	it('reloads the view once when Refresh is selected', async () => {
