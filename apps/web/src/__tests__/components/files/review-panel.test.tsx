@@ -95,6 +95,7 @@ const draft: FileCommentDraft = {
 	positionDoc: { x: 0.4, y: 0.4 },
 	selector: null,
 	textAnchor: null,
+	designMark: null,
 	parentId: null,
 	body: 'Draft body',
 	roundId: 'round-uuid-1',

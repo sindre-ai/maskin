@@ -111,7 +111,9 @@ function designFrameMain(names: Record<string, string>) {
 	}
 
 	function esc(s: string): string {
-		return window.CSS?.escape ? CSS.escape(s) : s.replace(/[^a-zA-Z0-9_-]/g, '\\$&')
+		return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+			? CSS.escape(s)
+			: s.replace(/[^a-zA-Z0-9_-]/g, '\\$&')
 	}
 
 	// Full path from body down. An id that is unique ends the walk early; a tag that has same-tag
