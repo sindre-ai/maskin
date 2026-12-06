@@ -50,7 +50,7 @@ const card = (over: Partial<RecentPush> = {}) =>
 
 const run = (
 	n: PolicyNotification,
-	opts: { prefs?: PushPrefs; recentPushes?: RecentPush[]; now?: Date } = {},
+	opts: { prefs?: PushPrefs; recentPushes?: RecentPush[]; now?: Date; dayCap?: boolean } = {},
 ) =>
 	evaluatePush({
 		notification: n,
@@ -58,6 +58,7 @@ const run = (
 		prefs: opts.prefs ?? DEFAULT_PUSH_PREFS,
 		now: opts.now ?? NOW,
 		recentPushes: opts.recentPushes ?? [],
+		dayCap: opts.dayCap,
 	})
 
 describe('pushCategoryOf', () => {
@@ -287,6 +288,51 @@ describe('rate limits', () => {
 		expect(run(tip, { recentPushes: tips(2) })).toMatchObject({
 			action: 'skip',
 			reason: 'rate-limit-day',
+		})
+	})
+
+	describe('day cap on pushes that are not Ask cards', () => {
+		const conv = note({ metadata: { push_category: 'conversation' } })
+		const sentToday = (n: number, category: RecentPush['category'] = 'conversation') =>
+			Array.from({ length: n }, (_, i) =>
+				recent({ category, at: NOW.getTime() - (i + 1) * 60 * MIN }),
+			)
+
+		it('holds the sixth push in 24 hours, whatever the category', () => {
+			expect(run(conv, { dayCap: true, recentPushes: sentToday(4) }).action).toBe('send')
+			expect(
+				run(conv, { dayCap: true, recentPushes: sentToday(LIMITS.pushesPerDay) }),
+			).toMatchObject({ action: 'skip', reason: 'rate-limit-push-day' })
+			const mixed = [...sentToday(3, 'conversation'), ...sentToday(2, 'flow_activity')]
+			const flow = note({ metadata: { push_category: 'flow_activity' } })
+			const on = { ...DEFAULT_PUSH_PREFS.categories, flow_activity: true }
+			expect(
+				run(flow, { dayCap: true, recentPushes: mixed, prefs: prefs({ categories: on }) }),
+			).toMatchObject({
+				reason: 'rate-limit-push-day',
+			})
+		})
+
+		it('ignores pushes older than 24 hours', () => {
+			const old = Array.from({ length: 8 }, () => recent({ at: NOW.getTime() - 25 * 60 * MIN }))
+			expect(run(conv, { dayCap: true, recentPushes: old }).action).toBe('send')
+		})
+
+		it('does nothing when the flag is off', () => {
+			expect(run(conv, { recentPushes: sentToday(8) }).action).toBe('send')
+		})
+
+		it('never holds an Ask card and does not count one', () => {
+			const asks = sentToday(8, 'needs_you')
+			expect(run(note({ type: 'needs_input' }), { dayCap: true, recentPushes: asks }).action).toBe(
+				'send',
+			)
+			expect(run(conv, { dayCap: true, recentPushes: asks }).action).toBe('send')
+		})
+
+		it('never holds a message a person wrote', () => {
+			const human = note({ metadata: { push_category: 'conversation', from_human: true } })
+			expect(run(human, { dayCap: true, recentPushes: sentToday(8) }).action).toBe('send')
 		})
 	})
 

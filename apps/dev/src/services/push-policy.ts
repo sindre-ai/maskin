@@ -126,6 +126,8 @@ export const LIMITS = {
 	conversationPerHour: 20,
 	conversationPerKeyMs: 2 * 60_000,
 	tipsPerDay: 2,
+	/** All pushes that are not an Ask card, per person per 24 h (ASSUMED 5, spec section 8). */
+	pushesPerDay: 5,
 	rollupMinCards: 3,
 	rollupWindowMs: 10 * 60_000,
 	maxDelaySeconds: 3600,
@@ -244,6 +246,8 @@ export interface EvaluatePushInput {
 	recentPushes: RecentPush[]
 	/** The notification is an @mention comment that carries a decision block. */
 	hasDecision?: boolean
+	/** The day cap on pushes that are not Ask cards is on for this person (push-day-cap flag). */
+	dayCap?: boolean
 }
 
 export function evaluatePush({
@@ -253,6 +257,7 @@ export function evaluatePush({
 	now,
 	recentPushes,
 	hasDecision = false,
+	dayCap = false,
 }: EvaluatePushInput): PushVerdict {
 	const nowMs = now.getTime()
 	const meta = n.metadata
@@ -298,6 +303,15 @@ export function evaluatePush({
 	// must never swallow it.
 	if (category !== 'needs_you' && meta.from_human !== true) {
 		const sent = mine.filter((r) => r.sent)
+		// The day cap counts every push that actually left, in any category except an Ask card.
+		// A skipped push stays in the app, so nothing is lost, only the buzz.
+		if (
+			dayCap &&
+			sent.filter((r) => r.category !== 'needs_you' && nowMs - r.at < DAY_MS).length >=
+				LIMITS.pushesPerDay
+		) {
+			return skip('rate-limit-push-day')
+		}
 		if (category === 'conversation') {
 			const lastHour = sent.filter((r) => r.category === 'conversation' && nowMs - r.at < HOUR_MS)
 			// Past the cap, agent chatter is summarised, never silently dropped: one banner per
