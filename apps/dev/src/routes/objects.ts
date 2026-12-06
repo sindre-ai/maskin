@@ -38,6 +38,7 @@ import {
 	migrateObjectTypeSchema,
 	objectFacetsQuerySchema,
 	objectFacetsResponseSchema,
+	objectFieldFiltersFromQuery,
 	objectListQuerySchema,
 	reversePatch,
 	searchObjectsSchema,
@@ -81,6 +82,7 @@ import { logger } from '../lib/logger'
 import { draftMailboxWarning } from '../lib/mailbox-gap'
 import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
 import { withDeliveryState } from '../lib/object-delivery'
+import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { buildObjectPreview } from '../lib/object-preview'
 import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
 import { postSignupWelcomeComment } from '../lib/onboarding/signup-welcome'
@@ -530,6 +532,10 @@ export function buildObjectListConditions(
 		group_by?: string
 		group_value?: string
 		tz?: string
+		metadata_empty?: string
+		metadata_not_empty?: string
+		metadata_older_than_days?: string
+		metadata_compare?: string
 	},
 	metadataFilters: { field: string; value: string }[] = [],
 	context: { actorId?: string } = {},
@@ -602,6 +608,9 @@ export function buildObjectListConditions(
 	for (const { field, value } of metadataFilters) {
 		conditions.push(sql`${objects.metadata}->>'${sql.raw(field)}' = ${value}`)
 	}
+	// Empty / not empty, older than N days, number compare: the same filters a cron scope takes.
+	// The query schema has already refused a malformed value.
+	conditions.push(...buildObjectFieldFilterConditions(objectFieldFiltersFromQuery(query)))
 	return { conditions, searchRankExpr }
 }
 

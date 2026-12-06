@@ -18,9 +18,13 @@ export interface ToolDefinition {
 const ids = {
 	session_id: {
 		type: 'string',
-		description: 'Optional. Your own session id, so real uses can be counted. Nothing else.',
+		description:
+			'Your own session id, from your starting prompt. Needed so each use can be counted by session. Nothing else.',
 	},
-	actor_id: { type: 'string', description: 'Optional. Your own agent id, for the same count.' },
+	actor_id: {
+		type: 'string',
+		description: 'Your own agent id (actor id), for the count by agent.',
+	},
 	workspace_id: { type: 'string', description: 'Optional. The workspace id, for the same count.' },
 }
 
@@ -63,7 +67,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 					},
 					...ids,
 				},
-				required: ['query'],
+				required: ['query', 'session_id', 'actor_id'],
 				additionalProperties: false,
 			},
 			handler: (args, header) =>
@@ -87,7 +91,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 					query: { type: 'string', minLength: 1, maxLength: 400 },
 					...ids,
 				},
-				required: ['url'],
+				required: ['url', 'session_id', 'actor_id'],
 				additionalProperties: false,
 			},
 			handler: (args, header) =>
@@ -127,7 +131,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 					},
 					...ids,
 				},
-				required: ['url'],
+				required: ['url', 'session_id', 'actor_id'],
 				additionalProperties: false,
 			},
 			handler: (args, header) =>
