@@ -93,8 +93,8 @@ async function pasteAndVault(page: Page, viewportWidth: number) {
 	await composer.fill(`use ${FAKE_KEY} please`)
 	await sendFromComposer(page, composer, viewportWidth)
 	await expect(page.getByText('Maskin detected a secret in your message.')).toBeVisible()
-	// The whole value never renders.
-	await expect(page.locator('body')).not.toContainText(FAKE_KEY)
+	// The whole value never renders in the transcript (the message box may still hold what was typed).
+	await expect(page.getByTestId('thread-messages')).not.toContainText(FAKE_KEY)
 	await page.getByRole('button', { name: /Vault \+ assign scope/ }).click()
 	await expect(page.getByLabel('Credential name')).toHaveValue('Cloudflare key')
 	const vaultResponse = page.waitForResponse(

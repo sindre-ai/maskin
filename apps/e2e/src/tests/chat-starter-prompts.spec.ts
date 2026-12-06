@@ -54,7 +54,9 @@ test.describe('Chat — agent starter prompts', () => {
 				// The person sends it, and it arrives as written.
 				await page.getByRole('button', { name: 'Send message' }).click()
 				await expect(page).toHaveURL(/\/chats\/[0-9a-f-]{36}$/, { timeout: 15_000 })
-				await expect(page.getByText(`Quick one: ${FIRST}`).first()).toBeVisible({
+				await expect(
+					page.getByTestId('thread-messages').getByText(`Quick one: ${FIRST}`),
+				).toBeVisible({
 					timeout: 15_000,
 				})
 

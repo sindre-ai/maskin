@@ -121,12 +121,12 @@ test.describe('Undo send on the new-chat page', () => {
 
 		const undo = page.locator('output').getByRole('button', { name: 'Undo' })
 		await expect(undo).toBeVisible()
-		await expect(input).toHaveValue('')
+		await expect(input).toHaveText('')
 		await page.screenshot({ path: 'test-results/undo-send-new-chat-held.png' })
 
 		await undo.click()
 		await expect(undo).toBeHidden()
-		await expect(input).toHaveValue('hold my first message')
+		await expect(input).toHaveText('hold my first message')
 		// Past the window: still no chat, and still on the new-chat page.
 		await page.waitForTimeout(6_000)
 		expect(creates.count).toBe(0)
@@ -149,7 +149,7 @@ test.describe('Undo send on the new-chat page', () => {
 		await input.fill('second one')
 		await input.press('Enter')
 		await expect(page.getByText('Undo your first message, or wait for it to send')).toBeVisible()
-		await expect(input).toHaveValue('second one')
+		await expect(input).toHaveText('second one')
 		expect(creates.count).toBe(0)
 
 		// The window ends: exactly one chat is created, from the first message, and the page opens it.

@@ -104,7 +104,7 @@ test.describe('Chats v2 — grouped list', () => {
 		await page.goto(`/${account.workspaceId}/chats`)
 		await expect(list.getByText(chats.plain)).toBeVisible({ timeout: 15_000 })
 		// Grouped by date: the pinned chat sits in Pinned and a fresh one lands in Today.
-		await expect(list.getByText('Pinned', { exact: true })).toBeVisible()
+		await expect(list.getByRole('heading', { name: 'Pinned' })).toBeVisible()
 		await expect(list.getByText('Today', { exact: true })).toBeVisible()
 	})
 })
@@ -120,7 +120,7 @@ test.describe('Chats v2 — layout', () => {
 			await expect(list.getByText(chats.plain)).toBeVisible({ timeout: 15_000 })
 			await expectNoHorizontalOverflow(page)
 
-			await list.getByText(chats.plain).click()
+			await list.getByText(chats.plain).click({ position: { x: 8, y: 6 } })
 			await expect(page.getByRole('heading', { name: chats.plain })).toBeVisible({
 				timeout: 15_000,
 			})
@@ -171,7 +171,7 @@ test.describe('Chats v2 — layout', () => {
 		const list = page.getByTestId('chat-list-v2')
 
 		await page.goto(`/${account.workspaceId}/chats`)
-		await list.getByText(chats.plain).click()
+		await list.getByText(chats.plain).click({ position: { x: 8, y: 6 } })
 		await expect(page.getByRole('heading', { name: chats.plain })).toBeVisible({ timeout: 15_000 })
 		await expect(list).toBeVisible()
 
@@ -236,7 +236,7 @@ test.describe('Chats v2 — list title and column', () => {
 
 			// Selecting a chat opens the pane. With the thread open the title stays in
 			// the column from lg up; below lg the thread replaces the list.
-			await list.getByText(chats.plain).click()
+			await list.getByText(chats.plain).click({ position: { x: 8, y: 6 } })
 			await expect(page.getByRole('heading', { name: chats.plain })).toBeVisible({
 				timeout: 15_000,
 			})
@@ -332,7 +332,7 @@ test.describe('Chats v2 — new chat form', () => {
 
 			// The message box takes focus on open, and nothing is suggested until To is focused.
 			const first = page.getByLabel('First message')
-			await expect(first).toHaveValue('')
+			await expect(first).toHaveText('')
 			await expect(first).toBeFocused()
 			await expect(page.getByRole('listbox')).toHaveCount(0)
 
@@ -367,7 +367,7 @@ test.describe('Chats v2 — light and dark', () => {
 			await page.goto(`/${account.workspaceId}/chats`)
 			await expect(list.getByText(chats.plain)).toBeVisible({ timeout: 15_000 })
 
-			await list.getByText(chats.plain).click()
+			await list.getByText(chats.plain).click({ position: { x: 8, y: 6 } })
 			await expect(page.getByRole('heading', { name: chats.plain })).toBeVisible({
 				timeout: 15_000,
 			})
