@@ -354,8 +354,16 @@ function FileViewerPage() {
 	const changeByDraft = useRef(new Map<string, string>())
 	const draftsRef = useRef(drafts)
 	draftsRef.current = drafts
+	// The file hash from the moment the first change in the list was made. Send checks against it,
+	// so a file revised in the meantime gives the "file changed" message and not a write onto the
+	// wrong element.
+	const fileRef = useRef(file)
+	fileRef.current = file
+	const baseHashRef = useRef<string | null>(null)
 	const handleElementChange = useCallback(
 		(change: ElementChange) => {
+			const hasChanges = draftsRef.current.some((d) => changeByDraft.current.has(d.tempId))
+			if (!hasChanges) baseHashRef.current = fileRef.current?.contentHash ?? null
 			const clip = (text: string, n: number) =>
 				text.length > n ? `${text.slice(0, n - 1)}…` : text
 			const body =
@@ -439,7 +447,11 @@ function FileViewerPage() {
 		try {
 			await updateFile.mutateAsync({
 				id: fileId,
-				data: { content: applied.html, encoding: 'utf8', if_match: file.contentHash ?? undefined },
+				data: {
+					content: applied.html,
+					encoding: 'utf8',
+					if_match: baseHashRef.current ?? file.contentHash ?? undefined,
+				},
 			})
 		} catch (err) {
 			return err instanceof ApiError && err.status === 409
@@ -447,6 +459,7 @@ function FileViewerPage() {
 				: 'Could not save your changes to the file. They are kept. Try again.'
 		}
 		savedForRound.current = roundId
+		baseHashRef.current = null
 		return null
 	}, [file, fileId, roundId, updateFile])
 
