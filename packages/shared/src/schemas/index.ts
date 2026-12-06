@@ -1,5 +1,6 @@
 export * from './primitives'
 export * from './objects'
+export * from './object-filters'
 export * from './loops'
 export * from './data-query'
 export * from './actors'

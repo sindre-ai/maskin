@@ -41,6 +41,7 @@ test('search returns title, link, snippet, engine and fetched_on', async () => {
 					results: [
 						{ title: 'A', url: 'https://a.example/', content: 'about a', engine: 'duckduckgo' },
 						{ title: 'B', url: 'javascript:alert(1)', content: 'bad' },
+						{ title: 'D', url: 'http:///go/v1/abc', content: 'no host' },
 						{
 							title: 'C',
 							url: 'https://c.example/',
@@ -181,7 +182,7 @@ test('search drops results whose link is malformed', async () => {
 				Response.json({
 					results: [
 						{ title: 'bad', url: 'http:///go/v1/abc', content: 'x' },
-						{ title: 'bad2', url: 'https://nodot/', content: 'x' },
+						{ title: 'bad2', url: 'javascript:alert(1)', content: 'x' },
 						{ title: 'ok', url: 'https://virk.dk/', content: 'x' },
 					],
 				})) as typeof fetch,

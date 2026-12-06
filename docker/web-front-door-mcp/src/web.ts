@@ -100,19 +100,6 @@ function parseSites(value: string[] | undefined): string[] {
 	return [...new Set(hosts)]
 }
 
-/** A result link is usable only when it is a full http(s) address with a real host name. */
-function usableLink(raw: string): boolean {
-	try {
-		const u = new URL(raw)
-		return (u.protocol === 'http:' || u.protocol === 'https:') && HOST_OR_IP.test(u.hostname)
-	} catch {
-		return false
-	}
-}
-
-const HOST_OR_IP =
-	/^(?:[a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,63}$|^\d{1,3}(?:\.\d{1,3}){3}$/i
-
 const LANGUAGE = /^[a-z]{2}(?:-[A-Za-z]{2})?$/
 /** Danish letters or the register's own name are a safe sign the query is Danish. */
 const DANISH_QUERY = /[æøåÆØÅ]|\b(?:cvr|virksomhed(?:er)?|selskab(?:er)?|ejer|kommune)\b/i
@@ -121,6 +108,18 @@ function siteQuery(query: string, sites: string[]): string {
 	if (sites.length === 0) return query
 	const filter = sites.map((s) => `site:${s}`).join(' OR ')
 	return `${sites.length > 1 ? `(${filter})` : filter} ${query}`
+}
+
+/** A result link must be an absolute http(s) address with a host. Some engines give http:///go/... */
+function hasHost(link: unknown): link is string {
+	// new URL() reads http:///go/x as host "go", so look at the text first.
+	if (typeof link !== 'string' || !/^https?:\/\/[^/?#\s]/i.test(link)) return false
+	try {
+		const u = new URL(link)
+		return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== ''
+	} catch {
+		return false
+	}
 }
 
 function inSites(link: string, sites: string[]): boolean {
@@ -210,7 +209,7 @@ export class WebFrontDoor {
 		}
 		const fetchedOn = this.iso()
 		const returned = data.results ?? []
-		const usable = returned.filter((r) => typeof r.url === 'string' && usableLink(r.url))
+		const usable = returned.filter((r) => hasHost(r.url))
 		const dropped = returned.length - usable.length
 		const results = usable
 			// Not every engine honours site:, so the sites list is enforced here as well.
