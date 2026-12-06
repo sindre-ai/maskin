@@ -1,3 +1,4 @@
+import { flowLimitState } from '@maskin/shared'
 import { describe, expect, it } from 'vitest'
 import {
 	computeEffectiveTier,
@@ -125,5 +126,25 @@ describe('computeEffectiveTier', () => {
 	it('enterprise anywhere in the owned set dominates (unlimited effective tier)', () => {
 		expect(computeEffectiveTier(['enterprise', 'trial'], 'trial')).toBe('enterprise')
 		expect(ownershipCapForTier('enterprise')).toBeNull()
+	})
+})
+
+describe('flowLimitState', () => {
+	it('blocks Free at 3 flows with no warning', () => {
+		expect(flowLimitState('trial', 2)).toEqual({ cap: 3, blocked: false, warn: false })
+		expect(flowLimitState('trial', 3)).toEqual({ cap: 3, blocked: true, warn: false })
+	})
+
+	it('warns Starter at 3 flows and blocks the 4th', () => {
+		expect(flowLimitState('starter', 2)).toEqual({ cap: 3, blocked: false, warn: false })
+		expect(flowLimitState('starter', 3)).toEqual({ cap: 3, blocked: true, warn: true })
+	})
+
+	it.each(['pro', 'team', 'ultra', 'enterprise'] as const)('never limits %s', (plan) => {
+		expect(flowLimitState(plan, 500)).toEqual({ cap: null, blocked: false, warn: false })
+	})
+
+	it('never limits an enterprise-granted workspace', () => {
+		expect(flowLimitState('trial', 500, true).blocked).toBe(false)
 	})
 })
