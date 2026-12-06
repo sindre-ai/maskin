@@ -106,7 +106,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 		await expect(page.getByRole('combobox', { name: 'Access for Code Reviewer' })).toContainText(
 			'Full access',
 		)
-		await expect(toggle).toContainText('All agents can read · 1 can also write')
+		await expect(toggle).toContainText('All agents can read · 1 has Full access')
 		expect(state.agentGrants).toEqual([{ actorId: reviewer.id, access: 'read_write' }])
 
 		// The agent that already has an entry is not offered again.
@@ -121,7 +121,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 		await page.getByRole('option', { name: 'Read', exact: true }).click()
 		await expect(page.getByRole('combobox', { name: 'Access for Code Reviewer' })).toHaveCount(0)
 		await expect(toggle).toContainText('All agents can read')
-		await expect(toggle).not.toContainText('can also write')
+		await expect(toggle).not.toContainText('Full access')
 		expect(state.agentGrants).toEqual([])
 
 		// Take read access away from everyone else.

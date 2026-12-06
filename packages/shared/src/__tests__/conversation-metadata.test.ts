@@ -278,7 +278,7 @@ describe('sessionIntegrationAccessCardSchema', () => {
 		expect(text).toContain('**Slack**')
 		expect(text).toContain('To post.')
 		expect(text).toContain('Settings → Integrations')
-		expect(formatIntegrationAccessRequestAsMarkdown('Slack', 'read')).toContain('read access')
+		expect(formatIntegrationAccessRequestAsMarkdown('Slack', 'read')).toContain('Read access')
 	})
 })
 
