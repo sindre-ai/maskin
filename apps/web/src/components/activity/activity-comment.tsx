@@ -3,7 +3,6 @@ import type { TagInputHandle } from '@/components/chat/tag-input'
 import { ObjectReference } from '@/components/shared/object-reference'
 import { useActor, useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFiles } from '@/hooks/use-files'
 import type { ActorListItem, EventResponse, SessionResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
@@ -100,7 +99,6 @@ function CommentRow({
 }: CommentRowProps) {
 	const isBubble = variant === 'bubble'
 	const canWrite = useCanWrite()
-	const canEditComments = useFeatureFlag('comment-edit')
 	const [editing, setEditing] = useState(false)
 	const { data: actor } = useActor(event.actorId)
 	const content = (event.data?.content as string) ?? ''
@@ -131,11 +129,7 @@ function CommentRow({
 	const isAgent = actor?.type === 'agent'
 	// Only the author can change a comment's words, and a decision card's buttons are fixed.
 	const canEdit =
-		canEditComments &&
-		canWrite &&
-		!isDecisionPoint &&
-		!!content &&
-		event.actorId === getStoredActor()?.id
+		canWrite && !isDecisionPoint && !!content && event.actorId === getStoredActor()?.id
 	const wasEdited = typeof event.data?.editedAt === 'string'
 	const referencedObjectIds = readReferencedObjectIds(event)
 	const legacyChips = legacyChipsOf(event)

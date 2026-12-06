@@ -4,7 +4,7 @@ import { expect, test } from '../fixtures/auth.fixture'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 /**
- * Export in the three-dot menu of a custom view (flag loop-view-export). The file is built in the
+ * Export in the three-dot menu of a custom view. The file is built in the
  * browser from what the view's frame drew, so a download whose text matches the view proves the
  * whole path: menu -> request to the frame -> its answer -> Markdown -> saved file.
  */
@@ -13,10 +13,6 @@ const VIEW_HTML = `<!doctype html><html><body>
 <table><thead><tr><th>Deal</th><th>Value</th></tr></thead><tbody><tr><td>Acme</td><td>12</td></tr></tbody></table>
 <ul><li>First item</li></ul>
 </body></html>`
-
-async function setFlag(page: Page, value: 'on' | 'off') {
-	await page.addInitScript((v) => localStorage.setItem('ff:loop-view-export', v), value)
-}
 
 async function seedViewLoop(account: {
 	workspaceId: string
@@ -59,7 +55,6 @@ test.describe('Loop page — export a view', () => {
 			account,
 		}) => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
-			await setFlag(page, 'on')
 			const loop = await seedViewLoop(account)
 			await openView(page, account.workspaceId, loop.id)
 			// Let the frame draw before it is asked for its pages.
@@ -92,15 +87,4 @@ test.describe('Loop page — export a view', () => {
 			await expect(page.getByRole('alert')).toHaveCount(0)
 		})
 	}
-
-	test('has no Export with the flag off', async ({ page, account }) => {
-		await page.setViewportSize({ width: 1280, height: 800 })
-		await setFlag(page, 'off')
-		const loop = await seedViewLoop(account)
-		await openView(page, account.workspaceId, loop.id)
-		// The view can be renamed and removed, so the menu is there, without Export.
-		await page.getByRole('button', { name: 'View actions' }).click()
-		await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible()
-		await expect(page.getByText('Export', { exact: true })).toHaveCount(0)
-	})
 })

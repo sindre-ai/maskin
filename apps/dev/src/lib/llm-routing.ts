@@ -536,7 +536,11 @@ export class PlanCapExceededError extends Error {
 	readonly periodEnd: number | null
 
 	constructor(ctx: PlanCapContext) {
-		super(`The ${ctx.plan} plan is used up for this period.`)
+		super(
+			ctx.plan === 'trial'
+				? 'Your free usage is used up. Upgrade your plan or buy a top-up to keep going.'
+				: 'Your included usage is used up. Upgrade your plan or buy a top-up to keep going.',
+		)
 		this.name = 'PlanCapExceededError'
 		this.plan = ctx.plan
 		this.used = ctx.used
@@ -588,6 +592,19 @@ export function getWorkspacePlanCap(wsSettings: WorkspaceSettings): number | nul
 	const plan = (billing?.plan ?? 'trial') as MaskinPlan | 'enterprise'
 	if (!MASKIN_PLAN_ROUTED_PLANS.has(plan)) return null
 	return effectivePlanCap(plan as MaskinPlan, billing?.hard_cap_usd_cents ?? undefined)
+}
+
+/**
+ * Where plan usage starts counting. The Free plan (stored as `trial`) has a ONE-TIME
+ * budget, so it counts everything the workspace ever used: undefined means all-time,
+ * and nothing resets it on the 1st or at any period boundary. Paid plans count from
+ * the start of their billing period.
+ */
+export function usageWindowStartMs(
+	plan: string,
+	periodStartMs: number | undefined,
+): number | undefined {
+	return plan === 'trial' ? undefined : periodStartMs
 }
 
 export function effectivePeriodEnd(
@@ -681,8 +698,10 @@ export async function checkPlanCap(params: {
 	// billing.period_start / period_end are Unix SECONDS (Stripe writes them
 	// straight from current_period_start/end). Convert to ms before passing to
 	// getWorkspacePlanUsdCentsUsage (which feeds new Date()) and effectivePeriodEnd.
-	const periodStartMs =
-		typeof billing?.period_start === 'number' ? billing.period_start * 1000 : undefined
+	const periodStartMs = usageWindowStartMs(
+		plan,
+		typeof billing?.period_start === 'number' ? billing.period_start * 1000 : undefined,
+	)
 	const periodEndMs =
 		typeof billing?.period_end === 'number' ? billing.period_end * 1000 : undefined
 

@@ -47,7 +47,6 @@ import { useLoopBriefingPages } from '@/hooks/use-briefings'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useCreateViewWithAgent } from '@/hooks/use-create-view-with-agent'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useInstalledLoops } from '@/hooks/use-installed-loops'
 import { useLoadFailed } from '@/hooks/use-load-failed'
 import {
@@ -145,7 +144,6 @@ function LoopDetailRoute() {
 	const { loopId } = Route.useParams()
 	const { workspaceId, workspace } = useWorkspace()
 	const canWrite = useCanWrite()
-	const receiptIntakeOn = useFeatureFlag('receipt-intake')
 	const createView = useCreateViewWithAgent()
 	const {
 		data: loop,
@@ -1011,7 +1009,7 @@ function LoopDetailRoute() {
 
 						<TargetsAndOwners loop={loop} actors={actors} />
 
-						{receiptIntakeOn && isInstalledFromMarketplace && (
+						{isInstalledFromMarketplace && (
 							<ReceiptRoutesPanel workspaceId={workspaceId} loopId={loopId} />
 						)}
 

@@ -216,6 +216,7 @@ import {
 	preflightLlmCredentials,
 	resolveLlmRoute,
 	unreadableKeyError,
+	usageWindowStartMs,
 	withCredentialResolutionTimeout,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
@@ -243,6 +244,7 @@ import { withRunTiming } from '../lib/run-timing'
 import { resolveAgentSendModes } from '../lib/send-permissions'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
+import { sessionMadeChange } from '../lib/session-made-change'
 import { RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY, pickRetryAt } from '../lib/subscription-limit-reset'
 import { thinkingRowThrottle } from '../lib/thinking-row-throttle'
 import { TurnSizeObserver } from '../lib/turn-size'
@@ -312,6 +314,9 @@ import { buildWorkspaceStartupBlock, loadSenderLine } from './workspace-briefing
  * stable group-by key from day one.
  */
 const LOCAL_RUNTIME_BUCKET = 'local-docker'
+
+/** A session in one of these states still owns its object: a second start for it is skipped. */
+const ACTIVE_OBJECT_SESSION_STATUSES = ['pending', 'starting', 'queued', 'running']
 
 /**
  * Technical reasons for a session whose container is gone / was never
@@ -971,10 +976,16 @@ export class SessionManager extends EventEmitter {
 		return new Map([[LOCAL_RUNTIME_BUCKET, Number(row?.count ?? 0)]])
 	}
 
+	/**
+	 * Makes a pending session row. When the same agent already has a live session on the same object
+	 * (see ACTIVE_OBJECT_SESSION_STATUSES), no row is made: the live one comes back with
+	 * `startDeduped: true` so the caller skips its own follow-up work. Two wake paths for one task (an
+	 * @mention and the driver wake) would otherwise start two sessions on the same job.
+	 */
 	async createSession(
 		workspaceId: string,
 		params: CreateSessionParams,
-	): Promise<typeof sessions.$inferSelect> {
+	): Promise<typeof sessions.$inferSelect & { startDeduped?: true }> {
 		// Fold `triggerSource` / `sourceCommentEventId` / `triggerType` into
 		// `config` so `launchContainer` can read them off the session row later
 		// — the props are threaded through to `agent_session_started_with_prompt`
@@ -1045,27 +1056,72 @@ export class SessionManager extends EventEmitter {
 			await checkPlanCap({ db: this.db, workspaceId, wsSettings, enterprise })
 		}
 
-		const [session] = await this.db
-			.insert(sessions)
-			.values({
+		// One live session per agent and object. Chat sessions are left alone: the unique index
+		// sessions_conversation_actor_thread_active_uniq already guards them, and a chat is a different
+		// kind of work from the object's own run. The advisory lock makes the check and the insert one
+		// step, so two near-simultaneous starts cannot both see "no live session".
+		const dedupeObjectId = conversationId ? null : params.initiatedFromObjectId
+		const created = await this.db.transaction(async (tx) => {
+			if (dedupeObjectId) {
+				await tx.execute(
+					sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_start:${workspaceId}:${params.actorId}:${dedupeObjectId}`}::text, 0))`,
+				)
+				const [live] = await tx
+					.select()
+					.from(sessions)
+					.where(
+						and(
+							eq(sessions.workspaceId, workspaceId),
+							eq(sessions.actorId, params.actorId),
+							eq(sessions.initiatedFromObjectId, dedupeObjectId),
+							isNull(sessions.conversationId),
+							inArray(sessions.status, ACTIVE_OBJECT_SESSION_STATUSES),
+						),
+					)
+					.orderBy(asc(sessions.createdAt))
+					.limit(1)
+				if (live) return { session: live, deduped: true as const }
+			}
+			const [inserted] = await tx
+				.insert(sessions)
+				.values({
+					workspaceId,
+					actorId: params.actorId,
+					triggerId: params.triggerId,
+					status: 'pending',
+					actionPrompt: params.actionPrompt,
+					config,
+					interactive,
+					conversationId,
+					threadRootId,
+					createdBy: params.createdBy,
+					sourceSessionId: params.sourceSessionId,
+					spawnedBySessionId: params.spawnedBySessionId ?? null,
+					initiatedFromObjectId: params.initiatedFromObjectId,
+					spawnedByMessageId: params.spawnedByMessageId ?? null,
+					dependsOnSessionIds: params.dependsOnSessionIds ?? null,
+				})
+				.returning()
+			return { session: inserted, deduped: false as const }
+		})
+
+		if (created.deduped) {
+			// The skipped start's own prompt is dropped, including the text of an @mention. Logged
+			// so a follow-up (forwarding it to the live session) can be sized from real data.
+			logger.info('session.start_deduped', {
 				workspaceId,
 				actorId: params.actorId,
-				triggerId: params.triggerId,
-				status: 'pending',
-				actionPrompt: params.actionPrompt,
-				config,
-				interactive,
-				conversationId,
-				threadRootId,
-				createdBy: params.createdBy,
-				sourceSessionId: params.sourceSessionId,
-				spawnedBySessionId: params.spawnedBySessionId ?? null,
-				initiatedFromObjectId: params.initiatedFromObjectId,
-				spawnedByMessageId: params.spawnedByMessageId ?? null,
-				dependsOnSessionIds: params.dependsOnSessionIds ?? null,
+				objectId: dedupeObjectId,
+				existingSessionId: created.session.id,
+				existingStatus: created.session.status,
+				skippedTriggerSource: params.triggerSource ?? null,
+				skippedTriggerId: params.triggerId ?? null,
+				skippedCommentEventId: params.sourceCommentEventId ?? null,
 			})
-			.returning()
+			return { ...created.session, startDeduped: true }
+		}
 
+		const session = created.session
 		if (!session) {
 			throw new Error('Failed to create session')
 		}
@@ -5784,8 +5840,10 @@ ${cont.continues_prompt}
 		const capCents = getWorkspacePlanCap(wsSettings)
 		if (capCents === null) return
 
-		const periodStartMs =
-			typeof billing?.period_start === 'number' ? billing.period_start * 1000 : undefined
+		const periodStartMs = usageWindowStartMs(
+			plan,
+			typeof billing?.period_start === 'number' ? billing.period_start * 1000 : undefined,
+		)
 		const [persistedUsedCents, liveUsage] = await Promise.all([
 			getWorkspacePlanUsdCentsUsage(this.db, session.workspaceId, periodStartMs),
 			// Only this session's results not yet saved on its row: the saved ones are already in
@@ -7066,11 +7124,20 @@ ${cont.continues_prompt}
 			const durationMs = startedAt
 				? Math.max(0, (session.completedAt ?? new Date()).getTime() - startedAt.getTime())
 				: undefined
+			// Unknown stays unknown: a failed lookup leaves the property off, it never reads as false.
+			const madeChange = await sessionMadeChange(this.db, session).catch((err) => {
+				logger.warn('Failed to work out made_change for agent_session_completed', {
+					sessionId: session.id,
+					error: String(err),
+				})
+				return undefined
+			})
 			await trackAgentSessionCompletedWithSkills({
 				workspaceId: session.workspaceId,
 				sessionId: session.id,
 				agentId: session.actorId,
 				outcome,
+				madeChange,
 				skillsAttached,
 				skillsStaged,
 				modelProps: {

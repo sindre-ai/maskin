@@ -2,6 +2,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import { objects, triggers } from '@maskin/db/schema'
 import {
+	batchWindowError,
 	configSchemaForType,
 	createTriggerSchema,
 	itemDriverTargetError,
@@ -209,8 +210,11 @@ app.openapi(createTriggerRoute, async (c) => {
 		}
 	}
 
-	const itemDriverError = itemDriverTargetError(body.type, await readRawConfig(c))
+	const rawConfig = await readRawConfig(c)
+	const itemDriverError = itemDriverTargetError(body.type, rawConfig)
 	if (itemDriverError) return c.json(createApiError('VALIDATION_ERROR', itemDriverError), 400)
+	const batchError = batchWindowError(body.type, rawConfig)
+	if (batchError) return c.json(createApiError('VALIDATION_ERROR', batchError), 400)
 	// A trigger that starts the item's driver has no fixed agent; the column still
 	// needs an actor, so it keeps the caller as a placeholder the runner ignores.
 	const targetActorId = usesItemDriverTarget(body.config) ? actorId : body.target_actor_id
@@ -562,8 +566,11 @@ app.openapi(updateTriggerRoute, (async (c) => {
 
 	// Same rules as create: the item's driver is for event triggers on object events,
 	// and a trigger moved off it has to name the agent to start.
-	const itemDriverError = itemDriverTargetError(effectiveType, await readRawConfig(c))
+	const rawConfig = await readRawConfig(c)
+	const itemDriverError = itemDriverTargetError(effectiveType, rawConfig)
 	if (itemDriverError) return c.json(createApiError('VALIDATION_ERROR', itemDriverError), 400)
+	const batchError = batchWindowError(effectiveType, rawConfig)
+	if (batchError) return c.json(createApiError('VALIDATION_ERROR', batchError), 400)
 	if (
 		body.config &&
 		!usesItemDriverTarget(body.config) &&

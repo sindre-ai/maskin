@@ -767,8 +767,8 @@ describe('checkPlanCap', () => {
 	})
 
 	it('treats missing billing as trial — enforces cap when over limit', async () => {
-		// Trial default is 20 kr, 286 cents at the fixed rate; $2.87 of reported cost is over.
-		const db = dbWithSessionUsage([{ totalCostUsd: '2.87', inputTokens: 0, outputTokens: 0 }])
+		// Free default is 50 kr, 714 cents at the fixed rate; $7.15 of reported cost is over.
+		const db = dbWithSessionUsage([{ totalCostUsd: '7.15', inputTokens: 0, outputTokens: 0 }])
 		const err = await checkPlanCap({
 			db,
 			workspaceId: 'ws-1',
@@ -777,7 +777,7 @@ describe('checkPlanCap', () => {
 		}).catch((e) => e)
 		expect(err).toBeInstanceOf(PlanCapExceededError)
 		expect(err.plan).toBe('trial')
-		expect(err.cap).toBe(286)
+		expect(err.cap).toBe(714)
 	})
 
 	it('refuses a trial workspace that is waiting for its card, before reading any usage', async () => {
