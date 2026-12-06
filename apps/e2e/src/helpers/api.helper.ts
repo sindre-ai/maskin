@@ -671,6 +671,24 @@ export class TestAPI {
 		return res.json()
 	}
 
+	/**
+	 * Adds participants to an existing chat. Adding an agent after a person's message was posted
+	 * means that message wakes nobody: this stack has no LLM credentials, so an agent that answers
+	 * fails, and the chat would then carry the agent's failure notice as its newest message.
+	 */
+	async addConversationParticipants(
+		id: string,
+		workspaceId: string,
+		actorIds: string[],
+	): Promise<void> {
+		const res = await fetch(`${this.baseURL}/api/conversations/${id}/participants`, {
+			method: 'POST',
+			headers: this.headers(workspaceId),
+			body: JSON.stringify({ actor_ids: actorIds }),
+		})
+		if (!res.ok) throw new Error(`addConversationParticipants failed: ${res.status}`)
+	}
+
 	async getConversation(id: string, workspaceId: string): Promise<ConversationDetailResponse> {
 		const res = await fetch(`${this.baseURL}/api/conversations/${id}`, {
 			headers: this.headers(workspaceId),
