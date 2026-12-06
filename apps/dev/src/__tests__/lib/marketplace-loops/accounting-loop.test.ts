@@ -307,9 +307,11 @@ describe('Accounting loop definition', () => {
 			expect(ACCOUNTING_LOOP.description).not.toContain(name)
 			expect(prompt).not.toContain(name)
 		}
-		// The check still stops on a tool that books, and on any Dinero tool off the list.
-		expect(check).toMatch(/every Dinero tool you have is on the list/)
-		expect(check).toMatch(/a tool that books, changes or deletes is offered, or a Dinero tool/)
+		// The check still stops on a tool that books, and on any Dinero tool that is not one of the 18.
+		expect(check).toMatch(/every Dinero tool you can use is one of the 18 placed at read or draft/)
+		expect(check).toMatch(
+			/the Bookkeeper can use a tool that books, changes or deletes, or a Dinero tool that is not one of the 18/,
+		)
 		// get_vat_report is the gateway's own read, not a Dinero tool, so the check must not count it.
 		expect(check).toMatch(/get_vat_report is not a Dinero tool and does not count here/)
 	})
