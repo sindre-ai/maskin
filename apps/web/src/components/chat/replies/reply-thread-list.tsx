@@ -36,7 +36,7 @@ export function ReplyThreadList({
 						</div>
 					) : isError ? (
 						<EmptyState
-							title="Couldn\u2019t load threads"
+							title={'Couldn\u2019t load threads'}
 							description="Something went wrong reaching the server. Nothing has been lost — this is only the list."
 							action={
 								<Button variant="link" size="sm" onClick={() => refetch()}>

@@ -167,7 +167,7 @@ describe('MessageBubble reactions', () => {
 	it('reacts to the message with the picked emoji', () => {
 		renderBubble(buildMessage({ id: 7 }))
 		fireEvent.click(screen.getAllByRole('button', { name: 'Add reaction' })[0])
-		fireEvent.click(screen.getByRole('button', { name: 'React with 👀' }))
+		fireEvent.click(screen.getAllByRole('button', { name: 'React with 👀' }).at(-1) as HTMLElement)
 		expect(reactToggle).toHaveBeenCalledWith(7, '👀')
 	})
 
@@ -238,7 +238,7 @@ describe('MessageBubble reactions', () => {
 		expect(row.className).toMatch(bare('opacity-0'))
 		fireEvent.click(within(row).getByRole('button', { name: 'Add reaction' }))
 		expect(row.className).toMatch(bare('opacity-100'))
-		fireEvent.click(screen.getByRole('button', { name: 'React with 👍' }))
+		fireEvent.click(screen.getAllByRole('button', { name: 'React with 👍' }).at(-1) as HTMLElement)
 		expect(row.className).toMatch(bare('opacity-0'))
 	})
 })
