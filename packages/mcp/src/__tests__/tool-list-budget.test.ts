@@ -37,7 +37,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // 207,915 characters after trimming the wording to a few words each.
 // Raised 5 Dec 2026 when the filter bet branch met main: both sets of additions together, estimated
 // at 209,619 characters from the two measured raises (not measured by running the test).
-const TOOL_LIST_BUDGET = 209_800
+// Raised 6 Dec 2026 for the archive_chat tool: 209,854 characters (measured) after trimming its
+// wording, about 240 fewer than the first draft (210,094).
+const TOOL_LIST_BUDGET = 210_100
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,
