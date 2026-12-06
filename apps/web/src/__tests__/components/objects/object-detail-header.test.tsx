@@ -376,7 +376,9 @@ describe('ObjectDetailIdentity working badge', () => {
 		const chip = screen.getByRole('button', { name: 'Status: Running' })
 		// The time is on screen but hidden from assistive tech, so the live region does not
 		// announce a new time every 30 seconds.
-		expect(chip).toHaveTextContent('Running · 2m')
+		// The spinner text and the hidden "Status:" label sit in the same text, and the gap between
+		// "Running" and the time is flex spacing, not a space character.
+		expect(chip).toHaveTextContent(/Running\s*· 2m/)
 		expect(screen.getByText('· 2m')).toHaveAttribute('aria-hidden', 'true')
 		expect(screen.queryByRole('link', { name: /running/i })).toBeNull()
 		expect(screen.queryByRole('dialog')).toBeNull()
