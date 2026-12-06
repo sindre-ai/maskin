@@ -151,6 +151,18 @@ const CHART_MESSAGE = [
 	'```',
 ].join('\n')
 
+describe('MessageBubble AI marker', () => {
+	it("marks an agent's message with the AI badge", () => {
+		renderBubble(buildMessage())
+		expect(screen.getByTestId('ai-badge')).toBeInTheDocument()
+	})
+
+	it("does not mark a person's message", () => {
+		renderBubble(buildMessage({ actorId: 'me', actorName: 'Me', actorType: 'human' }))
+		expect(screen.queryByTestId('ai-badge')).not.toBeInTheDocument()
+	})
+})
+
 describe('MessageBubble reactions', () => {
 	beforeEach(() => reactToggle.mockClear())
 

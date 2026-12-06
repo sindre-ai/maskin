@@ -11,11 +11,11 @@
 
 		func start(
 			callId: String, agentName: String, workspaceId: String,
-			conversationId: String?, state: LiveCallActivityState
+			conversationId: String?, agentID: String?, state: LiveCallActivityState
 		) {
 			let attributes = LiveCallActivityAttributes(
 				callId: callId, agentName: agentName,
-				workspaceId: workspaceId, conversationId: conversationId)
+				workspaceId: workspaceId, conversationId: conversationId, agentID: agentID)
 			guard
 				let activity = try? Activity.request(
 					attributes: attributes, content: ActivityContent(state: state, staleDate: nil), pushType: nil)

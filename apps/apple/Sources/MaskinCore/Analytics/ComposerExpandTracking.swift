@@ -11,7 +11,8 @@ extension Analytics {
 		track("composer_expanded_send", Self.composerExpandProperties(characterCount: characterCount))
 	}
 
+	/// Same names as the web events: platform and char_count, so one PostHog query reads both.
 	static func composerExpandProperties(characterCount: Int) -> AnalyticsProperties {
-		["platform": "ios", "character_count": .int(max(characterCount, 0))]
+		["platform": "iphone", "char_count": .int(max(characterCount, 0))]
 	}
 }

@@ -1,4 +1,4 @@
-import { FileTagEditorButton } from '@/components/files/file-tags'
+import { FileTagEditorPopover } from '@/components/files/file-tags'
 import type { FileDetail } from '@/lib/api'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -40,12 +40,15 @@ function buildFile(overrides: Partial<FileDetail> = {}): FileDetail {
 }
 
 function openEditor(file = buildFile()) {
-	render(<FileTagEditorButton file={file} />)
-	fireEvent.click(screen.getByRole('button', { name: 'Add tag' }))
+	render(
+		<FileTagEditorPopover file={file} open onOpenChange={() => undefined}>
+			<button type="button">File actions</button>
+		</FileTagEditorPopover>,
+	)
 	return screen.getByRole('textbox', { name: 'Tag name' })
 }
 
-describe('FileTagEditorButton keyboard', () => {
+describe('FileTagEditorPopover keyboard', () => {
 	beforeEach(() => mutate.mockClear())
 
 	it('ArrowDown moves the highlight and Enter adds the highlighted tag', () => {

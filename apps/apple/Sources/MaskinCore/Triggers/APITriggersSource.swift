@@ -129,7 +129,31 @@ public struct APITriggersSource: TriggersAPI {
 		}
 	}
 
+	/// Backoff is only on a single-trigger read (the list leaves it out unless asked), so the detail
+	/// screen reads it here. A server without the field gives `nil`, the same as "not in backoff".
+	public func backoff(triggerID: String) async throws -> TriggerBackoff? {
+		let output = try await client.get_sol_api_sol_triggers_sol__lcub_id_rcub_(
+			.init(path: .init(id: triggerID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
+		guard case .ok(let ok) = output else { throw AutomationError("Couldn't load this trigger.") }
+		return try Self.decode(DetailWire.self, from: ok.body.json).backoff?.model
+	}
+
 	// MARK: Wire
+
+	private struct DetailWire: Decodable {
+		var backoff: BackoffWire?
+	}
+
+	private struct BackoffWire: Decodable {
+		var until: String
+		var failureCount: Int?
+		var reason: String?
+
+		var model: TriggerBackoff? {
+			guard let until = AutomationDates.parse(until) else { return nil }
+			return TriggerBackoff(until: until, failureCount: failureCount ?? 0, reason: reason)
+		}
+	}
 
 	private struct RunWire: Decodable {
 		var id: String

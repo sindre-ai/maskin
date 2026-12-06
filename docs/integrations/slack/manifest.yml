@@ -9,7 +9,7 @@ display_information:
     Maskin is the bot identity every agent posts through in Slack. Every
     agent reply, DM, and mention lands here — branded as Maskin, with the
     calling agent's name and workspace in a per-message subscript (e.g.
-    `Synthesizer · in mesh-firm`) via Slack's `chat:write.customize` scope.
+    `Synthesizer · AI agent · in mesh-firm`) via Slack's `chat:write.customize` scope.
     Operators see one consistent teammate instead of posts attributed to
     individual founders.
   background_color: "#0F1117"

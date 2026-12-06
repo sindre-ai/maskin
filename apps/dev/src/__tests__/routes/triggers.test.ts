@@ -288,7 +288,12 @@ describe('Triggers Routes', () => {
 			const trigger = buildTrigger()
 			const updated = { ...trigger, name: 'Updated Trigger' }
 			const { app, mockResults } = createTestApp(triggersRoutes, '/api/triggers')
-			mockResults.selectQueue = [[trigger], [buildWorkspaceMember()]]
+			// Trigger row, the caller's membership, then the stored row read under the lock.
+			mockResults.selectQueue = [
+				[trigger],
+				[buildWorkspaceMember()],
+				[{ enabled: trigger.enabled }],
+			]
 			mockResults.update = [updated]
 
 			const res = await app.request(
@@ -318,7 +323,11 @@ describe('Triggers Routes', () => {
 				config: { entity_type: 'task', action: 'created' },
 			})
 			const { app, mockResults, calls } = createTestApp(triggersRoutes, '/api/triggers')
-			mockResults.selectQueue = [[trigger], [buildWorkspaceMember()]]
+			mockResults.selectQueue = [
+				[trigger],
+				[buildWorkspaceMember()],
+				[{ enabled: trigger.enabled }],
+			]
 			mockResults.update = [trigger]
 
 			const res = await app.request(
@@ -405,7 +414,11 @@ describe('Triggers Routes', () => {
 			const trigger = buildTrigger({ workspaceId: wsId, type: 'event', name: 'Alerts', config })
 			const updated = { ...trigger, config }
 			const { app, mockResults } = createTestApp(triggersRoutes, '/api/triggers')
-			mockResults.selectQueue = [[trigger], [buildWorkspaceMember()]]
+			mockResults.selectQueue = [
+				[trigger],
+				[buildWorkspaceMember()],
+				[{ enabled: trigger.enabled }],
+			]
 			mockResults.update = [updated]
 
 			const res = await app.request(
@@ -444,7 +457,11 @@ describe('Triggers Routes', () => {
 				metadata: { slack_setup: { channel_ids: ['COLD'], join_attempts: [] } },
 			}
 			const { app, mockResults } = createTestApp(triggersRoutes, '/api/triggers')
-			mockResults.selectQueue = [[trigger], [buildWorkspaceMember()]]
+			mockResults.selectQueue = [
+				[trigger],
+				[buildWorkspaceMember()],
+				[{ enabled: trigger.enabled }],
+			]
 			mockResults.update = [updated]
 
 			const res = await app.request(
@@ -466,7 +483,11 @@ describe('Triggers Routes', () => {
 			const config = { entity_type: 'object', action: 'created', conditions: [] }
 			const trigger = buildTrigger({ workspaceId: wsId, type: 'event', name: 'Objects' })
 			const { app, mockResults } = createTestApp(triggersRoutes, '/api/triggers')
-			mockResults.selectQueue = [[trigger], [buildWorkspaceMember()]]
+			mockResults.selectQueue = [
+				[trigger],
+				[buildWorkspaceMember()],
+				[{ enabled: trigger.enabled }],
+			]
 			mockResults.update = [{ ...trigger, config, metadata: null }]
 
 			const res = await app.request(
@@ -503,7 +524,11 @@ describe('Triggers Routes', () => {
 				},
 			})
 			const { app, mockResults, calls } = createTestApp(triggersRoutes, '/api/triggers')
-			mockResults.selectQueue = [[trigger], [buildWorkspaceMember()]]
+			mockResults.selectQueue = [
+				[trigger],
+				[buildWorkspaceMember()],
+				[{ enabled: trigger.enabled }],
+			]
 			mockResults.update = [{ ...trigger, enabled: true, metadata: { slack_setup: slackSetup } }]
 
 			const res = await app.request(

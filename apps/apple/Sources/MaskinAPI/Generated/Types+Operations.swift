@@ -588,6 +588,218 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/next_step`.
                         public var next_step: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.next_stepPayload?
+                        /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/go_ahead`.
+                        public struct go_aheadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/go_ahead/id`.
+                            public var id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/go_ahead/object_id`.
+                            public var object_id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/go_ahead/granted_by`.
+                            public var granted_by: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/go_ahead/granted_by_name`.
+                            public var granted_by_name: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/go_ahead/via`.
+                            @frozen public enum viaPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case chat = "chat"
+                                case card = "card"
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/go_ahead/via`.
+                            public var via: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.go_aheadPayload.viaPayload
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/go_ahead/message_id`.
+                            public var message_id: Swift.Double?
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/go_ahead/granted_at`.
+                            public var granted_at: Swift.String
+                            /// Creates a new `go_aheadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - id:
+                            ///   - object_id:
+                            ///   - granted_by:
+                            ///   - granted_by_name:
+                            ///   - via:
+                            ///   - message_id:
+                            ///   - granted_at:
+                            public init(
+                                id: Swift.String,
+                                object_id: Swift.String,
+                                granted_by: Swift.String,
+                                granted_by_name: Swift.String,
+                                via: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.go_aheadPayload.viaPayload,
+                                message_id: Swift.Double? = nil,
+                                granted_at: Swift.String
+                            ) {
+                                self.id = id
+                                self.object_id = object_id
+                                self.granted_by = granted_by
+                                self.granted_by_name = granted_by_name
+                                self.via = via
+                                self.message_id = message_id
+                                self.granted_at = granted_at
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case id
+                                case object_id
+                                case granted_by
+                                case granted_by_name
+                                case via
+                                case message_id
+                                case granted_at
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/go_ahead`.
+                        public var go_ahead: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.go_aheadPayload?
+                        /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when`.
+                        public struct done_whenPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/object_id`.
+                            public var object_id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/status`.
+                            @frozen public enum statusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case draft = "draft"
+                                case approved = "approved"
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/status`.
+                            public var status: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.statusPayload
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/version`.
+                            public var version: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/approved_by`.
+                            public var approved_by: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/approved_by_name`.
+                            public var approved_by_name: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/approved_at`.
+                            public var approved_at: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload`.
+                            public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/id`.
+                                public var id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/position`.
+                                public var position: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/text`.
+                                public var text: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/checked_by`.
+                                @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case code = "code"
+                                    case checker = "checker"
+                                    case person = "person"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/checked_by`.
+                                public var checked_by: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/needs_yes`.
+                                public var needs_yes: Swift.Bool
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/reading`.
+                                public var reading: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/comparison`.
+                                public var comparison: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/state`.
+                                @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case _true = "true"
+                                    case _false = "false"
+                                    case cannot_tell = "cannot_tell"
+                                    case not_checked = "not_checked"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/state`.
+                                public var state: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayloadPayload.statePayload
+                                /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/linesPayload/state_set_at`.
+                                public var state_set_at: Swift.String?
+                                /// Creates a new `linesPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - id:
+                                ///   - position:
+                                ///   - text:
+                                ///   - checked_by:
+                                ///   - needs_yes:
+                                ///   - reading:
+                                ///   - comparison:
+                                ///   - state:
+                                ///   - state_set_at:
+                                public init(
+                                    id: Swift.String,
+                                    position: Swift.Int,
+                                    text: Swift.String,
+                                    checked_by: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                    needs_yes: Swift.Bool,
+                                    reading: Swift.String? = nil,
+                                    comparison: Swift.String? = nil,
+                                    state: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayloadPayload.statePayload,
+                                    state_set_at: Swift.String? = nil
+                                ) {
+                                    self.id = id
+                                    self.position = position
+                                    self.text = text
+                                    self.checked_by = checked_by
+                                    self.needs_yes = needs_yes
+                                    self.reading = reading
+                                    self.comparison = comparison
+                                    self.state = state
+                                    self.state_set_at = state_set_at
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case id
+                                    case position
+                                    case text
+                                    case checked_by
+                                    case needs_yes
+                                    case reading
+                                    case comparison
+                                    case state
+                                    case state_set_at
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/lines`.
+                            public typealias linesPayload = [Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/lines`.
+                            public var lines: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayload
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/true_count`.
+                            public var true_count: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when/total`.
+                            public var total: Swift.Int
+                            /// Creates a new `done_whenPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - object_id:
+                            ///   - status:
+                            ///   - version:
+                            ///   - approved_by:
+                            ///   - approved_by_name:
+                            ///   - approved_at:
+                            ///   - lines:
+                            ///   - true_count:
+                            ///   - total:
+                            public init(
+                                object_id: Swift.String,
+                                status: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.statusPayload,
+                                version: Swift.Int,
+                                approved_by: Swift.String? = nil,
+                                approved_by_name: Swift.String? = nil,
+                                approved_at: Swift.String? = nil,
+                                lines: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayload,
+                                true_count: Swift.Int,
+                                total: Swift.Int
+                            ) {
+                                self.object_id = object_id
+                                self.status = status
+                                self.version = version
+                                self.approved_by = approved_by
+                                self.approved_by_name = approved_by_name
+                                self.approved_at = approved_at
+                                self.lines = lines
+                                self.true_count = true_count
+                                self.total = total
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case object_id
+                                case status
+                                case version
+                                case approved_by
+                                case approved_by_name
+                                case approved_at
+                                case lines
+                                case true_count
+                                case total
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/jsonPayload/done_when`.
+                        public var done_when: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload?
                         /// Creates a new `jsonPayloadPayload`.
                         ///
                         /// - Parameters:
@@ -612,6 +824,8 @@ public enum Operations {
                         ///   - is_starred_by_me:
                         ///   - preview:
                         ///   - next_step:
+                        ///   - go_ahead:
+                        ///   - done_when:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -633,7 +847,9 @@ public enum Operations {
                             subscriber_count: Swift.Double? = nil,
                             is_starred_by_me: Swift.Bool? = nil,
                             preview: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.previewPayload? = nil,
-                            next_step: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.next_stepPayload? = nil
+                            next_step: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.next_stepPayload? = nil,
+                            go_ahead: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.go_aheadPayload? = nil,
+                            done_when: Operations.get_sol_api_sol_objects.Output.Ok.Body.jsonPayloadPayload.done_whenPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -656,6 +872,8 @@ public enum Operations {
                             self.is_starred_by_me = is_starred_by_me
                             self.preview = preview
                             self.next_step = next_step
+                            self.go_ahead = go_ahead
+                            self.done_when = done_when
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -679,6 +897,8 @@ public enum Operations {
                             case is_starred_by_me
                             case preview
                             case next_step
+                            case go_ahead
+                            case done_when
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/objects/GET/responses/200/content/json`.
@@ -1428,6 +1648,218 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/next_step`.
                         public var next_step: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.next_stepPayload?
+                        /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/go_ahead`.
+                        public struct go_aheadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/go_ahead/id`.
+                            public var id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/go_ahead/object_id`.
+                            public var object_id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/go_ahead/granted_by`.
+                            public var granted_by: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/go_ahead/granted_by_name`.
+                            public var granted_by_name: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/go_ahead/via`.
+                            @frozen public enum viaPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case chat = "chat"
+                                case card = "card"
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/go_ahead/via`.
+                            public var via: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.go_aheadPayload.viaPayload
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/go_ahead/message_id`.
+                            public var message_id: Swift.Double?
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/go_ahead/granted_at`.
+                            public var granted_at: Swift.String
+                            /// Creates a new `go_aheadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - id:
+                            ///   - object_id:
+                            ///   - granted_by:
+                            ///   - granted_by_name:
+                            ///   - via:
+                            ///   - message_id:
+                            ///   - granted_at:
+                            public init(
+                                id: Swift.String,
+                                object_id: Swift.String,
+                                granted_by: Swift.String,
+                                granted_by_name: Swift.String,
+                                via: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.go_aheadPayload.viaPayload,
+                                message_id: Swift.Double? = nil,
+                                granted_at: Swift.String
+                            ) {
+                                self.id = id
+                                self.object_id = object_id
+                                self.granted_by = granted_by
+                                self.granted_by_name = granted_by_name
+                                self.via = via
+                                self.message_id = message_id
+                                self.granted_at = granted_at
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case id
+                                case object_id
+                                case granted_by
+                                case granted_by_name
+                                case via
+                                case message_id
+                                case granted_at
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/go_ahead`.
+                        public var go_ahead: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.go_aheadPayload?
+                        /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when`.
+                        public struct done_whenPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/object_id`.
+                            public var object_id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/status`.
+                            @frozen public enum statusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case draft = "draft"
+                                case approved = "approved"
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/status`.
+                            public var status: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload.statusPayload
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/version`.
+                            public var version: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/approved_by`.
+                            public var approved_by: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/approved_by_name`.
+                            public var approved_by_name: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/approved_at`.
+                            public var approved_at: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload`.
+                            public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/id`.
+                                public var id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/position`.
+                                public var position: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/text`.
+                                public var text: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/checked_by`.
+                                @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case code = "code"
+                                    case checker = "checker"
+                                    case person = "person"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/checked_by`.
+                                public var checked_by: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/needs_yes`.
+                                public var needs_yes: Swift.Bool
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/reading`.
+                                public var reading: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/comparison`.
+                                public var comparison: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/state`.
+                                @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case _true = "true"
+                                    case _false = "false"
+                                    case cannot_tell = "cannot_tell"
+                                    case not_checked = "not_checked"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/state`.
+                                public var state: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload.linesPayloadPayload.statePayload
+                                /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/linesPayload/state_set_at`.
+                                public var state_set_at: Swift.String?
+                                /// Creates a new `linesPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - id:
+                                ///   - position:
+                                ///   - text:
+                                ///   - checked_by:
+                                ///   - needs_yes:
+                                ///   - reading:
+                                ///   - comparison:
+                                ///   - state:
+                                ///   - state_set_at:
+                                public init(
+                                    id: Swift.String,
+                                    position: Swift.Int,
+                                    text: Swift.String,
+                                    checked_by: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                    needs_yes: Swift.Bool,
+                                    reading: Swift.String? = nil,
+                                    comparison: Swift.String? = nil,
+                                    state: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload.linesPayloadPayload.statePayload,
+                                    state_set_at: Swift.String? = nil
+                                ) {
+                                    self.id = id
+                                    self.position = position
+                                    self.text = text
+                                    self.checked_by = checked_by
+                                    self.needs_yes = needs_yes
+                                    self.reading = reading
+                                    self.comparison = comparison
+                                    self.state = state
+                                    self.state_set_at = state_set_at
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case id
+                                    case position
+                                    case text
+                                    case checked_by
+                                    case needs_yes
+                                    case reading
+                                    case comparison
+                                    case state
+                                    case state_set_at
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/lines`.
+                            public typealias linesPayload = [Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload.linesPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/lines`.
+                            public var lines: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload.linesPayload
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/true_count`.
+                            public var true_count: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when/total`.
+                            public var total: Swift.Int
+                            /// Creates a new `done_whenPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - object_id:
+                            ///   - status:
+                            ///   - version:
+                            ///   - approved_by:
+                            ///   - approved_by_name:
+                            ///   - approved_at:
+                            ///   - lines:
+                            ///   - true_count:
+                            ///   - total:
+                            public init(
+                                object_id: Swift.String,
+                                status: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload.statusPayload,
+                                version: Swift.Int,
+                                approved_by: Swift.String? = nil,
+                                approved_by_name: Swift.String? = nil,
+                                approved_at: Swift.String? = nil,
+                                lines: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload.linesPayload,
+                                true_count: Swift.Int,
+                                total: Swift.Int
+                            ) {
+                                self.object_id = object_id
+                                self.status = status
+                                self.version = version
+                                self.approved_by = approved_by
+                                self.approved_by_name = approved_by_name
+                                self.approved_at = approved_at
+                                self.lines = lines
+                                self.true_count = true_count
+                                self.total = total
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case object_id
+                                case status
+                                case version
+                                case approved_by
+                                case approved_by_name
+                                case approved_at
+                                case lines
+                                case true_count
+                                case total
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/json/done_when`.
+                        public var done_when: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -1452,6 +1884,8 @@ public enum Operations {
                         ///   - is_starred_by_me:
                         ///   - preview:
                         ///   - next_step:
+                        ///   - go_ahead:
+                        ///   - done_when:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -1473,7 +1907,9 @@ public enum Operations {
                             subscriber_count: Swift.Double? = nil,
                             is_starred_by_me: Swift.Bool? = nil,
                             preview: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.previewPayload? = nil,
-                            next_step: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.next_stepPayload? = nil
+                            next_step: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.next_stepPayload? = nil,
+                            go_ahead: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.go_aheadPayload? = nil,
+                            done_when: Operations.post_sol_api_sol_objects.Output.Created.Body.jsonPayload.done_whenPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -1496,6 +1932,8 @@ public enum Operations {
                             self.is_starred_by_me = is_starred_by_me
                             self.preview = preview
                             self.next_step = next_step
+                            self.go_ahead = go_ahead
+                            self.done_when = done_when
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -1519,6 +1957,8 @@ public enum Operations {
                             case is_starred_by_me
                             case preview
                             case next_step
+                            case go_ahead
+                            case done_when
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/objects/POST/responses/201/content/application\/json`.
@@ -3288,6 +3728,218 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/next_step`.
                         public var next_step: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.next_stepPayload?
+                        /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/go_ahead`.
+                        public struct go_aheadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/go_ahead/id`.
+                            public var id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/go_ahead/object_id`.
+                            public var object_id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/go_ahead/granted_by`.
+                            public var granted_by: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/go_ahead/granted_by_name`.
+                            public var granted_by_name: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/go_ahead/via`.
+                            @frozen public enum viaPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case chat = "chat"
+                                case card = "card"
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/go_ahead/via`.
+                            public var via: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.go_aheadPayload.viaPayload
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/go_ahead/message_id`.
+                            public var message_id: Swift.Double?
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/go_ahead/granted_at`.
+                            public var granted_at: Swift.String
+                            /// Creates a new `go_aheadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - id:
+                            ///   - object_id:
+                            ///   - granted_by:
+                            ///   - granted_by_name:
+                            ///   - via:
+                            ///   - message_id:
+                            ///   - granted_at:
+                            public init(
+                                id: Swift.String,
+                                object_id: Swift.String,
+                                granted_by: Swift.String,
+                                granted_by_name: Swift.String,
+                                via: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.go_aheadPayload.viaPayload,
+                                message_id: Swift.Double? = nil,
+                                granted_at: Swift.String
+                            ) {
+                                self.id = id
+                                self.object_id = object_id
+                                self.granted_by = granted_by
+                                self.granted_by_name = granted_by_name
+                                self.via = via
+                                self.message_id = message_id
+                                self.granted_at = granted_at
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case id
+                                case object_id
+                                case granted_by
+                                case granted_by_name
+                                case via
+                                case message_id
+                                case granted_at
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/go_ahead`.
+                        public var go_ahead: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.go_aheadPayload?
+                        /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when`.
+                        public struct done_whenPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/object_id`.
+                            public var object_id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/status`.
+                            @frozen public enum statusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case draft = "draft"
+                                case approved = "approved"
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/status`.
+                            public var status: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.statusPayload
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/version`.
+                            public var version: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/approved_by`.
+                            public var approved_by: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/approved_by_name`.
+                            public var approved_by_name: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/approved_at`.
+                            public var approved_at: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload`.
+                            public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/id`.
+                                public var id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/position`.
+                                public var position: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/text`.
+                                public var text: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/checked_by`.
+                                @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case code = "code"
+                                    case checker = "checker"
+                                    case person = "person"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/checked_by`.
+                                public var checked_by: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/needs_yes`.
+                                public var needs_yes: Swift.Bool
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/reading`.
+                                public var reading: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/comparison`.
+                                public var comparison: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/state`.
+                                @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case _true = "true"
+                                    case _false = "false"
+                                    case cannot_tell = "cannot_tell"
+                                    case not_checked = "not_checked"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/state`.
+                                public var state: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayloadPayload.statePayload
+                                /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/linesPayload/state_set_at`.
+                                public var state_set_at: Swift.String?
+                                /// Creates a new `linesPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - id:
+                                ///   - position:
+                                ///   - text:
+                                ///   - checked_by:
+                                ///   - needs_yes:
+                                ///   - reading:
+                                ///   - comparison:
+                                ///   - state:
+                                ///   - state_set_at:
+                                public init(
+                                    id: Swift.String,
+                                    position: Swift.Int,
+                                    text: Swift.String,
+                                    checked_by: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                    needs_yes: Swift.Bool,
+                                    reading: Swift.String? = nil,
+                                    comparison: Swift.String? = nil,
+                                    state: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayloadPayload.statePayload,
+                                    state_set_at: Swift.String? = nil
+                                ) {
+                                    self.id = id
+                                    self.position = position
+                                    self.text = text
+                                    self.checked_by = checked_by
+                                    self.needs_yes = needs_yes
+                                    self.reading = reading
+                                    self.comparison = comparison
+                                    self.state = state
+                                    self.state_set_at = state_set_at
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case id
+                                    case position
+                                    case text
+                                    case checked_by
+                                    case needs_yes
+                                    case reading
+                                    case comparison
+                                    case state
+                                    case state_set_at
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/lines`.
+                            public typealias linesPayload = [Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/lines`.
+                            public var lines: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayload
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/true_count`.
+                            public var true_count: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when/total`.
+                            public var total: Swift.Int
+                            /// Creates a new `done_whenPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - object_id:
+                            ///   - status:
+                            ///   - version:
+                            ///   - approved_by:
+                            ///   - approved_by_name:
+                            ///   - approved_at:
+                            ///   - lines:
+                            ///   - true_count:
+                            ///   - total:
+                            public init(
+                                object_id: Swift.String,
+                                status: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.statusPayload,
+                                version: Swift.Int,
+                                approved_by: Swift.String? = nil,
+                                approved_by_name: Swift.String? = nil,
+                                approved_at: Swift.String? = nil,
+                                lines: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload.linesPayload,
+                                true_count: Swift.Int,
+                                total: Swift.Int
+                            ) {
+                                self.object_id = object_id
+                                self.status = status
+                                self.version = version
+                                self.approved_by = approved_by
+                                self.approved_by_name = approved_by_name
+                                self.approved_at = approved_at
+                                self.lines = lines
+                                self.true_count = true_count
+                                self.total = total
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case object_id
+                                case status
+                                case version
+                                case approved_by
+                                case approved_by_name
+                                case approved_at
+                                case lines
+                                case true_count
+                                case total
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/jsonPayload/done_when`.
+                        public var done_when: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload?
                         /// Creates a new `jsonPayloadPayload`.
                         ///
                         /// - Parameters:
@@ -3312,6 +3964,8 @@ public enum Operations {
                         ///   - is_starred_by_me:
                         ///   - preview:
                         ///   - next_step:
+                        ///   - go_ahead:
+                        ///   - done_when:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -3333,7 +3987,9 @@ public enum Operations {
                             subscriber_count: Swift.Double? = nil,
                             is_starred_by_me: Swift.Bool? = nil,
                             preview: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.previewPayload? = nil,
-                            next_step: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.next_stepPayload? = nil
+                            next_step: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.next_stepPayload? = nil,
+                            go_ahead: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.go_aheadPayload? = nil,
+                            done_when: Operations.get_sol_api_sol_objects_sol_search.Output.Ok.Body.jsonPayloadPayload.done_whenPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -3356,6 +4012,8 @@ public enum Operations {
                             self.is_starred_by_me = is_starred_by_me
                             self.preview = preview
                             self.next_step = next_step
+                            self.go_ahead = go_ahead
+                            self.done_when = done_when
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -3379,6 +4037,8 @@ public enum Operations {
                             case is_starred_by_me
                             case preview
                             case next_step
+                            case go_ahead
+                            case done_when
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/objects/search/GET/responses/200/content/json`.
@@ -4066,6 +4726,218 @@ public enum Operations {
                             }
                             /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/next_step`.
                             public var next_step: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.next_stepPayload?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/go_ahead`.
+                            public struct go_aheadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/go_ahead/id`.
+                                public var id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/go_ahead/object_id`.
+                                public var object_id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/go_ahead/granted_by`.
+                                public var granted_by: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/go_ahead/granted_by_name`.
+                                public var granted_by_name: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/go_ahead/via`.
+                                @frozen public enum viaPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case chat = "chat"
+                                    case card = "card"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/go_ahead/via`.
+                                public var via: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.go_aheadPayload.viaPayload
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/go_ahead/message_id`.
+                                public var message_id: Swift.Double?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/go_ahead/granted_at`.
+                                public var granted_at: Swift.String
+                                /// Creates a new `go_aheadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - id:
+                                ///   - object_id:
+                                ///   - granted_by:
+                                ///   - granted_by_name:
+                                ///   - via:
+                                ///   - message_id:
+                                ///   - granted_at:
+                                public init(
+                                    id: Swift.String,
+                                    object_id: Swift.String,
+                                    granted_by: Swift.String,
+                                    granted_by_name: Swift.String,
+                                    via: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.go_aheadPayload.viaPayload,
+                                    message_id: Swift.Double? = nil,
+                                    granted_at: Swift.String
+                                ) {
+                                    self.id = id
+                                    self.object_id = object_id
+                                    self.granted_by = granted_by
+                                    self.granted_by_name = granted_by_name
+                                    self.via = via
+                                    self.message_id = message_id
+                                    self.granted_at = granted_at
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case id
+                                    case object_id
+                                    case granted_by
+                                    case granted_by_name
+                                    case via
+                                    case message_id
+                                    case granted_at
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/go_ahead`.
+                            public var go_ahead: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.go_aheadPayload?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when`.
+                            public struct done_whenPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/object_id`.
+                                public var object_id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/status`.
+                                @frozen public enum statusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case draft = "draft"
+                                    case approved = "approved"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/status`.
+                                public var status: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload.statusPayload
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/version`.
+                                public var version: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/approved_by`.
+                                public var approved_by: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/approved_by_name`.
+                                public var approved_by_name: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/approved_at`.
+                                public var approved_at: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload`.
+                                public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/id`.
+                                    public var id: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/position`.
+                                    public var position: Swift.Int
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/text`.
+                                    public var text: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/checked_by`.
+                                    @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                        case code = "code"
+                                        case checker = "checker"
+                                        case person = "person"
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/checked_by`.
+                                    public var checked_by: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/needs_yes`.
+                                    public var needs_yes: Swift.Bool
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/reading`.
+                                    public var reading: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/comparison`.
+                                    public var comparison: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/state`.
+                                    @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                        case _true = "true"
+                                        case _false = "false"
+                                        case cannot_tell = "cannot_tell"
+                                        case not_checked = "not_checked"
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/state`.
+                                    public var state: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload.linesPayloadPayload.statePayload
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/linesPayload/state_set_at`.
+                                    public var state_set_at: Swift.String?
+                                    /// Creates a new `linesPayloadPayload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - id:
+                                    ///   - position:
+                                    ///   - text:
+                                    ///   - checked_by:
+                                    ///   - needs_yes:
+                                    ///   - reading:
+                                    ///   - comparison:
+                                    ///   - state:
+                                    ///   - state_set_at:
+                                    public init(
+                                        id: Swift.String,
+                                        position: Swift.Int,
+                                        text: Swift.String,
+                                        checked_by: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                        needs_yes: Swift.Bool,
+                                        reading: Swift.String? = nil,
+                                        comparison: Swift.String? = nil,
+                                        state: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload.linesPayloadPayload.statePayload,
+                                        state_set_at: Swift.String? = nil
+                                    ) {
+                                        self.id = id
+                                        self.position = position
+                                        self.text = text
+                                        self.checked_by = checked_by
+                                        self.needs_yes = needs_yes
+                                        self.reading = reading
+                                        self.comparison = comparison
+                                        self.state = state
+                                        self.state_set_at = state_set_at
+                                    }
+                                    public enum CodingKeys: String, CodingKey {
+                                        case id
+                                        case position
+                                        case text
+                                        case checked_by
+                                        case needs_yes
+                                        case reading
+                                        case comparison
+                                        case state
+                                        case state_set_at
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/lines`.
+                                public typealias linesPayload = [Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload.linesPayloadPayload]
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/lines`.
+                                public var lines: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload.linesPayload
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/true_count`.
+                                public var true_count: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when/total`.
+                                public var total: Swift.Int
+                                /// Creates a new `done_whenPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - object_id:
+                                ///   - status:
+                                ///   - version:
+                                ///   - approved_by:
+                                ///   - approved_by_name:
+                                ///   - approved_at:
+                                ///   - lines:
+                                ///   - true_count:
+                                ///   - total:
+                                public init(
+                                    object_id: Swift.String,
+                                    status: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload.statusPayload,
+                                    version: Swift.Int,
+                                    approved_by: Swift.String? = nil,
+                                    approved_by_name: Swift.String? = nil,
+                                    approved_at: Swift.String? = nil,
+                                    lines: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload.linesPayload,
+                                    true_count: Swift.Int,
+                                    total: Swift.Int
+                                ) {
+                                    self.object_id = object_id
+                                    self.status = status
+                                    self.version = version
+                                    self.approved_by = approved_by
+                                    self.approved_by_name = approved_by_name
+                                    self.approved_at = approved_at
+                                    self.lines = lines
+                                    self.true_count = true_count
+                                    self.total = total
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case object_id
+                                    case status
+                                    case version
+                                    case approved_by
+                                    case approved_by_name
+                                    case approved_at
+                                    case lines
+                                    case true_count
+                                    case total
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object/done_when`.
+                            public var done_when: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload?
                             /// Creates a new `objectPayload`.
                             ///
                             /// - Parameters:
@@ -4090,6 +4962,8 @@ public enum Operations {
                             ///   - is_starred_by_me:
                             ///   - preview:
                             ///   - next_step:
+                            ///   - go_ahead:
+                            ///   - done_when:
                             public init(
                                 id: Swift.String,
                                 workspaceId: Swift.String,
@@ -4111,7 +4985,9 @@ public enum Operations {
                                 subscriber_count: Swift.Double? = nil,
                                 is_starred_by_me: Swift.Bool? = nil,
                                 preview: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.previewPayload? = nil,
-                                next_step: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.next_stepPayload? = nil
+                                next_step: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.next_stepPayload? = nil,
+                                go_ahead: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.go_aheadPayload? = nil,
+                                done_when: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.objectPayload.done_whenPayload? = nil
                             ) {
                                 self.id = id
                                 self.workspaceId = workspaceId
@@ -4134,6 +5010,8 @@ public enum Operations {
                                 self.is_starred_by_me = is_starred_by_me
                                 self.preview = preview
                                 self.next_step = next_step
+                                self.go_ahead = go_ahead
+                                self.done_when = done_when
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case id
@@ -4157,6 +5035,8 @@ public enum Operations {
                                 case is_starred_by_me
                                 case preview
                                 case next_step
+                                case go_ahead
+                                case done_when
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/object`.
@@ -4668,6 +5548,218 @@ public enum Operations {
                             }
                             /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/next_step`.
                             public var next_step: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.next_stepPayload?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/go_ahead`.
+                            public struct go_aheadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/go_ahead/id`.
+                                public var id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/go_ahead/object_id`.
+                                public var object_id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/go_ahead/granted_by`.
+                                public var granted_by: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/go_ahead/granted_by_name`.
+                                public var granted_by_name: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/go_ahead/via`.
+                                @frozen public enum viaPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case chat = "chat"
+                                    case card = "card"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/go_ahead/via`.
+                                public var via: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.go_aheadPayload.viaPayload
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/go_ahead/message_id`.
+                                public var message_id: Swift.Double?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/go_ahead/granted_at`.
+                                public var granted_at: Swift.String
+                                /// Creates a new `go_aheadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - id:
+                                ///   - object_id:
+                                ///   - granted_by:
+                                ///   - granted_by_name:
+                                ///   - via:
+                                ///   - message_id:
+                                ///   - granted_at:
+                                public init(
+                                    id: Swift.String,
+                                    object_id: Swift.String,
+                                    granted_by: Swift.String,
+                                    granted_by_name: Swift.String,
+                                    via: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.go_aheadPayload.viaPayload,
+                                    message_id: Swift.Double? = nil,
+                                    granted_at: Swift.String
+                                ) {
+                                    self.id = id
+                                    self.object_id = object_id
+                                    self.granted_by = granted_by
+                                    self.granted_by_name = granted_by_name
+                                    self.via = via
+                                    self.message_id = message_id
+                                    self.granted_at = granted_at
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case id
+                                    case object_id
+                                    case granted_by
+                                    case granted_by_name
+                                    case via
+                                    case message_id
+                                    case granted_at
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/go_ahead`.
+                            public var go_ahead: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.go_aheadPayload?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when`.
+                            public struct done_whenPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/object_id`.
+                                public var object_id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/status`.
+                                @frozen public enum statusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case draft = "draft"
+                                    case approved = "approved"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/status`.
+                                public var status: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload.statusPayload
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/version`.
+                                public var version: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/approved_by`.
+                                public var approved_by: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/approved_by_name`.
+                                public var approved_by_name: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/approved_at`.
+                                public var approved_at: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload`.
+                                public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/id`.
+                                    public var id: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/position`.
+                                    public var position: Swift.Int
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/text`.
+                                    public var text: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/checked_by`.
+                                    @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                        case code = "code"
+                                        case checker = "checker"
+                                        case person = "person"
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/checked_by`.
+                                    public var checked_by: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/needs_yes`.
+                                    public var needs_yes: Swift.Bool
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/reading`.
+                                    public var reading: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/comparison`.
+                                    public var comparison: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/state`.
+                                    @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                        case _true = "true"
+                                        case _false = "false"
+                                        case cannot_tell = "cannot_tell"
+                                        case not_checked = "not_checked"
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/state`.
+                                    public var state: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload.linesPayloadPayload.statePayload
+                                    /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/linesPayload/state_set_at`.
+                                    public var state_set_at: Swift.String?
+                                    /// Creates a new `linesPayloadPayload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - id:
+                                    ///   - position:
+                                    ///   - text:
+                                    ///   - checked_by:
+                                    ///   - needs_yes:
+                                    ///   - reading:
+                                    ///   - comparison:
+                                    ///   - state:
+                                    ///   - state_set_at:
+                                    public init(
+                                        id: Swift.String,
+                                        position: Swift.Int,
+                                        text: Swift.String,
+                                        checked_by: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                        needs_yes: Swift.Bool,
+                                        reading: Swift.String? = nil,
+                                        comparison: Swift.String? = nil,
+                                        state: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload.linesPayloadPayload.statePayload,
+                                        state_set_at: Swift.String? = nil
+                                    ) {
+                                        self.id = id
+                                        self.position = position
+                                        self.text = text
+                                        self.checked_by = checked_by
+                                        self.needs_yes = needs_yes
+                                        self.reading = reading
+                                        self.comparison = comparison
+                                        self.state = state
+                                        self.state_set_at = state_set_at
+                                    }
+                                    public enum CodingKeys: String, CodingKey {
+                                        case id
+                                        case position
+                                        case text
+                                        case checked_by
+                                        case needs_yes
+                                        case reading
+                                        case comparison
+                                        case state
+                                        case state_set_at
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/lines`.
+                                public typealias linesPayload = [Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload.linesPayloadPayload]
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/lines`.
+                                public var lines: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload.linesPayload
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/true_count`.
+                                public var true_count: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when/total`.
+                                public var total: Swift.Int
+                                /// Creates a new `done_whenPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - object_id:
+                                ///   - status:
+                                ///   - version:
+                                ///   - approved_by:
+                                ///   - approved_by_name:
+                                ///   - approved_at:
+                                ///   - lines:
+                                ///   - true_count:
+                                ///   - total:
+                                public init(
+                                    object_id: Swift.String,
+                                    status: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload.statusPayload,
+                                    version: Swift.Int,
+                                    approved_by: Swift.String? = nil,
+                                    approved_by_name: Swift.String? = nil,
+                                    approved_at: Swift.String? = nil,
+                                    lines: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload.linesPayload,
+                                    true_count: Swift.Int,
+                                    total: Swift.Int
+                                ) {
+                                    self.object_id = object_id
+                                    self.status = status
+                                    self.version = version
+                                    self.approved_by = approved_by
+                                    self.approved_by_name = approved_by_name
+                                    self.approved_at = approved_at
+                                    self.lines = lines
+                                    self.true_count = true_count
+                                    self.total = total
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case object_id
+                                    case status
+                                    case version
+                                    case approved_by
+                                    case approved_by_name
+                                    case approved_at
+                                    case lines
+                                    case true_count
+                                    case total
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objectsPayload/done_when`.
+                            public var done_when: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload?
                             /// Creates a new `connected_objectsPayloadPayload`.
                             ///
                             /// - Parameters:
@@ -4692,6 +5784,8 @@ public enum Operations {
                             ///   - is_starred_by_me:
                             ///   - preview:
                             ///   - next_step:
+                            ///   - go_ahead:
+                            ///   - done_when:
                             public init(
                                 id: Swift.String,
                                 workspaceId: Swift.String,
@@ -4713,7 +5807,9 @@ public enum Operations {
                                 subscriber_count: Swift.Double? = nil,
                                 is_starred_by_me: Swift.Bool? = nil,
                                 preview: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.previewPayload? = nil,
-                                next_step: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.next_stepPayload? = nil
+                                next_step: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.next_stepPayload? = nil,
+                                go_ahead: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.go_aheadPayload? = nil,
+                                done_when: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub__sol_graph.Output.Ok.Body.jsonPayload.connected_objectsPayloadPayload.done_whenPayload? = nil
                             ) {
                                 self.id = id
                                 self.workspaceId = workspaceId
@@ -4736,6 +5832,8 @@ public enum Operations {
                                 self.is_starred_by_me = is_starred_by_me
                                 self.preview = preview
                                 self.next_step = next_step
+                                self.go_ahead = go_ahead
+                                self.done_when = done_when
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case id
@@ -4759,6 +5857,8 @@ public enum Operations {
                                 case is_starred_by_me
                                 case preview
                                 case next_step
+                                case go_ahead
+                                case done_when
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/objects/{id}/graph/GET/responses/200/content/json/connected_objects`.
@@ -6174,6 +7274,218 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/next_step`.
                         public var next_step: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.next_stepPayload?
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/go_ahead`.
+                        public struct go_aheadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/go_ahead/id`.
+                            public var id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/go_ahead/object_id`.
+                            public var object_id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/go_ahead/granted_by`.
+                            public var granted_by: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/go_ahead/granted_by_name`.
+                            public var granted_by_name: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/go_ahead/via`.
+                            @frozen public enum viaPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case chat = "chat"
+                                case card = "card"
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/go_ahead/via`.
+                            public var via: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.go_aheadPayload.viaPayload
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/go_ahead/message_id`.
+                            public var message_id: Swift.Double?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/go_ahead/granted_at`.
+                            public var granted_at: Swift.String
+                            /// Creates a new `go_aheadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - id:
+                            ///   - object_id:
+                            ///   - granted_by:
+                            ///   - granted_by_name:
+                            ///   - via:
+                            ///   - message_id:
+                            ///   - granted_at:
+                            public init(
+                                id: Swift.String,
+                                object_id: Swift.String,
+                                granted_by: Swift.String,
+                                granted_by_name: Swift.String,
+                                via: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.go_aheadPayload.viaPayload,
+                                message_id: Swift.Double? = nil,
+                                granted_at: Swift.String
+                            ) {
+                                self.id = id
+                                self.object_id = object_id
+                                self.granted_by = granted_by
+                                self.granted_by_name = granted_by_name
+                                self.via = via
+                                self.message_id = message_id
+                                self.granted_at = granted_at
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case id
+                                case object_id
+                                case granted_by
+                                case granted_by_name
+                                case via
+                                case message_id
+                                case granted_at
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/go_ahead`.
+                        public var go_ahead: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.go_aheadPayload?
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when`.
+                        public struct done_whenPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/object_id`.
+                            public var object_id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/status`.
+                            @frozen public enum statusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case draft = "draft"
+                                case approved = "approved"
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/status`.
+                            public var status: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.statusPayload
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/version`.
+                            public var version: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/approved_by`.
+                            public var approved_by: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/approved_by_name`.
+                            public var approved_by_name: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/approved_at`.
+                            public var approved_at: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload`.
+                            public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/id`.
+                                public var id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/position`.
+                                public var position: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/text`.
+                                public var text: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/checked_by`.
+                                @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case code = "code"
+                                    case checker = "checker"
+                                    case person = "person"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/checked_by`.
+                                public var checked_by: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/needs_yes`.
+                                public var needs_yes: Swift.Bool
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/reading`.
+                                public var reading: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/comparison`.
+                                public var comparison: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/state`.
+                                @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case _true = "true"
+                                    case _false = "false"
+                                    case cannot_tell = "cannot_tell"
+                                    case not_checked = "not_checked"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/state`.
+                                public var state: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayloadPayload.statePayload
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/linesPayload/state_set_at`.
+                                public var state_set_at: Swift.String?
+                                /// Creates a new `linesPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - id:
+                                ///   - position:
+                                ///   - text:
+                                ///   - checked_by:
+                                ///   - needs_yes:
+                                ///   - reading:
+                                ///   - comparison:
+                                ///   - state:
+                                ///   - state_set_at:
+                                public init(
+                                    id: Swift.String,
+                                    position: Swift.Int,
+                                    text: Swift.String,
+                                    checked_by: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                    needs_yes: Swift.Bool,
+                                    reading: Swift.String? = nil,
+                                    comparison: Swift.String? = nil,
+                                    state: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayloadPayload.statePayload,
+                                    state_set_at: Swift.String? = nil
+                                ) {
+                                    self.id = id
+                                    self.position = position
+                                    self.text = text
+                                    self.checked_by = checked_by
+                                    self.needs_yes = needs_yes
+                                    self.reading = reading
+                                    self.comparison = comparison
+                                    self.state = state
+                                    self.state_set_at = state_set_at
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case id
+                                    case position
+                                    case text
+                                    case checked_by
+                                    case needs_yes
+                                    case reading
+                                    case comparison
+                                    case state
+                                    case state_set_at
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/lines`.
+                            public typealias linesPayload = [Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/lines`.
+                            public var lines: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayload
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/true_count`.
+                            public var true_count: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when/total`.
+                            public var total: Swift.Int
+                            /// Creates a new `done_whenPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - object_id:
+                            ///   - status:
+                            ///   - version:
+                            ///   - approved_by:
+                            ///   - approved_by_name:
+                            ///   - approved_at:
+                            ///   - lines:
+                            ///   - true_count:
+                            ///   - total:
+                            public init(
+                                object_id: Swift.String,
+                                status: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.statusPayload,
+                                version: Swift.Int,
+                                approved_by: Swift.String? = nil,
+                                approved_by_name: Swift.String? = nil,
+                                approved_at: Swift.String? = nil,
+                                lines: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayload,
+                                true_count: Swift.Int,
+                                total: Swift.Int
+                            ) {
+                                self.object_id = object_id
+                                self.status = status
+                                self.version = version
+                                self.approved_by = approved_by
+                                self.approved_by_name = approved_by_name
+                                self.approved_at = approved_at
+                                self.lines = lines
+                                self.true_count = true_count
+                                self.total = total
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case object_id
+                                case status
+                                case version
+                                case approved_by
+                                case approved_by_name
+                                case approved_at
+                                case lines
+                                case true_count
+                                case total
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/json/done_when`.
+                        public var done_when: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -6198,6 +7510,8 @@ public enum Operations {
                         ///   - is_starred_by_me:
                         ///   - preview:
                         ///   - next_step:
+                        ///   - go_ahead:
+                        ///   - done_when:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -6219,7 +7533,9 @@ public enum Operations {
                             subscriber_count: Swift.Double? = nil,
                             is_starred_by_me: Swift.Bool? = nil,
                             preview: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.previewPayload? = nil,
-                            next_step: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.next_stepPayload? = nil
+                            next_step: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.next_stepPayload? = nil,
+                            go_ahead: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.go_aheadPayload? = nil,
+                            done_when: Operations.get_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -6242,6 +7558,8 @@ public enum Operations {
                             self.is_starred_by_me = is_starred_by_me
                             self.preview = preview
                             self.next_step = next_step
+                            self.go_ahead = go_ahead
+                            self.done_when = done_when
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -6265,6 +7583,8 @@ public enum Operations {
                             case is_starred_by_me
                             case preview
                             case next_step
+                            case go_ahead
+                            case done_when
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/objects/{id}/GET/responses/200/content/application\/json`.
@@ -6524,6 +7844,39 @@ public enum Operations {
                     public var title: Swift.String?
                     /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/content`.
                     public var content: Swift.String?
+                    /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/append`.
+                    public var append: Swift.String?
+                    /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/replace`.
+                    public struct replacePayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/replace/find`.
+                        public var find: Swift.String
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/replace/with`.
+                        public var with: Swift.String
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/replace/all`.
+                        public var all: Swift.Bool?
+                        /// Creates a new `replacePayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - find:
+                        ///   - with:
+                        ///   - all:
+                        public init(
+                            find: Swift.String,
+                            with: Swift.String,
+                            all: Swift.Bool? = nil
+                        ) {
+                            self.find = find
+                            self.with = with
+                            self.all = all
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case find
+                            case with
+                            case all
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/replace`.
+                    public var replace: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Input.Body.jsonPayload.replacePayload?
                     /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/status`.
                     public var status: Swift.String?
                     /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/metadata`.
@@ -6580,6 +7933,8 @@ public enum Operations {
                     /// - Parameters:
                     ///   - title:
                     ///   - content:
+                    ///   - append:
+                    ///   - replace:
                     ///   - status:
                     ///   - metadata:
                     ///   - driver:
@@ -6588,6 +7943,8 @@ public enum Operations {
                     public init(
                         title: Swift.String? = nil,
                         content: Swift.String? = nil,
+                        append: Swift.String? = nil,
+                        replace: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Input.Body.jsonPayload.replacePayload? = nil,
                         status: Swift.String? = nil,
                         metadata: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Input.Body.jsonPayload.metadataPayload? = nil,
                         driver: Swift.String? = nil,
@@ -6596,6 +7953,8 @@ public enum Operations {
                     ) {
                         self.title = title
                         self.content = content
+                        self.append = append
+                        self.replace = replace
                         self.status = status
                         self.metadata = metadata
                         self.driver = driver
@@ -6605,6 +7964,8 @@ public enum Operations {
                     public enum CodingKeys: String, CodingKey {
                         case title
                         case content
+                        case append
+                        case replace
                         case status
                         case metadata
                         case driver
@@ -7044,6 +8405,218 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/next_step`.
                         public var next_step: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.next_stepPayload?
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/go_ahead`.
+                        public struct go_aheadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/go_ahead/id`.
+                            public var id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/go_ahead/object_id`.
+                            public var object_id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/go_ahead/granted_by`.
+                            public var granted_by: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/go_ahead/granted_by_name`.
+                            public var granted_by_name: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/go_ahead/via`.
+                            @frozen public enum viaPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case chat = "chat"
+                                case card = "card"
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/go_ahead/via`.
+                            public var via: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.go_aheadPayload.viaPayload
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/go_ahead/message_id`.
+                            public var message_id: Swift.Double?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/go_ahead/granted_at`.
+                            public var granted_at: Swift.String
+                            /// Creates a new `go_aheadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - id:
+                            ///   - object_id:
+                            ///   - granted_by:
+                            ///   - granted_by_name:
+                            ///   - via:
+                            ///   - message_id:
+                            ///   - granted_at:
+                            public init(
+                                id: Swift.String,
+                                object_id: Swift.String,
+                                granted_by: Swift.String,
+                                granted_by_name: Swift.String,
+                                via: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.go_aheadPayload.viaPayload,
+                                message_id: Swift.Double? = nil,
+                                granted_at: Swift.String
+                            ) {
+                                self.id = id
+                                self.object_id = object_id
+                                self.granted_by = granted_by
+                                self.granted_by_name = granted_by_name
+                                self.via = via
+                                self.message_id = message_id
+                                self.granted_at = granted_at
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case id
+                                case object_id
+                                case granted_by
+                                case granted_by_name
+                                case via
+                                case message_id
+                                case granted_at
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/go_ahead`.
+                        public var go_ahead: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.go_aheadPayload?
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when`.
+                        public struct done_whenPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/object_id`.
+                            public var object_id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/status`.
+                            @frozen public enum statusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case draft = "draft"
+                                case approved = "approved"
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/status`.
+                            public var status: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.statusPayload
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/version`.
+                            public var version: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/approved_by`.
+                            public var approved_by: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/approved_by_name`.
+                            public var approved_by_name: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/approved_at`.
+                            public var approved_at: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload`.
+                            public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/id`.
+                                public var id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/position`.
+                                public var position: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/text`.
+                                public var text: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/checked_by`.
+                                @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case code = "code"
+                                    case checker = "checker"
+                                    case person = "person"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/checked_by`.
+                                public var checked_by: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/needs_yes`.
+                                public var needs_yes: Swift.Bool
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/reading`.
+                                public var reading: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/comparison`.
+                                public var comparison: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/state`.
+                                @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case _true = "true"
+                                    case _false = "false"
+                                    case cannot_tell = "cannot_tell"
+                                    case not_checked = "not_checked"
+                                }
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/state`.
+                                public var state: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayloadPayload.statePayload
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/linesPayload/state_set_at`.
+                                public var state_set_at: Swift.String?
+                                /// Creates a new `linesPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - id:
+                                ///   - position:
+                                ///   - text:
+                                ///   - checked_by:
+                                ///   - needs_yes:
+                                ///   - reading:
+                                ///   - comparison:
+                                ///   - state:
+                                ///   - state_set_at:
+                                public init(
+                                    id: Swift.String,
+                                    position: Swift.Int,
+                                    text: Swift.String,
+                                    checked_by: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                    needs_yes: Swift.Bool,
+                                    reading: Swift.String? = nil,
+                                    comparison: Swift.String? = nil,
+                                    state: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayloadPayload.statePayload,
+                                    state_set_at: Swift.String? = nil
+                                ) {
+                                    self.id = id
+                                    self.position = position
+                                    self.text = text
+                                    self.checked_by = checked_by
+                                    self.needs_yes = needs_yes
+                                    self.reading = reading
+                                    self.comparison = comparison
+                                    self.state = state
+                                    self.state_set_at = state_set_at
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case id
+                                    case position
+                                    case text
+                                    case checked_by
+                                    case needs_yes
+                                    case reading
+                                    case comparison
+                                    case state
+                                    case state_set_at
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/lines`.
+                            public typealias linesPayload = [Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/lines`.
+                            public var lines: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayload
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/true_count`.
+                            public var true_count: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when/total`.
+                            public var total: Swift.Int
+                            /// Creates a new `done_whenPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - object_id:
+                            ///   - status:
+                            ///   - version:
+                            ///   - approved_by:
+                            ///   - approved_by_name:
+                            ///   - approved_at:
+                            ///   - lines:
+                            ///   - true_count:
+                            ///   - total:
+                            public init(
+                                object_id: Swift.String,
+                                status: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.statusPayload,
+                                version: Swift.Int,
+                                approved_by: Swift.String? = nil,
+                                approved_by_name: Swift.String? = nil,
+                                approved_at: Swift.String? = nil,
+                                lines: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload.linesPayload,
+                                true_count: Swift.Int,
+                                total: Swift.Int
+                            ) {
+                                self.object_id = object_id
+                                self.status = status
+                                self.version = version
+                                self.approved_by = approved_by
+                                self.approved_by_name = approved_by_name
+                                self.approved_at = approved_at
+                                self.lines = lines
+                                self.true_count = true_count
+                                self.total = total
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case object_id
+                                case status
+                                case version
+                                case approved_by
+                                case approved_by_name
+                                case approved_at
+                                case lines
+                                case true_count
+                                case total
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/json/done_when`.
+                        public var done_when: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -7068,6 +8641,8 @@ public enum Operations {
                         ///   - is_starred_by_me:
                         ///   - preview:
                         ///   - next_step:
+                        ///   - go_ahead:
+                        ///   - done_when:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -7089,7 +8664,9 @@ public enum Operations {
                             subscriber_count: Swift.Double? = nil,
                             is_starred_by_me: Swift.Bool? = nil,
                             preview: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.previewPayload? = nil,
-                            next_step: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.next_stepPayload? = nil
+                            next_step: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.next_stepPayload? = nil,
+                            go_ahead: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.go_aheadPayload? = nil,
+                            done_when: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.done_whenPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -7112,6 +8689,8 @@ public enum Operations {
                             self.is_starred_by_me = is_starred_by_me
                             self.preview = preview
                             self.next_step = next_step
+                            self.go_ahead = go_ahead
+                            self.done_when = done_when
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -7135,6 +8714,8 @@ public enum Operations {
                             case is_starred_by_me
                             case preview
                             case next_step
+                            case go_ahead
+                            case done_when
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/200/content/application\/json`.
@@ -7318,144 +8899,6 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "badRequest",
-                            response: self
-                        )
-                    }
-                }
-            }
-            public struct Forbidden: Sendable, Hashable {
-                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content`.
-                @frozen public enum Body: Sendable, Hashable {
-                    /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json`.
-                    public struct jsonPayload: Codable, Hashable, Sendable {
-                        /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error`.
-                        public struct errorPayload: Codable, Hashable, Sendable {
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error/code`.
-                            public var code: Swift.String
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error/message`.
-                            public var message: Swift.String
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error/detailsPayload`.
-                            public struct detailsPayloadPayload: Codable, Hashable, Sendable {
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error/detailsPayload/field`.
-                                public var field: Swift.String
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error/detailsPayload/message`.
-                                public var message: Swift.String
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error/detailsPayload/expected`.
-                                public var expected: Swift.String?
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error/detailsPayload/received`.
-                                public var received: Swift.String?
-                                /// Creates a new `detailsPayloadPayload`.
-                                ///
-                                /// - Parameters:
-                                ///   - field:
-                                ///   - message:
-                                ///   - expected:
-                                ///   - received:
-                                public init(
-                                    field: Swift.String,
-                                    message: Swift.String,
-                                    expected: Swift.String? = nil,
-                                    received: Swift.String? = nil
-                                ) {
-                                    self.field = field
-                                    self.message = message
-                                    self.expected = expected
-                                    self.received = received
-                                }
-                                public enum CodingKeys: String, CodingKey {
-                                    case field
-                                    case message
-                                    case expected
-                                    case received
-                                }
-                            }
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error/details`.
-                            public typealias detailsPayload = [Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayloadPayload]
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error/details`.
-                            public var details: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayload?
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error/suggestion`.
-                            public var suggestion: Swift.String?
-                            /// Creates a new `errorPayload`.
-                            ///
-                            /// - Parameters:
-                            ///   - code:
-                            ///   - message:
-                            ///   - details:
-                            ///   - suggestion:
-                            public init(
-                                code: Swift.String,
-                                message: Swift.String,
-                                details: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayload? = nil,
-                                suggestion: Swift.String? = nil
-                            ) {
-                                self.code = code
-                                self.message = message
-                                self.details = details
-                                self.suggestion = suggestion
-                            }
-                            public enum CodingKeys: String, CodingKey {
-                                case code
-                                case message
-                                case details
-                                case suggestion
-                            }
-                        }
-                        /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/json/error`.
-                        public var error: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden.Body.jsonPayload.errorPayload
-                        /// Creates a new `jsonPayload`.
-                        ///
-                        /// - Parameters:
-                        ///   - error:
-                        public init(error: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden.Body.jsonPayload.errorPayload) {
-                            self.error = error
-                        }
-                        public enum CodingKeys: String, CodingKey {
-                            case error
-                        }
-                    }
-                    /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/responses/403/content/application\/json`.
-                    case json(Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden.Body.jsonPayload)
-                    /// The associated value of the enum case if `self` is `.json`.
-                    ///
-                    /// - Throws: An error if `self` is not `.json`.
-                    /// - SeeAlso: `.json`.
-                    public var json: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden.Body.jsonPayload {
-                        get throws {
-                            switch self {
-                            case let .json(body):
-                                return body
-                            }
-                        }
-                    }
-                }
-                /// Received HTTP response body
-                public var body: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden.Body
-                /// Creates a new `Forbidden`.
-                ///
-                /// - Parameters:
-                ///   - body: Received HTTP response body
-                public init(body: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden.Body) {
-                    self.body = body
-                }
-            }
-            /// An agent tried to change what defines done: a target's fields or status, or a flow's targets, entry condition, close condition or closed statuses
-            ///
-            /// - Remark: Generated from `#/paths//api/objects/{id}/patch/responses/403`.
-            ///
-            /// HTTP response code: `403 forbidden`.
-            case forbidden(Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden)
-            /// The associated value of the enum case if `self` is `.forbidden`.
-            ///
-            /// - Throws: An error if `self` is not `.forbidden`.
-            /// - SeeAlso: `.forbidden`.
-            public var forbidden: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Forbidden {
-                get throws {
-                    switch self {
-                    case let .forbidden(response):
-                        return response
-                    default:
-                        try throwUnexpectedResponseStatus(
-                            expectedStatus: "forbidden",
                             response: self
                         )
                     }
@@ -8018,6 +9461,144 @@ public enum Operations {
                     }
                 }
             }
+            public struct Conflict: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json`.
+                    public struct jsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error`.
+                        public struct errorPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error/code`.
+                            public var code: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error/detailsPayload`.
+                            public struct detailsPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error/detailsPayload/field`.
+                                public var field: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error/detailsPayload/message`.
+                                public var message: Swift.String
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error/detailsPayload/expected`.
+                                public var expected: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error/detailsPayload/received`.
+                                public var received: Swift.String?
+                                /// Creates a new `detailsPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - field:
+                                ///   - message:
+                                ///   - expected:
+                                ///   - received:
+                                public init(
+                                    field: Swift.String,
+                                    message: Swift.String,
+                                    expected: Swift.String? = nil,
+                                    received: Swift.String? = nil
+                                ) {
+                                    self.field = field
+                                    self.message = message
+                                    self.expected = expected
+                                    self.received = received
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case field
+                                    case message
+                                    case expected
+                                    case received
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error/details`.
+                            public typealias detailsPayload = [Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict.Body.jsonPayload.errorPayload.detailsPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error/details`.
+                            public var details: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict.Body.jsonPayload.errorPayload.detailsPayload?
+                            /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error/suggestion`.
+                            public var suggestion: Swift.String?
+                            /// Creates a new `errorPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - details:
+                            ///   - suggestion:
+                            public init(
+                                code: Swift.String,
+                                message: Swift.String,
+                                details: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict.Body.jsonPayload.errorPayload.detailsPayload? = nil,
+                                suggestion: Swift.String? = nil
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.details = details
+                                self.suggestion = suggestion
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case details
+                                case suggestion
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/json/error`.
+                        public var error: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict.Body.jsonPayload.errorPayload
+                        /// Creates a new `jsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - error:
+                        public init(error: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict.Body.jsonPayload.errorPayload) {
+                            self.error = error
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case error
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/objects/{id}/DELETE/responses/409/content/application\/json`.
+                    case json(Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict.Body.jsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict.Body.jsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict.Body
+                /// Creates a new `Conflict`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict.Body) {
+                    self.body = body
+                }
+            }
+            /// The object is the flow of an installed marketplace flow; uninstall it instead
+            ///
+            /// - Remark: Generated from `#/paths//api/objects/{id}/delete/responses/409`.
+            ///
+            /// HTTP response code: `409 conflict`.
+            case conflict(Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict)
+            /// The associated value of the enum case if `self` is `.conflict`.
+            ///
+            /// - Throws: An error if `self` is not `.conflict`.
+            /// - SeeAlso: `.conflict`.
+            public var conflict: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub_.Output.Conflict {
+                get throws {
+                    switch self {
+                    case let .conflict(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
             /// Undocumented response.
             ///
             /// A response with a code that is not documented in the OpenAPI document.
@@ -8176,144 +9757,6 @@ public enum Operations {
                     }
                 }
             }
-            public struct Forbidden: Sendable, Hashable {
-                /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content`.
-                @frozen public enum Body: Sendable, Hashable {
-                    /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json`.
-                    public struct jsonPayload: Codable, Hashable, Sendable {
-                        /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error`.
-                        public struct errorPayload: Codable, Hashable, Sendable {
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error/code`.
-                            public var code: Swift.String
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error/message`.
-                            public var message: Swift.String
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error/detailsPayload`.
-                            public struct detailsPayloadPayload: Codable, Hashable, Sendable {
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error/detailsPayload/field`.
-                                public var field: Swift.String
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error/detailsPayload/message`.
-                                public var message: Swift.String
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error/detailsPayload/expected`.
-                                public var expected: Swift.String?
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error/detailsPayload/received`.
-                                public var received: Swift.String?
-                                /// Creates a new `detailsPayloadPayload`.
-                                ///
-                                /// - Parameters:
-                                ///   - field:
-                                ///   - message:
-                                ///   - expected:
-                                ///   - received:
-                                public init(
-                                    field: Swift.String,
-                                    message: Swift.String,
-                                    expected: Swift.String? = nil,
-                                    received: Swift.String? = nil
-                                ) {
-                                    self.field = field
-                                    self.message = message
-                                    self.expected = expected
-                                    self.received = received
-                                }
-                                public enum CodingKeys: String, CodingKey {
-                                    case field
-                                    case message
-                                    case expected
-                                    case received
-                                }
-                            }
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error/details`.
-                            public typealias detailsPayload = [Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayloadPayload]
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error/details`.
-                            public var details: Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayload?
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error/suggestion`.
-                            public var suggestion: Swift.String?
-                            /// Creates a new `errorPayload`.
-                            ///
-                            /// - Parameters:
-                            ///   - code:
-                            ///   - message:
-                            ///   - details:
-                            ///   - suggestion:
-                            public init(
-                                code: Swift.String,
-                                message: Swift.String,
-                                details: Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayload? = nil,
-                                suggestion: Swift.String? = nil
-                            ) {
-                                self.code = code
-                                self.message = message
-                                self.details = details
-                                self.suggestion = suggestion
-                            }
-                            public enum CodingKeys: String, CodingKey {
-                                case code
-                                case message
-                                case details
-                                case suggestion
-                            }
-                        }
-                        /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/json/error`.
-                        public var error: Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload.errorPayload
-                        /// Creates a new `jsonPayload`.
-                        ///
-                        /// - Parameters:
-                        ///   - error:
-                        public init(error: Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload.errorPayload) {
-                            self.error = error
-                        }
-                        public enum CodingKeys: String, CodingKey {
-                            case error
-                        }
-                    }
-                    /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/403/content/application\/json`.
-                    case json(Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload)
-                    /// The associated value of the enum case if `self` is `.json`.
-                    ///
-                    /// - Throws: An error if `self` is not `.json`.
-                    /// - SeeAlso: `.json`.
-                    public var json: Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload {
-                        get throws {
-                            switch self {
-                            case let .json(body):
-                                return body
-                            }
-                        }
-                    }
-                }
-                /// Received HTTP response body
-                public var body: Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body
-                /// Creates a new `Forbidden`.
-                ///
-                /// - Parameters:
-                ///   - body: Received HTTP response body
-                public init(body: Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body) {
-                    self.body = body
-                }
-            }
-            /// Object is in a different workspace than the caller
-            ///
-            /// - Remark: Generated from `#/paths//api/objects/{id}/star/post/responses/403`.
-            ///
-            /// HTTP response code: `403 forbidden`.
-            case forbidden(Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden)
-            /// The associated value of the enum case if `self` is `.forbidden`.
-            ///
-            /// - Throws: An error if `self` is not `.forbidden`.
-            /// - SeeAlso: `.forbidden`.
-            public var forbidden: Operations.post_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden {
-                get throws {
-                    switch self {
-                    case let .forbidden(response):
-                        return response
-                    default:
-                        try throwUnexpectedResponseStatus(
-                            expectedStatus: "forbidden",
-                            response: self
-                        )
-                    }
-                }
-            }
             public struct NotFound: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/api/objects/{id}/star/POST/responses/404/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -8429,7 +9872,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Object not found
+            /// Object not found, or not in the caller’s workspace
             ///
             /// - Remark: Generated from `#/paths//api/objects/{id}/star/post/responses/404`.
             ///
@@ -8610,144 +10053,6 @@ public enum Operations {
                     }
                 }
             }
-            public struct Forbidden: Sendable, Hashable {
-                /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content`.
-                @frozen public enum Body: Sendable, Hashable {
-                    /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json`.
-                    public struct jsonPayload: Codable, Hashable, Sendable {
-                        /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error`.
-                        public struct errorPayload: Codable, Hashable, Sendable {
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error/code`.
-                            public var code: Swift.String
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error/message`.
-                            public var message: Swift.String
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error/detailsPayload`.
-                            public struct detailsPayloadPayload: Codable, Hashable, Sendable {
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error/detailsPayload/field`.
-                                public var field: Swift.String
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error/detailsPayload/message`.
-                                public var message: Swift.String
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error/detailsPayload/expected`.
-                                public var expected: Swift.String?
-                                /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error/detailsPayload/received`.
-                                public var received: Swift.String?
-                                /// Creates a new `detailsPayloadPayload`.
-                                ///
-                                /// - Parameters:
-                                ///   - field:
-                                ///   - message:
-                                ///   - expected:
-                                ///   - received:
-                                public init(
-                                    field: Swift.String,
-                                    message: Swift.String,
-                                    expected: Swift.String? = nil,
-                                    received: Swift.String? = nil
-                                ) {
-                                    self.field = field
-                                    self.message = message
-                                    self.expected = expected
-                                    self.received = received
-                                }
-                                public enum CodingKeys: String, CodingKey {
-                                    case field
-                                    case message
-                                    case expected
-                                    case received
-                                }
-                            }
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error/details`.
-                            public typealias detailsPayload = [Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayloadPayload]
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error/details`.
-                            public var details: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayload?
-                            /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error/suggestion`.
-                            public var suggestion: Swift.String?
-                            /// Creates a new `errorPayload`.
-                            ///
-                            /// - Parameters:
-                            ///   - code:
-                            ///   - message:
-                            ///   - details:
-                            ///   - suggestion:
-                            public init(
-                                code: Swift.String,
-                                message: Swift.String,
-                                details: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload.errorPayload.detailsPayload? = nil,
-                                suggestion: Swift.String? = nil
-                            ) {
-                                self.code = code
-                                self.message = message
-                                self.details = details
-                                self.suggestion = suggestion
-                            }
-                            public enum CodingKeys: String, CodingKey {
-                                case code
-                                case message
-                                case details
-                                case suggestion
-                            }
-                        }
-                        /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/json/error`.
-                        public var error: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload.errorPayload
-                        /// Creates a new `jsonPayload`.
-                        ///
-                        /// - Parameters:
-                        ///   - error:
-                        public init(error: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload.errorPayload) {
-                            self.error = error
-                        }
-                        public enum CodingKeys: String, CodingKey {
-                            case error
-                        }
-                    }
-                    /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/403/content/application\/json`.
-                    case json(Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload)
-                    /// The associated value of the enum case if `self` is `.json`.
-                    ///
-                    /// - Throws: An error if `self` is not `.json`.
-                    /// - SeeAlso: `.json`.
-                    public var json: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body.jsonPayload {
-                        get throws {
-                            switch self {
-                            case let .json(body):
-                                return body
-                            }
-                        }
-                    }
-                }
-                /// Received HTTP response body
-                public var body: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body
-                /// Creates a new `Forbidden`.
-                ///
-                /// - Parameters:
-                ///   - body: Received HTTP response body
-                public init(body: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden.Body) {
-                    self.body = body
-                }
-            }
-            /// Object is in a different workspace than the caller
-            ///
-            /// - Remark: Generated from `#/paths//api/objects/{id}/star/delete/responses/403`.
-            ///
-            /// HTTP response code: `403 forbidden`.
-            case forbidden(Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden)
-            /// The associated value of the enum case if `self` is `.forbidden`.
-            ///
-            /// - Throws: An error if `self` is not `.forbidden`.
-            /// - SeeAlso: `.forbidden`.
-            public var forbidden: Operations.delete_sol_api_sol_objects_sol__lcub_id_rcub__sol_star.Output.Forbidden {
-                get throws {
-                    switch self {
-                    case let .forbidden(response):
-                        return response
-                    default:
-                        try throwUnexpectedResponseStatus(
-                            expectedStatus: "forbidden",
-                            response: self
-                        )
-                    }
-                }
-            }
             public struct NotFound: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/api/objects/{id}/star/DELETE/responses/404/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -8863,7 +10168,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Object not found
+            /// Object not found, or not in the caller’s workspace
             ///
             /// - Remark: Generated from `#/paths//api/objects/{id}/star/delete/responses/404`.
             ///
@@ -10263,21 +11568,27 @@ public enum Operations {
                         public var mcpServers: Operations.post_sol_api_sol_actors.Input.Body.jsonPayload.toolsPayload.mcpServersPayload?
                         /// - Remark: Generated from `#/paths/api/actors/POST/requestBody/json/tools/envFrom`.
                         public var envFrom: [Swift.String]?
+                        /// - Remark: Generated from `#/paths/api/actors/POST/requestBody/json/tools/maskin_tool_groups`.
+                        public var maskin_tool_groups: [Swift.String]?
                         /// Creates a new `toolsPayload`.
                         ///
                         /// - Parameters:
                         ///   - mcpServers:
                         ///   - envFrom:
+                        ///   - maskin_tool_groups:
                         public init(
                             mcpServers: Operations.post_sol_api_sol_actors.Input.Body.jsonPayload.toolsPayload.mcpServersPayload? = nil,
-                            envFrom: [Swift.String]? = nil
+                            envFrom: [Swift.String]? = nil,
+                            maskin_tool_groups: [Swift.String]? = nil
                         ) {
                             self.mcpServers = mcpServers
                             self.envFrom = envFrom
+                            self.maskin_tool_groups = maskin_tool_groups
                         }
                         public enum CodingKeys: String, CodingKey {
                             case mcpServers
                             case envFrom
+                            case maskin_tool_groups
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/actors/POST/requestBody/json/tools`.
@@ -12295,21 +13606,27 @@ public enum Operations {
                         public var mcpServers: Operations.patch_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Body.jsonPayload.toolsPayload.mcpServersPayload?
                         /// - Remark: Generated from `#/paths/api/actors/{id}/PATCH/requestBody/json/tools/envFrom`.
                         public var envFrom: [Swift.String]?
+                        /// - Remark: Generated from `#/paths/api/actors/{id}/PATCH/requestBody/json/tools/maskin_tool_groups`.
+                        public var maskin_tool_groups: [Swift.String]?
                         /// Creates a new `toolsPayload`.
                         ///
                         /// - Parameters:
                         ///   - mcpServers:
                         ///   - envFrom:
+                        ///   - maskin_tool_groups:
                         public init(
                             mcpServers: Operations.patch_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Body.jsonPayload.toolsPayload.mcpServersPayload? = nil,
-                            envFrom: [Swift.String]? = nil
+                            envFrom: [Swift.String]? = nil,
+                            maskin_tool_groups: [Swift.String]? = nil
                         ) {
                             self.mcpServers = mcpServers
                             self.envFrom = envFrom
+                            self.maskin_tool_groups = maskin_tool_groups
                         }
                         public enum CodingKeys: String, CodingKey {
                             case mcpServers
                             case envFrom
+                            case maskin_tool_groups
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/actors/{id}/PATCH/requestBody/json/tools`.
@@ -13180,6 +14497,21 @@ public enum Operations {
                 }
             }
             public var path: Operations.delete_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Path
+            /// - Remark: Generated from `#/paths/api/actors/{id}/DELETE/query`.
+            public struct Query: Sendable, Hashable {
+                /// Agent callers only: the id of a person’s chat message that says yes to deleting this agent, instead of a decision card.
+                ///
+                /// - Remark: Generated from `#/paths/api/actors/{id}/DELETE/query/chat_message_id`.
+                public var chat_message_id: Swift.Int?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - chat_message_id: Agent callers only: the id of a person’s chat message that says yes to deleting this agent, instead of a decision card.
+                public init(chat_message_id: Swift.Int? = nil) {
+                    self.chat_message_id = chat_message_id
+                }
+            }
+            public var query: Operations.delete_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Query
             /// - Remark: Generated from `#/paths/api/actors/{id}/DELETE/header`.
             public struct Headers: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/api/actors/{id}/DELETE/header/x-workspace-id`.
@@ -13203,12 +14535,15 @@ public enum Operations {
             ///
             /// - Parameters:
             ///   - path:
+            ///   - query:
             ///   - headers:
             public init(
                 path: Operations.delete_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Path,
+                query: Operations.delete_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Query = .init(),
                 headers: Operations.delete_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Headers
             ) {
                 self.path = path
+                self.query = query
                 self.headers = headers
             }
         }
@@ -13394,7 +14729,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Cannot delete human actors or system agents, and an agent caller needs a person’s approval (a delete_agent option tapped on a decision card)
+            /// Cannot delete human actors or system agents, and an agent caller needs a person’s approval (a delete_agent option tapped on a decision card, or a yes in a chat the agent is in)
             ///
             /// - Remark: Generated from `#/paths//api/actors/{id}/delete/responses/403`.
             ///
@@ -20101,6 +21436,8 @@ public enum Operations {
                             public var period_end: Swift.Double?
                             /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/billing/hard_cap_usd_cents`.
                             public var hard_cap_usd_cents: Swift.Double?
+                            /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/billing/seats`.
+                            public var seats: Swift.Int?
                             /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/billing/trial_state`.
                             @frozen public enum trial_statePayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case awaiting_card = "awaiting_card"
@@ -20143,6 +21480,7 @@ public enum Operations {
                             ///   - period_start:
                             ///   - period_end:
                             ///   - hard_cap_usd_cents:
+                            ///   - seats:
                             ///   - trial_state:
                             ///   - trial_wallet:
                             ///   - trial_promo_code_id:
@@ -20157,6 +21495,7 @@ public enum Operations {
                                 period_start: Swift.Double? = nil,
                                 period_end: Swift.Double? = nil,
                                 hard_cap_usd_cents: Swift.Double? = nil,
+                                seats: Swift.Int? = nil,
                                 trial_state: Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.billingPayload.trial_statePayload? = nil,
                                 trial_wallet: Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.billingPayload.trial_walletPayload? = nil,
                                 trial_promo_code_id: Swift.String? = nil,
@@ -20171,6 +21510,7 @@ public enum Operations {
                                 self.period_start = period_start
                                 self.period_end = period_end
                                 self.hard_cap_usd_cents = hard_cap_usd_cents
+                                self.seats = seats
                                 self.trial_state = trial_state
                                 self.trial_wallet = trial_wallet
                                 self.trial_promo_code_id = trial_promo_code_id
@@ -20186,6 +21526,7 @@ public enum Operations {
                                 case period_start
                                 case period_end
                                 case hard_cap_usd_cents
+                                case seats
                                 case trial_state
                                 case trial_wallet
                                 case trial_promo_code_id
@@ -20531,6 +21872,71 @@ public enum Operations {
                         public var default_agent_id: Swift.String?
                         /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/pinned_files`.
                         public var pinned_files: [Swift.String]?
+                        /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/approval_owners`.
+                        public struct approval_ownersPayload: Codable, Hashable, Sendable {
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: [Swift.String]]
+                            /// Creates a new `approval_ownersPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: [Swift.String]] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/approval_owners`.
+                        public var approval_owners: Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.approval_ownersPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/list_views`.
+                        public struct list_viewsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/list_views/additionalPropertiesPayload`.
+                            public struct additionalPropertiesPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/list_views/additionalPropertiesPayload/name`.
+                                public var name: Swift.String
+                                /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/list_views/additionalPropertiesPayload/file_id`.
+                                public var file_id: Swift.String
+                                /// Creates a new `additionalPropertiesPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - name:
+                                ///   - file_id:
+                                public init(
+                                    name: Swift.String,
+                                    file_id: Swift.String
+                                ) {
+                                    self.name = name
+                                    self.file_id = file_id
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case name
+                                    case file_id
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/list_views/additionalProperties`.
+                            public typealias additionalPropertiesPayload = [Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.list_viewsPayload.additionalPropertiesPayloadPayload]
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.list_viewsPayload.additionalPropertiesPayload]
+                            /// Creates a new `list_viewsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.list_viewsPayload.additionalPropertiesPayload] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/list_views`.
+                        public var list_views: Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.list_viewsPayload?
                         /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/publish`.
                         public struct publishPayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/workspaces/POST/requestBody/json/settings/publish/enabled`.
@@ -20608,6 +22014,8 @@ public enum Operations {
                         ///   - north_star_metric:
                         ///   - default_agent_id:
                         ///   - pinned_files:
+                        ///   - approval_owners:
+                        ///   - list_views:
                         ///   - publish:
                         public init(
                             display_names: Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.display_namesPayload? = nil,
@@ -20630,6 +22038,8 @@ public enum Operations {
                             north_star_metric: Swift.String? = nil,
                             default_agent_id: Swift.String? = nil,
                             pinned_files: [Swift.String]? = nil,
+                            approval_owners: Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.approval_ownersPayload? = nil,
+                            list_views: Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.list_viewsPayload? = nil,
                             publish: Operations.post_sol_api_sol_workspaces.Input.Body.jsonPayload.settingsPayload.publishPayload? = nil
                         ) {
                             self.display_names = display_names
@@ -20652,6 +22062,8 @@ public enum Operations {
                             self.north_star_metric = north_star_metric
                             self.default_agent_id = default_agent_id
                             self.pinned_files = pinned_files
+                            self.approval_owners = approval_owners
+                            self.list_views = list_views
                             self.publish = publish
                         }
                         public enum CodingKeys: String, CodingKey {
@@ -20675,6 +22087,8 @@ public enum Operations {
                             case north_star_metric
                             case default_agent_id
                             case pinned_files
+                            case approval_owners
+                            case list_views
                             case publish
                         }
                     }
@@ -22376,6 +23790,8 @@ public enum Operations {
                             public var period_end: Swift.Double?
                             /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/billing/hard_cap_usd_cents`.
                             public var hard_cap_usd_cents: Swift.Double?
+                            /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/billing/seats`.
+                            public var seats: Swift.Int?
                             /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/billing/trial_state`.
                             @frozen public enum trial_statePayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case awaiting_card = "awaiting_card"
@@ -22418,6 +23834,7 @@ public enum Operations {
                             ///   - period_start:
                             ///   - period_end:
                             ///   - hard_cap_usd_cents:
+                            ///   - seats:
                             ///   - trial_state:
                             ///   - trial_wallet:
                             ///   - trial_promo_code_id:
@@ -22432,6 +23849,7 @@ public enum Operations {
                                 period_start: Swift.Double? = nil,
                                 period_end: Swift.Double? = nil,
                                 hard_cap_usd_cents: Swift.Double? = nil,
+                                seats: Swift.Int? = nil,
                                 trial_state: Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.billingPayload.trial_statePayload? = nil,
                                 trial_wallet: Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.billingPayload.trial_walletPayload? = nil,
                                 trial_promo_code_id: Swift.String? = nil,
@@ -22446,6 +23864,7 @@ public enum Operations {
                                 self.period_start = period_start
                                 self.period_end = period_end
                                 self.hard_cap_usd_cents = hard_cap_usd_cents
+                                self.seats = seats
                                 self.trial_state = trial_state
                                 self.trial_wallet = trial_wallet
                                 self.trial_promo_code_id = trial_promo_code_id
@@ -22461,6 +23880,7 @@ public enum Operations {
                                 case period_start
                                 case period_end
                                 case hard_cap_usd_cents
+                                case seats
                                 case trial_state
                                 case trial_wallet
                                 case trial_promo_code_id
@@ -22806,6 +24226,71 @@ public enum Operations {
                         public var default_agent_id: Swift.String?
                         /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/pinned_files`.
                         public var pinned_files: [Swift.String]?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/approval_owners`.
+                        public struct approval_ownersPayload: Codable, Hashable, Sendable {
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: [Swift.String]]
+                            /// Creates a new `approval_ownersPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: [Swift.String]] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/approval_owners`.
+                        public var approval_owners: Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.approval_ownersPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/list_views`.
+                        public struct list_viewsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/list_views/additionalPropertiesPayload`.
+                            public struct additionalPropertiesPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/list_views/additionalPropertiesPayload/name`.
+                                public var name: Swift.String
+                                /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/list_views/additionalPropertiesPayload/file_id`.
+                                public var file_id: Swift.String
+                                /// Creates a new `additionalPropertiesPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - name:
+                                ///   - file_id:
+                                public init(
+                                    name: Swift.String,
+                                    file_id: Swift.String
+                                ) {
+                                    self.name = name
+                                    self.file_id = file_id
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case name
+                                    case file_id
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/list_views/additionalProperties`.
+                            public typealias additionalPropertiesPayload = [Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.list_viewsPayload.additionalPropertiesPayloadPayload]
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.list_viewsPayload.additionalPropertiesPayload]
+                            /// Creates a new `list_viewsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.list_viewsPayload.additionalPropertiesPayload] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/list_views`.
+                        public var list_views: Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.list_viewsPayload?
                         /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/publish`.
                         public struct publishPayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/workspaces/{id}/PATCH/requestBody/json/settings/publish/enabled`.
@@ -22883,6 +24368,8 @@ public enum Operations {
                         ///   - north_star_metric:
                         ///   - default_agent_id:
                         ///   - pinned_files:
+                        ///   - approval_owners:
+                        ///   - list_views:
                         ///   - publish:
                         public init(
                             display_names: Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.display_namesPayload? = nil,
@@ -22905,6 +24392,8 @@ public enum Operations {
                             north_star_metric: Swift.String? = nil,
                             default_agent_id: Swift.String? = nil,
                             pinned_files: [Swift.String]? = nil,
+                            approval_owners: Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.approval_ownersPayload? = nil,
+                            list_views: Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.list_viewsPayload? = nil,
                             publish: Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub_.Input.Body.jsonPayload.settingsPayload.publishPayload? = nil
                         ) {
                             self.display_names = display_names
@@ -22927,6 +24416,8 @@ public enum Operations {
                             self.north_star_metric = north_star_metric
                             self.default_agent_id = default_agent_id
                             self.pinned_files = pinned_files
+                            self.approval_owners = approval_owners
+                            self.list_views = list_views
                             self.publish = publish
                         }
                         public enum CodingKeys: String, CodingKey {
@@ -22950,6 +24441,8 @@ public enum Operations {
                             case north_star_metric
                             case default_agent_id
                             case pinned_files
+                            case approval_owners
+                            case list_views
                             case publish
                         }
                     }
@@ -30499,6 +31992,10 @@ public enum Operations {
                 public var object_id: Swift.String?
                 /// - Remark: Generated from `#/paths/api/relationships/GET/query/type`.
                 public var _type: Swift.String?
+                /// - Remark: Generated from `#/paths/api/relationships/GET/query/target_type`.
+                public var target_type: Swift.String?
+                /// - Remark: Generated from `#/paths/api/relationships/GET/query/target_ids`.
+                public var target_ids: Swift.String?
                 /// - Remark: Generated from `#/paths/api/relationships/GET/query/limit`.
                 public var limit: Swift.Int?
                 /// - Remark: Generated from `#/paths/api/relationships/GET/query/offset`.
@@ -30523,6 +32020,8 @@ public enum Operations {
                 ///   - target_id:
                 ///   - object_id:
                 ///   - _type:
+                ///   - target_type:
+                ///   - target_ids:
                 ///   - limit:
                 ///   - offset:
                 ///   - order:
@@ -30534,6 +32033,8 @@ public enum Operations {
                     target_id: Swift.String? = nil,
                     object_id: Swift.String? = nil,
                     _type: Swift.String? = nil,
+                    target_type: Swift.String? = nil,
+                    target_ids: Swift.String? = nil,
                     limit: Swift.Int? = nil,
                     offset: Swift.Int? = nil,
                     order: Operations.get_sol_api_sol_relationships.Input.Query.orderPayload? = nil,
@@ -30545,6 +32046,8 @@ public enum Operations {
                     self.target_id = target_id
                     self.object_id = object_id
                     self._type = _type
+                    self.target_type = target_type
+                    self.target_ids = target_ids
                     self.limit = limit
                     self.offset = offset
                     self.order = order
@@ -31907,6 +33410,13 @@ public enum Operations {
                 }
                 /// - Remark: Generated from `#/paths/api/triggers/GET/query/include_last_run`.
                 public var include_last_run: Operations.get_sol_api_sol_triggers.Input.Query.include_last_runPayload?
+                /// - Remark: Generated from `#/paths/api/triggers/GET/query/prompt_preview`.
+                @frozen public enum prompt_previewPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case _true = "true"
+                    case _false = "false"
+                }
+                /// - Remark: Generated from `#/paths/api/triggers/GET/query/prompt_preview`.
+                public var prompt_preview: Operations.get_sol_api_sol_triggers.Input.Query.prompt_previewPayload?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
@@ -31920,6 +33430,7 @@ public enum Operations {
                 ///   - enabled:
                 ///   - q:
                 ///   - include_last_run:
+                ///   - prompt_preview:
                 public init(
                     limit: Swift.Int? = nil,
                     offset: Swift.Int? = nil,
@@ -31930,7 +33441,8 @@ public enum Operations {
                     target_actor_id: Swift.String? = nil,
                     enabled: Operations.get_sol_api_sol_triggers.Input.Query.enabledPayload? = nil,
                     q: Swift.String? = nil,
-                    include_last_run: Operations.get_sol_api_sol_triggers.Input.Query.include_last_runPayload? = nil
+                    include_last_run: Operations.get_sol_api_sol_triggers.Input.Query.include_last_runPayload? = nil,
+                    prompt_preview: Operations.get_sol_api_sol_triggers.Input.Query.prompt_previewPayload? = nil
                 ) {
                     self.limit = limit
                     self.offset = offset
@@ -31942,6 +33454,7 @@ public enum Operations {
                     self.enabled = enabled
                     self.q = q
                     self.include_last_run = include_last_run
+                    self.prompt_preview = prompt_preview
                 }
             }
             public var query: Operations.get_sol_api_sol_triggers.Input.Query
@@ -32061,6 +33574,37 @@ public enum Operations {
                         public var updatedAt: Swift.String?
                         /// - Remark: Generated from `#/paths/api/triggers/GET/responses/200/content/jsonPayload/lastRunAt`.
                         public var lastRunAt: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/triggers/GET/responses/200/content/jsonPayload/backoff`.
+                        public struct backoffPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/triggers/GET/responses/200/content/jsonPayload/backoff/until`.
+                            public var until: Swift.String
+                            /// - Remark: Generated from `#/paths/api/triggers/GET/responses/200/content/jsonPayload/backoff/failureCount`.
+                            public var failureCount: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/triggers/GET/responses/200/content/jsonPayload/backoff/reason`.
+                            public var reason: Swift.String?
+                            /// Creates a new `backoffPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - until:
+                            ///   - failureCount:
+                            ///   - reason:
+                            public init(
+                                until: Swift.String,
+                                failureCount: Swift.Int,
+                                reason: Swift.String? = nil
+                            ) {
+                                self.until = until
+                                self.failureCount = failureCount
+                                self.reason = reason
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case until
+                                case failureCount
+                                case reason
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/triggers/GET/responses/200/content/jsonPayload/backoff`.
+                        public var backoff: Operations.get_sol_api_sol_triggers.Output.Ok.Body.jsonPayloadPayload.backoffPayload?
                         /// Creates a new `jsonPayloadPayload`.
                         ///
                         /// - Parameters:
@@ -32077,6 +33621,7 @@ public enum Operations {
                         ///   - createdAt:
                         ///   - updatedAt:
                         ///   - lastRunAt:
+                        ///   - backoff:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -32090,7 +33635,8 @@ public enum Operations {
                             createdBy: Swift.String,
                             createdAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
-                            lastRunAt: Swift.String? = nil
+                            lastRunAt: Swift.String? = nil,
+                            backoff: Operations.get_sol_api_sol_triggers.Output.Ok.Body.jsonPayloadPayload.backoffPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -32105,6 +33651,7 @@ public enum Operations {
                             self.createdAt = createdAt
                             self.updatedAt = updatedAt
                             self.lastRunAt = lastRunAt
+                            self.backoff = backoff
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -32120,6 +33667,7 @@ public enum Operations {
                             case createdAt
                             case updatedAt
                             case lastRunAt
+                            case backoff
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/triggers/GET/responses/200/content/json`.
@@ -32449,25 +33997,31 @@ public enum Operations {
                             public var scope: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case1Payload.configPayload.scopePayload?
                             /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case1/config/skip_when_idle`.
                             public var skip_when_idle: Swift.Bool?
+                            /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case1/config/skip_when_nothing_due`.
+                            public var skip_when_nothing_due: Swift.Bool?
                             /// Creates a new `configPayload`.
                             ///
                             /// - Parameters:
                             ///   - expression:
                             ///   - scope:
                             ///   - skip_when_idle:
+                            ///   - skip_when_nothing_due:
                             public init(
                                 expression: Swift.String,
                                 scope: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case1Payload.configPayload.scopePayload? = nil,
-                                skip_when_idle: Swift.Bool? = nil
+                                skip_when_idle: Swift.Bool? = nil,
+                                skip_when_nothing_due: Swift.Bool? = nil
                             ) {
                                 self.expression = expression
                                 self.scope = scope
                                 self.skip_when_idle = skip_when_idle
+                                self.skip_when_nothing_due = skip_when_nothing_due
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case expression
                                 case scope
                                 case skip_when_idle
+                                case skip_when_nothing_due
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case1/config`.
@@ -32520,7 +34074,7 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case2/action_prompt`.
                         public var action_prompt: Swift.String
                         /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case2/target_actor_id`.
-                        public var target_actor_id: Swift.String
+                        public var target_actor_id: Swift.String?
                         /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case2/enabled`.
                         public var enabled: Swift.Bool?
                         /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case2/type`.
@@ -32535,6 +34089,12 @@ public enum Operations {
                             public var entity_type: Swift.String
                             /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case2/config/action`.
                             public var action: Swift.String
+                            /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case2/config/target`.
+                            @frozen public enum targetPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case item_driver = "item_driver"
+                            }
+                            /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case2/config/target`.
+                            public var target: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case2Payload.configPayload.targetPayload?
                             /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case2/config/filter`.
                             public struct filterPayload: Codable, Hashable, Sendable {
                                 /// A container of undocumented properties.
@@ -32649,6 +34209,7 @@ public enum Operations {
                             /// - Parameters:
                             ///   - entity_type:
                             ///   - action:
+                            ///   - target:
                             ///   - filter:
                             ///   - conditions:
                             ///   - from_status:
@@ -32659,6 +34220,7 @@ public enum Operations {
                             public init(
                                 entity_type: Swift.String,
                                 action: Swift.String,
+                                target: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case2Payload.configPayload.targetPayload? = nil,
                                 filter: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case2Payload.configPayload.filterPayload? = nil,
                                 conditions: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case2Payload.configPayload.conditionsPayload? = nil,
                                 from_status: Swift.String? = nil,
@@ -32669,6 +34231,7 @@ public enum Operations {
                             ) {
                                 self.entity_type = entity_type
                                 self.action = action
+                                self.target = target
                                 self.filter = filter
                                 self.conditions = conditions
                                 self.from_status = from_status
@@ -32680,6 +34243,7 @@ public enum Operations {
                             public enum CodingKeys: String, CodingKey {
                                 case entity_type
                                 case action
+                                case target
                                 case filter
                                 case conditions
                                 case from_status
@@ -32705,7 +34269,7 @@ public enum Operations {
                             id: Swift.String? = nil,
                             name: Swift.String,
                             action_prompt: Swift.String,
-                            target_actor_id: Swift.String,
+                            target_actor_id: Swift.String? = nil,
                             enabled: Swift.Bool? = nil,
                             _type: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case2Payload._typePayload,
                             config: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case2Payload.configPayload
@@ -32940,6 +34504,37 @@ public enum Operations {
                         public var updatedAt: Swift.String?
                         /// - Remark: Generated from `#/paths/api/triggers/POST/responses/201/content/json/lastRunAt`.
                         public var lastRunAt: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/triggers/POST/responses/201/content/json/backoff`.
+                        public struct backoffPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/triggers/POST/responses/201/content/json/backoff/until`.
+                            public var until: Swift.String
+                            /// - Remark: Generated from `#/paths/api/triggers/POST/responses/201/content/json/backoff/failureCount`.
+                            public var failureCount: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/triggers/POST/responses/201/content/json/backoff/reason`.
+                            public var reason: Swift.String?
+                            /// Creates a new `backoffPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - until:
+                            ///   - failureCount:
+                            ///   - reason:
+                            public init(
+                                until: Swift.String,
+                                failureCount: Swift.Int,
+                                reason: Swift.String? = nil
+                            ) {
+                                self.until = until
+                                self.failureCount = failureCount
+                                self.reason = reason
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case until
+                                case failureCount
+                                case reason
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/triggers/POST/responses/201/content/json/backoff`.
+                        public var backoff: Operations.post_sol_api_sol_triggers.Output.Created.Body.jsonPayload.backoffPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -32956,6 +34551,7 @@ public enum Operations {
                         ///   - createdAt:
                         ///   - updatedAt:
                         ///   - lastRunAt:
+                        ///   - backoff:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -32969,7 +34565,8 @@ public enum Operations {
                             createdBy: Swift.String,
                             createdAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
-                            lastRunAt: Swift.String? = nil
+                            lastRunAt: Swift.String? = nil,
+                            backoff: Operations.post_sol_api_sol_triggers.Output.Created.Body.jsonPayload.backoffPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -32984,6 +34581,7 @@ public enum Operations {
                             self.createdAt = createdAt
                             self.updatedAt = updatedAt
                             self.lastRunAt = lastRunAt
+                            self.backoff = backoff
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -32999,6 +34597,7 @@ public enum Operations {
                             case createdAt
                             case updatedAt
                             case lastRunAt
+                            case backoff
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/triggers/POST/responses/201/content/application\/json`.
@@ -33476,6 +35075,37 @@ public enum Operations {
                         public var updatedAt: Swift.String?
                         /// - Remark: Generated from `#/paths/api/triggers/{id}/GET/responses/200/content/json/lastRunAt`.
                         public var lastRunAt: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/triggers/{id}/GET/responses/200/content/json/backoff`.
+                        public struct backoffPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/GET/responses/200/content/json/backoff/until`.
+                            public var until: Swift.String
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/GET/responses/200/content/json/backoff/failureCount`.
+                            public var failureCount: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/GET/responses/200/content/json/backoff/reason`.
+                            public var reason: Swift.String?
+                            /// Creates a new `backoffPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - until:
+                            ///   - failureCount:
+                            ///   - reason:
+                            public init(
+                                until: Swift.String,
+                                failureCount: Swift.Int,
+                                reason: Swift.String? = nil
+                            ) {
+                                self.until = until
+                                self.failureCount = failureCount
+                                self.reason = reason
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case until
+                                case failureCount
+                                case reason
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/triggers/{id}/GET/responses/200/content/json/backoff`.
+                        public var backoff: Operations.get_sol_api_sol_triggers_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.backoffPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -33492,6 +35122,7 @@ public enum Operations {
                         ///   - createdAt:
                         ///   - updatedAt:
                         ///   - lastRunAt:
+                        ///   - backoff:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -33505,7 +35136,8 @@ public enum Operations {
                             createdBy: Swift.String,
                             createdAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
-                            lastRunAt: Swift.String? = nil
+                            lastRunAt: Swift.String? = nil,
+                            backoff: Operations.get_sol_api_sol_triggers_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.backoffPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -33520,6 +35152,7 @@ public enum Operations {
                             self.createdAt = createdAt
                             self.updatedAt = updatedAt
                             self.lastRunAt = lastRunAt
+                            self.backoff = backoff
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -33535,6 +35168,7 @@ public enum Operations {
                             case createdAt
                             case updatedAt
                             case lastRunAt
+                            case backoff
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/triggers/{id}/GET/responses/200/content/application\/json`.
@@ -33857,25 +35491,31 @@ public enum Operations {
                             public var scope: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Input.Body.jsonPayload.configPayload.Value1Payload.scopePayload?
                             /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value1/skip_when_idle`.
                             public var skip_when_idle: Swift.Bool?
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value1/skip_when_nothing_due`.
+                            public var skip_when_nothing_due: Swift.Bool?
                             /// Creates a new `Value1Payload`.
                             ///
                             /// - Parameters:
                             ///   - expression:
                             ///   - scope:
                             ///   - skip_when_idle:
+                            ///   - skip_when_nothing_due:
                             public init(
                                 expression: Swift.String,
                                 scope: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Input.Body.jsonPayload.configPayload.Value1Payload.scopePayload? = nil,
-                                skip_when_idle: Swift.Bool? = nil
+                                skip_when_idle: Swift.Bool? = nil,
+                                skip_when_nothing_due: Swift.Bool? = nil
                             ) {
                                 self.expression = expression
                                 self.scope = scope
                                 self.skip_when_idle = skip_when_idle
+                                self.skip_when_nothing_due = skip_when_nothing_due
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case expression
                                 case scope
                                 case skip_when_idle
+                                case skip_when_nothing_due
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value1`.
@@ -33886,6 +35526,12 @@ public enum Operations {
                             public var entity_type: Swift.String
                             /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value2/action`.
                             public var action: Swift.String
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value2/target`.
+                            @frozen public enum targetPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case item_driver = "item_driver"
+                            }
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value2/target`.
+                            public var target: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Input.Body.jsonPayload.configPayload.Value2Payload.targetPayload?
                             /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value2/filter`.
                             public struct filterPayload: Codable, Hashable, Sendable {
                                 /// A container of undocumented properties.
@@ -34000,6 +35646,7 @@ public enum Operations {
                             /// - Parameters:
                             ///   - entity_type:
                             ///   - action:
+                            ///   - target:
                             ///   - filter:
                             ///   - conditions:
                             ///   - from_status:
@@ -34010,6 +35657,7 @@ public enum Operations {
                             public init(
                                 entity_type: Swift.String,
                                 action: Swift.String,
+                                target: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Input.Body.jsonPayload.configPayload.Value2Payload.targetPayload? = nil,
                                 filter: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Input.Body.jsonPayload.configPayload.Value2Payload.filterPayload? = nil,
                                 conditions: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Input.Body.jsonPayload.configPayload.Value2Payload.conditionsPayload? = nil,
                                 from_status: Swift.String? = nil,
@@ -34020,6 +35668,7 @@ public enum Operations {
                             ) {
                                 self.entity_type = entity_type
                                 self.action = action
+                                self.target = target
                                 self.filter = filter
                                 self.conditions = conditions
                                 self.from_status = from_status
@@ -34031,6 +35680,7 @@ public enum Operations {
                             public enum CodingKeys: String, CodingKey {
                                 case entity_type
                                 case action
+                                case target
                                 case filter
                                 case conditions
                                 case from_status
@@ -34257,6 +35907,37 @@ public enum Operations {
                         public var updatedAt: Swift.String?
                         /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/responses/200/content/json/lastRunAt`.
                         public var lastRunAt: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/responses/200/content/json/backoff`.
+                        public struct backoffPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/responses/200/content/json/backoff/until`.
+                            public var until: Swift.String
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/responses/200/content/json/backoff/failureCount`.
+                            public var failureCount: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/responses/200/content/json/backoff/reason`.
+                            public var reason: Swift.String?
+                            /// Creates a new `backoffPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - until:
+                            ///   - failureCount:
+                            ///   - reason:
+                            public init(
+                                until: Swift.String,
+                                failureCount: Swift.Int,
+                                reason: Swift.String? = nil
+                            ) {
+                                self.until = until
+                                self.failureCount = failureCount
+                                self.reason = reason
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case until
+                                case failureCount
+                                case reason
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/responses/200/content/json/backoff`.
+                        public var backoff: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.backoffPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -34273,6 +35954,7 @@ public enum Operations {
                         ///   - createdAt:
                         ///   - updatedAt:
                         ///   - lastRunAt:
+                        ///   - backoff:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -34286,7 +35968,8 @@ public enum Operations {
                             createdBy: Swift.String,
                             createdAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
-                            lastRunAt: Swift.String? = nil
+                            lastRunAt: Swift.String? = nil,
+                            backoff: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.backoffPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -34301,6 +35984,7 @@ public enum Operations {
                             self.createdAt = createdAt
                             self.updatedAt = updatedAt
                             self.lastRunAt = lastRunAt
+                            self.backoff = backoff
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -34316,6 +36000,7 @@ public enum Operations {
                             case createdAt
                             case updatedAt
                             case lastRunAt
+                            case backoff
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/responses/200/content/application\/json`.
@@ -34936,66 +36621,7 @@ public enum Operations {
                                 /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/label`.
                                 public var label: Swift.String
                                 /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/source`.
-                                public struct sourcePayload: Codable, Hashable, Sendable {
-                                    /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/source/value1`.
-                                    public var value1: Swift.String?
-                                    /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/source/value2`.
-                                    public var value2: Swift.String?
-                                    /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/source/value3`.
-                                    public var value3: Swift.String?
-                                    /// Creates a new `sourcePayload`.
-                                    ///
-                                    /// - Parameters:
-                                    ///   - value1:
-                                    ///   - value2:
-                                    ///   - value3:
-                                    public init(
-                                        value1: Swift.String? = nil,
-                                        value2: Swift.String? = nil,
-                                        value3: Swift.String? = nil
-                                    ) {
-                                        self.value1 = value1
-                                        self.value2 = value2
-                                        self.value3 = value3
-                                    }
-                                    public init(from decoder: any Swift.Decoder) throws {
-                                        var errors: [any Swift.Error] = []
-                                        do {
-                                            self.value1 = try decoder.decodeFromSingleValueContainer()
-                                        } catch {
-                                            errors.append(error)
-                                        }
-                                        do {
-                                            self.value2 = try decoder.decodeFromSingleValueContainer()
-                                        } catch {
-                                            errors.append(error)
-                                        }
-                                        do {
-                                            self.value3 = try decoder.decodeFromSingleValueContainer()
-                                        } catch {
-                                            errors.append(error)
-                                        }
-                                        try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                                            [
-                                                self.value1,
-                                                self.value2,
-                                                self.value3
-                                            ],
-                                            type: Self.self,
-                                            codingPath: decoder.codingPath,
-                                            errors: errors
-                                        )
-                                    }
-                                    public func encode(to encoder: any Swift.Encoder) throws {
-                                        try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                                            self.value1,
-                                            self.value2,
-                                            self.value3
-                                        ])
-                                    }
-                                }
-                                /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/source`.
-                                public var source: Operations.get_sol_api_sol_loops.Output.Ok.Body.jsonPayload.loopsPayloadPayload.targetsPayloadPayload.sourcePayload
+                                public var source: Swift.String
                                 /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/actual`.
                                 public var actual: Swift.Double
                                 /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/target`.
@@ -35009,6 +36635,10 @@ public enum Operations {
                                 }
                                 /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/pace_policy`.
                                 public var pace_policy: Operations.get_sol_api_sol_loops.Output.Ok.Body.jsonPayload.loopsPayloadPayload.targetsPayloadPayload.pace_policyPayload?
+                                /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/manual`.
+                                public var manual: Swift.Bool?
+                                /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/readAt`.
+                                public var readAt: Swift.String?
                                 /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/reading`.
                                 public struct readingPayload: Codable, Hashable, Sendable {
                                     /// - Remark: Generated from `#/paths/api/loops/GET/responses/200/content/json/loopsPayload/targetsPayload/reading/readAt`.
@@ -35049,14 +36679,18 @@ public enum Operations {
                                 ///   - target:
                                 ///   - ownerActorId:
                                 ///   - pace_policy:
+                                ///   - manual:
+                                ///   - readAt:
                                 ///   - reading:
                                 public init(
                                     label: Swift.String,
-                                    source: Operations.get_sol_api_sol_loops.Output.Ok.Body.jsonPayload.loopsPayloadPayload.targetsPayloadPayload.sourcePayload,
+                                    source: Swift.String,
                                     actual: Swift.Double,
                                     target: Swift.Double,
                                     ownerActorId: Swift.String? = nil,
                                     pace_policy: Operations.get_sol_api_sol_loops.Output.Ok.Body.jsonPayload.loopsPayloadPayload.targetsPayloadPayload.pace_policyPayload? = nil,
+                                    manual: Swift.Bool? = nil,
+                                    readAt: Swift.String? = nil,
                                     reading: Operations.get_sol_api_sol_loops.Output.Ok.Body.jsonPayload.loopsPayloadPayload.targetsPayloadPayload.readingPayload? = nil
                                 ) {
                                     self.label = label
@@ -35065,6 +36699,8 @@ public enum Operations {
                                     self.target = target
                                     self.ownerActorId = ownerActorId
                                     self.pace_policy = pace_policy
+                                    self.manual = manual
+                                    self.readAt = readAt
                                     self.reading = reading
                                 }
                                 public enum CodingKeys: String, CodingKey {
@@ -35074,6 +36710,8 @@ public enum Operations {
                                     case target
                                     case ownerActorId
                                     case pace_policy
+                                    case manual
+                                    case readAt
                                     case reading
                                 }
                             }
@@ -44646,6 +46284,43 @@ public enum Operations {
                         public var needsReconnect: Swift.Bool?
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/grantedScopes`.
                         public var grantedScopes: [Swift.String]?
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/toolServerHealth`.
+                        public struct toolServerHealthPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/toolServerHealth/state`.
+                            @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case failed = "failed"
+                                case needs_hyphen_auth = "needs-auth"
+                                case absent = "absent"
+                            }
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/toolServerHealth/state`.
+                            public var state: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.toolServerHealthPayload.statePayload
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/toolServerHealth/reason`.
+                            public var reason: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/toolServerHealth/at`.
+                            public var at: Swift.String
+                            /// Creates a new `toolServerHealthPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - state:
+                            ///   - reason:
+                            ///   - at:
+                            public init(
+                                state: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.toolServerHealthPayload.statePayload,
+                                reason: Swift.String,
+                                at: Swift.String
+                            ) {
+                                self.state = state
+                                self.reason = reason
+                                self.at = at
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case state
+                                case reason
+                                case at
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/toolServerHealth`.
+                        public var toolServerHealth: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.toolServerHealthPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/source`.
                         public var source: Swift.String?
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/originSessionId`.
@@ -44704,25 +46379,37 @@ public enum Operations {
                         public var agentGrants: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrantsPayload`.
                         public struct chatGrantsPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrantsPayload/id`.
+                            public var id: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrantsPayload/actorId`.
                             public var actorId: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrantsPayload/conversationId`.
                             public var conversationId: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrantsPayload/expiresAt`.
+                            public var expiresAt: Swift.String?
                             /// Creates a new `chatGrantsPayloadPayload`.
                             ///
                             /// - Parameters:
+                            ///   - id:
                             ///   - actorId:
                             ///   - conversationId:
+                            ///   - expiresAt:
                             public init(
+                                id: Swift.String,
                                 actorId: Swift.String,
-                                conversationId: Swift.String
+                                conversationId: Swift.String,
+                                expiresAt: Swift.String? = nil
                             ) {
+                                self.id = id
                                 self.actorId = actorId
                                 self.conversationId = conversationId
+                                self.expiresAt = expiresAt
                             }
                             public enum CodingKeys: String, CodingKey {
+                                case id
                                 case actorId
                                 case conversationId
+                                case expiresAt
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/chatGrants`.
@@ -44745,6 +46432,7 @@ public enum Operations {
                         ///   - missingScopes:
                         ///   - needsReconnect:
                         ///   - grantedScopes:
+                        ///   - toolServerHealth:
                         ///   - source:
                         ///   - originSessionId:
                         ///   - providerMode:
@@ -44766,6 +46454,7 @@ public enum Operations {
                             missingScopes: [Swift.String]? = nil,
                             needsReconnect: Swift.Bool? = nil,
                             grantedScopes: [Swift.String]? = nil,
+                            toolServerHealth: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.toolServerHealthPayload? = nil,
                             source: Swift.String? = nil,
                             originSessionId: Swift.String? = nil,
                             providerMode: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.providerModePayload? = nil,
@@ -44787,6 +46476,7 @@ public enum Operations {
                             self.missingScopes = missingScopes
                             self.needsReconnect = needsReconnect
                             self.grantedScopes = grantedScopes
+                            self.toolServerHealth = toolServerHealth
                             self.source = source
                             self.originSessionId = originSessionId
                             self.providerMode = providerMode
@@ -44809,6 +46499,7 @@ public enum Operations {
                             case missingScopes
                             case needsReconnect
                             case grantedScopes
+                            case toolServerHealth
                             case source
                             case originSessionId
                             case providerMode
@@ -45728,6 +47419,43 @@ public enum Operations {
                         public var needsReconnect: Swift.Bool?
                         /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/grantedScopes`.
                         public var grantedScopes: [Swift.String]?
+                        /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/toolServerHealth`.
+                        public struct toolServerHealthPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/toolServerHealth/state`.
+                            @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case failed = "failed"
+                                case needs_hyphen_auth = "needs-auth"
+                                case absent = "absent"
+                            }
+                            /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/toolServerHealth/state`.
+                            public var state: Operations.post_sol_api_sol_integrations_sol_github_sol_select_hyphen_installation.Output.Ok.Body.jsonPayload.toolServerHealthPayload.statePayload
+                            /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/toolServerHealth/reason`.
+                            public var reason: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/toolServerHealth/at`.
+                            public var at: Swift.String
+                            /// Creates a new `toolServerHealthPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - state:
+                            ///   - reason:
+                            ///   - at:
+                            public init(
+                                state: Operations.post_sol_api_sol_integrations_sol_github_sol_select_hyphen_installation.Output.Ok.Body.jsonPayload.toolServerHealthPayload.statePayload,
+                                reason: Swift.String,
+                                at: Swift.String
+                            ) {
+                                self.state = state
+                                self.reason = reason
+                                self.at = at
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case state
+                                case reason
+                                case at
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/toolServerHealth`.
+                        public var toolServerHealth: Operations.post_sol_api_sol_integrations_sol_github_sol_select_hyphen_installation.Output.Ok.Body.jsonPayload.toolServerHealthPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/source`.
                         public var source: Swift.String?
                         /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/originSessionId`.
@@ -45786,25 +47514,37 @@ public enum Operations {
                         public var agentGrants: Operations.post_sol_api_sol_integrations_sol_github_sol_select_hyphen_installation.Output.Ok.Body.jsonPayload.agentGrantsPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrantsPayload`.
                         public struct chatGrantsPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrantsPayload/id`.
+                            public var id: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrantsPayload/actorId`.
                             public var actorId: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrantsPayload/conversationId`.
                             public var conversationId: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrantsPayload/expiresAt`.
+                            public var expiresAt: Swift.String?
                             /// Creates a new `chatGrantsPayloadPayload`.
                             ///
                             /// - Parameters:
+                            ///   - id:
                             ///   - actorId:
                             ///   - conversationId:
+                            ///   - expiresAt:
                             public init(
+                                id: Swift.String,
                                 actorId: Swift.String,
-                                conversationId: Swift.String
+                                conversationId: Swift.String,
+                                expiresAt: Swift.String? = nil
                             ) {
+                                self.id = id
                                 self.actorId = actorId
                                 self.conversationId = conversationId
+                                self.expiresAt = expiresAt
                             }
                             public enum CodingKeys: String, CodingKey {
+                                case id
                                 case actorId
                                 case conversationId
+                                case expiresAt
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/chatGrants`.
@@ -45827,6 +47567,7 @@ public enum Operations {
                         ///   - missingScopes:
                         ///   - needsReconnect:
                         ///   - grantedScopes:
+                        ///   - toolServerHealth:
                         ///   - source:
                         ///   - originSessionId:
                         ///   - providerMode:
@@ -45848,6 +47589,7 @@ public enum Operations {
                             missingScopes: [Swift.String]? = nil,
                             needsReconnect: Swift.Bool? = nil,
                             grantedScopes: [Swift.String]? = nil,
+                            toolServerHealth: Operations.post_sol_api_sol_integrations_sol_github_sol_select_hyphen_installation.Output.Ok.Body.jsonPayload.toolServerHealthPayload? = nil,
                             source: Swift.String? = nil,
                             originSessionId: Swift.String? = nil,
                             providerMode: Operations.post_sol_api_sol_integrations_sol_github_sol_select_hyphen_installation.Output.Ok.Body.jsonPayload.providerModePayload? = nil,
@@ -45869,6 +47611,7 @@ public enum Operations {
                             self.missingScopes = missingScopes
                             self.needsReconnect = needsReconnect
                             self.grantedScopes = grantedScopes
+                            self.toolServerHealth = toolServerHealth
                             self.source = source
                             self.originSessionId = originSessionId
                             self.providerMode = providerMode
@@ -45891,6 +47634,7 @@ public enum Operations {
                             case missingScopes
                             case needsReconnect
                             case grantedScopes
+                            case toolServerHealth
                             case source
                             case originSessionId
                             case providerMode
@@ -47019,6 +48763,43 @@ public enum Operations {
                         public var needsReconnect: Swift.Bool?
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/grantedScopes`.
                         public var grantedScopes: [Swift.String]?
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/toolServerHealth`.
+                        public struct toolServerHealthPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/toolServerHealth/state`.
+                            @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case failed = "failed"
+                                case needs_hyphen_auth = "needs-auth"
+                                case absent = "absent"
+                            }
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/toolServerHealth/state`.
+                            public var state: Operations.patch_sol_api_sol_integrations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.toolServerHealthPayload.statePayload
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/toolServerHealth/reason`.
+                            public var reason: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/toolServerHealth/at`.
+                            public var at: Swift.String
+                            /// Creates a new `toolServerHealthPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - state:
+                            ///   - reason:
+                            ///   - at:
+                            public init(
+                                state: Operations.patch_sol_api_sol_integrations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.toolServerHealthPayload.statePayload,
+                                reason: Swift.String,
+                                at: Swift.String
+                            ) {
+                                self.state = state
+                                self.reason = reason
+                                self.at = at
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case state
+                                case reason
+                                case at
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/toolServerHealth`.
+                        public var toolServerHealth: Operations.patch_sol_api_sol_integrations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.toolServerHealthPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/source`.
                         public var source: Swift.String?
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/originSessionId`.
@@ -47077,25 +48858,37 @@ public enum Operations {
                         public var agentGrants: Operations.patch_sol_api_sol_integrations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.agentGrantsPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrantsPayload`.
                         public struct chatGrantsPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrantsPayload/id`.
+                            public var id: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrantsPayload/actorId`.
                             public var actorId: Swift.String
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrantsPayload/conversationId`.
                             public var conversationId: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrantsPayload/expiresAt`.
+                            public var expiresAt: Swift.String?
                             /// Creates a new `chatGrantsPayloadPayload`.
                             ///
                             /// - Parameters:
+                            ///   - id:
                             ///   - actorId:
                             ///   - conversationId:
+                            ///   - expiresAt:
                             public init(
+                                id: Swift.String,
                                 actorId: Swift.String,
-                                conversationId: Swift.String
+                                conversationId: Swift.String,
+                                expiresAt: Swift.String? = nil
                             ) {
+                                self.id = id
                                 self.actorId = actorId
                                 self.conversationId = conversationId
+                                self.expiresAt = expiresAt
                             }
                             public enum CodingKeys: String, CodingKey {
+                                case id
                                 case actorId
                                 case conversationId
+                                case expiresAt
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/chatGrants`.
@@ -47118,6 +48911,7 @@ public enum Operations {
                         ///   - missingScopes:
                         ///   - needsReconnect:
                         ///   - grantedScopes:
+                        ///   - toolServerHealth:
                         ///   - source:
                         ///   - originSessionId:
                         ///   - providerMode:
@@ -47139,6 +48933,7 @@ public enum Operations {
                             missingScopes: [Swift.String]? = nil,
                             needsReconnect: Swift.Bool? = nil,
                             grantedScopes: [Swift.String]? = nil,
+                            toolServerHealth: Operations.patch_sol_api_sol_integrations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.toolServerHealthPayload? = nil,
                             source: Swift.String? = nil,
                             originSessionId: Swift.String? = nil,
                             providerMode: Operations.patch_sol_api_sol_integrations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.providerModePayload? = nil,
@@ -47160,6 +48955,7 @@ public enum Operations {
                             self.missingScopes = missingScopes
                             self.needsReconnect = needsReconnect
                             self.grantedScopes = grantedScopes
+                            self.toolServerHealth = toolServerHealth
                             self.source = source
                             self.originSessionId = originSessionId
                             self.providerMode = providerMode
@@ -47182,6 +48978,7 @@ public enum Operations {
                             case missingScopes
                             case needsReconnect
                             case grantedScopes
+                            case toolServerHealth
                             case source
                             case originSessionId
                             case providerMode
@@ -48355,6 +50152,8 @@ public enum Operations {
                             public typealias item_typesPayload = [Operations.get_sol_api_sol_marketplace_sol_loops.Output.Ok.Body.jsonPayload.loopsPayloadPayload.item_typesPayloadPayload]
                             /// - Remark: Generated from `#/paths/api/marketplace/loops/GET/responses/200/content/json/loopsPayload/item_types`.
                             public var item_types: Operations.get_sol_api_sol_marketplace_sol_loops.Output.Ok.Body.jsonPayload.loopsPayloadPayload.item_typesPayload
+                            /// - Remark: Generated from `#/paths/api/marketplace/loops/GET/responses/200/content/json/loopsPayload/agent_only`.
+                            public var agent_only: Swift.Bool
                             /// - Remark: Generated from `#/paths/api/marketplace/loops/GET/responses/200/content/json/loopsPayload/created_at`.
                             public var created_at: Swift.String?
                             /// - Remark: Generated from `#/paths/api/marketplace/loops/GET/responses/200/content/json/loopsPayload/updated_at`.
@@ -48369,6 +50168,7 @@ public enum Operations {
                             ///   - version:
                             ///   - use_case:
                             ///   - item_types:
+                            ///   - agent_only:
                             ///   - created_at:
                             ///   - updated_at:
                             public init(
@@ -48379,6 +50179,7 @@ public enum Operations {
                                 version: Swift.String,
                                 use_case: Swift.String? = nil,
                                 item_types: Operations.get_sol_api_sol_marketplace_sol_loops.Output.Ok.Body.jsonPayload.loopsPayloadPayload.item_typesPayload,
+                                agent_only: Swift.Bool,
                                 created_at: Swift.String? = nil,
                                 updated_at: Swift.String? = nil
                             ) {
@@ -48389,6 +50190,7 @@ public enum Operations {
                                 self.version = version
                                 self.use_case = use_case
                                 self.item_types = item_types
+                                self.agent_only = agent_only
                                 self.created_at = created_at
                                 self.updated_at = updated_at
                             }
@@ -48400,6 +50202,7 @@ public enum Operations {
                                 case version
                                 case use_case
                                 case item_types
+                                case agent_only
                                 case created_at
                                 case updated_at
                             }
@@ -48802,6 +50605,8 @@ public enum Operations {
                             public typealias item_typesPayload = [Operations.get_sol_api_sol_marketplace_sol_loops_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.loopPayload.item_typesPayloadPayload]
                             /// - Remark: Generated from `#/paths/api/marketplace/loops/{id}/GET/responses/200/content/json/loop/item_types`.
                             public var item_types: Operations.get_sol_api_sol_marketplace_sol_loops_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.loopPayload.item_typesPayload
+                            /// - Remark: Generated from `#/paths/api/marketplace/loops/{id}/GET/responses/200/content/json/loop/agent_only`.
+                            public var agent_only: Swift.Bool
                             /// - Remark: Generated from `#/paths/api/marketplace/loops/{id}/GET/responses/200/content/json/loop/created_at`.
                             public var created_at: Swift.String?
                             /// - Remark: Generated from `#/paths/api/marketplace/loops/{id}/GET/responses/200/content/json/loop/updated_at`.
@@ -48816,6 +50621,7 @@ public enum Operations {
                             ///   - version:
                             ///   - use_case:
                             ///   - item_types:
+                            ///   - agent_only:
                             ///   - created_at:
                             ///   - updated_at:
                             public init(
@@ -48826,6 +50632,7 @@ public enum Operations {
                                 version: Swift.String,
                                 use_case: Swift.String? = nil,
                                 item_types: Operations.get_sol_api_sol_marketplace_sol_loops_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.loopPayload.item_typesPayload,
+                                agent_only: Swift.Bool,
                                 created_at: Swift.String? = nil,
                                 updated_at: Swift.String? = nil
                             ) {
@@ -48836,6 +50643,7 @@ public enum Operations {
                                 self.version = version
                                 self.use_case = use_case
                                 self.item_types = item_types
+                                self.agent_only = agent_only
                                 self.created_at = created_at
                                 self.updated_at = updated_at
                             }
@@ -48847,6 +50655,7 @@ public enum Operations {
                                 case version
                                 case use_case
                                 case item_types
+                                case agent_only
                                 case created_at
                                 case updated_at
                             }
@@ -52915,27 +54724,25 @@ public enum Operations {
             @frozen public enum Body: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json`.
                 public struct jsonPayload: Codable, Hashable, Sendable {
-                    /// Object ID to post the comment on.
-                    ///
                     /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/entity_id`.
                     public var entity_id: Swift.String
-                    /// Keep it short: lead with the point, keep only what changes the reader's decision, plain words, and never use the long dash (em dash). Write it like a Slack message, not a report: one thought per comment, plain conversational language, direct. No headers, no bold labels, no bulleted sections, no walls of text. When referencing another object in human-facing text, use a markdown link `[title](link)` — never paste partial UUIDs. Hard limit: 50000 characters — the API rejects anything over the limit with a validation error. You can embed an inline chart by writing a fenced ```chart block whose body is a JSON spec — `{ "type": "bar" | "line" | "area", "x": "<x-field>", "series": ["<series1>", ...], "data": [{ "<x-field>": ..., "<series1>": <number>, ... }], "caption": "optional short label" }`. The UI renders it as a bounded-height recharts visual; malformed specs degrade to a small "couldn't render chart" note without breaking the comment.
+                    /// Keep it short: lead with the point, keep only what changes the reader's decision, plain words, and never use the long dash (em dash). Write it like a Slack message: one thought per comment, no headers, bold labels or bulleted sections. Link other objects as `[title](link)`, never partial UUIDs. A fenced ```chart block holding JSON { type: bar|line|area, x, series, data, caption } renders an inline chart.
                     ///
                     /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/content`.
                     public var content: Swift.String
-                    /// Array of actor UUIDs. For each @mentioned agent actor, the server creates a needs_input notification AND spawns a session that lets the agent read the comment and reply on the same object. @mention human actors whenever you need their input, decision, or attention: they get a notification about the comment, so this is the right way to pull a human into the loop. Don't mention humans gratuitously, but don't hesitate to mention them when their input would actually unblock you. Every id must come from a live list_actors call — never retype a UUID from memory, from your system prompt, or from an earlier message, because a single wrong character silently mentions nobody. Ids that match no actor are dropped and reported back in the response's `unresolved_mentions`; if you see that field, look the actor up with list_actors and post a follow-up comment with the corrected mention.
+                    /// Actor UUIDs to @mention, from a live list_actors call and never from memory (a wrong id silently mentions nobody). A mentioned agent gets a session to reply; a human is notified. Unmatched ids are dropped and listed in `unresolved_mentions`.
                     ///
                     /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/mentions`.
                     public var mentions: [Swift.String]?
-                    /// Set this to thread a reply under an existing comment (use the id returned by get_comments). If a thought is long, split it into multiple short comments or use parent_event_id to thread a reply instead of one long comment.
+                    /// Thread a reply under an existing comment (an id from get_comments).
                     ///
                     /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/parent_event_id`.
                     public var parent_event_id: Swift.Int?
-                    /// First upload files with create_file (or pick existing ones with list_files) and pass the returned file ids here (max 10). Attached files appear as clickable cards under the posted comment.
+                    /// File ids (create_file, list_files), shown as cards.
                     ///
                     /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/attachment_file_ids`.
                     public var attachment_file_ids: [Swift.String]?
-                    /// To surface a live task checklist, pass { tasks: ["<task-uuid>", ...] } — each row renders as a checkbox (checked iff the task's status is done/completed/succeeded), a link to the task, and its driver avatar, and updates automatically when the referenced task changes. This field does not carry options for the human to pick from: asking for a call is what `decision` is for, and it is the only way to do it.
+                    /// For a live task checklist pass { tasks: ["<task-uuid>", ...] }. Options for a human to pick go in `decision`, not here.
                     ///
                     /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/metadata`.
                     public struct metadataPayload: Codable, Hashable, Sendable {
@@ -52955,86 +54762,64 @@ public enum Operations {
                             try encoder.encodeAdditionalProperties(additionalProperties)
                         }
                     }
-                    /// To surface a live task checklist, pass { tasks: ["<task-uuid>", ...] } — each row renders as a checkbox (checked iff the task's status is done/completed/succeeded), a link to the task, and its driver avatar, and updates automatically when the referenced task changes. This field does not carry options for the human to pick from: asking for a call is what `decision` is for, and it is the only way to do it.
+                    /// For a live task checklist pass { tasks: ["<task-uuid>", ...] }. Options for a human to pick go in `decision`, not here.
                     ///
                     /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/metadata`.
                     public var metadata: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.metadataPayload?
-                    /// Attach this when you need a human to make a call, together with that human in `mentions` — a decision with an empty `mentions` array reaches nobody.
-                    /// It renders as a card in their For You feed: the title is the headline, the summary and ask are the body, and each option becomes a button. If the call is whether to send something, attach `draft` (the object that holds it, or the exact text) and it shows above the buttons.
-                    /// To ask for approval of a message: save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and its recipient fields, then set `draft.object_id` to that task and mark exactly one option `destructive: true`, the send option. The `draft-approval-tasks` skill has the full steps.
-                    /// Posting a new card withdraws your earlier cards on the same object, so you do not need to withdraw them yourself. Another agent's cards, and your cards on other objects, stay. A card with `drafts` is still one card.
-                    /// To ask whether an object should move to a new status ("flip this bet to active"), put `set_status` on the option that does it. The tap then makes the change, and the card drops once the object has left the status it had when you posted. A card that talks about changing a status without it is rejected.
-                    ///
-                    /// The API checks the rules below and rejects a decision that breaks any of them, listing every violation at once:
-                    /// title 9 words or fewer, ending in "?", and not opening with a status verb ("Reviewing the funnel"); summary at most 2 sentences, with no source paths, and not a restatement of the title;
-                    /// ask omitted when the title is the question, otherwise exactly one sentence, first person; 2-3 options with exactly one marked recommended, each label 4 words or fewer;
-                    /// 2-3 consequence lines per option, one clause each (no semicolons, no ", and"); and nowhere in the block an em-dash, an en-dash, an emoji,
-                    /// or a hedge word standing in for a number ("significantly", "substantially", "several", "many", and the like).
-                    ///
-                    /// The rest is house style the API does not check. Write to it anyway, because a human reads the result:
-                    /// sentence case, uppercase only for micro-labels; cut every adjective that is not load-bearing; no metadiscourse,
-                    /// and no summarising what the human can already see on screen. If you can delete a word and the decision is still clear, delete it.
-                    ///
-                    /// Example:
-                    /// { "title": "Is the onboarding bet worth running?",
-                    ///   "summary": "3 of 5 signups stall on step 2, costing about 40 activations a week. The replacement copy and the migration are drafted; shipping is open.",
-                    ///   "options": [
-                    ///     { "label": "7-day window", "recommended": true, "consequences": ["Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one"] },
-                    ///     { "label": "Hold", "consequences": ["Nothing ships this cycle", "Keeps losing 40 activations a week"] } ] }
+                    /// Attach this when you need a human to make a call, together with that human in `mentions` (a decision with empty `mentions` reaches nobody). It renders as a card in their For You feed, each option a button.
+                    /// To ask approval of a message, save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and recipient fields; set `draft.object_id` to it and mark the send option `destructive: true`. See the `draft-approval-tasks` skill.
+                    /// A new card withdraws your earlier cards on the same object. To ask whether an object should change status, put `set_status` on that option; a card that talks about a status change without it is rejected.
+                    /// The API rejects a decision with an em-dash, en-dash, emoji or hedge word such as "several", and lists every violation.
                     ///
                     /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision`.
                     public struct decisionPayload: Codable, Hashable, Sendable {
-                        /// 9 words or fewer, ending in "?". The question the human is being asked ("Is the onboarding bet worth running?"), not a status. No agent name, and no verb-ing: "Reviewing the funnel" is a status, not a decision.
+                        /// 9 words or fewer, ending in "?". The question the human is asked, not a status ("Reviewing the funnel"). No agent name.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/title`.
                         public var title: Swift.String
-                        /// At most 2 sentences. State what is done and what is still open, so the human knows they are only deciding, not working. Use a real number only when you looked one up. No source paths or file names. Do not name the object: the card shows it. Never restate the title.
+                        /// At most 2 sentences: what is done and what is still open. Use a real number only if you looked it up. No source paths or file names. Do not name the object. Never restate the title.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/summary`.
                         public var summary: Swift.String
-                        /// Leave out when the title is already the question; the card then shows the title and the options. Otherwise first person, one sentence: name the single call you cannot make alone and why it belongs to the human ("Notices go to real households, so I will not send this alone."). No hedging, no apologising, no offering to help.
+                        /// Leave out when the title is already the question. Otherwise first person, one sentence: the call you cannot make alone and why it is the human's. No hedging.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/ask`.
                         public var ask: Swift.String?
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload`.
                         public struct optionsPayloadPayload: Codable, Hashable, Sendable {
-                            /// 4 words or fewer, sentence case. The choice itself: "7-day window", "Hold", "Ship to 10%". Not a sentence, and not a verb phrase describing what you will do.
+                            /// 4 words or fewer, sentence case. The choice itself ("7-day window", "Hold"), not a sentence.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/label`.
                             public var label: Swift.String
-                            /// 2-3 lines, present tense, one clause each: "Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one". Put the guardrails here ("Nothing is published without your go"). Make one of them the downside, because an option with only upsides is not a real choice (the API does not check this one; the human will). Where numbers trade off, give both sides with units. No semicolons and no ", and" — that is two lines, not one.
+                            /// 2-3 lines, present tense, one clause each ("Ships with cycle 1 tomorrow"). Put guardrails here and make one a downside. No semicolons and no ", and".
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/consequences`.
                             public var consequences: [Swift.String]
-                            /// Set true on exactly one option, the one you would take. Recommending nothing pushes the whole call back onto the human; recommending everything says nothing.
-                            ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/recommended`.
                             public var recommended: Swift.Bool?
-                            /// Set true on an option that cannot be undone or that reaches real people (sends, deletes, spends, ships). The human is asked to confirm it before it goes out, and it never fires from a lock-screen button alone. Leave it off for reversible choices.
+                            /// Set true on an option that cannot be undone or reaches real people (sends, deletes, spends, ships); the human must confirm it.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/destructive`.
                             public var destructive: Swift.Bool?
-                            /// Set true on the one option that happens if nobody answers by expires_at. Needs expires_at. At the deadline you are woken once with "no answer, default is <label>" and you carry on with that option; the card shows the person this line, so they know what happens if they do nothing. Only for a reversible option you could take without asking. Refused on a card that has a destructive option, a delete_agent option, a draft or a set_status option on the default. Leave it off otherwise.
+                            /// Set true on the one option taken if nobody answers by expires_at (needs expires_at). Reversible only: refused with a destructive or delete_agent option, a draft or a set_status default.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/default_on_silence`.
                             public var default_on_silence: Swift.Bool?
-                            /// Use on the option that moves an object to a new status ("Go" on a card asking to flip a bet to active). Tapping it makes the change as the person, only if the object is still in the status it had when you posted the card; if it has moved on, nothing changes and the person is told. Do not also flip the status yourself. All set_status options on one card must name the same object. The card drops from For You once that object leaves the status it had when posted.
+                            /// On the option that moves an object to a new status. The tap makes the change as the person if the object is still in the status it had when you posted; do not also flip it yourself. All set_status options name the same object.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/set_status`.
                             public struct set_statusPayload: Codable, Hashable, Sendable {
-                                /// The status to put the object in, e.g. "active".
-                                ///
                                 /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/set_status/status`.
                                 public var status: Swift.String
-                                /// The object to move when it is not the one this comment is on, e.g. the bet a task comment is about. Defaults to the object this comment is on.
+                                /// Object to move, if not this comment's.
                                 ///
                                 /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/set_status/object_id`.
                                 public var object_id: Swift.String?
                                 /// Creates a new `set_statusPayload`.
                                 ///
                                 /// - Parameters:
-                                ///   - status: The status to put the object in, e.g. "active".
-                                ///   - object_id: The object to move when it is not the one this comment is on, e.g. the bet a task comment is about. Defaults to the object this comment is on.
+                                ///   - status:
+                                ///   - object_id: Object to move, if not this comment's.
                                 public init(
                                     status: Swift.String,
                                     object_id: Swift.String? = nil
@@ -53047,22 +54832,24 @@ public enum Operations {
                                     case object_id
                                 }
                             }
-                            /// Use on the option that moves an object to a new status ("Go" on a card asking to flip a bet to active). Tapping it makes the change as the person, only if the object is still in the status it had when you posted the card; if it has moved on, nothing changes and the person is told. Do not also flip the status yourself. All set_status options on one card must name the same object. The card drops from For You once that object leaves the status it had when posted.
+                            /// On the option that moves an object to a new status. The tap makes the change as the person if the object is still in the status it had when you posted; do not also flip it yourself. All set_status options name the same object.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/set_status`.
                             public var set_status: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.optionsPayloadPayload.set_statusPayload?
-                            /// Use on the option that approves deleting another agent ("Delete Scout"), and mark it destructive. A person tapping it records their approval and nothing is deleted yet: the reply wakes you, and you then call delete_agent with the same id. The approval is for you only, for that one agent, and lapses after 24 hours. Without a tap, delete_agent is refused. All delete_agent options on one card must name the same agent. You cannot ask to delete yourself or a system agent.
+                            /// Set true on the one option that approves the done-when list (needs done_when). Only a person tapping it approves.
+                            ///
+                            /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/approve_done_when`.
+                            public var approve_done_when: Swift.Bool?
+                            /// On the option that approves deleting another agent; mark it destructive. The tap only records approval: the reply wakes you, then call delete_agent with the same id within 24 hours. All delete_agent options name the same agent.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/delete_agent`.
                             public struct delete_agentPayload: Codable, Hashable, Sendable {
-                                /// The agent to delete: its id from list_actors.
-                                ///
                                 /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/delete_agent/actor_id`.
                                 public var actor_id: Swift.String
                                 /// Creates a new `delete_agentPayload`.
                                 ///
                                 /// - Parameters:
-                                ///   - actor_id: The agent to delete: its id from list_actors.
+                                ///   - actor_id:
                                 public init(actor_id: Swift.String) {
                                     self.actor_id = actor_id
                                 }
@@ -53070,20 +54857,21 @@ public enum Operations {
                                     case actor_id
                                 }
                             }
-                            /// Use on the option that approves deleting another agent ("Delete Scout"), and mark it destructive. A person tapping it records their approval and nothing is deleted yet: the reply wakes you, and you then call delete_agent with the same id. The approval is for you only, for that one agent, and lapses after 24 hours. Without a tap, delete_agent is refused. All delete_agent options on one card must name the same agent. You cannot ask to delete yourself or a system agent.
+                            /// On the option that approves deleting another agent; mark it destructive. The tap only records approval: the reply wakes you, then call delete_agent with the same id within 24 hours. All delete_agent options name the same agent.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/optionsPayload/delete_agent`.
                             public var delete_agent: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.optionsPayloadPayload.delete_agentPayload?
                             /// Creates a new `optionsPayloadPayload`.
                             ///
                             /// - Parameters:
-                            ///   - label: 4 words or fewer, sentence case. The choice itself: "7-day window", "Hold", "Ship to 10%". Not a sentence, and not a verb phrase describing what you will do.
-                            ///   - consequences: 2-3 lines, present tense, one clause each: "Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one". Put the guardrails here ("Nothing is published without your go"). Make one of them the downside, because an option with only upsides is not a real choice (the API does not check this one; the human will). Where numbers trade off, give both sides with units. No semicolons and no ", and" — that is two lines, not one.
-                            ///   - recommended: Set true on exactly one option, the one you would take. Recommending nothing pushes the whole call back onto the human; recommending everything says nothing.
-                            ///   - destructive: Set true on an option that cannot be undone or that reaches real people (sends, deletes, spends, ships). The human is asked to confirm it before it goes out, and it never fires from a lock-screen button alone. Leave it off for reversible choices.
-                            ///   - default_on_silence: Set true on the one option that happens if nobody answers by expires_at. Needs expires_at. At the deadline you are woken once with "no answer, default is <label>" and you carry on with that option; the card shows the person this line, so they know what happens if they do nothing. Only for a reversible option you could take without asking. Refused on a card that has a destructive option, a delete_agent option, a draft or a set_status option on the default. Leave it off otherwise.
-                            ///   - set_status: Use on the option that moves an object to a new status ("Go" on a card asking to flip a bet to active). Tapping it makes the change as the person, only if the object is still in the status it had when you posted the card; if it has moved on, nothing changes and the person is told. Do not also flip the status yourself. All set_status options on one card must name the same object. The card drops from For You once that object leaves the status it had when posted.
-                            ///   - delete_agent: Use on the option that approves deleting another agent ("Delete Scout"), and mark it destructive. A person tapping it records their approval and nothing is deleted yet: the reply wakes you, and you then call delete_agent with the same id. The approval is for you only, for that one agent, and lapses after 24 hours. Without a tap, delete_agent is refused. All delete_agent options on one card must name the same agent. You cannot ask to delete yourself or a system agent.
+                            ///   - label: 4 words or fewer, sentence case. The choice itself ("7-day window", "Hold"), not a sentence.
+                            ///   - consequences: 2-3 lines, present tense, one clause each ("Ships with cycle 1 tomorrow"). Put guardrails here and make one a downside. No semicolons and no ", and".
+                            ///   - recommended:
+                            ///   - destructive: Set true on an option that cannot be undone or reaches real people (sends, deletes, spends, ships); the human must confirm it.
+                            ///   - default_on_silence: Set true on the one option taken if nobody answers by expires_at (needs expires_at). Reversible only: refused with a destructive or delete_agent option, a draft or a set_status default.
+                            ///   - set_status: On the option that moves an object to a new status. The tap makes the change as the person if the object is still in the status it had when you posted; do not also flip it yourself. All set_status options name the same object.
+                            ///   - approve_done_when: Set true on the one option that approves the done-when list (needs done_when). Only a person tapping it approves.
+                            ///   - delete_agent: On the option that approves deleting another agent; mark it destructive. The tap only records approval: the reply wakes you, then call delete_agent with the same id within 24 hours. All delete_agent options name the same agent.
                             public init(
                                 label: Swift.String,
                                 consequences: [Swift.String],
@@ -53091,6 +54879,7 @@ public enum Operations {
                                 destructive: Swift.Bool? = nil,
                                 default_on_silence: Swift.Bool? = nil,
                                 set_status: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.optionsPayloadPayload.set_statusPayload? = nil,
+                                approve_done_when: Swift.Bool? = nil,
                                 delete_agent: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.optionsPayloadPayload.delete_agentPayload? = nil
                             ) {
                                 self.label = label
@@ -53099,6 +54888,7 @@ public enum Operations {
                                 self.destructive = destructive
                                 self.default_on_silence = default_on_silence
                                 self.set_status = set_status
+                                self.approve_done_when = approve_done_when
                                 self.delete_agent = delete_agent
                             }
                             public enum CodingKeys: String, CodingKey {
@@ -53108,52 +54898,51 @@ public enum Operations {
                                 case destructive
                                 case default_on_silence
                                 case set_status
+                                case approve_done_when
                                 case delete_agent
                             }
                         }
-                        /// 2 or 3 options, exactly one marked recommended. These render as the buttons the human taps, so they must be the real choices rather than yes/no/maybe.
+                        /// 2 or 3 options, exactly one marked recommended. They render as the buttons the human taps.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/options`.
                         public typealias optionsPayload = [Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.optionsPayloadPayload]
-                        /// 2 or 3 options, exactly one marked recommended. These render as the buttons the human taps, so they must be the real choices rather than yes/no/maybe.
+                        /// 2 or 3 options, exactly one marked recommended. They render as the buttons the human taps.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/options`.
                         public var options: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.optionsPayload
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draftsPayload`.
                         public struct draftsPayloadPayload: Codable, Hashable, Sendable {
-                            /// Only in `drafts`: a short key for this message ("kenneth", "dan-1"), unique within the card. Taking an action on the message replies with it, so you can tell which message was sent or skipped.
+                            /// Only in `drafts`: a short key, unique in the card.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draftsPayload/id`.
                             public var id: Swift.String?
-                            /// The object whose description IS the draft, and nothing else (a task or content object the draft is saved on). The card shows its current description, live, so a later edit shows up. Prefer this: do not copy the text.
+                            /// Object whose description IS the draft (preferred over body).
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draftsPayload/object_id`.
                             public var object_id: Swift.String?
-                            /// The workspace file the card is about, when what you are asking about is a file and not text to send: an HTML page, a markdown document, an image, a plain-text file. The card shows the file itself (a rendered page, the formatted text, the picture) above the buttons, live, so a later version shows up. Save the file first (create_file), then give its id. Use object_id instead for a message that would be sent.
+                            /// Workspace file the card is about (HTML, markdown, image). Save it with create_file first.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draftsPayload/file_id`.
                             public var file_id: Swift.String?
-                            /// What kind of text it is, shown as a small label above it: "Email to Hans", "LinkedIn note", "Slack message". Plain words, at most 30 characters. Defaults to "Draft" (or the file name for a file).
+                            /// Label above it, 30 characters at most (default "Draft" or the file name).
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draftsPayload/label`.
                             public var label: Swift.String?
-                            /// Who it goes to, as a person would read it: "Hans Jensen, Netwerk". Leave out for a public post.
-                            ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draftsPayload/to`.
                             public var to: Swift.String?
-                            /// Only when the draft is not saved as an object: the exact text you will send, character for character, in the language it will be sent in. Not a summary. Ignored in favour of the object description when object_id is set and the object has one.
+                            /// Only if the draft is not an object: the exact text. Ignored when object_id is set.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draftsPayload/body`.
                             public var body: Swift.String?
                             /// Creates a new `draftsPayloadPayload`.
                             ///
                             /// - Parameters:
-                            ///   - id: Only in `drafts`: a short key for this message ("kenneth", "dan-1"), unique within the card. Taking an action on the message replies with it, so you can tell which message was sent or skipped.
-                            ///   - object_id: The object whose description IS the draft, and nothing else (a task or content object the draft is saved on). The card shows its current description, live, so a later edit shows up. Prefer this: do not copy the text.
-                            ///   - file_id: The workspace file the card is about, when what you are asking about is a file and not text to send: an HTML page, a markdown document, an image, a plain-text file. The card shows the file itself (a rendered page, the formatted text, the picture) above the buttons, live, so a later version shows up. Save the file first (create_file), then give its id. Use object_id instead for a message that would be sent.
-                            ///   - label: What kind of text it is, shown as a small label above it: "Email to Hans", "LinkedIn note", "Slack message". Plain words, at most 30 characters. Defaults to "Draft" (or the file name for a file).
-                            ///   - to: Who it goes to, as a person would read it: "Hans Jensen, Netwerk". Leave out for a public post.
-                            ///   - body: Only when the draft is not saved as an object: the exact text you will send, character for character, in the language it will be sent in. Not a summary. Ignored in favour of the object description when object_id is set and the object has one.
+                            ///   - id: Only in `drafts`: a short key, unique in the card.
+                            ///   - object_id: Object whose description IS the draft (preferred over body).
+                            ///   - file_id: Workspace file the card is about (HTML, markdown, image). Save it with create_file first.
+                            ///   - label: Label above it, 30 characters at most (default "Draft" or the file name).
+                            ///   - to:
+                            ///   - body: Only if the draft is not an object: the exact text. Ignored when object_id is set.
                             public init(
                                 id: Swift.String? = nil,
                                 object_id: Swift.String? = nil,
@@ -53178,31 +54967,33 @@ public enum Operations {
                                 case body
                             }
                         }
-                        /// Use this instead of `draft` when one card asks about several messages (up to 10), for example five first DMs. Each message shows as its own preview with its own Send and Skip, and the human's tap on one replies to you as "Send: <label> to <to> (<id>)" or "Skip: ...". Give every message an `id`. The card's options still apply to the whole batch. Never put the text in the summary.
+                        /// Use instead of `draft` for several messages (up to 10), each with its own Send and Skip. Give every message an `id`. The card's options apply to the whole batch.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/drafts`.
                         public typealias draftsPayload = [Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.draftsPayloadPayload]
-                        /// Use this instead of `draft` when one card asks about several messages (up to 10), for example five first DMs. Each message shows as its own preview with its own Send and Skip, and the human's tap on one replies to you as "Send: <label> to <to> (<id>)" or "Skip: ...". Give every message an `id`. The card's options still apply to the whole batch. Never put the text in the summary.
+                        /// Use instead of `draft` for several messages (up to 10), each with its own Send and Skip. Give every message an `id`. The card's options apply to the whole batch.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/drafts`.
                         public var drafts: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.draftsPayload?
-                        /// The statuses the object this comment is on must still be in for the ask to make sense, e.g. ["define"] for "flip this bet to active". The card drops from For You the moment the object is in any other status, so a card cannot outlive the state it was written about. Leave out when the ask does not depend on status; the card then drops once the object leaves the status it had when you posted it (see keep_on_status_change).
+                        /// Statuses the object must still be in, e.g. ["define"]; the card drops once it is in any other. Without it the card drops when the object leaves the status it had when you posted (see keep_on_status_change).
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/only_while_status`.
                         public var only_while_status: [Swift.String]?
-                        /// Set true only when the card must stay on For You after the object changes status, for example a question about a task that you move on yourself while the person is still deciding. Without it, a card with no only_while_status drops once the object is in any other status than the one it had when you posted. Leave it off otherwise.
+                        /// Set true only when the card must stay on For You after the object changes status.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/keep_on_status_change`.
                         public var keep_on_status_change: Swift.Bool?
-                        /// ISO 8601 date-time after which the ask is moot, e.g. "2026-10-29T17:00:00Z". Set it whenever an option or the ask names a date or a deadline ("this week", "before Thursday"): once it has passed the card leaves For You and is never counted in the briefing or pushes. Must be in the future when you post. Leave out when the ask has no deadline.
+                        /// ISO 8601 date-time after which the ask is moot. Set it whenever an option or the ask names a deadline; the card then leaves For You. Must be in the future.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/expires_at`.
                         public var expires_at: Foundation.Date?
-                        /// Set true only when the API rejected the card for asking to change a status but the ask is about something else (for example "Park the launch email?" on a bet in a status called "launch"). Leave it off otherwise.
+                        /// Set true only when the API rejected the card for a status change but the ask is about something else.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/no_status_action`.
                         public var no_status_action: Swift.Bool?
-                        /// Set by the API: the object the card is about (the one its set_status option moves, else the one the comment is on) and the status that object was in when the card was posted. The card drops once the object is in any other status. On a card with no set_status option it is left off when the card has only_while_status or keep_on_status_change. Do not set it yourself; any value you send is replaced.
+                        /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/no_draft_needed`.
+                        public var no_draft_needed: Swift.Bool?
+                        /// Set by the API; any value you send is replaced.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/status_stamp`.
                         public struct status_stampPayload: Codable, Hashable, Sendable {
@@ -53227,47 +55018,139 @@ public enum Operations {
                                 case status
                             }
                         }
-                        /// Set by the API: the object the card is about (the one its set_status option moves, else the one the comment is on) and the status that object was in when the card was posted. The card drops once the object is in any other status. On a card with no set_status option it is left off when the card has only_while_status or keep_on_status_change. Do not set it yourself; any value you send is replaced.
+                        /// Set by the API; any value you send is replaced.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/status_stamp`.
                         public var status_stamp: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.status_stampPayload?
-                        /// Attach this whenever the call is whether to send something in a person's name or to the outside world (an email, a message, a post). The card shows the draft above the buttons, so the human reads exactly what would go out. Without it they are approving a message they cannot see. Point at the object that holds the draft with object_id (preferred), or give the exact text as body. When the card is about a file instead (an HTML page, a markdown document, an image), give file_id and the card shows the file itself. Never put the text in the summary.
+                        /// Propose the done-when list for a job (this comment's object): what will be true when it is done, each line tagged Code, Checker or You. A person tapping the approve_done_when option approves it; an approved list cannot be edited, so post a new card if they reply with changes.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when`.
+                        public struct done_whenPayload: Codable, Hashable, Sendable {
+                            /// Questions to answer before writing the lines, all at once (up to 4).
+                            ///
+                            /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when/questions`.
+                            public var questions: [Swift.String]?
+                            /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when/linesPayload`.
+                            public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                /// One thing that will be true when the job is done, in plain words a person can check ("The first 10 emails are sent and logged"). Not a step.
+                                ///
+                                /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when/linesPayload/text`.
+                                public var text: Swift.String
+                                /// Who checks the line. code: only with a reading the system takes by itself (give reading and comparison). checker: a second agent reads the result. person: a person looks; the default when there is no reading.
+                                ///
+                                /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when/linesPayload/checked_by`.
+                                @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case code = "code"
+                                    case checker = "checker"
+                                    case person = "person"
+                                }
+                                /// Who checks the line. code: only with a reading the system takes by itself (give reading and comparison). checker: a second agent reads the result. person: a person looks; the default when there is no reading.
+                                ///
+                                /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when/linesPayload/checked_by`.
+                                public var checked_by: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                /// True when making the line true sends in a person’s name, spends or deletes; the card's go-ahead never covers it.
+                                ///
+                                /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when/linesPayload/needs_yes`.
+                                public var needs_yes: Swift.Bool?
+                                /// code lines only: what the system reads, e.g. "Stripe payments in the last 7 days".
+                                ///
+                                /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when/linesPayload/reading`.
+                                public var reading: Swift.String?
+                                /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when/linesPayload/comparison`.
+                                public var comparison: Swift.String?
+                                /// Creates a new `linesPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - text: One thing that will be true when the job is done, in plain words a person can check ("The first 10 emails are sent and logged"). Not a step.
+                                ///   - checked_by: Who checks the line. code: only with a reading the system takes by itself (give reading and comparison). checker: a second agent reads the result. person: a person looks; the default when there is no reading.
+                                ///   - needs_yes: True when making the line true sends in a person’s name, spends or deletes; the card's go-ahead never covers it.
+                                ///   - reading: code lines only: what the system reads, e.g. "Stripe payments in the last 7 days".
+                                ///   - comparison:
+                                public init(
+                                    text: Swift.String,
+                                    checked_by: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                    needs_yes: Swift.Bool? = nil,
+                                    reading: Swift.String? = nil,
+                                    comparison: Swift.String? = nil
+                                ) {
+                                    self.text = text
+                                    self.checked_by = checked_by
+                                    self.needs_yes = needs_yes
+                                    self.reading = reading
+                                    self.comparison = comparison
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case text
+                                    case checked_by
+                                    case needs_yes
+                                    case reading
+                                    case comparison
+                                }
+                            }
+                            /// 1 to 8 lines.
+                            ///
+                            /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when/lines`.
+                            public typealias linesPayload = [Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.done_whenPayload.linesPayloadPayload]
+                            /// 1 to 8 lines.
+                            ///
+                            /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when/lines`.
+                            public var lines: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.done_whenPayload.linesPayload
+                            /// Creates a new `done_whenPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - questions: Questions to answer before writing the lines, all at once (up to 4).
+                            ///   - lines: 1 to 8 lines.
+                            public init(
+                                questions: [Swift.String]? = nil,
+                                lines: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.done_whenPayload.linesPayload
+                            ) {
+                                self.questions = questions
+                                self.lines = lines
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case questions
+                                case lines
+                            }
+                        }
+                        /// Propose the done-when list for a job (this comment's object): what will be true when it is done, each line tagged Code, Checker or You. A person tapping the approve_done_when option approves it; an approved list cannot be edited, so post a new card if they reply with changes.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/done_when`.
+                        public var done_when: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.done_whenPayload?
+                        /// Attach whenever the call is whether to send something in a person's name or outside the company, so the human reads it first. Required with a destructive send option. Give object_id (preferred), file_id or body, never in the summary.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draft`.
                         public struct draftPayload: Codable, Hashable, Sendable {
-                            /// Only in `drafts`: a short key for this message ("kenneth", "dan-1"), unique within the card. Taking an action on the message replies with it, so you can tell which message was sent or skipped.
+                            /// Only in `drafts`: a short key, unique in the card.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draft/id`.
                             public var id: Swift.String?
-                            /// The object whose description IS the draft, and nothing else (a task or content object the draft is saved on). The card shows its current description, live, so a later edit shows up. Prefer this: do not copy the text.
+                            /// Object whose description IS the draft (preferred over body).
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draft/object_id`.
                             public var object_id: Swift.String?
-                            /// The workspace file the card is about, when what you are asking about is a file and not text to send: an HTML page, a markdown document, an image, a plain-text file. The card shows the file itself (a rendered page, the formatted text, the picture) above the buttons, live, so a later version shows up. Save the file first (create_file), then give its id. Use object_id instead for a message that would be sent.
+                            /// Workspace file the card is about (HTML, markdown, image). Save it with create_file first.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draft/file_id`.
                             public var file_id: Swift.String?
-                            /// What kind of text it is, shown as a small label above it: "Email to Hans", "LinkedIn note", "Slack message". Plain words, at most 30 characters. Defaults to "Draft" (or the file name for a file).
+                            /// Label above it, 30 characters at most (default "Draft" or the file name).
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draft/label`.
                             public var label: Swift.String?
-                            /// Who it goes to, as a person would read it: "Hans Jensen, Netwerk". Leave out for a public post.
-                            ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draft/to`.
                             public var to: Swift.String?
-                            /// Only when the draft is not saved as an object: the exact text you will send, character for character, in the language it will be sent in. Not a summary. Ignored in favour of the object description when object_id is set and the object has one.
+                            /// Only if the draft is not an object: the exact text. Ignored when object_id is set.
                             ///
                             /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draft/body`.
                             public var body: Swift.String?
                             /// Creates a new `draftPayload`.
                             ///
                             /// - Parameters:
-                            ///   - id: Only in `drafts`: a short key for this message ("kenneth", "dan-1"), unique within the card. Taking an action on the message replies with it, so you can tell which message was sent or skipped.
-                            ///   - object_id: The object whose description IS the draft, and nothing else (a task or content object the draft is saved on). The card shows its current description, live, so a later edit shows up. Prefer this: do not copy the text.
-                            ///   - file_id: The workspace file the card is about, when what you are asking about is a file and not text to send: an HTML page, a markdown document, an image, a plain-text file. The card shows the file itself (a rendered page, the formatted text, the picture) above the buttons, live, so a later version shows up. Save the file first (create_file), then give its id. Use object_id instead for a message that would be sent.
-                            ///   - label: What kind of text it is, shown as a small label above it: "Email to Hans", "LinkedIn note", "Slack message". Plain words, at most 30 characters. Defaults to "Draft" (or the file name for a file).
-                            ///   - to: Who it goes to, as a person would read it: "Hans Jensen, Netwerk". Leave out for a public post.
-                            ///   - body: Only when the draft is not saved as an object: the exact text you will send, character for character, in the language it will be sent in. Not a summary. Ignored in favour of the object description when object_id is set and the object has one.
+                            ///   - id: Only in `drafts`: a short key, unique in the card.
+                            ///   - object_id: Object whose description IS the draft (preferred over body).
+                            ///   - file_id: Workspace file the card is about (HTML, markdown, image). Save it with create_file first.
+                            ///   - label: Label above it, 30 characters at most (default "Draft" or the file name).
+                            ///   - to:
+                            ///   - body: Only if the draft is not an object: the exact text. Ignored when object_id is set.
                             public init(
                                 id: Swift.String? = nil,
                                 object_id: Swift.String? = nil,
@@ -53292,24 +55175,26 @@ public enum Operations {
                                 case body
                             }
                         }
-                        /// Attach this whenever the call is whether to send something in a person's name or to the outside world (an email, a message, a post). The card shows the draft above the buttons, so the human reads exactly what would go out. Without it they are approving a message they cannot see. Point at the object that holds the draft with object_id (preferred), or give the exact text as body. When the card is about a file instead (an HTML page, a markdown document, an image), give file_id and the card shows the file itself. Never put the text in the summary.
+                        /// Attach whenever the call is whether to send something in a person's name or outside the company, so the human reads it first. Required with a destructive send option. Give object_id (preferred), file_id or body, never in the summary.
                         ///
                         /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision/draft`.
                         public var draft: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.draftPayload?
                         /// Creates a new `decisionPayload`.
                         ///
                         /// - Parameters:
-                        ///   - title: 9 words or fewer, ending in "?". The question the human is being asked ("Is the onboarding bet worth running?"), not a status. No agent name, and no verb-ing: "Reviewing the funnel" is a status, not a decision.
-                        ///   - summary: At most 2 sentences. State what is done and what is still open, so the human knows they are only deciding, not working. Use a real number only when you looked one up. No source paths or file names. Do not name the object: the card shows it. Never restate the title.
-                        ///   - ask: Leave out when the title is already the question; the card then shows the title and the options. Otherwise first person, one sentence: name the single call you cannot make alone and why it belongs to the human ("Notices go to real households, so I will not send this alone."). No hedging, no apologising, no offering to help.
-                        ///   - options: 2 or 3 options, exactly one marked recommended. These render as the buttons the human taps, so they must be the real choices rather than yes/no/maybe.
-                        ///   - drafts: Use this instead of `draft` when one card asks about several messages (up to 10), for example five first DMs. Each message shows as its own preview with its own Send and Skip, and the human's tap on one replies to you as "Send: <label> to <to> (<id>)" or "Skip: ...". Give every message an `id`. The card's options still apply to the whole batch. Never put the text in the summary.
-                        ///   - only_while_status: The statuses the object this comment is on must still be in for the ask to make sense, e.g. ["define"] for "flip this bet to active". The card drops from For You the moment the object is in any other status, so a card cannot outlive the state it was written about. Leave out when the ask does not depend on status; the card then drops once the object leaves the status it had when you posted it (see keep_on_status_change).
-                        ///   - keep_on_status_change: Set true only when the card must stay on For You after the object changes status, for example a question about a task that you move on yourself while the person is still deciding. Without it, a card with no only_while_status drops once the object is in any other status than the one it had when you posted. Leave it off otherwise.
-                        ///   - expires_at: ISO 8601 date-time after which the ask is moot, e.g. "2026-10-29T17:00:00Z". Set it whenever an option or the ask names a date or a deadline ("this week", "before Thursday"): once it has passed the card leaves For You and is never counted in the briefing or pushes. Must be in the future when you post. Leave out when the ask has no deadline.
-                        ///   - no_status_action: Set true only when the API rejected the card for asking to change a status but the ask is about something else (for example "Park the launch email?" on a bet in a status called "launch"). Leave it off otherwise.
-                        ///   - status_stamp: Set by the API: the object the card is about (the one its set_status option moves, else the one the comment is on) and the status that object was in when the card was posted. The card drops once the object is in any other status. On a card with no set_status option it is left off when the card has only_while_status or keep_on_status_change. Do not set it yourself; any value you send is replaced.
-                        ///   - draft: Attach this whenever the call is whether to send something in a person's name or to the outside world (an email, a message, a post). The card shows the draft above the buttons, so the human reads exactly what would go out. Without it they are approving a message they cannot see. Point at the object that holds the draft with object_id (preferred), or give the exact text as body. When the card is about a file instead (an HTML page, a markdown document, an image), give file_id and the card shows the file itself. Never put the text in the summary.
+                        ///   - title: 9 words or fewer, ending in "?". The question the human is asked, not a status ("Reviewing the funnel"). No agent name.
+                        ///   - summary: At most 2 sentences: what is done and what is still open. Use a real number only if you looked it up. No source paths or file names. Do not name the object. Never restate the title.
+                        ///   - ask: Leave out when the title is already the question. Otherwise first person, one sentence: the call you cannot make alone and why it is the human's. No hedging.
+                        ///   - options: 2 or 3 options, exactly one marked recommended. They render as the buttons the human taps.
+                        ///   - drafts: Use instead of `draft` for several messages (up to 10), each with its own Send and Skip. Give every message an `id`. The card's options apply to the whole batch.
+                        ///   - only_while_status: Statuses the object must still be in, e.g. ["define"]; the card drops once it is in any other. Without it the card drops when the object leaves the status it had when you posted (see keep_on_status_change).
+                        ///   - keep_on_status_change: Set true only when the card must stay on For You after the object changes status.
+                        ///   - expires_at: ISO 8601 date-time after which the ask is moot. Set it whenever an option or the ask names a deadline; the card then leaves For You. Must be in the future.
+                        ///   - no_status_action: Set true only when the API rejected the card for a status change but the ask is about something else.
+                        ///   - no_draft_needed:
+                        ///   - status_stamp: Set by the API; any value you send is replaced.
+                        ///   - done_when: Propose the done-when list for a job (this comment's object): what will be true when it is done, each line tagged Code, Checker or You. A person tapping the approve_done_when option approves it; an approved list cannot be edited, so post a new card if they reply with changes.
+                        ///   - draft: Attach whenever the call is whether to send something in a person's name or outside the company, so the human reads it first. Required with a destructive send option. Give object_id (preferred), file_id or body, never in the summary.
                         public init(
                             title: Swift.String,
                             summary: Swift.String,
@@ -53320,7 +55205,9 @@ public enum Operations {
                             keep_on_status_change: Swift.Bool? = nil,
                             expires_at: Foundation.Date? = nil,
                             no_status_action: Swift.Bool? = nil,
+                            no_draft_needed: Swift.Bool? = nil,
                             status_stamp: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.status_stampPayload? = nil,
+                            done_when: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.done_whenPayload? = nil,
                             draft: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload.draftPayload? = nil
                         ) {
                             self.title = title
@@ -53332,7 +55219,9 @@ public enum Operations {
                             self.keep_on_status_change = keep_on_status_change
                             self.expires_at = expires_at
                             self.no_status_action = no_status_action
+                            self.no_draft_needed = no_draft_needed
                             self.status_stamp = status_stamp
+                            self.done_when = done_when
                             self.draft = draft
                         }
                         public enum CodingKeys: String, CodingKey {
@@ -53345,56 +55234,34 @@ public enum Operations {
                             case keep_on_status_change
                             case expires_at
                             case no_status_action
+                            case no_draft_needed
                             case status_stamp
+                            case done_when
                             case draft
                         }
                     }
-                    /// Attach this when you need a human to make a call, together with that human in `mentions` — a decision with an empty `mentions` array reaches nobody.
-                    /// It renders as a card in their For You feed: the title is the headline, the summary and ask are the body, and each option becomes a button. If the call is whether to send something, attach `draft` (the object that holds it, or the exact text) and it shows above the buttons.
-                    /// To ask for approval of a message: save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and its recipient fields, then set `draft.object_id` to that task and mark exactly one option `destructive: true`, the send option. The `draft-approval-tasks` skill has the full steps.
-                    /// Posting a new card withdraws your earlier cards on the same object, so you do not need to withdraw them yourself. Another agent's cards, and your cards on other objects, stay. A card with `drafts` is still one card.
-                    /// To ask whether an object should move to a new status ("flip this bet to active"), put `set_status` on the option that does it. The tap then makes the change, and the card drops once the object has left the status it had when you posted. A card that talks about changing a status without it is rejected.
-                    ///
-                    /// The API checks the rules below and rejects a decision that breaks any of them, listing every violation at once:
-                    /// title 9 words or fewer, ending in "?", and not opening with a status verb ("Reviewing the funnel"); summary at most 2 sentences, with no source paths, and not a restatement of the title;
-                    /// ask omitted when the title is the question, otherwise exactly one sentence, first person; 2-3 options with exactly one marked recommended, each label 4 words or fewer;
-                    /// 2-3 consequence lines per option, one clause each (no semicolons, no ", and"); and nowhere in the block an em-dash, an en-dash, an emoji,
-                    /// or a hedge word standing in for a number ("significantly", "substantially", "several", "many", and the like).
-                    ///
-                    /// The rest is house style the API does not check. Write to it anyway, because a human reads the result:
-                    /// sentence case, uppercase only for micro-labels; cut every adjective that is not load-bearing; no metadiscourse,
-                    /// and no summarising what the human can already see on screen. If you can delete a word and the decision is still clear, delete it.
-                    ///
-                    /// Example:
-                    /// { "title": "Is the onboarding bet worth running?",
-                    ///   "summary": "3 of 5 signups stall on step 2, costing about 40 activations a week. The replacement copy and the migration are drafted; shipping is open.",
-                    ///   "options": [
-                    ///     { "label": "7-day window", "recommended": true, "consequences": ["Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one"] },
-                    ///     { "label": "Hold", "consequences": ["Nothing ships this cycle", "Keeps losing 40 activations a week"] } ] }
+                    /// Attach this when you need a human to make a call, together with that human in `mentions` (a decision with empty `mentions` reaches nobody). It renders as a card in their For You feed, each option a button.
+                    /// To ask approval of a message, save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and recipient fields; set `draft.object_id` to it and mark the send option `destructive: true`. See the `draft-approval-tasks` skill.
+                    /// A new card withdraws your earlier cards on the same object. To ask whether an object should change status, put `set_status` on that option; a card that talks about a status change without it is rejected.
+                    /// The API rejects a decision with an em-dash, en-dash, emoji or hedge word such as "several", and lists every violation.
                     ///
                     /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/decision`.
                     public var decision: Operations.post_sol_api_sol_events.Input.Body.jsonPayload.decisionPayload?
-                    /// How important and urgent this comment is for the human reading it, on a 1-5 scale. Score it yourself, from the human's point of view — this drives the ordering of their For You feed, so score consistently rather than defaulting to the middle every time:
-                    /// 5 = Critical — blocks progress right now or needs an urgent human decision (e.g. something is broken, a deadline/money is at risk, an approval is blocking work).
-                    /// 4 = High — an important decision or blocker coming up that the human should look at today, but it isn't on fire.
-                    /// 3 = Normal — a noteworthy update, finding, or question; worth a look when convenient, no rush.
-                    /// 2 = Low — a minor note, context, or non-blocking observation.
-                    /// 1 = FYI — nice to know, purely informational, no action expected.
-                    /// Leave unset if you genuinely can't judge urgency; an unset score sorts below any scored comment. Reserve 5 for things that are genuinely business-critical — inflating scores buries the comments that actually need it.
+                    /// Importance for the human, 1-5, ordering their For You feed: 5 critical (urgent decision or blocks work), 4 look today, 3 normal, 2 minor, 1 FYI.
                     ///
                     /// - Remark: Generated from `#/paths/api/events/POST/requestBody/json/attention`.
                     public var attention: Swift.Int?
                     /// Creates a new `jsonPayload`.
                     ///
                     /// - Parameters:
-                    ///   - entity_id: Object ID to post the comment on.
-                    ///   - content: Keep it short: lead with the point, keep only what changes the reader's decision, plain words, and never use the long dash (em dash). Write it like a Slack message, not a report: one thought per comment, plain conversational language, direct. No headers, no bold labels, no bulleted sections, no walls of text. When referencing another object in human-facing text, use a markdown link `[title](link)` — never paste partial UUIDs. Hard limit: 50000 characters — the API rejects anything over the limit with a validation error. You can embed an inline chart by writing a fenced ```chart block whose body is a JSON spec — `{ "type": "bar" | "line" | "area", "x": "<x-field>", "series": ["<series1>", ...], "data": [{ "<x-field>": ..., "<series1>": <number>, ... }], "caption": "optional short label" }`. The UI renders it as a bounded-height recharts visual; malformed specs degrade to a small "couldn't render chart" note without breaking the comment.
-                    ///   - mentions: Array of actor UUIDs. For each @mentioned agent actor, the server creates a needs_input notification AND spawns a session that lets the agent read the comment and reply on the same object. @mention human actors whenever you need their input, decision, or attention: they get a notification about the comment, so this is the right way to pull a human into the loop. Don't mention humans gratuitously, but don't hesitate to mention them when their input would actually unblock you. Every id must come from a live list_actors call — never retype a UUID from memory, from your system prompt, or from an earlier message, because a single wrong character silently mentions nobody. Ids that match no actor are dropped and reported back in the response's `unresolved_mentions`; if you see that field, look the actor up with list_actors and post a follow-up comment with the corrected mention.
-                    ///   - parent_event_id: Set this to thread a reply under an existing comment (use the id returned by get_comments). If a thought is long, split it into multiple short comments or use parent_event_id to thread a reply instead of one long comment.
-                    ///   - attachment_file_ids: First upload files with create_file (or pick existing ones with list_files) and pass the returned file ids here (max 10). Attached files appear as clickable cards under the posted comment.
-                    ///   - metadata: To surface a live task checklist, pass { tasks: ["<task-uuid>", ...] } — each row renders as a checkbox (checked iff the task's status is done/completed/succeeded), a link to the task, and its driver avatar, and updates automatically when the referenced task changes. This field does not carry options for the human to pick from: asking for a call is what `decision` is for, and it is the only way to do it.
-                    ///   - decision: Attach this when you need a human to make a call, together with that human in `mentions` — a decision with an empty `mentions` array reaches nobody.
-                    ///   - attention: How important and urgent this comment is for the human reading it, on a 1-5 scale. Score it yourself, from the human's point of view — this drives the ordering of their For You feed, so score consistently rather than defaulting to the middle every time:
+                    ///   - entity_id:
+                    ///   - content: Keep it short: lead with the point, keep only what changes the reader's decision, plain words, and never use the long dash (em dash). Write it like a Slack message: one thought per comment, no headers, bold labels or bulleted sections. Link other objects as `[title](link)`, never partial UUIDs. A fenced ```chart block holding JSON { type: bar|line|area, x, series, data, caption } renders an inline chart.
+                    ///   - mentions: Actor UUIDs to @mention, from a live list_actors call and never from memory (a wrong id silently mentions nobody). A mentioned agent gets a session to reply; a human is notified. Unmatched ids are dropped and listed in `unresolved_mentions`.
+                    ///   - parent_event_id: Thread a reply under an existing comment (an id from get_comments).
+                    ///   - attachment_file_ids: File ids (create_file, list_files), shown as cards.
+                    ///   - metadata: For a live task checklist pass { tasks: ["<task-uuid>", ...] }. Options for a human to pick go in `decision`, not here.
+                    ///   - decision: Attach this when you need a human to make a call, together with that human in `mentions` (a decision with empty `mentions` reaches nobody). It renders as a card in their For You feed, each option a button.
+                    ///   - attention: Importance for the human, 1-5, ordering their For You feed: 5 critical (urgent decision or blocks work), 4 look today, 3 normal, 2 minor, 1 FYI.
                     public init(
                         entity_id: Swift.String,
                         content: Swift.String,
@@ -53855,6 +55722,8 @@ public enum Operations {
                 public var scope: Operations.get_sol_api_sol_conversations.Input.Query.scopePayload?
                 /// - Remark: Generated from `#/paths/api/conversations/GET/query/hide_quiet`.
                 public var hide_quiet: Swift.Bool?
+                /// - Remark: Generated from `#/paths/api/conversations/GET/query/later`.
+                public var later: Swift.Bool?
                 /// - Remark: Generated from `#/paths/api/conversations/GET/query/limit`.
                 public var limit: Swift.Int?
                 /// - Remark: Generated from `#/paths/api/conversations/GET/query/offset`.
@@ -53872,6 +55741,7 @@ public enum Operations {
                 ///   - sort:
                 ///   - scope:
                 ///   - hide_quiet:
+                ///   - later:
                 ///   - limit:
                 ///   - offset:
                 public init(
@@ -53885,6 +55755,7 @@ public enum Operations {
                     sort: Operations.get_sol_api_sol_conversations.Input.Query.sortPayload? = nil,
                     scope: Operations.get_sol_api_sol_conversations.Input.Query.scopePayload? = nil,
                     hide_quiet: Swift.Bool? = nil,
+                    later: Swift.Bool? = nil,
                     limit: Swift.Int? = nil,
                     offset: Swift.Int? = nil
                 ) {
@@ -53898,6 +55769,7 @@ public enum Operations {
                     self.sort = sort
                     self.scope = scope
                     self.hide_quiet = hide_quiet
+                    self.later = later
                     self.limit = limit
                     self.offset = offset
                 }
@@ -53958,6 +55830,8 @@ public enum Operations {
                             public var subjectType: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.subjectTypePayload?
                             /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/subjectId`.
                             public var subjectId: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/loop_id`.
+                            public var loop_id: Swift.String?
                             /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/createdBy`.
                             public var createdBy: Swift.String
                             /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/tags`.
@@ -54031,6 +55905,68 @@ public enum Operations {
                             public var participants: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.participantsPayload
                             /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/working_actor_ids`.
                             public var working_actor_ids: [Swift.String]
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/workingPayload`.
+                            public struct workingPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/workingPayload/agent_id`.
+                                public var agent_id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/workingPayload/session_id`.
+                                public var session_id: Swift.String
+                                /// Creates a new `workingPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - agent_id:
+                                ///   - session_id:
+                                public init(
+                                    agent_id: Swift.String,
+                                    session_id: Swift.String
+                                ) {
+                                    self.agent_id = agent_id
+                                    self.session_id = session_id
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case agent_id
+                                    case session_id
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/working`.
+                            public typealias workingPayload = [Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.workingPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/working`.
+                            public var working: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.workingPayload
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/needs_you`.
+                            public var needs_you: Swift.Bool
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/later`.
+                            public var later: Swift.Bool
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/error`.
+                            public struct errorPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/error/reason`.
+                                @frozen public enum reasonPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case usage_limit = "usage_limit"
+                                    case connection = "connection"
+                                    case other = "other"
+                                }
+                                /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/error/reason`.
+                                public var reason: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.errorPayload.reasonPayload
+                                /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/error/last_person_message_id`.
+                                public var last_person_message_id: Swift.Int?
+                                /// Creates a new `errorPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - reason:
+                                ///   - last_person_message_id:
+                                public init(
+                                    reason: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.errorPayload.reasonPayload,
+                                    last_person_message_id: Swift.Int? = nil
+                                ) {
+                                    self.reason = reason
+                                    self.last_person_message_id = last_person_message_id
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case reason
+                                    case last_person_message_id
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/error`.
+                            public var error: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.errorPayload?
                             /// Creates a new `conversationsPayloadPayload`.
                             ///
                             /// - Parameters:
@@ -54039,6 +55975,7 @@ public enum Operations {
                             ///   - title:
                             ///   - subjectType:
                             ///   - subjectId:
+                            ///   - loop_id:
                             ///   - createdBy:
                             ///   - tags:
                             ///   - directPairKey:
@@ -54054,12 +55991,17 @@ public enum Operations {
                             ///   - snippet_is_caller:
                             ///   - participants:
                             ///   - working_actor_ids:
+                            ///   - working:
+                            ///   - needs_you:
+                            ///   - later:
+                            ///   - error:
                             public init(
                                 id: Swift.String,
                                 workspaceId: Swift.String,
                                 title: Swift.String,
                                 subjectType: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.subjectTypePayload? = nil,
                                 subjectId: Swift.String? = nil,
+                                loop_id: Swift.String? = nil,
                                 createdBy: Swift.String,
                                 tags: [Swift.String],
                                 directPairKey: Swift.String? = nil,
@@ -54074,13 +56016,18 @@ public enum Operations {
                                 snippet_actor_name: Swift.String? = nil,
                                 snippet_is_caller: Swift.Bool,
                                 participants: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.participantsPayload,
-                                working_actor_ids: [Swift.String]
+                                working_actor_ids: [Swift.String],
+                                working: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.workingPayload,
+                                needs_you: Swift.Bool,
+                                later: Swift.Bool,
+                                error: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.errorPayload? = nil
                             ) {
                                 self.id = id
                                 self.workspaceId = workspaceId
                                 self.title = title
                                 self.subjectType = subjectType
                                 self.subjectId = subjectId
+                                self.loop_id = loop_id
                                 self.createdBy = createdBy
                                 self.tags = tags
                                 self.directPairKey = directPairKey
@@ -54096,6 +56043,10 @@ public enum Operations {
                                 self.snippet_is_caller = snippet_is_caller
                                 self.participants = participants
                                 self.working_actor_ids = working_actor_ids
+                                self.working = working
+                                self.needs_you = needs_you
+                                self.later = later
+                                self.error = error
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case id
@@ -54103,6 +56054,7 @@ public enum Operations {
                                 case title
                                 case subjectType
                                 case subjectId
+                                case loop_id
                                 case createdBy
                                 case tags
                                 case directPairKey
@@ -54118,6 +56070,10 @@ public enum Operations {
                                 case snippet_is_caller
                                 case participants
                                 case working_actor_ids
+                                case working
+                                case needs_you
+                                case later
+                                case error
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversations`.
@@ -54423,6 +56379,8 @@ public enum Operations {
                             }
                             /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/final_output/error_kind`.
                             public var error_kind: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.final_outputPayload.error_kindPayload?
+                            /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/final_output/error_detail`.
+                            public var error_detail: Swift.String?
                             /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/final_output/retries`.
                             public var retries: Swift.Int?
                             /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/final_output/retry`.
@@ -54508,6 +56466,7 @@ public enum Operations {
                             ///   - backfilled:
                             ///   - is_error:
                             ///   - error_kind:
+                            ///   - error_detail:
                             ///   - retries:
                             ///   - retry:
                             ///   - pseudo_tool_calls:
@@ -54521,6 +56480,7 @@ public enum Operations {
                                 backfilled: Swift.Bool? = nil,
                                 is_error: Swift.Bool? = nil,
                                 error_kind: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.final_outputPayload.error_kindPayload? = nil,
+                                error_detail: Swift.String? = nil,
                                 retries: Swift.Int? = nil,
                                 retry: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.final_outputPayload.retryPayload? = nil,
                                 pseudo_tool_calls: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.final_outputPayload.pseudo_tool_callsPayload? = nil,
@@ -54534,6 +56494,7 @@ public enum Operations {
                                 self.backfilled = backfilled
                                 self.is_error = is_error
                                 self.error_kind = error_kind
+                                self.error_detail = error_detail
                                 self.retries = retries
                                 self.retry = retry
                                 self.pseudo_tool_calls = pseudo_tool_calls
@@ -54548,6 +56509,7 @@ public enum Operations {
                                 case backfilled
                                 case is_error
                                 case error_kind
+                                case error_detail
                                 case retries
                                 case retry
                                 case pseudo_tool_calls
@@ -54900,6 +56862,37 @@ public enum Operations {
                             public var level: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.integration_access_requestPayload.levelPayload
                             /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/reason`.
                             public var reason: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/chat_lift`.
+                            public struct chat_liftPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/chat_lift/hours`.
+                                public var hours: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/chat_lift/text`.
+                                public var text: Swift.String
+                                /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/chat_lift/tool`.
+                                public var tool: Swift.String?
+                                /// Creates a new `chat_liftPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - hours:
+                                ///   - text:
+                                ///   - tool:
+                                public init(
+                                    hours: Swift.Int,
+                                    text: Swift.String,
+                                    tool: Swift.String? = nil
+                                ) {
+                                    self.hours = hours
+                                    self.text = text
+                                    self.tool = tool
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case hours
+                                    case text
+                                    case tool
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/chat_lift`.
+                            public var chat_lift: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.integration_access_requestPayload.chat_liftPayload?
                             /// Creates a new `integration_access_requestPayload`.
                             ///
                             /// - Parameters:
@@ -54911,6 +56904,7 @@ public enum Operations {
                             ///   - account:
                             ///   - level:
                             ///   - reason:
+                            ///   - chat_lift:
                             public init(
                                 session_id: Swift.String,
                                 reply_to_session: Swift.Bool? = nil,
@@ -54919,7 +56913,8 @@ public enum Operations {
                                 display_name: Swift.String,
                                 account: Swift.String? = nil,
                                 level: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.integration_access_requestPayload.levelPayload,
-                                reason: Swift.String? = nil
+                                reason: Swift.String? = nil,
+                                chat_lift: Operations.post_sol_api_sol_conversations.Input.Body.jsonPayload.initial_message_metadataPayload.integration_access_requestPayload.chat_liftPayload? = nil
                             ) {
                                 self.session_id = session_id
                                 self.reply_to_session = reply_to_session
@@ -54929,6 +56924,7 @@ public enum Operations {
                                 self.account = account
                                 self.level = level
                                 self.reason = reason
+                                self.chat_lift = chat_lift
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case session_id
@@ -54939,6 +56935,7 @@ public enum Operations {
                                 case account
                                 case level
                                 case reason
+                                case chat_lift
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request`.
@@ -55583,6 +57580,8 @@ public enum Operations {
                         public var subjectType: Operations.post_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.subjectTypePayload?
                         /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/json/subjectId`.
                         public var subjectId: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/json/loop_id`.
+                        public var loop_id: Swift.String?
                         /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/json/createdBy`.
                         public var createdBy: Swift.String
                         /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/json/tags`.
@@ -55654,6 +57653,7 @@ public enum Operations {
                         ///   - title:
                         ///   - subjectType:
                         ///   - subjectId:
+                        ///   - loop_id:
                         ///   - createdBy:
                         ///   - tags:
                         ///   - lastMessageAt:
@@ -55670,6 +57670,7 @@ public enum Operations {
                             title: Swift.String,
                             subjectType: Operations.post_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.subjectTypePayload? = nil,
                             subjectId: Swift.String? = nil,
+                            loop_id: Swift.String? = nil,
                             createdBy: Swift.String,
                             tags: [Swift.String],
                             lastMessageAt: Swift.String? = nil,
@@ -55686,6 +57687,7 @@ public enum Operations {
                             self.title = title
                             self.subjectType = subjectType
                             self.subjectId = subjectId
+                            self.loop_id = loop_id
                             self.createdBy = createdBy
                             self.tags = tags
                             self.lastMessageAt = lastMessageAt
@@ -55703,6 +57705,7 @@ public enum Operations {
                             case title
                             case subjectType
                             case subjectId
+                            case loop_id
                             case createdBy
                             case tags
                             case lastMessageAt
@@ -55783,6 +57786,8 @@ public enum Operations {
                         public var subjectType: Operations.post_sol_api_sol_conversations.Output.Created.Body.jsonPayload.subjectTypePayload?
                         /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/json/subjectId`.
                         public var subjectId: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/json/loop_id`.
+                        public var loop_id: Swift.String?
                         /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/json/createdBy`.
                         public var createdBy: Swift.String
                         /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/json/tags`.
@@ -55854,6 +57859,7 @@ public enum Operations {
                         ///   - title:
                         ///   - subjectType:
                         ///   - subjectId:
+                        ///   - loop_id:
                         ///   - createdBy:
                         ///   - tags:
                         ///   - lastMessageAt:
@@ -55870,6 +57876,7 @@ public enum Operations {
                             title: Swift.String,
                             subjectType: Operations.post_sol_api_sol_conversations.Output.Created.Body.jsonPayload.subjectTypePayload? = nil,
                             subjectId: Swift.String? = nil,
+                            loop_id: Swift.String? = nil,
                             createdBy: Swift.String,
                             tags: [Swift.String],
                             lastMessageAt: Swift.String? = nil,
@@ -55886,6 +57893,7 @@ public enum Operations {
                             self.title = title
                             self.subjectType = subjectType
                             self.subjectId = subjectId
+                            self.loop_id = loop_id
                             self.createdBy = createdBy
                             self.tags = tags
                             self.lastMessageAt = lastMessageAt
@@ -55903,6 +57911,7 @@ public enum Operations {
                             case title
                             case subjectType
                             case subjectId
+                            case loop_id
                             case createdBy
                             case tags
                             case lastMessageAt
@@ -57231,6 +59240,8 @@ public enum Operations {
                         public var subjectType: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.subjectTypePayload?
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/json/subjectId`.
                         public var subjectId: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/json/loop_id`.
+                        public var loop_id: Swift.String?
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/json/createdBy`.
                         public var createdBy: Swift.String
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/json/tags`.
@@ -57302,6 +59313,7 @@ public enum Operations {
                         ///   - title:
                         ///   - subjectType:
                         ///   - subjectId:
+                        ///   - loop_id:
                         ///   - createdBy:
                         ///   - tags:
                         ///   - lastMessageAt:
@@ -57318,6 +59330,7 @@ public enum Operations {
                             title: Swift.String,
                             subjectType: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.subjectTypePayload? = nil,
                             subjectId: Swift.String? = nil,
+                            loop_id: Swift.String? = nil,
                             createdBy: Swift.String,
                             tags: [Swift.String],
                             lastMessageAt: Swift.String? = nil,
@@ -57334,6 +59347,7 @@ public enum Operations {
                             self.title = title
                             self.subjectType = subjectType
                             self.subjectId = subjectId
+                            self.loop_id = loop_id
                             self.createdBy = createdBy
                             self.tags = tags
                             self.lastMessageAt = lastMessageAt
@@ -57351,6 +59365,7 @@ public enum Operations {
                             case title
                             case subjectType
                             case subjectId
+                            case loop_id
                             case createdBy
                             case tags
                             case lastMessageAt
@@ -57685,6 +59700,8 @@ public enum Operations {
                         public var subjectType: Operations.patch_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.subjectTypePayload?
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/json/subjectId`.
                         public var subjectId: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/json/loop_id`.
+                        public var loop_id: Swift.String?
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/json/createdBy`.
                         public var createdBy: Swift.String
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/json/tags`.
@@ -57756,6 +59773,7 @@ public enum Operations {
                         ///   - title:
                         ///   - subjectType:
                         ///   - subjectId:
+                        ///   - loop_id:
                         ///   - createdBy:
                         ///   - tags:
                         ///   - lastMessageAt:
@@ -57772,6 +59790,7 @@ public enum Operations {
                             title: Swift.String,
                             subjectType: Operations.patch_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.subjectTypePayload? = nil,
                             subjectId: Swift.String? = nil,
+                            loop_id: Swift.String? = nil,
                             createdBy: Swift.String,
                             tags: [Swift.String],
                             lastMessageAt: Swift.String? = nil,
@@ -57788,6 +59807,7 @@ public enum Operations {
                             self.title = title
                             self.subjectType = subjectType
                             self.subjectId = subjectId
+                            self.loop_id = loop_id
                             self.createdBy = createdBy
                             self.tags = tags
                             self.lastMessageAt = lastMessageAt
@@ -57805,6 +59825,7 @@ public enum Operations {
                             case title
                             case subjectType
                             case subjectId
+                            case loop_id
                             case createdBy
                             case tags
                             case lastMessageAt
@@ -59928,6 +61949,8 @@ public enum Operations {
                             }
                             /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/final_output/error_kind`.
                             public var error_kind: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.final_outputPayload.error_kindPayload?
+                            /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/final_output/error_detail`.
+                            public var error_detail: Swift.String?
                             /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/final_output/retries`.
                             public var retries: Swift.Int?
                             /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/final_output/retry`.
@@ -60013,6 +62036,7 @@ public enum Operations {
                             ///   - backfilled:
                             ///   - is_error:
                             ///   - error_kind:
+                            ///   - error_detail:
                             ///   - retries:
                             ///   - retry:
                             ///   - pseudo_tool_calls:
@@ -60026,6 +62050,7 @@ public enum Operations {
                                 backfilled: Swift.Bool? = nil,
                                 is_error: Swift.Bool? = nil,
                                 error_kind: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.final_outputPayload.error_kindPayload? = nil,
+                                error_detail: Swift.String? = nil,
                                 retries: Swift.Int? = nil,
                                 retry: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.final_outputPayload.retryPayload? = nil,
                                 pseudo_tool_calls: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.final_outputPayload.pseudo_tool_callsPayload? = nil,
@@ -60039,6 +62064,7 @@ public enum Operations {
                                 self.backfilled = backfilled
                                 self.is_error = is_error
                                 self.error_kind = error_kind
+                                self.error_detail = error_detail
                                 self.retries = retries
                                 self.retry = retry
                                 self.pseudo_tool_calls = pseudo_tool_calls
@@ -60053,6 +62079,7 @@ public enum Operations {
                                 case backfilled
                                 case is_error
                                 case error_kind
+                                case error_detail
                                 case retries
                                 case retry
                                 case pseudo_tool_calls
@@ -60405,6 +62432,37 @@ public enum Operations {
                             public var level: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.integration_access_requestPayload.levelPayload
                             /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/reason`.
                             public var reason: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/chat_lift`.
+                            public struct chat_liftPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/chat_lift/hours`.
+                                public var hours: Swift.Int
+                                /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/chat_lift/text`.
+                                public var text: Swift.String
+                                /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/chat_lift/tool`.
+                                public var tool: Swift.String?
+                                /// Creates a new `chat_liftPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - hours:
+                                ///   - text:
+                                ///   - tool:
+                                public init(
+                                    hours: Swift.Int,
+                                    text: Swift.String,
+                                    tool: Swift.String? = nil
+                                ) {
+                                    self.hours = hours
+                                    self.text = text
+                                    self.tool = tool
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case hours
+                                    case text
+                                    case tool
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/chat_lift`.
+                            public var chat_lift: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.integration_access_requestPayload.chat_liftPayload?
                             /// Creates a new `integration_access_requestPayload`.
                             ///
                             /// - Parameters:
@@ -60416,6 +62474,7 @@ public enum Operations {
                             ///   - account:
                             ///   - level:
                             ///   - reason:
+                            ///   - chat_lift:
                             public init(
                                 session_id: Swift.String,
                                 reply_to_session: Swift.Bool? = nil,
@@ -60424,7 +62483,8 @@ public enum Operations {
                                 display_name: Swift.String,
                                 account: Swift.String? = nil,
                                 level: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.integration_access_requestPayload.levelPayload,
-                                reason: Swift.String? = nil
+                                reason: Swift.String? = nil,
+                                chat_lift: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages.Input.Body.jsonPayload.metadataPayload.integration_access_requestPayload.chat_liftPayload? = nil
                             ) {
                                 self.session_id = session_id
                                 self.reply_to_session = reply_to_session
@@ -60434,6 +62494,7 @@ public enum Operations {
                                 self.account = account
                                 self.level = level
                                 self.reason = reason
+                                self.chat_lift = chat_lift
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case session_id
@@ -60444,6 +62505,7 @@ public enum Operations {
                                 case account
                                 case level
                                 case reason
+                                case chat_lift
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request`.
@@ -64150,7 +66212,7 @@ public enum Operations {
             }
         }
     }
-    /// Update the caller's own pin/archive/read state for a conversation
+    /// Update the caller's own pin/archive/later/read state for a conversation
     ///
     /// - Remark: HTTP `PATCH /api/conversations/{id}/me`.
     /// - Remark: Generated from `#/paths//api/conversations/{id}/me/patch`.
@@ -64201,6 +66263,8 @@ public enum Operations {
                     public var last_read_message_id: Swift.Int?
                     /// - Remark: Generated from `#/paths/api/conversations/{id}/me/PATCH/requestBody/json/mark_unread`.
                     public var mark_unread: Swift.Bool?
+                    /// - Remark: Generated from `#/paths/api/conversations/{id}/me/PATCH/requestBody/json/later`.
+                    public var later: Swift.Bool?
                     /// Creates a new `jsonPayload`.
                     ///
                     /// - Parameters:
@@ -64208,22 +66272,26 @@ public enum Operations {
                     ///   - archived:
                     ///   - last_read_message_id:
                     ///   - mark_unread:
+                    ///   - later:
                     public init(
                         pinned: Swift.Bool? = nil,
                         archived: Swift.Bool? = nil,
                         last_read_message_id: Swift.Int? = nil,
-                        mark_unread: Swift.Bool? = nil
+                        mark_unread: Swift.Bool? = nil,
+                        later: Swift.Bool? = nil
                     ) {
                         self.pinned = pinned
                         self.archived = archived
                         self.last_read_message_id = last_read_message_id
                         self.mark_unread = mark_unread
+                        self.later = later
                     }
                     public enum CodingKeys: String, CodingKey {
                         case pinned
                         case archived
                         case last_read_message_id
                         case mark_unread
+                        case later
                     }
                 }
                 /// - Remark: Generated from `#/paths/api/conversations/{id}/me/PATCH/requestBody/content/application\/json`.
@@ -64256,6 +66324,8 @@ public enum Operations {
                         public var pinned: Swift.Bool
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/me/PATCH/responses/200/content/json/archived`.
                         public var archived: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/me/PATCH/responses/200/content/json/later`.
+                        public var later: Swift.Bool
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/me/PATCH/responses/200/content/json/last_read_message_id`.
                         public var last_read_message_id: Swift.Double?
                         /// Creates a new `jsonPayload`.
@@ -64263,19 +66333,23 @@ public enum Operations {
                         /// - Parameters:
                         ///   - pinned:
                         ///   - archived:
+                        ///   - later:
                         ///   - last_read_message_id:
                         public init(
                             pinned: Swift.Bool,
                             archived: Swift.Bool,
+                            later: Swift.Bool,
                             last_read_message_id: Swift.Double? = nil
                         ) {
                             self.pinned = pinned
                             self.archived = archived
+                            self.later = later
                             self.last_read_message_id = last_read_message_id
                         }
                         public enum CodingKeys: String, CodingKey {
                             case pinned
                             case archived
+                            case later
                             case last_read_message_id
                         }
                     }
@@ -75886,6 +77960,218 @@ public enum Operations {
                                 }
                                 /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/next_step`.
                                 public var next_step: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.next_stepPayload?
+                                /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/go_ahead`.
+                                public struct go_aheadPayload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/go_ahead/id`.
+                                    public var id: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/go_ahead/object_id`.
+                                    public var object_id: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/go_ahead/granted_by`.
+                                    public var granted_by: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/go_ahead/granted_by_name`.
+                                    public var granted_by_name: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/go_ahead/via`.
+                                    @frozen public enum viaPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                        case chat = "chat"
+                                        case card = "card"
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/go_ahead/via`.
+                                    public var via: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.go_aheadPayload.viaPayload
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/go_ahead/message_id`.
+                                    public var message_id: Swift.Double?
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/go_ahead/granted_at`.
+                                    public var granted_at: Swift.String
+                                    /// Creates a new `go_aheadPayload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - id:
+                                    ///   - object_id:
+                                    ///   - granted_by:
+                                    ///   - granted_by_name:
+                                    ///   - via:
+                                    ///   - message_id:
+                                    ///   - granted_at:
+                                    public init(
+                                        id: Swift.String,
+                                        object_id: Swift.String,
+                                        granted_by: Swift.String,
+                                        granted_by_name: Swift.String,
+                                        via: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.go_aheadPayload.viaPayload,
+                                        message_id: Swift.Double? = nil,
+                                        granted_at: Swift.String
+                                    ) {
+                                        self.id = id
+                                        self.object_id = object_id
+                                        self.granted_by = granted_by
+                                        self.granted_by_name = granted_by_name
+                                        self.via = via
+                                        self.message_id = message_id
+                                        self.granted_at = granted_at
+                                    }
+                                    public enum CodingKeys: String, CodingKey {
+                                        case id
+                                        case object_id
+                                        case granted_by
+                                        case granted_by_name
+                                        case via
+                                        case message_id
+                                        case granted_at
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/go_ahead`.
+                                public var go_ahead: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.go_aheadPayload?
+                                /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when`.
+                                public struct done_whenPayload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/object_id`.
+                                    public var object_id: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/status`.
+                                    @frozen public enum statusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                        case draft = "draft"
+                                        case approved = "approved"
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/status`.
+                                    public var status: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.statusPayload
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/version`.
+                                    public var version: Swift.Int
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/approved_by`.
+                                    public var approved_by: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/approved_by_name`.
+                                    public var approved_by_name: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/approved_at`.
+                                    public var approved_at: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload`.
+                                    public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/id`.
+                                        public var id: Swift.String
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/position`.
+                                        public var position: Swift.Int
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/text`.
+                                        public var text: Swift.String
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/checked_by`.
+                                        @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                            case code = "code"
+                                            case checker = "checker"
+                                            case person = "person"
+                                        }
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/checked_by`.
+                                        public var checked_by: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/needs_yes`.
+                                        public var needs_yes: Swift.Bool
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/reading`.
+                                        public var reading: Swift.String?
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/comparison`.
+                                        public var comparison: Swift.String?
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/state`.
+                                        @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                            case _true = "true"
+                                            case _false = "false"
+                                            case cannot_tell = "cannot_tell"
+                                            case not_checked = "not_checked"
+                                        }
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/state`.
+                                        public var state: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayloadPayload.statePayload
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/state_set_at`.
+                                        public var state_set_at: Swift.String?
+                                        /// Creates a new `linesPayloadPayload`.
+                                        ///
+                                        /// - Parameters:
+                                        ///   - id:
+                                        ///   - position:
+                                        ///   - text:
+                                        ///   - checked_by:
+                                        ///   - needs_yes:
+                                        ///   - reading:
+                                        ///   - comparison:
+                                        ///   - state:
+                                        ///   - state_set_at:
+                                        public init(
+                                            id: Swift.String,
+                                            position: Swift.Int,
+                                            text: Swift.String,
+                                            checked_by: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                            needs_yes: Swift.Bool,
+                                            reading: Swift.String? = nil,
+                                            comparison: Swift.String? = nil,
+                                            state: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayloadPayload.statePayload,
+                                            state_set_at: Swift.String? = nil
+                                        ) {
+                                            self.id = id
+                                            self.position = position
+                                            self.text = text
+                                            self.checked_by = checked_by
+                                            self.needs_yes = needs_yes
+                                            self.reading = reading
+                                            self.comparison = comparison
+                                            self.state = state
+                                            self.state_set_at = state_set_at
+                                        }
+                                        public enum CodingKeys: String, CodingKey {
+                                            case id
+                                            case position
+                                            case text
+                                            case checked_by
+                                            case needs_yes
+                                            case reading
+                                            case comparison
+                                            case state
+                                            case state_set_at
+                                        }
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/lines`.
+                                    public typealias linesPayload = [Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayloadPayload]
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/lines`.
+                                    public var lines: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayload
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/true_count`.
+                                    public var true_count: Swift.Int
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when/total`.
+                                    public var total: Swift.Int
+                                    /// Creates a new `done_whenPayload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - object_id:
+                                    ///   - status:
+                                    ///   - version:
+                                    ///   - approved_by:
+                                    ///   - approved_by_name:
+                                    ///   - approved_at:
+                                    ///   - lines:
+                                    ///   - true_count:
+                                    ///   - total:
+                                    public init(
+                                        object_id: Swift.String,
+                                        status: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.statusPayload,
+                                        version: Swift.Int,
+                                        approved_by: Swift.String? = nil,
+                                        approved_by_name: Swift.String? = nil,
+                                        approved_at: Swift.String? = nil,
+                                        lines: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayload,
+                                        true_count: Swift.Int,
+                                        total: Swift.Int
+                                    ) {
+                                        self.object_id = object_id
+                                        self.status = status
+                                        self.version = version
+                                        self.approved_by = approved_by
+                                        self.approved_by_name = approved_by_name
+                                        self.approved_at = approved_at
+                                        self.lines = lines
+                                        self.true_count = true_count
+                                        self.total = total
+                                    }
+                                    public enum CodingKeys: String, CodingKey {
+                                        case object_id
+                                        case status
+                                        case version
+                                        case approved_by
+                                        case approved_by_name
+                                        case approved_at
+                                        case lines
+                                        case true_count
+                                        case total
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object/done_when`.
+                                public var done_when: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload?
                                 /// Creates a new `objectPayload`.
                                 ///
                                 /// - Parameters:
@@ -75910,6 +78196,8 @@ public enum Operations {
                                 ///   - is_starred_by_me:
                                 ///   - preview:
                                 ///   - next_step:
+                                ///   - go_ahead:
+                                ///   - done_when:
                                 public init(
                                     id: Swift.String,
                                     workspaceId: Swift.String,
@@ -75931,7 +78219,9 @@ public enum Operations {
                                     subscriber_count: Swift.Double? = nil,
                                     is_starred_by_me: Swift.Bool? = nil,
                                     preview: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.previewPayload? = nil,
-                                    next_step: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.next_stepPayload? = nil
+                                    next_step: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.next_stepPayload? = nil,
+                                    go_ahead: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.go_aheadPayload? = nil,
+                                    done_when: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload? = nil
                                 ) {
                                     self.id = id
                                     self.workspaceId = workspaceId
@@ -75954,6 +78244,8 @@ public enum Operations {
                                     self.is_starred_by_me = is_starred_by_me
                                     self.preview = preview
                                     self.next_step = next_step
+                                    self.go_ahead = go_ahead
+                                    self.done_when = done_when
                                 }
                                 public enum CodingKeys: String, CodingKey {
                                     case id
@@ -75977,6 +78269,8 @@ public enum Operations {
                                     case is_starred_by_me
                                     case preview
                                     case next_step
+                                    case go_ahead
+                                    case done_when
                                 }
                             }
                             /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/object`.
@@ -75993,82 +78287,60 @@ public enum Operations {
                                 public var content: Swift.String
                                 /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/attention`.
                                 public var attention: Swift.Double?
-                                /// Attach this when you need a human to make a call, together with that human in `mentions` — a decision with an empty `mentions` array reaches nobody.
-                                /// It renders as a card in their For You feed: the title is the headline, the summary and ask are the body, and each option becomes a button. If the call is whether to send something, attach `draft` (the object that holds it, or the exact text) and it shows above the buttons.
-                                /// To ask for approval of a message: save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and its recipient fields, then set `draft.object_id` to that task and mark exactly one option `destructive: true`, the send option. The `draft-approval-tasks` skill has the full steps.
-                                /// Posting a new card withdraws your earlier cards on the same object, so you do not need to withdraw them yourself. Another agent's cards, and your cards on other objects, stay. A card with `drafts` is still one card.
-                                /// To ask whether an object should move to a new status ("flip this bet to active"), put `set_status` on the option that does it. The tap then makes the change, and the card drops once the object has left the status it had when you posted. A card that talks about changing a status without it is rejected.
-                                ///
-                                /// The API checks the rules below and rejects a decision that breaks any of them, listing every violation at once:
-                                /// title 9 words or fewer, ending in "?", and not opening with a status verb ("Reviewing the funnel"); summary at most 2 sentences, with no source paths, and not a restatement of the title;
-                                /// ask omitted when the title is the question, otherwise exactly one sentence, first person; 2-3 options with exactly one marked recommended, each label 4 words or fewer;
-                                /// 2-3 consequence lines per option, one clause each (no semicolons, no ", and"); and nowhere in the block an em-dash, an en-dash, an emoji,
-                                /// or a hedge word standing in for a number ("significantly", "substantially", "several", "many", and the like).
-                                ///
-                                /// The rest is house style the API does not check. Write to it anyway, because a human reads the result:
-                                /// sentence case, uppercase only for micro-labels; cut every adjective that is not load-bearing; no metadiscourse,
-                                /// and no summarising what the human can already see on screen. If you can delete a word and the decision is still clear, delete it.
-                                ///
-                                /// Example:
-                                /// { "title": "Is the onboarding bet worth running?",
-                                ///   "summary": "3 of 5 signups stall on step 2, costing about 40 activations a week. The replacement copy and the migration are drafted; shipping is open.",
-                                ///   "options": [
-                                ///     { "label": "7-day window", "recommended": true, "consequences": ["Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one"] },
-                                ///     { "label": "Hold", "consequences": ["Nothing ships this cycle", "Keeps losing 40 activations a week"] } ] }
+                                /// Attach this when you need a human to make a call, together with that human in `mentions` (a decision with empty `mentions` reaches nobody). It renders as a card in their For You feed, each option a button.
+                                /// To ask approval of a message, save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and recipient fields; set `draft.object_id` to it and mark the send option `destructive: true`. See the `draft-approval-tasks` skill.
+                                /// A new card withdraws your earlier cards on the same object. To ask whether an object should change status, put `set_status` on that option; a card that talks about a status change without it is rejected.
+                                /// The API rejects a decision with an em-dash, en-dash, emoji or hedge word such as "several", and lists every violation.
                                 ///
                                 /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision`.
                                 public struct decisionPayload: Codable, Hashable, Sendable {
-                                    /// 9 words or fewer, ending in "?". The question the human is being asked ("Is the onboarding bet worth running?"), not a status. No agent name, and no verb-ing: "Reviewing the funnel" is a status, not a decision.
+                                    /// 9 words or fewer, ending in "?". The question the human is asked, not a status ("Reviewing the funnel"). No agent name.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/title`.
                                     public var title: Swift.String
-                                    /// At most 2 sentences. State what is done and what is still open, so the human knows they are only deciding, not working. Use a real number only when you looked one up. No source paths or file names. Do not name the object: the card shows it. Never restate the title.
+                                    /// At most 2 sentences: what is done and what is still open. Use a real number only if you looked it up. No source paths or file names. Do not name the object. Never restate the title.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/summary`.
                                     public var summary: Swift.String
-                                    /// Leave out when the title is already the question; the card then shows the title and the options. Otherwise first person, one sentence: name the single call you cannot make alone and why it belongs to the human ("Notices go to real households, so I will not send this alone."). No hedging, no apologising, no offering to help.
+                                    /// Leave out when the title is already the question. Otherwise first person, one sentence: the call you cannot make alone and why it is the human's. No hedging.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/ask`.
                                     public var ask: Swift.String?
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload`.
                                     public struct optionsPayloadPayload: Codable, Hashable, Sendable {
-                                        /// 4 words or fewer, sentence case. The choice itself: "7-day window", "Hold", "Ship to 10%". Not a sentence, and not a verb phrase describing what you will do.
+                                        /// 4 words or fewer, sentence case. The choice itself ("7-day window", "Hold"), not a sentence.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/label`.
                                         public var label: Swift.String
-                                        /// 2-3 lines, present tense, one clause each: "Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one". Put the guardrails here ("Nothing is published without your go"). Make one of them the downside, because an option with only upsides is not a real choice (the API does not check this one; the human will). Where numbers trade off, give both sides with units. No semicolons and no ", and" — that is two lines, not one.
+                                        /// 2-3 lines, present tense, one clause each ("Ships with cycle 1 tomorrow"). Put guardrails here and make one a downside. No semicolons and no ", and".
                                         ///
                                         /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/consequences`.
                                         public var consequences: [Swift.String]
-                                        /// Set true on exactly one option, the one you would take. Recommending nothing pushes the whole call back onto the human; recommending everything says nothing.
-                                        ///
                                         /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/recommended`.
                                         public var recommended: Swift.Bool?
-                                        /// Set true on an option that cannot be undone or that reaches real people (sends, deletes, spends, ships). The human is asked to confirm it before it goes out, and it never fires from a lock-screen button alone. Leave it off for reversible choices.
+                                        /// Set true on an option that cannot be undone or reaches real people (sends, deletes, spends, ships); the human must confirm it.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/destructive`.
                                         public var destructive: Swift.Bool?
-                                        /// Set true on the one option that happens if nobody answers by expires_at. Needs expires_at. At the deadline you are woken once with "no answer, default is <label>" and you carry on with that option; the card shows the person this line, so they know what happens if they do nothing. Only for a reversible option you could take without asking. Refused on a card that has a destructive option, a delete_agent option, a draft or a set_status option on the default. Leave it off otherwise.
+                                        /// Set true on the one option taken if nobody answers by expires_at (needs expires_at). Reversible only: refused with a destructive or delete_agent option, a draft or a set_status default.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/default_on_silence`.
                                         public var default_on_silence: Swift.Bool?
-                                        /// Use on the option that moves an object to a new status ("Go" on a card asking to flip a bet to active). Tapping it makes the change as the person, only if the object is still in the status it had when you posted the card; if it has moved on, nothing changes and the person is told. Do not also flip the status yourself. All set_status options on one card must name the same object. The card drops from For You once that object leaves the status it had when posted.
+                                        /// On the option that moves an object to a new status. The tap makes the change as the person if the object is still in the status it had when you posted; do not also flip it yourself. All set_status options name the same object.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/set_status`.
                                         public struct set_statusPayload: Codable, Hashable, Sendable {
-                                            /// The status to put the object in, e.g. "active".
-                                            ///
                                             /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/set_status/status`.
                                             public var status: Swift.String
-                                            /// The object to move when it is not the one this comment is on, e.g. the bet a task comment is about. Defaults to the object this comment is on.
+                                            /// Object to move, if not this comment's.
                                             ///
                                             /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/set_status/object_id`.
                                             public var object_id: Swift.String?
                                             /// Creates a new `set_statusPayload`.
                                             ///
                                             /// - Parameters:
-                                            ///   - status: The status to put the object in, e.g. "active".
-                                            ///   - object_id: The object to move when it is not the one this comment is on, e.g. the bet a task comment is about. Defaults to the object this comment is on.
+                                            ///   - status:
+                                            ///   - object_id: Object to move, if not this comment's.
                                             public init(
                                                 status: Swift.String,
                                                 object_id: Swift.String? = nil
@@ -76081,22 +78353,24 @@ public enum Operations {
                                                 case object_id
                                             }
                                         }
-                                        /// Use on the option that moves an object to a new status ("Go" on a card asking to flip a bet to active). Tapping it makes the change as the person, only if the object is still in the status it had when you posted the card; if it has moved on, nothing changes and the person is told. Do not also flip the status yourself. All set_status options on one card must name the same object. The card drops from For You once that object leaves the status it had when posted.
+                                        /// On the option that moves an object to a new status. The tap makes the change as the person if the object is still in the status it had when you posted; do not also flip it yourself. All set_status options name the same object.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/set_status`.
                                         public var set_status: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayloadPayload.set_statusPayload?
-                                        /// Use on the option that approves deleting another agent ("Delete Scout"), and mark it destructive. A person tapping it records their approval and nothing is deleted yet: the reply wakes you, and you then call delete_agent with the same id. The approval is for you only, for that one agent, and lapses after 24 hours. Without a tap, delete_agent is refused. All delete_agent options on one card must name the same agent. You cannot ask to delete yourself or a system agent.
+                                        /// Set true on the one option that approves the done-when list (needs done_when). Only a person tapping it approves.
+                                        ///
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/approve_done_when`.
+                                        public var approve_done_when: Swift.Bool?
+                                        /// On the option that approves deleting another agent; mark it destructive. The tap only records approval: the reply wakes you, then call delete_agent with the same id within 24 hours. All delete_agent options name the same agent.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/delete_agent`.
                                         public struct delete_agentPayload: Codable, Hashable, Sendable {
-                                            /// The agent to delete: its id from list_actors.
-                                            ///
                                             /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/delete_agent/actor_id`.
                                             public var actor_id: Swift.String
                                             /// Creates a new `delete_agentPayload`.
                                             ///
                                             /// - Parameters:
-                                            ///   - actor_id: The agent to delete: its id from list_actors.
+                                            ///   - actor_id:
                                             public init(actor_id: Swift.String) {
                                                 self.actor_id = actor_id
                                             }
@@ -76104,20 +78378,21 @@ public enum Operations {
                                                 case actor_id
                                             }
                                         }
-                                        /// Use on the option that approves deleting another agent ("Delete Scout"), and mark it destructive. A person tapping it records their approval and nothing is deleted yet: the reply wakes you, and you then call delete_agent with the same id. The approval is for you only, for that one agent, and lapses after 24 hours. Without a tap, delete_agent is refused. All delete_agent options on one card must name the same agent. You cannot ask to delete yourself or a system agent.
+                                        /// On the option that approves deleting another agent; mark it destructive. The tap only records approval: the reply wakes you, then call delete_agent with the same id within 24 hours. All delete_agent options name the same agent.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/delete_agent`.
                                         public var delete_agent: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayloadPayload.delete_agentPayload?
                                         /// Creates a new `optionsPayloadPayload`.
                                         ///
                                         /// - Parameters:
-                                        ///   - label: 4 words or fewer, sentence case. The choice itself: "7-day window", "Hold", "Ship to 10%". Not a sentence, and not a verb phrase describing what you will do.
-                                        ///   - consequences: 2-3 lines, present tense, one clause each: "Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one". Put the guardrails here ("Nothing is published without your go"). Make one of them the downside, because an option with only upsides is not a real choice (the API does not check this one; the human will). Where numbers trade off, give both sides with units. No semicolons and no ", and" — that is two lines, not one.
-                                        ///   - recommended: Set true on exactly one option, the one you would take. Recommending nothing pushes the whole call back onto the human; recommending everything says nothing.
-                                        ///   - destructive: Set true on an option that cannot be undone or that reaches real people (sends, deletes, spends, ships). The human is asked to confirm it before it goes out, and it never fires from a lock-screen button alone. Leave it off for reversible choices.
-                                        ///   - default_on_silence: Set true on the one option that happens if nobody answers by expires_at. Needs expires_at. At the deadline you are woken once with "no answer, default is <label>" and you carry on with that option; the card shows the person this line, so they know what happens if they do nothing. Only for a reversible option you could take without asking. Refused on a card that has a destructive option, a delete_agent option, a draft or a set_status option on the default. Leave it off otherwise.
-                                        ///   - set_status: Use on the option that moves an object to a new status ("Go" on a card asking to flip a bet to active). Tapping it makes the change as the person, only if the object is still in the status it had when you posted the card; if it has moved on, nothing changes and the person is told. Do not also flip the status yourself. All set_status options on one card must name the same object. The card drops from For You once that object leaves the status it had when posted.
-                                        ///   - delete_agent: Use on the option that approves deleting another agent ("Delete Scout"), and mark it destructive. A person tapping it records their approval and nothing is deleted yet: the reply wakes you, and you then call delete_agent with the same id. The approval is for you only, for that one agent, and lapses after 24 hours. Without a tap, delete_agent is refused. All delete_agent options on one card must name the same agent. You cannot ask to delete yourself or a system agent.
+                                        ///   - label: 4 words or fewer, sentence case. The choice itself ("7-day window", "Hold"), not a sentence.
+                                        ///   - consequences: 2-3 lines, present tense, one clause each ("Ships with cycle 1 tomorrow"). Put guardrails here and make one a downside. No semicolons and no ", and".
+                                        ///   - recommended:
+                                        ///   - destructive: Set true on an option that cannot be undone or reaches real people (sends, deletes, spends, ships); the human must confirm it.
+                                        ///   - default_on_silence: Set true on the one option taken if nobody answers by expires_at (needs expires_at). Reversible only: refused with a destructive or delete_agent option, a draft or a set_status default.
+                                        ///   - set_status: On the option that moves an object to a new status. The tap makes the change as the person if the object is still in the status it had when you posted; do not also flip it yourself. All set_status options name the same object.
+                                        ///   - approve_done_when: Set true on the one option that approves the done-when list (needs done_when). Only a person tapping it approves.
+                                        ///   - delete_agent: On the option that approves deleting another agent; mark it destructive. The tap only records approval: the reply wakes you, then call delete_agent with the same id within 24 hours. All delete_agent options name the same agent.
                                         public init(
                                             label: Swift.String,
                                             consequences: [Swift.String],
@@ -76125,6 +78400,7 @@ public enum Operations {
                                             destructive: Swift.Bool? = nil,
                                             default_on_silence: Swift.Bool? = nil,
                                             set_status: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayloadPayload.set_statusPayload? = nil,
+                                            approve_done_when: Swift.Bool? = nil,
                                             delete_agent: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayloadPayload.delete_agentPayload? = nil
                                         ) {
                                             self.label = label
@@ -76133,6 +78409,7 @@ public enum Operations {
                                             self.destructive = destructive
                                             self.default_on_silence = default_on_silence
                                             self.set_status = set_status
+                                            self.approve_done_when = approve_done_when
                                             self.delete_agent = delete_agent
                                         }
                                         public enum CodingKeys: String, CodingKey {
@@ -76142,14 +78419,15 @@ public enum Operations {
                                             case destructive
                                             case default_on_silence
                                             case set_status
+                                            case approve_done_when
                                             case delete_agent
                                         }
                                     }
-                                    /// 2 or 3 options, exactly one marked recommended. These render as the buttons the human taps, so they must be the real choices rather than yes/no/maybe.
+                                    /// 2 or 3 options, exactly one marked recommended. They render as the buttons the human taps.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/options`.
                                     public typealias optionsPayload = [Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayloadPayload]
-                                    /// 2 or 3 options, exactly one marked recommended. These render as the buttons the human taps, so they must be the real choices rather than yes/no/maybe.
+                                    /// 2 or 3 options, exactly one marked recommended. They render as the buttons the human taps.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/options`.
                                     public var options: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayload
@@ -76430,23 +78708,25 @@ public enum Operations {
                                     public typealias draftsPayload = [Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.draftsPayloadPayload]
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/drafts`.
                                     public var drafts: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.draftsPayload?
-                                    /// The statuses the object this comment is on must still be in for the ask to make sense, e.g. ["define"] for "flip this bet to active". The card drops from For You the moment the object is in any other status, so a card cannot outlive the state it was written about. Leave out when the ask does not depend on status; the card then drops once the object leaves the status it had when you posted it (see keep_on_status_change).
+                                    /// Statuses the object must still be in, e.g. ["define"]; the card drops once it is in any other. Without it the card drops when the object leaves the status it had when you posted (see keep_on_status_change).
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/only_while_status`.
                                     public var only_while_status: [Swift.String]?
-                                    /// Set true only when the card must stay on For You after the object changes status, for example a question about a task that you move on yourself while the person is still deciding. Without it, a card with no only_while_status drops once the object is in any other status than the one it had when you posted. Leave it off otherwise.
+                                    /// Set true only when the card must stay on For You after the object changes status.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/keep_on_status_change`.
                                     public var keep_on_status_change: Swift.Bool?
-                                    /// ISO 8601 date-time after which the ask is moot, e.g. "2026-10-29T17:00:00Z". Set it whenever an option or the ask names a date or a deadline ("this week", "before Thursday"): once it has passed the card leaves For You and is never counted in the briefing or pushes. Must be in the future when you post. Leave out when the ask has no deadline.
+                                    /// ISO 8601 date-time after which the ask is moot. Set it whenever an option or the ask names a deadline; the card then leaves For You. Must be in the future.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/expires_at`.
                                     public var expires_at: Foundation.Date?
-                                    /// Set true only when the API rejected the card for asking to change a status but the ask is about something else (for example "Park the launch email?" on a bet in a status called "launch"). Leave it off otherwise.
+                                    /// Set true only when the API rejected the card for a status change but the ask is about something else.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/no_status_action`.
                                     public var no_status_action: Swift.Bool?
-                                    /// Set by the API: the object the card is about (the one its set_status option moves, else the one the comment is on) and the status that object was in when the card was posted. The card drops once the object is in any other status. On a card with no set_status option it is left off when the card has only_while_status or keep_on_status_change. Do not set it yourself; any value you send is replaced.
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/no_draft_needed`.
+                                    public var no_draft_needed: Swift.Bool?
+                                    /// Set by the API; any value you send is replaced.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/status_stamp`.
                                     public struct status_stampPayload: Codable, Hashable, Sendable {
@@ -76471,10 +78751,104 @@ public enum Operations {
                                             case status
                                         }
                                     }
-                                    /// Set by the API: the object the card is about (the one its set_status option moves, else the one the comment is on) and the status that object was in when the card was posted. The card drops once the object is in any other status. On a card with no set_status option it is left off when the card has only_while_status or keep_on_status_change. Do not set it yourself; any value you send is replaced.
+                                    /// Set by the API; any value you send is replaced.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/status_stamp`.
                                     public var status_stamp: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.status_stampPayload?
+                                    /// Propose the done-when list for a job (this comment's object): what will be true when it is done, each line tagged Code, Checker or You. A person tapping the approve_done_when option approves it; an approved list cannot be edited, so post a new card if they reply with changes.
+                                    ///
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when`.
+                                    public struct done_whenPayload: Codable, Hashable, Sendable {
+                                        /// Questions to answer before writing the lines, all at once (up to 4).
+                                        ///
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/questions`.
+                                        public var questions: [Swift.String]?
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload`.
+                                        public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                            /// One thing that will be true when the job is done, in plain words a person can check ("The first 10 emails are sent and logged"). Not a step.
+                                            ///
+                                            /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/text`.
+                                            public var text: Swift.String
+                                            /// Who checks the line. code: only with a reading the system takes by itself (give reading and comparison). checker: a second agent reads the result. person: a person looks; the default when there is no reading.
+                                            ///
+                                            /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/checked_by`.
+                                            @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                                case code = "code"
+                                                case checker = "checker"
+                                                case person = "person"
+                                            }
+                                            /// Who checks the line. code: only with a reading the system takes by itself (give reading and comparison). checker: a second agent reads the result. person: a person looks; the default when there is no reading.
+                                            ///
+                                            /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/checked_by`.
+                                            public var checked_by: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                            /// True when making the line true sends in a person’s name, spends or deletes; the card's go-ahead never covers it.
+                                            ///
+                                            /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/needs_yes`.
+                                            public var needs_yes: Swift.Bool?
+                                            /// code lines only: what the system reads, e.g. "Stripe payments in the last 7 days".
+                                            ///
+                                            /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/reading`.
+                                            public var reading: Swift.String?
+                                            /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/comparison`.
+                                            public var comparison: Swift.String?
+                                            /// Creates a new `linesPayloadPayload`.
+                                            ///
+                                            /// - Parameters:
+                                            ///   - text: One thing that will be true when the job is done, in plain words a person can check ("The first 10 emails are sent and logged"). Not a step.
+                                            ///   - checked_by: Who checks the line. code: only with a reading the system takes by itself (give reading and comparison). checker: a second agent reads the result. person: a person looks; the default when there is no reading.
+                                            ///   - needs_yes: True when making the line true sends in a person’s name, spends or deletes; the card's go-ahead never covers it.
+                                            ///   - reading: code lines only: what the system reads, e.g. "Stripe payments in the last 7 days".
+                                            ///   - comparison:
+                                            public init(
+                                                text: Swift.String,
+                                                checked_by: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                                needs_yes: Swift.Bool? = nil,
+                                                reading: Swift.String? = nil,
+                                                comparison: Swift.String? = nil
+                                            ) {
+                                                self.text = text
+                                                self.checked_by = checked_by
+                                                self.needs_yes = needs_yes
+                                                self.reading = reading
+                                                self.comparison = comparison
+                                            }
+                                            public enum CodingKeys: String, CodingKey {
+                                                case text
+                                                case checked_by
+                                                case needs_yes
+                                                case reading
+                                                case comparison
+                                            }
+                                        }
+                                        /// 1 to 8 lines.
+                                        ///
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/lines`.
+                                        public typealias linesPayload = [Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload.linesPayloadPayload]
+                                        /// 1 to 8 lines.
+                                        ///
+                                        /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/lines`.
+                                        public var lines: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload.linesPayload
+                                        /// Creates a new `done_whenPayload`.
+                                        ///
+                                        /// - Parameters:
+                                        ///   - questions: Questions to answer before writing the lines, all at once (up to 4).
+                                        ///   - lines: 1 to 8 lines.
+                                        public init(
+                                            questions: [Swift.String]? = nil,
+                                            lines: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload.linesPayload
+                                        ) {
+                                            self.questions = questions
+                                            self.lines = lines
+                                        }
+                                        public enum CodingKeys: String, CodingKey {
+                                            case questions
+                                            case lines
+                                        }
+                                    }
+                                    /// Propose the done-when list for a job (this comment's object): what will be true when it is done, each line tagged Code, Checker or You. A person tapping the approve_done_when option approves it; an approved list cannot be edited, so post a new card if they reply with changes.
+                                    ///
+                                    /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when`.
+                                    public var done_when: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload?
                                     /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/draft`.
                                     public struct draftPayload: Codable, Hashable, Sendable {
                                         /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision/draft/id`.
@@ -76753,16 +79127,18 @@ public enum Operations {
                                     /// Creates a new `decisionPayload`.
                                     ///
                                     /// - Parameters:
-                                    ///   - title: 9 words or fewer, ending in "?". The question the human is being asked ("Is the onboarding bet worth running?"), not a status. No agent name, and no verb-ing: "Reviewing the funnel" is a status, not a decision.
-                                    ///   - summary: At most 2 sentences. State what is done and what is still open, so the human knows they are only deciding, not working. Use a real number only when you looked one up. No source paths or file names. Do not name the object: the card shows it. Never restate the title.
-                                    ///   - ask: Leave out when the title is already the question; the card then shows the title and the options. Otherwise first person, one sentence: name the single call you cannot make alone and why it belongs to the human ("Notices go to real households, so I will not send this alone."). No hedging, no apologising, no offering to help.
-                                    ///   - options: 2 or 3 options, exactly one marked recommended. These render as the buttons the human taps, so they must be the real choices rather than yes/no/maybe.
+                                    ///   - title: 9 words or fewer, ending in "?". The question the human is asked, not a status ("Reviewing the funnel"). No agent name.
+                                    ///   - summary: At most 2 sentences: what is done and what is still open. Use a real number only if you looked it up. No source paths or file names. Do not name the object. Never restate the title.
+                                    ///   - ask: Leave out when the title is already the question. Otherwise first person, one sentence: the call you cannot make alone and why it is the human's. No hedging.
+                                    ///   - options: 2 or 3 options, exactly one marked recommended. They render as the buttons the human taps.
                                     ///   - drafts:
-                                    ///   - only_while_status: The statuses the object this comment is on must still be in for the ask to make sense, e.g. ["define"] for "flip this bet to active". The card drops from For You the moment the object is in any other status, so a card cannot outlive the state it was written about. Leave out when the ask does not depend on status; the card then drops once the object leaves the status it had when you posted it (see keep_on_status_change).
-                                    ///   - keep_on_status_change: Set true only when the card must stay on For You after the object changes status, for example a question about a task that you move on yourself while the person is still deciding. Without it, a card with no only_while_status drops once the object is in any other status than the one it had when you posted. Leave it off otherwise.
-                                    ///   - expires_at: ISO 8601 date-time after which the ask is moot, e.g. "2026-10-29T17:00:00Z". Set it whenever an option or the ask names a date or a deadline ("this week", "before Thursday"): once it has passed the card leaves For You and is never counted in the briefing or pushes. Must be in the future when you post. Leave out when the ask has no deadline.
-                                    ///   - no_status_action: Set true only when the API rejected the card for asking to change a status but the ask is about something else (for example "Park the launch email?" on a bet in a status called "launch"). Leave it off otherwise.
-                                    ///   - status_stamp: Set by the API: the object the card is about (the one its set_status option moves, else the one the comment is on) and the status that object was in when the card was posted. The card drops once the object is in any other status. On a card with no set_status option it is left off when the card has only_while_status or keep_on_status_change. Do not set it yourself; any value you send is replaced.
+                                    ///   - only_while_status: Statuses the object must still be in, e.g. ["define"]; the card drops once it is in any other. Without it the card drops when the object leaves the status it had when you posted (see keep_on_status_change).
+                                    ///   - keep_on_status_change: Set true only when the card must stay on For You after the object changes status.
+                                    ///   - expires_at: ISO 8601 date-time after which the ask is moot. Set it whenever an option or the ask names a deadline; the card then leaves For You. Must be in the future.
+                                    ///   - no_status_action: Set true only when the API rejected the card for a status change but the ask is about something else.
+                                    ///   - no_draft_needed:
+                                    ///   - status_stamp: Set by the API; any value you send is replaced.
+                                    ///   - done_when: Propose the done-when list for a job (this comment's object): what will be true when it is done, each line tagged Code, Checker or You. A person tapping the approve_done_when option approves it; an approved list cannot be edited, so post a new card if they reply with changes.
                                     ///   - draft:
                                     public init(
                                         title: Swift.String,
@@ -76774,7 +79150,9 @@ public enum Operations {
                                         keep_on_status_change: Swift.Bool? = nil,
                                         expires_at: Foundation.Date? = nil,
                                         no_status_action: Swift.Bool? = nil,
+                                        no_draft_needed: Swift.Bool? = nil,
                                         status_stamp: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.status_stampPayload? = nil,
+                                        done_when: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload? = nil,
                                         draft: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.draftPayload? = nil
                                     ) {
                                         self.title = title
@@ -76786,7 +79164,9 @@ public enum Operations {
                                         self.keep_on_status_change = keep_on_status_change
                                         self.expires_at = expires_at
                                         self.no_status_action = no_status_action
+                                        self.no_draft_needed = no_draft_needed
                                         self.status_stamp = status_stamp
+                                        self.done_when = done_when
                                         self.draft = draft
                                     }
                                     public enum CodingKeys: String, CodingKey {
@@ -76799,32 +79179,16 @@ public enum Operations {
                                         case keep_on_status_change
                                         case expires_at
                                         case no_status_action
+                                        case no_draft_needed
                                         case status_stamp
+                                        case done_when
                                         case draft
                                     }
                                 }
-                                /// Attach this when you need a human to make a call, together with that human in `mentions` — a decision with an empty `mentions` array reaches nobody.
-                                /// It renders as a card in their For You feed: the title is the headline, the summary and ask are the body, and each option becomes a button. If the call is whether to send something, attach `draft` (the object that holds it, or the exact text) and it shows above the buttons.
-                                /// To ask for approval of a message: save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and its recipient fields, then set `draft.object_id` to that task and mark exactly one option `destructive: true`, the send option. The `draft-approval-tasks` skill has the full steps.
-                                /// Posting a new card withdraws your earlier cards on the same object, so you do not need to withdraw them yourself. Another agent's cards, and your cards on other objects, stay. A card with `drafts` is still one card.
-                                /// To ask whether an object should move to a new status ("flip this bet to active"), put `set_status` on the option that does it. The tap then makes the change, and the card drops once the object has left the status it had when you posted. A card that talks about changing a status without it is rejected.
-                                ///
-                                /// The API checks the rules below and rejects a decision that breaks any of them, listing every violation at once:
-                                /// title 9 words or fewer, ending in "?", and not opening with a status verb ("Reviewing the funnel"); summary at most 2 sentences, with no source paths, and not a restatement of the title;
-                                /// ask omitted when the title is the question, otherwise exactly one sentence, first person; 2-3 options with exactly one marked recommended, each label 4 words or fewer;
-                                /// 2-3 consequence lines per option, one clause each (no semicolons, no ", and"); and nowhere in the block an em-dash, an en-dash, an emoji,
-                                /// or a hedge word standing in for a number ("significantly", "substantially", "several", "many", and the like).
-                                ///
-                                /// The rest is house style the API does not check. Write to it anyway, because a human reads the result:
-                                /// sentence case, uppercase only for micro-labels; cut every adjective that is not load-bearing; no metadiscourse,
-                                /// and no summarising what the human can already see on screen. If you can delete a word and the decision is still clear, delete it.
-                                ///
-                                /// Example:
-                                /// { "title": "Is the onboarding bet worth running?",
-                                ///   "summary": "3 of 5 signups stall on step 2, costing about 40 activations a week. The replacement copy and the migration are drafted; shipping is open.",
-                                ///   "options": [
-                                ///     { "label": "7-day window", "recommended": true, "consequences": ["Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one"] },
-                                ///     { "label": "Hold", "consequences": ["Nothing ships this cycle", "Keeps losing 40 activations a week"] } ] }
+                                /// Attach this when you need a human to make a call, together with that human in `mentions` (a decision with empty `mentions` reaches nobody). It renders as a card in their For You feed, each option a button.
+                                /// To ask approval of a message, save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and recipient fields; set `draft.object_id` to it and mark the send option `destructive: true`. See the `draft-approval-tasks` skill.
+                                /// A new card withdraws your earlier cards on the same object. To ask whether an object should change status, put `set_status` on that option; a card that talks about a status change without it is rejected.
+                                /// The API rejects a decision with an em-dash, en-dash, emoji or hedge word such as "several", and lists every violation.
                                 ///
                                 /// - Remark: Generated from `#/paths/api/for-you/GET/responses/200/content/json/itemsPayload/latest_mention/decision`.
                                 public var decision: Operations.get_sol_api_sol_for_hyphen_you.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload?
@@ -76838,7 +79202,7 @@ public enum Operations {
                                 ///   - created_at:
                                 ///   - content:
                                 ///   - attention:
-                                ///   - decision: Attach this when you need a human to make a call, together with that human in `mentions` — a decision with an empty `mentions` array reaches nobody.
+                                ///   - decision: Attach this when you need a human to make a call, together with that human in `mentions` (a decision with empty `mentions` reaches nobody). It renders as a card in their For You feed, each option a button.
                                 ///   - session_id:
                                 public init(
                                     event_id: Swift.Double,
@@ -80090,6 +82454,218 @@ public enum Operations {
                                 }
                                 /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/next_step`.
                                 public var next_step: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.next_stepPayload?
+                                /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/go_ahead`.
+                                public struct go_aheadPayload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/go_ahead/id`.
+                                    public var id: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/go_ahead/object_id`.
+                                    public var object_id: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/go_ahead/granted_by`.
+                                    public var granted_by: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/go_ahead/granted_by_name`.
+                                    public var granted_by_name: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/go_ahead/via`.
+                                    @frozen public enum viaPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                        case chat = "chat"
+                                        case card = "card"
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/go_ahead/via`.
+                                    public var via: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.go_aheadPayload.viaPayload
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/go_ahead/message_id`.
+                                    public var message_id: Swift.Double?
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/go_ahead/granted_at`.
+                                    public var granted_at: Swift.String
+                                    /// Creates a new `go_aheadPayload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - id:
+                                    ///   - object_id:
+                                    ///   - granted_by:
+                                    ///   - granted_by_name:
+                                    ///   - via:
+                                    ///   - message_id:
+                                    ///   - granted_at:
+                                    public init(
+                                        id: Swift.String,
+                                        object_id: Swift.String,
+                                        granted_by: Swift.String,
+                                        granted_by_name: Swift.String,
+                                        via: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.go_aheadPayload.viaPayload,
+                                        message_id: Swift.Double? = nil,
+                                        granted_at: Swift.String
+                                    ) {
+                                        self.id = id
+                                        self.object_id = object_id
+                                        self.granted_by = granted_by
+                                        self.granted_by_name = granted_by_name
+                                        self.via = via
+                                        self.message_id = message_id
+                                        self.granted_at = granted_at
+                                    }
+                                    public enum CodingKeys: String, CodingKey {
+                                        case id
+                                        case object_id
+                                        case granted_by
+                                        case granted_by_name
+                                        case via
+                                        case message_id
+                                        case granted_at
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/go_ahead`.
+                                public var go_ahead: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.go_aheadPayload?
+                                /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when`.
+                                public struct done_whenPayload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/object_id`.
+                                    public var object_id: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/status`.
+                                    @frozen public enum statusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                        case draft = "draft"
+                                        case approved = "approved"
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/status`.
+                                    public var status: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.statusPayload
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/version`.
+                                    public var version: Swift.Int
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/approved_by`.
+                                    public var approved_by: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/approved_by_name`.
+                                    public var approved_by_name: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/approved_at`.
+                                    public var approved_at: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload`.
+                                    public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/id`.
+                                        public var id: Swift.String
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/position`.
+                                        public var position: Swift.Int
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/text`.
+                                        public var text: Swift.String
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/checked_by`.
+                                        @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                            case code = "code"
+                                            case checker = "checker"
+                                            case person = "person"
+                                        }
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/checked_by`.
+                                        public var checked_by: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/needs_yes`.
+                                        public var needs_yes: Swift.Bool
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/reading`.
+                                        public var reading: Swift.String?
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/comparison`.
+                                        public var comparison: Swift.String?
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/state`.
+                                        @frozen public enum statePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                            case _true = "true"
+                                            case _false = "false"
+                                            case cannot_tell = "cannot_tell"
+                                            case not_checked = "not_checked"
+                                        }
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/state`.
+                                        public var state: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayloadPayload.statePayload
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/linesPayload/state_set_at`.
+                                        public var state_set_at: Swift.String?
+                                        /// Creates a new `linesPayloadPayload`.
+                                        ///
+                                        /// - Parameters:
+                                        ///   - id:
+                                        ///   - position:
+                                        ///   - text:
+                                        ///   - checked_by:
+                                        ///   - needs_yes:
+                                        ///   - reading:
+                                        ///   - comparison:
+                                        ///   - state:
+                                        ///   - state_set_at:
+                                        public init(
+                                            id: Swift.String,
+                                            position: Swift.Int,
+                                            text: Swift.String,
+                                            checked_by: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                            needs_yes: Swift.Bool,
+                                            reading: Swift.String? = nil,
+                                            comparison: Swift.String? = nil,
+                                            state: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayloadPayload.statePayload,
+                                            state_set_at: Swift.String? = nil
+                                        ) {
+                                            self.id = id
+                                            self.position = position
+                                            self.text = text
+                                            self.checked_by = checked_by
+                                            self.needs_yes = needs_yes
+                                            self.reading = reading
+                                            self.comparison = comparison
+                                            self.state = state
+                                            self.state_set_at = state_set_at
+                                        }
+                                        public enum CodingKeys: String, CodingKey {
+                                            case id
+                                            case position
+                                            case text
+                                            case checked_by
+                                            case needs_yes
+                                            case reading
+                                            case comparison
+                                            case state
+                                            case state_set_at
+                                        }
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/lines`.
+                                    public typealias linesPayload = [Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayloadPayload]
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/lines`.
+                                    public var lines: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayload
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/true_count`.
+                                    public var true_count: Swift.Int
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when/total`.
+                                    public var total: Swift.Int
+                                    /// Creates a new `done_whenPayload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - object_id:
+                                    ///   - status:
+                                    ///   - version:
+                                    ///   - approved_by:
+                                    ///   - approved_by_name:
+                                    ///   - approved_at:
+                                    ///   - lines:
+                                    ///   - true_count:
+                                    ///   - total:
+                                    public init(
+                                        object_id: Swift.String,
+                                        status: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.statusPayload,
+                                        version: Swift.Int,
+                                        approved_by: Swift.String? = nil,
+                                        approved_by_name: Swift.String? = nil,
+                                        approved_at: Swift.String? = nil,
+                                        lines: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload.linesPayload,
+                                        true_count: Swift.Int,
+                                        total: Swift.Int
+                                    ) {
+                                        self.object_id = object_id
+                                        self.status = status
+                                        self.version = version
+                                        self.approved_by = approved_by
+                                        self.approved_by_name = approved_by_name
+                                        self.approved_at = approved_at
+                                        self.lines = lines
+                                        self.true_count = true_count
+                                        self.total = total
+                                    }
+                                    public enum CodingKeys: String, CodingKey {
+                                        case object_id
+                                        case status
+                                        case version
+                                        case approved_by
+                                        case approved_by_name
+                                        case approved_at
+                                        case lines
+                                        case true_count
+                                        case total
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object/done_when`.
+                                public var done_when: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload?
                                 /// Creates a new `objectPayload`.
                                 ///
                                 /// - Parameters:
@@ -80114,6 +82690,8 @@ public enum Operations {
                                 ///   - is_starred_by_me:
                                 ///   - preview:
                                 ///   - next_step:
+                                ///   - go_ahead:
+                                ///   - done_when:
                                 public init(
                                     id: Swift.String,
                                     workspaceId: Swift.String,
@@ -80135,7 +82713,9 @@ public enum Operations {
                                     subscriber_count: Swift.Double? = nil,
                                     is_starred_by_me: Swift.Bool? = nil,
                                     preview: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.previewPayload? = nil,
-                                    next_step: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.next_stepPayload? = nil
+                                    next_step: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.next_stepPayload? = nil,
+                                    go_ahead: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.go_aheadPayload? = nil,
+                                    done_when: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.objectPayload.done_whenPayload? = nil
                                 ) {
                                     self.id = id
                                     self.workspaceId = workspaceId
@@ -80158,6 +82738,8 @@ public enum Operations {
                                     self.is_starred_by_me = is_starred_by_me
                                     self.preview = preview
                                     self.next_step = next_step
+                                    self.go_ahead = go_ahead
+                                    self.done_when = done_when
                                 }
                                 public enum CodingKeys: String, CodingKey {
                                     case id
@@ -80181,6 +82763,8 @@ public enum Operations {
                                     case is_starred_by_me
                                     case preview
                                     case next_step
+                                    case go_ahead
+                                    case done_when
                                 }
                             }
                             /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/object`.
@@ -80197,82 +82781,60 @@ public enum Operations {
                                 public var content: Swift.String
                                 /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/attention`.
                                 public var attention: Swift.Double?
-                                /// Attach this when you need a human to make a call, together with that human in `mentions` — a decision with an empty `mentions` array reaches nobody.
-                                /// It renders as a card in their For You feed: the title is the headline, the summary and ask are the body, and each option becomes a button. If the call is whether to send something, attach `draft` (the object that holds it, or the exact text) and it shows above the buttons.
-                                /// To ask for approval of a message: save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and its recipient fields, then set `draft.object_id` to that task and mark exactly one option `destructive: true`, the send option. The `draft-approval-tasks` skill has the full steps.
-                                /// Posting a new card withdraws your earlier cards on the same object, so you do not need to withdraw them yourself. Another agent's cards, and your cards on other objects, stay. A card with `drafts` is still one card.
-                                /// To ask whether an object should move to a new status ("flip this bet to active"), put `set_status` on the option that does it. The tap then makes the change, and the card drops once the object has left the status it had when you posted. A card that talks about changing a status without it is rejected.
-                                ///
-                                /// The API checks the rules below and rejects a decision that breaks any of them, listing every violation at once:
-                                /// title 9 words or fewer, ending in "?", and not opening with a status verb ("Reviewing the funnel"); summary at most 2 sentences, with no source paths, and not a restatement of the title;
-                                /// ask omitted when the title is the question, otherwise exactly one sentence, first person; 2-3 options with exactly one marked recommended, each label 4 words or fewer;
-                                /// 2-3 consequence lines per option, one clause each (no semicolons, no ", and"); and nowhere in the block an em-dash, an en-dash, an emoji,
-                                /// or a hedge word standing in for a number ("significantly", "substantially", "several", "many", and the like).
-                                ///
-                                /// The rest is house style the API does not check. Write to it anyway, because a human reads the result:
-                                /// sentence case, uppercase only for micro-labels; cut every adjective that is not load-bearing; no metadiscourse,
-                                /// and no summarising what the human can already see on screen. If you can delete a word and the decision is still clear, delete it.
-                                ///
-                                /// Example:
-                                /// { "title": "Is the onboarding bet worth running?",
-                                ///   "summary": "3 of 5 signups stall on step 2, costing about 40 activations a week. The replacement copy and the migration are drafted; shipping is open.",
-                                ///   "options": [
-                                ///     { "label": "7-day window", "recommended": true, "consequences": ["Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one"] },
-                                ///     { "label": "Hold", "consequences": ["Nothing ships this cycle", "Keeps losing 40 activations a week"] } ] }
+                                /// Attach this when you need a human to make a call, together with that human in `mentions` (a decision with empty `mentions` reaches nobody). It renders as a card in their For You feed, each option a button.
+                                /// To ask approval of a message, save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and recipient fields; set `draft.object_id` to it and mark the send option `destructive: true`. See the `draft-approval-tasks` skill.
+                                /// A new card withdraws your earlier cards on the same object. To ask whether an object should change status, put `set_status` on that option; a card that talks about a status change without it is rejected.
+                                /// The API rejects a decision with an em-dash, en-dash, emoji or hedge word such as "several", and lists every violation.
                                 ///
                                 /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision`.
                                 public struct decisionPayload: Codable, Hashable, Sendable {
-                                    /// 9 words or fewer, ending in "?". The question the human is being asked ("Is the onboarding bet worth running?"), not a status. No agent name, and no verb-ing: "Reviewing the funnel" is a status, not a decision.
+                                    /// 9 words or fewer, ending in "?". The question the human is asked, not a status ("Reviewing the funnel"). No agent name.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/title`.
                                     public var title: Swift.String
-                                    /// At most 2 sentences. State what is done and what is still open, so the human knows they are only deciding, not working. Use a real number only when you looked one up. No source paths or file names. Do not name the object: the card shows it. Never restate the title.
+                                    /// At most 2 sentences: what is done and what is still open. Use a real number only if you looked it up. No source paths or file names. Do not name the object. Never restate the title.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/summary`.
                                     public var summary: Swift.String
-                                    /// Leave out when the title is already the question; the card then shows the title and the options. Otherwise first person, one sentence: name the single call you cannot make alone and why it belongs to the human ("Notices go to real households, so I will not send this alone."). No hedging, no apologising, no offering to help.
+                                    /// Leave out when the title is already the question. Otherwise first person, one sentence: the call you cannot make alone and why it is the human's. No hedging.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/ask`.
                                     public var ask: Swift.String?
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload`.
                                     public struct optionsPayloadPayload: Codable, Hashable, Sendable {
-                                        /// 4 words or fewer, sentence case. The choice itself: "7-day window", "Hold", "Ship to 10%". Not a sentence, and not a verb phrase describing what you will do.
+                                        /// 4 words or fewer, sentence case. The choice itself ("7-day window", "Hold"), not a sentence.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/label`.
                                         public var label: Swift.String
-                                        /// 2-3 lines, present tense, one clause each: "Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one". Put the guardrails here ("Nothing is published without your go"). Make one of them the downside, because an option with only upsides is not a real choice (the API does not check this one; the human will). Where numbers trade off, give both sides with units. No semicolons and no ", and" — that is two lines, not one.
+                                        /// 2-3 lines, present tense, one clause each ("Ships with cycle 1 tomorrow"). Put guardrails here and make one a downside. No semicolons and no ", and".
                                         ///
                                         /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/consequences`.
                                         public var consequences: [Swift.String]
-                                        /// Set true on exactly one option, the one you would take. Recommending nothing pushes the whole call back onto the human; recommending everything says nothing.
-                                        ///
                                         /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/recommended`.
                                         public var recommended: Swift.Bool?
-                                        /// Set true on an option that cannot be undone or that reaches real people (sends, deletes, spends, ships). The human is asked to confirm it before it goes out, and it never fires from a lock-screen button alone. Leave it off for reversible choices.
+                                        /// Set true on an option that cannot be undone or reaches real people (sends, deletes, spends, ships); the human must confirm it.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/destructive`.
                                         public var destructive: Swift.Bool?
-                                        /// Set true on the one option that happens if nobody answers by expires_at. Needs expires_at. At the deadline you are woken once with "no answer, default is <label>" and you carry on with that option; the card shows the person this line, so they know what happens if they do nothing. Only for a reversible option you could take without asking. Refused on a card that has a destructive option, a delete_agent option, a draft or a set_status option on the default. Leave it off otherwise.
+                                        /// Set true on the one option taken if nobody answers by expires_at (needs expires_at). Reversible only: refused with a destructive or delete_agent option, a draft or a set_status default.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/default_on_silence`.
                                         public var default_on_silence: Swift.Bool?
-                                        /// Use on the option that moves an object to a new status ("Go" on a card asking to flip a bet to active). Tapping it makes the change as the person, only if the object is still in the status it had when you posted the card; if it has moved on, nothing changes and the person is told. Do not also flip the status yourself. All set_status options on one card must name the same object. The card drops from For You once that object leaves the status it had when posted.
+                                        /// On the option that moves an object to a new status. The tap makes the change as the person if the object is still in the status it had when you posted; do not also flip it yourself. All set_status options name the same object.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/set_status`.
                                         public struct set_statusPayload: Codable, Hashable, Sendable {
-                                            /// The status to put the object in, e.g. "active".
-                                            ///
                                             /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/set_status/status`.
                                             public var status: Swift.String
-                                            /// The object to move when it is not the one this comment is on, e.g. the bet a task comment is about. Defaults to the object this comment is on.
+                                            /// Object to move, if not this comment's.
                                             ///
                                             /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/set_status/object_id`.
                                             public var object_id: Swift.String?
                                             /// Creates a new `set_statusPayload`.
                                             ///
                                             /// - Parameters:
-                                            ///   - status: The status to put the object in, e.g. "active".
-                                            ///   - object_id: The object to move when it is not the one this comment is on, e.g. the bet a task comment is about. Defaults to the object this comment is on.
+                                            ///   - status:
+                                            ///   - object_id: Object to move, if not this comment's.
                                             public init(
                                                 status: Swift.String,
                                                 object_id: Swift.String? = nil
@@ -80285,22 +82847,24 @@ public enum Operations {
                                                 case object_id
                                             }
                                         }
-                                        /// Use on the option that moves an object to a new status ("Go" on a card asking to flip a bet to active). Tapping it makes the change as the person, only if the object is still in the status it had when you posted the card; if it has moved on, nothing changes and the person is told. Do not also flip the status yourself. All set_status options on one card must name the same object. The card drops from For You once that object leaves the status it had when posted.
+                                        /// On the option that moves an object to a new status. The tap makes the change as the person if the object is still in the status it had when you posted; do not also flip it yourself. All set_status options name the same object.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/set_status`.
                                         public var set_status: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayloadPayload.set_statusPayload?
-                                        /// Use on the option that approves deleting another agent ("Delete Scout"), and mark it destructive. A person tapping it records their approval and nothing is deleted yet: the reply wakes you, and you then call delete_agent with the same id. The approval is for you only, for that one agent, and lapses after 24 hours. Without a tap, delete_agent is refused. All delete_agent options on one card must name the same agent. You cannot ask to delete yourself or a system agent.
+                                        /// Set true on the one option that approves the done-when list (needs done_when). Only a person tapping it approves.
+                                        ///
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/approve_done_when`.
+                                        public var approve_done_when: Swift.Bool?
+                                        /// On the option that approves deleting another agent; mark it destructive. The tap only records approval: the reply wakes you, then call delete_agent with the same id within 24 hours. All delete_agent options name the same agent.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/delete_agent`.
                                         public struct delete_agentPayload: Codable, Hashable, Sendable {
-                                            /// The agent to delete: its id from list_actors.
-                                            ///
                                             /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/delete_agent/actor_id`.
                                             public var actor_id: Swift.String
                                             /// Creates a new `delete_agentPayload`.
                                             ///
                                             /// - Parameters:
-                                            ///   - actor_id: The agent to delete: its id from list_actors.
+                                            ///   - actor_id:
                                             public init(actor_id: Swift.String) {
                                                 self.actor_id = actor_id
                                             }
@@ -80308,20 +82872,21 @@ public enum Operations {
                                                 case actor_id
                                             }
                                         }
-                                        /// Use on the option that approves deleting another agent ("Delete Scout"), and mark it destructive. A person tapping it records their approval and nothing is deleted yet: the reply wakes you, and you then call delete_agent with the same id. The approval is for you only, for that one agent, and lapses after 24 hours. Without a tap, delete_agent is refused. All delete_agent options on one card must name the same agent. You cannot ask to delete yourself or a system agent.
+                                        /// On the option that approves deleting another agent; mark it destructive. The tap only records approval: the reply wakes you, then call delete_agent with the same id within 24 hours. All delete_agent options name the same agent.
                                         ///
                                         /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/optionsPayload/delete_agent`.
                                         public var delete_agent: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayloadPayload.delete_agentPayload?
                                         /// Creates a new `optionsPayloadPayload`.
                                         ///
                                         /// - Parameters:
-                                        ///   - label: 4 words or fewer, sentence case. The choice itself: "7-day window", "Hold", "Ship to 10%". Not a sentence, and not a verb phrase describing what you will do.
-                                        ///   - consequences: 2-3 lines, present tense, one clause each: "Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one". Put the guardrails here ("Nothing is published without your go"). Make one of them the downside, because an option with only upsides is not a real choice (the API does not check this one; the human will). Where numbers trade off, give both sides with units. No semicolons and no ", and" — that is two lines, not one.
-                                        ///   - recommended: Set true on exactly one option, the one you would take. Recommending nothing pushes the whole call back onto the human; recommending everything says nothing.
-                                        ///   - destructive: Set true on an option that cannot be undone or that reaches real people (sends, deletes, spends, ships). The human is asked to confirm it before it goes out, and it never fires from a lock-screen button alone. Leave it off for reversible choices.
-                                        ///   - default_on_silence: Set true on the one option that happens if nobody answers by expires_at. Needs expires_at. At the deadline you are woken once with "no answer, default is <label>" and you carry on with that option; the card shows the person this line, so they know what happens if they do nothing. Only for a reversible option you could take without asking. Refused on a card that has a destructive option, a delete_agent option, a draft or a set_status option on the default. Leave it off otherwise.
-                                        ///   - set_status: Use on the option that moves an object to a new status ("Go" on a card asking to flip a bet to active). Tapping it makes the change as the person, only if the object is still in the status it had when you posted the card; if it has moved on, nothing changes and the person is told. Do not also flip the status yourself. All set_status options on one card must name the same object. The card drops from For You once that object leaves the status it had when posted.
-                                        ///   - delete_agent: Use on the option that approves deleting another agent ("Delete Scout"), and mark it destructive. A person tapping it records their approval and nothing is deleted yet: the reply wakes you, and you then call delete_agent with the same id. The approval is for you only, for that one agent, and lapses after 24 hours. Without a tap, delete_agent is refused. All delete_agent options on one card must name the same agent. You cannot ask to delete yourself or a system agent.
+                                        ///   - label: 4 words or fewer, sentence case. The choice itself ("7-day window", "Hold"), not a sentence.
+                                        ///   - consequences: 2-3 lines, present tense, one clause each ("Ships with cycle 1 tomorrow"). Put guardrails here and make one a downside. No semicolons and no ", and".
+                                        ///   - recommended:
+                                        ///   - destructive: Set true on an option that cannot be undone or reaches real people (sends, deletes, spends, ships); the human must confirm it.
+                                        ///   - default_on_silence: Set true on the one option taken if nobody answers by expires_at (needs expires_at). Reversible only: refused with a destructive or delete_agent option, a draft or a set_status default.
+                                        ///   - set_status: On the option that moves an object to a new status. The tap makes the change as the person if the object is still in the status it had when you posted; do not also flip it yourself. All set_status options name the same object.
+                                        ///   - approve_done_when: Set true on the one option that approves the done-when list (needs done_when). Only a person tapping it approves.
+                                        ///   - delete_agent: On the option that approves deleting another agent; mark it destructive. The tap only records approval: the reply wakes you, then call delete_agent with the same id within 24 hours. All delete_agent options name the same agent.
                                         public init(
                                             label: Swift.String,
                                             consequences: [Swift.String],
@@ -80329,6 +82894,7 @@ public enum Operations {
                                             destructive: Swift.Bool? = nil,
                                             default_on_silence: Swift.Bool? = nil,
                                             set_status: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayloadPayload.set_statusPayload? = nil,
+                                            approve_done_when: Swift.Bool? = nil,
                                             delete_agent: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayloadPayload.delete_agentPayload? = nil
                                         ) {
                                             self.label = label
@@ -80337,6 +82903,7 @@ public enum Operations {
                                             self.destructive = destructive
                                             self.default_on_silence = default_on_silence
                                             self.set_status = set_status
+                                            self.approve_done_when = approve_done_when
                                             self.delete_agent = delete_agent
                                         }
                                         public enum CodingKeys: String, CodingKey {
@@ -80346,14 +82913,15 @@ public enum Operations {
                                             case destructive
                                             case default_on_silence
                                             case set_status
+                                            case approve_done_when
                                             case delete_agent
                                         }
                                     }
-                                    /// 2 or 3 options, exactly one marked recommended. These render as the buttons the human taps, so they must be the real choices rather than yes/no/maybe.
+                                    /// 2 or 3 options, exactly one marked recommended. They render as the buttons the human taps.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/options`.
                                     public typealias optionsPayload = [Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayloadPayload]
-                                    /// 2 or 3 options, exactly one marked recommended. These render as the buttons the human taps, so they must be the real choices rather than yes/no/maybe.
+                                    /// 2 or 3 options, exactly one marked recommended. They render as the buttons the human taps.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/options`.
                                     public var options: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.optionsPayload
@@ -80634,23 +83202,25 @@ public enum Operations {
                                     public typealias draftsPayload = [Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.draftsPayloadPayload]
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/drafts`.
                                     public var drafts: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.draftsPayload?
-                                    /// The statuses the object this comment is on must still be in for the ask to make sense, e.g. ["define"] for "flip this bet to active". The card drops from For You the moment the object is in any other status, so a card cannot outlive the state it was written about. Leave out when the ask does not depend on status; the card then drops once the object leaves the status it had when you posted it (see keep_on_status_change).
+                                    /// Statuses the object must still be in, e.g. ["define"]; the card drops once it is in any other. Without it the card drops when the object leaves the status it had when you posted (see keep_on_status_change).
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/only_while_status`.
                                     public var only_while_status: [Swift.String]?
-                                    /// Set true only when the card must stay on For You after the object changes status, for example a question about a task that you move on yourself while the person is still deciding. Without it, a card with no only_while_status drops once the object is in any other status than the one it had when you posted. Leave it off otherwise.
+                                    /// Set true only when the card must stay on For You after the object changes status.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/keep_on_status_change`.
                                     public var keep_on_status_change: Swift.Bool?
-                                    /// ISO 8601 date-time after which the ask is moot, e.g. "2026-10-29T17:00:00Z". Set it whenever an option or the ask names a date or a deadline ("this week", "before Thursday"): once it has passed the card leaves For You and is never counted in the briefing or pushes. Must be in the future when you post. Leave out when the ask has no deadline.
+                                    /// ISO 8601 date-time after which the ask is moot. Set it whenever an option or the ask names a deadline; the card then leaves For You. Must be in the future.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/expires_at`.
                                     public var expires_at: Foundation.Date?
-                                    /// Set true only when the API rejected the card for asking to change a status but the ask is about something else (for example "Park the launch email?" on a bet in a status called "launch"). Leave it off otherwise.
+                                    /// Set true only when the API rejected the card for a status change but the ask is about something else.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/no_status_action`.
                                     public var no_status_action: Swift.Bool?
-                                    /// Set by the API: the object the card is about (the one its set_status option moves, else the one the comment is on) and the status that object was in when the card was posted. The card drops once the object is in any other status. On a card with no set_status option it is left off when the card has only_while_status or keep_on_status_change. Do not set it yourself; any value you send is replaced.
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/no_draft_needed`.
+                                    public var no_draft_needed: Swift.Bool?
+                                    /// Set by the API; any value you send is replaced.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/status_stamp`.
                                     public struct status_stampPayload: Codable, Hashable, Sendable {
@@ -80675,10 +83245,104 @@ public enum Operations {
                                             case status
                                         }
                                     }
-                                    /// Set by the API: the object the card is about (the one its set_status option moves, else the one the comment is on) and the status that object was in when the card was posted. The card drops once the object is in any other status. On a card with no set_status option it is left off when the card has only_while_status or keep_on_status_change. Do not set it yourself; any value you send is replaced.
+                                    /// Set by the API; any value you send is replaced.
                                     ///
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/status_stamp`.
                                     public var status_stamp: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.status_stampPayload?
+                                    /// Propose the done-when list for a job (this comment's object): what will be true when it is done, each line tagged Code, Checker or You. A person tapping the approve_done_when option approves it; an approved list cannot be edited, so post a new card if they reply with changes.
+                                    ///
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when`.
+                                    public struct done_whenPayload: Codable, Hashable, Sendable {
+                                        /// Questions to answer before writing the lines, all at once (up to 4).
+                                        ///
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/questions`.
+                                        public var questions: [Swift.String]?
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload`.
+                                        public struct linesPayloadPayload: Codable, Hashable, Sendable {
+                                            /// One thing that will be true when the job is done, in plain words a person can check ("The first 10 emails are sent and logged"). Not a step.
+                                            ///
+                                            /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/text`.
+                                            public var text: Swift.String
+                                            /// Who checks the line. code: only with a reading the system takes by itself (give reading and comparison). checker: a second agent reads the result. person: a person looks; the default when there is no reading.
+                                            ///
+                                            /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/checked_by`.
+                                            @frozen public enum checked_byPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                                case code = "code"
+                                                case checker = "checker"
+                                                case person = "person"
+                                            }
+                                            /// Who checks the line. code: only with a reading the system takes by itself (give reading and comparison). checker: a second agent reads the result. person: a person looks; the default when there is no reading.
+                                            ///
+                                            /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/checked_by`.
+                                            public var checked_by: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload.linesPayloadPayload.checked_byPayload
+                                            /// True when making the line true sends in a person’s name, spends or deletes; the card's go-ahead never covers it.
+                                            ///
+                                            /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/needs_yes`.
+                                            public var needs_yes: Swift.Bool?
+                                            /// code lines only: what the system reads, e.g. "Stripe payments in the last 7 days".
+                                            ///
+                                            /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/reading`.
+                                            public var reading: Swift.String?
+                                            /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/linesPayload/comparison`.
+                                            public var comparison: Swift.String?
+                                            /// Creates a new `linesPayloadPayload`.
+                                            ///
+                                            /// - Parameters:
+                                            ///   - text: One thing that will be true when the job is done, in plain words a person can check ("The first 10 emails are sent and logged"). Not a step.
+                                            ///   - checked_by: Who checks the line. code: only with a reading the system takes by itself (give reading and comparison). checker: a second agent reads the result. person: a person looks; the default when there is no reading.
+                                            ///   - needs_yes: True when making the line true sends in a person’s name, spends or deletes; the card's go-ahead never covers it.
+                                            ///   - reading: code lines only: what the system reads, e.g. "Stripe payments in the last 7 days".
+                                            ///   - comparison:
+                                            public init(
+                                                text: Swift.String,
+                                                checked_by: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload.linesPayloadPayload.checked_byPayload,
+                                                needs_yes: Swift.Bool? = nil,
+                                                reading: Swift.String? = nil,
+                                                comparison: Swift.String? = nil
+                                            ) {
+                                                self.text = text
+                                                self.checked_by = checked_by
+                                                self.needs_yes = needs_yes
+                                                self.reading = reading
+                                                self.comparison = comparison
+                                            }
+                                            public enum CodingKeys: String, CodingKey {
+                                                case text
+                                                case checked_by
+                                                case needs_yes
+                                                case reading
+                                                case comparison
+                                            }
+                                        }
+                                        /// 1 to 8 lines.
+                                        ///
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/lines`.
+                                        public typealias linesPayload = [Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload.linesPayloadPayload]
+                                        /// 1 to 8 lines.
+                                        ///
+                                        /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when/lines`.
+                                        public var lines: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload.linesPayload
+                                        /// Creates a new `done_whenPayload`.
+                                        ///
+                                        /// - Parameters:
+                                        ///   - questions: Questions to answer before writing the lines, all at once (up to 4).
+                                        ///   - lines: 1 to 8 lines.
+                                        public init(
+                                            questions: [Swift.String]? = nil,
+                                            lines: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload.linesPayload
+                                        ) {
+                                            self.questions = questions
+                                            self.lines = lines
+                                        }
+                                        public enum CodingKeys: String, CodingKey {
+                                            case questions
+                                            case lines
+                                        }
+                                    }
+                                    /// Propose the done-when list for a job (this comment's object): what will be true when it is done, each line tagged Code, Checker or You. A person tapping the approve_done_when option approves it; an approved list cannot be edited, so post a new card if they reply with changes.
+                                    ///
+                                    /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/done_when`.
+                                    public var done_when: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload?
                                     /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/draft`.
                                     public struct draftPayload: Codable, Hashable, Sendable {
                                         /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision/draft/id`.
@@ -80957,16 +83621,18 @@ public enum Operations {
                                     /// Creates a new `decisionPayload`.
                                     ///
                                     /// - Parameters:
-                                    ///   - title: 9 words or fewer, ending in "?". The question the human is being asked ("Is the onboarding bet worth running?"), not a status. No agent name, and no verb-ing: "Reviewing the funnel" is a status, not a decision.
-                                    ///   - summary: At most 2 sentences. State what is done and what is still open, so the human knows they are only deciding, not working. Use a real number only when you looked one up. No source paths or file names. Do not name the object: the card shows it. Never restate the title.
-                                    ///   - ask: Leave out when the title is already the question; the card then shows the title and the options. Otherwise first person, one sentence: name the single call you cannot make alone and why it belongs to the human ("Notices go to real households, so I will not send this alone."). No hedging, no apologising, no offering to help.
-                                    ///   - options: 2 or 3 options, exactly one marked recommended. These render as the buttons the human taps, so they must be the real choices rather than yes/no/maybe.
+                                    ///   - title: 9 words or fewer, ending in "?". The question the human is asked, not a status ("Reviewing the funnel"). No agent name.
+                                    ///   - summary: At most 2 sentences: what is done and what is still open. Use a real number only if you looked it up. No source paths or file names. Do not name the object. Never restate the title.
+                                    ///   - ask: Leave out when the title is already the question. Otherwise first person, one sentence: the call you cannot make alone and why it is the human's. No hedging.
+                                    ///   - options: 2 or 3 options, exactly one marked recommended. They render as the buttons the human taps.
                                     ///   - drafts:
-                                    ///   - only_while_status: The statuses the object this comment is on must still be in for the ask to make sense, e.g. ["define"] for "flip this bet to active". The card drops from For You the moment the object is in any other status, so a card cannot outlive the state it was written about. Leave out when the ask does not depend on status; the card then drops once the object leaves the status it had when you posted it (see keep_on_status_change).
-                                    ///   - keep_on_status_change: Set true only when the card must stay on For You after the object changes status, for example a question about a task that you move on yourself while the person is still deciding. Without it, a card with no only_while_status drops once the object is in any other status than the one it had when you posted. Leave it off otherwise.
-                                    ///   - expires_at: ISO 8601 date-time after which the ask is moot, e.g. "2026-10-29T17:00:00Z". Set it whenever an option or the ask names a date or a deadline ("this week", "before Thursday"): once it has passed the card leaves For You and is never counted in the briefing or pushes. Must be in the future when you post. Leave out when the ask has no deadline.
-                                    ///   - no_status_action: Set true only when the API rejected the card for asking to change a status but the ask is about something else (for example "Park the launch email?" on a bet in a status called "launch"). Leave it off otherwise.
-                                    ///   - status_stamp: Set by the API: the object the card is about (the one its set_status option moves, else the one the comment is on) and the status that object was in when the card was posted. The card drops once the object is in any other status. On a card with no set_status option it is left off when the card has only_while_status or keep_on_status_change. Do not set it yourself; any value you send is replaced.
+                                    ///   - only_while_status: Statuses the object must still be in, e.g. ["define"]; the card drops once it is in any other. Without it the card drops when the object leaves the status it had when you posted (see keep_on_status_change).
+                                    ///   - keep_on_status_change: Set true only when the card must stay on For You after the object changes status.
+                                    ///   - expires_at: ISO 8601 date-time after which the ask is moot. Set it whenever an option or the ask names a deadline; the card then leaves For You. Must be in the future.
+                                    ///   - no_status_action: Set true only when the API rejected the card for a status change but the ask is about something else.
+                                    ///   - no_draft_needed:
+                                    ///   - status_stamp: Set by the API; any value you send is replaced.
+                                    ///   - done_when: Propose the done-when list for a job (this comment's object): what will be true when it is done, each line tagged Code, Checker or You. A person tapping the approve_done_when option approves it; an approved list cannot be edited, so post a new card if they reply with changes.
                                     ///   - draft:
                                     public init(
                                         title: Swift.String,
@@ -80978,7 +83644,9 @@ public enum Operations {
                                         keep_on_status_change: Swift.Bool? = nil,
                                         expires_at: Foundation.Date? = nil,
                                         no_status_action: Swift.Bool? = nil,
+                                        no_draft_needed: Swift.Bool? = nil,
                                         status_stamp: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.status_stampPayload? = nil,
+                                        done_when: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.done_whenPayload? = nil,
                                         draft: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload.draftPayload? = nil
                                     ) {
                                         self.title = title
@@ -80990,7 +83658,9 @@ public enum Operations {
                                         self.keep_on_status_change = keep_on_status_change
                                         self.expires_at = expires_at
                                         self.no_status_action = no_status_action
+                                        self.no_draft_needed = no_draft_needed
                                         self.status_stamp = status_stamp
+                                        self.done_when = done_when
                                         self.draft = draft
                                     }
                                     public enum CodingKeys: String, CodingKey {
@@ -81003,32 +83673,16 @@ public enum Operations {
                                         case keep_on_status_change
                                         case expires_at
                                         case no_status_action
+                                        case no_draft_needed
                                         case status_stamp
+                                        case done_when
                                         case draft
                                     }
                                 }
-                                /// Attach this when you need a human to make a call, together with that human in `mentions` — a decision with an empty `mentions` array reaches nobody.
-                                /// It renders as a card in their For You feed: the title is the headline, the summary and ask are the body, and each option becomes a button. If the call is whether to send something, attach `draft` (the object that holds it, or the exact text) and it shows above the buttons.
-                                /// To ask for approval of a message: save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and its recipient fields, then set `draft.object_id` to that task and mark exactly one option `destructive: true`, the send option. The `draft-approval-tasks` skill has the full steps.
-                                /// Posting a new card withdraws your earlier cards on the same object, so you do not need to withdraw them yourself. Another agent's cards, and your cards on other objects, stay. A card with `drafts` is still one card.
-                                /// To ask whether an object should move to a new status ("flip this bet to active"), put `set_status` on the option that does it. The tap then makes the change, and the card drops once the object has left the status it had when you posted. A card that talks about changing a status without it is rejected.
-                                ///
-                                /// The API checks the rules below and rejects a decision that breaks any of them, listing every violation at once:
-                                /// title 9 words or fewer, ending in "?", and not opening with a status verb ("Reviewing the funnel"); summary at most 2 sentences, with no source paths, and not a restatement of the title;
-                                /// ask omitted when the title is the question, otherwise exactly one sentence, first person; 2-3 options with exactly one marked recommended, each label 4 words or fewer;
-                                /// 2-3 consequence lines per option, one clause each (no semicolons, no ", and"); and nowhere in the block an em-dash, an en-dash, an emoji,
-                                /// or a hedge word standing in for a number ("significantly", "substantially", "several", "many", and the like).
-                                ///
-                                /// The rest is house style the API does not check. Write to it anyway, because a human reads the result:
-                                /// sentence case, uppercase only for micro-labels; cut every adjective that is not load-bearing; no metadiscourse,
-                                /// and no summarising what the human can already see on screen. If you can delete a word and the decision is still clear, delete it.
-                                ///
-                                /// Example:
-                                /// { "title": "Is the onboarding bet worth running?",
-                                ///   "summary": "3 of 5 signups stall on step 2, costing about 40 activations a week. The replacement copy and the migration are drafted; shipping is open.",
-                                ///   "options": [
-                                ///     { "label": "7-day window", "recommended": true, "consequences": ["Ships with cycle 1 tomorrow", "Adds 18 support tickets in week one"] },
-                                ///     { "label": "Hold", "consequences": ["Nothing ships this cycle", "Keeps losing 40 activations a week"] } ] }
+                                /// Attach this when you need a human to make a call, together with that human in `mentions` (a decision with empty `mentions` reaches nobody). It renders as a card in their For You feed, each option a button.
+                                /// To ask approval of a message, save it first as a task whose content is only the exact text, with `metadata.kind` (email, linkedin_message, linkedin_post, slack_message) and recipient fields; set `draft.object_id` to it and mark the send option `destructive: true`. See the `draft-approval-tasks` skill.
+                                /// A new card withdraws your earlier cards on the same object. To ask whether an object should change status, put `set_status` on that option; a card that talks about a status change without it is rejected.
+                                /// The API rejects a decision with an em-dash, en-dash, emoji or hedge word such as "several", and lists every violation.
                                 ///
                                 /// - Remark: Generated from `#/paths/api/subscriptions/unread/GET/responses/200/content/json/itemsPayload/latest_mention/decision`.
                                 public var decision: Operations.get_sol_api_sol_subscriptions_sol_unread.Output.Ok.Body.jsonPayload.itemsPayloadPayload.latest_mentionPayload.decisionPayload?
@@ -81042,7 +83696,7 @@ public enum Operations {
                                 ///   - created_at:
                                 ///   - content:
                                 ///   - attention:
-                                ///   - decision: Attach this when you need a human to make a call, together with that human in `mentions` — a decision with an empty `mentions` array reaches nobody.
+                                ///   - decision: Attach this when you need a human to make a call, together with that human in `mentions` (a decision with empty `mentions` reaches nobody). It renders as a card in their For You feed, each option a button.
                                 ///   - session_id:
                                 public init(
                                     event_id: Swift.Double,
@@ -82157,6 +84811,8 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/installed-loops/POST/responses/201/content/json/provisioned`.
                         public var provisioned: Operations.post_sol_api_sol_installed_hyphen_loops.Output.Created.Body.jsonPayload.provisionedPayload
+                        /// - Remark: Generated from `#/paths/api/installed-loops/POST/responses/201/content/json/chatId`.
+                        public var chatId: Swift.String?
                         /// - Remark: Generated from `#/paths/api/installed-loops/POST/responses/201/content/json/metadata`.
                         public struct metadataPayload: Codable, Hashable, Sendable {
                             /// A container of undocumented properties.
@@ -82190,6 +84846,7 @@ public enum Operations {
                         ///   - installedAt:
                         ///   - updatedAt:
                         ///   - provisioned:
+                        ///   - chatId:
                         ///   - metadata:
                         public init(
                             id: Swift.String,
@@ -82202,6 +84859,7 @@ public enum Operations {
                             installedAt: Swift.String? = nil,
                             updatedAt: Swift.String? = nil,
                             provisioned: Operations.post_sol_api_sol_installed_hyphen_loops.Output.Created.Body.jsonPayload.provisionedPayload,
+                            chatId: Swift.String? = nil,
                             metadata: Operations.post_sol_api_sol_installed_hyphen_loops.Output.Created.Body.jsonPayload.metadataPayload? = nil
                         ) {
                             self.id = id
@@ -82214,6 +84872,7 @@ public enum Operations {
                             self.installedAt = installedAt
                             self.updatedAt = updatedAt
                             self.provisioned = provisioned
+                            self.chatId = chatId
                             self.metadata = metadata
                         }
                         public enum CodingKeys: String, CodingKey {
@@ -82227,6 +84886,7 @@ public enum Operations {
                             case installedAt
                             case updatedAt
                             case provisioned
+                            case chatId
                             case metadata
                         }
                     }
@@ -91766,7 +94426,7 @@ public enum Operations {
     }
     /// Transcribe a short voice recording (chat dictation)
     ///
-    /// Sends the audio to a speech-to-text model on OpenRouter (default Voxtral Small, override with MASKIN_TRANSCRIPTION_MODEL) and returns the text. Requires X-Workspace-Id; the call is billed to the operator account, so a read-only viewer is refused. Upstream failures are told apart: 429 busy, 503 provider account or key refused (401/402), 504 timeout or no answer, 502 any other provider error.
+    /// Sends the audio to a speech-to-text model on OpenRouter (default MAI-Transcribe 2, override with MASKIN_TRANSCRIPTION_MODEL) and returns the text. Requires X-Workspace-Id; the call is billed to the operator account, so a read-only viewer is refused. Upstream failures are told apart: 429 busy, 503 provider account or key refused (401/402), 504 timeout or no answer, 502 any other provider error.
     ///
     /// - Remark: HTTP `POST /api/transcriptions`.
     /// - Remark: Generated from `#/paths//api/transcriptions/post`.
