@@ -1624,14 +1624,11 @@ export const tools = {
 	},
 	archive_chat: {
 		description:
-			'Archive a chat you are in once you have read it and judged it done: the goal is met and there is no next step. Archived chats drop out of list_chats; a person can still open one, and it comes back with unarchive. Pass `archived: false` to undo. It is refused when the newest message in the chat is from a person and nobody has replied, so answer first. It only changes the chat for you, not for the others in it.',
+			"Archive a chat you are in once it is done: goal met, no next step. It leaves list_chats; people can still open it. `archived: false` undoes it. Refused while a person's newest message is unanswered. Changes it for you only.",
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			conversation_id: z.string().uuid(),
-			archived: z
-				.boolean()
-				.default(true)
-				.describe('true archives the chat (default), false takes it out of the archive.'),
+			archived: z.boolean().default(true).describe('false unarchives.'),
 		}),
 	},
 	list_conversation_messages: {
