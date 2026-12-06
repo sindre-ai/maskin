@@ -5,6 +5,7 @@ import {
 	countSessionRequests,
 	openLiveChat,
 	seedLiveChatSession,
+	showSteps,
 	userLine,
 	warmUpStream,
 } from '../helpers/chat-log-stream.helper'
@@ -45,7 +46,7 @@ test.describe('Chats — SSE log stream session completion', () => {
 			const live: LiveChatSession = await seedLiveChatSession(page, account, title)
 			const requests = countSessionRequests(page, live.sessionId)
 
-			const { activitySteps } = await openLiveChat(page, account, live, title)
+			const { liveTurn, activitySteps } = await openLiveChat(page, account, live, title)
 
 			// The segment anchor, so the live turn renders.
 			await account.api.postSessionLogs(
@@ -62,6 +63,7 @@ test.describe('Chats — SSE log stream session completion', () => {
 				'mcp__maskin__warmup_tool',
 				'mcp__maskin__warmup_tool_b',
 			])
+			await showSteps(liveTurn)
 			await expect(activitySteps.getByRole('listitem').first()).toBeVisible({
 				timeout: 10_000,
 			})

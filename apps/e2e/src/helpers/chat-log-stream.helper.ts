@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test'
+import { type Locator, type Page, expect } from '@playwright/test'
 import { E2E_AGENT_SERVER_SECRET, type TestAPI } from './api.helper'
 import { grantPlanHeadroom } from './plan.helper'
 
@@ -146,10 +146,15 @@ export async function openLiveChat(
 	await page.goto(`/${account.workspaceId}/chats/${live.conversationId}`)
 	await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 10_000 })
 	const liveTurn = page.getByTestId('message-activity-live')
-	// The live step list is closed by default; these specs read the steps. The card draws each step
-	// as a plain sentence ("Used a tool"), never the tool name, so the specs count rows.
-	await liveTurn.getByRole('button', { name: /^Steps/ }).click()
+	// The card draws each step as a plain sentence ("Used a tool"), never the tool name, so the specs
+	// count rows. Call showSteps once the first log line has landed: the card and its Steps toggle
+	// only exist after the user line anchors the turn and a step row arrives.
 	return { liveTurn, activitySteps: liveTurn.getByRole('list', { name: 'Steps' }) }
+}
+
+/** The live step list is closed by default; open it. Needs at least one step row on the card. */
+export async function showSteps(liveTurn: Locator) {
+	await liveTurn.getByRole('button', { name: /^Steps/ }).click({ timeout: 10_000 })
 }
 
 /**

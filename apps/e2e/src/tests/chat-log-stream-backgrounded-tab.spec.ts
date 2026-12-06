@@ -6,6 +6,7 @@ import {
 	openLiveChat,
 	seedLiveChatSession,
 	setPageVisibility,
+	showSteps,
 	toolUseLine,
 	userLine,
 } from '../helpers/chat-log-stream.helper'
@@ -53,7 +54,7 @@ test.describe('Chats — SSE log stream backgrounded-tab return', () => {
 			const live: LiveChatSession = await seedLiveChatSession(page, account, title)
 			const requests = countSessionRequests(page, live.sessionId)
 
-			const { activitySteps } = await openLiveChat(page, account, live, title)
+			const { liveTurn, activitySteps } = await openLiveChat(page, account, live, title)
 
 			await account.api.postSessionLogs(
 				live.sessionId,
@@ -63,6 +64,7 @@ test.describe('Chats — SSE log stream backgrounded-tab return', () => {
 				],
 				E2E_AGENT_SERVER_SECRET,
 			)
+			await showSteps(liveTurn)
 			await expect(activitySteps.getByRole('listitem').first()).toBeVisible({
 				timeout: 10_000,
 			})

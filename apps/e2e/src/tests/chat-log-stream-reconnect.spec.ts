@@ -7,6 +7,7 @@ import {
 	openLiveChat,
 	readPersistedCursor,
 	seedLiveChatSession,
+	showSteps,
 	toolUseLine,
 	userLine,
 	warmUpStream,
@@ -84,7 +85,7 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 			// Instrument BEFORE navigating so the initial SSE connection is counted.
 			const requests = countSessionRequests(page, live.sessionId)
 
-			const { activitySteps } = await openLiveChat(page, account, live, title)
+			const { liveTurn, activitySteps } = await openLiveChat(page, account, live, title)
 
 			// The segment anchor. The `user` envelope is the only thing that
 			// opens a new activity segment, so the live turn renders. Whichever
@@ -103,6 +104,7 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 				'mcp__maskin__before_drop',
 				'mcp__maskin__before_drop_b',
 			])
+			await showSteps(liveTurn)
 			await expect(activitySteps.getByRole('listitem').first()).toBeVisible({
 				timeout: 10_000,
 			})
