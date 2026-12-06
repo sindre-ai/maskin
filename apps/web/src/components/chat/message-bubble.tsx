@@ -167,7 +167,6 @@ export function MessageBubble({
 	const chatFormatting = useFeatureFlag('chat-formatting')
 	// One floating toolbar over the message, in place of the small icon rows under it.
 	const oneBox = useFeatureFlag('chat-one-box')
-	const draftCardOn = useFeatureFlag('chat-draft-card')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -650,7 +649,7 @@ export function MessageBubble({
 				threadRootId={message.threadRootId}
 			/>
 		) : null
-	const questionAbove = draftCardOn && Boolean(draftQuestion) && questionCard !== null
+	const questionAbove = Boolean(draftQuestion) && questionCard !== null
 
 	return (
 		<div className="group flex items-start gap-[11px]">

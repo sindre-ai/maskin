@@ -1250,7 +1250,7 @@ describe('LinkedCardOrLink', () => {
 	})
 })
 
-// The new draft card, behind the chat-draft-card flag: one card, the text as sent, Edit in place.
+// The draft card: one card, the text as sent, Edit in place.
 describe('LinkedObjectCard as a draft card', () => {
 	const preview = (overrides: Record<string, unknown> = {}) => ({
 		...DRAFT_PREVIEW,
@@ -1272,7 +1272,6 @@ describe('LinkedObjectCard as a draft card', () => {
 	}
 
 	beforeEach(() => {
-		localStorage.setItem('ff:chat-draft-card', 'on')
 		useObject.mockReset()
 		approveMutate.mockReset()
 		sendMutate.mockReset()
@@ -1283,7 +1282,6 @@ describe('LinkedObjectCard as a draft card', () => {
 		clearDraftEdit(ID)
 	})
 	afterEach(() => {
-		localStorage.removeItem('ff:chat-draft-card')
 		clearDraftEdit(ID)
 	})
 
@@ -1448,11 +1446,5 @@ describe('LinkedObjectCard as a draft card', () => {
 		})
 		draftCard()
 		expect(screen.getByText('Skipped. Nothing was sent.')).toBeInTheDocument()
-	})
-
-	it('keeps the old approval card when the flag is off', () => {
-		localStorage.removeItem('ff:chat-draft-card')
-		draftCard()
-		expect(screen.getByRole('button', { name: /Approve draft/ })).toBeInTheDocument()
 	})
 })

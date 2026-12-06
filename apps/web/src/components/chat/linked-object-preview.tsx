@@ -111,8 +111,6 @@ export function LinkedObjectCard({
 	const { data: object } = useObject(objectId)
 	// The card's text is drawn in the one chat text style, with the Done when callout.
 	const oneBox = useFeatureFlag('chat-one-box')
-	// A draft in chat is drawn as the one draft card (see `DraftCard`); off keeps the approval card.
-	const draftCardOn = useFeatureFlag('chat-draft-card')
 	const [editing, setEditing] = useState(false)
 	// The page look of an opened body, and the quiet properties line above the title, need the
 	// workspace's actors for the driver's name. A draft keeps its own card (out of scope).
@@ -158,8 +156,9 @@ export function LinkedObjectCard({
 		object?.preview?.delivery?.state !== 'sent' &&
 		measured &&
 		!(clamped && overflowing)
-	const drawsDraftCard = draftCardOn && Boolean(object?.preview) && (inChat || standalone)
-	// The new card edits only when the person presses Edit; the old one always shows the text box.
+	// A draft in chat is drawn as the one draft card (see `DraftCard`).
+	const drawsDraftCard = Boolean(object?.preview) && (inChat || standalone)
+	// The draft card edits only when the person presses Edit; the approval card elsewhere always shows the text box.
 	const editorOpen = drawsDraftCard ? editing : Boolean(object?.preview) && canEditText
 	const note = useContext(DraftNotesContext).get(objectId)
 	// Skip is a message to the agent in this chat. Whether it was sent is read back from the chat's
