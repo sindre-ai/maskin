@@ -40,7 +40,7 @@ export interface SlackPostContext {
 	integrationId: string
 	/**
 	 * Subscript shown next to the bot — combines the calling agent's name
-	 * with the workspace name, e.g. `Synthesizer · in mesh-firm`.
+	 * with the workspace name, e.g. `Synthesizer · AI agent · in mesh-firm`.
 	 */
 	agentLabel: string
 	/** PNG URL for the shared Maskin avatar; omitted when unset. */
@@ -113,6 +113,8 @@ async function slackPostMessage(
 		username: 'Maskin',
 	}
 	if (ctx.iconUrl) body.icon_url = ctx.iconUrl
+	// Machine-readable mark that an agent wrote this (AI Act Art. 50(2)); the visible text is unchanged.
+	body.metadata = { event_type: 'maskin_ai_generated', event_payload: { ai_generated: true } }
 	if (args.thread_ts) body.thread_ts = args.thread_ts
 	if (ctx.agentLabel?.trim()) {
 		body.blocks = [
@@ -411,7 +413,7 @@ export function createSlackMcpServer(
 		'slack_send_message',
 		{
 			description:
-				'Post a message to Slack as Maskin. With Read & write access, pass `channel` and `text` and it posts. If this agent is set to ask first, draft the message (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id`. The calling agent\'s name and the workspace name are appended automatically as the `username` subscript (e.g. "Synthesizer · in mesh-firm") — do not prefix the message text with your own identity.',
+				'Post a message to Slack as Maskin. With Read & write access, pass `channel` and `text` and it posts. If this agent is set to ask first, draft the message (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id`. The calling agent\'s name and the workspace name are appended automatically as the `username` subscript (e.g. "Synthesizer · AI agent · in mesh-firm") — do not prefix the message text with your own identity.',
 			inputSchema: sendMessageInput,
 		},
 		async (args) => {

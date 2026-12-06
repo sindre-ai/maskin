@@ -280,24 +280,39 @@ function speakerName(label: string): string {
 }
 
 /**
- * One line per speaker turn: consecutive segments by the same speaker are merged.
- * `chunkOffsets` are each chunk's start in the whole recording, because every
- * chunk's own times begin at zero.
+ * A speaker turn is cut into a new line once it has run this long, so a single
+ * speaker (a webinar, a monologue) still gets a timestamp every half minute
+ * instead of one `[00:00]` for the whole file.
+ */
+export const MERGE_WINDOW_SECONDS = 30
+
+/**
+ * One line per speaker turn: consecutive segments by the same speaker are merged,
+ * but a line never runs 30 seconds or more past its own start (`MERGE_WINDOW_SECONDS`)
+ * and never crosses a chunk boundary. `offsetSeconds` is each chunk's start in the
+ * whole recording, because every chunk's own times begin at zero.
  */
 export function formatTimedTranscript(
 	chunks: { offsetSeconds: number; segments: TranscriptSegment[] }[],
 ): string {
-	const lines: { start: number; speaker: string | null; text: string }[] = []
-	for (const chunk of chunks) {
+	const lines: { start: number; chunk: number; speaker: string | null; text: string }[] = []
+	chunks.forEach((chunk, chunkIndex) => {
 		for (const seg of chunk.segments) {
+			const start = chunk.offsetSeconds + seg.start
 			const last = lines[lines.length - 1]
 			// Only a named speaker's consecutive segments are one turn; without labels every
 			// segment keeps its own timestamp.
-			if (last && seg.speaker !== null && last.speaker === seg.speaker) last.text += ` ${seg.text}`
-			else
-				lines.push({ start: chunk.offsetSeconds + seg.start, speaker: seg.speaker, text: seg.text })
+			if (
+				last &&
+				seg.speaker !== null &&
+				last.speaker === seg.speaker &&
+				last.chunk === chunkIndex &&
+				start - last.start < MERGE_WINDOW_SECONDS
+			)
+				last.text += ` ${seg.text}`
+			else lines.push({ start, chunk: chunkIndex, speaker: seg.speaker, text: seg.text })
 		}
-	}
+	})
 	return lines
 		.map((l) => {
 			const who = l.speaker === null ? '' : `${speakerName(l.speaker)}: `

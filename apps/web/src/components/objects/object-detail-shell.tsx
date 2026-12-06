@@ -56,7 +56,7 @@ import { ObjectPropertiesSidebar } from './object-properties-sidebar'
 import { Origin, OriginPanel } from './origin'
 import { PropertiesSidebarProvider, SIDEBAR_WIDTH } from './properties-sidebar-provider'
 import { RelatedTab } from './related-tab'
-import { resolveRelatedRows } from './related-tab-utils'
+import { countDistinctRelated, resolveRelatedRows } from './related-tab-utils'
 import { TimelineTab } from './timeline-tab'
 
 const TAB_TRIGGER_CLASS =
@@ -235,10 +235,10 @@ export function ObjectDetailShell({
 		}
 	}, [graph, object.id])
 
-	// Same resolver the Related tab body uses, so the "(N)" in the trigger and
-	// the "Related (N)" heading inside the tab render off the same shape.
+	// Same resolver the Related tab body uses, counted by distinct linked item so a file or item
+	// linked two ways reads once, as it does in the tab.
 	const relatedCount = useMemo(
-		() => resolveRelatedRows(graph, allObjects, object.id).length,
+		() => countDistinctRelated(resolveRelatedRows(graph, allObjects, object.id)),
 		[graph, allObjects, object.id],
 	)
 
