@@ -8,8 +8,6 @@ import { TestWrapper } from '../../setup'
 
 const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TestWrapper })
 
-const flag = vi.fn(() => true)
-vi.mock('@/hooks/use-feature-flag', () => ({ useFeatureFlag: () => flag() }))
 const useObject = vi.fn()
 vi.mock('@/hooks/use-objects', () => ({ useObject: (id: string) => useObject(id) }))
 vi.mock('@/components/shared/file-preview', () => ({ FilePreview: () => null }))
@@ -30,7 +28,6 @@ afterEach(() => {
 	// Unmount first: clearing an edit tells every mounted box.
 	cleanup()
 	clearDraftEdit('obj-1')
-	flag.mockReturnValue(true)
 	useObject.mockReset()
 })
 
@@ -84,12 +81,5 @@ describe('DraftPreview editing', () => {
 		render(<DraftPreview workspaceId="ws-1" draft={draft} />)
 		expect(screen.queryByRole('textbox')).toBeNull()
 		expect(screen.getByText('Hej Hans.')).toBeInTheDocument()
-	})
-
-	it('stays read only with the flag off', () => {
-		flag.mockReturnValue(false)
-		render(<DraftPreview workspaceId="ws-1" draft={draft} />)
-		expect(screen.queryByRole('textbox')).toBeNull()
-		expect(useObject).not.toHaveBeenCalled()
 	})
 })

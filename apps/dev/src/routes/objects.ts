@@ -38,6 +38,7 @@ import {
 	migrateObjectTypeSchema,
 	objectFacetsQuerySchema,
 	objectFacetsResponseSchema,
+	objectFieldFiltersFromQuery,
 	objectListQuerySchema,
 	reversePatch,
 	searchObjectsSchema,
@@ -82,6 +83,7 @@ import { logger } from '../lib/logger'
 import { draftMailboxWarning } from '../lib/mailbox-gap'
 import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
 import { withDeliveryState } from '../lib/object-delivery'
+import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { buildObjectPreview } from '../lib/object-preview'
 import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
 import { postSignupWelcomeComment } from '../lib/onboarding/signup-welcome'
@@ -111,6 +113,11 @@ import {
 	isWorkspaceMember,
 	isWorkspaceWriter,
 } from '../lib/workspace-auth'
+import {
+	FlowCapExceededError,
+	assertFlowCapacity,
+	flowCapErrorBody,
+} from '../lib/workspace-capacity'
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { movedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
 import { loadObjectLastSession } from '../services/object-last-session'
@@ -526,6 +533,10 @@ export function buildObjectListConditions(
 		group_by?: string
 		group_value?: string
 		tz?: string
+		metadata_empty?: string
+		metadata_not_empty?: string
+		metadata_older_than_days?: string
+		metadata_compare?: string
 	},
 	metadataFilters: { field: string; value: string }[] = [],
 	context: { actorId?: string } = {},
@@ -598,6 +609,9 @@ export function buildObjectListConditions(
 	for (const { field, value } of metadataFilters) {
 		conditions.push(sql`${objects.metadata}->>'${sql.raw(field)}' = ${value}`)
 	}
+	// Empty / not empty, older than N days, number compare: the same filters a cron scope takes.
+	// The query schema has already refused a malformed value.
+	conditions.push(...buildObjectFieldFilterConditions(objectFieldFiltersFromQuery(query)))
 	return { conditions, searchRankExpr }
 }
 
@@ -662,6 +676,10 @@ const createObjectRoute = createRoute({
 		400: {
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Invalid request',
+		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Flow limit for the workspace plan reached (FLOW_CAP_EXCEEDED)',
 		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -736,6 +754,16 @@ app.openapi(createObjectRoute, async (c) => {
 	if (taskStatusError) return c.json(taskStatusError, 400)
 
 	await assertInWorkspace(db, workspaceId, { actors: [body.driver] })
+
+	// A flow is an object of type 'loop'; the plan caps how many a workspace holds.
+	if (body.type === 'loop') {
+		try {
+			await assertFlowCapacity(db, workspace)
+		} catch (err) {
+			if (err instanceof FlowCapExceededError) return c.json(flowCapErrorBody(err), 403)
+			throw err
+		}
+	}
 
 	if (body.type === 'knowledge') {
 		const duplicate = await findKnowledgeDuplicate(db, workspaceId, body.title)

@@ -14,11 +14,17 @@ import { createMcpServer } from '../server'
 // their wording.
 // Raised 1 Dec 2026 for loop_ids (flow membership) in trigger conditions: 225,062 bytes after
 // trimming the create_trigger and update_trigger wording, about 600 fewer than the first draft.
+// Raised 2 Dec 2026 for four list_objects filters (empty, not empty, older than N days, number
+// compare): 226,766 bytes after trimming their wording.
 // Raised 3 Dec 2026 for expected_updated_at on update_objects (stale-save guard): 226,273 bytes
 // after trimming the wording, about 190 fewer than the first draft.
 // Raised 4 Dec 2026 for full_reply, events_limit, events_since and since (lean thread reads):
 // 226,953 bytes after trimming the wording to a few words each.
-const WIRE_TOOL_LIST_BUDGET = 227_500
+// Raised 5 Dec 2026 when the filter bet branch met main: both sets of additions together, estimated
+// at 228,657 bytes from the two measured raises (not measured by running the test).
+// Raised 6 Dec 2026 for the archive_chat tool: 229,139 bytes (measured) after trimming its
+// wording, about 240 fewer than the first draft (229,379).
+const WIRE_TOOL_LIST_BUDGET = 229_400
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

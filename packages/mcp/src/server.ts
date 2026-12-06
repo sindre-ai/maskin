@@ -25,6 +25,7 @@ import {
 	isPilotHeldMaskinTool,
 	loopStatusTurnsTriggersOff,
 	normalizeLoopViewName,
+	objectFieldFiltersToQuery,
 	readLoopViews,
 	resolveToolKind,
 	resolveWebAppBaseUrl,
@@ -3653,6 +3654,14 @@ interface ListObjectsArgs {
 	limit?: number
 	cursor?: string
 	metadata_eq?: Record<string, string>
+	metadata_empty?: string[]
+	metadata_not_empty?: string[]
+	metadata_older_than_days?: Record<string, number>
+	metadata_compare?: {
+		field: string
+		op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'ne'
+		value: number
+	}[]
 	include_archived?: boolean
 	/** Start offset of a ranked walk when no cursor carries one. Only search_objects sends it. */
 	offset?: number
@@ -3702,6 +3711,16 @@ async function listObjectsPage(
 	}
 	for (const [field, value] of Object.entries(args.metadata_eq ?? {})) {
 		if (typeof value === 'string' && value.length > 0) params.set(`metadata.${field}`, value)
+	}
+	for (const [key, value] of Object.entries(
+		objectFieldFiltersToQuery({
+			metadata_empty: args.metadata_empty,
+			metadata_not_empty: args.metadata_not_empty,
+			metadata_older_than_days: args.metadata_older_than_days,
+			metadata_compare: args.metadata_compare,
+		}),
+	)) {
+		if (value) params.set(key, value)
 	}
 	if (args.include_archived) params.set('include_archived', 'true')
 	const apiOptions = { workspaceId: args.workspace_id }
@@ -7297,6 +7316,29 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'archive_chat',
+		{
+			description: tools.archive_chat.description,
+			inputSchema: tools.archive_chat.inputSchema.shape,
+			_meta: { ui: { resourceUri: UI_RESOURCES.events, csp: CSP } },
+		},
+		async (args) => {
+			const result = await apiCall(
+				config,
+				'POST',
+				`/api/conversations/${args.conversation_id}/archive`,
+				{ archived: args.archived ?? true },
+				{ workspaceId: args.workspace_id },
+			)
+			return {
+				_meta: meta('archive_chat', config, (args as { workspace_id?: string }).workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'list_chats',
 		{
 			description: tools.list_chats.description,
@@ -9074,6 +9116,7 @@ export function createMcpServer(config: McpConfig) {
 			if (args.status) params.set('status', args.status)
 			if (args.type) params.set('type', args.type)
 			if (args.kind) params.set('kind', args.kind)
+			if (args.order) params.set('order', args.order)
 			if (args.limit) params.set('limit', String(args.limit))
 			if (args.offset) params.set('offset', String(args.offset))
 			const result = await apiCall(config, 'GET', `/api/notifications?${params}`, undefined, {

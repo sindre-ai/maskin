@@ -70,6 +70,7 @@ describe('ReceiptRoutesPanel', () => {
 		render(<ReceiptRoutesPanel workspaceId="ws" loopId="loop" />)
 		expect(screen.getByText('Not available yet.')).toBeInTheDocument()
 		expect(screen.getByRole('switch', { name: 'Receive receipts by email' })).toBeDisabled()
+		expect(screen.queryByText(/email a receipt/)).toBeNull()
 	})
 
 	it('lists command keys by their last four and revokes one', () => {
