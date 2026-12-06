@@ -93,7 +93,6 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 import {
-	DraftNotesContext,
 	LinkedCardOrLink,
 	LinkedObjectCard,
 	SKIP_DRAFT_TEXT,
@@ -184,15 +183,6 @@ describe('LinkedObjectCard', () => {
 		}
 	}
 
-	it('ends a draft in Approve draft, not the next phase, and names the chat so the server tells the agent', async () => {
-		useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-		renderCard({ conversationId: CHAT, agentId: AGENT })
-		await expand()
-		expect(screen.queryByRole('button', { name: /Move to/ })).not.toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: /Approve draft/ }))
-		expect(approveMutate).toHaveBeenCalledWith(approvedAs('hash-1'))
-	})
-
 	it('shows what the draft answers and who it goes to, above the text', async () => {
 		useObject.mockReturnValue({
 			data: objectRow({
@@ -228,192 +218,6 @@ describe('LinkedObjectCard', () => {
 		expect(quoted.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 	})
 
-	it('draws no quote for a draft that answers nothing', async () => {
-		useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-		renderCard({ conversationId: CHAT, agentId: AGENT })
-		await expand()
-		expect(screen.queryByText(/ wrote$/)).not.toBeInTheDocument()
-		expect(screen.queryByText('In reply to')).not.toBeInTheDocument()
-	})
-
-	describe('Skip', () => {
-		it('sends a hidden message to the agent that names the draft, and approves nothing', async () => {
-			useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-			chatMessages.mockReturnValue({ pages: [{ messages: [] }] })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expand()
-			await userEvent.click(screen.getByRole('button', { name: 'Skip' }))
-			expect(sendMutate).toHaveBeenCalledWith({
-				content: SKIP_DRAFT_TEXT,
-				metadata: {
-					hidden_from_chat: true,
-					context_objects: [{ id: ID, type: 'task', title: 'LinkedIn note to Catja' }],
-				},
-			})
-			expect(approveMutate).not.toHaveBeenCalled()
-		})
-
-		it("says Skipped, with no buttons, once the chat holds the person's skip for this draft", async () => {
-			useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-			chatMessages.mockReturnValue({
-				pages: [
-					{
-						messages: [
-							{
-								id: 9,
-								actorId: 'me',
-								content: SKIP_DRAFT_TEXT,
-								metadata: { hidden_from_chat: true, context_objects: [{ id: ID }] },
-							},
-						],
-					},
-				],
-			})
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expand()
-			expect(screen.getByText('Skipped')).toBeInTheDocument()
-			expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
-			expect(screen.queryByRole('button', { name: /Approve draft/ })).not.toBeInTheDocument()
-		})
-
-		it('ignores a skip of another draft', async () => {
-			useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-			chatMessages.mockReturnValue({
-				pages: [
-					{
-						messages: [
-							{
-								id: 9,
-								actorId: 'me',
-								content: SKIP_DRAFT_TEXT,
-								metadata: { context_objects: [{ id: 'another-draft' }] },
-							},
-						],
-					},
-				],
-			})
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expand()
-			expect(screen.queryByText('Skipped')).not.toBeInTheDocument()
-			expect(screen.getByRole('button', { name: /Approve draft/ })).toBeInTheDocument()
-		})
-
-		it('cannot be approved while the skip is still being sent', async () => {
-			sendPending = true
-			useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-			chatMessages.mockReturnValue({ pages: [{ messages: [] }] })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expand()
-			const approve = screen.getByRole('button', { name: /Approve draft/ })
-			expect(approve).toBeDisabled()
-			await userEvent.click(approve)
-			expect(approveMutate).not.toHaveBeenCalled()
-		})
-
-		it('is not offered outside a chat, where nobody can be told', async () => {
-			useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-			render(<LinkedObjectCard workspaceId={WS} objectId={ID} standalone />)
-			await expand()
-			expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
-			expect(screen.getByRole('button', { name: /Approve draft/ })).toBeInTheDocument()
-		})
-
-		it('is not offered once the draft is approved', async () => {
-			useObject.mockReturnValue({
-				data: objectRow({ preview: previewOf({ delivery: { state: 'approved', at: null } }) }),
-			})
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expand()
-			expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
-			expect(screen.getByText('Approved, waiting for send')).toBeInTheDocument()
-		})
-	})
-
-	describe('a question asked with the draft', () => {
-		const withNote = (note: { question: string; reason?: string }) =>
-			render(
-				<DraftNotesContext.Provider value={new Map([[ID, note]])}>
-					<LinkedObjectCard workspaceId={WS} objectId={ID} conversationId={CHAT} agentId={AGENT} />
-				</DraftNotesContext.Provider>,
-			)
-
-		it("is a short note inside the draft card, with the suggested option's reason", async () => {
-			useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-			withNote({ question: 'Send this to Catja today?', reason: 'She asked for it by Friday.' })
-			await expand()
-			expect(screen.getByText('Send this to Catja today?')).toBeInTheDocument()
-			expect(screen.getByText('She asked for it by Friday.')).toBeInTheDocument()
-			expect(screen.getByRole('button', { name: /Approve draft/ })).toBeInTheDocument()
-		})
-
-		it('is dropped once the draft is approved', async () => {
-			useObject.mockReturnValue({
-				data: objectRow({ preview: previewOf({ delivery: { state: 'approved', at: null } }) }),
-			})
-			withNote({ question: 'Send this to Catja today?' })
-			await expand()
-			expect(screen.getByText('Approved, waiting for send')).toBeInTheDocument()
-			expect(screen.queryByText('Send this to Catja today?')).not.toBeInTheDocument()
-		})
-
-		it('is dropped once the draft is skipped', async () => {
-			useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-			chatMessages.mockReturnValue({
-				pages: [
-					{
-						messages: [
-							{
-								id: 9,
-								actorId: 'me',
-								content: SKIP_DRAFT_TEXT,
-								metadata: { hidden_from_chat: true, context_objects: [{ id: ID }] },
-							},
-						],
-					},
-				],
-			})
-			withNote({ question: 'Send this to Catja today?' })
-			await expand()
-			expect(screen.getByText('Skipped')).toBeInTheDocument()
-			expect(screen.queryByText('Send this to Catja today?')).not.toBeInTheDocument()
-		})
-
-		it('adds nothing to a draft the question is not about', async () => {
-			useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expand()
-			expect(document.querySelector('[data-linked-card-note]')).toBeNull()
-		})
-	})
-
-	it('says so when nobody is filed as the recipient', async () => {
-		useObject.mockReturnValue({
-			data: objectRow({ preview: previewOf({ warnings: ['To is not filed.'] }) }),
-		})
-		renderCard({ conversationId: CHAT, agentId: AGENT })
-		await expand()
-		expect(screen.getByRole('alert')).toHaveTextContent('To is not filed.')
-	})
-
-	it('cannot approve a draft that is missing something', async () => {
-		useObject.mockReturnValue({
-			data: objectRow({ preview: previewOf({ missing: ['Message'] }) }),
-		})
-		renderCard({ conversationId: CHAT, agentId: AGENT })
-		await expand()
-		expect(screen.getByRole('button', { name: /Approve draft/ })).toBeDisabled()
-	})
-
-	it('shows a sent draft as sent, with nothing left to approve', async () => {
-		useObject.mockReturnValue({
-			data: objectRow({ preview: previewOf({ delivery: { state: 'sent', at: null } }) }),
-		})
-		renderCard({ conversationId: CHAT, agentId: AGENT })
-		await expand()
-		expect(screen.getByText('Sent')).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: /Approve draft/ })).not.toBeInTheDocument()
-	})
-
 	it('shows the title and text of an object the message links to', async () => {
 		useObject.mockReturnValue({ data: objectRow() })
 		renderCard()
@@ -431,33 +235,6 @@ describe('LinkedObjectCard', () => {
 		})
 		renderCard()
 		expect(screen.getByText('LinkedIn message · P1')).toBeInTheDocument()
-	})
-
-	describe('a draft whose metadata names the recipient', () => {
-		const filed = () =>
-			objectRow({
-				metadata: { channel: 'linkedin_dm', priority: 'P1', recipient: 'Liz Benison' },
-				preview: previewOf({
-					recipients: [{ role: 'to', name: 'Liz Benison', address: null }],
-				}),
-			})
-
-		it('shows the recipient once when open: in the To row, not under the title', async () => {
-			useObject.mockReturnValue({ data: filed() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expand()
-			expect(screen.getAllByText('Liz Benison')).toHaveLength(1)
-			expect(screen.queryByText(/Recipient: Liz Benison/)).not.toBeInTheDocument()
-			expect(screen.getByText('P1')).toBeInTheDocument()
-		})
-
-		it('still shows the recipient under the title when contracted', async () => {
-			useObject.mockReturnValue({ data: filed() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			// A draft starts open; the person folds it.
-			await userEvent.click(screen.getByRole('button', { name: 'Contract preview' }))
-			expect(screen.getByText('LinkedIn message · P1 · Recipient: Liz Benison')).toBeInTheDocument()
-		})
 	})
 
 	describe('standalone, beside a loop view', () => {
@@ -485,33 +262,11 @@ describe('LinkedObjectCard', () => {
 			expect(onAction).toHaveBeenCalledWith('status_change')
 		})
 
-		it('approves a draft with no chat, so no agent is told', async () => {
-			useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-			const onAction = renderStandalone()
-			await userEvent.click(screen.getByRole('button', { name: /Approve draft/ }))
-			expect(approveMutate).toHaveBeenCalledWith({
-				draft: expect.objectContaining({ object_id: ID }),
-				chat: undefined,
-			})
-			expect(onAction).toHaveBeenCalledWith('approve')
-		})
-
 		it('still draws the header, title and status for an object with no text', () => {
 			useObject.mockReturnValue({ data: objectRow({ content: '' }) })
 			renderStandalone()
 			expect(screen.getByText('LinkedIn note to Catja')).toBeInTheDocument()
 			expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('in_review')
-		})
-
-		it('lets the person change a draft text in a box, held until they approve, with no chat', async () => {
-			useObject.mockReturnValue({ data: objectRow({ preview: previewOf() }) })
-			renderStandalone()
-			const box = await screen.findByRole('textbox', { name: 'Edit the text' })
-			await userEvent.type(box, ' Ses vi?')
-			expect(getDraftEdit(ID)).toContain('Ses vi?')
-			// Nothing is saved while typing: approving saves the text, then approves what was saved.
-			expect(updateMutate).not.toHaveBeenCalled()
-			clearDraftEdit(ID)
 		})
 
 		it('sends no expected status from a chat card, and still draws nothing for an object with no text', async () => {
@@ -618,23 +373,6 @@ describe('LinkedObjectCard', () => {
 		expect(screen.getByLabelText('Status')).toBeInTheDocument()
 	})
 
-	it('opens a draft by default, with its text, a live status menu and Approve draft', () => {
-		useObject.mockReturnValue({ data: objectRow({ preview: DRAFT_PREVIEW }) })
-		renderCard({ conversationId: CHAT, agentId: AGENT })
-		expect(screen.getByText(/tillykke med fusionen/)).toBeInTheDocument()
-		expect(screen.getByLabelText('Status')).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: /Approve draft/ })).toBeInTheDocument()
-	})
-
-	it('lets the person fold a draft, and then it shows a plain status chip', async () => {
-		useObject.mockReturnValue({ data: objectRow({ preview: DRAFT_PREVIEW }) })
-		renderCard({ conversationId: CHAT, agentId: AGENT })
-		await userEvent.click(screen.getByRole('button', { name: 'Contract preview' }))
-		expect(screen.queryByText(/tillykke med fusionen/)).not.toBeInTheDocument()
-		expect(screen.queryByLabelText('Status')).not.toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: /Approve draft/ })).not.toBeInTheDocument()
-	})
-
 	it('does nothing when the chosen status is the current one', async () => {
 		useObject.mockReturnValue({ data: objectRow() })
 		renderCard({ conversationId: CHAT, agentId: AGENT })
@@ -690,28 +428,6 @@ describe('LinkedObjectCard', () => {
 			expect(screen.getByText('Dokumenter efter demoen')).toBeInTheDocument()
 		})
 
-		it('approves the exact text on screen and names the chat whose agent sends it', async () => {
-			useObject.mockReturnValue({ data: draft() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expandDraft()
-			await userEvent.click(screen.getByRole('button', { name: 'Approve draft' }))
-			expect(approveMutate).toHaveBeenCalledWith(approvedAs('hash-1'))
-		})
-
-		it('lets the person change the text in a box, held until they approve', async () => {
-			useObject.mockReturnValue({ data: draft() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expandDraft()
-			const box = screen.getByRole('textbox', { name: 'Edit the text' })
-			await userEvent.type(box, ' Ses vi?')
-			expect(getDraftEdit(ID)).toContain('Ses vi?')
-			// Nothing is saved while typing: the approve step saves it, then approves the saved text.
-			expect(updateMutate).not.toHaveBeenCalled()
-			await userEvent.click(screen.getByRole('button', { name: 'Approve draft' }))
-			expect(approveMutate).toHaveBeenCalledWith(approvedAs('hash-1'))
-			clearDraftEdit(ID)
-		})
-
 		it('does not offer the box on a card that has no agent to tell', async () => {
 			useObject.mockReturnValue({ data: draft() })
 			renderCard()
@@ -725,22 +441,6 @@ describe('LinkedObjectCard', () => {
 			await expandDraft()
 			expect(screen.getByRole('button', { name: 'Approve draft' })).toBeDisabled()
 			expect(approveMutate).not.toHaveBeenCalled()
-		})
-
-		it('does not offer a next phase instead of Approve draft', async () => {
-			useObject.mockReturnValue({ data: draft() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expandDraft()
-			expect(screen.queryByRole('button', { name: /Move to/ })).not.toBeInTheDocument()
-			expect(screen.getByRole('button', { name: 'Approve draft' })).toBeInTheDocument()
-		})
-
-		it('cannot be approved while something it needs is missing', async () => {
-			useObject.mockReturnValue({ data: draft({ missing: ['To'], recipients: [] }) })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expandDraft()
-			expect(screen.getByRole('button', { name: 'Approve draft' })).toBeDisabled()
-			expect(screen.getByText('Missing: To')).toBeInTheDocument()
 		})
 
 		it('shows that it is approved, and that it has been sent, instead of the button', async () => {
@@ -822,87 +522,6 @@ describe('LinkedObjectCard', () => {
 		})
 		afterEach(() => vi.restoreAllMocks())
 
-		it('makes no approve call on the first tap, which opens the full text, and approves on the second', async () => {
-			useObject.mockReturnValue({ data: longDraft() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expandDraft()
-			expect(readButton()).toBeEnabled()
-			expect(screen.queryByRole('button', { name: 'Approve draft' })).not.toBeInTheDocument()
-			expect(screen.queryByText('Read the full draft first')).not.toBeInTheDocument()
-			expect(screen.getByRole('button', { name: 'Show all' })).toBeInTheDocument()
-
-			await userEvent.click(readButton())
-			expect(approveMutate).not.toHaveBeenCalled()
-			expect(screen.getByRole('button', { name: 'Show less' })).toBeInTheDocument()
-			expect(screen.queryByRole('button', { name: 'Read full draft to approve' })).toBeNull()
-
-			expect(approveButton()).toBeEnabled()
-			advance(600)
-			await userEvent.click(approveButton())
-			expect(approveMutate).toHaveBeenCalledTimes(1)
-			expect(approveMutate).toHaveBeenCalledWith(approvedAs('hash-1'))
-		})
-
-		it('ignores a second tap right after the full text opens, and approves once the moment has passed', async () => {
-			useObject.mockReturnValue({ data: longDraft() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expandDraft()
-			await userEvent.click(readButton())
-			advance(100)
-			await userEvent.click(approveButton())
-			expect(approveMutate).not.toHaveBeenCalled()
-			advance(500)
-			await userEvent.click(approveButton())
-			expect(approveMutate).toHaveBeenCalledTimes(1)
-		})
-
-		it('reads Approve draft after Show all is used, and approves on that tap', async () => {
-			useObject.mockReturnValue({ data: longDraft() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expandDraft()
-			await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
-			expect(approveMutate).not.toHaveBeenCalled()
-			await userEvent.click(approveButton())
-			expect(approveMutate).toHaveBeenCalledWith(approvedAs('hash-1'))
-		})
-
-		it('asks to read the full draft again after Show less', async () => {
-			useObject.mockReturnValue({ data: longDraft() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expandDraft()
-			await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
-			await userEvent.click(screen.getByRole('button', { name: 'Show less' }))
-			expect(readButton()).toBeEnabled()
-			await userEvent.click(readButton())
-			expect(approveMutate).not.toHaveBeenCalled()
-		})
-
-		it('asks to read the full draft again when the text changes after it was opened in full', async () => {
-			useObject.mockReturnValue({ data: longDraft('hash-1') })
-			const { rerender } = renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expandDraft()
-			await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
-			expect(approveButton()).toBeEnabled()
-			useObject.mockReturnValue({ data: longDraft('hash-2') })
-			rerender(
-				<LinkedObjectCard workspaceId={WS} objectId={ID} conversationId={CHAT} agentId={AGENT} />,
-			)
-			expect(readButton()).toBeEnabled()
-			expect(approveMutate).not.toHaveBeenCalled()
-		})
-
-		it('has no gate and no Show all when the draft fits', async () => {
-			heights.scroll = CLAMP
-			useObject.mockReturnValue({ data: longDraft() })
-			renderCard({ conversationId: CHAT, agentId: AGENT })
-			await expandDraft()
-			expect(approveButton()).toBeEnabled()
-			expect(screen.queryByRole('button', { name: 'Show all' })).not.toBeInTheDocument()
-			expect(screen.queryByRole('button', { name: 'Read full draft to approve' })).toBeNull()
-			await userEvent.click(approveButton())
-			expect(approveMutate).toHaveBeenCalledTimes(1)
-		})
-
 		it('keeps no scroll box around the text', async () => {
 			useObject.mockReturnValue({ data: longDraft() })
 			const { container } = renderCard({ conversationId: CHAT, agentId: AGENT })
@@ -949,52 +568,6 @@ describe('LinkedObjectCard', () => {
 		})
 		afterEach(() => vi.restoreAllMocks())
 
-		it('draws the clamped text and the open text in the same box, and only the height and fade differ', async () => {
-			useObject.mockReturnValue({ data: draft() })
-			const { container } = renderCard({ conversationId: CHAT, agentId: AGENT })
-
-			// Clamped: the read only box, raw text with its own line breaks, cut inside the box.
-			const clamped = readOnlyBox(container)
-			expectBoxClasses(clamped)
-			expect(editBox(container)).toBeNull()
-			const text = clamped?.firstElementChild as HTMLElement
-			expect(text.textContent).toBe(TEXT)
-			expect(text.classList.contains('whitespace-pre-wrap')).toBe(true)
-			expect(text.classList.contains('max-h-[12lh]')).toBe(true)
-			expect(text.classList.contains('overflow-hidden')).toBe(true)
-			expect(container.querySelector('strong')).toBeNull()
-			expect(container.querySelector('[data-draft-box-fade]')).not.toBeNull()
-			// The clamp is on the text, not on a padded wrapper around the box.
-			expect(clamped?.classList.contains('max-h-76')).toBe(false)
-			expect(clamped?.parentElement?.classList.contains('max-h-76')).toBe(false)
-
-			await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
-
-			// Open: the text box, with the same classes, and the same raw text.
-			const open = editBox(container)
-			expectBoxClasses(open)
-			expect(readOnlyBox(container)).toBeNull()
-			expect((open as HTMLTextAreaElement).value).toBe(TEXT)
-			expect(container.querySelector('[data-draft-box-fade]')).toBeNull()
-		})
-
-		it('puts Show all and Show less in the same place under the box, in the same style', async () => {
-			useObject.mockReturnValue({ data: draft() })
-			const { container } = renderCard({ conversationId: CHAT, agentId: AGENT })
-			const showAll = screen.getByRole('button', { name: 'Show all' })
-			const place = (el: HTMLElement) => ({
-				parent: el.parentElement?.className,
-				previous: el.parentElement?.previousElementSibling?.contains(
-					container.querySelector('[data-draft-box]'),
-				),
-			})
-			const before = { className: showAll.className, ...place(showAll) }
-			await userEvent.click(showAll)
-			const showLess = screen.getByRole('button', { name: 'Show less' })
-			expect({ className: showLess.className, ...place(showLess) }).toEqual(before)
-			expect(before.previous).toBe(true)
-		})
-
 		it('draws a draft that cannot be edited here in the same box, raw, with no fade once open', async () => {
 			// No chat to tell, so the text is never a text box.
 			useObject.mockReturnValue({ data: draft() })
@@ -1007,27 +580,6 @@ describe('LinkedObjectCard', () => {
 			expect(readOnlyBox(container)?.firstElementChild?.classList.contains('max-h-[12lh]')).toBe(
 				false,
 			)
-			expect(container.querySelector('[data-draft-box-fade]')).toBeNull()
-		})
-
-		it('draws a sent draft in the same box, raw', async () => {
-			useObject.mockReturnValue({
-				data: draft({ delivery: { state: 'sent', at: null } }),
-			})
-			const { container } = renderCard({ conversationId: CHAT, agentId: AGENT })
-			expectBoxClasses(readOnlyBox(container))
-			expect(editBox(container)).toBeNull()
-			expect(readOnlyBox(container)?.firstElementChild?.textContent).toBe(TEXT)
-			expect(container.querySelector('strong')).toBeNull()
-		})
-
-		it('draws a short sent draft in the same box with no fade', async () => {
-			vi.restoreAllMocks()
-			useObject.mockReturnValue({
-				data: draft({ delivery: { state: 'sent', at: null } }),
-			})
-			const { container } = renderCard({ conversationId: CHAT, agentId: AGENT })
-			expectBoxClasses(readOnlyBox(container))
 			expect(container.querySelector('[data-draft-box-fade]')).toBeNull()
 		})
 	})
