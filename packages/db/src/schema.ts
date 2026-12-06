@@ -4123,7 +4123,7 @@ export const trash = pgTable(
 // counts only for the content hash it was written for, only when the checker is not the
 // draft's author, and only when its verdict is pass (a fail, an unknown or no row at all means
 // Ask). The verdict is worked out by the server from the check lines, never taken from the
-// caller. Added in migration 0182.
+// caller. Added in migration 0183.
 export const checkResults = pgTable(
 	'check_results',
 	{
@@ -4156,7 +4156,7 @@ export const checkResults = pgTable(
 // checker would have said. The replay set and the shadow check share this one shape. The send
 // gate never reads it: a verdict stored here releases nothing. `source` says where the case
 // came from: ask_card (a person answered an Ask live, the shadow check), past_draft (built from
-// the event log) or rehearsal. Only the person's verdict is truth. Added in migration 0182.
+// the event log) or rehearsal. Only the person's verdict is truth. Added in migration 0183.
 export const checkEvalCases = pgTable(
 	'check_eval_cases',
 	{

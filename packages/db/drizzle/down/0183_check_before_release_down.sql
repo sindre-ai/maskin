@@ -1,4 +1,4 @@
--- Rollback for 0182_check_before_release.sql.
+-- Rollback for 0183_check_before_release.sql.
 -- Lives under drizzle/down/ so the forward migration runner never picks it up.
 --
 -- Roll the code back first: the check route, the shadow check and the eval run write here.
@@ -6,4 +6,4 @@
 -- The file is recorded in "_migrations"; delete its row too if you want to re-apply it.
 DROP TABLE IF EXISTS "check_eval_cases";
 DROP TABLE IF EXISTS "check_results";
--- DELETE FROM "_migrations" WHERE name = '0182_check_before_release.sql';
+-- DELETE FROM "_migrations" WHERE name = '0183_check_before_release.sql';

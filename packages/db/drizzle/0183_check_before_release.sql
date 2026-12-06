@@ -6,7 +6,7 @@
 --
 -- Both tables are new and empty, so no lock or backfill concern. Row-level security is on
 -- because 0111_enable_rls_public_tables ran before these tables existed.
--- Down: drizzle/down/0182_check_before_release_down.sql.
+-- Down: drizzle/down/0183_check_before_release_down.sql.
 CREATE TABLE IF NOT EXISTS "check_results" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL REFERENCES "workspaces"("id") ON DELETE CASCADE,
