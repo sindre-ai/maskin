@@ -208,7 +208,7 @@ describe('Marketplace install — seeded bundle end-to-end', () => {
 					: slug === 'customer-voice-loop'
 						? ['Results']
 						: slug === 'product-usage-loop'
-							? ['Results', 'Lifecycle']
+							? ['Dashboard', 'Health']
 							: slug === 'knowledge-wiki-loop'
 								? ['Results', 'Strategic context']
 								: slug === 'workspace-improvements-loop'
