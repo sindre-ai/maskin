@@ -3,7 +3,7 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// A thread in the redesigned Threads list (flag chat-header-threads): who is in it as up to two
+/// A thread in the redesigned Threads list: who is in it as up to two
 /// avatars (a dot on them when there is news), the thread starter as the title, then
 /// "2 new replies · 14:52" or "3 replies · last from Code Reviewer". Same wording as the web row.
 struct ThreadRedesignRow: View {
@@ -79,7 +79,7 @@ struct ThreadRedesignRow: View {
 	}
 }
 
-/// "Threads for this chat" (flag chat-header-threads): the threads of one chat, unread first, then
+/// "Threads for this chat": the threads of one chat, unread first, then
 /// the rest, in one flat list. Opened from the Threads button in the chat's header.
 struct ChatThreadsListScreen: View {
 	let store: ConversationsStore
