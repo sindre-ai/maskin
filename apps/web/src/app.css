@@ -1061,7 +1061,7 @@
 		}
 	}
 
-	/* Words a sender linked by hand in a chat message (chat-link-cards on, chat-one-box off):
+	/* Words a sender linked by hand in a chat message (page cards and chips on):
 	   brand colour, underlined, as in the one-box style below. */
 	.chat-link-words .maskin-prose a {
 		color: var(--brand);

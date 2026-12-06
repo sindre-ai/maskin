@@ -184,8 +184,6 @@ function MessageBubbleBody({
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
 	const chatFormatting = useFeatureFlag('chat-formatting')
-	// Page cards and chips for addresses on the web. Off: an address is drawn as it always was.
-	const linkCards = useFeatureFlag('chat-link-cards')
 	// One floating toolbar over the message, in place of the small icon rows under it.
 	const oneBox = useFeatureFlag('chat-one-box')
 	// Present only under the chat route, which owns the Threads pane. Without
@@ -290,11 +288,11 @@ function MessageBubbleBody({
 		() =>
 			isOwn
 				? placeOwnLinks(
-						splitOwnLinks(shownContent, workspaceId, enterprise, linkCards),
+						splitOwnLinks(shownContent, workspaceId, enterprise, true),
 						shownLinkedObjectIds,
 					)
 				: [],
-		[isOwn, shownContent, workspaceId, enterprise, shownLinkedObjectIds, linkCards],
+		[isOwn, shownContent, workspaceId, enterprise, shownLinkedObjectIds],
 	)
 	// One card and nothing else (no words, no attachments, not being edited): the card is the message.
 	const cardOnly = isOwn && !editing && attachments.length === 0 && isOnlyCard(placedParts)
@@ -522,8 +520,8 @@ function MessageBubbleBody({
 													renderChip: renderLinkedChip,
 													renderGithubChip: renderLinkedGithubChip,
 													renderSettingsChip: renderLinkedSettingsChip,
-													renderWebCard: linkCards ? renderWebLinkCard : undefined,
-													renderWebChip: linkCards ? renderWebLinkChip : undefined,
+													renderWebCard: renderWebLinkCard,
+													renderWebChip: renderWebLinkChip,
 												}}
 											/>
 										</div>
@@ -726,8 +724,8 @@ function MessageBubbleBody({
 									renderChip: renderLinkedChip,
 									renderGithubChip: renderLinkedGithubChip,
 									renderSettingsChip: renderLinkedSettingsChip,
-									renderWebCard: linkCards ? renderWebLinkCard : undefined,
-									renderWebChip: linkCards ? renderWebLinkChip : undefined,
+									renderWebCard: renderWebLinkCard,
+									renderWebChip: renderWebLinkChip,
 								}}
 							/>
 						</DraftNotesContext.Provider>

@@ -94,15 +94,6 @@ export const FLAGS = {
 	 */
 	CHAT_ONE_BOX: 'chat-one-box',
 	/**
-	 * Gates link previews in web chat (bet Chat redesign, task Show link cards and paste-to-link on
-	 * web): an address on a line of its own is a page card, an address in a sentence is a chip, and
-	 * pasting an address over selected words in the message box opens a small link bar. Frontend
-	 * only: read in `MessageBubble` and `Composer`. Off means addresses are drawn as before and no
-	 * link bar opens. The server reading of pages is a separate backend change and is not gated.
-	 * Retire once it is on for everyone.
-	 */
-	CHAT_LINK_CARDS: 'chat-link-cards',
-	/**
 	 * Gates waking a driver when something it drives changes (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
 	 * rule 4): its child tasks all close, a blocker clears, its own object is moved by someone
 	 * else, or a decision card it posted expires. Backend only, workspace-scoped: read with

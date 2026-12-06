@@ -550,8 +550,6 @@ export function Composer({
 	const [textareaFocused, setTextareaFocused] = useState(false)
 	// The one message box: its who-will-reply line is always there, not only once you focus the box.
 	const oneBox = useFeatureFlag('chat-one-box')
-	// The link bar over the box, after an address is pasted over words or a click in a link.
-	const linkCards = useFeatureFlag('chat-link-cards')
 	const hintText =
 		hint &&
 		!(sendError || externalError) &&
@@ -1380,7 +1378,7 @@ export function Composer({
 							dropTargeted && 'outline-2 outline-dashed outline-ring',
 						)}
 					>
-						{richText && linkCards && linkBar ? (
+						{richText && linkBar ? (
 							<ComposerLinkBar
 								key={linkBar.href}
 								href={linkBar.href}
@@ -1426,17 +1424,12 @@ export function Composer({
 								onPasteCapture={handlePaste}
 								onKeyDownCapture={(e) => {
 									// Ctrl or Cmd+Z while the link bar is up undoes the paste: say so.
-									if (
-										linkCards &&
-										linkBar &&
-										(e.ctrlKey || e.metaKey) &&
-										e.key.toLowerCase() === 'z'
-									)
+									if (linkBar && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z')
 										setLinkNote('Undone.')
 								}}
 								onClick={(e) => {
 									// A click on linked words brings the bar back, once the caret has moved into the link.
-									if (!linkCards || !(e.target as HTMLElement).closest('a')) return
+									if (!(e.target as HTMLElement).closest('a')) return
 									requestAnimationFrame(() => {
 										const href = richRef.current?.linkHref()
 										if (href) setLinkBar({ href, autoClose: false })
@@ -1466,14 +1459,11 @@ export function Composer({
 									}
 									onKeyDown={handleRichKeyDown}
 									onActiveFormatsChange={setActiveFormats}
-									onLinkPasted={
-										linkCards
-											? (href) => {
-													setLinkBar({ href, autoClose: true })
-													setLinkNote(`Linked to ${href}. Press Control Z to undo.`)
-												}
-											: undefined
-									}
+									// The link bar over the box, after an address is pasted over words or a click in a link.
+									onLinkPasted={(href) => {
+										setLinkBar({ href, autoClose: true })
+										setLinkNote(`Linked to ${href}. Press Control Z to undo.`)
+									}}
 								/>
 							</div>
 						) : inlineTags ? (
