@@ -1583,9 +1583,11 @@ describe('Subscriptions Integration', () => {
 			expect(item?.latest_mention?.attention).toBe(4)
 			// A person wrote it, so no run is named.
 			expect(item?.latest_mention?.session_id).toBeNull()
-			// Posting stamps the status the object had, so a card with no status button drops later.
+			// Posting stamps the status the object had, so a card with no status button drops later,
+			// and the kind (decision, unless the poster said exception).
 			expect(item?.latest_mention?.decision).toEqual({
 				...decision,
+				kind: 'decision',
 				status_stamp: { object_id: obj.id, status: 'todo' },
 			})
 		})
