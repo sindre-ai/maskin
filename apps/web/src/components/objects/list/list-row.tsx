@@ -10,6 +10,7 @@ import type { ActorListItem, NotificationResponse, ObjectResponse } from '@/lib/
 import type { BetStatusResult } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
 import { statusStage } from '@/lib/constants'
+import { highlightText } from '@/lib/search-highlight'
 import { Link } from '@tanstack/react-router'
 import type { VisibilityState } from '@tanstack/react-table'
 
@@ -52,6 +53,8 @@ export interface ListRowProps {
 	 *  Absent for a type the workspace no longer defines, where the raw key is
 	 *  the only honest label left. */
 	typeLabel?: string
+	/** The words typed in the list's search, marked in the title. */
+	query?: string
 }
 
 export function ListRow({
@@ -69,6 +72,7 @@ export function ListRow({
 	columnVisibility,
 	anySelected,
 	typeLabel,
+	query = '',
 }: ListRowProps) {
 	const { isStarred, isSaving: isStarSaving, toggle: toggleStar } = useStar(object.id)
 	const driver = object.driver ? actors?.find((a) => a.id === object.driver) : null
@@ -276,7 +280,7 @@ export function ListRow({
 						// `truncate` stays on both so the mobile-QA gate sees the clip as intended.
 						className="min-w-0 truncate break-words text-[15px] font-medium text-foreground hover:underline max-sm:line-clamp-2 max-sm:whitespace-normal"
 					>
-						{object.title || 'Untitled'}
+						{object.title ? highlightText(object.title, query) : 'Untitled'}
 					</Link>
 					{betStatus && showBetStatusIndicator && betStatus.state !== 'idle' && (
 						<IndicatorBadgeRow result={betStatus} className="shrink-0" />
