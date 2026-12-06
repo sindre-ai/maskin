@@ -131,6 +131,7 @@ export function DraftCard({
 	return (
 		<div
 			data-draft-card=""
+			data-linked-card=""
 			className="@container not-prose mt-2 max-w-[660px] overflow-hidden rounded-xl border border-border bg-card"
 		>
 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
@@ -139,7 +140,10 @@ export function DraftCard({
 						{preview.label}
 					</span>
 					{updated ? (
-						<span className="ml-1.5 inline-block rounded-md bg-brand-subtle px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground">
+						<span
+							data-linked-card-updated=""
+							className="ml-1.5 inline-block rounded-md bg-brand-subtle px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
+						>
 							Updated
 						</span>
 					) : null}
