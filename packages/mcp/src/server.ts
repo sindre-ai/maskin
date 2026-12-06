@@ -7484,9 +7484,15 @@ export function createMcpServer(config: McpConfig) {
 				subject_id,
 				topical,
 				wait,
+				model,
 			} = args
 			if ((subject_type === undefined) !== (subject_id === undefined)) {
 				throw new Error('subject_type and subject_id go together: give both or neither.')
+			}
+			if (model && !first_message) {
+				throw new Error(
+					'model needs first_message: it is the model for the agents that message wakes.',
+				)
 			}
 			// One other actor and no subject is the direct message with them, unless a
 			// separate topical chat was asked for. The API gets or creates it.
@@ -7522,7 +7528,14 @@ export function createMcpServer(config: McpConfig) {
 					`/api/conversations/${conversation.id}/messages`,
 					{
 						content: first_message,
-						...(agentIds.length > 0 ? { metadata: { mentions: agentIds } } : {}),
+						...(agentIds.length > 0 || model
+							? {
+									metadata: {
+										...(agentIds.length > 0 ? { mentions: agentIds } : {}),
+										...(model ? { model } : {}),
+									},
+								}
+							: {}),
 						session_id: config.maskinSessionId ?? process.env.SESSION_ID,
 					},
 					wsOpts,
