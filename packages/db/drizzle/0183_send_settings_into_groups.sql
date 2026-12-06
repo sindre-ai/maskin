@@ -15,6 +15,12 @@
 --
 -- A group is only written when it is below the level it sits in. A group at or above the level
 -- would open something, and nothing opens: an agent on Read stays on Read, whatever its kinds said.
+-- One exception: Resend's own address email has a built-in level of Draft in the code, so a group
+-- with nothing saved no longer follows the integration level. An always allow in force there (the
+-- agent's row, else the workspace default) is saved as group Full, and only on a row that is Full
+-- itself, so Read stays Read. Without it the built-in Draft would turn an agent that sent on its
+-- own into one that waits. A group at Draft for the others (ask first, the starting table) is
+-- written as before and is the same as the built-in level.
 -- An agent that takes the integration default but has send rows of its own that differ from the
 -- workspace default gets its own grant row, at the level it already has, so it keeps what it had.
 -- An agent with a grant row reads only that row's groups, so every grant gets its groups written.
@@ -91,7 +97,9 @@ BEGIN
 	-- What each integration default gets: the workspace's groups that sit below its default level.
 	CREATE TEMP TABLE _default_groups ON COMMIT DROP AS
 	SELECT i.id AS integration_id, i.workspace_id,
-		jsonb_object_agg(wg.grp, wg.lvl) FILTER (WHERE rg.r < ri.r) AS gl
+		jsonb_object_agg(wg.grp, wg.lvl)
+		FILTER (WHERE rg.r < ri.r
+			OR (rg.r = ri.r AND wg.provider = 'resend' AND wg.grp = 'own_address_email' AND rg.lvl = 'read_write')) AS gl
 	FROM integrations i
 	JOIN _ws_group wg ON wg.workspace_id = i.workspace_id AND wg.provider = i.provider
 	JOIN _rank ri ON ri.lvl = i.default_agent_access::text
@@ -102,7 +110,9 @@ BEGIN
 	-- What an agent with send rows of its own, and no grant row, would get on each integration.
 	CREATE TEMP TABLE _own_groups ON COMMIT DROP AS
 	SELECT i.id AS integration_id, i.workspace_id, ag.agent_id, i.default_agent_access AS access,
-		jsonb_object_agg(ag.grp, ag.lvl) FILTER (WHERE rg.r < ri.r) AS gl
+		jsonb_object_agg(ag.grp, ag.lvl)
+		FILTER (WHERE rg.r < ri.r
+			OR (rg.r = ri.r AND ag.provider = 'resend' AND ag.grp = 'own_address_email' AND rg.lvl = 'read_write')) AS gl
 	FROM integrations i
 	JOIN _agent_group ag ON ag.workspace_id = i.workspace_id AND ag.provider = i.provider
 	JOIN _rank ri ON ri.lvl = i.default_agent_access::text
@@ -116,7 +126,9 @@ BEGIN
 	-- 1. Saved grants get their groups: the agent's own settings, else the workspace default's.
 	CREATE TEMP TABLE _grant_groups ON COMMIT DROP AS
 	SELECT g.id AS grant_id, g.workspace_id, g.actor_id, i.provider,
-		jsonb_object_agg(wg.grp, COALESCE(ag.lvl, wg.lvl)) FILTER (WHERE rg.r < ri.r) AS gl
+		jsonb_object_agg(wg.grp, COALESCE(ag.lvl, wg.lvl))
+		FILTER (WHERE rg.r < ri.r
+			OR (rg.r = ri.r AND wg.provider = 'resend' AND wg.grp = 'own_address_email' AND rg.lvl = 'read_write')) AS gl
 	FROM agent_grants g
 	JOIN integrations i ON i.id = g.integration_id AND i.provider_mode = 'registered'
 	JOIN _ws_group wg ON wg.workspace_id = i.workspace_id AND wg.provider = i.provider

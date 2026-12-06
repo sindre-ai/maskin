@@ -1,5 +1,10 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
-import { INTEGRATION_STATUS_ACTIVE, integrations, workspaceMembers } from '@maskin/db/schema'
+import {
+	type GroupLevels,
+	INTEGRATION_STATUS_ACTIVE,
+	integrations,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import type { LinkedInMcpInstanceConfig } from '@maskin/mcp/linkedin'
 import { toolName } from '@maskin/mcp/linkedin'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -60,6 +65,7 @@ async function connectIntegration(
 	provider: string,
 	credentials: Record<string, unknown>,
 	level: Level,
+	groupLevels?: GroupLevels,
 ) {
 	const [integration] = await db
 		.insert(integrations)
@@ -80,6 +86,7 @@ async function connectIntegration(
 		integrationId: integration.id,
 		actorId: s.agent.id,
 		access: level,
+		groupLevels,
 	})
 	return integration
 }
@@ -384,9 +391,9 @@ describe('send level matrix: Resend send tools through the gateway', () => {
 		return app
 	}
 
-	async function callResend(level: Level, tool = 'send-email') {
+	async function callResend(level: Level, tool = 'send-email', groups?: GroupLevels) {
 		const s = await agentInWorkspace()
-		await connectIntegration(s, 'resend', { accessToken: 're_live_key' }, level)
+		await connectIntegration(s, 'resend', { accessToken: 're_live_key' }, level, groups)
 		const res = await appFor(s.agent.id).request('/api/integrations/resend/gateway', {
 			method: 'POST',
 			headers: {
@@ -434,9 +441,19 @@ describe('send level matrix: Resend send tools through the gateway', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('Full: lets the send tools through to Resend', async () => {
-		const out = await callResend('read_write')
+	it('Full with a saved Full on own address email: lets the send tools through to Resend', async () => {
+		const out = await callResend('read_write', 'send-email', { own_address_email: 'read_write' })
 		expect(out.result?.isError).toBeFalsy()
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('Full with no saved group: the send tools wait, the rest of Resend stays Full', async () => {
+		const sent = await callResend('read_write')
+		expect(sent.result?.isError).toBe(true)
+		expect(textOf(sent)).toContain('resend_send_email')
+		expect(fetchMock).not.toHaveBeenCalled()
+		const other = await callResend('read_write', 'create-contact')
+		expect(other.result?.isError).toBeFalsy()
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
