@@ -23,7 +23,7 @@ import {
 	workspaces,
 } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, ne } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
 	WORKSPACE_PURGE_CASCADE,
@@ -546,6 +546,14 @@ describe('workspace deletion (integration)', () => {
 			})
 		}
 
+		// The sessions the batches are meant to delete: every finished one, never the running one.
+		const finishedIds = (
+			await db
+				.select({ id: sessions.id })
+				.from(sessions)
+				.where(and(eq(sessions.workspaceId, target.ws.id), ne(sessions.status, 'running')))
+		).map((r) => r.id)
+
 		// A batch of one forces every loop to run several times.
 		const { storageKeys } = await purgeWorkspaceInBatches(db, target.ws.id, { batchSize: 1 })
 
@@ -566,7 +574,16 @@ describe('workspace deletion (integration)', () => {
 			.from(sessions)
 			.where(eq(sessions.workspaceId, target.ws.id))
 		expect(left.map((r) => r.id)).toEqual([running.id])
-		expect(storageKeys).toEqual([target.first.snapshotPath])
+		// Each finished session gives up its recorded snapshot and its exit snapshot, which is named
+		// after the session id and is not on the row. The running session's keys wait for the final purge.
+		expect(finishedIds).toHaveLength(4)
+		expect([...storageKeys].sort()).toEqual(
+			[
+				target.first.snapshotPath as string,
+				...finishedIds.map((id) => `session-workspaces/${id}.tar.gz`),
+			].sort(),
+		)
+		expect(storageKeys).not.toContain(`session-workspaces/${running.id}.tar.gz`)
 
 		// Not the workspace itself, its members, files or the neighbour.
 		expect(await db.select().from(workspaces).where(eq(workspaces.id, target.ws.id))).toHaveLength(
