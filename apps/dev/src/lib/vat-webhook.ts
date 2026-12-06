@@ -126,7 +126,7 @@ async function handleCheckoutSessionCompletedWithGuard(
 				sessionId: session.id,
 				error: err instanceof Error ? err.message : String(err),
 			})
-			await emitCompletedEvent(session, false)
+			await emitCompletedEvent(session, workspaceId, false)
 			return { handled: false }
 		}
 	}
@@ -134,7 +134,7 @@ async function handleCheckoutSessionCompletedWithGuard(
 	const anyPending = taxIds.some((t) => t.verification?.status === 'pending')
 	const anyUnverified = taxIds.some((t) => t.verification?.status === 'unverified')
 
-	await emitCompletedEvent(session, anyPending)
+	await emitCompletedEvent(session, workspaceId, anyPending)
 
 	if (anyPending) {
 		// Real held path: VIES has not resolved yet. Persist enough to void
@@ -428,27 +428,21 @@ async function fulfilFromAwaitingRow(db: Database, row: AwaitingViesRow): Promis
 }
 
 /**
- * PostHog `checkout_session_completed` — fired from the freshly-guarded
- * branch. Task 1 (VAT foundation) ships an unconditional emitter with
- * `awaiting_vies: false`; this call replaces that emit at the boundary
- * where the guard actually decides. When Task 1's PR reconciles with Task
- * 2's at the aggregate bet merge, the unconditional emitter shrinks to a
- * fallback (guard disabled path) and this one owns the guarded path.
+ * PostHog `checkout_session_completed` — the only emitter of this event. Fired
+ * from the guard on every completed session, with the workspace the webhook
+ * already resolved. Distinct id = customer id, else the session id, so a
+ * customerless session (first-time buyer before Stripe mints a customer) still
+ * captures.
  */
 async function emitCompletedEvent(
 	session: Stripe.Checkout.Session,
+	workspaceId: string,
 	awaitingVies: boolean,
 ): Promise<void> {
-	const customerId = customerIdOf(session.customer)
-	if (!customerId) return
 	await capturePosthogEvent(
 		'checkout_session_completed',
-		customerId,
-		checkoutSessionCompletedProps(
-			session,
-			session.client_reference_id ?? session.metadata?.workspace_id ?? null,
-			awaitingVies,
-		),
+		customerIdOf(session.customer) ?? session.id,
+		checkoutSessionCompletedProps(session, workspaceId, awaitingVies),
 	)
 }
 
