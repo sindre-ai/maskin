@@ -97,6 +97,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/dinero-review/vat-report/csv',
 	'GET /api/dinero-review/vat-check-note',
 	'POST /api/installed-loops/:id/update',
+	'POST /api/events/:id/answer-reason',
 	'GET /api/actors/:actorId/skills',
 	'DELETE /api/actors/:actorId/skills/:skillName',
 	'GET /api/actors/:actorId/skills/:skillName',
