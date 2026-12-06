@@ -20,6 +20,7 @@ vi.mock('@tanstack/react-router', async () => {
 vi.mock('@/lib/workspace-context', () => ({
 	useWorkspace: () => ({ workspaceId: 'ws-1', workspace: { settings: {} } }),
 }))
+vi.mock('@/hooks/use-can-write', () => ({ useCanWrite: () => true }))
 vi.mock('@/hooks/use-mobile', () => ({
 	useIsMobile: () => false,
 	useIsDesktopViewport: () => true,
