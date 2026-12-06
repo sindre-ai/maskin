@@ -2466,10 +2466,10 @@ export const tools = {
 	},
 	get_integration_readme: {
 		description:
-			"Read the readme of one connected integration: its owner (who connected it), the default agent access, and the tools its server offers, split into read and write, each with its first description line. Built live from the provider's own tool list, so it asks the provider each time. Some providers have no tool list Maskin can read; the readme then says so. Find the id with list_integrations. The response has `markdown` (the readme as text) plus the same facts as fields.",
+			"Read one connected integration's readme: owner, default agent access and the tools its server offers, split into read and write with a first description line each. Built live from the provider's tool list. Some providers have none; the readme says so. Id from list_integrations.",
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
-			id: z.string().uuid().describe('Integration id, from list_integrations.'),
+			id: z.string().uuid().describe('Integration id.'),
 		}),
 	},
 	connect_integration: {
