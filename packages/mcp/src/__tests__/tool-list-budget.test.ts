@@ -29,7 +29,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // trimming their wording.
 // Raised 1 Dec 2026 for loop_ids (flow membership) in trigger conditions: 206,024 characters
 // after trimming the create_trigger and update_trigger wording, about 600 fewer than the first draft.
-const TOOL_LIST_BUDGET = 207_000
+// Raised 6 Dec 2026 for the two firm lookup tools (find_firms, get_firm): about 209,400 characters
+// after trimming their wording, about 400 fewer than the first draft (209,827).
+const TOOL_LIST_BUDGET = 210_500
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_000,
 	post_conversation_message: 7_000,

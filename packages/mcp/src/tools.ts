@@ -1382,7 +1382,7 @@ export const tools = {
 	},
 	find_firms: {
 		description:
-			'Find Danish firms that fit, from the company register. Filter by `industry_code` (2 to 6 digits), `employee_band` (for example "20-49"), `postcodes` or a `postcode_from`/`postcode_to` range, `legal_form` (sole_proprietor, aps, as, other), `status`, `min_age_years`/`max_age_years` and `name`. Paged: `page` and `page_size` (up to 50); the reply carries `total` for the whole search. Returns `{ firms, total, page, page_size }`. Every value is `{ value, source, fetched_on, confidence }`, where confidence is stated, derived or conflicting; a value the register did not give has `missing: true`. Firms with advertising protection, or where the register does not say, are never returned. Each call counts as one lookup.',
+			'Find Danish firms in the company register by `industry_code` (2 to 6 digits), `employee_band`, postcodes or a postcode range, `legal_form`, `status`, age and `name`. Paged (`page`, `page_size` up to 50). Returns `{ firms, total, page, page_size }`. Each value is `{ value, source, fetched_on, confidence }` (stated, derived or conflicting); a value the register lacks has `missing: true`. Firms with advertising protection, or unknown, are never returned. One lookup per call.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			industry_code: z
@@ -1424,7 +1424,7 @@ export const tools = {
 	},
 	get_firm: {
 		description:
-			"Read one Danish firm by its 8-digit CVR number: owners and managers (name, role, since, share when held), legal form, the advertising-protection flag, and the register main phone, marked as a main line (never a buyer's direct number). `contactable` is true only when the register states the firm is not advertising protected; when it is false, do not treat the firm as someone to contact. Every value carries source, fetched_on and confidence (stated, derived or conflicting); missing values come back with `missing: true`. Each call counts as one lookup. Fails with 404 when the register has no such firm.",
+			'Read one Danish firm by 8-digit CVR number: owners and managers (name, role, since), legal form, advertising-protection flag and the register main phone, marked as a main line. `contactable` is true only when the register states the firm is not advertising protected; if false, do not contact it. Values carry source, fetched_on and confidence; missing ones have `missing: true`. One lookup per call. 404 if the register has no such firm.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			cvr: z.string().regex(/^\d{8}$/, 'cvr must be 8 digits'),
