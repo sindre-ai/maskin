@@ -509,7 +509,12 @@ describe('Triggers Routes', () => {
 				config: { expression: '*/5 * * * *', model: 'claude-haiku-4-5-20251001' },
 			})
 			const { app, mockResults } = createTestApp(triggersRoutes, '/api/triggers')
-			mockResults.selectQueue = [[trigger], [buildWorkspaceMember()]]
+			// Trigger row, the caller's membership, then the stored row read under the lock.
+			mockResults.selectQueue = [
+				[trigger],
+				[buildWorkspaceMember()],
+				[{ enabled: trigger.enabled }],
+			]
 			mockResults.update = [trigger]
 
 			const res = await app.request(
