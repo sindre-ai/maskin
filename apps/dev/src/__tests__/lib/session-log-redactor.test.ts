@@ -13,10 +13,25 @@ describe('SessionLogRedactor', () => {
 		expect(redactor.redact('s2', `key=${FAKE_KEY}`)).toBe(`key=${FAKE_KEY}`)
 	})
 
-	it('leaves a session with no key byte for byte unchanged, token shapes included', () => {
+	it('masks a token-shaped string in a session that was given no key', () => {
 		const redactor = new SessionLogRedactor()
 		redactor.register('s1', {})
-		const line = 'seen ghp_0123456789abcdefABCDEF in a doc'
+		expect(redactor.redact('s1', 'seen ghp_0123456789abcdefABCDEF in a doc')).toBe(
+			'seen [REDACTED] in a doc',
+		)
+	})
+
+	it('masks a token-shaped string in a session that was never registered', () => {
+		const redactor = new SessionLogRedactor()
+		expect(redactor.redact('unknown', 'seen ghp_0123456789abcdefABCDEF in a doc')).toBe(
+			'seen [REDACTED] in a doc',
+		)
+	})
+
+	it('leaves a line with no key and no token shape byte for byte unchanged', () => {
+		const redactor = new SessionLogRedactor()
+		redactor.register('s1', {})
+		const line = '{"type":"assistant","text":"ordinary line, nothing secret"}'
 		expect(redactor.redact('s1', line)).toBe(line)
 	})
 
@@ -26,7 +41,7 @@ describe('SessionLogRedactor', () => {
 		expect(redactor.redact('s1', 'minted ghp_0123456789abcdefABCDEF')).toBe('minted [REDACTED]')
 	})
 
-	it('stops masking after forget, and after a relaunch with no key', () => {
+	it('stops masking the key after forget, and after a relaunch with no key', () => {
 		const redactor = new SessionLogRedactor()
 		redactor.register('s1', { [NAME]: FAKE_KEY })
 		redactor.forget('s1')
