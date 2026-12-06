@@ -174,7 +174,7 @@ test.describe('Chat request cards v3', () => {
 		await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
 
 		const access = page.getByRole('group', { name: 'Allow Gmail' })
-		await access.getByRole('radio', { name: 'Read', exact: true }).click()
+		await access.getByRole('radio', { name: /^Read/ }).click()
 		await access.getByRole('button', { name: 'Allow', exact: true }).click()
 		await expect.poll(() => allows.length).toBe(1)
 		expect(allows[0]).toMatchObject({ level: 'read' })
