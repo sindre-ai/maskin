@@ -34,11 +34,10 @@ import {
 import { loadOAuthApp } from '../lib/integrations/oauth-app'
 import { TokenManager } from '../lib/integrations/oauth/token-manager'
 import {
-	DINERO_LOGGED_TOOLS,
 	dineroCallRefusal,
+	isDineroLoggedTool,
 	recordDineroAction,
 } from '../lib/integrations/providers/dinero/action-log'
-import { fixedAllowedTools } from '../lib/integrations/providers/dinero/allowed-tools'
 import {
 	DINERO_BRIDGE_TOOLS,
 	callDineroBridge,
@@ -55,8 +54,8 @@ import {
 } from '../lib/integrations/providers/dinero/vat-check-tool'
 import { assertPublicHost } from '../lib/integrations/public-host'
 import { getProvider } from '../lib/integrations/registry'
-import { accessLevelForEvent } from '../lib/integrations/tool-gate'
-import type { ToolAnnotationsLike } from '../lib/integrations/tool-kinds'
+import { ACCESS_LEVEL_DENIED, accessLevelForEvent } from '../lib/integrations/tool-gate'
+import type { ToolAnnotationsLike, ToolLevel } from '../lib/integrations/tool-kinds'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
 import { checkPilotHold } from '../lib/pilot-hold'
@@ -132,7 +131,7 @@ function rememberToolNames(key: string, names: Set<string>): void {
 }
 
 /** Refusal codes a route sets when it refuses for its own reason (the gate's own are in tool-gate and mcp-gateway). */
-const SEND_SETTING_DENIED = 'SEND_SETTING'
+const SEND_NEEDS_APPROVAL_DENIED = 'SEND_NEEDS_APPROVAL'
 const DINERO_BOOKING_DENIED = 'DINERO_BOOKING'
 const DINERO_PERIOD_LOCKED_DENIED = 'DINERO_PERIOD_LOCKED'
 
@@ -254,7 +253,6 @@ async function handle(c: import('hono').Context<Env>): Promise<Response> {
 		// Named in the tool descriptions only when the agent picked one connection by id.
 		account: integrationId ? (integration.externalId ?? undefined) : undefined,
 		upstreamUrl,
-		allowedTools: fixedAllowedTools(provider, integration.config as IntegrationConfig | null),
 		upstreamHeaders: async () => {
 			let token: string
 			try {
@@ -296,8 +294,10 @@ export interface ProxyContext {
 	/** The account behind this server (an email address), named in each tool description. Optional. */
 	account?: string
 	upstreamUrl: string
-	/** A fixed list of allowed tools (a custom server's, or Dinero's): any other tool is refused and left out of tools/list. */
+	/** A custom server's fixed list of allowed tools: any other tool is refused and left out of tools/list. */
 	allowedTools?: readonly string[]
+	/** A custom server's tool levels: only the named tools are placed, any other tool is Full. */
+	toolLevels?: Readonly<Record<string, ToolLevel>>
 	/** The headers that sign in upstream. Throws GatewayUpstreamError when it cannot. */
 	upstreamHeaders: () => Promise<Record<string, string>>
 }
@@ -358,14 +358,26 @@ export async function proxyMcp(
 			levels,
 			annotations: annotationCache.get(cacheKey)?.get(toolName),
 			allowedTools: ctx.allowedTools,
+			toolLevels: ctx.toolLevels,
 		})
-		// Read & write lets an agent use Resend's send tools, unless its send setting for emails from its own address holds
-		// or turns off its sends: then they are refused and it is pointed at resend_send_email.
+		// Full lets an agent use Resend's send tools, unless the flow it runs under is in pilot: then
+		// they are refused and it is pointed at resend_send_email. A Draft agent never reaches them
+		// (they need Full): it gets the same pointer instead of a bare level refusal.
+		if (
+			!decision.allowed &&
+			decision.code === ACCESS_LEVEL_DENIED &&
+			provider === 'resend' &&
+			RESEND_SEND_TOOLS.has(toolName) &&
+			access === 'draft'
+		) {
+			decision = { ...decision, message: resendSendRefusal(toolName, 'needs_approval') }
+		}
 		if (decision.allowed && provider === 'resend' && RESEND_SEND_TOOLS.has(toolName)) {
 			const send = await decideSend(db, {
 				workspaceId,
 				agentId: actorId,
-				kind: 'agent_email',
+				integrationId: integration.id,
+				tool: toolName,
 				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
 			})
 			if (send !== 'send_now') {
@@ -374,25 +386,22 @@ export async function proxyMcp(
 					(await pilotIsReason(db, {
 						workspaceId,
 						agentId: actorId,
-						kind: 'agent_email',
+						integrationId: integration.id,
+						tool: toolName,
 						sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
 					}))
 				decision = {
 					...decision,
 					allowed: false,
-					code: SEND_SETTING_DENIED,
+					code: SEND_NEEDS_APPROVAL_DENIED,
 					message: resendSendRefusal(toolName, send, pilot),
 				}
 			}
 		}
 		// Dinero: a booking or payment must carry the version stamp of the voucher the agent read, and a
-		// group voucher only saves a draft while booking is off.
+		// group voucher only saves a draft (book false) unless the agent's level is Full.
 		if (decision.allowed && provider === 'dinero') {
-			const refusal = dineroCallRefusal(
-				toolName,
-				rpc?.params?.arguments,
-				ctx.allowedTools?.includes('BookVoucher') === true,
-			)
+			const refusal = dineroCallRefusal(toolName, rpc?.params?.arguments, access === 'read_write')
 			if (refusal) {
 				decision = { ...decision, allowed: false, code: DINERO_BOOKING_DENIED, message: refusal }
 			}
@@ -402,7 +411,7 @@ export async function proxyMcp(
 		if (
 			decision.allowed &&
 			provider === 'dinero' &&
-			DINERO_LOGGED_TOOLS.has(toolName) &&
+			isDineroLoggedTool(toolName) &&
 			(await isDineroPeriodLocked(db, { workspaceId, integrationId: integration.id }))
 		) {
 			decision = {
@@ -538,14 +547,14 @@ export async function proxyMcp(
 			}),
 			{ status: 200, headers: { 'content-type': 'application/json' } },
 		)
-		if (DINERO_LOGGED_TOOLS.has(toolName)) {
+		if (isDineroLoggedTool(toolName)) {
 			void recordDineroAction({
 				db,
 				upstream: answer,
 				requestId: rpc?.id,
 				tool: toolName,
 				args: rpc?.params?.arguments,
-				booking: ctx.allowedTools?.includes('BookVoucher') === true,
+				full: access === 'read_write',
 				integrationId: integration.id,
 				workspaceId,
 				actorId,
@@ -627,14 +636,14 @@ export async function proxyMcp(
 	}
 
 	// A Dinero call that changes something goes in the owner's action log once Dinero has answered.
-	if (provider === 'dinero' && toolName && allowed && DINERO_LOGGED_TOOLS.has(toolName)) {
+	if (provider === 'dinero' && toolName && allowed && isDineroLoggedTool(toolName)) {
 		void recordDineroAction({
 			db,
 			upstream,
 			requestId: rpc?.id,
 			tool: toolName,
 			args: rpc?.params?.arguments,
-			booking: ctx.allowedTools?.includes('BookVoucher') === true,
+			full: access === 'read_write',
 			integrationId: integration.id,
 			workspaceId,
 			actorId,
@@ -665,8 +674,8 @@ export async function proxyMcp(
 	const rewritten = payloads.map((p) => {
 		const m = p as { result?: { tools?: unknown[] } }
 		if (!m?.result || !Array.isArray(m.result.tools)) return p
-		// The bridge tools are added before the list is judged, so the fixed list leaves them out
-		// while booking is off, and each is marked a write.
+		// The bridge tools are added before the list is judged, so each is sorted by level like any
+		// other Dinero tool.
 		const upstreamResult = m.result as Parameters<typeof annotateToolsList>[0]
 		const withBridge =
 			provider === 'dinero'
@@ -680,6 +689,7 @@ export async function proxyMcp(
 			providerLabel: label,
 			levels,
 			allowedTools: ctx.allowedTools,
+			toolLevels: ctx.toolLevels,
 			account: ctx.account,
 		})
 		rememberAnnotations(cacheKey, out.upstreamAnnotations)

@@ -2,7 +2,7 @@
 --
 -- Additive and nullable: no row is rewritten, so every integration keeps working with no owner
 -- until a person picks one. Deleting the agent clears the owner.
--- Down: drizzle/down/0181_integration_owner_down.sql.
+-- Down: drizzle/down/0184_integration_owner_down.sql.
 
 ALTER TABLE "integrations" ADD COLUMN IF NOT EXISTS "owner_actor_id" uuid;
 --> statement-breakpoint

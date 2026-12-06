@@ -1,6 +1,7 @@
 import { PILOT_REFUSAL } from '@maskin/shared'
 import { MASKIN_SESSION_HEADER, MASKIN_SESSION_HEADER_VALUE } from '../mcp-session-header'
 import { type AgentAccess, type AgentLevels, canRead, canWrite } from './agent-access'
+import { placedToolLevel } from './custom-mcp'
 import { withoutBookVoucherPointer } from './providers/dinero/descriptions'
 import { ACCESS_LEVEL_DENIED, accessDeniedMessage, allows, unavailableNote } from './tool-gate'
 import {
@@ -253,8 +254,9 @@ export const RESEND_SEND_TOOLS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The refusal for one of those tools when the agent's send setting for emails is not "always
- * allow". Read & write alone lets an agent send; the setting is what can hold or turn it off.
+ * The refusal for one of those tools when the agent may not send directly: it is on Draft, or
+ * the flow it runs under is in pilot. Full alone lets an agent use them. Both are pointed at
+ * resend_send_email, which sends a draft once a person approved it.
  */
 export function resendSendRefusal(
 	toolName: string,
@@ -262,9 +264,11 @@ export function resendSendRefusal(
 	pilot = false,
 ): string {
 	return send === 'denied'
-		? `${toolName} is turned off for this agent: sending emails from its own address is set to deny in the workspace's send settings. Nothing was sent. Do not retry or look for another way to send it.`
+		? `${toolName} is not available to this agent: sending emails from its own address needs Draft or Full access to Resend. Nothing was sent. Do not retry or look for another way to send it.`
 		: `${toolName} is not available to this agent because ${
-				pilot ? PILOT_REFUSAL : 'its emails from its own address ask first'
+				pilot
+					? PILOT_REFUSAL
+					: 'it has Draft access to Resend, so a person approves its emails first'
 			}. Nothing was sent. Save the email as a task or object with metadata.kind email (to, subject; the text as its content), show it to a person (link it in the chat or put it on a decision card), and once they approved it (from the card, or by saying yes in the chat, then call approve_draft_from_chat), call resend_send_email with only object_id.`
 }
 
@@ -289,13 +293,13 @@ export function decideToolCall(input: {
 	annotations?: ToolAnnotationsLike | null
 	/** A custom server's allowed tools. Set, a tool outside it is refused whatever the access. */
 	allowedTools?: readonly string[]
+	/** A custom server's tool levels. Set, only the named tools are placed and any other tool is Full. */
+	toolLevels?: Readonly<Record<string, ToolLevel>>
 }): GatewayDecision {
-	const { kind, level, innerTool } = classifyCall(
-		input.provider,
-		input.toolName,
-		input.args,
-		input.annotations,
-	)
+	const verdict = classifyCall(input.provider, input.toolName, input.args, input.annotations)
+	const { innerTool } = verdict
+	const level = placedToolLevel(input.toolLevels, input.toolName) ?? verdict.level
+	const kind: ToolKind = level === 'read' ? 'read' : 'write'
 	if (input.allowedTools && !input.allowedTools.includes(input.toolName)) {
 		return {
 			allowed: false,
@@ -384,24 +388,40 @@ export function annotateToolsList(
 		levels: AgentLevels
 		/** A custom server's allowed tools. Set, every other tool is left out of the list. */
 		allowedTools?: readonly string[]
+		/** A custom server's tool levels. Set, only the named tools are placed and any other tool is Full. */
+		toolLevels?: Readonly<Record<string, ToolLevel>>
 		/** The account behind this server (an email address), named in every tool description. */
 		account?: string
 	},
 ): { result: Record<string, unknown>; upstreamAnnotations: Map<string, ToolAnnotationsLike> } {
 	const upstreamAnnotations = new Map<string, ToolAnnotationsLike>()
 	const allowed = ctx.allowedTools
-	const listed = (result.tools ?? []).filter((tool) => !allowed || allowed.includes(tool.name))
+	// Dinero's tools above the agent's level are left out, as its fixed list left them out before: a
+	// Draft agent does not see BookVoucher or the four tools that email a customer, a Full agent does.
+	const aboveLevel = (tool: ListedTool) =>
+		ctx.provider === 'dinero' &&
+		!allows(ctx.levels.forTool(tool.name), classifyLevel(ctx.provider, tool.name, tool.annotations))
+	const listed = (result.tools ?? []).filter(
+		(tool) => (!allowed || allowed.includes(tool.name)) && !aboveLevel(tool),
+	)
+	// Below Full the agent cannot book, so a description that points at BookVoucher is rewritten.
+	const canBook = allows(
+		ctx.levels.forTool('BookVoucher'),
+		classifyLevel(ctx.provider, 'BookVoucher'),
+	)
 	const tools = listed.map((tool) => {
 		if (tool.annotations) upstreamAnnotations.set(tool.name, tool.annotations)
 		const access = ctx.levels.forTool(tool.name)
 		if (isCommandGated(ctx.provider, tool.name)) {
 			return annotateCommandGatedTool(tool, { providerLabel: ctx.providerLabel, access })
 		}
-		const level = classifyLevel(ctx.provider, tool.name, tool.annotations)
+		const level =
+			placedToolLevel(ctx.toolLevels, tool.name) ??
+			classifyLevel(ctx.provider, tool.name, tool.annotations)
 		const usable = allows(access, level)
 		const note = TOOL_DESCRIPTION_NOTES[ctx.provider]?.[tool.name]
 		const upstream =
-			ctx.provider === 'dinero' && allowed && !allowed.includes('BookVoucher')
+			ctx.provider === 'dinero' && !canBook
 				? withoutBookVoucherPointer(tool.description ?? '')
 				: (tool.description ?? '')
 		const described = note ? `${upstream} ${note}`.trim() : upstream

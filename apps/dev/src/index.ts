@@ -47,6 +47,7 @@ import {
 } from './lib/dev-bootstrap'
 import { runDraftApprovalSkillBackfillOnBoot } from './lib/draft-approval-skill-boot'
 import { migrateAgentToolServers } from './lib/integrations/migrate-agent-tool-servers'
+import { migrateCustomServerToolLists } from './lib/integrations/migrate-custom-server-tool-lists'
 import { repopulateLinkedInMcpRegistryOnBoot } from './lib/integrations/providers/linkedin-unipile/boot-repopulation'
 import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
@@ -556,6 +557,12 @@ migrateAgentToolServers(db)
 		if (servers > 0) logger.info('Moved agent tool servers to the workspace', { servers, agents })
 	})
 	.catch((err) => logger.error('Agent tool server migration failed', { error: String(err) }))
+	// Then a server's old list of allowed tools becomes tool levels (also for the ones just moved).
+	.then(() => migrateCustomServerToolLists(db))
+	.then(({ servers }) => {
+		if (servers > 0) logger.info('Moved tool server lists to tool levels', { servers })
+	})
+	.catch((err) => logger.error('Tool server list migration failed', { error: String(err) }))
 
 // One-off: gives every existing agent its default Heartbeat. Does nothing unless
 // RUN_HEARTBEAT_BACKFILL=1, runs once per database, and never blocks or fails startup.

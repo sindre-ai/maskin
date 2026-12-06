@@ -1,3 +1,4 @@
+import { DINERO_DRAFT_TOOLS, DINERO_READ_TOOLS } from './providers/dinero/tool-levels'
 import {
 	NUMINA_READ_TOOLS,
 	RESEND_NUMINA_DRAFT_TOOLS,
@@ -160,6 +161,9 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 		'list_labels',
 		'search_threads',
 	]),
+	// Dinero's hosted server and the tools our gateway answers itself, by exact name (./providers/dinero/tool-levels.ts).
+	// Two of Dinero's names are CamelCase, which the name rules cannot read, so they are listed by hand.
+	dinero: new Set(DINERO_READ_TOOLS),
 	// Matched on the verb: LinkedIn tool names carry a per-identity prefix.
 	'linkedin-unipile': new Set([
 		'read_post_comments',
@@ -186,14 +190,39 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
  * opened by accident.
  */
 const DRAFT_TOOLS: Record<string, ReadonlySet<string>> = {
-	// create_draft only saves a draft in Gmail. Sending is gmail_send_email, which needs full.
+	// create_draft only saves a draft in Gmail. gmail_send_email (served by Maskin, so not listed
+	// here) is open to Draft too: its send gate lets a Draft agent send only what a person approved.
 	gmail: new Set(['create_draft']),
+	// A send tool is at Draft because the send gate (send-gate.ts) decides by level: Draft sends
+	// only a draft a person approved, Full sends as given, so there is no second Draft form of
+	// the tool. Every other write on these providers (a reaction, a delete, a withdrawn
+	// invitation) stays full.
+	slack: new Set(['slack_send_message', 'slack_update_message']),
+	// Matched on the verb: LinkedIn tool names carry a per-identity prefix. Only tools that ask the
+	// send gate are listed; every other write (delete_post, withdraw_invitation)
+	// stays full.
+	'linkedin-unipile': new Set([
+		'publish_post',
+		'comment_on_post',
+		'reply_to_comment',
+		'edit_post',
+		'send_message',
+		'reply',
+		'send_connection_request',
+	]),
 	// Resend and Numina, by exact name (tool-levels-resend-numina.ts).
 	...RESEND_NUMINA_DRAFT_TOOLS,
+	// A purchase voucher draft, a receipt in the archive, and a group voucher with book false (the
+	// gateway checks that argument, dineroCallRefusal). Everything else on Dinero is full.
+	dinero: new Set(DINERO_DRAFT_TOOLS),
 }
 
-/** Whether the Draft level means anything for this provider. */
-export function providerHasDraft(provider: string): boolean {
+/**
+ * Whether the Draft level means anything for this provider. A custom server places its own tools,
+ * so it passes serverHasDraft: true when one of them is placed at Draft.
+ */
+export function providerHasDraft(provider: string, serverHasDraft = false): boolean {
+	if (serverHasDraft) return true
 	return Object.hasOwn(DRAFT_TOOLS, provider) && (DRAFT_TOOLS[provider]?.size ?? 0) > 0
 }
 
@@ -225,7 +254,7 @@ const WRITE_WORDS =
 	/(^|[_\-.])(create|update|delete|remove|send|post|write|set|add|edit|merge|push|publish|reply|comment|invite|assign|archive|close|open|move|upload|approve|reject|cancel|submit|trigger|run|execute|revoke|grant|patch|put|insert|upsert|modify|rename|resolve|reopen|fork|star|unstar|follow|unfollow|subscribe|unsubscribe|react|join|leave|connect|disconnect)([_\-.]|$)/
 
 /** Strips a fan-out prefix: `linkedin-acc-personal__publish_post` → `publish_post`. */
-function verbOf(toolName: string): string {
+export function verbOf(toolName: string): string {
 	const i = toolName.lastIndexOf('__')
 	return i === -1 ? toolName : toolName.slice(i + 2)
 }

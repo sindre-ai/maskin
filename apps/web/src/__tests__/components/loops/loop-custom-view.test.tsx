@@ -266,6 +266,13 @@ describe('LoopCustomView', () => {
 			)
 			const savedAt = new Date(2026, 10, 4, 9, 5).getTime()
 
+			// A saved answer older than 30 days is ignored, so the clock is pinned to the day after
+			// it was saved. Only Date is faked: timers and promises keep running as normal.
+			beforeEach(() => {
+				vi.useFakeTimers({ toFake: ['Date'] })
+				vi.setSystemTime(new Date(2026, 10, 5, 12, 0))
+			})
+
 			function save(result: object) {
 				localStorage.setItem(
 					`maskin-loop-view:ws-1:${SPEC_KEY}`,

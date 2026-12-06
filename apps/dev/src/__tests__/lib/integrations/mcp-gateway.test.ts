@@ -15,6 +15,7 @@ import {
 	toSse,
 	toolsCallName,
 } from '../../../lib/integrations/mcp-gateway'
+import type { ToolLevel } from '../../../lib/integrations/tool-kinds'
 
 const UPSTREAMS = new Map([
 	['linear', 'https://mcp.linear.app/mcp'],
@@ -445,6 +446,112 @@ describe('annotateToolsList with a list of allowed tools', () => {
 	})
 })
 
+describe('decideToolCall with tool levels', () => {
+	const base = { provider: 'custom-mcp', providerLabel: 'Books' }
+	const toolLevels = { list_vouchers: 'read', create_voucher_draft: 'draft' } as const
+	type Level = 'read' | 'draft' | 'read_write'
+	type Placed = Readonly<Record<string, ToolLevel>>
+	const decide = (access: Level, toolName: string, placed: Placed = toolLevels) =>
+		decideToolCall({ ...base, levels: flatLevels(access), toolName, toolLevels: placed })
+
+	it('covers a tool at or below the agent level: Read reads, Draft also drafts, Full does all', () => {
+		const verdict = (access: Level, toolName: string) => decide(access, toolName).allowed
+		expect(verdict('read', 'list_vouchers')).toBe(true)
+		expect(verdict('read', 'create_voucher_draft')).toBe(false)
+		expect(verdict('draft', 'list_vouchers')).toBe(true)
+		expect(verdict('draft', 'create_voucher_draft')).toBe(true)
+		expect(verdict('read_write', 'create_voucher_draft')).toBe(true)
+	})
+
+	it('treats a tool nobody placed as Full, even one that reads by name', () => {
+		for (const toolName of ['book_voucher', 'list_docs', 'get_balance']) {
+			const draft = decide('draft', toolName)
+			expect(draft.allowed, toolName).toBe(false)
+			expect(draft.level, toolName).toBe('full')
+			expect(draft.message, toolName).toContain('needs Full access')
+			expect(decide('read_write', toolName).allowed, toolName).toBe(true)
+		}
+	})
+
+	it('lets a placed level win over the sorter, in both directions', () => {
+		const levels = { delete_voucher: 'read', list_vouchers: 'full' } as const
+		expect(decide('read', 'delete_voucher', levels).allowed).toBe(true)
+		expect(decide('draft', 'list_vouchers', levels).allowed).toBe(false)
+	})
+
+	it('matches the name exactly, not by prefix, case or fan-out suffix', () => {
+		for (const toolName of ['list_vouchers_all', 'List_Vouchers', 'x__list_vouchers']) {
+			expect(decide('read', toolName).allowed).toBe(false)
+		}
+	})
+
+	it('does not read a name off Object.prototype as placed', () => {
+		const d = decide('read', 'constructor')
+		expect(d.allowed).toBe(false)
+		expect(d.level).toBe('full')
+	})
+
+	it('leaves the sorter in charge when the server places nothing', () => {
+		const levels = (access: Level) => flatLevels(access)
+		const read = decideToolCall({ ...base, levels: levels('read'), toolName: 'list_docs' })
+		const draft = decideToolCall({ ...base, levels: levels('draft'), toolName: 'create_doc' })
+		expect(read.allowed).toBe(true)
+		expect(draft.allowed).toBe(false)
+	})
+})
+
+describe('annotateToolsList with tool levels', () => {
+	const result = {
+		tools: ['list_vouchers', 'create_voucher_draft', 'book_voucher', 'list_docs'].map((name) => ({
+			name,
+			description: name,
+		})),
+	}
+	const toolLevels = { list_vouchers: 'read', create_voucher_draft: 'draft' } as const
+	const listed = (access: 'read' | 'draft' | 'read_write') =>
+		(
+			annotateToolsList(result, {
+				provider: 'custom-mcp',
+				providerLabel: 'Books',
+				levels: flatLevels(access),
+				toolLevels,
+			}).result.tools as Array<{
+				name: string
+				description: string
+				annotations: { readOnlyHint: boolean }
+			}>
+		).map((t) => ({
+			name: t.name,
+			usable: !t.description.includes('[Unavailable'),
+			readOnly: t.annotations.readOnlyHint,
+		}))
+
+	it('keeps every tool in the list and says which ones this level cannot use', () => {
+		const usable = (access: 'read' | 'draft' | 'read_write') =>
+			listed(access)
+				.filter((t) => t.usable)
+				.map((t) => t.name)
+		expect(listed('read')).toHaveLength(4)
+		expect(usable('read')).toEqual(['list_vouchers'])
+		expect(usable('draft')).toEqual(['list_vouchers', 'create_voucher_draft'])
+		expect(usable('read_write')).toEqual([
+			'list_vouchers',
+			'create_voucher_draft',
+			'book_voucher',
+			'list_docs',
+		])
+	})
+
+	it('marks only a read as read-only', () => {
+		expect(listed('read_write').map((t) => [t.name, t.readOnly])).toEqual([
+			['list_vouchers', true],
+			['create_voucher_draft', false],
+			['book_voucher', false],
+			['list_docs', false],
+		])
+	})
+})
+
 describe('annotateToolsList with an account', () => {
 	const result = {
 		tools: [
@@ -476,7 +583,7 @@ describe('annotateToolsList with an account', () => {
 	})
 })
 
-describe('annotateToolsList on Dinero, booking switch off', () => {
+describe('annotateToolsList on Dinero, below Full access', () => {
 	const create =
 		'Opretter et købsbilag som kladde. En kladde påvirker ikke regnskabet. Bogfør\nden bagefter med BookVoucher, når brugeren har bedt om det.\n\nEt købsbilag er enten et kontantkøb.'
 	const read =
@@ -488,28 +595,29 @@ describe('annotateToolsList on Dinero, booking switch off', () => {
 			{ name: 'BookVoucher', description: 'Bogfører et bilag.' },
 		],
 	}
-	const ctx = { provider: 'dinero', providerLabel: 'Dinero', levels: flatLevels('read_write') }
-	const descriptions = (allowedTools: readonly string[]) =>
+	const ctx = { provider: 'dinero', providerLabel: 'Dinero' }
+	const descriptions = (access: 'draft' | 'read_write') =>
 		Object.fromEntries(
 			(
-				annotateToolsList(result, { ...ctx, allowedTools }).result as {
+				annotateToolsList(result, { ...ctx, levels: flatLevels(access) }).result as {
 					tools: Array<{ name: string; description: string }>
 				}
 			).tools.map((t) => [t.name, t.description]),
 		)
 
 	it('says a person books in Dinero and never points at BookVoucher', () => {
-		const out = descriptions(['CreatePurchaseVoucher', 'get_purchase_voucher'])
+		const out = descriptions('draft')
 		expect(out.CreatePurchaseVoucher).toContain('bogføres af en person i Dinero')
 		expect(out.CreatePurchaseVoucher).toContain('Et købsbilag er enten et kontantkøb.')
 		expect(out.get_purchase_voucher).toBe(
 			'Henter alle detaljer om et købsbilag, herunder det versions-Timestamp, der skal bruges til betalinger (add_purchase_payment) og kreditering.',
 		)
-		for (const text of Object.values(out)) expect(text).not.toContain('BookVoucher')
+		expect(out.CreatePurchaseVoucher).not.toContain('BookVoucher')
+		expect(out.get_purchase_voucher).not.toContain('BookVoucher')
 	})
 
-	it('leaves the text alone when the owner switched booking on', () => {
-		const out = descriptions(['CreatePurchaseVoucher', 'get_purchase_voucher', 'BookVoucher'])
+	it('leaves the text alone at Full access', () => {
+		const out = descriptions('read_write')
 		expect(out.CreatePurchaseVoucher).toBe(create)
 		expect(out.get_purchase_voucher).toBe(read)
 	})
@@ -517,10 +625,11 @@ describe('annotateToolsList on Dinero, booking switch off', () => {
 	it('leaves other providers alone', () => {
 		const out = annotateToolsList(result, {
 			...ctx,
+			levels: flatLevels('read'),
 			provider: 'custom-mcp',
 			allowedTools: ['CreatePurchaseVoucher'],
 		}).result as { tools: Array<{ description: string }> }
-		expect(out.tools[0].description).toBe(create)
+		expect(out.tools[0].description).toContain(create)
 	})
 })
 

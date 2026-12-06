@@ -1,4 +1,4 @@
--- Rollback for 0181. The owner is only a pointer, so dropping it loses no other data.
+-- Rollback for 0184. The owner is only a pointer, so dropping it loses no other data.
 --
 -- Lives under drizzle/down/ so the forward runner never sees it.
 

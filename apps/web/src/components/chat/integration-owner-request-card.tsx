@@ -103,10 +103,15 @@ export function IntegrationOwnerRequestCard({
 	const skipped = skippedNow || storedAnswer === 'declined'
 	const gone = integrations !== undefined && (!integration || integration.status !== 'active')
 
-	const answer = (outcome: 'done' | 'declined', content: string) =>
+	const answer = (outcome: 'done' | 'declined', content: string, mentions?: string[]) =>
 		sendMessage.mutate({
 			content,
-			metadata: { hidden_from_chat: true, card_answer: { message_id: messageId, outcome } },
+			metadata: {
+				hidden_from_chat: true,
+				card_answer: { message_id: messageId, outcome },
+				// A mention joins the agent to this chat and wakes it.
+				...(mentions ? { mentions } : {}),
+			},
 		})
 
 	const apply = async () => {
@@ -121,7 +126,14 @@ export function IntegrationOwnerRequestCard({
 			await api.integrations.setOwner(request.integration_id, workspaceId, owner)
 			setAppliedNow(true)
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
-			answer('done', `Owner of ${request.display_name} is ${nameOf(owner)}.`)
+			// The owner is woken here to send its first message in this chat: up to three concrete
+			// first tasks it found inside the integration, never a bare question. The wording of
+			// that message lives in the connect review skill.
+			answer(
+				'done',
+				`${nameOf(owner)} is now the owner of ${request.display_name}. Send your first message in this chat now: up to three concrete first tasks from what you find inside ${request.display_name}, so the person can pick one. Do not ask how you can help. Send it even if nothing needs the person.`,
+				[owner],
+			)
 		} catch (err) {
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 			setError(
