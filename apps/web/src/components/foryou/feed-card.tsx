@@ -18,11 +18,12 @@ import {
 	trackForyouCardMarkedRead,
 	trackForyouCardShown,
 } from '@/lib/analytics'
-import type {
-	ActorListItem,
-	EventResponse,
-	LatestMentionDecisionDraft,
-	UnreadItem,
+import {
+	type ActorListItem,
+	type EventResponse,
+	type LatestMentionDecisionDraft,
+	type UnreadItem,
+	api,
 } from '@/lib/api'
 import { EMPTY_CHAT_SELECTION, chatSelectionReducer } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
@@ -40,6 +41,7 @@ import {
 } from '@/lib/foryou-card-kind'
 import { bylineName, heldNote, isObjectlessCard } from '@/lib/foryou-feed'
 import { markImpressed } from '@/lib/foryou-impressions'
+import { ANSWER_REASONS, type AnswerReason, isSkipOrHoldLabel } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { Check, ChevronDown, ChevronUp, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
@@ -49,6 +51,15 @@ import { type DraftAction, DraftStack } from './draft-stack'
 export interface DecidedOption {
 	id: string
 	label: string
+	/** The reply that recorded a Skip or Hold, once it is posted. A reason is stored against it. */
+	answerEventId?: number
+}
+
+const REASON_LABELS: Record<AnswerReason, string> = {
+	not_now: 'Not now',
+	not_needed: 'Not needed',
+	wrong_ask: 'Wrong ask',
+	you_decide: 'You decide',
 }
 
 interface FeedCardProps {
@@ -255,6 +266,9 @@ export function FeedCard({
 						isSendingOption(item, decided.label) ? sentLine(sender?.name) : 'Recorded'
 					}
 				/>
+				{isSkipOrHoldLabel(decided.label) && decided.answerEventId !== undefined && (
+					<ReasonChips workspaceId={workspaceId} answerEventId={decided.answerEventId} />
+				)}
 			</CardShell>
 		)
 	}
@@ -616,6 +630,59 @@ function sentLine(who?: string): string {
 // mockup's Undo — the reply is posted the moment the option is taken or the text
 // is sent and the comment API has no delete, so there is nothing honest to take
 // back. `label` is the option taken, or the words the reader typed (`multiline`).
+/** One optional tap after a Skip or Hold: why. Never required, and given once. */
+function ReasonChips({
+	workspaceId,
+	answerEventId,
+}: {
+	workspaceId: string
+	answerEventId: number
+}) {
+	const [given, setGiven] = useState<AnswerReason | null>(null)
+	const [failed, setFailed] = useState(false)
+	const give = useCallback(
+		(reason: AnswerReason) => {
+			setFailed(false)
+			setGiven(reason)
+			api.events.answerReason(workspaceId, answerEventId, reason).catch(() => {
+				setGiven(null)
+				setFailed(true)
+			})
+		},
+		[workspaceId, answerEventId],
+	)
+	if (given) {
+		return (
+			<div
+				data-testid="decision-reason-given"
+				className="bg-status-done-bg px-4 pb-3 text-[10.5px] text-status-done-text/70"
+			>
+				Noted: {REASON_LABELS[given]}
+			</div>
+		)
+	}
+	return (
+		<div
+			data-testid="decision-reason-chips"
+			className="flex flex-wrap items-center gap-1.5 bg-status-done-bg px-4 pb-3"
+		>
+			<span className="text-[10.5px] text-status-done-text/70">
+				{failed ? "Couldn't save that. Why?" : 'Why? (optional)'}
+			</span>
+			{ANSWER_REASONS.map((reason) => (
+				<button
+					key={reason}
+					type="button"
+					onClick={() => give(reason)}
+					className="rounded-full border border-status-done-text/20 px-2 py-0.5 text-[10.5px] font-medium text-status-done-text hover:bg-status-done-text/10"
+				>
+					{REASON_LABELS[reason]}
+				</button>
+			))}
+		</div>
+	)
+}
+
 function Receipt({
 	testId,
 	label,

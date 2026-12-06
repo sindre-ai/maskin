@@ -11,8 +11,11 @@ import {
 } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import {
+	ANSWER_REASONS,
 	createCommentSchema,
 	eventQuerySchema,
+	isSkipOrHoldLabel,
+	parseCommentDecision,
 	updateCommentSchema,
 	validateDecisionProse,
 } from '@maskin/shared'
@@ -28,6 +31,7 @@ import { isActorHumanPaused } from '../lib/agent-pause'
 import { trackAgentCommentPosted } from '../lib/analytics/comment-events'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { maybeTrackOnboardingResearchAnswered } from '../lib/analytics/onboarding-events'
+import { checkCardAgainstRules, kindOf } from '../lib/ask-settlement'
 import {
 	claimCommentResponder,
 	releaseCommentResponderClaim,
@@ -403,6 +407,30 @@ app.openapi(createCommentRoute, (async (c) => {
 				400,
 			)
 		}
+		// The settle order: a card for a person is refused when a rule, the checker or the owning
+		// agent could have settled it. Only an agent's card is held to it, a person posting a
+		// decision is the person.
+		if (c.get('actorType') === 'agent') {
+			const settle = await checkCardAgainstRules(db, {
+				workspaceId,
+				askerId: actorId,
+				objectId: object.id,
+				objectType: object.type,
+				decision: body.decision,
+				mentions: body.mentions ?? [],
+			})
+			if (settle.refuse) {
+				return c.json(
+					createApiError('BAD_REQUEST', settle.message, [
+						{ field: 'decision', message: settle.message },
+					]),
+					400,
+				)
+			}
+		}
+		// Every card carries its kind. A card posted without one is a decision.
+		const posted = decision ?? body.decision
+		decision = { ...posted, kind: kindOf(posted) }
 	}
 
 	// Validate any attached file IDs belong to this workspace before we
@@ -937,6 +965,104 @@ app.openapi(updateCommentRoute, (async (c) => {
 
 	return c.json(serializeArray([updated])[0] as z.infer<typeof eventResponseSchema>, 200)
 }) as RouteHandler<typeof updateCommentRoute, Env>)
+
+// POST /api/events/:id/answer-reason - Say why you skipped or held a decision card
+const answerReasonRoute = createRoute({
+	method: 'post',
+	path: '/{id}/answer-reason',
+	'x-viewer-policy': 'writer',
+	tags: ['events'],
+	summary: 'Store the one-tap reason for a Skip or Hold you gave on a decision card',
+	request: {
+		headers: workspaceIdHeader,
+		params: z.object({ id: z.coerce.number().int().positive() }),
+		body: {
+			content: { 'application/json': { schema: z.object({ reason: z.enum(ANSWER_REASONS) }) } },
+		},
+	},
+	responses: {
+		200: {
+			description: 'Reason stored on your answer',
+			content: { 'application/json': { schema: eventResponseSchema } },
+		},
+		400: {
+			description: 'The comment is not your Skip or Hold on a decision card',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		403: {
+			description: 'Only the person who answered can give the reason',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		404: {
+			description: 'Comment not found',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(answerReasonRoute, (async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	const { id } = c.req.valid('param')
+	const { reason } = c.req.valid('json')
+
+	const [answer] = await db
+		.select()
+		.from(events)
+		.where(
+			and(
+				eq(events.id, id),
+				eq(events.workspaceId, workspaceId),
+				eq(events.action, 'commented'),
+				eq(events.entityType, 'object'),
+			),
+		)
+		.limit(1)
+	if (!answer) return c.json(createApiError('NOT_FOUND', 'Comment not found'), 404 as never)
+	if (answer.actorId !== actorId || c.get('actorType') === 'agent') {
+		return c.json(
+			createApiError('FORBIDDEN', 'Only the person who answered can give the reason'),
+			403 as never,
+		)
+	}
+
+	const data = (answer.data ?? {}) as Record<string, unknown>
+	const parentId = Number(data.parentEventId)
+	const [card] = Number.isFinite(parentId)
+		? await db
+				.select({ data: events.data })
+				.from(events)
+				.where(
+					and(
+						eq(events.id, parentId),
+						eq(events.workspaceId, workspaceId),
+						eq(events.entityId, answer.entityId),
+						eq(events.action, 'commented'),
+					),
+				)
+				.limit(1)
+		: []
+	const decision = parseCommentDecision((card?.data as { decision?: unknown } | null)?.decision)
+	const content = typeof data.content === 'string' ? data.content : ''
+	const chosen = decision?.options.find((option) => option.label.trim() === content.trim())
+	if (!decision || !chosen || !isSkipOrHoldLabel(chosen.label)) {
+		return c.json(
+			createApiError('BAD_REQUEST', 'A reason can only be given for a Skip or Hold on a card'),
+			400 as never,
+		)
+	}
+
+	// The row is updated in place: the reply is not posted again, so the agent is not woken twice.
+	const [updated] = await db
+		.update(events)
+		.set({ data: { ...data, answer_reason: reason } })
+		.where(eq(events.id, id))
+		.returning()
+	if (!updated) return c.json(createApiError('NOT_FOUND', 'Comment not found'), 404 as never)
+	return c.json(serializeArray([updated])[0] as z.infer<typeof eventResponseSchema>, 200)
+}) as RouteHandler<typeof answerReasonRoute, Env>)
 
 type ResolvedParent = { parentEventId: number | undefined; opActorId: string | null }
 

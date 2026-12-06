@@ -1357,6 +1357,13 @@ export const api = {
 				workspaceId,
 				headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
 			}),
+		/** `POST /events/:id/answer-reason`: say why you skipped or held a decision card. */
+		answerReason: (workspaceId: string, eventId: number, reason: string) =>
+			request<EventResponse>(`/events/${eventId}/answer-reason`, {
+				method: 'POST',
+				body: { reason },
+				workspaceId,
+			}),
 		/** `PATCH /events/:id`: change the text of a comment you wrote. */
 		update: (workspaceId: string, eventId: number, content: string) =>
 			request<EventResponse>(`/events/${eventId}`, {
