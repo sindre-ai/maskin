@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { DESIGN_FRAME_SCRIPT, readDesignPage, readDesignSelection } from '../../lib/design-mode'
+import {
+	DESIGN_FRAME_SCRIPT,
+	readDesignChange,
+	readDesignPage,
+	readDesignSelection,
+} from '../../lib/design-mode'
 import { prepareViewerHtml } from '../../lib/mini-app'
 
 describe('readDesignPage', () => {
@@ -44,5 +49,47 @@ describe('prepareViewerHtml design option', () => {
 	it('has no stray closing script tag inside the injected script', () => {
 		const body = DESIGN_FRAME_SCRIPT.slice('<script>'.length, -'</script>'.length)
 		expect(body.toLowerCase()).not.toContain('</script')
+	})
+})
+
+describe('readDesignChange', () => {
+	const base = {
+		id: 'c1',
+		kind: 'edit',
+		path: 'body > h1',
+		text: 'Hello',
+		oldText: 'Hello',
+		newText: 'Hi',
+		tag: 'h1',
+		bounds: { x: 1, y: 2, w: 3, h: 4 },
+		page: { id: 'list', source: 'hash', name: 'All items' },
+	}
+
+	it('reads a change and keeps the new text up to 1000 characters', () => {
+		const c = readDesignChange({ ...base, newText: 'n'.repeat(2000) })
+		expect(c?.kind).toBe('edit')
+		expect(c?.newText.length).toBe(1000)
+		expect(c?.page.id).toBe('list')
+	})
+
+	it('refuses an unknown kind, or a change with no id or path', () => {
+		expect(readDesignChange({ ...base, kind: 'comment' })).toBeNull()
+		expect(readDesignChange({ ...base, id: '' })).toBeNull()
+		expect(readDesignChange({ ...base, path: '' })).toBeNull()
+	})
+
+	it('reads the editable and root flags of a selection, false unless true', () => {
+		const sel = readDesignSelection({ path: 'body', editable: true, isRoot: true })
+		expect(sel?.editable).toBe(true)
+		expect(sel?.isRoot).toBe(true)
+		expect(readDesignSelection({ path: 'body', editable: 'yes' })?.editable).toBe(false)
+	})
+})
+
+describe('the frame script', () => {
+	it('knows the edit, remove, duplicate and revert requests and reports changes and undo', () => {
+		for (const name of ['edit', 'remove', 'duplicate', 'revert', 'change', 'undo']) {
+			expect(DESIGN_FRAME_SCRIPT).toContain(`maskin:design:${name}`)
+		}
 	})
 })

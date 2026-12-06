@@ -5,7 +5,13 @@ import { FileLoadError, FileReadSkeleton, FileReadView } from '@/components/file
 import { FileTagChips } from '@/components/files/file-tags'
 import { ProvenanceStrip } from '@/components/files/provenance-strip'
 import { type ReviewFilter, ReviewPanel } from '@/components/files/review-panel'
-import { type ElementMark, type StagePin, ViewerStage } from '@/components/files/viewer-stage'
+import {
+	type DesignFrameApi,
+	type ElementChange,
+	type ElementMark,
+	type StagePin,
+	ViewerStage,
+} from '@/components/files/viewer-stage'
 import { PageHeader } from '@/components/layout/page-header'
 import { LinkedObjectsForFile } from '@/components/objects/linked-objects'
 import { FilePropertiesSidebar } from '@/components/objects/object-properties-sidebar'
@@ -28,12 +34,13 @@ import {
 	useSendFileCommentsRound,
 	useUpdateFileComment,
 } from '@/hooks/use-file-comments'
-import { useFile } from '@/hooks/use-files'
+import { useFile, useUpdateFile } from '@/hooks/use-files'
 import { useIsDesktopViewport, useIsMobile } from '@/hooks/use-mobile'
 import { useViewerPreferences } from '@/hooks/use-viewer-preferences'
 import { trackFileViewerPinPlaced } from '@/lib/analytics'
 import { ApiError, type FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { applyDesignChanges } from '@/lib/design-apply'
 import {
 	type FileCommentDraft,
 	FileCommentsProvider,
@@ -105,6 +112,7 @@ function FileViewerPage() {
 	const createComment = useCreateFileComment(workspaceId, fileId)
 	const updateComment = useUpdateFileComment(workspaceId, fileId)
 	const sendRound = useSendFileCommentsRound(workspaceId, fileId)
+	const updateFile = useUpdateFile(workspaceId)
 	const { data: actors } = useActors(workspaceId, { enabled: true })
 	const driverNames = useMemo(
 		() => new Map((actors ?? []).map((actor) => [actor.id, actor.name])),
@@ -164,6 +172,7 @@ function FileViewerPage() {
 
 	// Post-send lock (spec §Solution sketch, §No-gos: send is final).
 	const [sendPhase, setSendPhase] = useState<'idle' | 'sending' | 'sent'>('idle')
+	const [sendError, setSendError] = useState<string | null>(null)
 	const [lockedDriverName, setLockedDriverName] = useState<string | null>(null)
 	const [lockedDriverType, setLockedDriverType] = useState<'human' | 'agent' | null>(null)
 
@@ -337,6 +346,110 @@ function FileViewerPage() {
 		[addDraft, fileId],
 	)
 
+	// Edits, deletes and duplicates made in the mockup. The frame shows each one at once and names
+	// it by an id; the draft carries it into the panel. Both maps tie the two together so Discard,
+	// Undo and the toast can put a change back in the frame as well as drop it from the list.
+	const designApiRef = useRef<DesignFrameApi | null>(null)
+	const draftByChange = useRef(new Map<string, string>())
+	const changeByDraft = useRef(new Map<string, string>())
+	const draftsRef = useRef(drafts)
+	draftsRef.current = drafts
+	const handleElementChange = useCallback(
+		(change: ElementChange) => {
+			const clip = (text: string, n: number) =>
+				text.length > n ? `${text.slice(0, n - 1)}…` : text
+			const body =
+				change.kind === 'edit'
+					? `Text changed from "${clip(change.oldText, 200)}" to "${clip(change.newText, 200)}"`
+					: change.kind === 'remove'
+						? 'Removed this element'
+						: 'Duplicated this element'
+			const draft = addDraft({
+				fileId,
+				page: null,
+				positionDoc: change.positionDoc,
+				selector: change.path,
+				designMark: {
+					kind: change.kind,
+					pageId: change.page.id,
+					pageSource: change.page.source,
+					pageName: change.page.name,
+					elementText: change.text,
+					...(change.kind === 'edit' ? { oldText: change.oldText, newText: change.newText } : {}),
+					bounds: change.bounds,
+				},
+				body,
+			})
+			draftByChange.current.set(change.id, draft.tempId)
+			changeByDraft.current.set(draft.tempId, change.id)
+			setPanelOpen(true)
+		},
+		[addDraft, fileId],
+	)
+	// Put one change back: in the frame, and out of the list.
+	const handleRevertChange = useCallback(
+		(changeId: string) => {
+			designApiRef.current?.revert(changeId)
+			const tempId = draftByChange.current.get(changeId)
+			draftByChange.current.delete(changeId)
+			if (tempId) {
+				changeByDraft.current.delete(tempId)
+				removeDraft(tempId)
+			}
+		},
+		[removeDraft],
+	)
+	// Ctrl or Cmd Z: the latest change that is still in the list.
+	const handleUndoLastChange = useCallback(() => {
+		const last = [...draftsRef.current].reverse().find((d) => changeByDraft.current.has(d.tempId))
+		const changeId = last ? changeByDraft.current.get(last.tempId) : undefined
+		if (changeId) handleRevertChange(changeId)
+	}, [handleRevertChange])
+	// Discard in the panel: a design change also goes back in the frame.
+	const handleDiscardDraft = useCallback(
+		(tempId: string) => {
+			const changeId = changeByDraft.current.get(tempId)
+			if (changeId) handleRevertChange(changeId)
+			else removeDraft(tempId)
+		},
+		[handleRevertChange, removeDraft],
+	)
+
+	// Saves the round's edits, deletes and duplicates as one new version of the file. Returns an
+	// error line, or null when it saved (or there was nothing to save). The round id marks a save
+	// that already happened, so a retry after a failed round does not apply the changes twice.
+	const savedForRound = useRef<string | null>(null)
+	const saveDesignChanges = useCallback(async (): Promise<string | null> => {
+		const changes = draftsRef.current.flatMap((d) =>
+			d.designMark && d.designMark.kind !== 'comment' && d.selector
+				? [{ draft: d, kind: d.designMark.kind, path: d.selector, newText: d.designMark.newText }]
+				: [],
+		)
+		if (changes.length === 0 || savedForRound.current === roundId) return null
+		if (!file || file.contentOmitted)
+			return 'This file cannot be changed here. Your changes are kept.'
+		const source = file.encoding === 'utf8' ? file.content : decodeBase64Utf8(file.content)
+		const applied = applyDesignChanges(
+			source,
+			changes.map(({ kind, path, newText }) => ({ kind, path, newText })),
+		)
+		if (!applied.ok) {
+			return `${applied.missing.length} change${applied.missing.length === 1 ? '' : 's'} could not be found in the file, so nothing was saved. Discard ${applied.missing.length === 1 ? 'it' : 'them'} or send them as comments instead.`
+		}
+		try {
+			await updateFile.mutateAsync({
+				id: fileId,
+				data: { content: applied.html, encoding: 'utf8', if_match: file.contentHash ?? undefined },
+			})
+		} catch (err) {
+			return err instanceof ApiError && err.status === 409
+				? 'The file changed since you opened it. Reload it, then make your changes again.'
+				: 'Could not save your changes to the file. They are kept. Try again.'
+		}
+		savedForRound.current = roundId
+		return null
+	}, [file, fileId, roundId, updateFile])
+
 	const handleSendRound = useCallback(
 		(targetObjectId: string) => {
 			// Send-round is the ONLY point where the client-generated `roundId`
@@ -349,6 +462,13 @@ function FileViewerPage() {
 			// commentId under the same roundId. If a draft is empty we skip it.
 			const workflow = async () => {
 				setSendPhase('sending')
+				setSendError(null)
+				const saveError = await saveDesignChanges()
+				if (saveError) {
+					setSendError(saveError)
+					setSendPhase('idle')
+					return
+				}
 				const commentIds: string[] = []
 				const postedTempIds: string[] = []
 				for (const draft of drafts) {
@@ -413,6 +533,7 @@ function FileViewerPage() {
 			drafts,
 			comments,
 			createComment,
+			saveDesignChanges,
 			sendRound,
 			roundId,
 			attachers,
@@ -605,11 +726,12 @@ function FileViewerPage() {
 			phase: sendPhase,
 			lockedDriverName,
 			lockedDriverType,
+			error: sendError,
 		},
 		currentDesignPageId: designEnabled ? designPageId : undefined,
 		onSendRound: handleSendRound,
 		onUpdateDraftBody: updateDraftBody,
-		onRemoveDraft: removeDraft,
+		onRemoveDraft: handleDiscardDraft,
 		onPostDraft: handlePostDraft,
 		onResolveComment: (c: (typeof comments)[number]) =>
 			updateComment.mutate({ commentId: c.id, data: { resolved: true } }),
@@ -691,6 +813,10 @@ function FileViewerPage() {
 									designMode={designEnabled && annotateMode}
 									onElementComment={handleElementComment}
 									onDesignPage={(page) => setDesignPageId(page.id)}
+									onElementChange={handleElementChange}
+									onDesignUndo={handleUndoLastChange}
+									onDesignRevert={handleRevertChange}
+									designApiRef={designApiRef}
 								/>
 							</TextCommentsProvider>
 						)}

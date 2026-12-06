@@ -13,6 +13,7 @@ import type { FileCommentDraft } from '@/lib/file-comments-context'
 import { summarizeOpenComments } from '@/lib/file-review-summary'
 import { textCommentCardId } from '@/lib/text-comments-context'
 import type { AttachingObject, ProvenanceResolution } from '@/lib/viewer-provenance'
+import type { DesignMark } from '@maskin/shared'
 import { Check } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
@@ -47,6 +48,8 @@ export interface ReviewPanelProps {
 		// After a successful send the panel foot names the driver in the lock.
 		lockedDriverName: string | null
 		lockedDriverType: 'human' | 'agent' | null
+		// Set when a send failed before the round went out. The changes stay in the list.
+		error?: string | null
 	}
 	// Design mode: id of the mockup page on screen, so its group comes first. Absent otherwise.
 	currentDesignPageId?: string | null
@@ -688,6 +691,38 @@ function DraftGroup({
 	)
 }
 
+const DESIGN_CHANGE_LABEL = {
+	edit: 'Text change',
+	remove: 'Delete',
+	duplicate: 'Duplicate',
+} as const
+
+function DesignChangeSummary({
+	mark,
+	selector,
+}: {
+	mark: DesignMark
+	selector: string | null
+}) {
+	return (
+		<div className="flex flex-col gap-0.5 text-xs">
+			{mark.kind === 'edit' ? (
+				<p className="break-words">
+					<span className="text-muted-foreground line-through">
+						{mark.oldText ?? mark.elementText}
+					</span>{' '}
+					<span className="font-medium text-foreground">{mark.newText}</span>
+				</p>
+			) : (
+				<p className="break-words text-foreground">{mark.elementText || selector}</p>
+			)}
+			{mark.kind === 'remove' && (
+				<p className="text-[11px] text-muted-foreground">Agent will also close the leftover gap.</p>
+			)}
+		</div>
+	)
+}
+
 function DraftCard({
 	draft,
 	active,
@@ -708,6 +743,37 @@ function DraftCard({
 	const [localBody, setLocalBody] = useState(draft.body)
 	const canWrite = useCanWrite()
 	const textAnchor = draft.textAnchor
+	const mark = draft.designMark
+	// A text edit, removal or duplicate made in the mockup: nothing to type, only to keep or drop.
+	if (mark && mark.kind !== 'comment') {
+		return (
+			<article
+				data-comment-draft
+				data-comment-id={draft.tempId}
+				data-design-change={mark.kind}
+				className="flex flex-col gap-1.5"
+			>
+				<header className="flex items-center gap-2 text-[11px] text-muted-foreground">
+					<span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[9px] font-medium uppercase text-warning">
+						{DESIGN_CHANGE_LABEL[mark.kind]}
+					</span>
+					<span className="min-w-0 truncate">{mark.pageName || mark.pageId || 'No page'}</span>
+				</header>
+				<DesignChangeSummary mark={mark} selector={draft.selector} />
+				<div className="flex items-center gap-1">
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						className="h-7 px-2 text-xs max-md:h-11"
+						onClick={() => onRemoveDraft(draft.tempId)}
+					>
+						Discard
+					</Button>
+				</div>
+			</article>
+		)
+	}
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: a click on the card supplements the quote button, which is the keyboard way to the same highlight
 		<article
@@ -830,6 +896,15 @@ function PanelFoot({
 
 	return (
 		<div className="flex flex-col gap-2 border-t p-3">
+			{sendState.error && (
+				<p
+					role="alert"
+					className="rounded-sm bg-destructive/10 px-2 py-1 text-[11px] text-destructive"
+					data-testid="panel-foot-error"
+				>
+					{sendState.error}
+				</p>
+			)}
 			<div className="text-[11px] text-muted-foreground" data-testid="panel-foot-status">
 				{unsentCount === 0
 					? 'Add comments on the stage, then send the round.'

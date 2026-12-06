@@ -10,10 +10,17 @@ export const DESIGN_PAGE_MESSAGE = 'maskin:design:page'
 export const DESIGN_SELECT_MESSAGE = 'maskin:design:select'
 export const DESIGN_COMMENT_MESSAGE = 'maskin:design:comment'
 export const DESIGN_CLEARED_MESSAGE = 'maskin:design:cleared'
+// A change made in the frame (text edit, remove, duplicate), and a request to undo the last one.
+export const DESIGN_CHANGE_MESSAGE = 'maskin:design:change'
+export const DESIGN_UNDO_MESSAGE = 'maskin:design:undo'
 // Viewer to frame.
 export const DESIGN_SET_MESSAGE = 'maskin:design:set'
 export const DESIGN_PARENT_MESSAGE = 'maskin:design:parent'
 export const DESIGN_CLEAR_MESSAGE = 'maskin:design:clear'
+export const DESIGN_EDIT_MESSAGE = 'maskin:design:edit'
+export const DESIGN_REMOVE_MESSAGE = 'maskin:design:remove'
+export const DESIGN_DUPLICATE_MESSAGE = 'maskin:design:duplicate'
+export const DESIGN_REVERT_MESSAGE = 'maskin:design:revert'
 
 export type DesignPageSource = 'hash' | 'data-screen' | 'heading'
 
@@ -31,9 +38,29 @@ export interface DesignSelection {
 	tag: string
 	bounds: { x: number; y: number; w: number; h: number }
 	page: DesignPage
+	// A leaf element with text of its own: the only kind whose text can be edited in place.
+	editable: boolean
+	// The page body: it can be commented on, but not removed or duplicated.
+	isRoot: boolean
+}
+
+export type DesignChangeKind = 'edit' | 'remove' | 'duplicate'
+
+/** A change made inside the frame. `id` names it, so the viewer can ask the frame to revert it. */
+export interface DesignChange {
+	id: string
+	kind: DesignChangeKind
+	path: string
+	text: string
+	oldText: string
+	newText: string
+	tag: string
+	bounds: { x: number; y: number; w: number; h: number }
+	page: DesignPage
 }
 
 const MAX_TEXT = 300
+const MAX_EDIT_TEXT = 1000
 const MAX_PAGE = 200
 
 function str(value: unknown, max: number): string {
@@ -68,6 +95,31 @@ export function readDesignSelection(data: Record<string, unknown>): DesignSelect
 		tag: str(data.tag, 32),
 		bounds: { x: num(b.x), y: num(b.y), w: num(b.w), h: num(b.h) },
 		page: readDesignPage(data.page),
+		editable: data.editable === true,
+		isRoot: data.isRoot === true,
+	}
+}
+
+export function readDesignChange(data: Record<string, unknown>): DesignChange | null {
+	const kind = data.kind
+	if (kind !== 'edit' && kind !== 'remove' && kind !== 'duplicate') return null
+	const id = str(data.id, 100)
+	const path = str(data.path, 1000)
+	if (!id || !path) return null
+	const b = (data.bounds && typeof data.bounds === 'object' ? data.bounds : {}) as Record<
+		string,
+		unknown
+	>
+	return {
+		id,
+		kind,
+		path,
+		text: str(data.text, MAX_TEXT),
+		oldText: str(data.oldText, MAX_EDIT_TEXT),
+		newText: str(data.newText, MAX_EDIT_TEXT),
+		tag: str(data.tag, 32),
+		bounds: { x: num(b.x), y: num(b.y), w: num(b.w), h: num(b.h) },
+		page: readDesignPage(data.page),
 	}
 }
 
@@ -78,6 +130,11 @@ function designFrameMain(names: Record<string, string>) {
 	let active = false
 	let selected: Element | null = null
 	let lastPage = ''
+	// The element being typed into, and what it said before. Changes already made stay by id, so
+	// the viewer can ask for any one of them to be put back.
+	let editing: HTMLElement | null = null
+	const changes: Record<string, () => void> = {}
+	let counter = 0
 
 	function box(solid: boolean): HTMLDivElement {
 		const el = document.createElement('div')
@@ -136,6 +193,10 @@ function designFrameMain(names: Record<string, string>) {
 			const parent: Element | null = el.parentElement
 			if (parent) {
 				for (const child of Array.from(parent.children)) {
+					// Copies made here and our own outline boxes are not in the saved file, so they
+					// must not shift the position of the elements that are.
+					if (child.hasAttribute('data-maskin-clone') || child.hasAttribute('data-maskin-design'))
+						continue
 					if (child.tagName === el.tagName) {
 						siblings += 1
 						if (child === el) index = siblings
@@ -199,11 +260,24 @@ function designFrameMain(names: Record<string, string>) {
 		post(names.page, { page: info })
 	}
 
+	function isEditable(el: Element): boolean {
+		return el.children.length === 0 && (el.textContent || '').trim().length > 0
+	}
+
+	function snippet(el: Element): string {
+		return ((el as HTMLElement).innerText || el.textContent || '')
+			.replace(/\s+/g, ' ')
+			.trim()
+			.slice(0, 300)
+	}
+
 	function sendSelection() {
 		if (!selected) return
 		place(selectBox, selected)
 		const r = selected.getBoundingClientRect()
 		post(names.select, {
+			editable: isEditable(selected),
+			isRoot: selected === document.body,
 			path: pathOf(selected),
 			text: ((selected as HTMLElement).innerText || selected.textContent || '')
 				.replace(/\s+/g, ' ')
@@ -222,8 +296,127 @@ function designFrameMain(names: Record<string, string>) {
 
 	function select(el: Element | null) {
 		if (!el || el === document.documentElement || el.hasAttribute('data-maskin-design')) return
+		// A copy made in this session has no place in the saved file yet, so it cannot be picked.
+		if (el.closest('[data-maskin-clone]')) return
 		selected = el
 		sendSelection()
+	}
+
+	function report(kind: string, el: Element, extra: Record<string, unknown>) {
+		counter += 1
+		const id = `c${Date.now().toString(36)}${counter}`
+		const r = el.getBoundingClientRect()
+		post(names.change, {
+			id,
+			kind,
+			path: pathOf(el),
+			text: snippet(el),
+			tag: el.tagName.toLowerCase(),
+			bounds: {
+				x: r.left + window.pageXOffset,
+				y: r.top + window.pageYOffset,
+				w: r.width,
+				h: r.height,
+			},
+			page: pageInfo(),
+			...extra,
+		})
+		return id
+	}
+
+	function finishEdit(el: HTMLElement, before: string, keep: boolean) {
+		el.removeEventListener('keydown', onEditKey, true)
+		el.removeEventListener('blur', onEditBlur, true)
+		el.removeAttribute('contenteditable')
+		editing = null
+		const after = (el.textContent || '').trim()
+		if (!keep || !after || after === before.trim()) {
+			el.textContent = before
+			return
+		}
+		el.textContent = after
+		const id = report('edit', el, {
+			oldText: before.trim().slice(0, 1000),
+			newText: after.slice(0, 1000),
+		})
+		changes[id] = () => {
+			el.textContent = before
+			if (selected === el) sendSelection()
+		}
+		if (selected === el) sendSelection()
+	}
+	let editBefore = ''
+	function onEditKey(e: KeyboardEvent) {
+		if (!editing) return
+		if (e.key === 'Enter' && !e.shiftKey) {
+			e.preventDefault()
+			e.stopPropagation()
+			finishEdit(editing, editBefore, true)
+		} else if (e.key === 'Escape') {
+			e.preventDefault()
+			e.stopPropagation()
+			finishEdit(editing, editBefore, false)
+		}
+	}
+	function onEditBlur() {
+		if (editing) finishEdit(editing, editBefore, true)
+	}
+
+	function startEdit() {
+		const el = selected as HTMLElement | null
+		if (!el || editing || !isEditable(el)) return
+		editing = el
+		editBefore = el.textContent || ''
+		place(hoverBox, null)
+		el.setAttribute('contenteditable', 'plaintext-only')
+		if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true')
+		el.addEventListener('keydown', onEditKey, true)
+		el.addEventListener('blur', onEditBlur, true)
+		el.focus()
+		const sel = window.getSelection()
+		if (sel) {
+			const range = document.createRange()
+			range.selectNodeContents(el)
+			sel.removeAllRanges()
+			sel.addRange(range)
+		}
+	}
+
+	function removeSelected() {
+		const el = selected as HTMLElement | null
+		if (!el || el === document.body || editing) return
+		const before = el.style.getPropertyValue('display')
+		const priority = el.style.getPropertyPriority('display')
+		const id = report('remove', el, {})
+		el.style.setProperty('display', 'none', 'important')
+		changes[id] = () => {
+			if (before) el.style.setProperty('display', before, priority)
+			else el.style.removeProperty('display')
+			if (!el.getAttribute('style')) el.removeAttribute('style')
+			if (selected === el) sendSelection()
+		}
+		clear()
+	}
+
+	function duplicateSelected() {
+		const el = selected
+		if (!el || el === document.body || editing) return
+		const copy = el.cloneNode(true) as Element
+		copy.setAttribute('data-maskin-clone', '')
+		// Two elements with one id would break the page's own scripts and links.
+		copy.removeAttribute('id')
+		for (const withId of Array.from(copy.querySelectorAll('[id]'))) withId.removeAttribute('id')
+		const id = report('duplicate', el, {})
+		el.after(copy)
+		changes[id] = () => copy.remove()
+		clear()
+	}
+
+	function revert(id: string) {
+		const undo = changes[id]
+		if (!undo) return
+		delete changes[id]
+		undo()
 	}
 
 	function clear() {
@@ -241,7 +434,7 @@ function designFrameMain(names: Record<string, string>) {
 	document.addEventListener(
 		'mousemove',
 		(e) => {
-			if (!active) return
+			if (!active || editing) return
 			const el = document.elementFromPoint(e.clientX, e.clientY)
 			place(hoverBox, el && !el.hasAttribute('data-maskin-design') ? el : null)
 		},
@@ -253,9 +446,23 @@ function designFrameMain(names: Record<string, string>) {
 		'click',
 		(e) => {
 			if (!active) return
+			// A click inside the text being edited places the caret; it is not a new pick.
+			if (editing?.contains(e.target as Node)) return
 			e.preventDefault()
 			e.stopPropagation()
 			select(e.target as Element)
+		},
+		true,
+	)
+	// Double-click on text edits it in place.
+	document.addEventListener(
+		'dblclick',
+		(e) => {
+			if (!active || editing) return
+			e.preventDefault()
+			e.stopPropagation()
+			select(e.target as Element)
+			startEdit()
 		},
 		true,
 	)
@@ -265,6 +472,13 @@ function designFrameMain(names: Record<string, string>) {
 			if (!active || typing(e.target)) return
 			if (e.key === 'Escape') {
 				clear()
+			} else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
+				// The viewer owns the list of changes, so it decides which one is last.
+				e.preventDefault()
+				post(names.undo)
+			} else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
+				e.preventDefault()
+				removeSelected()
 			} else if (e.altKey && e.key === 'ArrowUp' && selected) {
 				e.preventDefault()
 				const up = selected.parentElement
@@ -294,6 +508,14 @@ function designFrameMain(names: Record<string, string>) {
 		} else if (d.type === names.clear) {
 			selected = null
 			place(selectBox, null)
+		} else if (d.type === names.edit) {
+			startEdit()
+		} else if (d.type === names.remove) {
+			removeSelected()
+		} else if (d.type === names.duplicate) {
+			duplicateSelected()
+		} else if (d.type === names.revert && typeof d.id === 'string') {
+			revert(d.id)
 		}
 	})
 	window.addEventListener('resize', () => {
@@ -327,6 +549,12 @@ function designFrameMain(names: Record<string, string>) {
 }
 
 const FRAME_NAMES = {
+	change: DESIGN_CHANGE_MESSAGE,
+	undo: DESIGN_UNDO_MESSAGE,
+	edit: DESIGN_EDIT_MESSAGE,
+	remove: DESIGN_REMOVE_MESSAGE,
+	duplicate: DESIGN_DUPLICATE_MESSAGE,
+	revert: DESIGN_REVERT_MESSAGE,
 	ready: DESIGN_READY_MESSAGE,
 	page: DESIGN_PAGE_MESSAGE,
 	select: DESIGN_SELECT_MESSAGE,

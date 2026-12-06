@@ -39,7 +39,13 @@ export const MAX_DESIGN_MARK_PATH = 1000
 // data-screen attribute on the visible screen, else the visible heading text.
 export const DESIGN_MARK_PAGE_SOURCES = ['hash', 'data-screen', 'heading'] as const
 
-export const DESIGN_MARK_KINDS = ['comment'] as const
+// comment: a note on the element. edit, remove and duplicate are changes the reviewer made in the
+// mockup itself: they are saved into the file as one new version when the round is sent, and the
+// round lists them so the agent knows what already changed.
+export const DESIGN_MARK_KINDS = ['comment', 'edit', 'remove', 'duplicate'] as const
+// The old and new text of an edit. Longer than elementText because the new text is whatever the
+// reviewer typed, and it has to reach the agent whole.
+export const MAX_DESIGN_MARK_EDIT_TEXT = 1000
 
 const boundsNumber = z.number().min(-10).max(10)
 
@@ -52,6 +58,9 @@ export const designMarkSchema = z
 		// Human name of the page for the panel heading and the round comment.
 		pageName: z.string().max(MAX_DESIGN_MARK_PAGE).nullable().optional(),
 		elementText: z.string().max(MAX_DESIGN_MARK_TEXT),
+		// Only on kind edit.
+		oldText: z.string().max(MAX_DESIGN_MARK_EDIT_TEXT).optional(),
+		newText: z.string().max(MAX_DESIGN_MARK_EDIT_TEXT).optional(),
 		// Fractions of the natural document size, like positionDoc.
 		bounds: z.object({ x: boundsNumber, y: boundsNumber, w: boundsNumber, h: boundsNumber }),
 	})
