@@ -135,6 +135,7 @@ import {
 	attachesServer,
 	effectiveAccess,
 	listAgentAccess,
+	savedIntegrationLevel,
 } from '../lib/integrations/agent-access'
 import {
 	CUSTOM_MCP_PROVIDER,
@@ -234,7 +235,6 @@ import {
 	stampMaskinSessionHeader,
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
-import { resolveAgentSendModes } from '../lib/send-permissions'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
 import { RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY, pickRetryAt } from '../lib/subscription-limit-reset'
@@ -3014,8 +3014,7 @@ export class SessionManager extends EventEmitter {
 			(sessionConfig.stop_on_result === true &&
 				(typeof sessionConfig.ask_conversation_id === 'string' ||
 					typeof sessionConfig.origin_conversation_id === 'string'))
-		const sendModes = await this.loadAgentSendModes(session)
-		const accessPreamble = buildAccessPreamble(accessRows, { personReachable, sendModes })
+		const accessPreamble = buildAccessPreamble(accessRows, { personReachable })
 		const missingToolBlock = personReachable ? MISSING_TOOL_BLOCK : ''
 		const handoffBlock = sessionConfig.conversation ? HANDOFF_PROOF_BLOCK : ''
 		// Last in the prompt on purpose: an agent's own persona often says to ask "one follow-up"
@@ -3452,12 +3451,15 @@ ${cont.continues_prompt}
 		// whoever grants it should not also have to open each agent and add the server.
 		const accessFor = (integration: typeof integrations.$inferSelect) =>
 			accessByIntegration.get(integration.id) ??
-			effectiveAccess(
-				{
-					providerMode: 'registered',
-					defaultAgentAccess: integration.defaultAgentAccess ?? 'read',
-				},
-				null,
+			savedIntegrationLevel(
+				integration.provider,
+				effectiveAccess(
+					{
+						providerMode: 'registered',
+						defaultAgentAccess: integration.defaultAgentAccess ?? 'read',
+					},
+					null,
+				),
 			)
 		// A workspace can connect several accounts of one gateway provider (two Gmail inboxes). The
 		// ones this agent gets tools for, oldest first; the oldest of all is the one the plain
@@ -4234,22 +4236,6 @@ ${cont.continues_prompt}
 	 * already took (oldest wins), each with a warning that carries no value.
 	 */
 	/** The agent's access per integration. Best effort: a failed lookup falls back to each integration's default. */
-	/** The agent's send setting per kind, for the prompt. Best effort: a failed lookup leaves it out. */
-	private async loadAgentSendModes(session: typeof sessions.$inferSelect) {
-		try {
-			return await resolveAgentSendModes(this.db, {
-				workspaceId: session.workspaceId,
-				agentId: session.actorId,
-			})
-		} catch (err) {
-			logger.warn('Could not load the agent send settings', {
-				sessionId: session.id,
-				error: err instanceof Error ? err.name : 'unknown',
-			})
-			return undefined
-		}
-	}
-
 	private async loadAgentAccess(
 		session: typeof sessions.$inferSelect,
 	): Promise<ActorIntegrationAccess[]> {

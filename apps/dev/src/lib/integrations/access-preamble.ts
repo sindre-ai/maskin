@@ -1,55 +1,51 @@
-import {
-	AGENT_ACCESS_EFFECT,
-	AGENT_ACCESS_LABELS,
-	SEND_PERMISSION_KINDS,
-	SEND_PERMISSION_KIND_LABELS,
-	type SendPermissionKind,
-	type SendPermissionMode,
-} from '@maskin/shared'
+import { AGENT_ACCESS_EFFECT, AGENT_ACCESS_LABELS } from '@maskin/shared'
 import type { ActorIntegrationAccess, AgentAccess } from './agent-access'
 import { CUSTOM_MCP_PROVIDER } from './custom-mcp'
 import { getProvider } from './registry'
 
 const LEVEL_TEXT: Record<AgentAccess, string> = {
 	read_write: `${AGENT_ACCESS_LABELS.read_write} (${AGENT_ACCESS_EFFECT.read_write})`,
+	draft: `${AGENT_ACCESS_LABELS.draft} (${AGENT_ACCESS_EFFECT.draft})`,
 	read: `${AGENT_ACCESS_LABELS.read} (${AGENT_ACCESS_EFFECT.read})`,
 	none: AGENT_ACCESS_LABELS.none,
 }
 
 // Strongest first, so a mixed provider lists its best level first.
-const LEVEL_ORDER: AgentAccess[] = ['read_write', 'read', 'none']
+const LEVEL_ORDER: AgentAccess[] = ['read_write', 'draft', 'read', 'none']
 
 /** A saved Gmail draft has not gone anywhere, and agents have reported one as sent. */
 const DRAFT_IS_NOT_SENT =
 	' A saved draft is not a sent email: report "drafted" for a draft, and "sent" only after gmail_send_email returns a message id.'
 
-const kindList = (kinds: SendPermissionKind[]): string =>
-	kinds.map((k) => SEND_PERMISSION_KIND_LABELS[k]).join(', ')
+/** What Draft means where the integration sends something: the send tools work, but a person approves each one. */
+const SEND_DRAFT_TEXT = `${AGENT_ACCESS_LABELS.draft} (read tools, drafts, and sends that wait for a person to approve the exact text; anything else that changes or deletes is refused)`
+
+/** The providers whose sends go through the send gate: Draft there means a person approves each send. */
+const SEND_PROVIDERS: ReadonlySet<string> = new Set([
+	'gmail',
+	'resend',
+	'linkedin-unipile',
+	'slack',
+])
 
 /**
- * Tells the agent which of its sends wait for a person and which are off. With Read & write an
- * agent sends directly, so nothing is said about the kinds that are set to always allow. Empty
- * when every kind sends directly.
+ * Tells the agent which of its integrations wait for a person before anything goes out: the ones
+ * on Draft where something is sent, posted or messaged. With Full an agent sends directly, so
+ * nothing is said about those. Empty when no send provider is on Draft.
  */
-export function buildSendModeNote(
-	modes: Partial<Record<SendPermissionKind, SendPermissionMode>>,
-): string {
-	const of = (mode: SendPermissionMode) => SEND_PERMISSION_KINDS.filter((k) => modes[k] === mode)
-	const askFirst = of('ask_first')
-	const denied = of('deny')
-	if (askFirst.length === 0 && denied.length === 0) return ''
-	const lines = ['## Sending']
-	if (askFirst.length > 0) {
-		lines.push(
-			`With Read & write you send directly, with no draft or card. These are set to ask first for you: ${kindList(askFirst)}. For those, save the exact text as a task or object with the right metadata.kind, show it to the person (link it in the chat or put it on a decision card), and ask. They can edit the text on the card before approving, or just say yes in the chat (then call approve_draft_from_chat with the draft and their message id). Once it is approved, call the send tool with only object_id.`,
-		)
+export function buildSendLevelNote(rows: ActorIntegrationAccess[]): string {
+	const labels = new Set<string>()
+	for (const row of rows) {
+		if (row.providerMode !== 'registered') continue
+		if (row.access === 'draft' && SEND_PROVIDERS.has(row.provider)) {
+			labels.add(providerLabel(row.provider))
+		}
 	}
-	if (denied.length > 0) {
-		lines.push(
-			`Turned off for you: ${kindList(denied)}. Do not look for another way to send these; ask a person to change the setting if one is needed.`,
-		)
-	}
-	return `${lines.join('\n')}\n\n`
+	if (labels.size === 0) return ''
+	return `## Sending
+With Full access you send directly, with no draft or card. On Draft access nothing goes out until a person approves the exact text. You are on Draft for: ${[...labels].sort().join(', ')}. For those, save the exact text as a task or object with the right metadata.kind, show it to the person (link it in the chat or put it on a decision card), and ask. They can edit the text on the card before approving, or just say yes in the chat (then call approve_draft_from_chat with the draft and their message id). Once it is approved, call the send tool with only object_id.
+
+`
 }
 
 export function providerLabel(provider: string): string {
@@ -70,11 +66,8 @@ export function buildAccessPreamble(
 	rows: ActorIntegrationAccess[],
 	{
 		personReachable = false,
-		sendModes,
 	}: {
 		personReachable?: boolean
-		/** The agent's resolved send setting per kind; leaves the sending note out when absent. */
-		sendModes?: Partial<Record<SendPermissionKind, SendPermissionMode>>
 	} = {},
 ): string {
 	const byProvider = new Map<string, Set<AgentAccess>>()
@@ -92,7 +85,9 @@ export function buildAccessPreamble(
 		.map(([provider, levels]) => ({ provider, label: providerLabel(provider), levels }))
 		.sort((a, b) => a.label.localeCompare(b.label))
 		.map(({ provider, label, levels }) => {
-			const ordered = LEVEL_ORDER.filter((l) => levels.has(l)).map((l) => LEVEL_TEXT[l])
+			const ordered = LEVEL_ORDER.filter((l) => levels.has(l)).map((l) =>
+				l === 'draft' && SEND_PROVIDERS.has(provider) ? SEND_DRAFT_TEXT : LEVEL_TEXT[l],
+			)
 			const text =
 				ordered.length === 1
 					? ordered[0]
@@ -101,7 +96,7 @@ export function buildAccessPreamble(
 			return `- ${label}: ${text}${draftNote}`
 		})
 
-	const sending = sendModes ? buildSendModeNote(sendModes) : ''
+	const sending = buildSendLevelNote(rows)
 	return [
 		'## Integration access',
 		'A person sets what you may do with each connected integration. This is background for you: do not bring it up, and do not describe your access in an answer, unless it stops you doing something you were asked to do or someone asks about it. What you have:',

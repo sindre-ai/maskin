@@ -1,4 +1,9 @@
-import { NUMINA_READ_TOOLS, RESEND_READ_TOOLS } from './tool-levels-resend-numina'
+import { DINERO_DRAFT_TOOLS, DINERO_READ_TOOLS } from './providers/dinero/tool-levels'
+import {
+	NUMINA_READ_TOOLS,
+	RESEND_NUMINA_DRAFT_TOOLS,
+	RESEND_READ_TOOLS,
+} from './tool-levels-resend-numina'
 
 /**
  * Whether an integration tool only reads or can change something. The gate in
@@ -17,6 +22,13 @@ import { NUMINA_READ_TOOLS, RESEND_READ_TOOLS } from './tool-levels-resend-numin
  *   3. a conservative name heuristic for hosted servers that send no annotations.
  */
 export type ToolKind = 'read' | 'write'
+
+/**
+ * The lowest access level a tool needs. 'write' (the kind) is everything that is not a read:
+ * a tool at 'draft' only prepares something a person checks, a tool at 'full' sends, posts,
+ * books or deletes. Anything not placed in READ_TOOLS or DRAFT_TOOLS is full.
+ */
+export type ToolLevel = 'read' | 'draft' | 'full'
 
 export interface ToolAnnotationsLike {
 	readOnlyHint?: boolean
@@ -139,6 +151,19 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 	// dashed, so no read prefix matches them; a tool outside the set is a write.
 	resend: RESEND_READ_TOOLS,
 	numina: NUMINA_READ_TOOLS,
+	// Google's hosted Gmail server, the six reads it lists (live session, 13 Nov 2026). Curated, so a
+	// tool Google adds later is a write (full) until it is listed here. create_draft is in DRAFT_TOOLS.
+	gmail: new Set([
+		'get_draft',
+		'get_message',
+		'get_thread',
+		'list_drafts',
+		'list_labels',
+		'search_threads',
+	]),
+	// Dinero's hosted server and the tools our gateway answers itself, by exact name (./providers/dinero/tool-levels.ts).
+	// Two of Dinero's names are CamelCase, which the name rules cannot read, so they are listed by hand.
+	dinero: new Set(DINERO_READ_TOOLS),
 	// Matched on the verb: LinkedIn tool names carry a per-identity prefix.
 	'linkedin-unipile': new Set([
 		'read_post_comments',
@@ -155,6 +180,50 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 		'get_company',
 		'get_inmail_balance',
 	]),
+}
+
+/**
+ * Draft tools per provider, by exact name, never a prefix or a verb rule. A draft tool prepares
+ * something a person checks in the product itself and cannot send, book or delete. A provider is
+ * offered the Draft level only if it has at least one entry here (providerHasDraft). A tool that
+ * is in neither READ_TOOLS nor here is full, so a missed name is refused to a Draft agent, never
+ * opened by accident.
+ */
+const DRAFT_TOOLS: Record<string, ReadonlySet<string>> = {
+	// create_draft only saves a draft in Gmail. gmail_send_email (served by Maskin, so not listed
+	// here) is open to Draft too: its send gate lets a Draft agent send only what a person approved.
+	gmail: new Set(['create_draft']),
+	// A send tool is at Draft because the send gate (send-gate.ts) decides by level: Draft sends
+	// only a draft a person approved, Full sends as given, so there is no second Draft form of
+	// the tool. Every other write on these providers (a reaction, a delete, a withdrawn
+	// invitation) stays full.
+	slack: new Set(['slack_send_message', 'slack_update_message']),
+	// Matched on the verb: LinkedIn tool names carry a per-identity prefix. Only tools that ask the
+	// send gate are listed; every other write (delete_post, withdraw_invitation)
+	// stays full.
+	'linkedin-unipile': new Set([
+		'publish_post',
+		'comment_on_post',
+		'reply_to_comment',
+		'edit_post',
+		'send_message',
+		'reply',
+		'send_connection_request',
+	]),
+	// Resend and Numina, by exact name (tool-levels-resend-numina.ts).
+	...RESEND_NUMINA_DRAFT_TOOLS,
+	// A purchase voucher draft, a receipt in the archive, and a group voucher with book false (the
+	// gateway checks that argument, dineroCallRefusal). Everything else on Dinero is full.
+	dinero: new Set(DINERO_DRAFT_TOOLS),
+}
+
+/**
+ * Whether the Draft level means anything for this provider. A custom server places its own tools,
+ * so it passes serverHasDraft: true when one of them is placed at Draft.
+ */
+export function providerHasDraft(provider: string, serverHasDraft = false): boolean {
+	if (serverHasDraft) return true
+	return Object.hasOwn(DRAFT_TOOLS, provider) && (DRAFT_TOOLS[provider]?.size ?? 0) > 0
 }
 
 /**
@@ -185,7 +254,7 @@ const WRITE_WORDS =
 	/(^|[_\-.])(create|update|delete|remove|send|post|write|set|add|edit|merge|push|publish|reply|comment|invite|assign|archive|close|open|move|upload|approve|reject|cancel|submit|trigger|run|execute|revoke|grant|patch|put|insert|upsert|modify|rename|resolve|reopen|fork|star|unstar|follow|unfollow|subscribe|unsubscribe|react|join|leave|connect|disconnect)([_\-.]|$)/
 
 /** Strips a fan-out prefix: `linkedin-acc-personal__publish_post` → `publish_post`. */
-function verbOf(toolName: string): string {
+export function verbOf(toolName: string): string {
 	const i = toolName.lastIndexOf('__')
 	return i === -1 ? toolName : toolName.slice(i + 2)
 }
@@ -236,6 +305,20 @@ export function classifyTool(
 	return READ_PREFIXES.some((p) => verb.startsWith(p)) ? 'read' : 'write'
 }
 
+/**
+ * The level a tool needs: read, draft or full. A read stays a read whatever DRAFT_TOOLS says, and
+ * only an exact name in DRAFT_TOOLS is a draft, so no annotation or name can make a tool a draft.
+ */
+export function classifyLevel(
+	provider: string,
+	toolName: string,
+	annotations?: ToolAnnotationsLike | null,
+): ToolLevel {
+	if (classifyTool(provider, toolName, annotations) === 'read') return 'read'
+	const draft = DRAFT_TOOLS[provider]
+	return draft && (draft.has(toolName) || draft.has(verbOf(toolName))) ? 'draft' : 'full'
+}
+
 // ── PostHog exec ─────────────────────────────────────────────────────────
 
 /**
@@ -250,6 +333,7 @@ export function isCommandGated(provider: string, toolName: string): boolean {
 
 export interface CallVerdict {
 	kind: ToolKind
+	level: ToolLevel
 	/** The inner tool of a `call`, once its name parsed. Never the json input. */
 	innerTool?: string
 }
@@ -357,14 +441,14 @@ function isOneJsonValue(text: string): boolean {
  * The json input is parsed to prove it is one value and is never inspected.
  */
 export function classifyPosthogCommand(command: unknown): CallVerdict {
-	const refused: CallVerdict = { kind: 'write' }
+	const refused: CallVerdict = { kind: 'write', level: 'full' }
 	if (typeof command !== 'string') return refused
 	if (command.length > EXEC_MAX_COMMAND_CHARS || EXEC_FORBIDDEN_CHARS.test(command)) return refused
 	const word = /^[a-z]+/.exec(command)?.[0]
 	if (!word) return refused
 	const rest = command.slice(word.length)
 	if (EXEC_DISCOVERY.has(word)) {
-		return EXEC_DISCOVERY_TAIL.test(rest) ? { kind: 'read' } : refused
+		return EXEC_DISCOVERY_TAIL.test(rest) ? { kind: 'read', level: 'read' } : refused
 	}
 	if (word !== 'call') return refused
 
@@ -378,8 +462,9 @@ export function classifyPosthogCommand(command: unknown): CallVerdict {
 		if (!EXEC_TOOL_NAME.test(name)) return refused
 		const innerTool = name.slice(0, 100)
 		const input = tail.replace(/^[ \t]+|[ \t]+$/g, '')
-		if (input !== '' && !isOneJsonValue(input)) return { kind: 'write', innerTool }
-		return { kind: classifyPosthogInnerTool(name), innerTool }
+		if (input !== '' && !isOneJsonValue(input)) return { kind: 'write', level: 'full', innerTool }
+		const kind = classifyPosthogInnerTool(name)
+		return { kind, level: kind === 'read' ? 'read' : 'full', innerTool }
 	}
 }
 
@@ -395,7 +480,10 @@ export function classifyCall(
 	annotations?: ToolAnnotationsLike | null,
 ): CallVerdict {
 	if (!isCommandGated(provider, toolName)) {
-		return { kind: classifyTool(provider, toolName, annotations) }
+		return {
+			kind: classifyTool(provider, toolName, annotations),
+			level: classifyLevel(provider, toolName, annotations),
+		}
 	}
 	const command =
 		args && typeof args === 'object' ? (args as { command?: unknown }).command : undefined

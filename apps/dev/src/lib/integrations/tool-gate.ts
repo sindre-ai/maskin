@@ -1,15 +1,12 @@
 import type { Database } from '@maskin/db'
-import {
-	AGENT_ACCESS_EFFECT,
-	AGENT_ACCESS_LABELS,
-	isPilotHeldIntegrationTool,
-} from '@maskin/shared'
+import { AGENT_ACCESS_EFFECT, isPilotHeldIntegrationTool } from '@maskin/shared'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { trackIntegrationToolCalled } from '../analytics/integration-events'
 import { recordEvent } from '../events/record-event'
 import { logger } from '../logger'
 import { checkPilotHold } from '../pilot-hold'
-import { type AgentAccess, canRead, canWrite, resolveAgentAccess } from './agent-access'
-import { type ToolKind, classifyTool } from './tool-kinds'
+import { type AgentAccess, type AgentLevels, flatLevels, loadAgentLevels } from './agent-access'
+import { type ToolKind, type ToolLevel, classifyLevel, classifyTool } from './tool-kinds'
 
 /**
  * Enforces agent access on an integration's tools.
@@ -28,7 +25,8 @@ export interface ToolGateConfig {
 	provider: string
 	/** Name a person recognises: "Slack", "LinkedIn". */
 	providerLabel: string
-	access: AgentAccess
+	/** The agent's level per tool: gateMcpServer asks it for each tool it registers. */
+	levels: AgentLevels
 	/**
 	 * The calling session, from X-Maskin-Session-Id. With it, a write tool waits for a person when
 	 * the session runs under a flow in pilot. Without it (a person chatting) nothing is held.
@@ -36,22 +34,50 @@ export interface ToolGateConfig {
 	sessionId?: string
 }
 
-/** The level as the UI names it ("Read", "Read & write"), so a refusal matches what the person sees. */
-const levelName = (access: AgentAccess) => AGENT_ACCESS_LABELS[access]
-
-export function allows(access: AgentAccess, kind: ToolKind): boolean {
-	return kind === 'read' ? canRead(access) : canWrite(access)
+/** The level as a refusal names it. read_write is Full: it sends, posts, books and deletes. */
+const LEVEL_NAME: Record<AgentAccess, string> = {
+	none: 'No access',
+	read: 'Read',
+	draft: 'Draft',
+	read_write: 'Full',
 }
+const levelName = (access: AgentAccess) => LEVEL_NAME[access]
+
+/** What a tool needs, in the words of a refusal: "needs Full access". */
+const NEED_NAME: Record<ToolLevel, string> = { read: 'Read', draft: 'Draft', full: 'Full' }
+
+const ACCESS_RANK: Record<AgentAccess, number> = { none: 0, read: 1, draft: 2, read_write: 3 }
+const NEED_RANK: Record<ToolLevel, number> = { read: 1, draft: 2, full: 3 }
+
+/** The level a tool needs. A kind of 'write' (not a read) means full: the old two-way split. */
+export function toolLevelOf(need: ToolKind | ToolLevel): ToolLevel {
+	return need === 'write' ? 'full' : need
+}
+
+/** Whether an agent's level covers a tool: none, read, draft and full each allow the tools at or below their own. */
+export function allows(access: AgentAccess, need: ToolKind | ToolLevel): boolean {
+	return ACCESS_RANK[access] >= NEED_RANK[toolLevelOf(need)]
+}
+
+/** The access level of an agent as the denied-call event records it: none, read, draft or full. */
+export function accessLevelForEvent(access: AgentAccess): 'none' | 'read' | 'draft' | 'full' {
+	return access === 'read_write' ? 'full' : access
+}
+
+/** Error code of a refusal because the agent's level is too low. */
+export const ACCESS_LEVEL_DENIED = 'ACCESS_LEVEL'
 
 /** What the agent is told when a call is refused. Plain words, no ids, says what to do next. */
 export function accessDeniedMessage(input: {
 	providerLabel: string
 	toolName: string
-	kind: ToolKind
+	/** What the tool needs. A kind of 'write' counts as full. */
+	kind: ToolKind | ToolLevel
 	access: AgentAccess
 }): string {
-	const { providerLabel, toolName, kind, access } = input
-	const need = kind === 'read' ? 'read' : 'write'
+	const { providerLabel, toolName, access } = input
+	const level = toolLevelOf(input.kind)
+	const need = NEED_NAME[level]
 	const have =
 		access === 'none'
 			? `You have no access to ${providerLabel}.`
@@ -59,23 +85,41 @@ export function accessDeniedMessage(input: {
 	return [
 		`Access denied: ${toolName} needs ${need} access to ${providerLabel}. ${have}`,
 		'This is a permission set by a person, not an outage, so do not retry the same call. It is not the end of the task: ask for the access.',
-		`If a person is in this chat, call request_integration_access for ${providerLabel} with level "${need === 'read' ? 'read' : 'read_write'}" and end your turn; you are restarted if they allow it. Otherwise say in your reply that this agent needs ${need} access to ${providerLabel}; a workspace admin can grant it under Settings → Integrations.`,
+		// request_integration_access takes read or read_write until the request tool learns Draft.
+		`If a person is in this chat, call request_integration_access for ${providerLabel} with level "${level === 'read' ? 'read' : 'read_write'}" and end your turn; you are restarted if they allow it. Otherwise say in your reply that this agent needs ${need} access to ${providerLabel}; a workspace admin can grant it under Settings → Integrations.`,
 	].join(' ')
 }
 
 /** The note added to a tool's description when this agent cannot use it. */
 export function unavailableNote(
 	providerLabel: string,
-	kind: ToolKind,
+	kind: ToolKind | ToolLevel,
 	access: AgentAccess,
 ): string {
-	const need = kind === 'read' ? 'read' : 'write'
+	const need = NEED_NAME[toolLevelOf(kind)]
 	return access === 'none'
 		? `[Unavailable: you have no access to ${providerLabel}.]`
 		: `[Unavailable: needs ${need} access to ${providerLabel}; your access is "${levelName(access)}".]`
 }
 
-async function recordDenial(cfg: ToolGateConfig, toolName: string, kind: ToolKind): Promise<void> {
+async function recordDenial(
+	cfg: ToolGateConfig,
+	toolName: string,
+	kind: ToolKind,
+	level: ToolLevel,
+	access: AgentAccess,
+): Promise<void> {
+	// One usage event per refusal, with the refusal as the error code and the agent's level. No text.
+	void trackIntegrationToolCalled({
+		provider: cfg.provider,
+		tool: toolName,
+		outcome: 'denied',
+		errorCode: ACCESS_LEVEL_DENIED,
+		actorId: cfg.actorId,
+		sessionId: null,
+		workspaceId: cfg.workspaceId,
+		accessLevel: accessLevelForEvent(access),
+	})
 	try {
 		await recordEvent(cfg.db, {
 			workspaceId: cfg.workspaceId,
@@ -84,7 +128,14 @@ async function recordDenial(cfg: ToolGateConfig, toolName: string, kind: ToolKin
 			entityType: 'integration',
 			entityId: cfg.integrationId,
 			// A tool this server registered is a real one: the access card may name it.
-			data: { provider: cfg.provider, tool: toolName, kind, access: cfg.access, tool_listed: true },
+			data: {
+				provider: cfg.provider,
+				tool: toolName,
+				kind,
+				level,
+				access,
+				tool_listed: true,
+			},
 		})
 	} catch (err) {
 		// The refusal matters more than its log line.
@@ -116,7 +167,10 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 			| { readOnlyHint?: boolean; destructiveHint?: boolean }
 			| undefined
 		const kind = classifyTool(cfg.provider, name, annotations)
-		const ok = allows(cfg.access, kind)
+		const level = classifyLevel(cfg.provider, name, annotations)
+		// The level for this tool: where a group level a person set for it would count.
+		const access = cfg.levels.forTool(name)
+		const ok = allows(access, level)
 		const description = typeof config.description === 'string' ? config.description : ''
 		const nextConfig = {
 			...config,
@@ -124,7 +178,7 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 			annotations: { ...annotations, readOnlyHint: kind === 'read' },
 			description: ok
 				? description
-				: `${unavailableNote(cfg.providerLabel, kind, cfg.access)} ${description}`.trim(),
+				: `${unavailableNote(cfg.providerLabel, level, access)} ${description}`.trim(),
 		}
 		if (ok) {
 			// A write through an outside integration waits in pilot, unless it has its own hold
@@ -147,7 +201,7 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 			})
 		}
 		return register(name, nextConfig, async () => {
-			await recordDenial(cfg, name, kind)
+			await recordDenial(cfg, name, kind, level, access)
 			return {
 				isError: true,
 				content: [
@@ -156,8 +210,8 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 						text: accessDeniedMessage({
 							providerLabel: cfg.providerLabel,
 							toolName: name,
-							kind,
-							access: cfg.access,
+							kind: level,
+							access,
 						}),
 					},
 				],
@@ -188,10 +242,10 @@ export async function toolGateFor(
 	if (!input.integrationId) return () => {}
 	const integrationId = input.integrationId
 	// An integration this workspace does not have resolves to null: treat as no access.
-	const access =
-		(await resolveAgentAccess(db, input.workspaceId, integrationId, input.actorId, {
+	const levels =
+		(await loadAgentLevels(db, input.workspaceId, integrationId, input.actorId, {
 			conversationId: input.conversationId,
-		})) ?? 'none'
+		})) ?? flatLevels('none', input.provider)
 	return (server) =>
 		gateMcpServer(server, {
 			db,
@@ -200,7 +254,7 @@ export async function toolGateFor(
 			integrationId,
 			provider: input.provider,
 			providerLabel: input.providerLabel,
-			access,
+			levels,
 			sessionId: input.sessionId,
 		})
 }

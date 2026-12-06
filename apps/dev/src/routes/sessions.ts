@@ -52,7 +52,7 @@ import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { accessCovers, levelNotAllowed } from '../lib/integrations/access-level'
 import { providerLabel } from '../lib/integrations/access-preamble'
-import { isKeychainMode, resolveAgentAccess } from '../lib/integrations/agent-access'
+import { isKeychainMode, resolveEffectiveLevel } from '../lib/integrations/agent-access'
 import { describeAgentAccess } from '../lib/integrations/agent-access-view'
 import {
 	CHAT_LIFT_HOURS,
@@ -62,6 +62,7 @@ import {
 } from '../lib/integrations/chat-lift'
 import {
 	customMcpServerSchema,
+	hasDraftRow,
 	isCredentialReference,
 	isGatedRow,
 } from '../lib/integrations/custom-mcp'
@@ -2359,11 +2360,13 @@ app.openapi(keychainAccessCardRoute, (async (c) => {
 	}
 
 	// A grant, or an Allow for this very chat, both mean the agent has it already.
-	const current = await resolveAgentAccess(
+	// The integration as a whole (no tool): what the agent already has.
+	const current = await resolveEffectiveLevel(
 		db,
 		session.workspaceId,
 		credential.id,
 		session.actorId,
+		null,
 		{
 			conversationId: session.conversationId,
 		},
@@ -2532,6 +2535,7 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 				provider: integration.provider,
 				providerMode: integration.providerMode,
 				gated: isGatedRow(integration.config),
+				drafts: hasDraftRow(integration.config),
 			},
 			level,
 		)
@@ -2545,7 +2549,14 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 		)
 	}
 
-	const current = await resolveAgentAccess(db, session.workspaceId, integration.id, session.actorId)
+	// The integration as a whole (no tool): what the agent already has.
+	const current = await resolveEffectiveLevel(
+		db,
+		session.workspaceId,
+		integration.id,
+		session.actorId,
+		null,
+	)
 	if (current && accessCovers(current, level)) {
 		return c.json({ posted: false, already_granted: true, message_id: null }, 200)
 	}

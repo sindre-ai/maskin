@@ -346,7 +346,6 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/desktop/ports',
 	'GET /api/desktop/settings',
 	'GET /api/device-auth/preview',
-	'GET /api/dinero-booking',
 	'GET /api/dinero-review',
 	'GET /api/extensions',
 	'GET /api/extensions/:id',
@@ -374,7 +373,6 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/notification-preferences',
 	'GET /api/objects/facets',
 	'GET /api/search',
-	'GET /api/send-permissions',
 	'GET /api/sessions/:id/activity',
 	'GET /api/sessions/:id/keychain-credentials',
 	'GET /api/sessions/active',
@@ -484,7 +482,6 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'PUT /api/conversations/:id/messages/:messageId/reactions',
 	'PUT /api/conversations/:id/messages/:messageId/thread/read',
 	'PUT /api/custom-mcp-servers/:id',
-	'PUT /api/dinero-booking',
 	'PUT /api/extensions/:id/grants/:agentId',
 	'PUT /api/extensions/:id/grants/:agentId/tools/:toolName',
 	'PUT /api/integrations/:id/default-access',
@@ -492,7 +489,6 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'PUT /api/integrations/:id/grants/:actorId',
 	'PUT /api/integrations/:provider/app',
 	'PUT /api/notification-preferences',
-	'PUT /api/send-permissions',
 ]
 
 const allowed = new Set(OAUTH_ALLOWED_ROUTES)

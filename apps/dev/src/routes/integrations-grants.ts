@@ -9,7 +9,7 @@ import { accessCovers, levelNotAllowed } from '../lib/integrations/access-level'
 import {
 	actorsAreWorkspaceAgents,
 	isKeychainMode,
-	resolveAgentAccess,
+	resolveEffectiveLevel,
 } from '../lib/integrations/agent-access'
 import {
 	removeAgentGrant,
@@ -18,7 +18,7 @@ import {
 } from '../lib/integrations/agent-grants'
 import { chatLiftExpiry, isChatLiftable } from '../lib/integrations/chat-lift'
 import { insertCredentialAccessLog } from '../lib/integrations/credential-audit'
-import { isGatedRow } from '../lib/integrations/custom-mcp'
+import { hasDraftRow, isGatedRow } from '../lib/integrations/custom-mcp'
 import { logger } from '../lib/logger'
 import {
 	agentGrantAccessSchema,
@@ -113,7 +113,14 @@ app.openapi(getGrantsRoute, (async (c) => {
 // ── shared: who may change grants, on what ───────────────────────────────
 
 type Editable =
-	| { ok: true; provider: string; providerMode: string; gated: boolean; before: unknown }
+	| {
+			ok: true
+			provider: string
+			providerMode: string
+			gated: boolean
+			drafts: boolean
+			before: unknown
+	  }
 	| { ok: false; reason: 'not_found' | 'forbidden' | 'not_editable' }
 
 /** Locks the row and checks the caller may change its grants. Humans only. */
@@ -148,6 +155,7 @@ async function loadEditable(
 		provider: row.provider,
 		providerMode: row.providerMode,
 		gated: isGatedRow(row.config),
+		drafts: hasDraftRow(row.config),
 		before: row.defaultAgentAccess,
 	}
 }
@@ -182,6 +190,14 @@ function failure(reason: string): {
 				error: createApiError(
 					'BAD_REQUEST',
 					'This tool server runs inside the agent, so Maskin cannot limit it to reading: use read_write or none',
+				),
+				status: 400,
+			}
+		case 'draft_unavailable':
+			return {
+				error: createApiError(
+					'BAD_REQUEST',
+					'Draft is not available for this integration, because none of its tools only prepare something a person checks: use read, read_write or none',
 				),
 				status: 400,
 			}
@@ -624,6 +640,9 @@ app.openapi(putDefaultRoute, (async (c) => {
 		if (isKeychainMode(target.providerMode as never) && defaultAgentAccess === 'read_write') {
 			return 'keychain_default' as const
 		}
+		// Draft is only for a provider with a draft tool, as for a single agent's grant.
+		const badDefault = levelNotAllowed(target, defaultAgentAccess)
+		if (badDefault === 'draft_unavailable') return badDefault
 		await tx
 			.update(integrations)
 			.set({ defaultAgentAccess, updatedAt: new Date() })
@@ -991,7 +1010,8 @@ app.openapi(allowAccessRoute, (async (c) => {
 			return 'outside' as const
 		}
 		// Never narrows: an agent that already has this much (a grant or the default) keeps it.
-		const current = await resolveAgentAccess(tx, workspaceId, id, session.actorId)
+		// The integration as a whole (no tool): what the agent already has, so a request never narrows it.
+		const current = await resolveEffectiveLevel(tx, workspaceId, id, session.actorId, null)
 		if (current && accessCovers(current, level)) return 'unchanged' as const
 		// One row per card, matched by session and conversation: the Allow rate is these over the shown rows.
 		const cardFields = {

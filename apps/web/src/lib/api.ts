@@ -61,8 +61,6 @@ import type {
 	DailyBudgetResponse,
 	NotificationPreferencesResponse,
 	ObjectPreview,
-	SendPermissionKind,
-	SendPermissionMode,
 	SessionActiveRow,
 	SessionStatsRow,
 	TeachRequest,
@@ -957,25 +955,6 @@ export const api = {
 			}
 			return res.blob()
 		},
-	},
-	dineroBooking: {
-		get: (workspaceId: string) => request<DineroBookingState>('/dinero-booking', { workspaceId }),
-		set: (workspaceId: string, body: { enabled: boolean; acknowledged?: boolean }) =>
-			request<DineroBookingState>('/dinero-booking', { method: 'PUT', body, workspaceId }),
-	},
-	sendPermissions: {
-		get: (workspaceId: string) =>
-			request<SendPermissionsView>('/send-permissions', { workspaceId }),
-		/** `agentId` null is the workspace default; `mode` null removes an agent's own setting. */
-		set: (
-			workspaceId: string,
-			body: { agent_id: string | null; kind: SendPermissionKind; mode: SendPermissionMode | null },
-		) =>
-			request<{ agent_id: string | null; kind: string; mode: string | null }>('/send-permissions', {
-				method: 'PUT',
-				body,
-				workspaceId,
-			}),
 	},
 	integrations: {
 		list: (workspaceId: string) => request<IntegrationResponse[]>('/integrations', { workspaceId }),
@@ -2917,26 +2896,6 @@ export interface IntegrationResponse {
 	}>
 }
 
-/** Where a send setting came from: the agent's own, the workspace default, or the starting table. */
-export type SendPermissionSource = 'agent' | 'workspace' | 'starting'
-
-export interface SendPermissionSetting {
-	mode: SendPermissionMode
-	source: SendPermissionSource
-}
-
-/** GET /api/send-permissions: the workspace default and each agent's resulting mode per kind. */
-export interface SendPermissionsView {
-	kinds: SendPermissionKind[]
-	modes: SendPermissionMode[]
-	workspace_default: Record<SendPermissionKind, SendPermissionSetting>
-	agents: Array<{
-		agent_id: string
-		name: string
-		settings: Record<SendPermissionKind, SendPermissionSetting>
-	}>
-}
-
 /** 'none' is an explicit no that beats a read default. A saved credential only uses read_write. */
 export type AgentGrantAccess = 'none' | 'read' | 'read_write'
 
@@ -4061,13 +4020,6 @@ interface InstalledLoopForkResponse {
 	installedAt: string | null
 	updatedAt: string | null
 	detached: { actors: number; triggers: number; skills: number; integrations: number }
-}
-
-export interface DineroBookingState {
-	enabled: boolean
-	statement: string
-	set_by: string | null
-	set_at: string | null
 }
 
 export interface DineroReviewLine {

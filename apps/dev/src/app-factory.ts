@@ -51,7 +51,6 @@ import dataQueryRoutes from './routes/data-query'
 import desktopRoutes from './routes/desktop'
 import deviceAuthRoutes from './routes/device-auth'
 import devicesRoutes from './routes/devices'
-import dineroBookingRoutes from './routes/dinero-booking'
 import dineroReviewRoutes from './routes/dinero-review'
 import emailPickRoutes from './routes/email-pick'
 import emailStopRoutes from './routes/email-stop'
@@ -117,7 +116,6 @@ import receiptIntakeRoutes, { receiptUploadApp, receiptWebhookApp } from './rout
 import relationshipsRoutes from './routes/relationships'
 import savedViewsRoutes from './routes/saved-views'
 import searchRoutes from './routes/search'
-import sendPermissionsRoutes from './routes/send-permissions'
 import sessionsRoutes from './routes/sessions'
 import stripeWebhookRoutes from './routes/stripe-webhook'
 import subscriptionsRoutes from './routes/subscriptions'
@@ -649,7 +647,6 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// youtube MCP surface — same ordering constraint as google-meet's above.
 	app.route('/api/integrations/youtube/mcp', integrationsYoutubeMcpRoutes)
 	app.route('/api/custom-mcp-servers', customMcpServersRoutes)
-	app.route('/api/dinero-booking', dineroBookingRoutes)
 	app.route('/api/dinero-review', dineroReviewRoutes)
 	app.route('/api/integrations', integrationsKeychainRoutes)
 	app.route('/api/integrations', integrationsOAuthAppRoutes)
@@ -665,7 +662,6 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/integrations', integrationsRoutes)
 	app.route('/api/integrations/slack/mcp', integrationsSlackMcpRoutes)
 	// Who may send what without a person approving it; human admins and owners write.
-	app.route('/api/send-permissions', sendPermissionsRoutes)
 	// Pilot flows hold outbound steps: the MCP server and the GitHub relay ask here before one runs.
 	app.route('/api/pilot-gate', pilotGateRoutes)
 	app.route('/api/guardrails', guardrailsRoutes)
