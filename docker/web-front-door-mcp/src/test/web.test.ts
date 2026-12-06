@@ -41,6 +41,7 @@ test('search returns title, link, snippet, engine and fetched_on', async () => {
 					results: [
 						{ title: 'A', url: 'https://a.example/', content: 'about a', engine: 'duckduckgo' },
 						{ title: 'B', url: 'javascript:alert(1)', content: 'bad' },
+						{ title: 'D', url: 'http:///go/v1/abc', content: 'no host' },
 						{
 							title: 'C',
 							url: 'https://c.example/',
