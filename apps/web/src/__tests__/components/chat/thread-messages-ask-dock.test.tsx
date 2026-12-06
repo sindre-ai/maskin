@@ -77,7 +77,7 @@ function isBefore(a: HTMLElement, b: HTMLElement) {
 	return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 }
 
-describe('ThreadMessages — ask card connected to its words (chat-ask-dock)', () => {
+describe('ThreadMessages — ask card connected to its words', () => {
 	beforeEach(() => {
 		vi.mocked(api.conversations.get).mockReset()
 		vi.mocked(api.conversations.messages).mockReset()
@@ -87,55 +87,40 @@ describe('ThreadMessages — ask card connected to its words (chat-ask-dock)', (
 			last_read_message_id: null,
 		} as never)
 	})
-	afterEach(() => localStorage.removeItem('ff:chat-ask-dock'))
 
-	describe('with the flag on', () => {
-		beforeEach(() => localStorage.setItem('ff:chat-ask-dock', 'on'))
-
-		it('shows the words first, the card right under them and one name', async () => {
-			// The card was posted first (id 1), the reply when the turn ended (id 2).
-			mockMessages(reply(2), card(1))
-			renderThread()
-
-			const words = await screen.findByText('Four problems, two slices.')
-			const option = screen.getByRole('button', { name: 'Prototype both' })
-			expect(isBefore(words, option)).toBe(true)
-			expect(screen.getAllByText('Product Designer')).toHaveLength(1)
-		})
-
-		it('shows a card with no reply alone under its own name', async () => {
-			mockMessages(card(1))
-			renderThread()
-
-			expect(await screen.findByRole('button', { name: 'Prototype both' })).toBeInTheDocument()
-			expect(screen.getAllByText('Product Designer')).toHaveLength(1)
-		})
-
-		it('keeps an old card apart from the next turn when the person answered in between', async () => {
-			const answer = buildMessage(2, {
-				actorId: 'me',
-				actorName: 'Me',
-				actorType: 'human',
-				sessionId: null,
-				content: 'Prototype both',
-			})
-			mockMessages(reply(3, { sessionId: 'session-2' }), answer, card(1))
-			renderThread()
-
-			expect(await screen.findByText('Four problems, two slices.')).toBeInTheDocument()
-			// Two agent turns, two names. The old card is answered, so it is one summary row.
-			expect(screen.getAllByText('Product Designer')).toHaveLength(2)
-			expect(screen.queryByRole('button', { name: 'Only slice 1' })).not.toBeInTheDocument()
-		})
-	})
-
-	it('with the flag off keeps the card above the words, each under its own name', async () => {
+	it('shows the words first, the card right under them and one name', async () => {
+		// The card was posted first (id 1), the reply when the turn ended (id 2).
 		mockMessages(reply(2), card(1))
 		renderThread()
 
 		const words = await screen.findByText('Four problems, two slices.')
 		const option = screen.getByRole('button', { name: 'Prototype both' })
-		expect(isBefore(option, words)).toBe(true)
+		expect(isBefore(words, option)).toBe(true)
+		expect(screen.getAllByText('Product Designer')).toHaveLength(1)
+	})
+
+	it('shows a card with no reply alone under its own name', async () => {
+		mockMessages(card(1))
+		renderThread()
+
+		expect(await screen.findByRole('button', { name: 'Prototype both' })).toBeInTheDocument()
+		expect(screen.getAllByText('Product Designer')).toHaveLength(1)
+	})
+
+	it('keeps an old card apart from the next turn when the person answered in between', async () => {
+		const answer = buildMessage(2, {
+			actorId: 'me',
+			actorName: 'Me',
+			actorType: 'human',
+			sessionId: null,
+			content: 'Prototype both',
+		})
+		mockMessages(reply(3, { sessionId: 'session-2' }), answer, card(1))
+		renderThread()
+
+		expect(await screen.findByText('Four problems, two slices.')).toBeInTheDocument()
+		// Two agent turns, two names. The old card is answered, so it is one summary row.
 		expect(screen.getAllByText('Product Designer')).toHaveLength(2)
+		expect(screen.queryByRole('button', { name: 'Only slice 1' })).not.toBeInTheDocument()
 	})
 })

@@ -17,7 +17,6 @@ import {
 	useConversationActivity,
 } from '@/hooks/use-conversation-activity'
 import { useConversationThreads } from '@/hooks/use-conversation-threads'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLinkedCardPlacements } from '@/hooks/use-linked-card-placements'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
 import { dropPlainTail, parseIntroView } from '@/lib/agent-intro'
@@ -89,8 +88,6 @@ interface ThreadMessagesProps {
 	onOpenReplies?: (rootId: number) => void
 	/** Opens the edit card on this message, as if its pencil was tapped. One request per nonce. */
 	editRequest?: { messageId: number; nonce: number } | null
-	/** chat-page-v2: a pill that takes the reader back to the newest message, with a count of new ones. */
-	jumpToLatest?: boolean
 }
 
 export function ThreadMessages({
@@ -103,7 +100,6 @@ export function ThreadMessages({
 	sendingStep = false,
 	onOpenReplies,
 	editRequest,
-	jumpToLatest = false,
 }: ThreadMessagesProps) {
 	const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
 		useConversationMessages(conversationId, workspaceId)
@@ -221,12 +217,8 @@ export function ThreadMessages({
 		return !(typeof answered === 'number' && helperQuestionIds.has(answered))
 	})
 
-	// chat-ask-dock: an agent's question card sits right under the words of its own turn, under one
-	// header. Read once, here; the rows below are the same messages with or without it.
-	const askDock = useFeatureFlag('chat-ask-dock')
-	const rows: DockedRow[] = askDock
-		? dockAskCards(visibleMessages, timeline)
-		: visibleMessages.map((message) => ({ message }))
+	// An agent's question card sits right under the words of its own turn, under one header.
+	const rows: DockedRow[] = dockAskCards(visibleMessages, timeline)
 
 	// A turn a hidden nudge started (a card's Done or Save) has no bubble to hang under, so it
 	// hangs under the last message the person can see. Without it the wait for the agent's
@@ -375,7 +367,6 @@ export function ThreadMessages({
 		if (!el) return
 		const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
 		nearBottomRef.current = distanceFromBottom < 120
-		if (!jumpToLatest) return
 		// A screen away, so a short scroll up to re-read a line does not light the pill.
 		const away = distanceFromBottom > el.clientHeight
 		setAwayAtCount((prev) => (away ? (prev ?? timeline.length) : null))
@@ -732,7 +723,7 @@ export function ThreadMessages({
 				{renderHandoffCards(handoffsByNextMessage.get('end'))}
 			</div>
 			<div ref={bottomAnchorRef} />
-			{jumpToLatest && awayAtCount !== null ? (
+			{awayAtCount !== null ? (
 				// Zero-height sticky row at the end of the content: it rides the bottom of the visible
 				// transcript, wherever the reader has scrolled to. The scroller's scroll padding already
 				// holds the floating composer's height, so 12px above that is just over the composer.

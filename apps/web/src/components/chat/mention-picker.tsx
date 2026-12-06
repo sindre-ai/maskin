@@ -4,9 +4,7 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useConversationsInfinite } from '@/hooks/use-conversations'
 import { useIsMobile } from '@/hooks/use-mobile'
 import type { ConversationListItemResponse } from '@/lib/api'
-import { useChatHeaderThreads } from '@/lib/chat-header-threads'
 import { cn } from '@/lib/cn'
-import { AtSign } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 /**
@@ -216,7 +214,6 @@ function PickerBody({
 	query,
 	variant,
 }: PickerBodyProps) {
-	const redesign = useChatHeaderThreads()
 	if (flatRows.length === 0) {
 		return (
 			<div
@@ -230,7 +227,7 @@ function PickerBody({
 				aria-selected={false}
 				aria-live="polite"
 			>
-				{redesign ? `No one matches \u201c${query}\u201d` : 'No agent by that name'}
+				{`No one matches \u201c${query}\u201d`}
 			</div>
 		)
 	}
@@ -247,7 +244,7 @@ function PickerBody({
 							className={cn(
 								'px-2 pt-0.5 text-[10.5px] font-semibold tracking-[0.06em] text-muted-foreground uppercase',
 								// Shared with the / and : pickers: 12px semibold, sentence case.
-								redesign && 'text-xs tracking-normal normal-case',
+								'text-xs tracking-normal normal-case',
 							)}
 						>
 							{section.heading}
@@ -270,42 +267,22 @@ function PickerBody({
 									onClick={() => onCommit(row)}
 									className={cn(
 										'flex items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-foreground',
-										redesign && 'min-h-9',
+										'min-h-9',
 										active && 'bg-accent text-accent-foreground',
 									)}
 								>
 									<ActorAvatar id={row.id} name={row.name} type={row.type} size="sm" />
 									<span className="min-w-0 flex-1">
-										<span
-											className={cn(
-												'block truncate font-semibold',
-												redesign ? 'text-sm' : 'text-[13px]',
-											)}
-										>
-											{row.name}
-										</span>
+										<span className="block truncate font-semibold text-sm">{row.name}</span>
 										{row.description || row.email ? (
-											<span
-												className={cn(
-													'block truncate text-muted-foreground',
-													redesign ? 'text-xs' : 'text-[11px]',
-												)}
-											>
+											<span className="block truncate text-muted-foreground text-xs">
 												{row.description?.trim() || row.email}
 											</span>
 										) : null}
 									</span>
-									{redesign ? (
-										<span className="shrink-0 text-xs text-muted-foreground">
-											{row.type === 'agent' ? 'Agent' : 'Person'}
-										</span>
-									) : (
-										<AtSign
-											size={12}
-											aria-hidden
-											className={cn('text-muted-foreground', active && 'text-accent-foreground')}
-										/>
-									)}
+									<span className="shrink-0 text-xs text-muted-foreground">
+										{row.type === 'agent' ? 'Agent' : 'Person'}
+									</span>
 								</button>
 							)
 						})}

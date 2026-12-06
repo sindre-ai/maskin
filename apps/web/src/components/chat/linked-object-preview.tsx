@@ -32,7 +32,6 @@ import {
 	useSendMessage,
 } from '@/hooks/use-conversation'
 import { useApproveDraft, useDraftEdit } from '@/hooks/use-draft-editor'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFiles } from '@/hooks/use-files'
 import { useObjectTypeLabel } from '@/hooks/use-object-type-label'
 import { useObject, useUpdateObject } from '@/hooks/use-objects'
@@ -107,8 +106,6 @@ export function LinkedObjectCard({
 	onAction,
 }: PreviewProps) {
 	const { data: object } = useObject(objectId)
-	// The card's text is drawn in the one chat text style, with the Done when callout.
-	const oneBox = useFeatureFlag('chat-one-box')
 	// The page look of an opened body, and the quiet properties line above the title, need the
 	// workspace's actors for the driver's name. A draft keeps its own card (out of scope).
 	const { data: actors } = useActors(workspaceId)
@@ -432,7 +429,7 @@ export function LinkedObjectCard({
 								<MarkdownContent
 									content={shown}
 									size="card"
-									chatStyle={oneBox ? 'card' : undefined}
+									chatStyle="card"
 									editable={canEditBody}
 									editorLabel="Edit the text"
 									onChange={async (value) => {
@@ -471,7 +468,7 @@ export function LinkedObjectCard({
 									<MarkdownContent
 										content={shown}
 										size="sm"
-										chatStyle={oneBox ? 'card' : undefined}
+										chatStyle="card"
 										editable={canEditBody}
 										editorLabel="Edit the text"
 										onChange={async (value) => {

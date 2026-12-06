@@ -12,7 +12,6 @@ import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { LIST_WIDTH, LIST_WIDTH_NARROW, chatColumns } from '@/lib/chat-columns'
-import { ChatHeaderThreadsProvider } from '@/lib/chat-header-threads'
 import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import { useVoiceCallLive } from '@/lib/voice-call-view'
@@ -71,17 +70,7 @@ function ChatsListTitle() {
 // in `$workspaceId.tsx`) so the split pane runs edge to edge. Keep in step.
 const SHELL_BLEED = '-mx-4 -my-4 md:-mx-8 md:-mt-3 md:-mb-8 lg:-mx-7'
 
-// The one read of chat-header-threads: everything under the Chats routes gets it in context.
 function ChatsLayout() {
-	const chatHeaderThreads = useFeatureFlag('chat-header-threads')
-	return (
-		<ChatHeaderThreadsProvider value={chatHeaderThreads}>
-			<ChatsLayoutBody />
-		</ChatHeaderThreadsProvider>
-	)
-}
-
-function ChatsLayoutBody() {
 	const { workspaceId } = useWorkspace()
 	const isMobile = useIsMobile()
 	// The list sits beside the thread; with the call panel open as well, the
@@ -96,8 +85,6 @@ function ChatsLayoutBody() {
 	const matches = useMatches()
 	const { filter = 'all', pill = 'all', wide } = Route.useSearch()
 	const chatListV2 = useFeatureFlag('chat-list-v2')
-	// One read for the whole page: the list folding to a rail so the conversation keeps its room.
-	const pageV2 = useFeatureFlag('chat-page-v2')
 	const isXl = useMediaQuery('(min-width: 1280px)')
 	const { ref: columnsRef, width: columnsWidth } = useElementWidth()
 	const [drawerOpen, setDrawerOpen] = useState(false)
@@ -105,13 +92,14 @@ function ChatsLayoutBody() {
 		width: columnsWidth,
 		// Below lg the list is hidden while a chat is open, so it takes no room.
 		listWidth: isLg ? (isXl ? LIST_WIDTH : LIST_WIDTH_NARROW) : 0,
-		drawerOpen: pageV2 && drawerOpen && columnsWidth > 0,
+		drawerOpen: drawerOpen && columnsWidth > 0,
 	})
 	const layoutValue = useMemo(
 		() => ({ setDrawerOpen, drawerMode: columns.drawer }),
 		[columns.drawer],
 	)
-	const listRail = pageV2 && isLg && columns.list === 'rail'
+	// The list folds to a rail so the conversation keeps its room.
+	const listRail = isLg && columns.list === 'rail'
 	const leafMatch = matches[matches.length - 1]
 	const hasThread = !!leafMatch && THREAD_ROUTE_IDS.has(leafMatch.routeId)
 	const isDraft = leafMatch?.routeId === '/_authed/$workspaceId/chats/new'
@@ -190,7 +178,7 @@ function ChatsLayoutBody() {
 			query={query}
 			onQueryChange={setQuery}
 			hideStartLink={isDraft}
-			selectable={pageV2}
+			selectable
 		/>
 	) : (
 		<>
@@ -238,7 +226,7 @@ function ChatsLayoutBody() {
 	// Desktop: the list column always sits beside the thread pane; with nothing
 	// selected the pane holds the "pick a conversation" state.
 	return (
-		<ChatsLayoutContext.Provider value={pageV2 ? layoutValue : null}>
+		<ChatsLayoutContext.Provider value={layoutValue}>
 			{header}
 			{hasThread ? null : <ChatsListTitle />}
 			<div ref={columnsRef} className={cn('flex min-h-0 flex-1', SHELL_BLEED)}>
@@ -253,7 +241,7 @@ function ChatsLayoutBody() {
 							hasThread
 								? cn(
 										'border-r border-border lg:flex-none',
-										pageV2 ? (listRail ? 'lg:w-16' : 'lg:w-70 xl:w-90') : 'lg:w-70 xl:w-100',
+										listRail ? 'lg:w-16' : 'lg:w-70 xl:w-90',
 									)
 								: 'md:flex md:flex-1',
 						)}
