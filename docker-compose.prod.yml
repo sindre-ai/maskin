@@ -177,6 +177,7 @@ services:
       # Signing secret for the stop link in summary emails (32+ characters, e.g. openssl rand -hex 32).
       # Unset: the stop link refuses every request instead of accepting an unsigned one.
       EMAIL_STOP_LINK_SECRET: ${EMAIL_STOP_LINK_SECRET:-}
+      LOOKUP_FREE_KEY_SECRET: ${LOOKUP_FREE_KEY_SECRET:-}
       # Summary email killswitch. In production the app sends only when this is exactly 1; unset,
       # empty or anything else sends nothing. Defaults to 0 until the CTO has seen one test mail
       # from production arrive; set FEATURE_BRIEFING_EMAIL=1 in Coolify to start them.

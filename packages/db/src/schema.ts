@@ -2515,6 +2515,41 @@ export const workspaceCreditLedger = pgTable(
 	],
 )
 
+// ── Lookup Calls ────────────────────────────────────────────────────────────
+// One row per prospecting lookup that was charged, keyed on the caller's call id so a retried call
+// is one row and one debit. `source` says what paid: 'free' (the per-person free allowance, which
+// also carries `free_key_hash`), 'tier' (included lookups of a prospecting tier) or 'credit' (the
+// workspace credit balance; `price_charged_cents` is the USD cents taken, 0 for the other two).
+// `free_key_hash` is a keyed hash of the normalised email, never the email. No names and no
+// company numbers are stored. See 0180_lookup_calls.sql and lib/lookup-billing.ts.
+export const lookupCalls = pgTable(
+	'lookup_calls',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		callId: text('call_id').notNull(),
+		callName: text('call_name').notNull(),
+		actorId: uuid('actor_id').references(() => actors.id, { onDelete: 'set null' }),
+		sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+		source: text('source').notNull(),
+		priceChargedCents: integer('price_charged_cents').notNull().default(0),
+		freeKeyHash: text('free_key_hash'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		uniqueIndex('lookup_calls_workspace_call_uniq').on(t.workspaceId, t.callId),
+		index('lookup_calls_free_key_idx').on(t.freeKeyHash).where(sql`${t.freeKeyHash} IS NOT NULL`),
+		index('lookup_calls_workspace_source_created_idx').on(t.workspaceId, t.source, t.createdAt),
+		check('lookup_calls_source_check', sql`${t.source} IN ('free','tier','credit')`),
+		check(
+			'lookup_calls_free_key_check',
+			sql`(${t.source} = 'free') = (${t.freeKeyHash} IS NOT NULL)`,
+		),
+	],
+)
+
 // ── Workspace AI Usage ──────────────────────────────────────────────────────
 // Plan spend on the Maskin-funded OpenRouter account that does not belong to a
 // session, such as `transcribe_file`. Plan usage is otherwise summed from
