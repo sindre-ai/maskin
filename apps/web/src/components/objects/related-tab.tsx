@@ -188,7 +188,8 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 											</SelectContent>
 										</Select>
 									)}
-									<ButtonGroup aria-label="View">
+									{/* Below md the map is off, so the List/Map toggle has nothing to switch between. */}
+									<ButtonGroup aria-label="View" className="hidden md:inline-flex">
 										<Button
 											type="button"
 											variant="outline"

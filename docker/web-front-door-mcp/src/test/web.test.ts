@@ -173,6 +173,54 @@ test('search with sites asks for those sites and drops results from anywhere els
 	)
 })
 
+test('search drops results whose link is malformed', async () => {
+	const r = rig(
+		{},
+		{
+			env: { SEARXNG_URL: 'http://searxng:8080' },
+			http: (async () =>
+				Response.json({
+					results: [
+						{ title: 'bad', url: 'http:///go/v1/abc', content: 'x' },
+						{ title: 'bad2', url: 'javascript:alert(1)', content: 'x' },
+						{ title: 'ok', url: 'https://virk.dk/', content: 'x' },
+					],
+				})) as typeof fetch,
+		},
+	)
+	const { result } = await r.web.search({ query: 'acme' })
+	const out = asResult(result) as unknown as {
+		results: { link: string }[]
+		dropped_broken_links: number
+	}
+	assert.deepEqual(
+		out.results.map((x) => x.link),
+		['https://virk.dk/'],
+	)
+	assert.equal(out.dropped_broken_links, 2)
+})
+
+test('search asks for Danish when the query is Danish, or when language is given', async () => {
+	const seenUrls: string[] = []
+	const r = rig(
+		{},
+		{
+			env: { SEARXNG_URL: 'http://searxng:8080' },
+			http: (async (url: string) => {
+				seenUrls.push(String(url))
+				return Response.json({ results: [] })
+			}) as typeof fetch,
+		},
+	)
+	await r.web.search({ query: 'CVR virksomheder i Århus' })
+	await r.web.search({ query: 'acme', language: 'sv' })
+	await r.web.search({ query: 'acme' })
+	assert.equal(new URL(seenUrls[0] ?? '').searchParams.get('language'), 'da-DK')
+	assert.equal(new URL(seenUrls[1] ?? '').searchParams.get('language'), 'sv')
+	assert.equal(new URL(seenUrls[2] ?? '').searchParams.has('language'), false)
+	await assert.rejects(() => r.web.search({ query: 'x', language: 'da&x=1' }), /language must be/)
+})
+
 test('search with one site uses a plain site filter', async () => {
 	const seenUrls: string[] = []
 	const r = searxRig([], seenUrls)

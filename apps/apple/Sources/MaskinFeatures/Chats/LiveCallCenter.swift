@@ -4,7 +4,7 @@ import Observation
 
 /// The one live call the app can have, owned by the shell rather than by any screen so it keeps
 /// running when you leave the thread, switch tabs or lock the phone. The call lives in a chat
-/// thread: the thread shows a banner and a control bar while it is active (`LiveCallViews`), and
+/// thread: the thread shows the call full screen, or the call bar above its composer when minimised (`LiveCallViews`), and
 /// every other screen shows a small pill that returns to it.
 ///
 /// The call reads and writes through its own `ChatStore` for the conversation, not the thread's:
@@ -21,7 +21,7 @@ final class LiveCallCenter {
 	/// whether to open the thread first.
 	var visibleConversationID: String?
 
-	/// How many call panels (the dock, or the bar it minimises to) each conversation has on
+	/// How many call panels (the bar above the thread's composer) each conversation has on
 	/// screen. Counted, not a single flag: SwiftUI can create a thread's panel for a new screen
 	/// before the old one has gone, and the old one disappearing must not hide the new one.
 	private(set) var panelsOnScreen: [String: Int] = [:]
@@ -40,7 +40,7 @@ final class LiveCallCenter {
 	}
 
 	/// The pill is for every screen where the call's own panel is not. Never both at once: the
-	/// panel in the thread is either the dock or, minimised, the bar, and that bar is the pill.
+	/// panel in the thread is the call bar, and that bar is the pill.
 	var showsPill: Bool {
 		guard let current else { return false }
 		return !isPanelOnScreen(for: current.chat.conversationID)
@@ -65,6 +65,8 @@ final class LiveCallCenter {
 	/// Start a call for `request`. If one is already running, go to it instead.
 	func present(_ request: LiveMeetingRequest, environment: AppEnvironment) {
 		if let current {
+			// Asking for the call again brings it back full screen.
+			current.isMinimized = false
 			if visibleConversationID != current.chat.conversationID {
 				openConversation(current.chat.conversationID)
 			}
@@ -191,6 +193,7 @@ final class LiveCallCenter {
 			while !Task.isCancelled {
 				try? await Task.sleep(for: .seconds(1))
 				guard let self, let session = self.current, session.isLive else { return }
+				session.noteConnection()
 				self.syncCallActivity()
 			}
 		}
