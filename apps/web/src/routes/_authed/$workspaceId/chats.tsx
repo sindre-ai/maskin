@@ -178,7 +178,6 @@ function ChatsLayout() {
 			query={query}
 			onQueryChange={setQuery}
 			hideStartLink={isDraft}
-			selectable
 		/>
 	) : (
 		<>
