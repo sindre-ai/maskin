@@ -620,16 +620,23 @@ function FileViewerPage() {
 	// every unsent draft as a draft pin. Pins render only for the file
 	// currently on screen; filtering by page happens inside the overlay.
 	const stagePins = useMemo<StagePin[]>(() => {
-		const fromComments: StagePin[] = comments.map((c, idx) => ({
-			id: c.id,
-			page: c.page,
-			pageId: c.designMark?.pageId,
-			positionDoc: c.positionDoc,
-			kind: 'saved',
-			label: String(idx + 1),
-		}))
+		// A text edit, delete or duplicate is already visible in the mockup, so it gets no pin.
+		const isChange = (mark: { kind: string } | null | undefined) =>
+			!!mark && mark.kind !== 'comment'
+		const fromComments: StagePin[] = comments
+			.map((c, idx) => ({
+				id: c.id,
+				page: c.page,
+				pageId: c.designMark?.pageId,
+				positionDoc: c.positionDoc,
+				kind: 'saved' as const,
+				label: String(idx + 1),
+				change: isChange(c.designMark),
+			}))
+			.filter((p) => !p.change)
+			.map(({ change: _change, ...pin }) => pin)
 		const fromDrafts: StagePin[] = drafts
-			.filter((d) => d.fileId === fileId)
+			.filter((d) => d.fileId === fileId && !isChange(d.designMark))
 			.map((d) => ({
 				id: d.tempId,
 				page: d.page,
