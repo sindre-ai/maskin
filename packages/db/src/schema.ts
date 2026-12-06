@@ -2,6 +2,10 @@ import type {
 	AgentState,
 	WebhookConfig as ExtensionWebhookConfig,
 	FileAnnotation,
+	MandateAudience,
+	MandateInitiator,
+	MandateSource,
+	MandateTier,
 	McpConfig,
 	SendPermissionMode,
 	SessionResult,
@@ -651,6 +655,60 @@ export const sendPermissions = pgTable(
 	],
 )
 export type SendPermission = typeof sendPermissions.$inferSelect
+
+/**
+ * The mandate rules: exceptions to the ladder (Read, Ask, Check then do, Do and tell) that the
+ * group level of a tool already gives. A row can only tighten a group level, except that a Check
+ * then do row on a Draft group is the owner's standing approval. A null agent_id is the whole
+ * workspace, a null audience or initiator matches any. Only an owner or admin writes a row; an
+ * agent gets a refusal. The system may lower a row, never raise one, and writes source 'system'
+ * with its cause. Read on every call, never cached, by apps/dev/src/lib/mandates/rows.ts.
+ */
+export const mandates = pgTable(
+	'mandates',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		// Null is every agent in the workspace.
+		agentId: uuid('agent_id').references(() => actors.id, { onDelete: 'cascade' }),
+		kind: text('kind').notNull(),
+		// Null is every audience.
+		audience: text('audience').$type<MandateAudience>(),
+		// Null is whoever started the run. A named initiator makes the row apply to that one only.
+		initiator: text('initiator').$type<MandateInitiator>(),
+		tier: text('tier').$type<MandateTier>().notNull(),
+		maxAmount: numeric('max_amount'),
+		maxPerDay: integer('max_per_day'),
+		source: text('source').$type<MandateSource>().notNull(),
+		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
+		// Why the system lowered a row, when it did.
+		cause: text('cause'),
+		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		uniqueIndex('mandates_scope_uniq').on(
+			t.workspaceId,
+			sql`coalesce(${t.agentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+			t.kind,
+			sql`coalesce(${t.audience}, '')`,
+			sql`coalesce(${t.initiator}, '')`,
+		),
+		index('mandates_workspace_kind_idx').on(t.workspaceId, t.kind),
+		check('mandates_tier_enum', sql`${t.tier} IN ('ask', 'check_then_do', 'do_and_tell')`),
+		check('mandates_source_enum', sql`${t.source} IN ('starting', 'person', 'earned', 'system')`),
+		check(
+			'mandates_audience_enum',
+			sql`${t.audience} IS NULL OR ${t.audience} IN ('internal', 'existing_thread', 'warm_contact', 'first_contact', 'public')`,
+		),
+		check(
+			'mandates_initiator_enum',
+			sql`${t.initiator} IS NULL OR ${t.initiator} IN ('person', 'routine', 'agent', 'unknown')`,
+		),
+	],
+)
+export type Mandate = typeof mandates.$inferSelect
 
 /**
  * Access to a saved credential for one conversation ("Allow in this chat"). Reaches only
