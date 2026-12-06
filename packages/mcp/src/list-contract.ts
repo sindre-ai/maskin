@@ -68,17 +68,27 @@ export function statusFilterParam(status: string | string[] | undefined): string
 	return values.length > 0 ? values.join(',') : undefined
 }
 
-/** One row of `detail: "concise"`: the fields a caller needs to pick an object, no content. */
+/** Built-in fields a concise row already carries; naming one in `metadata_fields` adds nothing. */
+const CONCISE_BUILTINS = ['id', 'type', 'title', 'status', 'driver']
+
+/**
+ * One row of `detail: "concise"`: the fields a caller needs to pick an object, no content.
+ * `fields` adds more per row: `content` (the body), or any metadata key (null when empty).
+ */
 export function conciseObjectRow(
 	row: Record<string, unknown>,
-	metadataFields?: string[],
+	fields?: string[],
 ): Record<string, unknown> {
 	const meta = (row.metadata ?? {}) as Record<string, unknown>
-	const picked = metadataFields?.length
-		? { metadata: Object.fromEntries(metadataFields.map((f) => [f, meta[f] ?? null])) }
-		: {}
+	const extra: Record<string, unknown> = {}
+	const metadata: Record<string, unknown> = {}
+	for (const f of fields ?? []) {
+		if (f === 'content') extra.content = row.content ?? null
+		else if (!CONCISE_BUILTINS.includes(f)) metadata[f] = meta[f] ?? null
+	}
 	return {
-		...picked,
+		...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+		...extra,
 		id: row.id,
 		type: row.type,
 		title: row.title,

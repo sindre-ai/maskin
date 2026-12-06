@@ -277,6 +277,34 @@ const metadataEqSchema = z
 		'Equality filter on custom metadata fields, e.g. {"segment": "enterprise"} (see get_workspace_schema).',
 	)
 
+/**
+ * Field filters beyond equality, shared with the cron scope gate on a trigger
+ * (packages/shared/src/schemas/object-filters.ts). Sent as query params of the list read.
+ */
+const objectFieldFilterInput = {
+	metadata_empty: z
+		.array(z.string())
+		.optional()
+		.describe('Metadata fields that are empty (missing, null, "" or []).'),
+	metadata_not_empty: z.array(z.string()).optional().describe('Metadata fields that hold a value.'),
+	metadata_older_than_days: z
+		.record(z.string(), z.number().int())
+		.optional()
+		.describe('Field to days: the date in it is older than N days, e.g. {"checked_at": 7}.'),
+	metadata_compare: z
+		.array(
+			z.object({
+				field: z.string(),
+				op: z.enum(['gt', 'gte', 'lt', 'lte', 'eq', 'ne']),
+				value: z.number(),
+			}),
+		)
+		.optional()
+		.describe(
+			'Number compare on a metadata field, e.g. [{"field":"score","op":"gte","value":50}].',
+		),
+}
+
 const LIST_ACTORS_INCLUDE_VALUES = ['triggers', 'loops']
 const LIST_ACTORS_INCLUDE_PATTERN = /^(triggers|loops)(\s*,\s*(triggers|loops))*$/
 
@@ -333,6 +361,15 @@ export const LIST_OBJECTS_SORTS = [
 	'relevance',
 ] as const
 
+/**
+ * A Maskin agent session gets a short receipt back from a write (id, title, status, url), not the
+ * row it just sent. Send true to get the whole record back.
+ */
+const fullReplyField = z
+	.boolean()
+	.optional()
+	.describe('true: return the whole record, not the agent receipt.')
+
 export const tools = {
 	// ─── Get Started ─────────────────────────────────────────
 	list_marketplace: {
@@ -366,6 +403,7 @@ export const tools = {
 			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
+			full_reply: fullReplyField,
 			nodes: z
 				.array(
 					z.object({
@@ -454,6 +492,13 @@ export const tools = {
 				.describe(
 					'Blocks to add to each object. Allowed values: content, metadata, relationships, connected_objects, events, files. The default `[]` returns the core fields plus `setup`. `setup` is always attached; listing it is accepted and does nothing.',
 				),
+			events_limit: z.number().int().min(1).max(100).optional().describe('Events only: newest N.'),
+			events_since: z
+				.number()
+				.int()
+				.positive()
+				.optional()
+				.describe('Events only: newer than this event id.'),
 			wait_for_status: z
 				.array(z.string().min(1))
 				.min(1)
@@ -478,6 +523,7 @@ export const tools = {
 			'Update objects and/or create relationships between existing objects; send `updates`, `edges` or both. Call get_workspace_schema first for valid metadata fields and relationship types. To edit part of a long body send `append` or `replace` ({find, with, all?}) instead of `content`; a missing or ambiguous `replace` writes nothing and says why. Send `expected_updated_at` (from get_objects) with a whole-body `content` write to refuse it if the object changed since. Several entries for one id run in order. Attach or detach files with `attach_file_ids` (upload first with create_file) and `detach_file_ids`. In human-facing text use titles, not UUIDs. When you move a draft or task to done because something was sent, update every page that lists it (drafts page, target list, contact) in the same turn; if a human says they sent something themselves, log it on the contact and the task. Example: update_objects({ updates: [{ id, status: "done" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
+			full_reply: fullReplyField,
 			updates: z
 				.array(
 					z.object({
@@ -618,27 +664,44 @@ export const tools = {
 	},
 	bulk_update_objects: {
 		description:
-			'Write one patch to many objects in one cheap call (up to 200 ids). `patch.metadata` is merged into each record, never replaced; `patch.status` and `patch.driver` are optional. Returns only ids and success, never full records. Pass `dry_run: true` first: it writes nothing and returns the matching count and 10 sample ids. `skip` leaves records alone when they match any rule (a status in `statuses`, or a metadata field equal to a value in `metadata_eq`, for example held or do-not-contact markers) and returns their ids as `skipped`. Find the ids with list_objects (`metadata_missing` finds records with an empty field, `detail: "concise"` keeps the list small).',
+			'Write one change to many objects in one cheap call (up to 200 ids, any object type). `patch` may set `title`, `content`, `status`, `driver` and `metadata`; metadata is merged into each record, never replaced. `add_edges` links every id to a target object (`direction` out = id to target, in = target to id) and `flow_id` adds every id to a flow; both are idempotent and can be sent with or without a patch. Returns only ids and success, never full records. Pass `dry_run: true` first: it writes nothing and returns the matching count and 10 sample ids. Records marked held, parked, do-not-contact or needs-review (metadata held_reason, parked_reason, dnc, do_not_contact, needs_review with a value) and records erased on request are skipped by default and their ids come back as `skipped`; `skip.statuses` and `skip.metadata_eq` add rules, `skip.include_protected: true` lifts the default (only when the task is about those records). Find the ids with list_objects (`metadata_empty` finds records with an empty field, `detail: "concise"` with `metadata_fields` keeps the list small) or count them with query_data (`filters.metadata_empty`).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			ids: z.array(z.string().uuid()).min(1).max(200),
-			patch: z.object({
-				status: z.string().optional(),
-				driver: z.string().uuid().nullable().optional(),
-				metadata: z.record(z.unknown()).optional(),
-			}),
+			patch: z
+				.object({
+					title: z.string().min(1).optional(),
+					content: z.string().optional(),
+					status: z.string().optional(),
+					driver: z.string().uuid().nullable().optional(),
+					metadata: z.record(z.unknown()).optional(),
+				})
+				.optional(),
+			add_edges: z
+				.array(
+					z.object({
+						type: z.string().min(1).max(64).describe('Edge type, e.g. relates_to or informs.'),
+						target_id: z.string().uuid().describe('The object every id is linked to.'),
+						direction: z.enum(['out', 'in']).optional(),
+					}),
+				)
+				.min(1)
+				.max(10)
+				.optional(),
+			flow_id: z.string().uuid().optional().describe('Add every id to this flow.'),
 			dry_run: z.boolean().optional(),
 			skip: z
 				.object({
 					statuses: z.array(z.string().min(1)).max(50).optional(),
 					metadata_eq: z.record(z.string()).optional(),
+					include_protected: z.boolean().optional(),
 				})
 				.optional(),
 		}),
 	},
 	list_objects: {
 		description:
-			'List or search objects. Filter by type, status (one or a list), driver, updated window or custom metadata. Without `q`, newest-created first unless `sort` says otherwise. With `q`, text search on title and content ranked by match (`sort` does not reorder it). Archived rows are hidden unless `include_archived: true`. Default 25, max 100. Pass `next_cursor` as `cursor` for the next page (same filters and `q`). The page block has `has_more` and `total` (null with `q`). `detail: "concise"` returns id, type, title, status, driver, updatedAt and url only.',
+			'List or search objects. Filter by type, status (one or a list), driver, updated window or custom metadata (also empty, older than N days, number compare). Without `q`, newest-created first unless `sort` says otherwise. With `q`, text search on title and content ranked by match (`sort` does not reorder it). Archived rows are hidden unless `include_archived: true`. Default 25, max 100. Pass `next_cursor` as `cursor` for the next page (same filters and `q`). The page block has `has_more` and `total` (null with `q`). `detail: "concise"` returns id, type, title, status, driver, updatedAt and url only.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			q: z
@@ -704,15 +767,9 @@ export const tools = {
 				.max(10)
 				.optional()
 				.describe(
-					'With `detail: "concise"`, also return these metadata fields per row (null when empty), e.g. ["business_type", "headcount"].',
+					'With `detail: "concise"`, also return these fields per row: any metadata key (null when empty), or `content` for the body. id, type, title, status and driver are always there. e.g. ["business_type", "headcount"].',
 				),
-			metadata_missing: z
-				.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/))
-				.max(10)
-				.optional()
-				.describe(
-					'Keep only rows where every listed metadata field is missing or empty, e.g. ["business_type"] finds records not yet tagged.',
-				),
+			...objectFieldFilterInput,
 			include_archived: z
 				.boolean()
 				.default(false)
@@ -1546,6 +1603,12 @@ export const tools = {
 			workspace_id: optionalWorkspaceId,
 			entity_id: z.string().uuid(),
 			limit: z.number().int().min(1).max(100).default(50).describe('Defaults to 50.'),
+			since: z
+				.number()
+				.int()
+				.positive()
+				.optional()
+				.describe('Only comments newer than this comment id.'),
 			cursor: z.string().optional().describe('The `next_cursor` from a prior response.'),
 		}),
 	},
@@ -1555,6 +1618,7 @@ export const tools = {
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			...createCommentSchema.shape,
+			full_reply: fullReplyField,
 			no_thread: z
 				.boolean()
 				.optional()
@@ -1600,6 +1664,15 @@ export const tools = {
 			subject_id: z.string().uuid().optional(),
 			limit: z.number().int().min(1).max(100).optional(),
 			cursor: z.string().optional().describe('The `next_cursor` from a prior response.'),
+		}),
+	},
+	archive_chat: {
+		description:
+			"Archive a chat you are in once it is done: goal met, no next step. It leaves list_chats; people can still open it. `archived: false` undoes it. Refused while a person's newest message is unanswered. Changes it for you only.",
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			conversation_id: z.string().uuid(),
+			archived: z.boolean().default(true).describe('false unarchives.'),
 		}),
 	},
 	list_conversation_messages: {
@@ -1948,6 +2021,12 @@ export const tools = {
 			closed_when: closedWhenSchema,
 			tags: loopTagsSchema.optional(),
 			targets: loopTargetsSchema.optional(),
+			remove_target_labels: z
+				.array(z.string().min(1))
+				.min(1)
+				.max(50)
+				.optional()
+				.describe('Labels of targets to remove.'),
 			add_steps: z
 				.array(loopStepSchema)
 				.max(20)
@@ -2349,13 +2428,13 @@ export const tools = {
 	},
 	list_notifications: {
 		description:
-			'List raw notifications for every person, in creation order. Does NOT answer "what needs this person": use list_for_you.',
+			'List raw notifications for every person, oldest first by default. Pass order desc for newest first. status takes one value, not a list. Does NOT answer "what needs this person": use list_for_you.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			status: z
 				.enum(['pending', 'seen', 'resolved', 'dismissed'])
 				.optional()
-				.describe('Filter by notification status'),
+				.describe('Filter by notification status. One value only.'),
 			type: z.enum(['needs_input', 'recommendation', 'good_news', 'alert']).optional(),
 			kind: z
 				.string()
@@ -2363,6 +2442,10 @@ export const tools = {
 				.max(64)
 				.optional()
 				.describe('Only notifications with this metadata.kind, e.g. "for_you".'),
+			order: z
+				.enum(['asc', 'desc'])
+				.optional()
+				.describe('Sort by creation time. asc (default) is oldest first, desc is newest first.'),
 			limit: z.number().int().min(1).max(100).default(50),
 			offset: z.number().int().min(0).default(0),
 		}),

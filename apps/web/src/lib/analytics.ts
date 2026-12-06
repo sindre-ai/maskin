@@ -800,8 +800,7 @@ export function trackUpgradeClicked(p: {
 
 // Agent change review: fires when the human opens the review view from the
 // proposal banner. The other two review events (change_proposal_submitted,
-// change_reviewed) are sent from the server. Only mounted behind the
-// agent-change-review flag, so with the flag off it cannot fire.
+// change_reviewed) are sent from the server.
 export function trackChangeReviewOpened(p: {
 	workspace_id: string
 	actor_id: string | null
@@ -852,6 +851,20 @@ export function trackComposerExpanded(p: { char_count: number }): void {
 
 export function trackComposerExpandedSend(p: { char_count: number }): void {
 	trackEvent('composer_expanded_send', { platform: 'web', char_count: p.char_count })
+}
+
+// The Related tab's Map toggle. Counts and flags only, never a title: `shown` is the state after the
+// click, `linked_count` how many distinct items and files are linked, `group_by` the lens in use.
+export function trackRelatedMapToggled(p: {
+	shown: boolean
+	linked_count: number
+	group_by: 'relationship' | 'type' | 'status'
+}): void {
+	trackEvent('related_map_toggled', {
+		shown: p.shown,
+		linked_count: p.linked_count,
+		group_by: p.group_by,
+	})
 }
 
 // Sidebar legibility bet — click-through proxy for the qualitative ship metric.

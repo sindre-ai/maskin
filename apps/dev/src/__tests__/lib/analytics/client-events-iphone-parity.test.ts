@@ -155,11 +155,12 @@ describe('iPhone events and the server allowlist', () => {
 		).toBeNull()
 	})
 
-	it('accepts the full-screen composer events with a platform and a length, and nothing else', () => {
+	it('accepts the full-screen composer events with the web names, and nothing else', () => {
 		for (const name of ['composer_expanded', 'composer_expanded_send']) {
-			expect(checkClientEvent(0, name, { platform: 'ios', character_count: 8412 })).toBeNull()
-			expect(checkClientEvent(0, name, { platform: 'android', character_count: 1 })).not.toBeNull()
-			expect(checkClientEvent(0, name, { platform: 'ios', text: 'hello' })).not.toBeNull()
+			expect(checkClientEvent(0, name, { platform: 'iphone', char_count: 8412 })).toBeNull()
+			expect(checkClientEvent(0, name, { platform: 'android', char_count: 1 })).not.toBeNull()
+			expect(checkClientEvent(0, name, { platform: 'iphone', character_count: 1 })).not.toBeNull()
+			expect(checkClientEvent(0, name, { platform: 'iphone', text: 'hello' })).not.toBeNull()
 		}
 	})
 

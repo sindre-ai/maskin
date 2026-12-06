@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { objectFieldFiltersShape } from './object-filters'
 import { SAFE_METADATA_FIELD_NAME_RE } from './objects'
 
 /**
@@ -90,6 +91,12 @@ export const dataQueryFiltersSchema = z
 			})
 			.optional()
 			.describe('Exact-match filters on metadata fields, e.g. { "priority": "P1" }.'),
+		metadata_empty: objectFieldFiltersShape.metadata_empty.describe(
+			'Count only objects where every listed field is empty: a metadata key (missing, null, "" or []) or one of title, content, status, driver. e.g. ["business_type"].',
+		),
+		metadata_not_empty: objectFieldFiltersShape.metadata_not_empty.describe(
+			'Count only objects where every listed field holds a value (metadata key, title, content, status or driver).',
+		),
 		created_after: dateBound().optional(),
 		created_before: dateBound().optional(),
 		updated_after: dateBound().optional(),

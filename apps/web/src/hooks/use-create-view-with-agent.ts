@@ -1,6 +1,5 @@
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	CREATE_VIEW_AGENT_NAME,
 	type CreateViewScope,
@@ -12,14 +11,13 @@ import { useCallback, useMemo } from 'react'
 
 /**
  * The "Create view with agent" menu item. `open` is null when the item should not
- * show: flag off, a viewer, or no Design Studio in this workspace.
+ * show: a viewer, or no Design Studio in this workspace.
  */
 export function useCreateViewWithAgent(): { open: ((scope: CreateViewScope) => void) | null } {
-	const enabled = useFeatureFlag('create-view-with-agent')
 	const canWrite = useCanWrite()
 	const { workspaceId } = useWorkspace()
 	const navigate = useNavigate()
-	const { data: actors } = useActors(workspaceId, { enabled })
+	const { data: actors } = useActors(workspaceId)
 	const agent = useMemo(() => {
 		const found = actors?.find((a) => a.type === 'agent' && a.name === CREATE_VIEW_AGENT_NAME)
 		return found ? { id: found.id, name: found.name } : null
@@ -33,5 +31,5 @@ export function useCreateViewWithAgent(): { open: ((scope: CreateViewScope) => v
 		[agent, navigate, workspaceId],
 	)
 
-	return { open: enabled && canWrite && agent ? open : null }
+	return { open: canWrite && agent ? open : null }
 }

@@ -32622,6 +32622,9 @@
 													},
 													"skip_when_idle": {
 														"type": "boolean"
+													},
+													"skip_when_nothing_due": {
+														"type": "boolean"
 													}
 												},
 												"required": [
@@ -33629,6 +33632,9 @@
 														]
 													},
 													"skip_when_idle": {
+														"type": "boolean"
+													},
+													"skip_when_nothing_due": {
 														"type": "boolean"
 													}
 												},

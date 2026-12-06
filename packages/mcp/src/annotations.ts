@@ -154,6 +154,7 @@ const ROWS: Record<string, Row> = {
 	create_comment: row('Create comment'),
 	get_conversation: row('Get conversation'),
 	list_chats: row('List chats'),
+	archive_chat: row('Archive chat'),
 	list_conversation_messages: row('List conversation messages'),
 	post_conversation_message: row('Post conversation message'),
 	create_chat: row('Create chat', { openWorld: true }),
