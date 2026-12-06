@@ -31,6 +31,9 @@ public enum DeepLink: Equatable, Hashable, Sendable {
 	case session(workspaceId: String, id: String)
 	/// `…/<ws>/settings` or `…/<ws>/settings/<page>`: Settings, on one page when the link names it.
 	case settings(workspaceId: String, page: SettingsPage?)
+	/// `…/<ws>/why` (entityId nil: recent gate decisions) or `…/<ws>/why/<id>`: the Why page of one
+	/// item, the record behind a gate decision.
+	case why(workspaceId: String, entityId: String?)
 	/// `…/<ws>/triggers`, `…/<ws>/loops`, `…/<ws>/chats`: a list page, which opens the matching tab or sheet.
 	case list(workspaceId: String, kind: ListKind)
 
@@ -62,7 +65,7 @@ public enum DeepLink: Equatable, Hashable, Sendable {
 		switch self {
 		case .object(let ws, _), .chat(let ws, _), .thread(let ws, _, _), .file(let ws, _),
 			.notifications(let ws), .agents(let ws), .agent(let ws, _), .loop(let ws, _), .trigger(let ws, _),
-			.session(let ws, _), .settings(let ws, _), .list(let ws, _): ws
+			.session(let ws, _), .settings(let ws, _), .why(let ws, _), .list(let ws, _): ws
 		}
 	}
 
@@ -83,6 +86,7 @@ public enum DeepLink: Equatable, Hashable, Sendable {
 		case .trigger(_, let id): c.path = "/triggers/\(id)"
 		case .session(_, let id): c.path = "/sessions/\(id)"
 		case .settings(_, let page): c.path = "/settings" + (page.map { "/\($0.rawValue)" } ?? "")
+		case .why(_, let id): c.path = "/why" + (id.map { "/\($0)" } ?? "")
 		case .list(_, let kind): c.path = "/\(kind.rawValue)"
 		}
 		return c.url!
@@ -105,6 +109,7 @@ public enum DeepLink: Equatable, Hashable, Sendable {
 		case .trigger(let ws, let id): c.path = "/\(ws)/triggers/\(id)"
 		case .session(let ws, let id): c.path = "/\(ws)/sessions/\(id)"
 		case .settings(let ws, let page): c.path = "/\(ws)/settings" + (page.map { "/\($0.rawValue)" } ?? "")
+		case .why(let ws, let id): c.path = "/\(ws)/why" + (id.map { "/\($0)" } ?? "")
 		case .list(let ws, let kind): c.path = "/\(ws)/\(kind.rawValue)"
 		}
 		return c.url!
@@ -159,6 +164,8 @@ public enum DeepLink: Equatable, Hashable, Sendable {
 			self = .notifications(workspaceId: workspace)
 		case 1 where rest[0] == "agents":
 			self = .agents(workspaceId: workspace)
+		case 1 where rest[0] == "why":
+			self = .why(workspaceId: workspace, entityId: nil)
 		case 1 where ListKind(rawValue: rest[0]) != nil:
 			self = .list(workspaceId: workspace, kind: ListKind(rawValue: rest[0])!)
 		case 2:
@@ -176,6 +183,7 @@ public enum DeepLink: Equatable, Hashable, Sendable {
 			case "loops": self = .loop(workspaceId: workspace, id: rest[1])
 			case "triggers": self = .trigger(workspaceId: workspace, id: rest[1])
 			case "sessions": self = .session(workspaceId: workspace, id: rest[1])
+			case "why": self = .why(workspaceId: workspace, entityId: rest[1])
 			default: return nil
 			}
 		default:

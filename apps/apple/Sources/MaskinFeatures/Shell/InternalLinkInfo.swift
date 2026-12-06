@@ -43,6 +43,8 @@ extension InternalLinkDirectory {
 			return namedInfo(.trigger, id: id, symbol: "bolt", kindLabel: "Trigger")
 		case .session:
 			return MarkdownLinkInfo(symbol: "terminal", kindLabel: "Session")
+		case .why:
+			return MarkdownLinkInfo(symbol: "questionmark.circle", kindLabel: "Why")
 		case .settings:
 			return MarkdownLinkInfo(symbol: "gearshape", kindLabel: "Settings")
 		case .list(_, let kind):

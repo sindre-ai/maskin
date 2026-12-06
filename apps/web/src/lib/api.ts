@@ -1509,6 +1509,27 @@ export const api = {
 			}),
 	},
 
+	// The gate's decision records, read only: what the Why page draws.
+	gateRecords: {
+		list: (
+			workspaceId: string,
+			params?: { nobodyWatching?: boolean; cursor?: number | null; signal?: AbortSignal },
+		) => {
+			const qs = new URLSearchParams()
+			if (params?.nobodyWatching) qs.set('nobody_watching', 'true')
+			if (params?.cursor) qs.set('cursor', String(params.cursor))
+			const query = qs.toString()
+			return request<GateRecordListResponse>(`/gate-records${query ? `?${query}` : ''}`, {
+				workspaceId,
+				signal: params?.signal,
+			})
+		},
+		why: (workspaceId: string, entityId: string) =>
+			request<GateWhyChain>(`/gate-records/why/${encodeURIComponent(entityId)}`, { workspaceId }),
+		replay: (workspaceId: string, eventId: number) =>
+			request<GateReplayResult>(`/gate-records/${eventId}/replay`, { workspaceId }),
+	},
+
 	marketplaceLoops: {
 		list: (params?: { type?: string; use_case?: string; q?: string }) => {
 			const qs = params
@@ -4216,3 +4237,112 @@ export interface DineroReverseResult {
 	message: string | null
 	reversal_event_id: number
 }
+
+// --- Gate records (the Why page). Same shapes as apps/dev/src/lib/mandates/why.ts and replay.ts.
+
+export type GateInitiator = 'person' | 'routine' | 'agent' | 'unknown'
+export type GateOutcomeValue = 'allow' | 'check' | 'ask' | 'refuse'
+
+/** A link of the chain: either recorded with its value, or not recorded. */
+export type GateLinked<T> = { recorded: true; value: T } | { recorded: false }
+
+export interface GateRecordListItem {
+	eventId: number
+	at: string | null
+	entityType: string
+	entityId: string
+	agentId: string | null
+	kind: string | null
+	outcome: GateOutcomeValue | null
+	initiator: GateInitiator
+	nobodyWatching: boolean
+	rehearsed: boolean
+}
+
+export interface GateRecordListResponse {
+	items: GateRecordListItem[]
+	next_cursor: number | null
+}
+
+export interface GateWhyOutcome {
+	eventId: number
+	at: string | null
+	outcome: string
+	done: 'unverified' | 'reported' | 'confirmed' | 'verified'
+	reference: string | null
+}
+
+export interface GateWhyRowChange {
+	eventId: number
+	at: string | null
+	kind: 'dropped' | 'restored'
+	rowId: string
+	detail: string
+}
+
+export interface GateWhyDecision {
+	eventId: number
+	at: string | null
+	outcome: GateOutcomeValue
+	wording: { cause: string; changedBy: string; text: string }
+	rehearsed: boolean
+	initiator: GateInitiator
+	nobodyWatching: boolean
+	agent: GateLinked<{ id: string; name: string | null }>
+	startedBy: GateLinked<{ eventId: number; action: string; at: string | null }>
+	session: GateLinked<{
+		id: string
+		spawnedBySessionId: string | null
+		conversationId: string | null
+	}>
+	model: GateLinked<{ provider: string | null; model: string | null }>
+	rule: GateLinked<{
+		rule: string
+		rowId: string | null
+		tier: string | null
+		floorId: string | null
+	}>
+	check: GateLinked<{ result: string; sourceTag: string | null }>
+	decidedBy: GateLinked<'gate'>
+	shadow: GateLinked<'pass' | 'block' | 'unknown'>
+	outcomes: GateWhyOutcome[]
+	result: GateLinked<GateWhyOutcome>
+	rowChanges: GateWhyRowChange[]
+	replayable: boolean
+	corrects: number | null
+}
+
+export interface GateWhyChain {
+	entityId: string
+	decisions: GateWhyDecision[]
+}
+
+export type GateReplayControl =
+	| 'level'
+	| 'row'
+	| 'floor'
+	| 'own_work'
+	| 'initiator'
+	| 'checker'
+	| 'window'
+
+export interface GateReplayRow {
+	control: GateReplayControl
+	before: string
+	now: string
+	differs: boolean
+	note: string | null
+}
+
+export type GateReplayResult =
+	| {
+			status: 'ok'
+			thenOutcome: GateOutcomeValue
+			nowOutcome: GateOutcomeValue
+			changed: boolean
+			summary: string
+			thenWording: string
+			nowWording: string
+			rows: GateReplayRow[]
+	  }
+	| { status: 'inputs_not_recorded'; message: string }
