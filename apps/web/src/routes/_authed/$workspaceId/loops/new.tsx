@@ -1,5 +1,6 @@
 import { Composer } from '@/components/chat/chat'
 import { PageHeader } from '@/components/layout/page-header'
+import { FlowLimitNotice } from '@/components/loops/flow-limit-notice'
 import { LoopPlanCard, defaultLoopName } from '@/components/loops/loop-plan-card'
 import { RouteError } from '@/components/shared/route-error'
 import { Button } from '@/components/ui/button'
@@ -7,6 +8,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useCreateObject } from '@/hooks/use-objects'
 import { trackLoopCreatedViaLanguage } from '@/lib/analytics'
+import { ApiError } from '@/lib/api'
 import { EMPTY_CHAT_SELECTION } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
 import { type LoopPlan, parseLoopDescription } from '@/lib/loop-plan'
@@ -177,7 +179,13 @@ function LoopBuilderPage() {
 			// the success metric (distinct accepting workspaces) is measurable.
 			trackLoopCreatedViaLanguage({ workspace_id: workspaceId, loop_id: created.id })
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Failed to create flow')
+			toast.error(
+				err instanceof ApiError && err.code === 'FLOW_CAP_EXCEEDED'
+					? 'Your plan has no room for another flow. Upgrade to create more.'
+					: err instanceof Error
+						? err.message
+						: 'Failed to create flow',
+			)
 		} finally {
 			setCreating(false)
 		}
@@ -477,15 +485,18 @@ function LoopBuilderPage() {
 							</div>
 						</div>
 					) : showBlueprint && plan ? (
-						<LoopPlanCard
-							plan={plan}
-							workspaceId={workspaceId}
-							onCreate={() => void handleCreate()}
-							onStartOver={resetAll}
-							creating={creating}
-							created={!!createdId}
-							createdId={createdId}
-						/>
+						<>
+							<FlowLimitNotice workspaceId={workspaceId} />
+							<LoopPlanCard
+								plan={plan}
+								workspaceId={workspaceId}
+								onCreate={() => void handleCreate()}
+								onStartOver={resetAll}
+								creating={creating}
+								created={!!createdId}
+								createdId={createdId}
+							/>
+						</>
 					) : needsClarifying ? (
 						<div
 							aria-label="Not enough to draw a flow yet"
