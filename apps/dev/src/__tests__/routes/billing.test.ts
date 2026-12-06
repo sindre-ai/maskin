@@ -697,7 +697,7 @@ describe('GET /api/billing/usage', () => {
 	})
 
 	it.each([
-		['trial', 286],
+		['trial', 714],
 		['starter', 286],
 		['ultra', 4_286],
 	])('falls back to the kroner cap for %s with no stored cap', async (plan, cap) => {

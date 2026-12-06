@@ -478,7 +478,7 @@ describe('createCreditCheckoutSession', () => {
 				},
 				readStripeEnv(missing),
 			),
-		).rejects.toThrow(/STRIPE_PRICE_CREDITS_CUSTOM/)
+		).rejects.toThrow(/STRIPE_PRICE_USAGE_CREDITS/)
 		expect(pricesRetrieve).not.toHaveBeenCalled()
 		expect(create).not.toHaveBeenCalled()
 	})
