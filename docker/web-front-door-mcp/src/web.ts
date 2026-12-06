@@ -106,6 +106,18 @@ function siteQuery(query: string, sites: string[]): string {
 	return `${sites.length > 1 ? `(${filter})` : filter} ${query}`
 }
 
+/** A result link must be an absolute http(s) address with a host. Some engines give http:///go/... */
+function hasHost(link: unknown): link is string {
+	// new URL() reads http:///go/x as host "go", so look at the text first.
+	if (typeof link !== 'string' || !/^https?:\/\/[^/?#\s]/i.test(link)) return false
+	try {
+		const u = new URL(link)
+		return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== ''
+	} catch {
+		return false
+	}
+}
+
 function inSites(link: string, sites: string[]): boolean {
 	let host: string
 	try {
@@ -187,7 +199,7 @@ export class WebFrontDoor {
 		}
 		const fetchedOn = this.iso()
 		const results = (data.results ?? [])
-			.filter((r) => typeof r.url === 'string' && /^https?:\/\//i.test(r.url))
+			.filter((r) => hasHost(r.url))
 			// Not every engine honours site:, so the sites list is enforced here as well.
 			.filter((r) => sites.length === 0 || inSites(r.url as string, sites))
 			.slice(0, limit)

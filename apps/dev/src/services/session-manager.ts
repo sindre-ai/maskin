@@ -243,6 +243,7 @@ import { withRunTiming } from '../lib/run-timing'
 import { resolveAgentSendModes } from '../lib/send-permissions'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
+import { sessionMadeChange } from '../lib/session-made-change'
 import { RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY, pickRetryAt } from '../lib/subscription-limit-reset'
 import { thinkingRowThrottle } from '../lib/thinking-row-throttle'
 import { TurnSizeObserver } from '../lib/turn-size'
@@ -7120,11 +7121,20 @@ ${cont.continues_prompt}
 			const durationMs = startedAt
 				? Math.max(0, (session.completedAt ?? new Date()).getTime() - startedAt.getTime())
 				: undefined
+			// Unknown stays unknown: a failed lookup leaves the property off, it never reads as false.
+			const madeChange = await sessionMadeChange(this.db, session).catch((err) => {
+				logger.warn('Failed to work out made_change for agent_session_completed', {
+					sessionId: session.id,
+					error: String(err),
+				})
+				return undefined
+			})
 			await trackAgentSessionCompletedWithSkills({
 				workspaceId: session.workspaceId,
 				sessionId: session.id,
 				agentId: session.actorId,
 				outcome,
+				madeChange,
 				skillsAttached,
 				skillsStaged,
 				modelProps: {
