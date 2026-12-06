@@ -6,6 +6,8 @@ import {
 	actors,
 	agentFiles,
 	agentSkills,
+	checkEvalCases,
+	checkResults,
 	conversationParticipants,
 	conversationPendingTurns,
 	conversations,
@@ -2172,6 +2174,19 @@ app.openapi(deleteActorRoute, (async (c) => {
 		await tx
 			.delete(voiceSessions)
 			.where(or(eq(voiceSessions.agentActorId, id), eq(voiceSessions.humanActorId, id)))
+
+		// Check-before-release rows. A result this agent wrote as checker goes with it (a send then
+		// has no passing result and asks, the safe direction). Where it was only the draft's author,
+		// or the person who answered a stored case, the column is cleared and the row stays.
+		await tx.delete(checkResults).where(eq(checkResults.checkerActorId, id))
+		await tx
+			.update(checkResults)
+			.set({ authorActorId: null })
+			.where(eq(checkResults.authorActorId, id))
+		await tx
+			.update(checkEvalCases)
+			.set({ answeredBy: null })
+			.where(eq(checkEvalCases.answeredBy, id))
 
 		// Delete orphan-thread-detection ledger rows expecting a reply from this actor
 		await tx
