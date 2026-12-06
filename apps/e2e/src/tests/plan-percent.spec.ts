@@ -68,7 +68,7 @@ test.describe('Plan usage as a percent', () => {
 		await page.goto(`/${account.workspaceId}/settings/billing`)
 
 		await expect(
-			page.getByText('Work will wait at 100%. Choose a plan to keep going.').first(),
+			page.getByText('Work will wait at 100%. Buy a top-up or choose a plan to keep going.').first(),
 		).toBeVisible()
 	})
 
