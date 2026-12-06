@@ -37,9 +37,10 @@ export function accessOrderFor(
 	provider?: string | null,
 	current?: AgentGrantAccess,
 ): AgentGrantAccess[] {
-	const order = agentAccessChoices(provider)
-		.filter((l) => l !== 'none')
-		.concat('none') as AgentGrantAccess[]
+	const order: AgentGrantAccess[] = [
+		...agentAccessChoices(provider).filter((l) => l !== 'none'),
+		'none',
+	]
 	return current && !order.includes(current) ? ['draft', ...order] : order
 }
 
