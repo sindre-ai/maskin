@@ -1,9 +1,8 @@
 import type { Database } from '@maskin/db'
-import { getCredential } from '../integrations/lookup'
 import { YoutubeError } from '../integrations/providers/youtube/errors'
-import { readContextFor } from '../integrations/read-context'
 import { parseScopes } from '../integrations/scope-drift'
 import type { YoutubeActionKind } from './actions'
+import { readYoutubeGrantedScope } from './granted-scope'
 
 const SCOPE_BASE = 'https://www.googleapis.com/auth/'
 const UPLOAD = `${SCOPE_BASE}youtube.upload`
@@ -33,26 +32,6 @@ export const YOUTUBE_WRITE_SCOPE: Record<YoutubeActionKind, string> = {
 	upload_caption: FORCE_SSL,
 	replace_caption: FORCE_SSL,
 	delete_caption: FORCE_SSL,
-}
-
-/**
- * The scope string stored when the account was connected, or undefined when the stored credential
- * carries none (unknown, not "nothing granted"; same rule as the scope-drift check).
- */
-export async function readYoutubeGrantedScope(
-	db: Database,
-	workspaceId: string,
-	integrationId: string,
-	actorId: string,
-): Promise<string | undefined> {
-	const credential = await getCredential(
-		db,
-		workspaceId,
-		integrationId,
-		readContextFor(actorId, 'www.googleapis.com'),
-	)
-	const stored = JSON.parse(credential.value) as { scope?: unknown }
-	return typeof stored.scope === 'string' ? stored.scope : undefined
 }
 
 /**

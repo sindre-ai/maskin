@@ -35,8 +35,7 @@ vi.mock('../../lib/integrations/providers/youtube/token', () => ({
 
 // The stored grant is answered by the test. Default: every write scope, as a reconnect gives.
 let grantedScope: string | undefined
-vi.mock('../../lib/youtube/write-scopes', async (importOriginal) => ({
-	...(await importOriginal<typeof import('../../lib/youtube/write-scopes')>()),
+vi.mock('../../lib/youtube/granted-scope', () => ({
 	readYoutubeGrantedScope: async () => grantedScope,
 }))
 const ALL_WRITE_SCOPES = [
