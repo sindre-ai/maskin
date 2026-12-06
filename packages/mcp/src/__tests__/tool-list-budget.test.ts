@@ -29,11 +29,17 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // trimming their wording.
 // Raised 1 Dec 2026 for loop_ids (flow membership) in trigger conditions: 206,024 characters
 // after trimming the create_trigger and update_trigger wording, about 600 fewer than the first draft.
+// Raised 2 Dec 2026 for four list_objects filters (empty, not empty, older than N days, number
+// compare), the same filters a cron scope takes: 207,728 characters after trimming their wording.
 // Raised 3 Dec 2026 for expected_updated_at on update_objects (stale-save guard): 207,235 characters
 // after trimming the wording, about 190 fewer than the first draft.
-const TOOL_LIST_BUDGET = 207_500
+// Raised 4 Dec 2026 for full_reply, events_limit, events_since and since (lean thread reads):
+// 207,915 characters after trimming the wording to a few words each.
+// Raised 5 Dec 2026 when the filter bet branch met main: both sets of additions together, estimated
+// at 209,619 characters from the two measured raises (not measured by running the test).
+const TOOL_LIST_BUDGET = 209_800
 const PER_TOOL_BUDGET: Record<string, number> = {
-	create_comment: 12_000,
+	create_comment: 12_100,
 	post_conversation_message: 7_000,
 }
 

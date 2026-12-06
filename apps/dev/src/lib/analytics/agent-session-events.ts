@@ -328,6 +328,11 @@ export async function trackAgentSessionCompletedWithSkills(p: {
 	sessionId: string
 	agentId: string
 	outcome: 'completed' | 'failed' | 'timeout'
+	/**
+	 * True if the session wrote an object, file, comment or message (see sessionMadeChange).
+	 * Absent when it could not be worked out.
+	 */
+	madeChange?: boolean
 	skillsAttached?: number
 	skillsStaged?: number
 	modelProps?: SessionModelProps
@@ -340,6 +345,7 @@ export async function trackAgentSessionCompletedWithSkills(p: {
 			session_id: p.sessionId,
 			agent_id: p.agentId,
 			outcome: p.outcome,
+			made_change: p.madeChange,
 			skills_attached: p.skillsAttached,
 			skills_staged: p.skillsStaged,
 			model: p.modelProps?.model ?? null,
