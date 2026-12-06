@@ -575,9 +575,7 @@ describe('ActivityComment', () => {
 	describe('editing your own comment', () => {
 		beforeEach(() => {
 			editMutate.mockClear()
-			localStorage.setItem('ff:comment-edit', 'on')
 		})
-		afterEach(() => localStorage.removeItem('ff:comment-edit'))
 
 		it('lets the author edit and saves the new text', async () => {
 			const user = userEvent.setup()
@@ -604,15 +602,6 @@ describe('ActivityComment', () => {
 				action: 'commented',
 				data: { content: 'Not yours' },
 			})
-			render(<ActivityComment event={event} workspaceId="ws-1" objectId="obj-1" />, {
-				wrapper: TestWrapper,
-			})
-			expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
-		})
-
-		it('offers no Edit with the flag off', () => {
-			localStorage.setItem('ff:comment-edit', 'off')
-			const event = buildEventResponse({ action: 'commented', data: { content: 'Mine' } })
 			render(<ActivityComment event={event} workspaceId="ws-1" objectId="obj-1" />, {
 				wrapper: TestWrapper,
 			})
