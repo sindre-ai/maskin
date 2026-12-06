@@ -1,5 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test'
 import { expect, test } from '../fixtures/auth.fixture'
+import { pressMessageAction } from '../helpers/message-actions.helper'
 import { VIEWPORTS } from '../helpers/viewports'
 
 // The picture goes into the HTML report as an attachment, like chat-edit-tags.spec.ts.
@@ -33,9 +34,7 @@ test.describe('Inline tags — design fidelity fixes', () => {
 		await account.api.postConversationMessage(conv.id, ws, { content: 'please start' })
 
 		await page.goto(`/${ws}/chats/${conv.id}`)
-		// The toolbar over a message shows on hover.
-		await page.getByText('please start').first().hover()
-		await page.getByRole('button', { name: 'Edit message' }).first().click()
+		await pressMessageAction(page, 'please start', 'Edit message')
 		const box = page.getByRole('textbox', { name: 'Edit message' })
 		await expect(box).toBeVisible()
 
@@ -106,8 +105,7 @@ test.describe('Inline tags — design fidelity fixes', () => {
 		await account.api.postConversationMessage(conv.id, ws, { content: `Root ${stamp}` })
 
 		await page.goto(`/${ws}/chats/${conv.id}`)
-		await page.getByText(`Root ${stamp}`).hover()
-		await page.getByRole('button', { name: 'Reply in thread' }).click()
+		await pressMessageAction(page, `Root ${stamp}`, 'Reply in thread')
 		const pane = page.locator('[aria-label="Thread"]')
 		const box = pane.getByLabel('Reply in thread')
 		await expect(box).toBeVisible()

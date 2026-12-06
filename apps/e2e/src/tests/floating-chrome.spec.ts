@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures/auth.fixture'
+import { pressMessageAction } from '../helpers/message-actions.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 /**
@@ -233,8 +234,7 @@ test.describe('Floating composers — item, agent, reply pane and trial banner',
 			})
 			await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
 			await expect(page.getByTestId('thread-messages')).toBeVisible({ timeout: 15_000 })
-			await page.getByText('Root of the thread').first().hover()
-			await page.getByRole('button', { name: 'Reply in thread' }).first().click()
+			await pressMessageAction(page, 'Root of the thread', 'Reply in thread')
 			const pane = page.locator('div[aria-label="Thread"]')
 			await expect(pane).toBeVisible({ timeout: 10_000 })
 			const footer = pane.locator('div.absolute.bottom-0')

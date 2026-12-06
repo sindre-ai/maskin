@@ -1,5 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test'
 import { expect, test } from '../fixtures/auth.fixture'
+import { pressMessageAction } from '../helpers/message-actions.helper'
 import { VIEWPORTS } from '../helpers/viewports'
 
 // The picture goes into the HTML report as an attachment, like chat-edit-tags.spec.ts.
@@ -30,9 +31,7 @@ test.describe('Chat — thread reply with tags inside the text', () => {
 			await account.api.postConversationMessage(conv.id, ws, { content: `Root ${stamp}` })
 
 			await page.goto(`/${ws}/chats/${conv.id}`)
-			// The toolbar over a message shows on hover.
-			await page.getByText(`Root ${stamp}`).hover()
-			await page.getByRole('button', { name: 'Reply in thread' }).click()
+			await pressMessageAction(page, `Root ${stamp}`, 'Reply in thread')
 			const box = pane(page).getByLabel('Reply in thread')
 			await expect(box).toBeVisible()
 
