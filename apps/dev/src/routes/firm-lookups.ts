@@ -1,4 +1,4 @@
-import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
+import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { type LookupDebit, passThroughDebit } from '../lib/firm-lookup/debit'
@@ -122,7 +122,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 		},
 	})
 
-	app.openapi(findRoute, async (c) => {
+	app.openapi(findRoute, (async (c) => {
 		const who = caller(c as never)
 		if (!who) return c.json(createApiError('BAD_REQUEST', 'X-Workspace-Id header is required'), 400)
 		const search = c.req.valid('json')
@@ -136,7 +136,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 				return c.json(createApiError('PLAN_CAP_EXCEEDED', err.message), 402)
 			throw err
 		}
-	})
+	}) as RouteHandler<typeof findRoute, Env>)
 
 	const getRoute = createRoute({
 		method: 'get',
@@ -164,7 +164,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 		},
 	})
 
-	app.openapi(getRoute, async (c) => {
+	app.openapi(getRoute, (async (c) => {
 		const who = caller(c as never)
 		if (!who) return c.json(createApiError('BAD_REQUEST', 'X-Workspace-Id header is required'), 400)
 		const { cvr } = c.req.valid('param')
@@ -179,7 +179,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 				return c.json(createApiError('PLAN_CAP_EXCEEDED', err.message), 402)
 			throw err
 		}
-	})
+	}) as RouteHandler<typeof getRoute, Env>)
 
 	return app
 }
