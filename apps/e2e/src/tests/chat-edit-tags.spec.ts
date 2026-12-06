@@ -38,6 +38,7 @@ test.describe('Chat — editing a message with tags inside the text', () => {
 				})
 
 				await page.goto(`/${ws}/chats/${conv.id}`)
+				await page.getByText('please start on the MCP tool').first().hover()
 				await page.getByRole('button', { name: 'Edit message' }).first().click()
 				const box = page.getByRole('textbox', { name: 'Edit message' })
 

@@ -30,6 +30,8 @@ test.describe('Chat — thread reply with tags inside the text', () => {
 			await account.api.postConversationMessage(conv.id, ws, { content: `Root ${stamp}` })
 
 			await page.goto(`/${ws}/chats/${conv.id}`)
+			// The toolbar over a message shows on hover.
+			await page.getByText(`Root ${stamp}`).hover()
 			await page.getByRole('button', { name: 'Reply in thread' }).click()
 			const box = pane(page).getByLabel('Reply in thread')
 			await expect(box).toBeVisible()
