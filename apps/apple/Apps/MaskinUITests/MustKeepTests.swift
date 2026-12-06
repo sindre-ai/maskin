@@ -118,6 +118,24 @@ final class MustKeepTests: XCTestCase {
 		assertLiveCallScreen("Live briefing from For you")
 	}
 
+	// MARK: MK-21 Minimise the call to the bar and open it again
+
+	/// The call opens full screen. Minimise call folds it to the bar above the chat (Open call is on the
+	/// bar); Open call brings the full-screen call back. Proves the two states and the buttons between
+	/// them, not that a call connects.
+	func testMK21_MinimiseAndOpenTheCall() throws {
+		let live = app.buttons["Live briefing"].firstMatch
+		XCTAssertTrue(live.waitForExistence(timeout: 10), "For you shows a 'Live briefing' button in the top bar")
+		live.tap()
+		assertLiveCallScreen("Live briefing from For you")
+		app.buttons["Minimise call"].firstMatch.tap()
+		let open = app.buttons["Open call"].firstMatch
+		if !open.waitForExistence(timeout: 10) { dumpScreen("mk21-no-bar") }
+		XCTAssertTrue(open.exists, "minimised, the call is a bar with an Open call button")
+		open.tap()
+		assertLiveCallScreen("Open call on the bar")
+	}
+
 	// MARK: MK-05 A long draft card opens in a chat without freezing
 
 	/// Priya Rao chat (not an agent chat, so a Live call record cannot fold it into a call card): a message links an email draft. Opening the card must leave the screen
