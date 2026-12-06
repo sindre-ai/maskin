@@ -4,9 +4,10 @@ import { TestAPI } from '../helpers/api.helper'
 import { type NamedViewport, VIEWPORTS } from '../helpers/viewports'
 
 /**
- * The chat Overview opens as a persistent right rail only from 1280px up. At 1024 with the app
- * sidebar open a fixed 400px rail left the chat column about 142px wide and the transcript
- * scrolled sideways, so from 1024 to 1279 (and below) it opens as a bottom sheet instead.
+ * The chat Overview opens as a persistent 400px right rail when the columns have room for it. At
+ * 1024 the list folds to a rail and the Overview slides over the chat as a panel, so the chat
+ * column is never squeezed and the transcript does not scroll sideways. Below 1024 it opens as a
+ * bottom sheet.
  *
  * The conversation carries a long agent message (a wide table and a long unbroken URL), the
  * content that overflowed in the report.
@@ -14,7 +15,7 @@ import { type NamedViewport, VIEWPORTS } from '../helpers/viewports'
 
 const HORIZONTAL_OVERFLOW_TOLERANCE_PX = 1
 const MIN_CHAT_COLUMN_PX = 480
-const RAIL_WIDTH_PX = 440
+const RAIL_WIDTH_PX = 400
 
 const LONG_UNBROKEN_URL =
 	'https://internal.example.com/reports/2026/10/overview-rail-cohort-split-by-activation-source-seat-count'
@@ -75,14 +76,14 @@ async function assertNoTranscriptOverflow(page: Page, label: string) {
 }
 
 test.describe('Chat — Overview rail width', () => {
-	test('at 1024 the Overview opens as a sheet and the chat keeps its width', async ({
+	test('at 1024 the Overview opens as a panel over the chat and the chat keeps its width', async ({
 		page,
 		account,
 	}) => {
 		const thread = await openLongMessageChat(page, account, VIEWPORTS.tabletLandscape)
 
-		await expect(page.getByRole('dialog', { name: 'Overview' })).toBeVisible()
-		await expect(page.getByLabel('Overview pane')).toHaveCount(0)
+		await expect(page.getByLabel('Overview pane')).toBeVisible()
+		await expect(page.getByRole('dialog', { name: 'Overview' })).toHaveCount(0)
 
 		const box = await thread.boundingBox()
 		expect(
@@ -93,7 +94,7 @@ test.describe('Chat — Overview rail width', () => {
 	})
 
 	for (const viewport of [VIEWPORTS.desktopXl, VIEWPORTS.desktop]) {
-		test(`at ${viewport.width} the persistent rail is unchanged`, async ({ page, account }) => {
+		test(`at ${viewport.width} the persistent rail is 400px`, async ({ page, account }) => {
 			const thread = await openLongMessageChat(page, account, viewport)
 
 			const rail = page.getByLabel('Overview pane')
