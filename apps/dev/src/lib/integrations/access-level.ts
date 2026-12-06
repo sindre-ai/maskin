@@ -25,7 +25,7 @@ export function levelNotAllowed(
 	return null
 }
 
-const RANK: Record<string, number> = { none: 0, read: 1, draft: 2, read_write: 3 }
+const RANK: Record<AgentAccess, number> = { none: 0, read: 1, draft: 2, read_write: 3 }
 
 /** Whether `have` already covers `want`: read & write covers draft and read, draft covers read. */
 export function accessCovers(have: AgentAccess, want: AgentAccess): boolean {
