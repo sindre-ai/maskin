@@ -86,13 +86,13 @@ struct ShareSuggestionRecentsTests {
 		#expect(store.entries(workspaceId: "ws-1").map(\.id) == ["a-1", "a-2"])
 	}
 
-	@Test("only the latest seven stay, and the one that fell off is handed back to be withdrawn")
+	@Test("only the latest four stay, and the one that fell off is handed back to be withdrawn")
 	func capped() {
 		let store = recents()
-		for n in 1...7 { #expect(store.promote(entry(n), workspaceId: "ws-1").isEmpty) }
-		let dropped = store.promote(entry(8), workspaceId: "ws-1")
+		for n in 1...4 { #expect(store.promote(entry(n), workspaceId: "ws-1").isEmpty) }
+		let dropped = store.promote(entry(5), workspaceId: "ws-1")
 		#expect(dropped.map(\.id) == ["a-1"])
-		#expect(store.entries(workspaceId: "ws-1").map(\.id) == ["a-8", "a-7", "a-6", "a-5", "a-4", "a-3", "a-2"])
+		#expect(store.entries(workspaceId: "ws-1").map(\.id) == ["a-5", "a-4", "a-3", "a-2"])
 	}
 
 	@Test("each workspace has its own list")

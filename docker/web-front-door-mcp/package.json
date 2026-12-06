@@ -2,7 +2,7 @@
 	"name": "web-front-door-mcp",
 	"version": "0.1.0",
 	"private": true,
-	"description": "Search and reading front door for agents: search, read, extract. Public pages only, no login of any kind.",
+	"description": "Deep research for agents: search, read, extract. Public pages only, no login of any kind.",
 	"type": "module",
 	"engines": { "node": ">=20" },
 	"scripts": {

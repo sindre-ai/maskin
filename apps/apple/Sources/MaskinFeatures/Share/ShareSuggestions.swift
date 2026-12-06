@@ -23,8 +23,12 @@ enum ShareSuggestions {
 	/// Staff so there is something to tap before any chat.
 	static func refresh(environment: AppEnvironment) async {
 		guard let workspaceId = environment.workspaceId,
-			let agents = try? await APIShareRemote(client: environment.client, workspaceID: workspaceId).agents()
+			let agents = try? await APIShareRemote(
+				client: environment.client, workspaceID: workspaceId, baseURL: environment.baseURL
+			).agents()
 		else { return }
+		// Pictures first, so the donations below can wear them.
+		await ShareAgentPictures.shared()?.refresh(agents: agents)
 		let current = agents.map { ShareSuggestionRecents.Entry(id: $0.id, name: $0.name) }
 		withdraw(recents.reconcile(with: current, workspaceId: workspaceId), workspaceId: workspaceId)
 		let known = Set(recents.entries(workspaceId: workspaceId).map(\.id))
@@ -50,6 +54,7 @@ enum ShareSuggestions {
 	/// Sign-out: nothing of this account stays offered to iOS.
 	static func clear() {
 		recents.removeAll()
+		ShareAgentPictures.shared()?.removeAll()
 		#if os(iOS)
 			INInteraction.deleteAll { _ in }
 		#endif
@@ -90,8 +95,12 @@ enum ShareSuggestions {
 	}
 
 	#if os(iOS)
-		/// The same initials-on-a-plate avatar the app draws everywhere else.
+		/// The agent's profile picture when it has one saved, else the same initials-on-a-plate avatar
+		/// the app draws everywhere else.
 		private static func avatar(name: String, id: String) -> INImage? {
+			if let file = ShareAgentPictures.shared()?.localURL(forAgentID: id), let data = try? Data(contentsOf: file) {
+				return INImage(imageData: data)
+			}
 			let renderer = ImageRenderer(content: ActorAvatar(name: name, kind: .agent, size: 96, seed: id))
 			renderer.scale = 2
 			guard let data = renderer.uiImage?.pngData() else { return nil }

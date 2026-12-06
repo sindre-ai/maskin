@@ -208,6 +208,48 @@ describe('YouTube write tools', () => {
 			})
 		})
 
+		it('sets the audio language and leaves the rest of the snippet as it is', async () => {
+			readsVideo({ ...current, defaultAudioLanguage: 'en' })
+			const held = await edit({ audio_language: 'da' })
+			expect((await rowOf(held.action_id))?.payload).toEqual({
+				id: 'vid1',
+				snippet: {
+					title: 'Old title',
+					description: 'Old description',
+					categoryId: '22',
+					tags: ['a', 'b'],
+					defaultLanguage: 'en',
+					defaultAudioLanguage: 'da',
+				},
+			})
+		})
+
+		it('keeps the audio language the video has when something else is edited', async () => {
+			readsVideo({ ...current, defaultAudioLanguage: 'da' })
+			const held = await edit({ title: 'New title' })
+			expect((await rowOf(held.action_id))?.payload).toMatchObject({
+				snippet: { title: 'New title', defaultAudioLanguage: 'da' },
+			})
+		})
+
+		it('sets an audio language on a video that has none, and adds none when it is not asked for', async () => {
+			readsVideo(current)
+			const set = await edit({ audio_language: 'da' })
+			expect((await rowOf(set.action_id))?.payload).toMatchObject({
+				snippet: { defaultAudioLanguage: 'da' },
+			})
+			const other = await edit({ title: 'New title' })
+			expect((await rowOf(other.action_id))?.payload).not.toHaveProperty(
+				'snippet.defaultAudioLanguage',
+			)
+		})
+
+		it('refuses an audio language the video already has', async () => {
+			readsVideo({ ...current, defaultAudioLanguage: 'da' })
+			await expect(edit({ audio_language: 'da' })).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+			expect(await db.select().from(youtubePendingActions)).toHaveLength(0)
+		})
+
 		it('refuses a video on another channel, a missing video and a change that changes nothing', async () => {
 			readsVideo({ ...current, channelId: 'UC_other' })
 			await expect(edit({ title: 'x' })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })

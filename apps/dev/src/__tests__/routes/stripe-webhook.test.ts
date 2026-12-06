@@ -2173,6 +2173,8 @@ describe('billing analytics events', () => {
 			currency: 'usd',
 		})
 		expect(eventProps('checkout_session_completed')?.workspace_id).toEqual(expect.any(String))
+		// One delivery, one event: the VAT guard is the only emitter.
+		expect(eventNames().filter((n) => n === 'checkout_session_completed')).toHaveLength(1)
 	})
 
 	it('sends refund_issued with only this refund, not the running total', async () => {

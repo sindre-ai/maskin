@@ -15,8 +15,15 @@ struct TriggerDetailView: View {
 					"Enabled",
 					isOn: Binding(
 						get: { store.trigger.enabled }, set: { on in Task { await store.setEnabled(on) } }))
+				if let label = store.backoffLabel() {
+					Label(label, systemImage: "pause.circle")
+						.foregroundStyle(MaskinColor.warning)
+				}
 			} footer: {
-				if let next = store.nextRun() {
+				if store.backoffLabel() != nil {
+					// Skipped ticks make a next-run time misleading, so the row above says it instead.
+					EmptyView()
+				} else if let next = store.nextRun() {
 					// `next` is an absolute instant, so the system formatter shows it in the viewer's zone.
 					Text("Next run \(next.formatted(date: .abbreviated, time: .shortened)) your time")
 				} else if !store.trigger.enabled {

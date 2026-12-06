@@ -205,7 +205,7 @@ describe('tile text', () => {
 })
 
 describe('own-app flag and app id gate', () => {
-	it('lists exactly the ten providers', () => {
+	it('lists exactly the eleven providers', () => {
 		expect([...OWN_APP_PROVIDERS].sort()).toEqual([
 			'asana',
 			'docusign',
@@ -216,6 +216,7 @@ describe('own-app flag and app id gate', () => {
 			'pipedrive',
 			'ramp',
 			'squarespace',
+			'wordpress',
 			'xero',
 		])
 	})

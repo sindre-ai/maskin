@@ -1,3 +1,4 @@
+import { UninstallDialog } from '@/components/loops/uninstall-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,7 +12,6 @@ import type {
 } from '@/lib/api'
 import { useState } from 'react'
 import { ROW_ACTION_CLASS, RowPill } from './marketplace-row'
-import { UninstallDialog } from './uninstall-dialog'
 
 interface ItemInstallControlsProps {
 	workspaceId: string

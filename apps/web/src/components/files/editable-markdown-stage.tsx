@@ -1,5 +1,4 @@
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	FileConflictError,
 	FileRetryableError,
@@ -27,8 +26,6 @@ export function useEditableMarkdown(file: FileDetail | undefined): boolean {
 }
 
 export function EditableMarkdownStage({ file }: { file: FileDetail }) {
-	// The one read of the agent-change-review flag: banner and review view only.
-	const reviewEnabled = useFeatureFlag('agent-change-review')
 	const client = useFileSaveClient(file)
 	// Viewers get the rendered document and no editor.
 	const canWrite = useCanWrite()
@@ -48,7 +45,7 @@ export function EditableMarkdownStage({ file }: { file: FileDetail }) {
 	return (
 		<div className="h-full w-full overflow-auto">
 			<div className="mx-auto max-w-[740px] px-6 py-8">
-				{reviewEnabled && canReview ? (
+				{canReview ? (
 					<ChangeReviewLayer file={file} fileText={text}>
 						{editor}
 					</ChangeReviewLayer>

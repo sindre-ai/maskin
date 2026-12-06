@@ -36,15 +36,6 @@ export const FLAGS = {
 	 */
 	AGENT_STATUS_LIVE: 'agent-status-live',
 	/**
-	 * Gates the "Ways to send receipts" panel on an Accounting flow's page: the receiving email
-	 * address and the command key (task: Let owners send receipts three ways). Frontend only: the
-	 * flow route reads it once and mounts the panel. Off means the flow page looks as it does today.
-	 * The tables and routes behind it are additive and inert until an owner switches a way on, and
-	 * the email route does nothing until the receiving domain is set in the environment. Retire once
-	 * the panel is on for everyone.
-	 */
-	RECEIPT_INTAKE: 'receipt-intake',
-	/**
 	 * Gates the Daily budget setting in Settings, Billing (bet [A daily token budget,
 	 * spent on the right work first](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0f3ae096-7efc-4412-aba0-7a21a91ba040),
 	 * slice 1a). UI only: the route layout reads it once and mounts the section
@@ -53,39 +44,6 @@ export const FLAGS = {
 	 * once the daily budget is on for everyone.
 	 */
 	DAILY_BUDGET: 'daily-budget',
-	/**
-	 * Gates editing a draft's text in place on the web For You card, with Send saving the
-	 * edit and approving the saved text in one step. Frontend only: read with useFeatureFlag
-	 * in draft-preview. Retire once editing is on for everyone.
-	 */
-	FORYOU_DRAFT_EDIT: 'foryou-draft-edit',
-	/**
-	 * Gates the Edit action on your own comments on a task, bet or insight in the web app. Frontend
-	 * only: read with useFeatureFlag in activity-comment. Off means a comment shows no Edit button.
-	 * The edit route behind it only changes a comment's text for its author and is safe with the
-	 * flag off. Retire once editing is on for everyone.
-	 */
-	COMMENT_EDIT: 'comment-edit',
-	/**
-	 * Gates the visual layer of agent change review (bet
-	 * [Humans accept, edit or reject an agent's proposed changes to a file instead of re-reading the whole thing](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a0daec7c-7c63-4898-bfac-a4dfc98a2d23)):
-	 * the proposal banner above a markdown file and the review view that
-	 * replaces the editor. Off means the file viewer is unchanged. The tables,
-	 * endpoints and MCP tool behind it are not gated: nothing in a file changes
-	 * until a non-viewer human accepts. Read once, in
-	 * `EditableMarkdownStage`. Retire once the review is on for everyone.
-	 */
-	AGENT_CHANGE_REVIEW: 'agent-change-review',
-	/**
-	 * Gates the Refresh button on HTML views in the file viewer (bet
-	 * [Customizable app: best-practice templates users can reshape or replace with their own views](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0e9b2ed9-1246-430d-8d2a-b44bbb7a70d5)).
-	 * A view that names a list in its maskin-sources block is shown through the data
-	 * bridge, and the user's Refresh click fetches the list with their own login.
-	 * Frontend only: read once, in `HtmlViewerStage`. Off means the file viewer is
-	 * exactly as before: no bridge, no Refresh button. Retire once it is on for
-	 * everyone.
-	 */
-	LIVING_VIEW_REFRESH: 'living-view-refresh',
 	/**
 	 * Gates formatting in chat messages you write: bold, lists, quotes, code and tables in your
 	 * own sent messages draw formatted, as other people's already do. Frontend only: read once,
@@ -128,30 +86,6 @@ export const FLAGS = {
 	 */
 	NEXT_STEP_SWEEP_WAKE: 'next-step-sweep-wake',
 	/**
-	 * Gates the item card beside a loop view (bet [Act on items inside loop views](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d9bdf0fe-d570-4c0f-93d9-744e18def585)):
-	 * when a view asks to open an item, the loop page shows its card in a side panel, where the
-	 * person can change its status or approve it, instead of going to the object's page. Frontend
-	 * only: read once, in `LoopViewTab`. Off means Open goes to the object's page as before. Retire
-	 * once it is on for everyone.
-	 */
-	LOOP_VIEW_ITEM_PANEL: 'loop-view-item-panel',
-	/**
-	 * Gates date and time changes from a loop view (bet [Act on items inside loop views](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d9bdf0fe-d570-4c0f-93d9-744e18def585)):
-	 * when a view proposes a new day or post time for an item, the loop page asks the person
-	 * "Move to 14 Nov?" and saves only after they confirm. Frontend only: read once, in
-	 * `LoopViewTab`. Off means a view's proposal is ignored and nothing can be changed from a view.
-	 * Retire once it is on for everyone.
-	 */
-	LOOP_VIEW_DATE_CHANGE: 'loop-view-date-change',
-	/**
-	 * Gates Export in the three-dot menu of a custom view: Markdown, PDF or PNG of what the view
-	 * shows now, built in the browser and saved by the person's click (task [Export a view as
-	 * Markdown, PDF or PNG](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e5494586-905b-4845-80d8-33314a419635)).
-	 * Frontend only: read once, in `LoopViewTab`. Off means the menu has no Export. Retire once it
-	 * is on for everyone.
-	 */
-	LOOP_VIEW_EXPORT: 'loop-view-export',
-	/**
 	 * Gates the default on silence for decision cards (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
 	 * task [Let decision cards carry a default on silence](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/bcfed848-7a51-418e-a5d0-172999385c9c)).
 	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in routes/events.ts
@@ -188,14 +122,6 @@ export const FLAGS = {
 	 * everyone without it. Retire once the new list is on for everyone.
 	 */
 	CHAT_LIST_V2: 'chat-list-v2',
-	/**
-	 * Gates the Create view with agent item in the menus on the Items list, an item's page and
-	 * a flow page (task [Add Create view with agent menu item](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/93b3749a-d33d-4d67-9513-4a79c11fc83c)).
-	 * Frontend only, actor-scoped: read with useFeatureFlag in use-create-view-with-agent. Off
-	 * means the three menus look as they do today. The chat it opens, pinned files and flow
-	 * views are existing features and are not gated. Retire once the item is on for everyone.
-	 */
-	CREATE_VIEW_WITH_AGENT: 'create-view-with-agent',
 	/**
 	 * Gates the Send permissions screen under Settings, where a human admin or owner sets
 	 * Always allow, Ask first or Deny per agent and draft kind. Frontend only: read with
@@ -332,6 +258,15 @@ export const FLAGS = {
 	 * for everyone.
 	 */
 	TRIGGER_MODEL: 'trigger-model',
+	/**
+	 * Gates the Settings → Trash view, where a person restores a deleted object, flow,
+	 * file, trigger, link or workspace skill (task [Add undo for agent deletes]).
+	 * Frontend only: the settings layout reads it once and mounts the nav item and page.
+	 * Off means Settings looks as it does today. The delete handlers and the restore
+	 * route behind it are additive and safe with the flag off: deletes still delete, they
+	 * just also keep a restorable copy. Retire once the Trash view is on for everyone.
+	 */
+	TRASH_RESTORE: 'trash-restore',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

@@ -23,6 +23,8 @@ export const ApiErrorCode = {
 	// apps/dev/src/lib/workspace-capacity.ts.
 	SEAT_CAP_EXCEEDED: 'SEAT_CAP_EXCEEDED',
 	OWNERSHIP_CAP_EXCEEDED: 'OWNERSHIP_CAP_EXCEEDED',
+	// The workspace's plan allows no more flows (FLOW_CAPS in billing-caps.ts). 403.
+	FLOW_CAP_EXCEEDED: 'FLOW_CAP_EXCEEDED',
 	// A message body matched a high-confidence secret pattern (Keychain backstop).
 	RAW_SECRET_DETECTED: 'RAW_SECRET_DETECTED',
 	// Keychain: another active or pending-undo key in the workspace has the same env var slug.
