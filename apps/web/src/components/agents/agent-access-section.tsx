@@ -1,4 +1,5 @@
 import { AgentSectionHeading } from '@/components/agents/agent-section-heading'
+import { accessOrderFor } from '@/components/integrations/agent-access'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import {
 	Select,
@@ -14,13 +15,11 @@ import type { ActorResponse, AgentAccessView, AgentGrantAccess } from '@/lib/api
 import { getStoredActor } from '@/lib/auth'
 import { sortByName } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
-import { AGENT_ACCESS_LABELS } from '@maskin/shared'
+import { AGENT_ACCESS_LABELS, agentAccessEffectLine } from '@maskin/shared'
 import { Lock } from 'lucide-react'
 
 type IntegrationRowData = AgentAccessView['integrations'][number]
 type CredentialRowData = AgentAccessView['credentials'][number]
-
-const LEVELS: AgentGrantAccess[] = ['read', 'read_write', 'none']
 
 /** Same rule as the Integrations and Keychain pages: whoever connected it, or an admin or owner. */
 function useCanChange(createdBy: string): boolean {
@@ -68,14 +67,23 @@ function IntegrationRow({
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="default">
+						<SelectItem
+							value="default"
+							description={agentAccessEffectLine(row.default_access, row.provider)}
+						>
 							Default ({AGENT_ACCESS_LABELS[row.default_access]})
 						</SelectItem>
-						{LEVELS.map((level) => (
-							<SelectItem key={level} value={level}>
-								{AGENT_ACCESS_LABELS[level]}
-							</SelectItem>
-						))}
+						{accessOrderFor(row.provider, row.source === 'grant' ? row.access : undefined).map(
+							(level) => (
+								<SelectItem
+									key={level}
+									value={level}
+									description={agentAccessEffectLine(level, row.provider)}
+								>
+									{AGENT_ACCESS_LABELS[level]}
+								</SelectItem>
+							),
+						)}
 					</SelectContent>
 				</Select>
 			</ViewerTooltip>
@@ -171,7 +179,7 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 	const { data } = useAgentAccess(workspaceId, agent.id)
 	if (!data) return null
 	// A tool server Maskin cannot sit in front of (one that runs in the container) is on or off;
-	// everything else, custom servers included, has Read / Read & write / No access.
+	// everything else, custom servers included, has Read / Full access / No access.
 	const isSwitchRow = (r: IntegrationRowData) => r.kind === 'tool_server' && !r.gated
 	// One alphabetical list: the Maskin row stays first (fixed, built in), the rest sort by name
 	// whichever control they use.

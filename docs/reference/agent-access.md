@@ -28,7 +28,8 @@ Access lives in `agent_grants` plus `integrations.default_agent_access`, resolve
 Rules that keep it that way:
 
 - Add a new place that shows or changes access by reading `describeAgentAccess` / the grants routes, not by recomputing it. "Is the MCP server attached" is `attachesServer()`, used by launch and by every report of it.
-- Wording comes from `@maskin/shared` (`AGENT_ACCESS_LABELS`, `AGENT_ACCESS_EFFECT`): "Read", "Read & write", "No access". There is no write-only level: an agent that may change something may also look at it.
+- Wording comes from `@maskin/shared` (`AGENT_ACCESS_LABELS`, `AGENT_ACCESS_EFFECT`, `agentAccessEffectLine`): "Read", "Draft", "Full access" (stored as `read_write`), "No access", each with a one-line effect next to it in every picker. Draft is offered only where the provider has something to prepare for a person to check (`providerOffersDraft`); a refusal names the level it needs. There is no write-only level: an agent that may change something may also look at it.
+- An Apple build from before Draft cannot read the new value (it shows it as "No access"). The grants and integration-list routes therefore send `draft` as `read` to an Apple caller that does not send `X-Client-Levels: draft` (`levelForClient`). Builds that know Draft send that header on every request.
 - Web: the per-agent access query is nested under `queryKeys.integrations.all(workspaceId)`, and the SSE handler invalidates that key on every `integration` event, so an open page refreshes when access changes elsewhere.
 - `apps/dev/src/__tests__/integration/access-alignment.test.ts` changes access through every entry point and asserts the list, the agent view, the session list and a real launch agree after each. Extend it when you add an entry point.
 

@@ -98,12 +98,12 @@ struct SettingsServices {
 	}
 
 	/// Agents of this workspace, from the member list, for the Agent access page.
-	func integrationAccessStore(integrationId: String, agents: [IntegrationAccessStore.AgentRef])
-		-> IntegrationAccessStore
-	{
+	func integrationAccessStore(
+		integrationId: String, provider: String?, agents: [IntegrationAccessStore.AgentRef]
+	) -> IntegrationAccessStore {
 		IntegrationAccessStore(
 			api: APISettingsIntegrationAccessSource(http: http), integrationId: integrationId, agents: agents,
-			canManage: role.canManage)
+			canManage: role.canManage, provider: provider)
 	}
 
 	func connectWithKeyStore(providerID: String, providerName: String) -> ConnectWithKeyStore {

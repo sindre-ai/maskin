@@ -25,13 +25,24 @@ import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { sortByName } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
-import { AGENT_ACCESS_LABELS } from '@maskin/shared'
+import { AGENT_ACCESS_LABELS, agentAccessChoices, agentAccessEffectLine } from '@maskin/shared'
 import { ChevronRight } from 'lucide-react'
 import { useRef, useState } from 'react'
 
-/** The levels offered for one agent, and for "All other agents". */
-export const ACCESS_ORDER: AgentGrantAccess[] = ['read', 'read_write', 'none']
-export const DEFAULT_ACCESS_ORDER: DefaultAgentAccess[] = ['read', 'read_write', 'none']
+/**
+ * The levels offered for one agent, and for "All other agents": Read, Draft, Full access, then No
+ * access. Draft only where the provider has it; a level already saved is always kept in the list.
+ */
+export function accessOrderFor(
+	provider?: string | null,
+	current?: AgentGrantAccess,
+): AgentGrantAccess[] {
+	const order: AgentGrantAccess[] = [
+		...agentAccessChoices(provider).filter((l) => l !== 'none'),
+		'none',
+	]
+	return current && !order.includes(current) ? ['draft', ...order] : order
+}
 
 /**
  * The one-line reading of who can do what, shown while the section is collapsed. The
@@ -42,24 +53,33 @@ export function summarizeAgentAccess(
 	defaultAccess: DefaultAgentAccess,
 	grants: Pick<AgentGrant, 'access'>[],
 ): string {
-	const writers = grants.filter((g) => g.access === 'read_write').length
-	const blocked = grants.filter((g) => g.access === 'none').length
+	const count = (level: AgentGrantAccess) => grants.filter((g) => g.access === level).length
+	const blocked = count('none')
+	const noAccess = blocked > 0 ? `${blocked} ${blocked === 1 ? 'has' : 'have'} no access` : ''
+	if (defaultAccess === 'none') {
+		const withAccess = grants.length - blocked
+		if (withAccess === 0) return 'No agents have access'
+		return `${withAccess} ${withAccess === 1 ? 'agent has' : 'agents have'} access`
+	}
+	const full = count('read_write')
+	const draft = count('draft')
+	const readers = count('read')
+	const parts: string[] = []
 	if (defaultAccess === 'read_write') {
-		const parts = ['All agents can read & write']
-		const readers = grants.filter((g) => g.access === 'read').length
+		parts.push('All agents have Full access')
+		if (draft > 0) parts.push(`${draft} can only draft`)
 		if (readers > 0) parts.push(`${readers} can only read`)
-		if (blocked > 0) parts.push(`${blocked} ${blocked === 1 ? 'has' : 'have'} no access`)
-		return parts.join(' · ')
+	} else if (defaultAccess === 'draft') {
+		parts.push('All agents can draft')
+		if (full > 0) parts.push(`${full} ${full === 1 ? 'has' : 'have'} Full access`)
+		if (readers > 0) parts.push(`${readers} can only read`)
+	} else {
+		parts.push('All agents can read')
+		if (draft > 0) parts.push(`${draft} can also draft`)
+		if (full > 0) parts.push(`${full} ${full === 1 ? 'has' : 'have'} Full access`)
 	}
-	if (defaultAccess === 'read') {
-		const parts = ['All agents can read']
-		if (writers > 0) parts.push(`${writers} can also write`)
-		if (blocked > 0) parts.push(`${blocked} ${blocked === 1 ? 'has' : 'have'} no access`)
-		return parts.join(' · ')
-	}
-	const withAccess = grants.length - blocked
-	if (withAccess === 0) return 'No agents have access'
-	return `${withAccess} ${withAccess === 1 ? 'agent has' : 'agents have'} access`
+	if (noAccess) parts.push(noAccess)
+	return parts.join(' · ')
 }
 
 /**
@@ -78,8 +98,8 @@ export function accessChipLabel(
 
 /** What a newly added agent starts with: the step up from the default. */
 export function startingAccess(defaultAccess: DefaultAgentAccess): AgentGrantAccess {
-	// When every agent already writes, an entry of its own can only hold one back.
-	return defaultAccess === 'read' ? 'read_write' : 'read'
+	// When every agent already has Full access, an entry of its own can only hold one back.
+	return defaultAccess === 'read' || defaultAccess === 'draft' ? 'read_write' : 'read'
 }
 
 /**
@@ -249,8 +269,17 @@ export function AgentAccess({
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
-										{(isKey ? KEY_DEFAULT_ORDER : DEFAULT_ACCESS_ORDER).map((a) => (
-											<SelectItem key={a} value={a}>
+										{(isKey
+											? KEY_DEFAULT_ORDER
+											: accessOrderFor(integration.provider, defaultAccess)
+										).map((a) => (
+											<SelectItem
+												key={a}
+												value={a}
+												description={
+													isKey ? undefined : agentAccessEffectLine(a, integration.provider)
+												}
+											>
 												{isKey && a === 'read' ? 'Full access' : AGENT_ACCESS_LABELS[a]}
 											</SelectItem>
 										))}
@@ -276,8 +305,17 @@ export function AgentAccess({
 												<SelectValue />
 											</SelectTrigger>
 											<SelectContent>
-												{(isKey ? KEY_ACCESS_ORDER : ACCESS_ORDER).map((a) => (
-													<SelectItem key={a} value={a}>
+												{(isKey
+													? KEY_ACCESS_ORDER
+													: accessOrderFor(integration.provider, access)
+												).map((a) => (
+													<SelectItem
+														key={a}
+														value={a}
+														description={
+															isKey ? undefined : agentAccessEffectLine(a, integration.provider)
+														}
+													>
 														{isKey && (a === 'read_write' || a === 'none')
 															? KEY_ACCESS_LABELS[a]
 															: AGENT_ACCESS_LABELS[a]}

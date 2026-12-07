@@ -15,8 +15,8 @@ type DefaultAgentAccess = 'read' | 'draft' | 'read_write' | 'none'
 
 const ACCESS_WORDS: Record<DefaultAgentAccess, string> = {
 	read: 'read',
-	draft: 'draft (can prepare things a person checks, but not send)',
-	read_write: 'read and write',
+	draft: 'draft (prepares, a person checks it)',
+	read_write: 'full access',
 	none: 'none yet (a person has not given agents access)',
 }
 

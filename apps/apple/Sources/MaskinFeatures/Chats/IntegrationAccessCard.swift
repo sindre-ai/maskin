@@ -103,6 +103,10 @@ struct IntegrationAccessCard: View {
 				}
 			}
 			.frame(minHeight: MaskinSpace.touchMin)
+			Text(level.access.effect(provider: request.provider))
+				.maskinText(.caption).foregroundStyle(MaskinColor.ink3)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.padding(.bottom, MaskinSpace.s4)
 			Rectangle().fill(MaskinSurface.separator).frame(height: 1)
 			infoRow(
 				"Lasts",
