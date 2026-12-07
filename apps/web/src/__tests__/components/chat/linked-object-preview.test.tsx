@@ -477,7 +477,7 @@ describe('LinkedObjectCard', () => {
 				),
 			})
 			renderCard({ conversationId: CHAT, agentId: AGENT })
-			expect(screen.getByText('LinkedIn post:')).toBeInTheDocument()
+			expect(screen.getByText('LinkedIn post')).toBeInTheDocument()
 			await expandDraft()
 			expect(screen.getByText('Most agent demos fail on the handoff.')).toBeInTheDocument()
 			expect(screen.getByText('sebk_personal')).toBeInTheDocument()

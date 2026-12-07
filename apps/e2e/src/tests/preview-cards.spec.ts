@@ -69,8 +69,8 @@ test.describe('Chat — drafts a message links to', () => {
 			const thread = page.getByTestId('thread-messages')
 			await expect(thread).toBeVisible({ timeout: 10_000 })
 
-			// The card says what it is, not "task" (the type label is read out, drawn as the tile).
-			await expect(thread.getByText('LinkedIn message:', { exact: true })).toBeVisible({
+			// The chip says what it is, not "task".
+			await expect(thread.getByText('LinkedIn message', { exact: true })).toBeVisible({
 				timeout: 10_000,
 			})
 			await expect(thread.getByText('Merethe Aas', { exact: true }).first()).toBeVisible()
@@ -115,7 +115,7 @@ test.describe('Chat — drafts a message links to', () => {
 			await expect(thread.getByText('Draft:', { exact: false })).toHaveCount(0)
 			const order = await thread.evaluate((el) => {
 				const text = (node: Element) => node.textContent ?? ''
-				const parts = Array.from(el.querySelectorAll('p, [data-linked-card]'))
+				const parts = Array.from(el.querySelectorAll('p, [data-draft-card]'))
 				const at = (needle: string) => parts.findIndex((node) => text(node).includes(needle))
 				return [at('Ready for you.'), at('DM to Torben Hertel'), at('Tell me if it needs changes.')]
 			})
@@ -147,12 +147,9 @@ test.describe('Chat — drafts a message links to', () => {
 
 			await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
 			const thread = page.getByTestId('thread-messages')
-			await expect(thread.getByText('LinkedIn post:', { exact: true })).toBeVisible({
+			await expect(thread.getByText('LinkedIn post', { exact: true })).toBeVisible({
 				timeout: 10_000,
 			})
-			// A text card starts folded unless it is a draft waiting for Approve.
-			const expand = thread.getByRole('button', { name: 'Expand preview' })
-			if ((await expand.count()) > 0) await expand.click()
 			await expect(thread.getByText('Most agent demos fail on the handoff.')).toBeVisible()
 			// Exact: the card's property line under the title also reads "Scheduled date: …".
 			await expect(thread.getByText('Scheduled', { exact: true })).toBeVisible()
