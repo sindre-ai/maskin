@@ -1,5 +1,4 @@
 import { type CreatableType, CreatePicker } from '@/components/shared/create-picker'
-import { formatCompact } from '@/components/shared/relative-time'
 import { useActors } from '@/hooks/use-actors'
 import { useAvailableObjectTypes } from '@/hooks/use-available-object-types'
 import { useConversationsInfinite, useCreateConversation } from '@/hooks/use-conversations'
@@ -45,7 +44,7 @@ import { navigateToSearchRow } from '@/lib/search/open-row'
 import { queryText } from '@/lib/search/parts'
 import { shortcutLabel } from '@/lib/search/platform'
 import { pushRecentSearchEntry } from '@/lib/search/recents'
-import { rowSub, rowTitle } from '@/lib/search/row-display'
+import { plainSnippet, rowAge, rowTitle, shortAge } from '@/lib/search/row-display'
 import { serializeSearchState, urlStateFromParts } from '@/lib/search/url-state'
 import { type Theme, useTheme } from '@/lib/theme'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -79,6 +78,7 @@ import { toast } from 'sonner'
 import { ParticipantMenu } from './participant-menu'
 import { SearchField } from './search-field'
 import { isContactRow, orderLauncherRows } from './search-results'
+import { RowAge, RowMeta, RowTile } from './search-row-parts'
 import { PartialNotice, ResultsError, ResultsSkeleton } from './search-states'
 
 // The ⌘K launcher. It is the search page's field in a smaller
@@ -99,17 +99,8 @@ const KIND_BY_GROUP: Record<SearchResultRow['group'], string> = {
 	automations: 'AUTOMATION',
 }
 
-const DIRECT_MESSAGE_KIND = 'DIRECT MESSAGE'
-
-/** The grey line of a direct message: the last message, then how long ago ("You: on it · 2h"). */
-function directMessageSub(row: SearchResultRow): string | undefined {
-	const age = row.updatedAt ? formatCompact(new Date(row.updatedAt), 30) : null
-	return [row.snippet, age].filter(Boolean).join(' · ') || undefined
-}
-
 /** The kind column: ITEM / FLOW / CHAT as v3 draws it. Rows in Needs you are decisions. */
 function resultKind(group: string, row: SearchResultRow): string {
-	if (row.type === DIRECT_MESSAGE_ROW_TYPE) return DIRECT_MESSAGE_KIND
 	return group === 'Needs you' && row.group === 'objects' ? 'DECISION' : KIND_BY_GROUP[row.group]
 }
 const MAX_NEEDS_YOU = 3
@@ -119,12 +110,14 @@ interface PaletteRow {
 	group: string
 	/** Right-aligned kind column: COMMAND / GO TO / the entity's own kind / SEARCH. */
 	kind: string
-	/** The kind column below 640px, where the full word does not fit. */
-	kindShort?: string
 	title: string
 	sub?: string
 	/** Matched text from the item's body, shown as a grey line under the title. */
 	snippet?: string
+	/** A search result: drawn as the shared row (type tile, meta line, age) with no kind column. */
+	entity?: SearchResultRow
+	/** How long ago it changed ("20m"), at the right. Rows with no date carry none. */
+	age?: string
 	/** Dimmed and inert while its action runs. */
 	busy?: boolean
 	run: () => void
@@ -601,12 +594,12 @@ function LauncherPanel({
 				},
 			}
 		}
-		const isDirectMessage = row.type === DIRECT_MESSAGE_ROW_TYPE
+		// A direct message keeps its last message as the snippet; its date sits at the right like any row.
 		return {
 			...base,
-			...(isDirectMessage ? { kindShort: 'DM' } : {}),
-			sub: isDirectMessage ? directMessageSub(row) : rowSub(row),
-			snippet: isDirectMessage ? undefined : (row.snippet ?? undefined),
+			entity: row,
+			age: rowAge(row),
+			snippet: plainSnippet(row.snippet),
 			run: () => {
 				if (ready) openResult(row, position, listSize, withQuery)
 			},
@@ -670,6 +663,7 @@ function LauncherPanel({
 						group: 'Recent',
 						kind: item.kind === 'object' ? 'ITEM' : item.kind === 'chat' ? 'CHAT' : 'FLOW',
 						title: item.title,
+						age: item.updatedAt ? shortAge(new Date(item.updatedAt)) : undefined,
 					}
 					if (item.kind === 'object') {
 						const object = byId.get(item.id)
@@ -1008,11 +1002,16 @@ function LauncherPanel({
 										row.busy && 'opacity-60',
 									)}
 								>
+									{row.entity ? <RowTile row={row.entity} className="size-7" /> : null}
 									<span className="flex min-w-0 flex-1 flex-col">
 										<span className="truncate text-sm font-semibold text-foreground">
 											{highlightText(row.title, hasQuery ? query : '')}
 										</span>
-										{row.sub ? (
+										{row.entity ? (
+											<span className="truncate text-xs font-normal text-muted-foreground">
+												<RowMeta row={row.entity} />
+											</span>
+										) : row.sub ? (
 											<span className="truncate text-xs font-normal text-muted-foreground">
 												{row.sub}
 											</span>
@@ -1023,16 +1022,20 @@ function LauncherPanel({
 											</span>
 										) : null}
 									</span>
-									<span className="shrink-0 font-mono text-[11px] font-semibold text-muted-foreground">
-										{row.kindShort ? (
-											<>
-												<span className="max-sm:hidden">{row.kind}</span>
-												<span className="sm:hidden">{row.kindShort}</span>
-											</>
-										) : (
-											row.kind
-										)}
-									</span>
+									{row.entity ? null : (
+										<>
+											<RowAge age={row.age} />
+											<span className="shrink-0 font-mono text-[11px] font-semibold text-muted-foreground">
+												{row.kind}
+											</span>
+										</>
+									)}
+									{row.entity ? <RowAge age={row.age} /> : null}
+									{row.entity && row.kind === 'DECISION' ? (
+										<span className="shrink-0 font-mono text-[11px] font-semibold text-muted-foreground">
+											{row.kind}
+										</span>
+									) : null}
 									<span
 										aria-hidden="true"
 										className="w-4 shrink-0 text-center font-mono text-[11px] text-muted-foreground"
