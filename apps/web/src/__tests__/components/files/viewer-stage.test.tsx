@@ -723,3 +723,48 @@ describe('ViewerStage — PDF and unsupported types', () => {
 		expect(screen.getByText('Preview not available')).toBeInTheDocument()
 	})
 })
+
+describe('ViewerStage — design mode undo key', () => {
+	function renderDesign() {
+		const onDesignStepBack = vi.fn()
+		render(
+			<ViewerStage
+				file={buildHtmlFile()}
+				designEnabled
+				designMode
+				onDesignStepBack={onDesignStepBack}
+			/>,
+		)
+		return onDesignStepBack
+	}
+
+	it('steps back when Ctrl Z is pressed with focus outside the stage (after a toolbar click)', () => {
+		const onDesignStepBack = renderDesign()
+		fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+		expect(onDesignStepBack).toHaveBeenCalledTimes(1)
+		fireEvent.keyDown(document.body, { key: 'Z', metaKey: true })
+		expect(onDesignStepBack).toHaveBeenCalledTimes(2)
+	})
+
+	it('steps back once, not twice, when focus is inside the stage', () => {
+		const onDesignStepBack = renderDesign()
+		fireEvent.keyDown(screen.getByRole('application'), { key: 'z', ctrlKey: true })
+		expect(onDesignStepBack).toHaveBeenCalledTimes(1)
+	})
+
+	it('leaves Ctrl Z alone in text fields, so typing can still be undone', () => {
+		const onDesignStepBack = renderDesign()
+		const field = document.createElement('textarea')
+		document.body.appendChild(field)
+		fireEvent.keyDown(field, { key: 'z', ctrlKey: true })
+		field.remove()
+		expect(onDesignStepBack).not.toHaveBeenCalled()
+	})
+
+	it('does nothing when design mode is off', () => {
+		const onDesignStepBack = vi.fn()
+		render(<ViewerStage file={buildHtmlFile()} designEnabled onDesignStepBack={onDesignStepBack} />)
+		fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+		expect(onDesignStepBack).not.toHaveBeenCalled()
+	})
+})

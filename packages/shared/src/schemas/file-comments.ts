@@ -87,10 +87,13 @@ export const updateFileCommentSchema = z
 	.object({
 		body: z.string().min(1).max(MAX_FILE_COMMENT_BODY).optional(),
 		resolved: z.boolean().optional(),
+		// Design mode: where the element sits in the file after the round's edits were saved.
+		// Author only, and only until the comment is in a round.
+		selector: z.string().max(1000).nullable().optional(),
 	})
 	.refine(
-		(o) => o.body !== undefined || o.resolved !== undefined,
-		'At least one of body or resolved must be provided',
+		(o) => o.body !== undefined || o.resolved !== undefined || o.selector !== undefined,
+		'At least one of body, resolved or selector must be provided',
 	)
 
 export type UpdateFileCommentInput = z.infer<typeof updateFileCommentSchema>

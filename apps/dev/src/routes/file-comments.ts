@@ -262,11 +262,15 @@ const patchFileCommentRoute = createRoute({
 		},
 		403: {
 			content: { 'application/json': { schema: errorSchema } },
-			description: "Only the author can edit a comment's text",
+			description: "Only the author can edit a comment's text or what it points at",
 		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Comment not found',
+		},
+		409: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'The comment is already in a round, so what it points at is fixed',
 		},
 	},
 })
@@ -300,8 +304,21 @@ app.openapi(patchFileCommentRoute, (async (c) => {
 		)
 	}
 
+	if (body.selector !== undefined) {
+		if (existing.authorId !== actorId) {
+			return c.json(
+				createApiError('FORBIDDEN', 'Only the author can change what this comment points at'),
+				403 as never,
+			)
+		}
+		if (existing.roundId !== null) {
+			return c.json(createApiError('CONFLICT', 'This comment is already in a round'), 409 as never)
+		}
+	}
+
 	const patch: Partial<typeof fileComments.$inferInsert> = {}
 	if (body.body !== undefined) patch.body = body.body
+	if (body.selector !== undefined) patch.selector = body.selector
 	if (body.resolved === true) {
 		patch.resolvedAt = new Date()
 		patch.resolvedBy = actorId
