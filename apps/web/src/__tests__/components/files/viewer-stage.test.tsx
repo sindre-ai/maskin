@@ -224,6 +224,56 @@ describe('ViewerStage — keyboard focus', () => {
 	})
 })
 
+describe('ViewerStage — fit to width on open', () => {
+	// jsdom has no layout, so give the viewport a size: 1000 wide, 500 tall.
+	const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+	const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
+
+	beforeEach(() => {
+		Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1000 })
+		Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 500 })
+		vi.mocked(trackFileViewerZoomUsed).mockClear()
+	})
+
+	afterEach(() => {
+		if (clientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth)
+		if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight)
+	})
+
+	function reportDocSize(w: number, h: number) {
+		const iframe = screen.getByTitle('Preview of mockup.html') as HTMLIFrameElement
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent('message', {
+					source: iframe.contentWindow,
+					data: { type: VIEWER_DOC_SIZE_MESSAGE, w, h },
+				}),
+			)
+		})
+		return iframe
+	}
+
+	it('opens a tall document at viewport width over document width and scrolls down', () => {
+		render(<ViewerStage file={buildHtmlFile()} />)
+		const iframe = reportDocSize(800, 3000)
+		// 1000 / 800 = 125%. A whole-document fit would have been 500 / 3000 = 17%.
+		expect(iframe.style.transform).toBe('scale(1.25)')
+		expect(screen.getByText('125%')).toBeInTheDocument()
+		const viewport = iframe.closest('.overflow-x-hidden') as HTMLElement
+		expect(viewport).not.toBeNull()
+		expect(viewport.className).toContain('overflow-y-auto')
+	})
+
+	it('the Fit button returns to fit-to-width after a manual zoom', () => {
+		render(<ViewerStage file={buildHtmlFile()} />)
+		const iframe = reportDocSize(800, 3000)
+		fireEvent.click(screen.getByLabelText('Zoom in'))
+		expect(iframe.style.transform).not.toBe('scale(1.25)')
+		fireEvent.click(screen.getByLabelText('Fit to width'))
+		expect(iframe.style.transform).toBe('scale(1.25)')
+	})
+})
+
 describe('ViewerStage — loading state', () => {
 	it('shows a spinner while the doc size is still unknown', () => {
 		render(<ViewerStage file={buildHtmlFile()} />)
