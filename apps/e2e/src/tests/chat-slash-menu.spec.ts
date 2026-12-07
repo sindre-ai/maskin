@@ -57,13 +57,17 @@ test.describe('Chat message box slash menu', () => {
 		await expect(box.locator('ul li')).toHaveCount(2)
 		await page.keyboard.press('ControlOrMeta+Enter')
 		await expect
-			.poll(async () => {
-				const { messages } = await account.api.listConversationMessages(
-					conversation.id,
-					account.workspaceId,
-				)
-				return messages[0]?.content
-			})
+			.poll(
+				async () => {
+					const { messages } = await account.api.listConversationMessages(
+						conversation.id,
+						account.workspaceId,
+					)
+					return messages[0]?.content
+				},
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
+			)
 			.toBe('- one\n- two')
 
 		await box.click()
@@ -71,13 +75,17 @@ test.describe('Chat message box slash menu', () => {
 		await expect(page.getByRole('option')).toHaveCount(0)
 		await page.keyboard.press('Enter')
 		await expect
-			.poll(async () => {
-				const { messages } = await account.api.listConversationMessages(
-					conversation.id,
-					account.workspaceId,
-				)
-				return messages[0]?.content
-			})
+			.poll(
+				async () => {
+					const { messages } = await account.api.listConversationMessages(
+						conversation.id,
+						account.workspaceId,
+					)
+					return messages[0]?.content
+				},
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
+			)
 			.toBe('see /usr/bin')
 	})
 
