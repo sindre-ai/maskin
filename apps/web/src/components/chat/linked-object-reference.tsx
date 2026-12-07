@@ -21,7 +21,7 @@ import { useObject } from '@/hooks/use-objects'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
 import { useTrigger } from '@/hooks/use-triggers'
 import { useWorkspaces } from '@/hooks/use-workspaces'
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
+import { isRunning } from '@/lib/agent-status'
 import type { ActorListItem, LoopSummary, ObjectResponse, TriggerResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -93,7 +93,7 @@ function useLinkedObject(workspaceId: string, objectId: string) {
 }
 
 /** The driver's name and kind, from the workspace's actor list (the lookup the chat already uses). */
-function useDriver(workspaceId: string, object: ObjectResponse | null | undefined) {
+export function useDriver(workspaceId: string, object: ObjectResponse | null | undefined) {
 	const { data: actors } = useActors(workspaceId, { enabled: true })
 	if (!object?.driver) return { state: 'none' as const }
 	const actor = actors?.find((a) => a.id === object.driver)
@@ -728,7 +728,7 @@ const FOLD_BUTTON =
 
 /**
  * A card on its own line that can be folded to one row: its type (or kind), title and state. The
- * state is in this page only and every card starts open. No motion, so the thread does not jump.
+ * state is in this page only and every card starts folded. No motion, so the thread does not jump.
  * The fold button is a second tab stop after the card's link; focus stays on it as it swaps.
  */
 function FoldableCard({
@@ -748,7 +748,8 @@ function FoldableCard({
 	/** The card's link, drawn without a shell of its own. */
 	children: ReactNode
 }) {
-	const [folded, setFolded] = useState(false)
+	// A card starts as one row, one tap opens it.
+	const [folded, setFolded] = useState(true)
 	const root = useRef<HTMLSpanElement>(null)
 	const toggled = useRef(false)
 
@@ -1396,7 +1397,7 @@ function useLinkedAgent(workspaceId: string, agentId: string) {
 	return {
 		state: 'known' as const,
 		actor,
-		working: !actor.isSystem && own.some((s) => ACTIVE_STATUSES.has(s.status)),
+		working: !actor.isSystem && own.some((s) => isRunning(s.status)),
 		lastActive: newest ? (newest.updatedAt ?? newest.createdAt) : null,
 	}
 }

@@ -13,6 +13,7 @@ import type {
 	FromSuggestedStep,
 	ListLoopsResponse,
 	LoopSummary,
+	MessageSources,
 	NeededTool,
 	OauthAuthorizeParams,
 	OauthGrantRow,
@@ -55,6 +56,7 @@ import { readEveryPage } from './data-query-pages'
 import { reportApiFailure } from './faro'
 import { limitConcurrency } from './limit-concurrency'
 import { reportServerFailure, reportServerOk } from './server-reachability'
+import type { LinkPreview } from './web-links'
 
 import type {
 	DailyBudget,
@@ -63,6 +65,7 @@ import type {
 	ObjectPreview,
 	SendPermissionKind,
 	SendPermissionMode,
+	SessionActiveRow,
 	SessionStatsRow,
 	TeachRequest,
 	TeachResponse,
@@ -877,6 +880,9 @@ export const api = {
 			),
 		get: (id: string, workspaceId: string) =>
 			request<TriggerResponse>(`/triggers/${id}`, { workspaceId }),
+		/** The models a trigger in this workspace can be set to. */
+		models: (workspaceId: string) =>
+			request<{ id: string; displayName: string }[]>('/triggers/models', { workspaceId }),
 		create: (workspaceId: string, data: CreateTriggerInput) =>
 			request<TriggerResponse>('/triggers', { method: 'POST', body: data, workspaceId }),
 		update: (id: string, workspaceId: string, data: UpdateTriggerInput) =>
@@ -1320,6 +1326,8 @@ export const api = {
 			return request<SessionUsageResponse>(`/sessions/usage?${qs}`, { workspaceId })
 		},
 		stats: (workspaceId: string) => request<SessionStatsRow[]>('/sessions/stats', { workspaceId }),
+		active: (workspaceId: string) =>
+			request<SessionActiveRow[]>('/sessions/active', { workspaceId }),
 	},
 
 	events: {
@@ -1986,6 +1994,18 @@ export const api = {
 					workspaceId,
 				},
 			),
+		// Answers a question card without posting a message: the answer is saved on the card and the
+		// agent is told. 409 when the card was answered already.
+		answerQuestionCard: (
+			id: string,
+			workspaceId: string,
+			messageId: number,
+			answers: MessageQuestionAnswer['answers'],
+		) =>
+			request<{ question_answered: MessageQuestionAnswered; delivered: boolean }>(
+				`/conversations/${id}/messages/${messageId}/answer`,
+				{ method: 'POST', body: { answers }, workspaceId },
+			),
 		// Idempotent: reacting with an emoji you already used changes nothing.
 		reactToMessage: (id: string, workspaceId: string, messageId: number, emoji: string) =>
 			request<void>(`/conversations/${id}/messages/${messageId}/reactions`, {
@@ -1998,6 +2018,20 @@ export const api = {
 				`/conversations/${id}/messages/${messageId}/reactions?emoji=${encodeURIComponent(emoji)}`,
 				{ method: 'DELETE', workspaceId },
 			),
+		// The sender takes a saved page preview off their message (`removed`) or puts it back
+		// (`ready`). Only the sender may; everyone then sees the address as a chip.
+		setLinkPreviewStatus: (
+			id: string,
+			workspaceId: string,
+			messageId: number,
+			url: string,
+			status: 'removed' | 'ready',
+		) =>
+			request<void>(`/conversations/${id}/messages/${messageId}/link-previews`, {
+				method: 'PATCH',
+				body: { url, status },
+				workspaceId,
+			}),
 		updateMe: (id: string, workspaceId: string, data: UpdateConversationParticipantStateInput) =>
 			request<ConversationParticipantStateResponse>(`/conversations/${id}/me`, {
 				method: 'PATCH',
@@ -2166,6 +2200,36 @@ export const api = {
 				workspaceId,
 			}),
 	},
+	// Reversible deletes: the Trash view lists deleted rows and restores them inside the
+	// 30 day window. Restore is a writer action.
+	trash: {
+		list: (workspaceId: string) => request<TrashListResponse>('/trash', { workspaceId }),
+		restore: (workspaceId: string, id: string) =>
+			request<{ restored: boolean; kind: TrashRow['kind']; entityId: string }>(
+				`/trash/${id}/restore`,
+				{ method: 'POST', workspaceId },
+			),
+	},
+}
+
+/** One deleted row in the Trash view, without its full body. */
+export interface TrashRow {
+	id: string
+	kind: 'object' | 'file' | 'trigger' | 'relationship' | 'workspace_skill'
+	/** Human label: Flow, Item, File, Trigger, Link, Skill. */
+	kindLabel: string
+	entityId: string
+	title: string
+	subtitle: string | null
+	deletedAt: string
+	purgeAt: string
+	deletedBy: { id: string; name: string } | null
+}
+
+export interface TrashListResponse {
+	rows: TrashRow[]
+	total: number
+	trash_retention_days: number
 }
 
 /**
@@ -2242,7 +2306,8 @@ export interface BillingCheckoutResponse {
 }
 
 export interface BillingBuyCreditsInput {
-	amount_usd_cents: number
+	/** Whole kroner, at least 50. */
+	amount_dkk: number
 	success_url: string
 	cancel_url: string
 }
@@ -2881,6 +2946,13 @@ export interface ResendDnsRecord {
 	ttl?: number
 }
 
+export interface ToolServerHealth {
+	state: 'failed' | 'needs-auth' | 'absent'
+	reason: string
+	/** ISO time of the session that reported it. */
+	at: string
+}
+
 export interface IntegrationResponse {
 	id: string
 	workspaceId: string
@@ -2900,6 +2972,8 @@ export interface IntegrationResponse {
 	needsReconnect?: boolean
 	/** Scopes the install's token response carried. Names only, never the token. */
 	grantedScopes?: string[]
+	/** What the latest session that tried to start this tool server found. Null once a later session connected it. */
+	toolServerHealth?: ToolServerHealth | null
 	/** Keychain: where the credential came from. Never the value. */
 	source?: string
 	/** Keychain: for source chat_capture, the session the key was pasted into. */
@@ -3465,6 +3539,8 @@ export interface MessageKeychainRequest {
 export interface AgentAccessView {
 	/** The Maskin MCP server: on every agent, read & write, and not changeable. */
 	maskin_mcp: { name: string; access: 'read_write'; locked: true }
+	/** May send from its own address (Resend write, send setting not deny) but has no mailbox. */
+	mailbox_missing?: boolean
 	integrations: Array<{
 		integration_id: string
 		provider: string
@@ -3557,11 +3633,23 @@ export interface MessageQuestionAnswer {
 	answers: Array<{ header: string; selected: string[] }>
 }
 
+/**
+ * Backend-owned: set on a question card's own message when a person answers it from the card, so
+ * the answer posts no message. When, by whom and what they picked.
+ */
+export interface MessageQuestionAnswered {
+	at: string
+	by_actor_id: string
+	answers: Array<{ header: string; selected: string[] }>
+}
+
 export interface MessageMetadata {
 	attachments?: MessageAttachment[]
 	mentions?: string[]
 	context_objects?: MessageContextObject[]
 	context_notifications?: MessageContextNotification[]
+	/** Backend-owned: what the server read from the pages linked on their own line, one entry per address. */
+	link_previews?: LinkPreview[]
 	/**
 	 * Backend-owned; stripped from anything a client sends. 'final_output'
 	 * marks an agent's automatically-posted end-of-turn reply, as opposed to
@@ -3579,6 +3667,8 @@ export interface MessageMetadata {
 	question?: MessageQuestion
 	/** Client-supplied: pairs a human's reply back to the question it answers. */
 	question_answer?: MessageQuestionAnswer
+	/** Backend-owned: the answer a person gave from the card itself, saved on the card with no message. */
+	question_answered?: MessageQuestionAnswered
 	/**
 	 * Backend-owned; stripped from anything a client sends. An agent's request to
 	 * connect an integration, rendered as a Connect card.
@@ -3637,6 +3727,8 @@ export interface MessageResponse {
 	reactions?: MessageReaction[]
 	/** Set when the author deleted the message; its content is then empty. */
 	deletedAt?: string | null
+	/** Where the figures in an agent's answer came from and how fresh they are. Absent when the agent named none. */
+	sources?: MessageSources
 }
 
 export interface MessageReaction {

@@ -42,10 +42,13 @@ public struct LoopTarget: Equatable, Sendable, Codable {
 	/// True when the number was typed in by hand, not counted live. Optional so older cached
 	/// snapshots and older servers still decode.
 	public var isManual: Bool?
+	/// When a hand-typed number was last saved, set by the server. Nil for a live-counted target
+	/// and for a hand-typed one with no known date, which keeps the word "Manual".
+	public var readAt: Date?
 
 	public init(
 		label: String, source: String? = nil, actual: Double, target: Double, ownerID: String? = nil,
-		isStrict: Bool = false, isManual: Bool? = nil
+		isStrict: Bool = false, isManual: Bool? = nil, readAt: Date? = nil
 	) {
 		self.label = label
 		self.source = source
@@ -54,6 +57,16 @@ public struct LoopTarget: Equatable, Sendable, Codable {
 		self.ownerID = ownerID
 		self.isStrict = isStrict
 		self.isManual = isManual
+		self.readAt = readAt
+	}
+
+	/// A hand-typed number read longer ago than this many days shows its date in amber, as on web.
+	public static let staleReadDays = 14
+
+	/// True when `readAt` is more than `staleReadDays` before `now`.
+	public func isReadStale(now: Date = Date()) -> Bool {
+		guard let readAt else { return false }
+		return now.timeIntervalSince(readAt) > Double(Self.staleReadDays) * 86_400
 	}
 
 	/// Share of the goal reached, 0...1 (for a bar).

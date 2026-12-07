@@ -3,7 +3,6 @@ import Foundation
 #if os(iOS)
 import AVFoundation
 import MaskinCore
-import MediaPlayer
 import Speech
 
 /// What a live call needs from the phone's audio, beyond the recogniser: a `.playAndRecord` session
@@ -11,12 +10,11 @@ import Speech
 /// cancellation, over the speaker or Bluetooth), kept active for the whole call so the app keeps
 /// running with the screen locked (needs `audio` in `UIBackgroundModes`), plus the events a call has
 /// to survive: an interruption (phone call, Siri), a route change (AirPods out), the media server
-/// being reset. It also puts the call on the lock screen's Now Playing card with mute / unmute from
-/// the card and from headphone buttons.
+/// being reset.
 ///
-/// The system offers that card only to an app it hears playing audio. The call's own sound comes
-/// from WebRTC's audio unit or the speech synthesizer, which don't count, so the session loops a
-/// silent clip for the length of the call (`SilentAudio`) and says it is playing.
+/// The call is the background audio: the live two-way voice session and the microphone. What the
+/// Lock Screen shows for it is the call's Live Activity card (`CallLiveActivity`), not a Now Playing
+/// card, so the session publishes no Now Playing info and registers no remote commands.
 @MainActor
 final class LiveAudioSession {
 	struct Handlers {
@@ -24,44 +22,29 @@ final class LiveAudioSession {
 		var interruptionEnded: @MainActor (_ shouldResume: Bool) -> Void
 		var routeChanged: @MainActor (_ name: String) -> Void
 		var mediaServicesReset: @MainActor () -> Void
-		var setMuted: @MainActor (_ muted: Bool) -> Void
-		var toggleMuted: @MainActor () -> Void
 	}
 
 	private(set) var routeName = ""
 	private var observers: [NSObjectProtocol] = []
-	private var commandTargets: [(MPRemoteCommand, Any)] = []
 	private var handlers: Handlers?
-	private var title = ""
-	/// The silent clip that makes the call count as playing audio. Nil outside a call.
-	private var keepAlive: AVAudioPlayer?
-	/// The card as last published, so a route change can put it back.
-	private var card: (muted: Bool, elapsed: TimeInterval) = (false, 0)
 
 	/// Configure and activate the session and start listening for what can happen to it.
-	func activate(title: String, handlers: Handlers) throws {
+	func activate(handlers: Handlers) throws {
 		self.handlers = handlers
-		self.title = title
 		try configure()
 		keepSpeaker()
 		routeName = Self.currentRouteName()
 		observe()
-		registerCommands()
-		startKeepAlive()
-		updateNowPlaying(muted: false, elapsed: 0)
 	}
 
-	/// `activate` with the usual wiring: interruptions pause `voice`, headphone buttons mute it.
-	func activate(title: String, voice: LiveVoiceController) throws {
+	/// `activate` with the usual wiring: interruptions pause `voice`.
+	func activate(voice: LiveVoiceController) throws {
 		try activate(
-			title: title,
 			handlers: Handlers(
 				interruptionBegan: { voice.interruptionBegan() },
 				interruptionEnded: { voice.interruptionEnded(shouldResume: $0) },
 				routeChanged: { _ in },
-				mediaServicesReset: { voice.audioReset() },
-				setMuted: { muted in if voice.isMuted != muted { voice.toggleMute() } },
-				toggleMuted: { voice.toggleMute() }))
+				mediaServicesReset: { voice.audioReset() }))
 		// Only once the session is ours: a failed activation has no `deactivate()` to hand it back.
 		SpeechReader.shared.usesExternalAudioSession = true
 	}
@@ -70,7 +53,6 @@ final class LiveAudioSession {
 	func reactivate() {
 		try? configure()
 		keepSpeaker()
-		startKeepAlive()
 		let name = Self.currentRouteName()
 		if name != routeName {
 			routeName = name
@@ -83,44 +65,8 @@ final class LiveAudioSession {
 		let center = NotificationCenter.default
 		for observer in observers { center.removeObserver(observer) }
 		observers = []
-		for (command, target) in commandTargets { command.removeTarget(target) }
-		commandTargets = []
 		handlers = nil
-		keepAlive?.stop()
-		keepAlive = nil
-		MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-		MPNowPlayingInfoCenter.default().playbackState = .stopped
 		try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-	}
-
-	func updateNowPlaying(muted: Bool, elapsed: TimeInterval) {
-		card = (muted, elapsed)
-		let center = MPNowPlayingInfoCenter.default()
-		center.nowPlayingInfo = [
-			MPMediaItemPropertyTitle: title,
-			MPMediaItemPropertyArtist: muted ? "Microphone off" : "Maskin Live",
-			MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
-			MPNowPlayingInfoPropertyIsLiveStream: true,
-			MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
-			MPNowPlayingInfoPropertyPlaybackRate: muted ? 0.0 : 1.0,
-		]
-		// The system reads this, not the rate, for an app that has no media player of its own.
-		center.playbackState = muted ? .paused : .playing
-	}
-
-	/// Loops the silent clip. A no-op while it is already playing; started again after an
-	/// interruption, a media-services reset or a category change by the call's audio unit, any of
-	/// which can stop it. A call goes on without it: only the Lock Screen card is lost.
-	private func startKeepAlive() {
-		if let keepAlive, keepAlive.isPlaying { return }
-		if keepAlive == nil {
-			guard let player = try? AVAudioPlayer(data: SilentAudio.wav(), fileTypeHint: AVFileType.wav.rawValue)
-			else { return }
-			player.numberOfLoops = -1
-			player.prepareToPlay()
-			keepAlive = player
-		}
-		keepAlive?.play()
 	}
 
 	/// The loudspeaker, or the earpiece. Headphones and Bluetooth routes win over both.
@@ -184,10 +130,6 @@ final class LiveAudioSession {
 				using: Self.simpleBlock { [weak self] in
 					guard let self else { return }
 					self.keepSpeaker()
-					// The call's audio unit sets its own category as it starts, which can stop the clip
-					// and drop the card: put both back.
-					self.startKeepAlive()
-					self.updateNowPlaying(muted: self.card.muted, elapsed: self.card.elapsed)
 					let name = Self.currentRouteName()
 					guard name != self.routeName else { return }
 					self.routeName = name
@@ -196,8 +138,6 @@ final class LiveAudioSession {
 			center.addObserver(
 				forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main,
 				using: Self.simpleBlock { [weak self] in
-					// The media server took its players with it: the clip has to be built again.
-					self?.keepAlive = nil
 					self?.reactivate()
 					self?.handlers?.mediaServicesReset()
 				}),
@@ -228,33 +168,6 @@ final class LiveAudioSession {
 		_ action: @escaping @MainActor () -> Void
 	) -> @Sendable (Notification) -> Void {
 		{ _ in Task { @MainActor in action() } }
-	}
-
-	// MARK: Lock-screen and headphone controls
-
-	private func registerCommands() {
-		let center = MPRemoteCommandCenter.shared()
-		let handlers = handlers
-		center.pauseCommand.isEnabled = true
-		center.playCommand.isEnabled = true
-		center.togglePlayPauseCommand.isEnabled = true
-		commandTargets = [
-			(center.pauseCommand, center.pauseCommand.addTarget(handler: Self.commandBlock { handlers?.setMuted(true) })),
-			(center.playCommand, center.playCommand.addTarget(handler: Self.commandBlock { handlers?.setMuted(false) })),
-			(
-				center.togglePlayPauseCommand,
-				center.togglePlayPauseCommand.addTarget(handler: Self.commandBlock { handlers?.toggleMuted() })
-			),
-		]
-	}
-
-	nonisolated private static func commandBlock(
-		_ action: @escaping @MainActor () -> Void
-	) -> @Sendable (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
-		{ _ in
-			Task { @MainActor in action() }
-			return .success
-		}
 	}
 }
 

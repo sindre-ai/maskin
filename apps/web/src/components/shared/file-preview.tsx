@@ -149,9 +149,12 @@ export function FilePreview({
 						</span>
 					</div>
 				)}
-				<span className="hidden shrink-0 font-mono text-xs text-muted-foreground @sm:inline">
-					{formatSize(sizeBytes)}
-				</span>
+				{/* An HTML page has no size worth showing. */}
+				{isHtml(mimeType) ? null : (
+					<span className="hidden shrink-0 font-mono text-xs text-muted-foreground @sm:inline">
+						{formatSize(sizeBytes)}
+					</span>
+				)}
 				{linkedPanel ? (
 					<button
 						type="button"
@@ -310,7 +313,7 @@ function LoadedBody({
 			<iframe
 				title={`Preview of ${name}`}
 				srcDoc={srcDoc}
-				sandbox="allow-scripts"
+				sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 				className="block h-72 w-full border-0 bg-muted md:h-96"
 			/>
 		)

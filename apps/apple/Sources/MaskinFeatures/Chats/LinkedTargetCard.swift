@@ -15,14 +15,22 @@ struct LinkedTargetCard: View {
 	var skipped = false
 	/// The question the agent posted with this draft, drawn inside the card in place of a second card.
 	var askNote: DraftQuestionNote?
+	/// The agent behind a draft, for the "As" of a Slack message and the line for a missing recipient.
+	var agentName: String?
 	/// An object with text is a card that edits it and moves its status: alone on its line, and the
 	/// first one under a message. `chat` is the agent behind the message, told of an edit.
 	var editable = false
 	var chat: ObjectPatchChat?
 	@Environment(\.linkedItems) private var store
+	/// The flag chat-draft-card.
+	@Environment(\.chatDraftCard) private var draftCard
 
 	var body: some View {
 		switch store?.item(for: target) {
+		case .draft(let object, let preview)? where draftCard:
+			LinkedSendDraftCard(
+				object: object, preview: preview, skippedInChat: skipped, askNote: askNote, agentName: agentName,
+				onApproved: onApproved, onSkipped: onSkipped)
 		case .draft(let object, let preview)?:
 			LinkedDraftCard(
 				object: object, preview: preview, defaultExpanded: defaultExpanded, skippedInChat: skipped,
@@ -30,11 +38,11 @@ struct LinkedTargetCard: View {
 		case .file(let file)?:
 			LinkedFileCard(file: file, defaultExpanded: defaultExpanded)
 		case .object(let object)?:
-			LinkedObjectCard(object: object, editable: editable, chat: chat)
+			LinkedObjectCard(object: object, defaultFolded: true, editable: editable, chat: chat)
 		case .loop(let loop)?:
-			LinkedLoopCard(loop: loop)
+			LinkedLoopCard(loop: loop, startsFolded: true)
 		case .trigger(let trigger)?:
-			LinkedTriggerCard(trigger: trigger)
+			LinkedTriggerCard(trigger: trigger, startsFolded: true)
 		case .deleted?:
 			LinkedDeletedCard(kind: Self.deletedKind(of: target))
 		case .otherWorkspace(let link)?:

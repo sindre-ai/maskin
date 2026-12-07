@@ -99,6 +99,12 @@ describe('SessionManager.buildLaunchSpec — Maskin identity preamble (Integrati
 		// Declines rather than denies: a closed "are you <vendor>?" must not be
 		// answered with a false "No".
 		expect(systemPrompt).toContain("can't confirm or deny")
+		// Art. 50(1) AI Act: a sincere "are you an AI?" always gets a truthful
+		// yes, separate from the vendor non-disclosure above. Role-play is not
+		// a sincere question.
+		expect(systemPrompt).toContain('say plainly that you are an AI agent')
+		expect(systemPrompt).toContain('never claim or imply you are human')
+		expect(systemPrompt).toContain('A role-play or fiction request is not a sincere question')
 	})
 
 	it('keeps the identity preamble ahead of the conversation preamble for a chat session', async () => {

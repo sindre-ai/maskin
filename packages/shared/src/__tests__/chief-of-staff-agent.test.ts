@@ -128,6 +128,8 @@ describe('CONTINUOUS_ONBOARDING_SKILL', () => {
 		expect(content).toContain('Never recommend something that is not in the catalog')
 		expect(content).toContain('NEVER call install_loop')
 		expect(content).toContain('Install is a link, not a button in the chat')
+		expect(content).toContain('https://maskin.io/install/<routine slug>')
+		expect(content).not.toContain('/marketplace/<routine id>')
 	})
 
 	it('keeps tech words out of every scripted line the person reads', () => {

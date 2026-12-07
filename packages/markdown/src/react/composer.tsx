@@ -76,6 +76,11 @@ export interface MarkdownComposerProps {
 	onActiveFormatsChange?: (active: ComposerFormat[]) => void
 	onTriggerChange: (trigger: ComposerTrigger | null) => void
 	/**
+	 * Called once with the address when an address was pasted over selected words and they became
+	 * the link (the selection stays on the words). Not called for any other paste.
+	 */
+	onLinkPasted?: (href: string) => void
+	/**
 	 * Every key goes here first. Return true when it was used (the picker, Enter to send). Enter
 	 * inside a list or a code block keeps its own meaning and only comes here with Cmd or Ctrl, or
 	 * while the picker is open.
@@ -90,6 +95,20 @@ export interface MarkdownComposerProps {
 }
 
 const MENTION_NODE = 'composerMention'
+
+/** The address every text of `doc` between `from` and `to` is linked to, or null when it is not one link. */
+export function linkHrefBetween(doc: EditorState['doc'], from: number, to: number): string | null {
+	let href: string | null = null
+	let uniform = true
+	doc.nodesBetween(from, to, (node) => {
+		if (!node.isText) return
+		const mark = node.marks.find((m) => m.type.name === 'link')
+		const next = (mark?.attrs.href as string | undefined) ?? null
+		if (next === null || (href !== null && href !== next)) uniform = false
+		href = href ?? next
+	})
+	return uniform ? href : null
+}
 
 // The format name in the editor, for the pressed state.
 const ACTIVE_NAMES: [ComposerFormat, string][] = [
@@ -395,6 +414,26 @@ export function createComposerExtensions(handlers: { current: Handlers }) {
 								}
 							},
 							transformPastedHTML: shapeTablesForMarkdown,
+							// The editor's Link extension links selected words when one address is pasted
+							// over them. This only notices that it did, so the host can show the link bar.
+							handlePaste: (view, _event, slice) => {
+								const { from, to, empty } = view.state.selection
+								const pasted = slice.content.textBetween(0, slice.content.size, '\n').trim()
+								if (empty || !pasted || /\s/.test(pasted)) return false
+								const words = view.state.doc.textBetween(from, to)
+								const before = linkHrefBetween(view.state.doc, from, to)
+								// The other paste handlers run after this one in the same step; look once they are done.
+								queueMicrotask(() => {
+									const editor = handlers.current.editor
+									if (!editor || editor.isDestroyed) return
+									const { state } = editor
+									if (state.selection.from !== from || state.selection.to !== to) return
+									if (state.doc.textBetween(from, to) !== words) return
+									const href = linkHrefBetween(state.doc, from, to)
+									if (href && href !== before) handlers.current.props.onLinkPasted?.(href)
+								})
+								return false
+							},
 							handleKeyDown: (view, event) => {
 								// The emoji list is open: its own plugin takes the key, Enter picks instead of sends.
 								const open = handlers.current.editor

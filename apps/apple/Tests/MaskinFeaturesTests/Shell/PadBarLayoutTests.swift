@@ -38,9 +38,9 @@ struct PadBarLayoutTests {
 		#expect(PadBarLayout.shape(tab: .forYou, chatOpen: false, covered: true) == .hidden)
 	}
 
-	@Test("the compact bar sits under the 300 pt list column")
+	@Test("the compact bar sits under the 336 pt list column")
 	func compactColumn() {
-		#expect(PadBarLayout.compactColumnWidth == 300)
+		#expect(PadBarLayout.compactColumnWidth == 336)
 		#expect(PadBarLayout.compactHeight == 60)
 		#expect(PadBarLayout.compactTarget == 48)
 		#expect(PadBarLayout.bottomGap == 22)

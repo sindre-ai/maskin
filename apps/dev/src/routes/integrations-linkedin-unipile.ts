@@ -941,10 +941,10 @@ app.get('/list-conversations', async (c) => {
 	const cursor = c.req.query('cursor') ?? undefined
 	const limitRaw = c.req.query('limit')
 	const limit = limitRaw ? Number(limitRaw) : undefined
-	if (limit !== undefined && (!Number.isFinite(limit) || limit < 1 || limit > 50)) {
+	if (limit !== undefined && (!Number.isFinite(limit) || limit < 1)) {
 		return c.json(
 			errorToResponse(
-				new LinkedInIntegrationError('INVALID_INPUT', 'limit must be an integer 1..50'),
+				new LinkedInIntegrationError('INVALID_INPUT', 'limit must be an integer of 1 or more'),
 			),
 			400,
 		)

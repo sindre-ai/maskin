@@ -13,7 +13,8 @@ export interface QuestionDraftNote {
 
 /**
  * Approve and Skip can answer one single-choice question with at most two options. Anything
- * more (several questions, several answers, a third option) keeps its own question card.
+ * more (several questions, several answers, a third option) keeps its own question card, which
+ * the caller reads from `folded`.
  */
 function askedAsYesNo(question: MessageQuestion): boolean {
 	return (
@@ -36,10 +37,10 @@ export function useQuestionDraftNote(
 	content: string,
 	question: MessageQuestion | undefined,
 	heldElsewhere: ReadonlySet<string> | undefined,
-): { draftId: string; note: QuestionDraftNote } | null {
+): { draftId: string; note: QuestionDraftNote; folded: boolean } | null {
 	const ids = useMemo(
 		() =>
-			question && !question.reply_to_session && askedAsYesNo(question)
+			question && !question.reply_to_session
 				? extractLinkedObjectIds(content).filter((id) => !heldElsewhere?.has(id))
 				: [],
 		[question, content, heldElsewhere],
@@ -57,6 +58,11 @@ export function useQuestionDraftNote(
 		// Agents put the option they suggest first, with the reason in its description.
 		const asked = question.questions.map((q) => q.question).join(' ')
 		const reason = question.questions[0]?.options[0]?.description
-		return { draftId: ids[index], note: { question: asked, ...(reason ? { reason } : {}) } }
+		return {
+			draftId: ids[index],
+			note: { question: asked, ...(reason ? { reason } : {}) },
+			// A yes or no question goes into the draft's card; a bigger one keeps its own card.
+			folded: askedAsYesNo(question),
+		}
 	}, [objects, ids, question, workspaceId])
 }

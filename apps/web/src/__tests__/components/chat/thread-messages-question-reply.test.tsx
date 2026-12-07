@@ -7,6 +7,8 @@ vi.mock('@tanstack/react-router', async () => {
 	return mockTanStackRouter()
 })
 
+vi.mock('@/hooks/use-feature-flag', () => ({ useFeatureFlag: () => false }))
+
 vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
 
 vi.mock('@/lib/api', () => ({
@@ -90,7 +92,7 @@ describe('ThreadMessages — an agent question the person answered by typing', (
 		render(<ThreadMessages conversationId="conv-1" workspaceId="ws-1" />, { wrapper: TestWrapper })
 
 		// The reply's own bubble, and the summary row left where the options were.
-		expect(await screen.findAllByText('Publish the pages now.')).toHaveLength(2)
+		expect(await screen.findAllByText(/Publish the pages now\./)).toHaveLength(2)
 		expect(screen.queryByRole('button', { name: 'Publish Sunday' })).not.toBeInTheDocument()
 	})
 

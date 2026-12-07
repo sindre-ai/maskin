@@ -47,13 +47,13 @@ test.describe('Chat — a message that links to a draft shows what the draft say
 
 			const thread = page.getByTestId('thread-messages')
 			await expect(thread).toBeVisible({ timeout: 10_000 })
-			// A draft is a full card from the start: the title, Open, the text and Approve.
+			// A draft is a full card from the start: the title, Open, the text and Send.
 			await expect(thread.getByText('LinkedIn note to Catja', { exact: true })).toBeVisible({
 				timeout: 10_000,
 			})
 			await expect(thread.getByRole('link', { name: 'Open' })).toBeVisible()
 			await expect(thread.getByText(NOTE)).toBeVisible()
-			await expect(thread.getByRole('button', { name: 'Approve draft' })).toBeVisible()
+			await expect(thread.getByRole('button', { name: 'Send message' })).toBeVisible()
 
 			for (const colorScheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme })
@@ -88,6 +88,8 @@ test.describe('Chat — a message that links to a draft shows what the draft say
 			await expect(thread.getByText('Message to Mark about testing', { exact: true })).toBeVisible({
 				timeout: 10_000,
 			})
+			// A task text card starts folded unless it is a draft waiting for Approve: open it.
+			await thread.getByRole('button', { name: 'Expand preview' }).click()
 			await expect(thread.getByText(NOTE)).toBeVisible()
 			await expect(thread.getByRole('link', { name: 'Open' })).toBeVisible()
 			await expect(thread.getByRole('button', { name: 'Copy the text' })).toBeVisible()

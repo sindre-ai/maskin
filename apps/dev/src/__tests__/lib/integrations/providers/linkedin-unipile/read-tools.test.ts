@@ -18,6 +18,7 @@ import {
 	__setLinkedInClientForTests,
 	getLinkedInProfile,
 	listLinkedInConnections,
+	listLinkedInConversations,
 	listLinkedInMessages,
 	searchLinkedInPeople,
 } from '../../../../../lib/integrations/providers/linkedin-unipile/operations'
@@ -142,6 +143,27 @@ beforeEach(() => {
 afterEach(() => {
 	__setLinkedInClientForTests(null)
 	vi.restoreAllMocks()
+})
+
+describe('listLinkedInConversations', () => {
+	// LinkedIn answers 400 "limit: Expected number to be less or equal to 25" above 25.
+	it.each([
+		[50, 25],
+		[26, 25],
+		[25, 25],
+		[10, 10],
+	])('sends limit %i to LinkedIn as %i', async (asked, sent) => {
+		const calls = stubClient({ data: [], cursor: null })
+		await listLinkedInConversations(ctx, { limit: asked })
+		expect(calls).toHaveLength(1)
+		expect(calls[0].query.limit).toBe(sent)
+	})
+
+	it('leaves the limit unset when the caller gave none', async () => {
+		const calls = stubClient({ data: [], cursor: null })
+		await listLinkedInConversations(ctx, {})
+		expect(calls[0].query.limit).toBeUndefined()
+	})
 })
 
 describe('listLinkedInMessages', () => {

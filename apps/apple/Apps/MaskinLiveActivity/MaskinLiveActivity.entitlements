@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The call card draws the agent's picture from a file the app saves into the shared App Group
+	     folder at call start (CallAvatarFile). Needs the App Groups capability (group.io.maskin.app)
+	     on the App ID io.maskin.app.liveactivity, like the app's. Without it the card shows the
+	     agent's initial tile. No keychain, no push. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.io.maskin.app</string>
+	</array>
+</dict>
+</plist>

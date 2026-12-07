@@ -69,6 +69,8 @@ export async function trackNotificationSent(p: NotificationSentProps): Promise<v
 		await capturePosthogEvent('notification_sent', p.actorId, {
 			workspace_id: p.workspaceId,
 			actor_id: p.actorId,
+			// We sent the push, the person did not act: keep it out of human activity.
+			actor_type: 'system',
 			notification_id: p.notificationId,
 			type: p.notificationType,
 			category: p.category,

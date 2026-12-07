@@ -106,8 +106,7 @@ export function ComputersPane({
 	workspaceId,
 	conversationId,
 	className,
-	v2 = false,
-}: { workspaceId: string; conversationId: string; className?: string; v2?: boolean }) {
+}: { workspaceId: string; conversationId: string; className?: string }) {
 	const {
 		data: conversation,
 		isLoading,
@@ -124,11 +123,11 @@ export function ComputersPane({
 			className={cn('flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4', className)}
 			aria-label="Computers"
 		>
-			{v2 && isLoading ? (
+			{isLoading ? (
 				<output className="block" aria-label="Loading computers">
 					<ListSkeleton rows={3} />
 				</output>
-			) : v2 && isError && !conversation ? (
+			) : isError && !conversation ? (
 				<div className="flex flex-col items-start gap-2">
 					<p className="text-[13px] text-muted-foreground">Couldn't load computers.</p>
 					<Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>

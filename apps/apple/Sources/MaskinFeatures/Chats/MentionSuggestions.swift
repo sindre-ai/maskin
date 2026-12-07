@@ -9,11 +9,10 @@ import SwiftUI
 struct MentionSuggestions: View {
 	let people: [MentionPerson]
 	let onPick: (MentionPerson) -> Void
-	/// What follows the @, and who is already in the chat: the redesigned picker (flag
-	/// chat-header-threads) groups the rows by them while nothing is typed.
+	/// What follows the @, and who is already in the chat: the picker groups the rows by them while
+	/// nothing is typed.
 	var query = ""
 	var inConversation: Set<String> = []
-	@Environment(\.chatHeaderThreads) private var redesign
 
 	init(
 		people: [MentionPerson], query: String = "", inConversation: Set<String> = [],
@@ -35,24 +34,20 @@ struct MentionSuggestions: View {
 		self.onPick = { onPick($0.participant) }
 	}
 
-	private static let row: CGFloat = MaskinSpace.touchMin + MaskinSpace.s2
-	/// The redesigned rows are 44pt, the same as the other pickers.
-	private static let redesignedRow: CGFloat = MaskinSpace.touchMin
+	/// Rows are 44pt, the same as the other pickers.
+	private static let row: CGFloat = MaskinSpace.touchMin
 	private static let avatar: CGFloat = MaskinSpace.s13 + MaskinSpace.s1
 	private var shape: RoundedRectangle {
-		RoundedRectangle(cornerRadius: redesign ? MaskinRadius.card : MaskinRadius.card2xl, style: .continuous)
+		RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous)
 	}
 
 	var body: some View {
 		let shown = Array(people.prefix(MentionRoster.maxRows))
-		let sections =
-			redesign
-			? PickerSections.mentions(shown, inConversation: inConversation, query: query)
-			: [MentionSection(title: nil, people: shown)]
-		let rowHeight = redesign ? Self.redesignedRow : Self.row
+		let sections = PickerSections.mentions(shown, inConversation: inConversation, query: query)
+		let rowHeight = Self.row
 		VStack(alignment: .leading, spacing: 0) {
 			if people.isEmpty {
-				Text(redesign ? PickerSections.noMentionMatch(query: query) : "No one by that name")
+				Text(PickerSections.noMentionMatch(query: query))
 					.font(MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .subheadline))
 					.foregroundStyle(MaskinColor.ink4)
 					.padding(.horizontal, MaskinSpace.s8)

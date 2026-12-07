@@ -164,7 +164,9 @@ struct ThreadScreen: View {
 			sendStatus: message.isPending ? MessageSendStatus.of(message, readBy: nil) : nil,
 			actions: actions, onRetrySend: { store.retrySend(message.id) },
 			onToggleReaction: { emoji in Task { await store.toggleReaction(emoji, on: message) } },
-			onAnswer: { picks in _ = store.answer(question: message, picks: picks) },
+			onAnswer: { picks in
+				Task { await store.answerCard(question: message, picks: picks) }
+			},
 			onDismissQuestion: { _ = store.dismiss(question: message) },
 			onKeychainReply: { text, metadata in
 				// The allow or save goes back into this thread, to the agent that asked.
@@ -207,7 +209,7 @@ struct ThreadScreen: View {
 						selfID: store.currentActorID, excluding: Set(composer.mentions.map(\.id)))
 				},
 				inConversation: Set(store.participants.map(\.id)),
-				roster: runtime?.mentionRoster()?.roster),
+				roster: runtime?.mentionRoster()?.roster, offersExpand: true),
 			topAccessory: threadOptions,
 			onSend: send
 		)

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FLAGS, isFlagEnabled, parseFeatureFlagConfig } from '../../../../lib/feature-flags'
 import { GATEWAY_PROVIDERS } from '../../../../lib/integrations/mcp-gateway'
 import { config as asana } from '../../../../lib/integrations/providers/asana/config'
 import { config as docusign } from '../../../../lib/integrations/providers/docusign/config'
@@ -204,8 +203,8 @@ describe('tile text', () => {
 	})
 })
 
-describe('own-app flag and app id gate', () => {
-	it('lists exactly the ten providers', () => {
+describe('own-app app id gate', () => {
+	it('lists exactly the eleven providers', () => {
 		expect([...OWN_APP_PROVIDERS].sort()).toEqual([
 			'asana',
 			'docusign',
@@ -216,19 +215,9 @@ describe('own-app flag and app id gate', () => {
 			'pipedrive',
 			'ramp',
 			'squarespace',
+			'wordpress',
 			'xero',
 		])
-	})
-
-	it('is off unless the actor is a tester', () => {
-		const actor = '00000000-0000-4000-8000-000000000001'
-		const off = parseFeatureFlagConfig({})
-		const on = parseFeatureFlagConfig({
-			FF_TESTER_ACTOR_IDS: actor,
-			FF_TESTER_FEATURES: FLAGS.OWN_APP_INTEGRATIONS,
-		})
-		expect(isFlagEnabled(actor, FLAGS.OWN_APP_INTEGRATIONS, off)).toBe(false)
-		expect(isFlagEnabled(actor, FLAGS.OWN_APP_INTEGRATIONS, on)).toBe(true)
 	})
 
 	it('treats an unset or blank app id as not set', () => {

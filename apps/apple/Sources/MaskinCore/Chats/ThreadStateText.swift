@@ -1,7 +1,7 @@
 import Foundation
 
 /// The words the redesigned thread pill, the Threads for this chat list and the header button use
-/// (flag chat-header-threads). Same wording as the web app, so one thread reads the same on both.
+///. Same wording as the web app, so one thread reads the same on both.
 public enum ThreadStateText {
 	/// "2 new replies · 14:52" when some are unread (the number is the replies not yet seen),
 	/// "3 replies · last 14:52" when none are. Without a time the time part is left out.

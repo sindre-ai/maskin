@@ -24,7 +24,24 @@ struct LinkedFileCard: View {
 	/// to and its age, above the title.
 	private var showsProperties: Bool { foldsOpen && expanded }
 
+	/// A page or document with nothing to read inline is one row: tile, name, kind. Pictures stay
+	/// inline, and text, audio and video still fold open.
+	private var isOneRow: Bool { kind != .image && !foldsOpen }
+
+	/// "HTML page" has no size; any other file says what it is.
+	private var kindLine: String {
+		kind == .html ? "HTML page" : FileContentKind.label(forMime: file.mimeType)
+	}
+
 	var body: some View {
+		if isOneRow {
+			LinkedPlainRow(target: target, title: file.name, kindLabel: kindLine)
+		} else {
+			card
+		}
+	}
+
+	private var card: some View {
 		LinkedCardChrome {
 			VStack(alignment: .leading, spacing: 0) {
 				head

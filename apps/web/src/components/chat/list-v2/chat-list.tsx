@@ -46,6 +46,7 @@ import { ChatRow } from './chat-row'
 /** Verbatim from the states addendum. */
 export const EMPTY_COPY: Record<ChatPill, string> = {
 	all: 'No chats yet. Start one with an agent.',
+	direct: 'No direct chats yet.',
 	unread: 'You are all caught up.',
 	working: 'No agent is working right now.',
 	later: 'Nothing is on Later. Move a chat here to hide it until it gets a new message.',
@@ -67,7 +68,7 @@ interface ChatListV2Props {
 	className?: string
 	/** Hide the "Start a new one" link, set beside the new chat screen. */
 	hideStartLink?: boolean
-	/** Select-several mode (chat-page-v2): rows carry a checkbox and a bar offers the actions. */
+	/** Select-several mode: rows carry a checkbox and a bar offers the actions. */
 	selecting?: boolean
 	onSelectingChange?: (next: boolean) => void
 }

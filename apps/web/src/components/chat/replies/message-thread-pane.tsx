@@ -33,8 +33,6 @@ interface MessageThreadPaneProps {
 	conversationId: string
 	rootId: number
 	onClose: () => void
-	/** chat-page-v2: the close button is the drawer's size and shape, with a tooltip. */
-	v2?: boolean
 	className?: string
 }
 
@@ -49,11 +47,12 @@ export function MessageThreadPane({
 	conversationId,
 	rootId,
 	onClose,
-	v2 = false,
 	className,
 }: MessageThreadPaneProps) {
 	const self = getStoredActor()
 	const { data: conversation } = useConversation(conversationId, workspaceId)
+	const groupChat =
+		(conversation?.participants ?? []).filter((p) => p.actorType === 'agent').length > 1
 	const main = useConversationMessages(conversationId, workspaceId)
 	const mainMessages = useMemo(() => flattenMessagesOldestFirst(main.data), [main.data])
 	const mainRoot = mainMessages.find((m) => m.id === rootId)
@@ -186,34 +185,21 @@ export function MessageThreadPane({
 		>
 			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
 				<h2 className="text-sm font-semibold text-foreground">Thread</h2>
-				{v2 ? (
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								className="size-8 rounded-full pointer-coarse:size-11"
-								onClick={onClose}
-								aria-label="Close thread"
-							>
-								<X size={14} />
-							</Button>
-						</TooltipTrigger>
-						<TooltipContent>Close · Esc</TooltipContent>
-					</Tooltip>
-				) : (
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className="h-6 w-6"
-						onClick={onClose}
-						aria-label="Close thread"
-					>
-						<X size={14} />
-					</Button>
-				)}
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							className="size-8 rounded-full pointer-coarse:size-11"
+							onClick={onClose}
+							aria-label="Close thread"
+						>
+							<X size={14} />
+						</Button>
+					</TooltipTrigger>
+					<TooltipContent>Close · Esc</TooltipContent>
+				</Tooltip>
 			</div>
 			{resolving ? (
 				<div className="flex flex-1 items-center justify-center">
@@ -246,6 +232,7 @@ export function MessageThreadPane({
 							questionAnswer={answeredQuestions.get(root.id)}
 							activity={(byReplyMessageId.get(root.id) ?? []).map((turn, i) => (
 								<MessageActivity
+									groupChat={groupChat}
 									key={`${turn.sessionId}-above-${i}`}
 									workspaceId={workspaceId}
 									turn={turn}
@@ -281,6 +268,7 @@ export function MessageThreadPane({
 						{replyMessages.map((reply) => {
 							const started = (byTriggerMessageId.get(reply.id) ?? []).map((turn, i) => (
 								<MessageActivity
+									groupChat={groupChat}
 									key={`${turn.sessionId}-below-${i}`}
 									workspaceId={workspaceId}
 									turn={turn}
@@ -304,6 +292,7 @@ export function MessageThreadPane({
 										questionAnswer={answeredQuestions.get(reply.id)}
 										activity={(byReplyMessageId.get(reply.id) ?? []).map((turn, i) => (
 											<MessageActivity
+												groupChat={groupChat}
 												key={`${turn.sessionId}-above-${i}`}
 												workspaceId={workspaceId}
 												turn={turn}
@@ -317,6 +306,7 @@ export function MessageThreadPane({
 						})}
 						{fallbackHere.map((turn, i) => (
 							<MessageActivity
+								groupChat={groupChat}
 								key={`${turn.sessionId}-pending-${i}`}
 								workspaceId={workspaceId}
 								turn={turn}

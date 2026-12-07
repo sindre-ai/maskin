@@ -9,10 +9,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActor, useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useExistingViews } from '@/hooks/use-existing-views'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
+import { useObjectOpenedEvent } from '@/hooks/use-object-opened-event'
 import {
 	useDeleteObject,
 	useObject,
@@ -55,7 +55,7 @@ import { ObjectPropertiesSidebar } from './object-properties-sidebar'
 import { Origin, OriginPanel } from './origin'
 import { PropertiesSidebarProvider, SIDEBAR_WIDTH } from './properties-sidebar-provider'
 import { RelatedTab } from './related-tab'
-import { resolveRelatedRows } from './related-tab-utils'
+import { countDistinctRelated, resolveRelatedRows } from './related-tab-utils'
 import { TimelineTab } from './timeline-tab'
 
 const TAB_TRIGGER_CLASS =
@@ -186,15 +186,10 @@ export function ObjectDetailShell({
 		if (focusCommentId != null) changeTab('activity')
 	}, [focusCommentId])
 	const [composerMode, setComposerMode] = useState<'comment' | 'message'>('comment')
-	// Custom views attached to this item show as tabs after the built-in ones (behind the same
-	// flag as the Create view menu item). A tab whose view is gone falls back to Overview.
-	const viewTabsOn = useFeatureFlag('create-view-with-agent')
+	// Custom views attached to this item show as tabs after the built-in ones A tab whose view is gone falls back to Overview.
 	const canWrite = useCanWrite()
 	const { refetch: refetchObject } = useObject(object.id)
-	const storedViewTabs = useMemo(
-		() => objectViewTabs(object.metadata, viewTabsOn),
-		[viewTabsOn, object.metadata],
-	)
+	const storedViewTabs = useMemo(() => objectViewTabs(object.metadata), [object.metadata])
 	const viewTabs = useExistingViews(workspaceId, storedViewTabs)
 	const shownTab =
 		tab.startsWith('view-') && !viewTabs.some((v) => v.value === tab) ? 'overview' : tab
@@ -221,6 +216,7 @@ export function ObjectDetailShell({
 	const { data: actors } = useActors(workspaceId)
 	const { data: graph } = useObjectGraph(workspaceId, object.id)
 	const { data: allObjects } = useObjects(workspaceId)
+	useObjectOpenedEvent(object, graph?.relationships, actors)
 	const settings = workspace.settings as Record<string, unknown>
 	const statuses = (settings?.statuses as Record<string, string[]> | undefined)?.[object.type] ?? []
 
@@ -233,10 +229,10 @@ export function ObjectDetailShell({
 		}
 	}, [graph, object.id])
 
-	// Same resolver the Related tab body uses, so the "(N)" in the trigger and
-	// the "Related (N)" heading inside the tab render off the same shape.
+	// Same resolver the Related tab body uses, counted by distinct linked item so a file or item
+	// linked two ways reads once, as it does in the tab.
 	const relatedCount = useMemo(
-		() => resolveRelatedRows(graph, allObjects, object.id).length,
+		() => countDistinctRelated(resolveRelatedRows(graph, allObjects, object.id)),
 		[graph, allObjects, object.id],
 	)
 
