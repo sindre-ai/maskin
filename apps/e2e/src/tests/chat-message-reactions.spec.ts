@@ -3,6 +3,9 @@ import { expect, test } from '../fixtures/auth.fixture'
 import { pressMessageAction } from '../helpers/message-actions.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
+// The toolbar also carries quick reactions with the same names, so the picker is addressed by its own label.
+const picker = (page: Page) => page.getByRole('dialog', { name: 'React with an emoji' })
+
 // The picture goes into the HTML report as an attachment (apps/e2e/playwright-report, uploaded by
 // CI as the playwright-report-N artifact), because test-results/ is not uploaded.
 async function picture(page: Page, testInfo: TestInfo, name: string) {
@@ -48,16 +51,20 @@ test.describe('Chat — reacting to a message', () => {
 
 				await pressMessageAction(page, 'Shipping the fix today.', 'Add reaction')
 				for (const emoji of ['👍', '❤️', '😂', '✅', '👀']) {
-					await expect(page.getByRole('button', { name: `React with ${emoji}` })).toBeVisible()
+					await expect(
+						picker(page).getByRole('button', { name: `React with ${emoji}` }),
+					).toBeVisible()
 				}
 				// The picker stays inside the viewport so a thumb can reach every emoji.
-				const pickerBox = await page.getByRole('button', { name: 'React with 👀' }).boundingBox()
+				const pickerBox = await picker(page)
+					.getByRole('button', { name: 'React with 👀' })
+					.boundingBox()
 				expect(pickerBox).not.toBeNull()
 				expect((pickerBox?.x ?? -1) + (pickerBox?.width ?? 0)).toBeLessThanOrEqual(vp.width)
 				expect(pickerBox?.x ?? -1).toBeGreaterThanOrEqual(0)
 				await picture(page, testInfo, `picker-${vp.width}-${scheme}`)
 
-				await page.getByRole('button', { name: 'React with 👍' }).click()
+				await picker(page).getByRole('button', { name: 'React with 👍' }).click()
 				const chip = page.getByRole('button', { name: /You reacted with 👍/ })
 				await expect(chip).toBeVisible()
 				await expect(chip).toHaveAttribute('aria-pressed', 'true')
@@ -112,7 +119,9 @@ test.describe('Chat — reacting to a message', () => {
 		// last tap chose, and what the chip shows.
 		for (let tap = 0; tap < 3; tap++) {
 			await pressMessageAction(page, 'Shipping the fix today.', 'Add reaction')
-			await page.getByRole('button', { name: /^(React with|Take back) 👍$/ }).click()
+			await picker(page)
+				.getByRole('button', { name: /^(React with|Take back) 👍$/ })
+				.click()
 		}
 
 		await expect(page.getByRole('button', { name: /You reacted with 👍/ })).toBeVisible()
