@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { integrations } from '@maskin/db/schema'
+import { events, integrations } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { beforeEach, vi } from 'vitest'
 import { mergeDriveConfig } from '../../lib/integrations/providers/google-drive/watch'
@@ -561,6 +561,47 @@ describe('GET /api/integrations/:provider/callback — integration_connected emi
 			expect(trackIntegrationConnected).toHaveBeenCalledTimes(1)
 		},
 	)
+
+	async function connectedEvents(workspaceId: string) {
+		return db
+			.select()
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, workspaceId),
+					eq(events.entityType, 'integration'),
+					eq(events.action, 'connected'),
+				),
+			)
+	}
+
+	it('logs one integration connected event, reconnect false, on a first-time connect', async () => {
+		const { providerName, workspaceId } = await runCallback({})
+
+		const connected = await connectedEvents(workspaceId)
+		expect(connected).toHaveLength(1)
+		expect(connected[0].data).toEqual({ provider: providerName, reconnect: false })
+	})
+
+	it.each(['active', 'revoked'] as const)(
+		'logs integration connected with reconnect true when reconnecting onto a %s row',
+		async (existingStatus) => {
+			const { providerName, workspaceId } = await runCallback({ existingStatus })
+
+			const connected = await connectedEvents(workspaceId)
+			expect(connected).toHaveLength(1)
+			expect(connected[0].data).toEqual({ provider: providerName, reconnect: true })
+		},
+	)
+
+	it('logs no integration connected event when postInstall fails', async () => {
+		const { workspaceId } = await runCallback({
+			postInstall: async () => {
+				throw new Error('postInstall boom')
+			},
+		})
+		expect(await connectedEvents(workspaceId)).toHaveLength(0)
+	})
 
 	it('emits nothing when postInstall fails', async () => {
 		const { res } = await runCallback({
