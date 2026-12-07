@@ -3,6 +3,7 @@ import {
 	ZOOM_MIN,
 	clampZoom,
 	computeFit,
+	computeFitWidth,
 	docToStage,
 	settleFit,
 	settleSize,
@@ -65,6 +66,28 @@ describe('viewer-coord-math', () => {
 			expect(settleFit(0.8, 0.8 * 1.005)).toBe(0.8)
 			expect(settleFit(0.8, 0.8 * 0.995)).toBe(0.8)
 			expect(settleFit(0.8, 1)).toBe(1)
+		})
+	})
+
+	describe('computeFitWidth', () => {
+		it('fits the document width to the viewport width, however tall the document is', () => {
+			// Tall doc: the whole-document fit would be 500/3000, the width fit ignores height.
+			expect(computeFitWidth({ w: 800, h: 3000 }, { w: 1000, h: 500 })).toBeCloseTo(1000 / 800, 6)
+			expect(computeFit({ w: 800, h: 3000 }, { w: 1000, h: 500 })).toBeLessThan(0.2)
+		})
+
+		it('shrinks a document wider than the viewport', () => {
+			expect(computeFitWidth({ w: 1920, h: 1080 }, { w: 960, h: 960 })).toBeCloseTo(0.5, 6)
+		})
+
+		it('clamps to the zoom limits', () => {
+			expect(computeFitWidth({ w: 10, h: 10 }, { w: 1000, h: 1000 })).toBe(ZOOM_MAX)
+			expect(computeFitWidth({ w: 10_000, h: 10 }, { w: 50, h: 50 })).toBe(ZOOM_MIN)
+		})
+
+		it('returns the min zoom on degenerate inputs', () => {
+			expect(computeFitWidth({ w: 0, h: 100 }, { w: 100, h: 100 })).toBe(ZOOM_MIN)
+			expect(computeFitWidth({ w: 100, h: 100 }, { w: 0, h: 100 })).toBe(ZOOM_MIN)
 		})
 	})
 
