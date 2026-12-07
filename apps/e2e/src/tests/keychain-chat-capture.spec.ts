@@ -131,7 +131,7 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 			).toBeVisible()
 			await expect(page.getByText('Resuming with the new credential…')).toBeVisible()
 			await expect(page.getByText('Restarting', { exact: true })).toBeVisible()
-			await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
+			await expect(page.getByTestId('vaulted-undo')).toBeEnabled()
 
 			// The marker, not the key, is what was posted and stored.
 			const stored = await page.request.get(
@@ -179,7 +179,7 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 		const undoResponse = page.waitForResponse((r) =>
 			r.url().includes(`/api/integrations/${vaulted.integrationId}/undo`),
 		)
-		await page.getByRole('button', { name: 'Undo', exact: true }).click()
+		await page.getByTestId('vaulted-undo').click()
 		const undone = (await (await undoResponse).json()) as { status: string; sessionEnded: boolean }
 		expect(undone).toMatchObject({ status: 'undone', sessionEnded: true })
 
