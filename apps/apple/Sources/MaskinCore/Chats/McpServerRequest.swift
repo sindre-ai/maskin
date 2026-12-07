@@ -93,9 +93,20 @@ public struct McpServerRequest: Equatable, Sendable {
 
 	/// What the person says back once added, as a message the agent reads on its fresh session. In a
 	/// chat it asks for one short line, so the person sees the agent has it; a helper just carries on.
-	public func addedReply(name: String) -> String {
-		"I've added the \(name) tool server for you. Carry on with the work."
+	/// When the person gave the server to another agent (`givenTo`), the asker is told who has it and
+	/// is not asked to confirm: it was not restarted and has nothing new itself.
+	public func addedReply(name: String, givenTo: String? = nil) -> String {
+		if let givenTo { return "I've added the \(name) tool server and given it to \(givenTo). Carry on with the work." }
+		return "I've added the \(name) tool server for you. Carry on with the work."
 			+ (replyToSession ? "" : " Reply with one short line to say you have it.")
+	}
+
+	/// The body of the call that gives the saved server to an agent. The asker is left out, so the
+	/// call is the one it always was; another agent goes in `agentId` (a person's call only).
+	public func allowBody(agentID: String, askingAgentID: String) -> JSONValue {
+		var body: [String: JSONValue] = ["sessionId": .string(sessionID), "level": .string("read_write")]
+		if agentID != askingAgentID { body["agentId"] = .string(agentID) }
+		return .object(body)
 	}
 
 	/// A normal chat message that asks the agent to put the request again after a decline.
@@ -106,28 +117,33 @@ public struct McpServerRequest: Equatable, Sendable {
 	}
 }
 
-/// A server already added for a request (a reload, another device), and whether the asking agent has it.
+/// A server already added for a request (a reload, another device), and which agent has it.
 public struct AddedMcpServer: Equatable, Sendable {
 	public var id: String
 	public var name: String
-	/// False when saving worked but giving it to the agent did not: only that step is left.
-	public var givenToAgent: Bool
+	/// The agent it was given to (the person's pick, so not always the asker); nil when saving worked
+	/// but giving it did not: only that step is left.
+	public var givenTo: String?
 
-	public init(id: String, name: String, givenToAgent: Bool) {
+	public init(id: String, name: String, givenTo: String?) {
 		self.id = id
 		self.name = name
-		self.givenToAgent = givenToAgent
+		self.givenTo = givenTo
 	}
+
+	public var givenToAgent: Bool { givenTo != nil }
 }
 
 public protocol McpServerAdding: Sendable {
 	/// The server added for this request since the card was posted, if any.
-	func addedServer(for request: McpServerRequest, agentID: String, after: Date?) async -> AddedMcpServer?
+	func addedServer(for request: McpServerRequest, after: Date?) async -> AddedMcpServer?
+	/// The agents of the workspace the server can be given to.
+	func agents() async -> [AutomationActor]
 	/// Saves the server (a person only) and returns its id. The typed secrets are in `server`.
 	func save(name: String, server: JSONValue) async throws -> String
-	/// Gives the asking agent the server; true when the idle session was stopped so the reply
-	/// starts a fresh one that has it.
-	func allow(serverID: String, for request: McpServerRequest) async throws -> Bool
+	/// Gives the server to `agentID` (the asker unless the person picked another); true when that
+	/// agent's idle session was stopped so the next message starts a fresh one that has it.
+	func allow(serverID: String, for request: McpServerRequest, agentID: String, askingAgentID: String) async throws -> Bool
 }
 
 /// Production source. The request bodies are free-form (a server's env and headers are open
@@ -153,9 +169,12 @@ public struct APIMcpServerSource: McpServerAdding {
 		self.session = session
 	}
 
-	public func addedServer(for request: McpServerRequest, agentID: String, after: Date?) async
-		-> AddedMcpServer?
-	{
+	public func agents() async -> [AutomationActor] {
+		let actors = (try? await AutomationActorsSource.load(client: client, workspaceID: workspaceID)) ?? []
+		return actors.filter(\.isAgent)
+	}
+
+	public func addedServer(for request: McpServerRequest, after: Date?) async -> AddedMcpServer? {
 		guard
 			let output = try? await client.get_sol_api_sol_integrations(
 				.init(headers: .init(x_hyphen_workspace_hyphen_id: workspaceID))),
@@ -170,8 +189,9 @@ public struct APIMcpServerSource: McpServerAdding {
 				return ChatDates.parse(row.createdAt).map { $0 >= after } ?? false
 			})
 		else { return nil }
-		let given = row.agentGrants?.contains { $0.actorId == agentID && $0.access.rawValue != "none" } == true
-		return AddedMcpServer(id: row.id, name: row.displayName ?? request.name, givenToAgent: given)
+		// Given to whoever the person picked, which a reloaded card reads back from the grants.
+		let givenTo = row.agentGrants?.first { $0.access.rawValue != "none" }?.actorId
+		return AddedMcpServer(id: row.id, name: row.displayName ?? request.name, givenTo: givenTo)
 	}
 
 	public func save(name: String, server: JSONValue) async throws -> String {
@@ -189,10 +209,10 @@ public struct APIMcpServerSource: McpServerAdding {
 		return saved.id
 	}
 
-	public func allow(serverID: String, for request: McpServerRequest) async throws -> Bool {
+	public func allow(serverID: String, for request: McpServerRequest, agentID: String, askingAgentID: String) async throws -> Bool {
 		let data = try await post(
 			"api/integrations/\(serverID)/allow-access",
-			.object(["sessionId": .string(request.sessionID), "level": .string("read_write")])
+			request.allowBody(agentID: agentID, askingAgentID: askingAgentID)
 		) { status, _ in
 			status == 403
 				? "Only the person who added this or a workspace admin can give it to the agent."
