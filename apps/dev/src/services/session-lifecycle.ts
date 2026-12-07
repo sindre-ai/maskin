@@ -1249,7 +1249,10 @@ export async function settleSession(
 	// credit too low, retries used up) would leave the chat silent. Say so in the chat, and tell the
 	// workspace owners once per reason per day so someone who can fix it hears about it. A death
 	// nothing recognised already has its own owner card below.
+	// MASKIN_CHAT_FAILURE_NOTICE=off turns this off. The e2e stack sets it: it has no LLM login, so
+	// every chat with an agent in it fails, and the specs need those chats to stay as they were.
 	if (
+		process.env.MASKIN_CHAT_FAILURE_NOTICE !== 'off' &&
 		flipped &&
 		outcome.kind === 'fail' &&
 		existing.conversationId &&

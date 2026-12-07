@@ -99,6 +99,25 @@ describe('chat session that fails with no retry', () => {
 		expect(await ownerCards(workspaceId)).toHaveLength(0)
 	})
 
+	it('posts nothing when MASKIN_CHAT_FAILURE_NOTICE is off', async () => {
+		const { workspaceId, agentId } = await setup()
+		const conversation = await insertConversation(db, workspaceId, agentId)
+		const session = await insertSession(db, workspaceId, agentId, agentId, {
+			status: 'starting',
+			conversationId: conversation.id,
+		})
+
+		vi.stubEnv('MASKIN_CHAT_FAILURE_NOTICE', 'off')
+		try {
+			await settleSession(session.id, noCredentials, makeDeps())
+		} finally {
+			vi.unstubAllEnvs()
+		}
+
+		expect(await chatMessages(conversation.id)).toHaveLength(0)
+		expect(await ownerCards(workspaceId)).toHaveLength(0)
+	})
+
 	it('leaves the retry note alone when a retry is scheduled', async () => {
 		const { workspaceId, agentId } = await setup()
 		const conversation = await insertConversation(db, workspaceId, agentId)
