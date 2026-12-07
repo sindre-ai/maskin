@@ -61,7 +61,7 @@ describe('support relay: every place that reads members is on the list', () => {
 		expect(listed.filter((f) => !found.includes(f))).toEqual([])
 	})
 
-	it('gives every must-exclude place a reason, and the four known places are marked', () => {
+	it('gives every must-exclude place a reason, and the known places are marked', () => {
 		const mustExclude = Object.entries(CHAT_PARTICIPANT_READS)
 			.filter(([, v]) => v.verdict === 'must-exclude')
 			.map(([k]) => k)
@@ -70,6 +70,7 @@ describe('support relay: every place that reads members is on the list', () => {
 			'lib/person-timezone.ts',
 			'services/chat-notifications.ts',
 			'services/chat-origin-routing.ts',
+			'services/conversation-messages.ts',
 			'services/session-origin.ts',
 		])
 		for (const v of Object.values(CHAT_PARTICIPANT_READS)) expect(v.why.length).toBeGreaterThan(10)
