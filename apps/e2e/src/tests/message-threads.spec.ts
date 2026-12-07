@@ -243,7 +243,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			const row = page.getByTestId('reply-thread-list').getByRole('link', { name: /E2E threads/ })
 			await expect(row).toBeVisible({ timeout: 10_000 })
 			await expect(row.getByTestId('thread-row-unread-dot')).toBeVisible()
-			await expect(row).toContainText('1 reply')
+			await expect(row).toContainText('1 new reply')
 
 			await row.click()
 			await expect(paneReply(page, replyText)).toBeVisible({ timeout: 10_000 })

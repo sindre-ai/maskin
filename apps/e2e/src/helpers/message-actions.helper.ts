@@ -17,3 +17,17 @@ export async function pressMessageAction(page: Page, messageText: string, action
 	await button.focus()
 	await button.click()
 }
+
+/** Opens the toolbar's More menu on a message and picks one item (Ask again). */
+export async function pressMessageMenuItem(page: Page, messageText: string, item: string) {
+	const message = page
+		.getByTestId('thread-messages')
+		.locator('[data-message-id]')
+		.filter({ hasText: messageText })
+		.first()
+	await message.hover()
+	const more = message.getByRole('button', { name: 'More' })
+	await more.focus()
+	await more.click()
+	await page.getByRole('menuitem', { name: item }).click()
+}
