@@ -66,6 +66,16 @@ export type LinkedInListConversationsQuery = {
 }
 
 /**
+ * `GET /v2/{account_id}/users/{user_id}/chat` — reference: "Get a User Chat".
+ * Resolves the existing 1-to-1 chat with one person. `user_id` is the
+ * provider id (ACo...), not the public handle.
+ */
+export type LinkedInUserChatQuery = {
+	account_id: string
+	user_id: string
+}
+
+/**
  * LinkedIn's primary inbox. `GET /v2/{account_id}/inboxes` lists the rest
  * (CLASSIC_ARCHIVED, …); the primary one is what "my conversations" means and
  * is the only inbox this surface reads today.
@@ -447,6 +457,7 @@ export interface LinkedInClient {
 	listConversations(
 		query: LinkedInListConversationsQuery,
 	): Promise<LinkedInHttpResult<LinkedInListConversationsResponse | Record<string, unknown>>>
+	getUserChat(query: LinkedInUserChatQuery): Promise<LinkedInHttpResult<Record<string, unknown>>>
 	listMessages(
 		query: LinkedInListMessagesQuery,
 	): Promise<LinkedInHttpResult<LinkedInPagedResponse | Record<string, unknown>>>
@@ -648,6 +659,11 @@ export function createLinkedInHttpClient(options: LinkedInHttpClientOptions): Li
 				'GET',
 				`/v2/${encodeURIComponent(query.account_id)}/inboxes/${inbox}/chats${qs ? `?${qs}` : ''}`,
 			)
+		},
+		getUserChat(query) {
+			// GET /v2/{account_id}/users/{user_id}/chat → { object: 'ChatLookup', data: [{ chat_id, inbox_id?, has_history? }] }
+			const acc = encodeURIComponent(query.account_id)
+			return call('GET', `/v2/${acc}/users/${encodeURIComponent(query.user_id)}/chat`)
 		},
 		listMessages(query) {
 			// GET /v2/{account_id}/chats/{chat_id}/messages

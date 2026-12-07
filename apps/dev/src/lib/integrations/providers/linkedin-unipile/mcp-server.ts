@@ -717,12 +717,13 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'list_conversations'),
 			{
 				description: scopedDescription(
-					'List LinkedIn conversations, up to 25 per page (a larger limit is cut to 25). Pass next_cursor back as cursor for the next page',
+					"List LinkedIn conversations, newest first, up to 25 per page (a larger limit is cut to 25). Pass next_cursor back as cursor for the next page. To open the chat with one person, pass person instead of paging: a linkedin.com/in/ profile link, a handle, a provider id or a full name. It returns that person's thread_id (read it with list_messages). A name that matches several people returns candidates and looks nothing up: retry with one profile_url. person ignores limit and cursor",
 					cfg,
 				),
 				inputSchema: {
 					limit: z.number().int().min(1).optional(),
 					cursor: z.string().optional(),
+					person: z.string().min(1).max(300).optional(),
 				},
 			},
 			async (args) => {
