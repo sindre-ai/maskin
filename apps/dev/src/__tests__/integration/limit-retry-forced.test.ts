@@ -132,11 +132,13 @@ describe('forced limit: banner -> classifier -> settle -> scheduler tick', () =>
 		expect(after.retriedSessionId).toBe(retried.sessionId)
 	})
 
-	it('weekly banner with no reset time: no retry_at, no notice, nothing rerun', async () => {
+	it('weekly banner with no reset time: no retry_at, a failed-turn notice, nothing rerun', async () => {
 		const { reason, row, notices } = await forceLimit(WEEKLY_NO_RESET)
 		expect(reason?.reason_code).toBe('weekly_limit')
 		expect(row.retryAt).toBeNull()
-		expect(notices).toHaveLength(0)
+		// No retry is coming, so the person is told in the chat instead of left with silence.
+		expect(notices).toHaveLength(1)
+		expect(notices[0].content).toContain('did not answer')
 
 		await new SessionRetryScheduler(db, {} as NodeJS.ProcessEnv).tick(
 			new Date('2026-10-28T09:00:00Z'),
@@ -144,10 +146,12 @@ describe('forced limit: banner -> classifier -> settle -> scheduler tick', () =>
 		expect(startSessionMock).not.toHaveBeenCalled()
 	})
 
-	it('session banner on the 5th attempt: retry_at is written but no notice, and the scheduler drops it', async () => {
+	it('session banner on the 5th attempt: retry_at is written, a failed-turn notice instead of a retry note, and the scheduler drops it', async () => {
 		const { row, notices } = await forceLimit(SESSION_NO_RESET, MAX_RETRY_ATTEMPTS)
 		expect(row.retryAt?.toISOString()).toBe('2026-10-28T06:30:00.000Z')
-		expect(notices).toHaveLength(0)
+		// Retries are used up, so the chat gets the failure notice, not a "will retry" note.
+		expect(notices).toHaveLength(1)
+		expect(notices[0].content).toContain('did not answer')
 
 		await new SessionRetryScheduler(db, {} as NodeJS.ProcessEnv).tick(
 			new Date('2026-10-28T06:31:00Z'),
