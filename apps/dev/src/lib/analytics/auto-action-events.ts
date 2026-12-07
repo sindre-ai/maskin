@@ -45,7 +45,8 @@ export async function trackAutoActionReleased(p: AutoActionReleasedProps): Promi
 }
 
 export interface AutoActionCancelledProps extends AutoActionBase {
-	reason: AutoActionCancelReason
+	/** The one-tap reason. Null when the person cancelled without giving one. */
+	reason: AutoActionCancelReason | null
 }
 
 /**
@@ -62,7 +63,7 @@ export async function trackAutoActionCancelled(p: AutoActionCancelledProps): Pro
 			rule_id: p.ruleId,
 			tier: p.tier,
 			action_id: p.actionId,
-			reason: p.reason,
+			reason: p.reason ?? null,
 		})
 	} catch (err) {
 		logger.warn('Failed to emit auto_action_cancelled', {

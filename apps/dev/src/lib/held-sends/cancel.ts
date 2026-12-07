@@ -2,6 +2,7 @@ import type { Database, Transaction } from '@maskin/db'
 import { checkEvalCases, checkResults, heldSends, mandates, objects } from '@maskin/db/schema'
 import type { HeldSendCancelReason } from '@maskin/shared'
 import { and, desc, eq, sql } from 'drizzle-orm'
+import { trackAutoActionCancelled } from '../analytics/auto-action-events'
 import { recordEvent } from '../events/record-event'
 import { lowerMandateRowTraced } from '../mandates/rows'
 import { isWorkspaceHumanAdminOrOwner, isWorkspaceHumanNonViewer } from '../workspace-auth'
@@ -167,7 +168,7 @@ export async function cancelHeldSend(
 		return { ok: false, reason: 'not_allowed' }
 	}
 	const reason = params.reason ?? null
-	return db.transaction(async (tx) => {
+	const outcome = await db.transaction(async (tx) => {
 		const [held] = await tx
 			.update(heldSends)
 			.set({
@@ -223,6 +224,53 @@ export async function cancelHeldSend(
 			},
 		})
 		return { ok: true as const, held, drop, evalCase }
+	})
+	// After the commit, so an event is only sent for a cancel that stuck. Best-effort.
+	if (outcome.ok) {
+		void trackAutoActionCancelled({
+			workspaceId: outcome.held.workspaceId,
+			actorId: outcome.held.agentId,
+			actionKind: outcome.held.kind,
+			ruleId: outcome.held.mandateId ?? 'none',
+			tier: outcome.held.tier,
+			actionId: outcome.held.id,
+			reason,
+		})
+	}
+	return outcome
+}
+
+export type NotGoneOutcome =
+	| { ok: true; drop: DropOutcome }
+	| { ok: false; reason: 'not_found' | 'not_allowed' | 'not_released' }
+
+/**
+ * A person's tap that a released send should not have gone. Drops the row of that action one tier,
+ * once per action id, through the same function a bounce or a complaint will use. Only for a send
+ * that was released: before that, Cancel is the tap. Human members who can write only.
+ */
+export async function markNotGone(
+	db: Database,
+	params: { workspaceId: string; heldSendId: string; actorId: string },
+): Promise<NotGoneOutcome> {
+	if (!(await isWorkspaceHumanNonViewer(db, params.actorId, params.workspaceId))) {
+		return { ok: false, reason: 'not_allowed' }
+	}
+	return db.transaction(async (tx) => {
+		const [held] = await tx
+			.select({ id: heldSends.id, status: heldSends.status })
+			.from(heldSends)
+			.where(
+				and(eq(heldSends.id, params.heldSendId), eq(heldSends.workspaceId, params.workspaceId)),
+			)
+			.limit(1)
+		if (!held) return { ok: false as const, reason: 'not_found' as const }
+		if (held.status !== 'released') return { ok: false as const, reason: 'not_released' as const }
+		const drop = await dropRowForAction(tx, {
+			heldSendId: held.id,
+			cause: 'tapped: should not have gone',
+		})
+		return { ok: true as const, drop }
 	})
 }
 
