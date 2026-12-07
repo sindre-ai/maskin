@@ -112,4 +112,16 @@ describe('createFileCommentSchema design mark', () => {
 				.success,
 		).toBe(false)
 	})
+
+	it('accepts edit, remove and duplicate, with the old and new text on an edit', () => {
+		for (const kind of ['edit', 'remove', 'duplicate']) {
+			expect(
+				createFileCommentSchema.safeParse({ ...base, designMark: { ...mark, kind } }).success,
+			).toBe(true)
+		}
+		const edit = { ...mark, kind: 'edit', oldText: 'Buy milk', newText: 'Buy oat milk' }
+		expect(createFileCommentSchema.safeParse({ ...base, designMark: edit }).success).toBe(true)
+		const tooLong = { ...edit, newText: 'x'.repeat(1001) }
+		expect(createFileCommentSchema.safeParse({ ...base, designMark: tooLong }).success).toBe(false)
+	})
 })

@@ -19,6 +19,25 @@ function clip(text: string, max: number): string {
 }
 
 function itemLine(c: RoundComment, mark: DesignMark): string {
+	// Edit, remove and duplicate are already saved in the file by the time the round goes out, so
+	// the line says what was done instead of repeating the generated comment body.
+	if (mark.kind === 'edit') {
+		const lines = [
+			`- Text changed (already saved in the file): "${clip(mark.oldText ?? mark.elementText, 200)}" to "${clip(mark.newText ?? '', 400)}"`,
+		]
+		if (c.selector) lines.push(`  Element: ${clip(c.selector, 200)}`)
+		return lines.join('\n')
+	}
+	if (mark.kind === 'remove' || mark.kind === 'duplicate') {
+		const lines = [
+			mark.kind === 'remove'
+				? '- Removed (already saved in the file). Close the leftover gap, and do not recreate it in later rounds.'
+				: '- Duplicated (already saved in the file): the copy sits right after the original.',
+		]
+		if (mark.elementText) lines.push(`  Text: "${clip(mark.elementText, 120)}"`)
+		if (c.selector) lines.push(`  Element: ${clip(c.selector, 200)}`)
+		return lines.join('\n')
+	}
 	const lines = [`- ${clip(c.body, 200)}`]
 	if (mark.elementText) lines.push(`  Text: "${clip(mark.elementText, 120)}"`)
 	if (c.selector) lines.push(`  Element: ${clip(c.selector, 200)}`)

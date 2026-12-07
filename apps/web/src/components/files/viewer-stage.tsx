@@ -11,16 +11,24 @@ import {
 import { type FileDetail, api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import {
+	DESIGN_CHANGE_MESSAGE,
 	DESIGN_CLEARED_MESSAGE,
 	DESIGN_CLEAR_MESSAGE,
 	DESIGN_COMMENT_MESSAGE,
+	DESIGN_DUPLICATE_MESSAGE,
+	DESIGN_EDIT_MESSAGE,
 	DESIGN_PAGE_MESSAGE,
 	DESIGN_PARENT_MESSAGE,
 	DESIGN_READY_MESSAGE,
+	DESIGN_REMOVE_MESSAGE,
+	DESIGN_REVERT_MESSAGE,
 	DESIGN_SELECT_MESSAGE,
 	DESIGN_SET_MESSAGE,
+	DESIGN_UNDO_MESSAGE,
+	type DesignChangeKind,
 	type DesignPage,
 	type DesignSelection,
+	readDesignChange,
 	readDesignPage,
 	readDesignSelection,
 } from '@/lib/design-mode'
@@ -63,12 +71,15 @@ import {
 	ChevronLeft,
 	ChevronRight,
 	Code,
+	Copy,
 	CornerLeftUp,
 	Download,
 	Maximize2,
 	MessageSquarePlus,
 	Minus,
+	Pencil,
 	Plus,
+	Trash2,
 } from 'lucide-react'
 import {
 	type MutableRefObject,
@@ -148,6 +159,18 @@ interface ViewerStageProps {
 	designMode?: boolean
 	onElementComment?: (element: ElementMark) => void
 	onDesignPage?: (page: DesignPage) => void
+	// A text edit, removal or duplicate made in the frame. Undo is asked for by id (the toast) or
+	// for the latest change (Ctrl or Cmd Z); the host owns the list, so it answers both through
+	// designApiRef.revert.
+	onElementChange?: (change: ElementChange) => void
+	onDesignStepBack?: () => void
+	onDesignRevert?: (id: string) => void
+	designApiRef?: MutableRefObject<DesignFrameApi | null>
+}
+
+/** What the host can ask of the frame: put one change back. */
+export interface DesignFrameApi {
+	revert: (id: string) => void
 }
 
 /** An element picked in design mode, ready to become a comment. */
@@ -157,6 +180,15 @@ export interface ElementMark {
 	bounds: { x: number; y: number; w: number; h: number }
 	positionDoc: { x: number; y: number }
 	page: DesignPage
+}
+
+/** A change made in the frame, in the same normalized space as a mark. */
+export interface ElementChange extends ElementMark {
+	id: string
+	kind: DesignChangeKind
+	oldText: string
+	newText: string
+	tag: string
 }
 
 export function ViewerStage({
@@ -171,6 +203,10 @@ export function ViewerStage({
 	designMode = false,
 	onElementComment,
 	onDesignPage,
+	onElementChange,
+	onDesignStepBack,
+	onDesignRevert,
+	designApiRef,
 }: ViewerStageProps) {
 	const editableMarkdown = useEditableMarkdown(file)
 	// Large files arrive without bytes: only media with a storage URL can be shown.
@@ -192,6 +228,10 @@ export function ViewerStage({
 				designMode={designMode}
 				onElementComment={onElementComment}
 				onDesignPage={onDesignPage}
+				onElementChange={onElementChange}
+				onDesignStepBack={onDesignStepBack}
+				onDesignRevert={onDesignRevert}
+				designApiRef={designApiRef}
 			/>
 		)
 	if (editableMarkdown)
@@ -314,6 +354,10 @@ function HtmlViewerStage({
 	designMode = false,
 	onElementComment,
 	onDesignPage,
+	onElementChange,
+	onDesignStepBack,
+	onDesignRevert,
+	designApiRef,
 }: {
 	file: FileDetail
 	variantOverride: ViewerVariantOverride
@@ -326,6 +370,10 @@ function HtmlViewerStage({
 	designMode?: boolean
 	onElementComment?: (element: ElementMark) => void
 	onDesignPage?: (page: DesignPage) => void
+	onElementChange?: (change: ElementChange) => void
+	onDesignStepBack?: () => void
+	onDesignRevert?: (id: string) => void
+	designApiRef?: MutableRefObject<DesignFrameApi | null>
 }) {
 	const navigate = useNavigate()
 	const html = useMemo(() => fileText(file), [file])
@@ -405,6 +453,15 @@ function HtmlViewerStage({
 	onElementCommentRef.current = onElementComment
 	const onDesignPageRef = useRef(onDesignPage)
 	onDesignPageRef.current = onDesignPage
+	const onElementChangeRef = useRef(onElementChange)
+	onElementChangeRef.current = onElementChange
+	const onDesignStepBackRef = useRef(onDesignStepBack)
+	onDesignStepBackRef.current = onDesignStepBack
+	const onDesignRevertRef = useRef(onDesignRevert)
+	onDesignRevertRef.current = onDesignRevert
+	// The toast after a delete: Undo for 5 seconds, then it goes. `restored` swaps the words
+	// for a short confirmation.
+	const [toast, setToast] = useState<{ id: string; label: string; restored: boolean } | null>(null)
 
 	const postToFrame = useCallback((message: Record<string, unknown>) => {
 		iframeRef.current?.contentWindow?.postMessage(message, '*')
@@ -439,6 +496,41 @@ function HtmlViewerStage({
 		() => postToFrame({ type: DESIGN_PARENT_MESSAGE }),
 		[postToFrame],
 	)
+	const editSelection = useCallback(() => postToFrame({ type: DESIGN_EDIT_MESSAGE }), [postToFrame])
+	const removeSelection = useCallback(
+		() => postToFrame({ type: DESIGN_REMOVE_MESSAGE }),
+		[postToFrame],
+	)
+	const duplicateSelection = useCallback(
+		() => postToFrame({ type: DESIGN_DUPLICATE_MESSAGE }),
+		[postToFrame],
+	)
+
+	// The host reverts a change through the frame: Discard in the panel, Undo, Ctrl or Cmd Z.
+	useEffect(() => {
+		if (!designApiRef) return
+		designApiRef.current = {
+			revert: (id) => postToFrame({ type: DESIGN_REVERT_MESSAGE, id }),
+		}
+		return () => {
+			designApiRef.current = null
+		}
+	}, [designApiRef, postToFrame])
+
+	// Toast lifetime: 5 seconds to undo a delete; a short note after it was undone.
+	useEffect(() => {
+		if (!toast) return
+		const timer = window.setTimeout(() => setToast(null), toast.restored ? 1500 : 5000)
+		return () => window.clearTimeout(timer)
+	}, [toast])
+	const toastRef = useRef(toast)
+	toastRef.current = toast
+	const undoToast = useCallback(() => {
+		const t = toastRef.current
+		if (!t || t.restored) return
+		onDesignRevertRef.current?.(t.id)
+		setToast({ ...t, restored: true })
+	}, [])
 
 	// Same source-window check as the other frame listeners: only our own iframe may speak here.
 	useEffect(() => {
@@ -464,6 +556,35 @@ function HtmlViewerStage({
 				setSelection(null)
 			} else if (data.type === DESIGN_COMMENT_MESSAGE) {
 				commentOnSelection()
+			} else if (data.type === DESIGN_UNDO_MESSAGE) {
+				onDesignStepBackRef.current?.()
+			} else if (data.type === DESIGN_CHANGE_MESSAGE) {
+				const change = readDesignChange(data)
+				const source = markSourceRef.current
+				const done = onElementChangeRef.current
+				if (!change || !source || !done) return
+				const b = change.bounds
+				const clamp = (n: number) => Math.min(1, Math.max(0, n))
+				done({
+					id: change.id,
+					kind: change.kind,
+					path: change.path,
+					text: change.text,
+					oldText: change.oldText,
+					newText: change.newText,
+					tag: change.tag,
+					bounds: { x: b.x / source.w, y: b.y / source.h, w: b.w / source.w, h: b.h / source.h },
+					positionDoc: {
+						x: clamp((b.x + b.w / 2) / source.w),
+						y: clamp((b.y + b.h / 2) / source.h),
+					},
+					page: change.page,
+				})
+				setSelection(null)
+				if (change.kind === 'remove') {
+					const what = change.text ? `"${change.text.slice(0, 40)}"` : `<${change.tag}>`
+					setToast({ id: change.id, label: `Deleted ${what}`, restored: false })
+				}
 			}
 		}
 		window.addEventListener('message', onMessage)
@@ -859,8 +980,32 @@ function HtmlViewerStage({
 				selectParent()
 				return
 			}
+			if (
+				designOn &&
+				designMode &&
+				(event.metaKey || event.ctrlKey) &&
+				!event.shiftKey &&
+				(event.key === 'z' || event.key === 'Z')
+			) {
+				event.preventDefault()
+				event.stopPropagation()
+				onDesignStepBackRef.current?.()
+				return
+			}
 			if (event.metaKey || event.ctrlKey || event.altKey) return
 			const key = event.key
+			if (
+				designOn &&
+				designMode &&
+				selection &&
+				!selection.isRoot &&
+				(key === 'Delete' || key === 'Backspace')
+			) {
+				event.preventDefault()
+				event.stopPropagation()
+				removeSelection()
+				return
+			}
 			if (designOn && designMode && selection && (key === 'c' || key === 'C')) {
 				// C comments on the selected element, so it must not reach the route's panel toggle.
 				event.preventDefault()
@@ -921,6 +1066,7 @@ function HtmlViewerStage({
 			designMode,
 			selection,
 			selectParent,
+			removeSelection,
 			commentOnSelection,
 			postToFrame,
 		],
@@ -1060,6 +1206,9 @@ function HtmlViewerStage({
 										zoom={zoom}
 										onComment={commentOnSelection}
 										onParent={selectParent}
+										onEdit={editSelection}
+										onDuplicate={duplicateSelection}
+										onDelete={removeSelection}
 									/>
 								)}
 							</div>
@@ -1074,6 +1223,7 @@ function HtmlViewerStage({
 						onNext={() => gotoPage(page.index + 1)}
 					/>
 				)}
+				{toast && <DesignToast label={toast.label} restored={toast.restored} onUndo={undoToast} />}
 				{fitSize && !blocked && (
 					<ZoomControls
 						zoom={zoom}
@@ -1309,11 +1459,17 @@ function DesignToolbar({
 	zoom,
 	onComment,
 	onParent,
+	onEdit,
+	onDuplicate,
+	onDelete,
 }: {
 	selection: DesignSelection
 	zoom: number
 	onComment: () => void
 	onParent: () => void
+	onEdit: () => void
+	onDuplicate: () => void
+	onDelete: () => void
 }) {
 	const { x, y, h } = selection.bounds
 	const above = y * zoom - 40
@@ -1348,7 +1504,77 @@ function DesignToolbar({
 				<CornerLeftUp size={14} />
 				<span className="hidden sm:inline">Select parent</span>
 			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
+				onClick={onEdit}
+				disabled={!selection.editable}
+				aria-label="Edit text"
+				title={selection.editable ? undefined : 'Select an element that holds only text'}
+			>
+				<Pencil size={14} />
+				<span className="hidden sm:inline">Edit text</span>
+			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
+				onClick={onDuplicate}
+				disabled={selection.isRoot}
+				aria-label="Duplicate"
+			>
+				<Copy size={14} />
+				<span className="hidden sm:inline">Duplicate</span>
+			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
+				onClick={onDelete}
+				disabled={selection.isRoot}
+				aria-label="Delete"
+			>
+				<Trash2 size={14} />
+				<span className="hidden sm:inline">Delete</span>
+			</Button>
 		</div>
+	)
+}
+
+// After a delete: the words and an Undo for 5 seconds. A polite live region, and no motion for
+// people who ask for less of it.
+function DesignToast({
+	label,
+	restored,
+	onUndo,
+}: {
+	label: string
+	restored: boolean
+	onUndo: () => void
+}) {
+	return (
+		<output
+			aria-live="polite"
+			data-testid="design-toast"
+			className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-md border border-border bg-popover px-3 py-2 text-sm shadow-lg motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
+		>
+			<span className="max-w-[60vw] truncate">{restored ? 'Restored' : label}</span>
+			{!restored && (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					className="h-7 px-2 max-md:h-11"
+					onClick={onUndo}
+				>
+					Undo
+				</Button>
+			)}
+		</output>
 	)
 }
 

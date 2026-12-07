@@ -38,6 +38,7 @@ vi.mock('@/hooks/use-files', () => ({
 		isLoading: false,
 		error: null,
 	}),
+	useUpdateFile: () => ({ mutateAsync: vi.fn() }),
 }))
 vi.mock('@/hooks/use-document-title', () => ({ useDocumentTitle: () => {} }))
 vi.mock('@/hooks/use-attaching-objects', () => ({ useAttachingObjects: () => ({ data: [] }) }))

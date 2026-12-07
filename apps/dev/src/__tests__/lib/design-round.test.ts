@@ -46,6 +46,31 @@ describe('designRoundList', () => {
 		)
 	})
 
+	it('says what a text change, a removal and a duplicate already did to the file', () => {
+		const out = designRoundList([
+			{
+				body: 'generated',
+				selector: 'body > h1',
+				designMark: mark({ kind: 'edit', oldText: 'Hello', newText: 'Hi there' }),
+			},
+			{
+				body: 'generated',
+				selector: 'body > ul > li:nth-of-type(2)',
+				designMark: mark({ kind: 'remove' }),
+			},
+			{
+				body: 'generated',
+				selector: 'body > ul > li:nth-of-type(3)',
+				designMark: mark({ kind: 'duplicate' }),
+			},
+		])
+		expect(out).toContain('- Text changed (already saved in the file): "Hello" to "Hi there"')
+		expect(out).toContain('- Removed (already saved in the file). Close the leftover gap')
+		expect(out).toContain('do not recreate it in later rounds')
+		expect(out).toContain('- Duplicated (already saved in the file): the copy sits right after')
+		expect(out).not.toContain('generated')
+	})
+
 	it('names a page-less item No page', () => {
 		const out = designRoundList([
 			{ body: 'x', selector: null, designMark: mark({ pageId: null, pageName: null }) },
@@ -77,5 +102,20 @@ describe('designRoundCounts', () => {
 			{ body: 'pin', selector: null, designMark: null },
 		])
 		expect(counts).toEqual({ changes: 2, comments: 2, kinds: { comment: 2 } })
+	})
+
+	it('counts each kind on its own and only counts comments as comments', () => {
+		const counts = designRoundCounts([
+			{ body: 'a', selector: null, designMark: mark() },
+			{ body: 'b', selector: null, designMark: mark({ kind: 'edit' }) },
+			{ body: 'c', selector: null, designMark: mark({ kind: 'remove' }) },
+			{ body: 'd', selector: null, designMark: mark({ kind: 'remove' }) },
+			{ body: 'e', selector: null, designMark: mark({ kind: 'duplicate' }) },
+		])
+		expect(counts).toEqual({
+			changes: 5,
+			comments: 1,
+			kinds: { comment: 1, edit: 1, remove: 2, duplicate: 1 },
+		})
 	})
 })
