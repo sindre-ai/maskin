@@ -297,7 +297,7 @@ describe('cancel', () => {
 		expect(c?.judgedAt).toBeNull()
 	})
 
-	it('adds no case for a changed mind, since that says nothing about the checker', async () => {
+	it('adds a case for a changed mind too, carrying that reason', async () => {
 		const s = await setup()
 		const held = await hold(s)
 		const out = await cancelHeldSend(db, {
@@ -306,10 +306,13 @@ describe('cancel', () => {
 			actorId: s.human,
 			reason: 'changed_mind',
 		})
-		expect(out).toMatchObject({ ok: true, evalCase: false })
-		expect(
-			await db.select().from(checkEvalCases).where(eq(checkEvalCases.objectId, s.draft.id)),
-		).toHaveLength(0)
+		expect(out).toMatchObject({ ok: true, evalCase: true })
+		const cases = await db
+			.select()
+			.from(checkEvalCases)
+			.where(eq(checkEvalCases.objectId, s.draft.id))
+		expect(cases).toHaveLength(1)
+		expect(cases[0]).toMatchObject({ source: 'cancel', cancelReason: 'changed_mind' })
 		// It still drops the row: any cancel counts.
 		expect(await tierOf(s.rowId)).toBe('check_then_do')
 	})

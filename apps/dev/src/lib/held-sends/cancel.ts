@@ -99,9 +99,10 @@ export async function dropRowForActionId(
 }
 
 /**
- * The cancel becomes a case in the eval set: a false pass if the checker had passed this text.
- * Only a cancel that is about the text counts. A changed mind says nothing about the checker, so it
- * adds no case. One case per draft, so a draft that already has one keeps it.
+ * The cancel becomes a case in the eval set: a false pass if the checker had passed this text, with
+ * the person's reason (wrong content or changed mind, spec section 5b.2). Any cancel adds a case;
+ * the reason is stored so a count of wrong cancels can leave the changed minds out. One case per
+ * draft, so a draft that already has one keeps it.
  */
 async function addCancelCase(
 	tx: Transaction,
@@ -109,7 +110,6 @@ async function addCancelCase(
 	reason: HeldSendCancelReason | null,
 	actorId: string,
 ): Promise<boolean> {
-	if (reason === 'changed_mind') return false
 	const [object] = await tx
 		.select({ content: objects.content })
 		.from(objects)
