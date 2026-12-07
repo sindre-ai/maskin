@@ -12,6 +12,9 @@ public final class TriggerDetailStore {
 	public private(set) var isDeleted = false
 	/// The last runs (newest first); empty until loaded or when the server has none.
 	public private(set) var runs: [TriggerRun] = []
+	/// The backoff the server reported when the screen last read this trigger; `nil` when none, or
+	/// when the server is older and doesn't send the field.
+	public private(set) var backoff: TriggerBackoff?
 	/// Last failure, shown inline by the screen.
 	public var error: String?
 
@@ -52,6 +55,18 @@ public final class TriggerDetailStore {
 		return trigger.schedule?.localEquivalent(after: now, timeZone: timeZone)
 	}
 
+	/// "In backoff until Dec 3, 10:56 AM" while an enabled trigger is waiting out a backoff, else
+	/// `nil`. Same wording and time format as the web trigger page.
+	public func backoffLabel(
+		now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+		timeZone: TimeZone = .autoupdatingCurrent
+	) -> String? {
+		guard trigger.enabled, let backoff, backoff.isActive(at: now) else { return nil }
+		let style = Date.FormatStyle(locale: locale, timeZone: timeZone)
+			.month(.abbreviated).day().hour().minute()
+		return "In backoff until \(backoff.until.formatted(style))"
+	}
+
 	// MARK: Loading
 
 	public func start() async {
@@ -75,6 +90,13 @@ public final class TriggerDetailStore {
 			directory = ActorDirectory(actors)
 		}
 		await loadRuns()
+		await loadBackoff()
+	}
+
+	/// The trigger's current backoff. A failure leaves what is on screen; it is context, not required.
+	public func loadBackoff() async {
+		// A read that succeeds with no backoff clears it; one that throws keeps the last value.
+		do { backoff = try await api.backoff(triggerID: trigger.id) } catch {}
 	}
 
 	/// The last three runs. A failure leaves what is on screen; runs are context, not required.
@@ -102,6 +124,7 @@ public final class TriggerDetailStore {
 		let wasClean = !isDirty
 		trigger = fresh
 		if wasClean { edit = TriggerEdit(fresh) }
+		await loadBackoff()
 	}
 
 	// MARK: Writes

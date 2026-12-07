@@ -166,6 +166,8 @@ export function buildExtensions(
 		Link.configure({
 			openOnClick: false,
 			autolink: true,
+			// A bare domain typed or pasted gets https, as the format bar's link field gives it.
+			defaultProtocol: 'https',
 			HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' },
 		}),
 		Placeholder.configure({

@@ -209,7 +209,7 @@ struct ThreadScreen: View {
 						selfID: store.currentActorID, excluding: Set(composer.mentions.map(\.id)))
 				},
 				inConversation: Set(store.participants.map(\.id)),
-				roster: runtime?.mentionRoster()?.roster),
+				roster: runtime?.mentionRoster()?.roster, offersExpand: true),
 			topAccessory: threadOptions,
 			onSend: send
 		)

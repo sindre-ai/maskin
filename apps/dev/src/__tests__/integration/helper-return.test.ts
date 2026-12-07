@@ -520,17 +520,64 @@ describe('Helper return (integration)', () => {
 			expect(content).not.toContain('The answer is 42.')
 		})
 
-		it('caps the quote at 1500 characters, points to the logs, and stays inside the comment limit', async () => {
+		it('a result under the limit is quoted whole and called complete', async () => {
 			const s = await senderSession()
 			const h = await flagged(s)
-			await logResult(h.id, 'x'.repeat(6000))
+			// Just under 6000 characters of final message.
+			const text = `${'word '.repeat(1199)}end`
+			await logResult(h.id, text)
 
 			await returnToSender(db, h.id)
 
 			const [row] = await commentsOn(objectId)
 			const content = (row.data as { content: string }).content
-			expect(content).toContain('Cut at 1500 characters. get_session_logs has the rest.')
-			expect(content.length).toBeLessThanOrEqual(2000)
+			expect(content).toContain('This is its complete result: there is no need to read its session')
+			expect(content).toContain(`> ${text}`)
+			expect(content).not.toContain('only part of its result')
+			expect(content).not.toContain('[Cut:')
+		})
+
+		it('a result just over the limit is cut at a sentence end, says it is partial and how much was left out', async () => {
+			const s = await senderSession()
+			const h = await flagged(s)
+			const sentence = 'A whole sentence of filler text ends here. '
+			const text = sentence.repeat(Math.ceil(6100 / sentence.length)).trim()
+			expect(text.length).toBeGreaterThan(6000)
+			await logResult(h.id, text)
+
+			await returnToSender(db, h.id)
+
+			const [row] = await commentsOn(objectId)
+			const content = (row.data as { content: string }).content
+			const quote = content.slice(content.indexOf('\n> ') + 3, content.indexOf('\n\n[Cut:'))
+			// Ends on a whole sentence, never mid-word, and inside the limit.
+			expect(quote.endsWith('ends here.')).toBe(true)
+			expect(quote.length).toBeLessThanOrEqual(6000)
+			const left = text.length - quote.length
+			expect(content).toContain(
+				`[Cut: ${left} characters left out. The full text is in get_session_logs.]`,
+			)
+			expect(content).toContain('This is only part of its result')
+			expect(content).toContain('before you act on it')
+			// The two contradicting lines never appear together.
+			expect(content).not.toContain('complete result')
+			expect(content).not.toContain('no need to read its session')
+			expect(content).not.toContain('Cut at 1500')
+		})
+
+		it('a long result with no sentence ends is cut between words, never mid-word', async () => {
+			const s = await senderSession()
+			const h = await flagged(s)
+			await logResult(h.id, 'abcdefgh '.repeat(1000))
+
+			await returnToSender(db, h.id)
+
+			const [row] = await commentsOn(objectId)
+			const content = (row.data as { content: string }).content
+			const quote = content.slice(content.indexOf('\n> ') + 3, content.indexOf('\n\n[Cut:'))
+			expect(quote.endsWith('abcdefgh')).toBe(true)
+			expect(quote.length).toBeLessThanOrEqual(6000)
+			expect(content.length).toBeLessThanOrEqual(7000)
 		})
 
 		it('uses the newest result that has text and is not an error', async () => {
@@ -859,5 +906,31 @@ describe('buildReturnMessage', () => {
 			expect(text).not.toContain('`')
 			if (kind === 'failed' || kind === 'timeout') expect(text).toContain('> it broke')
 		}
+	})
+
+	it('only a complete result says there is no need to read the session', () => {
+		const base = {
+			kind: 'completed' as const,
+			helperName: 'Helper',
+			sessionId: 'sess-1',
+			agentUrl: 'https://maskin.io/x',
+			reason: null,
+		}
+		const whole = buildReturnMessage({
+			...base,
+			finalMessage: { text: '> all of it', truncated: false, omitted: 0 },
+		})
+		expect(whole).toContain('complete result')
+		expect(whole).not.toContain('[Cut:')
+		const partial = buildReturnMessage({
+			...base,
+			finalMessage: { text: '> most of it', truncated: true, omitted: 321 },
+		})
+		expect(partial).toContain('only part of its result')
+		expect(partial).toContain(
+			'[Cut: 321 characters left out. The full text is in get_session_logs.]',
+		)
+		expect(partial).not.toContain('complete result')
+		expect(partial).not.toContain('`')
 	})
 })

@@ -92,7 +92,6 @@ function NewChatRoute() {
 	const search = Route.useSearch()
 	const { workspaceId } = useWorkspace()
 	const richText = useFeatureFlag('chat-formatting')
-	const oneBox = useFeatureFlag('chat-one-box')
 	const navigate = useNavigate()
 	const queryClient = useQueryClient()
 	const createConversation = useCreateConversation(workspaceId)
@@ -256,32 +255,30 @@ function NewChatRoute() {
 	// The line under the box that says who will reply: the agents picked, or that nobody will.
 	const replyLine = useMemo(
 		() =>
-			oneBox
-				? deriveReplyLine({
-						selfId: currentActor?.id ?? '',
-						participants: [
-							...(currentActor
-								? [
-										{
-											actorId: currentActor.id,
-											actorName: currentActor.name,
-											actorType: 'human' as const,
-										},
-									]
-								: []),
-							...picked.map((r) => ({
-								actorId: r.id,
-								actorName: r.name,
-								actorType: r.type === 'agent' ? ('agent' as const) : ('human' as const),
-							})),
-						],
-						taggedIds: selection.agents,
-						messages: [],
-						hasMoreMessages: false,
-						isNewChat: true,
-					})
-				: null,
-		[oneBox, currentActor, picked, selection.agents],
+			deriveReplyLine({
+				selfId: currentActor?.id ?? '',
+				participants: [
+					...(currentActor
+						? [
+								{
+									actorId: currentActor.id,
+									actorName: currentActor.name,
+									actorType: 'human' as const,
+								},
+							]
+						: []),
+					...picked.map((r) => ({
+						actorId: r.id,
+						actorName: r.name,
+						actorType: r.type === 'agent' ? ('agent' as const) : ('human' as const),
+					})),
+				],
+				taggedIds: selection.agents,
+				messages: [],
+				hasMoreMessages: false,
+				isNewChat: true,
+			}),
+		[currentActor, picked, selection.agents],
 	)
 
 	// One agent picked and nobody else: its own openers. Several people, or only people, have none.

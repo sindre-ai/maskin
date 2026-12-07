@@ -25,9 +25,11 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useCustomExtensions } from '@/hooks/use-custom-extensions'
 import { useEnabledModules } from '@/hooks/use-enabled-modules'
 import { useEntityEvents } from '@/hooks/use-events'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIntegrations, useProviders } from '@/hooks/use-integrations'
 import { useLoops } from '@/hooks/use-loops'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
+import { useTriggerModels } from '@/hooks/use-triggers'
 import type { ProviderEventDefinition, TriggerResponse, WorkspaceWithRole } from '@/lib/api'
 import { EMPTY_CHAT_SELECTION } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
@@ -136,6 +138,8 @@ const DEFAULT_OBJECT_ACTIONS = ['created', 'updated', 'status_changed', 'comment
 
 /** Agent-select value for "start whoever drives the item"; saved as config.target. */
 const ITEM_DRIVER_OPTION = '__item_driver__'
+/** Select value for "no model set on the trigger": the agent's own setting applies. */
+const AGENT_DEFAULT_MODEL = '__agent_default__'
 const ITEM_DRIVER_LABEL = "The item's driver"
 
 /** Human-readable label for each object action option in the "Changes to" dropdown. */
@@ -386,6 +390,8 @@ export function TriggerForm({
 	workspace,
 	agents,
 	initialValues,
+	backoffUntil,
+	registrationFailed,
 	onAutoCreate,
 	onSave,
 	onToggleEnabled,
@@ -398,6 +404,10 @@ export function TriggerForm({
 	workspace: WorkspaceWithRole
 	agents: { id: string; name: string }[]
 	initialValues?: TriggerResponse
+	/** Set while the runner is skipping this trigger: it shows as in backoff, not plain enabled. */
+	backoffUntil?: string | null
+	/** Set when the runner could not register the cron schedule: enabled, but it will never fire. */
+	registrationFailed?: boolean
 	onAutoCreate?: (payload: TriggerFormPayload) => void
 	/** Return a promise to have the auto-save indicator wait on the real outcome
 	 *  rather than reporting success the moment the request is issued. */
@@ -518,6 +528,12 @@ export function TriggerForm({
 	const savedItemDriver = initialValues?.type === 'event' && usesItemDriverTarget(initConfig)
 	const [targetsItemDriver, setTargetsItemDriver] = useState(savedItemDriver)
 	const [enabled, setEnabled] = useState(initialValues?.enabled ?? true)
+	// The model this trigger runs on. Empty is "Agent default": the field is left out of the config.
+	const showModelField = useFeatureFlag('trigger-model')
+	const { data: runnableModels } = useTriggerModels(workspaceId, { enabled: showModelField })
+	const [model, setModel] = useState(
+		typeof initConfig.model === 'string' ? initConfig.model : AGENT_DEFAULT_MODEL,
+	)
 	// Read both `from_status`/`to_status` (form-written) and `filter.status`
 	// (MCP-written) so agent-created triggers don't render as "any → any".
 	const initTransition =
@@ -742,14 +758,19 @@ export function TriggerForm({
 		// §5.4 fold 5). Pin is UI-side only — no server rewrite path.
 		const effectiveEntityType = action === 'commented' ? 'object' : entityType
 
+		// A saved model stays in the config while the field is hidden, so the flag only hides the field.
+		const modelConfig =
+			model && model !== AGENT_DEFAULT_MODEL ? { model } : ({} as { model?: string })
 		const config =
 			type === 'cron'
-				? { expression: buildCronExpression() }
+				? { expression: buildCronExpression(), ...modelConfig }
 				: type === 'reminder'
 					? {
 							scheduled_at: copenhagenWallToInstant(scheduledDate, scheduledTime)?.toISOString(),
+							...modelConfig,
 						}
 					: {
+							...modelConfig,
 							entity_type: effectiveEntityType,
 							action,
 							...(fromStatus && fromStatus !== '__any__' && { from_status: fromStatus }),
@@ -785,6 +806,7 @@ export function TriggerForm({
 		fromStatus,
 		toStatus,
 		usesItemDriver,
+		model,
 	])
 
 	// --- Auto-create: fire once when form first becomes valid ---
@@ -932,6 +954,8 @@ export function TriggerForm({
 		() => (sessions ?? []).filter((s) => s.triggerId === initialValues?.id).length,
 		[sessions, initialValues?.id],
 	)
+	const scheduleFailed = enabled && Boolean(registrationFailed)
+	const inBackoff = enabled && !scheduleFailed && Boolean(backoffUntil)
 	const firedLine =
 		firedCount === 0 ? 'never fired' : `fired ${firedCount} time${firedCount === 1 ? '' : 's'}`
 	const agentName = usesItemDriver
@@ -1431,6 +1455,35 @@ export function TriggerForm({
 				</section>
 			)}
 
+			{/* MODEL */}
+			{showModelField && agents.length > 0 && (
+				<section className="mt-5">
+					<h2 className="eyebrow">MODEL</h2>
+					<div className="mt-2.5 max-w-[280px]">
+						<FieldColumn label="Model" htmlFor="trigger-model">
+							<Select value={model} onValueChange={setModel}>
+								<SelectTrigger id="trigger-model" className="min-h-11 w-full sm:min-h-9">
+									<SelectValue placeholder="Agent default" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value={AGENT_DEFAULT_MODEL}>Agent default</SelectItem>
+									{/* A stored model the workspace can no longer run still shows, so it can be cleared. */}
+									{model !== AGENT_DEFAULT_MODEL &&
+										!runnableModels?.some((m) => m.id === model) && (
+											<SelectItem value={model}>{model}</SelectItem>
+										)}
+									{runnableModels?.map((m) => (
+										<SelectItem key={m.id} value={m.id}>
+											{m.displayName}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</FieldColumn>
+					</div>
+				</section>
+			)}
+
 			{/* WHAT IT WRITES */}
 			{writes.length > 0 && (
 				<section className="mt-5">
@@ -1471,17 +1524,40 @@ export function TriggerForm({
 					<span
 						className={cn(
 							'inline-flex h-[26px] items-center gap-1.5 rounded-full px-3 text-[11.5px] font-semibold',
-							enabled ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground',
+							scheduleFailed
+								? 'bg-destructive/10 text-destructive'
+								: inBackoff
+									? 'bg-warning/10 text-warning'
+									: enabled
+										? 'bg-success/10 text-success'
+										: 'bg-muted text-muted-foreground',
 						)}
 					>
 						<span
 							aria-hidden="true"
 							className={cn(
 								'size-1.5 rounded-full',
-								enabled ? 'bg-success' : 'bg-muted-foreground',
+								scheduleFailed
+									? 'bg-destructive'
+									: inBackoff
+										? 'bg-warning'
+										: enabled
+											? 'bg-success'
+											: 'bg-muted-foreground',
 							)}
 						/>
-						{enabled ? 'Enabled' : 'Disabled'}
+						{scheduleFailed
+							? 'Schedule not registered'
+							: inBackoff
+								? `In backoff until ${new Date(backoffUntil as string).toLocaleString(undefined, {
+										month: 'short',
+										day: 'numeric',
+										hour: '2-digit',
+										minute: '2-digit',
+									})}`
+								: enabled
+									? 'Enabled'
+									: 'Disabled'}
 					</span>
 					<ViewerTooltip>
 						<Button

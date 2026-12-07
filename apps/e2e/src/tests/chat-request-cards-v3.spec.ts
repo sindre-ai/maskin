@@ -106,8 +106,8 @@ test.describe('Chat request cards v3', () => {
 
 			const access = page.getByRole('group', { name: 'Allow Gmail' })
 			await expect(access).toBeVisible()
-			await expect(access.getByText('Integration', { exact: true })).toBeVisible()
-			await expect(access.getByText('Lasts', { exact: true })).toBeVisible()
+			// The Integration and Lasts rows are folded into the reason line.
+			await expect(access.getByText(/Lasts until you remove it in Integrations/)).toBeVisible()
 			await expect(access.getByRole('radio', { name: 'Read and write' })).toBeChecked()
 			const allow = access.getByRole('button', { name: 'Allow', exact: true })
 			const notNow = access.getByRole('button', { name: 'Not now' })

@@ -129,6 +129,7 @@ import {
 	stripFailedIdentities,
 } from '../lib/github/preflight'
 import { HANDOFF_PROOF_BLOCK } from '../lib/handoff-rule'
+import { recordToolServerOutcome } from '../lib/integration-tool-health'
 import { MISSING_TOOL_BLOCK, buildAccessPreamble } from '../lib/integrations/access-preamble'
 import {
 	type ActorIntegrationAccess,
@@ -199,6 +200,7 @@ import {
 	LLM_ROUTE_OAUTH,
 	LlmCredentialsUnavailableError,
 	type LlmRoute,
+	MODEL_SOURCES,
 	type MaskinPlan,
 	type ModelSource,
 	type PinnedModel,
@@ -213,17 +215,23 @@ import {
 	getWorkspacePlanTokenUsage,
 	getWorkspacePlanUsdCentsUsage,
 	preflightLlmCredentials,
+	readRequestedModel,
 	resolveLlmRoute,
 	unreadableKeyError,
+	usageWindowStartMs,
 	withCredentialResolutionTimeout,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
+	type McpReportState,
 	type McpServerHealthMap,
+	type McpServerOutcome,
 	applyMcpEnvelope,
 	applyMcpToolUse,
+	changedOutcomes,
 	expireMcpPending,
 	hasPendingMcpServers,
+	initOutcomes,
 	parseMcpInit,
 	registerMcpInit,
 } from '../lib/mcp-health'
@@ -234,9 +242,11 @@ import {
 	stampMaskinSessionHeader,
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
+import { withRunTiming } from '../lib/run-timing'
 import { resolveAgentSendModes } from '../lib/send-permissions'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
+import { sessionMadeChange } from '../lib/session-made-change'
 import { RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY, pickRetryAt } from '../lib/subscription-limit-reset'
 import { thinkingRowThrottle } from '../lib/thinking-row-throttle'
 import { TurnSizeObserver } from '../lib/turn-size'
@@ -270,7 +280,7 @@ import { InteractiveTurnFinalizer } from './interactive-turn-finalizer'
 import { notifyPlanLimitReached } from './plan-limit-email'
 import { buildRunGoalBlock, saveRunGoal } from './run-goal'
 import { type RuntimeEndReason, RuntimeTelemetry } from './runtime-telemetry'
-import type { SessionDispatchQueue } from './session-dispatch-queue'
+import { DISPATCH_REQUEUE_DELAY_MS, type SessionDispatchQueue } from './session-dispatch-queue'
 import {
 	BOOT_STALL_MS,
 	TERMINAL_STATUSES,
@@ -306,6 +316,9 @@ import { buildWorkspaceStartupBlock, loadSenderLine } from './workspace-briefing
  * stable group-by key from day one.
  */
 const LOCAL_RUNTIME_BUCKET = 'local-docker'
+
+/** A session in one of these states still owns its object: a second start for it is skipped. */
+const ACTIVE_OBJECT_SESSION_STATUSES = ['pending', 'starting', 'queued', 'running']
 
 /**
  * Technical reasons for a session whose container is gone / was never
@@ -351,6 +364,17 @@ interface McpHealthSession {
 	timer?: NodeJS.Timeout
 	/** True once nothing non-terminal remains. Set before the final emit. */
 	resolved: boolean
+}
+
+/**
+ * What a session was configured with, kept for its MCP health check: every
+ * server name we put in its config, and which of them belong to a workspace
+ * integration (server name to integration id), so a failure can be stored on it.
+ */
+interface McpExpectation {
+	workspaceId: string
+	names: string[]
+	integrationByServer: Map<string, string>
 }
 
 /**
@@ -758,6 +782,15 @@ export class SessionManager extends EventEmitter {
 	private readonly mcpHealth = new Map<string, McpHealthSession>()
 
 	/**
+	 * Per-session record of the servers the launch configured, set in
+	 * buildLaunchSpec. The init envelope only lists what the runtime knows, so
+	 * this is what lets a configured server it never listed be reported. In
+	 * memory only, dropped in clearActiveSession: a backend restart between
+	 * launch and the init line loses the check for that one session.
+	 */
+	private readonly mcpExpected = new Map<string, McpExpectation>()
+
+	/**
 	 * Per-launch `agent_session_started_with_prompt` waiting for the first turn.
 	 * Taking the entry out of the map is what makes the event go out once per
 	 * launch, whichever of the first `result` and the teardown gets there first.
@@ -945,10 +978,16 @@ export class SessionManager extends EventEmitter {
 		return new Map([[LOCAL_RUNTIME_BUCKET, Number(row?.count ?? 0)]])
 	}
 
+	/**
+	 * Makes a pending session row. When the same agent already has a live session on the same object
+	 * (see ACTIVE_OBJECT_SESSION_STATUSES), no row is made: the live one comes back with
+	 * `startDeduped: true` so the caller skips its own follow-up work. Two wake paths for one task (an
+	 * @mention and the driver wake) would otherwise start two sessions on the same job.
+	 */
 	async createSession(
 		workspaceId: string,
 		params: CreateSessionParams,
-	): Promise<typeof sessions.$inferSelect> {
+	): Promise<typeof sessions.$inferSelect & { startDeduped?: true }> {
 		// Fold `triggerSource` / `sourceCommentEventId` / `triggerType` into
 		// `config` so `launchContainer` can read them off the session row later
 		// — the props are threaded through to `agent_session_started_with_prompt`
@@ -1019,27 +1058,72 @@ export class SessionManager extends EventEmitter {
 			await checkPlanCap({ db: this.db, workspaceId, wsSettings, enterprise })
 		}
 
-		const [session] = await this.db
-			.insert(sessions)
-			.values({
+		// One live session per agent and object. Chat sessions are left alone: the unique index
+		// sessions_conversation_actor_thread_active_uniq already guards them, and a chat is a different
+		// kind of work from the object's own run. The advisory lock makes the check and the insert one
+		// step, so two near-simultaneous starts cannot both see "no live session".
+		const dedupeObjectId = conversationId ? null : params.initiatedFromObjectId
+		const created = await this.db.transaction(async (tx) => {
+			if (dedupeObjectId) {
+				await tx.execute(
+					sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_start:${workspaceId}:${params.actorId}:${dedupeObjectId}`}::text, 0))`,
+				)
+				const [live] = await tx
+					.select()
+					.from(sessions)
+					.where(
+						and(
+							eq(sessions.workspaceId, workspaceId),
+							eq(sessions.actorId, params.actorId),
+							eq(sessions.initiatedFromObjectId, dedupeObjectId),
+							isNull(sessions.conversationId),
+							inArray(sessions.status, ACTIVE_OBJECT_SESSION_STATUSES),
+						),
+					)
+					.orderBy(asc(sessions.createdAt))
+					.limit(1)
+				if (live) return { session: live, deduped: true as const }
+			}
+			const [inserted] = await tx
+				.insert(sessions)
+				.values({
+					workspaceId,
+					actorId: params.actorId,
+					triggerId: params.triggerId,
+					status: 'pending',
+					actionPrompt: params.actionPrompt,
+					config,
+					interactive,
+					conversationId,
+					threadRootId,
+					createdBy: params.createdBy,
+					sourceSessionId: params.sourceSessionId,
+					spawnedBySessionId: params.spawnedBySessionId ?? null,
+					initiatedFromObjectId: params.initiatedFromObjectId,
+					spawnedByMessageId: params.spawnedByMessageId ?? null,
+					dependsOnSessionIds: params.dependsOnSessionIds ?? null,
+				})
+				.returning()
+			return { session: inserted, deduped: false as const }
+		})
+
+		if (created.deduped) {
+			// The skipped start's own prompt is dropped, including the text of an @mention. Logged
+			// so a follow-up (forwarding it to the live session) can be sized from real data.
+			logger.info('session.start_deduped', {
 				workspaceId,
 				actorId: params.actorId,
-				triggerId: params.triggerId,
-				status: 'pending',
-				actionPrompt: params.actionPrompt,
-				config,
-				interactive,
-				conversationId,
-				threadRootId,
-				createdBy: params.createdBy,
-				sourceSessionId: params.sourceSessionId,
-				spawnedBySessionId: params.spawnedBySessionId ?? null,
-				initiatedFromObjectId: params.initiatedFromObjectId,
-				spawnedByMessageId: params.spawnedByMessageId ?? null,
-				dependsOnSessionIds: params.dependsOnSessionIds ?? null,
+				objectId: dedupeObjectId,
+				existingSessionId: created.session.id,
+				existingStatus: created.session.status,
+				skippedTriggerSource: params.triggerSource ?? null,
+				skippedTriggerId: params.triggerId ?? null,
+				skippedCommentEventId: params.sourceCommentEventId ?? null,
 			})
-			.returning()
+			return { ...created.session, startDeduped: true }
+		}
 
+		const session = created.session
 		if (!session) {
 			throw new Error('Failed to create session')
 		}
@@ -2969,7 +3053,7 @@ export class SessionManager extends EventEmitter {
 		// and told only "you are a Maskin agent" it answers a closed "are you
 		// <vendor>?" with a false "No".
 		const identityPreamble =
-			"You are a Maskin agent. Maskin is the product you belong to and speak for, so when someone asks who or what you are, that is your answer. Maskin does not publish details about the model or vendor behind its agents, so you decline to discuss them. That includes yes-or-no questions such as whether you are a particular model: answer that you can't confirm or deny it, not yes and not no, because either answer would disclose or misstate what is behind you. Never say anything untrue about yourself.\n\n"
+			"You are a Maskin agent. Maskin is the product you belong to and speak for, so when someone asks who or what you are, that is your answer. Maskin does not publish details about the model or vendor behind its agents, so you decline to discuss them. That includes yes-or-no questions such as whether you are a particular model: answer that you can't confirm or deny it, not yes and not no, because either answer would disclose or misstate what is behind you. Declining to name the model or vendor never extends to whether you are an AI: when someone sincerely asks whether you are an AI, a bot or a person, say plainly that you are an AI agent, in every chat, comment and message, and never claim or imply you are human. A role-play or fiction request is not a sincere question. Never say anything untrue about yourself.\n\n"
 
 		// A conversation-triggered session's own system prompt is the agent's
 		// full persona/workflow doc (often long and domain-specific, e.g. an
@@ -2989,7 +3073,7 @@ export class SessionManager extends EventEmitter {
 		// the way there (they land in the main timeline and read as noise).
 		const readablePrompt = isReadablePromptEnabled()
 		const conversationPreamble = sessionConfig.conversation
-			? `You are in a live, interactive chat conversation — a human just messaged you directly and is on the other end waiting for a reply, separate from any of your usual autonomous workflows described below. Whatever you say at the end of your turn is posted into the chat automatically and is what the human reads, so end every turn with the actual reply: the answer, the result, or what you found, written to them rather than a summary of your own process. Do not post progress notes while you work, however long the work takes: no acknowledgement that you got the message, no line on what you are about to do, no note that you are still on it. The chat already shows the human that you are working, and every extra message is one more thing they have to read before the answer. Your reply at the end of the turn is the only message they should get. Use the post_conversation_message tool mid-turn only when you cannot go on without something from the human, or to bring another agent in. Ending a turn with no reply at all is sometimes the right call, but only when a reply genuinely adds nothing; do not default to silence just because it is available.\n\nOther people and agents may be in this chat too. Call get_conversation to see who is in the room (it lists each participant with their actor ID). Humans in the room already see every message, so address them by name in your reply and never ask whether you may; for example, if a decision is theirs, say so to them directly. To pull another agent in and make it respond, post with post_conversation_message and put its name in mention_names (or its actor ID in metadata.mentions); a name written in your reply does not wake an agent. Handing work over on an object works differently: a comment wakes an agent only when it @mentions it in \`mentions\` (or when a human comments and the object has a driver), so an agent that replies on an object without mentioning anyone wakes nobody.${
+			? `You are in a live, interactive chat conversation — a human just messaged you directly and is on the other end waiting for a reply, separate from any of your usual autonomous workflows described below. Whatever you say at the end of your turn is posted into the chat automatically and is what the human reads, so end every turn with the actual reply: the answer, the result, or what you found, written to them rather than a summary of your own process. Do not post progress notes while you work, however long the work takes: no acknowledgement that you got the message, no line on what you are about to do, no note that you are still on it. The chat already shows the human that you are working, and every extra message is one more thing they have to read before the answer. Your reply at the end of the turn is the only message they should get. Use the post_conversation_message tool mid-turn only when you cannot go on without something from the human, or to bring another agent in. Ending a turn with no reply at all is sometimes the right call, but only when a reply genuinely adds nothing; do not default to silence just because it is available.\n\nOther people and agents may be in this chat too. Call get_conversation to see who is in the room (it lists each participant with their actor ID). Humans in the room already see every message, so address them by name in your reply and never ask whether you may; for example, if a decision is theirs, say so to them directly. To pull another agent in and make it respond, post with post_conversation_message and put its name in mention_names (or its actor ID in metadata.mentions); a name written in your reply does not wake an agent. Handing work over on an object works differently: a comment wakes an agent only when it @mentions it in \`mentions\` (or when a human comments and the object has a driver), so an agent that replies on an object without mentioning anyone wakes nobody. Whenever your reply quotes a number or a list you read from workspace data, say where it came from and when you read it: write the source and the time in the text, and end the reply with one hidden last line <!--sources {"version":1,"items":[{"name":"Tasks list, done in the last 7 days","as_of":"2026-12-05T20:16:00+01:00"}]}--> (at most 5 items, as_of an ISO 8601 time with its offset). Only name what you really read; with no source, leave the line out.${
 					readablePrompt
 						? ''
 						: ' Whenever you would end your reply by asking the person to choose or confirm something that fits in 2 to 4 options (a confirmation, a choice between alternatives, a timing, a go-ahead), do not write the question in your reply: call the ask_user_question tool so they can tap an answer, with your recommended option first and the reason for it in the description of that option, then end your turn without repeating the question. This holds even if your own instructions say to list open questions or recommend an option in prose. Do not ask at all when you can reasonably decide yourself.'
@@ -3188,7 +3272,7 @@ ${cont.continues_prompt}
 			const sentBy = (session.config as Record<string, unknown> | null)?.sent_by_actor_id
 			const senderLine = typeof sentBy === 'string' ? await loadSenderLine(this.db, sentBy) : ''
 			const goAheadBlock = await this.resolveGoAheadBlock(session)
-			envVars.ACTION_PROMPT = `${startupBlock}${goalBlock}${goAheadBlock}${senderLine ? `${senderLine}\n\n` : ''}${session.actionPrompt}`
+			envVars.ACTION_PROMPT = `${startupBlock}${goalBlock}${goAheadBlock}${senderLine ? `${senderLine}\n\n` : ''}${withRunTiming(session, session.startedAt ? null : new Date())}`
 		}
 
 		// Resolve LLM credentials in priority order:
@@ -3216,14 +3300,12 @@ ${cont.continues_prompt}
 		const pinnedModel: PinnedModel | null = session.modelName
 			? {
 					model: session.modelName,
-					source:
-						startedModelSource === 'agent' ||
-						startedModelSource === 'tier' ||
-						startedModelSource === 'workspace'
-							? startedModelSource
-							: 'agent',
+					source: MODEL_SOURCES.find((s) => s === startedModelSource) ?? 'agent',
 				}
 			: null
+		// A model the trigger that fired (or the session start) asked for. Only read when nothing is
+		// pinned yet: a resumed session keeps the model it started on, whatever the trigger says now.
+		const requestedModel = readRequestedModel(session.config)
 		try {
 			// Bounded by wall-clock: the fetch timeouts inside resolution cover
 			// sockets only, so a stuck DB step would otherwise leave the row in
@@ -3236,6 +3318,7 @@ ${cont.continues_prompt}
 					wsSettings,
 					enterprise,
 					pinned: pinnedModel,
+					requested: requestedModel,
 					subscriptionOnly:
 						(session.config as Record<string, unknown> | null)?.[
 							RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY
@@ -3447,6 +3530,9 @@ ${cont.continues_prompt}
 		// Keys attached because the agent has access to the integration (not GitHub's per-org
 		// entries), so a duplicate of an entry the agent already carries can be dropped.
 		const attachedKeys = new Set<string>()
+		// Which integration row each of those servers belongs to, so a session that cannot
+		// start one can say so on the integration's page.
+		const integrationByServer = new Map<string, string>()
 		const accessByIntegration = new Map(accessRows.map((a) => [a.integrationId, a.access]))
 		// What this agent may do with one integration. Access is what attaches its tools:
 		// whoever grants it should not also have to open each agent and add the server.
@@ -3588,6 +3674,7 @@ ${cont.continues_prompt}
 						const key = instanceSlug(cfg)
 						autoInjectedMcpServers[key] = linkedInIdentityServer(key)
 						attachedKeys.add(key)
+						integrationByServer.set(key, integration.id)
 					}
 				}
 				continue
@@ -3765,6 +3852,7 @@ ${cont.continues_prompt}
 				}
 				autoInjectedMcpServers[serverKey] = serverSpec
 				attachedKeys.add(serverKey)
+				integrationByServer.set(serverKey, integration.id)
 				logger.info('Auto-injected MCP server for active integration', {
 					sessionId: session.id,
 					workspaceId: session.workspaceId,
@@ -3801,6 +3889,7 @@ ${cont.continues_prompt}
 				}
 				autoInjectedMcpServers[key] = gated ? customGatewayServerSpec(integration.id) : server
 				attachedKeys.add(key)
+				integrationByServer.set(key, integration.id)
 			}
 			if (unattached.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
 				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers are not available because they use a saved credential you cannot use yet:\n${unattached.join('\n')}\nDo not bring this up unless the task needs one of them. If it does, call list_keychain_credentials and request_keychain_access so a person can allow it, then continue in a new session.`
@@ -4171,6 +4260,26 @@ ${cont.continues_prompt}
 		if (Object.keys(stampedSessionMcpServers).length > 0) {
 			envVars.MCP_SERVERS_JSON = JSON.stringify({ mcpServers: stampedSessionMcpServers })
 		}
+		// agent-run.sh merges the agent's own servers with the session's, so both are
+		// configured. A legacy Playwright entry that points at an unset BROWSER_CDP_URL is
+		// dropped there on purpose and is not a server that failed to start.
+		const configuredMcpServers = {
+			...(stampedAgentToolsMcpServers ?? {}),
+			...stampedSessionMcpServers,
+		}
+		const configuredMcpNames = Object.entries(configuredMcpServers)
+			.filter(
+				([, spec]) =>
+					Boolean(envVars.BROWSER_CDP_URL) || !JSON.stringify(spec).includes('${BROWSER_CDP_URL}'),
+			)
+			.map(([name]) => name)
+		this.mcpExpected.set(session.id, {
+			workspaceId: session.workspaceId,
+			names: configuredMcpNames,
+			integrationByServer: new Map(
+				[...integrationByServer].filter(([name]) => configuredMcpNames.includes(name)),
+			),
+		})
 
 		const image =
 			(sessionConfig.base_image as string) ?? process.env.AGENT_BASE_IMAGE ?? 'agent-base:latest'
@@ -4499,7 +4608,11 @@ ${cont.continues_prompt}
 					session.id,
 					{
 						type: 'user',
-						message: { role: 'user', content: session.actionPrompt },
+						message: {
+							role: 'user',
+							// A first start only: a resume keeps the line it had.
+							content: withRunTiming(session, session.startedAt ? null : new Date()),
+						},
 					},
 					undefined,
 					seedTurnMessageId,
@@ -5728,8 +5841,10 @@ ${cont.continues_prompt}
 		const capCents = getWorkspacePlanCap(wsSettings)
 		if (capCents === null) return
 
-		const periodStartMs =
-			typeof billing?.period_start === 'number' ? billing.period_start * 1000 : undefined
+		const periodStartMs = usageWindowStartMs(
+			plan,
+			typeof billing?.period_start === 'number' ? billing.period_start * 1000 : undefined,
+		)
 		const [persistedUsedCents, liveUsage] = await Promise.all([
 			getWorkspacePlanUsdCentsUsage(this.db, session.workspaceId, periodStartMs),
 			// Only this session's results not yet saved on its row: the saved ones are already in
@@ -6740,6 +6855,13 @@ ${cont.continues_prompt}
 				// skipped-none-live), so a stall that never made a sandbox is a
 				// no-op. Live rows never get here: step 6b heals status='running'
 				// rows first and the select above excludes them.
+				// A stall with no container and no agent server ran nothing, so one more
+				// try later is safe. Only the first attempt qualifies: the scheduler's rerun
+				// carries attempt_number 2, so a rerun that stalls again is not queued again.
+				const stalledRetryAt =
+					!reachedRuntime && session.attemptNumber === 1
+						? new Date(Date.now() + DISPATCH_REQUEUE_DELAY_MS)
+						: null
 				const settled = await settleSession(
 					session.id,
 					{
@@ -6749,6 +6871,7 @@ ${cont.continues_prompt}
 						reason: 'Session stuck in starting state',
 						exitCode: 0,
 						failureReason: stalledFailureReason,
+						...(stalledRetryAt ? { retryAt: stalledRetryAt } : {}),
 					},
 					this.buildSettleDeps({ skipPush: true }),
 				)
@@ -7002,11 +7125,20 @@ ${cont.continues_prompt}
 			const durationMs = startedAt
 				? Math.max(0, (session.completedAt ?? new Date()).getTime() - startedAt.getTime())
 				: undefined
+			// Unknown stays unknown: a failed lookup leaves the property off, it never reads as false.
+			const madeChange = await sessionMadeChange(this.db, session).catch((err) => {
+				logger.warn('Failed to work out made_change for agent_session_completed', {
+					sessionId: session.id,
+					error: String(err),
+				})
+				return undefined
+			})
 			await trackAgentSessionCompletedWithSkills({
 				workspaceId: session.workspaceId,
 				sessionId: session.id,
 				agentId: session.actorId,
 				outcome,
+				madeChange,
 				skillsAttached,
 				skillsStaged,
 				modelProps: {
@@ -7210,11 +7342,19 @@ ${cont.continues_prompt}
 		if (entry?.resolved) return
 
 		const init = parseMcpInit(line)
+		const expected = this.mcpExpected.get(sessionId)
 		let messages: string[]
+		let outcomes: McpServerOutcome[] = []
 		if (init && !entry) {
 			const servers: McpServerHealthMap = new Map()
-			messages = registerMcpInit(servers, init)
-			if (servers.size === 0) return
+			messages = registerMcpInit(servers, init, expected?.names)
+			if (expected) {
+				outcomes = initOutcomes(servers, init, expected.integrationByServer.keys())
+			}
+			if (servers.size === 0) {
+				await this.recordIntegrationMcpOutcomes(sessionId, outcomes)
+				return
+			}
 			entry = { servers, capAt: Date.now() + MCP_HEALTH_RESAMPLE_CAP_MS, resolved: false }
 			this.mcpHealth.set(sessionId, entry)
 			logger.warn('MCP servers not connected at init', { sessionId, count: servers.size })
@@ -7228,7 +7368,13 @@ ${cont.continues_prompt}
 		} else if (!entry) {
 			return
 		} else {
+			const before = new Map<string, McpReportState>(
+				[...entry.servers].map(([name, health]) => [name, health.state]),
+			)
 			messages = init ? applyMcpEnvelope(entry.servers, init) : applyMcpToolUse(entry.servers, line)
+			if (expected) {
+				outcomes = changedOutcomes(entry.servers, before, expected.integrationByServer.keys())
+			}
 		}
 
 		// Settle before awaiting any emit, so a concurrent chunk or the cap timer
@@ -7238,6 +7384,37 @@ ${cont.continues_prompt}
 			clearTimeout(entry.timer)
 		}
 		for (const message of messages) await this.insertSystemLog(sessionId, message)
+		await this.recordIntegrationMcpOutcomes(sessionId, outcomes)
+	}
+
+	/**
+	 * Keep the latest result for each server that belongs to a workspace
+	 * integration, so the integration page can show it. A failure here must not
+	 * stop the log lines or the session, so it is logged and dropped.
+	 */
+	private async recordIntegrationMcpOutcomes(
+		sessionId: string,
+		outcomes: McpServerOutcome[],
+	): Promise<void> {
+		const expected = this.mcpExpected.get(sessionId)
+		if (!expected) return
+		for (const outcome of outcomes) {
+			const integrationId = expected.integrationByServer.get(outcome.name)
+			if (!integrationId) continue
+			try {
+				await recordToolServerOutcome(
+					this.db,
+					{ integrationId, workspaceId: expected.workspaceId },
+					outcome,
+				)
+			} catch (err) {
+				logger.warn('Could not store tool server health on the integration', {
+					sessionId,
+					integrationId,
+					error: err instanceof Error ? err.message : String(err),
+				})
+			}
+		}
 	}
 
 	/** The cap fired (timer or chunk): still-pending servers become slow-unknown. */
@@ -7887,6 +8064,7 @@ ${cont.continues_prompt}
 		this.mcpHealthBuffers.delete(sessionId)
 		clearTimeout(this.mcpHealth.get(sessionId)?.timer)
 		this.mcpHealth.delete(sessionId)
+		this.mcpExpected.delete(sessionId)
 		await this.db
 			.update(objects)
 			.set({ activeSessionId: null, updatedAt: new Date() })

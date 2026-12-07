@@ -33,6 +33,8 @@ export type FeatureArea = (typeof FEATURE_AREAS)[number]
 // feature_area, because the plan list has no value for them.
 const EXACT: Record<string, FeatureArea> = {
 	message_sent_tagged: 'chats',
+	composer_expanded: 'chats',
+	composer_expanded_send: 'chats',
 	sindre_message_received: 'chats',
 	sindre_message_sent: 'chats',
 	turn_sent_back: 'chats',
@@ -48,6 +50,7 @@ const EXACT: Record<string, FeatureArea> = {
 	object_attached_file: 'objects',
 	knowledge_object_created: 'objects',
 	relationship_created: 'objects',
+	related_map_toggled: 'objects',
 	comment_posted: 'objects',
 	bulk_edit_commit: 'objects',
 	task_created_invalid_initial_status: 'objects',

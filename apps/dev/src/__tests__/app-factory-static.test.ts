@@ -62,6 +62,16 @@ describe('SPA static fallback', () => {
 		expect(res.headers.get('content-type')).toContain('text/html')
 	})
 
+	it.each(['/', '/index.html', '/workspaces', '/workspaces/abc/objects/1'])(
+		'serves the page %s with no-cache so a browser asks again on every load',
+		async (url) => {
+			const res = await buildApp().request(url)
+			expect(res.status).toBe(200)
+			expect(res.headers.get('content-type')).toContain('text/html')
+			expect(res.headers.get('cache-control')).toBe('no-cache')
+		},
+	)
+
 	it.each([
 		'/assets/index-missing.js',
 		'/assets/chunk-missing.css',

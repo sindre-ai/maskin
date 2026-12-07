@@ -11,7 +11,7 @@ public struct MentionSection: Equatable, Sendable {
 	}
 }
 
-/// How the redesigned pickers (flag chat-header-threads) group and word their rows. The @ picker
+/// How the redesigned pickers group and word their rows. The @ picker
 /// has sections only while nothing is typed; typing collapses them into one ranked list.
 public enum PickerSections {
 	/// "In this chat" then "Everyone" while the query is empty and both groups have someone; one

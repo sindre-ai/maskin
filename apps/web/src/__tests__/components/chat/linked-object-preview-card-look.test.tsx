@@ -86,24 +86,16 @@ describe('LinkedObjectCard, page look', () => {
 		expect(container.querySelector('[data-linked-card]')?.className).toContain('border-border')
 	})
 
-	it('shows a quiet line above the title with the driver and the age', () => {
+	it('says the driver once, in a quiet line above the title, with the type chip in the header row', () => {
+		useObject.mockReturnValue({ data: insight({ active_session_state: 'running' }) })
 		const { container } = renderCard()
 		const line = container.querySelector('[data-card-properties]') as HTMLElement
-		expect(line.textContent).toContain('Driver Developer')
-		expect(line.textContent).toContain('3h ago')
+		expect(line).toHaveTextContent('Driver Developer')
+		expect(line).toHaveTextContent('Working now')
 		const title = screen.getByText('File preview looks flat')
 		expect(line.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-	})
-
-	it('leaves out a property the object does not hold', () => {
-		useObject.mockReturnValue({ data: insight({ driver: null }) })
-		const { container } = renderCard()
-		const line = container.querySelector('[data-card-properties]') as HTMLElement
-		expect(line.textContent).toBe('3h ago')
-
-		useObject.mockReturnValue({ data: insight({ driver: null, updatedAt: null }) })
-		const { container: bare } = renderCard()
-		expect(bare.querySelectorAll('[data-card-properties]')).toHaveLength(0)
+		expect(screen.queryAllByText('Developer')).toHaveLength(0)
+		expect(screen.getByText('insight')).toBeInTheDocument()
 	})
 
 	it('cuts a long body and opens and closes it with Show all and Show less', async () => {

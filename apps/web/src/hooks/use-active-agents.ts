@@ -19,7 +19,8 @@ const REFRESH_MS = 15_000
 // Only sessions that are executing and have logged a step in the last 60 seconds count (the
 // same rule as the chat list row line). Pending and starting sessions are waiting for a slot
 // (a burst of retries can leave dozens there), and a running session that has gone quiet is not
-// doing anything, so counting them made the sidebar claim far more work than was running.
+// doing anything, so counting them made the sidebar claim far more work than was running. They
+// read Queued everywhere else.
 export function useActiveAgents(workspaceId: string) {
 	const sessionsQuery = useWorkspaceSessions(workspaceId, { refetchIntervalMs: REFRESH_MS })
 	const actorsQuery = useActors(workspaceId, { enabled: !!workspaceId })

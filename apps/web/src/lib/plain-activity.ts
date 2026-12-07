@@ -36,6 +36,21 @@ function baseToolName(name: string): string {
 }
 
 /**
+ * The tool's own name as the Steps list shows it, after the plain sentence: `list_objects`,
+ * `Read`. A tool from another connected service shows the service first
+ * (`github-sindre-ai search_code`); Maskin's own tools have no service prefix.
+ */
+export function toolDisplayName(name: string): string {
+	if (!name.startsWith('mcp__')) return name
+	const rest = name.slice('mcp__'.length)
+	const serverEnd = rest.indexOf('__')
+	if (serverEnd === -1) return rest
+	const server = rest.slice(0, serverEnd)
+	const tool = rest.slice(serverEnd + 2)
+	return server === 'maskin' ? tool : `${server} ${tool}`
+}
+
+/**
  * A short plain line for what a step is doing, or null when the step should not
  * speak for the agent (its thinking, a shell command, a message from a person).
  * A tool with no friendly name reads "Working" rather than its raw name.
@@ -78,6 +93,10 @@ export function plainStateLine(steps: ActivityStep[]): string {
 		const step = steps[i]
 		if (step.kind === 'thinking') return 'Thinking'
 		const label = plainStepLabel(step)
+		// A tool with no plain line says its own name instead of a bare "Working".
+		if (label === WORKING && step.kind === 'tool_use' && step.tool) {
+			return `Using ${toolDisplayName(step.tool)}`
+		}
 		if (label) return label
 	}
 	return WORKING
@@ -128,11 +147,14 @@ const SENTENCE_ICONS: Record<string, StepIcon> = {
 }
 
 /**
- * One plain sentence and an icon for a step in the Steps list. Never the raw tool name or raw error
- * text: a tool with no friendly sentence reads "Used a tool", a failed step "Hit an error". `user` steps are messages from a person, not agent
- * work, so they have no row (null).
+ * One plain sentence, an icon and, for a tool call, the tool's own name for a step in the Steps
+ * list ("Looked things up", `list_objects`). A tool with no friendly sentence reads "Used" and its
+ * name; a failed step reads "Hit an error" and never shows the raw error text. `user` steps are
+ * messages from a person, not agent work, so they have no row (null).
  */
-export function plainStepRow(step: ActivityStep): { sentence: string; icon: StepIcon } | null {
+export function plainStepRow(
+	step: ActivityStep,
+): { sentence: string; icon: StepIcon; tool?: string } | null {
 	switch (step.kind) {
 		case 'user':
 			return null
@@ -150,8 +172,12 @@ export function plainStepRow(step: ActivityStep): { sentence: string; icon: Step
 					? 'Looked things up'
 					: tool.startsWith('create_') || tool.startsWith('update_')
 						? 'Saved changes'
-						: 'Used a tool')
-			return { sentence, icon: SENTENCE_ICONS[sentence] ?? 'tool' }
+						: 'Used')
+			return {
+				sentence,
+				icon: SENTENCE_ICONS[sentence] ?? 'tool',
+				tool: step.tool ? toolDisplayName(step.tool) : undefined,
+			}
 		}
 	}
 }

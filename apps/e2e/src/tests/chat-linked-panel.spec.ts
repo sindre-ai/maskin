@@ -67,14 +67,14 @@ test.describe('Chat — Items tab in the Overview drawer', () => {
 
 			const list = page.getByRole('list', { name: 'Linked items' })
 			await expect(list.getByText('DM to Merethe Aas')).toBeVisible({ timeout: 10_000 })
-			await expect(list.getByRole('button', { name: 'Approve' })).toBeVisible()
+			await expect(list.getByRole('button', { name: /Approve|Send message/ })).toBeVisible()
 			await expect(list.getByText('Storm Forsikring account notes', { exact: true })).toBeVisible()
 			await expect(list.getByText('rollout-plan.md')).toBeVisible()
 			await expect(list.getByRole('button', { name: 'Jump to message' }).first()).toBeVisible()
 
 			for (const colorScheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme })
-				await expect(list.getByRole('button', { name: 'Approve' })).toBeVisible()
+				await expect(list.getByRole('button', { name: /Approve|Send message/ })).toBeVisible()
 			}
 			await assertNoHorizontalOverflow(page, vp.label)
 		})

@@ -16,6 +16,10 @@ vi.mock('@/hooks/use-objects', () => ({
 	useObjects: vi.fn(),
 }))
 
+vi.mock('@/hooks/use-actors', () => ({
+	useActors: vi.fn(() => ({ data: [] })),
+}))
+
 vi.mock('@/hooks/use-relationships', () => ({
 	useCreateRelationship: vi.fn(),
 	useDeleteRelationship: vi.fn(),
@@ -58,9 +62,7 @@ describe('RelatedTab', () => {
 
 		render(<RelatedTab object={owner} />, { wrapper: createWorkspaceWrapper() })
 
-		// The count lives on the group label — the segmented control above the
-		// tab carries the total (mockup 1157–1159).
-		expect(screen.getByText('2')).toBeInTheDocument()
+		expect(screen.getByText('2 linked items')).toBeInTheDocument()
 		expect(screen.getByText('Alpha')).toBeInTheDocument()
 		expect(screen.getByText('Beta')).toBeInTheDocument()
 	})
@@ -77,37 +79,184 @@ describe('RelatedTab', () => {
 
 		// No column headers and no sort — the list is a reading of the graph.
 		expect(screen.queryByRole('columnheader')).toBeNull()
-		expect(screen.getByText('informs')).toBeInTheDocument()
+		expect(screen.getByRole('region', { name: 'Informs' })).toBeInTheDocument()
 		expect(screen.getByText('Alpha')).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Alpha' })).toBeInTheDocument()
 	})
 
-	it('renders every configured group with its dashed CTA row when no relationships exist', () => {
-		// D11: an empty group is actionable, not just labelled. With no rows, the
-		// tab still iterates over every configured relationship type and hangs the
-		// two dashed CTAs off each one — so a fresh object exposes a Link / Upload
-		// affordance per group, per type, on first read.
+	it('names the direction and orders the groups, hiding empty ones', () => {
 		const owner = buildObjectResponse({ id: 'obj-1', type: 'bet' })
-		mockGraph([], [])
+		mockGraph(
+			[
+				buildRelationshipResponse({
+					id: 'r1',
+					type: 'breaks_into',
+					sourceId: 'obj-1',
+					targetId: 'obj-2',
+				}),
+				buildRelationshipResponse({
+					id: 'r2',
+					type: 'blocks',
+					sourceId: 'obj-3',
+					targetId: 'obj-1',
+				}),
+			],
+			[
+				buildObjectResponse({ id: 'obj-2', type: 'task', title: 'Child', status: 'todo' }),
+				buildObjectResponse({ id: 'obj-3', type: 'task', title: 'Blocker', status: 'in_progress' }),
+			],
+		)
 
 		render(<RelatedTab object={owner} />, { wrapper: createWorkspaceWrapper() })
 
-		const linkCtas = screen.getAllByRole('button', { name: /Link an item as /i })
-		const uploadCtas = screen.getAllByRole('button', { name: /Upload a file as /i })
-		expect(linkCtas.length).toBeGreaterThan(0)
-		expect(linkCtas.length).toBe(uploadCtas.length)
+		const labels = screen.getAllByRole('region').map((el) => el.getAttribute('aria-label'))
+		expect(labels).toEqual(['Blocked by', 'Breaks into'])
+		expect(screen.queryByRole('region', { name: 'Blocks' })).toBeNull()
+		expect(screen.queryByRole('button', { name: /Link an item as /i })).toBeNull()
+		expect(screen.getByText('2 linked items')).toBeInTheDocument()
 	})
 
-	it("a group's Link CTA reveals the add-link form pre-scoped to that group's type", async () => {
+	it('shows the progress count and folds done rows', async () => {
+		const user = userEvent.setup()
+		const owner = buildObjectResponse({ id: 'obj-1', type: 'bet' })
+		mockGraph(
+			['obj-2', 'obj-3', 'obj-4'].map((id, i) =>
+				buildRelationshipResponse({
+					id: `r${i}`,
+					type: 'breaks_into',
+					sourceId: 'obj-1',
+					targetId: id,
+				}),
+			),
+			[
+				buildObjectResponse({ id: 'obj-2', type: 'task', title: 'Finished', status: 'done' }),
+				buildObjectResponse({ id: 'obj-3', type: 'task', title: 'Open one', status: 'todo' }),
+				buildObjectResponse({ id: 'obj-4', type: 'task', title: 'Dropped', status: 'discarded' }),
+			],
+		)
+
+		render(<RelatedTab object={owner} />, { wrapper: createWorkspaceWrapper() })
+
+		expect(screen.getByText('1 of 2 done')).toBeInTheDocument()
+		expect(screen.getByRole('progressbar', { name: 'Progress' })).toHaveAttribute(
+			'aria-valuenow',
+			'1',
+		)
+		expect(screen.queryByText('Finished')).toBeNull()
+		await user.click(screen.getByRole('button', { name: 'Show 1 done' }))
+		expect(screen.getByText('Finished')).toBeInTheDocument()
+	})
+
+	it('shows the blocked strip for an unfinished blocker and hides it when all are finished', () => {
+		const owner = buildObjectResponse({ id: 'obj-1', type: 'task' })
+		const rels = [
+			buildRelationshipResponse({ id: 'r1', type: 'blocks', sourceId: 'obj-2', targetId: 'obj-1' }),
+		]
+		mockGraph(rels, [
+			buildObjectResponse({ id: 'obj-2', type: 'task', title: 'Blocker', status: 'in_progress' }),
+		])
+		const { unmount } = render(<RelatedTab object={owner} />, {
+			wrapper: createWorkspaceWrapper(),
+		})
+		expect(screen.getByText('Blocked by 1')).toBeInTheDocument()
+		unmount()
+
+		mockGraph(rels, [
+			buildObjectResponse({ id: 'obj-2', type: 'task', title: 'Blocker', status: 'done' }),
+		])
+		render(<RelatedTab object={owner} />, { wrapper: createWorkspaceWrapper() })
+		expect(screen.queryByText(/^Blocked by \d/)).toBeNull()
+		// The group stays in the list.
+		expect(screen.getByRole('region', { name: 'Blocked by' })).toBeInTheDocument()
+	})
+
+	it('shows an item linked two ways as one row with one removable chip per link', () => {
+		const owner = buildObjectResponse({ id: 'obj-1', type: 'bet' })
+		mockGraph(
+			[
+				buildRelationshipResponse({
+					id: 'r1',
+					type: 'informs',
+					sourceId: 'obj-2',
+					targetId: 'obj-1',
+				}),
+				buildRelationshipResponse({
+					id: 'r2',
+					type: 'relates_to',
+					sourceId: 'obj-1',
+					targetId: 'obj-2',
+				}),
+			],
+			[buildObjectResponse({ id: 'obj-2', type: 'insight', title: 'Evidence' })],
+		)
+
+		render(<RelatedTab object={owner} />, { wrapper: createWorkspaceWrapper() })
+
+		expect(screen.getAllByText('Evidence')).toHaveLength(1)
+		expect(screen.getByText('1 linked item')).toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Remove Relates to link to Evidence' }))
+		expect(mutate).toHaveBeenCalledWith('r2')
+	})
+
+	it('has one Add control and shows the empty card when there are no links', async () => {
 		const user = userEvent.setup()
 		const owner = buildObjectResponse({ id: 'obj-1', type: 'bet' })
 		mockGraph([], [])
 
 		render(<RelatedTab object={owner} />, { wrapper: createWorkspaceWrapper() })
 
-		await user.click(screen.getAllByRole('button', { name: /Link an item as /i })[0])
-
+		expect(screen.getByText('No links yet')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: 'Link an item' }))
 		expect(screen.getByPlaceholderText(/Search items/i)).toBeInTheDocument()
+		expect(screen.getByRole('radio', { name: 'Part of' })).toBeInTheDocument()
+	})
+
+	it("a group's plus opens the picker with that group's pill selected", async () => {
+		const user = userEvent.setup()
+		const owner = buildObjectResponse({ id: 'obj-1', type: 'bet' })
+		mockGraph(
+			[
+				buildRelationshipResponse({
+					id: 'r1',
+					type: 'blocks',
+					sourceId: 'obj-2',
+					targetId: 'obj-1',
+				}),
+			],
+			[buildObjectResponse({ id: 'obj-2', type: 'task', title: 'Blocker' })],
+		)
+
+		render(<RelatedTab object={owner} />, { wrapper: createWorkspaceWrapper() })
+
+		await user.click(screen.getByRole('button', { name: 'Add to Blocked by' }))
+
+		expect(screen.getByRole('radio', { name: 'Blocked by' })).toHaveAttribute(
+			'aria-checked',
+			'true',
+		)
+	})
+
+	it('links the other way round for Part of: the picked item becomes the source', async () => {
+		const user = userEvent.setup()
+		const owner = buildObjectResponse({ id: 'obj-1', type: 'task' })
+		const parent = buildObjectResponse({ id: 'obj-9', type: 'bet', title: 'Parent bet' })
+		mockGraph([], [])
+		vi.mocked(useObjects).mockReturnValue({ data: [parent] } as never)
+
+		render(<RelatedTab object={owner} />, { wrapper: createWorkspaceWrapper() })
+
+		await user.click(screen.getByRole('button', { name: 'Link an item' }))
+		await user.click(screen.getByRole('radio', { name: 'Part of' }))
+		await user.click(screen.getByRole('option', { name: /Parent bet/ }))
+
+		expect(mutate).toHaveBeenCalledWith(
+			expect.objectContaining({
+				source_id: 'obj-9',
+				target_id: 'obj-1',
+				type: 'breaks_into',
+			}),
+		)
 	})
 
 	it('fires the remove mutation when the row remove button is clicked', () => {
@@ -159,6 +308,6 @@ describe('RelatedTab', () => {
 		})
 
 		expect(screen.queryByText('No related items yet')).toBeNull()
-		expect(screen.getByText("Couldn't load related items")).toBeInTheDocument()
+		expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load related items")
 	})
 })

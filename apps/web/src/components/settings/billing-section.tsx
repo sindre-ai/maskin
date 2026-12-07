@@ -398,7 +398,8 @@ export function BillingSection({
 			<h2 className="px-2 pb-1 text-[15px] font-semibold text-foreground">Maskin Subscription</h2>
 			<p className="mb-3 px-2 text-xs text-muted-foreground">
 				Hosted LLM — pay Maskin, no API key needed. Each plan includes usage for the period, billed
-				at actual cost. When it is used up, new work waits for the next period.
+				at actual cost. When it is used up, new work waits until you buy a top-up or upgrade. Free
+				usage is a one-time budget that does not renew.
 			</p>
 
 			<TrialBanner usage={usage} onChoosePlan={() => setPlansOpenOverride(true)} />
@@ -529,7 +530,7 @@ function UsageBanner({
 	// no longer earns the alarmed banner border or bar color. Those stay
 	// reserved for the workspace actually being blocked (no balance left) or
 	// the subscription itself being unhealthy (past_due/canceled).
-	const hasCredits = isPaid && usage.credit_balance_cents > 0
+	const hasCredits = !isByo && usage.credit_balance_cents > 0
 	// With the percent display on, the number, the colours and the 80% line come from the
 	// same stored cap the server stops on, and no dollar figure is shown.
 	const percentOn = usePlanPercentEnabled()
@@ -582,15 +583,13 @@ function UsageBanner({
 			{!isByo && cap > 0 && (
 				<div>
 					<div className="flex items-baseline justify-between text-xs text-muted-foreground">
-						<span>
-							{percentOn
-								? `${shownPct}% of plan used`
-								: `${formatCredits(usage.usd_cents_used)} / ${formatCredits(cap)} used`}
-						</span>
+						<span>{`${shownPct}% of plan used`}</span>
 						{periodMs !== null && periodMs > 0 && periodMs < DAY_MS ? (
 							<PeriodCountdown ms={periodMs} label={isTrial ? 'expires' : 'resets'} />
 						) : resetsIn ? (
 							<span>· {resetsIn}</span>
+						) : isTrial && usage.trial_state !== 'started' ? (
+							<span>· one-time, does not renew</span>
 						) : null}
 					</div>
 					<div className="mt-1 h-1.5 rounded-full bg-muted overflow-hidden">
@@ -605,23 +604,30 @@ function UsageBanner({
 							tabIndex={-1}
 						/>
 					</div>
-					{percentState?.warn && (
-						<p className="mt-1.5 text-xs text-muted-foreground">
-							Work will wait at 100%. Choose a plan to keep going.
+					{hardBlocked ? (
+						<p data-testid="usage-used-up" className="mt-1.5 text-xs text-foreground">
+							Your included usage is used up, so agents can't start new work. Buy a top-up or
+							upgrade your plan to keep going.
 						</p>
+					) : (
+						percentState?.warn && (
+							<p className="mt-1.5 text-xs text-muted-foreground">
+								Work will wait at 100%. Buy a top-up or choose a plan to keep going.
+							</p>
+						)
 					)}
 				</div>
 			)}
 
-			{isPaid && (usage.credit_topup_available || usage.credit_balance_cents > 0) && (
+			{!isByo && (usage.credit_topup_available || usage.credit_balance_cents > 0) && (
 				<div className="flex items-center justify-between gap-2">
 					<span className="text-xs text-muted-foreground">
-						{percentOn
-							? 'Usage credits from earlier top-ups left'
-							: `${formatCredits(usage.credit_balance_cents)} usage credits`}
+						{usage.credit_balance_cents > 0
+							? 'Usage credits from top-ups left'
+							: 'Need more usage? Top up any time.'}
 					</span>
 					{usage.credit_topup_available && (
-						<Button size="sm" variant="outline" onClick={onBuyCredits}>
+						<Button size="sm" variant={hardBlocked ? 'default' : 'outline'} onClick={onBuyCredits}>
 							Buy usage credits
 						</Button>
 					)}

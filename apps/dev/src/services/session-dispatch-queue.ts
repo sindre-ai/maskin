@@ -170,7 +170,7 @@ const START_TIMED_OUT_MESSAGE =
  * DISPATCH_FAILED_MESSAGE ran nothing, so starting it again is safe. 10 minutes is
  * long enough for an agent-server outage that outlasted the 5 quick tries to clear.
  */
-const DISPATCH_REQUEUE_DELAY_MS = 10 * 60_000
+export const DISPATCH_REQUEUE_DELAY_MS = 10 * 60_000
 
 /** The only statuses a dispatch failure may still turn into a failed session. */
 const DISPATCHABLE_STATUSES: readonly string[] = ['pending', 'queued', 'starting']

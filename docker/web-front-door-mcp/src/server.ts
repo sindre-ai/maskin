@@ -11,7 +11,7 @@ import { type ToolDefinition, explainFailure } from './tools.js'
 export function buildServer(toolList: ToolDefinition[], header: CallerIds): Server {
 	const tools = new Map(toolList.map((t) => [t.name, t]))
 	const server = new Server(
-		{ name: 'web-front-door-mcp', version: '0.1.0' },
+		{ name: 'deep-research', version: '0.1.0' },
 		{ capabilities: { tools: {} } },
 	)
 

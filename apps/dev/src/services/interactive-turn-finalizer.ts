@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import { messages, sessionLogs, sessions } from '@maskin/db/schema'
-import { MESSAGE_MAX_LENGTH, classifyTurnLine, parseResultLine, splitLines } from '@maskin/shared'
+import {
+	MESSAGE_MAX_LENGTH,
+	classifyTurnLine,
+	extractAnswerSources,
+	parseResultLine,
+	splitLines,
+} from '@maskin/shared'
 import * as Sentry from '@sentry/node'
 import { and, asc, desc, eq, gt, gte, isNull, like, lte, or, sql } from 'drizzle-orm'
 import { trackTurnCheckCapHit, trackTurnSentBack } from '../lib/analytics/turn-check-events'
@@ -703,6 +709,13 @@ export class InteractiveTurnFinalizer {
 			}
 		}
 
+		// The hidden sources line is not part of what the person reads: it leaves the text here, the
+		// one place a closing answer is read before it is saved, and rides on the message as
+		// `sources`. An answer that was only that line has no text left and counts as silent.
+		const answer = extractAnswerSources(text)
+		text = answer.text
+		const sources = answer.sources
+
 		// A turn that produced no text AND whose last model call came back empty
 		// (right after a tool result, or at the very start) is not silence by
 		// choice: the human asked and got nothing. Retry it, then fall back, then
@@ -765,6 +778,7 @@ export class InteractiveTurnFinalizer {
 			logId,
 			text,
 			recovered ? { recovered: true } : {},
+			sources ? { sources } : {},
 		)
 
 		if (workLeft) this.sendTurnBack(sessionId, gate, workLeft.match, workLeft.origin)
@@ -1456,6 +1470,7 @@ export class InteractiveTurnFinalizer {
 		logId: number,
 		text: string,
 		extraMetadata: Record<string, unknown>,
+		messageMetadata: Record<string, unknown> = {},
 	): Promise<void> {
 		const dedupeKey = createHash('sha256').update(result.raw).digest('hex').slice(0, 32)
 		if (this.seen.has(dedupeKey)) return
@@ -1476,6 +1491,7 @@ export class InteractiveTurnFinalizer {
 			content,
 			metadata: {
 				source: 'final_output',
+				...messageMetadata,
 				final_output: {
 					dedupe_key: dedupeKey,
 					message_id: turnMessageId,

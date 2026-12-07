@@ -368,7 +368,7 @@ describe('segmentActivityByMessage', () => {
 		])
 		expect(segments).toEqual([])
 		expect(unassigned).toEqual([
-			{ id: '1-0', kind: 'tool_use', text: 'Search objects', tool: 'search_objects' },
+			{ id: '1-0', kind: 'tool_use', text: 'Search objects', tool: 'search_objects', input: {} },
 			{ id: '2-0', kind: 'text', text: 'Found 3 matches' },
 		])
 	})
@@ -484,12 +484,22 @@ describe('segmentActivityByMessage', () => {
 			{
 				conversationMessageId: 10,
 				containsReply: false,
-				steps: [{ id: '2-0', kind: 'tool_use', text: 'Search objects', tool: 'search_objects' }],
+				steps: [
+					{
+						id: '2-0',
+						kind: 'tool_use',
+						text: 'Search objects',
+						tool: 'search_objects',
+						input: {},
+					},
+				],
 			},
 			{
 				conversationMessageId: 20,
 				containsReply: false,
-				steps: [{ id: '4-0', kind: 'tool_use', text: 'List objects', tool: 'list_objects' }],
+				steps: [
+					{ id: '4-0', kind: 'tool_use', text: 'List objects', tool: 'list_objects', input: {} },
+				],
 			},
 		])
 	})
@@ -507,7 +517,7 @@ describe('segmentActivityByMessage', () => {
 			log(2, 'stdout', taggedUserTurn(10, 'hi')),
 		])
 		expect(unassigned).toEqual([
-			{ id: '1-0', kind: 'tool_use', text: 'Search objects', tool: 'search_objects' },
+			{ id: '1-0', kind: 'tool_use', text: 'Search objects', tool: 'search_objects', input: {} },
 		])
 		expect(segments).toEqual([{ conversationMessageId: 10, containsReply: false, steps: [] }])
 	})
@@ -534,6 +544,7 @@ describe('segmentActivityByMessage', () => {
 						kind: 'tool_use',
 						text: 'Replied to the conversation.',
 						tool: 'post_conversation_message',
+						input: {},
 					},
 				],
 			},
@@ -578,6 +589,7 @@ describe('segmentActivityByMessage', () => {
 						kind: 'tool_use',
 						text: 'Replied to the conversation.',
 						tool: 'mcp__maskin__post_conversation_message',
+						input: {},
 					},
 				],
 			},
@@ -606,7 +618,13 @@ describe('segmentActivityByMessage', () => {
 				conversationMessageId: 10,
 				containsReply: false,
 				steps: [
-					{ id: '2-0', kind: 'tool_use', text: 'Search objects', tool: 'search_objects' },
+					{
+						id: '2-0',
+						kind: 'tool_use',
+						text: 'Search objects',
+						tool: 'search_objects',
+						input: {},
+					},
 					{ id: '3-0', kind: 'text', text: 'Found 3 matches' },
 				],
 			},

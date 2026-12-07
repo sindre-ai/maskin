@@ -228,6 +228,10 @@ public enum IntegrationCatalog {
 			category: .accounting, addedOn: "2026-11-22", description: "Read the ledger and bookkeeping entries"),
 		"vanta": Entry(category: .analytics, addedOn: "2026-11-24", description: "Check compliance tests and evidence"),
 		"wix": Entry(category: .design, addedOn: "2026-11-24", description: "Read and update site pages and orders"),
+		"woocommerce": Entry(
+			category: .salesAndPayments, description: "List and update products and orders in your store"),
+		"wordpress": Entry(
+			category: .docsAndData, description: "Read and edit posts and pages on your WordPress.com sites"),
 		"wordpress-self-hosted": Entry(
 			category: .docsAndData, addedOn: "2026-11-25", description: "Posts and pages on your own site"),
 		"xero": Entry(

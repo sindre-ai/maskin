@@ -52,6 +52,12 @@ struct ShareSheetView: View {
 			}
 		}
 		.ambientBackground(showsBottom: false)
+		// Every avatar in the sheet shows the agent's picture (initials when it has none).
+		.environment(
+			\.actorPictures,
+			ActorPictures(
+				url: { [model] in model.pictureURL(for: $0) },
+				initials: { [model] in model.chosenInitials(for: $0) }))
 		.task { await model.start() }
 		.onChange(of: model.phase) { _, phase in
 			switch phase {
@@ -161,7 +167,7 @@ struct ShareSheetView: View {
 	// MARK: Composer
 
 	private var form: some View {
-		VStack(spacing: MaskinSpace.s6) {
+		GeometryReader { proxy in
 			ScrollView {
 				VStack(alignment: .leading, spacing: MaskinSpace.s6) {
 					composer
@@ -188,6 +194,8 @@ struct ShareSheetView: View {
 					}
 				}
 				.padding(.horizontal, MaskinSpace.s10)
+				// The content is at least as tall as the sheet, so the note field can fill what is left.
+				.frame(minHeight: proxy.size.height, alignment: .top)
 			}
 			.scrollDismissesKeyboard(.interactively)
 		}
@@ -213,14 +221,17 @@ struct ShareSheetView: View {
 				.maskinText(.caption)
 				.foregroundStyle(MaskinColor.ink4)
 				.padding(.horizontal, MaskinSpace.s4)
+			if model.isNewChat, model.stripAgents.count > 1 { recentStrip }
 			TextField(notePlaceholder, text: $model.note, axis: .vertical)
-				.lineLimit(3...8)
 				.focused($noteFocused)
 				.maskinText(.body)
 				.foregroundStyle(MaskinColor.ink)
 				.padding(MaskinSpace.s7)
-				.frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
+				.frame(maxWidth: .infinity, minHeight: Self.noteMinHeight, maxHeight: .infinity, alignment: .topLeading)
 				.background(MaskinSurface.cardInset2, in: RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous))
+				// A tap anywhere in the field's box starts typing, not only on the first line.
+				.contentShape(Rectangle())
+				.onTapGesture { noteFocused = true }
 				.accessibilityLabel(model.isNewChat ? "Message to the agent" : "Message")
 				.disabled(isPosting)
 			if !model.conversations.isEmpty {
@@ -236,6 +247,9 @@ struct ShareSheetView: View {
 			}
 		}
 	}
+
+	/// The note field never gets shorter than this (points).
+	static let noteMinHeight: CGFloat = 120
 
 	private var notePlaceholder: String {
 		guard model.isNewChat else { return "Add a message" }
@@ -262,7 +276,7 @@ struct ShareSheetView: View {
 		HStack(spacing: MaskinSpace.s4) {
 			Text(name).maskinText(.body).foregroundStyle(MaskinColor.ink4)
 			Spacer(minLength: MaskinSpace.s4)
-			if let agent { ActorAvatar(name: agent.name, kind: .agent, size: 24, seed: agent.id) }
+			if let agent { ActorAvatar(name: agent.name, kind: .agent, size: 44, seed: agent.id) }
 			Text(value).maskinText(.body).fontWeight(.medium).foregroundStyle(MaskinColor.ink).lineLimit(1)
 			Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(MaskinColor.ink4)
 		}
@@ -285,6 +299,57 @@ struct ShareSheetView: View {
 		.disabled(isPosting || model.isLoadingAgents)
 		.accessibilityLabel("To: \(value)")
 		.accessibilityHint("Double tap to choose an agent")
+	}
+
+	/// Up to four agents and More, under the To row: one tap switches the agent, More opens the
+	/// picker. Hidden when the share goes to an existing chat.
+	private var recentStrip: some View {
+		HStack(alignment: .top, spacing: 0) {
+			ForEach(model.stripAgents) { agent in
+				let selected = model.selectedAgent?.id == agent.id
+				Button {
+					model.selectAgent(agent.id)
+					MaskinHaptics.play(.selection)
+				} label: {
+					VStack(spacing: MaskinSpace.s3) {
+						ActorAvatar(name: agent.name, kind: .agent, size: 48, seed: agent.id)
+							.padding(MaskinSpace.s1)
+							.overlay(
+								RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous)
+									.strokeBorder(selected ? MaskinColor.ink : Color.clear, lineWidth: 2))
+						Text(agent.name)
+							.maskinText(.caption)
+							.foregroundStyle(selected ? MaskinColor.ink : MaskinColor.ink3)
+							.lineLimit(1)
+					}
+					.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin)
+					.contentShape(Rectangle())
+				}
+				.buttonStyle(.maskinPressed)
+				.disabled(isPosting)
+				.accessibilityLabel(agent.name)
+				.accessibilityAddTraits(selected ? .isSelected : [])
+			}
+			Button {
+				agentQuery = ""
+				screen = .agents
+				MaskinHaptics.play(.selection)
+			} label: {
+				VStack(spacing: MaskinSpace.s3) {
+					Image(systemName: "ellipsis")
+						.foregroundStyle(MaskinColor.ink3)
+						.frame(width: 48, height: 48)
+						.background(MaskinSurface.cardInset2, in: RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous))
+						.padding(MaskinSpace.s1)
+					Text("More").maskinText(.caption).foregroundStyle(MaskinColor.ink3)
+				}
+				.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin)
+				.contentShape(Rectangle())
+			}
+			.buttonStyle(.maskinPressed)
+			.disabled(isPosting)
+			.accessibilityLabel("More agents")
+		}
 	}
 
 	private func workspaceRow(_ name: String) -> some View {
@@ -334,9 +399,9 @@ struct ShareSheetView: View {
 						}
 						ForEach(matches) { agentRow($0) }
 					} else {
-						if !model.recentAgents.isEmpty {
+						if !model.pickerRecentAgents.isEmpty {
 							MonoLabel("RECENT")
-							ForEach(model.recentAgents) { agentRow($0) }
+							ForEach(model.pickerRecentAgents) { agentRow($0) }
 						}
 						MonoLabel("ALL AGENTS").padding(.top, MaskinSpace.s5)
 						ForEach(model.agents) { agentRow($0) }
@@ -354,7 +419,7 @@ struct ShareSheetView: View {
 			pick(agent)
 		} label: {
 			HStack(spacing: MaskinSpace.s7) {
-				ActorAvatar(name: agent.name, kind: .agent, size: 32, seed: agent.id)
+				ActorAvatar(name: agent.name, kind: .agent, size: 40, seed: agent.id)
 				VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 					Text(agent.name).maskinText(.body).foregroundStyle(MaskinColor.ink)
 					if let role = agent.role, !role.isEmpty {
@@ -548,22 +613,18 @@ struct SharePreviewCard: View {
 	let content: ShareContent
 
 	var body: some View {
-		HStack(alignment: .top, spacing: MaskinSpace.s8) {
-			if let image = content.attachments.first(where: { $0.kind == .image }) {
-				ShareThumbnail(url: image.fileURL).frame(width: 52, height: 52)
-			}
+		HStack(alignment: .center, spacing: MaskinSpace.s8) {
+			thumbnail
+				.frame(width: Self.thumbnailSize, height: Self.thumbnailSize)
 			VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-				MonoLabel(kindLabel)
 				Text(headline)
 					.maskinText(.headline)
 					.foregroundStyle(MaskinColor.ink)
 					.lineLimit(3)
-				if let detail {
-					Text(detail)
-						.maskinText(.subhead)
-						.foregroundStyle(MaskinColor.ink4)
-						.lineLimit(3)
-				}
+				Text(metaLine)
+					.maskinText(.subhead)
+					.foregroundStyle(MaskinColor.ink4)
+					.lineLimit(1)
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 		}
@@ -573,14 +634,32 @@ struct SharePreviewCard: View {
 		.accessibilityElement(children: .combine)
 	}
 
-	private var kindLabel: String {
+	/// The leading thumbnail's side, in points.
+	static let thumbnailSize: CGFloat = 56
+
+	/// A photo's own thumbnail, else an icon for what is shared on a tinted tile.
+	@ViewBuilder
+	private var thumbnail: some View {
+		if let image = content.attachments.first(where: { $0.kind == .image }) {
+			ShareThumbnail(url: image.fileURL)
+		} else {
+			Image(systemName: iconName)
+				.maskinText(.title)
+				.foregroundStyle(MaskinColor.ink3)
+				.frame(maxWidth: .infinity, maxHeight: .infinity)
+				.background(MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadius.cardLg, style: .continuous))
+				.accessibilityHidden(true)
+		}
+	}
+
+	private var iconName: String {
 		let files = content.attachments
-		if files.count > 1 { return "\(files.count) FILES" }
+		if files.count > 1 { return "doc.on.doc" }
 		switch files.first?.kind {
-		case .image?: return "IMAGE"
-		case .pdf?: return "PDF"
-		case .file?: return "FILE"
-		case nil: return content.link != nil ? "LINK" : "TEXT"
+		case .image?: return "photo"
+		case .pdf?: return "doc.richtext"
+		case .file?: return "doc"
+		case nil: return content.link != nil ? "link" : "text.alignleft"
 		}
 	}
 
@@ -589,18 +668,29 @@ struct SharePreviewCard: View {
 		return suggested.isEmpty ? "Shared item" : suggested
 	}
 
-	private var detail: String? {
+	/// One line: the domain then the type for a link ("hbr.org · Link"), the count and size for
+	/// photos and files ("3 photos, 6.2 MB"), the file's size for one file, "Text" for text.
+	private var metaLine: String {
 		if let link = content.link {
-			return content.linkTitle == nil ? nil : link.host ?? link.absoluteString
+			return [link.host ?? link.absoluteString, "Link"].joined(separator: " \u{00B7} ")
 		}
-		if let first = content.attachments.first {
-			let size = ByteCountFormatter.string(fromByteCount: Int64(first.sizeBytes), countStyle: .file)
-			return content.attachments.count > 1 ? first.name : "\(first.name) · \(size)"
+		let files = content.attachments
+		if !files.isEmpty {
+			let total = ByteCountFormatter.string(
+				fromByteCount: files.reduce(Int64(0)) { $0 + Int64($1.sizeBytes) }, countStyle: .file)
+			if files.count > 1 {
+				let allPhotos = files.allSatisfy { $0.kind == .image }
+				return "\(files.count) \(allPhotos ? "photos" : "files"), \(total)"
+			}
+			let kind: String
+			switch files[0].kind {
+			case .image: kind = "Photo"
+			case .pdf: kind = "PDF"
+			case .file: kind = "File"
+			}
+			return "\(kind) \u{00B7} \(total)"
 		}
-		if let text = content.text, text.contains("\n") || text.count > headline.count {
-			return text
-		}
-		return nil
+		return "Text"
 	}
 }
 

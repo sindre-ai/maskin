@@ -3,7 +3,6 @@ import type { TagInputHandle } from '@/components/chat/tag-input'
 import { ObjectReference } from '@/components/shared/object-reference'
 import { useActor, useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFiles } from '@/hooks/use-files'
 import type { ActorListItem, EventResponse, SessionResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
@@ -14,6 +13,7 @@ import { ChevronDown, Pencil, Reply } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { ActorAvatar } from '../shared/actor-avatar'
 import { AgentOutput } from '../shared/agent-output'
+import { AiBadge } from '../shared/ai-badge'
 import { AttachedFileCard } from '../shared/attached-file-card'
 import { RelativeTime } from '../shared/relative-time'
 import { ViewerTooltip } from '../shared/viewer-tooltip'
@@ -99,7 +99,6 @@ function CommentRow({
 }: CommentRowProps) {
 	const isBubble = variant === 'bubble'
 	const canWrite = useCanWrite()
-	const canEditComments = useFeatureFlag('comment-edit')
 	const [editing, setEditing] = useState(false)
 	const { data: actor } = useActor(event.actorId)
 	const content = (event.data?.content as string) ?? ''
@@ -130,11 +129,7 @@ function CommentRow({
 	const isAgent = actor?.type === 'agent'
 	// Only the author can change a comment's words, and a decision card's buttons are fixed.
 	const canEdit =
-		canEditComments &&
-		canWrite &&
-		!isDecisionPoint &&
-		!!content &&
-		event.actorId === getStoredActor()?.id
+		canWrite && !isDecisionPoint && !!content && event.actorId === getStoredActor()?.id
 	const wasEdited = typeof event.data?.editedAt === 'string'
 	const referencedObjectIds = readReferencedObjectIds(event)
 	const legacyChips = legacyChipsOf(event)
@@ -171,13 +166,16 @@ function CommentRow({
 	const nameEl = !actor ? (
 		<span className="text-sm font-medium text-foreground">Unknown</span>
 	) : isAgent ? (
-		<Link
-			to="/$workspaceId/agents/$agentId"
-			params={{ workspaceId, agentId: actor.id }}
-			className={cn('text-sm font-medium text-primary hover:underline transition-colors')}
-		>
-			{actor.name}
-		</Link>
+		<span className="inline-flex items-baseline gap-1">
+			<Link
+				to="/$workspaceId/agents/$agentId"
+				params={{ workspaceId, agentId: actor.id }}
+				className={cn('text-sm font-medium text-primary hover:underline transition-colors')}
+			>
+				{actor.name}
+			</Link>
+			<AiBadge />
+		</span>
 	) : (
 		<button
 			type="button"

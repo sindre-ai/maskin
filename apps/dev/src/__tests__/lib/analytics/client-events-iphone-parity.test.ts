@@ -155,6 +155,15 @@ describe('iPhone events and the server allowlist', () => {
 		).toBeNull()
 	})
 
+	it('accepts the full-screen composer events with the web names, and nothing else', () => {
+		for (const name of ['composer_expanded', 'composer_expanded_send']) {
+			expect(checkClientEvent(0, name, { platform: 'iphone', char_count: 8412 })).toBeNull()
+			expect(checkClientEvent(0, name, { platform: 'android', char_count: 1 })).not.toBeNull()
+			expect(checkClientEvent(0, name, { platform: 'iphone', character_count: 1 })).not.toBeNull()
+			expect(checkClientEvent(0, name, { platform: 'iphone', text: 'hello' })).not.toBeNull()
+		}
+	})
+
 	it('accepts the Chats list properties the phone sends, and a list of search operators', () => {
 		expect(
 			checkClientEvent(0, 'chat_opened_from_list', {
