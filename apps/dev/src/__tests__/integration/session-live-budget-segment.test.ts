@@ -134,10 +134,11 @@ describe('SessionManager.enforceRunningSessionBudget — live usage (Integration
 		const ws = await insertWorkspace(db, actorId, { settings: {} })
 		workspaceId = ws.id
 		const row = await runningSession()
-		// 40M tokens are 200 cents on the legacy rate, 3 turns are 600: over the 286 cent trial cap.
+		// 40M tokens are 200 cents on the legacy rate, 4 turns are 800: over the 714 cent trial cap (50 kr).
 		await insertSessionLog(db, row.id, { content: turn(2) })
 		await insertSessionLog(db, row.id, { content: turn(4) })
 		await insertSessionLog(db, row.id, { content: turn(6) })
+		await insertSessionLog(db, row.id, { content: turn(8) })
 
 		expect(await check(row)).toHaveBeenCalledWith(row.id)
 	})

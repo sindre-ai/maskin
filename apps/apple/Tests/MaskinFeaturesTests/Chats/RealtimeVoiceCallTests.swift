@@ -359,8 +359,49 @@ private final class FakeChime: CallChimePlaying {
 				"Me typed in the chat during this call: The meeting moved to Thursday",
 				"Anna typed in the chat during this call: Also Anna is joining",
 			])
-		// Handing a line over does not ask the agent to talk over the person.
-		#expect(transport.sent.filter { $0.contains("response.create") }.isEmpty)
+		// Each batch of typed lines asks the agent to answer in the call: the first and the third call.
+		#expect(transport.sent.filter { $0 == RealtimeCallMachine.responseRequest }.count == 2)
+	}
+
+	@Test("a typed line while the agent is listening asks it to answer, after the line")
+	func typedLineAsksForAnAnswer() async {
+		let (call, _, transport) = make()
+		call.begin(existing: [])
+		await settle()
+		transport.receive("session.created")
+		transport.sent.removeAll()
+		call.messagesChanged([chatMessage(1, "What is on today?")])
+		#expect(handedOn(transport) == ["Me typed in the chat during this call: What is on today?"])
+		#expect(transport.sent.last == RealtimeCallMachine.responseRequest)
+		#expect(!transport.sent.contains(#"{"type":"response.cancel"}"#))
+	}
+
+	@Test("a typed line while the agent is speaking cuts it off first, then asks for the answer")
+	func typedLineInterruptsTheAgent() async {
+		let (call, _, transport) = make()
+		call.begin(existing: [])
+		await settle()
+		transport.receive("session.created")
+		transport.receive("output_audio_buffer.started")
+		#expect(call.phase == .speaking)
+		transport.sent.removeAll()
+		call.messagesChanged([chatMessage(1, "Wait, make it Friday")])
+		let cancel = transport.sent.firstIndex(of: #"{"type":"response.cancel"}"#)
+		let ask = transport.sent.lastIndex(of: RealtimeCallMachine.responseRequest)
+		#expect(cancel != nil && ask != nil)
+		if let cancel, let ask { #expect(cancel < ask) }
+		#expect(handedOn(transport) == ["Me typed in the chat during this call: Wait, make it Friday"])
+	}
+
+	@Test("an agent message or a spoken line asks for no answer")
+	func noAnswerWithoutATypedLine() async {
+		let (call, _, transport) = make()
+		call.begin(existing: [])
+		await settle()
+		transport.receive("session.created")
+		transport.sent.removeAll()
+		call.messagesChanged([chatMessage(1, agent: true, "Noted.")])
+		#expect(transport.sent.isEmpty)
 	}
 
 	@Test("the person's own spoken lines, saved into the chat during the call, are not fed back")

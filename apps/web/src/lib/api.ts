@@ -878,6 +878,9 @@ export const api = {
 			),
 		get: (id: string, workspaceId: string) =>
 			request<TriggerResponse>(`/triggers/${id}`, { workspaceId }),
+		/** The models a trigger in this workspace can be set to. */
+		models: (workspaceId: string) =>
+			request<{ id: string; displayName: string }[]>('/triggers/models', { workspaceId }),
 		create: (workspaceId: string, data: CreateTriggerInput) =>
 			request<TriggerResponse>('/triggers', { method: 'POST', body: data, workspaceId }),
 		update: (id: string, workspaceId: string, data: UpdateTriggerInput) =>
@@ -1053,17 +1056,25 @@ export const api = {
 				body: { sessionId },
 				workspaceId,
 			}),
-		/** Allow the agent whose session asked in a chat to use a connected integration, and restart it. */
+		/**
+		 * Allow the agent whose session asked in a chat to use a connected integration, and restart it.
+		 * `agentId` gives it to another agent instead (a standing level only); that agent is restarted.
+		 */
 		allowAccess: (
 			id: string,
 			workspaceId: string,
 			sessionId: string,
 			level: 'read' | 'read_write',
 			scope: 'chat' | 'always' = 'always',
+			agentId?: string,
 		) =>
 			request<{ actorId: string; changed: boolean; relaunch: 'stopped' | 'failed' }>(
 				`/integrations/${id}/allow-access`,
-				{ method: 'POST', body: { sessionId, level, scope }, workspaceId },
+				{
+					method: 'POST',
+					body: { sessionId, level, scope, ...(agentId ? { agentId } : {}) },
+					workspaceId,
+				},
 			),
 		removeGrant: (id: string, workspaceId: string, actorId: string) =>
 			request<{ actorId: string }>(`/integrations/${id}/grants/${actorId}`, {
@@ -2268,7 +2279,8 @@ export interface BillingCheckoutResponse {
 }
 
 export interface BillingBuyCreditsInput {
-	amount_usd_cents: number
+	/** Whole kroner, at least 50. */
+	amount_dkk: number
 	success_url: string
 	cancel_url: string
 }

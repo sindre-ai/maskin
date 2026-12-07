@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { firstStepSchema } from './first-steps'
-import { booleanQueryParam } from './primitives'
+import { booleanQueryParam, sessionModelField } from './primitives'
 import { tagListSchema } from './tags'
 
 export const CONVERSATION_TITLE_MAX_LENGTH = 200
@@ -512,6 +512,12 @@ export type MessageRelay = z.infer<typeof messageRelaySchema>
 export const messageMetadataSchema = z.object({
 	attachments: z.array(messageAttachmentSchema).max(MESSAGE_MAX_ATTACHMENTS).optional(),
 	mentions: z.array(z.string().uuid()).max(MESSAGE_MAX_MENTIONS).optional(),
+	/**
+	 * Client-supplied: the model the session this message starts for an agent should run on. Only
+	 * a session that this message starts takes it; an agent already running keeps its own model.
+	 * A model this workspace cannot run is refused when the message is posted.
+	 */
+	model: sessionModelField().optional(),
 	context_objects: z.array(messageContextObjectSchema).max(MESSAGE_MAX_CONTEXT_ITEMS).optional(),
 	context_notifications: z
 		.array(messageContextNotificationSchema)

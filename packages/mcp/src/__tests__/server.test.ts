@@ -841,6 +841,35 @@ describe('tool handlers', () => {
 		})
 	})
 
+	describe('list_notifications handler', () => {
+		it('forwards status and order to the route', async () => {
+			mockFetchSuccess([])
+
+			const handler = getHandler('list_notifications')
+			await handler({ status: 'pending', kind: 'for_you', order: 'desc' })
+
+			const call = vi
+				.mocked(fetch)
+				.mock.calls.find((c) => (c[0] as string).includes('/api/notifications?'))
+			const calledUrl = call?.[0] as string
+			expect(calledUrl).toContain('status=pending')
+			expect(calledUrl).toContain('kind=for_you')
+			expect(calledUrl).toContain('order=desc')
+		})
+
+		it('omits order when not given so the route default applies', async () => {
+			mockFetchSuccess([])
+
+			const handler = getHandler('list_notifications')
+			await handler({ status: 'dismissed' })
+
+			const call = vi
+				.mocked(fetch)
+				.mock.calls.find((c) => (c[0] as string).includes('/api/notifications?'))
+			expect(call?.[0] as string).not.toContain('order=')
+		})
+	})
+
 	describe('get_session_activity handler', () => {
 		const sid = '11111111-1111-4111-8111-111111111111'
 		const payload = {

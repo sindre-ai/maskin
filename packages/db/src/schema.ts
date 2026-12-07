@@ -3975,6 +3975,9 @@ export const youtubePendingActions = pgTable(
 		claimedAt: timestamp('claimed_at', { withTimezone: true }),
 		executedAt: timestamp('executed_at', { withTimezone: true }),
 		resultCode: text('result_code'),
+		// Google's reason and message when it refused the call, cut to 300 characters. Null for every
+		// other ending. See 0182_youtube_result_detail.sql.
+		resultDetail: text('result_detail'),
 		// Upload progress (kind upload_video), written back so a cut-off upload resumes. The session
 		// address is cleared when the action ends. See 0169_youtube_upload_progress.sql.
 		uploadSessionUri: text('upload_session_uri'),

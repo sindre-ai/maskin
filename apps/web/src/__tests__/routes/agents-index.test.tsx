@@ -183,41 +183,7 @@ describe('AgentsPage', () => {
 		for (const call of useWorkspaceSessionsMock.mock.calls) expect(call).toEqual(['ws-1'])
 	})
 
-	describe('with agent-status-live off', () => {
-		it('waits for the recent list before painting and never asks for the active set', () => {
-			useActorsMock.mockReturnValue({
-				data: [buildActorListItem({ id: 'agent-a', type: 'agent' })],
-				isLoading: false,
-			})
-			useWorkspaceSessionsMock.mockReturnValue({ data: undefined, isLoading: true })
-			mount()
-			expect(screen.getByTestId('list-skeleton')).toBeInTheDocument()
-			expect(useFeatureFlagMock).toHaveBeenCalledWith('agent-status-live')
-			// The hook is called, but told to stay off, so no request goes out.
-			expect(useActiveWorkspaceSessionsMock).toHaveBeenCalledWith('ws-1', false)
-		})
-
-		it('does not hand the view an active set or a pending status', () => {
-			useActorsMock.mockReturnValue({
-				data: [buildActorListItem({ id: 'agent-a', type: 'agent' })],
-				isLoading: false,
-			})
-			useActiveWorkspaceSessionsMock.mockReturnValue({
-				data: [{ actorId: 'agent-a' }],
-				isPending: false,
-			})
-			mount()
-			const props = viewCapture.__agentsViewCapture.lastProps
-			expect(props?.activeSessions).toBeUndefined()
-			expect(props?.statusPending).toBe(false)
-		})
-	})
-
-	describe('with agent-status-live on', () => {
-		beforeEach(() => {
-			useFeatureFlagMock.mockImplementation((id: string) => id === 'agent-status-live')
-		})
-
+	describe('live status', () => {
 		it('paints the roster while the recent list is still loading, status pending', () => {
 			useActorsMock.mockReturnValue({
 				data: [buildActorListItem({ id: 'agent-a', type: 'agent' })],
@@ -231,7 +197,7 @@ describe('AgentsPage', () => {
 			const props = viewCapture.__agentsViewCapture.lastProps
 			expect(props?.statusPending).toBe(true)
 			expect(props?.activeSessions).toBeUndefined()
-			expect(useActiveWorkspaceSessionsMock).toHaveBeenCalledWith('ws-1', true)
+			expect(useActiveWorkspaceSessionsMock).toHaveBeenCalledWith('ws-1')
 			expect(trackRosterRenderedMock).not.toHaveBeenCalled()
 		})
 
@@ -259,7 +225,6 @@ describe('AgentsPage', () => {
 					workspace_id: 'ws-1',
 					agent_count: 2,
 					active_count: 1,
-					agent_status_live: true,
 					duration_ms: expect.any(Number),
 				}),
 			)

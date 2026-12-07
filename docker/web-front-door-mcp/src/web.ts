@@ -100,10 +100,26 @@ function parseSites(value: string[] | undefined): string[] {
 	return [...new Set(hosts)]
 }
 
+const LANGUAGE = /^[a-z]{2}(?:-[A-Za-z]{2})?$/
+/** Danish letters or the register's own name are a safe sign the query is Danish. */
+const DANISH_QUERY = /[æøåÆØÅ]|\b(?:cvr|virksomhed(?:er)?|selskab(?:er)?|ejer|kommune)\b/i
+
 function siteQuery(query: string, sites: string[]): string {
 	if (sites.length === 0) return query
 	const filter = sites.map((s) => `site:${s}`).join(' OR ')
 	return `${sites.length > 1 ? `(${filter})` : filter} ${query}`
+}
+
+/** A result link must be an absolute http(s) address with a host. Some engines give http:///go/... */
+function hasHost(link: unknown): link is string {
+	// new URL() reads http:///go/x as host "go", so look at the text first.
+	if (typeof link !== 'string' || !/^https?:\/\/[^/?#\s]/i.test(link)) return false
+	try {
+		const u = new URL(link)
+		return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== ''
+	} catch {
+		return false
+	}
 }
 
 function inSites(link: string, sites: string[]): boolean {
@@ -151,15 +167,21 @@ export class WebFrontDoor {
 		limit?: number
 		time_range?: string
 		sites?: string[]
+		language?: string
 	}): Promise<Done<unknown>> {
 		const query = args.query.trim()
 		if (!query) throw new Error('query is required')
 		const limit = Math.min(Math.max(Math.trunc(args.limit ?? 10), 1), 20)
 		const timeRange = parseTimeRange(args.time_range)
 		const sites = parseSites(args.sites)
+		if (args.language !== undefined && !LANGUAGE.test(args.language)) {
+			throw new Error('language must be a code like da or da-DK')
+		}
+		const language = args.language ?? (DANISH_QUERY.test(query) ? 'da-DK' : undefined)
 		if (!this.deps.config.searxngUrl) throw new Error(SEARCH_NOT_AVAILABLE)
 		const params = new URLSearchParams({ q: siteQuery(query, sites), format: 'json' })
 		if (timeRange) params.set('time_range', timeRange)
+		if (language) params.set('language', language)
 		const url = `${this.deps.config.searxngUrl}/search?${params}`
 		let response: Response
 		try {
@@ -186,8 +208,10 @@ export class WebFrontDoor {
 			unresponsive_engines?: [string, string][]
 		}
 		const fetchedOn = this.iso()
-		const results = (data.results ?? [])
-			.filter((r) => typeof r.url === 'string' && /^https?:\/\//i.test(r.url))
+		const returned = data.results ?? []
+		const usable = returned.filter((r) => hasHost(r.url))
+		const dropped = returned.length - usable.length
+		const results = usable
 			// Not every engine honours site:, so the sites list is enforced here as well.
 			.filter((r) => sites.length === 0 || inSites(r.url as string, sites))
 			.slice(0, limit)
@@ -211,6 +235,8 @@ export class WebFrontDoor {
 				query,
 				...(timeRange ? { time_range: timeRange } : {}),
 				...(sites.length > 0 ? { sites } : {}),
+				...(language ? { language } : {}),
+				...(dropped > 0 ? { dropped_broken_links: dropped } : {}),
 				fetched_on: fetchedOn,
 				count: results.length,
 				results,

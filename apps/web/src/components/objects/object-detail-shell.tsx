@@ -3,13 +3,11 @@ import { AgentComposer } from '@/components/agents/agent-composer'
 import type { TagInputHandle } from '@/components/chat/tag-input'
 import { PageHeader } from '@/components/layout/page-header'
 import { LoopViewTab } from '@/components/loops/loop-view-tab'
-import { AgentWorkingBadge } from '@/components/shared/agent-working-badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActor, useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useExistingViews } from '@/hooks/use-existing-views'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
@@ -44,8 +42,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { ChevronsUpDown, Pencil } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { DoneWhenProgress } from './done-when-lines'
-import { GoAheadLine } from './go-ahead-line'
+import { DoneWhenRow } from './done-when-row'
 import { NextStepBlock } from './next-step-block'
 import { ObjectAskBanner } from './object-ask-banner'
 import { ObjectDetailBody } from './object-detail-body'
@@ -187,15 +184,10 @@ export function ObjectDetailShell({
 		if (focusCommentId != null) changeTab('activity')
 	}, [focusCommentId])
 	const [composerMode, setComposerMode] = useState<'comment' | 'message'>('comment')
-	// Custom views attached to this item show as tabs after the built-in ones (behind the same
-	// flag as the Create view menu item). A tab whose view is gone falls back to Overview.
-	const viewTabsOn = useFeatureFlag('create-view-with-agent')
+	// Custom views attached to this item show as tabs after the built-in ones A tab whose view is gone falls back to Overview.
 	const canWrite = useCanWrite()
 	const { refetch: refetchObject } = useObject(object.id)
-	const storedViewTabs = useMemo(
-		() => objectViewTabs(object.metadata, viewTabsOn),
-		[viewTabsOn, object.metadata],
-	)
+	const storedViewTabs = useMemo(() => objectViewTabs(object.metadata), [object.metadata])
 	const viewTabs = useExistingViews(workspaceId, storedViewTabs)
 	const shownTab =
 		tab.startsWith('view-') && !viewTabs.some((v) => v.value === tab) ? 'overview' : tab
@@ -648,34 +640,10 @@ export function ObjectDetailShell({
 							onToggle={() => setOriginOpen((open) => !open)}
 						/>
 
-						{/* The open next step: action, owner, due date. Renders NOTHING when the
-						    object has none. */}
-						<NextStepBlock step={object.next_step} workspaceId={workspaceId} />
-
-						{/* A person's go-ahead on this job, with Take back. Renders NOTHING when the job has
-						    none. */}
-						<GoAheadLine goAhead={object.go_ahead} objectId={object.id} workspaceId={workspaceId} />
-
-						{/* The done-when list: "3 of 6 lines true" and the lines. Renders NOTHING when the
-						    job has no list. */}
-						<DoneWhenProgress
-							doneWhen={object.done_when}
-							objectId={object.id}
-							workspaceId={workspaceId}
-						/>
-
-						{/* A working agent and an open question each get one slim line under
-						    the meta row; an item with neither draws nothing. */}
-						{object.activeSessionId && (
-							<div className="mt-3">
-								<AgentWorkingBadge
-									sessionId={object.activeSessionId}
-									workspaceId={workspaceId}
-									variant="inline"
-								/>
-							</div>
-						)}
-
+						{/* The top of the page, in this order: the open question (with Answer), the Now
+						    card with the next step, then one Done when row that carries the go-ahead. An
+						    item with none of them draws nothing here. The working agent is the Running
+						    chip on the meta line. */}
 						{askText && (
 							<div className="mt-3">
 								<ObjectAskBanner
@@ -688,6 +656,15 @@ export function ObjectDetailShell({
 								/>
 							</div>
 						)}
+
+						<NextStepBlock step={object.next_step} workspaceId={workspaceId} />
+
+						<DoneWhenRow
+							doneWhen={object.done_when}
+							goAhead={object.go_ahead}
+							objectId={object.id}
+							workspaceId={workspaceId}
+						/>
 
 						{/* v16: one column, three tabs. Link / Upload live in Related. */}
 						<Tabs

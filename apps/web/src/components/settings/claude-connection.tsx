@@ -31,8 +31,7 @@ export function buildAddToClaudeUrl(mcpUrl: string): string {
 }
 
 /**
- * The person's connections for one app. Without a client id every connection counts, which is how
- * the Claude tab reads while the ChatGPT tab is off. With one, only that app's connections.
+ * The person's connections for one app. Without a client id every connection counts. With one, only that app's connections.
  */
 export function filterGrants(
 	grants: OauthGrantRow[] | undefined,
@@ -43,9 +42,9 @@ export function filterGrants(
 }
 
 /** What the tab strip needs: whether the Claude tab reads Connected. */
-export function useClaudeConnected(split = false) {
+export function useClaudeConnected() {
 	const grants = useOauthGrants()
-	return filterGrants(grants.data, split ? MCP_OAUTH_CLAUDE_CLIENT_ID : undefined).length > 0
+	return filterGrants(grants.data, MCP_OAUTH_CLAUDE_CLIENT_ID).length > 0
 }
 
 function formatConnectedDate(iso: string): string {
@@ -250,7 +249,7 @@ export function sortNewestFirst(rows: OauthGrantRow[]): OauthGrantRow[] {
 	return [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at))
 }
 
-export function ClaudeTabPanel({ mcpUrl, split = false }: { mcpUrl: string; split?: boolean }) {
+export function ClaudeTabPanel({ mcpUrl }: { mcpUrl: string }) {
 	const grants = useOauthGrants()
 
 	if (grants.isPending) {
@@ -262,9 +261,7 @@ export function ClaudeTabPanel({ mcpUrl, split = false }: { mcpUrl: string; spli
 		)
 	}
 
-	const rows = sortNewestFirst(
-		filterGrants(grants.data, split ? MCP_OAUTH_CLAUDE_CLIENT_ID : undefined),
-	)
+	const rows = sortNewestFirst(filterGrants(grants.data, MCP_OAUTH_CLAUDE_CLIENT_ID))
 
 	if (rows.length > 0) {
 		return <ConnectionList rows={rows} appName="Claude" />
