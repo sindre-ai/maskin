@@ -99,6 +99,23 @@ describe('ThreadMessages — ask card connected to its words', () => {
 		expect(screen.getAllByText('Product Designer')).toHaveLength(1)
 	})
 
+	it('docks the card under the words as a soft grey card that only says Waiting for you', async () => {
+		mockMessages(reply(2), card(1))
+		renderThread()
+
+		const words = await screen.findByText('Four problems, two slices.')
+		const waiting = await screen.findByText('Waiting for you')
+		const dockedCard = screen.getByTestId('message-activity-waiting')
+		expect(isBefore(words, waiting)).toBe(true)
+		expect(dockedCard).toContainElement(waiting)
+		// No border and no tan: the card colour fill, option rows on the card colour.
+		expect(dockedCard.className).toContain('bg-secondary')
+		expect(dockedCard.className).not.toMatch(/\bborder\b|ask-surface|ask-border/)
+		const option = screen.getByRole('button', { name: 'Prototype both' })
+		expect(option.className).toContain('bg-card')
+		expect(option.className).not.toMatch(/\bborder\b/)
+	})
+
 	it('shows a card with no reply alone under its own name', async () => {
 		mockMessages(card(1))
 		renderThread()
