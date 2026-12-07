@@ -599,8 +599,9 @@ describe('SearchPageV2 Files group', () => {
 					title: 'Hans pricing page',
 					sub: 'HTML page, 48 KB',
 					snippet: null,
-					status: null,
-					statusGroup: null,
+					// The server stamps a file with the status word 'file', which falls in In progress.
+					status: 'file',
+					statusGroup: 'in_progress',
 					updatedAt: null,
 				},
 			],
