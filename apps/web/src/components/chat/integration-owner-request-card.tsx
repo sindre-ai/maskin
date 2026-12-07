@@ -39,6 +39,7 @@ import {
 } from '@/lib/integration-owner-access'
 import { queryKeys } from '@/lib/query-keys'
 import { sortByName } from '@/lib/sort'
+import { agentAccessChoices } from '@maskin/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { UserCheck } from 'lucide-react'
@@ -52,7 +53,6 @@ interface IntegrationOwnerRequestCardProps {
 	request: MessageIntegrationOwnerRequest
 }
 
-const LEVELS: AgentGrantAccess[] = ['read', 'read_write', 'none']
 const NO_OWNER = 'none-picked'
 
 /**
@@ -228,7 +228,7 @@ export function IntegrationOwnerRequestCard({
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								{LEVELS.map((l) => (
+								{agentAccessChoices(request.provider).map((l) => (
 									<SelectItem key={l} value={l}>
 										{accessLabel(l)}
 									</SelectItem>

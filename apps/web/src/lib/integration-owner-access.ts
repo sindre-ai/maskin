@@ -1,7 +1,12 @@
 import type { AgentGrantAccess, DefaultAgentAccess } from '@/lib/api'
 import { AGENT_ACCESS_LABELS } from '@maskin/shared'
 
-const RANK: Record<AgentGrantAccess, number> = { none: 0, read: 1, read_write: 2 }
+const RANK: Record<AgentGrantAccess, number> = {
+	none: 0,
+	read: 1,
+	draft: 2,
+	read_write: 3,
+}
 
 /** What one agent has now: its own entry, else what every agent without one gets. */
 export function currentAccess(
@@ -11,8 +16,7 @@ export function currentAccess(
 ): AgentGrantAccess {
 	const own = grants.find((g) => g.actorId === actorId)?.access
 	if (own) return own
-	// A Draft default reads as the step between Read and Full; the card only sets Read, Full or none.
-	return defaultAccess === 'none' ? 'none' : defaultAccess === 'read' ? 'read' : 'read_write'
+	return defaultAccess
 }
 
 export interface AccessChange {

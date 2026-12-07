@@ -13,6 +13,7 @@ describe('currentAccess', () => {
 		expect(currentAccess(grants, 'read', 'b')).toBe('read')
 		expect(currentAccess([], 'none', 'b')).toBe('none')
 		expect(currentAccess([], 'read_write', 'b')).toBe('read_write')
+		expect(currentAccess([], 'draft', 'b')).toBe('draft')
 	})
 })
 
@@ -23,6 +24,10 @@ describe('accessChanges and wideningChanges', () => {
 		const changes = accessChanges(chosen, current)
 		expect(changes.map((c) => c.actorId)).toEqual(['a', 'b'])
 		expect(wideningChanges(changes)).toEqual([{ actorId: 'a', from: 'read', to: 'read_write' }])
+	})
+	it('ranks Draft between Read and Full', () => {
+		const widened = accessChanges({ a: 'draft', b: 'draft' }, { a: 'read', b: 'read_write' })
+		expect(wideningChanges(widened)).toEqual([{ actorId: 'a', from: 'read', to: 'draft' }])
 	})
 	it('no change, no widening', () => {
 		const same = { a: 'read' } as const
