@@ -3,10 +3,12 @@
  * take the lead", rule 4, task "Sweep for overdue next steps, wake drivers", item 4.)
  *
  * Asked in code, in the slot cron already has for skip_when_idle, before the heartbeat session
- * starts. RECORD-ONLY: the answer is logged, written as a heartbeat_precheck event on the trigger
- * and sent as driver_woken (source heartbeat), and the run always goes ahead. Switching it on is a
- * separate step that needs the owners' agreement, after the Won, Lost or Inconclusive call on the
- * owner-heartbeat bet. Nothing here can skip a run.
+ * starts. RECORD-ONLY unless the trigger opts in: the answer is logged, written as a
+ * heartbeat_precheck event on the trigger and sent as driver_woken (source heartbeat), and the run
+ * goes ahead. Only a trigger whose cron config sets skip_when_nothing_due: true is skipped, and only
+ * when the answer is nothing due (a failed check or any reason, the floor included, still runs).
+ * Setting it needs the owners' agreement, after the Won, Lost or Inconclusive call on the
+ * owner-heartbeat bet. It is off for every trigger by default.
  *
  * A heartbeat has something to do when anything its owner drives is:
  *   - overdue (an open next step past due), or has no next step;

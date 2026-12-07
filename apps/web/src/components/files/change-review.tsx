@@ -529,8 +529,7 @@ interface ChangeReviewLayerProps {
 
 /**
  * Banner above the document and, once opened, the review view in place of the
- * editor. Mounted behind the agent-change-review flag; with the flag off the
- * file viewer renders the editor alone.
+ * editor.
  */
 export function ChangeReviewLayer({ file, fileText, children }: ChangeReviewLayerProps) {
 	const { data: proposals, isLoading } = useFileProposals(file.workspaceId, file.id, true)

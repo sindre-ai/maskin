@@ -1,12 +1,14 @@
 import { EditableTitle } from '@/components/shared/editable-title'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { useCreateViewWithAgent } from '@/hooks/use-create-view-with-agent'
 import type { MemberResponse, ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { getStatusColor, getTypeColor, statusLabel, typeIcons, typeLabel } from '@/lib/constants'
 import { createViewRequest } from '@/lib/create-view-message'
+import { deriveObjectSessionBadge } from '@/lib/object-session-badge'
 import { Link } from '@tanstack/react-router'
-import { PanelRight } from 'lucide-react'
+import { Clock, PanelRight } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { AuxiliaryActionMenu } from './auxiliary-action-menu'
 import { DetailMetaStar } from './detail-meta-row'
@@ -137,6 +139,65 @@ export function PausedNoCreditsChip({ workspaceId }: { workspaceId: string }) {
 }
 
 /**
+ * The working badge on the meta line: Running (solid plate, spinning glyph) or Queued (dashed
+ * plate, clock), drawn only while the object has an active session. Running links to the live
+ * session; Queued has nothing to open yet. It reads the session state already in the object
+ * payload, so it adds no query and cannot fail on its own: it never unmounts mid-session.
+ * Glyph, motion and solid-versus-dashed carry the state, not colour alone. The words "Status: "
+ * are visually hidden text in the chip, not an aria-label, because a label on a span with no role
+ * is ignored by many screen readers.
+ */
+export function SessionStateChip({
+	object,
+	workspaceId,
+}: {
+	object: Pick<ObjectResponse, 'activeSessionId' | 'active_session_state'>
+	workspaceId: string
+}) {
+	const badge = deriveObjectSessionBadge(object)
+
+	const base = 'inline-flex items-center gap-1.5 rounded-[7px] border px-2 py-[3px] font-semibold'
+
+	let chip: ReactNode = null
+	if (badge?.display === 'Queued') {
+		chip = (
+			<span
+				title="Waiting for a free runner"
+				className={cn(base, 'border-dashed border-border bg-status-todo-bg text-status-todo-text')}
+			>
+				<Clock aria-hidden="true" className="size-3 shrink-0" />
+				<span className="sr-only">Status: </span>
+				Queued
+			</span>
+		)
+	} else if (badge) {
+		chip = (
+			<Link
+				to="/$workspaceId/sessions/$sessionId"
+				params={{ workspaceId, sessionId: badge.sessionId }}
+				title="Open the live session"
+				className={cn(
+					base,
+					'border-transparent bg-status-in_progress-bg text-status-in_progress-text transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+				)}
+			>
+				<Spinner aria-hidden="true" className="size-3 shrink-0 motion-reduce:animate-none" />
+				<span className="sr-only">Status: </span>
+				Running
+			</Link>
+		)
+	}
+
+	// The polite region stays mounted while the chip comes and goes, so a screen reader hears the
+	// flip. Empty, it takes no space on the meta line.
+	return (
+		<output aria-live="polite" className="inline-flex empty:hidden">
+			{chip}
+		</output>
+	)
+}
+
+/**
  * The status and owner pills: the shared dropdown pills on the identity's meta
  * line. A host that draws them elsewhere turns them off with `showPills`.
  */
@@ -171,6 +232,7 @@ export function ObjectDetailPills({
 				object.status && <StatusPill status={object.status} />
 			)}
 			{creditsState === 'empty' && <PausedNoCreditsChip workspaceId={workspaceId} />}
+			<SessionStateChip object={object} workspaceId={workspaceId} />
 			<OwnerSelect
 				members={members}
 				currentOwnerId={object.driver ?? null}

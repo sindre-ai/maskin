@@ -18,6 +18,15 @@ struct LoopTargetsTests {
 			targets: targets)
 	}
 
+	@Test("a read date goes stale after 14 days")
+	func readDateStale() {
+		let read = Date(timeIntervalSince1970: 1_800_000_000)
+		let fresh = LoopTarget(label: "A", actual: 1, target: 2, isManual: true, readAt: read)
+		#expect(!fresh.isReadStale(now: read.addingTimeInterval(14 * 86_400)))
+		#expect(fresh.isReadStale(now: read.addingTimeInterval(14 * 86_400 + 1)))
+		#expect(!target(1, of: 2).isReadStale())  // no date: never amber
+	}
+
 	@Test("status follows actual against target like the web's pace verdict")
 	func thresholds() {
 		#expect(LoopOutcomes.status(of: target(0, of: 10)) == .atRisk)  // missed

@@ -539,7 +539,7 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/conversations/{id}/messages/{messageId}/retry`.
     /// - Remark: Generated from `#/paths//api/conversations/{id}/messages/{messageId}/retry/post`.
     func post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages_sol__lcub_messageId_rcub__sol_retry(_ input: Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages_sol__lcub_messageId_rcub__sol_retry.Input) async throws -> Operations.post_sol_api_sol_conversations_sol__lcub_id_rcub__sol_messages_sol__lcub_messageId_rcub__sol_retry.Output
-    /// Update the caller's own pin/archive/read state for a conversation
+    /// Update the caller's own pin/archive/later/read state for a conversation
     ///
     /// - Remark: HTTP `PATCH /api/conversations/{id}/me`.
     /// - Remark: Generated from `#/paths//api/conversations/{id}/me/patch`.
@@ -763,7 +763,7 @@ public protocol APIProtocol: Sendable {
     func post_sol_api_sol_voice_hyphen_sessions_sol__lcub_id_rcub__sol_hangup(_ input: Operations.post_sol_api_sol_voice_hyphen_sessions_sol__lcub_id_rcub__sol_hangup.Input) async throws -> Operations.post_sol_api_sol_voice_hyphen_sessions_sol__lcub_id_rcub__sol_hangup.Output
     /// Transcribe a short voice recording (chat dictation)
     ///
-    /// Sends the audio to a speech-to-text model on OpenRouter (default Voxtral Small, override with MASKIN_TRANSCRIPTION_MODEL) and returns the text. Requires X-Workspace-Id; the call is billed to the operator account, so a read-only viewer is refused. Upstream failures are told apart: 429 busy, 503 provider account or key refused (401/402), 504 timeout or no answer, 502 any other provider error.
+    /// Sends the audio to a speech-to-text model on OpenRouter (default MAI-Transcribe 2, override with MASKIN_TRANSCRIPTION_MODEL) and returns the text. Requires X-Workspace-Id; the call is billed to the operator account, so a read-only viewer is refused. Upstream failures are told apart: 429 busy, 503 provider account or key refused (401/402), 504 timeout or no answer, 502 any other provider error.
     ///
     /// - Remark: HTTP `POST /api/transcriptions`.
     /// - Remark: Generated from `#/paths//api/transcriptions/post`.
@@ -1018,10 +1018,12 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/actors/{id}/delete`.
     public func delete_sol_api_sol_actors_sol__lcub_id_rcub_(
         path: Operations.delete_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Path,
+        query: Operations.delete_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Query = .init(),
         headers: Operations.delete_sol_api_sol_actors_sol__lcub_id_rcub_.Input.Headers
     ) async throws -> Operations.delete_sol_api_sol_actors_sol__lcub_id_rcub_.Output {
         try await delete_sol_api_sol_actors_sol__lcub_id_rcub_(Operations.delete_sol_api_sol_actors_sol__lcub_id_rcub_.Input(
             path: path,
+            query: query,
             headers: headers
         ))
     }
@@ -2122,7 +2124,7 @@ extension APIProtocol {
             headers: headers
         ))
     }
-    /// Update the caller's own pin/archive/read state for a conversation
+    /// Update the caller's own pin/archive/later/read state for a conversation
     ///
     /// - Remark: HTTP `PATCH /api/conversations/{id}/me`.
     /// - Remark: Generated from `#/paths//api/conversations/{id}/me/patch`.
@@ -2692,7 +2694,7 @@ extension APIProtocol {
     }
     /// Transcribe a short voice recording (chat dictation)
     ///
-    /// Sends the audio to a speech-to-text model on OpenRouter (default Voxtral Small, override with MASKIN_TRANSCRIPTION_MODEL) and returns the text. Requires X-Workspace-Id; the call is billed to the operator account, so a read-only viewer is refused. Upstream failures are told apart: 429 busy, 503 provider account or key refused (401/402), 504 timeout or no answer, 502 any other provider error.
+    /// Sends the audio to a speech-to-text model on OpenRouter (default MAI-Transcribe 2, override with MASKIN_TRANSCRIPTION_MODEL) and returns the text. Requires X-Workspace-Id; the call is billed to the operator account, so a read-only viewer is refused. Upstream failures are told apart: 429 busy, 503 provider account or key refused (401/402), 504 timeout or no answer, 502 any other provider error.
     ///
     /// - Remark: HTTP `POST /api/transcriptions`.
     /// - Remark: Generated from `#/paths//api/transcriptions/post`.

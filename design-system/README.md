@@ -29,4 +29,4 @@ patterns do not do the job. Reuse a pattern before adding one (see `.claude/rule
   in the app reviews a proposed replacement of text: `ReviewPanel` reviews comments, not
   replacements, and a plain diff viewer has no accept, edit or reject per change. The blocks
   around a change and the "N unchanged block(s)" rows are built from the current file text, not
-  from stored context. Behind the **agent-change-review** flag.
+  from stored context.

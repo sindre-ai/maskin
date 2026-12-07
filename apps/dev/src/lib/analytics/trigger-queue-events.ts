@@ -1,13 +1,19 @@
 import { logger } from '../logger'
 import { capturePosthogEvent } from './posthog'
 
-export type TriggerQueueReason = 'trigger_backoff' | 'workspace_suppression' | 'retry_at_x'
+export type TriggerQueueReason =
+	| 'trigger_backoff'
+	| 'workspace_suppression'
+	| 'retry_at_x'
+	// Held on purpose by a trigger's batch window, flushed as one session.
+	| 'batch'
 
 export type TriggerQueueDrainSource =
 	| 'backoff_lift'
 	| 'workspace_unsuppress'
 	| 'retry_at_x_arrival'
 	| 'sweep'
+	| 'batch_flush'
 
 interface TriggerEventQueuedProps {
 	workspaceId: string

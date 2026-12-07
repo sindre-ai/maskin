@@ -141,6 +141,8 @@ struct MessageRow: View {
 	var questionAnswers: [ChatQuestionAnswer.Answer]?
 	/// Who answered that question, and when; the summary row under it shows both.
 	var questionNote: ChatQuestionState.Note?
+	/// The question is open and shown on the Waiting for you card instead (flag chat-activity-v2).
+	var questionOnCard = false
 	/// Set only on your newest message.
 	var sendStatus: MessageSendStatus?
 	var messageOverride = MessageOverride()
@@ -619,7 +621,7 @@ struct MessageRow: View {
 			}
 			ReactionChips(reactions: message.reactions, onToggle: onToggleReaction)
 			if let threadSummary { ThreadPill(summary: threadSummary, onOpen: onOpenThread) }
-			if !message.questions.isEmpty && askNote == nil {
+			if !message.questions.isEmpty && askNote == nil && !questionOnCard {
 				QuestionOptionsView(
 					questions: message.questions, answers: questionAnswers, note: questionNote, onSubmit: onAnswer,
 					// A helper's question closes through its own session, as its answer does.

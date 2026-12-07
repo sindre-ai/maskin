@@ -1,3 +1,4 @@
+import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
 /**
  * session-lifecycle.ts — the one entry point for starting AND ending a session.
  *
@@ -15,7 +16,7 @@
  * no-session-start-outside-lifecycle.guard.test.ts. A second guard test
  * (session-lifecycle.guard.test.ts) pins the terminal-status invariant.
  */
-import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
+import { assertSessionModelAllowed } from '../lib/session-model'
 
 import { revokeSessionKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
@@ -26,11 +27,12 @@ import {
 	type AiGenerationOutcome,
 	trackSessionAiGeneration,
 } from '../lib/analytics/ai-generation-events'
+import { trackFirstRunSettled } from '../lib/analytics/onboarding-funnel'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
 import { unclassifiedFingerprint } from '../lib/credit-classifier'
 import { recordEvent } from '../lib/events/record-event'
-import { LLM_ROUTE_MASKIN_PLAN } from '../lib/llm-routing'
+import { LLM_ROUTE_MASKIN_PLAN, readRequestedModel } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { getSessionContextSize } from '../lib/session-context-size'
 import { MAX_RETRY_ATTEMPTS } from '../lib/subscription-limit-reset'
@@ -199,6 +201,19 @@ export async function startSession(
 	// NotInWorkspaceError (404) before any row is written.
 	await assertInWorkspace(db, input.workspaceId, { actors: [input.actorId] })
 
+	// A model named for this one session must be one the workspace can run: refused here, in plain
+	// words, before any row exists, so nothing starts on a different model.
+	// A trigger's model was checked when the trigger was saved; a stored one that has since
+	// stopped being runnable falls back to the agent's setting at launch instead.
+	const requestedModel = readRequestedModel(input.config)
+	if (requestedModel?.source === 'session') {
+		await assertSessionModelAllowed(db, {
+			workspaceId: input.workspaceId,
+			agentId: input.actorId,
+			model: requestedModel.model,
+		})
+	}
+
 	// §14.5 — opt-in idempotency via input.config.idempotencyKey. Duplicate
 	// submits from a jittery MCP client hit the same live row instead of
 	// spawning a second session.
@@ -271,6 +286,17 @@ export async function startSession(
 	}
 
 	const session = await sessionManager.createSession(input.workspaceId, params)
+
+	// The agent already has a live session on this object, so createSession made no row and returned
+	// that one. It was admitted when it started: no hold, no second admission record, no patch.
+	// Like an idempotency hit, the handle carries no fresh row.
+	if (session.startDeduped) {
+		return {
+			sessionId: session.id,
+			state: (session.sessionState as SessionLifecycleState) ?? 'queued',
+			createdAt: session.createdAt ?? new Date(),
+		}
+	}
 
 	// Held at the daily limit: park the row, or start it as usual when it cannot be parked (no
 	// dispatch queue, or the queue write failed): a gate that cannot hold must not stop work.
@@ -1226,7 +1252,10 @@ export async function settleSession(
 			actorId: row.actorId,
 			retryAt: outcome.retryAt,
 			cause:
-				outcome.failureReason?.reason_code === 'dispatch_failed' ? 'start_failed' : 'usage_limit',
+				outcome.failureReason?.reason_code === 'dispatch_failed' ||
+				outcome.failureReason?.reason_code === 'startup_stalled'
+					? 'start_failed'
+					: 'usage_limit',
 		})
 	}
 
@@ -1307,6 +1336,12 @@ export async function settleSession(
 		try {
 			const totals = computePostSettleTotals(row, outcome.usage)
 			posthogEmitted = await emitCompletion(row, outcome, totals, completedAt)
+			void trackFirstRunSettled(
+				deps.db,
+				row.id,
+				mapKindToOutcomeProp(outcome.kind),
+				outcome.failureReason?.reason_code ?? row.result?.failure_reason?.reason_code,
+			)
 			// One `$ai_generation` per session at terminal state. A pause is not
 			// terminal: the resume adds to the same totals and settles again, so
 			// emitting here would count the first segment twice.
