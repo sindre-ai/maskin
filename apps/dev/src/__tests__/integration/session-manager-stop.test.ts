@@ -743,14 +743,40 @@ describe('SessionManager.runWatchdog — session_state-aware reaper (Integration
 				waited_hours: 25,
 			})
 			expect(sent[0]?.state_entered_at).toEqual(expect.any(String))
-			// Telemetry only: the row is neither settled nor moved.
+			// With no queue row nothing can start it, so the first pass also settles it.
 			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
-			expect(row?.sessionState).toBe('waiting_for_machine')
-			expect(row?.status).toBe('queued')
+			expect(row?.sessionState).toBe('done')
+			expect(row?.status).toBe('failed')
+		})
+
+		it('a row already reported for its stuck state is still settled', async () => {
+			const stateEnteredAt = new Date(Date.now() - 25 * 60 * 60 * 1000)
+			const session = await waitingRow({
+				stateEnteredAt,
+				config: { waiting_stuck_emitted_for: stateEnteredAt.toISOString() },
+			})
+
+			await passes(1)
+
+			// Reported on an earlier pass, so no new event, but the settle check still runs.
+			expect(stuckEvents()).toHaveLength(0)
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.sessionState).toBe('done')
+			expect(row?.status).toBe('failed')
+			expect(
+				(row?.result as { failure_reason?: { reason_code?: string } } | null)?.failure_reason
+					?.reason_code,
+			).toBe('dispatch_failed')
 		})
 
 		it('a new stuck state of the same session sends again', async () => {
 			const session = await waitingRow()
+			// A pending queue row keeps the row waiting so a second state can report.
+			await db.insert(sessionDispatchAttempts).values({
+				sessionId: session.id,
+				idempotencyKey: `stuck-${session.id}`,
+				status: 'pending',
+			})
 			await passes(1)
 			expect(stuckEvents()).toHaveLength(1)
 
