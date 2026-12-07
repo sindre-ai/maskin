@@ -42,7 +42,10 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // Raised 6 Dec 2026 when the model bet branch met main: the model input on create_trigger,
 // update_trigger, create_sub_chat, create_chat and schedule_next_step on top of main's measured size.
 // Estimated at 211,401 characters (main's measured size plus the model bet's measured 1,547), not measured by running the test.
-const TOOL_LIST_BUDGET = 211_600
+// Raised 7 Dec 2026 for the bulk_update_objects tool and metadata_fields on list_objects:
+// 214,076 characters measured by CI on the PR branch, so 2,675 more than the 211,401 before it.
+// The budget leaves about 400 for the query_data filter lists now being separate schemas (no $ref).
+const TOOL_LIST_BUDGET = 214_500
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,
