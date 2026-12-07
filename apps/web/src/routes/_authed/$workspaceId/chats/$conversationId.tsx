@@ -3,6 +3,7 @@ import { PlanLimitComposerGate } from '@/components/billing/plan-limit-banner'
 import { usePlanPercentEnabled } from '@/components/billing/plan-percent-context'
 import { ArchivedBar } from '@/components/chat/archived-bar'
 import { ChatDropZone } from '@/components/chat/chat-drop-zone'
+import { ExternalNotice } from '@/components/chat/external-notice'
 import type { LinkedFocus } from '@/components/chat/linked-pane'
 import { LinkedPanelContext } from '@/components/chat/linked-panel-context'
 import { OverviewPane, type OverviewTab } from '@/components/chat/overview-pane'
@@ -392,6 +393,7 @@ function ConversationThreadPage() {
 								waitingAgentId={waitingAgentId}
 							/>
 							<ArchivedBar workspaceId={workspaceId} conversationId={conversationId} />
+							<ExternalNotice workspaceId={workspaceId} conversationId={conversationId} />
 						</div>
 						<ThreadMessages
 							className="pt-[calc(var(--thread-header-h,4.5rem)+18px)] pb-[calc(var(--thread-composer-h,6.75rem)+6px)] scroll-pt-[max(0px,calc(var(--thread-header-h,4.5rem)-54px))] scroll-pb-[calc(var(--thread-composer-h,6.75rem)+6px)]"

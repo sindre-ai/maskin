@@ -53,6 +53,7 @@ import { installLoopInTransaction } from './loop-install'
 import { startSession } from './session-lifecycle'
 import type { SessionManager } from './session-manager'
 import { autoSubscribe } from './subscriptions'
+import { ensureSupportChatPairQuietly } from './support-relay'
 
 export const DEFAULT_AGENT_IDS = [
 	'workspace_coach',
@@ -1072,6 +1073,10 @@ export async function provisionWorkspace(params: {
 			workspaceId: workspace.id,
 		})
 	}
+
+	// The workspace's pair of support chats (its copy and ours). Quiet: never fails provisioning, and
+	// nothing happens when the relay is not configured. Our copy stays out of the list until written to.
+	await ensureSupportChatPairQuietly(db, workspace.id)
 
 	// Skills, triggers and the default loops are in place: the workspace is ready to use.
 	void trackOnboardingStep({

@@ -3894,6 +3894,45 @@ export const searchOpens = pgTable(
 	(t) => [primaryKey({ columns: [t.workspaceId, t.actorId, t.entityId] })],
 )
 
+// ── Support chats ──────────────────────────────────────────────────────────
+
+// One row per customer workspace: the customer's copy of the support chat, our copy of it, and the
+// one hidden relay actor each workspace uses to author the other side's text. Found by this row
+// only, never by an id a caller passes in. A relay actor is a human-type actor whose
+// metadata.support_relay.workspace_id names its workspace (unique), with no email, key or
+// membership row. See 0181_support_relay.sql and services/support-relay.ts.
+export const supportRelayPairs = pgTable(
+	'support_relay_pairs',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		customerWorkspaceId: uuid('customer_workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		internalWorkspaceId: uuid('internal_workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		customerConversationId: uuid('customer_conversation_id')
+			.references(() => conversations.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		internalConversationId: uuid('internal_conversation_id')
+			.references(() => conversations.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		customerRelayActorId: uuid('customer_relay_actor_id')
+			.references(() => actors.id)
+			.notNull(),
+		internalRelayActorId: uuid('internal_relay_actor_id')
+			.references(() => actors.id)
+			.notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [index('support_relay_pairs_internal_ws_idx').on(t.internalWorkspaceId)],
+)
+
+export type SupportRelayPair = typeof supportRelayPairs.$inferSelect
+
 // ── YouTube approval gate ──────────────────────────────────────────────────
 
 // One write an agent wants to make on YouTube, held until a person approves it. A tool call only

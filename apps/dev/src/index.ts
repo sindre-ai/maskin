@@ -95,6 +95,7 @@ import { SessionManager } from './services/session-manager'
 import { SessionRetryScheduler } from './services/session-retry-scheduler'
 import { SessionSelfHealJob } from './services/session-self-heal-job'
 import { StageTaskCreator } from './services/stage-tasks'
+import { SupportChatEmailScheduler } from './services/support-chat-email-scheduler'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
 import {
 	VoiceSessionTimeoutSweeper,
@@ -408,6 +409,10 @@ lifecyclePushScheduler.start()
 // FEATURE_BRIEFING_EMAIL: in production only =1 sends, elsewhere =0 stops; the push is left alone.
 const briefingEmailScheduler = new BriefingEmailScheduler(db)
 briefingEmailScheduler.start()
+// Support chat email: one mail to a customer person when a message from the Maskin team has sat
+// unread for 15 minutes, at most one per person per chat per hour. Killswitch FEATURE_SUPPORT_CHAT_EMAIL=0.
+const supportChatEmailScheduler = new SupportChatEmailScheduler(db)
+supportChatEmailScheduler.start()
 // Daily budget 1a: one summary event per workspace per day, no model call.
 const dailyBudgetSummaryScheduler = new DailyBudgetSummaryScheduler(db)
 dailyBudgetSummaryScheduler.start()

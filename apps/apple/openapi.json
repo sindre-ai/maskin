@@ -63885,6 +63885,16 @@
 												"number",
 												"null"
 											]
+										},
+										"external": {
+											"type": [
+												"string",
+												"null"
+											],
+											"enum": [
+												"customer",
+												"team"
+											]
 										}
 									},
 									"required": [
@@ -64030,6 +64040,16 @@
 											"type": [
 												"number",
 												"null"
+											]
+										},
+										"external": {
+											"type": [
+												"string",
+												"null"
+											],
+											"enum": [
+												"customer",
+												"team"
 											]
 										}
 									},
@@ -64256,6 +64276,14 @@
 						"required": true,
 						"name": "x-workspace-id",
 						"in": "header"
+					},
+					{
+						"schema": {
+							"type": "boolean"
+						},
+						"required": false,
+						"name": "external",
+						"in": "query"
 					}
 				],
 				"responses": {
@@ -64441,6 +64469,16 @@
 													},
 													"later": {
 														"type": "boolean"
+													},
+													"external": {
+														"type": [
+															"string",
+															"null"
+														],
+														"enum": [
+															"customer",
+															"team"
+														]
 													},
 													"error": {
 														"type": [
@@ -65226,6 +65264,16 @@
 												"number",
 												"null"
 											]
+										},
+										"external": {
+											"type": [
+												"string",
+												"null"
+											],
+											"enum": [
+												"customer",
+												"team"
+											]
 										}
 									},
 									"required": [
@@ -65482,6 +65530,16 @@
 											"type": [
 												"number",
 												"null"
+											]
+										},
+										"external": {
+											"type": [
+												"string",
+												"null"
+											],
+											"enum": [
+												"customer",
+												"team"
 											]
 										}
 									},

@@ -1,6 +1,6 @@
 import type { Database, Transaction } from '@maskin/db'
 import { conversations, messages } from '@maskin/db/schema'
-import type { MessageMetadata } from '@maskin/shared'
+import type { MessageMetadata, MessageRelay } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import { postComment } from '../lib/comments'
 import { fileIdsInText, linkFilesToConversation } from '../lib/conversation-file-links'
@@ -9,6 +9,7 @@ import { logger } from '../lib/logger'
 import { resolveCardFromAnswerMessage } from './card-resolution'
 import { messageNeedsPerson, reopenArchivedChat } from './chat-needs-person'
 import { notifyChatMention, notifyChatReply, resolveAnsweredQuestions } from './chat-notifications'
+import { type TeamCopy, relaySupportMessage } from './support-relay'
 
 export type InsertConversationMessageArgs = {
 	conversationId: string
@@ -16,7 +17,7 @@ export type InsertConversationMessageArgs = {
 	/** The author — human or agent; role is derived from actors.type. */
 	actorId: string
 	content: string
-	metadata: MessageMetadata | null
+	metadata: (MessageMetadata & { relay?: MessageRelay }) | null
 	sessionId: string | null
 	kind?: 'message' | 'system'
 	/** Reply in the thread rooted at this message id; null/absent for a top-level message. */
@@ -25,6 +26,14 @@ export type InsertConversationMessageArgs = {
 	threadAlsoInChannel?: boolean
 	/** Do not copy a message of an object's chat onto the object as a comment (a call receipt is not something said). */
 	skipObjectMirror?: boolean
+	/** Do not copy this message to the other half of a support-chat pair (set by the relay itself, never by a caller). */
+	skipRelay?: boolean
+	/**
+	 * Called once when this message is a customer's and was freshly copied into our copy of the
+	 * support chat. Only the post route passes it, because only it holds the session manager that
+	 * can wake Customer Success. Insert itself never wakes anyone.
+	 */
+	onCopiedToTeam?: (copy: TeamCopy) => Promise<void> | void
 }
 
 export type InsertedConversationMessage = typeof messages.$inferSelect
@@ -181,6 +190,34 @@ export async function insertConversationMessage(
 			at: created.createdAt ?? new Date(),
 			outcome: args.metadata.card_answer.outcome,
 		})
+	}
+
+	// A message in a support chat is copied to the other half of its pair. Last, so the message is
+	// fully in (notified, answered) before anything else is written. A relay copy and a notice set
+	// skipRelay, so a copy is never copied again. Never throws: the message is already saved.
+	if (!args.skipRelay) {
+		try {
+			await relaySupportMessage(
+				db,
+				{
+					id: created.id,
+					conversationId: args.conversationId,
+					workspaceId: args.workspaceId,
+					actorId: args.actorId,
+					content: args.content,
+					metadata: args.metadata,
+					kind: args.kind ?? 'message',
+					threadRootId: args.threadRootId ?? null,
+				},
+				{ onCopiedToTeam: args.onCopiedToTeam },
+			)
+		} catch (err) {
+			logger.error('Support relay copy failed', {
+				conversationId: args.conversationId,
+				messageId: created.id,
+				error: String(err),
+			})
+		}
 	}
 
 	return created
