@@ -133,16 +133,19 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 			await expect(page.getByText('Restarting', { exact: true })).toBeVisible()
 			await expect(page.getByTestId('vaulted-undo')).toBeEnabled()
 
-			// The marker, not the key, is what was posted and stored.
-			const stored = await page.request.get(
-				`${BASE}/api/conversations/${live.conversationId}/messages`,
-				{
-					headers: authHeaders(account.apiKey, account.workspaceId),
-				},
-			)
-			const text = JSON.stringify(await stored.json())
-			expect(text).toContain(MARKER)
-			expect(text).not.toContain(FAKE_KEY)
+			// The marker, not the key, is what was posted and stored. The send is held for the 5 second
+			// undo window first, so it lands a little after the vault answer.
+			const storedText = async () => {
+				const stored = await page.request.get(
+					`${BASE}/api/conversations/${live.conversationId}/messages`,
+					{
+						headers: authHeaders(account.apiKey, account.workspaceId),
+					},
+				)
+				return JSON.stringify(await stored.json())
+			}
+			await expect.poll(storedText, { timeout: 15_000 }).toContain(MARKER)
+			expect(await storedText()).not.toContain(FAKE_KEY)
 
 			// The relaunched session shows up and writes its first line: the card goes Live.
 			sessions.bringUpNewSession()
