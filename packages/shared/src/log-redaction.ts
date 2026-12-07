@@ -51,7 +51,10 @@ export const CONTEXT_REDACTIONS: ReadonlyArray<readonly [RegExp, (...match: stri
 		// Credentials in a URL: postgres://user:PASSWORD@host/db, https://user:TOKEN@host/repo.git.
 		// The password runs to the last @ before a path, query or space, so a raw @ inside it is covered.
 		[
-			new RegExp(String.raw`((?<![a-z0-9+.-])[a-z0-9+.-]+://[^${STOP}:/@]*):([^${STOP}/?#]+)@`, 'gi'),
+			new RegExp(
+				String.raw`((?<![a-z0-9+.-])[a-z0-9+.-]+://[^${STOP}:/@]*):([^${STOP}/?#]+)@`,
+				'gi',
+			),
 			(all, head = '', password = '') => (isPlaceholder(password) ? all : `${head}:${REDACTED}@`),
 		],
 		// Authorization and Proxy-Authorization, as a header or a JSON key. Keeps the scheme word.
