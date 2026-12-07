@@ -265,7 +265,7 @@ export function DraftCard({
 				) : sending ? (
 					<div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
 						<Spinner aria-hidden />
-						Sending
+						{delivery === 'approved' && sentAt ? `Approved at ${sentAt}. Sending` : 'Sending'}
 					</div>
 				) : (
 					<div className="flex flex-wrap items-center justify-end gap-2">

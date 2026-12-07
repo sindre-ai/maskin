@@ -51,6 +51,8 @@ export function MessageThreadPane({
 }: MessageThreadPaneProps) {
 	const self = getStoredActor()
 	const { data: conversation } = useConversation(conversationId, workspaceId)
+	const groupChat =
+		(conversation?.participants ?? []).filter((p) => p.actorType === 'agent').length > 1
 	const main = useConversationMessages(conversationId, workspaceId)
 	const mainMessages = useMemo(() => flattenMessagesOldestFirst(main.data), [main.data])
 	const mainRoot = mainMessages.find((m) => m.id === rootId)
@@ -230,6 +232,7 @@ export function MessageThreadPane({
 							questionAnswer={answeredQuestions.get(root.id)}
 							activity={(byReplyMessageId.get(root.id) ?? []).map((turn, i) => (
 								<MessageActivity
+									groupChat={groupChat}
 									key={`${turn.sessionId}-above-${i}`}
 									workspaceId={workspaceId}
 									turn={turn}
@@ -265,6 +268,7 @@ export function MessageThreadPane({
 						{replyMessages.map((reply) => {
 							const started = (byTriggerMessageId.get(reply.id) ?? []).map((turn, i) => (
 								<MessageActivity
+									groupChat={groupChat}
 									key={`${turn.sessionId}-below-${i}`}
 									workspaceId={workspaceId}
 									turn={turn}
@@ -288,6 +292,7 @@ export function MessageThreadPane({
 										questionAnswer={answeredQuestions.get(reply.id)}
 										activity={(byReplyMessageId.get(reply.id) ?? []).map((turn, i) => (
 											<MessageActivity
+												groupChat={groupChat}
 												key={`${turn.sessionId}-above-${i}`}
 												workspaceId={workspaceId}
 												turn={turn}
@@ -301,6 +306,7 @@ export function MessageThreadPane({
 						})}
 						{fallbackHere.map((turn, i) => (
 							<MessageActivity
+								groupChat={groupChat}
 								key={`${turn.sessionId}-pending-${i}`}
 								workspaceId={workspaceId}
 								turn={turn}

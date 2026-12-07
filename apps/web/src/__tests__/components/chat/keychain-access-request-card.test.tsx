@@ -99,9 +99,8 @@ describe('KeychainAccessRequestCard', () => {
 		expect(screen.getByRole('button', { name: 'Allow in this chat' })).toBeEnabled()
 		expect(screen.getByRole('button', { name: 'Always allow' })).toBeEnabled()
 		expect(screen.getByRole('button', { name: 'Not now' })).toBeEnabled()
-		// Each option says how long it lasts, before anything is clicked.
-		expect(screen.getByText(/only this agent, only in this conversation/)).toBeInTheDocument()
-		expect(screen.getByText(/until you remove it in Settings/)).toBeInTheDocument()
+		// The reason line says where the value stays; the old bullet list of durations is folded away.
+		expect(screen.getByText(/Stays in your vault/)).toBeInTheDocument()
 	})
 
 	it('Always allow: grants for good through the session, then tells the agent where it is', async () => {

@@ -194,22 +194,14 @@ describe('ThreadHeader — v4 actions', () => {
 	})
 
 	describe('Status', () => {
-		const running = [{ id: 's1', actorId: 'agent-1', status: 'running' }]
-
-		it('says Waiting for you, not 1 working, while an agent waits on a question', () => {
+		it('shows people only, with no status word, while an agent is running', () => {
 			mockUseConversation.mockReturnValue({ data: buildConversation() })
-			mockUseActiveSessions.mockReturnValue({ data: running })
-			renderHeader({ waitingAgentId: 'agent-1' })
-			expect(screen.getByText('Waiting for you')).toBeInTheDocument()
-			expect(screen.queryByText(/working/)).not.toBeInTheDocument()
-		})
-
-		it('still says 1 working when no agent is waiting', () => {
-			mockUseConversation.mockReturnValue({ data: buildConversation() })
-			mockUseActiveSessions.mockReturnValue({ data: running })
+			mockUseActiveSessions.mockReturnValue({
+				data: [{ id: 's1', actorId: 'agent-1', status: 'running' }],
+			})
 			renderHeader()
-			expect(screen.getByText('1 working')).toBeInTheDocument()
 			expect(screen.queryByText('Waiting for you')).not.toBeInTheDocument()
+			expect(screen.queryByText(/working/)).not.toBeInTheDocument()
 		})
 	})
 

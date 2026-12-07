@@ -149,9 +149,12 @@ export function FilePreview({
 						</span>
 					</div>
 				)}
-				<span className="hidden shrink-0 font-mono text-xs text-muted-foreground @sm:inline">
-					{formatSize(sizeBytes)}
-				</span>
+				{/* An HTML page has no size worth showing. */}
+				{isHtml(mimeType) ? null : (
+					<span className="hidden shrink-0 font-mono text-xs text-muted-foreground @sm:inline">
+						{formatSize(sizeBytes)}
+					</span>
+				)}
 				{linkedPanel ? (
 					<button
 						type="button"

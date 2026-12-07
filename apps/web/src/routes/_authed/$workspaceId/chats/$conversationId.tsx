@@ -140,8 +140,6 @@ function ConversationThreadPage() {
 		editNonceRef.current += 1
 		setEditRequest({ messageId, nonce: editNonceRef.current })
 	}, [])
-	// The thread works out which agent waits on the person; the header only shows it.
-	const [waitingAgentId, setWaitingAgentId] = useState<string | null>(null)
 	const headerBarRef = useRef<HTMLDivElement>(null)
 	const composerBarRef = useRef<HTMLDivElement>(null)
 	useHeightVar(headerBarRef, '--thread-header-h')
@@ -458,7 +456,6 @@ function ConversationThreadPage() {
 								unreadThreadCount={unreadReplyThreads}
 								onToggleOverview={toggleOverview}
 								onSearch={() => setSearching(true)}
-								waitingAgentId={waitingAgentId}
 							/>
 							{searching ? (
 								<ChatSearchBar
@@ -481,7 +478,6 @@ function ConversationThreadPage() {
 							sendingStep={sendMessage.isPending}
 							onOpenReplies={openReplies}
 							editRequest={editRequest}
-							onWaitingAgentChange={setWaitingAgentId}
 						/>
 						{/* Live region for the Origin deep-link jump — announced once per
 				    navigation (spec §7 accessibility). Kept out of ThreadMessages so

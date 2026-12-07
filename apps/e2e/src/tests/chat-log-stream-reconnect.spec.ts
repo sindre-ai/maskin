@@ -7,6 +7,7 @@ import {
 	openLiveChat,
 	readPersistedCursor,
 	seedLiveChatSession,
+	showLiveSteps,
 	toolUseLine,
 	userLine,
 	warmUpStream,
@@ -84,7 +85,7 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 			// Instrument BEFORE navigating so the initial SSE connection is counted.
 			const requests = countSessionRequests(page, live.sessionId)
 
-			const { activitySteps } = await openLiveChat(page, account, live, title)
+			const { liveTurn, activitySteps } = await openLiveChat(page, account, live, title)
 
 			// The segment anchor. The `user` envelope is the only thing that
 			// opens a new activity segment, so the live turn renders. Whichever
@@ -103,7 +104,8 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 				'mcp__maskin__before_drop',
 				'mcp__maskin__before_drop_b',
 			])
-			await expect(activitySteps.getByText(/before drop(?! b)/i)).toBeVisible({
+			await showLiveSteps(liveTurn)
+			await expect(activitySteps.getByText('before_drop', { exact: true })).toBeVisible({
 				timeout: 10_000,
 			})
 
@@ -137,13 +139,10 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 			await page.goto(`/${account.workspaceId}/chats/${live.conversationId}`)
 			await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 10_000 })
 			// The remount closes the live step list again; this spec reads the steps.
-			await page
-				.getByTestId('message-activity-live')
-				.getByRole('button', { name: 'Show steps' })
-				.click()
+			await showLiveSteps(liveTurn)
 
 			// Gap guard: the missed line arrives.
-			await expect(activitySteps.getByText('while dropped')).toBeVisible({
+			await expect(activitySteps.getByText('while_dropped', { exact: true })).toBeVisible({
 				timeout: 30_000,
 			})
 
@@ -162,8 +161,8 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 			)
 			for (const name of distinct) {
 				expect(canonical.filter((n) => n === name)).toHaveLength(1)
-				const label = name.replace(/^mcp__maskin__/, '').replace(/_/g, ' ')
-				await expect(activitySteps.getByText(label)).toHaveCount(1)
+				const label = name.replace(/^mcp__maskin__/, '')
+				await expect(activitySteps.getByText(label, { exact: true })).toHaveCount(1)
 			}
 
 			await page.screenshot({ path: `/tmp/e2e-shots/reconnect-${vp.width}.png` })

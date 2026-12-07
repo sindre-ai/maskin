@@ -104,7 +104,8 @@ describe('ThreadMessages — ask card connected to its words', () => {
 		renderThread()
 
 		expect(await screen.findByRole('button', { name: 'Prototype both' })).toBeInTheDocument()
-		expect(screen.getAllByText('Product Designer')).toHaveLength(1)
+		// The message header, and the name on the Waiting for you card that holds the open question.
+		expect(screen.getAllByText('Product Designer')).toHaveLength(2)
 	})
 
 	it('keeps an old card apart from the next turn when the person answered in between', async () => {

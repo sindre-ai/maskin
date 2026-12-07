@@ -28,6 +28,8 @@ interface DraftReadOnlyBoxProps {
 	text: string
 	/** Cuts the text at about 12 lines. Off draws all of it. */
 	clamped?: boolean
+	/** With `clamped`, cuts at this many lines instead of 12 (an approved draft shows 3). */
+	lines?: number
 	/** Fades the cut edge into the box. Only for text that is really cut. */
 	fade?: boolean
 	/** The text itself, not the padded box: its height against its own cut says whether it overflows. */
@@ -44,6 +46,7 @@ interface DraftReadOnlyBoxProps {
 export function DraftReadOnlyBox({
 	text,
 	clamped = false,
+	lines,
 	fade = false,
 	textRef,
 	bare = false,
@@ -55,7 +58,12 @@ export function DraftReadOnlyBox({
 		>
 			<div
 				ref={textRef}
-				className={cn('whitespace-pre-wrap break-words', clamped && 'max-h-[12lh] overflow-hidden')}
+				className={cn(
+					'whitespace-pre-wrap break-words',
+					clamped && 'overflow-hidden',
+					clamped && lines === undefined && 'max-h-[12lh]',
+				)}
+				style={clamped && lines !== undefined ? { maxHeight: `${lines}lh` } : undefined}
 			>
 				{text}
 			</div>

@@ -78,12 +78,12 @@ test.describe('Chat — drafts a message links to', () => {
 
 			// The card has one Send button, named for the channel. Once sent, the agent is sending it.
 			await thread.getByRole('button', { name: 'Send message' }).click()
-			await expect(thread.getByText('Sending')).toBeVisible()
+			await expect(thread.getByText(/Sending$/)).toBeVisible()
 			await expect(thread.getByRole('button', { name: 'Send message' })).toHaveCount(0)
 
 			for (const colorScheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme })
-				await expect(thread.getByText('Sending')).toBeVisible()
+				await expect(thread.getByText(/Sending$/)).toBeVisible()
 			}
 			await assertNoHorizontalOverflow(page, vp.label)
 		})

@@ -102,6 +102,8 @@ export interface ActivityStep {
 	text: string
 	/** The raw tool name, set on `tool_use` steps. `text` is its display form. */
 	tool?: string
+	/** What the tool was given, set on `tool_use` steps. The chat's Steps list shows it when a row is opened. */
+	input?: unknown
 }
 
 export interface MessageActivitySegment {
@@ -209,6 +211,7 @@ export function segmentActivityByMessage(logs: SessionLogResponse[]): {
 				kind: event.kind,
 				text: summary,
 				tool: event.kind === 'tool_use' ? event.name : undefined,
+				input: event.kind === 'tool_use' ? event.input : undefined,
 			})
 		})
 	}
@@ -432,7 +435,7 @@ function describeToolInput(input: unknown): string | null {
 	return `${firstKey}: ${preview}`
 }
 
-function formatToolInput(input: unknown): string {
+export function formatToolInput(input: unknown): string {
 	if (input === undefined) return ''
 	try {
 		return JSON.stringify(input, null, 2)

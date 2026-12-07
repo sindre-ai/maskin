@@ -152,7 +152,28 @@ describe('answeredQuestionIds: what the summary keeps', () => {
 			picks: [{ header: 'Date', selected: ['Now'] }],
 			text: null,
 			actorName: 'Sam',
+			actorId: pick.actorId,
 			createdAt: '2026-11-24T08:04:00Z',
+		})
+	})
+
+	it('reads an answer saved on the question itself, with no reply message', () => {
+		const answered = ask(1, {
+			metadata: {
+				question: QUESTION,
+				question_answered: {
+					at: '2026-12-02T10:03:00Z',
+					by_actor_id: 'sam',
+					answers: [{ header: 'Date', selected: ['Now'] }],
+				},
+			},
+		})
+		expect(answeredQuestionIds([answered], 'me').get(1)).toEqual({
+			picks: [{ header: 'Date', selected: ['Now'] }],
+			text: null,
+			actorName: null,
+			actorId: 'sam',
+			createdAt: '2026-12-02T10:03:00Z',
 		})
 	})
 
@@ -162,6 +183,7 @@ describe('answeredQuestionIds: what the summary keeps', () => {
 			picks: [],
 			text: 'Tomorrow',
 			actorName: 'Me',
+			actorId: typed.actorId,
 			createdAt: '2026-11-24T09:00:00Z',
 		})
 	})

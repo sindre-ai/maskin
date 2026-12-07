@@ -40,22 +40,43 @@ const readSteps: MessageTurnActivity['steps'] = [
 ]
 
 afterEach(() => {
-	localStorage.removeItem('ff:chat-activity-v2')
 	vi.clearAllMocks()
 })
 
 describe('ActivityCard', () => {
-	it('shows the agent, one plain state line and Stop on a live turn', () => {
+	it('shows one unboxed working line and Stop on a live turn', () => {
 		render(
 			<ActivityCard workspaceId="ws-1" turn={buildTurn({ inProgress: true, steps: readSteps })} />,
 			{
 				wrapper: TestWrapper,
 			},
 		)
-		expect(screen.getAllByText('Workspace Coach').length).toBeGreaterThan(0)
-		expect(screen.getByText('Reading comments')).toBeInTheDocument()
+		expect(screen.getByText('Working · reading comments')).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Stop Workspace Coach' })).toBeInTheDocument()
-		expect(screen.queryByText(/working/i)).not.toBeInTheDocument()
+		// No box: the row is not a card, so it has no border, fill or rounded corners.
+		const row = screen.getByTestId('message-activity-live')
+		expect(row.className).not.toMatch(/border|bg-card|rounded/)
+		expect(row.firstElementChild?.className).not.toMatch(/border|bg-card|rounded-(?!full)/)
+		// No ring, no blink: the avatar only drifts.
+		// Only a ring drawn on an element counts: the Stop button's own focus-visible ring does not.
+		const ringed = Array.from(row.querySelectorAll('*')).filter((el) =>
+			Array.from(el.classList).some((c) => /^ring(-(?!offset)|$)/.test(c)),
+		)
+		expect(ringed).toHaveLength(0)
+		expect(row.querySelector('[class*="animate-pulse"]')).toBeNull()
+		expect(row.querySelector('[class*="animate-working-drift"]')).not.toBeNull()
+	})
+
+	it('starts the line with the agent name in a group chat', () => {
+		render(
+			<ActivityCard
+				workspaceId="ws-1"
+				groupChat
+				turn={buildTurn({ inProgress: true, steps: readSteps })}
+			/>,
+			{ wrapper: TestWrapper },
+		)
+		expect(screen.getByText('Workspace Coach · reading comments')).toBeInTheDocument()
 	})
 
 	it('says Thinking when the latest step is a thought', () => {
@@ -69,7 +90,23 @@ describe('ActivityCard', () => {
 			/>,
 			{ wrapper: TestWrapper },
 		)
-		expect(screen.getByText('Thinking')).toBeInTheDocument()
+		expect(screen.getByText('Working · thinking')).toBeInTheDocument()
+	})
+
+	it('says Using and the tool name for a tool with no plain line', () => {
+		render(
+			<ActivityCard
+				workspaceId="ws-1"
+				turn={buildTurn({
+					inProgress: true,
+					steps: [
+						{ id: 'x', kind: 'tool_use', text: 'Desktop run', tool: 'mcp__maskin__desktop_run' },
+					],
+				})}
+			/>,
+			{ wrapper: TestWrapper },
+		)
+		expect(screen.getByText('Working · using desktop_run')).toBeInTheDocument()
 	})
 
 	it('still sends the Stop click event from the card', () => {
@@ -94,7 +131,7 @@ describe('ActivityCard', () => {
 		expect(screen.queryByRole('button', { name: /Stop/ })).not.toBeInTheDocument()
 	})
 
-	it('opens one Steps list of plain sentences with no raw tool name', () => {
+	it('opens one Steps list: a plain sentence, then the tool name', () => {
 		render(
 			<ActivityCard workspaceId="ws-1" turn={buildTurn({ inProgress: true, steps: readSteps })} />,
 			{
@@ -107,8 +144,35 @@ describe('ActivityCard', () => {
 		expect(list).toHaveTextContent('Thought')
 		expect(list).toHaveTextContent('Read a file')
 		expect(list).toHaveTextContent('Looked things up')
-		expect(list).not.toHaveTextContent('get_comments')
+		expect(list).toHaveTextContent('get_comments')
 		expect(list).not.toHaveTextContent('mcp__')
+	})
+
+	it('opens a tool row to show what it was given, and closes it again', () => {
+		const steps: MessageTurnActivity['steps'] = [
+			{
+				id: '1',
+				kind: 'tool_use',
+				text: 'List objects',
+				tool: 'mcp__maskin__list_objects',
+				input: { type: 'task', status: 'todo' },
+			},
+			{ id: '2', kind: 'thinking', text: 'Thinking…' },
+		]
+		render(<ActivityCard workspaceId="ws-1" turn={buildTurn({ steps })} />, {
+			wrapper: TestWrapper,
+		})
+		fireEvent.click(screen.getByRole('button', { name: 'Toggle Workspace Coach steps' }))
+		expect(screen.queryByTestId('step-input')).not.toBeInTheDocument()
+		const row = screen.getByRole('button', { name: 'Looked things up, list_objects' })
+		fireEvent.click(row)
+		const input = screen.getByTestId('step-input')
+		expect(input).toHaveTextContent('list_objects')
+		expect(input).toHaveTextContent('"status": "todo"')
+		fireEvent.click(row)
+		expect(screen.queryByTestId('step-input')).not.toBeInTheDocument()
+		// A thought has no tool, so its row is not a button.
+		expect(screen.queryByRole('button', { name: /^Thought/ })).not.toBeInTheDocument()
 	})
 
 	it('ends a finished turn in one line, Worked · n steps, with no duration', () => {
@@ -251,18 +315,15 @@ describe('ActivityCard', () => {
 	})
 })
 
-describe('MessageActivity flag', () => {
-	const live = buildTurn({ inProgress: true, steps: readSteps })
-
-	it('keeps the old row with the flag off', () => {
-		render(<MessageActivity workspaceId="ws-1" turn={live} />, { wrapper: TestWrapper })
-		expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: 'Show steps' })).toBeInTheDocument()
-	})
-
-	it('draws the card with the flag on', () => {
-		localStorage.setItem('ff:chat-activity-v2', 'on')
-		render(<MessageActivity workspaceId="ws-1" turn={live} />, { wrapper: TestWrapper })
+describe('MessageActivity', () => {
+	it('draws the card', () => {
+		render(
+			<MessageActivity
+				workspaceId="ws-1"
+				turn={buildTurn({ inProgress: true, steps: readSteps })}
+			/>,
+			{ wrapper: TestWrapper },
+		)
 		expect(screen.getByRole('button', { name: 'Stop Workspace Coach' })).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Show steps' })).not.toBeInTheDocument()
 	})

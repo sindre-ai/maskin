@@ -261,6 +261,18 @@
 		}
 	}
 
+	/* The working row's avatar drifts 1.5px up and down while its agent works (chat activity card). */
+	--animate-working-drift: working-drift 2.6s ease-in-out infinite;
+	@keyframes working-drift {
+		0%,
+		100% {
+			transform: translateY(0);
+		}
+		50% {
+			transform: translateY(-1.5px);
+		}
+	}
+
 	/* A link card's content replacing its loading skeleton (180ms, off for reduced motion). */
 	--animate-card-fade-in: card-fade-in 180ms ease-out;
 	@keyframes card-fade-in {

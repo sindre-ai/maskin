@@ -18,8 +18,6 @@ import {
 import { useUpdateConversation, useUpdateConversationMe } from '@/hooks/use-conversations'
 import { useLoop } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
-import { isRunning } from '@/lib/agent-status'
 import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -60,8 +58,6 @@ interface ThreadHeaderProps {
 	onToggleOverview?: () => void
 	/** Opens the search bar under the header; the menu gets Search in chat. */
 	onSearch?: () => void
-	/** The agent waiting on this person's answer, worked out by the thread (activity card flag on). */
-	waitingAgentId?: string | null
 }
 
 const LOOP_CHIP_MAX = 24
@@ -80,7 +76,6 @@ export function ThreadHeader({
 	unreadThreadCount = 0,
 	onToggleOverview,
 	onSearch,
-	waitingAgentId = null,
 }: ThreadHeaderProps) {
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
@@ -105,7 +100,6 @@ export function ThreadHeader({
 	}, [conversation?.participants])
 	const liveCall = useVoiceCallView()
 	const { data: loop } = useLoop(loopId ?? '', workspaceId)
-	const { data: sessions } = useActiveSessionsForConversation(workspaceId, conversationId)
 	const [isEditingTitle, setIsEditingTitle] = useState(false)
 	const [titleDraft, setTitleDraft] = useState('')
 	const renameButtonRef = useRef<HTMLButtonElement>(null)
@@ -208,13 +202,8 @@ export function ThreadHeader({
 		: names.join(', ')
 	const agentCount = participants.filter((p) => p.actorType === 'agent').length
 	const tileLabel = String(agentCount || participants.length)
-	// With the activity card on, an agent that asked a question and sits idle is waiting, not
-	// working: the status says Waiting for you and the working count leaves that agent out.
-	const workingActorIds = new Set(
-		(sessions ?? []).filter((x) => isRunning(x.status)).map((x) => x.actorId),
-	)
-	if (waitingAgentId) workingActorIds.delete(waitingAgentId)
-	const working = workingActorIds.size
+	// A running agent is said once, on the working row in the thread: the line under the title
+	// shows people only, with no status word.
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
 	const tip = (label: string, node: ReactNode) => (
@@ -328,12 +317,6 @@ export function ThreadHeader({
 							<span className="truncate">{roster}</span>
 						</button>
 					</ParticipantsPopover>
-					{waitingAgentId ? (
-						<span className="shrink-0 font-semibold text-foreground">Waiting for you</span>
-					) : null}
-					{working > 0 ? (
-						<span className="shrink-0 font-semibold text-success">{working} working</span>
-					) : null}
 					{loopId && loopLabel ? (
 						<Tooltip>
 							<TooltipTrigger asChild>
