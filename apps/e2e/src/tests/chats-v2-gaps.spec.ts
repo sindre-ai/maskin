@@ -43,7 +43,7 @@ test.describe('Chats v2 — list affordances', () => {
 		})
 
 		await page.goto(`/${account.workspaceId}/chats`)
-		const list = page.getByTestId('conversation-list')
+		const list = page.getByTestId('chat-list-v2')
 		await expect(list).toBeVisible({ timeout: 15_000 })
 
 		// One page of history: the list just ends — no scroll affordance and no

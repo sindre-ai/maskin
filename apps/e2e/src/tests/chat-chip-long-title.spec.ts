@@ -39,6 +39,9 @@ async function openChatWithChips(account: Account, page: Page) {
 			content: `Please look at [${chip.title}](/${ws}/objects/${task.id}), then carry on with the rest of this sentence before Friday.`,
 		})
 	}
+	// A plain closing message, so the card of the last chip opens over the transcript and not
+	// behind the composer, whose height changes with the chat box.
+	await poster.postConversationMessage(conversation.id, ws, { content: 'That is all for now.' })
 	await page.goto(`/${ws}/chats/${conversation.id}`)
 	const thread = page.getByTestId('thread-messages')
 	const chips = Object.fromEntries(
@@ -230,8 +233,7 @@ test.describe('Chat — a chip is a plate of text that wraps with the sentence',
 
 			const last = m.pieces[m.pieces.length - 1]
 			await page.mouse.move((last.left + last.right) / 2, last.bottom + 1)
-			// Land on the card's top edge: on the last message the card's lower part sits behind the
-			// composer, and a pointer over the composer has left the chip and the card.
+			// Land on the card's top edge: a pointer over the composer has left the chip and the card.
 			await page.mouse.move((box?.x ?? 0) + 40, (box?.y ?? 0) + 10, { steps: 6 })
 			await expect(preview).toBeVisible()
 			await page.screenshot({ path: `test-results/chip-plate-preview-${width}.png` })

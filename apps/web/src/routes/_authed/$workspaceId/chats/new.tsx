@@ -6,7 +6,6 @@ import { Input } from '@/components/ui/input'
 import { useActors, useDefaultChatAgent } from '@/hooks/use-actors'
 import { useCreateConversation } from '@/hooks/use-conversations'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useObjects } from '@/hooks/use-objects'
 import { useUndoSend } from '@/hooks/use-undo-send'
 import { useWorkspaceMembers } from '@/hooks/use-workspaces'
@@ -90,7 +89,6 @@ function NewChatRoute() {
 	useDocumentTitle('New chat')
 	const search = Route.useSearch()
 	const { workspaceId } = useWorkspace()
-	const richText = useFeatureFlag('chat-formatting')
 	const navigate = useNavigate()
 	const queryClient = useQueryClient()
 	const createConversation = useCreateConversation(workspaceId)
@@ -571,7 +569,7 @@ function NewChatRoute() {
 				value={draft}
 				onValueChange={setDraft}
 				fillRequest={fillRequest}
-				richText={richText}
+				richText
 			/>
 		</div>
 	)
