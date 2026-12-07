@@ -5,6 +5,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { TypeBadge } from '@/components/shared/type-badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useStar } from '@/hooks/use-star'
+import { isActive, isRunning } from '@/lib/agent-status'
 import type { ActorListItem, NotificationResponse, ObjectResponse } from '@/lib/api'
 import type { BetStatusResult } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
@@ -90,11 +91,15 @@ export function ListRow({
 			? `${rawAskText.slice(0, ASK_LINE_TITLE_MAX).trimEnd()}…`
 			: rawAskText
 	const extraAskCount = hasPendingAsk ? Math.max(0, (pendingAskCount ?? 1) - 1) : 0
-	// D2 · Working ring predicate. Gated on `running` explicitly — see
-	// `hydrateActiveSessionStates` in `apps/dev/src/routes/objects.ts` for
-	// why `activeSessionId != null` isn't enough (pending/starting/paused
-	// would flicker the ring on states where the agent isn't working).
-	const isWorking = object.active_session_state === 'running'
+	// D2 · Working ring. The ring is present for any active session (isActive) so a
+	// queued agent never reads idle, but it only spins for isRunning; pending and
+	// queued draw the dashed static ring. `activeSessionId != null` is not enough
+	// (see `hydrateActiveSessionStates` in `apps/dev/src/routes/objects.ts`): a
+	// paused session is not active.
+	const sessionState = object.active_session_state
+	const isWorking = isRunning(sessionState)
+	const isQueued = isActive(sessionState) && !isWorking
+	const showRing = isWorking || isQueued
 	const showType = columnVisibility.type !== false
 	const showTag = columnVisibility.status !== false
 	const showDriver = columnVisibility.driver !== false
@@ -327,7 +332,7 @@ export function ListRow({
 				// Below `sm` the avatar is hidden (the title needs the room), except while
 				// the driver is working: the ring is the only working indicator, so it has
 				// to stay visible on phones. (Main's phone fix, #2958, on the v3 tile avatar.)
-				<span className={cn('shrink-0 sm:inline-flex', isWorking ? 'inline-flex' : 'hidden')}>
+				<span className={cn('shrink-0 sm:inline-flex', showRing ? 'inline-flex' : 'hidden')}>
 					<ActorAvatar
 						id={driver.id}
 						name={driver.name}
@@ -335,6 +340,7 @@ export function ListRow({
 						className="shrink-0"
 						tile
 						working={isWorking}
+						queued={isQueued}
 					/>
 				</span>
 			)}

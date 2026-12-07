@@ -49,7 +49,6 @@ import {
 	type BillingEvent,
 	PLAN_BILLING_INTERVAL,
 	billingTerms,
-	checkoutSessionCompletedProps,
 	refundIssuedEvent,
 	renewalPaidEvent,
 	sendBillingEvents,
@@ -58,7 +57,6 @@ import {
 	subscriptionStartedEvent,
 	trialConvertedEvent,
 } from '../lib/analytics/billing-events'
-import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { creditedAmountUsdMinor } from '../lib/credit-billing'
 import { recordEvent } from '../lib/events/record-event'
 import { billingAfterCancel, settingsAfterPaidPlanActivation } from '../lib/llm-source-mutex'
@@ -354,27 +352,13 @@ async function applyEvent(
 		switch (event.type) {
 			case 'checkout.session.completed': {
 				const session = event.data.object as Stripe.Checkout.Session
-				// Delta 4: checkout_session_completed PostHog event fires on every
-				// session.completed, closing the checkout-regression blind spot for
-				// this and every future bet. `awaiting_vies` is always false at
-				// Task 1's scope — Task 2 (VAT webhook state machine) wires the
-				// held branch and flips this to true when the fresh customers.retrieve
-				// guard finds a pending tax_id. Distinct id = customer id when the
-				// session carries one, otherwise the session id itself so a
-				// customerless session (first-time buyer before Stripe mints one) still
-				// captures. Fire-and-forget; capturePosthogEvent never throws.
+				// The checkout_session_completed PostHog event is emitted once, by the VAT guard
+				// (emitCompletedEvent in lib/vat-webhook.ts), which runs before this switch.
+				// Distinct id = customer id when the session carries one, otherwise the session id,
+				// so the billing events below still key on the same buyer.
 				const posthogDistinctId =
 					(typeof session.customer === 'string' ? session.customer : session.customer?.id) ??
 					session.id
-				// `kind` tells a credit top-up from a subscription payment, and `livemode` a test
-				// payment from real money.
-				await capturePosthogEvent(
-					'checkout_session_completed',
-					posthogDistinctId,
-					// Task 1 scope: awaiting_vies is always false. Task 2 will re-fire this event from
-					// the held-branch write site with awaiting_vies=true.
-					checkoutSessionCompletedProps(session, workspaceId, false),
-				)
 				if (session.mode === 'payment' && session.metadata?.kind === CREDIT_TOPUP_METADATA_KIND) {
 					// Prepaid usage-credits top-up: money has already been captured
 					// by Stripe — credit the balance unconditionally (eligibility

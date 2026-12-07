@@ -19,6 +19,8 @@
  * behind a "debug" bucket without losing data.
  */
 
+import { extractAnswerSources } from '@maskin/shared'
+
 export type UserAttachmentView =
 	| { kind: 'agent'; id: string; name: string | null }
 	| { kind: 'object'; id: string; title: string | null; type: string | null }
@@ -105,8 +107,11 @@ function parseAssistant(envelope: Record<string, unknown>): ChatEvent[] | null {
 		if (!isRecord(block)) continue
 		const type = block.type
 		if (type === 'text') {
-			const text = asString(block.text)
-			if (text === undefined) continue
+			const raw = asString(block.text)
+			if (raw === undefined) continue
+			// The hidden sources line is for the server, which saves it with the answer: never show it.
+			const text = extractAnswerSources(raw).text
+			if (text.length === 0 && raw.length > 0) continue
 			events.push({ kind: 'text', text, sessionId, messageId })
 		} else if (type === 'tool_use') {
 			const id = asString(block.id)

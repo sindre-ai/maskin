@@ -2,7 +2,6 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	type FileViewerZoomMode,
 	trackFileViewerPageNavigated,
@@ -287,16 +286,11 @@ function HtmlViewerStage({
 	)
 	const isPaged = variant === 'deck'
 	const isMockup = variant === 'mockup'
-	// Living views (flag living-view-refresh): a file that names lists in its maskin-sources
+	// Living views: a file that names lists in its maskin-sources
 	// block is shown through the data bridge, on the isolation frame (the same document the
 	// loop page builds), with a Refresh button above it. A deck keeps the paged document, so
-	// it never gets the bridge. With the flag off nothing here runs and the document is the
-	// one below, as before.
-	const livingViewFlag = useFeatureFlag('living-view-refresh')
-	const viewSources = useMemo(
-		() => (livingViewFlag ? readViewSources(html) : null),
-		[livingViewFlag, html],
-	)
+	// it never gets the bridge.
+	const viewSources = useMemo(() => readViewSources(html), [html])
 	const lists = viewSources?.ok ? viewSources.lists : NO_LISTS
 	const showRefreshBar = lists.size > 0
 	const bridged = showRefreshBar && !isPaged
@@ -860,11 +854,13 @@ function HtmlViewerStage({
 									ref={iframeRef}
 									title={`Preview of ${file.name}`}
 									srcDoc={srcDoc}
-									// `allow-scripts` only — no `allow-same-origin`,
-									// so the frame's fetch/XHR sees a null origin and
-									// same-origin checks against the app fail closed.
-									// The reporter script runs inside this sandbox.
-									sandbox="allow-scripts"
+									// No `allow-same-origin`, so the frame's fetch/XHR sees a
+									// null origin and same-origin checks against the app fail
+									// closed. The reporter script runs inside this sandbox.
+									// `allow-popups` lets a plain click on a target=_blank link
+									// open a tab; `allow-popups-to-escape-sandbox` keeps the
+									// opened page from inheriting this sandbox.
+									sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 									style={{
 										width: fitSize?.w ?? '100%',
 										height: fitSize?.h ?? '100%',

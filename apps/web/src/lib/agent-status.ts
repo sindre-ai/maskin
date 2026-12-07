@@ -1,6 +1,9 @@
-import type { SessionStatsRow } from '@maskin/shared'
+import { type SessionStatsRow, WORKING_STEP_WINDOW_MS } from '@maskin/shared'
 
-export type AgentStatus = 'working' | 'idle' | 'failed'
+export type AgentStatus = 'working' | 'queued' | 'idle' | 'failed'
+
+/** What an agent (or one of its sessions) renders as on every status surface. */
+export type AgentDisplay = 'running' | 'queued' | 'idle' | 'failed' | 'done'
 
 interface SessionLike {
 	actorId: string
@@ -8,14 +11,68 @@ interface SessionLike {
 	createdAt: string | null
 }
 
-export const ACTIVE_STATUSES = new Set(['running', 'starting', 'pending'])
+/**
+ * Every status that means the agent is still doing work. The one active set:
+ * mirrors SessionManager.ACTIVE_SESSION_STATUSES on the server, so keep them
+ * in step. Liveness (is the agent not idle?) reads this set; the label it
+ * renders reads deriveAgentDisplay; motion reads isRunning.
+ */
+export const ACTIVE_SESSION_STATUSES: ReadonlySet<string> = new Set([
+	'pending',
+	'starting',
+	'queued',
+	'running',
+	'snapshotting',
+])
 
-/** Sessions that are executing right now, not waiting to start. */
-export const RUNNING_STATUSES: ReadonlySet<string> = new Set(['running'])
+/**
+ * Active sessions that are executing on a machine. Motion, the Running label and
+ * the side nav count read this. `starting` is not in it: a session waits for a
+ * slot in `starting` (sessionState waiting_for_machine), so it is not work yet.
+ */
+export const RUNNING_STATUSES: ReadonlySet<string> = new Set(['running', 'snapshotting'])
+
+/** Active and waiting for a runner or a slot. Active, never Running. */
+const QUEUED_STATUSES: ReadonlySet<string> = new Set(['pending', 'queued', 'starting'])
+
+export function isActive(status: string | null | undefined): boolean {
+	return !!status && ACTIVE_SESSION_STATUSES.has(status)
+}
+
+export function isRunning(status: string | null | undefined): boolean {
+	return !!status && RUNNING_STATUSES.has(status)
+}
+
+/**
+ * The one status-to-label map. Takes a session status, or the status of an
+ * agent's latest session; no session at all reads Idle.
+ */
+export function deriveAgentDisplay(status: string | null | undefined): AgentDisplay {
+	if (!status) return 'idle'
+	if (RUNNING_STATUSES.has(status)) return 'running'
+	if (QUEUED_STATUSES.has(status)) return 'queued'
+	if (status === 'failed' || status === 'timeout') return 'failed'
+	if (status === 'completed') return 'done'
+	return 'idle'
+}
+
+/**
+ * Whether a running session counts as working now: it logged a step in the last 60 seconds.
+ * A session with no step time (older server, closed turn, nothing logged) is not working, so
+ * the footer shows nothing rather than guessing. Same rule as the chat list row line.
+ */
+export function isWorkingNow(
+	session: { status: string; last_step_at?: string | null },
+	now: number = Date.now(),
+): boolean {
+	if (!RUNNING_STATUSES.has(session.status) || !session.last_step_at) return false
+	const at = new Date(session.last_step_at).getTime()
+	return Number.isFinite(at) && now - at <= WORKING_STEP_WINDOW_MS
+}
 
 export function getActiveAgentSessions<T extends SessionLike>(
 	sessions: T[],
-	statuses: ReadonlySet<string> = ACTIVE_STATUSES,
+	statuses: ReadonlySet<string> = RUNNING_STATUSES,
 ): T[] {
 	const active = sessions.filter((s) => statuses.has(s.status))
 	const byActor = new Map<string, T>()
@@ -54,8 +111,8 @@ export function deriveAgentStatus(
 	const sessions = sessionsByAgent.get(agentId)
 	if (!sessions?.length) return 'idle'
 
-	const hasActive = sessions.some((s) => ACTIVE_STATUSES.has(s.status))
-	if (hasActive) return 'working'
+	if (sessions.some((s) => isRunning(s.status))) return 'working'
+	if (sessions.some((s) => isActive(s.status))) return 'queued'
 
 	const latest = sessions[0]
 	if (latest.status === 'failed' || latest.status === 'timeout') return 'failed'
@@ -78,7 +135,8 @@ export function getLatestSession<T extends SessionLike>(
 	const sessions = sessionsByAgent.get(agentId)
 	if (!sessions?.length) return undefined
 
-	const active = sessions.find((s) => ACTIVE_STATUSES.has(s.status))
+	const active =
+		sessions.find((s) => isRunning(s.status)) ?? sessions.find((s) => isActive(s.status))
 	if (active) return active
 
 	return sessions[0]
@@ -108,7 +166,7 @@ export function summarizeAgentSessions(
 	const stats: AgentSessionStats = { total: 0, active: 0, totalCostUsd: 0, last30dCostUsd: 0 }
 	for (const s of sessions ?? []) {
 		stats.total++
-		if (ACTIVE_STATUSES.has(s.status)) stats.active++
+		if (isRunning(s.status)) stats.active++
 		const cost = Number(s.totalCostUsd ?? 0)
 		if (!Number.isFinite(cost) || cost <= 0) continue
 		stats.totalCostUsd += cost

@@ -189,6 +189,7 @@ export function buildThreadChat(
 				kind: event.kind,
 				text: summary,
 				tool: event.kind === 'tool_use' ? event.name : undefined,
+				input: event.kind === 'tool_use' ? event.input : undefined,
 			})
 		})
 	}

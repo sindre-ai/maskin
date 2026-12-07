@@ -68,7 +68,7 @@ interface ChatListV2Props {
 	className?: string
 	/** Hide the "Start a new one" link, set beside the new chat screen. */
 	hideStartLink?: boolean
-	/** Select-several mode (chat-page-v2): rows carry a checkbox and a bar offers the actions. */
+	/** Select-several mode: rows carry a checkbox and a bar offers the actions. */
 	selecting?: boolean
 	onSelectingChange?: (next: boolean) => void
 }
@@ -112,9 +112,21 @@ export function ChatListV2({
 	// messages, pinned, unread) streams in until done, and "recent" pages on scroll. Under a pill
 	// the rest streams in too, so the pill's list is whole. Later chats are their own fetch: every
 	// other list leaves them out.
-	const priority = useConversationsInfinite(workspaceId, { scope: 'priority', hide_quiet: true })
-	const recent = useConversationsInfinite(workspaceId, { scope: 'recent', hide_quiet: true })
-	const laterQuery = useConversationsInfinite(workspaceId, { later: true })
+	const priority = useConversationsInfinite(
+		workspaceId,
+		{ scope: 'priority', hide_quiet: true },
+		{ pollWhileWorking: true },
+	)
+	const recent = useConversationsInfinite(
+		workspaceId,
+		{ scope: 'recent', hide_quiet: true },
+		{ pollWhileWorking: true },
+	)
+	const laterQuery = useConversationsInfinite(
+		workspaceId,
+		{ later: true },
+		{ pollWhileWorking: true },
+	)
 	const wholeList = pill !== 'all'
 
 	useLoadAll(priority, true)

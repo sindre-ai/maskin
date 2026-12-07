@@ -66,7 +66,7 @@ describe('AgentDetailHeader', () => {
 		const { container } = render(<AgentDetailHeader agent={agent} portrait="running" />, {
 			wrapper: createWorkspaceWrapper(),
 		})
-		const status = screen.getByText('Working')
+		const status = screen.getByText('Running')
 		expect(status.className).toContain('bg-status-in_progress-bg')
 		expect(container.querySelector('.animate-pulse')).not.toBeNull()
 	})

@@ -25,6 +25,7 @@ function params(overrides: Record<string, unknown> = {}) {
 			sessionId: 'session-1',
 			sourceName: 'standup.mp4',
 			text: 'Good morning everyone.',
+			timed: true,
 			...overrides,
 		},
 	}
@@ -70,6 +71,7 @@ describe('saveTranscriptFile', () => {
 			mimeType: 'text/plain',
 			tags: ['transcript'],
 			sizeBytes: Buffer.byteLength('Good morning everyone.'),
+			description: 'Transcript of standup.mp4',
 			createdBy: 'actor-1',
 		})
 		expect(storage.put).toHaveBeenCalledWith(
@@ -85,6 +87,17 @@ describe('saveTranscriptFile', () => {
 				provenance: { sessionId: 'session-1', entityKind: 'file' },
 			}),
 		)
+	})
+
+	it('says in the description when the model returned no segment times', async () => {
+		const { args, calls } = params({ timed: false })
+
+		await saveTranscriptFile(args as never)
+
+		expect(calls.inserts[0]).toMatchObject({
+			description:
+				'Transcript of standup.mp4. No segment times: the speech model returned text only.',
+		})
 	})
 
 	it('saves a transcript of any length, with no size threshold', async () => {

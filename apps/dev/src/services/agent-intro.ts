@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { actors, messages, workspaceMembers, workspaces } from '@maskin/db/schema'
 import type { FirstStep, MessageMetadata } from '@maskin/shared'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { trackOnboardingStep } from '../lib/analytics/onboarding-funnel'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isEnterprise } from '../lib/enterprise'
 import { listProviders } from '../lib/integrations/registry'
@@ -139,6 +140,8 @@ export async function introduceAgentToRecipient(args: IntroduceArgs): Promise<vo
 
 		const creatorSteps = args.hints?.firstSteps?.length ?? 0
 		void capturePosthogEvent('agent_intro_sent', recipient.humanId, {
+			// Our own message or decision, not something the person did.
+			actor_type: 'system',
 			agent_id: actor.id,
 			workspace_id: args.workspaceId,
 			conversation_id: posted,
@@ -155,6 +158,11 @@ export async function introduceAgentToRecipient(args: IntroduceArgs): Promise<vo
 			hints_dropped: neededTools.dropped,
 			scan_pending: scanPending,
 		})
+		void trackOnboardingStep({
+			workspaceId: args.workspaceId,
+			humanId: recipient.humanId,
+			step: 'intro_shown',
+		})
 
 		// The hello is out. The agent now looks around and the steps follow; this is the
 		// slow part, so it runs after the capture above and never holds the hello back.
@@ -165,6 +173,8 @@ export async function introduceAgentToRecipient(args: IntroduceArgs): Promise<vo
 	} catch (err) {
 		logger.error('Agent intro failed', { agentId: actor.id, stage, err })
 		void capturePosthogEvent('agent_intro_failed', creator.id, {
+			// Our own message or decision, not something the person did.
+			actor_type: 'system',
 			agent_id: actor.id,
 			workspace_id: args.workspaceId,
 			stage,
@@ -210,6 +220,8 @@ async function postScannedFollowUp(
 		.limit(1)
 	if (written) {
 		void capturePosthogEvent('agent_intro_followup_skipped', humanId, {
+			// Our own message or decision, not something the person did.
+			actor_type: 'system',
 			agent_id: actor.id,
 			workspace_id: workspaceId,
 			reason: 'person_replied',
@@ -235,6 +247,8 @@ async function postScannedFollowUp(
 		extraMetadata: introMetadata(rendered, tools.providers),
 	})
 	void capturePosthogEvent('agent_intro_followup_sent', humanId, {
+		// Our own message or decision, not something the person did.
+		actor_type: 'system',
 		agent_id: actor.id,
 		workspace_id: workspaceId,
 		conversation_id: chatId,
@@ -270,6 +284,8 @@ function introMetadata(
 
 function skip(args: IntroduceArgs, reason: SkipReason): void {
 	void capturePosthogEvent('agent_intro_skipped', args.creator.id, {
+		// Our own message or decision, not something the person did.
+		actor_type: 'system',
 		agent_id: args.actor.id,
 		workspace_id: args.workspaceId,
 		reason,
@@ -436,6 +452,8 @@ async function renderIntro(
 			err,
 		})
 		void capturePosthogEvent('agent_intro_failed', creator.id, {
+			// Our own message or decision, not something the person did.
+			actor_type: 'system',
 			agent_id: actor.id,
 			workspace_id: workspaceId,
 			stage: 'render',

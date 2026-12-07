@@ -12,6 +12,7 @@ import {
 	workspaceMembers,
 	workspaceSkills,
 } from '@maskin/db/schema'
+import { getAllModules } from '@maskin/module-sdk'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { recordEvent } from '../lib/events/record-event'
@@ -24,6 +25,7 @@ import {
 } from '../lib/marketplace-loops/loop-settings'
 import { type AgentStorageManager, workspaceSkillKey } from './agent-storage'
 import { provisionLoopChecklist } from './loop-checklist-provisioning'
+import { applyShippedExtensions } from './loop-extensions'
 import {
 	type MarketplaceItemType,
 	buildActorInsert,
@@ -318,6 +320,15 @@ export async function installLoopInTransaction(
 	}
 
 	const shippedSettings = readLoopSettings(loop.loopSettings)
+
+	// Object types the flow writes to, added when the workspace lacks them (for example the Products
+	// type for Supplier watch), so installing the flow brings everything its agents need.
+	await applyShippedExtensions(tx, {
+		workspaceId,
+		actorId,
+		extensions: shippedSettings?.extensions,
+		takenTypeIds: getAllModules().flatMap((m) => m.objectTypes.map((t) => t.type)),
+	})
 
 	// A listing that is one agent: no flow object, no views, no checklist and no flow event. The
 	// install row keeps a null object_id, which uninstall and the version push already handle.

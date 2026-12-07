@@ -185,7 +185,7 @@ struct PeopleSheet: View {
 			ActorAvatar(
 				name: person.name, kind: person.kind == .agent ? .agent : .human,
 				size: MaskinSpace.s14 + MaskinSpace.s3, seed: person.id,
-				working: chat.agentStates[person.id] == .running)
+				working: false)
 			VStack(alignment: .leading, spacing: 0) {
 				Text(isSelf ? "\(person.name) (you)" : person.name)
 					.maskinText(.body).fontWeight(.semibold).foregroundStyle(MaskinColor.ink)

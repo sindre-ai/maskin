@@ -17,6 +17,8 @@ export async function trackOrphanThreadDetected(p: OrphanThreadDetectedProps): P
 		object_id: p.objectId,
 		root_comment_event_id: p.rootCommentEventId,
 		expected_reply_actor_id: p.expectedReplyActorId,
+		// Our detector saw the thread go quiet, the person did not act.
+		actor_type: 'system',
 		hours_without_reply: p.hoursWithoutReply,
 		thread_kind: p.threadKind,
 	})

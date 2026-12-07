@@ -27,15 +27,21 @@ struct IntegrationConnectCard: View {
 
 	var body: some View {
 		Group {
-			// The message's text already says what to connect, so an unknown or still-loading
-			// provider draws nothing and the chat reads fine without the card.
-			if let store, let provider = store.provider(for: request.provider) {
+			// A request always draws a card: if the provider list has not loaded (or failed), the
+			// name falls back to the store's built-in one and the card offers a retry.
+			if let store {
+				let name = store.connectName(request.provider)
+				let reconnect = store.needsReconnect(request.provider)
+				let verb = reconnect ? "Reconnect" : "Connect"
 				VStack(alignment: .leading, spacing: MaskinSpace.s6) {
-					if isConnected(store) {
-						RequestCardSettled(symbol: "checkmark.circle.fill", text: "\(provider.displayName) is connected.")
+					if store.isConnected(request.provider) {
+						RequestCardSettled(symbol: "checkmark.circle.fill", text: "\(name) is connected.")
 					} else {
-						Text("Connect \(provider.displayName)")
+						Text("\(verb) \(name)")
 							.maskinText(.headline).foregroundStyle(MaskinColor.ink)
+						if case .failed(let message) = store.phase {
+							Text(message).maskinText(.caption).foregroundStyle(MaskinColor.ink3)
+						}
 						if let error = store.actionError { Text(error).maskinText(.caption).foregroundStyle(MaskinColor.ink3) }
 						if let notice = store.connectNotice, notice.kind != .success {
 							Text(notice.text).maskinText(.caption).foregroundStyle(MaskinColor.ink3)
@@ -45,9 +51,13 @@ struct IntegrationConnectCard: View {
 								.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 						} else {
 							RequestCardButton(
-								title: store.connectPhase.provider == provider.id ? "Connecting…" : "Connect \(provider.displayName)",
-								primary: true, disabled: store.isConnectInFlight || !store.canStartConnect(provider.id)
-							) { connect(provider, store) }
+								title: store.connectPhase.provider == request.provider ? "Connecting…" : "\(verb) \(name)",
+								primary: true,
+								disabled: store.isConnectInFlight || !store.canStartConnect(request.provider)
+							) { connect(request.provider, store) }
+							if case .failed = store.phase {
+								RequestCardButton(title: "Try again") { Task { await store.load() } }
+							}
 						}
 					}
 				}
@@ -69,10 +79,6 @@ struct IntegrationConnectCard: View {
 		}
 	}
 
-	private func isConnected(_ store: IntegrationsStore) -> Bool {
-		store.connected.contains { $0.provider == request.provider && $0.state == .connected }
-	}
-
 	private func prepare() async {
 		guard store == nil, let runtime else { return }
 		let made = SettingsServices(environment: runtime.environment).integrationsStore()
@@ -81,14 +87,14 @@ struct IntegrationConnectCard: View {
 	}
 
 	/// OAuth providers connect in the sheet, key providers on a form, the rest explain themselves.
-	private func connect(_ provider: IntegrationProvider, _ store: IntegrationsStore) {
-		if store.supportsNativeConnect(provider.id) {
-			Task { await store.connect(providerID: provider.id) }
-		} else if store.connectsWithKey(provider.id), let runtime {
+	private func connect(_ providerID: String, _ store: IntegrationsStore) {
+		if store.supportsNativeConnect(providerID) {
+			Task { await store.connect(providerID: providerID) }
+		} else if store.connectsWithKey(providerID), let runtime {
 			keyForm = SettingsServices(environment: runtime.environment)
-				.connectWithKeyStore(providerID: provider.id, providerName: provider.displayName)
+				.connectWithKeyStore(providerID: providerID, providerName: store.connectName(providerID))
 		} else {
-			store.explainComputerOnly(provider.id)
+			store.explainComputerOnly(providerID)
 		}
 	}
 }

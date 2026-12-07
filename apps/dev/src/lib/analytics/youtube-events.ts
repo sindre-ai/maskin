@@ -14,6 +14,7 @@ const TOOL_PART = {
 	search: 2,
 	get_public_channel: 2,
 	get_public_videos: 2,
+	list_public_uploads: 2,
 	list_comments: 2,
 	get_own_captions: 2,
 	get_analytics: 3,

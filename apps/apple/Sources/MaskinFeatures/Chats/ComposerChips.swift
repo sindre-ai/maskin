@@ -82,6 +82,8 @@ struct AttachmentChip: View {
 	let draft: ChatAttachmentDraft
 	var onRetry: () -> Void = {}
 	var onRemove: () -> Void = {}
+	/// Shown without Retry and the ✕ (the full-screen composer lists what is attached but does not edit it).
+	var readOnly = false
 
 	var body: some View {
 		HStack(spacing: MaskinSpace.s3) {
@@ -89,13 +91,14 @@ struct AttachmentChip: View {
 			Text(draft.name).font(ComposerChipStyle.label).foregroundStyle(MaskinColor.ink2)
 				.lineLimit(1).truncationMode(.middle)
 			if let detail { Text(detail).font(ComposerChipStyle.detail).foregroundStyle(detailColor).lineLimit(1) }
-			if case .failed = draft.state {
+			if case .failed = draft.state, !readOnly {
 				Button("Retry", action: onRetry).font(ComposerChipStyle.label).buttonStyle(.maskinPressed)
 					.foregroundStyle(MaskinColor.ink)
 			}
-			ChipRemoveButton(label: "Remove \(draft.name)", action: onRemove)
+			if !readOnly { ChipRemoveButton(label: "Remove \(draft.name)", action: onRemove) }
 		}
 		.padding(.leading, MaskinSpace.s6)
+		.padding(.trailing, readOnly ? MaskinSpace.s6 : 0)
 		.frame(height: ComposerChipStyle.height)
 		.frame(maxWidth: 260, alignment: .leading)
 		.background(MaskinSurface.fill, in: ComposerChipStyle.shape)
@@ -160,6 +163,7 @@ struct MentionChip: View {
 /// The chip rows above the text field: attachments, then mentions.
 struct ComposerChips: View {
 	let model: ChatComposerModel
+	var readOnly = false
 
 	var body: some View {
 		if !model.attachments.isEmpty || !model.mentions.isEmpty {
@@ -167,10 +171,11 @@ struct ComposerChips: View {
 				ForEach(model.attachments) { draft in
 					AttachmentChip(
 						draft: draft, onRetry: { model.retryAttachment(draft.id) },
-						onRemove: { model.removeAttachment(draft.id) })
+						onRemove: { model.removeAttachment(draft.id) }, readOnly: readOnly)
 				}
 				ForEach(model.mentions) { mention in
-					MentionChip(mention: mention, onRemove: { model.removeMention(mention.id) })
+					let remove: (() -> Void)? = readOnly ? nil : { model.removeMention(mention.id) }
+					MentionChip(mention: mention, onRemove: remove)
 				}
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)

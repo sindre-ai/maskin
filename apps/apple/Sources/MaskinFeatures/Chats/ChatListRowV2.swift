@@ -102,16 +102,7 @@ struct ChatListRowV2: View {
 					.foregroundStyle(MaskinColor.danger)
 					.lineLimit(1)
 			case .working:
-				// A still ring with the top edge in ink: no animation in the list.
-				Circle()
-					.strokeBorder(MaskinColor.ink5, lineWidth: 1.5)
-					.overlay {
-						// The top quarter of the ring in ink.
-						Circle().inset(by: 0.75).trim(from: 0.625, to: 0.875)
-							.stroke(MaskinColor.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-					}
-					.frame(width: Self.ring, height: Self.ring)
-					.padding(.top, MaskinSpace.s2).accessibilityHidden(true)
+				// One line of text, no ring.
 				Text(workingText).font(MaskinTypeface.sans(MaskinFontSize.t15, relativeTo: .subheadline))
 					.foregroundStyle(MaskinColor.ink4).lineLimit(1)
 			case nil:

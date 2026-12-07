@@ -15,7 +15,7 @@ import { getStoredActor } from '@/lib/auth'
 import { sortByName } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
 import { AGENT_ACCESS_LABELS } from '@maskin/shared'
-import { Lock } from 'lucide-react'
+import { Lock, TriangleAlert } from 'lucide-react'
 
 type IntegrationRowData = AgentAccessView['integrations'][number]
 type CredentialRowData = AgentAccessView['credentials'][number]
@@ -181,6 +181,18 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 	return (
 		<section aria-labelledby="agent-access-heading" className="flex flex-col gap-2.5">
 			<AgentSectionHeading id="agent-access-heading" title="Access" quiet />
+			{data.mailbox_missing && (
+				<output className="flex items-start gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground">
+					<TriangleAlert
+						className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+						aria-hidden="true"
+					/>
+					<span>
+						No mailbox is set for this agent, so it cannot send email from its own address. A
+						workspace admin needs to set one before an approved email can go out.
+					</span>
+				</output>
+			)}
 			<div className="rounded-xl border border-border bg-card px-4 py-2">
 				<p className="settings-label pb-1 pt-1">Tools</p>
 				<ul className="divide-y divide-border" aria-label="Tools">

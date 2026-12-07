@@ -1,3 +1,6 @@
+import { answeredTime } from '@/components/chat/answered-question-row'
+import { DraftCard } from '@/components/chat/draft-card'
+import { typeIconOf, typeTileClass } from '@/components/chat/linked-card-face'
 import {
 	AgentReferenceCard,
 	AgentReferenceChip,
@@ -13,13 +16,17 @@ import {
 	SettingsReferenceChip,
 	TriggerReferenceCard,
 	TriggerReferenceChip,
+	useDriver,
 } from '@/components/chat/linked-object-reference'
 import { useLinkedPanel } from '@/components/chat/linked-panel-context'
 import { StatusSelect } from '@/components/objects/property-selects'
+import { ActorAvatar } from '@/components/shared/actor-avatar'
+import { CardBodyClamp, CardPropertiesLine } from '@/components/shared/chat-card-look'
 import { DraftReadOnlyBox, DraftTextEditor } from '@/components/shared/draft-text-editor'
 import { FilePreview, isPreviewableFile } from '@/components/shared/file-preview'
 import { type LinkedCardsOptions, MarkdownContent } from '@/components/shared/markdown-content'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
+import { RelativeTime } from '@/components/shared/relative-time'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy-button'
@@ -30,7 +37,6 @@ import {
 	useSendMessage,
 } from '@/hooks/use-conversation'
 import { useApproveDraft, useDraftEdit } from '@/hooks/use-draft-editor'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFiles } from '@/hooks/use-files'
 import { useObjectTypeLabel } from '@/hooks/use-object-type-label'
 import { useObject, useUpdateObject } from '@/hooks/use-objects'
@@ -38,6 +44,7 @@ import type { QuestionDraftNote } from '@/hooks/use-question-draft-notes'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { statusLabel } from '@/lib/constants'
+import { clearDraftEdit } from '@/lib/draft-edits'
 import {
 	type GithubTarget,
 	type LinkedTarget,
@@ -105,22 +112,26 @@ export function LinkedObjectCard({
 	onAction,
 }: PreviewProps) {
 	const { data: object } = useObject(objectId)
-	// The card's text is drawn in the one chat text style, with the Done when callout.
-	const oneBox = useFeatureFlag('chat-one-box')
+	// One header row; a card starts folded unless it is a draft to approve, and the driver and
+	// working state show on the row.
+	const driver = useDriver(workspaceId, object)
+	const [editing, setEditing] = useState(false)
+	// The draft card names the agent that sends it, which needs the workspace's actors.
+	const { data: actors } = useActors(workspaceId)
 	const { workspace } = useWorkspace()
 	const typeLabel = useObjectTypeLabel()
+	const TypeIcon = typeIconOf(object?.type ?? '')
 	const update = useUpdateObject(workspaceId)
 	const approve = useApproveDraft()
 	// What the person has typed into the draft and not approved yet; approving saves it first.
 	const edit = useDraftEdit(objectId)
 	const linkedPanel = useLinkedPanel()
 	// A draft is always a full card (its text and Approve are what the person came for), so it
-	// starts open, and so does a task (its text is what the person came for). Any other object starts contracted, showing the header and title; the text and
+	// starts open. Any other object starts contracted, showing the header and title; the text and
 	// the next-phase button appear once the top of the card is clicked. `toggled` is the person's
 	// own choice and wins once made.
 	const [toggled, setToggled] = useState<boolean | null>(null)
-	const expanded =
-		toggled ?? (defaultExpanded || Boolean(object?.preview) || object?.type === 'task')
+	const expanded = toggled ?? (defaultExpanded || Boolean(object?.preview))
 	// A long draft shows about 12 lines until the person asks for all of it. `revealedHash` is the
 	// text they opened in full, so a draft that changes underneath them is clamped again.
 	const [revealedHash, setRevealedHash] = useState<string | null>(null)
@@ -148,7 +159,10 @@ export function LinkedObjectCard({
 		object?.preview?.delivery?.state !== 'sent' &&
 		measured &&
 		!(clamped && overflowing)
-	const editorOpen = Boolean(object?.preview) && canEditText
+	// A draft in chat is drawn as the one draft card (see `DraftCard`).
+	const drawsDraftCard = Boolean(object?.preview) && (inChat || standalone)
+	// The draft card edits only when the person presses Edit; the approval card elsewhere always shows the text box.
+	const editorOpen = drawsDraftCard ? editing : Boolean(object?.preview) && canEditText
 	const note = useContext(DraftNotesContext).get(objectId)
 	// Skip is a message to the agent in this chat. Whether it was sent is read back from the chat's
 	// messages, so the card says Skipped again after a reload.
@@ -156,15 +170,34 @@ export function LinkedObjectCard({
 	const { data: chatMessages } = useConversationMessages(conversationId ?? '', workspaceId, {
 		enabled: inChat && Boolean(object?.preview),
 	})
-	const skipped = useMemo(() => {
+	const skippedMessage = useMemo(() => {
 		const me = getStoredActor()?.id
-		return flattenMessagesOldestFirst(chatMessages).some(
+		return flattenMessagesOldestFirst(chatMessages).find(
 			(m) =>
 				m.actorId === me &&
 				m.content === SKIP_DRAFT_TEXT &&
 				m.metadata?.context_objects?.some((o) => o.id === objectId),
 		)
 	}, [chatMessages, objectId])
+	const skipped = skippedMessage !== undefined
+	// Once a draft is approved, sent or declined it keeps a status line and shows 3 lines of its
+	// text, with Show full draft for the rest. A draft that waits for Approve stays open, and an
+	// approved draft that was edited again waits for its new approval.
+	const settled =
+		Boolean(object?.preview) &&
+		(object?.preview?.delivery?.state === 'sent' ||
+			(object?.preview?.delivery?.state === 'approved' && edit === undefined) ||
+			skipped)
+	const [showFullDraft, setShowFullDraft] = useState(false)
+	const settledRef = useRef<HTMLDivElement>(null)
+	const [settledCut, setSettledCut] = useState(false)
+	const cutAtThree = settled && !showFullDraft
+	// biome-ignore lint/correctness/useExhaustiveDependencies: measure again when the text changes
+	useLayoutEffect(() => {
+		const el = settledRef.current
+		if (!el || !cutAtThree) return
+		setSettledCut(el.scrollHeight > el.clientHeight + 1)
+	}, [cutAtThree, object?.content, object?.preview?.body])
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the text or the open state changes
 	useLayoutEffect(() => {
@@ -190,6 +223,7 @@ export function LinkedObjectCard({
 			object.type
 		] ?? []
 	const canAct = inChat || standalone
+	const working = object.active_session_state === 'running'
 	// Sent with an approval or a status change so the server tells the agent behind the card.
 	// Nothing is posted in the chat: the person did not write a message.
 	const chat =
@@ -200,6 +234,10 @@ export function LinkedObjectCard({
 	// told to send it. Which objects qualify, and how they are sent, is the integration's own
 	// declaration (`deliverables`), so this card knows nothing of LinkedIn.
 	const preview = object.preview ?? null
+	// A draft keeps its own card; every other object draws its opened text in the page look.
+	const cardLook = !preview
+	// Open, an object that is not a draft draws the page look header; folded, and a draft, keep the one row.
+	const pageLook = cardLook && expanded
 	// Open, the preview block shows who it goes to and what kind of message it is; the line under
 	// the title then leaves those out. Contracted, that block is hidden and the line keeps them.
 	const properties = describeObjectProperties(
@@ -267,6 +305,46 @@ export function LinkedObjectCard({
 		})
 	}
 
+	if (drawsDraftCard && preview) {
+		return (
+			<DraftCard
+				workspaceId={workspaceId}
+				object={object}
+				preview={preview}
+				agentName={actors?.find((a) => a.id === agentId)?.name}
+				workspaceName={workspace.name}
+				updated={updated}
+				note={note}
+				shown={shown}
+				edit={edit}
+				textRef={textRef}
+				clamped={clamped}
+				overflowing={overflowing}
+				editing={editing}
+				canAct={canAct && delivery !== 'sent'}
+				canSkip={inChat}
+				skipped={skipped}
+				busy={approve.isPending || update.isPending || sendMessage.isPending}
+				sending={approve.isPending || update.isPending}
+				error={approve.error}
+				onEdit={() => {
+					// Editing needs the whole text, so a cut draft is opened first.
+					setRevealedHash(draftHash ?? null)
+					setEditing(true)
+				}}
+				onDone={() => setEditing(false)}
+				onUndo={() => clearDraftEdit(object.id)}
+				onShowAll={() => {
+					revealedAt.current = 0
+					setRevealedHash(draftHash ?? null)
+				}}
+				onShowLess={() => setRevealedHash(null)}
+				onSend={approveDraft}
+				onSkip={skipDraft}
+			/>
+		)
+	}
+
 	return (
 		<div
 			data-linked-card=""
@@ -283,28 +361,67 @@ export function LinkedObjectCard({
 				<div
 					className={cn(
 						'flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2',
-						expanded && 'border-b border-border',
+						// The page look of an object has no divider under the header: header and body share the card fill.
+						expanded && !cardLook && 'border-b border-border',
 					)}
 				>
-					{/* The chip yields first: it shrinks and truncates so the icon controls stay on this row. */}
-					<span className="min-w-0 flex-1">
-						<span className="inline-block max-w-full truncate rounded-md bg-secondary px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground">
-							{preview?.label ?? typeLabel(object.type)}
-						</span>
-						{updated ? (
-							<span
-								data-linked-card-updated=""
-								className="ml-1.5 inline-block rounded-md bg-brand-subtle px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
-							>
-								Updated
+					{pageLook ? (
+						// Open, the page look: the type chip and Updated here, the driver line and the title under the row.
+						<span className="min-w-0 flex-1">
+							<span className="inline-block max-w-full truncate rounded-md bg-secondary px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground">
+								{typeLabel(object.type)}
 							</span>
-						) : null}
-					</span>
+							{updated ? (
+								<span
+									data-linked-card-updated=""
+									className="ml-1.5 inline-block rounded-md bg-brand-subtle px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
+								>
+									Updated
+								</span>
+							) : null}
+						</span>
+					) : (
+						<span className="flex min-w-0 flex-1 items-center gap-2">
+							<span
+								aria-hidden="true"
+								className={cn(
+									'grid size-6 shrink-0 place-items-center rounded-md',
+									typeTileClass(object.type),
+								)}
+							>
+								<TypeIcon size={14} aria-hidden />
+							</span>
+							<span className="sr-only">{preview?.label ?? typeLabel(object.type)}:</span>
+							<span
+								className={cn(
+									'min-w-0 text-sm font-semibold leading-snug text-foreground',
+									expanded ? 'break-words' : 'line-clamp-2 @sm:line-clamp-1',
+								)}
+							>
+								{object.title || 'Untitled'}
+							</span>
+							{updated ? (
+								<span
+									data-linked-card-updated=""
+									className="shrink-0 rounded-md bg-brand-subtle px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
+								>
+									Updated
+								</span>
+							) : null}
+						</span>
+					)}
+					{!expanded ? (
+						<FoldedDriver driver={driver} working={object.active_session_state === 'running'} />
+					) : null}
 					{canAct && statuses.length > 0 ? (
 						expanded ? (
 							// On a narrow card the status menu takes a row of its own instead of being cut off.
 							<span
-								className="order-last w-full @sm:order-none @sm:w-auto"
+								className={cn(
+									'order-last w-full @sm:order-none @sm:w-auto',
+									// A 28px chip, 44px on touch.
+									'[&_button]:h-7! [&_button]:pointer-coarse:h-11!',
+								)}
 								onClick={(e) => e.stopPropagation()}
 								onKeyDown={(e) => e.stopPropagation()}
 							>
@@ -329,7 +446,11 @@ export function LinkedObjectCard({
 								e.stopPropagation()
 								linkedPanel.openLinked({ kind: 'object', id: object.id })
 							}}
-							className="inline-flex shrink-0 items-center rounded p-1 text-muted-foreground hover:text-foreground"
+							className={cn(
+								'inline-flex shrink-0 items-center rounded p-1 text-muted-foreground hover:text-foreground',
+								// Folded and narrow: the row keeps its room for the title.
+								!expanded && 'hidden @sm:inline-flex',
+							)}
 						>
 							<PanelRight size={14} aria-hidden />
 						</button>
@@ -338,7 +459,10 @@ export function LinkedObjectCard({
 						to="/$workspaceId/objects/$objectId"
 						params={{ workspaceId, objectId: object.id }}
 						onClick={(e) => e.stopPropagation()}
-						className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground"
+						className={cn(
+							'inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground',
+							!expanded && 'hidden @sm:inline-flex',
+						)}
 					>
 						<span className="sr-only @sm:not-sr-only">Open</span>
 						<ArrowUpRight size={13} aria-hidden />
@@ -356,23 +480,25 @@ export function LinkedObjectCard({
 						/>
 					</button>
 				</div>
-				<p
-					className={cn(
-						'px-3 text-sm font-semibold leading-snug text-foreground',
-						expanded ? 'pt-3' : 'truncate pt-1',
-						!expanded && properties.length === 0 && 'pb-3',
-					)}
-				>
-					{object.title || 'Untitled'}
-				</p>
-				{/* What the object is about, from its metadata: "LinkedIn message · P1". */}
-				{properties.length > 0 ? (
-					<p
-						className={cn(
-							'truncate px-3 pt-0.5 text-xs text-muted-foreground',
-							!expanded && 'pb-3',
-						)}
-					>
+				{pageLook ? (
+					<>
+						<CardPropertiesLine
+							className="px-3 pt-3"
+							items={[
+								driverText(driver),
+								object.updatedAt ? <RelativeTime key="age" date={object.updatedAt} /> : null,
+								working ? <WorkingNow key="working" /> : null,
+							]}
+						/>
+						<p className="px-3 pt-1 text-sm! font-semibold leading-snug! text-foreground break-words">
+							{object.title || 'Untitled'}
+						</p>
+					</>
+				) : null}
+				{/* What the object is about, from its metadata: "LinkedIn message · P1". One folded row
+				    shows no second line. */}
+				{properties.length > 0 && expanded ? (
+					<p className={cn('truncate px-3 pt-0.5 text-xs text-muted-foreground')}>
 						{properties.join(' · ')}
 					</p>
 				) : null}
@@ -395,68 +521,122 @@ export function LinkedObjectCard({
 					{/* The text is a box a person can change; approving saves it and approves what they
 					    saw. Any other object: click the text to edit it, saved when you click away.
 					    A long draft is cut at about 12 lines with Show all, never a scroll box. */}
-					<div
-						ref={preview ? undefined : textRef}
-						className={cn(
-							'px-3 pt-2 text-[13.5px]',
-							!preview && clamped && !editorOpen && 'max-h-76 overflow-hidden',
-						)}
-					>
-						{preview ? (
-							<DraftTextEditor
-								workspaceId={workspaceId}
-								objectId={object.id}
-								fallback={shown}
-								// A clamped draft is read first (the gate below), so it is edited once opened in full.
-								canEdit={canEditText}
-								// The same box as the text box, so opening the text changes the height and nothing else.
-								readOnly={(text) => (
-									<DraftReadOnlyBox
-										text={edit ?? text}
-										clamped={clamped}
-										fade={clamped && overflowing}
-										textRef={textRef}
-									/>
+					{cardLook ? (
+						// The page look: the body at the file page's sizes, cut at about 12 lines with Show all.
+						// Click to edit and the chat text style are unchanged.
+						shown ? (
+							<CardBodyClamp resetKey={shown}>
+								<MarkdownContent
+									content={shown}
+									size="card"
+									chatStyle="card"
+									editable={canEditBody}
+									editorLabel="Edit the text"
+									onChange={async (value) => {
+										await update.mutateAsync({ id: object.id, data: { content: value } })
+									}}
+								/>
+							</CardBodyClamp>
+						) : null
+					) : (
+						<>
+							<div
+								ref={preview ? undefined : textRef}
+								className={cn(
+									'px-3 pt-2 text-[13.5px]',
+									!preview && clamped && !editorOpen && 'max-h-76 overflow-hidden',
 								)}
-							/>
-						) : shown ? (
-							<MarkdownContent
-								content={shown}
-								size="sm"
-								chatStyle={oneBox ? 'card' : undefined}
-								editable={canEditBody}
-								editorLabel="Edit the text"
-								onChange={async (value) => {
-									await update.mutateAsync({ id: object.id, data: { content: value } })
-								}}
-							/>
-						) : null}
-					</div>
-					{gated || (overflowing && !clamped) ? (
-						<div className="px-3 pt-1">
-							<Button
-								type="button"
-								variant="link"
-								size="sm"
-								className="h-auto px-0 py-1 text-xs"
-								aria-expanded={!gated}
-								onClick={() => {
-									// A different button, so a tap on Approve after it is its own choice.
-									revealedAt.current = 0
-									setRevealedHash(gated ? (draftHash ?? null) : null)
-								}}
 							>
-								{gated ? 'Show all' : 'Show less'}
-							</Button>
-						</div>
-					) : null}
+								{preview ? (
+									<DraftTextEditor
+										workspaceId={workspaceId}
+										objectId={object.id}
+										fallback={shown}
+										// A clamped draft is read first (the gate below), so it is edited once opened in full.
+										canEdit={canEditText && !cutAtThree}
+										// The same box as the text box, so opening the text changes the height and nothing else.
+										readOnly={(text) =>
+											cutAtThree ? (
+												<DraftReadOnlyBox
+													text={edit ?? text}
+													clamped
+													lines={3}
+													fade={settledCut}
+													textRef={settledRef}
+												/>
+											) : (
+												<DraftReadOnlyBox
+													text={edit ?? text}
+													clamped={clamped}
+													fade={clamped && overflowing}
+													textRef={textRef}
+												/>
+											)
+										}
+									/>
+								) : shown ? (
+									<MarkdownContent
+										content={shown}
+										size="sm"
+										chatStyle="card"
+										editable={canEditBody}
+										editorLabel="Edit the text"
+										onChange={async (value) => {
+											await update.mutateAsync({ id: object.id, data: { content: value } })
+										}}
+									/>
+								) : null}
+							</div>
+							{settled && (settledCut || showFullDraft) ? (
+								<div className="px-3 pt-1">
+									<Button
+										type="button"
+										variant="link"
+										size="sm"
+										className="h-auto px-0 py-1 text-xs"
+										aria-expanded={showFullDraft}
+										onClick={() => setShowFullDraft((value) => !value)}
+									>
+										{showFullDraft ? 'Hide draft' : 'Show full draft'}
+									</Button>
+								</div>
+							) : null}
+							{gated || (overflowing && !clamped) ? (
+								<div className="px-3 pt-1">
+									<Button
+										type="button"
+										variant="link"
+										size="sm"
+										className="h-auto px-0 py-1 text-xs"
+										aria-expanded={!gated}
+										onClick={() => {
+											// A different button, so a tap on Approve after it is its own choice.
+											revealedAt.current = 0
+											setRevealedHash(gated ? (draftHash ?? null) : null)
+										}}
+									>
+										{gated ? 'Show all' : 'Show less'}
+									</Button>
+								</div>
+							) : null}
+						</>
+					)}
 					{preview ? (
 						<div
 							aria-live="polite"
 							className="flex flex-wrap items-center justify-end gap-2 px-3 pb-3 pt-1"
 						>
 							<CopyButton text={copied} label ariaLabel="Copy the text" />
-							{delivery === 'sent' ? (
+							{settled ? (
+								<DraftStatusLine
+									state={delivery === 'sent' ? 'sent' : approved ? 'approved' : 'declined'}
+									at={
+										delivery === 'sent' || approved
+											? (preview.delivery?.at ?? null)
+											: (skippedMessage?.createdAt ?? null)
+									}
+								/>
+							) : delivery === 'sent' ? (
 								<span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
 									<Check size={13} aria-hidden />
 									Sent
@@ -512,11 +692,11 @@ export function LinkedObjectCard({
 								<ArrowRight size={14} aria-hidden />
 							</Button>
 						</div>
-					) : (
+					) : shown ? (
 						<div className="flex items-center justify-end px-3 pb-3 pt-1">
-							{shown ? <CopyButton text={shown} label ariaLabel="Copy the text" /> : null}
+							<CopyButton text={shown} label ariaLabel="Copy the text" />
 						</div>
-					)}
+					) : null}
 				</>
 			) : null}
 			{update.error ? (
@@ -531,6 +711,97 @@ export function LinkedObjectCard({
 			) : null}
 		</div>
 	)
+}
+
+/**
+ * What happened to a draft, in one chip and one line: Approved and still sending, Sent, or
+ * Declined. The status is read aloud once when it changes (role status).
+ */
+function DraftStatusLine({
+	state,
+	at,
+}: {
+	state: 'approved' | 'sent' | 'declined'
+	at: string | null
+}) {
+	const time = answeredTime(at)
+	const chip = state === 'sent' ? 'Sent' : state === 'approved' ? 'Approved' : 'Declined'
+	const line =
+		state === 'sent'
+			? time
+				? `Sent at ${time}`
+				: 'Sent'
+			: state === 'approved'
+				? `Sending…${time ? ` Approved at ${time}` : ''}`
+				: `Not sent${time ? `. You declined at ${time}` : ''}`
+	return (
+		<output className="mr-auto inline-flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+			<span className="shrink-0 rounded-md bg-secondary px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground">
+				{chip}
+			</span>
+			<span className="min-w-0 truncate">{line}</span>
+		</output>
+	)
+}
+
+type Driver = ReturnType<typeof useDriver>
+
+/** The words "Working now" with the small pulsing dot, and nothing else: no ring on the avatar. */
+function WorkingNow({ className }: { className?: string }) {
+	return (
+		<span className={cn('inline-flex items-center gap-1 font-semibold text-brand', className)}>
+			<span
+				aria-hidden="true"
+				className="size-1.5 rounded-full bg-brand motion-safe:animate-pulse"
+			/>
+			Working now
+		</span>
+	)
+}
+
+function DriverAvatar({ driver }: { driver: Driver }) {
+	if (driver.state === 'known') {
+		return (
+			<ActorAvatar
+				id={driver.actor.id}
+				name={driver.actor.name}
+				type={driver.actor.type}
+				size="sm"
+				className="size-4 shrink-0 text-[8px]"
+			/>
+		)
+	}
+	if (driver.state === 'none') {
+		return (
+			<span
+				role="img"
+				aria-label="Unassigned"
+				className="size-4 shrink-0 rounded-full border border-dashed border-border-strong"
+			/>
+		)
+	}
+	return <span aria-hidden="true" className="size-4 shrink-0 animate-pulse rounded bg-muted" />
+}
+
+/** On a folded card: the driver's avatar, and "Working now" once the card is wide enough. */
+function FoldedDriver({ driver, working }: { driver: Driver; working: boolean }) {
+	return (
+		<span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+			{working ? <WorkingNow className="sr-only @xl:not-sr-only" /> : null}
+			{/* Narrow: only a real driver keeps its avatar, so a short title keeps its room. */}
+			<span className={cn(driver.state !== 'known' && 'hidden @sm:inline-flex')}>
+				<DriverAvatar driver={driver} />
+			</span>
+		</span>
+	)
+}
+
+/** The driver as the open card's quiet line says it. */
+function driverText(driver: Driver): string | null {
+	if (driver.state === 'known') return `Driver ${driver.actor.name}`
+	if (driver.state === 'none') return 'Unassigned'
+	if (driver.state === 'gone') return 'Driver unknown'
+	return null
 }
 
 /**

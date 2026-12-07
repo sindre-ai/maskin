@@ -34,7 +34,7 @@ Agents learn this from the `draft-approval-tasks` skill, which every default age
 | `metadata.kind` | Provider | Fields in `metadata` | Text limit | Send tool |
 |---|---|---|---|---|
 | `email` | Gmail | `to` (required), `cc`, `subject` (required), `attachment_file_ids` (workspace file ids, a list or comma separated, up to 5 files and 20 MB in total) | 100,000 | `gmail_send_email({ object_id })`, or `resend_send_email({ object_id })` from the agent's own mailbox (see agent-access) |
-| `linkedin_message` | LinkedIn | `to` (recommended): a name or a profile link; `thread_id`, `reply_to`; `recipient_provider_id` (LinkedIn id, for a first message with no `thread_id`); `attachment_file_id` (one workspace PDF, PNG or JPEG up to 10 MB) | 8,000 | `reply({ object_id })` with a `thread_id`, `send_message({ object_id })` for a first message |
+| `linkedin_message` | LinkedIn | `to` (recommended): a name or a profile link; `thread_id`, `reply_to` (file `thread_id`, the LinkedIn conversation ID read from the thread in this session, on every reply: a reply with `reply_to` and neither `thread_id` nor `recipient_provider_id` is incomplete and cannot be approved); `recipient_provider_id` (LinkedIn id, for a first message with no `thread_id`); `attachment_file_id` (one workspace PDF, PNG or JPEG up to 10 MB) | 8,000 | `reply({ object_id })` with a `thread_id`, `send_message({ object_id })` for a first message |
 | `linkedin_connection_request` | LinkedIn | `to` (required), `recipient_provider_id` (required, the LinkedIn id the invitation goes to) | 300 | `send_connection_request({ object_id })` |
 | `linkedin_inmail` | LinkedIn | `to` (required), `recipient_provider_id` (required, shown as "LinkedIn id"), `attachment_file_id`; no subject | 1,900 | `send_inmail` |
 | `linkedin_post` | LinkedIn | `account` ("Posting as"), `scheduled_date`, `attachment_file_ids` (workspace file ids, comma separated: up to 9 PNG or JPEG images of 10 MB each, or one MP4 or MOV video of up to 64 MB, never both) | 3,000 | `publish_post({ object_id })` |
@@ -97,7 +97,7 @@ The For You list is the Chief of Staff's. An agent that needs a person to decide
 
 A draft with no `kind` still shows its text. It just has no recipient lines and no approval.
 
-With the `foryou-draft-edit` flag on, the draft text on the web card is a box. The chat card uses the same box and the same step (`DraftTextEditor` and `approveDraftText` in `apps/web`), without the flag. Nothing is saved while the person types: taking the sending option (or **Approve draft** in chat) saves the text to the draft object (`PATCH /api/objects/:id`), then approves the hash of the saved text, in one tap; on For You the reply follows. The object is read first, and if it no longer matches what the card showed (an agent edited it meanwhile) nothing is saved or sent and the card shows the new text. For a LinkedIn post with a header only the lines between the POST and MEDIA markers change. A draft whose message cannot be told from the rest of its text stays read only. If the server refuses the approval because the draft changed (409), the card shows the new text and sends nothing. Taking any other option (Hold, Skip) saves nothing.
+The draft text on the web card is a box. The chat card uses the same box and the same step (`DraftTextEditor` and `approveDraftText` in `apps/web`). Nothing is saved while the person types: taking the sending option (or **Approve draft** in chat) saves the text to the draft object (`PATCH /api/objects/:id`), then approves the hash of the saved text, in one tap; on For You the reply follows. The object is read first, and if it no longer matches what the card showed (an agent edited it meanwhile) nothing is saved or sent and the card shows the new text. For a LinkedIn post with a header only the lines between the POST and MEDIA markers change. A draft whose message cannot be told from the rest of its text stays read only. If the server refuses the approval because the draft changed (409), the card shows the new text and sends nothing. Taking any other option (Hold, Skip) saves nothing.
 
 A card can also be about a **file** instead of text: `draft: { file_id, label }`. The feed returns the file's name, type and size as `draft.file`, and the card draws the file itself, open, above the buttons (see Files). A `file_id` from another workspace, or a deleted file, shows nothing (the stored `body`, if any, is used instead).
 
@@ -125,7 +125,7 @@ A file (`create_file`) previews as a card wherever it is linked or attached, by 
 
 | Type | Drawn as |
 |---|---|
-| `text/html` | The page, in a sandboxed frame (`sandbox="allow-scripts"`, no same-origin access, the platform CSP). Scripts run; they cannot reach the app |
+| `text/html` | The page, in a sandboxed frame (`sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"`, no same-origin access, no top navigation, the platform CSP). Scripts run; they cannot reach the app. A plain click on a `target="_blank"` link opens a new tab, and the opened page is not sandboxed |
 | `text/markdown` | Formatted markdown |
 | `image/png`, `jpeg`, `gif`, `webp` and other images the browser cannot execute | The picture, open without a click |
 | `text/plain`, JSON, YAML, XML | Preformatted text |

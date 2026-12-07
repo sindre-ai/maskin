@@ -11,6 +11,7 @@ import {
 	FALLBACK_USD_PER_AUDIO_SECOND,
 	FileTranscriptionError,
 	MAX_TRANSCRIBE_AUDIO_SECONDS,
+	MERGE_WINDOW_SECONDS,
 	TRANSCRIBE_CHUNK_SECONDS,
 	formatTimedTranscript,
 	transcribeStoredFile,
@@ -351,6 +352,49 @@ describe('formatTimedTranscript', () => {
 		])
 
 		expect(text).toBe('[1:00:01] Speaker 1: One. Two.')
+	})
+
+	it('starts a new line every 30 seconds for one speaker, with chunk offsets applied', () => {
+		const seg = (start: number, text: string) => ({
+			start,
+			end: start + 5,
+			text,
+			speaker: 'speaker_0',
+		})
+		const text = formatTimedTranscript([
+			{
+				offsetSeconds: 0,
+				segments: [seg(0, 'A.'), seg(10, 'B.'), seg(29, 'C.'), seg(30, 'D.'), seg(100, 'E.')],
+			},
+			{
+				offsetSeconds: TRANSCRIBE_CHUNK_SECONDS,
+				segments: [seg(0, 'F.'), seg(20, 'G.'), seg(35, 'H.')],
+			},
+		])
+
+		expect(MERGE_WINDOW_SECONDS).toBe(30)
+		expect(text.split('\n')).toEqual([
+			'[00:00] Speaker 1: A. B. C.',
+			'[00:30] Speaker 1: D.',
+			'[01:40] Speaker 1: E.',
+			'[03:00] Speaker 1: F. G.',
+			'[03:35] Speaker 1: H.',
+		])
+	})
+
+	it('does not merge across a chunk boundary even when the times are close', () => {
+		const text = formatTimedTranscript([
+			{
+				offsetSeconds: 0,
+				segments: [{ start: 179, end: 180, text: 'End.', speaker: 'speaker_0' }],
+			},
+			{
+				offsetSeconds: 180,
+				segments: [{ start: 0, end: 1, text: 'Start.', speaker: 'speaker_0' }],
+			},
+		])
+
+		expect(text).toBe('[02:59] Speaker 1: End.\n[03:00] Speaker 1: Start.')
 	})
 
 	it('gives every segment its own timestamp when the model labelled no speakers', () => {

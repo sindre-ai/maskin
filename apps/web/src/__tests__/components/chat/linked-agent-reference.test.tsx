@@ -51,6 +51,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 import { AgentReferenceCard, AgentReferenceChip } from '@/components/chat/linked-object-reference'
+import { unfoldCards } from '../../unfold-cards'
 
 const WS = 'ws-1'
 const AGENT_ID = 'dc2ee1b4-5659-4038-be88-0a1b298ba373'
@@ -86,8 +87,14 @@ beforeEach(() => {
 })
 
 describe('AgentReferenceCard', () => {
-	const renderCard = (preview = false) =>
-		render(<AgentReferenceCard workspaceId={WS} agentId={AGENT_ID} preview={preview} />)
+	// A card starts folded; open it to test what is inside.
+	const renderCard = (preview = false) => {
+		const view = render(
+			<AgentReferenceCard workspaceId={WS} agentId={AGENT_ID} preview={preview} />,
+		)
+		unfoldCards()
+		return view
+	}
 
 	it('shows tile, eyebrow, Working now, name, description, last active and the footer', () => {
 		sessions = [session('running')]
@@ -219,13 +226,13 @@ describe('AgentReferenceCard', () => {
 		expect(screen.queryByRole('link')).toBeNull()
 	})
 
-	it('folds to one row with the name and state, and unfolds', async () => {
+	it('starts as one row with the name and state, and unfolds', async () => {
 		const user = userEvent.setup()
 		sessions = [session('running')]
-		renderCard()
-		await user.click(screen.getByRole('button', { name: 'Fold card' }))
+		render(<AgentReferenceCard workspaceId={WS} agentId={AGENT_ID} />)
 		const row = screen.getByRole('button', { name: 'Unfold card: Developer' })
 		expect(row).toHaveTextContent('Working now')
+		expect(screen.queryByRole('link')).toBeNull()
 		await user.click(row)
 		expect(screen.getByRole('link')).toBeInTheDocument()
 	})

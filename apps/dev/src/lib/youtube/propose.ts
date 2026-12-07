@@ -19,6 +19,7 @@ import {
 	assertVideoId,
 	buildCaptionFilePayload,
 } from './captions'
+import { assertYoutubeWriteScope } from './write-scopes'
 
 /**
  * What a YouTube write tool does: build the exact request, check what can be checked now, and hand
@@ -61,6 +62,8 @@ export interface MetadataInput {
 	description?: string
 	tags?: string[]
 	category_id?: string
+	/** BCP-47 code of the spoken language, for example da or en. Sets defaultAudioLanguage. */
+	audio_language?: string
 }
 
 export interface ThumbnailInput {
@@ -166,6 +169,7 @@ interface VideoRead {
 			tags?: string[]
 			categoryId?: string
 			defaultLanguage?: string
+			defaultAudioLanguage?: string
 		}
 	}>
 }
@@ -350,9 +354,13 @@ async function buildMetadata(
 		input.title === undefined &&
 		input.description === undefined &&
 		input.tags === undefined &&
-		input.category_id === undefined
+		input.category_id === undefined &&
+		input.audio_language === undefined
 	) {
-		throw invalid('Nothing to change.', 'Give a title, description, tags or category_id.')
+		throw invalid(
+			'Nothing to change.',
+			'Give a title, description, tags, category_id or audio_language.',
+		)
 	}
 	const video = await youtubeRead<VideoRead>(ctx, {
 		tool: 'youtube__update_video_metadata',
@@ -373,17 +381,22 @@ async function buildMetadata(
 	// videos.update replaces the snippet and drops any editable field left out, so the request
 	// carries the whole snippet with the change applied. The card then shows the result.
 	const tags = input.tags ?? current.tags
+	// The audio language is carried through like the other fields, so an edit of something else
+	// never resets it. Google drops it from the snippet when it is left out.
+	const audioLanguage = input.audio_language ?? current.defaultAudioLanguage
 	const snippet: Record<string, unknown> = {
 		title: input.title ?? current.title,
 		description: input.description ?? current.description ?? '',
 		categoryId: input.category_id ?? current.categoryId,
 		...(tags && tags.length > 0 ? { tags } : {}),
 		...(current.defaultLanguage ? { defaultLanguage: current.defaultLanguage } : {}),
+		...(audioLanguage ? { defaultAudioLanguage: audioLanguage } : {}),
 	}
 	const unchanged =
 		snippet.title === current.title &&
 		snippet.description === (current.description ?? '') &&
 		snippet.categoryId === current.categoryId &&
+		snippet.defaultAudioLanguage === current.defaultAudioLanguage &&
 		JSON.stringify(snippet.tags ?? []) === JSON.stringify(current.tags ?? [])
 	if (unchanged) throw invalid('The video already has these details.')
 	return {
@@ -746,6 +759,13 @@ export async function proposeYoutubeWrite(
 	const { db, workspaceId, actorId } = ctx
 	// Not connected or revoked: stop here, before anything is stored.
 	const integrationId = await getYoutubeIntegrationId(db, workspaceId, actorId, ctx.integrationId)
+	// A grant without the scope this write needs would only fail after a person approved it.
+	await assertYoutubeWriteScope(db, {
+		workspaceId,
+		integrationId,
+		actorId,
+		kind: request.tool,
+	})
 	await assertObjectInWorkspace(db, workspaceId, common.object_id)
 
 	// The channel's name is read by the server, never taken from the agent, so the card shows the

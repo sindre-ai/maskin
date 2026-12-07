@@ -98,7 +98,8 @@ describe('ChatRow', () => {
 
 	it('names the working agents on the preview line', () => {
 		renderRow(chat({ working: [{ agent_id: 'agent-1', session_id: 's1' }] }))
-		expect(screen.getByRole('img', { name: 'Working' })).toBeInTheDocument()
+		// One line of text: no ring beside it.
+		expect(screen.queryByRole('img', { name: 'Working' })).not.toBeInTheDocument()
 		expect(screen.getByText('Forge is working…')).toBeInTheDocument()
 	})
 

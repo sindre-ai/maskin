@@ -7,6 +7,9 @@ extension EnvironmentValues {
 	/// What the links in chat messages resolve to. Nil in previews and tests: messages then render
 	/// exactly as plain markdown.
 	@Entry var linkedItems: LinkedItemStore? = nil
+	/// The flag chat-draft-card: a draft is one card with a framed preview, Edit in place and one
+	/// Send button. False in previews and tests: today's approval card.
+	@Entry var chatDraftCard: Bool = false
 }
 
 /// One store per account and workspace, so a chat reopened a moment later still has its cards
@@ -55,6 +58,7 @@ extension View {
 	/// Gives the messages below the shared link store of the signed-in workspace.
 	func linkedItems(_ runtime: AppRuntime?) -> some View {
 		environment(\.linkedItems, runtime.flatMap { LinkedItemStores.store(for: $0.environment) })
+			.environment(\.chatDraftCard, runtime?.featureFlags.isEnabled(FeatureFlagID.chatDraftCard) == true)
 	}
 }
 

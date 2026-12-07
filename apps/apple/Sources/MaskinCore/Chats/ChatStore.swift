@@ -284,17 +284,29 @@ public final class ChatStore {
 	/// and rebuilt only when they change. While a send is unconfirmed its pick still counts, so
 	/// that short window is built fresh from every row.
 	public var questionState: ChatQuestionState {
+		let names = Dictionary(participants.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
 		if queue.queuedCount > 0 || !queue.failed.isEmpty || !sentRows.isEmpty {
 			questionStateBuilds += 1
-			return ChatQuestionState(messages: allMessages, viewerID: currentActorID)
+			return ChatQuestionState(
+				messages: allMessages, viewerID: currentActorID, names: names, stamps: cardAnswers)
 		}
-		let key = [confirmed.count, confirmed.first?.serverID ?? 0, confirmed.last?.serverID ?? 0]
+		// A card answered from the card changes its own row, not the row count, so the stamps are
+		// part of the key (a count of those on the loaded rows, and the ones saved from here).
+		let stamped = confirmed.reduce(0) { $0 + ($1.metadata?["question_answered"] != nil ? 1 : 0) }
+		let key = [
+			confirmed.count, confirmed.first?.serverID ?? 0, confirmed.last?.serverID ?? 0, stamped,
+			cardAnswers.count, participants.count,
+		]
 		if let cache = questionCache, cache.key == key { return cache.state }
 		questionStateBuilds += 1
-		let state = ChatQuestionState(messages: confirmed, viewerID: currentActorID)
+		let state = ChatQuestionState(messages: confirmed, viewerID: currentActorID, names: names, stamps: cardAnswers)
 		questionCache = (key, state)
 		return state
 	}
+
+	/// Question cards this person answered from the card on this device,
+	/// by the card's message id. Kept until the loaded row carries the server's own stamp.
+	public private(set) var cardAnswers: [Int: ChatQuestionStamp] = [:]
 
 	/// Question messages that are answered: picked or dismissed by anyone, or followed by a normal
 	/// message from this person (see `ChatQuestionState`).
@@ -905,6 +917,7 @@ public final class ChatStore {
 				afterServerID: lastServerID, thread: thread)
 			sentRows[pending.id] = pending
 			awaitingReplySince = now()
+			Analytics.shared.firstLaunch(.chatSent)
 			// Asking again lifts the "Stopped" marker: a new answer is on its way.
 			stoppedAgentIDs = []
 			return "local-\(pending.id)"
@@ -973,6 +986,16 @@ public final class ChatStore {
 		}
 	}
 
+	/// Ask one agent to answer the message that started a failed turn again (the card's Try again).
+	public func retryTurn(messageID: Int, agentID: String?) async {
+		do {
+			try await api.retry(conversationID: conversationID, messageID: messageID, agentID: agentID)
+			awaitingReplySince = now()
+		} catch {
+			notice = Self.message(error)
+		}
+	}
+
 	/// Answer an agent's question. Posts the ordinary chat message the web posts: the text repeats
 	/// each question with the pick (what the agent reads), and `question_answer` pairs it to the
 	/// question for the UI. Goes through the outbox like any send, so it survives being offline.
@@ -996,6 +1019,32 @@ public final class ChatStore {
 			return nil
 		}
 		return send(content, metadata: ChatSendMetadata(questionAnswer: answer))
+	}
+
+	/// Answers a question card without posting a message: the server stamps
+	/// the card and tells the agent, and the card turns into its answered row at once. Returns false
+	/// when nothing was saved; `notice` then says why (someone answered first, or no connection). A
+	/// server that has no such route is answered the older way, as a message.
+	@discardableResult
+	public func answerCard(question message: ChatMessage, picks: [Int: [String]]) async -> Bool {
+		guard let questionID = message.serverID, !answeredQuestionIDs.contains(questionID) else { return false }
+		let items = message.questions
+		let answers = items.compactMap { item -> ChatQuestionAnswer.Answer? in
+			guard let picked = picks[item.index], !picked.isEmpty else { return nil }
+			return .init(header: item.header, selected: picked)
+		}
+		guard answers.count == items.count, !items.isEmpty else { return false }
+		do {
+			let stamp = try await api.answerQuestionCard(
+				conversationID: conversationID, messageID: questionID, answers: answers)
+			cardAnswers[questionID] = stamp
+			return true
+		} catch let error as ChatsError where error.status == 404 || error.status == 405 {
+			return answer(question: message, picks: picks) != nil
+		} catch {
+			notice = Self.message(error)
+			return false
+		}
 	}
 
 	/// Close a question without answering it (the X on the card). Posts a hidden answer the way
@@ -1325,7 +1374,10 @@ public final class ChatStore {
 
 	/// Publish only a real change: re-reading an unchanged thread must not make the view rebuild.
 	private func publish(_ result: (rows: [ChatMessage], clearsReply: Bool)) {
-		if result.clearsReply { awaitingReplySince = nil }
+		if result.clearsReply {
+			awaitingReplySince = nil
+			Analytics.shared.firstLaunch(.replyReceived)
+		}
 		if result.rows != confirmed { confirmed = result.rows }
 		pruneSentRows()
 	}
