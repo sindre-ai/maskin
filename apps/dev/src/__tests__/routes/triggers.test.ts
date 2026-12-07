@@ -7,6 +7,17 @@ const { runSlackTriggerSetupMock } = vi.hoisted(() => ({
 	runSlackTriggerSetupMock: vi.fn().mockResolvedValue(undefined),
 }))
 
+const { modelCheckMock } = vi.hoisted(() => ({
+	modelCheckMock: vi.fn().mockResolvedValue(null),
+}))
+
+// The workspace lookup behind the check is covered with the agent model check; here only what the
+// route does with its answer.
+vi.mock('../../lib/agent-model-check', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../lib/agent-model-check')>()
+	return { ...actual, checkAgentModelForWorkspace: modelCheckMock }
+})
+
 vi.mock('../../services/slack-trigger-setup', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../services/slack-trigger-setup')>()
 	return {
@@ -23,6 +34,8 @@ const targetActorId = '00000000-0000-0000-0000-0000000000a1'
 
 beforeEach(() => {
 	runSlackTriggerSetupMock.mockClear()
+	modelCheckMock.mockReset()
+	modelCheckMock.mockResolvedValue(null)
 })
 
 describe('Triggers Routes', () => {
@@ -48,6 +61,88 @@ describe('Triggers Routes', () => {
 			expect(body.id).toBe(trigger.id)
 			expect(body.name).toBe(trigger.name)
 			expect(body.enabled).toBe(true)
+		})
+
+		it('keeps config.model on the saved trigger and checks it against the workspace', async () => {
+			const trigger = buildTrigger({
+				workspaceId: wsId,
+				type: 'cron',
+				config: { expression: '30 10 * * *', model: 'claude-haiku-4-5-20251001' },
+			})
+			const { app, mockResults, calls } = createTestApp(triggersRoutes, '/api/triggers')
+			mockResults.insert = [trigger]
+			mockResults.select = [{ id: targetActorId }]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/triggers',
+					buildCreateTriggerBody({
+						type: 'cron',
+						target_actor_id: targetActorId,
+						config: { expression: '30 10 * * *', model: ' claude-haiku-4-5-20251001 ' },
+					}),
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(res.status).toBe(201)
+			// The schema must not strip the field: it is what is written to the row.
+			expect(JSON.stringify(calls.inserts)).toContain('claude-haiku-4-5-20251001')
+			expect(modelCheckMock).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					workspaceId: wsId,
+					model: 'claude-haiku-4-5-20251001',
+					storedModel: undefined,
+				}),
+			)
+		})
+
+		it('refuses a model the workspace cannot run, in the words of the check, and writes nothing', async () => {
+			const refusal =
+				'"gpt-9" is not a model Maskin offers. Models this workspace can run: claude-opus-5-5.'
+			modelCheckMock.mockResolvedValue(refusal)
+			const { app, calls } = createTestApp(triggersRoutes, '/api/triggers')
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/triggers',
+					buildCreateTriggerBody({
+						type: 'cron',
+						config: { expression: '30 10 * * *', model: 'gpt-9' },
+					}),
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(res.status).toBe(400)
+			const body = await res.json()
+			expect(body.error.message).toBe(refusal)
+			expect(body.error.details).toEqual([{ field: 'config.model', message: refusal }])
+			expect(calls.inserts).toHaveLength(0)
+		})
+
+		it('does not check anything when the trigger names no model (Agent default)', async () => {
+			const trigger = buildTrigger({ workspaceId: wsId })
+			const { app, mockResults } = createTestApp(triggersRoutes, '/api/triggers')
+			mockResults.insert = [trigger]
+			mockResults.select = [{ id: targetActorId }]
+
+			await app.request(
+				jsonRequest(
+					'POST',
+					'/api/triggers',
+					buildCreateTriggerBody({ target_actor_id: targetActorId }),
+					{ 'x-workspace-id': wsId },
+				),
+			)
+
+			expect(modelCheckMock).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ model: undefined }),
+			)
 		})
 
 		it('returns 400 for invalid cron expression', async () => {
@@ -388,6 +483,55 @@ describe('Triggers Routes', () => {
 				expect(calls.updates).toHaveLength(0)
 			},
 		)
+
+		it('refuses a changed model the workspace cannot run, and updates nothing', async () => {
+			const refusal = '"gpt-9" is not a model Maskin offers.'
+			modelCheckMock.mockResolvedValue(refusal)
+			const trigger = buildTrigger({ type: 'cron', config: { expression: '*/5 * * * *' } })
+			const { app, mockResults, calls } = createTestApp(triggersRoutes, '/api/triggers')
+			mockResults.selectQueue = [[trigger], [buildWorkspaceMember()]]
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/triggers/${trigger.id}`, {
+					config: { expression: '*/5 * * * *', model: 'gpt-9' },
+				}),
+			)
+
+			expect(res.status).toBe(400)
+			const body = await res.json()
+			expect(body.error.details).toEqual([{ field: 'config.model', message: refusal }])
+			expect(calls.updates).toHaveLength(0)
+		})
+
+		it('judges the model against the one already stored, so an unrelated edit is not re-checked', async () => {
+			const trigger = buildTrigger({
+				type: 'cron',
+				config: { expression: '*/5 * * * *', model: 'claude-haiku-4-5-20251001' },
+			})
+			const { app, mockResults } = createTestApp(triggersRoutes, '/api/triggers')
+			// Trigger row, the caller's membership, then the stored row read under the lock.
+			mockResults.selectQueue = [
+				[trigger],
+				[buildWorkspaceMember()],
+				[{ enabled: trigger.enabled }],
+			]
+			mockResults.update = [trigger]
+
+			const res = await app.request(
+				jsonRequest('PATCH', `/api/triggers/${trigger.id}`, {
+					config: { expression: '0 9 * * *', model: 'claude-haiku-4-5-20251001' },
+				}),
+			)
+
+			expect(res.status).toBe(200)
+			expect(modelCheckMock).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					model: 'claude-haiku-4-5-20251001',
+					storedModel: 'claude-haiku-4-5-20251001',
+				}),
+			)
+		})
 
 		it('returns 400 for invalid cron expression on cron trigger', async () => {
 			const trigger = buildTrigger({ type: 'cron', config: { expression: '*/5 * * * *' } })

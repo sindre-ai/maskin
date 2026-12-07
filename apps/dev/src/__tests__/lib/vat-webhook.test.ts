@@ -417,9 +417,9 @@ describe('customer.tax_id.updated (spec Delta 2 handleTaxIdVerification)', () =>
 		})
 	})
 
-	it('verified with a DKK open row → credits normalized USD minor + volume bonus into balance (CTO pre-merge fix #4)', async () => {
+	it('verified with a DKK open row → credits normalized USD minor into balance (CTO pre-merge fix #4)', async () => {
 		await withFlag(true, async () => {
-			// DKK 349 (≈ $50 USD-equivalent) — below Growth threshold, no bonus.
+			// DKK 349 (≈ $50 USD-equivalent).
 			// The load-bearing assertion is that we do NOT credit 34900 into
 			// `credit_balance_cents` (USD cents) — that would give the customer
 			// ~$349 of credits for a ~$50 payment.
@@ -451,7 +451,7 @@ describe('customer.tax_id.updated (spec Delta 2 handleTaxIdVerification)', () =>
 				type: 'topup',
 				stripeCheckoutSessionId: 'cs_test_dkk_1',
 			})
-			// $50 USD-equivalent = 5000 USD cents. Below Growth threshold (25000).
+			// $50 USD-equivalent = 5000 USD cents.
 			expect((state.insertedRows[0] as { amountCents: number }).amountCents).toBe(5000)
 			expect(state.updatedValues).toHaveLength(1)
 			expect(state.updatedValues[0] as { settings: unknown }).toMatchObject({
@@ -460,11 +460,11 @@ describe('customer.tax_id.updated (spec Delta 2 handleTaxIdVerification)', () =>
 		})
 	})
 
-	it('verified with a DKK Growth-tier open row → credits USD minor + 10% bonus (Won criterion e)', async () => {
+	it('verified with a DKK open row near $250 → credits exactly the USD-equivalent, no bonus', async () => {
 		await withFlag(true, async () => {
-			// DKK 1745 (≈ $250 USD-equivalent = Growth threshold) — 10% bonus.
-			// normalizeToUsdMinor(174500, 'dkk') = round(174500 * 5000 / 34900)
-			// = round(25000) = 25000 USD cents; bonus = 0.10; credited = 27500.
+			// DKK 1745 (≈ $250 USD-equivalent). The volume bonus was dropped
+			// (4 Dec 2026): normalizeToUsdMinor(174500, 'dkk') =
+			// round(174500 * 5000 / 34900) = 25000 USD cents; credited = 25000.
 			const heldRow = {
 				id: 'row-dkk-growth-1',
 				sessionId: 'cs_test_dkk_growth_1',
@@ -488,9 +488,9 @@ describe('customer.tax_id.updated (spec Delta 2 handleTaxIdVerification)', () =>
 				}),
 				fakeStripe(),
 			)
-			expect((state.insertedRows[0] as { amountCents: number }).amountCents).toBe(27_500)
+			expect((state.insertedRows[0] as { amountCents: number }).amountCents).toBe(25_000)
 			expect(state.updatedValues[0] as { settings: unknown }).toMatchObject({
-				settings: { billing: { credit_balance_cents: 27_500 } },
+				settings: { billing: { credit_balance_cents: 25_000 } },
 			})
 		})
 	})
@@ -524,7 +524,7 @@ describe('customer.tax_id.updated (spec Delta 2 handleTaxIdVerification)', () =>
 				}),
 				fakeStripe(),
 			)
-			// USD-fallback: 5000 minor treated as USD cents, no bonus (below Growth).
+			// USD-fallback: 5000 minor treated as USD cents, no bonus.
 			expect((state.insertedRows[0] as { amountCents: number }).amountCents).toBe(5000)
 		})
 	})

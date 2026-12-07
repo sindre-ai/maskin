@@ -878,6 +878,9 @@ export const api = {
 			),
 		get: (id: string, workspaceId: string) =>
 			request<TriggerResponse>(`/triggers/${id}`, { workspaceId }),
+		/** The models a trigger in this workspace can be set to. */
+		models: (workspaceId: string) =>
+			request<{ id: string; displayName: string }[]>('/triggers/models', { workspaceId }),
 		create: (workspaceId: string, data: CreateTriggerInput) =>
 			request<TriggerResponse>('/triggers', { method: 'POST', body: data, workspaceId }),
 		update: (id: string, workspaceId: string, data: UpdateTriggerInput) =>

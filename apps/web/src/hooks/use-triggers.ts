@@ -38,6 +38,16 @@ export function useTrigger(id: string, workspaceId: string) {
 	}
 }
 
+/** The models this workspace can run, for the trigger form's Model field. */
+export function useTriggerModels(workspaceId: string, options?: { enabled?: boolean }) {
+	return useQuery({
+		queryKey: queryKeys.triggers.models(workspaceId),
+		queryFn: () => api.triggers.models(workspaceId),
+		enabled: options?.enabled,
+		staleTime: 5 * 60 * 1000,
+	})
+}
+
 /**
  * When the runner will next fire this trigger if it is in backoff, else null. The list
  * the trigger page reads from carries no backoff, so this reads the single trigger,

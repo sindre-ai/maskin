@@ -383,6 +383,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/sessions/:id/keychain-credentials',
 	'GET /api/sessions/active',
 	'GET /api/sessions/stats',
+	'GET /api/triggers/models',
 	'GET /api/voice-sessions/:id/tool-calls',
 	'GET /api/web-push/config',
 	'GET /api/workspaces/:id/deletion-preview',
