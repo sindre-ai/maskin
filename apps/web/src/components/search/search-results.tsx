@@ -120,6 +120,8 @@ interface ListProps {
 	/** The previous answer is on screen while a new one loads. */
 	dimmed: boolean
 	onOpen: (row: SearchResultRow) => void
+	/** Narrows the Type filter to Files. Absent when it already is, so the link is not drawn. */
+	onShowOnlyFiles?: () => void
 }
 
 export function SearchResultList({
@@ -130,6 +132,7 @@ export function SearchResultList({
 	activeId,
 	dimmed,
 	onOpen,
+	onShowOnlyFiles,
 }: ListProps) {
 	const renderRow = (row: SearchResultRow) => {
 		const id = optionId(listboxId, row)
@@ -169,11 +172,19 @@ export function SearchResultList({
 								aria-label={GROUP_LABEL[group]}
 								className="flex flex-col"
 							>
-								<div
-									aria-hidden="true"
-									className="px-2 pb-2 pt-4 text-[13px] font-semibold text-muted-foreground"
-								>
-									{GROUP_LABEL[group]} · {groupRows.length}
+								<div className="flex items-baseline justify-between gap-3 px-2 pb-2 pt-4 text-[13px]">
+									<span aria-hidden="true" className="font-semibold text-muted-foreground">
+										{GROUP_LABEL[group]} · {groupRows.length}
+									</span>
+									{group === 'files' && onShowOnlyFiles ? (
+										<button
+											type="button"
+											onClick={onShowOnlyFiles}
+											className="rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11 pointer-coarse:min-h-11"
+										>
+											Show only files
+										</button>
+									) : null}
 								</div>
 								{groupRows.map(renderRow)}
 							</div>
