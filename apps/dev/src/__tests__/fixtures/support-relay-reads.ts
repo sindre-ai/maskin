@@ -183,6 +183,10 @@ export const CHAT_PARTICIPANT_READS: Readonly<
 		verdict: 'must-exclude',
 		why: 'directChatState counts participants to tell a direct chat from a group: the relay is excluded',
 	},
+	'services/conversation-messages.ts': {
+		verdict: 'must-exclude',
+		why: 'mirrorAsObjectComment skips the copy to the object when a person is in the chat: a relay actor is not counted as a person (isNotSupportRelayActor)',
+	},
 	'services/conversation-responder.ts': {
 		verdict: 'fine',
 		why: 'wakes agent participants only (type agent); the relay is human-type and never woken',
