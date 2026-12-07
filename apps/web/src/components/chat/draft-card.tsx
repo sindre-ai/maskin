@@ -1,0 +1,308 @@
+import { DraftReadOnlyBox, DraftTextEditor } from '@/components/shared/draft-text-editor'
+import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
+import { Button } from '@/components/ui/button'
+import { CopyButton } from '@/components/ui/copy-button'
+import { Spinner } from '@/components/ui/spinner'
+import type { ObjectResponse } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import type { ObjectPreview } from '@maskin/shared'
+import { Link } from '@tanstack/react-router'
+import { ArrowUpRight, Check } from 'lucide-react'
+import type { Ref } from 'react'
+
+// Text lines here are divs, not paragraphs: the chat message wraps its cards in a rule that sets
+// every paragraph to the message's own size and colour, which would undo the small muted lines.
+
+/** What an agent asked in the same message as the draft, shown above the preview. */
+interface DraftCardNote {
+	question: string
+	reason?: string
+}
+
+interface DraftCardProps {
+	workspaceId: string
+	object: ObjectResponse
+	preview: ObjectPreview
+	agentName?: string
+	workspaceName?: string
+	updated: boolean
+	note?: DraftCardNote
+	/** The draft's text as the object holds it now. */
+	shown: string
+	/** What the person typed and has not sent yet. */
+	edit: string | undefined
+	textRef: Ref<HTMLDivElement>
+	/** The text is cut at about 12 lines, and whether it is taller than that. */
+	clamped: boolean
+	overflowing: boolean
+	editing: boolean
+	/** The draft can be sent from this card: in a chat, or beside a loop view. */
+	canAct: boolean
+	/** Skip is a message to the agent, so it needs a chat. */
+	canSkip: boolean
+	skipped: boolean
+	/** Something is in flight, so the buttons wait (a send, a save or a skip). */
+	busy: boolean
+	/** The draft is being sent or saved to send. A skip is not a send, so it never sets this. */
+	sending: boolean
+	error: Error | null
+	onEdit: () => void
+	onDone: () => void
+	onUndo: () => void
+	onShowAll: () => void
+	onShowLess: () => void
+	onSend: () => void
+	onSkip: () => void
+}
+
+/** The send button names the action for the channel; any kind that is none of these just says Send. */
+export function sendLabel(kind: string): string {
+	if (kind === 'email') return 'Send email'
+	if (kind === 'linkedin_post') return 'Post to LinkedIn'
+	if (kind === 'linkedin_message' || kind === 'slack_message') return 'Send message'
+	return 'Send'
+}
+
+function recipientOf(preview: ObjectPreview): string | null {
+	const to = preview.recipients
+		.filter((r) => r.role === 'to')
+		.map((r) => r.name ?? r.address)
+		.filter(Boolean)
+	if (to.length > 0) return to.join(', ')
+	return preview.details.find((d) => d.label === 'Channel')?.value ?? null
+}
+
+function clock(at: string | null | undefined): string | null {
+	if (!at) return null
+	const date = new Date(at)
+	if (Number.isNaN(date.getTime())) return null
+	return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+/**
+ * A draft an agent asks to send, as one card: the text exactly as it goes out in a frame with the
+ * rows its channel shows, Edit in place, and one Send button named for the channel. Plain text for
+ * every channel, because no provider sends formatting. All behaviour (approve, skip, the 12 line
+ * cut) stays in `LinkedObjectCard`, which hands it in; this only draws it.
+ */
+export function DraftCard({
+	workspaceId,
+	object,
+	preview,
+	agentName,
+	workspaceName,
+	updated,
+	note,
+	shown,
+	edit,
+	textRef,
+	clamped,
+	overflowing,
+	editing,
+	canAct,
+	canSkip,
+	skipped,
+	busy,
+	sending: sendInFlight,
+	error,
+	onEdit,
+	onDone,
+	onUndo,
+	onShowAll,
+	onShowLess,
+	onSend,
+	onSkip,
+}: DraftCardProps) {
+	const delivery = preview.delivery?.state ?? 'draft'
+	const isSlack = preview.kind === 'slack_message'
+	const edited = edit !== undefined
+	const text = edit ?? shown
+	const gated = clamped && overflowing
+	const recipient = recipientOf(preview)
+	// A missing recipient is its own state; any other missing field is told by the rows.
+	const noRecipient = preview.missing.some((m) => /^(to|channel)$/i.test(m))
+	const limit = preview.kind.startsWith('linkedin_') ? preview.maxLength : null
+	const overLimit = limit !== null && text.length > limit
+	const sent = delivery === 'sent'
+	// Approved and not yet sent is the agent sending it now.
+	const sending = !sent && (sendInFlight || (delivery === 'approved' && !edited))
+	const sentAt = clock(preview.delivery?.at)
+
+	return (
+		<div
+			data-draft-card=""
+			data-linked-card=""
+			className="@container not-prose mt-2 max-w-[660px] overflow-hidden rounded-xl border border-border bg-card"
+		>
+			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
+				<span className="min-w-0 flex-1">
+					<span className="inline-block max-w-full truncate rounded-md bg-secondary px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground">
+						{preview.label}
+					</span>
+					{updated ? (
+						<span
+							data-linked-card-updated=""
+							className="ml-1.5 inline-block rounded-md bg-brand-subtle px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-brand-subtle-foreground"
+						>
+							Updated
+						</span>
+					) : null}
+					{edited ? (
+						<span
+							data-draft-card-edited=""
+							className="ml-1.5 inline-block rounded-md bg-secondary px-2 py-1 align-middle font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-secondary-foreground"
+						>
+							Edited
+						</span>
+					) : null}
+				</span>
+				<Link
+					to="/$workspaceId/objects/$objectId"
+					params={{ workspaceId, objectId: object.id }}
+					className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground"
+				>
+					<span className="sr-only @sm:not-sr-only">Open</span>
+					<ArrowUpRight size={13} aria-hidden />
+				</Link>
+			</div>
+			<div className="px-3 text-sm font-semibold leading-snug text-foreground">
+				{object.title || 'Untitled'}
+			</div>
+			{note && delivery === 'draft' && !skipped ? (
+				<div data-draft-card-note="" className="px-3 pt-2">
+					<div className="text-[12.5px] text-foreground">{note.question}</div>
+					{note.reason ? (
+						<div className="text-[12.5px] text-muted-foreground">{note.reason}</div>
+					) : null}
+				</div>
+			) : null}
+
+			<div
+				data-draft-frame=""
+				className={cn(
+					'mx-3 mb-3 mt-2 rounded-lg border bg-background',
+					editing && canAct ? 'border-ring ring-2 ring-ring' : 'border-border',
+				)}
+			>
+				<div className="border-b border-border px-3 py-2 empty:hidden">
+					<ObjectPreviewMeta
+						preview={preview}
+						noRecipient={noRecipient}
+						relabel={isSlack ? { Channel: 'To' } : undefined}
+						extraRows={isSlack && agentName ? [{ label: 'As', value: agentName }] : undefined}
+					/>
+				</div>
+				<div className="px-3 py-2 text-[13.5px]">
+					<DraftTextEditor
+						workspaceId={workspaceId}
+						objectId={object.id}
+						fallback={shown}
+						bare
+						canEdit={editing && canAct}
+						readOnly={(value) => (
+							<DraftReadOnlyBox
+								text={edit ?? value}
+								clamped={clamped}
+								fade={gated}
+								textRef={textRef}
+								bare
+							/>
+						)}
+					/>
+					{isSlack && (agentName || workspaceName) ? (
+						<div data-draft-card-as="" className="pt-1.5 text-xs text-muted-foreground">
+							{[agentName, workspaceName].filter(Boolean).join(' · ')}
+						</div>
+					) : null}
+					{limit !== null ? (
+						<div
+							className={cn(
+								'pt-1.5 text-right text-xs tabular-nums',
+								overLimit ? 'text-destructive' : 'text-muted-foreground',
+							)}
+						>
+							{text.length} / {limit}
+						</div>
+					) : null}
+					{gated || (overflowing && !clamped) ? (
+						<Button
+							type="button"
+							variant="link"
+							size="sm"
+							className="h-auto px-0 py-1 text-xs"
+							aria-expanded={!gated}
+							onClick={gated ? onShowAll : onShowLess}
+						>
+							{gated ? 'Show all' : 'Show less'}
+						</Button>
+					) : null}
+				</div>
+			</div>
+
+			<div aria-live="polite" className="px-3 pb-3">
+				{error ? (
+					<div role="alert" className="pb-2 text-xs text-destructive">
+						Send failed: {error.message.replace(/[.\s]+$/, '')}. Your changes are kept.
+					</div>
+				) : null}
+				{noRecipient && delivery === 'draft' && !skipped ? (
+					<div role="alert" className="pb-2 text-xs text-warning">
+						No recipient. Ask the agent to add one before this can be sent.
+					</div>
+				) : null}
+				{overLimit && delivery === 'draft' ? (
+					<div role="alert" className="pb-2 text-xs text-destructive">
+						This is {text.length - (limit ?? 0)} characters over the limit.
+					</div>
+				) : null}
+				{sent ? (
+					<div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+						<Check size={13} aria-hidden />
+						{`Sent${recipient ? ` to ${recipient}` : ''}${sentAt ? ` at ${sentAt}` : ''}`}
+					</div>
+				) : skipped ? (
+					<div className="text-xs text-muted-foreground">Skipped. Nothing was sent.</div>
+				) : sending ? (
+					<div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+						<Spinner aria-hidden />
+						Sending
+					</div>
+				) : (
+					<div className="flex flex-wrap items-center justify-end gap-2">
+						<CopyButton text={text} label ariaLabel="Copy the text" />
+						{canSkip ? (
+							<Button type="button" variant="outline" size="sm" onClick={onSkip} disabled={busy}>
+								Skip
+							</Button>
+						) : null}
+						{edited && !editing ? (
+							<Button type="button" variant="ghost" size="sm" onClick={onUndo}>
+								Undo changes
+							</Button>
+						) : null}
+						{canAct ? (
+							editing ? (
+								<Button type="button" variant="outline" size="sm" onClick={onDone}>
+									Done
+								</Button>
+							) : (
+								<Button type="button" variant="outline" size="sm" onClick={onEdit}>
+									Edit
+								</Button>
+							)
+						) : null}
+						<Button
+							type="button"
+							size="sm"
+							className="w-full @sm:w-auto"
+							disabled={!canAct || busy || preview.missing.length > 0 || overLimit}
+							onClick={onSend}
+						>
+							{error ? 'Try again' : gated ? 'Read full draft to send' : sendLabel(preview.kind)}
+						</Button>
+					</div>
+				)}
+			</div>
+		</div>
+	)
+}
