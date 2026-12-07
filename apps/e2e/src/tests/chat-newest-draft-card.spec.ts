@@ -57,20 +57,20 @@ test.describe('Chat — a revised draft linked again holds the full card on the 
 			// The revised draft: the card moved to the newest message with an Updated tag, and the
 			// first message keeps a chip.
 			await expect(
-				second.locator('[data-linked-card]').filter({ hasText: revised.title }),
+				second.locator('[data-linked-card]').filter({ hasText: 'Hej Catja, anden version.' }),
 			).toHaveCount(1)
 			await expect(second.locator('[data-linked-card-updated]')).toHaveCount(1)
 			await expect(
-				first.locator('[data-linked-card]').filter({ hasText: revised.title }),
+				first.locator('[data-linked-card]').filter({ hasText: 'Hej Catja' }),
 			).toHaveCount(0)
 			await expect(first.getByRole('link', { name: new RegExp(revised.title) })).toBeVisible()
 
 			// The unchanged draft: still one card, on the first message, and the later link is a chip.
 			await expect(
-				first.locator('[data-linked-card]').filter({ hasText: unchanged.title }),
+				first.locator('[data-linked-card]').filter({ hasText: 'Hej Torben, dokumenterne.' }),
 			).toHaveCount(1)
 			await expect(
-				second.locator('[data-linked-card]').filter({ hasText: unchanged.title }),
+				second.locator('[data-linked-card]').filter({ hasText: 'Hej Torben, dokumenterne.' }),
 			).toHaveCount(0)
 			await expect(second.getByRole('link', { name: new RegExp(unchanged.title) })).toBeVisible()
 			await expect(thread.locator('[data-linked-card]')).toHaveCount(2)
