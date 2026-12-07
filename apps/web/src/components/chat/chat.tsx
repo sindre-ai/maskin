@@ -1455,8 +1455,6 @@ export function Composer({
 								showExpand && !expanded && 'pr-9 max-md:pr-12',
 								expanded && EXPANDED_COLUMN,
 							)}
-							onFocus={() => setTextareaFocused(true)}
-							onBlur={() => setTextareaFocused(false)}
 							onPasteCapture={handlePaste}
 						>
 							<RichComposerInput
@@ -1492,8 +1490,6 @@ export function Composer({
 								showExpand && !expanded && 'pr-9 max-md:pr-12',
 								expanded && EXPANDED_COLUMN,
 							)}
-							onFocus={() => setTextareaFocused(true)}
-							onBlur={() => setTextareaFocused(false)}
 							onPasteCapture={handlePaste}
 						>
 							<TagInput
@@ -1547,8 +1543,6 @@ export function Composer({
 							rows={1}
 							aria-label={expanded ? EXPANDED_LABEL : textareaLabel}
 							aria-describedby={hint === undefined ? undefined : hintId}
-							onFocus={() => setTextareaFocused(true)}
-							onBlur={() => setTextareaFocused(false)}
 							aria-controls={mentionTrigger !== null ? 'mention-picker-listbox' : undefined}
 							aria-expanded={mentionTrigger !== null || undefined}
 						/>

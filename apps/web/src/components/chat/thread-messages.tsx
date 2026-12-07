@@ -17,6 +17,7 @@ import {
 	useConversationActivity,
 } from '@/hooks/use-conversation-activity'
 import { useConversationThreads } from '@/hooks/use-conversation-threads'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLinkedCardPlacements } from '@/hooks/use-linked-card-placements'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
 import { dropPlainTail, parseIntroView } from '@/lib/agent-intro'
