@@ -3654,6 +3654,7 @@ interface ListObjectsArgs {
 	limit?: number
 	cursor?: string
 	metadata_eq?: Record<string, string>
+	metadata_fields?: string[]
 	metadata_empty?: string[]
 	metadata_not_empty?: string[]
 	metadata_older_than_days?: Record<string, number>
@@ -3804,7 +3805,10 @@ async function listObjectsPage(
 				}),
 			)
 		: (result as unknown as Record<string, unknown>[])
-	const rows = args.detail === 'concise' ? enriched.map(conciseObjectRow) : enriched
+	const rows =
+		args.detail === 'concise'
+			? enriched.map((row) => conciseObjectRow(row, args.metadata_fields))
+			: enriched
 	return {
 		_meta: uiMeta(toolName, config, args.workspace_id, pickCollectionResourceUri(heroCard)),
 		content: [
@@ -5053,6 +5057,26 @@ export function createMcpServer(config: McpConfig) {
 			})
 			return {
 				_meta: meta('delete_object', config, (args as { workspace_id?: string }).workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'bulk_update_objects',
+		{
+			description: tools.bulk_update_objects.description,
+			inputSchema: tools.bulk_update_objects.inputSchema.shape,
+			_meta: { ui: { resourceUri: UI_RESOURCES.objects, csp: CSP } },
+		},
+		async (args) => {
+			const { workspace_id, ...body } = args
+			const result = await apiCall(config, 'POST', '/api/objects/bulk-update', body, {
+				workspaceId: workspace_id,
+			})
+			return {
+				_meta: meta('bulk_update_objects', config, workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
 			}
 		},

@@ -664,6 +664,43 @@ export const tools = {
 			id: z.string().uuid(),
 		}),
 	},
+	bulk_update_objects: {
+		description:
+			'Write one change to many objects in one cheap call (up to 200 ids, any object type). `patch` may set `title`, `content`, `status`, `driver` and `metadata`; metadata is merged into each record, never replaced. `add_edges` links every id to a target object (`direction` out = id to target, in = target to id) and `flow_id` adds every id to a flow; both are idempotent and can be sent with or without a patch. Returns only ids and success, never full records. Pass `dry_run: true` first: it writes nothing and returns the matching count and 10 sample ids. Records marked held, parked, do-not-contact or needs-review (metadata held_reason, parked_reason, dnc, do_not_contact, needs_review with a value) and records erased on request are skipped for an agent by default and their ids come back as `skipped`; `skip.statuses` and `skip.metadata_eq` add rules, `skip.include_protected: true` lifts the default (only when the task is about those records). Find the ids with list_objects (`metadata_empty` finds records with an empty field, `detail: "concise"` with `metadata_fields` keeps the list small) or count them with query_data (`filters.metadata_empty`).',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			ids: z.array(z.string().uuid()).min(1).max(200),
+			patch: z
+				.object({
+					title: z.string().min(1).optional(),
+					content: z.string().optional(),
+					status: z.string().optional(),
+					driver: z.string().uuid().nullable().optional(),
+					metadata: z.record(z.unknown()).optional(),
+				})
+				.optional(),
+			add_edges: z
+				.array(
+					z.object({
+						type: z.string().min(1).max(64).describe('Edge type, e.g. relates_to or informs.'),
+						target_id: z.string().uuid().describe('The object every id is linked to.'),
+						direction: z.enum(['out', 'in']).optional(),
+					}),
+				)
+				.min(1)
+				.max(10)
+				.optional(),
+			flow_id: z.string().uuid().optional().describe('Add every id to this flow.'),
+			dry_run: z.boolean().optional(),
+			skip: z
+				.object({
+					statuses: z.array(z.string().min(1)).max(50).optional(),
+					metadata_eq: z.record(z.string()).optional(),
+					include_protected: z.boolean().optional(),
+				})
+				.optional(),
+		}),
+	},
 	list_objects: {
 		description:
 			'List or search objects. Filter by type, status (one or a list), driver, updated window or custom metadata (also empty, older than N days, number compare). Without `q`, newest-created first unless `sort` says otherwise. With `q`, text search on title and content ranked by match (`sort` does not reorder it). Archived rows are hidden unless `include_archived: true`. Default 25, max 100. Pass `next_cursor` as `cursor` for the next page (same filters and `q`). The page block has `has_more` and `total` (null with `q`). `detail: "concise"` returns id, type, title, status, driver, updatedAt and url only.',
@@ -727,6 +764,13 @@ export const tools = {
 					'Opaque `next_cursor` from a prior response. Continues the snapshot-consistent walk, so rows added or (under an updated-at order) updated after the first call cannot leak in. Works for `q` searches too.',
 				),
 			metadata_eq: metadataEqSchema,
+			metadata_fields: z
+				.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/))
+				.max(10)
+				.optional()
+				.describe(
+					'With `detail: "concise"`, also return these fields per row: any metadata key (null when empty), or `content` for the body. id, type, title, status and driver are always there. e.g. ["business_type", "headcount"].',
+				),
 			...objectFieldFilterInput,
 			include_archived: z
 				.boolean()

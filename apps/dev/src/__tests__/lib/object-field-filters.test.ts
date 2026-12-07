@@ -31,6 +31,14 @@ describe('buildObjectFieldFilterConditions', () => {
 		expect(compare?.sql).toContain('case when')
 	})
 
+	it('tests a built-in column, not a metadata key, for title, content, status and driver', () => {
+		const out = render({ metadata_empty: ['content', 'driver', 'pool_id'] })
+		expect(out[0]?.sql).toContain('"content"')
+		expect(out[0]?.sql).not.toContain('->')
+		expect(out[1]?.sql).toContain('"driver" is null')
+		expect(out[2]?.sql).toContain("->'pool_id'")
+	})
+
 	it('drops a filter whose field name is not safe', () => {
 		expect(render({ metadata_empty: ["a'; drop table objects; --"] })).toEqual([])
 	})

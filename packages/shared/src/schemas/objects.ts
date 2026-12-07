@@ -148,21 +148,79 @@ export const updateObjectSchema = z.object({
 	expected_updated_at: z.string().datetime({ offset: true }).optional(),
 })
 
+/** Names of the markers a bulk write leaves alone by default (see `skip.include_protected`). */
+export const BULK_PROTECTED_MARKERS = [
+	'held_reason',
+	'parked_reason',
+	'dnc',
+	'do_not_contact',
+	'needs_review',
+] as const
+
+/** Status a record is erased under. Never rewritten by a bulk call unless protection is lifted. */
+export const BULK_PROTECTED_STATUSES = ['deleted_by_request'] as const
+
+const bulkEdgeSchema = z.object({
+	type: z.string().min(1).max(64),
+	/** The object every listed id is linked to. */
+	target_id: z.string().uuid(),
+	/** `out`: id to target (the default). `in`: target to id. */
+	direction: z.enum(['out', 'in']).default('out'),
+})
+
 /** Bulk-update many objects in one call. Status/owner/metadata are validated
  * per-id against the existing object so a single bad row never poisons the batch
- * — the response shape is `{ results: { id, ok, error? }[] }`. */
-export const bulkUpdateObjectsSchema = z.object({
-	ids: z.array(z.string().uuid()).min(1).max(200),
-	patch: z
-		.object({
-			status: z.string().optional(),
-			driver: z.string().uuid().nullable().optional(),
-			metadata: safeMetadataSchema.optional(),
-		})
-		.refine((p) => p.status !== undefined || p.driver !== undefined || p.metadata !== undefined, {
-			message: 'patch must include at least one of status, driver, metadata',
-		}),
-})
+ * — the response shape is `{ results: { id, ok, error? }[] }`. A call may also add
+ * edges and flow membership for the same ids, with or without a patch. */
+export const bulkUpdateObjectsSchema = z
+	.object({
+		ids: z.array(z.string().uuid()).min(1).max(200),
+		patch: z
+			.object({
+				title: z.string().min(1).optional(),
+				content: z.string().optional(),
+				status: z.string().optional(),
+				driver: z.string().uuid().nullable().optional(),
+				metadata: safeMetadataSchema.optional(),
+			})
+			.optional(),
+		/** Edges to add from or to every written id. Idempotent: an existing edge is left as it is. */
+		add_edges: z.array(bulkEdgeSchema).min(1).max(10).optional(),
+		/** Add every written id to this flow (an `in_loop` edge from the flow). */
+		flow_id: z.string().uuid().optional(),
+		/** Report what would change (matched count and 10 sample ids) and write nothing. */
+		dry_run: z.boolean().optional(),
+		/**
+		 * Records to leave untouched, returned as `skipped`. A record is skipped when it matches any
+		 * rule. Records marked held, parked, do-not-contact or needs-review (BULK_PROTECTED_MARKERS), and
+		 * records erased on request, are skipped by default when the caller is an agent. Send
+		 * `include_protected: true` to write them anyway, or `false` to skip them for a person too.
+		 */
+		skip: z
+			.object({
+				statuses: z.array(z.string().min(1)).max(50).optional(),
+				metadata_eq: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/), z.string()).optional(),
+				include_protected: z.boolean().optional(),
+			})
+			.optional(),
+	})
+	.refine(
+		(b) => {
+			const p = b.patch
+			const patches =
+				p !== undefined &&
+				(p.title !== undefined ||
+					p.content !== undefined ||
+					p.status !== undefined ||
+					p.driver !== undefined ||
+					p.metadata !== undefined)
+			return patches || b.add_edges !== undefined || b.flow_id !== undefined
+		},
+		{
+			message:
+				'Send a patch (title, content, status, driver or metadata), add_edges or flow_id: at least one',
+		},
+	)
 
 export const bulkUpdateObjectsResultSchema = z.object({
 	id: z.string().uuid(),
@@ -172,6 +230,14 @@ export const bulkUpdateObjectsResultSchema = z.object({
 
 export const bulkUpdateObjectsResponseSchema = z.object({
 	results: z.array(bulkUpdateObjectsResultSchema),
+	/** Ids left untouched because they matched a `skip` rule. */
+	skipped: z.array(z.string().uuid()).optional(),
+	/** Edges and flow memberships newly created (existing ones are not counted). */
+	edges_added: z.number().int().optional(),
+	/** Present on a dry run: how many records would be written, and 10 sample ids. */
+	dry_run: z
+		.object({ matched: z.number().int(), sample_ids: z.array(z.string().uuid()) })
+		.optional(),
 })
 
 /** Bulk-migrate or delete every object of a given type within a workspace.

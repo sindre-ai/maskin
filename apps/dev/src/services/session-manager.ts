@@ -6757,7 +6757,7 @@ ${cont.continues_prompt}
 			// for >24h are stuck behind a permanent capacity shortfall. This section
 			// does NOT settle them (a waiting row is not a failure — the retry
 			// scheduler in Commit 7 owns re-triggering); it emits a PostHog signal
-			// so on-call sees the accumulation.
+			// so on-call sees the accumulation, once per stuck state with a reason.
 			const waitingStuck = await this.db
 				.select()
 				.from(sessions)
@@ -6768,17 +6768,68 @@ ${cont.continues_prompt}
 					),
 				)
 			for (const session of waitingStuck) {
+				// Once per stuck state. The state is named by state_entered_at: the reaper
+				// remembers the one it reported in config.waiting_stuck_emitted_for, so the
+				// next pass over the same state stays quiet and a new state reports again.
+				// The write is the claim, so two replicas cannot both report it.
+				const stateKey = session.stateEnteredAt?.toISOString() ?? 'unknown'
+				const [claimed] = await this.db
+					.update(sessions)
+					.set({
+						config: sql`coalesce(${sessions.config}, '{}'::jsonb) || ${JSON.stringify({ waiting_stuck_emitted_for: stateKey })}::jsonb`,
+					})
+					.where(
+						and(
+							eq(sessions.id, session.id),
+							eq(sessions.sessionState, 'waiting_for_machine'),
+							sql`${sessions.config}->>'waiting_stuck_emitted_for' is distinct from ${stateKey}`,
+						),
+					)
+					.returning({ id: sessions.id })
+				if (!claimed) continue
+
+				// Why it waits: held at the daily limit, a queue row that has not run yet, or no
+				// queue row at all (nothing will ever start it).
+				const [queueRow] = await this.db
+					.select({
+						attempt: sessionDispatchAttempts.attempt,
+						maxAttempts: sessionDispatchAttempts.maxAttempts,
+						status: sessionDispatchAttempts.status,
+						nextAttemptAt: sessionDispatchAttempts.nextAttemptAt,
+					})
+					.from(sessionDispatchAttempts)
+					.where(eq(sessionDispatchAttempts.sessionId, session.id))
+					.limit(1)
+				const held = (session.config as { held?: { released_at?: string } } | null)?.held
+				const reason =
+					held && !held.released_at
+						? 'held_at_daily_limit'
+						: queueRow
+							? 'queue_row_exists'
+							: 'no_queue_row'
+				const waitedHours = session.stateEnteredAt
+					? Math.round((Date.now() - session.stateEnteredAt.getTime()) / (60 * 60 * 1000))
+					: null
+
 				logger.warn(`Session waiting for machine >24h: ${session.id}`, {
 					workspaceId: session.workspaceId,
 					stateEnteredAt: session.stateEnteredAt,
+					reason,
 				})
 				await capturePosthogEvent('session_waiting_stuck', session.id, {
 					workspace_id: session.workspaceId,
 					actor_id: session.actorId,
 					state_entered_at: session.stateEnteredAt?.toISOString() ?? null,
-					waited_hours: session.stateEnteredAt
-						? Math.round((Date.now() - session.stateEnteredAt.getTime()) / (60 * 60 * 1000))
-						: null,
+					waited_hours: waitedHours,
+					reason,
+					...(queueRow
+						? {
+								queue_attempts: queueRow.attempt,
+								queue_max_attempts: queueRow.maxAttempts,
+								queue_status: queueRow.status,
+								queue_next_attempt_at: queueRow.nextAttemptAt.toISOString(),
+							}
+						: {}),
 				}).catch((err) =>
 					logger.warn('Failed to emit session_waiting_stuck PostHog event', {
 						sessionId: session.id,

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { OBJECT_FILTER_MAX_ENTRIES } from './object-filters'
 import { SAFE_METADATA_FIELD_NAME_RE } from './objects'
 
 /**
@@ -55,6 +56,14 @@ export function parseRelativeBound(value: string): RelativeBound | null {
 	return { base, amount: m[2] ? Number(m[2]) : 0, unit }
 }
 
+// A function for the same $ref reason: two filters sharing one list instance would emit a $ref.
+const emptyFieldList = () =>
+	z
+		.array(z.string().regex(SAFE_METADATA_FIELD_NAME_RE))
+		.min(1)
+		.max(OBJECT_FILTER_MAX_ENTRIES)
+		.optional()
+
 // A function for the same $ref reason as metadataField above.
 const dateBound = () =>
 	z
@@ -90,6 +99,12 @@ export const dataQueryFiltersSchema = z
 			})
 			.optional()
 			.describe('Exact-match filters on metadata fields, e.g. { "priority": "P1" }.'),
+		metadata_empty: emptyFieldList().describe(
+			'Count only objects where every listed field is empty: a metadata key (missing, null, "" or []) or one of title, content, status, driver. e.g. ["business_type"].',
+		),
+		metadata_not_empty: emptyFieldList().describe(
+			'Count only objects where every listed field holds a value (metadata key, title, content, status or driver).',
+		),
 		created_after: dateBound().optional(),
 		created_before: dateBound().optional(),
 		updated_after: dateBound().optional(),

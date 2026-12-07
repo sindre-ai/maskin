@@ -52,8 +52,8 @@ private struct ChatsContainer: View {
 	@State private var store: ConversationsStore
 	@State private var chatSearch: ChatListSearchModel
 	@State private var showDisplay = false
-	/// The new chat list (flag chat-list-v2). Starts at the last answer and is read again on appear.
-	@State private var chatListV2 = ChatListFlagCache.lastKnown
+	/// The new chat list.
+	private var chatListV2: Bool { true }
 	@State private var selection: String?
 	@State private var search = ""
 	@State private var searchPresented = false
@@ -87,7 +87,7 @@ private struct ChatsContainer: View {
 				source: APIChatSearch(
 					baseURL: environment.baseURL, clientSource: environment.clientSource,
 					credentials: environment.auth.credentialsProvider,
-					operators: { ChatListFlagCache.lastKnown })))
+					operators: { true })))
 		let store = ConversationsStore(
 			api: APIChatsSource(
 				client: environment.client, workspaceID: workspaceID,
@@ -96,8 +96,8 @@ private struct ChatsContainer: View {
 					credentials: environment.auth.credentialsProvider)),
 			events: environment.events, cache: environment.snapshotCache,
 			preferences: TeamPreferences(actorID: environment.auth.session?.actorId, workspaceID: workspaceID))
-		// The new list reads the attention fields from the first page when the flag was on last time.
-		store.readsAttention = ChatListFlagCache.lastKnown
+		// The new list reads the attention fields from the first page.
+		store.readsAttention = true
 		_store = State(initialValue: store)
 	}
 
@@ -210,15 +210,6 @@ private struct ChatsContainer: View {
 			Task { await startWithChiefOfStaff(text: draft.text) }
 		}
 		.task { await store.start() }
-		.task {
-			let on = await ChatListFlag.isOn(APIFeatureFlags(client: environment.client))
-			ChatListFlagCache.lastKnown = on
-			chatListV2 = on
-			guard store.readsAttention != on else { return }
-			store.readsAttention = on
-			await store.refresh()
-			await store.refreshLater()
-		}
 		.onChange(of: selection != nil, initial: true) { _, open in runtime?.chatIsOpen = open }
 		.onChange(of: selection != nil || showThreads, initial: true) { _, covered in
 			runtime?.teamPill.isCovered = covered

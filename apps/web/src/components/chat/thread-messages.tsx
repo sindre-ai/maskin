@@ -17,11 +17,9 @@ import {
 	useConversationActivity,
 } from '@/hooks/use-conversation-activity'
 import { useConversationThreads } from '@/hooks/use-conversation-threads'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useLinkedCardPlacements } from '@/hooks/use-linked-card-placements'
-import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
 import { dropPlainTail, parseIntroView } from '@/lib/agent-intro'
-import type { MessageMetadata, MessageResponse, SessionResponse } from '@/lib/api'
+import type { MessageMetadata, MessageResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import {
@@ -53,7 +51,6 @@ import { MessageDivider, isNewDay } from './message-divider'
 import { NeededTools } from './needed-tools'
 import { MessageThreadPill } from './replies/message-thread-pill'
 import { ResumeBanner } from './resume-banner'
-import { type MessageSpawnInfo, deriveMessageSpawnMap } from './spawn-indicator'
 import { StarterPrompts } from './starter-prompts'
 import { SuggestedSteps } from './suggested-steps'
 import { VoiceCallBoundary, deriveVoiceCallBoundaries } from './voice-call-boundary'
@@ -147,18 +144,6 @@ export function ThreadMessages({
 	const fallbackIsInThread = !!newestMessage && !isTimelineMessage(newestMessage)
 	// Replies copied in from a background run, whose thinking and tool calls live in that run's log.
 	const backfilledActivity = useBackfilledRunActivity(workspaceId, messages)
-	// Every session `useActiveSessionsForConversation` returns already carries
-	// `config.conversation.message_id` — the message that triggered its spawn.
-	// Building the map here keeps MessageBubble stateless about sessions and
-	// the query cache-shared with useConversationActivity above (same key).
-	const { data: sessionList } = useActiveSessionsForConversation(workspaceId, conversationId, {
-		poll: true,
-	})
-	const spawnByMessageId = useMemo<Map<number, MessageSpawnInfo>>(
-		() => deriveMessageSpawnMap((sessionList ?? []) as SessionResponse[]),
-		[sessionList],
-	)
-
 	// Head/tail dividers for each run of voice-call messages. Derived from the
 	// messages themselves (metadata.source === 'voice').
 	const voiceBoundaries = useMemo(() => deriveVoiceCallBoundaries(timeline), [timeline])
@@ -194,17 +179,13 @@ export function ThreadMessages({
 	const helperQuestionIds = new Set(
 		messages.filter((m) => m.metadata?.question?.reply_to_session).map((m) => m.id),
 	)
-	// With the activity card on, an agent that asked a question and has gone idle reads as
-	// Waiting for you: the newest open question holds the card, unless that agent is still
-	// working on something else. MessageActivity reads the same flag for the live and ended rows.
-	const activityCard = useFeatureFlag('chat-activity-v2')
+	// An agent that asked a question and has gone idle reads as Waiting for you: the newest open
+	// question holds the card, unless that agent is still working on something else.
 	const liveActorIds = new Set<string>()
 	for (const turns of [...byTriggerMessageId.values(), fallback]) {
 		for (const turn of turns) if (turn.inProgress) liveActorIds.add(turn.actorId)
 	}
-	const waitingQuestion = activityCard
-		? waitingQuestionMessage(messages, answeredQuestionIds, liveActorIds)
-		: null
+	const waitingQuestion = waitingQuestionMessage(messages, answeredQuestionIds, liveActorIds)
 	const waitingQuestionId = waitingQuestion?.id ?? null
 	const waitingAgentId = waitingQuestion?.actorId ?? null
 	useEffect(() => {
@@ -626,7 +607,6 @@ export function ThreadMessages({
 										message={bubbleMessage}
 										questionAnswer={answeredQuestionIds.get(message.id)}
 										waitingCard={message.id === waitingQuestionId}
-										spawnInfo={spawnByMessageId.get(message.id)}
 										onRetried={handleRetried}
 										editRequestNonce={
 											editRequest?.messageId === message.id ? editRequest.nonce : undefined

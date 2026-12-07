@@ -27,6 +27,7 @@ const ALL_TOOL_NAMES = [
 	'get_objects',
 	'update_objects',
 	'delete_object',
+	'bulk_update_objects',
 	'set_next_step',
 	'schedule_next_step',
 	'update_next_step',

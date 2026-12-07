@@ -88,7 +88,7 @@ struct ChatThreadView: View {
 	@State private var selectingText: ChatMessage?
 	/// Tells a reply that arrived after the thread opened from the history it opened with.
 	@State private var handsFreeTracker = HandsFreeTracker()
-	/// A sent message waits out its Undo window here (flag chat-undo-send).
+	/// A sent message waits out its Undo window here (undo send).
 	@State private var undoSend = UndoSendHold()
 	private var failedCount: Int { store.messages.filter(\.isFailed).count }
 
@@ -114,8 +114,8 @@ struct ChatThreadView: View {
 	private var presences: [(agent: ChatParticipant, presence: ChatAgentPresence)] { store.presences() }
 	/// An agent is typing, streaming or working: the composer shows Stop.
 	private var busy: Bool { !presences.isEmpty }
-	/// The one activity card (flag chat-activity-v2). Read here once and passed down; off changes nothing.
-	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
+	/// The one activity card, passed down to the rows.
+	private var activityV2: Bool { true }
 
 	/// The other party of a direct chat; nil for a group.
 	private var counterpart: ChatParticipant? {
@@ -873,12 +873,8 @@ struct ChatThreadView: View {
 		deliver(text, metadata: metadata, undoing: snapshot)
 	}
 
-	/// Queues the message, or with undo send on holds it for the Undo window first.
+	/// Holds the message for the Undo window first, then queues it.
 	private func deliver(_ text: String, metadata: ChatSendMetadata?, undoing snapshot: ChatComposerModel.Snapshot) {
-		guard runtime?.featureFlags.isEnabled(FeatureFlagID.chatUndoSend) == true else {
-			queue(text, metadata: metadata)
-			return
-		}
 		MaskinHaptics.play(.light)
 		undoSend.hold(
 			send: { queue(text, metadata: metadata, quietly: true) },
@@ -1157,8 +1153,8 @@ struct ThreadTranscript: View {
 	private func activity(at date: Date) -> some View {
 		let live = store.presences(at: date).map { PresenceRow(agent: $0.agent, presence: $0.presence) }
 		let sessions = store.liveSessions(at: date)
-		// The new chat list (flag chat-list-v2): one line naming who is working, each name a link to its session.
-		if ChatListFlagCache.lastKnown, !sessions.isEmpty {
+		// The new chat list: one line naming who is working, each name a link to its session.
+		if !sessions.isEmpty {
 			ThreadWorkingLine(
 				agents: sessions.map {
 					ThreadWorkingLine.Agent(name: store.participant(for: $0.actorID).name, sessionID: $0.id)
@@ -1215,8 +1211,8 @@ struct ThreadTranscript: View {
 		}
 	}
 
-	/// The one activity card (flag chat-activity-v2), read from the same flag store as the thread.
-	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
+	/// The one activity card.
+	private var activityV2: Bool { true }
 	/// The agents that are waiting on an answer, with the question, in chat order. Empty with the flag off.
 	private var waitingQuestions: [WaitingAsk] {
 		guard activityV2 else { return [] }

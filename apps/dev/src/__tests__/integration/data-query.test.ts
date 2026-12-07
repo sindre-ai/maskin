@@ -117,6 +117,41 @@ describe('Data query integration', () => {
 		}
 	}
 
+	describe('empty-field filters', () => {
+		it('counts objects with an empty metadata field or an empty built-in field', async () => {
+			const tagged = await insertObject(db, workspaceId, actorId, {
+				type: 'contact',
+				status: 'qualified',
+				metadata: { business_type: 'retail' },
+				content: 'body',
+			})
+			const untagged = await insertObject(db, workspaceId, actorId, {
+				type: 'contact',
+				status: 'qualified',
+				metadata: {},
+				content: null,
+			})
+			const blankValue = await insertObject(db, workspaceId, actorId, {
+				type: 'contact',
+				status: 'qualified',
+				metadata: { business_type: '' },
+				content: 'body',
+			})
+			expect(tagged.id).toBeDefined()
+			expect(untagged.id).toBeDefined()
+			expect(blankValue.id).toBeDefined()
+
+			const total = async (filters: NonNullable<DataQuerySpec['filters']>) =>
+				(await result({ type: 'contact', scope: 'workspace', filters })).total.count
+
+			expect(await total({ metadata_empty: ['business_type'] })).toBe(2)
+			expect(await total({ metadata_not_empty: ['business_type'] })).toBe(1)
+			expect(await total({ metadata_empty: ['content'] })).toBe(1)
+			expect(await total({ metadata_empty: ['business_type', 'content'] })).toBe(1)
+			expect(await total({ metadata_empty: ['business_type'], status: 'qualified' })).toBe(2)
+		})
+	})
+
 	describe('scope and grouping', () => {
 		it('counts only the members of the scoped loop, in this workspace', async () => {
 			const loop = await insertLoop()

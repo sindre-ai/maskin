@@ -51,7 +51,7 @@ const TIER1_PREFIXES = [
 // with type produced_by, which holds the same information.
 // Sampled: the rest are diagnostics where the shape of the trend matters more
 // than every row. keychain_credential_accessed also has the credential access
-// log table; session_waiting_stuck also has a warn log per session.
+// log table.
 // agent_session_completed is sampled, not tier 1: the sessions table holds every
 // completion, and a count is read as `count / sample_rate`. The other 0.1 rows
 // are high-volume diagnostics (1 Nov 2026: each sent 300 to 1,500 a day).
@@ -72,6 +72,9 @@ const TIER1_PREFIXES = [
 // trend. Their full counts are in the daily "events by name" log line (seen), and
 // keychain_credential_accessed, runtime_session_ended and trigger_match_failed
 // also live in the credential access log, the sessions table and the trigger logs.
+// 7 Dec 2026: session_waiting_stuck left this list. The reaper now sends it once per stuck
+// state (not on every pass, which was about 300 a day per session), so the volume is tiny and
+// every event is kept; a count is now a count of stuck states.
 // 3 Dec 2026: knowledge_object_read ran at 500 to 900 a day, then 1.9k to 2.1k in
 // late Nov and December. That is under the 2.5k ceiling, so the ceiling never cut
 // it. It is sampled at 0.1. The daily "events by name" log line keeps the full
@@ -89,7 +92,6 @@ const SAMPLE_RATES: Record<string, number> = {
 	mcp_handshake: 0.1,
 	trigger_match_failed: 0.02,
 	keychain_credential_accessed: 0.02,
-	session_waiting_stuck: 0.1,
 	runtime_concurrent_sessions_gauge: 0.1,
 	agent_session_completed: 0.25,
 	mcp_alias_use: 0.1,
