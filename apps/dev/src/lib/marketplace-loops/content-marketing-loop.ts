@@ -108,7 +108,7 @@ const CONTENT_MARKETING_CHECKLIST: LoopChecklist = {
 		},
 		{
 			title: 'Name who can hold a post',
-			body: 'Needed: for each account, the person who may write hold on a post before it goes out, and how they want to hear what goes out next week. Record it on the Content accounts and voice page. Default to a weekly message listing next week for each owner, with links.',
+			body: 'Needed: for each account, the person who may write hold on a post before it goes out. Posts go out on their date unless that person holds them, so tell them where to look: the Calendar tab shows what is planned. Record the name on the Content accounts and voice page.',
 		},
 	],
 }
