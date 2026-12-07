@@ -151,6 +151,10 @@ public protocol ChatAPI: Sendable {
 	/// Answer a question a helper agent asked (`POST /api/sessions/{id}/input` with `question_answer`).
 	/// A helper is not in the chat, so the answer goes to its own session, as on web.
 	func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws
+	/// The workspace's recorded events from `after` (to `before` when given), newest page first,
+	/// read in pages of 100 up to `maxEvents` (`GET /api/events/history`). What the Overview's Items
+	/// tab sorts into what this chat's sessions produced.
+	func sessionEvents(after: Date, before: Date?, maxEvents: Int) async throws -> [ChatSessionEvent]
 }
 
 extension ChatAPI {
@@ -189,6 +193,7 @@ extension ChatAPI {
 	public func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws {
 		throw ChatsError("Answering a helper isn't available here.")
 	}
+	public func sessionEvents(after: Date, before: Date?, maxEvents: Int) async throws -> [ChatSessionEvent] { [] }
 }
 
 /// A non-2xx answer from a write, kept as a status so the outbox can tell "will never work"

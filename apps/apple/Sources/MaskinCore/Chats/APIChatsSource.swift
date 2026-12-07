@@ -528,8 +528,40 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 				id: row.id, actorID: row.actorId, status: .init(row.status),
 				currentActivity: row.currentActivity, startedAt: ChatDates.parse(row.startedAt),
 				updatedAt: ChatDates.parse(row.updatedAt),
-				messageID: config?["conversation"]?["message_id"]?.intValue)
+				messageID: config?["conversation"]?["message_id"]?.intValue,
+				completedAt: ChatDates.parse(row.completedAt))
 		}
+	}
+
+	public func sessionEvents(after: Date, before: Date?, maxEvents: Int) async throws -> [ChatSessionEvent] {
+		// The server refuses a page over 100 rows, so a long window is read page by page.
+		let pageSize = 100
+		var all: [ChatSessionEvent] = []
+		var offset = 0
+		while all.count < maxEvents {
+			let output = try await client.get_sol_api_sol_events_sol_history(
+				.init(
+					query: .init(
+						after: after, before: before, limit: min(pageSize, maxEvents - all.count), offset: offset),
+					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
+			guard case .ok(let ok) = output else { throw ChatsError("Couldn't load what the agents made.") }
+			let rows = try ok.body.json
+			all.append(contentsOf: rows.map(Self.sessionEvent))
+			if rows.count < pageSize { break }
+			offset += pageSize
+		}
+		return all
+	}
+
+	private static func sessionEvent(
+		_ row: Operations.get_sol_api_sol_events_sol_history.Output.Ok.Body.jsonPayloadPayload
+	) -> ChatSessionEvent {
+		let data = Self.json(row.data)
+		return ChatSessionEvent(
+			actorID: row.actorId, action: row.action, entityType: row.entityType, entityID: row.entityId,
+			createdAt: ChatDates.parse(row.createdAt), title: data?["title"]?.stringValue,
+			name: data?["name"]?.stringValue, mimeType: data?["mimeType"]?.stringValue,
+			sizeBytes: data?["sizeBytes"]?.intValue)
 	}
 
 	public func stopSession(sessionID: String) async throws {
