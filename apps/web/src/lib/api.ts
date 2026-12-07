@@ -1056,17 +1056,25 @@ export const api = {
 				body: { sessionId },
 				workspaceId,
 			}),
-		/** Allow the agent whose session asked in a chat to use a connected integration, and restart it. */
+		/**
+		 * Allow the agent whose session asked in a chat to use a connected integration, and restart it.
+		 * `agentId` gives it to another agent instead (a standing level only); that agent is restarted.
+		 */
 		allowAccess: (
 			id: string,
 			workspaceId: string,
 			sessionId: string,
 			level: 'read' | 'read_write',
 			scope: 'chat' | 'always' = 'always',
+			agentId?: string,
 		) =>
 			request<{ actorId: string; changed: boolean; relaunch: 'stopped' | 'failed' }>(
 				`/integrations/${id}/allow-access`,
-				{ method: 'POST', body: { sessionId, level, scope }, workspaceId },
+				{
+					method: 'POST',
+					body: { sessionId, level, scope, ...(agentId ? { agentId } : {}) },
+					workspaceId,
+				},
 			),
 		removeGrant: (id: string, workspaceId: string, actorId: string) =>
 			request<{ actorId: string }>(`/integrations/${id}/grants/${actorId}`, {
