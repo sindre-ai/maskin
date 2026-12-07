@@ -88,6 +88,30 @@ describe('formatEventDescription', () => {
 		expect(formatEventDescription(event)).toBe('fired trigger')
 	})
 
+	it('says a skipped trigger run was skipped, and until when it is in backoff', () => {
+		const plain = buildEvent({ action: 'trigger_skipped', entityType: 'trigger' })
+		expect(formatEventDescription(plain)).toBe('skipped a run')
+		const backoff = buildEvent({
+			action: 'trigger_skipped',
+			entityType: 'trigger',
+			data: { backoff_until: '2026-01-05T08:30:00.000Z' },
+		})
+		expect(formatEventDescription(backoff)).toBe(
+			'skipped a run, in backoff until 2026-01-05 08:30 UTC',
+		)
+	})
+
+	it.each([
+		['workspace_suppressed', 'skipped a run, workspace paused'],
+		['idle', 'skipped a run, no human activity since the last run'],
+		['scope_matched_nothing', 'skipped a run, scope matched nothing'],
+		['already_claimed', 'skipped a run, already claimed by another process'],
+		['registration_failed', 'skipped a run, schedule could not be registered'],
+	])('says why a trigger run was skipped for %s', (reason, expected) => {
+		const event = buildEvent({ action: 'trigger_skipped', entityType: 'trigger', data: { reason } })
+		expect(formatEventDescription(event)).toBe(expected)
+	})
+
 	it('returns "verified {type}" for a verification stamp', () => {
 		const event = buildEvent({ action: 'verified', entityType: 'knowledge' })
 		expect(formatEventDescription(event)).toBe('verified knowledge')

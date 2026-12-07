@@ -25,7 +25,15 @@
  * versus what this report says about it. Do not conflate the two: the envelope
  * is the runtime's vocabulary, the report state is ours.
  */
-export type McpReportState = 'connected' | 'failed' | 'needs-auth' | 'pending' | 'slow-unknown'
+export type McpReportState =
+	| 'connected'
+	| 'failed'
+	| 'needs-auth'
+	| 'pending'
+	| 'slow-unknown'
+	// Ours alone, never an envelope status: we configured the server and the
+	// runtime did not list it at all.
+	| 'absent'
 
 export interface McpInitServer {
 	name: string
@@ -143,6 +151,8 @@ export function formatMcpHealthLine(state: McpReportState, name: string): string
 			return `MCP server still starting: ${name}. It is not connected yet; this is not a failure, we will report again if it connects.`
 		case 'slow-unknown':
 			return `MCP server did not finish starting within the observation window: ${name}. Status unknown, it may still be starting; this is not a confirmed failure.`
+		case 'absent':
+			return `MCP server did not start: ${name}. It was configured but the runtime never listed it, so its tools are unavailable in this session.`
 		case 'connected':
 			return `MCP server connected after starting: ${name}. Its tools are now available.`
 	}
@@ -152,8 +162,17 @@ export function formatMcpHealthLine(state: McpReportState, name: string): string
  * First sight of the init envelope. Records every server that is neither
  * connected nor disabled and returns the lines to log, in envelope order.
  * Healthy servers are not recorded and never reported.
+ *
+ * `configured` is every server name we put in the session's config. One the
+ * envelope does not list at all is recorded as absent and reported after the
+ * envelope's own lines: the runtime never started it, so it has no tools, and
+ * walking only what the envelope lists would leave that silent.
  */
-export function registerMcpInit(servers: McpServerHealthMap, init: McpInitServer[]): string[] {
+export function registerMcpInit(
+	servers: McpServerHealthMap,
+	init: McpInitServer[],
+	configured: Iterable<string> = [],
+): string[] {
 	const lines: string[] = []
 	for (const { name, status } of init) {
 		const state = classifyStatus(status)
@@ -161,7 +180,78 @@ export function registerMcpInit(servers: McpServerHealthMap, init: McpInitServer
 		servers.set(name, { state, rawStatus: status, resolvedAt: 'init' })
 		lines.push(formatMcpHealthLine(state, name))
 	}
+	const listed = new Set(init.map((server) => server.name))
+	for (const name of configured) {
+		if (listed.has(name) || servers.has(name)) continue
+		servers.set(name, { state: 'absent', rawStatus: 'absent', resolvedAt: 'init' })
+		lines.push(formatMcpHealthLine('absent', name))
+	}
 	return lines
+}
+
+/** What a session found out about one server, for the integration it belongs to. */
+export type McpServerOutcome = {
+	name: string
+	state: 'connected' | 'failed' | 'needs-auth' | 'absent'
+}
+
+function outcomeFor(
+	name: string,
+	state: McpReportState | null | undefined,
+): McpServerOutcome | null {
+	if (state === 'connected' || state === 'failed' || state === 'needs-auth' || state === 'absent') {
+		return { name, state }
+	}
+	return null
+}
+
+/**
+ * After registerMcpInit: the settled result for each of `names`. Pending and
+ * disabled servers have none yet, so they are left out and the stored result
+ * stays as it was.
+ */
+export function initOutcomes(
+	servers: McpServerHealthMap,
+	init: McpInitServer[],
+	names: Iterable<string>,
+): McpServerOutcome[] {
+	const status = new Map(init.map((server) => [server.name, server.status]))
+	const outcomes: McpServerOutcome[] = []
+	for (const name of names) {
+		const recorded = servers.get(name)?.state
+		const state = recorded ?? (status.has(name) ? classifyStatus(status.get(name) ?? '') : null)
+		const outcome = outcomeFor(name, state)
+		if (outcome) outcomes.push(outcome)
+	}
+	return outcomes
+}
+
+/** A server that left pending since `before` (name to state), as an outcome. */
+export function changedOutcomes(
+	servers: McpServerHealthMap,
+	before: Map<string, McpReportState>,
+	names: Iterable<string>,
+): McpServerOutcome[] {
+	const outcomes: McpServerOutcome[] = []
+	for (const name of names) {
+		const now = servers.get(name)?.state
+		if (!now || now === before.get(name)) continue
+		const outcome = outcomeFor(name, now)
+		if (outcome) outcomes.push(outcome)
+	}
+	return outcomes
+}
+
+/** The short reason stored on the integration for a failed server. */
+export function mcpFailureReason(state: 'failed' | 'needs-auth' | 'absent'): string {
+	switch (state) {
+		case 'failed':
+			return 'The tool server failed to start, so its tools were unavailable.'
+		case 'needs-auth':
+			return 'The tool server needs you to sign in again, so its tools were unavailable.'
+		case 'absent':
+			return 'The tool server did not start. It was configured but never listed, so its tools were unavailable.'
+	}
 }
 
 /**

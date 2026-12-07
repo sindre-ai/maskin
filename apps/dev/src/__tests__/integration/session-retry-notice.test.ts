@@ -123,6 +123,41 @@ describe('limit hit in a chat: notice at settle, answer after the reset', () => 
 		expect(posted[0].content).not.toContain('usage limit')
 	})
 
+	it('words the note for a reaper-closed stalled start, not as a usage limit', async () => {
+		const conversation = await insertConversation(db, workspaceId, actorId)
+		const session = await insertSession(db, workspaceId, actorId, actorId, {
+			status: 'starting',
+			conversationId: conversation.id,
+		})
+
+		await settleSession(
+			session.id,
+			{
+				kind: 'fail',
+				classification: 'startup_stalled',
+				source: 'reaper',
+				failureReason: {
+					provider: 'maskin',
+					reason_code: 'startup_stalled',
+					human_message: 'the launch stalled before anything ran',
+					http_status: null,
+					reset_at: null,
+					verbatim_output: null,
+				},
+				retryAt: new Date(Date.now() + 10 * 60_000),
+			},
+			makeDeps(),
+		)
+
+		const posted = await db
+			.select()
+			.from(messages)
+			.where(eq(messages.conversationId, conversation.id))
+		expect(posted).toHaveLength(1)
+		expect(posted[0].content).toContain('could not be started')
+		expect(posted[0].content).not.toContain('usage limit')
+	})
+
 	it('posts nothing for a limit hit with no chat', async () => {
 		const session = await insertSession(db, workspaceId, actorId, actorId, { status: 'running' })
 		await settleSession(

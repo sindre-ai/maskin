@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, files, sessions } from '@maskin/db/schema'
+import { files, sessions } from '@maskin/db/schema'
 import {
 	desktopExecBodySchema,
 	desktopExecResultSchema,
 	desktopInputActionSchema,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
-import { and, eq, gt, sql } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { trackDesktopFileMoved } from '../lib/analytics/file-events'
 import { resolveDesktopAgent } from '../lib/desktop-access'
 import { buildRefreshHelperCommands } from '../lib/desktop-helper'
@@ -22,9 +22,6 @@ import {
 	EMPTY_EXIT_CODE,
 	NOT_ALLOWED_EXIT_CODE,
 	NOT_FOUND_EXIT_CODE,
-	SAVE_FILE_MAX_BYTES,
-	SAVE_FILE_MAX_PER_HOUR,
-	TOO_BIG_EXIT_CODE,
 	buildSaveFileCommand,
 	mimeTypeForFileName,
 } from '../lib/desktop-save-file-command'
@@ -1143,7 +1140,7 @@ const saveFileRoute = createRoute({
 	'x-viewer-policy': 'writer',
 	tags: ['Desktop'],
 	summary: "Save a file from an agent's computer into the workspace",
-	description: `The computer sends the file straight to storage, so its bytes never pass through the caller. Always makes a new file; never overwrites one. Only a regular file under the computer's home folder, outside hidden folders, up to ${SAVE_FILE_MAX_BYTES / (1024 * 1024)} MB, and at most ${SAVE_FILE_MAX_PER_HOUR} saves per computer per hour. On any failure the stored copy is deleted and no file is made.`,
+	description: `The computer sends the file straight to storage, so its bytes never pass through the caller. Always makes a new file; never overwrites one. Only a regular file under the computer's home folder, outside hidden folders. There is no size cap, but the upload is stopped after two minutes. On any failure the stored copy is deleted and no file is made.`,
 	request: {
 		headers: workspaceIdHeader,
 		query: agentQuery,
@@ -1156,37 +1153,15 @@ const saveFileRoute = createRoute({
 		},
 		...controlResponses,
 		400: {
-			description: 'The path is not allowed, the file is empty, or it is over the size cap',
+			description: 'The path is not allowed or the file is empty',
 			content: { 'application/json': { schema: errorSchema } },
 		},
 		404: {
 			description: 'No regular file at the path',
 			content: { 'application/json': { schema: errorSchema } },
 		},
-		429: {
-			description: 'Too many saves from this computer in the last hour',
-			content: { 'application/json': { schema: errorSchema } },
-		},
 	},
 })
-
-/** Saves from this computer in the last hour, counted from the audit trail every save writes. */
-async function savesInLastHour(db: Database, workspaceId: string, agentId: string) {
-	const [row] = await db
-		.select({ n: sql<number>`count(*)::int` })
-		.from(events)
-		.where(
-			and(
-				eq(events.workspaceId, workspaceId),
-				eq(events.entityType, 'workspace_desktop'),
-				eq(events.entityId, workspaceId),
-				sql`${events.data}->>'control' = 'save_file'`,
-				sql`${events.data}->>'agent_id' = ${agentId}`,
-				gt(events.createdAt, sql`now() - interval '1 hour'`),
-			),
-		)
-	return row?.n ?? 0
-}
 
 async function saveFile(c: Ctx, input: { path: string; name?: string }) {
 	const gated = await gate(c)
@@ -1202,17 +1177,6 @@ async function saveFile(c: Ctx, input: { path: string; name?: string }) {
 	} catch (err) {
 		logger.error('Cannot mint file URL', { error: String(err) })
 		return c.json(createApiError('INTERNAL_ERROR', 'File URL not configured'), 500)
-	}
-
-	if ((await savesInLastHour(db, workspaceId, agentId)) >= SAVE_FILE_MAX_PER_HOUR) {
-		reportFileMoved(gated, 'to_maskin', 'rate_limited', null)
-		return c.json(
-			createApiError(
-				'RATE_LIMITED',
-				`This computer has already saved ${SAVE_FILE_MAX_PER_HOUR} files in the last hour. Save fewer, larger files (zip several together), or try again later.`,
-			),
-			429,
-		)
 	}
 
 	// The server makes the key, under the caller's workspace. The caller never names one.
@@ -1246,7 +1210,7 @@ async function saveFile(c: Ctx, input: { path: string; name?: string }) {
 		return c.json(createApiError('INTERNAL_ERROR', message), status)
 	}
 
-	const command = buildSaveFileCommand({ path: input.path, url, maxBytes: SAVE_FILE_MAX_BYTES })
+	const command = buildSaveFileCommand({ path: input.path, url })
 	let result: Awaited<ReturnType<WorkspaceDesktopService['control']>>
 	try {
 		result = await serviceFor(c as never).control(workspaceId, agentId, 'exec', {
@@ -1273,18 +1237,6 @@ async function saveFile(c: Ctx, input: { path: string; name?: string }) {
 	}
 	if (!exec.data.timed_out && exec.data.exit_code !== 0) {
 		const code = exec.data.exit_code
-		if (code === TOO_BIG_EXIT_CODE) {
-			await discard()
-			const size = Number(exec.data.stdout.trim().split(' ')[1])
-			reportFileMoved(gated, 'to_maskin', 'over_cap', Number.isFinite(size) ? size : null)
-			return c.json(
-				createApiError(
-					'VALIDATION_ERROR',
-					`That file is ${Number.isFinite(size) ? formatBytes(size) : 'too big'}, over the ${formatBytes(SAVE_FILE_MAX_BYTES)} limit for saving. Nothing was uploaded. The file stays on the computer; if it came from Drive or another source you can fetch it again from there. Cut it down or split it, then save the parts.`,
-				),
-				400,
-			)
-		}
 		if (code === NOT_FOUND_EXIT_CODE) {
 			await discard()
 			reportFileMoved(gated, 'to_maskin', 'not_found', null)
@@ -1338,7 +1290,6 @@ async function saveFile(c: Ctx, input: { path: string; name?: string }) {
 		!path ||
 		!Number.isInteger(sizeBytes) ||
 		sizeBytes <= 0 ||
-		sizeBytes > SAVE_FILE_MAX_BYTES ||
 		!sha256 ||
 		!/^[0-9a-f]{64}$/.test(sha256) ||
 		Number(sizeAfter) !== sizeBytes
@@ -1414,7 +1365,7 @@ async function saveFile(c: Ctx, input: { path: string; name?: string }) {
 	}).catch((err) =>
 		logger.error('Failed to record file created audit event', { fileId, error: String(err) }),
 	)
-	// Also what the hourly limit counts. The path, never the upload URL: the URL is a credential.
+	// The audit row. The path, never the upload URL: the URL is a credential.
 	await recordEvent(db, {
 		workspaceId,
 		actorId,

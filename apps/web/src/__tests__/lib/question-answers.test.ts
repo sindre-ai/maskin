@@ -1,5 +1,5 @@
 import type { MessageResponse } from '@/lib/api'
-import { answeredQuestionIds } from '@/lib/question-answers'
+import { answeredQuestionIds, waitingQuestionMessage } from '@/lib/question-answers'
 import { describe, expect, it } from 'vitest'
 
 const QUESTION = {
@@ -177,5 +177,36 @@ describe('answeredQuestionIds: what the summary keeps', () => {
 			},
 		})
 		expect(answeredQuestionIds([ask(1), msg(2), pick], 'me').get(1)?.picks).toHaveLength(1)
+	})
+})
+
+describe('waitingQuestionMessage', () => {
+	const none = new Set<string>()
+
+	it('is the newest open question from an agent that is not working', () => {
+		expect(
+			waitingQuestionMessage(
+				[ask(1), msg(2, { actorId: 'agent', actorType: 'agent' })],
+				new Map(),
+				none,
+			)?.id,
+		).toBe(1)
+	})
+
+	it('is null once the question is answered, or its agent is mid-turn', () => {
+		expect(waitingQuestionMessage([ask(1)], new Map([[1, {} as never]]), none)).toBeNull()
+		expect(waitingQuestionMessage([ask(1)], new Map(), new Set(['agent']))).toBeNull()
+	})
+
+	it('only looks at the newest question, and skips a helper question', () => {
+		const helper = ask(3, { metadata: { question: { ...QUESTION, reply_to_session: true } } })
+		expect(waitingQuestionMessage([ask(1), helper], new Map(), none)?.id).toBe(1)
+		expect(
+			waitingQuestionMessage(
+				[ask(1), msg(2, { actorType: 'human' }), ask(4)],
+				new Map([[4, {} as never]]),
+				none,
+			),
+		).toBeNull()
 	})
 })

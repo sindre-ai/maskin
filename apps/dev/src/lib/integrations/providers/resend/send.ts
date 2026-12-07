@@ -9,6 +9,9 @@
 
 const RESEND_API_BASE = 'https://api.resend.com'
 
+const AI_GENERATED_HEADER = 'X-AI-Generated'
+const AI_GENERATED_VALUE = 'true'
+
 /** Resend caps one request at 50 recipients; one email to a handful is all a draft needs. */
 export const MAX_RECIPIENTS = 20
 const MAX_BODY_LENGTH = 100_000
@@ -88,6 +91,8 @@ export async function sendResendEmail(
 				...(email.cc?.length ? { cc: email.cc } : {}),
 				subject: email.subject,
 				text: email.body,
+				// Machine-readable mark that an agent wrote this (AI Act Art. 50(2)); nothing in the text changes.
+				headers: { [AI_GENERATED_HEADER]: AI_GENERATED_VALUE },
 				...(email.attachments?.length
 					? {
 							attachments: email.attachments.map((a) => ({

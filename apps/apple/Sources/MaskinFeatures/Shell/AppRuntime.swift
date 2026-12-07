@@ -69,6 +69,9 @@ public final class AppRuntime {
 	/// The Team filter pill the tab bar carries as its bottom accessory (iPhone, iOS 26.1+).
 	let teamPill = TeamPillModel()
 
+	/// The workspace switcher sheet, asked for by the iPad avatar menu. `MainShell` shows it.
+	var showWorkspaceSwitcher = false
+
 	/// iPad portrait: a chat is open beside the chat list. `ChatsScreen` sets it; the bottom bar
 	/// reads it to shrink to icons under the list.
 	var chatOpenBesideList = false
@@ -223,12 +226,11 @@ public final class AppRuntime {
 	/// `sync()` once the flag is on.
 	public let createView: CreateViewStore
 
-	/// Design Studio, when the "Create view with agent" item should show: flag on, the person can
+	/// Design Studio, when the "Create view with agent" item should show: the person can
 	/// write (not a viewer) and the workspace has the agent. Nil hides the item.
 	public var createViewAgent: ChatParticipant? {
 		let role = environment.workspaces.workspaces.first { $0.id == environment.workspaceId }?.role
-		return createView.agent(
-			forRole: role, flagOn: featureFlags.isEnabled(FeatureFlagID.createViewWithAgent))
+		return createView.agent(forRole: role)
 	}
 
 	/// Opens a new chat with Design Studio, the first message filled in and not sent.
@@ -390,12 +392,7 @@ public final class AppRuntime {
 		lastSyncedWorkspaceId = environment.workspaceId
 		Task { [workspaceID = environment.workspaceId] in
 			await featureFlags.load()
-			// Design Studio is only looked up once the flag is on, so flag-off people pay nothing.
-			if featureFlags.isEnabled(FeatureFlagID.createViewWithAgent) {
-				await createView.load(workspaceID: workspaceID)
-			} else {
-				createView.reset()
-			}
+			await createView.load(workspaceID: workspaceID)
 			if featureFlags.isEnabled(FeatureFlagID.iosShareSuggestions) {
 				await ShareSuggestions.refresh(environment: environment)
 			}

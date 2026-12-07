@@ -108,6 +108,7 @@ describe('OrphanThreadDetector — integration', () => {
 			object_id: object.id,
 			root_comment_event_id: rootId,
 			expected_reply_actor_id: agent.id,
+			actor_type: 'system',
 			thread_kind: 'question',
 		})
 	})

@@ -148,7 +148,9 @@ describe('POST /api/transcriptions/files/:id', () => {
 
 		const res = await app.request(post(file.id))
 
-		expect(saveTranscriptFile).toHaveBeenCalledWith(expect.objectContaining({ text: 'Hi.' }))
+		expect(saveTranscriptFile).toHaveBeenCalledWith(
+			expect.objectContaining({ text: 'Hi.', timed: false }),
+		)
 		expect(await res.json()).toMatchObject({ text: null })
 	})
 

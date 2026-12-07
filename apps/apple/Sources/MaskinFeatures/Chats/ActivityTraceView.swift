@@ -149,6 +149,8 @@ struct LiveActivityView: View {
 	/// Follow on the lock screen: nil hides the button (no session, or Live Activities unavailable).
 	var isFollowing = false
 	var onToggleFollow: (() -> Void)?
+	/// The plain card (flag chat-activity-v2): one plain state line and plain sentences in the list.
+	var plain = false
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	/// The newest turn seen. A poll that momentarily has no running turn must not blank the card back
@@ -174,8 +176,11 @@ struct LiveActivityView: View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
 			header
 			TimelineView(.periodic(from: .now, by: 5)) { context in
-				line(LiveActivityLine.resolve(
-					turn: shownTurn, fallbackActivity: fallbackActivity, startedAt: since, now: context.date))
+				line(
+					plain
+						? LiveActivityLine.plain(for: shownTurn?.steps ?? [])
+						: LiveActivityLine.resolve(
+							turn: shownTurn, fallbackActivity: fallbackActivity, startedAt: since, now: context.date))
 			}
 			.padding(.leading, Self.stepIndent)
 			if isOpen, let turn = shownTurn, !turn.steps.isEmpty {
@@ -186,7 +191,11 @@ struct LiveActivityView: View {
 							.maskinText(.caption).foregroundStyle(MaskinColor.ink5)
 					}
 					ForEach(shown) { step in
-						ActivityStepRow(step: step, emphasized: step.id == turn.currentStep?.id)
+						if plain {
+							PlainStepRow(step: step, emphasized: step.id == turn.currentStep?.id)
+						} else {
+							ActivityStepRow(step: step, emphasized: step.id == turn.currentStep?.id)
+						}
 					}
 				}
 				.padding(.leading, Self.stepIndent)

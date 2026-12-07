@@ -38,6 +38,53 @@ export function useTrigger(id: string, workspaceId: string) {
 	}
 }
 
+/** The models this workspace can run, for the trigger form's Model field. */
+export function useTriggerModels(workspaceId: string, options?: { enabled?: boolean }) {
+	return useQuery({
+		queryKey: queryKeys.triggers.models(workspaceId),
+		queryFn: () => api.triggers.models(workspaceId),
+		enabled: options?.enabled,
+		staleTime: 5 * 60 * 1000,
+	})
+}
+
+/**
+ * When the runner will next fire this trigger if it is in backoff, else null. The list
+ * the trigger page reads from carries no backoff, so this reads the single trigger,
+ * and re-reads each minute so the pill clears when the window ends.
+ */
+export function useTriggerBackoffUntil(
+	id: string,
+	workspaceId: string,
+	options?: { enabled?: boolean },
+) {
+	return useQuery({
+		queryKey: queryKeys.triggers.detail(id),
+		queryFn: () => api.triggers.get(id, workspaceId),
+		select: (trigger) => trigger.backoff?.until ?? null,
+		refetchInterval: 60_000,
+		enabled: options?.enabled,
+	})
+}
+
+/**
+ * Whether the runner could not register this cron trigger's schedule, so it is enabled but
+ * will never fire. Same single-trigger read as the backoff above (one request, shared).
+ */
+export function useTriggerRegistrationFailed(
+	id: string,
+	workspaceId: string,
+	options?: { enabled?: boolean },
+) {
+	return useQuery({
+		queryKey: queryKeys.triggers.detail(id),
+		queryFn: () => api.triggers.get(id, workspaceId),
+		select: (trigger) => Boolean(trigger.registrationFailure),
+		refetchInterval: 60_000,
+		enabled: options?.enabled,
+	})
+}
+
 export function useCreateTrigger(workspaceId: string) {
 	const queryClient = useQueryClient()
 	return useMutation({

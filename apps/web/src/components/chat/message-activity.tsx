@@ -1,4 +1,5 @@
 import type { ActivityStep } from '@/components/agents/session-log-transcript'
+import { ActivityCard, type RetryTarget } from '@/components/chat/activity-card'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
@@ -7,6 +8,7 @@ import { useActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import type { MessageTurnActivity } from '@/hooks/use-conversation-activity'
 import { useDuration } from '@/hooks/use-duration'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useSession, useStopSession } from '@/hooks/use-sessions'
 import { secondsSince, trackChatStopClicked } from '@/lib/analytics'
 import { cn } from '@/lib/cn'
@@ -25,6 +27,8 @@ interface MessageActivityProps {
 	 * message, directly under its name, for a turn that has already finished.
 	 */
 	layout?: 'block' | 'inline'
+	/** Passed to the activity card (flag chat-activity-v2) so a failed turn can offer Try again. */
+	retry?: RetryTarget
 }
 
 /**
@@ -37,7 +41,15 @@ interface MessageActivityProps {
  * and the rest greyed behind it. A finished turn collapses to a single muted
  * "Show work" line the reader can open if they want the trace.
  */
-export function MessageActivity({ workspaceId, turn, layout = 'block' }: MessageActivityProps) {
+export function MessageActivity(props: MessageActivityProps) {
+	// The one place the flag chat-activity-v2 swaps a turn's row for the activity card. The thread
+	// reads it once more, to hand an unanswered question to the card.
+	const card = useFeatureFlag('chat-activity-v2')
+	return card ? <ActivityCard {...props} /> : <LegacyMessageActivity {...props} />
+}
+
+/** The row the activity card replaces. Goes with the flag chat-activity-v2. */
+function LegacyMessageActivity({ workspaceId, turn, layout = 'block' }: MessageActivityProps) {
 	const { data: actor } = useActor(turn.actorId)
 	const stopSession = useStopSession(workspaceId)
 	const canWrite = useCanWrite()

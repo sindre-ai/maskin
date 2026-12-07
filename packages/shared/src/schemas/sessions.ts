@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { messageCardAnswerSchema, messageQuestionAnswerSchema } from './conversations'
+import { sessionModelField } from './primitives'
 
 export const sessionStatusSchema = z.enum([
 	'pending',
@@ -174,6 +175,8 @@ export const createSessionSchema = z.object({
 	// Workspace files handed to the session. Listed by name and id after the action prompt,
 	// so a helper started from a chat gets the files its sender was working with.
 	file_ids: z.array(z.string().uuid()).max(20).optional(),
+	// The model for this one session. Rides in the session config, see requested_model in the API.
+	model: sessionModelField().optional(),
 })
 
 export const sessionQuerySchema = z.object({
@@ -462,6 +465,21 @@ export const sessionStatsRowSchema = z.object({
 
 export const sessionStatsResponseSchema = z.array(sessionStatsRowSchema)
 export type SessionStatsRow = z.infer<typeof sessionStatsRowSchema>
+
+/**
+ * One session that is still doing work, as GET /sessions/active returns it. The Agents page
+ * reads these to show who is working before the rest of its data has loaded.
+ */
+export const sessionActiveRowSchema = z.object({
+	id: z.string().uuid(),
+	actorId: z.string().uuid(),
+	status: z.string(),
+	currentActivity: z.string().nullable(),
+	startedAt: z.string().nullable(),
+})
+
+export const sessionActiveResponseSchema = z.array(sessionActiveRowSchema)
+export type SessionActiveRow = z.infer<typeof sessionActiveRowSchema>
 
 /**
  * Reason codes for classified session failures. Credit/rate-limit codes are

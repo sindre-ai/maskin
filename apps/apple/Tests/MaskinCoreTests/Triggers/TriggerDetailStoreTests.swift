@@ -134,6 +134,59 @@ struct TriggerDetailStoreTests {
 		#expect(off.nextRun() == nil)
 	}
 
+	private let now = Date(timeIntervalSince1970: 1_800_000_000)
+	private let utc = TimeZone(identifier: "UTC")!
+	private let english = Locale(identifier: "en_US")
+
+	@Test("a trigger in backoff reads In backoff until a time")
+	func backoffLabel() async {
+		let (store, api) = make()
+		await api.setBackoff(
+			TriggerBackoff(until: now.addingTimeInterval(3600), failureCount: 3, reason: "rate limit"),
+			for: "t1")
+		await store.loadBackoff()
+		let label = store.backoffLabel(now: now, locale: english, timeZone: utc)
+		#expect(label?.hasPrefix("In backoff until ") == true)
+		#expect(label?.contains("Jan 15") == true)
+		#expect(store.backoff?.failureCount == 3)
+		#expect(store.backoff?.reason == "rate limit")
+	}
+
+	@Test("a trigger that is not in backoff shows no backoff line")
+	func noBackoff() async {
+		let (store, _) = make()
+		await store.loadBackoff()
+		#expect(store.backoff == nil)
+		#expect(store.backoffLabel(now: now, locale: english, timeZone: utc) == nil)
+	}
+
+	@Test("a backoff window that has ended, or a disabled trigger, shows no backoff line")
+	func backoffNotShown() async {
+		let (store, api) = make()
+		await api.setBackoff(TriggerBackoff(until: now.addingTimeInterval(-60)), for: "t1")
+		await store.loadBackoff()
+		#expect(store.backoffLabel(now: now, locale: english, timeZone: utc) == nil)
+
+		let (off, offAPI) = make(trig("t2", enabled: false))
+		await offAPI.setBackoff(TriggerBackoff(until: now.addingTimeInterval(3600)), for: "t2")
+		await off.loadBackoff()
+		#expect(off.backoffLabel(now: now, locale: english, timeZone: utc) == nil)
+	}
+
+	@Test("a failed backoff read keeps what was shown, and a read with none clears it")
+	func backoffReadPolicy() async {
+		let (store, api) = make()
+		await api.setBackoff(TriggerBackoff(until: now.addingTimeInterval(3600)), for: "t1")
+		await store.loadBackoff()
+		await api.setFailBackoff(true)
+		await store.loadBackoff()
+		#expect(store.backoff != nil)
+		await api.setFailBackoff(false)
+		await api.setBackoff(nil, for: "t1")
+		await store.loadBackoff()
+		#expect(store.backoff == nil)
+	}
+
 	@Test("refresh keeps an unsaved edit but follows the server otherwise")
 	func refreshPolicy() async {
 		let (store, api) = make()

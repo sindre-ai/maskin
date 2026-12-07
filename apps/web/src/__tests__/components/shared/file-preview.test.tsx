@@ -86,7 +86,10 @@ describe('FilePreview', () => {
 			)
 			expect(useFileMock).toHaveBeenLastCalledWith(WS, ID)
 			const frame = screen.getByTitle('Preview of launch-page.html')
-			expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+			expect(frame).toHaveAttribute(
+				'sandbox',
+				'allow-scripts allow-popups allow-popups-to-escape-sandbox',
+			)
 			expect(frame.getAttribute('srcdoc')).toContain('<h1>Hello</h1>')
 		})
 

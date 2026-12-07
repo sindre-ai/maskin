@@ -40,16 +40,21 @@ public struct MaskinComposerConfig {
 	/// The line under the box that says who will reply (`ReplyCue`). Nil: no line.
 	public var replyLine: String? = nil
 
+	/// Chat and thread screens only: a quiet control opens the full-screen view once the text is long.
+	public var offersExpand = false
+
 	public init(
 		variant: MaskinComposerVariant = .floating, placeholder: String, showsAttach: Bool = true,
 		showsMic: Bool = true, showsSend: Bool = true, goLive: (() -> Void)? = nil,
 		suggestions: @escaping (String) -> [ChatParticipant] = { _ in [] }, inConversation: Set<String> = [],
 		roster: MentionRoster? = nil, onFocusChange: ((Bool) -> Void)? = nil,
 		onPlus: (() -> Void)? = nil, onMic: (() -> Void)? = nil, slash: SlashSource? = nil,
-		replyLine: String? = nil
+		replyLine: String? = nil,
+		offersExpand: Bool = false
 	) {
 		self.slash = slash
 		self.replyLine = replyLine
+		self.offersExpand = offersExpand
 		self.variant = variant
 		self.placeholder = placeholder
 		self.showsAttach = showsAttach
@@ -131,6 +136,14 @@ struct MaskinComposer: View {
 	@State private var showFiles = false
 	@State private var photoItems: [PhotosPickerItem] = []
 	@State private var dictating = false
+	/// The full-screen view for a long message is open (chat and thread screens only).
+	@State private var expanded = false
+	/// Send was pressed in the full-screen view and the draft holds a secret: the view closes first, so the
+	/// host's secret card can show, and the send runs once it is gone.
+	@State private var pendingSend = false
+	/// The text field's height, and the height of six lines in the same font: the field has stopped growing when they meet.
+	@State private var fieldHeight = 0.0
+	@State private var capHeight = 0.0
 	@State private var dictationBase = ""
 	/// What went wrong with the microphone, shown once with a way to Settings.
 	@State private var voiceProblem: String?
@@ -172,6 +185,16 @@ struct MaskinComposer: View {
 	}
 
 	private var canSend: Bool { model.canSend && gateBlocker == nil }
+
+	/// The expand control shows once the text is long or the field is at its line cap.
+	private var showsExpand: Bool {
+		#if os(iOS)
+		return config.offersExpand && !isDictating
+			&& ComposerExpand.shows(characterCount: model.text.count, fieldHeight: fieldHeight, capHeight: capHeight)
+		#else
+		return false
+		#endif
+	}
 
 	private var micAvailable: Bool {
 		#if os(iOS)
@@ -231,6 +254,7 @@ struct MaskinComposer: View {
 		.onDisappear { trayOpen = false }
 		.pickers(self)
 		.voiceLifecycle(self)
+		.expandedCover(self)
 	}
 
 	// MARK: Bar
@@ -317,12 +341,16 @@ struct MaskinComposer: View {
 
 	private func field(placeholder: String) -> some View {
 		ComposerTextField(model: model, placeholder: placeholder, lines: 1...Self.maxLines, focused: $focused)
+			.onGeometryChange(for: Double.self, of: { Double($0.size.height) }) { fieldHeight = $0 }
+			.background(alignment: .topLeading) { capProbe }
 			.padding(.vertical, MaskinSpace.s4)
 			.frame(minHeight: Self.control)
 			.padding(.vertical, MaskinSpace.s1)
 			.padding(.leading, config.showsAttach && !isDictating ? 0 : MaskinSpace.s5)
-			.padding(.trailing, MaskinSpace.s1)
+			// Room for the expand control, so text never runs under it.
+			.padding(.trailing, showsExpand ? MaskinSpace.touchMin - MaskinSpace.s3 : MaskinSpace.s1)
 			.frame(maxWidth: .infinity)
+			.overlay(alignment: .topTrailing) { expandButton }
 			#if os(iOS)
 			.background {
 				ComposerImagePasteHook(
@@ -331,6 +359,71 @@ struct MaskinComposer: View {
 					onLinkPaste: { model.pasteLink($0) })
 			}
 			#endif
+	}
+
+	// MARK: Expand
+
+	/// Six lines of the field's own font, laid out but never seen: its height is the field's line cap.
+	private var capProbe: some View {
+		Text(Array(repeating: "0", count: Self.maxLines).joined(separator: "\n"))
+			.font(MaskinTypeface.sans(MaskinFontSize.t16, relativeTo: .body))
+			.fixedSize()
+			.onGeometryChange(for: Double.self, of: { Double($0.size.height) }) { capHeight = $0 }
+			.opacity(0)
+			.accessibilityHidden(true)
+	}
+
+	/// Quiet by design: a small muted glyph, no fill and no border, inside a 44pt target.
+	@ViewBuilder
+	private var expandButton: some View {
+		if showsExpand {
+			Button {
+				MaskinHaptics.play(.selection)
+				openExpanded()
+			} label: {
+				Image(systemName: "arrow.up.left.and.arrow.down.right")
+					.maskinSymbol(MaskinFontSize.t12, weight: .regular)
+					.foregroundStyle(MaskinColor.ink3.opacity(0.7))
+					.frame(width: MaskinSpace.touchMin, height: MaskinSpace.touchMin)
+					.contentShape(Rectangle())
+			}
+			.buttonStyle(.maskinPressed)
+			.accessibilityLabel("Expand to full screen")
+			.transition(.opacity)
+		}
+	}
+
+	fileprivate func openExpanded() {
+		// The bar lets go of the keyboard and the + menu; the full-screen view takes focus itself.
+		focused = false
+		trayOpen = false
+		Analytics.shared.composerExpanded(characterCount: model.text.count)
+		expanded = true
+	}
+
+	fileprivate func closeExpanded() {
+		expanded = false
+		if dictating { finishDictation() }
+	}
+
+	/// Send from the full-screen view is the host's own send. A draft holding a secret first closes the
+	/// view, so the host's secret card is not hidden behind it, then goes to the host with the draft intact.
+	fileprivate func sendFromExpanded() {
+		if SecretScanner.firstSecret(in: model.text) != nil {
+			pendingSend = true
+			expanded = false
+			return
+		}
+		onSend()
+	}
+
+	fileprivate func expandedDismissed() {
+		if pendingSend {
+			pendingSend = false
+			onSend()
+		} else if model.hasContent {
+			focused = true
+		}
 	}
 
 	// MARK: Last slot
@@ -615,14 +708,14 @@ struct MaskinComposer: View {
 			Task {
 				await dictation.finish()
 				dictating = false
-				focused = true
+				if !expanded { focused = true }
 			}
 			return
 		}
 		dictation.stop()
 		#endif
 		dictating = false
-		focused = true
+		if !expanded { focused = true }
 	}
 
 	private func discardDictation() {
@@ -688,6 +781,26 @@ struct MaskinComposer: View {
 		}
 	}
 
+	/// The full-screen view for a long message. iPhone only: other platforms never offer the control.
+	fileprivate struct ExpandedCover: ViewModifier {
+		let composer: MaskinComposer
+
+		func body(content: Content) -> some View {
+			#if os(iOS)
+			content.fullScreenCover(isPresented: composer.$expanded, onDismiss: { composer.expandedDismissed() }) {
+				ComposerFullScreen(
+					model: composer.model, isDictating: composer.isDictating,
+					showsMic: composer.config.showsMic && composer.micAvailable, canSend: composer.canSend,
+					sendHint: composer.gateBlocker ?? composer.model.sendBlocker,
+					onMic: { composer.startDictation() }, onFinishDictation: { composer.finishDictation() },
+					onSend: { composer.sendFromExpanded() }, onClose: { composer.closeExpanded() })
+			}
+			#else
+			content
+			#endif
+		}
+	}
+
 	/// Stops the mic when the composer goes away, ends dictation that stopped by itself, shows the
 	/// camera, and explains a microphone failure.
 	fileprivate struct VoiceLifecycle: ViewModifier {
@@ -739,6 +852,9 @@ private extension View {
 	func pickers(_ composer: MaskinComposer) -> some View { modifier(MaskinComposer.Pickers(composer: composer)) }
 	func voiceLifecycle(_ composer: MaskinComposer) -> some View {
 		modifier(MaskinComposer.VoiceLifecycle(composer: composer))
+	}
+	func expandedCover(_ composer: MaskinComposer) -> some View {
+		modifier(MaskinComposer.ExpandedCover(composer: composer))
 	}
 }
 

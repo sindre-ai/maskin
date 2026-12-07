@@ -21,6 +21,7 @@ import { PRODUCT_DELIVERY_LOOP } from '../../lib/marketplace-loops/product-deliv
 import { PRODUCT_RELEASE_LOOP } from '../../lib/marketplace-loops/product-release-loop'
 import { PRODUCT_USAGE_LOOP } from '../../lib/marketplace-loops/product-usage-loop'
 import { SIGNAL_INTAKE_LOOP } from '../../lib/marketplace-loops/signal-intake-loop'
+import { SUPPLIER_WATCH_LOOP } from '../../lib/marketplace-loops/supplier-watch-loop'
 import { WORKSPACE_IMPROVEMENTS_LOOP } from '../../lib/marketplace-loops/workspace-improvements-loop'
 import { createTestContext } from '../setup'
 
@@ -36,6 +37,7 @@ const ALL_PACKAGES = [
 	PRODUCT_USAGE_LOOP,
 	ACCOUNTING_LOOP,
 	SIGNAL_INTAKE_LOOP,
+	SUPPLIER_WATCH_LOOP,
 	WORKSPACE_IMPROVEMENTS_LOOP,
 ]
 

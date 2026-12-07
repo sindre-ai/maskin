@@ -22,7 +22,7 @@ test.describe('Flow plan card — Create gate', () => {
 
 			await expect(page.getByText('PROPOSED FLOW')).toBeVisible({ timeout: 10000 })
 			const create = page.getByRole('button', { name: /create flow/i })
-			await expect(page.getByText('NEEDS THESE CONNECTED')).toBeVisible()
+			await expect(page.getByText('Needs connecting first')).toBeVisible()
 			await expect(create).toBeDisabled()
 
 			// The skip control is a touch target on phones and tablets.

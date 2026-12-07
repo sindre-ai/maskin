@@ -66,6 +66,7 @@ describe('buildMimeMessage', () => {
 		expect(mime).toContain('To: ada@example.com\r\n')
 		expect(mime).toContain('Cc: Noor <noor@example.com>\r\n')
 		expect(mime).toContain('Subject: Hello\r\n')
+		expect(mime).toContain('X-AI-Generated: true\r\n')
 		expect(mime).toContain('Content-Type: text/plain; charset=UTF-8')
 		const body = mime.split('\r\n\r\n')[1] ?? ''
 		expect(Buffer.from(body.replace(/\r\n/g, ''), 'base64').toString('utf8')).toBe(

@@ -2,6 +2,7 @@ import type { ActorListItem, LoopSummary, SessionResponse, TriggerResponse } fro
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createWorkspaceWrapper } from '../setup'
 
 vi.mock('@tanstack/react-router', async () => {
 	const { mockTanStackRouter } = await import('../mocks/router')
@@ -429,6 +430,35 @@ describe('LoopsPage', () => {
 		await user.click(screen.getByRole('switch', { name: /disable nightly sweep/i }))
 
 		expect(mockUpdateTrigger).toHaveBeenCalledWith({ id: 't-1', data: { enabled: false } })
+	})
+
+	describe('New flow button in the header', () => {
+		it('links to the new flow page once a flow exists', () => {
+			mockUseLoops.mockReturnValue({ data: [buildLoop()], isLoading: false })
+
+			render(<LoopsPage />, { wrapper: createWorkspaceWrapper({ role: 'member' }) })
+
+			const link = screen.getByRole('link', { name: 'New flow' })
+			expect(link).toHaveAttribute('href', '/$workspaceId/loops/new')
+			// The empty state's Start a flow is not on the page any more.
+			expect(screen.queryByRole('link', { name: 'Start a flow' })).not.toBeInTheDocument()
+		})
+
+		it('sits beside Start a flow in the empty state, which stays as it is', () => {
+			render(<LoopsPage />, { wrapper: createWorkspaceWrapper({ role: 'member' }) })
+
+			expect(screen.getByRole('link', { name: 'New flow' })).toBeInTheDocument()
+			expect(screen.getByRole('link', { name: 'Start a flow' })).toBeInTheDocument()
+		})
+
+		it('is disabled, not a link, for a viewer', () => {
+			mockUseLoops.mockReturnValue({ data: [buildLoop()], isLoading: false })
+
+			render(<LoopsPage />, { wrapper: createWorkspaceWrapper({ role: 'viewer' }) })
+
+			expect(screen.queryByRole('link', { name: 'New flow' })).not.toBeInTheDocument()
+			expect(screen.getByRole('button', { name: 'New flow' })).toBeDisabled()
+		})
 	})
 
 	it('renders the list skeleton while loops are loading', () => {
