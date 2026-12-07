@@ -44,24 +44,37 @@ describe('ExpandableDesktop control line', () => {
 		expect(screen.getByRole('button', { name: 'Take control' })).toBeInTheDocument()
 	})
 
-	it('takes control by opening the computer, and hands it back', async () => {
+	// The popup is modal: while it is open, everything behind it (the line and the inline
+	// buttons) is hidden from assistive tech and cannot be clicked. So the way back from the
+	// popup is its own Close button, and the line's Hand back is for control held inline.
+	it('takes control by opening the computer', async () => {
 		const user = userEvent.setup()
 		renderDesktop({ controlLine: true })
 
 		await user.click(screen.getByRole('button', { name: 'Take control' }))
 		expect(screen.getByText('You have control.')).toBeInTheDocument()
 		expect(screen.getByText("Prospector's computer is open in a popup.")).toBeInTheDocument()
-
-		await user.click(screen.getByRole('button', { name: 'Hand back' }))
-		expect(screen.getByText('Prospector has control.')).toBeInTheDocument()
 	})
 
-	it('hands the computer back when the popup is brought back inline', async () => {
+	it('hands the computer back when the popup is closed', async () => {
 		const user = userEvent.setup()
 		renderDesktop({ controlLine: true })
 
 		await user.click(screen.getByRole('button', { name: 'Take control' }))
-		await user.click(screen.getByRole('button', { name: 'Bring it back here' }))
+		await user.click(screen.getByRole('button', { name: 'Close popup' }))
+		expect(screen.getByText('Prospector has control.')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Take control' })).toBeInTheDocument()
+	})
+
+	it('hands back with the line when control is held inline', async () => {
+		const user = userEvent.setup()
+		renderDesktop({ controlLine: true })
+
+		// The inline picture can flip control without the popup.
+		await user.click(screen.getByRole('button', { name: 'viewer preview watching' }))
+		expect(screen.getByText('You have control.')).toBeInTheDocument()
+
+		await user.click(screen.getByRole('button', { name: 'Hand back' }))
 		expect(screen.getByText('Prospector has control.')).toBeInTheDocument()
 	})
 
