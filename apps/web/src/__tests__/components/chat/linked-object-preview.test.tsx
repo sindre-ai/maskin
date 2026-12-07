@@ -1098,9 +1098,10 @@ describe('LinkedObjectCard as a draft card', () => {
 		vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(300)
 		vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40)
 		const { container } = draftCard()
-		expect(container.querySelector('[data-draft-box="read-only"] > div')?.className).toContain(
-			'max-h-[2lh]',
-		)
+		expect(
+			(container.querySelector('[data-draft-box="read-only"] > div') as HTMLElement | null)?.style
+				.maxHeight,
+		).toBe('2lh')
 		await userEvent.click(screen.getByRole('button', { name: 'Show full draft' }))
 		expect(screen.getByRole('button', { name: 'Hide draft' })).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Send email' })).toBeEnabled()
