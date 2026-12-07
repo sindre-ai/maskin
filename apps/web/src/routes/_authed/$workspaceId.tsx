@@ -45,7 +45,7 @@ export const Route = createFileRoute('/_authed/$workspaceId')({
 
 function WorkspaceLayout() {
 	const { workspaceId } = Route.useParams()
-	const { data: workspaces, isPending, error, refetch } = useWorkspaces()
+	const { data: workspaces, isPending, isFetching, error, refetch } = useWorkspaces()
 	// One Cmd/Ctrl+F listener for every page that owns a search field.
 	usePageSearchShortcutListener()
 
@@ -93,7 +93,15 @@ function WorkspaceLayout() {
 	})
 
 	if (!workspace) {
-		return <WorkspaceUnavailable isPending={isPending} error={error} onRetry={() => refetch()} />
+		// A refetch counts as pending: right after creating a workspace the cached list does not
+		// have its id yet, and that must read as loading, not as no access.
+		return (
+			<WorkspaceUnavailable
+				isPending={isPending || isFetching}
+				error={error}
+				onRetry={() => refetch()}
+			/>
+		)
 	}
 
 	return (
