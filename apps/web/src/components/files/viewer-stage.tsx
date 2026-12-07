@@ -759,9 +759,10 @@ function HtmlViewerStage({
 	// float noise. A sideways scrollbar for that sliver would shrink the stage height,
 	// and a vertical scrollbar narrows the stage width, which lowers the fit, which
 	// drops the scrollbar, which widens the stage again: the zoom flickers.
-	// So a fitted stage never scrolls sideways, and its vertical scrollbar gets a
-	// reserved gutter so showing it never changes the stage width. A zoomed-in one
-	// still scrolls both ways.
+	// So a fitted stage never scrolls sideways, and the stage always reserves a
+	// scrollbar gutter so showing the vertical scrollbar never changes its width
+	// (or the width the document was measured at). A zoomed-in one still scrolls
+	// both ways.
 	const isFitted =
 		!!fitSize &&
 		!!viewportSize &&
@@ -820,10 +821,8 @@ function HtmlViewerStage({
 						<div
 							ref={viewportRef}
 							className={cn(
-								'relative flex-1',
-								isFitted
-									? 'overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]'
-									: 'overflow-auto',
+								'relative flex-1 [scrollbar-gutter:stable]',
+								isFitted ? 'overflow-y-auto overflow-x-hidden' : 'overflow-auto',
 								annotateMode && 'cursor-crosshair',
 							)}
 							data-annotate-mode={annotateMode || undefined}
