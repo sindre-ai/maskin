@@ -259,6 +259,14 @@ export const FLAGS = {
 	 * just also keep a restorable copy. Retire once the Trash view is on for everyone.
 	 */
 	TRASH_RESTORE: 'trash-restore',
+	/**
+	 * Gates the optional one-tap reason after a Skip or Hold on a decision card in For You (bet
+	 * [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
+	 * task Settle asks by rule first). Frontend only: read once, in the For You route. Off means the
+	 * receipt after a Skip or Hold looks as it does today. The endpoint behind it is additive and
+	 * safe with the flag off. Retire once the reasons are on for everyone.
+	 */
+	DECISION_REASON: 'decision-reason',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

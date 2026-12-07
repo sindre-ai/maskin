@@ -584,6 +584,21 @@ export class DriverWaker {
 			.limit(1)
 		if (answer) return
 
+		// Claim the card once. Inserting its row in for_you_withdrawals is the claim (the key is the
+		// card), so with several server instances, or a second scan, only one wakes the driver for it.
+		// The card is already hidden at its deadline, so the row changes nothing a person sees.
+		const [claim] = await this.db
+			.insert(forYouWithdrawals)
+			.values({
+				sourceCommentId: card.id,
+				workspaceId: card.workspaceId,
+				withdrawnBy: card.actorId,
+				reason: 'Deadline passed with no answer, the driver was woken once',
+			})
+			.onConflictDoNothing()
+			.returning({ id: forYouWithdrawals.sourceCommentId })
+		if (!claim) return
+
 		this.hold({
 			workspaceId: card.workspaceId,
 			driverId: card.actorId,
