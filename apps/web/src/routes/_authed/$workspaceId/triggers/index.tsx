@@ -1,7 +1,9 @@
 import { PageHeader } from '@/components/layout/page-header'
 import { CreatePicker } from '@/components/shared/create-picker'
 import { EmptyState } from '@/components/shared/empty-state'
+import { FilterTabs } from '@/components/shared/filter-tabs'
 import { Skeleton } from '@/components/shared/loading-skeleton'
+import { PageSearchInput } from '@/components/shared/page-search-input'
 import { QueryStateError } from '@/components/shared/query-state'
 import { RouteError } from '@/components/shared/route-error'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
@@ -13,7 +15,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useLoops } from '@/hooks/use-loops'
 import { useTriggers, useUpdateTrigger } from '@/hooks/use-triggers'
 import type { TriggerResponse } from '@/lib/api'
-import { splitTriggersByFlow } from '@/lib/triggers'
+import { type TriggerStatusFilter, filterTriggers, splitTriggersByFlow } from '@/lib/triggers'
 import { useWorkspace } from '@/lib/workspace-context'
 import { usesItemDriverTarget } from '@maskin/shared'
 import { createFileRoute } from '@tanstack/react-router'
@@ -41,16 +43,44 @@ function TriggersRoute() {
 	const updateTrigger = useUpdateTrigger(workspaceId)
 	const [createOpen, setCreateOpen] = useState(false)
 
-	const { inFlows, standalone } = useMemo(
-		() => splitTriggersByFlow(triggersQuery.data ?? [], loops ?? []),
-		[triggersQuery.data, loops],
-	)
+	const [status, setStatus] = useState<TriggerStatusFilter>('all')
+	const [query, setQuery] = useState('')
 
-	const renderRow = (trigger: TriggerResponse) => {
-		// The column only holds a placeholder when the trigger starts the item's driver.
-		const agent = usesItemDriverTarget(trigger.config)
+	// The column only holds a placeholder when the trigger starts the item's driver.
+	const agentFor = (trigger: TriggerResponse) =>
+		usesItemDriverTarget(trigger.config)
 			? undefined
 			: actors?.find((a) => a.id === trigger.targetActorId)
+	const agentNameFor = (trigger: TriggerResponse) =>
+		agentFor(trigger)?.name ??
+		(usesItemDriverTarget(trigger.config) ? "The item's driver" : 'Unknown')
+
+	const allTriggers = useMemo(() => triggersQuery.data ?? [], [triggersQuery.data])
+	const statusTabs = useMemo(
+		() => [
+			{ label: 'All', value: 'all' as TriggerStatusFilter, count: allTriggers.length },
+			{
+				label: 'Enabled',
+				value: 'enabled' as TriggerStatusFilter,
+				count: allTriggers.filter((t) => t.enabled).length,
+			},
+			{
+				label: 'Disabled',
+				value: 'disabled' as TriggerStatusFilter,
+				count: allTriggers.filter((t) => !t.enabled).length,
+			},
+		],
+		[allTriggers],
+	)
+
+	const { inFlows, standalone } = splitTriggersByFlow(
+		filterTriggers(allTriggers, { status, query, agentName: agentNameFor }),
+		loops ?? [],
+	)
+	const filtering = status !== 'all' || query.trim() !== ''
+
+	const renderRow = (trigger: TriggerResponse) => {
+		const agent = agentFor(trigger)
 		return (
 			<TriggerRow
 				key={trigger.id}
@@ -58,9 +88,7 @@ function TriggersRoute() {
 				workspaceId={workspaceId}
 				agentId={agent?.id}
 				agentType={agent?.type}
-				agentName={
-					agent?.name ?? (usesItemDriverTarget(trigger.config) ? "The item's driver" : 'Unknown')
-				}
+				agentName={agentNameFor(trigger)}
 				isToggling={updateTrigger.isPending}
 				onToggleEnabled={(next) => {
 					if (!canWrite) return
@@ -85,14 +113,29 @@ function TriggersRoute() {
 					label: 'Triggers',
 				}}
 				actions={
-					<ViewerTooltip>
-						<Button size="sm" disabled={!canWrite} onClick={() => setCreateOpen(true)}>
-							<Plus size={14} aria-hidden />
-							New trigger
-						</Button>
-					</ViewerTooltip>
+					<>
+						<PageSearchInput value={query} onChange={setQuery} label="Search triggers" />
+						<ViewerTooltip>
+							<Button size="sm" disabled={!canWrite} onClick={() => setCreateOpen(true)}>
+								<Plus size={14} aria-hidden />
+								New trigger
+							</Button>
+						</ViewerTooltip>
+					</>
 				}
 			/>
+			{!loading && allTriggers.length > 0 && (
+				<div className="mb-6 flex min-h-8 flex-nowrap items-center gap-2 overflow-x-auto md:flex-wrap md:overflow-visible">
+					<FilterTabs
+						variant="chip-outline"
+						aria-label="Filter triggers by status"
+						className="shrink-0 md:shrink md:flex-wrap md:overflow-visible"
+						tabs={statusTabs}
+						value={status}
+						onChange={setStatus}
+					/>
+				</div>
+			)}
 			{loading ? (
 				<div className="flex flex-col gap-2">
 					<Skeleton className="h-16 w-full" />
@@ -113,12 +156,19 @@ function TriggersRoute() {
 				/>
 			) : (
 				<div className="flex flex-col gap-8">
-					<TriggerGroup title="In flows" emptyText="No flow has a trigger yet">
+					<TriggerGroup
+						title="In flows"
+						emptyText={filtering ? 'No triggers match' : 'No flow has a trigger yet'}
+					>
 						{inFlows.map(renderRow)}
 					</TriggerGroup>
 					<TriggerGroup
 						title="Not tied to a flow"
-						emptyText="Every trigger belongs to a flow. A trigger made from an agent or an event appears here."
+						emptyText={
+							filtering
+								? 'No triggers match'
+								: 'Every trigger belongs to a flow. A trigger made from an agent or an event appears here.'
+						}
 					>
 						{standalone.map(renderRow)}
 					</TriggerGroup>
