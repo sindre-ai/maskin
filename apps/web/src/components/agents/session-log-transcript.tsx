@@ -190,7 +190,7 @@ export function segmentActivityByMessage(logs: SessionLogResponse[]): {
 					conversationMessageId: event.conversationMessageId,
 					steps: [],
 					containsReply: false,
-					startedAt: log.createdAt,
+					...(log.createdAt ? { startedAt: log.createdAt } : {}),
 				}
 				segments.push(cursor.current)
 				return
@@ -203,7 +203,7 @@ export function segmentActivityByMessage(logs: SessionLogResponse[]): {
 			if (event.kind === 'result') {
 				if (cursor.current && event.text) {
 					cursor.current.result = { text: event.text, isError: event.isError, logId: log.id }
-					cursor.current.endedAt = log.createdAt
+					if (log.createdAt) cursor.current.endedAt = log.createdAt
 				}
 				return
 			}
