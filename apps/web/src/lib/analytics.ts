@@ -124,15 +124,13 @@ export function trackBetArchived(p: BaseProps & { entity_type: 'bet' }): void {
 // moment the session starts (never an amount); they are left out when that state has
 // not loaded yet.
 // The Agents page has its roster on screen with every agent's status settled. `duration_ms` runs
-// from entering the route to that moment. `agent_status_live` says whether the page took working
-// agents from the small active-sessions request (flag on) or from the recent-sessions list.
+// from entering the route to that moment.
 // PostHog adds `$pathname` itself.
 export function trackAgentsRosterRendered(p: {
 	duration_ms: number
 	workspace_id: string
 	agent_count: number
 	active_count: number
-	agent_status_live: boolean
 }): void {
 	trackEvent('agents_roster_rendered', p)
 }
