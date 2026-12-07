@@ -76,14 +76,17 @@ test.describe('Chat — drafts a message links to', () => {
 			await expect(thread.getByText('Merethe Aas', { exact: true }).first()).toBeVisible()
 			await expect(thread.getByText(/Hvad arbejder I med/)).toBeVisible()
 
-			// The card has one Send button, named for the channel. Once sent, the agent is sending it.
+			// The card has one Send button, named for the channel. A text the card cuts has to be read
+			// first. Once sent, the agent is sending it and the button reads Sending...
+			const showFull = thread.getByRole('button', { name: 'Show full draft' })
+			if (await showFull.isVisible()) await showFull.click()
 			await thread.getByRole('button', { name: 'Send message' }).click()
-			await expect(thread.getByText(/Sending$/)).toBeVisible()
+			await expect(thread.getByRole('button', { name: 'Sending...' })).toBeDisabled()
 			await expect(thread.getByRole('button', { name: 'Send message' })).toHaveCount(0)
 
 			for (const colorScheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme })
-				await expect(thread.getByText(/Sending$/)).toBeVisible()
+				await expect(thread.getByRole('button', { name: 'Sending...' })).toBeVisible()
 			}
 			await assertNoHorizontalOverflow(page, vp.label)
 		})
@@ -108,7 +111,9 @@ test.describe('Chat — drafts a message links to', () => {
 
 			await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
 			const thread = page.getByTestId('thread-messages')
-			await expect(thread.getByText('DM to Torben Hertel')).toBeVisible({ timeout: 10_000 })
+			await expect(thread.getByText('Send this message to Torben Hertel?')).toBeVisible({
+				timeout: 10_000,
+			})
 
 			// The text link is gone: the card took its place, between the two paragraphs.
 			await expect(thread.getByRole('link', { name: 'Message to Torben' })).toHaveCount(0)
@@ -117,13 +122,17 @@ test.describe('Chat — drafts a message links to', () => {
 				const text = (node: Element) => node.textContent ?? ''
 				const parts = Array.from(el.querySelectorAll('p, [data-draft-card]'))
 				const at = (needle: string) => parts.findIndex((node) => text(node).includes(needle))
-				return [at('Ready for you.'), at('DM to Torben Hertel'), at('Tell me if it needs changes.')]
+				return [
+					at('Ready for you.'),
+					at('Send this message to Torben Hertel?'),
+					at('Tell me if it needs changes.'),
+				]
 			})
 			expect(order[0]).toBeGreaterThanOrEqual(0)
 			expect(order[1]).toBeGreaterThan(order[0])
 			expect(order[2]).toBeGreaterThan(order[1])
 			// Drawn once: the card is not repeated under the message.
-			await expect(thread.getByText('DM to Torben Hertel')).toHaveCount(1)
+			await expect(thread.getByText('Send this message to Torben Hertel?')).toHaveCount(1)
 			await assertNoHorizontalOverflow(page, vp.label)
 		})
 

@@ -24,7 +24,7 @@ async function chatWithAgentMessage(
 
 test.describe('Chat — a message that links to a draft shows what the draft says', () => {
 	for (const vp of SHIP_GATE_VIEWPORTS) {
-		test(`the linked draft's title and text appear under the message at ${vp.label}`, async ({
+		test(`the linked draft's question and text appear under the message at ${vp.label}`, async ({
 			page,
 			account,
 		}) => {
@@ -47,13 +47,13 @@ test.describe('Chat — a message that links to a draft shows what the draft say
 
 			const thread = page.getByTestId('thread-messages')
 			await expect(thread).toBeVisible({ timeout: 10_000 })
-			// A draft is a full card from the start: the title, Open, the text and Send.
-			await expect(thread.getByText('LinkedIn note to Catja', { exact: true })).toBeVisible({
-				timeout: 10_000,
-			})
+			// A draft is a full card from the start: the question it asks, Open, the text and Send.
+			await expect(thread.getByText(/Send this message/)).toBeVisible({ timeout: 10_000 })
 			await expect(thread.getByRole('link', { name: 'Open' })).toBeVisible()
 			await expect(thread.getByText(NOTE)).toBeVisible()
-			await expect(thread.getByRole('button', { name: 'Send message' })).toBeVisible()
+			await expect(
+				thread.getByRole('button', { name: /Send message|Read full draft to send/ }),
+			).toBeVisible()
 
 			for (const colorScheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme })
