@@ -9,7 +9,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActor, useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useExistingViews } from '@/hooks/use-existing-views'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
@@ -187,15 +186,10 @@ export function ObjectDetailShell({
 		if (focusCommentId != null) changeTab('activity')
 	}, [focusCommentId])
 	const [composerMode, setComposerMode] = useState<'comment' | 'message'>('comment')
-	// Custom views attached to this item show as tabs after the built-in ones (behind the same
-	// flag as the Create view menu item). A tab whose view is gone falls back to Overview.
-	const viewTabsOn = useFeatureFlag('create-view-with-agent')
+	// Custom views attached to this item show as tabs after the built-in ones A tab whose view is gone falls back to Overview.
 	const canWrite = useCanWrite()
 	const { refetch: refetchObject } = useObject(object.id)
-	const storedViewTabs = useMemo(
-		() => objectViewTabs(object.metadata, viewTabsOn),
-		[viewTabsOn, object.metadata],
-	)
+	const storedViewTabs = useMemo(() => objectViewTabs(object.metadata), [object.metadata])
 	const viewTabs = useExistingViews(workspaceId, storedViewTabs)
 	const shownTab =
 		tab.startsWith('view-') && !viewTabs.some((v) => v.value === tab) ? 'overview' : tab

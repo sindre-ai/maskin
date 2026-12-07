@@ -60,6 +60,7 @@ import {
 	PlanCapExceededError,
 	SubscriptionStillLimitedError,
 	TrialNotStartedError,
+	requestedModelConfig,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
@@ -1248,6 +1249,8 @@ export class TriggerRunner {
 				triggerType: trigger.type,
 				createdBy: trigger.createdBy,
 				...initiatedFrom,
+				// The model this trigger asks for, if any; the launch decides whether it can run it.
+				config: requestedModelConfig(config.model, 'trigger'),
 				await: 'none',
 			})
 				.then(async (handle) => {
@@ -1661,6 +1664,16 @@ export class TriggerRunner {
 			? `${trigger.actionPrompt}\n\nScope matches: ${JSON.stringify(scopeMatches)}`
 			: trigger.actionPrompt
 
+		// driver_wake marks the run so DriverWaker reports whether it changed anything when it ends.
+		// The tick lets the run be told how long it waited for a machine (lib/run-timing.ts).
+		// requested_model is the model this trigger asks for, if any; the launch decides whether it
+		// can run it.
+		const sessionConfig = {
+			[SCHEDULED_FOR_CONFIG_KEY]: tick.toISOString(),
+			...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
+			...requestedModelConfig(config.model, 'trigger'),
+		}
+
 		startSession({
 			workspaceId: trigger.workspaceId,
 			actorId: trigger.targetActorId,
@@ -1673,12 +1686,7 @@ export class TriggerRunner {
 			// correct value when no single originating object exists (spec §3.3,
 			// cron/reminder rows).
 			initiatedFromObjectId: null,
-			// Marks the run so DriverWaker reports whether it changed anything when it ends.
-			config: {
-				// The tick, so the run can be told how long it waited for a machine (lib/run-timing.ts).
-				[SCHEDULED_FOR_CONFIG_KEY]: tick.toISOString(),
-				...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
-			},
+			config: sessionConfig,
 			await: 'none',
 		}).catch((err) =>
 			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
@@ -2265,6 +2273,9 @@ export class TriggerRunner {
 			scheduled_at: string
 			object_id?: string
 			step_id?: string
+			model?: string
+			/** The model named for the wake-up session by schedule_next_step. */
+			session_model?: string
 		}
 		const scheduledAt = new Date(config.scheduled_at)
 
@@ -2348,8 +2359,14 @@ export class TriggerRunner {
 				createdBy: trigger.createdBy,
 				// Null for an unpinned reminder: there is no originating object.
 				initiatedFromObjectId: config.object_id ?? null,
-				// The scheduled time, so the run can be told how long it waited for a machine.
-				config: { [SCHEDULED_FOR_CONFIG_KEY]: scheduledAt.toISOString() },
+				// The scheduled time, so the run can be told how long it waited for a machine. A model named
+				// when the wake-up was scheduled wins over the trigger's own; the launch decides whether it
+				// can run it.
+				config: {
+					[SCHEDULED_FOR_CONFIG_KEY]: scheduledAt.toISOString(),
+					...(requestedModelConfig(config.session_model, 'session') ??
+						requestedModelConfig(config.model, 'trigger')),
+				},
 				await: 'none',
 			})
 		} catch (err) {

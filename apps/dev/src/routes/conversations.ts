@@ -74,6 +74,7 @@ import {
 import { serialize } from '../lib/serialize'
 import { serializeMessage } from '../lib/serialize-message'
 import { forgetConversationParticipants } from '../lib/session-frame-cache'
+import { assertSessionModelAllowed } from '../lib/session-model'
 import { findUnknownActorIds } from '../lib/unknown-actor-ids'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 import {
@@ -319,6 +320,31 @@ async function resolveMentionedActors(
 	}
 }
 
+/**
+ * Refuses a model named on a message when this workspace cannot run it for an agent the message
+ * would wake: the agents it tags, or every agent in the chat when it tags nobody. Throws a 400
+ * with the reason in plain words, so the message is never posted and nothing starts.
+ */
+async function assertModelForWokenAgents(
+	db: Database,
+	ctx: { workspaceId: string; conversationId: string; mentions?: string[]; model: string },
+): Promise<void> {
+	const participants = (await loadParticipantsByConversation(db, [ctx.conversationId])).get(
+		ctx.conversationId,
+	)
+	const agentIds = new Set(
+		(participants ?? []).filter((p) => p.actorType === 'agent').map((p) => p.actorId),
+	)
+	const targets = ctx.mentions?.length ? Array.from(new Set(ctx.mentions)) : Array.from(agentIds)
+	for (const agentId of targets) {
+		await assertSessionModelAllowed(db, {
+			workspaceId: ctx.workspaceId,
+			agentId,
+			model: ctx.model,
+		})
+	}
+}
+
 /** Pulls tagged workspace members into the conversation so they are candidates for the very message that tagged them. */
 async function joinMentionedActors(
 	db: Database,
@@ -497,6 +523,21 @@ app.openapi(createConversationRoute, (async (c) => {
 	const callerId = c.get('actorId')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	const body = c.req.valid('json')
+
+	// A model named on the first message: refused here for every agent it would wake, so the chat
+	// is never created with a message that cannot start.
+	if (body.initial_message_metadata?.model) {
+		const woken = body.initial_message_metadata.mentions?.length
+			? body.initial_message_metadata.mentions
+			: body.participant_actor_ids
+		for (const agentId of new Set(woken)) {
+			await assertSessionModelAllowed(db, {
+				workspaceId,
+				agentId,
+				model: body.initial_message_metadata.model,
+			})
+		}
+	}
 
 	if (body.initial_message) {
 		const secretRefusal = await refuseRawSecret(db, {
@@ -1670,6 +1711,17 @@ app.openapi(postMessageRoute, (async (c) => {
 	// against `source`, so a forged one would strand that bubble forever.
 	const metadata = stripServerOwnedMetadata(body.metadata, { callerType }) ?? null
 
+	// A model named for the session this message starts: refused here, in plain words, for every
+	// agent it would wake, before the message exists.
+	if (metadata?.model) {
+		await assertModelForWokenAgents(db, {
+			workspaceId,
+			conversationId: id,
+			mentions: metadata.mentions,
+			model: metadata.model,
+		})
+	}
+
 	const created = await insertConversationMessage(db, {
 		conversationId: id,
 		workspaceId,
@@ -2427,5 +2479,94 @@ app.openapi(updateMeRoute, (async (c) => {
 		last_read_message_id: updated.lastReadMessageId ?? null,
 	} as z.infer<typeof conversationParticipantStateResponseSchema>)
 }) as RouteHandler<typeof updateMeRoute, Env>)
+
+// POST /:id/archive - Archive or unarchive a chat for the caller, for agents that judged it done.
+// The guard lives here, not in the tool: a chat whose newest message is from a person nobody has
+// answered is never archived, so a heartbeat cannot hide a question. Unarchive is always allowed.
+const archiveChatRoute = createRoute({
+	method: 'post',
+	path: '/{id}/archive',
+	tags: ['Conversations'],
+	summary: 'Archive or unarchive a chat for the caller',
+	request: {
+		headers: workspaceIdHeader,
+		params: idParamSchema,
+		body: {
+			content: {
+				'application/json': { schema: z.object({ archived: z.boolean().default(true) }) },
+			},
+		},
+	},
+	responses: {
+		200: {
+			content: { 'application/json': { schema: z.object({ archived: z.boolean() }) } },
+			description: 'The caller state after the change',
+		},
+		404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not found' },
+		409: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'The newest message is from a person and has no reply',
+		},
+	},
+})
+
+app.openapi(archiveChatRoute, (async (c) => {
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { id } = c.req.valid('param')
+	const { archived } = c.req.valid('json')
+
+	const row = await loadConversationWithAuth(db, id, callerId)
+	if (!row || row.conversation.workspaceId !== workspaceId) {
+		return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404)
+	}
+
+	if (archived) {
+		const [latest] = await db
+			.select({ actorType: actors.type })
+			.from(messages)
+			.innerJoin(actors, eq(actors.id, messages.actorId))
+			.where(
+				and(
+					eq(messages.conversationId, id),
+					eq(messages.kind, 'message'),
+					isNull(messages.deletedAt),
+				),
+			)
+			.orderBy(desc(messages.id))
+			.limit(1)
+		if (latest?.actorType === 'human') {
+			return c.json(
+				createApiError(
+					'CONFLICT',
+					'The newest message in this chat is from a person and has no reply yet, so it was not archived. Answer it first.',
+				),
+				409,
+			)
+		}
+	}
+
+	await db
+		.update(conversationParticipants)
+		.set({ archived, updatedAt: new Date() })
+		.where(
+			and(
+				eq(conversationParticipants.conversationId, id),
+				eq(conversationParticipants.actorId, callerId),
+			),
+		)
+
+	await recordEvent(db, {
+		workspaceId,
+		actorId: callerId,
+		action: 'conversation_participant_state_updated',
+		entityType: 'conversation',
+		entityId: id,
+		data: { archived, via: 'archive_chat' },
+	})
+
+	return c.json({ archived })
+}) as RouteHandler<typeof archiveChatRoute, Env>)
 
 export default app

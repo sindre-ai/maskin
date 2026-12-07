@@ -42,6 +42,28 @@ export function modelRefusal(params: {
 }
 
 /**
+ * The models a trigger in this workspace can be set to: the same list the refusal message prints.
+ * Empty when the workspace is unknown. Own-key enterprise routes take any model as typed, but the
+ * picker only offers what Maskin knows how to run.
+ */
+export async function listRunnableModelsForWorkspace(
+	db: Database,
+	workspaceId: string,
+): Promise<{ id: string; displayName: string }[]> {
+	const [ws] = await db
+		.select({
+			enterpriseGranted: workspaces.enterpriseGranted,
+			billingOwnerId: workspaces.billingOwnerId,
+			settings: workspaces.settings,
+		})
+		.from(workspaces)
+		.where(eq(workspaces.id, workspaceId))
+		.limit(1)
+	if (!ws) return []
+	return listRoutableModels(isEnterprise(ws)).map((m) => ({ id: m.id, displayName: m.displayName }))
+}
+
+/**
  * Loads the workspace and applies `modelRefusal`. Skips (returns null) when
  * there is no model to check, the model is unchanged from what is stored, or
  * the workspace is unknown — a stored value is never re-judged on an unrelated
