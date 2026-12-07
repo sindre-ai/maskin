@@ -3035,13 +3035,18 @@ describe('SessionManager', () => {
 					gated: false,
 					accountLabel: integration.externalId,
 				})
-				vi.mocked(listAgentAccess).mockResolvedValueOnce([
+				// Read twice by a launch: to stage the integration skills, then for the launch itself.
+				vi.mocked(listAgentAccess).mockResolvedValue([
 					row(first, accessFirst),
 					row(second, accessSecond),
 				] as never)
 
 				setupLaunchMocks(fixtures)
-				await manager.startSession(fixtures.session.id)
+				try {
+					await manager.startSession(fixtures.session.id)
+				} finally {
+					vi.mocked(listAgentAccess).mockResolvedValue([])
+				}
 
 				const env = (
 					mockContainerManager.create.mock.calls[0]?.[0] as { env: Record<string, string> }
