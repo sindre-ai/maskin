@@ -28,7 +28,15 @@ export function rowSub(row: Pick<SearchResultRow, 'group' | 'sub'>): string | un
  *  updatedAt is a profile edit, which misleads) and for a row with no time. */
 export function rowAge(row: Pick<SearchResultRow, 'group' | 'updatedAt'>): string | undefined {
 	if (row.group === 'people' || !row.updatedAt) return undefined
-	return formatCompact(new Date(row.updatedAt), 30)
+	return shortAge(new Date(row.updatedAt))
+}
+
+/** "20m", "1h", "3d", "2w", then a date after a month. formatCompact has no weeks, so a
+ *  week or more is counted here. */
+export function shortAge(date: Date): string {
+	const days = Math.floor((Date.now() - date.getTime()) / 86_400_000)
+	if (days >= 7 && days < 30) return `${Math.floor(days / 7)}w`
+	return formatCompact(date, 7)
 }
 
 /** A body that starts as markdown ("> **In one line:** ...") read as plain words. */

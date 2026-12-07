@@ -1,5 +1,4 @@
 import { type CreatableType, CreatePicker } from '@/components/shared/create-picker'
-import { formatCompact } from '@/components/shared/relative-time'
 import { useActors } from '@/hooks/use-actors'
 import { useAvailableObjectTypes } from '@/hooks/use-available-object-types'
 import { useConversationsInfinite, useCreateConversation } from '@/hooks/use-conversations'
@@ -45,7 +44,7 @@ import { navigateToSearchRow } from '@/lib/search/open-row'
 import { queryText } from '@/lib/search/parts'
 import { shortcutLabel } from '@/lib/search/platform'
 import { pushRecentSearchEntry } from '@/lib/search/recents'
-import { plainSnippet, rowAge, rowTitle } from '@/lib/search/row-display'
+import { plainSnippet, rowAge, rowTitle, shortAge } from '@/lib/search/row-display'
 import { serializeSearchState, urlStateFromParts } from '@/lib/search/url-state'
 import { type Theme, useTheme } from '@/lib/theme'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -664,7 +663,7 @@ function LauncherPanel({
 						group: 'Recent',
 						kind: item.kind === 'object' ? 'ITEM' : item.kind === 'chat' ? 'CHAT' : 'FLOW',
 						title: item.title,
-						age: item.updatedAt ? formatCompact(new Date(item.updatedAt), 30) : undefined,
+						age: item.updatedAt ? shortAge(new Date(item.updatedAt)) : undefined,
 					}
 					if (item.kind === 'object') {
 						const object = byId.get(item.id)
@@ -1032,6 +1031,11 @@ function LauncherPanel({
 										</>
 									)}
 									{row.entity ? <RowAge age={row.age} /> : null}
+									{row.entity && row.kind === 'DECISION' ? (
+										<span className="shrink-0 font-mono text-[11px] font-semibold text-muted-foreground">
+											{row.kind}
+										</span>
+									) : null}
 									<span
 										aria-hidden="true"
 										className="w-4 shrink-0 text-center font-mono text-[11px] text-muted-foreground"

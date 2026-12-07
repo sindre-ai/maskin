@@ -1,4 +1,4 @@
-import { plainSnippet, rowAge, rowSub, rowTitle } from '@/lib/search/row-display'
+import { plainSnippet, rowAge, rowSub, rowTitle, shortAge } from '@/lib/search/row-display'
 import { describe, expect, it } from 'vitest'
 
 describe('rowTitle', () => {
@@ -35,6 +35,22 @@ describe('rowAge', () => {
 		expect(rowAge({ group: 'chats', updatedAt: at })).toBe('20m')
 		expect(rowAge({ group: 'people', updatedAt: at })).toBeUndefined()
 		expect(rowAge({ group: 'objects', updatedAt: null })).toBeUndefined()
+	})
+})
+
+describe('shortAge', () => {
+	const ago = (days: number) => new Date(Date.now() - days * 86_400_000 - 60_000)
+
+	it('counts minutes, hours and days, then weeks, then a date', () => {
+		expect(shortAge(new Date(Date.now() - 3 * 3_600_000))).toBe('3h')
+		expect(shortAge(ago(3))).toBe('3d')
+		expect(shortAge(ago(6))).toBe('6d')
+		expect(shortAge(ago(7))).toBe('1w')
+		expect(shortAge(ago(14))).toBe('2w')
+		expect(shortAge(ago(29))).toBe('4w')
+		expect(shortAge(ago(45))).toBe(
+			ago(45).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
+		)
 	})
 })
 
