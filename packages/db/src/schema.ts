@@ -2,6 +2,8 @@ import type {
 	AgentState,
 	WebhookConfig as ExtensionWebhookConfig,
 	FileAnnotation,
+	HeldSendCancelReason,
+	HeldSendStatus,
 	MandateAudience,
 	MandateInitiator,
 	MandateSource,
@@ -709,6 +711,75 @@ export const mandates = pgTable(
 	],
 )
 export type Mandate = typeof mandates.$inferSelect
+
+/**
+ * One allowed send that waits for its release time (the undo window). The sweep releases due
+ * rows with the database clock; a cancel moves the same status column, so only one of them wins.
+ * The row remembers the mandate row the action came from and the drop a cancel made to it (once
+ * per action), so a Put back can restore the tier. See apps/dev/src/lib/held-sends.
+ */
+export const heldSends = pgTable(
+	'held_sends',
+	{
+		// The action id: a later bounce or complaint on the same action points at this row.
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		agentId: uuid('agent_id')
+			.references(() => actors.id, { onDelete: 'cascade' })
+			.notNull(),
+		kind: text('kind').notNull(),
+		objectId: uuid('object_id').notNull(),
+		objectType: text('object_type').notNull(),
+		contentHash: text('content_hash').notNull(),
+		authorActorId: uuid('author_actor_id').references(() => actors.id, { onDelete: 'set null' }),
+		sessionId: uuid('session_id'),
+		// The row that allowed the send, at the time it was held. No foreign key: the row may go.
+		mandateId: uuid('mandate_id'),
+		tier: text('tier').$type<'check_then_do' | 'do_and_tell'>().notNull(),
+		audience: text('audience').$type<MandateAudience>(),
+		initiator: text('initiator').$type<MandateInitiator>(),
+		status: text('status').$type<HeldSendStatus>().notNull().default('held'),
+		windowSeconds: integer('window_seconds').notNull(),
+		releaseAt: timestamp('release_at', { withTimezone: true }).notNull(),
+		claimedAt: timestamp('claimed_at', { withTimezone: true }),
+		settledAt: timestamp('settled_at', { withTimezone: true }),
+		// Why a due send went back to Ask instead of out (see HELD_SEND_ASK_CAUSES).
+		askCause: text('ask_cause'),
+		cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+		cancelledBy: uuid('cancelled_by').references(() => actors.id, { onDelete: 'set null' }),
+		cancelReason: text('cancel_reason').$type<HeldSendCancelReason>(),
+		// The one drop of the mandate row for this action, and what it changed, for Put back.
+		droppedAt: timestamp('dropped_at', { withTimezone: true }),
+		droppedCause: text('dropped_cause'),
+		droppedFromTier: text('dropped_from_tier').$type<MandateTier>(),
+		droppedToTier: text('dropped_to_tier').$type<MandateTier>(),
+		droppedPrevSource: text('dropped_prev_source').$type<MandateSource>(),
+		droppedPrevSetBy: uuid('dropped_prev_set_by'),
+		putBackAt: timestamp('put_back_at', { withTimezone: true }),
+		putBackBy: uuid('put_back_by').references(() => actors.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		index('held_sends_due_idx').on(t.releaseAt).where(sql`${t.status} = 'held'`),
+		index('held_sends_claimed_idx').on(t.claimedAt).where(sql`${t.status} = 'claimed'`),
+		index('held_sends_workspace_object_idx').on(t.workspaceId, t.objectId, t.createdAt),
+		uniqueIndex('held_sends_live_uniq')
+			.on(t.workspaceId, t.objectId, t.contentHash)
+			.where(sql`${t.status} IN ('held', 'claimed')`),
+		check(
+			'held_sends_status_enum',
+			sql`${t.status} IN ('held', 'claimed', 'released', 'cancelled', 'asked', 'failed')`,
+		),
+		check('held_sends_tier_enum', sql`${t.tier} IN ('check_then_do', 'do_and_tell')`),
+		check(
+			'held_sends_cancel_reason_enum',
+			sql`${t.cancelReason} IS NULL OR ${t.cancelReason} IN ('wrong', 'changed_mind')`,
+		),
+	],
+)
+export type HeldSend = typeof heldSends.$inferSelect
 
 /**
  * Access to a saved credential for one conversation ("Allow in this chat"). Reaches only
@@ -4181,6 +4252,8 @@ export const checkEvalCases = pgTable(
 		/** Why the checker verdict is unknown, when it is (daily cap, no checker found). */
 		unknownReason: text('unknown_reason'),
 		answeredBy: uuid('answered_by').references(() => actors.id),
+		/** For a cancelled send: wrong or changed_mind. Null when the person gave no reason. */
+		cancelReason: text('cancel_reason'),
 		/** When the checker's verdict was stored. The daily cap counts these, not creation. */
 		judgedAt: timestamp('judged_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -4191,7 +4264,7 @@ export const checkEvalCases = pgTable(
 		index('check_eval_cases_kind_idx').on(t.workspaceId, t.kind, t.createdAt),
 		check(
 			'check_eval_cases_source_check',
-			sql`${t.source} IN ('ask_card','past_draft','rehearsal')`,
+			sql`${t.source} IN ('ask_card','past_draft','rehearsal','cancel')`,
 		),
 		check(
 			'check_eval_cases_person_verdict_check',

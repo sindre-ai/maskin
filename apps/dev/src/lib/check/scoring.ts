@@ -16,7 +16,7 @@ export type CheckerVerdict = 'pass' | 'fail' | 'unknown'
 
 export interface EvalCase {
 	kind: string
-	source: 'ask_card' | 'past_draft' | 'rehearsal'
+	source: 'ask_card' | 'past_draft' | 'rehearsal' | 'cancel'
 	personVerdict: PersonVerdict
 	/** For an edit: false when only the wording changed. Null means nobody judged it. */
 	meaningChanged: boolean | null

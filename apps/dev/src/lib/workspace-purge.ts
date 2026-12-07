@@ -135,6 +135,7 @@ export const WORKSPACE_PURGE_CASCADE = [
 	'live_activity_follows',
 	'live_activity_tokens',
 	'loop_active_days',
+	'held_sends',
 	'mandates',
 	'mcp_telemetry',
 	'message_reactions',

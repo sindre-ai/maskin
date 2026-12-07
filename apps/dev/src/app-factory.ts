@@ -67,6 +67,7 @@ import filesRoutes from './routes/files'
 import forYouRoutes from './routes/for-you'
 import graphRoutes from './routes/graph'
 import guardrailsRoutes from './routes/guardrails'
+import heldSendsRoutes, { objectHeldSendsRoutes } from './routes/held-sends'
 import importsRoutes from './routes/imports'
 import installedLoopsRoutes from './routes/installed-loops'
 import integrationsRoutes, { webhookApp } from './routes/integrations'
@@ -607,6 +608,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 
 	app.route('/api/objects', objectApprovalsRoutes)
 	app.route('/api/objects', objectCheckResultsRoutes)
+	app.route('/api/objects', objectHeldSendsRoutes)
+	app.route('/api/held-sends', heldSendsRoutes)
 	app.route('/api/objects', objectDoneWhenRoutes)
 	app.route('/api/objects', objectOutcomeRoutes)
 	app.route('/api/objects', objectGoAheadRoutes)

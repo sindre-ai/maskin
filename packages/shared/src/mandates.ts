@@ -72,3 +72,44 @@ export const FLOOR_LABELS: Record<FloorId, string> = {
 /** What the gate answers. check means: act only after the check passes (until it exists, ask). */
 export const GATE_OUTCOMES = ['allow', 'check', 'ask', 'refuse'] as const
 export type GateOutcome = (typeof GATE_OUTCOMES)[number]
+
+/**
+ * The undo window: an allowed send waits for its release time with a cancel button, then goes.
+ * 15 minutes is assumed and set per row later; one cancel drops the row one tier.
+ */
+export const DEFAULT_RELEASE_WINDOW_SECONDS = 15 * 60
+
+/**
+ * Where a held send stands. held waits for its release time and can be cancelled. claimed was taken
+ * by the sweep and is being re-checked and sent. released went out. cancelled was cancelled before
+ * release. asked went back to Ask (the re-check said no, or it could not be sent). failed has an
+ * unknown outcome and is never retried by itself.
+ */
+export const HELD_SEND_STATUSES = [
+	'held',
+	'claimed',
+	'released',
+	'cancelled',
+	'asked',
+	'failed',
+] as const
+export type HeldSendStatus = (typeof HELD_SEND_STATUSES)[number]
+
+/** One tap on cancel: the text was wrong, or the person only changed their mind. */
+export const HELD_SEND_CANCEL_REASONS = ['wrong', 'changed_mind'] as const
+export type HeldSendCancelReason = (typeof HELD_SEND_CANCEL_REASONS)[number]
+
+/** Why a due send went back to Ask instead of out. */
+export const HELD_SEND_ASK_CAUSES = [
+	'rule_removed',
+	'rule_changed',
+	'setting_changed',
+	'check_missing',
+	'text_changed',
+	'draft_gone',
+	'already_sent',
+	'no_sender',
+	'send_refused',
+	'release_interrupted',
+] as const
+export type HeldSendAskCause = (typeof HELD_SEND_ASK_CAUSES)[number]

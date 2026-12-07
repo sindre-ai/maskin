@@ -1,5 +1,6 @@
-import type { Database } from '@maskin/db'
+import type { Database, Transaction } from '@maskin/db'
 import { mandates } from '@maskin/db/schema'
+import type { MandateSource, MandateTier } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
 import type { MandateRowInput } from './types'
@@ -89,22 +90,47 @@ export async function setMandateRow(db: Database, p: SetMandateParams): Promise<
 
 const TIER_RANK = { do_and_tell: 0, check_then_do: 1, ask: 2 } as const
 
+/** What lowering a row changed, so a Put back can restore it. */
+export type LowerTrace =
+	| { result: 'unchanged' }
+	| {
+			result: 'lowered'
+			from: MandateTier
+			to: MandateTier
+			previousSource: MandateSource
+			previousSetBy: string | null
+	  }
+
 /**
  * The way back down: the system lowers a row one tier, never raises one. Do and tell goes to Check
  * then do, Check then do goes to Ask, Ask stays. Written as source 'system' with its cause, so the
- * digest can say what dropped and why.
+ * digest can say what dropped and why. Takes a transaction too, so a cancel and its drop commit
+ * together. Returns what changed, for Put back.
  */
-export async function lowerMandateRow(
-	db: Database,
+export async function lowerMandateRowTraced(
+	db: Database | Transaction,
 	params: { rowId: string; cause: string },
-): Promise<'lowered' | 'unchanged'> {
+): Promise<LowerTrace> {
 	const [row] = await db.select().from(mandates).where(eq(mandates.id, params.rowId))
-	if (!row) return 'unchanged'
-	if (TIER_RANK[row.tier] >= TIER_RANK.ask) return 'unchanged'
-	const next = row.tier === 'do_and_tell' ? 'check_then_do' : 'ask'
+	if (!row) return { result: 'unchanged' }
+	if (TIER_RANK[row.tier] >= TIER_RANK.ask) return { result: 'unchanged' }
+	const next: MandateTier = row.tier === 'do_and_tell' ? 'check_then_do' : 'ask'
 	await db
 		.update(mandates)
 		.set({ tier: next, source: 'system', setBy: null, cause: params.cause, setAt: new Date() })
 		.where(eq(mandates.id, row.id))
-	return 'lowered'
+	return {
+		result: 'lowered',
+		from: row.tier,
+		to: next,
+		previousSource: row.source,
+		previousSetBy: row.setBy,
+	}
+}
+
+export async function lowerMandateRow(
+	db: Database | Transaction,
+	params: { rowId: string; cause: string },
+): Promise<'lowered' | 'unchanged'> {
+	return (await lowerMandateRowTraced(db, params)).result
 }

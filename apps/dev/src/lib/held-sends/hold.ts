@@ -1,0 +1,109 @@
+import type { Database } from '@maskin/db'
+import { heldSends } from '@maskin/db/schema'
+import {
+	DEFAULT_RELEASE_WINDOW_SECONDS,
+	type MandateAudience,
+	type MandateInitiator,
+} from '@maskin/shared'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import { recordEvent } from '../events/record-event'
+
+/**
+ * The undo window. An allowed send (a Do and tell row, or a Check then do row whose check passed)
+ * does not go at once: it is held for a window with a cancel button, then the sweep releases it
+ * (see release.ts). The hold is a database row with a release time taken from the database
+ * clock, so a deploy during the window loses nothing: the row is still there when the server is
+ * back, and the next sweep releases it.
+ *
+ * The gate calls holdSend where its decision for a saved draft is allow or check and the check
+ * passed. Floors never reach here: a floor action asks a person and has no window.
+ */
+
+export type HeldSendRow = typeof heldSends.$inferSelect
+
+export interface HoldSendParams {
+	workspaceId: string
+	agentId: string
+	kind: string
+	objectId: string
+	objectType: string
+	/** The content hash of the text that was allowed. Release only sends this exact text. */
+	contentHash: string
+	authorActorId: string | null
+	sessionId?: string | null
+	/** The mandate row that allowed the send, so a cancel can drop it. */
+	mandateId: string | null
+	tier: 'check_then_do' | 'do_and_tell'
+	audience?: MandateAudience | null
+	initiator?: MandateInitiator | null
+	/** Seconds to wait. Defaults to 15 minutes. */
+	windowSeconds?: number
+}
+
+export const HELD_SEND_HELD_ACTION = 'send_held'
+
+/**
+ * Holds one allowed send. Holding the same text of the same draft twice returns the first hold
+ * (one live hold per draft text), so a retry by the agent cannot start a second window.
+ */
+export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSendRow> {
+	const windowSeconds = p.windowSeconds ?? DEFAULT_RELEASE_WINDOW_SECONDS
+	if (!Number.isInteger(windowSeconds) || windowSeconds < 0) {
+		throw new Error('The undo window must be a whole number of seconds, 0 or more')
+	}
+	return db.transaction(async (tx) => {
+		const [created] = await tx
+			.insert(heldSends)
+			.values({
+				workspaceId: p.workspaceId,
+				agentId: p.agentId,
+				kind: p.kind,
+				objectId: p.objectId,
+				objectType: p.objectType,
+				contentHash: p.contentHash,
+				authorActorId: p.authorActorId,
+				sessionId: p.sessionId ?? null,
+				mandateId: p.mandateId,
+				tier: p.tier,
+				audience: p.audience ?? null,
+				initiator: p.initiator ?? null,
+				windowSeconds,
+				// The database clock, the same one the sweep and the cancel read.
+				releaseAt: sql`now() + make_interval(secs => ${windowSeconds})`,
+			})
+			.onConflictDoNothing()
+			.returning()
+		if (created) {
+			await recordEvent(tx, {
+				workspaceId: p.workspaceId,
+				actorId: p.agentId,
+				action: HELD_SEND_HELD_ACTION,
+				entityType: p.objectType,
+				entityId: p.objectId,
+				data: {
+					held_send_id: created.id,
+					kind: p.kind,
+					content_hash: p.contentHash,
+					tier: p.tier,
+					mandate_id: p.mandateId,
+					release_at: created.releaseAt.toISOString(),
+				},
+			})
+			return created
+		}
+		const [existing] = await tx
+			.select()
+			.from(heldSends)
+			.where(
+				and(
+					eq(heldSends.workspaceId, p.workspaceId),
+					eq(heldSends.objectId, p.objectId),
+					eq(heldSends.contentHash, p.contentHash),
+					inArray(heldSends.status, ['held', 'claimed']),
+				),
+			)
+			.limit(1)
+		if (!existing) throw new Error('Could not hold the send')
+		return existing
+	})
+}
