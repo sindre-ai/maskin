@@ -1,6 +1,7 @@
 import { AgentCallButton } from '@/components/agents/agent-call-button'
 import type { VoiceCallAgent } from '@/components/agents/voice-call-dialog'
 import { ComposerFormatBar, useShowFormatting } from '@/components/chat/composer-format-bar'
+import { ComposerLinkBar } from '@/components/chat/composer-link-bar'
 import {
 	MentionPicker,
 	type MentionPickerActor,
@@ -452,6 +453,10 @@ export function Composer({
 	const tagRef = useRef<TagInputHandle | null>(null)
 	const richRef = useRef<RichComposerHandle | null>(null)
 	const [activeFormats, setActiveFormats] = useState<ComposerFormat[]>([])
+	// The link bar over the box: open after an address was pasted over words, or on a click in a link.
+	const [linkBar, setLinkBar] = useState<{ href: string; autoClose: boolean } | null>(null)
+	// Said to screen readers; it outlives the bar, which closes right after Remove.
+	const [linkNote, setLinkNote] = useState('')
 	const tagWrapRef = useRef<HTMLDivElement | null>(null)
 	const tagsKeyRef = useRef(draftKey)
 
@@ -608,6 +613,11 @@ export function Composer({
 		else if (inlineTags) tagRef.current?.focus()
 		else textareaRef.current?.focus()
 	}, [inlineTags, richText])
+
+	// The bar is about the link the caret sits in: it goes when the caret leaves it.
+	useEffect(() => {
+		if (linkBar && !activeFormats.includes('link')) setLinkBar(null)
+	}, [linkBar, activeFormats])
 
 	// Full-screen view. The bar's form is drawn through a portal into one host element. Collapsed,
 	// the host sits in the slot where the form always sat. Expanded, that same element moves into
@@ -1426,12 +1436,35 @@ export function Composer({
 						'relative flex items-end gap-1.5 rounded-3xl bg-card p-1.5 shadow-md inset-ring inset-ring-input focus-within:inset-ring-border-strong max-md:p-1',
 						// The formatting bar is the box's top edge, on a line of its own.
 						!expanded && 'flex-wrap',
+						// On a phone the link bar is a strip above the text, inside the card.
+						linkBar && !expanded && 'max-md:flex-wrap',
 						// The view's text column: the box fills the space between header and footer.
 						expanded &&
 							'min-h-0 flex-1 flex-col items-stretch gap-0 overflow-y-auto rounded-none bg-transparent p-0 shadow-none inset-ring-0 focus-within:inset-ring-0 max-md:p-0',
 						dropTargeted && 'outline-2 outline-dashed outline-ring',
 					)}
 				>
+					{!expanded && richText && linkBar ? (
+						<ComposerLinkBar
+							key={linkBar.href}
+							href={linkBar.href}
+							autoClose={linkBar.autoClose}
+							onApply={(href) => {
+								richRef.current?.setLink(href)
+								setLinkBar({ href, autoClose: false })
+								setLinkNote(`Link updated to ${href}.`)
+							}}
+							onRemove={() => {
+								richRef.current?.removeLink()
+								setLinkBar(null)
+								setLinkNote('Link removed.')
+							}}
+							onClose={() => {
+								setLinkBar(null)
+								focusInput()
+							}}
+						/>
+					) : null}
 					{!expanded && richText && showFormatting ? (
 						<ComposerFormatBar
 							inside
@@ -1448,6 +1481,7 @@ export function Composer({
 					{!expanded && !attachAtEnd && attachMenu}
 					{richText ? (
 						// Paste is caught on the wrapper first: a secret or a file must not reach the editor.
+						// biome-ignore lint/a11y/useKeyWithClickEvents: the editor inside handles the keyboard; this only notices a click on linked words
 						<div
 							ref={tagWrapRef}
 							className={cn(
@@ -1456,7 +1490,23 @@ export function Composer({
 								expanded && EXPANDED_COLUMN,
 							)}
 							onPasteCapture={handlePaste}
+							onKeyDownCapture={(e) => {
+								// Ctrl or Cmd+Z while the link bar is up undoes the paste: say so.
+								if (linkBar && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z')
+									setLinkNote('Undone.')
+							}}
+							onClick={(e) => {
+								// A click on linked words brings the bar back, once the caret has moved into the link.
+								if (!(e.target as HTMLElement).closest('a')) return
+								requestAnimationFrame(() => {
+									const href = richRef.current?.linkHref()
+									if (href) setLinkBar({ href, autoClose: false })
+								})
+							}}
 						>
+							<span className="sr-only" aria-live="polite">
+								{linkNote}
+							</span>
 							<RichComposerInput
 								ref={richRef}
 								selfActorId={selfActorId}
@@ -1479,6 +1529,11 @@ export function Composer({
 								}
 								onKeyDown={handleRichKeyDown}
 								onActiveFormatsChange={setActiveFormats}
+								// The link bar over the box, after an address is pasted over words or a click in a link.
+								onLinkPasted={(href) => {
+									setLinkBar({ href, autoClose: true })
+									setLinkNote(`Linked to ${href}. Press Control Z to undo.`)
+								}}
 							/>
 						</div>
 					) : inlineTags ? (

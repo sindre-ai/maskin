@@ -50,7 +50,10 @@ async function openLongMessageChat(
 	await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
 	const thread = page.getByTestId('thread-messages')
 	await expect(thread).toBeVisible({ timeout: 10_000 })
-	await expect(thread).toContainText(LONG_UNBROKEN_URL, { timeout: 10_000 })
+	// The address on its own line draws as a link card, which shows it without the scheme.
+	await expect(thread).toContainText(LONG_UNBROKEN_URL.replace('https://', ''), {
+		timeout: 10_000,
+	})
 	await page.getByRole('button', { name: 'Open Overview' }).click()
 	return thread
 }
