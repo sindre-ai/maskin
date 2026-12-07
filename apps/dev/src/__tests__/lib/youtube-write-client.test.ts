@@ -42,6 +42,19 @@ describe('googleWriteClient', () => {
 		expect(init.method).toBe('PUT')
 	})
 
+	it('sends the audio language in the snippet it puts to the video', async () => {
+		fetchMock.mockResolvedValue(new Response('{}', { status: 200 }))
+		const body = {
+			id: 'v',
+			snippet: { title: 'T', categoryId: '22', defaultAudioLanguage: 'da' },
+		}
+		expect(await run('update_video_metadata', body)).toEqual({ ok: true, code: 'ok' })
+		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+		expect(url).toBe('https://www.googleapis.com/youtube/v3/videos?part=snippet')
+		expect(init.method).toBe('PUT')
+		expect(JSON.parse(init.body as string)).toEqual(body)
+	})
+
 	it('rates a video with no body', async () => {
 		fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
 		await run('like', { id: 'v' })
@@ -112,10 +125,32 @@ describe('googleWriteClient', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('returns a code and never the text Google sent back', async () => {
+	it('returns only a code when Google sent no readable error', async () => {
 		fetchMock.mockResolvedValue(new Response('{"error":"quotes your comment"}', { status: 403 }))
 		const result = await run('create_playlist', { snippet: { title: 'P' } })
 		expect(result).toEqual({ ok: false, code: 'http_403' })
+	})
+
+	it("keeps Google's reason and message next to the code, cut short, and nothing else", async () => {
+		const body = {
+			error: {
+				code: 403,
+				message: 'Request had insufficient authentication scopes.',
+				errors: [{ reason: 'insufficientPermissions', domain: 'global', message: 'other' }],
+			},
+		}
+		fetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status: 403 }))
+		expect(await run('create_playlist', { snippet: { title: 'P' } })).toEqual({
+			ok: false,
+			code: 'http_403',
+			detail: 'insufficientPermissions: Request had insufficient authentication scopes.',
+		})
+
+		const long = { error: { message: 'x'.repeat(1000), errors: [{ reason: 'forbidden' }] } }
+		fetchMock.mockResolvedValue(new Response(JSON.stringify(long), { status: 403 }))
+		const result = await run('create_playlist', { snippet: { title: 'P' } })
+		expect(result.detail?.length).toBe(300)
+		expect(result.detail?.startsWith('forbidden: xxx')).toBe(true)
 	})
 
 	it('uploads a thumbnail as the image bytes with the image type', async () => {

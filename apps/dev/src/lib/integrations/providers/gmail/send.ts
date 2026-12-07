@@ -175,6 +175,8 @@ export function buildMimeMessage(email: OutgoingEmail): string {
 		`To: ${email.to.map(formatRecipient).join(', ')}`,
 		...(email.cc?.length ? [`Cc: ${email.cc.map(formatRecipient).join(', ')}`] : []),
 		`Subject: ${encodeHeaderText(email.subject)}`,
+		// Machine-readable mark that an agent wrote this (AI Act Art. 50(2)); nothing in the text changes.
+		'X-AI-Generated: true',
 		'MIME-Version: 1.0',
 	]
 	const textPart = [

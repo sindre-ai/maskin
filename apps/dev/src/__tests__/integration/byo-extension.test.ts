@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import {
 	events,
+	actors,
+	apiKeys,
 	extensions,
 	integrations,
 	webhookDeliveries,
@@ -468,6 +470,27 @@ describe('POST /api/webhooks/x/:token (integration)', () => {
 		expect(await repeat.json()).toMatchObject({ status: 'duplicate' })
 		expect(await ledgerRows(workspaceId, 'fireflies')).toHaveLength(1)
 		expect(await eventRows(workspaceId, 'fireflies.transcript')).toHaveLength(1)
+	})
+
+	it('attributes the event to a system actor that holds no key of any kind', async () => {
+		const { app, token } = await setup()
+		const res = await app.request(
+			deliveryRequest(token, buildFirefliesDelivery({ secret: SECRET, meetingId: 'keyless' })),
+		)
+		expect(res.status).toBe(200)
+
+		const [evt] = await eventRows(workspaceId, 'fireflies.transcript')
+		const [systemActor] = await db
+			.select()
+			.from(actors)
+			.where(eq(actors.id, evt?.actorId ?? ''))
+		expect(systemActor).toMatchObject({ type: 'system', name: 'Custom extension', apiKey: null })
+		expect(
+			await db
+				.select()
+				.from(apiKeys)
+				.where(eq(apiKeys.actorId, systemActor?.id ?? '')),
+		).toHaveLength(0)
 	})
 
 	it('starts a session through a trigger on the committed event', async () => {

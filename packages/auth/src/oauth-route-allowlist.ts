@@ -124,6 +124,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/conversations',
 	'PATCH /api/conversations/:id',
 	'PATCH /api/conversations/:id/me',
+	'POST /api/conversations/:id/archive',
 	'DELETE /api/conversations/:id/messages/:messageId',
 	'PATCH /api/conversations/:id/messages/:messageId',
 	'POST /api/conversations/:id/messages/:messageId/retry',
@@ -199,6 +200,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/subscriptions/subscribers',
 	'POST /api/subscriptions/unread',
 	'GET /api/telemetry/mcp/summary',
+	// The Settings Trash view is a person's own recovery surface, and no MCP tool calls it.
+	'GET /api/trash',
+	'POST /api/trash/:id/restore',
 	// The iPhone app's analytics batch: it needs a person signed in on the phone, and no MCP tool calls it.
 	'POST /api/telemetry/client',
 	'GET /api/user-display-settings',
@@ -379,6 +383,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/sessions/:id/keychain-credentials',
 	'GET /api/sessions/active',
 	'GET /api/sessions/stats',
+	'GET /api/triggers/models',
 	'GET /api/voice-sessions/:id/tool-calls',
 	'GET /api/web-push/config',
 	'GET /api/workspaces/:id/deletion-preview',

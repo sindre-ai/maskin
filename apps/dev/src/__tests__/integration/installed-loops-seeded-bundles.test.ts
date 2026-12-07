@@ -9,6 +9,7 @@ import {
 	relationships,
 	triggers,
 	workspaceMembers,
+	workspaces,
 } from '@maskin/db/schema'
 import { readLoopViews } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
@@ -139,6 +140,7 @@ describe('Marketplace install — seeded bundle end-to-end', () => {
 		'product-usage-loop',
 		'accounting-loop',
 		'signal-intake-flow',
+		'supplier-watch-loop',
 	] as const
 
 	for (const slug of BUNDLE_SLUGS) {
@@ -206,7 +208,7 @@ describe('Marketplace install — seeded bundle end-to-end', () => {
 					: slug === 'customer-voice-loop'
 						? ['Results']
 						: slug === 'product-usage-loop'
-							? ['Results', 'Lifecycle']
+							? ['Dashboard', 'Health']
 							: slug === 'knowledge-wiki-loop'
 								? ['Results', 'Strategic context']
 								: slug === 'workspace-improvements-loop'
@@ -253,6 +255,92 @@ describe('Marketplace install — seeded bundle end-to-end', () => {
 		expect(fold?.actionPrompt).toContain('list_loops')
 		expect(fold?.actionPrompt).toContain('in_loop')
 		for (const row of rows) expect(row.actionPrompt).toContain(flow?.title)
+	})
+
+	// Supplier watch brings the Products type with it and asks for suppliers, then products, first.
+	it('installs the supplier-watch-loop with the Products type and its onboarding checklist', async () => {
+		const actorId = getTestActorId()
+		const ws = await insertWorkspace(db, actorId)
+		if (!ws) throw new Error('workspace insert returned no row')
+		const agentStorage = new AgentStorageManager(createMemoryStorage(), db)
+		await bootstrapDefaultAgents(db, agentStorage, ws.id, actorId)
+
+		const loop = seededLoops.find((l) => l.slug === 'supplier-watch-loop')
+		if (!loop) throw new Error('seeded loop supplier-watch-loop not found')
+
+		const res = await makeApp(actorId).request(
+			jsonRequest('POST', '/api/installed-loops', { loopId: loop.id, workspaceId: ws.id }),
+		)
+		expect(res.status).toBe(201)
+		const body = (await res.json()) as { objectId: string }
+
+		const [workspace] = await db
+			.select({ settings: workspaces.settings })
+			.from(workspaces)
+			.where(eq(workspaces.id, ws.id))
+		const settings = workspace?.settings as {
+			statuses: Record<string, string[]>
+			custom_extensions: Record<string, { types: string[]; enabled: boolean }>
+			relationship_types: string[]
+		}
+		expect(settings.statuses.product).toEqual(['active', 'changing', 'end_of_life', 'archived'])
+		expect(settings.custom_extensions.products).toMatchObject({ types: ['product'], enabled: true })
+		expect(settings.relationship_types).toEqual(
+			expect.arrayContaining(['supplied_by', 'made_from', 'described_by']),
+		)
+
+		const [flow] = await db
+			.select({ title: objects.title, metadata: objects.metadata })
+			.from(objects)
+			.where(eq(objects.id, body.objectId))
+		expect(flow?.title).toBe('Supplier watch')
+		const meta = flow?.metadata as { trigger_ids: string[] }
+		const rows = await db
+			.select({ name: triggers.name, enabled: triggers.enabled })
+			.from(triggers)
+			.where(inArray(triggers.id, meta.trigger_ids))
+		expect(rows).toHaveLength(3)
+		expect(rows.find((r) => /^Supplier mail sweep/.test(r.name))?.enabled).toBe(false)
+
+		const tasks = await db
+			.select()
+			.from(objects)
+			.where(and(eq(objects.workspaceId, ws.id), eq(objects.type, 'task')))
+		expect(tasks.map((t) => t.title)).toEqual(
+			expect.arrayContaining([
+				'Supplier Manager onboarding checklist',
+				'Get supplier list',
+				'Get product list or ERP and PIM link',
+			]),
+		)
+
+		// Installing into a workspace that already has the type leaves it alone.
+		const second = await insertWorkspace(db, actorId)
+		if (!second) throw new Error('workspace insert returned no row')
+		await db
+			.update(workspaces)
+			.set({
+				settings: {
+					statuses: { product: ['new', 'old'] },
+					custom_extensions: { shop: { name: 'Shop', types: ['product'], enabled: true } },
+				},
+			})
+			.where(eq(workspaces.id, second.id))
+		await bootstrapDefaultAgents(db, agentStorage, second.id, actorId)
+		const again = await makeApp(actorId).request(
+			jsonRequest('POST', '/api/installed-loops', { loopId: loop.id, workspaceId: second.id }),
+		)
+		expect(again.status).toBe(201)
+		const [kept] = await db
+			.select({ settings: workspaces.settings })
+			.from(workspaces)
+			.where(eq(workspaces.id, second.id))
+		const keptSettings = kept?.settings as {
+			statuses: Record<string, string[]>
+			custom_extensions: Record<string, unknown>
+		}
+		expect(keptSettings.statuses.product).toEqual(['new', 'old'])
+		expect(keptSettings.custom_extensions.products).toBeUndefined()
 	})
 
 	// The Knowledge Wiki flow ships an onboarding checklist: one parent task and one child per

@@ -1,7 +1,6 @@
 import { DraftTextEditor } from '@/components/shared/draft-text-editor'
 import { FilePreview } from '@/components/shared/file-preview'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
 
 interface DraftPreviewProps {
@@ -12,8 +11,7 @@ interface DraftPreviewProps {
 /**
  * The message an agent proposes to send, shown above the decision buttons so the
  * reader sees exactly what Send would send. Always the whole message, never folded:
- * approving text you could not read in full is not approving it. With the draft-edit flag on,
- * the text is a box the person can change where it stands; the change is saved and approved
+ * approving text you could not read in full is not approving it. The text is a box the person can change where it stands; the change is saved and approved
  * when they take the sending option (see `approveDraftText`). Renders nothing without text, so a
  * draft the feed could not fill never shows as an empty box.
  *
@@ -21,7 +19,6 @@ interface DraftPreviewProps {
  * the same place: the reader decides on what the file looks like, not on its name.
  */
 export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
-	const canEdit = useFeatureFlag('foryou-draft-edit')
 	if (draft.file) {
 		return (
 			<FilePreview
@@ -53,7 +50,7 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 				) : null}
 			</div>
 			{draft.preview ? <ObjectPreviewMeta preview={draft.preview} /> : null}
-			{canEdit && draft.object_id ? (
+			{draft.object_id ? (
 				<DraftTextEditor
 					workspaceId={workspaceId}
 					objectId={draft.object_id}

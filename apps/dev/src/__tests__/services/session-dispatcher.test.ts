@@ -45,6 +45,16 @@ function fakeDb(servers: ServerStub[], sessionsRows: SessionStub[]) {
 					}))
 					return { limit: (n: number) => Promise.resolve(rows.slice(0, n)) }
 				}
+				// markDispatched reads the row's prior startedAt (first start vs resume).
+				if (_columns && Object.keys(_columns).join() === 'config,workspaceId,actorId,startedAt') {
+					const rows = [...sessionsById.values()].map((r) => ({
+						config: {},
+						workspaceId: 'w-1',
+						actorId: 'a-1',
+						startedAt: r.startedAt,
+					}))
+					return { limit: (n: number) => Promise.resolve(rows.slice(0, n)) }
+				}
 				const rows = servers
 					.filter((s) => (s.status as unknown as string) === 'active')
 					.map((s) => {
@@ -680,7 +690,33 @@ describe('SessionDispatcher.dispatch', () => {
 
 		expect(result).toEqual({ kind: 'dispatched' })
 		expect(seedInteractiveTurn).toHaveBeenCalledTimes(1)
-		expect(seedInteractiveTurn).toHaveBeenCalledWith('s-1')
+		expect(seedInteractiveTurn).toHaveBeenCalledWith('s-1', { firstStart: true })
+	})
+
+	it('tells the seed turn a resumed row is not a first start', async () => {
+		// A resume reuses the row: it already has a startedAt from the first dispatch.
+		const sess: SessionStub = {
+			id: 's-1',
+			status: 'pending',
+			agentServerId: null,
+			containerId: null,
+			startedAt: new Date('2026-12-03T08:00:00.000Z'),
+		}
+		const startSession = vi.fn(async (_req: StartSessionRequest) => startResponse('s-1'))
+		const db = fakeDb([SERVER], [sess])
+		const client = makeClient({ startSession })
+		const seedInteractiveTurn = vi.fn(async () => {})
+		const dispatcher = new SessionDispatcher({
+			// biome-ignore lint/suspicious/noExplicitAny: fake DB
+			db: db as any,
+			buildStartRequest: async (sessionId) => defaultStartReq(sessionId),
+			clientFactory: () => client,
+			seedInteractiveTurn,
+		})
+
+		await dispatcher.dispatch('s-1', 'dispatch:s-1')
+
+		expect(seedInteractiveTurn).toHaveBeenCalledWith('s-1', { firstStart: false })
 	})
 
 	it('still reports dispatched when seedInteractiveTurn throws', async () => {

@@ -3,7 +3,7 @@ import { TestAPI } from '../helpers/api.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 // Bet "Humans accept, edit or reject an agent's proposed changes": the banner and
-// review view behind the agent-change-review flag. Like markdown-file-editor.spec.ts
+// review view. Like markdown-file-editor.spec.ts
 // the file bytes live in S3/SeaweedFS, so this runs against a dev stack with real
 // storage. Accept and reject run against the real decide endpoints. The proposal
 // is written by an agent, because the author of a proposal cannot decide it.
@@ -35,12 +35,6 @@ const CHANGES = [
 ]
 
 test.describe('Agent change review in the file viewer', () => {
-	test.beforeEach(async ({ page }) => {
-		await page.addInitScript(() => {
-			localStorage.setItem('ff:agent-change-review', 'on')
-		})
-	})
-
 	for (const viewport of SHIP_GATE_VIEWPORTS) {
 		test(`banner opens the review view with a card per change at ${viewport.label}`, async ({
 			page,
@@ -232,20 +226,5 @@ test.describe('Agent change review in the file viewer', () => {
 		await banner.getByRole('button', { name: 'Load the new version' }).click()
 		await expect(page.locator('.ProseMirror')).toContainText(CHANGES[0].new_text)
 		await expect(page.locator('.ProseMirror')).not.toContainText('Always.')
-	})
-
-	test('with the flag off the file viewer shows no banner', async ({ page, account }) => {
-		await page.addInitScript(() => localStorage.setItem('ff:agent-change-review', 'off'))
-		const file = await account.api.createFile(account.workspaceId, {
-			name: 'plan.md',
-			mime_type: 'text/markdown',
-			content: TEXT,
-			encoding: 'utf8',
-		})
-		await account.api.createFileProposal(account.workspaceId, file.id, CHANGES)
-
-		await page.goto(`/${account.workspaceId}/files/${file.id}?view=edit`)
-		await expect(page.locator('.ProseMirror')).toBeVisible({ timeout: 10000 })
-		await expect(page.getByRole('button', { name: 'Review changes' })).toHaveCount(0)
 	})
 })

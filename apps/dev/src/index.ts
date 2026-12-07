@@ -25,13 +25,13 @@ import { PurgeIdempotencyJob } from './jobs/purge-idempotency'
 import { RotateDeksJob } from './jobs/rotate-deks'
 import { StripePaymentSyncJob } from './jobs/stripe-payment-sync'
 import { TelnyxRecordingSyncJob } from './jobs/telnyx-recording-sync'
+import { TrashPurgeJob } from './jobs/trash-purge'
 import { UpgradeLegacyCredentialsJob } from './jobs/upgrade-legacy-credentials'
 import { ViesSchedulerJob } from './jobs/vies-scheduler'
 import { YoutubeActionsSweepJob } from './jobs/youtube-actions-sweep'
 import { agentBaseWarmupSkipReason } from './lib/agent-base-warmup'
 import { emitInstallCompleted } from './lib/analytics/install-telemetry'
 import { configurePosthogPrivacy, warnIfPosthogKeyUnset } from './lib/analytics/posthog'
-import { verifyVolumeBonusThresholds } from './lib/credit-billing'
 import { STALLED_QUERY_AFTER_MS, resolveDbPoolConfig } from './lib/db-pool-config'
 import {
 	isDbWatchdogEnabled,
@@ -52,8 +52,8 @@ import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
 import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
+import { withRunTiming } from './lib/run-timing'
 import { runSeededSkillSyncOnBoot } from './lib/seeded-skill-boot'
-import { getStripeClient } from './lib/stripe'
 import { isWorkspaceMember } from './lib/workspace-auth'
 import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
 import { fetchServerHealth } from './services/agent-server-client'
@@ -235,24 +235,6 @@ try {
 			error: err instanceof Error ? err.message : String(err),
 		},
 	)
-}
-
-// VAT bet Task 1 (Delta 1b): log a warning when the live Stripe
-// maskin_credits_growth / maskin_credits_scale Price amounts drift from the
-// USD-minor thresholds pinned in credit-billing.ts. Fire-and-forget so a
-// Stripe outage or a deployment without STRIPE_SECRET_KEY at boot does not
-// take the API down over an application-level bonus classification.
-try {
-	const stripe = getStripeClient()
-	verifyVolumeBonusThresholds(stripe).catch((err) => {
-		logger.warn('verifyVolumeBonusThresholds failed', {
-			error: err instanceof Error ? err.message : String(err),
-		})
-	})
-} catch (err) {
-	logger.info('Skipping volume-bonus threshold verification — Stripe not configured', {
-		error: err instanceof Error ? err.message : String(err),
-	})
 }
 
 const agentStorage = new AgentStorageManager(storageProvider, db)
@@ -452,6 +434,12 @@ logger.info('Webhook deliveries reconciler started')
 
 const purgeIdempotencyJob = new PurgeIdempotencyJob(db)
 purgeIdempotencyJob.start()
+
+// Trash: after 30 days, remove a deleted row's stored bytes (files, workspace skills)
+// and then the trash row itself. Restore is only possible inside that window.
+const trashPurgeJob = new TrashPurgeJob(db, storageProvider, agentStorage)
+trashPurgeJob.start()
+logger.info('Trash purge job started')
 const youtubeActionsSweepJob = new YoutubeActionsSweepJob(db, undefined, storageProvider)
 youtubeActionsSweepJob.start()
 logger.info('Purge idempotency job started')
@@ -666,7 +654,7 @@ if (process.env.NODE_ENV === 'production') {
 		// seed-turn step for the local-Docker path; without this, remotely
 		// dispatched interactive sessions boot but their `claude` process blocks
 		// forever on stdin, never receiving the user's opening message.
-		seedInteractiveTurn: async (sessionId) => {
+		seedInteractiveTurn: async (sessionId, { firstStart }) => {
 			const [session] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1)
 			if (!session || !session.interactive) return
 			if (session.actionPrompt.trim().length > 0) {
@@ -675,7 +663,15 @@ if (process.env.NODE_ENV === 'production') {
 				)?.conversation?.message_id
 				await sessionManager.writeInput(
 					sessionId,
-					{ type: 'user', message: { role: 'user', content: session.actionPrompt } },
+					{
+						type: 'user',
+						// markDispatched has set startedAt by now: the moment the run left the queue.
+						// A resume reuses the row (same createdAt), so it gets no line.
+						message: {
+							role: 'user',
+							content: withRunTiming(session, firstStart ? session.startedAt : null),
+						},
+					},
 					undefined,
 					seedTurnMessageId,
 				)

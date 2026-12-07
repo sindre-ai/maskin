@@ -32,7 +32,6 @@ import { useCustomExtensions } from '@/hooks/use-custom-extensions'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useEnabledModules } from '@/hooks/use-enabled-modules'
 import { useExistingViews } from '@/hooks/use-existing-views'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useItemsListViews } from '@/hooks/use-items-list-views'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications, useRespondNotification } from '@/hooks/use-notifications'
@@ -211,10 +210,9 @@ function ObjectsRoute() {
 	// Files are not objects: the Files tab swaps the object list for the workspace's
 	// files, so every object query below stands down while it is open.
 	const filesTab = typeFilter === FILES_TAB_VALUE
-	// Custom views on this list show as tabs next to the list itself (behind the same flag as the
-	// Create view menu item). The tab is kept as a string; a view that is gone falls back to the list.
-	const viewTabsOn = useFeatureFlag('create-view-with-agent') && !filesTab
-	const listViews = useItemsListViews(typeFilter, viewTabsOn)
+	// Custom views on this list show as tabs next to the list itself.
+	// The tab is kept as a string; a view that is gone falls back to the list.
+	const listViews = useItemsListViews(typeFilter, !filesTab)
 	const [listTab, setListTab] = useState(LIST_TAB)
 	// Views belong to one type, so switching the type chip goes back to the list.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: typeFilter is the trigger, not a value read

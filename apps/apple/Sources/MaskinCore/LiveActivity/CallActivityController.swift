@@ -8,7 +8,7 @@ public protocol CallActivityHosting: AnyObject {
 	/// Requests the one call activity. Ends any other call activity first.
 	func start(
 		callId: String, agentName: String, workspaceId: String,
-		conversationId: String?, state: LiveCallActivityState)
+		conversationId: String?, agentID: String?, state: LiveCallActivityState)
 	func update(state: LiveCallActivityState) async
 	/// Ends every call activity.
 	func endAll() async
@@ -94,8 +94,8 @@ public final class CallActivityController {
 
 	/// The call connected. A second call while one is up is ignored.
 	public func callStarted(
-		callId: String, agentName: String, workspaceId: String, conversationId: String?, startedAt: Date,
-		snapshot: LiveCallSnapshot
+		callId: String, agentName: String, workspaceId: String, conversationId: String?, agentID: String? = nil,
+		startedAt: Date, snapshot: LiveCallSnapshot
 	) {
 		guard self.callId == nil else { return }
 		self.callId = callId
@@ -108,7 +108,8 @@ public final class CallActivityController {
 		shown = state
 		lastUpdate = now()
 		host.start(
-			callId: callId, agentName: shownName, workspaceId: workspaceId, conversationId: conversationId, state: state)
+			callId: callId, agentName: shownName, workspaceId: workspaceId, conversationId: conversationId,
+			agentID: agentID, state: state)
 	}
 
 	/// The call's state, polled by the call center. A failed call ends the card.

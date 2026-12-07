@@ -56,6 +56,7 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 		'youtube__search',
 		'youtube__get_public_channel',
 		'youtube__get_public_videos',
+		'youtube__list_public_uploads',
 		'youtube__get_upload_status',
 		'youtube__list_comments',
 		'youtube__list_held_comments',
@@ -72,6 +73,10 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 		'wordpress_list_media',
 		'wordpress_get_media',
 	]),
+	// WordPress.com's hosted server (checked 2 Dec 2026 against a live tools/list). Only the three discovery
+	// tools are reads. `execute` runs any ability, read or write, so it is a write by omission and a
+	// read-only agent cannot use it. The server itself asks for confirmation on non-read abilities.
+	wordpress: new Set(['search', 'describe', 'docs']),
 	// Outlook calendar and mail, served by Maskin. Curated, so a tool added later (outlook_create_draft
 	// included) is a write until it is listed here.
 	microsoft: new Set([

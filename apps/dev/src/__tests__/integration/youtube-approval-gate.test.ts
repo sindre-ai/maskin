@@ -496,13 +496,20 @@ describe('YouTube approval gate', () => {
 			expect(execute).not.toHaveBeenCalled()
 		})
 
-		it('ends as failed with only a code when Google refuses', async () => {
-			execute.mockResolvedValue({ ok: false, code: 'http_403' })
+		it("ends as failed with the code and Google's reason, and no payload", async () => {
+			execute.mockResolvedValue({
+				ok: false,
+				code: 'http_403',
+				detail: 'insufficientPermissions: Request had insufficient authentication scopes.',
+			})
 			const created = await propose()
 			await decide(created.id, { decision: 'approve', payload_hash: hashYoutubePayload(COMMENT) })
 			await vi.waitFor(async () => expect((await rowOf(created.id))?.status).toBe('failed'))
 			const row = await rowOf(created.id)
 			expect(row?.resultCode).toBe('http_403')
+			expect(row?.resultDetail).toBe(
+				'insufficientPermissions: Request had insufficient authentication scopes.',
+			)
 			expect(row?.payload).toBeNull()
 			expect(await auditOf(created.id)).toEqual(['approved', 'failed'])
 		})

@@ -18,6 +18,24 @@ describe('ActivityItemView', () => {
 		expect(screen.getByText('proposed bet')).toBeInTheDocument()
 	})
 
+	it('marks an agent actor with the AI badge', () => {
+		const actor = buildActorResponse({ name: 'Synthesizer', type: 'agent' })
+		const event = buildEventResponse({ action: 'created', entityType: 'bet' })
+
+		render(<ActivityItemView event={event} actor={actor} />)
+
+		expect(screen.getByTestId('ai-badge')).toBeInTheDocument()
+	})
+
+	it('does not mark a human actor with the AI badge', () => {
+		const actor = buildActorResponse({ name: 'Alice', type: 'human' })
+		const event = buildEventResponse({ action: 'created', entityType: 'bet' })
+
+		render(<ActivityItemView event={event} actor={actor} />)
+
+		expect(screen.queryByTestId('ai-badge')).not.toBeInTheDocument()
+	})
+
 	it('shows "Unknown" when actor is undefined', () => {
 		const event = buildEventResponse({ action: 'created', entityType: 'insight' })
 

@@ -9,8 +9,6 @@ public enum FeatureFlagID {
 	public static let chatActivityV2 = "chat-activity-v2"
 	/// Undo send in chat: a sent message is held for a few seconds behind an Undo bar.
 	public static let chatUndoSend = "chat-undo-send"
-	/// "Create view with agent" item in the items list, item and flow menus.
-	public static let createViewWithAgent = "create-view-with-agent"
 	/// Agents in the top row of the iOS share sheet.
 	public static let iosShareSuggestions = "ios-share-suggestions"
 }

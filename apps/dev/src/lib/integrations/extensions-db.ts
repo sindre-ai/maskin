@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { generateApiKey } from '@maskin/auth'
 import type { Database, Transaction } from '@maskin/db'
 import {
 	INTEGRATION_STATUS_ACTIVE,
@@ -21,7 +20,9 @@ const EXTENSION_SYSTEM_ACTOR_NAME = 'Custom extension'
 /**
  * Events need an actor, and the generic webhook route has no human behind a
  * delivery. Same shape as the Skjald system actor: one shared system actor,
- * added to each workspace as a member with the 'system' role.
+ * added to each workspace as a member with the 'system' role. It has no
+ * api_key and no api_keys row: it only supplies an actor id and nothing signs in
+ * as it.
  */
 export async function ensureExtensionSystemActor(
 	db: Database | Transaction,
@@ -39,7 +40,6 @@ export async function ensureExtensionSystemActor(
 			.values({
 				type: 'system',
 				name: EXTENSION_SYSTEM_ACTOR_NAME,
-				apiKey: generateApiKey().key,
 				createdBy,
 			})
 			.returning({ id: actors.id })

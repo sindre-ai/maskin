@@ -25,6 +25,7 @@ import {
 	sessions,
 	starState,
 	subscriptions,
+	trash,
 	triggers,
 	webhookDeliveries,
 	workspaceCreditLedger,
@@ -93,6 +94,7 @@ export const WORKSPACE_PURGE_EXPLICIT = [
 	'orphan_thread_detections',
 	'awaiting_vies',
 	'agent_files',
+	'trash',
 	'imports',
 	'integrations',
 	'events',
@@ -185,6 +187,13 @@ export interface LivePurgedSession {
 }
 
 const DELETED_AGENT_NAME = 'Deleted agent'
+
+/**
+ * Where a sandbox's /agent folder is saved when it exits (session-manager.ts writes it for every
+ * session, and the agent-server for remote ones). It is derived from the session id and is not
+ * recorded on the row, so deleting the session row alone leaves the bytes behind.
+ */
+const sessionWorkspaceKey = (sessionId: string) => `session-workspaces/${sessionId}.tar.gz`
 
 /** Rows per statement in `purgeWorkspaceInBatches`; small enough that cascades stay quick. */
 const PURGE_BATCH_SIZE = 500
@@ -309,7 +318,10 @@ export async function purgeWorkspaceInBatches(
 				page.map((r) => r.id),
 			),
 		)
-		for (const r of page) if (r.snapshotPath) storageKeys.push(r.snapshotPath)
+		for (const r of page) {
+			if (r.snapshotPath) storageKeys.push(r.snapshotPath)
+			storageKeys.push(sessionWorkspaceKey(r.id))
+		}
 	}
 
 	return { storageKeys }
@@ -362,12 +374,22 @@ export async function purgeWorkspace(
 			.from(imports)
 			.where(eq(imports.workspaceId, workspaceId)),
 	)
-	add(
-		await tx
-			.select({ key: sessions.snapshotPath })
-			.from(sessions)
-			.where(eq(sessions.workspaceId, workspaceId)),
-	)
+	const sessionRows = await tx
+		.select({ id: sessions.id, key: sessions.snapshotPath })
+		.from(sessions)
+		.where(eq(sessions.workspaceId, workspaceId))
+	add(sessionRows)
+	add(sessionRows.map((r) => ({ key: sessionWorkspaceKey(r.id) })))
+	// Trashed files and workspace skills keep their stored bytes until the 30 day window ends,
+	// so the rows are gone here but their bytes still need removing.
+	const trashed = await tx
+		.select({ row: trash.row })
+		.from(trash)
+		.where(eq(trash.workspaceId, workspaceId))
+	for (const entry of trashed) {
+		const key = (entry.row as Record<string, unknown>).storageKey
+		if (typeof key === 'string' && key.length > 0) storageKeys.add(key)
+	}
 
 	// Unfinished sessions that own a sandbox. Read now: the rows are deleted below, and stopping
 	// needs the container / agent-server id.
@@ -406,6 +428,7 @@ export async function purgeWorkspace(
 		)
 	await tx.delete(webhookDeliveries).where(eq(webhookDeliveries.workspaceId, workspaceId))
 	await tx.delete(linkedinActions).where(eq(linkedinActions.workspaceId, workspaceId))
+	await tx.delete(trash).where(eq(trash.workspaceId, workspaceId))
 
 	// installed_loops points at objects (NO ACTION), so it goes before them.
 	await tx.delete(installedLoops).where(eq(installedLoops.workspaceId, workspaceId))
@@ -564,7 +587,12 @@ export async function purgeWorkspaceStorage(
 ): Promise<void> {
 	if (!storage) return
 	const keys = new Set(result.storageKeys)
-	for (const prefix of [`agents/${workspaceId}/`, `workspaces/${workspaceId}/`]) {
+	// briefs/ holds the cached spoken-brief scripts, which a daily sweep removes a day late.
+	for (const prefix of [
+		`agents/${workspaceId}/`,
+		`workspaces/${workspaceId}/`,
+		`briefs/${workspaceId}/`,
+	]) {
 		try {
 			for (const key of await storage.list(prefix)) keys.add(key)
 		} catch (err) {
