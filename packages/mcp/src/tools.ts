@@ -18,6 +18,7 @@ import {
 	notificationOptionSchema,
 	recordGoAheadShape,
 	scheduleNextStepSchema,
+	sessionModelField,
 	setNextStepSchema,
 	skillNameSchema,
 	skipDoneWhenSchema,
@@ -350,6 +351,7 @@ const startAgentInputSchema = z.object({
 		.describe(
 			'Ids of workspace files the agent needs (an upload, a render, a working package). They are listed by name and id in its starting prompt, so it does not have to hunt for them or ask for them again.',
 		),
+	model: sessionModelField().optional(),
 })
 
 /** The `sort` values of list_objects. `relevance` needs `q`. */
@@ -1733,6 +1735,9 @@ export const tools = {
 				.describe(
 					'Hold until the agents have answered the first message and return their replies. Ends early with settled false if one never starts or the wait runs out.',
 				),
+			model: sessionModelField()
+				.describe('Optional model for the agents `first_message` wakes. Needs `first_message`.')
+				.optional(),
 		}),
 	},
 	add_chat_participant: {
@@ -1791,7 +1796,7 @@ export const tools = {
 
 	create_trigger: {
 		description:
-			"Create an automation trigger that fires an agent on a schedule (cron) or on an event; the `config` param shows both shapes. To fire only for items with a given driver or flow, add `conditions` to the event config, e.g. { entity_type: 'task', action: 'status_changed', conditions: [{ field: 'driver', operator: 'equals', value: '<actor UUID>' }] }; driver works on created, updated, status_changed and commented events; field loop_ids (value a flow id, operator contains or is_not_set) on updated and status_changed events only, so add the item to the flow in the same step as the status change. To start whoever drives the item, put target: 'item_driver' in the event config and omit target_actor_id (same four events; skipped if no agent drives it); otherwise target_actor_id is required and must be an agent. For a one-off, pass `run_at` instead of `type` and `config`: it runs once, then disables itself and shows as one-time in list_triggers. Never use a cron with a fixed day and month for a one-off; it repeats every year. Say in the prompt what to do if the run starts late. Call list_triggers first and reuse a trigger when one fits. The result is the saved trigger in short form plus `warnings` (they never block the save). Sending llm_route or llm_oauth_slot in config is rejected: the model route comes from the target agent and workspace settings.",
+			"Create an automation trigger that fires an agent on a schedule (cron) or on an event; the `config` param shows both shapes. To fire only for items with a given driver or flow, add `conditions` to the event config, e.g. { entity_type: 'task', action: 'status_changed', conditions: [{ field: 'driver', operator: 'equals', value: '<actor UUID>' }] }; driver works on created, updated, status_changed and commented events; field loop_ids (value a flow id, operator contains or is_not_set) on updated and status_changed events only, so add the item to the flow in the same step as the status change. To start whoever drives the item, put target: 'item_driver' in the event config and omit target_actor_id (same four events; skipped if no agent drives it); otherwise target_actor_id is required and must be an agent. For a one-off, pass `run_at` instead of `type` and `config`: it runs once, then disables itself. Never use a fixed day-and-month cron for a one-off; it repeats yearly. Say in the prompt what to do if the run starts late. Call list_triggers first and reuse a fitting trigger. Returns the saved trigger plus `warnings` (never blocking). `model` runs its sessions on that model instead of the agent's; one the workspace cannot run is refused. llm_route and llm_oauth_slot in config are rejected: the route comes from the agent and workspace.",
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			name: z.string(requiredKey('name', 'a short trigger name')),
@@ -1822,12 +1827,13 @@ export const tools = {
 				.describe(
 					'The agent to start. Required, except when the event config has "target": "item_driver".',
 				),
+			model: z.string().trim().min(1).optional(),
 			enabled: z.boolean().default(true),
 		}),
 	},
 	update_trigger: {
 		description:
-			'Update a trigger by ID. Can change name, schedule/event config, action_prompt, target agent, or enabled/disabled state. To start the driver of the item instead of a fixed agent, put "target": "item_driver" in the event config (created, updated, status_changed and commented events only); to go back to a fixed agent, send a config without it and a target_actor_id. Filter in config.conditions with { "field": "driver", "operator": "equals" (or not_equals, is_set, is_not_set), "value": "<actor UUID>" }; field loop_ids works as in create_trigger. The result is the saved trigger in short form plus `warnings` (they never block the save). Sending llm_route or llm_oauth_slot in config is rejected: the model route comes from the target agent and workspace settings. A trigger joins a Loop as a step with update_loop `add_trigger_ids`, not here. Unknown parameters are rejected.',
+			'Update a trigger by ID. Change name, config, action_prompt, target agent or enabled state. To start the driver of the item instead of a fixed agent, put "target": "item_driver" in the event config (created, updated, status_changed and commented events only); to go back to a fixed agent, send a config without it and a target_actor_id. Filter in config.conditions with { "field": "driver", "operator": "equals" (or not_equals, is_set, is_not_set), "value": "<actor UUID>" }; field loop_ids works as in create_trigger. Returns the saved trigger plus `warnings` (never blocking). `model` is the model its sessions run on; an empty string clears it. llm_route and llm_oauth_slot in config are rejected: the route comes from the agent and workspace. A trigger joins a Loop as a step with update_loop `add_trigger_ids`, not here. Unknown parameters are rejected.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			id: z.string().uuid(),
@@ -1835,6 +1841,7 @@ export const tools = {
 			config: z.record(z.unknown()).optional(),
 			action_prompt: z.string().min(1).optional().describe(TRIGGER_PROMPT_GUIDANCE),
 			target_actor_id: z.string().uuid().optional(),
+			model: z.string().trim().optional(),
 			enabled: z.boolean().optional(),
 		}),
 	},

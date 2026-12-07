@@ -27,6 +27,41 @@ describe('triggerTypeSchema', () => {
 	})
 })
 
+describe('trigger model', () => {
+	it('keeps the model on every trigger type instead of stripping it', () => {
+		const model = 'claude-haiku-4-5-20251001'
+		expect(cronConfigSchema.parse({ expression: '0 * * * *', model }).model).toBe(model)
+		expect(eventConfigSchema.parse({ entity_type: 'task', action: 'created', model }).model).toBe(
+			model,
+		)
+		expect(
+			reminderConfigSchema.parse({ scheduled_at: '2026-12-10T09:00:00.000Z', model }).model,
+		).toBe(model)
+	})
+
+	it('trims it, treats it as optional and refuses an empty one', () => {
+		expect(cronConfigSchema.parse({ expression: '0 * * * *', model: ' m ' }).model).toBe('m')
+		expect(cronConfigSchema.parse({ expression: '0 * * * *' }).model).toBeUndefined()
+		expect(() => cronConfigSchema.parse({ expression: '0 * * * *', model: '  ' })).toThrow()
+	})
+
+	it('survives create and update parsing', () => {
+		const created = createTriggerSchema.parse({
+			name: 'T',
+			type: 'cron',
+			config: { expression: '0 * * * *', model: 'm' },
+			action_prompt: 'p',
+			target_actor_id: uuid,
+		})
+		expect(created.config).toMatchObject({ model: 'm' })
+		const updated = updateTriggerSchema.parse({
+			type: 'event',
+			config: { entity_type: 'task', action: 'created', model: 'm' },
+		})
+		expect(updated.config).toMatchObject({ model: 'm' })
+	})
+})
+
 describe('cronConfigSchema', () => {
 	it('accepts expression string', () => {
 		const result = cronConfigSchema.parse({ expression: '0 * * * *' })

@@ -156,6 +156,14 @@ export const FLAGS = {
 	 */
 	CHAT_ACTIVITY_V2: 'chat-activity-v2',
 	/**
+	 * Gates the Model field in the trigger form (bet Choose the model per trigger and session,
+	 * task Let a trigger carry a model). Frontend only: the form reads it once. Off means the form
+	 * looks as it does today. The config field, the save check, the launch order and the MCP tools
+	 * behind it are additive and inert until a trigger names a model. Retire once the field is on
+	 * for everyone.
+	 */
+	TRIGGER_MODEL: 'trigger-model',
+	/**
 	 * Gates the Settings → Trash view, where a person restores a deleted object, flow,
 	 * file, trigger, link or workspace skill (task [Add undo for agent deletes]).
 	 * Frontend only: the settings layout reads it once and mounts the nav item and page.

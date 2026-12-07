@@ -27,6 +27,12 @@ export const cronScopeSchema = z.object({
 	...objectFieldFiltersShape,
 })
 
+// The model this trigger's sessions run on, instead of the agent's setting. Stored in the config
+// (jsonb), so it needs no migration. Declared here because zod strips unknown keys: without it a
+// caller's model is dropped on save and the trigger quietly keeps the agent's. Unset means the
+// agent's setting. The route checks the id against the models the workspace can run.
+const triggerModelField = { model: z.string().trim().min(1).optional() }
+
 // What a cron tick does. 'session' (the default, and what every trigger did before) starts the
 // target agent. 'handler' runs a named piece of reviewed server code and starts nothing.
 // 'handler_then_session' runs the code first; the code hands back a short list and one session
@@ -63,6 +69,7 @@ export const triggerHandlerSettingsSchemas = {
 export const cronConfigSchema = z
 	.object({
 		expression: z.string(),
+		...triggerModelField,
 		scope: cronScopeSchema.optional(),
 		// Opt-in: skip a tick when no person has acted in the workspace since this
 		// trigger last fired. Stops scheduled sweeps from spending a customer's
@@ -179,6 +186,7 @@ export const eventConfigSchema = z.object({
 	conditions: z.array(triggerConditionSchema).optional(),
 	from_status: z.string().optional(),
 	to_status: z.string().optional(),
+	...triggerModelField,
 	// Collect the matching events for this many seconds and start ONE session with the
 	// list, instead of one session per event. The window opens at the first event.
 	batch_window_seconds: z
@@ -196,6 +204,7 @@ export const reminderConfigSchema = z.object({
 	object_id: z.string().uuid().optional(),
 	// A step-pinned reminder does nothing when it fires more than an hour late.
 	step_id: z.string().uuid().optional(),
+	...triggerModelField,
 })
 
 export const triggerConfigSchema = z.union([

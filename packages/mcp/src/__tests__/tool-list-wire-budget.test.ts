@@ -24,7 +24,10 @@ import { createMcpServer } from '../server'
 // at 228,657 bytes from the two measured raises (not measured by running the test).
 // Raised 6 Dec 2026 for the archive_chat tool: 229,139 bytes (measured) after trimming its
 // wording, about 240 fewer than the first draft (229,379).
-const WIRE_TOOL_LIST_BUDGET = 229_400
+// Raised 6 Dec 2026 when the model bet branch met main: the model input on create_trigger,
+// update_trigger, create_sub_chat, create_chat and schedule_next_step on top of main's measured size.
+// Estimated at 230,686 bytes (main's measured size plus the model bet's measured 1,547), not measured by running the test.
+const WIRE_TOOL_LIST_BUDGET = 230_900
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

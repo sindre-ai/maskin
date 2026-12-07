@@ -1,3 +1,4 @@
+import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
 /**
  * session-lifecycle.ts — the one entry point for starting AND ending a session.
  *
@@ -15,7 +16,7 @@
  * no-session-start-outside-lifecycle.guard.test.ts. A second guard test
  * (session-lifecycle.guard.test.ts) pins the terminal-status invariant.
  */
-import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
+import { assertSessionModelAllowed } from '../lib/session-model'
 
 import { revokeSessionKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
@@ -31,7 +32,7 @@ import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
 import { unclassifiedFingerprint } from '../lib/credit-classifier'
 import { recordEvent } from '../lib/events/record-event'
-import { LLM_ROUTE_MASKIN_PLAN } from '../lib/llm-routing'
+import { LLM_ROUTE_MASKIN_PLAN, readRequestedModel } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { getSessionContextSize } from '../lib/session-context-size'
 import { MAX_RETRY_ATTEMPTS } from '../lib/subscription-limit-reset'
@@ -199,6 +200,19 @@ export async function startSession(
 	// key, prompt and tools, so a foreign agent id must never get this far. Throws
 	// NotInWorkspaceError (404) before any row is written.
 	await assertInWorkspace(db, input.workspaceId, { actors: [input.actorId] })
+
+	// A model named for this one session must be one the workspace can run: refused here, in plain
+	// words, before any row exists, so nothing starts on a different model.
+	// A trigger's model was checked when the trigger was saved; a stored one that has since
+	// stopped being runnable falls back to the agent's setting at launch instead.
+	const requestedModel = readRequestedModel(input.config)
+	if (requestedModel?.source === 'session') {
+		await assertSessionModelAllowed(db, {
+			workspaceId: input.workspaceId,
+			agentId: input.actorId,
+			model: requestedModel.model,
+		})
+	}
 
 	// §14.5 — opt-in idempotency via input.config.idempotencyKey. Duplicate
 	// submits from a jittery MCP client hit the same live row instead of
