@@ -1,5 +1,6 @@
 import type { Database } from '@maskin/db'
 import type { TriggerHandlerName } from '@maskin/shared'
+import { posthogSignupSync, publishDuePosts } from './code-handlers'
 import { linkFlowPool } from './link-flow-pool'
 import type { TriggerHandler, TriggerHandlerResult, TriggerRow } from './types'
 
@@ -13,6 +14,8 @@ export type { HandlerMatch, TriggerHandler, TriggerHandlerResult } from './types
 // biome-ignore lint/suspicious/noExplicitAny: each handler carries its own settings type
 export const TRIGGER_HANDLERS: Record<TriggerHandlerName, TriggerHandler<any>> = {
 	link_flow_pool: linkFlowPool,
+	posthog_signup_sync: posthogSignupSync,
+	publish_due_posts: publishDuePosts,
 }
 
 export type TriggerCronAction =

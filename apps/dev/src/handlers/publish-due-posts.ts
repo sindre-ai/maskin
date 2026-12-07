@@ -1,8 +1,8 @@
 import type { Database } from '@maskin/db'
 import { events, objects, relationships } from '@maskin/db/schema'
 import { listLinkedInMcpInstances } from '@maskin/mcp/linkedin'
+import { type PublishSettings, publishSettingsSchema } from '@maskin/shared'
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
-import { z } from 'zod'
 import { postComment } from '../lib/comments'
 import {
 	LinkedInActionRefusal,
@@ -40,26 +40,10 @@ import type { HandlerResult } from './types'
  * list. Code never sends on a guess.
  */
 
-const DEFAULT_LIMIT = 30
 const ATTEMPT_GUARD_MS = 60 * 60 * 1000
 const HOLD_RE = /\b(hold|stop|wait|not yet)\b/i
 
-export const publishSettingsSchema = z.object({
-	workspaceId: z.string().uuid(),
-	/** The agent the post is made as: its send setting decides, and its writes are logged. */
-	actorId: z.string().uuid(),
-	/** Posts are linked into this flow. */
-	loopId: z.string().uuid(),
-	/** content.account to the person whose hold comment counts. */
-	accountOwners: z.record(z.string().uuid()),
-	/** content.account to the LinkedIn identity slug of the connected profile or page. */
-	linkedinIdentities: z.record(z.string().min(1)),
-	/** Mentioned when a post fails twice. */
-	contentLeadActorId: z.string().uuid().optional(),
-	timeZone: z.string().default('Europe/Copenhagen'),
-	limit: z.number().int().min(1).max(100).default(DEFAULT_LIMIT),
-})
-export type PublishSettings = z.infer<typeof publishSettingsSchema>
+export { publishSettingsSchema, type PublishSettings }
 
 export interface DuePost {
 	id: string
@@ -85,6 +69,12 @@ export interface PublishStore {
 	commentsSince(postId: string, since: Date | null): Promise<PostComment[]>
 	/** Stamps ship_attempt_at when no attempt is younger than the guard. False when another run holds it. */
 	claimAttempt(postId: string, now: Date, guardMs: number): Promise<boolean>
+	/**
+	 * Stamps ship_posted_at the moment LinkedIn took the post, before anything else is saved. A post
+	 * with this stamp is never sent again, however long ago the attempt was, so a failed save of the
+	 * status cannot turn into a second post once the 60 minute attempt guard has run out.
+	 */
+	markPosted(postId: string, args: { postUrl: string | null; now: Date }): Promise<void>
 	markPublished(postId: string, args: { postUrl: string | null; now: Date }): Promise<void>
 	/** Counts a failed attempt and returns how many there have been. */
 	recordFailure(postId: string, message: string): Promise<number>
@@ -161,7 +151,15 @@ export async function runPublishDuePosts(
 	const now = deps.now()
 	const local = localParts(now, settings.timeZone)
 	const due = await store.listDue({ today: local.date, limit: settings.limit })
-	const counts = { due: due.length, published: 0, held: 0, not_yet: 0, guarded: 0, to_model: 0 }
+	const counts = {
+		due: due.length,
+		published: 0,
+		held: 0,
+		not_yet: 0,
+		guarded: 0,
+		save_failed: 0,
+		to_model: 0,
+	}
 	if (due.length === 0) {
 		return { status: 'done', summary: 'Nothing was due.', counts, session: null }
 	}
@@ -188,6 +186,16 @@ export async function runPublishDuePosts(
 		if (platform !== 'linkedin') {
 			toModel.push({
 				reason: `${platform || 'unknown platform'}: posted through a login or approval a person gives`,
+				post,
+			})
+			continue
+		}
+		if (typeof meta.ship_posted_at === 'string') {
+			// LinkedIn already took this post. Only saving its status went wrong. Never send it again.
+			toModel.push({
+				reason: `already posted to LinkedIn at ${meta.ship_posted_at}${
+					typeof meta.post_url === 'string' ? ` (${meta.post_url})` : ''
+				}, only saving the status failed: set it to published, then live with the link, and never post it again`,
 				post,
 			})
 			continue
@@ -271,8 +279,24 @@ export async function runPublishDuePosts(
 		}
 		const outcome = await deps.linkedin({ id: post.id, account, text })
 		if (outcome.ok) {
-			await store.markPublished(post.id, { postUrl: outcome.postUrl, now })
-			counts.published++
+			// It is on LinkedIn now. Stamp that first, then save the status. A save that fails must
+			// not stop the other posts or leave the post free to go out again on the next run.
+			try {
+				await store.markPosted(post.id, { postUrl: outcome.postUrl, now })
+				await store.markPublished(post.id, { postUrl: outcome.postUrl, now })
+				counts.published++
+			} catch (err) {
+				const message = err instanceof Error ? err.message : String(err)
+				logger.error('Publish due posts: posted, but saving the result failed', {
+					postId: post.id,
+					error: message,
+				})
+				counts.save_failed++
+				toModel.push({
+					reason: `posted to LinkedIn${outcome.postUrl ? ` (${outcome.postUrl})` : ''} but saving the result failed (${message.slice(0, 120)}): set it to published, then live with the link, and never post it again`,
+					post,
+				})
+			}
 			continue
 		}
 		const failures = await store.recordFailure(post.id, outcome.message)
@@ -394,6 +418,21 @@ export function createPublishStore(db: Database, settings: PublishSettings): Pub
 				)
 				.returning({ id: objects.id })
 			return rows.length === 1
+		},
+		async markPosted(postId, { postUrl, now }) {
+			const stamp = {
+				ship_posted_at: now.toISOString(),
+				...(postUrl ? { post_url: postUrl } : {}),
+			}
+			const rows = await db
+				.update(objects)
+				.set({
+					updatedAt: new Date(),
+					metadata: sql`coalesce(${objects.metadata}, '{}'::jsonb) || ${JSON.stringify(stamp)}::jsonb`,
+				})
+				.where(and(eq(objects.id, postId), eq(objects.workspaceId, workspaceId)))
+				.returning({ id: objects.id })
+			if (rows.length !== 1) throw new Error('the post to stamp as posted was not found')
 		},
 		async markPublished(postId, { postUrl, now }) {
 			// published, then live once the platform handed back the link: the post is on LinkedIn.

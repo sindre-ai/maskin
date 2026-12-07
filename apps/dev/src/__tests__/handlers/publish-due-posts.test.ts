@@ -81,6 +81,7 @@ function fakeStore(posts: DuePost[], comments: PostComment[] = [], claim = true)
 		approvedAt: async () => new Date('2026-12-01T10:00:00Z'),
 		commentsSince: async () => comments,
 		claimAttempt: async () => claim,
+		markPosted: async () => {},
 		markPublished: async (id, a) => void log.published.push({ id, postUrl: a.postUrl }),
 		recordFailure: async () => ++log.failures,
 		markHoldNoted: async (id) => void log.holdNoted.push(id),
