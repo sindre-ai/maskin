@@ -102,7 +102,7 @@ export const publishSettingsSchema = z.object({
 	loopId: z.string().uuid(),
 	/** content.account to the person whose hold comment counts. */
 	accountOwners: z.record(z.string().uuid()),
-	/** content.account to the LinkedIn identity slug of the connected profile or page. */
+	/** content.account to the full LinkedIn instance name (linkedin-{account}-{identity}) of the connected profile or page. */
 	linkedinIdentities: z.record(z.string().min(1)),
 	/** Mentioned when a post fails twice. */
 	contentLeadActorId: z.string().uuid().optional(),

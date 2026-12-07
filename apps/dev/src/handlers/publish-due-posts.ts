@@ -1,6 +1,6 @@
 import type { Database } from '@maskin/db'
 import { events, objects, relationships } from '@maskin/db/schema'
-import { listLinkedInMcpInstances } from '@maskin/mcp/linkedin'
+import { type LinkedInMcpInstanceConfig, listLinkedInMcpInstances } from '@maskin/mcp/linkedin'
 import { type PublishSettings, publishSettingsSchema } from '@maskin/shared'
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import { postComment } from '../lib/comments'
@@ -495,6 +495,37 @@ export function createPublishStore(db: Database, settings: PublishSettings): Pub
 	}
 }
 
+/**
+ * The connected LinkedIn identity a setting names. The setting is the full instance name
+ * (linkedin-{account}-{identity}), which is unique. A bare identity slug is accepted only when
+ * exactly one identity in the workspace has it: every personal profile is called "personal", so
+ * a bare "personal" with two profiles connected is refused and never guessed, or a post could go
+ * out as the wrong person.
+ */
+export function findLinkedInIdentity(
+	workspaceId: string,
+	slug: string | undefined,
+): { ok: true; config: LinkedInMcpInstanceConfig } | { ok: false; message: string } {
+	if (!slug) return { ok: false, message: 'No LinkedIn identity is set for this account.' }
+	const inWorkspace = [...listLinkedInMcpInstances().entries()].filter(
+		([, c]) => c.workspaceId === workspaceId,
+	)
+	const exact = inWorkspace.find(([name]) => name === slug)
+	if (exact) return { ok: true, config: exact[1] }
+	const bare = inWorkspace.filter(([, c]) => c.identitySlug === slug)
+	if (bare.length === 1 && bare[0]) return { ok: true, config: bare[0][1] }
+	if (bare.length > 1) {
+		return {
+			ok: false,
+			message: `${bare.length} connected LinkedIn identities are called ${slug}. Use the full name, one of: ${bare.map(([name]) => name).join(', ')}.`,
+		}
+	}
+	return {
+		ok: false,
+		message: `No connected LinkedIn identity ${slug} is registered for this workspace.`,
+	}
+}
+
 /** Posts through the same LinkedIn operation and action log the LinkedIn tool uses. */
 export function createLinkedInPublisher(
 	db: Database,
@@ -502,21 +533,13 @@ export function createLinkedInPublisher(
 ): PublishDeps['linkedin'] {
 	return async ({ id, account, text }) => {
 		const slug = settings.linkedinIdentities[account]
-		const cfg = [...listLinkedInMcpInstances().values()].find(
-			(c) => c.workspaceId === settings.workspaceId && c.identitySlug === slug,
-		)
-		if (!cfg) {
-			return {
-				ok: false,
-				reason: 'not_connected',
-				message: `No connected LinkedIn identity ${slug} is registered for this workspace.`,
-			}
-		}
+		const cfg = findLinkedInIdentity(settings.workspaceId, slug)
+		if (!cfg.ok) return { ok: false, reason: 'not_connected', message: cfg.message }
 		const opCtx = {
 			db,
 			actorId: settings.actorId,
 			workspaceId: settings.workspaceId,
-			identity: cfg,
+			identity: cfg.config,
 		}
 		try {
 			const published = await withActionLog(
@@ -524,8 +547,8 @@ export function createLinkedInPublisher(
 					db,
 					workspaceId: settings.workspaceId,
 					actorId: settings.actorId,
-					integrationId: cfg.integrationId,
-					identityType: cfg.identityType,
+					integrationId: cfg.config.integrationId,
+					identityType: cfg.config.identityType,
 				},
 				{ tool: 'publish_post', kind: 'write' },
 				async (rec) => {
