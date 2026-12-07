@@ -317,7 +317,27 @@ export const messageIntegrationAccessRequestSchema = z.object({
 	 * Never a provider id.
 	 */
 	account: z.string().min(1).max(320).optional(),
+	/**
+	 * The level the card shows to builds from before Draft: Read when the agent asked for Draft, since
+	 * an app that does not know Draft drops a card with a level it cannot read. Read `asked_level` first.
+	 */
 	level: z.enum(INTEGRATION_ACCESS_REQUEST_LEVELS),
+	/** The level the agent asked for. Left out on a card from before this field: then `level` is it. */
+	asked_level: z.enum(INTEGRATION_ACCESS_REQUEST_LEVELS).optional(),
+	/**
+	 * The action groups the agent asked for (LinkedIn posts), each with the level it needs there.
+	 * `level` is then the lowest level for the rest of the integration. Labels are the server's own.
+	 */
+	groups: z
+		.array(
+			z.object({
+				key: z.string().min(1).max(60),
+				label: z.string().min(1).max(60),
+				level: z.enum(INTEGRATION_ACCESS_REQUEST_LEVELS),
+			}),
+		)
+		.max(10)
+		.optional(),
 	/** One line on what the agent needs it for. */
 	reason: z.string().min(1).max(300).optional(),
 	/**
@@ -877,6 +897,8 @@ export function formatKeychainAccessRequestAsMarkdown(
 export const sessionIntegrationAccessCardSchema = z.object({
 	integration_id: z.string().uuid(),
 	level: z.enum(INTEGRATION_ACCESS_REQUEST_LEVELS),
+	/** Action group key to the level needed in it. Only on an integration with action groups. */
+	groups: z.record(z.string().max(60), z.enum(INTEGRATION_ACCESS_REQUEST_LEVELS)).optional(),
 	reason: z.string().trim().min(1).max(300).optional(),
 })
 
@@ -885,11 +907,16 @@ export function formatIntegrationAccessRequestAsMarkdown(
 	displayName: string,
 	level: IntegrationAccessRequestLevel,
 	reason?: string,
+	groups: { label: string; level: IntegrationAccessRequestLevel }[] = [],
 ): string {
-	const what =
-		level === 'read_write' ? 'Full access' : level === 'draft' ? 'Draft access' : 'Read access'
+	const name = (l: IntegrationAccessRequestLevel) =>
+		l === 'read_write' ? 'Full access' : l === 'draft' ? 'Draft access' : 'Read access'
 	const why = reason ? ` ${reason}` : ''
-	return `I'd like ${what} to **${displayName}**.${why} Allow it with the card below, or in Settings → Integrations.`
+	const perGroup =
+		groups.length > 0
+			? `, and ${groups.map((g) => `${name(g.level)} for ${g.label.toLowerCase()}`).join(', ')}`
+			: ''
+	return `I'd like ${name(level)} to **${displayName}**${perGroup}.${why} Allow it with the card below, or in Settings → Integrations.`
 }
 
 /** The `mcp-server-card` request body: the tool input, minus the session the server knows. */

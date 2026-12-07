@@ -517,7 +517,7 @@ describe('gateMcpServer with groups (through a real MCP client)', () => {
 		const { tools } = await client.listTools()
 		expect(tools.find((t) => t.name === 'slack_send_message')?.description).toBe('Send.')
 		expect(tools.find((t) => t.name === 'slack_delete_message')?.description).toContain(
-			'[Unavailable: needs Full access to Slack; your access is "Read".]',
+			'[Unavailable: needs Full access to Slack deletes; your access is "Read".]',
 		)
 	})
 
@@ -527,6 +527,15 @@ describe('gateMcpServer with groups (through a real MCP client)', () => {
 			true,
 		)
 		expect(deleted).not.toHaveBeenCalled()
+		const refusal = (
+			(await client.callTool({ name: 'slack_delete_message', arguments: {} })).content as Array<{
+				text: string
+			}>
+		)[0]?.text
+		// The refusal names the group and tells the agent to ask for just that group.
+		expect(refusal).toContain('slack_delete_message needs Full access to Slack deletes')
+		expect(refusal).toContain('Your access to Slack deletes is "Read"')
+		expect(refusal).toContain('level "read" and groups { "deletes": "read_write" }')
 		expect(recordEvent).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({

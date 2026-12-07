@@ -1,4 +1,5 @@
 import { AgentSectionHeading } from '@/components/agents/agent-section-heading'
+import { ActionGroupRows } from '@/components/integrations/action-group-rows'
 import { accessOrderFor } from '@/components/integrations/agent-access'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import {
@@ -11,7 +12,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useAgentAccess, useRemoveAgentGrant, useSetAgentGrant } from '@/hooks/use-integrations'
-import type { ActorResponse, AgentAccessView, AgentGrantAccess } from '@/lib/api'
+import type { ActorResponse, AgentAccessView, AgentGrantAccess, GroupLevels } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { sortByName } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -47,6 +48,12 @@ function IntegrationRow({
 	const canChange = useCanChange(row.created_by)
 	const busy = setGrant.isPending || removeGrant.isPending
 	const value = row.source === 'default' ? 'default' : row.access
+	// What is set for the action groups, from the same description the launch text is built from.
+	const groups = row.groups ?? []
+	const groupLevels = groups.reduce<GroupLevels>((acc, g) => {
+		if (g.source === 'group' && g.level !== 'none') acc[g.key] = g.level
+		return acc
+	}, {})
 
 	return (
 		<li className="flex flex-wrap items-center gap-2 py-2">
@@ -87,6 +94,20 @@ function IntegrationRow({
 					</SelectContent>
 				</Select>
 			</ViewerTooltip>
+			<ActionGroupRows
+				groups={groups}
+				levels={groupLevels}
+				access={row.access}
+				onChange={(next) =>
+					setGrant.mutate({
+						actorId: agentId,
+						access: row.access as AgentGrantAccess,
+						groupLevels: next,
+					})
+				}
+				disabled={!canChange || busy}
+				subject="this agent"
+			/>
 		</li>
 	)
 }

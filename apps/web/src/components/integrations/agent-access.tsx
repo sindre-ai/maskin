@@ -1,3 +1,4 @@
+import { ActionGroupRows } from '@/components/integrations/action-group-rows'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import {
@@ -19,6 +20,7 @@ import type {
 	AgentGrant,
 	AgentGrantAccess,
 	DefaultAgentAccess,
+	GroupLevels,
 	IntegrationResponse,
 } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
@@ -88,10 +90,11 @@ export function summarizeAgentAccess(
  */
 export function accessChipLabel(
 	defaultAccess: DefaultAgentAccess,
-	grants: Pick<AgentGrant, 'access'>[],
+	grants: Pick<AgentGrant, 'access' | 'groupLevels'>[],
 ): string {
 	const base = AGENT_ACCESS_LABELS[defaultAccess]
-	const exceptions = grants.filter((g) => g.access !== defaultAccess).length
+	// An agent with its own level for an action group (LinkedIn posts) differs even at the same level.
+	const exceptions = grants.filter((g) => g.access !== defaultAccess || !!g.groupLevels).length
 	if (exceptions === 0) return base
 	return `${base} · ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}`
 }
@@ -173,8 +176,9 @@ export function AgentAccess({
 	// Walk the sorted agents (not the grants) so the listed rows are alphabetical too.
 	const listed = agents.flatMap((agent) => {
 		const grant = grants.find((g) => g.actorId === agent.id)
-		return grant ? [{ agent, access: grant.access }] : []
+		return grant ? [{ agent, access: grant.access, groupLevels: grant.groupLevels ?? null }] : []
 	})
+	const actionGroups = isKey ? [] : (integration.actionGroups ?? [])
 	const chatGrants = integration.chatGrants ?? []
 	const addable = agents.filter((a) => !grants.some((g) => g.actorId === a.id))
 
@@ -188,11 +192,30 @@ export function AgentAccess({
 
 	// An agent set to what "All other agents" already get has nothing of its own to keep: its entry
 	// goes and it falls back into that group. For a key, Full access is the default's 'read'.
+	// An agent that has levels of its own for action groups keeps its entry even when its level
+	// matches the default: removing it would drop those groups.
 	const changeAgent = (actorId: string, access: AgentGrantAccess) => {
 		if (busy) return
-		if (matchesDefault(defaultAccess, access, isKey)) {
+		const hasGroups = !!grants.find((g) => g.actorId === actorId)?.groupLevels
+		if (matchesDefault(defaultAccess, access, isKey) && !hasGroups) {
 			removeGrant.mutate(actorId, { onSuccess: focusToggle })
 		} else setGrant.mutate({ actorId, access })
+	}
+
+	const changeAgentGroups = (
+		actorId: string,
+		access: AgentGrantAccess,
+		next: GroupLevels | null,
+	) => {
+		if (busy) return
+		if (next === null && matchesDefault(defaultAccess, access, isKey)) {
+			removeGrant.mutate(actorId, { onSuccess: focusToggle })
+		} else setGrant.mutate({ actorId, access, groupLevels: next })
+	}
+
+	const changeDefaultGroups = (next: GroupLevels | null) => {
+		if (busy) return
+		setDefault.mutate({ access: defaultAccess, groupLevels: next })
 	}
 
 	// The row or picker that had focus is about to unmount, so focus would fall to the page. Hand it
@@ -286,9 +309,17 @@ export function AgentAccess({
 									</SelectContent>
 								</Select>
 							</ViewerTooltip>
+							<ActionGroupRows
+								groups={actionGroups}
+								levels={integration.defaultGroupLevels}
+								access={defaultAccess}
+								onChange={changeDefaultGroups}
+								disabled={!canEdit}
+								subject="all other agents"
+							/>
 						</div>
 
-						{listed.map(({ agent, access }) => (
+						{listed.map(({ agent, access, groupLevels }) => (
 							<div key={agent.id} className="flex flex-wrap items-center gap-2 px-3 py-2.5">
 								<div className="flex min-w-0 flex-1 basis-40 items-center gap-2.5">
 									<ActorAvatar name={agent.name} type={agent.type} size="sm" />
@@ -325,6 +356,14 @@ export function AgentAccess({
 										</Select>
 									</ViewerTooltip>
 								</div>
+								<ActionGroupRows
+									groups={actionGroups}
+									levels={groupLevels}
+									access={access}
+									onChange={(next) => changeAgentGroups(agent.id, access, next)}
+									disabled={!canEdit}
+									subject={agent.name}
+								/>
 							</div>
 						))}
 					</div>

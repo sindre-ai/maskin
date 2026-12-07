@@ -1008,10 +1008,17 @@ export const api = {
 				body: { grants },
 				workspaceId,
 			}),
-		setGrant: (id: string, workspaceId: string, actorId: string, access: AgentGrantAccess) =>
+		/** groupLevels left out keeps the groups already saved; null clears them. */
+		setGrant: (
+			id: string,
+			workspaceId: string,
+			actorId: string,
+			access: AgentGrantAccess,
+			groupLevels?: GroupLevels | null,
+		) =>
 			request<AgentGrant>(`/integrations/${id}/grants/${actorId}`, {
 				method: 'PUT',
-				body: { access },
+				body: groupLevels === undefined ? { access } : { access, groupLevels },
 				workspaceId,
 			}),
 		/** Allow the agent whose session asked in a chat to use a saved credential, and restart it. */
@@ -1039,10 +1046,18 @@ export const api = {
 			sessionId: string,
 			level: 'read' | 'draft' | 'read_write',
 			scope: 'chat' | 'always' = 'always',
+			groups?: GroupLevels,
 		) =>
 			request<{ actorId: string; changed: boolean; relaunch: 'stopped' | 'failed' }>(
 				`/integrations/${id}/allow-access`,
-				{ method: 'POST', body: { sessionId, level, scope }, workspaceId },
+				{
+					method: 'POST',
+					body:
+						groups && Object.keys(groups).length > 0
+							? { sessionId, level, scope, groups }
+							: { sessionId, level, scope },
+					workspaceId,
+				},
 			),
 		removeGrant: (id: string, workspaceId: string, actorId: string) =>
 			request<{ actorId: string }>(`/integrations/${id}/grants/${actorId}`, {
@@ -1054,12 +1069,24 @@ export const api = {
 				method: 'DELETE',
 				workspaceId,
 			}),
-		setDefaultAccess: (id: string, workspaceId: string, defaultAgentAccess: DefaultAgentAccess) =>
-			request<{ defaultAgentAccess: DefaultAgentAccess }>(`/integrations/${id}/default-access`, {
-				method: 'PUT',
-				body: { defaultAgentAccess },
-				workspaceId,
-			}),
+		/** defaultGroupLevels left out keeps the groups already saved; null clears them. */
+		setDefaultAccess: (
+			id: string,
+			workspaceId: string,
+			defaultAgentAccess: DefaultAgentAccess,
+			defaultGroupLevels?: GroupLevels | null,
+		) =>
+			request<{ defaultAgentAccess: DefaultAgentAccess; defaultGroupLevels?: GroupLevels | null }>(
+				`/integrations/${id}/default-access`,
+				{
+					method: 'PUT',
+					body:
+						defaultGroupLevels === undefined
+							? { defaultAgentAccess }
+							: { defaultAgentAccess, defaultGroupLevels },
+					workspaceId,
+				},
+			),
 		undo: (id: string, workspaceId: string) =>
 			request<{ id: string; status: 'undone'; sessionEnded: boolean }>(`/integrations/${id}/undo`, {
 				method: 'POST',
@@ -2885,6 +2912,10 @@ export interface IntegrationResponse {
 	displayName?: string | null
 	/** What an agent with no grant of its own may do. Keychain credentials are always 'none'. */
 	defaultAgentAccess?: DefaultAgentAccess
+	/** Levels set for action groups (LinkedIn posts), for agents with no grant of their own. */
+	defaultGroupLevels?: GroupLevels | null
+	/** The action groups this provider has. Empty or absent when it has none. */
+	actionGroups?: ActionGroup[]
 	/** Explicit per-agent grants. For a Keychain credential these are the only agents with access. */
 	agentGrants?: AgentGrant[]
 	/** Saved credentials shared with an agent for one chat only. */
@@ -2902,9 +2933,25 @@ export type AgentGrantAccess = 'none' | 'read' | 'draft' | 'read_write'
 /** What an agent with no grant of its own gets. */
 export type DefaultAgentAccess = 'read' | 'draft' | 'read_write' | 'none'
 
+/** The level of one named group of actions. Never 'none': the level for the integration does that. */
+export type AgentGroupLevel = 'read' | 'draft' | 'read_write'
+
+/** Group key to level. A group left out follows the level of the row. */
+export type GroupLevels = Record<string, AgentGroupLevel>
+
+/** One named group of actions a provider has, as the API lists it. */
+export interface ActionGroup {
+	key: string
+	label: string
+	/** Draft is a choice here. Without it the group takes Read or Full only. */
+	draft: boolean
+}
+
 export interface AgentGrant {
 	actorId: string
 	access: AgentGrantAccess
+	/** Levels set for action groups. Left out on a write: the groups already saved stay. */
+	groupLevels?: GroupLevels | null
 }
 
 export interface IntegrationGrants {
@@ -3433,6 +3480,15 @@ export interface AgentAccessView {
 		kind: 'integration' | 'tool_server'
 		/** Tool server Maskin sits in front of: Read / Read & write / No access, not just on or off. */
 		gated: boolean
+		/** The action groups the integration has, each with this agent's level for it. */
+		groups?: Array<{
+			key: string
+			label: string
+			draft: boolean
+			level: 'none' | 'read' | 'draft' | 'read_write'
+			/** 'group': a person set it for the group. 'integration': it follows the level above. */
+			source: 'group' | 'integration'
+		}>
 	}>
 	credentials: Array<{
 		integration_id: string
@@ -3467,7 +3523,12 @@ export interface MessageIntegrationAccessRequest {
 	integration_id: string
 	provider: string
 	display_name: string
+	/** What a build from before Draft sees: Read when the agent asked for Draft. Read `asked_level` first. */
 	level: 'read' | 'draft' | 'read_write'
+	/** The level the agent asked for. Absent on a card from before this field: then `level` is it. */
+	asked_level?: 'read' | 'draft' | 'read_write'
+	/** The action groups the agent asked for, each with the level it needs there. */
+	groups?: Array<{ key: string; label: string; level: 'read' | 'draft' | 'read_write' }>
 	reason?: string
 	/** Set by the server: the card can also allow write for a few hours in this chat only. */
 	chat_lift?: { hours: number; text: string; tool?: string }

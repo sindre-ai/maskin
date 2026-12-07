@@ -45,6 +45,37 @@ struct AgentRequestCardsTests {
 		#expect(request.declinedReply == "Not now: please don't use Slack yet. Carry on without it, or tell me what you need instead.")
 	}
 
+	@Test func aDraftAskReadsTheAskedLevelNotTheReadItShowsToOldBuilds() throws {
+		let m = message(
+			.object([
+				"integration_access_request": .object([
+					"session_id": .string("s"), "integration_id": .string("i"), "provider": .string("slack"),
+					"display_name": .string("Slack"), "level": .string("read"), "asked_level": .string("draft"),
+				])
+			]))
+		#expect(IntegrationAccessRequest(message: m)?.level == .draft)
+	}
+
+	@Test func anAskForAGroupListsItAndHasNoChatOffer() throws {
+		let m = message(
+			.object([
+				"integration_access_request": .object([
+					"session_id": .string("s"), "integration_id": .string("i"), "provider": .string("linkedin-unipile"),
+					"display_name": .string("LinkedIn"), "level": .string("read_write"),
+					"groups": .array([
+						.object(["key": .string("posts"), "label": .string("Posts"), "level": .string("read_write")]),
+						.object(["key": .string("bad"), "label": .string("Bad"), "level": .string("admin")]),
+					]),
+					"chat_lift": .object(["hours": .number(8), "text": .string("Allowed for a while.")]),
+				])
+			]))
+		let request = try #require(IntegrationAccessRequest(message: m))
+		// A group with a level the app does not know is left out, not guessed.
+		#expect(request.groups.map(\.key) == ["posts"])
+		#expect(request.groups.first?.level == .readWrite)
+		#expect(request.lift == nil)
+	}
+
 	@Test func aHelperIsToldToCarryOnWithoutAskingForAReplyLine() throws {
 		let m = message(
 			.object([

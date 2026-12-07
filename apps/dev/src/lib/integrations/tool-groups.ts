@@ -211,3 +211,14 @@ export function checkGroupLevels(provider: string, input: unknown): GroupLevelsC
 	}
 	return { ok: true, levels: Object.keys(levels).length > 0 ? levels : null }
 }
+
+/** The groups of a provider as a screen lists them: key, label and whether Draft is a choice. */
+export function actionGroupsOf(provider: string): { key: string; label: string; draft: boolean }[] {
+	return groupsOf(provider).map(({ key, label, draft }) => ({ key, label, draft }))
+}
+
+/** The stored group levels as a screen shows them (see effectiveGroupLevels), or null when none is set. */
+export function shownGroupLevels(provider: string, stored: unknown): GroupLevels | null {
+	const levels = effectiveGroupLevels(provider, stored)
+	return Object.keys(levels).length > 0 ? levels : null
+}
