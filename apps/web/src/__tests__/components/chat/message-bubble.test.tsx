@@ -265,8 +265,8 @@ describe('MessageBubble', () => {
 			}),
 		)
 		const before = screen.getByText('Before the link.')
-		// A draft starts open, so its title (not the contracted subtitle) marks the card.
-		const card = screen.getByText('Retry window')
+		// A draft starts open, so the question it asks marks the card.
+		const card = screen.getByText('Send this message?')
 		const after = screen.getByText('After the link.')
 		expect(before.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 		expect(card.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
