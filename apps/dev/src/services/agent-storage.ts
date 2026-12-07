@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import type { Database } from '@maskin/db'
 import { agentFiles, agentSkills, workspaceSkills } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { trackWorkspaceSkillLoaded } from '../lib/analytics/workspace-skill-events'
 import { logger } from '../lib/logger'
@@ -429,6 +429,64 @@ export class AgentStorageManager {
 	}
 
 	/**
+	 * The skills a session stages: the ones attached to the agent, plus the workspace skills named in
+	 * `extraSkillNames` (the skills of the integrations the agent may use). Nothing is written to the
+	 * agent. A skill that is both attached and named is staged once.
+	 */
+	private async selectSessionSkills(
+		actorId: string,
+		workspaceId: string,
+		extraSkillNames: string[],
+	): Promise<{ id: string; name: string; storageKey: string; isFolder: boolean }[]> {
+		const columns = {
+			id: workspaceSkills.id,
+			name: workspaceSkills.name,
+			storageKey: workspaceSkills.storageKey,
+			isFolder: workspaceSkills.isFolder,
+		}
+		const attached = await this.db
+			.select(columns)
+			.from(agentSkills)
+			.innerJoin(workspaceSkills, eq(workspaceSkills.id, agentSkills.workspaceSkillId))
+			.where(
+				and(
+					eq(agentSkills.actorId, actorId),
+					eq(workspaceSkills.workspaceId, workspaceId),
+					eq(workspaceSkills.isValid, true),
+				),
+			)
+		if (extraSkillNames.length === 0) return attached
+		const named = await this.db
+			.select(columns)
+			.from(workspaceSkills)
+			.where(
+				and(
+					eq(workspaceSkills.workspaceId, workspaceId),
+					eq(workspaceSkills.isValid, true),
+					inArray(workspaceSkills.name, extraSkillNames),
+				),
+			)
+		const seen = new Set(attached.map((r) => r.id))
+		return [...attached, ...named.filter((r) => !seen.has(r.id))]
+	}
+
+	/** Which of these skill names exist as valid skills in the workspace. */
+	async existingSkillNames(workspaceId: string, names: string[]): Promise<Set<string>> {
+		if (names.length === 0) return new Set()
+		const rows = await this.db
+			.select({ name: workspaceSkills.name })
+			.from(workspaceSkills)
+			.where(
+				and(
+					eq(workspaceSkills.workspaceId, workspaceId),
+					eq(workspaceSkills.isValid, true),
+					inArray(workspaceSkills.name, names),
+				),
+			)
+		return new Set(rows.map((r) => r.name))
+	}
+
+	/**
 	 * Collision rule — agent-local wins unless `overwrite: true`. If a
 	 * `skills/<name>/` folder already exists on disk, the workspace skill for
 	 * that name is skipped so per-agent tweaks survive. On resume we pass
@@ -439,24 +497,10 @@ export class AgentStorageManager {
 		actorId: string,
 		workspaceId: string,
 		localDir: string,
-		options: { overwrite?: boolean; sessionId?: string } = {},
+		options: { overwrite?: boolean; sessionId?: string; extraSkillNames?: string[] } = {},
 	): Promise<PullWorkspaceSkillsResult> {
-		const rows = await this.db
-			.select({
-				id: workspaceSkills.id,
-				name: workspaceSkills.name,
-				storageKey: workspaceSkills.storageKey,
-				isFolder: workspaceSkills.isFolder,
-			})
-			.from(agentSkills)
-			.innerJoin(workspaceSkills, eq(workspaceSkills.id, agentSkills.workspaceSkillId))
-			.where(
-				and(
-					eq(agentSkills.actorId, actorId),
-					eq(workspaceSkills.workspaceId, workspaceId),
-					eq(workspaceSkills.isValid, true),
-				),
-			)
+		const extraSkillNames = options.extraSkillNames ?? []
+		const rows = await this.selectSessionSkills(actorId, workspaceId, extraSkillNames)
 
 		if (rows.length === 0) {
 			logger.info('No workspace skills attached to agent', { actorId, workspaceId })
@@ -580,23 +624,9 @@ export class AgentStorageManager {
 	async resolveWorkspaceSkillManifest(
 		actorId: string,
 		workspaceId: string,
+		extraSkillNames: string[] = [],
 	): Promise<WorkspaceSkillManifestEntry[]> {
-		const rows = await this.db
-			.select({
-				id: workspaceSkills.id,
-				name: workspaceSkills.name,
-				storageKey: workspaceSkills.storageKey,
-				isFolder: workspaceSkills.isFolder,
-			})
-			.from(agentSkills)
-			.innerJoin(workspaceSkills, eq(workspaceSkills.id, agentSkills.workspaceSkillId))
-			.where(
-				and(
-					eq(agentSkills.actorId, actorId),
-					eq(workspaceSkills.workspaceId, workspaceId),
-					eq(workspaceSkills.isValid, true),
-				),
-			)
+		const rows = await this.selectSessionSkills(actorId, workspaceId, extraSkillNames)
 
 		if (rows.length === 0) return []
 

@@ -274,6 +274,9 @@ describe('SessionManager', () => {
 		// select responses don't need to add a row for this internal DB read,
 		// mirroring the same-file spy on `pullWorkspaceSkillsForAgent`.
 		vi.spyOn(AgentStorageManager.prototype, 'resolveWorkspaceSkillManifest').mockResolvedValue([])
+		// The integration skills lookup is one more DB read for an agent with integration access.
+		// Empty by default for the same reason: queued select results are not for it.
+		vi.spyOn(AgentStorageManager.prototype, 'existingSkillNames').mockResolvedValue(new Set())
 		// Default: pretend GitHub is healthy so preflight in buildLaunchSpec does
 		// not touch the real network. Individual tests override this for the
 		// broken-identity path.
@@ -3032,13 +3035,18 @@ describe('SessionManager', () => {
 					gated: false,
 					accountLabel: integration.externalId,
 				})
-				vi.mocked(listAgentAccess).mockResolvedValueOnce([
+				// Read twice by a launch: to stage the integration skills, then for the launch itself.
+				vi.mocked(listAgentAccess).mockResolvedValue([
 					row(first, accessFirst),
 					row(second, accessSecond),
 				] as never)
 
 				setupLaunchMocks(fixtures)
-				await manager.startSession(fixtures.session.id)
+				try {
+					await manager.startSession(fixtures.session.id)
+				} finally {
+					vi.mocked(listAgentAccess).mockResolvedValue([])
+				}
 
 				const env = (
 					mockContainerManager.create.mock.calls[0]?.[0] as { env: Record<string, string> }

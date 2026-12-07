@@ -1516,6 +1516,32 @@ describe('Workspaces Integration', () => {
 			}
 		})
 
+		it('gives a fresh workspace the gmail, hubspot and wordpress skills, attached to no agent', async () => {
+			const app = createApp()
+
+			const createRes = await app.request(
+				jsonRequest('POST', '/api/workspaces', { name: 'Integration Skills' }),
+			)
+			const ws = await createRes.json()
+
+			for (const name of ['gmail-mail', 'hubspot-crm', 'wordpress-site']) {
+				const [skill] = await db
+					.select({ id: workspaceSkills.id, isValid: workspaceSkills.isValid })
+					.from(workspaceSkills)
+					.where(and(eq(workspaceSkills.workspaceId, ws.id), eq(workspaceSkills.name, name)))
+					.limit(1)
+				if (!skill) throw new Error(`${name} skill not seeded`)
+				expect(skill.isValid).toBe(true)
+
+				const attached = await db
+					.select({ name: actors.name })
+					.from(agentSkills)
+					.innerJoin(actors, eq(agentSkills.actorId, actors.id))
+					.where(eq(agentSkills.workspaceSkillId, skill.id))
+				expect(attached).toEqual([])
+			}
+		})
+
 		it('seeds no hand-made loops: Workspace improvements and Knowledge Wiki come from the marketplace', async () => {
 			const app = createApp()
 
