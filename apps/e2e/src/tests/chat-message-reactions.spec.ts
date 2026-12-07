@@ -1,5 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test'
 import { expect, test } from '../fixtures/auth.fixture'
+import { pressMessageAction } from '../helpers/message-actions.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 // The picture goes into the HTML report as an attachment (apps/e2e/playwright-report, uploaded by
@@ -37,7 +38,7 @@ test.describe('Chat — reacting to a message', () => {
 
 				await page.goto(`/${ws}/chats/${conv.id}`)
 
-				// The entry point is a visible button in the message's action row, not a hover reveal.
+				// The entry point is a button in the message's toolbar.
 				const add = page.getByRole('button', { name: 'Add reaction' }).first()
 				await expect(add).toBeVisible()
 				// It is a real touch target: at least 24px square on every viewport.
@@ -45,7 +46,7 @@ test.describe('Chat — reacting to a message', () => {
 				expect(box?.width ?? 0).toBeGreaterThanOrEqual(20)
 				expect(box?.height ?? 0).toBeGreaterThanOrEqual(20)
 
-				await add.click()
+				await pressMessageAction(page, 'Shipping the fix today.', 'Add reaction')
 				for (const emoji of ['👍', '❤️', '😂', '✅', '👀']) {
 					await expect(page.getByRole('button', { name: `React with ${emoji}` })).toBeVisible()
 				}
@@ -110,7 +111,7 @@ test.describe('Chat — reacting to a message', () => {
 		// The calls reach the server in the order tapped, so what it ends up holding is what the
 		// last tap chose, and what the chip shows.
 		for (let tap = 0; tap < 3; tap++) {
-			await page.getByRole('button', { name: 'Add reaction' }).first().click()
+			await pressMessageAction(page, 'Shipping the fix today.', 'Add reaction')
 			await page.getByRole('button', { name: /^(React with|Take back) 👍$/ }).click()
 		}
 
