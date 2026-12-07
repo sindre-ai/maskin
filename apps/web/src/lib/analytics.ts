@@ -681,7 +681,7 @@ export type ChatListSection =
 export type ChatListOpenSource = 'list' | 'search'
 // What the row's preview-line marker said when it was opened. At most one, error first.
 export type ChatListMarker = 'none' | 'unread' | 'working' | 'later' | 'error'
-export type ChatListFilter = 'all' | 'unread' | 'working' | 'later'
+export type ChatListFilter = 'all' | 'direct' | 'unread' | 'working' | 'later'
 export type ChatListGroupBy = 'date' | 'status' | 'agent' | 'tag' | 'type' | 'none'
 export type ChatRowAction = 'done' | 'later' | 'undo' | 'retry'
 export type ChatRowActionVia = 'swipe' | 'hover' | 'menu'

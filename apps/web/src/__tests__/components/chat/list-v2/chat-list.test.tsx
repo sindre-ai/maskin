@@ -152,8 +152,27 @@ describe('ChatListV2', () => {
 		expect(screen.queryByText('Visible')).not.toBeInTheDocument()
 	})
 
+	it('lists only direct chats under Direct and counts them on the pill', async () => {
+		mockList({
+			recent: [
+				chat({ id: 'dm', snippet: 'Direct preview', directPairKey: 'a1:me' }),
+				chat({ id: 'topic', title: 'Billing topic' }),
+			],
+		})
+		const { unmount } = renderList()
+		await screen.findByRole('heading', { name: 'Today' })
+		expect(screen.getByRole('button', { name: /Direct/, pressed: false }).textContent).toBe(
+			'Direct1',
+		)
+		unmount()
+		renderList({ pill: 'direct' })
+		expect(await screen.findByText('Direct preview')).toBeInTheDocument()
+		expect(screen.queryByText('Billing topic')).not.toBeInTheDocument()
+	})
+
 	it.each([
 		['all', 'No chats yet. Start one with an agent.'],
+		['direct', 'No direct chats yet.'],
 		['unread', 'You are all caught up.'],
 		['working', 'No agent is working right now.'],
 		['later', 'Nothing is on Later. Move a chat here to hide it until it gets a new message.'],

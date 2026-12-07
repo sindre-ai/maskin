@@ -46,6 +46,7 @@ import { ChatRow } from './chat-row'
 /** Verbatim from the states addendum. */
 export const EMPTY_COPY: Record<ChatPill, string> = {
 	all: 'No chats yet. Start one with an agent.',
+	direct: 'No direct chats yet.',
 	unread: 'You are all caught up.',
 	working: 'No agent is working right now.',
 	later: 'Nothing is on Later. Move a chat here to hide it until it gets a new message.',

@@ -1,6 +1,7 @@
-// The new chat list's row actions: Done, Later, Undo and Retry. One list of actions serves the hover
+// The new chat list's row actions: Archive, Later, Undo and Retry. One list of actions serves the hover
 // cluster, the ··· menu and the touch button, so every way in does the same thing and reports the
-// same event. Done is the existing archive; Later is the caller's own flag.
+// same event. Archive is the existing archive (still tracked as 'done' so past counts line up).
+// Later is the caller's own flag.
 
 import { useUpdateConversationMe } from '@/hooks/use-conversations'
 import { type ChatRowActionVia, trackChatRowAction } from '@/lib/analytics'
@@ -12,7 +13,7 @@ import { toast } from 'sonner'
 /** How long a toast keeps its Undo. */
 export const UNDO_MS = 6000
 
-export const DONE_TOAST = 'Marked done'
+export const DONE_TOAST = 'Archived'
 export const LATER_TOAST = 'Moved to Later. A new message brings it back.'
 export const RETRY_TOAST = 'Retrying'
 

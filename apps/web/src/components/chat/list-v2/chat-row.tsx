@@ -218,7 +218,7 @@ export function ChatRow({
 						className={HOVER_BUTTON}
 						onClick={() => actions.done(conversation, 'hover')}
 					>
-						Done
+						Archive
 					</button>
 					<button
 						type="button"
@@ -244,7 +244,7 @@ export function ChatRow({
 								</DropdownMenuItem>
 							) : null}
 							<DropdownMenuItem onSelect={() => actions.done(conversation, 'menu')}>
-								Done
+								Archive
 							</DropdownMenuItem>
 							<DropdownMenuItem onSelect={() => actions.later(conversation, 'menu')}>
 								Later
