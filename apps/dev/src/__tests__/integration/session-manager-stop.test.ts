@@ -1438,12 +1438,19 @@ describe('SessionManager.runWatchdog — session_state-aware reaper (Integration
 			startedAt: sixMinAgo,
 			timeoutAt: null,
 		})
-		await insertSession(db, workspaceId, actorId, actorId, {
+		const waiting = await insertSession(db, workspaceId, actorId, actorId, {
 			status: 'queued',
 			sessionState: 'waiting_for_machine',
 			stateEnteredAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
 			startedAt: null,
 			timeoutAt: null,
+		})
+		// A pending queue row keeps the reaper from settling this row: it is only the hook that
+		// makes step 8 emit its PostHog event, and settling it would add a second fetch.
+		await db.insert(sessionDispatchAttempts).values({
+			sessionId: waiting.id,
+			idempotencyKey: `dispatch:${waiting.id}`,
+			status: 'pending',
 		})
 
 		const originalKey = process.env.POSTHOG_API_KEY
