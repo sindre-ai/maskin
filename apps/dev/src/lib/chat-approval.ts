@@ -74,7 +74,14 @@ export type ChatApprovalFailure = {
 }
 
 export type ChatApprovalResult =
-	| { ok: true; approvalId: number; alreadyApproved: boolean; preview: ObjectPreview }
+	| {
+			ok: true
+			approvalId: number
+			/** The person whose yes it was. */
+			approverId: string | null
+			alreadyApproved: boolean
+			preview: ObjectPreview
+	  }
 	| { ok: false; failure: ChatApprovalFailure }
 
 const refuse = (
@@ -120,7 +127,13 @@ export async function approveDraftFromChat(
 	// Already approved at exactly this text (the button, or this same call before): nothing to add.
 	const existing = await findCurrentApproval(db, workspaceId, objectId, preview.content_hash)
 	if (existing) {
-		return { ok: true, approvalId: existing.id, alreadyApproved: true, preview }
+		return {
+			ok: true,
+			approvalId: existing.id,
+			approverId: existing.actorId,
+			alreadyApproved: true,
+			preview,
+		}
 	}
 
 	const [message] = await db
@@ -251,5 +264,11 @@ export async function approveDraftFromChat(
 		via: 'chat',
 		chat: { messageId: message.id, conversationId: message.conversationId, agentId: callerId },
 	})
-	return { ok: true, approvalId: Number(approval.id), alreadyApproved: false, preview }
+	return {
+		ok: true,
+		approvalId: Number(approval.id),
+		approverId: message.actorId,
+		alreadyApproved: false,
+		preview,
+	}
 }

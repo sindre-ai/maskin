@@ -113,6 +113,7 @@ const ALL_TOOL_NAMES = [
 	'resend_send_email',
 	'approve_draft_from_chat',
 	'approve_object_draft',
+	'submit_check_result',
 	'create_notification',
 	'list_notifications',
 	'list_for_you',

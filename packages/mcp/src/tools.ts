@@ -2658,6 +2658,26 @@ export const tools = {
 				.describe("Id of the person's chat message that says yes."),
 		}),
 	},
+	submit_check_result: {
+		description:
+			'Checker only. Report what you found on the exact text of a drafted object before it goes out unread by a person. Read it with get_objects, then pass its content_hash and one line per check (id from the list the error names, source, result, short evidence quoting nothing private). Use unknown when you cannot establish a check. Any fail or unknown sends the draft to a person. It counts only for that exact text, and not for your own draft. Needs the checker role.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			object_id: z.string().uuid(),
+			content_hash: z.string().min(1).max(100).describe('As read from the draft preview.'),
+			checks: z
+				.array(
+					z.object({
+						id: z.string().min(1).max(60),
+						source: z.enum(['law', 'standard', 'experience', 'process', 'source_fact']),
+						result: z.enum(['pass', 'fail', 'unknown']),
+						evidence: z.string().min(1).max(500),
+					}),
+				)
+				.min(1)
+				.max(30),
+		}),
+	},
 	approve_object_draft: {
 		description:
 			'A person approves a drafted object (email, LinkedIn message) exactly as it reads. Called by the Approve button; agents are refused and the tool is hidden from the model.',

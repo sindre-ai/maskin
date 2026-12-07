@@ -73,6 +73,10 @@ const KEPT: Record<string, string> = {
 	sessions: 'agent run history; actor is the agent or the person who started it',
 	trash:
 		'deleted_by is who deleted a restorable row in a kept workspace (ON DELETE SET NULL); the row stays, attributed to the deleted user',
+	check_results:
+		'checker and author are agents; the row holds ids, a content hash and check counts, no message text, and belongs to a kept draft',
+	check_eval_cases:
+		'answered_by is who approved a kept draft; the stored text is a copy of that draft, which account deletion keeps too, attributed to the deleted user',
 	voice_sessions: 'call record in a kept workspace',
 	imports: 'import record in a kept workspace',
 	orphan_thread_detections: 'internal detector state keyed on a kept thread',

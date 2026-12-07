@@ -1,0 +1,460 @@
+import { readFileSync } from 'node:fs'
+import { OpenAPIHono } from '@hono/zod-openapi'
+import type { Database } from '@maskin/db'
+import {
+	events,
+	checkEvalCases,
+	checkResults,
+	objects,
+	sendPermissions,
+	workspaceMembers,
+} from '@maskin/db/schema'
+import { and, eq } from 'drizzle-orm'
+import { describe, expect, it } from 'vitest'
+import { buildPastDraftCases } from '../../lib/check/draft-history'
+import { fillShadowVerdict, recordShadowForApproval } from '../../lib/check/shadow'
+import { recordObjectApproval } from '../../lib/object-delivery'
+import { buildObjectPreview } from '../../lib/object-preview'
+import { decideSend, decideSendWithCause } from '../../lib/send-gate'
+import { insertActor, insertObject, insertSendMode, insertWorkspace } from '../factories'
+import { db, getTestActorId } from './global-setup'
+
+const { default: checkRoutes } = await import('../../routes/object-check-results')
+const { default: roleRoutes } = await import('../../routes/actor-checker-role')
+
+/**
+ * Check before release, against real Postgres: the one tool a checker reports through, the
+ * gate that refuses a send with no result for the exact text, and the shadow check that
+ * stores a verdict next to a person's answer and releases nothing.
+ */
+
+function appFor(actorId: string) {
+	const app = new OpenAPIHono<{ Variables: { db: Database; actorId: string } }>()
+	app.use('*', async (c, next) => {
+		c.set('db', db)
+		c.set('actorId', actorId)
+		await next()
+	})
+	app.route('/api/objects', checkRoutes as never)
+	app.route('/api/actors', roleRoutes as never)
+	return app
+}
+
+async function agentIn(workspaceId: string, name: string, metadata?: Record<string, unknown>) {
+	const agent = await insertActor(db, { type: 'agent', name, ...(metadata ? { metadata } : {}) })
+	await db.insert(workspaceMembers).values({ workspaceId, actorId: agent.id, role: 'member' })
+	return agent
+}
+
+async function setup() {
+	const human = getTestActorId()
+	const workspace = await insertWorkspace(db, human)
+	const author = await agentIn(workspace.id, 'Author')
+	const checker = await agentIn(workspace.id, 'Reviewer', { roles: ['checker'] })
+	const draft = await insertObject(db, workspace.id, author.id, {
+		type: 'task',
+		status: 'todo',
+		content: 'Hi Ada,\n\nThursday works.',
+		metadata: { kind: 'email', to: 'Ada Lovelace <ada@example.com>', subject: 'Thursday' },
+	})
+	if (!draft) throw new Error('draft was not inserted')
+	await insertSendMode(db, {
+		workspaceId: workspace.id,
+		agentId: author.id,
+		kind: 'email',
+		mode: 'always_allow',
+	})
+	return { human, workspace, author, checker, draft }
+}
+type Setup = Awaited<ReturnType<typeof setup>>
+
+const hashOf = (draft: Setup['draft']) => {
+	const preview = buildObjectPreview(draft)
+	if (!preview) throw new Error('no preview')
+	return preview.content_hash
+}
+
+const pass = (id: string, source: string) => ({ id, source, result: 'pass', evidence: 'Read it.' })
+const goodLines = [
+	pass('wording_rules', 'standard'),
+	pass('do_not_contact', 'standard'),
+	pass('thread_has_inbound', 'source_fact'),
+]
+
+const submit = (s: Setup, caller: string, body: unknown, id = s.draft.id) =>
+	appFor(caller).request(`/api/objects/${id}/check-result`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(body),
+	})
+
+const gate = (s: Setup, hash: string, author: string | null = s.author.id) =>
+	decideSend(db, {
+		workspaceId: s.workspace.id,
+		agentId: s.author.id,
+		kind: 'email',
+		check: { objectId: s.draft.id, contentHash: hash, authorActorId: author },
+	})
+
+describe('submit_check_result route', () => {
+	it('stores a pass from the checker, with the two server lines added', async () => {
+		const s = await setup()
+		const res = await submit(s, s.checker.id, { content_hash: hashOf(s.draft), checks: goodLines })
+		expect(res.status).toBe(200)
+		const body = (await res.json()) as { verdict: string; checks: { id: string }[] }
+		expect(body.verdict).toBe('pass')
+		expect(body.checks.map((c) => c.id)).toEqual(
+			expect.arrayContaining(['draft_hash_matches', 'checker_not_author']),
+		)
+	})
+
+	it('refuses an agent that is not the checker, and a person', async () => {
+		const s = await setup()
+		const other = await agentIn(s.workspace.id, 'Other agent')
+		const body = { content_hash: hashOf(s.draft), checks: goodLines }
+		expect((await submit(s, other.id, body)).status).toBe(403)
+		expect((await submit(s, s.human, body)).status).toBe(403)
+		expect(
+			await db.select().from(checkResults).where(eq(checkResults.objectId, s.draft.id)),
+		).toHaveLength(0)
+	})
+
+	it('refuses a checker that wrote the draft', async () => {
+		const s = await setup()
+		const own = await insertObject(db, s.workspace.id, s.checker.id, {
+			type: 'task',
+			status: 'todo',
+			content: 'Hello.',
+			metadata: { kind: 'email', to: 'a@example.com', subject: 'Hi' },
+		})
+		if (!own) throw new Error('not inserted')
+		const res = await submit(
+			s,
+			s.checker.id,
+			{ content_hash: hashOf(own), checks: goodLines },
+			own.id,
+		)
+		expect(res.status).toBe(403)
+	})
+
+	it('refuses a hash that is not the text now, unknown check ids and a wrong source', async () => {
+		const s = await setup()
+		expect((await submit(s, s.checker.id, { content_hash: 'old', checks: goodLines })).status).toBe(
+			409,
+		)
+		const hash = hashOf(s.draft)
+		expect(
+			(await submit(s, s.checker.id, { content_hash: hash, checks: [pass('made_up', 'law')] }))
+				.status,
+		).toBe(400)
+		expect(
+			(
+				await submit(s, s.checker.id, {
+					content_hash: hash,
+					checks: [pass('do_not_contact', 'law')],
+				})
+			).status,
+		).toBe(400)
+		expect(
+			(
+				await submit(s, s.checker.id, {
+					content_hash: hash,
+					checks: [pass('checker_not_author', 'process')],
+				})
+			).status,
+		).toBe(400)
+	})
+
+	it('works the verdict out from the lines, not from the caller', async () => {
+		const s = await setup()
+		const hash = hashOf(s.draft)
+		const unknownLine = { ...pass('consent_opt_out', 'law'), result: 'unknown' }
+		const res = await submit(s, s.checker.id, {
+			content_hash: hash,
+			checks: [...goodLines, unknownLine],
+		})
+		expect(((await res.json()) as { verdict: string }).verdict).toBe('unknown')
+	})
+})
+
+describe('the gate and a check result', () => {
+	it('refuses with no result, passes with one, and a later edit makes it stale', async () => {
+		const s = await setup()
+		const hash = hashOf(s.draft)
+		expect(await gate(s, hash)).toBe('needs_approval')
+		await submit(s, s.checker.id, { content_hash: hash, checks: goodLines })
+		expect(await gate(s, hash)).toBe('send_now')
+
+		await db
+			.update(objects)
+			.set({ content: 'Hi Ada,\n\nFriday instead.' })
+			.where(eq(objects.id, s.draft.id))
+		const [edited] = await db.select().from(objects).where(eq(objects.id, s.draft.id))
+		if (!edited) throw new Error('missing')
+		const detail = await decideSendWithCause(db, {
+			workspaceId: s.workspace.id,
+			agentId: s.author.id,
+			kind: 'email',
+			check: { objectId: s.draft.id, contentHash: hashOf(edited), authorActorId: s.author.id },
+		})
+		expect(detail).toEqual({ decision: 'needs_approval', checkHold: 'stale' })
+	})
+
+	it('a fail or an unknown holds the send, and a newer fail withdraws an older pass', async () => {
+		const s = await setup()
+		const hash = hashOf(s.draft)
+		await submit(s, s.checker.id, { content_hash: hash, checks: goodLines })
+		expect(await gate(s, hash)).toBe('send_now')
+		await new Promise((r) => setTimeout(r, 5))
+		await submit(s, s.checker.id, {
+			content_hash: hash,
+			checks: [{ ...pass('wording_rules', 'standard'), result: 'fail' }],
+		})
+		expect(await gate(s, hash)).toBe('needs_approval')
+	})
+
+	it('does not count a result whose checker is the author, and never loosens a setting', async () => {
+		const s = await setup()
+		const hash = hashOf(s.draft)
+		await submit(s, s.checker.id, { content_hash: hash, checks: goodLines })
+		expect(await gate(s, hash, s.checker.id)).toBe('needs_approval')
+
+		const setMode = (mode: 'ask_first' | 'deny') =>
+			db
+				.update(sendPermissions)
+				.set({ mode })
+				.where(
+					and(
+						eq(sendPermissions.workspaceId, s.workspace.id),
+						eq(sendPermissions.agentId, s.author.id),
+					),
+				)
+		await setMode('ask_first')
+		expect(await gate(s, hash)).toBe('needs_approval')
+		await setMode('deny')
+		expect(await gate(s, hash)).toBe('denied')
+	})
+
+	it('decides as before for a caller that asks for no check', async () => {
+		const s = await setup()
+		expect(
+			await decideSend(db, { workspaceId: s.workspace.id, agentId: s.author.id, kind: 'email' }),
+		).toBe('send_now')
+	})
+
+	it('never reads the shadow table', () => {
+		const gateSource = readFileSync(new URL('../../lib/check/results.ts', import.meta.url), 'utf8')
+		const sendGate = readFileSync(new URL('../../lib/send-gate.ts', import.meta.url), 'utf8')
+		expect(gateSource).not.toMatch(/checkEvalCases|check_eval_cases/)
+		expect(sendGate).not.toMatch(/checkEvalCases|check_eval_cases/)
+	})
+})
+
+describe('the checker role', () => {
+	it('only a human admin sets it, and an agent cannot appoint itself', async () => {
+		const s = await setup()
+		const other = await agentIn(s.workspace.id, 'Candidate')
+		const put = (caller: string, checker: boolean) =>
+			appFor(caller).request(`/api/actors/${other.id}/checker-role`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json', 'X-Workspace-Id': s.workspace.id },
+				body: JSON.stringify({ checker }),
+			})
+		expect((await put(other.id, true)).status).toBe(403)
+		expect((await put(s.human, true)).status).toBe(200)
+		const draftBody = { content_hash: hashOf(s.draft), checks: goodLines }
+		expect((await submit(s, other.id, draftBody)).status).toBe(200)
+		expect((await put(s.human, false)).status).toBe(200)
+		expect((await submit(s, other.id, draftBody)).status).toBe(403)
+	})
+})
+
+describe('the shadow check', () => {
+	async function approveAsIs(s: Setup) {
+		const preview = buildObjectPreview(s.draft)
+		if (!preview) throw new Error('no preview')
+		await recordObjectApproval(db, {
+			workspaceId: s.workspace.id,
+			actorId: s.human,
+			objectId: s.draft.id,
+			objectType: s.draft.type,
+			preview,
+			via: 'approval',
+		})
+		await recordShadowForApproval(db, {
+			workspaceId: s.workspace.id,
+			objectId: s.draft.id,
+			kind: preview.kind,
+			actorId: s.human,
+		})
+	}
+
+	it('stores a case next to the answer, and a shadow pass releases nothing', async () => {
+		const s = await setup()
+		await approveAsIs(s)
+		const [c] = await db
+			.select()
+			.from(checkEvalCases)
+			.where(eq(checkEvalCases.objectId, s.draft.id))
+		expect(c?.source).toBe('ask_card')
+		expect(c?.personVerdict).toBe('as_is')
+		expect(c?.proposedText).toBe('Hi Ada,\n\nThursday works.')
+		expect(c?.checkerVerdict).toBeNull()
+		if (!c) throw new Error('no case')
+		await fillShadowVerdict(db, {
+			caseId: c.id,
+			workspaceId: s.workspace.id,
+			kind: 'email',
+			lines: [{ id: 'wording_rules', source: 'standard', result: 'pass', evidence: 'ok' }],
+		})
+		// Its row can move up later: an old shadow pass still gives the gate no result.
+		expect(await gate(s, hashOf(s.draft))).toBe('needs_approval')
+	})
+
+	it('reads an edit before the approval as edited, with the text the agent proposed', async () => {
+		const s = await setup()
+		await db
+			.update(objects)
+			.set({ content: 'Hi Ada,\n\nFriday works.' })
+			.where(eq(objects.id, s.draft.id))
+		await db.insert(events).values({
+			workspaceId: s.workspace.id,
+			actorId: s.human,
+			action: 'updated',
+			entityType: 'task',
+			entityId: s.draft.id,
+			data: {
+				changes: [
+					{ field: 'content', old: 'Hi Ada,\n\nThursday works.', new: 'Hi Ada,\n\nFriday works.' },
+				],
+			},
+		})
+		const [fresh] = await db.select().from(objects).where(eq(objects.id, s.draft.id))
+		if (!fresh) throw new Error('missing')
+		const preview = buildObjectPreview(fresh)
+		if (!preview) throw new Error('no preview')
+		await recordObjectApproval(db, {
+			workspaceId: s.workspace.id,
+			actorId: s.human,
+			objectId: s.draft.id,
+			objectType: 'task',
+			preview,
+			via: 'approval',
+		})
+		await recordShadowForApproval(db, {
+			workspaceId: s.workspace.id,
+			objectId: s.draft.id,
+			kind: preview.kind,
+			actorId: s.human,
+		})
+		const [c] = await db
+			.select()
+			.from(checkEvalCases)
+			.where(eq(checkEvalCases.objectId, s.draft.id))
+		expect(c?.personVerdict).toBe('edited')
+		expect(c?.proposedText).toBe('Hi Ada,\n\nThursday works.')
+		expect(c?.finalText).toBe('Hi Ada,\n\nFriday works.')
+	})
+
+	it('stores unknown with the reason past the daily cap, never pass', async () => {
+		const s = await setup()
+		const mk = async (n: number) => {
+			const [row] = await db
+				.insert(checkEvalCases)
+				.values({
+					workspaceId: s.workspace.id,
+					kind: 'email',
+					objectId: crypto.randomUUID(),
+					source: 'ask_card',
+					proposedText: `text ${n}`,
+					personVerdict: 'as_is',
+				})
+				.returning()
+			if (!row) throw new Error('no row')
+			return row
+		}
+		const lines = [
+			{ id: 'wording_rules', source: 'standard' as const, result: 'pass' as const, evidence: 'ok' },
+		]
+		const [a, b] = [await mk(1), await mk(2)]
+		const first = await fillShadowVerdict(db, {
+			caseId: a.id,
+			workspaceId: s.workspace.id,
+			kind: 'email',
+			lines,
+			cap: 1,
+		})
+		const second = await fillShadowVerdict(db, {
+			caseId: b.id,
+			workspaceId: s.workspace.id,
+			kind: 'email',
+			lines,
+			cap: 1,
+		})
+		expect(first).toEqual({ verdict: 'pass', capped: false })
+		expect(second).toEqual({ verdict: 'unknown', capped: true })
+		const [row] = await db.select().from(checkEvalCases).where(eq(checkEvalCases.id, b.id))
+		expect(row?.unknownReason).toBe('daily_cap')
+	})
+})
+
+describe('the replay set', () => {
+	it('builds one case per draft a person approved or rejected, and keeps a stored verdict on re-run', async () => {
+		const s = await setup()
+		const since = new Date(Date.now() - 86_400_000)
+		const approvedPreview = buildObjectPreview(s.draft)
+		if (!approvedPreview) throw new Error('no preview')
+		await recordObjectApproval(db, {
+			workspaceId: s.workspace.id,
+			actorId: s.human,
+			objectId: s.draft.id,
+			objectType: 'task',
+			preview: approvedPreview,
+			via: 'approval',
+		})
+		const turnedDown = await insertObject(db, s.workspace.id, s.author.id, {
+			type: 'task',
+			status: 'discarded',
+			content: 'Buy now, 50% off!',
+			metadata: { kind: 'email', to: 'b@example.com', subject: 'Offer' },
+		})
+		if (!turnedDown) throw new Error('not inserted')
+		await db.insert(events).values({
+			workspaceId: s.workspace.id,
+			actorId: s.human,
+			action: 'status_changed',
+			entityType: 'task',
+			entityId: turnedDown.id,
+			data: { changes: [{ field: 'status', old: 'todo', new: 'discarded' }] },
+		})
+
+		expect(await buildPastDraftCases(db, { workspaceId: s.workspace.id, since })).toBe(2)
+		const cases = await db
+			.select()
+			.from(checkEvalCases)
+			.where(eq(checkEvalCases.workspaceId, s.workspace.id))
+		expect(cases.map((c) => c.personVerdict).sort()).toEqual(['as_is', 'rejected'])
+		expect(cases.every((c) => c.source === 'past_draft' && c.kind === 'email')).toBe(true)
+
+		await db
+			.update(checkEvalCases)
+			.set({ checkerVerdict: 'pass' })
+			.where(
+				and(
+					eq(checkEvalCases.workspaceId, s.workspace.id),
+					eq(checkEvalCases.personVerdict, 'rejected'),
+				),
+			)
+		expect(await buildPastDraftCases(db, { workspaceId: s.workspace.id, since })).toBe(0)
+		const [kept] = await db
+			.select()
+			.from(checkEvalCases)
+			.where(
+				and(
+					eq(checkEvalCases.workspaceId, s.workspace.id),
+					eq(checkEvalCases.personVerdict, 'rejected'),
+				),
+			)
+		expect(kept?.checkerVerdict).toBe('pass')
+	})
+})

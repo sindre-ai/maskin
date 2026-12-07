@@ -8,6 +8,9 @@
 export const AGENT_DELETE_HANDLED_REFERENCES = [
 	'actors.created_by',
 	'agent_files.actor_id',
+	'check_eval_cases.answered_by',
+	'check_results.author_actor_id',
+	'check_results.checker_actor_id',
 	'conversation_participants.actor_id',
 	'conversation_participants.added_by',
 	'conversation_pending_turns.actor_id',

@@ -136,6 +136,7 @@ export const TOOL_GROUPS = {
 		'approve_object_draft',
 		'record_go_ahead',
 		'skip_done_when',
+		'submit_check_result',
 		'take_back_go_ahead',
 		'withdraw_decision_card',
 	],
