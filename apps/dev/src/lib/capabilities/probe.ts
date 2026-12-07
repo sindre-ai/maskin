@@ -42,6 +42,7 @@ interface ListedTool {
 	name: string
 	description?: string
 	inputSchema?: unknown
+	annotations?: { readOnlyHint?: boolean }
 }
 
 /** Gets every tool a server listed, with its description. Only the integration readme asks. */

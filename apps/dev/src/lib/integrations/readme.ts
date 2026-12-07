@@ -1,7 +1,23 @@
+import { classifyToolKind } from '@maskin/shared'
+
 export interface ReadmeTool {
 	name: string
 	kind: 'read' | 'write'
 	description: string | null
+}
+
+/**
+ * Read or write for one listed tool. The tool's own read-only flag wins. Without one, the name
+ * decides, after the provider prefix is taken off (slack_list_users is read, like list_users).
+ */
+export function readmeToolKind(
+	tool: { name: string; annotations?: { readOnlyHint?: boolean } },
+	provider: string,
+): 'read' | 'write' {
+	const hint = tool.annotations?.readOnlyHint
+	if (typeof hint === 'boolean') return hint ? 'read' : 'write'
+	const prefix = `${provider.replace(/-/g, '_')}_`
+	return classifyToolKind(tool.name.startsWith(prefix) ? tool.name.slice(prefix.length) : tool.name)
 }
 
 const ACCESS_TEXT: Record<string, string> = {

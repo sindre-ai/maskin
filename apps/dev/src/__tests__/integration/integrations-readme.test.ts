@@ -75,6 +75,8 @@ describe('GET /api/integrations/:id/readme', () => {
 			'slack_list_channels',
 			'slack_send_message',
 		])
+		expect(body.tools.map((t: { kind: string }) => t.kind)).toEqual(['read', 'write'])
+		expect(body.markdown).toContain('2 tools, 1 read and 1 write')
 		expect(body.markdown).toContain('Owner: Ada Owner')
 		expect(body.markdown).toContain('- slack_send_message: Send a message.')
 	})

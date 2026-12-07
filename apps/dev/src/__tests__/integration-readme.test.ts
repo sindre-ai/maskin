@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReadmeMarkdown } from '../lib/integrations/readme'
+import { buildReadmeMarkdown, readmeToolKind } from '../lib/integrations/readme'
 
 describe('buildReadmeMarkdown', () => {
 	it('lists owner, access and tools split into read and write', () => {
@@ -32,5 +32,23 @@ describe('buildReadmeMarkdown', () => {
 		expect(md).toContain('Owner: not set')
 		expect(md).toContain('None: agents have no access')
 		expect(md).toContain('no tool list Maskin can read')
+	})
+})
+
+describe('readmeToolKind', () => {
+	it("uses the tool's own read-only flag first", () => {
+		expect(readmeToolKind({ name: 'send', annotations: { readOnlyHint: true } }, 'slack')).toBe(
+			'read',
+		)
+		expect(
+			readmeToolKind({ name: 'list_all', annotations: { readOnlyHint: false } }, 'slack'),
+		).toBe('write')
+	})
+
+	it('takes the provider prefix off before the name check', () => {
+		expect(readmeToolKind({ name: 'slack_list_users' }, 'slack')).toBe('read')
+		expect(readmeToolKind({ name: 'slack_send_message' }, 'slack')).toBe('write')
+		expect(readmeToolKind({ name: 'google_calendar_list_events' }, 'google-calendar')).toBe('read')
+		expect(readmeToolKind({ name: 'list_issues' }, 'linear')).toBe('read')
 	})
 })

@@ -1,12 +1,11 @@
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { actors, integrations } from '@maskin/db/schema'
-import { classifyToolKind } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { probeSource } from '../lib/capabilities/probe'
 import { enumerateSources } from '../lib/capabilities/sources'
 import { createApiError, validationFailureHook } from '../lib/errors'
-import { buildReadmeMarkdown } from '../lib/integrations/readme'
+import { buildReadmeMarkdown, readmeToolKind } from '../lib/integrations/readme'
 import { logger } from '../lib/logger'
 import { defaultAgentAccessSchema, errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 
@@ -91,7 +90,7 @@ app.openapi(route, (async (c) => {
 					tools = listed
 						.map((t) => ({
 							name: t.name,
-							kind: classifyToolKind(t.name),
+							kind: readmeToolKind(t, row.provider),
 							description: t.description?.trim() ? t.description.trim().slice(0, 400) : null,
 						}))
 						.sort((a, b) => a.name.localeCompare(b.name))
