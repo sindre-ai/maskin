@@ -80,10 +80,17 @@ export function useThreadReplies(
 }
 
 /** Threads the caller is in, across conversations. Used to resolve a deep-linked root. */
-export function useReplyThreads(workspaceId: string, options?: { enabled?: boolean }) {
+export function useReplyThreads(
+	workspaceId: string,
+	options?: { enabled?: boolean; conversationId?: string },
+) {
 	return useQuery({
-		queryKey: queryKeys.conversations.replyThreads(workspaceId),
-		queryFn: () => api.conversations.replyThreads(workspaceId, { limit: 100 }),
+		queryKey: queryKeys.conversations.replyThreads(workspaceId, options?.conversationId),
+		queryFn: () =>
+			api.conversations.replyThreads(workspaceId, {
+				limit: 100,
+				conversationId: options?.conversationId,
+			}),
 		enabled: !!workspaceId && (options?.enabled ?? true),
 	})
 }

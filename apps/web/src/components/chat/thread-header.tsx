@@ -19,7 +19,7 @@ import { useUpdateConversation, useUpdateConversationMe } from '@/hooks/use-conv
 import { useLoop } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
+import { isRunning } from '@/lib/agent-status'
 import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -40,6 +40,7 @@ import {
 	Pencil,
 	Pin,
 	Search,
+	Users,
 	X,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
@@ -54,11 +55,13 @@ interface ThreadHeaderProps {
 	overviewOpen?: boolean
 	/** Something changed since the Overview was last open: pulses a dot. */
 	overviewHasNew?: boolean
+	/** How many reply threads in this chat have replies the person has not seen (the Threads tab and its unread dot). */
+	unreadThreadCount?: number
 	onToggleOverview?: () => void
-	/** chat-page-v2: opens the search bar under the header; the menu gets Search in chat. */
+	/** Opens the search bar under the header; the menu gets Search in chat. */
 	onSearch?: () => void
-	/** chat-page-v2: every icon-only button carries a tooltip, not only an aria-label. */
-	v2?: boolean
+	/** The agent waiting on this person's answer, worked out by the thread (activity card flag on). */
+	waitingAgentId?: string | null
 }
 
 const LOOP_CHIP_MAX = 24
@@ -74,9 +77,10 @@ export function ThreadHeader({
 	conversationId,
 	overviewOpen = false,
 	overviewHasNew = false,
+	unreadThreadCount = 0,
 	onToggleOverview,
 	onSearch,
-	v2 = false,
+	waitingAgentId = null,
 }: ThreadHeaderProps) {
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
@@ -178,7 +182,7 @@ export function ThreadHeader({
 	}
 
 	if (!conversation) {
-		return <div className="flex h-12 shrink-0 items-center px-[var(--chat-gut)]" />
+		return <div className="flex h-14 shrink-0 items-center px-[var(--chat-gut)]" />
 	}
 
 	const participants = conversation.participants
@@ -204,23 +208,31 @@ export function ThreadHeader({
 		: names.join(', ')
 	const agentCount = participants.filter((p) => p.actorType === 'agent').length
 	const tileLabel = String(agentCount || participants.length)
-	const working = new Set(
-		(sessions ?? []).filter((x) => ACTIVE_STATUSES.has(x.status)).map((x) => x.actorId),
-	).size
+	// With the activity card on, an agent that asked a question and sits idle is waiting, not
+	// working: the status says Waiting for you and the working count leaves that agent out.
+	const workingActorIds = new Set(
+		(sessions ?? []).filter((x) => isRunning(x.status)).map((x) => x.actorId),
+	)
+	if (waitingAgentId) workingActorIds.delete(waitingAgentId)
+	const working = workingActorIds.size
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
-	const tip = (label: string, node: ReactNode) =>
-		v2 ? (
-			<Tooltip>
-				<TooltipTrigger asChild>{node}</TooltipTrigger>
-				<TooltipContent>{label}</TooltipContent>
-			</Tooltip>
-		) : (
-			node
-		)
+	const tip = (label: string, node: ReactNode) => (
+		<Tooltip>
+			<TooltipTrigger asChild>{node}</TooltipTrigger>
+			<TooltipContent>{label}</TooltipContent>
+		</Tooltip>
+	)
 
 	return (
-		<div className="flex min-h-[69px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 lg:flex-nowrap py-2 pr-4 pl-[var(--chat-gut)] md:pr-6">
+		<div
+			data-testid="thread-header"
+			className={cn(
+				'flex shrink-0 items-center gap-x-3 pr-4 pl-[var(--chat-gut)] md:pr-6',
+				// One 56px row at every width; the title and the people button wrap inside it, not the row.
+				'h-14 flex-nowrap',
+			)}
+		>
 			{/* Below lg the thread replaces the list, so the way back is always there. */}
 			{tip(
 				'Back to chats',
@@ -290,6 +302,14 @@ export function ThreadHeader({
 						>
 							{conversation.title}
 						</button>
+						{conversation.pinned ? (
+							<Pin
+								size={12}
+								fill="currentColor"
+								aria-label="Pinned"
+								className="ml-1 inline shrink-0 text-muted-foreground"
+							/>
+						) : null}
 					</h2>
 				)}
 				<div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
@@ -301,12 +321,16 @@ export function ThreadHeader({
 					>
 						<button
 							type="button"
-							className="min-w-0 truncate text-left hover:text-foreground"
+							className="inline-flex min-w-0 items-center gap-1 truncate rounded-md text-left underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 							aria-label={`${participants.length} participants — manage`}
 						>
-							{roster}
+							<Users size={12} aria-hidden className="shrink-0" />
+							<span className="truncate">{roster}</span>
 						</button>
 					</ParticipantsPopover>
+					{waitingAgentId ? (
+						<span className="shrink-0 font-semibold text-foreground">Waiting for you</span>
+					) : null}
 					{working > 0 ? (
 						<span className="shrink-0 font-semibold text-success">{working} working</span>
 					) : null}
@@ -412,7 +436,13 @@ export function ThreadHeader({
 							type="button"
 							onClick={onToggleOverview}
 							aria-pressed={overviewOpen}
-							aria-label={overviewOpen ? 'Close Overview' : 'Open Overview'}
+							aria-label={
+								overviewOpen
+									? 'Close Overview'
+									: unreadThreadCount > 0
+										? `Threads, ${unreadThreadCount} with new replies`
+										: 'Open Overview'
+							}
 							className={cn(
 								'relative inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
 								iconButton,
@@ -421,7 +451,13 @@ export function ThreadHeader({
 							)}
 						>
 							<PanelRight size={16} aria-hidden />
-							{overviewHasNew ? (
+							{unreadThreadCount > 0 && !overviewOpen ? (
+								<span
+									aria-hidden
+									data-testid="threads-unread-dot"
+									className="absolute top-1 right-1 h-2 w-2 rounded-full bg-brand"
+								/>
+							) : overviewHasNew ? (
 								<output className="absolute top-1 right-1 flex h-2 w-2" aria-label="New activity">
 									<span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75 motion-reduce:animate-none" />
 									<span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />

@@ -264,11 +264,13 @@ public struct APILoopsSource: LoopsAPI {
 		var ownerActorId: String?
 		var pace_policy: String?
 		var manual: Bool?
+		var readAt: String?
 
 		var model: LoopTarget {
 			LoopTarget(
 				label: label, source: source, actual: actual, target: target, ownerID: ownerActorId,
-				isStrict: pace_policy == "strict", isManual: manual)
+				isStrict: pace_policy == "strict", isManual: manual,
+				readAt: AutomationDates.parse(readAt))
 		}
 	}
 

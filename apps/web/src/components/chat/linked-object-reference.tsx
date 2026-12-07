@@ -21,7 +21,7 @@ import { useObject } from '@/hooks/use-objects'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
 import { useTrigger } from '@/hooks/use-triggers'
 import { useWorkspaces } from '@/hooks/use-workspaces'
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
+import { isRunning } from '@/lib/agent-status'
 import type { ActorListItem, LoopSummary, ObjectResponse, TriggerResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -1396,7 +1396,7 @@ function useLinkedAgent(workspaceId: string, agentId: string) {
 	return {
 		state: 'known' as const,
 		actor,
-		working: !actor.isSystem && own.some((s) => ACTIVE_STATUSES.has(s.status)),
+		working: !actor.isSystem && own.some((s) => isRunning(s.status)),
 		lastActive: newest ? (newest.updatedAt ?? newest.createdAt) : null,
 	}
 }

@@ -1,5 +1,6 @@
 import type { Transaction } from '@maskin/db'
-import { objects, subscriptions, triggers } from '@maskin/db/schema'
+import { objects, subscriptions } from '@maskin/db/schema'
+import { TARGET_TYPE } from '@maskin/ext-targets/shared'
 import {
 	OBJECT_DIFF_FIELDS,
 	TERMINAL_BET_STATUSES,
@@ -7,7 +8,7 @@ import {
 	loopStatusTurnsTriggersOff,
 	type updateObjectSchema,
 } from '@maskin/shared'
-import { and, eq, inArray, ne } from 'drizzle-orm'
+import { and, eq, ne } from 'drizzle-orm'
 import type { z } from 'zod'
 import { trackSupportItemResolved } from './analytics/support-events'
 import { recordEvent } from './events/record-event'
@@ -18,6 +19,8 @@ import {
 	passedRoundStillValid,
 	requiresOutcomeCheck,
 } from './outcome-check'
+import { withActualReadStamp } from './target-read-date'
+import { switchTriggersEnabled } from './trigger-enabled-change'
 
 type ObjectUpdate = z.infer<typeof updateObjectSchema>
 
@@ -42,6 +45,8 @@ export interface ApplyObjectUpdateResult {
 	row?: typeof objects.$inferSelect
 	/** Set when `onlyIfStatus` did not hold: the status the object is in now. */
 	staleStatus?: string | null
+	/** Set when `expected_updated_at` did not match: when the object last changed. Nothing was written. */
+	staleUpdatedAt?: Date | null
 }
 
 /** Thrown when an append or replace cannot be applied. Nothing is written. Maps to a 400. */
@@ -102,7 +107,12 @@ export async function applyObjectUpdate(
 	input: ApplyObjectUpdateInput,
 ): Promise<ApplyObjectUpdateResult> {
 	const { id, actorId, body, sessionId } = input
-	const { append: _append, replace: _replace, ...fields } = body
+	const {
+		append: _append,
+		replace: _replace,
+		expected_updated_at: expectedUpdatedAt,
+		...fields
+	} = body
 	const updateData: Omit<ObjectUpdate, 'append' | 'replace'> & { updatedAt: Date } = {
 		...fields,
 		updatedAt: new Date(),
@@ -140,6 +150,15 @@ export async function applyObjectUpdate(
 		return { staleStatus: current.status }
 	}
 
+	// The caller says which version it read: if the object changed since, write nothing. Compared
+	// to the millisecond, the precision the timestamp is read back with.
+	if (
+		expectedUpdatedAt !== undefined &&
+		current.updatedAt?.getTime() !== new Date(expectedUpdatedAt).getTime()
+	) {
+		return { staleUpdatedAt: current.updatedAt ?? null }
+	}
+
 	// An append or replace is applied to the body as stored under the lock, so two edits from
 	// two sessions at the same moment both land, and the caller never sends the unchanged part.
 	const editedContent = editBody(current.content, body)
@@ -150,7 +169,15 @@ export async function applyObjectUpdate(
 	// otherwise have its keys overwritten with stale values. New fields are
 	// added/overwritten, existing fields are preserved; with no stored
 	// metadata the body metadata is written as is.
-	if (body.metadata && current.metadata) {
+	// A target also gets its read date stamped here when the number is saved: this is the one
+	// write both update_objects and the flow update tool reach.
+	if (body.metadata && current.type === TARGET_TYPE) {
+		updateData.metadata = withActualReadStamp(
+			current.metadata as Record<string, unknown> | null,
+			body.metadata as Record<string, unknown>,
+			new Date(),
+		) as typeof body.metadata
+	} else if (body.metadata && current.metadata) {
 		updateData.metadata = {
 			...(current.metadata as typeof body.metadata),
 			...body.metadata,
@@ -236,12 +263,20 @@ export async function applyObjectUpdate(
 				? rawTriggerIds.filter((v): v is string => typeof v === 'string')
 				: []
 			if (triggerIds.length > 0) {
-				await tx
-					.update(triggers)
-					.set({ enabled: !isOff, updatedAt: new Date() })
-					.where(
-						and(eq(triggers.workspaceId, current.workspaceId), inArray(triggers.id, triggerIds)),
-					)
+				// Each trigger that really changes is stamped and gets its own event, all
+				// sharing one batch id and the flow id so the pause reads as one action.
+				await switchTriggersEnabled(tx, {
+					workspaceId: current.workspaceId,
+					triggerIds,
+					enabled: !isOff,
+					source: {
+						actorId,
+						actorType: input.actorType,
+						sessionId,
+						via: 'flow_status',
+						flow: { id, status: row.status },
+					},
+				})
 			}
 		}
 	}

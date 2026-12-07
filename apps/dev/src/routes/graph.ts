@@ -25,6 +25,7 @@ import {
 	normalizeTitle,
 } from '../lib/knowledge-dedup'
 import { logger } from '../lib/logger'
+import { draftMailboxWarning } from '../lib/mailbox-gap'
 import {
 	errorSchema,
 	objectResponseSchema,
@@ -575,10 +576,20 @@ app.openapi(createGraphRoute, async (c) => {
 		for (const row of externalRows) titleById.set(row.id, row.title ?? null)
 	}
 
+	// An agent that saves an email draft it could not send is told now, not when the approved send
+	// fails. A warning only: the draft is saved either way.
+	const actorType = c.get('actorType')
+	const mailboxWarnings = await Promise.all(
+		result.nodes.map((n) =>
+			draftMailboxWarning(db, { workspaceId, actorId, actorType, object: n }),
+		),
+	)
+
 	const response = {
-		nodes: result.nodes.map((n) => ({
+		nodes: result.nodes.map((n, i) => ({
 			...serialize(n),
 			$id: n.$id,
+			...(mailboxWarnings[i] ? { warnings: [mailboxWarnings[i]] } : {}),
 		})),
 		edges: result.edges.map((e) => ({
 			...serialize(e),

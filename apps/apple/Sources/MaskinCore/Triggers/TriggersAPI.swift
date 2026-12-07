@@ -13,6 +13,8 @@ public protocol TriggersAPI: Sendable {
 	func actors() async throws -> [AutomationActor]
 	/// The last runs of one trigger (newest first, at most `limit`).
 	func recentRuns(triggerID: String, limit: Int) async throws -> [TriggerRun]
+	/// The backoff one trigger is in right now; `nil` when it is not, or the server doesn't say.
+	func backoff(triggerID: String) async throws -> TriggerBackoff?
 }
 
 public struct TriggerListing: Sendable {
@@ -27,5 +29,6 @@ public struct TriggerListing: Sendable {
 
 extension TriggersAPI {
 	public func recentRuns(triggerID: String, limit: Int) async throws -> [TriggerRun] { [] }
+	public func backoff(triggerID: String) async throws -> TriggerBackoff? { nil }
 	public func listPage() async throws -> TriggerListing { TriggerListing(triggers: try await list()) }
 }

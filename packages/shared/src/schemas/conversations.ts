@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { firstStepSchema } from './first-steps'
-import { booleanQueryParam } from './primitives'
+import { booleanQueryParam, sessionModelField } from './primitives'
 import { tagListSchema } from './tags'
 
 export const CONVERSATION_TITLE_MAX_LENGTH = 200
@@ -409,6 +409,59 @@ export const messagePlanSchema = z.object({
 })
 
 /**
+ * Where the numbers or lists in an answer came from, and how fresh they are: one name and one
+ * time per source (for example "Tasks list, done in the last 7 days", as of 5 Dec 20:16). Written
+ * by an agent (never by a person, see stripServerOwnedMetadata), additive and versioned like
+ * messagePlanSchema. Names and times only: no message text, no query text. An answer whose agent
+ * gave no source carries none, and nothing is drawn or made up for it.
+ */
+export const MESSAGE_SOURCES_VERSION = 1
+export const MESSAGE_SOURCES_MAX_ITEMS = 5
+export const messageSourcesSchema = z.object({
+	version: z.literal(MESSAGE_SOURCES_VERSION),
+	items: z
+		.array(
+			z.object({
+				/** What the figures were read from, in plain words. */
+				name: z.string().min(1).max(120),
+				/** When that data was read (ISO 8601 with offset). */
+				as_of: z.string().datetime({ offset: true }),
+			}),
+		)
+		.min(1)
+		.max(MESSAGE_SOURCES_MAX_ITEMS),
+})
+export type MessageSources = z.infer<typeof messageSourcesSchema>
+
+/**
+ * An agent ends its closing answer with one hidden last line that names where its figures came
+ * from: <!--sources {"version":1,"items":[{"name":"...","as_of":"2026-12-05T20:16:00+01:00"}]}-->
+ * The server takes that line out of the text and saves it as the message's `sources`, so the
+ * reader sees clean text and an app that knows `sources` can draw a footer. Only the last line
+ * counts, and only JSON in the saved shape is kept: anything else (broken, cut off halfway, too
+ * long, empty) gives no sources. The line is removed either way, because it is not for people, so
+ * nothing is drawn or made up. A line that is the whole answer leaves empty text. Whitespace or a
+ * newline after the line is allowed: the live web text is not trimmed before it is parsed.
+ */
+const SOURCES_LINE = /(?:^|\n)[ \t]*<!--[ \t]*sources\b([^\n]*)(?:\n\s*)?$/
+
+export function extractAnswerSources(text: string): {
+	text: string
+	sources: MessageSources | null
+} {
+	const match = SOURCES_LINE.exec(text)
+	if (!match) return { text, sources: null }
+	const stripped = text.slice(0, match.index).trimEnd()
+	const payload = (match[1] ?? '').trim().replace(/-->$/, '').trim()
+	try {
+		const parsed = messageSourcesSchema.safeParse(JSON.parse(payload))
+		return { text: stripped, sources: parsed.success ? parsed.data : null }
+	} catch {
+		return { text: stripped, sources: null }
+	}
+}
+
+/**
  * A change an agent proposes to one field of one object (a loop is an object, so a loop
  * setting is a `metadata.<key>` field). The app shows before and after with Apply and
  * Dismiss. Apply is the normal object update (PATCH /objects/:id) made by the person, with
@@ -512,9 +565,45 @@ export const messageQuestionAnsweredSchema = z.object({
 })
 export type MessageQuestionAnswered = z.infer<typeof messageQuestionAnsweredSchema>
 
+/**
+ * The saved preview of one web address a message carries (metadata.link_previews is a list of
+ * these, one per address, at most 3 per message). Written by the server after it read the page once;
+ * the picture and the icon are our own copies, so a reader never contacts the site. Title and
+ * description are plain text. 'none' is a page that could not be read or had nothing to show,
+ * 'removed' is a preview the sender took away (the fields stay, so it can be put back).
+ *
+ * Backend-owned and read-only for clients, like card_resolved: a client never sends it
+ * (stripServerOwnedMetadata drops it), so it stays out of messageMetadataSchema.
+ */
+export const LINK_PREVIEW_STATUSES = ['ready', 'none', 'removed'] as const
+export const messageLinkPreviewSchema = z.object({
+	url: z.string().max(2048),
+	status: z.enum(LINK_PREVIEW_STATUSES),
+	title: z.string().max(200).nullable(),
+	description: z.string().max(300).nullable(),
+	site_name: z.string().max(100).nullable(),
+	/** Our copy of the page's picture (a path on this API), or null. */
+	image_url: z.string().max(300).nullable(),
+	/** Our copy of the site's icon (a path on this API), or null. */
+	icon_url: z.string().max(300).nullable(),
+})
+export type MessageLinkPreview = z.infer<typeof messageLinkPreviewSchema>
+
+/** The sender takes a preview away ('removed'), or puts it back ('ready'). */
+export const setLinkPreviewRemovedSchema = z.object({
+	url: z.string().min(1).max(2048),
+	status: z.enum(['removed', 'ready']),
+})
+
 export const messageMetadataSchema = z.object({
 	attachments: z.array(messageAttachmentSchema).max(MESSAGE_MAX_ATTACHMENTS).optional(),
 	mentions: z.array(z.string().uuid()).max(MESSAGE_MAX_MENTIONS).optional(),
+	/**
+	 * Client-supplied: the model the session this message starts for an agent should run on. Only
+	 * a session that this message starts takes it; an agent already running keeps its own model.
+	 * A model this workspace cannot run is refused when the message is posted.
+	 */
+	model: sessionModelField().optional(),
 	context_objects: z.array(messageContextObjectSchema).max(MESSAGE_MAX_CONTEXT_ITEMS).optional(),
 	context_notifications: z
 		.array(messageContextNotificationSchema)
@@ -556,6 +645,12 @@ export const messageMetadataSchema = z.object({
 	plan: messagePlanSchema
 		.describe(
 			'Steps you plan, shown as a plan card. Also write the steps in the message text. Set version to 1.',
+		)
+		.optional(),
+	/** Agent-written: the sources and times behind the numbers in the message. Old apps ignore it. */
+	sources: messageSourcesSchema
+		.describe(
+			'Where the numbers or lists in your message came from: one name and one as_of time per source. Set version to 1. Only name what you really read.',
 		)
 		.optional(),
 	/** Agent-written: a before and after for one field, shown with Apply and Dismiss. */
@@ -612,9 +707,11 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 	options: { callerType?: string } = {},
 ): T {
 	if (!metadata) return metadata
-	// `plan` and `proposed_edit` are written by agents through the post tool, so only a person
-	// (or any non-agent caller) loses them.
-	const { plan: _plan, proposed_edit: _proposedEdit, ...kept } = metadata
+	// `plan`, `proposed_edit` and `sources` are written by agents through the post tool, so only a
+	// person (or any non-agent caller) loses them.
+	// Link previews are saved by the server after it reads a page: nobody, agents included, may send one.
+	const { link_previews: _linkPreviews, ...unlinked } = metadata
+	const { plan: _plan, proposed_edit: _proposedEdit, sources: _sources, ...kept } = unlinked
 	const {
 		source: _source,
 		final_output: _finalOutput,
@@ -636,7 +733,7 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 		card_resolved: _cardResolved,
 		question_answered: _questionAnswered,
 		...rest
-	} = options.callerType === 'agent' ? metadata : kept
+	} = options.callerType === 'agent' ? unlinked : kept
 	return rest as T
 }
 
@@ -780,7 +877,8 @@ export const messageQuerySchema = z.object({
 
 export const threadListQuerySchema = z.object({
 	limit: z.coerce.number().int().min(1).max(100).default(30),
-	// Only the threads of this chat ("Threads for this chat"). Must be a chat the caller is in.
+	// Every thread of this chat, including threads the caller neither started nor replied in ("Threads
+	// for this chat"). Must be a chat the caller is in. Without it only the caller's own threads.
 	conversation_id: z.string().uuid().optional(),
 })
 

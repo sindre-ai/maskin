@@ -19,9 +19,8 @@ interface AskBannerProps {
 /**
  * The Loops-detail inline ask banner (D3 of the loops-v4-polish bet). Renders
  * "{agentName} asks — {askText}" plus a Decide ↓ CTA that jumps to the first
- * loop flow section. Amber-tinted using the same
- * `bg-ask-surface` / `border-ask-border` / `text-warning` tokens as the Objects
- * ask banner and the "waiting on you" pill family.
+ * loop flow section. A soft grey fill with no border, like the Objects ask banner
+ * (borders in chat stay on file and object preview cards only); `text-warning` stays on the badge text only.
  *
  * The a11y contract lives one level up: the caller renders this inside a stable
  * `aria-live="polite" aria-atomic="true"` wrapper so screen readers announce
@@ -69,7 +68,7 @@ export function AskBanner({
 		<section
 			aria-label="Pending ask"
 			data-testid="ask-banner"
-			className="flex flex-wrap items-center gap-2 rounded-[11px] border border-ask-border bg-ask-surface px-[11px] py-[9px]"
+			className="flex flex-wrap items-center gap-2 rounded-[11px] bg-secondary px-[11px] py-[9px]"
 		>
 			<ActorAvatar
 				id={avatarId}
@@ -86,7 +85,7 @@ export function AskBanner({
 			{badge && (
 				<span
 					className={cn(
-						'shrink-0 rounded-full border border-ask-border bg-ask-surface px-2 py-0.5',
+						'shrink-0 rounded-full bg-card px-2 py-0.5',
 						'font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-warning',
 					)}
 					aria-label={`${pendingCount} pending`}

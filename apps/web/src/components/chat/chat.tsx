@@ -29,25 +29,42 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useConversationsInfinite } from '@/hooks/use-conversations'
 import { useDictation } from '@/hooks/use-dictation'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useUploadFile } from '@/hooks/use-files'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { trackChatMentionInserted } from '@/lib/analytics'
+import {
+	trackChatMentionInserted,
+	trackComposerExpanded,
+	trackComposerExpandedSend,
+} from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import type { ChatSelection, ChatSelectionAction, ChatSelectionFile } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
 import { isNoReplyLine } from '@/lib/composer-cue'
+import {
+	expandedBox,
+	fieldIsCapped,
+	isExpandShortcut,
+	placeCaretAtStart,
+	shouldOfferExpand,
+} from '@/lib/composer-expand'
 import { toUploadInput } from '@/lib/large-file-upload'
 import { isOverMessageLimit, splitLongMessage } from '@/lib/long-message'
+import { isApplePlatform } from '@/lib/platform'
 import { hasHighConfidenceSecret, scanComposerText } from '@/lib/secret-scanner'
 import { type TagValue, isTaggable, splitTextByTags, tagLabel } from '@/lib/tag-input-model'
 import { VIEWER_READ_ONLY_MESSAGE, isViewerRefusal } from '@/lib/workspace-role'
-import { type SecretMatch, withStarterPrompt, withoutSecrets } from '@maskin/shared'
-import { ArrowUp, AtSign, FileText, Image, Info, Mic, Plus, Type, X } from 'lucide-react'
+import {
+	MESSAGE_MAX_LENGTH,
+	type SecretMatch,
+	withStarterPrompt,
+	withoutSecrets,
+} from '@maskin/shared'
+import { ArrowUp, AtSign, FileText, Image, Maximize2, Mic, Plus, Type, X } from 'lucide-react'
 import {
 	type ChangeEvent,
 	type ClipboardEvent,
@@ -58,10 +75,12 @@ import {
 	useCallback,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 
 export type ChatSurface = 'sheet' | 'pulse-bar'
 
@@ -211,6 +230,11 @@ export interface ComposerProps {
 	 */
 	fillRequest?: { text?: string; append?: boolean; nonce: number } | null
 	/**
+	 * Files dropped somewhere else on the chat window: attach them like a drop on the box. One
+	 * request per nonce, and one already there when the composer mounted never fires.
+	 */
+	fileDrop?: { files: File[]; nonce: number } | null
+	/**
 	 * Writes in the shared tag input instead of a textarea: an `@` tag stays in the sentence as
 	 * a chip and the tagged ids reach the selection (`add_agent` / `remove_agent`) from the chips
 	 * alone, so a typed `@name` that never went through the picker sends no id. The selection's
@@ -228,9 +252,22 @@ export interface ComposerProps {
 	 * for editing. Without it the arrow keeps its normal job in the box.
 	 */
 	onEditLast?: () => void
+	/**
+	 * Adds a quiet expand control to the bar once the text is long. It opens the same box, with the
+	 * same draft, chips and send path, over the content area (the whole window on a phone) so the
+	 * text can be read and edited at length. `title` names the view ("Message Sindre"). Off by
+	 * default; only the chat message bar sets it.
+	 */
+	expandable?: { title: string }
 }
 
 const DRAFT_PREFIX = 'composer-draft:'
+
+// The full-screen view's copy and text column (the design's web copy, sizes and widths).
+const EXPANDED_LABEL = 'Message this conversation, full screen'
+const EXPANDED_PLACEHOLDER = 'Write or paste your message…'
+const EXPANDED_COLUMN = 'mx-auto w-full max-w-[720px] flex-1 px-4 py-6 md:px-8 md:py-10'
+const EXPANDED_FIELD = 'max-h-none min-h-full text-base leading-7'
 
 function readDraft(key: string): string {
 	try {
@@ -344,14 +381,18 @@ export function Composer({
 	leading,
 	attachAtEnd = false,
 	fillRequest,
+	fileDrop,
 	inlineTags: inlineTagsProp = false,
 	richText = false,
 	onEditLast,
+	expandable,
 }: ComposerProps) {
 	const inlineTags = inlineTagsProp || richText
 	// Every send from a composer is a write, so a viewer gets the box switched off.
 	const canWrite = useCanWrite()
 	const disabled = disabledByCaller || !canWrite
+	// The full-screen view is open. The box is the same one, moved; see `host` below.
+	const [expanded, setExpanded] = useState(false)
 	const [internalValue, setInternalValue] = useState(() =>
 		controlledValue === undefined && draftKey ? readDraft(draftKey) : '',
 	)
@@ -489,6 +530,8 @@ export function Composer({
 	const vaultSeedRef = useRef('')
 	const enterVault = useCallback((seed: string) => {
 		vaultSeedRef.current = seed
+		// The vault card lives in the bar, so the view steps aside for it.
+		setExpanded(false)
 		setVaultFlow((prev) => ({ blocking: true, key: (prev?.key ?? 0) + 1 }))
 	}, [])
 	// Mirror the draft into sessionStorage. The chat route swaps `draftKey`
@@ -547,17 +590,10 @@ export function Composer({
 	const [sending, setSending] = useState(false)
 	const [sendError, setSendError] = useState<string | null>(null)
 	const hintId = useId()
-	const [textareaFocused, setTextareaFocused] = useState(false)
-	// The one message box: its who-will-reply line is always there, not only once you focus the box.
-	const oneBox = useFeatureFlag('chat-one-box')
-	const hintText =
-		hint &&
-		!(sendError || externalError) &&
-		(oneBox || textareaFocused || value.trim().length > 0 || selection.agents.length > 0)
-			? hint
-			: null
+	// The who-will-reply line is always there, not only once you focus the box.
+	const hintText = hint && !(sendError || externalError) ? hint : null
 	// A text over the limit goes as a file: say so while it is typed or pasted, not only after Send.
-	const longPaste = oneBox && longTextAsFile === true && isOverMessageLimit(value)
+	const longPaste = longTextAsFile === true && isOverMessageLimit(value)
 	// In-flight + failed uploads. Only the resolved fileId enters `ChatSelection`
 	// (high-frequency upload events would otherwise churn the selection reducer);
 	// these are the chips shown while bytes are still transferring or after the
@@ -582,6 +618,108 @@ export function Composer({
 	useEffect(() => {
 		if (linkBar && !activeFormats.includes('link')) setLinkBar(null)
 	}, [linkBar, activeFormats])
+
+	// Full-screen view. The bar's form is drawn through a portal into one host element. Collapsed,
+	// the host sits in the slot where the form always sat. Expanded, that same element moves into
+	// the page body, over the content area. Nothing is mounted twice: one editor, one draft, one
+	// set of chips and one send path.
+	const isExpandable = expandable !== undefined
+	const expandTitle = expandable?.title ?? 'Message'
+	const titleId = useId()
+	const slotRef = useRef<HTMLDivElement | null>(null)
+	const [host] = useState(() => document.createElement('div'))
+	const [slotHeight, setSlotHeight] = useState<number | null>(null)
+	const [box, setBox] = useState<ReturnType<typeof expandedBox>>(null)
+	const [fieldCapped, setFieldCapped] = useState(false)
+	const expandedRef = useRef(false)
+	expandedRef.current = expanded
+	const showExpand = isExpandable && !disabled && shouldOfferExpand(value.length, fieldCapped)
+	const shortcutLabel = `${isApplePlatform() ? 'Cmd' : 'Ctrl'} Shift E`
+	const modLabel = isApplePlatform() ? 'Cmd' : 'Ctrl'
+
+	const openExpanded = useCallback(() => {
+		if (expandedRef.current) return
+		setSlotHeight(slotRef.current?.getBoundingClientRect().height ?? null)
+		setExpanded(true)
+		trackComposerExpanded({ char_count: valueRef.current.length })
+	}, [])
+	const closeExpanded = useCallback(() => setExpanded(false), [])
+	const toggleExpanded = useCallback(() => {
+		if (expandedRef.current) setExpanded(false)
+		else openExpanded()
+	}, [openExpanded])
+
+	// The host lives in the slot, or in the body while the view is open.
+	useLayoutEffect(() => {
+		if (!isExpandable) return
+		const target = expanded ? document.body : slotRef.current
+		if (target && host.parentNode !== target) target.appendChild(host)
+	}, [isExpandable, expanded, host])
+	useEffect(() => () => host.remove(), [host])
+
+	// Where the view sits: the content area (below the header, beside the sidebar), or the whole
+	// window on a phone. Measured while open and kept in step with the window.
+	useLayoutEffect(() => {
+		if (!expanded) return
+		const main = slotRef.current?.closest('main') ?? null
+		const measure = () => {
+			const header = main
+				? Number.parseFloat(getComputedStyle(main).getPropertyValue('--app-header-h'))
+				: 0
+			setBox(
+				expandedBox(main?.getBoundingClientRect() ?? null, Number.isFinite(header) ? header : 0, {
+					width: window.innerWidth,
+					height: window.innerHeight,
+				}),
+			)
+		}
+		measure()
+		const observer = main ? new ResizeObserver(measure) : null
+		if (main) observer?.observe(main)
+		window.addEventListener('resize', measure)
+		return () => {
+			observer?.disconnect()
+			window.removeEventListener('resize', measure)
+		}
+	}, [expanded])
+
+	// The host is a plain element React does not draw, so its box is set here: over the content
+	// area at the measured edges, or the whole window when there is no box. The 150ms fade is on
+	// the form inside it, and is off for people who asked for less motion.
+	useLayoutEffect(() => {
+		if (!isExpandable) return
+		host.className = expanded ? cn('fixed z-40 bg-background', box ? '' : 'inset-0') : ''
+		host.style.top = expanded && box ? `${box.top}px` : ''
+		host.style.left = expanded && box ? `${box.left}px` : ''
+		host.style.right = expanded && box ? `${box.right}px` : ''
+		host.style.bottom = expanded && box ? `${box.bottom}px` : ''
+	}, [isExpandable, expanded, box, host])
+
+	// While open the page behind is inert and not read out, and the box takes focus; on close
+	// focus goes back to the bar's field.
+	const wasExpandedRef = useRef(false)
+	useEffect(() => {
+		if (!isExpandable) return
+		const was = wasExpandedRef.current
+		wasExpandedRef.current = expanded
+		if (expanded) {
+			const root = document.getElementById('root')
+			root?.setAttribute('inert', '')
+			const frame = requestAnimationFrame(() => placeCaretAtStart(host))
+			return () => {
+				cancelAnimationFrame(frame)
+				root?.removeAttribute('inert')
+			}
+		}
+		if (was) focusInput()
+	}, [expanded, isExpandable, host, focusInput])
+
+	// The bar is capped at six lines; once the text runs past that the control shows.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the text is what changes the field's height.
+	useLayoutEffect(() => {
+		if (!isExpandable || expanded) return
+		setFieldCapped(fieldIsCapped(host))
+	}, [isExpandable, expanded, host, value])
 
 	// A fill request replaces the draft through the same setter typing uses, so the
 	// sessionStorage mirror keeps working, then puts the caret at the end. Seeded
@@ -764,6 +902,8 @@ export function Composer({
 				// Before any network call. The text leaves the draft and the input and
 				// lives only in the card's state until the user decides.
 				if (draftKey !== undefined) writeDraft(draftKey, '')
+				// The card lives in the bar, so the full-screen view steps aside for it.
+				setExpanded(false)
 				setSecretFlow({ content, matches, blocking: true })
 				setValue('')
 				return
@@ -783,7 +923,13 @@ export function Composer({
 			// Only clear the composer after the send actually resolved without
 			// error — a rejected send keeps the draft so the user can retry
 			// without losing a carefully crafted prompt.
-			if (sent) setValue('')
+			if (sent) {
+				if (expandedRef.current) {
+					trackComposerExpandedSend({ char_count: content.length })
+					setExpanded(false)
+				}
+				setValue('')
+			}
 		},
 		[canSend, draftKey, onDismissExternalError, sendContent, setValue, value, workspaceId],
 	)
@@ -867,9 +1013,23 @@ export function Composer({
 				onEditLast()
 				return
 			}
+			if (isExpandable && isExpandShortcut(e)) {
+				e.preventDefault()
+				toggleExpanded()
+				return
+			}
 			if (e.key !== 'Enter') return
-			if (e.shiftKey) return
 			if (e.nativeEvent.isComposing) return
+			// In the full-screen view Enter is a new line and Ctrl or Cmd Enter sends: the text is
+			// long-form there. The bar keeps Enter to send.
+			if (expandedRef.current) {
+				if (e.ctrlKey || e.metaKey) {
+					e.preventDefault()
+					void handleSubmit()
+				}
+				return
+			}
+			if (e.shiftKey) return
 			// On touch viewports there is no Shift key, so Enter must insert a
 			// newline rather than send. The visible send button is the send
 			// affordance there.
@@ -885,6 +1045,8 @@ export function Composer({
 			mentionHighlightIndex,
 			commitMention,
 			onEditLast,
+			isExpandable,
+			toggleExpanded,
 		],
 	)
 
@@ -1050,6 +1212,13 @@ export function Composer({
 		[uploadPickedFile, canWrite],
 	)
 
+	const handledDropNonceRef = useRef(fileDrop?.nonce)
+	useEffect(() => {
+		if (!fileDrop || fileDrop.nonce === handledDropNonceRef.current) return
+		handledDropNonceRef.current = fileDrop.nonce
+		attachFiles(fileDrop.files)
+	}, [fileDrop, attachFiles])
+
 	const handleFileSelection = useCallback(
 		(event: ChangeEvent<HTMLInputElement>) => {
 			const input = event.target
@@ -1188,6 +1357,390 @@ export function Composer({
 		</DropdownMenu>
 	)
 
+	// Esc and Ctrl or Cmd Shift E close the view from anywhere inside it. A key the mention picker
+	// or the box already used is marked handled, so the first Esc only closes the picker.
+	const handleDialogKeyDown = (e: KeyboardEvent<HTMLFormElement>) => {
+		if (e.defaultPrevented || e.nativeEvent.isComposing) return
+		if (e.key === 'Escape' || isExpandShortcut(e)) {
+			e.preventDefault()
+			closeExpanded()
+		}
+	}
+	const overCap = !!longTextAsFile && isOverMessageLimit(value)
+
+	const formEl = (
+		<ViewerTooltip className={cn('block', expanded && 'h-full')}>
+			<form
+				onSubmit={handleSubmit}
+				hidden={vaultFlow?.blocking === true}
+				{...(expanded ? { role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId } : {})}
+				onKeyDown={expanded ? handleDialogKeyDown : undefined}
+				className={cn(
+					expanded &&
+						'motion-safe:fade-in-0 motion-safe:animate-in motion-safe:duration-150 motion-safe:ease-brand flex h-full min-h-0 flex-col bg-background',
+				)}
+			>
+				{expanded ? (
+					<TooltipProvider>
+						<div className="flex flex-none items-center gap-2 border-b border-border px-3 py-2 md:px-6 max-[640px]:pt-[max(0.5rem,env(safe-area-inset-top))]">
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon"
+										className="rounded-lg max-[640px]:size-11"
+										onClick={closeExpanded}
+										aria-label="Close"
+									>
+										<X size={18} aria-hidden />
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>Close (Esc)</TooltipContent>
+							</Tooltip>
+							<h2
+								id={titleId}
+								className="min-w-0 flex-1 truncate text-center font-bold text-[14px] text-foreground"
+							>
+								{expandTitle}
+							</h2>
+							<Button
+								type="submit"
+								className="rounded-full font-semibold text-[13px] max-[640px]:size-11 max-[640px]:px-0"
+								disabled={!canSend}
+								aria-label="Send message"
+							>
+								{showSpinner ? <Spinner /> : <ArrowUp size={16} aria-hidden />}
+								<span className="max-[640px]:hidden">Send</span>
+							</Button>
+						</div>
+					</TooltipProvider>
+				) : null}
+				{richText && showFormatting && expanded ? (
+					<ComposerFormatBar
+						active={activeFormats}
+						disabled={disabled || secretFlow?.blocking === true}
+						onToggle={(format) => richRef.current?.toggleFormat(format)}
+						onSetLink={(href) => richRef.current?.setLink(href)}
+						onRemoveLink={() => richRef.current?.removeLink()}
+						linkHref={() => richRef.current?.linkHref() ?? null}
+						focusBox={focusInput}
+					/>
+				) : null}
+				<div
+					onDragOver={handleDragOver}
+					onDragLeave={handleDragLeave}
+					onDrop={handleDrop}
+					className={cn(
+						// shadow-md: the bar floats over the page, so it lifts off the content behind it.
+						'relative flex items-end gap-1.5 rounded-3xl bg-card p-1.5 shadow-md inset-ring inset-ring-input focus-within:inset-ring-border-strong max-md:p-1',
+						// The formatting bar is the box's top edge, on a line of its own.
+						!expanded && 'flex-wrap',
+						// On a phone the link bar is a strip above the text, inside the card.
+						linkBar && !expanded && 'max-md:flex-wrap',
+						// The view's text column: the box fills the space between header and footer.
+						expanded &&
+							'min-h-0 flex-1 flex-col items-stretch gap-0 overflow-y-auto rounded-none bg-transparent p-0 shadow-none inset-ring-0 focus-within:inset-ring-0 max-md:p-0',
+						dropTargeted && 'outline-2 outline-dashed outline-ring',
+					)}
+				>
+					{!expanded && richText && linkBar ? (
+						<ComposerLinkBar
+							key={linkBar.href}
+							href={linkBar.href}
+							autoClose={linkBar.autoClose}
+							onApply={(href) => {
+								richRef.current?.setLink(href)
+								setLinkBar({ href, autoClose: false })
+								setLinkNote(`Link updated to ${href}.`)
+							}}
+							onRemove={() => {
+								richRef.current?.removeLink()
+								setLinkBar(null)
+								setLinkNote('Link removed.')
+							}}
+							onClose={() => {
+								setLinkBar(null)
+								focusInput()
+							}}
+						/>
+					) : null}
+					{!expanded && richText && showFormatting ? (
+						<ComposerFormatBar
+							inside
+							active={activeFormats}
+							disabled={disabled || secretFlow?.blocking === true}
+							onToggle={(format) => richRef.current?.toggleFormat(format)}
+							onSetLink={(href) => richRef.current?.setLink(href)}
+							onRemoveLink={() => richRef.current?.removeLink()}
+							linkHref={() => richRef.current?.linkHref() ?? null}
+							focusBox={focusInput}
+						/>
+					) : null}
+					{expanded ? null : leading}
+					{!expanded && !attachAtEnd && attachMenu}
+					{richText ? (
+						// Paste is caught on the wrapper first: a secret or a file must not reach the editor.
+						// biome-ignore lint/a11y/useKeyWithClickEvents: the editor inside handles the keyboard; this only notices a click on linked words
+						<div
+							ref={tagWrapRef}
+							className={cn(
+								'min-w-0 flex-1 px-1 py-1.5 max-md:py-2',
+								showExpand && !expanded && 'pr-9 max-md:pr-12',
+								expanded && EXPANDED_COLUMN,
+							)}
+							onPasteCapture={handlePaste}
+							onKeyDownCapture={(e) => {
+								// Ctrl or Cmd+Z while the link bar is up undoes the paste: say so.
+								if (linkBar && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z')
+									setLinkNote('Undone.')
+							}}
+							onClick={(e) => {
+								// A click on linked words brings the bar back, once the caret has moved into the link.
+								if (!(e.target as HTMLElement).closest('a')) return
+								requestAnimationFrame(() => {
+									const href = richRef.current?.linkHref()
+									if (href) setLinkBar({ href, autoClose: false })
+								})
+							}}
+						>
+							<span className="sr-only" aria-live="polite">
+								{linkNote}
+							</span>
+							<RichComposerInput
+								ref={richRef}
+								selfActorId={selfActorId}
+								value={value}
+								tags={richTags()}
+								ariaLabel={expanded ? EXPANDED_LABEL : (textareaLabel ?? placeholder)}
+								ariaDescribedBy={hint === undefined ? undefined : hintId}
+								placeholder={
+									canWrite
+										? expanded
+											? EXPANDED_PLACEHOLDER
+											: placeholder
+										: VIEWER_READ_ONLY_MESSAGE
+								}
+								readOnly={disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true}
+								className={cn('max-h-40 min-h-[28px]', expanded && EXPANDED_FIELD)}
+								onChange={(next) => handleTagChange({ text: next.markdown, ids: next.mentionIds })}
+								onTriggerChange={(trigger) =>
+									setMentionTrigger(trigger ? { atPos: 0, query: trigger.query } : null)
+								}
+								onKeyDown={handleRichKeyDown}
+								onActiveFormatsChange={setActiveFormats}
+								// The link bar over the box, after an address is pasted over words or a click in a link.
+								onLinkPasted={(href) => {
+									setLinkBar({ href, autoClose: true })
+									setLinkNote(`Linked to ${href}. Press Control Z to undo.`)
+								}}
+							/>
+						</div>
+					) : inlineTags ? (
+						// Focus and paste are caught on the wrapper: the tag input has no hooks for them.
+						<div
+							ref={tagWrapRef}
+							className={cn(
+								'min-w-0 flex-1 px-1 py-1.5 max-md:py-2',
+								showExpand && !expanded && 'pr-9 max-md:pr-12',
+								expanded && EXPANDED_COLUMN,
+							)}
+							onPasteCapture={handlePaste}
+						>
+							<TagInput
+								handleRef={tagRef}
+								workspaceId={workspaceId}
+								conversationParticipantIds={conversationParticipantIds}
+								selfActorId={selfActorId}
+								initialSegments={initialTagContent.segments}
+								surface="card"
+								ariaLabel={expanded ? EXPANDED_LABEL : (textareaLabel ?? placeholder)}
+								ariaDescribedBy={hint === undefined ? undefined : hintId}
+								placeholder={
+									canWrite
+										? expanded
+											? EXPANDED_PLACEHOLDER
+											: dictation.recording
+												? 'Listening'
+												: placeholder
+										: VIEWER_READ_ONLY_MESSAGE
+								}
+								disabled={disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true}
+								className={cn('max-h-40 min-h-[28px] text-base', expanded && EXPANDED_FIELD)}
+								onChange={handleTagChange}
+								onKeyDown={handleKeyDown}
+							/>
+						</div>
+					) : (
+						<Textarea
+							autoResize
+							ref={textareaRef}
+							value={value}
+							onChange={handleChange}
+							onPaste={handlePaste}
+							onKeyDown={handleKeyDown}
+							placeholder={
+								canWrite
+									? expanded
+										? EXPANDED_PLACEHOLDER
+										: dictation.recording
+											? 'Listening'
+											: placeholder
+									: VIEWER_READ_ONLY_MESSAGE
+							}
+							className={cn(
+								'max-h-40 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-base focus-visible:ring-0 focus-visible:ring-offset-0 max-md:min-h-11 max-md:py-2.5 md:text-base',
+								showExpand && !expanded && 'pr-9 max-md:pr-12',
+								expanded &&
+									`max-h-none min-h-[60vh] flex-none overflow-hidden px-4 py-6 leading-7 md:px-8 md:py-10 md:text-base ${EXPANDED_COLUMN}`,
+							)}
+							disabled={disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true}
+							rows={1}
+							aria-label={expanded ? EXPANDED_LABEL : textareaLabel}
+							aria-describedby={hint === undefined ? undefined : hintId}
+							aria-controls={mentionTrigger !== null ? 'mention-picker-listbox' : undefined}
+							aria-expanded={mentionTrigger !== null || undefined}
+						/>
+					)}
+					{!expanded && attachAtEnd && attachMenu}
+					{callAgent && !expanded ? (
+						<span className="inline-flex shrink-0 self-center">
+							<AgentCallButton agent={callAgent} variant="composer" shortcut={false} />
+						</span>
+					) : null}
+					{/* One round action button: mic when empty, send when typed, bars while dictating. */}
+					{showExpand && !expanded ? (
+						<TooltipProvider>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon"
+										className="absolute top-2.5 right-3 size-7 rounded-full text-muted-foreground/70 hover:bg-secondary hover:text-foreground max-md:size-11 [&_svg]:size-3"
+										onClick={openExpanded}
+										aria-label="Expand to full screen"
+									>
+										<Maximize2 aria-hidden />
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>Full screen ({shortcutLabel})</TooltipContent>
+							</Tooltip>
+						</TooltipProvider>
+					) : null}
+					{expanded ? null : actionMode === 'send' ? (
+						<Button
+							key="send"
+							type="submit"
+							size="icon"
+							className={cn(
+								'shrink-0 rounded-full max-md:size-11',
+								canSend ? '' : 'bg-muted text-muted-foreground hover:bg-muted',
+							)}
+							disabled={!canSend}
+							aria-label="Send message"
+						>
+							{showSpinner ? <Spinner /> : <ArrowUp size={18} aria-hidden />}
+						</Button>
+					) : (
+						<Button
+							key={actionMode}
+							type="button"
+							size="icon"
+							className="shrink-0 rounded-full max-md:size-11"
+							onClick={dictation.toggle}
+							disabled={disabled || dictation.transcribing}
+							aria-pressed={dictation.recording}
+							aria-busy={dictation.transcribing}
+							aria-label={
+								actionMode === 'transcribing'
+									? 'Transcribing'
+									: actionMode === 'listening'
+										? 'Stop dictating'
+										: 'Dictate a message'
+							}
+						>
+							{actionMode === 'transcribing' ? (
+								<Spinner />
+							) : actionMode === 'listening' ? (
+								<span aria-hidden className="flex items-center gap-0.5">
+									<span className="h-2 w-0.5 animate-pulse rounded-full bg-primary-foreground" />
+									<span className="h-4 w-0.5 animate-pulse rounded-full bg-primary-foreground [animation-delay:150ms]" />
+									<span className="h-3 w-0.5 animate-pulse rounded-full bg-primary-foreground [animation-delay:300ms]" />
+								</span>
+							) : (
+								<Mic size={18} aria-hidden />
+							)}
+						</Button>
+					)}
+				</div>
+				{!expanded && (sendError || externalError) ? (
+					<p role="alert" className="mt-2 px-4 text-error text-xs" aria-live="polite">
+						{sendError ?? externalError} — your message is preserved; try again.
+					</p>
+				) : null}
+				{hint === undefined ? null : (
+					<output
+						id={hintId}
+						aria-live="polite"
+						className={cn(
+							'px-4 text-muted-foreground text-xs',
+							// The icon and the 8 px gap above exist only while there is text, so the empty live
+							// region adds no height.
+							hintText ? 'mt-2 flex items-start gap-1.5' : 'block',
+							isNoReplyLine(hintText) && 'text-warning',
+						)}
+					>
+						{hintText}
+					</output>
+				)}
+				{longPaste && !expanded ? (
+					<output className="mt-2 block px-4 text-muted-foreground text-xs">
+						This is long. It will be sent as a file attached to your message.
+					</output>
+				) : null}
+				{expanded ? (
+					<div className="flex-none border-t border-border px-4 py-2.5 md:px-6 max-[640px]:pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+						<div className="mx-auto flex max-w-[720px] flex-col gap-1.5">
+							{sendError || externalError ? (
+								<p role="alert" className="text-error text-xs" aria-live="polite">
+									{sendError ?? externalError} — your message is preserved; try again.
+								</p>
+							) : null}
+							{overCap ? (
+								<p className="text-muted-foreground text-xs">
+									Over {MESSAGE_MAX_LENGTH.toLocaleString('en-US')} characters. The full message
+									will be attached as a file.
+								</p>
+							) : null}
+							<div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
+								<SelectionChips
+									readOnly
+									selection={chipSelection}
+									onRemoveAgent={onRemoveAgent}
+									onRemoveObject={onRemoveObject}
+									onRemoveNotification={onRemoveNotification}
+									onRemoveFile={onRemoveFile}
+									selfActorId={selfActorId}
+								/>
+								<span className="ml-auto hidden md:inline">
+									<kbd className="rounded border border-border bg-secondary px-1 py-0.5 font-mono text-[10px]">
+										Esc
+									</kbd>{' '}
+									close <span className="mx-1">·</span>{' '}
+									<kbd className="rounded border border-border bg-secondary px-1 py-0.5 font-mono text-[10px]">
+										{modLabel} Enter
+									</kbd>{' '}
+									send
+								</span>
+							</div>
+						</div>
+					</div>
+				) : null}
+			</form>
+		</ViewerTooltip>
+	)
+
 	return (
 		<div
 			className={cn(
@@ -1245,9 +1798,8 @@ export function Composer({
 							key={p.tempId}
 							data-upload-status={p.status}
 							className={cn(
-								'inline-flex max-w-full items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-xs text-foreground',
 								// One chip is 28px tall, with a 24px remove button, as the box spec says.
-								oneBox && 'min-h-7 gap-1.5',
+								'inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full border bg-card px-2 py-0.5 text-xs text-foreground',
 								p.status === 'failed' ? 'border-error' : 'border-border',
 							)}
 						>
@@ -1266,10 +1818,7 @@ export function Composer({
 										? `Remove failed upload ${p.name}`
 										: `Cancel upload ${p.name}`
 								}
-								className={cn(
-									'-mr-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-									oneBox && 'size-6',
-								)}
+								className="-mr-0.5 inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 							>
 								<X size={10} aria-hidden />
 							</button>
@@ -1349,265 +1898,14 @@ export function Composer({
 					}}
 				/>
 			) : null}
-			{/* Hidden rather than unmounted while vault mode is open, so the composer's own
-			    state is untouched when the user comes back to it. */}
-			<ViewerTooltip className="block">
-				<form onSubmit={handleSubmit} hidden={vaultFlow?.blocking === true}>
-					{richText && showFormatting && !oneBox ? (
-						<ComposerFormatBar
-							active={activeFormats}
-							disabled={disabled || secretFlow?.blocking === true}
-							onToggle={(format) => richRef.current?.toggleFormat(format)}
-							onSetLink={(href) => richRef.current?.setLink(href)}
-							onRemoveLink={() => richRef.current?.removeLink()}
-							linkHref={() => richRef.current?.linkHref() ?? null}
-							focusBox={focusInput}
-						/>
-					) : null}
-					<div
-						onDragOver={handleDragOver}
-						onDragLeave={handleDragLeave}
-						onDrop={handleDrop}
-						className={cn(
-							// shadow-md: the bar floats over the page, so it lifts off the content behind it.
-							'relative flex items-end gap-1.5 rounded-3xl bg-card p-1.5 shadow-md inset-ring inset-ring-input focus-within:inset-ring-border-strong max-md:p-1',
-							// The formatting bar is the box's top edge, on a line of its own.
-							oneBox && 'flex-wrap',
-							// On a phone the link bar is a strip above the text, inside the card.
-							linkBar && 'max-md:flex-wrap',
-							dropTargeted && 'outline-2 outline-dashed outline-ring',
-						)}
-					>
-						{richText && linkBar ? (
-							<ComposerLinkBar
-								key={linkBar.href}
-								href={linkBar.href}
-								autoClose={linkBar.autoClose}
-								onApply={(href) => {
-									richRef.current?.setLink(href)
-									setLinkBar({ href, autoClose: false })
-									setLinkNote(`Link updated to ${href}.`)
-								}}
-								onRemove={() => {
-									richRef.current?.removeLink()
-									setLinkBar(null)
-									setLinkNote('Link removed.')
-								}}
-								onClose={() => {
-									setLinkBar(null)
-									focusInput()
-								}}
-							/>
-						) : null}
-						{oneBox && richText && showFormatting ? (
-							<ComposerFormatBar
-								inside
-								active={activeFormats}
-								disabled={disabled || secretFlow?.blocking === true}
-								onToggle={(format) => richRef.current?.toggleFormat(format)}
-								onSetLink={(href) => richRef.current?.setLink(href)}
-								onRemoveLink={() => richRef.current?.removeLink()}
-								linkHref={() => richRef.current?.linkHref() ?? null}
-								focusBox={focusInput}
-							/>
-						) : null}
-						{leading}
-						{!attachAtEnd && attachMenu}
-						{richText ? (
-							// Paste is caught on the wrapper first: a secret or a file must not reach the editor.
-							// biome-ignore lint/a11y/useKeyWithClickEvents: the editor inside handles the keyboard; this only notices a click on linked words
-							<div
-								ref={tagWrapRef}
-								className="min-w-0 flex-1 px-1 py-1.5 max-md:py-2"
-								onFocus={() => setTextareaFocused(true)}
-								onBlur={() => setTextareaFocused(false)}
-								onPasteCapture={handlePaste}
-								onKeyDownCapture={(e) => {
-									// Ctrl or Cmd+Z while the link bar is up undoes the paste: say so.
-									if (linkBar && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z')
-										setLinkNote('Undone.')
-								}}
-								onClick={(e) => {
-									// A click on linked words brings the bar back, once the caret has moved into the link.
-									if (!(e.target as HTMLElement).closest('a')) return
-									requestAnimationFrame(() => {
-										const href = richRef.current?.linkHref()
-										if (href) setLinkBar({ href, autoClose: false })
-									})
-								}}
-							>
-								<span className="sr-only" aria-live="polite">
-									{linkNote}
-								</span>
-								<RichComposerInput
-									ref={richRef}
-									selfActorId={selfActorId}
-									value={value}
-									tags={richTags()}
-									ariaLabel={textareaLabel ?? placeholder}
-									ariaDescribedBy={hint === undefined ? undefined : hintId}
-									placeholder={canWrite ? placeholder : VIEWER_READ_ONLY_MESSAGE}
-									readOnly={
-										disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true
-									}
-									className="max-h-40 min-h-[28px]"
-									onChange={(next) =>
-										handleTagChange({ text: next.markdown, ids: next.mentionIds })
-									}
-									onTriggerChange={(trigger) =>
-										setMentionTrigger(trigger ? { atPos: 0, query: trigger.query } : null)
-									}
-									onKeyDown={handleRichKeyDown}
-									onActiveFormatsChange={setActiveFormats}
-									// The link bar over the box, after an address is pasted over words or a click in a link.
-									onLinkPasted={(href) => {
-										setLinkBar({ href, autoClose: true })
-										setLinkNote(`Linked to ${href}. Press Control Z to undo.`)
-									}}
-								/>
-							</div>
-						) : inlineTags ? (
-							// Focus and paste are caught on the wrapper: the tag input has no hooks for them.
-							<div
-								ref={tagWrapRef}
-								className="min-w-0 flex-1 px-1 py-1.5 max-md:py-2"
-								onFocus={() => setTextareaFocused(true)}
-								onBlur={() => setTextareaFocused(false)}
-								onPasteCapture={handlePaste}
-							>
-								<TagInput
-									handleRef={tagRef}
-									workspaceId={workspaceId}
-									conversationParticipantIds={conversationParticipantIds}
-									selfActorId={selfActorId}
-									initialSegments={initialTagContent.segments}
-									surface="card"
-									ariaLabel={textareaLabel ?? placeholder}
-									ariaDescribedBy={hint === undefined ? undefined : hintId}
-									placeholder={
-										canWrite
-											? dictation.recording
-												? 'Listening'
-												: placeholder
-											: VIEWER_READ_ONLY_MESSAGE
-									}
-									disabled={
-										disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true
-									}
-									className="max-h-40 min-h-[28px] text-base"
-									onChange={handleTagChange}
-									onKeyDown={handleKeyDown}
-								/>
-							</div>
-						) : (
-							<Textarea
-								autoResize
-								ref={textareaRef}
-								value={value}
-								onChange={handleChange}
-								onPaste={handlePaste}
-								onKeyDown={handleKeyDown}
-								placeholder={
-									canWrite
-										? dictation.recording
-											? 'Listening'
-											: placeholder
-										: VIEWER_READ_ONLY_MESSAGE
-								}
-								className="max-h-40 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-base focus-visible:ring-0 focus-visible:ring-offset-0 max-md:min-h-11 max-md:py-2.5 md:text-base"
-								disabled={disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true}
-								rows={1}
-								aria-label={textareaLabel}
-								aria-describedby={hint === undefined ? undefined : hintId}
-								onFocus={() => setTextareaFocused(true)}
-								onBlur={() => setTextareaFocused(false)}
-								aria-controls={mentionTrigger !== null ? 'mention-picker-listbox' : undefined}
-								aria-expanded={mentionTrigger !== null || undefined}
-							/>
-						)}
-						{attachAtEnd && attachMenu}
-						{callAgent ? (
-							<span className="inline-flex shrink-0 self-center">
-								<AgentCallButton agent={callAgent} variant="composer" shortcut={false} />
-							</span>
-						) : null}
-						{/* One round action button: mic when empty, send when typed, bars while dictating. */}
-						{actionMode === 'send' ? (
-							<Button
-								key="send"
-								type="submit"
-								size="icon"
-								className={cn(
-									'shrink-0 rounded-full max-md:size-11',
-									canSend ? '' : 'bg-muted text-muted-foreground hover:bg-muted',
-								)}
-								disabled={!canSend}
-								aria-label="Send message"
-							>
-								{showSpinner ? <Spinner /> : <ArrowUp size={18} aria-hidden />}
-							</Button>
-						) : (
-							<Button
-								key={actionMode}
-								type="button"
-								size="icon"
-								className="shrink-0 rounded-full max-md:size-11"
-								onClick={dictation.toggle}
-								disabled={disabled || dictation.transcribing}
-								aria-pressed={dictation.recording}
-								aria-busy={dictation.transcribing}
-								aria-label={
-									actionMode === 'transcribing'
-										? 'Transcribing'
-										: actionMode === 'listening'
-											? 'Stop dictating'
-											: 'Dictate a message'
-								}
-							>
-								{actionMode === 'transcribing' ? (
-									<Spinner />
-								) : actionMode === 'listening' ? (
-									<span aria-hidden className="flex items-center gap-0.5">
-										<span className="h-2 w-0.5 animate-pulse rounded-full bg-primary-foreground" />
-										<span className="h-4 w-0.5 animate-pulse rounded-full bg-primary-foreground [animation-delay:150ms]" />
-										<span className="h-3 w-0.5 animate-pulse rounded-full bg-primary-foreground [animation-delay:300ms]" />
-									</span>
-								) : (
-									<Mic size={18} aria-hidden />
-								)}
-							</Button>
-						)}
-					</div>
-					{sendError || externalError ? (
-						<p role="alert" className="mt-2 px-4 text-error text-xs" aria-live="polite">
-							{sendError ?? externalError} — your message is preserved; try again.
-						</p>
-					) : null}
-					{hint === undefined ? null : (
-						<output
-							id={hintId}
-							aria-live="polite"
-							className={cn(
-								'px-4 text-muted-foreground text-xs',
-								// The icon and the 8 px gap above exist only while there is text, so the empty live
-								// region adds no height.
-								hintText ? 'mt-2 flex items-start gap-1.5' : 'block',
-								oneBox && isNoReplyLine(hintText) && 'text-warning',
-							)}
-						>
-							{hintText && !oneBox ? (
-								<Info aria-hidden className="mt-px size-3.5 shrink-0" />
-							) : null}
-							{hintText}
-						</output>
-					)}
-					{longPaste ? (
-						<output className="mt-2 block px-4 text-muted-foreground text-xs">
-							This is long. It will be sent as a file attached to your message.
-						</output>
-					) : null}
-				</form>
-			</ViewerTooltip>
+			{/* Collapsed, the form sits here. Expandable bars draw it through the portal below, so the
+			    one box can move into the full-screen view and back without being mounted again. */}
+			{isExpandable ? (
+				<div ref={slotRef} style={expanded && slotHeight ? { minHeight: slotHeight } : undefined} />
+			) : (
+				formEl
+			)}
+			{isExpandable ? createPortal(formEl, host) : null}
 		</div>
 	)
 }

@@ -42,7 +42,7 @@ async function agentsInChat(
 
 test.describe('Group chat composer cue', () => {
 	for (const vp of SHIP_GATE_VIEWPORTS) {
-		test(`a fresh chat with two agents says nobody will answer, once the box is used @ ${vp.label}`, async ({
+		test(`a fresh chat with two agents says nobody will answer from the start @ ${vp.label}`, async ({
 			page,
 			account,
 		}) => {
@@ -53,11 +53,8 @@ test.describe('Group chat composer cue', () => {
 			const box = page.getByRole('textbox', { name: NEUTRAL })
 			await expect(box).toBeVisible({ timeout: 15_000 })
 
-			// Nobody would answer, but nothing is said on arrival: the box is not focused.
+			// Nobody would answer, and the line under the box says so from the start.
 			await expect(placeholderOf(box)).toHaveText(NEUTRAL_PLACEHOLDER)
-			await expect(page.getByText(HINT_NOBODY)).toHaveCount(0)
-
-			await box.click()
 			const hint = page.getByText(HINT_NOBODY)
 			await expect(hint).toBeVisible()
 			// Polite live region, linked to the box, and the box keeps its name.
@@ -68,8 +65,7 @@ test.describe('Group chat composer cue', () => {
 			const hintBox = await hint.boundingBox()
 			expect(hintBox?.height ?? 0).toBeLessThanOrEqual(34)
 
-			// A decorative info glyph leads the text, and 8 px separate it from the bar above it.
-			await expect(hint.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+			// 8 px separate the line from the bar above it.
 			const barBox = await box
 				.locator("xpath=ancestor::div[contains(@class,'rounded-3xl')][1]")
 				.boundingBox()

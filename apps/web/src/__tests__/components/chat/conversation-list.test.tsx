@@ -301,10 +301,21 @@ describe('ConversationList', () => {
 
 			// Reading A drops it from the server's list; it stays where it was.
 			firstPage = [firstPage[1]]
+			const fetchesBefore = vi.mocked(api.conversations.list).mock.calls.length
 			await act(async () => {
 				await client.invalidateQueries()
 			})
+			// The refetch re-reads both pages. Wait for it, then let the query's own notification
+			// reach the list, so the titles below are read after the refetch is on screen.
+			await waitFor(() =>
+				expect(vi.mocked(api.conversations.list).mock.calls.length).toBe(fetchesBefore + 2),
+			)
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0))
+			})
 			expect(titles()).toEqual(['Row A', 'Row B', 'Row C', 'Row D'])
+			// A is read now, but the Unread group still holds it, so no Earlier group appears.
+			expect(screen.queryByText('Earlier')).not.toBeInTheDocument()
 		} finally {
 			vi.unstubAllGlobals()
 		}

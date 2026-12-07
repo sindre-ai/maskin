@@ -56,7 +56,7 @@ export function EmojiMenuPanel({
 			onValueChange={onSelectedChange}
 			label="Emoji"
 		>
-			<div className={HEADER_CLASS}>
+			<div className={cn(HEADER_CLASS, 'text-xs')}>
 				Emoji matching <span className="text-foreground">:{query}</span>
 			</div>
 			<Command.List
@@ -73,6 +73,7 @@ export function EmojiMenuPanel({
 						className={cn(
 							ROW_CLASS,
 							'gap-2.5 text-[13px]',
+							!mobile && 'min-h-9 text-sm',
 							mobile && 'flex-col justify-center gap-1 p-2 text-center',
 						)}
 						onSelect={() => onPick(item)}
@@ -133,7 +134,8 @@ export function EmojiMenuPanel({
 				align="start"
 				sideOffset={6}
 				collisionPadding={8}
-				className="w-[262px] rounded-xl p-1.5 shadow-lg"
+				// The shared picker width and padding (the @ and / pickers).
+				className={cn('rounded-xl shadow-lg', 'w-80 p-1')}
 				onMouseDown={keepEditorFocus}
 				onOpenAutoFocus={(e) => e.preventDefault()}
 				onCloseAutoFocus={(e) => e.preventDefault()}

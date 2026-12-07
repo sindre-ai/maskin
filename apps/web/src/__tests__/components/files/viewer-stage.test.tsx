@@ -44,10 +44,12 @@ function buildHtmlFile(overrides: Partial<FileDetail> = {}): FileDetail {
 }
 
 describe('ViewerStage — HTML sandbox posture', () => {
-	it('renders the iframe with sandbox="allow-scripts" and no allow-same-origin', () => {
+	it('renders the iframe with a script-and-popup sandbox and no allow-same-origin', () => {
 		render(<ViewerStage file={buildHtmlFile()} />)
 		const frame = screen.getByTitle('Preview of mockup.html') as HTMLIFrameElement
-		expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+		expect(frame.getAttribute('sandbox')).toBe(
+			'allow-scripts allow-popups allow-popups-to-escape-sandbox',
+		)
 		expect(frame.getAttribute('sandbox')).not.toMatch(/allow-same-origin/)
 	})
 
@@ -400,8 +402,10 @@ describe('ViewerStage — paged deck (Slice 2a)', () => {
 		// controller did not get its own injectIntoHtml call.
 		expect(srcDoc).toContain(VIEWER_DOC_SIZE_MESSAGE)
 		expect(srcDoc.match(/<meta http-equiv="Content-Security-Policy"/g)).toHaveLength(1)
-		// criterion 6: the sandbox posture Slice 1 set is unchanged for decks
-		expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+		// decks share the viewer sandbox: scripts and popups, never same-origin or top navigation
+		expect(frame.getAttribute('sandbox')).toBe(
+			'allow-scripts allow-popups allow-popups-to-escape-sandbox',
+		)
 		expect(frame.getAttribute('sandbox')).not.toMatch(/allow-same-origin/)
 	})
 

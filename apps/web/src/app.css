@@ -861,6 +861,23 @@
 		}
 	}
 
+	/* Queued: same footprint as the working ring, but a dashed static violet
+	   outline. Motion is reserved for sessions that are actually running. */
+	.actor-avatar-queued-ring {
+		position: relative;
+		padding: 2px;
+		border-radius: 9999px;
+	}
+
+	.actor-avatar-queued-ring::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		border: 2px dashed var(--violet);
+		pointer-events: none;
+	}
+
 	/* The phone sheet of a chat chip: it rises over --duration-slide, the backdrop fades in over 180ms.
 	   The global reduced-motion rule above zeros both. */
 	.chip-sheet-rise {

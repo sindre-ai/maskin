@@ -39,6 +39,8 @@ async function openChatWithChips(account: Account, page: Page) {
 			content: `Please look at [${chip.title}](/${ws}/objects/${task.id}), then carry on with the rest of this sentence before Friday.`,
 		})
 	}
+	// A short line after the chips, so the last chip's preview card is not behind the composer.
+	await poster.postConversationMessage(conversation.id, ws, { content: 'That is all for now.' })
 	await page.goto(`/${ws}/chats/${conversation.id}`)
 	const thread = page.getByTestId('thread-messages')
 	const chips = Object.fromEntries(

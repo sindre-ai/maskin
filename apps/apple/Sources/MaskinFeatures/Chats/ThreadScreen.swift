@@ -189,7 +189,8 @@ struct ThreadScreen: View {
 					LinkedDraftMessage.skipped, in: rootID,
 					to: message.author == .agent ? store.participant(for: message.actorID) : nil, alsoInChannel: false,
 					metadata: ChatSendMetadata(cardAnswer: message.serverID.map { ChatCardAnswer(messageID: $0, outcome: .declined) }))
-			})
+			},
+			onSetPreviewRemoved: store.previewRemover(for: message, runtime: runtime))
 	}
 
 	// MARK: Reply bar
@@ -206,7 +207,7 @@ struct ThreadScreen: View {
 						selfID: store.currentActorID, excluding: Set(composer.mentions.map(\.id)))
 				},
 				inConversation: Set(store.participants.map(\.id)),
-				roster: runtime?.mentionRoster()?.roster),
+				roster: runtime?.mentionRoster()?.roster, offersExpand: true),
 			topAccessory: threadOptions,
 			onSend: send
 		)

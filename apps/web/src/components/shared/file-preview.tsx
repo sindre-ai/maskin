@@ -7,8 +7,12 @@ import {
 	isMarkdown,
 	isPlainText,
 } from '@/components/files/file-body'
+import { CardBodyClamp, CardPropertiesLine } from '@/components/shared/chat-card-look'
 import { MarkdownContent } from '@/components/shared/markdown-content'
+import { RelativeTime } from '@/components/shared/relative-time'
 import { Spinner } from '@/components/ui/spinner'
+import { useActors } from '@/hooks/use-actors'
+import { useAttachingObjects } from '@/hooks/use-attaching-objects'
 import { useFile, useFiles } from '@/hooks/use-files'
 import type { FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -110,7 +114,11 @@ export function FilePreview({
 			)}
 		>
 			<div
-				className={cn('flex items-center gap-2 px-3 py-2', showBody && 'border-b border-border')}
+				className={cn(
+					'flex items-center gap-2 px-3 py-2',
+					// The page look has no divider under the header: header and body share the card fill.
+					showBody && !isMarkdown(mimeType) && 'border-b border-border',
+				)}
 			>
 				{canOpen ? (
 					<button
@@ -176,6 +184,8 @@ export function FilePreview({
 					mimeType={mimeType}
 					sizeBytes={sizeBytes}
 					failed={isError}
+					workspaceId={workspaceId}
+					fileId={fileId}
 				/>
 			) : null}
 		</div>
@@ -205,12 +215,16 @@ function FileBodyPreview({
 	mimeType,
 	sizeBytes,
 	failed,
+	workspaceId,
+	fileId,
 }: {
 	file: FileDetail | undefined
 	name: string
 	mimeType: string | undefined
 	sizeBytes: number | undefined
 	failed: boolean
+	workspaceId: string
+	fileId: string
 }) {
 	if (failed) {
 		return (
@@ -239,17 +253,29 @@ function FileBodyPreview({
 			</p>
 		)
 	}
-	return <LoadedBody file={file} name={name} mimeType={mimeType} />
+	return (
+		<LoadedBody
+			file={file}
+			name={name}
+			mimeType={mimeType}
+			workspaceId={workspaceId}
+			fileId={fileId}
+		/>
+	)
 }
 
 function LoadedBody({
 	file,
 	name,
 	mimeType,
+	workspaceId,
+	fileId,
 }: {
 	file: FileDetail
 	name: string
 	mimeType: string
+	workspaceId: string
+	fileId: string
 }) {
 	// Hooks first: the body below branches on type, and the text is only needed for some.
 	const binary = isInlineImage(mimeType) || isAudio(mimeType)
@@ -284,16 +310,18 @@ function LoadedBody({
 			<iframe
 				title={`Preview of ${name}`}
 				srcDoc={srcDoc}
-				sandbox="allow-scripts"
+				sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 				className="block h-72 w-full border-0 bg-muted md:h-96"
 			/>
 		)
 	}
 	if (isMarkdown(mimeType)) {
+		// The body reads like the file's page, cut at about 12 lines with Show all.
 		return (
-			<div className="max-h-80 overflow-y-auto px-3 py-2 text-[13.5px]">
-				<MarkdownContent content={text} size="sm" />
-			</div>
+			<CardBodyClamp resetKey={text}>
+				<FileCardProperties workspaceId={workspaceId} fileId={fileId} updatedAt={file.updatedAt} />
+				<MarkdownContent content={text} size="card" />
+			</CardBodyClamp>
 		)
 	}
 	if (isPlainText(mimeType)) {
@@ -304,4 +332,34 @@ function LoadedBody({
 		)
 	}
 	return null
+}
+
+/**
+ * The quiet line above a markdown file's title: who drives the item it is attached to, what it is
+ * attached to, and how old it is. Only what the file holds is drawn; a file attached to nothing
+ * shows its age alone. Mounted only for a markdown body, so the lookups run for nothing else.
+ */
+function FileCardProperties({
+	workspaceId,
+	fileId,
+	updatedAt,
+}: {
+	workspaceId: string
+	fileId: string
+	updatedAt: string | null
+}) {
+	const { data: attachers } = useAttachingObjects(workspaceId, fileId)
+	const { data: actors } = useActors(workspaceId)
+	const attacher = attachers?.find((a) => !a.archived && !a.targetArchived)
+	const driver = attacher?.driverId ? actors?.find((a) => a.id === attacher.driverId)?.name : null
+	return (
+		<CardPropertiesLine
+			className="mb-2"
+			items={[
+				driver ? `Driver ${driver}` : null,
+				attacher ? `Attached to ${attacher.title}` : null,
+				updatedAt ? <RelativeTime key="age" date={updatedAt} /> : null,
+			]}
+		/>
+	)
 }

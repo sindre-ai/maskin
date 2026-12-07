@@ -71,6 +71,7 @@ import { describeAgentAccess } from '../lib/integrations/agent-access-view'
 import { mailboxTakenBy, normalizeMailbox } from '../lib/integrations/providers/resend/mailbox'
 import { PlanCapExceededError } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
+import { agentLacksMailbox } from '../lib/mailbox-gap'
 import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-kickoff'
 import {
 	actorListItemSchema,
@@ -1248,7 +1249,18 @@ app.openapi(actorAccessRoute, (async (c) => {
 	if (!(await actorsShareWorkspace(db, callerId, id, workspaceId))) {
 		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
 	}
-	return c.json(await describeAgentAccess(db, workspaceId, id), 200)
+	const view = await describeAgentAccess(db, workspaceId, id)
+	// True when the agent may send from its own address but has no mailbox, so the page can say so
+	// before an approved email fails to send. Only the answer is exposed, not the address.
+	const [target] = await db
+		.select({ type: actors.type })
+		.from(actors)
+		.where(eq(actors.id, id))
+		.limit(1)
+	const mailboxMissing =
+		target?.type === 'agent' &&
+		(await agentLacksMailbox(db, { workspaceId, actorId: id, rows: view.integrations }))
+	return c.json({ ...view, mailbox_missing: mailboxMissing }, 200)
 }) as RouteHandler<typeof actorAccessRoute, Env>)
 
 // GET /:id/objects - Objects an actor created, changed or drives (agent page, Objects tab)

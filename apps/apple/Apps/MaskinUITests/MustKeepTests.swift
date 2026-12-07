@@ -118,6 +118,24 @@ final class MustKeepTests: XCTestCase {
 		assertLiveCallScreen("Live briefing from For you")
 	}
 
+	// MARK: MK-21 Minimise the call to the bar and open it again
+
+	/// The call opens full screen. Minimise call folds it to the bar above the chat (Open call is on the
+	/// bar); Open call brings the full-screen call back. Proves the two states and the buttons between
+	/// them, not that a call connects.
+	func testMK21_MinimiseAndOpenTheCall() throws {
+		let live = app.buttons["Live briefing"].firstMatch
+		XCTAssertTrue(live.waitForExistence(timeout: 10), "For you shows a 'Live briefing' button in the top bar")
+		live.tap()
+		assertLiveCallScreen("Live briefing from For you")
+		app.buttons["Minimise call"].firstMatch.tap()
+		let open = app.buttons["Open call"].firstMatch
+		if !open.waitForExistence(timeout: 10) { dumpScreen("mk21-no-bar") }
+		XCTAssertTrue(open.exists, "minimised, the call is a bar with an Open call button")
+		open.tap()
+		assertLiveCallScreen("Open call on the bar")
+	}
+
 	// MARK: MK-05 A long draft card opens in a chat without freezing
 
 	/// Priya Rao chat (not an agent chat, so a Live call record cannot fold it into a call card): a message links an email draft. Opening the card must leave the screen
@@ -485,5 +503,31 @@ final class MustKeepTests: XCTestCase {
 		let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'is attached as message-'")).firstMatch
 		if !sent.waitForExistence(timeout: 30) { dumpScreen("mk09-sent") }
 		XCTAssertTrue(sent.exists, "the chat shows the short message that points at the attached file")
+	}
+
+	/// Paste a long text, open the full-screen view from the bar, close it (the text stays in the bar), open it
+	/// again and send from there: the view closes and the chat shows the message.
+	func testMK09b_FullScreenComposerOpensClosesAndSends() throws {
+		UIPasteboard.general.string = String(repeating: "Long message words. ", count: 410)
+		openChat(with: "Chief of Staff", preview: "Signups are at 210")
+		dismissNotNow()
+		let field = composerField()
+		XCTAssertTrue(field.waitForExistence(timeout: 15), "the chat shows its message field")
+		field.tap()
+		pasteIntoField(field)
+		let expand = app.buttons["Expand to full screen"].firstMatch
+		XCTAssertTrue(expand.waitForExistence(timeout: 10), "a long text shows the expand control in the bar")
+		expand.tap()
+		let close = app.buttons["Close"].firstMatch
+		XCTAssertTrue(close.waitForExistence(timeout: 10), "the full-screen view opens with a Close button")
+		close.tap()
+		XCTAssertTrue(expand.waitForExistence(timeout: 10), "closing returns to the bar with the text still in it")
+		expand.tap()
+		let send = app.buttons["Send message"].firstMatch
+		XCTAssertTrue(send.waitForExistence(timeout: 10), "the full-screen view has its own Send")
+		send.tap()
+		let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'is attached as message-'")).firstMatch
+		if !sent.waitForExistence(timeout: 30) { dumpScreen("mk09b-sent") }
+		XCTAssertTrue(sent.exists, "sending from the full-screen view shows the message in the chat")
 	}
 }

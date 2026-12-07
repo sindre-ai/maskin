@@ -142,10 +142,6 @@ async function mockReply(page: Page, calls: string[]) {
 }
 
 test.describe('For You — editing a draft on the card', () => {
-	test.beforeEach(async ({ page }) => {
-		await page.addInitScript(() => localStorage.setItem('ff:foryou-draft-edit', 'on'))
-	})
-
 	for (const vp of SHIP_GATE_VIEWPORTS) {
 		test(`edit, send: saves the edit and approves its hash @ ${vp.label}`, async ({
 			page,
@@ -209,15 +205,5 @@ test.describe('For You — editing a draft on the card', () => {
 		await expect(box).toHaveValue(theirs)
 		expect(state.content).toBe(theirs)
 		expect(calls).toEqual([])
-	})
-
-	test('with the flag off the text stays read only', async ({ page, account }) => {
-		await page.addInitScript(() => localStorage.setItem('ff:foryou-draft-edit', 'off'))
-		await mockFeed(page, emailItem(account.workspaceId))
-		await page.goto(`/${account.workspaceId}`)
-
-		const card = page.getByTestId('foryou-feed-card')
-		await expect(card.getByText(/Thursday at ten works for us/)).toBeVisible()
-		await expect(card.getByRole('textbox', { name: 'Edit the text' })).toHaveCount(0)
 	})
 })

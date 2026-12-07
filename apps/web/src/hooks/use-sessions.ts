@@ -1,4 +1,4 @@
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
+import { isActive } from '@/lib/agent-status'
 import { trackAgentSessionStarted } from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type {
@@ -41,11 +41,12 @@ export function useSession(id: string | null, workspaceId: string) {
  * the lean shape doesn't carry. A follow-up bet migrates each consumer to
  * the lean shape and drops this flag.
  */
-export function useWorkspaceSessions(workspaceId: string) {
+export function useWorkspaceSessions(workspaceId: string, opts?: { refetchIntervalMs?: number }) {
 	return useQuery({
 		queryKey: queryKeys.sessions.all(workspaceId),
 		queryFn: () => api.sessions.list(workspaceId, { verbose: 'true', limit: '100' }),
 		enabled: !!workspaceId,
+		refetchInterval: opts?.refetchIntervalMs,
 		// The stream refetches it once per window while sessions change; a remount in between
 		// reads the cache.
 		staleTime: 2 * 60_000,
@@ -61,6 +62,19 @@ export function useWorkspaceSessionStats(workspaceId: string) {
 		queryKey: queryKeys.sessions.stats(workspaceId),
 		queryFn: () => api.sessions.stats(workspaceId),
 		enabled: !!workspaceId,
+	})
+}
+
+/**
+ * The sessions that are still doing work (pending, queued, starting, running, snapshotting), in
+ * one small request that is bounded by live sessions, not by history. The Agents page reads it
+ * to show who is working before the rest of its data has loaded.
+ */
+export function useActiveWorkspaceSessions(workspaceId: string, enabled = true) {
+	return useQuery({
+		queryKey: queryKeys.sessions.active(workspaceId),
+		queryFn: () => api.sessions.active(workspaceId),
+		enabled: !!workspaceId && enabled,
 	})
 }
 
@@ -205,7 +219,7 @@ export function useActiveSessionsForConversation(
 		// transcript passes `poll`; the rest read the shared cache.
 		refetchInterval: poll
 			? (query) =>
-					query.state.data?.some((s) => ACTIVE_STATUSES.has(s.status))
+					query.state.data?.some((s) => isActive(s.status))
 						? ACTIVE_CONVERSATION_POLL_MS
 						: IDLE_CONVERSATION_POLL_MS
 			: false,

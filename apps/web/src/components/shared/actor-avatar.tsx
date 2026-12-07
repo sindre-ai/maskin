@@ -119,6 +119,10 @@ type ActorAvatarProps = {
 	 *  the container "Agent working on this item" so screen readers announce
 	 *  the state; the avatar itself keeps its existing name. */
 	working?: boolean
+	/** The agent has a session that is accepted but waiting for a runner: a dashed,
+	 *  static violet ring, so it reads as active without implying motion. Ignored
+	 *  while `working` is set. */
+	queued?: boolean
 	/** The v11 list-row driver: the same plate at a fixed 26px. */
 	tile?: boolean
 	/** v16 status dot on an agent's tile (from 24px up): green while it works, red
@@ -174,6 +178,7 @@ function ActorAvatarView({
 	imageUrl,
 	initials: chosenInitials,
 	working = false,
+	queued = false,
 	tile = false,
 	status,
 }: ActorAvatarProps) {
@@ -238,7 +243,7 @@ function ActorAvatarView({
 
 	if (onClick) {
 		return (
-			<WorkingRing working={working}>
+			<WorkingRing working={working} queued={queued}>
 				<button
 					type="button"
 					onClick={onClick}
@@ -261,7 +266,7 @@ function ActorAvatarView({
 	}
 
 	return (
-		<WorkingRing working={working}>
+		<WorkingRing working={working} queued={queued}>
 			<span title={name} style={plateStyle} className={baseClasses}>
 				{content}
 			</span>
@@ -280,11 +285,23 @@ function ActorAvatarView({
 // lets `@theme` tokens (var(--violet)) flow into it without JS colour math.
 function WorkingRing({
 	working,
+	queued,
 	children,
 }: {
 	working: boolean
+	queued: boolean
 	children: React.ReactNode
 }) {
+	if (!working && queued) {
+		return (
+			<span
+				aria-label="Agent queued on this item"
+				className="actor-avatar-queued-ring relative inline-flex shrink-0 items-center justify-center"
+			>
+				{children}
+			</span>
+		)
+	}
 	if (!working) return <>{children}</>
 	return (
 		<span

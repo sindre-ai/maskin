@@ -475,6 +475,95 @@ function registerTools(server: McpServer, ctx: YoutubeMcpContext): void {
 			}),
 	)
 
+	registerTool(
+		server,
+		ctx,
+		'list_public_uploads',
+		`List the uploads of any YouTube channel, newest first, a page at a time: video id, title, description and publish time for up to ${MAX_PAGE_SIZE} videos per page. Pass a channel id (UC and 22 characters), a handle such as @name, or a channel URL (youtube.com/channel/UC..., youtube.com/@name or youtube.com/user/name). Custom youtube.com/c/ URLs cannot be resolved: search once to find the channel id. When more uploads exist the response carries nextPageToken: pass it back as page_token. With published_after only uploads published on or after that date are returned, and nextPageToken is left out once the page reaches older videos. Read the details of the videos with get_public_videos. Costs 1 quota unit a page, plus 1 the first time the channel is looked up; repeat reads within 15 minutes are served from a cache at no cost. It never uses search, so it does not spend the search allowance. Other creators' data: use it in this session, do not store it.`,
+		{
+			channel: z
+				.string()
+				.trim()
+				.min(1)
+				.max(300)
+				.describe('A channel id, a handle such as @name, or a channel URL.'),
+			page_token: z
+				.string()
+				.optional()
+				.describe('The nextPageToken from a previous response, to get the next page.'),
+			published_after: z
+				.string()
+				.optional()
+				.describe('Only uploads published on or after this date, for example 2026-06-03.'),
+		},
+		async ({ channel, page_token, published_after }, client) => {
+			let after: number | undefined
+			if (published_after !== undefined) {
+				after = Date.parse(published_after)
+				if (Number.isNaN(after)) {
+					throw new YoutubeError({
+						code: 'INVALID_INPUT',
+						message: 'published_after must be a date such as 2026-06-03.',
+					})
+				}
+			}
+			const channels = await youtubeRead<{
+				items?: Array<{ contentDetails?: { relatedPlaylists?: { uploads?: string } } }>
+			}>(client, {
+				tool: 'youtube__list_public_uploads',
+				path: 'channels',
+				params: { part: 'contentDetails', ...parseChannelRef(channel) },
+				units: 1,
+			})
+			const uploads = channels.items?.[0]?.contentDetails?.relatedPlaylists?.uploads
+			if (!uploads) {
+				throw new YoutubeError({
+					code: 'NOT_FOUND',
+					message: 'No public YouTube channel with an uploads playlist was found for that input.',
+				})
+			}
+			const params: Record<string, string> = {
+				part: 'snippet,contentDetails',
+				playlistId: uploads,
+				maxResults: String(MAX_PAGE_SIZE),
+			}
+			if (page_token) params.pageToken = page_token
+			const page = await youtubeRead<{
+				nextPageToken?: string
+				items?: Array<{
+					snippet?: { title?: string; description?: string }
+					contentDetails?: { videoId?: string; videoPublishedAt?: string }
+				}>
+			}>(client, {
+				tool: 'youtube__list_public_uploads',
+				path: 'playlistItems',
+				params,
+				units: 1,
+			})
+			// The uploads playlist runs newest first. Items with no publish time are private or
+			// deleted videos: there is nothing public to list for them.
+			const items = (page.items ?? []).flatMap((item) => {
+				const { videoId, videoPublishedAt } = item.contentDetails ?? {}
+				if (!videoId || !videoPublishedAt) return []
+				return [
+					{
+						videoId,
+						title: item.snippet?.title ?? '',
+						description: item.snippet?.description ?? '',
+						publishedAt: videoPublishedAt,
+					},
+				]
+			})
+			const videos =
+				after === undefined ? items : items.filter((v) => Date.parse(v.publishedAt) >= after)
+			const reachedOlder = videos.length < items.length
+			return {
+				videos,
+				...(page.nextPageToken && !reachedOlder ? { nextPageToken: page.nextPageToken } : {}),
+			}
+		},
+	)
+
 	registerWriteTools(server, ctx)
 	registerCaptionTools(server, ctx)
 	registerUploadTools(server, ctx)
@@ -507,7 +596,7 @@ function registerWriteTools(server: McpServer, ctx: YoutubeMcpContext): void {
 		server,
 		ctx,
 		'update_video_metadata',
-		`Ask to change the title, description, tags or category of one of your own videos. Give only what should change; the rest stays as it is. ${held}`,
+		`Ask to change the title, description, tags, category or audio language of one of your own videos. Give only what should change; the rest stays as it is, including the audio language. audio_language sets the language spoken in the video (defaultAudioLanguage), for example da for a Danish video. ${held}`,
 		{
 			object_id: objectIdField,
 			video_id: videoIdField,
@@ -523,6 +612,17 @@ function registerWriteTools(server: McpServer, ctx: YoutubeMcpContext): void {
 				.optional()
 				.describe('The full new list of tags.'),
 			category_id: z.string().min(1).max(8).optional().describe('New YouTube category id.'),
+			audio_language: z
+				.string()
+				.regex(
+					/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/,
+					'Use a language code such as da, en or pt-BR.',
+				)
+				.max(16)
+				.optional()
+				.describe(
+					'Language spoken in the video, as a BCP-47 code such as da or en. Sets the audio language of the video.',
+				),
 			note: noteField,
 		},
 		({ object_id, note, ...args }, client) =>

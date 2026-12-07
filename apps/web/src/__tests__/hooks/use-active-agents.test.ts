@@ -19,6 +19,9 @@ vi.mock('@/hooks/use-actors', () => ({
 	useActors: () => ({ data: mockActors() }),
 }))
 
+// A step logged 10 seconds ago: inside the 60 second window.
+const recent = () => new Date(Date.now() - 10_000).toISOString()
+
 describe('useActiveAgents', () => {
 	beforeEach(() => {
 		mockSessions.mockReset()
@@ -38,11 +41,22 @@ describe('useActiveAgents', () => {
 				id: 's-1',
 				actorId: 'a-1',
 				status: 'running',
+				last_step_at: recent(),
 				currentActivity: 'Reading files',
 			}),
-			buildSessionResponse({ id: 's-2', actorId: 'a-2', status: 'running' }),
+			buildSessionResponse({
+				id: 's-2',
+				actorId: 'a-2',
+				status: 'running',
+				last_step_at: recent(),
+			}),
 			buildSessionResponse({ id: 's-3', actorId: 'a-3', status: 'completed' }),
-			buildSessionResponse({ id: 's-4', actorId: 'a-1', status: 'running' }),
+			buildSessionResponse({
+				id: 's-4',
+				actorId: 'a-1',
+				status: 'running',
+				last_step_at: recent(),
+			}),
 		])
 		mockActors.mockReturnValue([
 			{ id: 'a-1', name: 'Planner', type: 'agent' },
@@ -61,9 +75,24 @@ describe('useActiveAgents', () => {
 		// not count: the sidebar sub-line reads this number, the tile reads
 		// `agents.length`, and the two must be allowed to disagree.
 		mockSessions.mockReturnValue([
-			buildSessionResponse({ id: 's-1', actorId: 'a-1', status: 'running' }),
-			buildSessionResponse({ id: 's-2', actorId: 'a-1', status: 'running' }),
-			buildSessionResponse({ id: 's-3', actorId: 'a-2', status: 'running' }),
+			buildSessionResponse({
+				id: 's-1',
+				actorId: 'a-1',
+				status: 'running',
+				last_step_at: recent(),
+			}),
+			buildSessionResponse({
+				id: 's-2',
+				actorId: 'a-1',
+				status: 'running',
+				last_step_at: recent(),
+			}),
+			buildSessionResponse({
+				id: 's-3',
+				actorId: 'a-2',
+				status: 'running',
+				last_step_at: recent(),
+			}),
 			buildSessionResponse({ id: 's-4', actorId: 'a-2', status: 'completed' }),
 		])
 		mockActors.mockReturnValue([
@@ -75,14 +104,20 @@ describe('useActiveAgents', () => {
 		expect(result.current.activeSessionCount).toBe(3)
 	})
 
-	it('ignores pending and starting sessions in both the agents and the count', () => {
-		// A retry burst leaves many sessions waiting to start. They are not running,
-		// so they must not show up as working agents or as running sessions.
+	it('ignores pending, queued and starting sessions in both the agents and the count', () => {
+		// A retry burst leaves many sessions waiting for a slot (starting, pending or
+		// queued). They read Queued, not Running, so they must not show up as working
+		// agents or as running sessions.
 		mockSessions.mockReturnValue([
-			buildSessionResponse({ id: 's-1', actorId: 'a-1', status: 'running' }),
+			buildSessionResponse({
+				id: 's-1',
+				actorId: 'a-1',
+				status: 'running',
+				last_step_at: recent(),
+			}),
 			buildSessionResponse({ id: 's-2', actorId: 'a-2', status: 'pending' }),
 			buildSessionResponse({ id: 's-3', actorId: 'a-3', status: 'starting' }),
-			buildSessionResponse({ id: 's-4', actorId: 'a-1', status: 'pending' }),
+			buildSessionResponse({ id: 's-4', actorId: 'a-1', status: 'queued' }),
 		])
 		mockActors.mockReturnValue([
 			{ id: 'a-1', name: 'Planner', type: 'agent' },
@@ -94,8 +129,35 @@ describe('useActiveAgents', () => {
 		expect(result.current.activeSessionCount).toBe(1)
 	})
 
+	it('does not count a running session that has gone quiet or has no step time', () => {
+		// Running only means a session is open. It counts when it logged a step in the last 60
+		// seconds; a step 2 minutes ago, or no step time at all, shows nothing.
+		mockSessions.mockReturnValue([
+			buildSessionResponse({
+				id: 's-1',
+				actorId: 'a-1',
+				status: 'running',
+				last_step_at: recent(),
+			}),
+			buildSessionResponse({
+				id: 's-2',
+				actorId: 'a-2',
+				status: 'running',
+				last_step_at: new Date(Date.now() - 120_000).toISOString(),
+			}),
+			buildSessionResponse({ id: 's-3', actorId: 'a-3', status: 'running', last_step_at: null }),
+			buildSessionResponse({ id: 's-4', actorId: 'a-4', status: 'running' }),
+		])
+		mockActors.mockReturnValue([])
+		const { result } = renderHook(() => useActiveAgents('ws-1'), { wrapper: TestWrapper })
+		expect(result.current.agents.map((a) => a.actorId)).toEqual(['a-1'])
+		expect(result.current.activeSessionCount).toBe(1)
+	})
+
 	it('falls back to "Agent" when actor missing from list', () => {
-		mockSessions.mockReturnValue([buildSessionResponse({ actorId: 'unknown', status: 'running' })])
+		mockSessions.mockReturnValue([
+			buildSessionResponse({ actorId: 'unknown', status: 'running', last_step_at: recent() }),
+		])
 		mockActors.mockReturnValue([])
 		const { result } = renderHook(() => useActiveAgents('ws-1'), { wrapper: TestWrapper })
 		expect(result.current.agents[0]?.name).toBe('Agent')

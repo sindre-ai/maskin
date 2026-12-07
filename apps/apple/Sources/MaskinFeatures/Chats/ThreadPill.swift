@@ -4,15 +4,13 @@ import MaskinUI
 import SwiftUI
 
 /// The row under a message that has a thread: the people in it as overlapping avatars, then
-/// "3 replies" (a green link) or, when some are unread, a dark "2 new replies" capsule. Tap opens
-/// the thread.
+/// "3 replies · last 14:52" or, when some are unread, a brand "2 new replies · 14:52" capsule. Tap
+/// opens the thread.
 struct ThreadPill: View {
 	let summary: ThreadSummary
 	/// The pill sits under a bubble on your side of the chat: lean right with it.
 	var isOwn = false
 	let onOpen: () -> Void
-	/// The redesigned pill (flag chat-header-threads): "2 new replies · 14:52" on a brand tint.
-	@Environment(\.chatHeaderThreads) private var redesign
 
 	private static let avatar = MaskinSpace.s12
 	private static let overlap = MaskinSpace.s3
@@ -30,26 +28,7 @@ struct ThreadPill: View {
 						.accessibilityHidden(true)
 					}
 				}
-				if redesign {
-					redesignedLabel
-				} else if summary.unreadCount > 0 {
-					HStack(spacing: MaskinSpace.s1) {
-						Text(summary.label)
-						Image(systemName: "chevron.right").maskinSymbol(MaskinFontSize.t11, weight: .bold)
-					}
-					.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .bold, relativeTo: .footnote))
-					.foregroundStyle(MaskinSurface.onInverse)
-					.padding(.horizontal, MaskinSpace.s5)
-					.frame(height: MaskinSpace.s14 + MaskinSpace.s1)
-					.background(MaskinSurface.inverse, in: Capsule())
-				} else {
-					HStack(spacing: MaskinSpace.s2) {
-						Text(summary.label)
-						Image(systemName: "chevron.right").maskinSymbol(MaskinFontSize.t11, weight: .bold)
-					}
-					.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .bold, relativeTo: .subheadline))
-					.foregroundStyle(MaskinColor.sigInk)
-				}
+				redesignedLabel
 			}
 			.frame(minHeight: MaskinSpace.touchMin)
 			.contentShape(Rectangle())
@@ -59,9 +38,9 @@ struct ThreadPill: View {
 		.accessibilityLabel("\(label). Open thread")
 	}
 
-	/// What the pill says: the redesign adds the time of the last reply.
+	/// What the pill says: "2 new replies · 14:52", with the time of the last reply.
 	private var label: String {
-		redesign ? ThreadStateText.pill(summary, clock: ThreadStateText.clock(summary.lastReplyAt)) : summary.label
+		ThreadStateText.pill(summary, clock: ThreadStateText.clock(summary.lastReplyAt))
 	}
 
 	/// Read: quiet text, "3 replies · last 14:52". Unread: a brand pill with a dot, "2 new replies · 14:52".

@@ -149,6 +149,11 @@ const envSchema = z.object({
 			}
 			return n
 		}),
+	// Most agent computers running at once on this host. Each is a 3 GiB microVM, so too
+	// many exhaust host memory (15 did, 10 Nov). At the limit, starting or waking one first
+	// suspends the one idle longest (needs DESKTOP_SNAPSHOTS); if none is idle the request
+	// fails with a clear message. Suspended computers do not count.
+	DESKTOP_MAX_RUNNING: z.coerce.number().int().min(1).max(1000).optional().default(10),
 	// Path to the persistent SSH keypair agent-server uses to open the tunnels that
 	// let an agent's computer reach a dev server in its session sandbox
 	// (`msb ssh serve` + `ssh -L`). The private key is generated on first boot if

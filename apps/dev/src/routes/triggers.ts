@@ -2,6 +2,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import { objects, triggers } from '@maskin/db/schema'
 import {
+	batchWindowError,
 	configSchemaForType,
 	createTriggerSchema,
 	itemDriverTargetError,
@@ -10,6 +11,10 @@ import {
 } from '@maskin/shared'
 import { Cron } from 'croner'
 import { and, asc, count, desc, eq, getTableColumns, sql } from 'drizzle-orm'
+import {
+	checkAgentModelForWorkspace,
+	listRunnableModelsForWorkspace,
+} from '../lib/agent-model-check'
 import { CLIENT_SOURCE_HEADER, resolveCreatedVia } from '../lib/analytics/knowledge-events'
 import { trackTriggerCreated } from '../lib/analytics/trigger-created-event'
 import {
@@ -30,8 +35,15 @@ import {
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
 import { serialize, serializeArray } from '../lib/serialize'
+import { moveToTrash } from '../lib/trash'
+import { stampEnabledChange } from '../lib/trigger-enabled-change'
 import { removeTriggerMetadataKey } from '../lib/trigger-metadata'
-import { fetchLastRunAt, triggerSearchCondition } from '../lib/trigger-queries'
+import {
+	fetchActiveBackoff,
+	fetchLastRunAt,
+	fetchRegistrationFailures,
+	triggerSearchCondition,
+} from '../lib/trigger-queries'
 import { assertWorkspaceWriterRole, isWorkspaceWriter } from '../lib/workspace-auth'
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { assertScheduledWorkWithinCap } from '../services/self-start-limits'
@@ -71,6 +83,33 @@ async function findModelRouteKeyInConfig(c: {
 // `target` would otherwise have it stripped and be saved as if it never asked.
 async function readRawConfig(c: { req: { json: () => Promise<unknown> } }): Promise<unknown> {
 	return ((await c.req.json()) as { config?: unknown } | null)?.config
+}
+
+/** The model asked for in a trigger config, or undefined when it names none. */
+function configModel(config: unknown): string | undefined {
+	const model = (config as { model?: unknown } | null | undefined)?.model
+	return typeof model === 'string' && model.trim() ? model.trim() : undefined
+}
+
+/**
+ * Why this workspace cannot run the trigger's model, as a 400, or null when it can (or none is
+ * set). A model the workspace cannot run is refused now rather than saved and ignored at fire
+ * time. Only a changed model is judged, so a stored one is never re-checked on an unrelated edit.
+ */
+async function triggerModelRefusal(
+	db: Database,
+	workspaceId: string,
+	config: unknown,
+	storedConfig?: unknown,
+) {
+	const refusal = await checkAgentModelForWorkspace(db, {
+		workspaceId,
+		model: configModel(config),
+		storedModel: configModel(storedConfig),
+		hasAgentKey: false,
+	})
+	if (!refusal) return null
+	return createApiError('BAD_REQUEST', refusal, [{ field: 'config.model', message: refusal }])
 }
 
 function modelRouteConfigError(key: string) {
@@ -193,6 +232,9 @@ app.openapi(createTriggerRoute, async (c) => {
 	const modelRouteKey = await findModelRouteKeyInConfig(c)
 	if (modelRouteKey) return c.json(modelRouteConfigError(modelRouteKey), 400)
 
+	const modelError = await triggerModelRefusal(db, workspaceId, body.config)
+	if (modelError) return c.json(modelError, 400)
+
 	// Validate cron expression eagerly so users get immediate feedback
 	if (body.type === 'cron') {
 		try {
@@ -202,8 +244,11 @@ app.openapi(createTriggerRoute, async (c) => {
 		}
 	}
 
-	const itemDriverError = itemDriverTargetError(body.type, await readRawConfig(c))
+	const rawConfig = await readRawConfig(c)
+	const itemDriverError = itemDriverTargetError(body.type, rawConfig)
 	if (itemDriverError) return c.json(createApiError('VALIDATION_ERROR', itemDriverError), 400)
+	const batchError = batchWindowError(body.type, rawConfig)
+	if (batchError) return c.json(createApiError('VALIDATION_ERROR', batchError), 400)
 	// A trigger that starts the item's driver has no fixed agent; the column still
 	// needs an actor, so it keeps the caller as a placeholder the runner ignores.
 	const targetActorId = usesItemDriverTarget(body.config) ? actorId : body.target_actor_id
@@ -356,12 +401,18 @@ app.openapi(listTriggersRoute, (async (c) => {
 
 	const withLastRun = async <T extends { id: string }>(rows: T[]) => {
 		if (query.include_last_run !== 'true') return rows
-		const lastRun = await fetchLastRunAt(
-			db,
-			workspaceId,
-			rows.map((r) => r.id),
-		)
-		return rows.map((r) => ({ ...r, lastRunAt: lastRun.get(r.id) ?? null }))
+		const ids = rows.map((r) => r.id)
+		const [lastRun, backoff, registrationFailure] = await Promise.all([
+			fetchLastRunAt(db, workspaceId, ids),
+			fetchActiveBackoff(db, ids),
+			fetchRegistrationFailures(db, workspaceId, ids),
+		])
+		return rows.map((r) => ({
+			...r,
+			lastRunAt: lastRun.get(r.id) ?? null,
+			backoff: backoff.get(r.id) ?? null,
+			registrationFailure: registrationFailure.get(r.id) ?? null,
+		}))
 	}
 
 	// The cut happens in SQL so the long prompts never leave the database.
@@ -426,6 +477,32 @@ app.openapi(listTriggersRoute, (async (c) => {
 	)
 }) as RouteHandler<typeof listTriggersRoute, Env>)
 
+// GET /api/triggers/models
+// Registered before '/{id}' so 'models' is not read as a trigger id.
+const listTriggerModelsRoute = createRoute({
+	method: 'get',
+	path: '/models',
+	tags: ['triggers'],
+	summary: 'List the models a trigger in this workspace can run on',
+	request: { headers: workspaceIdHeader },
+	responses: {
+		200: {
+			description: 'The models this workspace can run',
+			content: {
+				'application/json': {
+					schema: z.array(z.object({ id: z.string(), displayName: z.string() })),
+				},
+			},
+		},
+	},
+})
+
+app.openapi(listTriggerModelsRoute, (async (c) => {
+	const db = c.get('db')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	return c.json(await listRunnableModelsForWorkspace(db, workspaceId))
+}) as RouteHandler<typeof listTriggerModelsRoute, Env>)
+
 // GET /api/triggers/:id
 const getTriggerRoute = createRoute({
 	method: 'get',
@@ -460,11 +537,18 @@ app.openapi(getTriggerRoute, (async (c) => {
 		.limit(1)
 	if (!row) return c.json(createApiError('NOT_FOUND', 'Trigger not found'), 404)
 
-	const lastRun = await fetchLastRunAt(db, workspaceId, [id])
+	const [lastRun, backoff, registrationFailure] = await Promise.all([
+		fetchLastRunAt(db, workspaceId, [id]),
+		fetchActiveBackoff(db, [id]),
+		fetchRegistrationFailures(db, workspaceId, [id]),
+	])
 	return c.json(
-		serialize({ ...row, lastRunAt: lastRun.get(id) ?? null }) as z.infer<
-			typeof triggerResponseSchema
-		>,
+		serialize({
+			...row,
+			lastRunAt: lastRun.get(id) ?? null,
+			backoff: backoff.get(id) ?? null,
+			registrationFailure: registrationFailure.get(id) ?? null,
+		}) as z.infer<typeof triggerResponseSchema>,
 	)
 }) as RouteHandler<typeof getTriggerRoute, Env>)
 
@@ -512,6 +596,16 @@ app.openapi(updateTriggerRoute, (async (c) => {
 	const modelRouteKey = await findModelRouteKeyInConfig(c)
 	if (modelRouteKey) return c.json(modelRouteConfigError(modelRouteKey), 400)
 
+	if (body.config) {
+		const modelError = await triggerModelRefusal(
+			db,
+			trigger.workspaceId,
+			body.config,
+			trigger.config,
+		)
+		if (modelError) return c.json(modelError, 400)
+	}
+
 	// Validate config against the effective post-update type — the type in the
 	// body if changing it, otherwise the stale DB value — so a config-only PATCH
 	// can't silently persist a shape mismatched with the trigger's type (e.g. an
@@ -542,8 +636,11 @@ app.openapi(updateTriggerRoute, (async (c) => {
 
 	// Same rules as create: the item's driver is for event triggers on object events,
 	// and a trigger moved off it has to name the agent to start.
-	const itemDriverError = itemDriverTargetError(effectiveType, await readRawConfig(c))
+	const rawConfig = await readRawConfig(c)
+	const itemDriverError = itemDriverTargetError(effectiveType, rawConfig)
 	if (itemDriverError) return c.json(createApiError('VALIDATION_ERROR', itemDriverError), 400)
+	const batchError = batchWindowError(effectiveType, rawConfig)
+	if (batchError) return c.json(createApiError('VALIDATION_ERROR', batchError), 400)
 	if (
 		body.config &&
 		!usesItemDriverTarget(body.config) &&
@@ -584,8 +681,35 @@ app.openapi(updateTriggerRoute, (async (c) => {
 	}
 
 	const updated = await db.transaction(async (tx) => {
+		// The stored value under the row lock, not the pre-transaction read: whether
+		// `enabled` really changes decides if the change is stamped and recorded.
+		const [before] = await tx
+			.select({ enabled: triggers.enabled })
+			.from(triggers)
+			.where(eq(triggers.id, id))
+			.for('update')
+			.limit(1)
+		if (!before) return null
+
 		const [row] = await tx.update(triggers).set(updateData).where(eq(triggers.id, id)).returning()
 		if (!row) return null
+
+		if (body.enabled !== undefined && body.enabled !== before.enabled) {
+			// Stamps metadata.last_enabled_change and records the update event with
+			// enabled from/to, so this event stands in for the plain one below.
+			const stamped = await stampEnabledChange(tx, {
+				workspaceId: trigger.workspaceId,
+				triggerId: id,
+				to: body.enabled,
+				source: {
+					actorId,
+					actorType: c.get('actorType'),
+					sessionId: c.get('maskinSessionId'),
+					via: 'trigger_patch',
+				},
+			})
+			return stamped ?? row
+		}
 
 		await recordEvent(tx, {
 			workspaceId: trigger.workspaceId,
@@ -647,6 +771,27 @@ app.openapi(deleteTriggerRoute, (async (c) => {
 	}
 
 	await db.transaction(async (tx) => {
+		// Capture the flows whose step list the prune below will drop this trigger from, so
+		// a restore can put the id back in them.
+		const affectedFlows = await tx
+			.select({ id: objects.id })
+			.from(objects)
+			.where(
+				and(
+					eq(objects.workspaceId, existing.workspaceId),
+					eq(objects.type, 'loop'),
+					sql`${objects.metadata} -> 'trigger_ids' ? ${id}`,
+				),
+			)
+
+		await moveToTrash(tx, {
+			workspaceId: existing.workspaceId,
+			kind: 'trigger',
+			entityId: id,
+			row: existing,
+			extra: affectedFlows.length > 0 ? { flow_ids: affectedFlows.map((flow) => flow.id) } : null,
+			deletedBy: actorId,
+		})
 		await tx.delete(triggers).where(eq(triggers.id, id))
 
 		// Cascade-prune the deleted trigger's id from every loop's

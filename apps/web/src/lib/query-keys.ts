@@ -51,7 +51,11 @@ export const queryKeys = {
 		// Sits under messagesPrefix, so the conversation SSE invalidation refreshes it too.
 		threadMessages: (id: string, rootId: number) =>
 			['conversations', 'detail', id, 'messages', { thread_root_id: rootId }] as const,
-		replyThreads: (workspaceId: string) => ['conversations', workspaceId, 'replyThreads'] as const,
+		// With a chat id the key sits under the plain one, so invalidating the plain key refreshes both.
+		replyThreads: (workspaceId: string, conversationId?: string) =>
+			conversationId
+				? (['conversations', workspaceId, 'replyThreads', conversationId] as const)
+				: (['conversations', workspaceId, 'replyThreads'] as const),
 		unreadCount: (workspaceId: string) => ['conversations', workspaceId, 'unreadCount'] as const,
 	},
 	actors: {
@@ -81,6 +85,7 @@ export const queryKeys = {
 	triggers: {
 		all: (workspaceId: string) => ['triggers', workspaceId] as const,
 		detail: (id: string) => ['triggers', 'detail', id] as const,
+		models: (workspaceId: string) => ['triggers', workspaceId, 'models'] as const,
 	},
 	loops: {
 		all: (workspaceId: string) => ['loops', workspaceId] as const,
@@ -174,6 +179,7 @@ export const queryKeys = {
 		firstOutput: (workspaceId: string, sessionId: string) =>
 			['sessions', workspaceId, 'first-output', sessionId] as const,
 		stats: (workspaceId: string) => ['sessions', workspaceId, 'stats'] as const,
+		active: (workspaceId: string) => ['sessions', workspaceId, 'active'] as const,
 		usage: (
 			workspaceId: string,
 			actorId: string,
@@ -252,5 +258,9 @@ export const queryKeys = {
 	installedLoops: {
 		all: (workspaceId: string) => ['installed-loops', workspaceId] as const,
 		list: (workspaceId: string) => ['installed-loops', workspaceId, 'list'] as const,
+	},
+	trash: {
+		all: (workspaceId: string) => ['trash', workspaceId] as const,
+		list: (workspaceId: string) => ['trash', workspaceId, 'list'] as const,
 	},
 } as const

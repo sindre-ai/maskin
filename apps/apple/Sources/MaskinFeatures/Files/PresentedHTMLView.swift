@@ -7,7 +7,8 @@ import WebKit
 
 /// An HTML page rendered in the same locked-down web view the file viewer uses, with no review
 /// pins on top: scripts run, the network and navigation don't. Used wherever a page is presented
-/// rather than annotated (the Outcomes feed and its full-screen presenter).
+/// rather than annotated (the Outcomes feed and its full-screen presenter). A person's tap on an
+/// http or https link hands the link to the system browser; the page itself never navigates.
 struct PresentedHTMLView: View {
 	let html: String
 	var revision = 0
@@ -33,12 +34,16 @@ private func makeSandboxedWebView() -> WKWebView {
 	return WKWebView(frame: .zero, configuration: configuration)
 }
 
-/// Lets only the initial document load happen. Link taps, scripted navigation and form posts are
-/// all refused, matching the web's `sandbox="allow-scripts"` frame (no top navigation).
+/// Lets only the initial document load happen. Scripted navigation and form posts are refused,
+/// matching the web's `sandbox="allow-scripts"` frame (no top navigation). The one exception is
+/// a person's tap on an http or https link: the web view still does not navigate, the link goes to
+/// the system browser instead.
 final class HTMLWebCoordinator: NSObject, WKNavigationDelegate {
 	var loadedRevision = -1
 	/// Told when the page has loaded, so a card asked for meanwhile is shown.
 	weak var probe: HTMLProbe?
+	/// Where a tapped link goes (the SwiftUI `openURL` action, set by the wrapper).
+	var openExternally: ((URL) -> Void)?
 	private var preparing: Task<Void, Never>?
 
 	/// Cleans the page off the main thread, then loads it. A newer page replaces one still being
@@ -64,7 +69,18 @@ final class HTMLWebCoordinator: NSObject, WKNavigationDelegate {
 	) {
 		let url = navigationAction.request.url?.absoluteString ?? "about:blank"
 		let initial = navigationAction.navigationType == .other && (url == "about:blank" || url.isEmpty)
+		// Only a real tap counts (`.linkActivated`), never a load, redirect or script.
+		if navigationAction.navigationType == .linkActivated, let link = Self.externalLink(navigationAction.request.url) {
+			openExternally?(link)
+		}
 		decisionHandler(initial ? .allow : .cancel)
+	}
+
+	/// The URL when it is an http or https link, else nil (mailto, tel, javascript, file and
+	/// in-page anchors stay refused).
+	static func externalLink(_ url: URL?) -> URL? {
+		guard let url, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+		return url
 	}
 }
 
@@ -73,6 +89,7 @@ struct HTMLWebView: UIViewRepresentable {
 	let html: String
 	let revision: Int
 	let probe: HTMLProbe?
+	@Environment(\.openURL) private var openURL
 
 	func makeCoordinator() -> HTMLWebCoordinator { HTMLWebCoordinator() }
 
@@ -80,6 +97,7 @@ struct HTMLWebView: UIViewRepresentable {
 		let view = makeSandboxedWebView()
 		view.navigationDelegate = context.coordinator
 		context.coordinator.probe = probe
+		context.coordinator.openExternally = { openURL($0) }
 		view.isOpaque = false
 		view.backgroundColor = .clear
 		view.scrollView.backgroundColor = .clear
@@ -89,6 +107,7 @@ struct HTMLWebView: UIViewRepresentable {
 
 	func updateUIView(_ view: WKWebView, context: Context) {
 		probe?.webView = view
+		context.coordinator.openExternally = { openURL($0) }
 		guard context.coordinator.loadedRevision != revision else { return }
 		context.coordinator.loadedRevision = revision
 		context.coordinator.load(html, into: view)
@@ -99,6 +118,7 @@ struct HTMLWebView: NSViewRepresentable {
 	let html: String
 	let revision: Int
 	let probe: HTMLProbe?
+	@Environment(\.openURL) private var openURL
 
 	func makeCoordinator() -> HTMLWebCoordinator { HTMLWebCoordinator() }
 
@@ -106,12 +126,14 @@ struct HTMLWebView: NSViewRepresentable {
 		let view = makeSandboxedWebView()
 		view.navigationDelegate = context.coordinator
 		context.coordinator.probe = probe
+		context.coordinator.openExternally = { openURL($0) }
 		probe?.webView = view
 		return view
 	}
 
 	func updateNSView(_ view: WKWebView, context: Context) {
 		probe?.webView = view
+		context.coordinator.openExternally = { openURL($0) }
 		guard context.coordinator.loadedRevision != revision else { return }
 		context.coordinator.loadedRevision = revision
 		context.coordinator.load(html, into: view)

@@ -41,7 +41,7 @@ interface ChatRowProps {
 	threadUnread?: number
 	/** The row was opened from the list (click or Enter). */
 	onOpen?: () => void
-	/** Select-several mode (chat-page-v2): a checkbox leads the row, a click ticks it instead of opening the chat. */
+	/** Select-several mode: a checkbox leads the row, a click ticks it instead of opening the chat. */
 	selection?: { checked: boolean; onToggle: () => void }
 }
 
@@ -178,12 +178,6 @@ export function ChatRow({
 								role="img"
 								aria-label={error ? ERROR_LABEL[error.reason] : 'Stopped'}
 								className="mt-[5px] size-2 shrink-0 rounded-full bg-error"
-							/>
-						) : marker === 'working' ? (
-							<span
-								role="img"
-								aria-label="Working"
-								className="mt-[3px] size-[11px] shrink-0 rounded-full border-[1.5px] border-muted-foreground border-t-foreground"
 							/>
 						) : null}
 						<span
