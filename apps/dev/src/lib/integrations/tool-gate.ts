@@ -6,6 +6,7 @@ import { recordEvent } from '../events/record-event'
 import { logger } from '../logger'
 import { checkPilotHold } from '../pilot-hold'
 import { type AgentAccess, type AgentLevels, flatLevels, loadAgentLevels } from './agent-access'
+import { groupOfTool } from './tool-groups'
 import { type ToolKind, type ToolLevel, classifyLevel, classifyTool } from './tool-kinds'
 
 /**
@@ -67,6 +68,22 @@ export function accessLevelForEvent(access: AgentAccess): 'none' | 'read' | 'dra
 /** Error code of a refusal because the agent's level is too low. */
 export const ACCESS_LEVEL_DENIED = 'ACCESS_LEVEL'
 
+/** The action group a tool is in, as a refusal names it: LinkedIn posts, Slack deletes. */
+export interface RefusedGroup {
+	key: string
+	label: string
+}
+
+/** The group of a provider's tool, or undefined when the tool follows the integration level. */
+export function refusedGroupOf(provider: string, toolName: string): RefusedGroup | undefined {
+	const group = groupOfTool(provider, toolName)
+	return group ? { key: group.key, label: group.label } : undefined
+}
+
+/** What the refusal calls the thing it refused: "LinkedIn", or "LinkedIn posts" for a tool in a group. */
+const subjectOf = (providerLabel: string, group?: RefusedGroup) =>
+	group ? `${providerLabel} ${group.label.toLowerCase()}` : providerLabel
+
 /** What the agent is told when a call is refused. Plain words, no ids, says what to do next. */
 export function accessDeniedMessage(input: {
 	providerLabel: string
@@ -74,19 +91,26 @@ export function accessDeniedMessage(input: {
 	/** What the tool needs. A kind of 'write' counts as full. */
 	kind: ToolKind | ToolLevel
 	access: AgentAccess
+	/** The action group of the tool, when it is in one: the refusal then names the group. */
+	group?: RefusedGroup
 }): string {
-	const { providerLabel, toolName, access } = input
+	const { providerLabel, toolName, access, group } = input
 	const level = toolLevelOf(input.kind)
 	const need = NEED_NAME[level]
+	const subject = subjectOf(providerLabel, group)
 	const have =
 		access === 'none'
 			? `You have no access to ${providerLabel}.`
-			: `Your access to ${providerLabel} is "${levelName(access)}" (${AGENT_ACCESS_EFFECT[access]}).`
+			: `Your access to ${subject} is "${levelName(access)}" (${AGENT_ACCESS_EFFECT[access]}).`
+	const levelValue = level === 'full' ? 'read_write' : level
+	// For a tool in a group, ask for that group at the level it needs and the rest at the lowest level.
+	const ask = group
+		? `level "read" and groups { "${group.key}": "${levelValue}" }`
+		: `level "${levelValue}"`
 	return [
-		`Access denied: ${toolName} needs ${need} access to ${providerLabel}. ${have}`,
+		`Access denied: ${toolName} needs ${need} access to ${subject}. ${have}`,
 		'This is a permission set by a person, not an outage, so do not retry the same call. It is not the end of the task: ask for the access.',
-		// request_integration_access takes read or read_write until the request tool learns Draft.
-		`If a person is in this chat, call request_integration_access for ${providerLabel} with level "${level === 'read' ? 'read' : 'read_write'}" and end your turn; you are restarted if they allow it. Otherwise say in your reply that this agent needs ${need} access to ${providerLabel}; a workspace admin can grant it under Settings → Integrations.`,
+		`If a person is in this chat, call request_integration_access for ${providerLabel} with ${ask} and end your turn; you are restarted if they allow it. Otherwise say in your reply that this agent needs ${need} access to ${subject}; a workspace admin can grant it under Settings → Integrations.`,
 	].join(' ')
 }
 
@@ -95,11 +119,13 @@ export function unavailableNote(
 	providerLabel: string,
 	kind: ToolKind | ToolLevel,
 	access: AgentAccess,
+	group?: RefusedGroup,
 ): string {
 	const need = NEED_NAME[toolLevelOf(kind)]
+	const subject = subjectOf(providerLabel, group)
 	return access === 'none'
 		? `[Unavailable: you have no access to ${providerLabel}.]`
-		: `[Unavailable: needs ${need} access to ${providerLabel}; your access is "${levelName(access)}".]`
+		: `[Unavailable: needs ${need} access to ${subject}; your access is "${levelName(access)}".]`
 }
 
 async function recordDenial(
@@ -172,6 +198,7 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 		// The level for this tool: where a group level a person set for it would count.
 		const access = cfg.levels.forTool(name)
 		const ok = allows(access, level)
+		const group = refusedGroupOf(cfg.provider, name)
 		const description = typeof config.description === 'string' ? config.description : ''
 		const nextConfig = {
 			...config,
@@ -179,7 +206,7 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 			annotations: { ...annotations, readOnlyHint: kind === 'read' },
 			description: ok
 				? description
-				: `${unavailableNote(cfg.providerLabel, level, access)} ${description}`.trim(),
+				: `${unavailableNote(cfg.providerLabel, level, access, group)} ${description}`.trim(),
 		}
 		if (ok) {
 			// A write through an outside integration waits in pilot, unless it has its own hold
@@ -213,6 +240,7 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 							toolName: name,
 							kind: level,
 							access,
+							group,
 						}),
 					},
 				],

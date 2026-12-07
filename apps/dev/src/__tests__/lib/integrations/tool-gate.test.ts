@@ -1,4 +1,5 @@
 import type { Database } from '@maskin/db'
+import type { GroupLevels } from '@maskin/db/schema'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -272,6 +273,13 @@ describe('refusal messages', () => {
 		expect(msg).toContain('request_integration_access for Slack with level "read_write"')
 	})
 
+	it('asks for the lowest level the call needed: Draft for a draft tool, Read for a read', () => {
+		const ask = (kind: 'read' | 'draft' | 'write') =>
+			accessDeniedMessage({ providerLabel: 'Gmail', toolName: 't', kind, access: 'none' })
+		expect(ask('draft')).toContain('request_integration_access for Gmail with level "draft"')
+		expect(ask('read')).toContain('request_integration_access for Gmail with level "read"')
+	})
+
 	it('names a missing grant plainly', () => {
 		expect(unavailableNote('Slack', 'read', 'none')).toBe(
 			'[Unavailable: you have no access to Slack.]',
@@ -370,13 +378,13 @@ describe('gateMcpServer (through a real MCP client)', () => {
 		const denied = await client.callTool({ name: 'slack_delete_message', arguments: {} })
 		expect(denied.isError).toBe(true)
 		const text = (denied.content as Array<{ text: string }>)[0]?.text ?? ''
-		expect(text).toContain('slack_delete_message needs Full access to Slack')
-		expect(text).toContain('Your access to Slack is "Draft"')
+		expect(text).toContain('slack_delete_message needs Full access to Slack deletes')
+		expect(text).toContain('Your access to Slack deletes is "Draft"')
 		expect(reads).toHaveBeenCalledOnce()
 		expect(writes).not.toHaveBeenCalled()
 		const { tools } = await client.listTools()
 		expect(tools.find((t) => t.name === 'slack_delete_message')?.description).toContain(
-			'[Unavailable: needs Full access to Slack; your access is "Draft".]',
+			'[Unavailable: needs Full access to Slack deletes; your access is "Draft".]',
 		)
 	})
 
@@ -417,6 +425,7 @@ describe('gateMcpServer (through a real MCP client)', () => {
 			sessionId: null,
 			workspaceId: 'ws-1',
 			accessLevel: 'read',
+			integrationId: 'int-1',
 		})
 	})
 
@@ -461,11 +470,28 @@ describe('buildAccessPreamble', () => {
 		])
 		expect(text).toContain('## Integration access')
 		expect(text).toContain('- Slack: Read (read tools only')
-		expect(text).toMatch(/- linear: Read & write/i)
+		expect(text).toMatch(/- linear: Full access/i)
 		expect(text).toMatch(/- gmail: No access/i)
 		expect(text).toContain('do not retry the same call')
 		expect(text).not.toContain('workaround')
 		expect(text.endsWith('\n\n')).toBe(true)
+	})
+
+	it('lists the action groups that differ from the level, and only those', () => {
+		const groups: GroupLevels = { posts: 'read_write', messages: 'draft', comments: 'read' }
+		const li = { ...row('linkedin-unipile', 'read'), groups }
+		const text = buildAccessPreamble([li])
+		// Comments are at Read like the level, so they are not listed.
+		expect(text).toContain('Per action: Posts: Full access; Messages: Draft.')
+		expect(text).not.toContain('Comments:')
+		// A group at Draft inside a Read row is the only part that waits for a person.
+		expect(text).toContain('You are on Draft for: LinkedIn messages.')
+	})
+
+	it('says nothing about groups when every group follows the level', () => {
+		const text = buildAccessPreamble([row('linkedin-unipile', 'read_write')])
+		expect(text).not.toContain('Per action')
+		expect(text).not.toContain('## Sending')
 	})
 
 	it('points an agent with a person to ask at the missing-tool steps, others at Settings', () => {
@@ -498,9 +524,19 @@ describe('buildAccessPreamble', () => {
 		expect(MISSING_TOOL_BLOCK.endsWith('\n\n')).toBe(true)
 	})
 
-	it('does not tell a Read & write agent that its emails wait for a person', () => {
+	it('says what Draft does, and that a saved Gmail draft is not a sent email', () => {
+		const text = buildAccessPreamble([
+			row('gmail', 'draft' as never),
+			row('dinero', 'draft' as never),
+		])
+		expect(text).toMatch(/- dinero: Draft \(prepares, a person checks it in the product\)/i)
+		expect(text).toMatch(/- gmail: Draft \(read tools, drafts, and sends that wait for a person/i)
+		expect(text).toContain('A saved draft is not a sent email')
+	})
+
+	it('does not tell a Full access agent that its emails wait for a person', () => {
 		const text = buildAccessPreamble([row('gmail', 'read_write')])
-		expect(text).toMatch(/- gmail: Read & write \(all tools\)/i)
+		expect(text).toMatch(/- gmail: Full access \(also sends, posts, books and deletes\)/i)
 		expect(text).not.toContain('has to approve')
 		expect(text).not.toContain('## Sending')
 	})

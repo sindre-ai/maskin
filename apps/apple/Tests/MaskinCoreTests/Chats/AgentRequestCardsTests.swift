@@ -40,9 +40,40 @@ struct AgentRequestCardsTests {
 			]))
 		let request = try #require(IntegrationAccessRequest(message: m))
 		#expect(request.level == .readWrite)
-		#expect(request.allowedReply(changed: true) == "I've allowed you read and write access to Slack. Carry on with the work. Reply with one short line to say you have it.")
-		#expect(request.allowedReply(changed: false) == "You already have read and write access to Slack. Carry on with the work. Reply with one short line to say you have it.")
+		#expect(request.allowedReply(changed: true) == "I've allowed you full access to Slack. Carry on with the work. Reply with one short line to say you have it.")
+		#expect(request.allowedReply(changed: false) == "You already have full access to Slack. Carry on with the work. Reply with one short line to say you have it.")
 		#expect(request.declinedReply == "Not now: please don't use Slack yet. Carry on without it, or tell me what you need instead.")
+	}
+
+	@Test func aDraftAskReadsTheAskedLevelNotTheReadItShowsToOldBuilds() throws {
+		let m = message(
+			.object([
+				"integration_access_request": .object([
+					"session_id": .string("s"), "integration_id": .string("i"), "provider": .string("slack"),
+					"display_name": .string("Slack"), "level": .string("read"), "asked_level": .string("draft"),
+				])
+			]))
+		#expect(IntegrationAccessRequest(message: m)?.level == .draft)
+	}
+
+	@Test func anAskForAGroupListsItAndHasNoChatOffer() throws {
+		let m = message(
+			.object([
+				"integration_access_request": .object([
+					"session_id": .string("s"), "integration_id": .string("i"), "provider": .string("linkedin-unipile"),
+					"display_name": .string("LinkedIn"), "level": .string("read_write"),
+					"groups": .array([
+						.object(["key": .string("posts"), "label": .string("Posts"), "level": .string("read_write")]),
+						.object(["key": .string("bad"), "label": .string("Bad"), "level": .string("admin")]),
+					]),
+					"chat_lift": .object(["hours": .number(8), "text": .string("Allowed for a while.")]),
+				])
+			]))
+		let request = try #require(IntegrationAccessRequest(message: m))
+		// A group with a level the app does not know is left out, not guessed.
+		#expect(request.groups.map(\.key) == ["posts"])
+		#expect(request.groups.first?.level == .readWrite)
+		#expect(request.lift == nil)
 	}
 
 	@Test func aHelperIsToldToCarryOnWithoutAskingForAReplyLine() throws {
@@ -95,21 +126,33 @@ struct AgentRequestCardsTests {
 
 @Suite("Integration access card copy")
 struct IntegrationAccessCopyTests {
-	private func request(level: String) throws -> IntegrationAccessRequest {
+	private func request(level: String, provider: String? = nil) throws -> IntegrationAccessRequest {
+		var fields: [String: JSONValue] = [
+			"session_id": .string("s"), "integration_id": .string("i"), "display_name": .string("Gmail"),
+			"level": .string(level),
+		]
+		if let provider { fields["provider"] = .string(provider) }
 		let m = ChatMessage(
 			id: "1", conversationID: "c", actorID: "a", actorName: "Chief", author: .agent, content: "x",
-			metadata: .object([
-				"integration_access_request": .object([
-					"session_id": .string("s"), "integration_id": .string("i"), "display_name": .string("Gmail"),
-					"level": .string(level),
-				])
-			]))
+			metadata: .object(["integration_access_request": .object(fields)]))
 		return try #require(IntegrationAccessRequest(message: m))
 	}
 
 	@Test func readWriteAskCanBeLoweredButReadCannotBeRaised() throws {
 		#expect(try request(level: "read_write").choosableLevels == [.read, .readWrite])
 		#expect(try request(level: "read").choosableLevels == [.read])
+	}
+
+	@Test func draftIsAChoiceOnlyOnProvidersThatHaveIt() throws {
+		#expect(try request(level: "read_write", provider: "dinero").choosableLevels == [.read, .draft, .readWrite])
+		#expect(try request(level: "draft", provider: "dinero").choosableLevels == [.read, .draft])
+		#expect(try request(level: "read_write", provider: "github").choosableLevels == [.read, .readWrite])
+	}
+
+	@Test func levelsReadAsTheSettingsScreensName() throws {
+		#expect(try request(level: "draft").level.label == "Draft")
+		#expect(try request(level: "read_write").level.label == "Full access")
+		#expect(try request(level: "draft").level.words == "draft access")
 	}
 
 	@Test func lowerLevelChangesTheReplyWords() throws {
@@ -171,7 +214,7 @@ struct IntegrationAccessChatLiftTests {
 		let r = try request(level: "read_write", lift: lift)
 		#expect(
 			r.chatAllowedReply()
-				== "I've allowed you read and write access to Google Calendar for the next 8 hours, in this chat only. Carry on with the work. Reply with one short line to say you have it."
+				== "I've allowed you more access to Google Calendar for the next 8 hours, in this chat only. Carry on with the work. Reply with one short line to say you have it."
 		)
 		#expect(try request(level: "read_write", lift: lift, helper: true).chatAllowedReply().hasSuffix("Carry on with the work."))
 	}

@@ -1,4 +1,6 @@
 import { AgentSectionHeading } from '@/components/agents/agent-section-heading'
+import { ActionGroupRows } from '@/components/integrations/action-group-rows'
+import { accessOrderFor } from '@/components/integrations/agent-access'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import {
 	Select,
@@ -10,17 +12,15 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useAgentAccess, useRemoveAgentGrant, useSetAgentGrant } from '@/hooks/use-integrations'
-import type { ActorResponse, AgentAccessView, AgentGrantAccess } from '@/lib/api'
+import type { ActorResponse, AgentAccessView, AgentGrantAccess, GroupLevels } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { sortByName } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
-import { AGENT_ACCESS_LABELS } from '@maskin/shared'
+import { AGENT_ACCESS_LABELS, agentAccessEffectLine } from '@maskin/shared'
 import { Lock } from 'lucide-react'
 
 type IntegrationRowData = AgentAccessView['integrations'][number]
 type CredentialRowData = AgentAccessView['credentials'][number]
-
-const LEVELS: AgentGrantAccess[] = ['read', 'read_write', 'none']
 
 /** Same rule as the Integrations and Keychain pages: whoever connected it, or an admin or owner. */
 function useCanChange(createdBy: string): boolean {
@@ -48,6 +48,12 @@ function IntegrationRow({
 	const canChange = useCanChange(row.created_by)
 	const busy = setGrant.isPending || removeGrant.isPending
 	const value = row.source === 'default' ? 'default' : row.access
+	// What is set for the action groups, from the same description the launch text is built from.
+	const groups = row.groups ?? []
+	const groupLevels = groups.reduce<GroupLevels>((acc, g) => {
+		if (g.source === 'group' && g.level !== 'none') acc[g.key] = g.level
+		return acc
+	}, {})
 
 	return (
 		<li className="flex flex-wrap items-center gap-2 py-2">
@@ -68,17 +74,40 @@ function IntegrationRow({
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="default">
+						<SelectItem
+							value="default"
+							description={agentAccessEffectLine(row.default_access, row.provider)}
+						>
 							Default ({AGENT_ACCESS_LABELS[row.default_access]})
 						</SelectItem>
-						{LEVELS.map((level) => (
-							<SelectItem key={level} value={level}>
-								{AGENT_ACCESS_LABELS[level]}
-							</SelectItem>
-						))}
+						{accessOrderFor(row.provider, row.source === 'grant' ? row.access : undefined).map(
+							(level) => (
+								<SelectItem
+									key={level}
+									value={level}
+									description={agentAccessEffectLine(level, row.provider)}
+								>
+									{AGENT_ACCESS_LABELS[level]}
+								</SelectItem>
+							),
+						)}
 					</SelectContent>
 				</Select>
 			</ViewerTooltip>
+			<ActionGroupRows
+				groups={groups}
+				levels={groupLevels}
+				access={row.access}
+				onChange={(next) =>
+					setGrant.mutate({
+						actorId: agentId,
+						access: row.access as AgentGrantAccess,
+						groupLevels: next,
+					})
+				}
+				disabled={!canChange || busy}
+				subject="this agent"
+			/>
 		</li>
 	)
 }
@@ -171,7 +200,7 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 	const { data } = useAgentAccess(workspaceId, agent.id)
 	if (!data) return null
 	// A tool server Maskin cannot sit in front of (one that runs in the container) is on or off;
-	// everything else, custom servers included, has Read / Read & write / No access.
+	// everything else, custom servers included, has Read / Full access / No access.
 	const isSwitchRow = (r: IntegrationRowData) => r.kind === 'tool_server' && !r.gated
 	// One alphabetical list: the Maskin row stays first (fixed, built in), the rest sort by name
 	// whichever control they use.

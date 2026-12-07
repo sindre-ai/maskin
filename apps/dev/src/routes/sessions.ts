@@ -2,6 +2,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import {
 	events,
+	type GroupLevels,
 	actors,
 	integrations,
 	messages,
@@ -70,6 +71,7 @@ import {
 } from '../lib/integrations/custom-mcp'
 import { refuseRawSecret } from '../lib/integrations/raw-secret-backstop'
 import { listProviders } from '../lib/integrations/registry'
+import { checkGroupLevels, groupsOf } from '../lib/integrations/tool-groups'
 import { logger } from '../lib/logger'
 import {
 	errorSchema,
@@ -2482,7 +2484,7 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 	const db = c.get('db')
 	const actorId = c.get('actorId')
 	const { id } = c.req.valid('param')
-	const { integration_id: integrationId, level, reason } = c.req.valid('json')
+	const { integration_id: integrationId, level, groups: askedGroups, reason } = c.req.valid('json')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 
 	const session = await loadSessionWithAuth(db, id, workspaceId)
@@ -2551,6 +2553,21 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 		)
 	}
 
+	// The groups asked for: unknown keys are dropped and Draft is refused where the group has none.
+	const asked = checkGroupLevels(integration.provider, askedGroups)
+	if (!asked.ok) {
+		const label = groupsOf(integration.provider).find((g) => g.key === asked.group)?.label
+		return c.json(
+			createApiError(
+				'BAD_REQUEST',
+				asked.reason === 'draft_unavailable'
+					? `${label ?? asked.group} has no draft path: ask for read or read_write there.`
+					: `${label ?? asked.group} can be asked for at read, draft or read_write.`,
+			),
+			400,
+		)
+	}
+
 	// The integration as a whole (no tool): what the agent already has.
 	const current = await resolveEffectiveLevel(
 		db,
@@ -2559,7 +2576,24 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 		session.actorId,
 		null,
 	)
-	if (current && accessCovers(current, level)) {
+	// A group the agent already has at the level it asked for, or above, needs no card. The group a
+	// tool is in decides: its group level if one is set, else the level for the integration.
+	const groupsToAsk: { key: string; label: string; level: GroupLevels[string] }[] = []
+	for (const group of groupsOf(integration.provider)) {
+		const wanted = asked.levels?.[group.key]
+		if (!wanted || !group.tools[0]) continue
+		const has = await resolveEffectiveLevel(
+			db,
+			session.workspaceId,
+			integration.id,
+			session.actorId,
+			group.tools[0],
+		)
+		if (!has || !accessCovers(has, wanted)) {
+			groupsToAsk.push({ key: group.key, label: group.label, level: wanted })
+		}
+	}
+	if (current && accessCovers(current, level) && groupsToAsk.length === 0) {
 		return c.json({ posted: false, already_granted: true, message_id: null }, 200)
 	}
 
@@ -2587,7 +2621,7 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 			conversationId: target.conversationId,
 			workspaceId: session.workspaceId,
 			actorId: session.actorId,
-			content: formatIntegrationAccessRequestAsMarkdown(displayName, level, reason),
+			content: formatIntegrationAccessRequestAsMarkdown(displayName, level, reason, groupsToAsk),
 			metadata: {
 				integration_access_request: {
 					session_id: session.id,
@@ -2595,7 +2629,18 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 					provider: integration.provider,
 					display_name: displayName,
 					...(account ? { account } : {}),
-					level,
+					// A build from before Draft drops a card whose level it cannot read, so it is shown Read.
+					level: level === 'draft' ? 'read' : level,
+					asked_level: level,
+					...(groupsToAsk.length > 0
+						? {
+								groups: groupsToAsk.map((g) => ({
+									key: g.key,
+									label: g.label,
+									level: g.level,
+								})),
+							}
+						: {}),
 					...(reason ? { reason } : {}),
 					...(target.helper ? { reply_to_session: true } : {}),
 					...(chatLift

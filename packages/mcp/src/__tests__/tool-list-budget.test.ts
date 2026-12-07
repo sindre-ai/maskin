@@ -29,9 +29,13 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // trimming their wording.
 // Raised 1 Dec 2026 for loop_ids (flow membership) in trigger conditions: 206,024 characters
 // after trimming the create_trigger and update_trigger wording, about 600 fewer than the first draft.
-// Raised 6 Dec 2026 for the request_integration_owner tool: 207,688 characters after trimming
-// its wording (the access levels bet branch alone sits just under the old 207,000).
-const TOOL_LIST_BUDGET = 208_500
+// Raised 6 Dec 2026 for the Read, Draft and Full wording in request_integration_access and
+// update_integration_access: 207,159 characters (the bet branch was already at the old limit).
+// Raised again 6 Dec 2026 for the action group wording (groups in request_integration_access and
+// update_integration_access, get_actor and list_integrations): 208,229 characters after trimming.
+// Raised 7 Dec 2026 for the request_integration_owner tool: 209,038 characters on top of the access
+// levels bet branch (which sat at 208,229).
+const TOOL_LIST_BUDGET = 209_500
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_000,
 	post_conversation_message: 7_000,

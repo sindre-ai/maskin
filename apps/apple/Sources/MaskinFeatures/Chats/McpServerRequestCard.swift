@@ -118,7 +118,7 @@ struct McpServerRequestCard: View {
 			ForEach(request.givenValues, id: \.self) { line in
 				RequestCardRow(label: "Given", value: line, monospaced: true)
 			}
-			RequestCardRow(label: "Access", value: "Read and write, this agent only")
+			RequestCardRow(label: "Access", value: "Full access, this agent only")
 		}
 		if savedServerID != nil {
 			Text("The server is added. Give it to this agent to finish; nothing more to type.")

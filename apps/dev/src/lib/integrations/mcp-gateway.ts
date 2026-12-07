@@ -3,7 +3,13 @@ import { MASKIN_SESSION_HEADER, MASKIN_SESSION_HEADER_VALUE } from '../mcp-sessi
 import { type AgentAccess, type AgentLevels, canRead, canWrite } from './agent-access'
 import { placedToolLevel } from './custom-mcp'
 import { withoutBookVoucherPointer } from './providers/dinero/descriptions'
-import { ACCESS_LEVEL_DENIED, accessDeniedMessage, allows, unavailableNote } from './tool-gate'
+import {
+	ACCESS_LEVEL_DENIED,
+	accessDeniedMessage,
+	allows,
+	refusedGroupOf,
+	unavailableNote,
+} from './tool-gate'
 import {
 	type ToolAnnotationsLike,
 	type ToolKind,
@@ -318,6 +324,7 @@ export function decideToolCall(input: {
 		toolName: named,
 		kind: level,
 		access,
+		group: refusedGroupOf(input.provider, input.toolName),
 	})
 	return {
 		allowed: false,
@@ -433,7 +440,7 @@ export function annotateToolsList(
 			annotations: { ...tool.annotations, readOnlyHint: level === 'read' },
 			description: usable
 				? description
-				: `${unavailableNote(ctx.providerLabel, level, access)} ${description}`.trim(),
+				: `${unavailableNote(ctx.providerLabel, level, access, refusedGroupOf(ctx.provider, tool.name))} ${description}`.trim(),
 		}
 	})
 	return { result: { ...result, tools }, upstreamAnnotations }

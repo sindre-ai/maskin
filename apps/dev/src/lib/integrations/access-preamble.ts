@@ -2,6 +2,7 @@ import { AGENT_ACCESS_EFFECT, AGENT_ACCESS_LABELS } from '@maskin/shared'
 import type { ActorIntegrationAccess, AgentAccess } from './agent-access'
 import { CUSTOM_MCP_PROVIDER } from './custom-mcp'
 import { getProvider } from './registry'
+import { groupsOf } from './tool-groups'
 
 const LEVEL_TEXT: Record<AgentAccess, string> = {
 	read_write: `${AGENT_ACCESS_LABELS.read_write} (${AGENT_ACCESS_EFFECT.read_write})`,
@@ -37,8 +38,16 @@ export function buildSendLevelNote(rows: ActorIntegrationAccess[]): string {
 	const labels = new Set<string>()
 	for (const row of rows) {
 		if (row.providerMode !== 'registered') continue
-		if (row.access === 'draft' && SEND_PROVIDERS.has(row.provider)) {
+		if (!SEND_PROVIDERS.has(row.provider)) continue
+		if (row.access === 'draft') {
 			labels.add(providerLabel(row.provider))
+			continue
+		}
+		// A group a person set to Draft inside a Read or Full row: only that part waits for approval.
+		for (const group of groupsOf(row.provider)) {
+			if (row.groups?.[group.key] === 'draft') {
+				labels.add(`${providerLabel(row.provider)} ${group.label.toLowerCase()}`)
+			}
 		}
 	}
 	if (labels.size === 0) return ''
@@ -46,6 +55,23 @@ export function buildSendLevelNote(rows: ActorIntegrationAccess[]): string {
 With Full access you send directly, with no draft or card. On Draft access nothing goes out until a person approves the exact text. You are on Draft for: ${[...labels].sort().join(', ')}. For those, save the exact text as a task or object with the right metadata.kind, show it to the person (link it in the chat or put it on a decision card), and ask. They can edit the text on the card before approving, or just say yes in the chat (then call approve_draft_from_chat with the draft and their message id). Once it is approved, call the send tool with only object_id.
 
 `
+}
+
+/**
+ * The groups of actions a person set to something other than the integration level, in the words
+ * of a level: "Posts: Full access; Messages: Draft". Empty when every group follows the level.
+ */
+function groupNote(rows: ActorIntegrationAccess[]): string {
+	const items = new Set<string>()
+	for (const row of rows) {
+		for (const group of groupsOf(row.provider)) {
+			const level = row.groups?.[group.key]
+			if (level && level !== row.access) {
+				items.add(`${group.label}: ${AGENT_ACCESS_LABELS[level]}`)
+			}
+		}
+	}
+	return [...items].join('; ')
 }
 
 export function providerLabel(provider: string): string {
@@ -92,8 +118,13 @@ export function buildAccessPreamble(
 				ordered.length === 1
 					? ordered[0]
 					: `${ordered.slice(0, -1).join(', ')} on some accounts and ${ordered[ordered.length - 1]} on others`
-			const draftNote = provider === 'gmail' && levels.has('read_write') ? DRAFT_IS_NOT_SENT : ''
-			return `- ${label}: ${text}${draftNote}`
+			const draftNote =
+				provider === 'gmail' && (levels.has('read_write') || levels.has('draft'))
+					? DRAFT_IS_NOT_SENT
+					: ''
+			const differing = groupNote(rows.filter((r) => r.provider === provider))
+			const groups = differing ? ` Per action: ${differing}.` : ''
+			return `- ${label}: ${text}${groups}${draftNote}`
 		})
 
 	const sending = buildSendLevelNote(rows)

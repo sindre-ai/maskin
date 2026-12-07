@@ -265,9 +265,9 @@ test.describe('Keychain agent access: paste, assign, see who has it', () => {
 				displayName: string | null
 				agentGrants: Array<{ actorId: string; access: string }>
 			}>
-			// Only that agent holds it: a person needs no grant of their own.
+			// Only that agent holds it: a person needs no grant of their own. Group levels are extra fields.
 			const grants = rows.find((r) => r.displayName === name)?.agentGrants
-			expect(grants).toEqual([{ actorId: agent.id, access: 'read_write' }])
+			expect(grants).toMatchObject([{ actorId: agent.id, access: 'read_write' }])
 			const overflow = await page.evaluate(
 				() => document.documentElement.scrollWidth > window.innerWidth,
 			)

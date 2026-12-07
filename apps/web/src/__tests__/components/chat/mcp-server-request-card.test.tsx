@@ -246,9 +246,9 @@ describe('McpServerRequestCard', () => {
 		expect(screen.getByText('https://mcp.linear.app/mcp')).toBeInTheDocument()
 	})
 
-	it('says the access it gives is read and write', () => {
+	it('says the access it gives is Full access', () => {
 		renderCard()
-		expect(screen.getByText('Read and write, this agent only')).toBeInTheDocument()
+		expect(screen.getByText('Full access, this agent only')).toBeInTheDocument()
 	})
 
 	it('cannot be added by an agent', () => {

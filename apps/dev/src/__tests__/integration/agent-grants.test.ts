@@ -229,7 +229,8 @@ describe('grants routes (Integration)', () => {
 			integrationId: slack.id,
 			mode: 'standard',
 			defaultAgentAccess: 'read',
-			grants: [{ actorId: s.agentA.id, access: 'read_write' }],
+			defaultGroupLevels: null,
+			grants: [{ actorId: s.agentA.id, access: 'read_write', groupLevels: null }],
 		})
 	})
 
@@ -413,7 +414,7 @@ describe('grants routes (Integration)', () => {
 		})
 
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ defaultAgentAccess: 'read_write' })
+		expect(await res.json()).toEqual({ defaultAgentAccess: 'read_write', defaultGroupLevels: null })
 		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentA.id, null)).toBe('read_write')
 		expect(await resolveEffectiveLevel(db, s.ws.id, slack.id, s.agentB.id, null)).toBe('read_write')
 		await req(app, 'PUT', `/${slack.id}/grants/${s.agentA.id}`, s.ws.id, { access: 'read' })

@@ -1214,6 +1214,17 @@ const actorAccessRoute = createRoute({
 								default_access: z.enum(['read', 'draft', 'read_write', 'none']),
 								server_attached: z.boolean(),
 								created_by: z.string().uuid(),
+								// The named groups of actions this integration has, each with the agent's level
+								// for it. Empty when the integration has none.
+								groups: z.array(
+									z.object({
+										key: z.string(),
+										label: z.string(),
+										draft: z.boolean(),
+										level: z.enum(['none', 'read', 'draft', 'read_write']),
+										source: z.enum(['group', 'integration']),
+									}),
+								),
 							}),
 						),
 						credentials: z.array(

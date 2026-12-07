@@ -55,7 +55,7 @@ import {
 } from '../lib/integrations/providers/gmail/send-claim'
 import { readContextFor } from '../lib/integrations/read-context'
 import { getProvider } from '../lib/integrations/registry'
-import { accessDeniedMessage } from '../lib/integrations/tool-gate'
+import { accessDeniedMessage, refusedGroupOf } from '../lib/integrations/tool-gate'
 import { logger } from '../lib/logger'
 import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
@@ -704,6 +704,7 @@ app.openapi(sendRoute, async (c) => {
 				toolName: TOOL_NAME,
 				kind: 'draft',
 				access,
+				group: refusedGroupOf('gmail', TOOL_NAME),
 			}),
 		)
 		return c.json(f.body, f.status)
