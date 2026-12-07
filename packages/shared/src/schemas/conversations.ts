@@ -488,6 +488,27 @@ export const messageCardResolvedSchema = z.object({
 })
 export type MessageCardResolved = z.infer<typeof messageCardResolvedSchema>
 
+/**
+ * Set by the backend on a message the support-chat relay copied from the other side's chat
+ * (services/support-relay.ts). Its presence is the loop guard: a message that carries it is never
+ * copied again. `sender_name` is the real sender's name, taken at copy time, and is what web and
+ * iPhone show instead of the relay actor's name (serializeMessage reads it).
+ *
+ * Read-only for clients and deliberately not a field of messageMetadataSchema, like card_resolved:
+ * a client never sends it (stripServerOwnedMetadata drops it), so it stays out of the request
+ * schema, the generated Apple client and the tool schemas. Only the name crosses: no email, id or
+ * profile of the sender.
+ */
+export const messageRelaySchema = z.object({
+	/** Which way it was copied: a customer's text into our chat, or our text into theirs. */
+	direction: z.enum(['to_team', 'to_customer']),
+	/** The sender's display name as it was when the message was copied. */
+	sender_name: z.string().min(1).max(200),
+	/** The id of the message this one was copied from, in the other chat. */
+	from_message_id: z.number().int().positive(),
+})
+export type MessageRelay = z.infer<typeof messageRelaySchema>
+
 export const messageMetadataSchema = z.object({
 	attachments: z.array(messageAttachmentSchema).max(MESSAGE_MAX_ATTACHMENTS).optional(),
 	mentions: z.array(z.string().uuid()).max(MESSAGE_MAX_MENTIONS).optional(),
@@ -616,6 +637,7 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 		computer_request: _computerRequest,
 		comment_event_id: _commentEventId,
 		card_resolved: _cardResolved,
+		relay: _relay,
 		...rest
 	} = options.callerType === 'agent' ? metadata : kept
 	return rest as T
@@ -703,6 +725,9 @@ export const conversationListQuerySchema = z.object({
 	// the chats on Later (the Later filter). false or left out: everything else. Ignored for the
 	// archived list and for a lookup by subject, which still find a chat that is on Later.
 	later: booleanQueryParam.optional(),
+	// true: only the chats that are one half of a support chat between a customer workspace and ours
+	// (the External filter). Left out: no such narrowing.
+	external: booleanQueryParam.optional(),
 	limit: z.coerce.number().int().min(1).max(100).default(30),
 	offset: z.coerce.number().int().min(0).default(0),
 })
