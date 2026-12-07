@@ -195,6 +195,8 @@ struct MessageRow: View {
 	/// save that, so the card has no Remove preview button.
 	var onSetPreviewRemoved: (@MainActor (_ address: String, _ removed: Bool) async -> Bool)?
 	@Environment(\.linkedItems) private var linked
+	/// The flag chat-draft-card.
+	@Environment(\.chatDraftCard) private var draftCard
 	@Environment(\.markdownInternalLinkInfo) private var linkInfo
 	/// Present in the app; lets an agent's avatar and name open its page. Absent in previews and tests.
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
@@ -342,7 +344,7 @@ struct MessageRow: View {
 				case .card(let target):
 					LinkedTargetCard(
 						target: target, onApproved: onApprovedDraft, onSkipped: onSkippedDraft, skipped: draftSkipped,
-						askNote: askNote, editable: true, chat: agentChat)
+						askNote: askNote, agentName: message.actorName, editable: true, chat: agentChat)
 				}
 			}
 		}
@@ -564,8 +566,11 @@ struct MessageRow: View {
 		let targets = linkedTargets
 		let layout = linkedLayout(for: targets)
 		let webParts = webCardParts(whenNoLinkedCards: layout == nil)
-		// A question posted with an approvable draft is asked inside the draft's card, not a second one.
+		// A question posted with an approvable draft that is only Send, Edit or Skip is asked inside the
+		// draft's card, not a second one. A question that offers more stays, with the card under it.
 		let askNote = draftCarriesTheYes(targets) ? DraftQuestionNote(questions: message.questions) : nil
+		// The flag chat-draft-card: a question that offers more than Send, Edit or Skip stays, above the card.
+		let questionAboveCard = draftCard && askNote == nil && hasApprovableDraft(targets) && !message.questions.isEmpty
 		// The same gap `StreamingReplyBubble` stacks its name and words with, from one constant.
 		return VStack(alignment: .leading, spacing: AgentNameLabel.gap) {
 			// v3: an agent's words are plain text; its name is shown only where more than one agent can
@@ -611,22 +616,18 @@ struct MessageRow: View {
 			}
 			.messageActionSheet(actions: menuActions)
 			.swipeToReply(onReply)
+			if questionAboveCard { questionCard(askNote: askNote) }
 			if let appended = layout?.appended {
 				let textCard = layout.flatMap { LinkedMessageLayout.textCardTarget(parts: $0.parts, appended: $0.appended) }
 				ForEach(appended) { target in
 					LinkedTargetCard(
 						target: target, onApproved: onApprovedDraft, onSkipped: onSkippedDraft, skipped: draftSkipped,
-						askNote: askNote, editable: target == textCard, chat: agentChat)
+						askNote: askNote, agentName: message.actorName, editable: target == textCard, chat: agentChat)
 				}
 			}
 			ReactionChips(reactions: message.reactions, onToggle: onToggleReaction)
 			if let threadSummary { ThreadPill(summary: threadSummary, onOpen: onOpenThread) }
-			if !message.questions.isEmpty && askNote == nil && !questionOnCard {
-				QuestionOptionsView(
-					questions: message.questions, answers: questionAnswers, note: questionNote, onSubmit: onAnswer,
-					// A helper's question closes through its own session, as its answer does.
-					onDismiss: onDismissQuestion)
-			}
+			if !questionAboveCard { questionCard(askNote: askNote) }
 			if let access = KeychainAccessRequest(message: message) {
 				KeychainAccessCard(
 					request: access, agentID: message.actorID, conversationID: message.conversationID,
@@ -685,12 +686,31 @@ struct MessageRow: View {
 		}
 	}
 
-	/// One decision, one card: an open question posted with a draft that can still be approved asks
-	/// the same yes as the draft's Approve, so the draft card is the only one drawn. A helper's
-	/// question is always drawn: it is answered by a pick and nothing else.
-	private func draftCarriesTheYes(_ targets: [LinkedTarget]) -> Bool {
+	/// The question's option rows, drawn unless the draft card carries the decision.
+	@ViewBuilder
+	private func questionCard(askNote: DraftQuestionNote?) -> some View {
+		if !message.questions.isEmpty && askNote == nil && !questionOnCard {
+			QuestionOptionsView(
+				questions: message.questions, answers: questionAnswers, note: questionNote, onSubmit: onAnswer,
+				// A helper's question closes through its own session, as its answer does.
+				onDismiss: onDismissQuestion)
+		}
+	}
+
+	/// An open question posted with a draft that can still be sent.
+	private func hasApprovableDraft(_ targets: [LinkedTarget]) -> Bool {
 		guard questionAnswers == nil, !message.isHelperQuestion, let linked else { return false }
 		return linked.hasApprovableDraft(in: targets)
+	}
+
+	/// One decision, one card: an open question posted with a draft that can still be sent, whose
+	/// options are only Send, Edit or Skip, asks what the card's buttons answer, so the draft card is
+	/// the only one drawn. A question that offers more (which of two recipients) is kept. A helper's
+	/// question is always drawn: it is answered by a pick and nothing else.
+	private func draftCarriesTheYes(_ targets: [LinkedTarget]) -> Bool {
+		guard hasApprovableDraft(targets) else { return false }
+		// With the flag chat-draft-card on, a question that offers more than Send, Edit or Skip is kept.
+		return !draftCard || DraftQuestionRule.isOnlyApproval(message.questions)
 	}
 
 	/// The chat's agents, with the one that asked always among them.
