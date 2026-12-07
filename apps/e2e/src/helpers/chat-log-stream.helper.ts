@@ -73,14 +73,13 @@ export interface LiveChatSession {
  * `/api/sessions/:id/logs` and `/api/sessions/:id/logs/stream` still reach the
  * real API — that is what makes the poll/SSE counting in these specs meaningful.
  *
- * The agent is added to the chat only after the trigger message, so that message
- * runs `evaluateAndRespond` with nobody to wake. Had the agent been in the chat
- * already, it would spawn a real interactive session for the (conversation,
- * agent) pair; in this stack that session fails instantly (no LLM credentials),
- * leaves a failure notice in the chat, and the transcript keeps only the NEWEST
- * session per actor — so its failed row could outrank the seeded one and render
- * the "failed to start" card instead of the live turn. The mock's filter on the
- * seeded id stays as a second guard.
+ * The filtering inside the mock is load-bearing, not tidiness. Posting the
+ * trigger message runs `evaluateAndRespond`, which spawns a real interactive
+ * session for the same (conversation, agent) pair. In this stack that session
+ * fails instantly (no LLM credentials), and the transcript keeps only the
+ * NEWEST session per actor — so the responder's failed row can outrank the
+ * seeded one and render the "failed to start" card instead of the live turn.
+ * The two rows are created ~3ms apart, so leaving both visible is a coin flip.
  *
  * Deliberately does NOT navigate — callers instrument `page.on('request')`
  * between seeding and `openLiveChat` so the initial SSE connection is counted.
@@ -96,16 +95,13 @@ export async function seedLiveChatSession(
 	const agent = await account.api.createAgentActor(`E2E Stream Agent ${Date.now()}`)
 	await account.api.addWorkspaceMember(account.workspaceId, agent.id)
 
-	// The agent joins AFTER the person's message, so that message wakes nobody. Otherwise a real
-	// responder session starts, fails (no LLM credentials) and puts a failure notice in the chat.
 	const conversation = await account.api.createConversation(account.workspaceId, {
 		title,
-		participant_actor_ids: [],
+		participant_actor_ids: [agent.id],
 	})
 	const trigger = await account.api.postConversationMessage(conversation.id, account.workspaceId, {
 		content: 'Start the live turn',
 	})
-	await account.api.addConversationParticipants(conversation.id, account.workspaceId, [agent.id])
 
 	const session = await account.api.createSession(account.workspaceId, {
 		actor_id: agent.id,

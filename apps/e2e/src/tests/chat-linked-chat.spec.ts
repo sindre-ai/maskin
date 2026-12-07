@@ -2,20 +2,6 @@ import { expect, test } from '../fixtures/auth.fixture'
 import { TestAPI } from '../helpers/api.helper'
 import { VIEWPORTS } from '../helpers/viewports'
 
-// The agent joins after the person's first message, so that message wakes nobody. An agent that
-// is already in the chat would answer, fail (this stack has no LLM credentials) and leave its
-// failure notice as the chat's newest message, in place of the one the spec writes.
-async function createChatWithAgent(
-	api: TestAPI,
-	workspaceId: string,
-	data: { title: string; initial_message: string },
-	agentId: string,
-) {
-	const chat = await api.createConversation(workspaceId, { ...data, participant_actor_ids: [] })
-	await api.addConversationParticipants(chat.id, workspaceId, [agentId])
-	return chat
-}
-
 test.describe('Chat — a linked chat draws as a chat chip and card', () => {
 	for (const vp of [VIEWPORTS.mobile, VIEWPORTS.desktop]) {
 		test(`one message mixes a chat card, a chat chip and an unavailable chat at ${vp.width}px`, async ({
@@ -28,24 +14,22 @@ test.describe('Chat — a linked chat draws as a chat chip and card', () => {
 			await account.api.addWorkspaceMember(ws, agent.id)
 
 			// A chat you are in, with a last message and pinned: in the sidebar's list, so a full card.
-			const pinned = await createChatWithAgent(
-				account.api,
-				ws,
-				{ title: 'Launch plan', initial_message: 'Opening the thread' },
-				agent.id,
-			)
+			const pinned = await account.api.createConversation(ws, {
+				title: 'Launch plan',
+				participant_actor_ids: [agent.id],
+				initial_message: 'Opening the thread',
+			})
 			await new TestAPI(agent.api_key).postConversationMessage(pinned.id, ws, {
 				content: 'The pricing page is **live** and the checkout works',
 			})
 			await account.api.updateConversationMe(pinned.id, ws, { pinned: true })
 
 			// An archived chat is not in the default list, so it is read by id: no last message.
-			const archived = await createChatWithAgent(
-				account.api,
-				ws,
-				{ title: 'Old retro', initial_message: 'Last words' },
-				agent.id,
-			)
+			const archived = await account.api.createConversation(ws, {
+				title: 'Old retro',
+				participant_actor_ids: [agent.id],
+				initial_message: 'Last words',
+			})
 			await account.api.updateConversationMe(archived.id, ws, { archived: true })
 
 			// A chat you are not in: it reads the same as a deleted one.
@@ -57,12 +41,11 @@ test.describe('Chat — a linked chat draws as a chat chip and card', () => {
 				initial_message: 'Not for you',
 			})
 
-			const host = await createChatWithAgent(
-				account.api,
-				ws,
-				{ title: 'E2E linked chats', initial_message: 'Opening the thread' },
-				agent.id,
-			)
+			const host = await account.api.createConversation(ws, {
+				title: 'E2E linked chats',
+				participant_actor_ids: [agent.id],
+				initial_message: 'Opening the thread',
+			})
 			await new TestAPI(agent.api_key).postConversationMessage(host.id, ws, {
 				content: [
 					`The plan is in [this chat](/${ws}/chats/${pinned.id}), the retro in [that one](/${ws}/chats/${archived.id}), and [this](/${ws}/chats/${hidden.id}) is not yours.`,

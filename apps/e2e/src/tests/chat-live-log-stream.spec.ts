@@ -71,11 +71,9 @@ test.describe('Chats — live transcript over the SSE log stream', () => {
 			const agent = await account.api.createAgentActor(`E2E Live Log Agent ${Date.now()}`)
 			await account.api.addWorkspaceMember(account.workspaceId, agent.id)
 
-			// The agent joins after the trigger message so that message wakes nobody: a real
-			// responder would fail here (no LLM credentials) and leave a failure notice in the chat.
 			const conversation = await account.api.createConversation(account.workspaceId, {
 				title: 'E2E live log stream',
-				participant_actor_ids: [],
+				participant_actor_ids: [agent.id],
 			})
 			// The trigger message id is what anchors the live turn in the
 			// transcript, so it must be a real conversation message.
@@ -84,9 +82,6 @@ test.describe('Chats — live transcript over the SSE log stream', () => {
 				account.workspaceId,
 				{ content: 'Start the live turn' },
 			)
-			await account.api.addConversationParticipants(conversation.id, account.workspaceId, [
-				agent.id,
-			])
 
 			const session = await account.api.createSession(account.workspaceId, {
 				actor_id: agent.id,
