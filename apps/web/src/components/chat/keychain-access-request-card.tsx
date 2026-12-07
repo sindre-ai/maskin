@@ -1,13 +1,13 @@
 import { keychainUseHint } from '@/components/chat/keychain-request-card'
 import {
 	REQUEST_CARD_LINK,
+	RequestCardActions,
 	RequestCardHeader,
 	RequestCardReadOnly,
 	RequestCardSummary,
 } from '@/components/chat/request-card-parts'
 import {
 	REQUEST_CARD,
-	REQUEST_CARD_ACTIONS,
 	REQUEST_CARD_DECLINE,
 	REQUEST_CARD_PRIMARY,
 } from '@/components/chat/request-card-styles'
@@ -224,23 +224,11 @@ export function KeychainAccessRequestCard({
 	return (
 		<fieldset aria-label={`Allow ${request.credential_name}`} className={REQUEST_CARD}>
 			<RequestCardHeader icon={Lock} title={`Let this agent use ${request.credential_name}?`}>
-				{request.hint ? `${request.hint} ` : ''}It stays in your encrypted vault and the agent never
-				sees the value in the chat. Choose how long it can use it:
+				{request.hint ? `${request.hint} ` : ''}
+				Stays in your vault. The agent never sees the value.
 			</RequestCardHeader>
 			<FormError error={error ?? undefined} />
-			<ul className="list-disc space-y-0.5 pl-8 text-xs text-muted-foreground">
-				{helper ? null : (
-					<li>
-						<strong className="font-medium text-foreground">Allow in this chat</strong>: only this
-						agent, only in this conversation.
-					</li>
-				)}
-				<li>
-					<strong className="font-medium text-foreground">Always allow</strong>: this agent, in any
-					chat or run, until you remove it in Settings → Keychain.
-				</li>
-			</ul>
-			<div className={REQUEST_CARD_ACTIONS}>
+			<RequestCardActions>
 				{helper ? null : (
 					<Button
 						type="button"
@@ -269,7 +257,7 @@ export function KeychainAccessRequestCard({
 				>
 					Not now
 				</Button>
-			</div>
+			</RequestCardActions>
 		</fieldset>
 	)
 }

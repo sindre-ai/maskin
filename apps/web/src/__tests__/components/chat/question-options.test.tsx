@@ -13,6 +13,11 @@ vi.mock('@/lib/analytics', async (importOriginal) => ({
 	trackQuestionAnswered: (p: { seconds_since_shown: number }) => trackAnswered(p),
 }))
 
+const answerMutate = vi.fn()
+vi.mock('@/hooks/use-answer-question-card', () => ({
+	useAnswerQuestionCard: () => ({ mutate: answerMutate, isPending: false, isError: false }),
+}))
+
 vi.mock('@/hooks/use-conversation', () => ({
 	useSendMessage: () => ({ mutate: sendMutate, isPending: false, isError: false }),
 }))
@@ -64,39 +69,6 @@ describe('QuestionOptions', () => {
 			'You create a developer app',
 		)
 		expect(screen.getByText('You create a developer app')).toBeInTheDocument()
-	})
-
-	it('sends the pick as a chat message tagged with the question it answers', async () => {
-		sendMutate.mockClear()
-		const user = userEvent.setup()
-		renderOptions()
-
-		await user.click(screen.getByRole('button', { name: 'API token' }))
-		await user.click(screen.getByRole('button', { name: 'Send answer' }))
-
-		expect(sendMutate).toHaveBeenCalledTimes(1)
-		const payload = sendMutate.mock.calls[0]?.[0]
-		expect(payload.metadata.question_answer).toEqual({
-			question_message_id: 7,
-			answers: [{ header: 'Spotify access', selected: ['API token'] }],
-		})
-		// The agent's next turn sees only this content, so it has to restate the
-		// question — a bare "API token" is ambiguous across a multi-question set.
-		expect(payload.content).toContain('How should I reach Spotify?')
-		expect(payload.content).toContain('API token')
-	})
-
-	it('sends the pick into the thread the question sits in', async () => {
-		sendMutate.mockClear()
-		const user = userEvent.setup()
-		renderOptions(QUESTION, false, 4)
-
-		await user.click(screen.getByRole('button', { name: 'API token' }))
-		await user.click(screen.getByRole('button', { name: 'Send answer' }))
-
-		const payload = sendMutate.mock.calls[0]?.[0]
-		expect(payload.thread_root_id).toBe(4)
-		expect(payload.also_in_channel).toBe(true)
 	})
 
 	it('records question_answered with the seconds since the card was shown, for a sent pick only', async () => {
@@ -212,7 +184,7 @@ describe('QuestionOptions', () => {
 		// and the hook defaults an unheadered question to the literal 'Question',
 		// so two unheadered questions always collide. Header-keyed state made one
 		// click select both and let a single pick satisfy the whole set.
-		sendMutate.mockClear()
+		answerMutate.mockClear()
 		const user = userEvent.setup()
 		renderOptions({
 			...QUESTION,
@@ -240,7 +212,7 @@ describe('QuestionOptions', () => {
 		await user.click(screen.getByRole('button', { name: 'Oslo' }))
 		await user.click(screen.getByRole('button', { name: 'Send answer' }))
 
-		expect(sendMutate.mock.calls[0]?.[0].metadata.question_answer.answers).toEqual([
+		expect(answerMutate.mock.calls[0]?.[0].answers).toEqual([
 			{ header: 'Question', selected: ['Staging'] },
 			{ header: 'Question', selected: ['Oslo'] },
 		])
@@ -281,7 +253,7 @@ describe('QuestionOptions', () => {
 		expect(screen.queryByRole('button', { name: 'Send answer' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'API token' })).not.toBeInTheDocument()
 	})
-	it('keeps the question, the pick, who answered and when once answered', () => {
+	it('keeps the question and the pick as one answered row once answered', () => {
 		render(
 			<QuestionOptions
 				conversationId="conv-1"
@@ -298,8 +270,7 @@ describe('QuestionOptions', () => {
 			/>,
 			{ wrapper: TestWrapper },
 		)
-		expect(screen.getByText('API token')).toBeInTheDocument()
-		expect(screen.getByText('Sebastian')).toBeInTheDocument()
+		expect(screen.getByTestId('answered-question-row')).toHaveTextContent('API token')
 		expect(screen.queryByRole('button', { name: 'Send answer' })).not.toBeInTheDocument()
 	})
 
@@ -386,5 +357,46 @@ describe('QuestionOptions', () => {
 			await user.click(screen.getByRole('button', { name: /Show less/ }))
 			expect(detail).toHaveAttribute('data-cut', 'true')
 		})
+	})
+})
+
+describe('QuestionOptions answered by a pick', () => {
+	it('saves the pick on the card and posts no message', async () => {
+		sendMutate.mockClear()
+		answerMutate.mockClear()
+		trackAnswered.mockClear()
+		const user = userEvent.setup()
+		renderOptions()
+
+		await user.click(screen.getByRole('button', { name: 'API token' }))
+		await user.click(screen.getByRole('button', { name: 'Send answer' }))
+
+		expect(sendMutate).not.toHaveBeenCalled()
+		expect(answerMutate).toHaveBeenCalledWith({
+			messageId: 7,
+			answers: [{ header: 'Spotify access', selected: ['API token'] }],
+		})
+		expect(trackAnswered).toHaveBeenCalledTimes(1)
+	})
+
+	it('draws an answered question as one answered row', () => {
+		render(
+			<QuestionOptions
+				conversationId="conv-1"
+				workspaceId="ws-1"
+				questionMessageId={7}
+				question={QUESTION}
+				answered
+				answer={{
+					picks: [{ header: 'Spotify access', selected: ['No login'] }],
+					text: null,
+					actorName: null,
+					actorId: null,
+					createdAt: '2026-12-02T14:03:00Z',
+				}}
+			/>,
+			{ wrapper: TestWrapper },
+		)
+		expect(screen.getByTestId('answered-question-row')).toHaveTextContent('No login')
 	})
 })

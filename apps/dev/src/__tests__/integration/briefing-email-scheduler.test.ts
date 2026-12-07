@@ -306,12 +306,12 @@ describe('summary email: who gets it', () => {
 		expect(capturePosthogEvent).toHaveBeenCalledWith(
 			'email_sent',
 			owner.actorId,
-			expect.objectContaining({ role: 'owner_admin' }),
+			expect.objectContaining({ role: 'owner_admin', actor_type: 'system' }),
 		)
 		expect(capturePosthogEvent).toHaveBeenCalledWith(
 			'email_sent',
 			memberId,
-			expect.objectContaining({ role: 'member' }),
+			expect.objectContaining({ role: 'member', actor_type: 'system' }),
 		)
 	})
 
@@ -779,6 +779,7 @@ describe('digest: subject and send rules', () => {
 			both.actorId,
 			expect.objectContaining({
 				kind: 'digest',
+				actor_type: 'system',
 				needs_you_count: 1,
 				objects_count: 2,
 				flows_count: 0,

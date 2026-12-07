@@ -1,7 +1,8 @@
 import type { MessageResponse } from '@/lib/api'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestWrapper } from '../../setup'
+import { unfoldCards } from '../../unfold-cards'
 
 vi.mock('@tanstack/react-router', async () => {
 	const { mockTanStackRouter } = await import('../../mocks/router')
@@ -151,23 +152,35 @@ const CHART_MESSAGE = [
 	'```',
 ].join('\n')
 
+describe('MessageBubble AI marker', () => {
+	it("marks an agent's message with the AI badge", () => {
+		renderBubble(buildMessage())
+		expect(screen.getByTestId('ai-badge')).toBeInTheDocument()
+	})
+
+	it("does not mark a person's message", () => {
+		renderBubble(buildMessage({ actorId: 'me', actorName: 'Me', actorType: 'human' }))
+		expect(screen.queryByTestId('ai-badge')).not.toBeInTheDocument()
+	})
+})
+
 describe('MessageBubble reactions', () => {
 	beforeEach(() => reactToggle.mockClear())
 
 	it("offers an Add reaction button on another author's message", () => {
 		renderBubble(buildMessage())
-		expect(screen.getByRole('button', { name: 'Add reaction' })).toBeInTheDocument()
+		expect(screen.getAllByRole('button', { name: 'Add reaction' })[0]).toBeInTheDocument()
 	})
 
 	it('offers an Add reaction button on your own message', () => {
 		renderBubble(buildMessage({ actorId: 'me', actorName: 'Me', actorType: 'human' }))
-		expect(screen.getByRole('button', { name: 'Add reaction' })).toBeInTheDocument()
+		expect(screen.getAllByRole('button', { name: 'Add reaction' })[0]).toBeInTheDocument()
 	})
 
 	it('reacts to the message with the picked emoji', () => {
 		renderBubble(buildMessage({ id: 7 }))
-		fireEvent.click(screen.getByRole('button', { name: 'Add reaction' }))
-		fireEvent.click(screen.getByRole('button', { name: 'React with 👀' }))
+		fireEvent.click(screen.getAllByRole('button', { name: 'Add reaction' })[0])
+		fireEvent.click(screen.getAllByRole('button', { name: 'React with 👀' }).at(-1) as HTMLElement)
 		expect(reactToggle).toHaveBeenCalledWith(7, '👀')
 	})
 
@@ -227,15 +240,18 @@ describe('MessageBubble reactions', () => {
 
 	it('keeps the action row visible while the picker is open', () => {
 		renderBubble(buildMessage())
-		const row = screen.getByLabelText('Message actions')
+		// The hover toolbar carries the same label; the row under the message is the one with the margin.
+		const row = screen
+			.getAllByLabelText('Message actions')
+			.find((el) => el.className.includes('mt-1.5')) as HTMLElement
 		// Hover or focus-within is what shows the row on a pointer device; the portaled picker
 		// has neither, so the row must say so itself.
 		// A bare token: `group-hover:opacity-100` and friends are separate, variant-prefixed classes.
 		const bare = (token: string) => new RegExp(`(^|\\s)${token}(\\s|$)`)
 		expect(row.className).toMatch(bare('opacity-0'))
-		fireEvent.click(screen.getByRole('button', { name: 'Add reaction' }))
+		fireEvent.click(within(row).getByRole('button', { name: 'Add reaction' }))
 		expect(row.className).toMatch(bare('opacity-100'))
-		fireEvent.click(screen.getByRole('button', { name: 'React with 👍' }))
+		fireEvent.click(screen.getAllByRole('button', { name: 'React with 👍' }).at(-1) as HTMLElement)
 		expect(row.className).toMatch(bare('opacity-0'))
 	})
 })
@@ -261,6 +277,22 @@ describe('MessageBubble', () => {
 		const body = screen.getByText('Here is what I found.')
 		expect(body.parentElement?.className).toContain('bg-secondary')
 		expect(screen.queryByText('Me')).not.toBeInTheDocument()
+	})
+
+	describe('activity card', () => {
+		it('puts the Worked line under the reply', () => {
+			render(
+				<MessageBubble
+					workspaceId="ws-1"
+					message={buildMessage()}
+					activity={<p data-testid="turn-line">Worked · 2 steps</p>}
+				/>,
+				{ wrapper: TestWrapper },
+			)
+			const line = screen.getByTestId('turn-line')
+			const reply = screen.getByText('Here is what I found.')
+			expect(reply.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		})
 	})
 
 	describe('formatting in your own message', () => {
@@ -399,6 +431,8 @@ describe('MessageBubble', () => {
 				}),
 			)
 			const plate = container.querySelector('.bg-secondary')
+			// The card starts as one folded row; open it to read what is inside.
+			unfoldCards()
 			const card = container.querySelector('[data-linked-card]')
 			expect(card).not.toBeNull()
 			expect(plate).toContainElement(card as HTMLElement)
@@ -527,6 +561,7 @@ describe('MessageBubble', () => {
 			}),
 		)
 		expect(container.querySelectorAll('[data-linked-card]')).toHaveLength(1)
+		unfoldCards()
 		expect(screen.getByText('Chat', { selector: '.eyebrow' })).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Chat: Launch plan' })).toBeInTheDocument()
 	})
@@ -741,7 +776,7 @@ describe('MessageBubble — agent hover row (v4)', () => {
 				content: 'My own words.',
 			}),
 		)
-		expect(screen.getByRole('button', { name: 'Edit message' })).toBeInTheDocument()
+		expect(screen.getAllByRole('button', { name: 'Edit message' })[0]).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /Ask agents to respond again/ })).toBeInTheDocument()
 		fireEvent.click(screen.getByRole('button', { name: 'Copy message' }))
 		expect(writeText).toHaveBeenCalledWith('My own words.')
@@ -751,6 +786,29 @@ describe('MessageBubble — agent hover row (v4)', () => {
 		renderBubble(buildMessage({ id: -1 }))
 		expect(screen.queryByRole('button', { name: 'Copy message' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+	})
+})
+
+describe('MessageBubble — failed run', () => {
+	it('draws one card with one Try again and no second Retry or plain line', () => {
+		renderBubble(
+			buildMessage({
+				content: 'Maskin could not run this. Nothing was created.',
+				metadata: {
+					source: 'final_output',
+					final_output: {
+						dedupe_key: 'k',
+						is_error: true,
+						error_kind: 'permanent',
+						error_detail: 'Credit too low',
+					},
+				},
+			}),
+		)
+		expect(screen.getByRole('alert')).toBeInTheDocument()
+		expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+		expect(screen.queryByText('Maskin could not run this. Nothing was created.')).toBeNull()
 	})
 })
 
@@ -782,7 +840,7 @@ describe('MessageBubble — Reply in thread', () => {
 
 	it('calls the handler when Reply is clicked on an agent message', () => {
 		const onReply = renderWithReply(buildMessage())
-		fireEvent.click(screen.getByRole('button', { name: 'Reply in thread' }))
+		fireEvent.click(screen.getAllByRole('button', { name: 'Reply in thread' })[0])
 		expect(onReply).toHaveBeenCalledTimes(1)
 	})
 
@@ -790,7 +848,7 @@ describe('MessageBubble — Reply in thread', () => {
 		const onReply = renderWithReply(
 			buildMessage({ actorId: 'me', actorName: 'Me', actorType: 'human' }),
 		)
-		fireEvent.click(screen.getByRole('button', { name: 'Reply in thread' }))
+		fireEvent.click(screen.getAllByRole('button', { name: 'Reply in thread' })[0])
 		expect(onReply).toHaveBeenCalledTimes(1)
 	})
 
@@ -806,7 +864,7 @@ describe('MessageBubble — Reply in thread', () => {
 
 	it('hides Reply on your own message while it is being edited', () => {
 		renderWithReply(buildMessage({ actorId: 'me', actorName: 'Me', actorType: 'human' }))
-		fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+		fireEvent.click(screen.getAllByRole('button', { name: 'Edit message' })[0])
 		expect(screen.queryByRole('button', { name: 'Reply in thread' })).not.toBeInTheDocument()
 	})
 })
@@ -821,14 +879,14 @@ describe('MessageBubble — edit request', () => {
 	it('opens the edit card when a new request arrives', () => {
 		const message = own()
 		const { rerender } = renderWithRequest(message)
-		expect(screen.getByRole('button', { name: 'Edit message' })).toBeInTheDocument()
+		expect(screen.getAllByRole('button', { name: 'Edit message' })[0]).toBeInTheDocument()
 		rerender(<MessageBubble workspaceId="ws-1" message={message} editRequestNonce={1} />)
 		expect(screen.queryByRole('button', { name: 'Edit message' })).not.toBeInTheDocument()
 	})
 
 	it('ignores a request that was already there when the bubble mounted', () => {
 		renderWithRequest(own(), 1)
-		expect(screen.getByRole('button', { name: 'Edit message' })).toBeInTheDocument()
+		expect(screen.getAllByRole('button', { name: 'Edit message' })[0]).toBeInTheDocument()
 	})
 
 	it('does not edit a message that is not yours', () => {
@@ -889,7 +947,7 @@ describe('MessageBubble — own bubble fits its text', () => {
 	it('leaves the full width while the message is being edited', () => {
 		const { container } = renderBubble(own({ content: 'a long line' }))
 		expect(columnOf(container)?.style.width).toBe(`${WIDEST_LINE}px`)
-		fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+		fireEvent.click(screen.getAllByRole('button', { name: 'Edit message' })[0])
 		// Leaving the fit clears the width but keeps an empty style attribute behind.
 		expect(columnOf(container)?.style.width ?? '').toBe('')
 	})

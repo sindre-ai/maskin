@@ -14,6 +14,15 @@ import {
 	slackPost,
 } from './client'
 import {
+	type SlackClaimRef,
+	SlackOutcomeUnclearError,
+	claimSlackSend,
+	settleSlackSend,
+	slackClaimKey,
+	slackClaimRefusal,
+	slackSendState,
+} from './send-claim'
+import {
 	SLACK_MESSAGE_KIND,
 	SlackSendRefusal,
 	loadApprovedSlackMessage,
@@ -40,7 +49,7 @@ export interface SlackPostContext {
 	integrationId: string
 	/**
 	 * Subscript shown next to the bot — combines the calling agent's name
-	 * with the workspace name, e.g. `Synthesizer · in mesh-firm`.
+	 * with the workspace name, e.g. `Synthesizer · AI agent · in mesh-firm`.
 	 */
 	agentLabel: string
 	/** PNG URL for the shared Maskin avatar; omitted when unset. */
@@ -113,6 +122,8 @@ async function slackPostMessage(
 		username: 'Maskin',
 	}
 	if (ctx.iconUrl) body.icon_url = ctx.iconUrl
+	// Machine-readable mark that an agent wrote this (AI Act Art. 50(2)); the visible text is unchanged.
+	body.metadata = { event_type: 'maskin_ai_generated', event_payload: { ai_generated: true } }
 	if (args.thread_ts) body.thread_ts = args.thread_ts
 	if (ctx.agentLabel?.trim()) {
 		body.blocks = [
@@ -133,10 +144,15 @@ async function slackPostMessage(
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		})
 	} catch (err) {
+		// Slack may have received the post: the outcome is unclear, not refused.
 		if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-			throw new Error(`Slack chat.postMessage timed out after ${REQUEST_TIMEOUT_MS}ms`)
+			throw new SlackOutcomeUnclearError(
+				`Slack chat.postMessage timed out after ${REQUEST_TIMEOUT_MS}ms`,
+			)
 		}
-		throw err
+		throw new SlackOutcomeUnclearError(
+			`Slack chat.postMessage failed before an answer: ${err instanceof Error ? err.message : String(err)}`,
+		)
 	}
 
 	if (!res.ok) {
@@ -150,16 +166,56 @@ async function slackPostMessage(
 		} catch {
 			// ignore — the status alone is the useful signal
 		}
-		throw new Error(
-			`Slack chat.postMessage HTTP ${res.status}${bodySnippet ? `: ${bodySnippet}` : ''}`,
-		)
+		const message = `Slack chat.postMessage HTTP ${res.status}${bodySnippet ? `: ${bodySnippet}` : ''}`
+		// A 5xx may have posted before it failed; a 4xx (429, 401) is a refusal.
+		throw res.status >= 500 ? new SlackOutcomeUnclearError(message) : new Error(message)
 	}
 
-	const json = (await res.json()) as SlackPostMessageResponse
+	let json: SlackPostMessageResponse
+	try {
+		json = (await res.json()) as SlackPostMessageResponse
+	} catch (err) {
+		throw new SlackOutcomeUnclearError(
+			`Slack chat.postMessage answered with something unreadable: ${err instanceof Error ? err.message : String(err)}`,
+		)
+	}
 	if (!json.ok) {
 		throw new Error(`Slack chat.postMessage failed: ${json.error ?? 'unknown error'}`)
 	}
 	return json
+}
+
+/**
+ * Takes the once-only claim for an approved draft (see send-claim.ts). `ok: false` carries the
+ * refusal to hand back to the agent. Only called with a draft, which needs `ctx.db`.
+ */
+async function takeClaim(
+	ctx: SlackPostContext,
+	approved: Awaited<ReturnType<typeof loadApprovedSlackMessage>>,
+): Promise<
+	| { ok: true; ref: SlackClaimRef }
+	| { ok: false; refusal: { isError: true; content: { type: 'text'; text: string }[] } }
+> {
+	const db = ctx.db as Database
+	const ref: SlackClaimRef = {
+		workspaceId: ctx.workspaceId,
+		actorId: ctx.actorId,
+		object: { id: approved.object.id, type: approved.object.type },
+		key: slackClaimKey({ approval: approved.approval, contentHash: approved.preview.content_hash }),
+	}
+	if (await claimSlackSend(db, ref)) return { ok: true, ref }
+	logger.info('Slack send refused: claim not free', {
+		workspaceId: ctx.workspaceId,
+		actorId: ctx.actorId,
+		objectId: approved.object.id,
+	})
+	return {
+		ok: false,
+		refusal: {
+			isError: true,
+			content: [{ type: 'text' as const, text: slackClaimRefusal(await slackSendState(db, ref)) }],
+		},
+	}
 }
 
 const sendMessageInput = {
@@ -411,7 +467,7 @@ export function createSlackMcpServer(
 		'slack_send_message',
 		{
 			description:
-				'Post a message to Slack as Maskin. With Read & write access, pass `channel` and `text` and it posts. If this agent is set to ask first, draft the message (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id`. The calling agent\'s name and the workspace name are appended automatically as the `username` subscript (e.g. "Synthesizer · in mesh-firm") — do not prefix the message text with your own identity.',
+				'Post a message to Slack as Maskin. With Read & write access, pass `channel` and `text` and it posts. If this agent is set to ask first, draft the message (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id`. The calling agent\'s name and the workspace name are appended automatically as the `username` subscript (e.g. "Synthesizer · AI agent · in mesh-firm") — do not prefix the message text with your own identity.',
 			inputSchema: sendMessageInput,
 		},
 		async (args) => {
@@ -450,7 +506,24 @@ export function createSlackMcpServer(
 				return { isError: true, content: [{ type: 'text' as const, text: err.message }] }
 			}
 
-			const result = await slackPostMessage(ctx, { channel, text, thread_ts: args.thread_ts })
+			// One approval, one post: claim it before Slack is called, so two calls cannot both post.
+			const claim = approved ? await takeClaim(ctx, approved) : undefined
+			if (claim && !claim.ok) return claim.refusal
+			let result: SlackPostMessageResponse
+			try {
+				result = await slackPostMessage(ctx, { channel, text, thread_ts: args.thread_ts })
+			} catch (err) {
+				// Slack has no idempotency key: only a clear refusal frees the approval. An unclear
+				// outcome stays locked until a person has looked in the channel.
+				if (claim?.ok) {
+					await settleSlackSend(
+						ctx.db as Database,
+						claim.ref,
+						err instanceof SlackOutcomeUnclearError ? 'unknown' : 'released',
+					)
+				}
+				throw err
+			}
 			logger.info('Slack chat.postMessage succeeded', {
 				workspaceId: ctx.workspaceId,
 				actorId: ctx.actorId,
@@ -937,6 +1010,9 @@ export function createSlackMcpServer(
 				})
 				return { isError: true, content: [{ type: 'text' as const, text: err.message }] }
 			}
+			// One approval, one edit: claim it before Slack is called.
+			const claim = approved ? await takeClaim(ctx, approved) : undefined
+			if (claim && !claim.ok) return claim.refusal
 			try {
 				await withScopeHint(() =>
 					slackPost('chat.update', ctx.botToken, {
@@ -946,6 +1022,15 @@ export function createSlackMcpServer(
 					}),
 				)
 			} catch (err) {
+				// Only Slack's own refusal (ok: false) frees the approval; a timeout, a network
+				// failure or an unreadable answer may have edited the message.
+				if (claim?.ok) {
+					await settleSlackSend(
+						ctx.db as Database,
+						claim.ref,
+						err instanceof SlackApiError ? 'released' : 'unknown',
+					)
+				}
 				const message = err instanceof Error ? err.message : String(err)
 				if (message.includes('cant_update_message')) {
 					const name = (args.channel ?? approved?.channel ?? channelId).trim().replace(/^#/, '')

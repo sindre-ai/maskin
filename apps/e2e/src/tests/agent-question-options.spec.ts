@@ -64,7 +64,7 @@ async function stubQuestionThread(page: Page, conversationId: string) {
 }
 
 test.describe('Agent question options', () => {
-	test('renders and answers a question, posting the pick back to the thread', async ({
+	test('renders and answers a question, saving the pick on the card with no message', async ({
 		page,
 		account,
 	}) => {
@@ -85,6 +85,23 @@ test.describe('Agent question options', () => {
 				body: JSON.stringify({ ...QUESTION_MESSAGE, id: 9002, metadata: null, content: 'ok' }),
 			})
 		})
+		// A pick goes to the card's own answer route, not into the chat as a message.
+		const answered: Array<Record<string, unknown>> = []
+		await page.route('**/api/conversations/*/messages/*/answer', async (route) => {
+			answered.push(route.request().postDataJSON())
+			await route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({
+					question_answered: {
+						at: new Date().toISOString(),
+						by_actor_id: account.actorId,
+						answers: [{ header: 'Spotify access', selected: ['API token'] }],
+					},
+					delivered: true,
+				}),
+			})
+		})
 
 		await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
 
@@ -101,16 +118,12 @@ test.describe('Agent question options', () => {
 		await expect(send).toBeEnabled()
 		await send.click()
 
-		await expect.poll(() => posted.length).toBe(1)
-		expect(posted[0]?.metadata).toMatchObject({
-			question_answer: {
-				question_message_id: 9001,
-				answers: [{ header: 'Spotify access', selected: ['API token'] }],
-			},
+		await expect.poll(() => answered.length).toBe(1)
+		expect(answered[0]).toMatchObject({
+			answers: [{ header: 'Spotify access', selected: ['API token'] }],
 		})
-		// The agent's next turn reads only this content, so it must restate the
-		// question rather than sending a bare option label.
-		expect(String(posted[0]?.content)).toContain('How should I reach Spotify?')
+		// No message is posted: the answer is saved on the card.
+		expect(posted).toHaveLength(0)
 	})
 
 	test('dismisses a question with the X, posting a hidden answer', async ({ page, account }) => {

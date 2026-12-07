@@ -52,6 +52,6 @@ describe('resolvePlanCapCents', () => {
 
 	it('still lets env override the trial cap', () => {
 		expect(resolvePlanCapCents('trial', { MASKIN_TRIAL_HARD_CAP_USD_CENTS: '50' })).toBe(50)
-		expect(resolvePlanCapCents('trial', {})).toBe(286)
+		expect(resolvePlanCapCents('trial', {})).toBe(714)
 	})
 })

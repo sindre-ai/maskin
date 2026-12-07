@@ -85,8 +85,6 @@ function ChatsLayout() {
 	const matches = useMatches()
 	const { filter = 'all', pill = 'all', wide } = Route.useSearch()
 	const chatListV2 = useFeatureFlag('chat-list-v2')
-	// One read for the whole page: the list folding to a rail so the conversation keeps its room.
-	const pageV2 = useFeatureFlag('chat-page-v2')
 	const isXl = useMediaQuery('(min-width: 1280px)')
 	const { ref: columnsRef, width: columnsWidth } = useElementWidth()
 	const [drawerOpen, setDrawerOpen] = useState(false)
@@ -94,13 +92,14 @@ function ChatsLayout() {
 		width: columnsWidth,
 		// Below lg the list is hidden while a chat is open, so it takes no room.
 		listWidth: isLg ? (isXl ? LIST_WIDTH : LIST_WIDTH_NARROW) : 0,
-		drawerOpen: pageV2 && drawerOpen && columnsWidth > 0,
+		drawerOpen: drawerOpen && columnsWidth > 0,
 	})
 	const layoutValue = useMemo(
 		() => ({ setDrawerOpen, drawerMode: columns.drawer }),
 		[columns.drawer],
 	)
-	const listRail = pageV2 && isLg && columns.list === 'rail'
+	// The list folds to a rail so the conversation keeps its room.
+	const listRail = isLg && columns.list === 'rail'
 	const leafMatch = matches[matches.length - 1]
 	const hasThread = !!leafMatch && THREAD_ROUTE_IDS.has(leafMatch.routeId)
 	const isDraft = leafMatch?.routeId === '/_authed/$workspaceId/chats/new'
@@ -179,7 +178,6 @@ function ChatsLayout() {
 			query={query}
 			onQueryChange={setQuery}
 			hideStartLink={isDraft}
-			selectable={pageV2}
 		/>
 	) : (
 		<>
@@ -227,7 +225,7 @@ function ChatsLayout() {
 	// Desktop: the list column always sits beside the thread pane; with nothing
 	// selected the pane holds the "pick a conversation" state.
 	return (
-		<ChatsLayoutContext.Provider value={pageV2 ? layoutValue : null}>
+		<ChatsLayoutContext.Provider value={layoutValue}>
 			{header}
 			{hasThread ? null : <ChatsListTitle />}
 			<div ref={columnsRef} className={cn('flex min-h-0 flex-1', SHELL_BLEED)}>
@@ -242,7 +240,7 @@ function ChatsLayout() {
 							hasThread
 								? cn(
 										'border-r border-border lg:flex-none',
-										pageV2 ? (listRail ? 'lg:w-16' : 'lg:w-70 xl:w-90') : 'lg:w-70 xl:w-100',
+										listRail ? 'lg:w-16' : 'lg:w-70 xl:w-90',
 									)
 								: 'md:flex md:flex-1',
 						)}

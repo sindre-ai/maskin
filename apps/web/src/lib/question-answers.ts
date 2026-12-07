@@ -13,6 +13,8 @@ export interface QuestionAnswer {
 	/** The words typed, when a normal message closed the question instead of a pick. */
 	text: string | null
 	actorName: string | null
+	/** Who answered from the card (their id), when the answer was saved on the card itself. The name is looked up. */
+	actorId?: string | null
 	createdAt: string | null
 }
 
@@ -60,6 +62,17 @@ export function answeredQuestionIds(
 ): Map<number, QuestionAnswer> {
 	const answered = new Map<number, QuestionAnswer>()
 	for (const m of messages) {
+		// An answer from the card itself is saved on the question's own message: no reply message.
+		const onCard = m.metadata?.question_answered
+		if (onCard && hasUsablePick(onCard) && !answered.has(m.id)) {
+			answered.set(m.id, {
+				picks: onCard.answers,
+				text: null,
+				actorName: null,
+				actorId: onCard.by_actor_id,
+				createdAt: onCard.at,
+			})
+		}
 		const pick = m.metadata?.question_answer
 		if (pick && typeof pick.question_message_id === 'number' && hasUsablePick(pick)) {
 			if (answered.has(pick.question_message_id)) continue
@@ -67,6 +80,7 @@ export function answeredQuestionIds(
 				picks: pick.answers,
 				text: null,
 				actorName: m.actorName ?? null,
+				actorId: m.actorId,
 				createdAt: m.createdAt ?? null,
 			})
 		}
@@ -106,9 +120,31 @@ export function answeredQuestionIds(
 				picks: [],
 				text: reply.message.content ?? null,
 				actorName: reply.message.actorName ?? null,
+				actorId: reply.message.actorId,
 				createdAt: reply.message.createdAt ?? null,
 			})
 		}
 	}
 	return answered
+}
+
+/**
+ * The agent question the chat is waiting on, for the activity card: the
+ * newest question in the chat, if it is an open question from an agent that is not working on
+ * something else. A helper's question lives in its own thread and never counts. Null when the
+ * newest question is answered, comes from a person, or its agent is still working.
+ */
+export function waitingQuestionMessage<M extends QuestionStateMessage>(
+	messages: readonly M[],
+	answeredIds: { has(id: number): boolean },
+	liveActorIds: ReadonlySet<string>,
+): M | null {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const m = messages[i]
+		if (!m?.metadata?.question || m.metadata.question.reply_to_session) continue
+		return m.actorType === 'agent' && !answeredIds.has(m.id) && !liveActorIds.has(m.actorId)
+			? m
+			: null
+	}
+	return null
 }

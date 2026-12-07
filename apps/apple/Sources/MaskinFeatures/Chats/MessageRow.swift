@@ -141,6 +141,8 @@ struct MessageRow: View {
 	var questionAnswers: [ChatQuestionAnswer.Answer]?
 	/// Who answered that question, and when; the summary row under it shows both.
 	var questionNote: ChatQuestionState.Note?
+	/// The question is open and shown on the Waiting for you card instead (flag chat-activity-v2).
+	var questionOnCard = false
 	/// Set only on your newest message.
 	var sendStatus: MessageSendStatus?
 	var messageOverride = MessageOverride()
@@ -189,6 +191,9 @@ struct MessageRow: View {
 	/// (`LinkedConversationItems.firstMentions`): an object is a card there and a link in later
 	/// messages. Empty where the conversation is not known (previews, a thread of replies).
 	var cardOwners: [String: String] = [:]
+	/// The sender took a link preview off (true) or put it back with Undo (false). Nil where the screen cannot
+	/// save that, so the card has no Remove preview button.
+	var onSetPreviewRemoved: (@MainActor (_ address: String, _ removed: Bool) async -> Bool)?
 	@Environment(\.linkedItems) private var linked
 	/// The flag chat-draft-card.
 	@Environment(\.chatDraftCard) private var draftCard
@@ -346,6 +351,74 @@ struct MessageRow: View {
 		.environment(\.linkedInBubble, true)
 	}
 
+	// MARK: Web links
+
+	/// A web address in the text may be a card or a chip; one scan of "://" keeps ordinary messages free of it.
+	private var mayHaveWebLink: Bool { message.kind == "message" && !message.isEmojiOnly && bodyText.contains("://") }
+
+	/// The text and cards of a message whose web addresses stand on lines of their own, or nil when none does.
+	/// A message that already places Maskin cards keeps its web addresses as chips and plain links.
+	private func webCardParts(whenNoLinkedCards noLinkedCards: Bool) -> [LinkCards.Part]? {
+		guard noLinkedCards, mayHaveWebLink else { return nil }
+		return LinkCards.parts(of: bodyText)
+	}
+
+	/// The message is nothing but one web card: it is drawn with no plate, as an object card is.
+	private func soleWebCard(in parts: [LinkCards.Part]?) -> String? {
+		guard let parts, parts.count == 1, quote == nil, message.attachments.isEmpty, case .card(let address) = parts[0]
+		else { return nil }
+		return address
+	}
+
+	/// Text with each bare web address written as a link to itself, so it draws as a chip.
+	private func chipText(_ markdown: String) -> String {
+		mayHaveWebLink ? LinkCards.chipMarkdown(markdown) : markdown
+	}
+
+	private func webCard(_ address: String) -> some View {
+		LinkPreviewCard(
+			address: address, entries: LinkPreview.entries(in: message.metadata), sentAt: message.createdAt,
+			onSetRemoved: removeAction(for: address))
+	}
+
+	/// Only the sender can take a preview off, and only where the screen can save it.
+	private func removeAction(for address: String) -> (@MainActor (Bool) async -> Bool)? {
+		guard isOwn, let handler = onSetPreviewRemoved else { return nil }
+		return { removed in await handler(address, removed) }
+	}
+
+	private func webBody(_ parts: [LinkCards.Part]) -> some View {
+		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+			ForEach(parts.enumerated().map { (id: $0, part: $1) }, id: \.id) { entry in
+				switch entry.part {
+				case .text(let text):
+					MarkdownContent(
+						chipText(mentions.isEmpty ? text : MentionText.markdown(text, mentions: mentions)), style: .chat,
+						hardBreaks: message.author == .human)
+				case .card(let address):
+					webCard(address)
+				}
+			}
+		}
+		.environment(\.linkedInBubble, true)
+	}
+
+	/// The in-app link info, plus a chip for each web address written as the address itself (words the sender linked
+	/// stay words and get no info). Past the base info nothing changes for Maskin and GitHub links.
+	private func linkInfoWithWeb(
+		_ base: (@MainActor (URL) -> MarkdownLinkInfo?)?
+	) -> (@MainActor (URL) -> MarkdownLinkInfo?)? {
+		guard mayHaveWebLink else { return base }
+		let chips = LinkCards.chipAddresses(in: bodyText)
+		guard !chips.isEmpty else { return base }
+		return { url in
+			if let info = base?(url) { return info }
+			let address = url.absoluteString
+			guard chips.contains(address) else { return nil }
+			return MarkdownLinkInfo(symbol: "globe", kindLabel: "Link", title: LinkCards.shortAddress(address), leavesApp: true)
+		}
+	}
+
 	/// The "Mentioned X" caption only names people the words do not show; a tag in the text is
 	/// already bold there, so repeating it below would say the same thing twice.
 	private var untaggedNames: [String] {
@@ -397,8 +470,10 @@ struct MessageRow: View {
 		let targets = linkedTargets
 		let layout = linkedLayout(for: targets)
 		let placingCards = layout != nil
+		let webParts = webCardParts(whenNoLinkedCards: layout == nil)
 		// Only a link, drawn as a card: the card is the message, right aligned, no bubble.
 		let soleCard = soleCardTarget(in: layout?.parts, appended: layout?.appended ?? [])
+		let soleWeb = soleWebCard(in: webParts)
 		return VStack(alignment: .trailing, spacing: MaskinSpace.s2) {
 			VStack(alignment: .trailing, spacing: AttachmentLayout.gap) {
 				MessageAttachments(
@@ -408,6 +483,8 @@ struct MessageRow: View {
 					Group {
 						if let soleCard {
 							LinkedTargetCard(target: soleCard, onApproved: onApprovedDraft, editable: true, chat: agentChat)
+						} else if let soleWeb {
+							webCard(soleWeb)
 						} else if hasOwnSurface(placingCards: placingCards) {
 							VStack(alignment: .trailing, spacing: MaskinSpace.s1) {
 								if message.isEmojiOnly {
@@ -425,9 +502,12 @@ struct MessageRow: View {
 										// The card sits nested in the same ink bubble as the words around it.
 										linkedBody(layout.parts)
 										if message.editedAt != nil { EditedMark() }
+									} else if let webParts {
+										webBody(webParts)
+										if message.editedAt != nil { EditedMark() }
 									} else {
 										HStack(alignment: .lastTextBaseline, spacing: MaskinSpace.s3) {
-											MarkdownContent(markdownText, style: .chat, hardBreaks: true)
+											MarkdownContent(chipText(markdownText), style: .chat, hardBreaks: true)
 											if message.editedAt != nil { EditedMark() }
 										}
 									}
@@ -471,7 +551,7 @@ struct MessageRow: View {
 		}
 		.frame(maxWidth: .infinity, alignment: .trailing)
 		.environment(\.markdownStandaloneLink, standaloneStyle(placingCards: placingCards))
-		.environment(\.markdownInternalLinkInfo, cappedLinkInfo(targets))
+		.environment(\.markdownInternalLinkInfo, linkInfoWithWeb(cappedLinkInfo(targets)))
 		// Which links are objects worth a card: asked once per target, cached by the store.
 		.task(id: targets.map(\.key)) {
 			guard let linked, !targets.isEmpty else { return }
@@ -485,6 +565,7 @@ struct MessageRow: View {
 		// Read once per evaluation: finding the links costs a scan of the text.
 		let targets = linkedTargets
 		let layout = linkedLayout(for: targets)
+		let webParts = webCardParts(whenNoLinkedCards: layout == nil)
 		// A question posted with an approvable draft that is only Send, Edit or Skip is asked inside the
 		// draft's card, not a second one. A question that offers more stays, with the card under it.
 		let askNote = draftCarriesTheYes(targets) ? DraftQuestionNote(questions: message.questions) : nil
@@ -511,20 +592,18 @@ struct MessageRow: View {
 				} else if !attachmentsOnly && !message.isQuestionTwin {
 					VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 						if let quote { QuoteBlock(author: quote.author, text: quote.text, onTap: onQuoteTap) }
-						if !bodyText.isEmpty {
+						if message.isErrorReply {
+							FailedRunCard(message: message, onTryAgain: actions.onTryAgain)
+						} else if !bodyText.isEmpty {
 							if let layout {
 								linkedBody(layout.parts, askNote: askNote)
+							} else if let webParts {
+								webBody(webParts)
 							} else {
-								MarkdownContent(markdownText, style: .chat, hardBreaks: message.author == .human)
+								MarkdownContent(chipText(markdownText), style: .chat, hardBreaks: message.author == .human)
 							}
 						}
 						if message.editedAt != nil { EditedMark().foregroundStyle(MaskinColor.ink2) }
-						if message.isErrorReply, let onTryAgain = actions.onTryAgain {
-							Button(action: onTryAgain) { Label("Try again", systemImage: "arrow.clockwise") }
-								.buttonStyle(SecondaryActionButtonStyle())
-								.fixedSize(horizontal: true, vertical: false)
-								.padding(.top, MaskinSpace.s2)
-						}
 					}
 					.foregroundStyle(MaskinColor.ink2)
 					.padding(.vertical, plainAgent ? 0 : BubbleShape.theirVertical)
@@ -599,7 +678,7 @@ struct MessageRow: View {
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.environment(\.markdownStandaloneLink, standaloneStyle(placingCards: layout != nil))
-		.environment(\.markdownInternalLinkInfo, cappedLinkInfo(targets))
+		.environment(\.markdownInternalLinkInfo, linkInfoWithWeb(cappedLinkInfo(targets)))
 		// Which links are objects, drafts or pages worth a card: asked once per target, cached by the store.
 		.task(id: targets.map(\.key)) {
 			guard let linked, !targets.isEmpty else { return }
@@ -610,12 +689,11 @@ struct MessageRow: View {
 	/// The question's option rows, drawn unless the draft card carries the decision.
 	@ViewBuilder
 	private func questionCard(askNote: DraftQuestionNote?) -> some View {
-		if !message.questions.isEmpty && askNote == nil {
+		if !message.questions.isEmpty && askNote == nil && !questionOnCard {
 			QuestionOptionsView(
 				questions: message.questions, answers: questionAnswers, note: questionNote, onSubmit: onAnswer,
-				// Not on a helper's question: iOS has no session-input path, so a chat message
-				// would leave the helper session blocked.
-				onDismiss: message.isHelperQuestion ? nil : onDismissQuestion)
+				// A helper's question closes through its own session, as its answer does.
+				onDismiss: onDismissQuestion)
 		}
 	}
 

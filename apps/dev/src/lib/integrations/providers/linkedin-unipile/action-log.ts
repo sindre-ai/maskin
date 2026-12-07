@@ -84,8 +84,16 @@ export interface ActionFields {
 	refId?: string | null
 	objectId?: string | null
 	approvalId?: string | null
-	/** InMail only: credits_before and credits_after. Nothing else may go here. */
-	data?: { credits_before?: number | null; credits_after?: number | null } | null
+	/**
+	 * InMail only: credits_before and credits_after. On a failed call the wrapper adds
+	 * upstream_status and upstream_reason (redacted, no ids or text). Nothing else may go here.
+	 */
+	data?: {
+		credits_before?: number | null
+		credits_after?: number | null
+		upstream_status?: number
+		upstream_reason?: string
+	} | null
 }
 
 export interface ActionRecorder {
@@ -270,6 +278,14 @@ export async function withActionLog<T>(
 			errorCode = err.code
 		} else if (isLinkedInIntegrationError(err)) {
 			errorCode = err.code
+			// Keep which upstream answer this was, so an INVALID_INPUT can be told apart later.
+			if (err.upstreamStatus !== undefined) {
+				fields.data = {
+					...fields.data,
+					upstream_status: err.upstreamStatus,
+					...(err.upstreamReason ? { upstream_reason: err.upstreamReason } : {}),
+				}
+			}
 		}
 		const final = await finalize(ctx, spec, rowId, outcome, errorCode, fields)
 		void emit(ctx, spec, final, errorCode)

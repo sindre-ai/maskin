@@ -1,7 +1,8 @@
-import { RelativeTime } from '@/components/shared/relative-time'
+import { AnsweredQuestionRow } from '@/components/chat/answered-question-row'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { useAnswerQuestionCard } from '@/hooks/use-answer-question-card'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useSendMessage } from '@/hooks/use-conversation'
 import { useSendSessionInput } from '@/hooks/use-sessions'
@@ -34,13 +35,12 @@ interface QuestionOptionsProps {
  *
  * The headless CLI can't render that tool itself, so a PreToolUse hook posts
  * the questions here instead (docker/agent-base/hooks/ask-user-question.sh).
- * Answering posts an ordinary chat message — the conversation responder feeds
- * it to the waiting agent as its next turn, so nothing new is needed on the
- * delivery side.
+ * Send answer saves the pick on the card and tells the waiting agent, with no
+ * message posted. A typed reply or a dismissal is an ordinary chat message.
  *
- * Once answered the options collapse to a read-only summary rather than
- * disappearing: the thread should still show what was asked and what was
- * picked when scrolled back through later.
+ * Once answered the card becomes one answered row rather than disappearing:
+ * the thread should still show what was asked and what was picked when
+ * scrolled back through later.
  */
 export function QuestionOptions({
 	conversationId,
@@ -71,13 +71,16 @@ export function QuestionOptions({
 	// When the card first came on screen, for question_answered.
 	const shownAt = useRef(Date.now())
 	const sendMessage = useSendMessage(conversationId, workspaceId)
+	// A pick is saved on the card and the agent is told, with no message posted, and an answered
+	// card is one row.
+	const answerCard = useAnswerQuestionCard(conversationId, workspaceId)
 	// A helper another agent started is not in this chat, so its answer goes to
 	// the session itself, not to the chat's agents.
 	const sendInput = useSendSessionInput(workspaceId)
 	// An answer is a message to the agent, which a viewer cannot send.
 	const canWrite = useCanWrite()
-	const isPending = sendMessage.isPending || sendInput.isPending
-	const isError = sendMessage.isError || sendInput.isError
+	const isPending = sendMessage.isPending || sendInput.isPending || answerCard.isPending
+	const isError = sendMessage.isError || sendInput.isError || answerCard.isError
 
 	useEffect(() => {
 		if (typing) {
@@ -88,7 +91,10 @@ export function QuestionOptions({
 		}
 	}, [typing])
 
-	if (answered) return answer ? <AnsweredSummary question={question} answer={answer} /> : null
+	if (answered) {
+		if (!answer) return null
+		return <AnsweredQuestionRow question={question} answer={answer} />
+	}
 
 	const toggle = (q: MessageQuestionItem, index: number, label: string) => {
 		setPicked((prev) => {
@@ -165,16 +171,20 @@ export function QuestionOptions({
 
 	const submit = () => {
 		if (!allAnswered || isPending) return
-		// The content is what the agent actually reads, so it repeats the question
-		// alongside the pick — the agent's next turn arrives without the chip UI's
-		// context, and "API token" alone would be ambiguous across two questions.
-		const content = question.questions
-			.map((q, i) => `**${q.header}** — ${q.question}\n${(picked[i] ?? []).join(', ')}`)
-			.join('\n\n')
 		// Counted on the tap, not on delivery: the card can leave the chat the moment it is answered.
 		// Only a pick sent with Send answer counts, the same answer the iPhone card counts. A typed
 		// reply and a dismiss are not question_answered.
 		trackQuestionAnswered({ seconds_since_shown: (Date.now() - shownAt.current) / 1000 })
+		if (!question.reply_to_session) {
+			answerCard.mutate({ messageId: questionMessageId, answers })
+			return
+		}
+		// A helper is not in this chat, so its answer goes to its own session as text. The content is
+		// what the helper reads, so it repeats the question alongside the pick: "API token" alone
+		// would be ambiguous across two questions.
+		const content = question.questions
+			.map((q, i) => `**${q.header}** — ${q.question}\n${(picked[i] ?? []).join(', ')}`)
+			.join('\n\n')
 		sendAnswer(content, { question_message_id: questionMessageId, answers })
 	}
 
@@ -336,52 +346,20 @@ export function QuestionOptions({
 }
 
 /**
- * One quiet row per answered question: what was asked and what was picked (or typed), then who
- * answered and when. A question the pick does not cover is left out, so a one-line reply to the
- * first question of several does not read as an answer to the rest.
- */
-function AnsweredSummary({
-	question,
-	answer,
-}: {
-	question: MessageQuestion
-	answer: QuestionAnswer
-}) {
-	const rows = question.questions
-		.map((q, index) => {
-			const picked = answer.picks.find((p) => p.header === q.header)?.selected ?? []
-			const reply = picked.length > 0 ? picked.join(', ') : index === 0 ? answer.text : null
-			return { q, reply }
-		})
-		.filter((r): r is { q: MessageQuestionItem; reply: string } => Boolean(r.reply))
-	if (rows.length === 0) return null
-	return (
-		<div className="mt-1 flex flex-col gap-0.5 text-[12.5px] text-muted-foreground">
-			{rows.map(({ q, reply }, index) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: headers are not unique
-				<p key={index} className="flex items-baseline gap-1.5">
-					<Check size={12} aria-hidden className="shrink-0 translate-y-[1px]" />
-					<span className="min-w-0 break-words">
-						{splitQuestionText(q.question).lead}{' '}
-						<span className="font-semibold text-foreground">{reply}</span>
-					</span>
-				</p>
-			))}
-			<p className="flex items-center gap-1 pl-[18px] text-[10.5px]">
-				{answer.actorName ? <span>{answer.actorName}</span> : null}
-				{answer.actorName && answer.createdAt ? <span aria-hidden>·</span> : null}
-				<RelativeTime date={answer.createdAt} format="clock" />
-			</p>
-		</div>
-	)
-}
-
-/**
  * Running text cut after `lines` lines, with Show all / Show less when there is more. Text that
  * fits shows in full with no button. The cut is the browser's own clamp, and whether it cut
  * anything is read from the laid-out text, so no character count stands in for the layout.
  */
-function CutText({ text, lines }: { text: string; lines: number }) {
+export function CutText({
+	text,
+	lines,
+	className,
+}: {
+	text: string
+	lines: number
+	/** Added to the text itself, e.g. to draw it in mono. */
+	className?: string
+}) {
 	const [expanded, setExpanded] = useState(false)
 	const [isCut, setIsCut] = useState(false)
 	const ref = useRef<HTMLParagraphElement>(null)
@@ -405,7 +383,10 @@ function CutText({ text, lines }: { text: string; lines: number }) {
 				ref={ref}
 				data-question-detail=""
 				data-cut={!expanded}
-				className="w-full whitespace-pre-wrap break-words text-[13px] leading-[1.5] text-foreground"
+				className={cn(
+					'w-full whitespace-pre-wrap break-words text-[13px] leading-[1.5] text-foreground',
+					className,
+				)}
 				style={
 					expanded
 						? undefined

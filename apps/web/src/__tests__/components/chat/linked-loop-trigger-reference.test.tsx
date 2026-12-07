@@ -37,6 +37,7 @@ import {
 	TriggerReferenceCard,
 	TriggerReferenceChip,
 } from '@/components/chat/linked-object-reference'
+import { unfoldCards } from '../../unfold-cards'
 
 const WS = 'ws-1'
 const LOOP_ID = 'c9389ff0-5ba6-4eae-a49c-4d4c4e84e6c0'
@@ -84,8 +85,12 @@ beforeEach(() => {
 })
 
 describe('LoopReferenceCard', () => {
-	const renderCard = (preview = false) =>
-		render(<LoopReferenceCard workspaceId={WS} loopId={LOOP_ID} preview={preview} />)
+	// A card starts folded; open it to test what is inside.
+	const renderCard = (preview = false) => {
+		const view = render(<LoopReferenceCard workspaceId={WS} loopId={LOOP_ID} preview={preview} />)
+		unfoldCards()
+		return view
+	}
 
 	it('shows tile, eyebrow, state, name, description, facts and the footer', () => {
 		useLoop.mockReturnValue(found(loopRow()))
@@ -167,7 +172,12 @@ describe('LoopReferenceCard', () => {
 })
 
 describe('TriggerReferenceCard', () => {
-	const renderCard = () => render(<TriggerReferenceCard workspaceId={WS} triggerId={TRIGGER_ID} />)
+	// A card starts folded; open it to test what is inside.
+	const renderCard = () => {
+		const view = render(<TriggerReferenceCard workspaceId={WS} triggerId={TRIGGER_ID} />)
+		unfoldCards()
+		return view
+	}
 
 	it('shows tile, eyebrow, state, name, when it fires, the agent it wakes and the footer', () => {
 		useTrigger.mockReturnValue(found(triggerRow()))
@@ -371,28 +381,29 @@ describe('loop and trigger chip sheet', () => {
 })
 
 describe('loop and trigger card fold', () => {
-	it('folds a loop card to one row and unfolds it', async () => {
+	it('starts a loop card as one row and unfolds it, then folds it again', async () => {
 		const user = userEvent.setup()
 		useLoop.mockReturnValue(found(loopRow()))
 		render(<LoopReferenceCard workspaceId={WS} loopId={LOOP_ID} />)
+		const row = screen.getByRole('button', { name: 'Unfold card: Nightly triage' })
+		expect(row).toHaveAttribute('aria-expanded', 'false')
+		expect(row).toHaveTextContent('Supervised')
+		expect(screen.queryByRole('link')).toBeNull()
+		await user.click(row)
 		expect(screen.getByRole('button', { name: 'Fold card' })).toHaveAttribute(
 			'aria-expanded',
 			'true',
 		)
 		expect(screen.getByRole('button', { name: 'Fold card' }).closest('a')).toBeNull()
-		await user.click(screen.getByRole('button', { name: 'Fold card' }))
-		const row = screen.getByRole('button', { name: 'Unfold card: Nightly triage' })
-		expect(row).toHaveTextContent('Supervised')
-		expect(screen.queryByRole('link')).toBeNull()
-		await user.click(row)
 		expect(screen.getByRole('link')).toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: 'Fold card' }))
+		expect(screen.queryByRole('link')).toBeNull()
 	})
 
-	it('folds a trigger card to one row and unfolds it', async () => {
+	it('starts a trigger card as one row and unfolds it', async () => {
 		const user = userEvent.setup()
 		useTrigger.mockReturnValue(found(triggerRow()))
 		render(<TriggerReferenceCard workspaceId={WS} triggerId={TRIGGER_ID} />)
-		await user.click(screen.getByRole('button', { name: 'Fold card' }))
 		const row = screen.getByRole('button', { name: 'Unfold card: Morning sweep' })
 		expect(row).toHaveTextContent('On')
 		await user.click(row)

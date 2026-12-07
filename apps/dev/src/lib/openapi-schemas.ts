@@ -6,6 +6,7 @@ import {
 	goAheadResponseSchema,
 	messagePlanSchema,
 	messageProposedEditSchema,
+	messageSourcesSchema,
 	nextStepResponseSchema,
 	objectPreviewSchema,
 	providerMcpInfoSchema,
@@ -324,6 +325,17 @@ export const integrationResponseSchema = z.object({
 	// Scopes this install's token response actually carried, so a provider detail
 	// page can show per-scope status without ever seeing the token. Names only.
 	grantedScopes: z.array(z.string()).optional(),
+	// The latest result of a session starting this integration's tool server. Set when
+	// a session found it failed, needing sign-in, or never started; cleared when a
+	// later session found it connected. Null when nothing is wrong or nothing is known.
+	toolServerHealth: z
+		.object({
+			state: z.enum(['failed', 'needs-auth', 'absent']),
+			reason: z.string(),
+			at: z.string(),
+		})
+		.nullable()
+		.optional(),
 	// Keychain. Where the credential came from, and for source chat_capture the
 	// session the key was pasted into. Never the value or the wrapped data key.
 	source: z.string().optional(),
@@ -400,6 +412,15 @@ export const sessionResponseSchema = z.object({
 	failure_reason: z.string().nullable().optional(),
 })
 
+// A row of the verbose sessions list: the session plus when it last logged a step.
+export const sessionListRowSchema = sessionResponseSchema.extend({
+	// When the session last logged a step (a tool call, a message or a file), as an ISO time. Set only
+	// for a running session whose turn is open, null otherwise or when it cannot be told. Clients
+	// count a session as working only if this is within the last 60 seconds. Optional and nullable,
+	// so an older client that ignores it keeps working.
+	last_step_at: z.string().nullable().optional(),
+})
+
 // PATCH /sessions/:id answer when notify_on_complete was requested: what happened
 // to the return, not just that the flag was saved.
 export const sessionNotifyResponseSchema = sessionResponseSchema.extend({
@@ -421,6 +442,8 @@ export const conversationListItemResponseSchema = z.object({
 	title: z.string(),
 	subjectType: z.enum(['object', 'loop']).nullable(),
 	subjectId: z.string().uuid().nullable(),
+	// The installed flow this chat belongs to: subjectId when subjectType is 'loop', else null.
+	loop_id: z.string().uuid().nullable(),
 	createdBy: z.string().uuid(),
 	// Labels for grouping chats, for example a team name. Shared by every participant.
 	tags: z.array(z.string()),
@@ -513,6 +536,8 @@ export const messageResponseSchema = z.object({
 	plan: messagePlanSchema.optional(),
 	/** The edit the message proposes, typed. Absent when it has none or the version is unknown. */
 	proposed_edit: messageProposedEditSchema.optional(),
+	/** The sources and times behind the figures in the message, typed. Absent when it has none. */
+	sources: messageSourcesSchema.optional(),
 	sessionId: z.string().uuid().nullable(),
 	createdAt: z.string().nullable(),
 	editedAt: z.string().nullable(),

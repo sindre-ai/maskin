@@ -38,6 +38,7 @@ actor FakeChatAPI: ChatAPI {
 	var sentMetadata: [ChatSendMetadata?] = []
 	var sessionList: [ChatAgentSession] = []
 	var stopped: [String] = []
+	var helperAnswers: [(sessionID: String, content: String, answer: ChatQuestionAnswer)] = []
 	var resumed: [String] = []
 	var removed: [String] = []
 	var renamed: [String] = []
@@ -174,6 +175,9 @@ actor FakeChatAPI: ChatAPI {
 		stopped.append(sessionID)
 	}
 	func resumeSession(sessionID: String) async throws { resumed.append(sessionID) }
+	func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws {
+		helperAnswers.append((sessionID, content, answer))
+	}
 	func removeParticipant(conversationID: String, actorID: String) async throws {
 		if failMutations { throw ChatsError("nope") }
 		removed.append(actorID)

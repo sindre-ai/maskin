@@ -22,6 +22,7 @@ import {
 	formatMcpServerRequestAsMarkdown,
 	formatQuestionsAsMarkdown,
 	getSessionQuerySchema,
+	sessionActiveResponseSchema,
 	sessionActivityQuerySchema,
 	sessionActivityResponseSchema,
 	sessionAskSchema,
@@ -66,9 +67,11 @@ import {
 } from '../lib/integrations/custom-mcp'
 import { refuseRawSecret } from '../lib/integrations/raw-secret-backstop'
 import { listProviders } from '../lib/integrations/registry'
+import { requestedModelConfig } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
 	errorSchema,
+	sessionListRowSchema,
 	sessionLogResponseSchema,
 	sessionNotifyResponseSchema,
 	sessionResponseSchema,
@@ -99,6 +102,7 @@ import { findOrCreateDirectChat } from '../services/direct-chat'
 import { findDirectChatQuestion } from '../services/direct-chat-question'
 import { resolveSpawnLink } from '../services/helper-link'
 import { type HelperReturnOutcome, returnToSender } from '../services/helper-return'
+import { openTurnLastStepMs } from '../services/live-activity-push'
 import { ensureChatForSession } from '../services/session-chat'
 import { continueEndedSession } from '../services/session-continue'
 import { TERMINAL_STATUSES, startSession } from '../services/session-lifecycle'
@@ -143,6 +147,23 @@ function serializeSession<T extends { config: unknown } & Record<string, unknown
 			String(session.status),
 			session.result as typeof sessions.$inferSelect.result,
 		),
+	})
+}
+
+/**
+ * Adds `last_step_at` to serialized session rows: the time of the newest log step for a running
+ * session whose turn is open, null for every other row. One lookup for the whole page, and only
+ * for the running rows, so a page of finished sessions costs nothing extra.
+ */
+async function withLastStep<T extends { id: unknown; status: unknown }>(
+	db: Database,
+	rows: T[],
+): Promise<Array<T & { last_step_at: string | null }>> {
+	const runningIds = rows.filter((r) => r.status === 'running').map((r) => String(r.id))
+	const lastStep = await openTurnLastStepMs(db, runningIds)
+	return rows.map((row) => {
+		const ms = lastStep.get(String(row.id))
+		return { ...row, last_step_at: ms == null ? null : new Date(ms).toISOString() }
 	})
 }
 
@@ -213,6 +234,8 @@ app.openapi(createSessionRoute, (async (c) => {
 		...body.config,
 		...(body.entry_agent_role ? { entry_agent_role: body.entry_agent_role } : {}),
 		sent_by_actor_id: actorId,
+		// The model named for this one session. The start refuses one the workspace cannot run.
+		...requestedModelConfig(body.model, 'session'),
 	}
 
 	// Link the new session to the one that started it, so its outcome can be sent
@@ -349,7 +372,7 @@ const listSessionsRoute = createRoute({
 		200: {
 			content: {
 				'application/json': {
-					schema: z.union([z.array(sessionResponseSchema), z.array(sessionLeanRowSchema)]),
+					schema: z.union([z.array(sessionListRowSchema), z.array(sessionLeanRowSchema)]),
 				},
 			},
 			description:
@@ -424,7 +447,7 @@ app.openapi(listSessionsRoute, (async (c) => {
 				.limit(query.limit)
 				.offset(query.offset)
 
-			return c.json(fenced.map(serializeSession) as z.infer<typeof sessionResponseSchema>[])
+			return c.json(await withLastStep(db, fenced.map(serializeSession)))
 		}
 
 		const results = await db
@@ -435,7 +458,7 @@ app.openapi(listSessionsRoute, (async (c) => {
 			.offset(query.offset)
 			.orderBy(desc(sessions.updatedAt), desc(sessions.id))
 
-		return c.json(results.map(serializeSession) as z.infer<typeof sessionResponseSchema>[])
+		return c.json(await withLastStep(db, results.map(serializeSession)))
 	}
 
 	// Lean path: LEFT JOIN triggers for title synthesis (the trigger's name is
@@ -617,7 +640,10 @@ app.openapi(sessionUsageRoute, (async (c) => {
 // GET /stats - One row per agent: session count, active count, cost and latest status.
 // The Agents page reads this instead of paging the whole session list to count it.
 // Registered before /{id} so the static `stats` segment wins the match.
-const ACTIVE_SESSION_STATUSES = ['running', 'starting', 'pending']
+// Sessions executing on a machine: the web app's RUNNING_STATUSES (agent-status.ts).
+// Pending, queued and starting sessions are waiting for a slot, so they are not
+// counted as working here or on any other status surface.
+const RUNNING_SESSION_STATUSES = ['running', 'snapshotting']
 
 const sessionStatsRoute = createRoute({
 	method: 'get',
@@ -679,7 +705,7 @@ async function loadSessionStats(
 		.select({
 			actorId: sessions.actorId,
 			total: sql<number>`COUNT(*)::int`,
-			active: sql<number>`(COUNT(*) FILTER (WHERE ${inArray(sessions.status, ACTIVE_SESSION_STATUSES)}))::int`,
+			active: sql<number>`(COUNT(*) FILTER (WHERE ${inArray(sessions.status, RUNNING_SESSION_STATUSES)}))::int`,
 			totalCostUsd: sql<number>`COALESCE(SUM(${sessions.totalCostUsd}), 0)::float8`,
 			last30dCostUsd: sql<number>`COALESCE(SUM(${sessions.totalCostUsd}) FILTER (WHERE ${settledAt} >= ${windowStartIso}::timestamptz), 0)::float8`,
 			latestStatus: sql<string>`(ARRAY_AGG(${sessions.status} ORDER BY ${sessions.createdAt} DESC))[1]`,
@@ -699,6 +725,69 @@ async function loadSessionStats(
 		latest_session_at: r.latestSessionAt ? new Date(r.latestSessionAt).toISOString() : null,
 	}))
 }
+
+// GET /active - The sessions that are still doing work, for the Agents page's first paint.
+// One small request: it is bounded by the number of live sessions, not by history, so it needs no
+// paging. Registered before /{id} so the static `active` segment wins the match.
+// A session is active while the agent is working or about to: the full set, so a queued agent is
+// never read as idle.
+const ACTIVE_NOW_STATUSES = ['pending', 'queued', 'starting', 'running', 'snapshotting']
+// A safety cap only; a workspace never has this many live sessions at once.
+const ACTIVE_NOW_MAX_ROWS = 200
+
+const activeSessionsRoute = createRoute({
+	method: 'get',
+	path: '/active',
+	tags: ['Sessions'],
+	summary: 'Sessions that are pending, queued, starting, running or snapshotting',
+	request: { headers: workspaceIdHeader },
+	responses: {
+		200: {
+			content: { 'application/json': { schema: sessionActiveResponseSchema } },
+			description: 'Active sessions the caller can read, newest first. Not paged.',
+		},
+	},
+})
+
+app.openapi(activeSessionsRoute, (async (c) => {
+	const db = c.get('db')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const conditions = [
+		eq(sessions.workspaceId, workspaceId),
+		inArray(sessions.status, ACTIVE_NOW_STATUSES),
+	]
+	// Same read rule as the list, so a viewer never sees a session they cannot open.
+	const visibility = await sessionListVisibility(
+		db,
+		workspaceId,
+		c.get('actorId'),
+		c.get('workspaceRole'),
+	)
+	if (visibility) conditions.push(visibility)
+
+	const rows = await db
+		.select({
+			id: sessions.id,
+			actorId: sessions.actorId,
+			status: sessions.status,
+			currentActivity: sessions.currentActivity,
+			startedAt: sessions.startedAt,
+		})
+		.from(sessions)
+		.where(and(...conditions))
+		.orderBy(desc(sessions.createdAt), desc(sessions.id))
+		.limit(ACTIVE_NOW_MAX_ROWS)
+
+	return c.json(
+		rows.map((r) => ({
+			id: r.id,
+			actorId: r.actorId,
+			status: r.status,
+			currentActivity: r.currentActivity,
+			startedAt: r.startedAt ? new Date(r.startedAt).toISOString() : null,
+		})),
+	)
+}) as RouteHandler<typeof activeSessionsRoute, Env>)
 
 // GET /:id - Get session detail
 const getSessionResponseSchema = sessionResponseSchema.extend({

@@ -4,15 +4,18 @@ import MaskinDesign
 import SwiftUI
 import WidgetKit
 
-/// A live voice call with an agent, as one slim pill like a system call card: the call orb, the
-/// agent's name over a system-driven timer, and two round buttons, Mute and End. There is no status
-/// text; what the call is doing shows in the orb's tint and the mute glyph (the words live in the
+/// A live voice call with an agent, as one slim pill like a system call card: the agent's avatar, the
+/// agent's name over a system-driven timer, and two round buttons, Mute and End. It is the only card
+/// the call puts on the Lock Screen (there is no Now Playing card). There is no status text; what the
+/// call is doing shows in the avatar's opacity and ring and the mute glyph (the words live in the
 /// accessibility label). Both buttons are Live Activity intents that act on the call itself
 /// (`LiveCallControl`), so they work from the Lock Screen without opening the app.
 struct CallLiveActivity: Widget {
 	var body: some WidgetConfiguration {
 		ActivityConfiguration(for: LiveCallActivityAttributes.self) { context in
-			CallPill(name: context.attributes.agentName, state: context.state)
+			CallPill(
+				name: context.attributes.agentName,
+				picture: CallAvatarFile.loadShared(agentID: context.attributes.agentID), state: context.state)
 				.padding(.horizontal, MaskinSpace.s7)
 				.padding(.vertical, MaskinSpace.s4)
 				.activityBackgroundTint(MaskinSurface.card.opacity(0.55))
@@ -20,9 +23,10 @@ struct CallLiveActivity: Widget {
 		} dynamicIsland: { context in
 			let name = context.attributes.agentName
 			let state = context.state
+			let picture = CallAvatarFile.loadShared(agentID: context.attributes.agentID)
 			return DynamicIsland {
 				DynamicIslandExpandedRegion(.leading) {
-					CallOrb(phase: state.phase, size: 36)
+					CallAvatar(name: name, picture: picture, phase: state.phase, size: 36)
 				}
 				DynamicIslandExpandedRegion(.center) {
 					NameAndTimer(name: name, state: state)
@@ -31,40 +35,14 @@ struct CallLiveActivity: Widget {
 					CallButtons(isMuted: state.isMuted)
 				}
 			} compactLeading: {
-				CallOrb(phase: state.phase, size: 20)
+				CallAvatar(name: name, picture: picture, phase: state.phase, size: 20)
 			} compactTrailing: {
 				CallTimer(startedAt: state.startedAt).maskinText(.mono).frame(maxWidth: 48)
 			} minimal: {
-				CallOrb(phase: state.phase, size: 20)
+				CallAvatar(name: name, picture: picture, phase: state.phase, size: 20)
 			}
 			.widgetURL(context.attributes.openURL)
 			.keylineTint(MaskinColor.sig)
-		}
-	}
-}
-
-/// A static orb in the brand's Patina: widgets can't animate, so state is tint and opacity only.
-private struct CallOrb: View {
-	let phase: LiveCallActivityState.Phase
-	var size: CGFloat = 36
-
-	var body: some View {
-		Circle()
-			.fill(
-				RadialGradient(
-					colors: [MaskinColor.sigHi, MaskinColor.sig], center: .topLeading, startRadius: 0,
-					endRadius: size))
-			.frame(width: size, height: size)
-			.opacity(opacity)
-			.accessibilityHidden(true)
-	}
-
-	/// Speaking is full; listening and thinking sit back; muted and the connection states are dim.
-	private var opacity: Double {
-		switch phase {
-		case .speaking: 1
-		case .listening, .thinking: 0.8
-		case .muted, .connecting, .reconnecting: 0.4
 		}
 	}
 }
@@ -95,11 +73,12 @@ private struct NameAndTimer: View {
 
 private struct CallPill: View {
 	let name: String
+	let picture: Data?
 	let state: LiveCallActivityState
 
 	var body: some View {
 		HStack(spacing: MaskinSpace.s5) {
-			CallOrb(phase: state.phase, size: 36)
+			CallAvatar(name: name, picture: picture, phase: state.phase, size: 36)
 			NameAndTimer(name: name, state: state)
 			Spacer(minLength: MaskinSpace.s4)
 			CallButtons(isMuted: state.isMuted)

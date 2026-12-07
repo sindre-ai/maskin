@@ -5,7 +5,6 @@ import { useConversationsInfinite } from '@/hooks/use-conversations'
 import { useIsMobile } from '@/hooks/use-mobile'
 import type { ConversationListItemResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { AtSign } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 /**
@@ -228,7 +227,7 @@ function PickerBody({
 				aria-selected={false}
 				aria-live="polite"
 			>
-				No agent by that name
+				{`No one matches \u201c${query}\u201d`}
 			</div>
 		)
 	}
@@ -241,7 +240,13 @@ function PickerBody({
 				runningIndex += section.rows.length
 				return (
 					<div key={section.heading} className="flex flex-col gap-0.5 py-1">
-						<div className="px-2 pt-0.5 text-[10.5px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+						<div
+							className={cn(
+								'px-2 pt-0.5 text-[10.5px] font-semibold tracking-[0.06em] text-muted-foreground uppercase',
+								// Shared with the / and : pickers: 12px semibold, sentence case.
+								'text-xs tracking-normal normal-case',
+							)}
+						>
 							{section.heading}
 						</div>
 						{section.rows.map((row, idx) => {
@@ -262,23 +267,22 @@ function PickerBody({
 									onClick={() => onCommit(row)}
 									className={cn(
 										'flex items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-foreground',
+										'min-h-9',
 										active && 'bg-accent text-accent-foreground',
 									)}
 								>
 									<ActorAvatar id={row.id} name={row.name} type={row.type} size="sm" />
 									<span className="min-w-0 flex-1">
-										<span className="block truncate text-[13px] font-semibold">{row.name}</span>
+										<span className="block truncate font-semibold text-sm">{row.name}</span>
 										{row.description || row.email ? (
-											<span className="block truncate text-[11px] text-muted-foreground">
+											<span className="block truncate text-muted-foreground text-xs">
 												{row.description?.trim() || row.email}
 											</span>
 										) : null}
 									</span>
-									<AtSign
-										size={12}
-										aria-hidden
-										className={cn('text-muted-foreground', active && 'text-accent-foreground')}
-									/>
+									<span className="shrink-0 text-xs text-muted-foreground">
+										{row.type === 'agent' ? 'Agent' : 'Person'}
+									</span>
 								</button>
 							)
 						})}

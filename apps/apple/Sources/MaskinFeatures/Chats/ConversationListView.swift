@@ -299,7 +299,9 @@ struct ConversationListView: View {
 	}
 
 	private func v2Row(_ c: ConversationSummary, isLast: Bool, now: Date) -> some View {
-		ChatListRowV2(conversation: c, currentActorID: currentActorID, now: now)
+		ChatListRowV2(
+			conversation: c, currentActorID: currentActorID, now: now,
+			threadUnread: store.threadUnreadByChat[c.id] ?? 0)
 			.rowChrome()
 			.tag(c.id)
 			// Swipe right: Retry on a chat that stopped.
@@ -339,11 +341,11 @@ struct ConversationListView: View {
 					Button { moveToLater(c, via: .menu) } label: { Label("Later", systemImage: "clock") }
 				}
 				Button { Task { await store.setPinned(c.id, !c.pinned) } } label: {
-					Label(c.pinned ? "Unpin" : "Pin to top", systemImage: c.pinned ? "pin.slash" : "pin")
+					Label(c.pinned ? "Unpin" : "Pin", systemImage: c.pinned ? "pin.slash" : "pin")
 				}
 				Button { toggleRead(c) } label: {
 					Label(
-						c.isUnread ? "Mark as read" : "Mark as unread",
+						c.isUnread ? "Mark read" : "Mark unread",
 						systemImage: c.isUnread ? "envelope.open" : "envelope.badge")
 				}
 			}

@@ -1,31 +1,31 @@
 import { z } from 'zod'
 
+/** Longest `source` text. Room for a metric key, or a sentence with the read date and who confirmed it. */
+export const LOOP_TARGET_SOURCE_MAX = 500
+
 /**
  * `LoopTarget.source` — how a `TargetCard` knows where its `actual` number
- * comes from. Union of three shapes so untyped strings can't drift in and mint
- * a fourth kind by accident (bet SPEC Q1, Architect confirmation 2026-09-03):
+ * comes from. Any text of 1 to 500 characters, read by shape:
  *
- * - **plain string** — a human label the operator wrote before the number is
- *   wired to anything (e.g. "posts published this month"). The card renders
- *   the string; nothing on the server tries to resolve it.
  * - **`metric:<namespace>.<key>`** — a reference into the workspace's metric
  *   registry, resolved on read by whoever populates `actual` server-side.
  * - **`event:<slug>`** — a reference to a named event stream, same treatment.
+ * - **anything else** — a human line the operator wrote (e.g. "Week of 23 Nov:
+ *   2 of 26 commitment-days kept"). The card renders it; nothing on the server
+ *   tries to resolve it.
  *
- * Order matters — Zod's union is first-match, and the two prefixed shapes are
- * strictly narrower than the plain string, so if `plain string` came first
- * every `metric:` value would silently classify as plain. `metric:` and
- * `event:` are placed before the fallback for that reason.
+ * This used to be a union of the two prefixed shapes and a plain string. A plain
+ * string already accepted everything the other two did, and when a value was empty
+ * or too long Zod reported the first branch's message ("must look like
+ * metric:..."), which sent agents after a rule that does not exist. One string rule
+ * says what is actually wrong.
  */
-export const loopTargetSourceSchema = z.union([
-	z.string().regex(/^metric:[a-z0-9_]+(\.[a-z0-9_]+)+$/i, {
-		message: 'metric: source must look like `metric:<namespace>.<key>`',
-	}),
-	z.string().regex(/^event:[a-z0-9_-]+$/i, {
-		message: 'event: source must look like `event:<slug>`',
-	}),
-	z.string().min(1).max(200),
-])
+export const loopTargetSourceSchema = z
+	.string()
+	.min(1, { message: 'source cannot be empty' })
+	.max(LOOP_TARGET_SOURCE_MAX, {
+		message: `source can be at most ${LOOP_TARGET_SOURCE_MAX} characters`,
+	})
 export type LoopTargetSource = z.infer<typeof loopTargetSourceSchema>
 
 /**
@@ -65,13 +65,19 @@ export const loopTargetReadingSchema = z.object({
 export type LoopTargetReading = z.infer<typeof loopTargetReadingSchema>
 
 /**
- * A target row as the flows list returns it: the stored row plus `manual` and `reading`, both
- * set on read and never stored. `manual` is `true` when the number is the one an agent typed in
+ * A target row as the flows list returns it: the stored row plus `manual`, `readAt` and `reading`,
+ * all set on read and never stored. `manual` is `true` when the number is the one an agent typed in
  * (plain text, `event:` or unknown `metric:` source); `false` when it was counted live.
  * `reading` is the newest checked reading behind a `metric:` target, if any. Not a write shape.
  */
 export const loopTargetViewSchema = loopTargetSchema.extend({
 	manual: z.boolean().optional(),
+	/**
+	 * When the number of a hand-typed target was last saved (ISO time), stamped by the server and
+	 * never sent by an agent. Absent for a live-counted target, and for a hand-typed one saved
+	 * before the stamp existed or kept only as a row in the flow.
+	 */
+	readAt: z.string().optional(),
 	reading: loopTargetReadingSchema.optional(),
 })
 export type LoopTargetView = z.infer<typeof loopTargetViewSchema>

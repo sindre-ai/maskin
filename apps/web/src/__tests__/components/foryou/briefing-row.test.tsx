@@ -145,7 +145,9 @@ describe('BriefingRow', () => {
 		const frame = screen.getByTitle('Two bets stalled; one needs your call')
 		expect(frame.tagName).toBe('IFRAME')
 		// No allow-same-origin: agent-written HTML must stay off our origin.
-		expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+		expect(frame.getAttribute('sandbox')).toBe(
+			'allow-scripts allow-popups allow-popups-to-escape-sandbox',
+		)
 		expect(screen.getByText('1 / 3')).toBeInTheDocument()
 	})
 

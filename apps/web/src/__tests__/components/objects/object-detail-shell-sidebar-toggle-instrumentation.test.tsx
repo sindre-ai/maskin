@@ -66,6 +66,9 @@ vi.mock('@tanstack/react-router', async () => {
 
 vi.mock('@/lib/analytics', () => ({
 	trackEvent: vi.fn(),
+	trackObjectOpened: vi.fn(),
+	trackFlowItemOpened: vi.fn(),
+	trackFirstResultOpened: vi.fn(),
 	trackSidebarToggle: (...args: unknown[]) => trackSidebarToggleMock(...args),
 	deriveSidebarViewport: (width: number) => {
 		if (width < 768) return 'mobile'

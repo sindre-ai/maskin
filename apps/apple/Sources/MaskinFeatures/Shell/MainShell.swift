@@ -107,13 +107,20 @@ public struct MainShell: View {
 				runtime.selectedTab = .chats
 				runtime.requestedConversationId = id
 			}
+			// The agent's picture on the call card.
+			liveCalls.pictureURL = { [pictures] in pictures.url(for: $0) }
 		}
 		// While a call runs, every screen where its own panel is not on show carries a pill to get
 		// back to it. The pill follows the panel itself, not a marker for which thread is open.
 		.safeAreaInset(edge: .bottom, spacing: 0) {
 			if let call = liveCalls.current, liveCalls.showsPill {
 				LiveCallPill(
-					session: call, onOpen: { liveCalls.openConversation(call.chat.conversationID) },
+					session: call,
+					// Back to the call means back to the full-screen call, in its thread.
+					onOpen: {
+						call.isMinimized = false
+						liveCalls.openConversation(call.chat.conversationID)
+					},
 					onEnd: { liveCalls.end() }
 				)
 				.padding(.bottom, MaskinSpace.s4)
@@ -248,14 +255,16 @@ private struct AdaptiveTabs: View {
 	@Bindable var runtime: AppRuntime
 	let badges: ShellBadges
 	@State private var showWorkspaces = false
-	@State private var sidebar = ShellSidebarState()
 	@State private var isPortrait = false
-	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
-	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	var body: some View {
 		shell
 			.environment(\.shellIsPortrait, isPortrait)
+			.onChange(of: runtime.showWorkspaceSwitcher) { _, requested in
+				guard requested else { return }
+				runtime.showWorkspaceSwitcher = false
+				showWorkspaces = true
+			}
 			.sheet(isPresented: $showWorkspaces) {
 				WorkspaceSwitcher(environment: environment)
 					.presentationDetents([.medium, .large])
@@ -266,34 +275,17 @@ private struct AdaptiveTabs: View {
 	@ViewBuilder private var shell: some View {
 		#if os(iOS)
 			if ShellIdiom.hasRail {
-				// The iPad: the sidebar (landscape), the rail (a narrow window) or our own bottom bar (portrait)
-				// picks the tab; the tab view only holds each tab's state, with its own bar hidden.
-				PadShell(runtime: runtime, badges: badges) {
-					if !isPortrait && horizontalSizeClass == .regular {
-						ShellSidebar(
-							environment: environment, runtime: runtime, badges: badges, isExpanded: sidebar.isExpanded,
-							toggle: { sidebar.toggle() }, switchWorkspace: { showWorkspaces = true })
-					} else {
-						ShellRail(
-							environment: environment, runtime: runtime, badges: badges, switchWorkspace: { showWorkspaces = true })
-					}
-				} tabs: {
-					tabs
-						.tabViewStyle(.tabBarOnly)
-						.toolbarVisibility(.hidden, for: .tabBar)
-				}
-				.background {
-					GeometryReader { proxy in
-						Color.clear.onChange(of: proxy.size, initial: true) { _, size in
-							isPortrait = ChatsPadLayout.isPortrait(size)
+				// The iPad: the system tab pill at the top is the only navigation. The avatar and (on Chats)
+				// the panel button sit in each screen's top bar.
+				tabs
+					.tabViewStyle(.tabBarOnly)
+					.background {
+						GeometryReader { proxy in
+							Color.clear.onChange(of: proxy.size, initial: true) { _, size in
+								isPortrait = ChatsPadLayout.isPortrait(size)
+							}
 						}
 					}
-				}
-				.animation(reduceMotion ? nil : ShellSidebar.resize, value: sidebar.isExpanded)
-				// A chat open on the Chats tab folds the sidebar; any other screen gives it back.
-				.onChange(of: runtime.chatIsOpen && runtime.selectedTab == .chats, initial: true) { _, open in
-					sidebar.setChatOpen(open)
-				}
 			} else {
 				standardTabs
 			}
@@ -332,50 +324,6 @@ private struct AdaptiveTabs: View {
 				} label: {
 					Label(ShellTab.newChat.title, systemImage: ShellTab.newChat.systemImage)
 						.accessibilityLabel(ShellTab.newChatAccessibilityLabel)
-				}
-			}
-		}
-	}
-}
-
-/// The iPad's shell. Landscape (and Slide Over, a one-third split) has the rail down the left.
-/// Portrait at regular width has no rail: the bottom bar picks the tab, full while no chat is open
-/// and icons only under the chat list while one is.
-@available(iOS 18, *)
-private struct PadShell<Rail: View, Tabs: View>: View {
-	let runtime: AppRuntime
-	let badges: ShellBadges
-	@ViewBuilder let rail: () -> Rail
-	@ViewBuilder let tabs: () -> Tabs
-	@Environment(\.horizontalSizeClass) private var horizontal
-
-	var body: some View {
-		// Read here, not inside the geometry closure, so a change to any of them redraws the bar.
-		let selectedTab = runtime.selectedTab
-		let shape = PadBarLayout.shape(
-			tab: selectedTab, chatOpen: runtime.chatOpenBesideList,
-			covered: runtime.presentation != nil || !runtime.padBarHiders.isEmpty)
-		return GeometryReader { proxy in
-			let bottomBar = PadBarLayout.usesBottomBar(
-				portrait: ChatsPadLayout.isPortrait(proxy.size), regularWidth: horizontal == .regular)
-			HStack(spacing: 0) {
-				if !bottomBar { rail() }
-				tabs()
-					// The full bar takes room at the foot of every screen. The compact one sits under the
-					// list only: the Chats list leaves its own room, and the thread keeps its full height.
-					.safeAreaInset(edge: .bottom, spacing: 0) {
-						if bottomBar, shape == .full { Color.clear.frame(height: PadBarLayout.reserve) }
-					}
-			}
-			.overlay(alignment: .bottom) {
-				if bottomBar {
-					PadBottomBar(
-						shape: shape, selected: selectedTab,
-						badge: { $0.badge(runtime: runtime, badges: badges) },
-						select: { runtime.selectedTab = $0 },
-						newConversation: { runtime.requestNewConversation() }
-					)
-					.ignoresSafeArea(.container, edges: .bottom)
 				}
 			}
 		}

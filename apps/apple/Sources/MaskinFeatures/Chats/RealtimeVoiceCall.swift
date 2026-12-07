@@ -151,11 +151,14 @@ final class RealtimeVoiceCall: LiveVoiceDriving {
 	func interrupt() { run(machine.interrupted(at: now())) }
 
 	/// The conversation is by voice, but a line typed in the chat during the call (yours, or another
-	/// person's in a group chat) is handed to the agent as a conversation item. The server saves the
-	/// call's own spoken lines into the thread as the call runs (marked as voice), so those and agent
-	/// messages are skipped: nothing the call said comes back to it.
+	/// person's in a group chat) is handed to the agent as a conversation item, and the agent answers
+	/// it in the call: a typed line cuts the agent off if it is speaking, as tapping its picture does,
+	/// and then asks for a response. The server saves the call's own spoken lines into the thread as
+	/// the call runs (marked as voice), so those and agent messages are skipped: nothing the call said
+	/// comes back to it.
 	func messagesChanged(_ messages: [ChatMessage]) {
 		guard isActive else { return }
+		var typed: [String] = []
 		for message in messages where !knownMessageIDs.contains(message.id) {
 			// A line that hasn't reached the thread yet is looked at again when it has.
 			if message.isFailed { continue }
@@ -164,8 +167,16 @@ final class RealtimeVoiceCall: LiveVoiceDriving {
 			guard message.author != .agent, !message.isVoiceTranscript, message.showsInTimeline, !message.isSystem,
 				!message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 			else { continue }
-			let item = RealtimeCallMachine.chatMessageItem(from: message.actorName, text: message.content)
-			if channelOpen { transport?.send(item) } else { queuedChatItems.append(item) }
+			typed.append(RealtimeCallMachine.chatMessageItem(from: message.actorName, text: message.content))
+		}
+		guard !typed.isEmpty else { return }
+		// Cut the agent off first, so the answer is to what was typed, not to what it was saying.
+		interrupt()
+		let events = typed + [RealtimeCallMachine.responseRequest]
+		if channelOpen {
+			for event in events { transport?.send(event) }
+		} else {
+			queuedChatItems += events
 		}
 	}
 

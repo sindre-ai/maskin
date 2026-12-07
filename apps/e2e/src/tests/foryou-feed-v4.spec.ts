@@ -658,9 +658,12 @@ test.describe('For You v4 — the briefing viewer', () => {
 			const viewer = page.getByTestId('briefing-viewer')
 			await expect(viewer).toBeVisible()
 
-			// The untrusted page stays in the sandboxed frame, with nothing added to its sandbox.
+			// The untrusted page stays in the sandboxed frame: no same-origin, no top navigation.
 			const frame = viewer.locator('iframe')
-			await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+			await expect(frame).toHaveAttribute(
+				'sandbox',
+				'allow-scripts allow-popups allow-popups-to-escape-sandbox',
+			)
 			await expect(
 				viewer.frameLocator('iframe').getByRole('heading', { name: BRIEFING_PAGES[0].title }),
 			).toBeVisible()
@@ -837,7 +840,10 @@ test.describe('For You v16 - Ask about this slide', () => {
 
 			// Nothing was sent, and the sandbox is untouched.
 			expect(posted).toHaveLength(0)
-			await expect(viewer.locator('iframe')).toHaveAttribute('sandbox', 'allow-scripts')
+			await expect(viewer.locator('iframe')).toHaveAttribute(
+				'sandbox',
+				'allow-scripts allow-popups allow-popups-to-escape-sandbox',
+			)
 			await assertNoHorizontalOverflow(page, vp.label)
 		})
 	}

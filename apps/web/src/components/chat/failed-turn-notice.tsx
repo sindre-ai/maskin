@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useRetryMessage } from '@/hooks/use-conversation'
 import type { MessageResponse } from '@/lib/api'
-import { RotateCcw } from 'lucide-react'
+import { AlertTriangle, Loader2, RotateCcw } from 'lucide-react'
 
 /**
  * A permanent failure: the plain line is the message body, the provider's own text is kept for the
@@ -20,9 +20,23 @@ export function isPermanentFailure(message: MessageResponse): boolean {
 	)
 }
 
+const CAUSE_MAX_LENGTH = 160
+
 /**
- * What sits under the plain line of a turn that failed for good: the raw error behind a closed
- * Details fold, and a Retry that asks the same agent to answer the person's message again.
+ * The cause line: the first line of the provider's own text, cut short. The full text stays in the
+ * Details fold. With nothing kept, the plain fallback.
+ */
+export function failureCause(detail: string | undefined): string {
+	const first = detail?.trim().split('\n')[0]?.trim() ?? ''
+	if (!first) return 'Something went wrong.'
+	const cut = first.length > CAUSE_MAX_LENGTH ? `${first.slice(0, CAUSE_MAX_LENGTH - 1)}…` : first
+	return /[.!?]$/.test(cut) ? cut : `${cut}.`
+}
+
+/**
+ * One card for a turn that failed for good: who could not finish, why, the raw error behind a closed
+ * Details fold, and a single Try again that asks the same agent to answer the person's message again.
+ * It stands in for the plain "Maskin could not run this" line, which stays as the stored message body.
  */
 export function FailedTurnNotice({
 	message,
@@ -37,34 +51,55 @@ export function FailedTurnNotice({
 	const retryMessage = useRetryMessage(message.conversationId, workspaceId)
 	const detail = message.metadata?.final_output?.error_detail
 	const turnMessageId = message.metadata?.final_output?.message_id ?? message.id
+	// The server says "Nothing was created." only when the turn ran no tools.
+	const nothingCreated = message.content.includes('Nothing was created.')
+	const cause = failureCause(detail)
 	return (
-		<div className="mt-2 flex flex-col items-start gap-2">
-			<ViewerTooltip>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					className="min-h-8"
-					disabled={retryMessage.isPending || !canWrite}
-					onClick={() =>
-						retryMessage.mutate(
-							{ messageId: turnMessageId, agentId: message.actorId ?? undefined },
-							{ onSuccess: () => onRetried?.(message) },
-						)
-					}
-				>
-					<RotateCcw aria-hidden />
-					Retry
-				</Button>
-			</ViewerTooltip>
+		<div
+			role="alert"
+			className="mt-1.5 flex flex-col gap-2 rounded-lg bg-status-failed-bg p-3 text-status-failed-text"
+		>
+			<div className="flex items-center gap-2 text-[13px] font-semibold">
+				<AlertTriangle size={14} className="shrink-0" aria-hidden />
+				{message.actorName} couldn't finish
+			</div>
+			<p className="text-[13px] leading-[1.4]">
+				{cause}
+				{nothingCreated ? ' Nothing was created.' : ''}
+			</p>
 			{detail ? (
-				<details className="w-full text-[12.5px] text-muted-foreground">
-					<summary className="min-h-8 cursor-pointer select-none py-1.5">Details</summary>
-					<pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-2 font-mono text-[11.5px] text-foreground">
+				<details className="group text-[12.5px]">
+					<summary className="min-h-8 cursor-pointer select-none py-1.5 hover:text-foreground">
+						Details
+					</summary>
+					<pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/60 p-2 font-mono text-[11.5px] text-foreground">
 						{detail}
 					</pre>
 				</details>
 			) : null}
+			<div className="flex justify-end">
+				<ViewerTooltip>
+					<Button
+						type="button"
+						size="sm"
+						className="min-h-8"
+						disabled={retryMessage.isPending || !canWrite}
+						onClick={() =>
+							retryMessage.mutate(
+								{ messageId: turnMessageId, agentId: message.actorId ?? undefined },
+								{ onSuccess: () => onRetried?.(message) },
+							)
+						}
+					>
+						{retryMessage.isPending ? (
+							<Loader2 className="animate-spin" aria-hidden />
+						) : (
+							<RotateCcw aria-hidden />
+						)}
+						{retryMessage.isPending ? 'Trying again' : 'Try again'}
+					</Button>
+				</ViewerTooltip>
+			</div>
 		</div>
 	)
 }

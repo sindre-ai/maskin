@@ -233,7 +233,7 @@ describe('batch write tools reject bad input instead of returning an empty succe
 			const out = await callRegisteredUpdateObjects({ edges: validEdges, changes: validUpdates })
 			expect(out.isError).toBe(true)
 			expect(out.text).toContain('Unrecognised argument name: changes')
-			expect(out.text).toContain('Accepted names: workspace_id, updates, edges')
+			expect(out.text).toContain('Accepted names: workspace_id, full_reply, updates, edges')
 			expect(apiCalls()).toHaveLength(0)
 		})
 

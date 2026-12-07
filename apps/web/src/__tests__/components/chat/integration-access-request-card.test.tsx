@@ -109,6 +109,17 @@ describe('IntegrationAccessRequestCard', () => {
 		expect(screen.getByRole('button', { name: 'Not now' })).toBeEnabled()
 	})
 
+	it('puts the two buttons side by side and folds Integration and Lasts into the reason', () => {
+		renderCard()
+		const allow = screen.getByRole('button', { name: 'Allow' })
+		const decline = screen.getByRole('button', { name: 'Not now' })
+		expect(allow.parentElement).toBe(decline.parentElement)
+		expect(allow.parentElement?.className).toContain('flex-row')
+		expect(screen.queryByText('Integration')).not.toBeInTheDocument()
+		expect(screen.queryByText('Lasts')).not.toBeInTheDocument()
+		expect(screen.getByText(/Lasts until you remove it in Integrations/)).toBeInTheDocument()
+	})
+
 	it('lets the level be lowered to Read before Allow, and grants only that', async () => {
 		const user = userEvent.setup()
 		renderCard()
@@ -288,7 +299,7 @@ describe('IntegrationAccessRequestCard', () => {
 
 		it('shows the fixed text, the tool and the agent’s words apart, with the chat button first', () => {
 			renderCard(lifted)
-			expect(screen.getByText('Lets this agent change your calendar.')).toBeInTheDocument()
+			expect(screen.getByText(/Lets this agent change your calendar\./)).toBeInTheDocument()
 			expect(screen.getByText('create_event')).toBeInTheDocument()
 			expect(screen.getByText('The agent says')).toBeInTheDocument()
 			expect(screen.getByText('To post the summary.')).toBeInTheDocument()

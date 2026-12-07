@@ -36,8 +36,50 @@ describe('buildGateCard', () => {
 			flowTitle: 'Weekly site update',
 			tool: 'delete_object',
 		})
-		expect(validateDecisionProse(card.decision)).toEqual([])
+		expect(validateDecisionProse(card.decision, new Date(), { allowNoRecommended: true })).toEqual(
+			[],
+		)
 		expect(card.content).toContain('This flow is in pilot, so sends wait for a person')
+	})
+
+	it('recommends neither button, and an agent-written card still has to', () => {
+		const card = buildGateCard({
+			agentName: 'Site editor',
+			flowTitle: 'Weekly site update',
+			tool: 'send_email',
+		})
+		expect(card.decision.options.map((option) => option.recommended)).toEqual([
+			undefined,
+			undefined,
+		])
+		expect(card.decision.options.find((option) => option.label === 'Approve')?.destructive).toBe(
+			true,
+		)
+		expect(card.decision.options.map((option) => option.label)).toContain('Reject')
+		// The shared rule is unchanged for cards agents write.
+		expect(validateDecisionProse(card.decision).map((v) => v.path)).toEqual(['options'])
+	})
+
+	it('says how to stop being asked, with a link to the flow when there is one', () => {
+		const line =
+			'New flows ask before anything leaves the company. Move the flow to live to stop asking.'
+		const linked = buildGateCard({
+			agentName: 'Site editor',
+			flowTitle: 'Weekly site update',
+			tool: 'send_email',
+			flowUrl: 'https://app.example.com/ws/objects/flow-1',
+		})
+		expect(linked.content).toContain(line)
+		expect(linked.content).toContain(
+			'[Weekly site update](https://app.example.com/ws/objects/flow-1)',
+		)
+		const unlinked = buildGateCard({
+			agentName: 'Site editor',
+			flowTitle: 'Weekly site update',
+			tool: 'send_email',
+		})
+		expect(unlinked.content).toContain(line)
+		expect(unlinked.content).toContain('Flow: Weekly site update')
 	})
 })
 

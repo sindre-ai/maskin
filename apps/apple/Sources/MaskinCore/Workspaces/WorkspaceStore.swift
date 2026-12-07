@@ -133,6 +133,7 @@ public final class WorkspaceStore {
 		workspaces = entry.value
 		phase = .loaded
 		freshness.hydrated(from: entry.savedAt)
+		Analytics.shared.workspacesLoaded(entry.value)
 	}
 
 	/// The person just deleted their last workspace and has not yet answered "Delete your account
@@ -178,6 +179,7 @@ public final class WorkspaceStore {
 			workspaces = list
 			phase = .loaded
 			freshness.refreshed(at: Date())
+			Analytics.shared.workspacesLoaded(list)
 			SyncLog.revalidated(Self.cacheName, ok: true, since: started)
 			if let disk, let key = cacheKey { disk.write(list, key: key, version: 1) }
 			if selected == nil, let first = list.first { auth.selectWorkspace(first.id) }

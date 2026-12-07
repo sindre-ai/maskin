@@ -46,10 +46,7 @@ export function viewTabs(views: LoopView[]): ViewTab[] {
 	return views.map((view, i) => ({ ...view, value: viewTabValue(i) }))
 }
 
-/** The views stored on an item (`metadata.views`) as tabs. None when the feature is off. */
-export function objectViewTabs(
-	metadata: Record<string, unknown> | null | undefined,
-	enabled: boolean,
-): ViewTab[] {
-	return enabled ? viewTabs(readLoopViews(metadata)) : []
+/** The views stored on an item (`metadata.views`) as tabs. */
+export function objectViewTabs(metadata: Record<string, unknown> | null | undefined): ViewTab[] {
+	return viewTabs(readLoopViews(metadata))
 }

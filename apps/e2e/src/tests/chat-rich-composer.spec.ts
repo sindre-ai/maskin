@@ -308,9 +308,11 @@ test.describe('Chat message box with formatting', () => {
 			)
 			.toContain('https://example.com/docs')
 		// The sent message, not the box: until the send settles the box still holds the pasted link.
+		// An address sent on its own line is a link card, so the link is found by its address.
 		const link = page
 			.getByTestId('thread-messages')
-			.getByRole('link', { name: 'https://example.com/docs' })
+			.locator('a[href="https://example.com/docs"]')
+			.first()
 		await expect(link).toBeVisible()
 		await expect(link).toHaveAttribute('href', 'https://example.com/docs')
 		await expect(page.getByText('<https://example.com/docs>')).toHaveCount(0)

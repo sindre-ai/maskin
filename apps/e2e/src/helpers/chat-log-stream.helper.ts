@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test'
+import { type Locator, type Page, expect } from '@playwright/test'
 import { E2E_AGENT_SERVER_SECRET, type TestAPI } from './api.helper'
 import { grantPlanHeadroom } from './plan.helper'
 
@@ -136,7 +136,12 @@ export async function seedLiveChatSession(
 	}
 }
 
-/** Navigate to the seeded chat and return the live-turn activity anchors. */
+/**
+ * Navigate to the seeded chat and return the live-turn activity anchors.
+ *
+ * The working row has no Steps toggle until the turn holds its first step, so the list cannot be
+ * opened here. Call `showLiveSteps` once the first step has been posted.
+ */
 export async function openLiveChat(
 	page: Page,
 	account: StreamAccount,
@@ -146,9 +151,17 @@ export async function openLiveChat(
 	await page.goto(`/${account.workspaceId}/chats/${live.conversationId}`)
 	await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 10_000 })
 	const liveTurn = page.getByTestId('message-activity-live')
-	// The live step list is closed by default; these specs read the steps.
-	await liveTurn.getByRole('button', { name: 'Show steps' }).click()
-	return { liveTurn, activitySteps: liveTurn.getByLabel('Agent activity') }
+	return { liveTurn, activitySteps: liveTurn.getByRole('list', { name: 'Steps' }) }
+}
+
+/**
+ * Open the live step list. It is closed by default (and again after a remount), and its toggle only
+ * appears once the turn has a step, so post a step first.
+ */
+export async function showLiveSteps(liveTurn: Locator): Promise<void> {
+	const toggle = liveTurn.getByRole('button', { name: 'Toggle steps' })
+	await expect(toggle).toBeVisible({ timeout: 10_000 })
+	if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
 }
 
 /**

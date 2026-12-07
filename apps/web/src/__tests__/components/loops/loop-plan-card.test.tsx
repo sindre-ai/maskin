@@ -77,22 +77,86 @@ describe('defaultLoopName', () => {
 })
 
 describe('LoopPlanCard', () => {
-	it('renders the object types, state chain, triggers, agents and stop point', () => {
+	it('reads the plan back under four plain section titles', () => {
 		render(<LoopPlanCard {...baseProps()} />)
 
-		expect(screen.getByText('PROPOSED FLOW')).toBeInTheDocument()
-		expect(screen.getByText('not created yet')).toBeInTheDocument()
-		expect(screen.getByText('Feedback')).toBeInTheDocument()
+		expect(screen.getByText('Proposed flow')).toBeInTheDocument()
+		expect(screen.getByText('Not created yet')).toBeInTheDocument()
+		expect(screen.getByRole('heading', { level: 3, name: 'Feedback flow' })).toBeInTheDocument()
+		for (const title of [
+			'What starts it',
+			'Who does the work',
+			'When it stops for you',
+			'This adds a new type of item',
+		]) {
+			expect(screen.getByRole('heading', { level: 4, name: title })).toBeInTheDocument()
+		}
+		expect(screen.getByText(/^When a new feedback is added\./)).toBeInTheDocument()
+		expect(screen.getByText('Feedback agent')).toBeInTheDocument()
+		expect(screen.getByText('Before it proceeds.')).toBeInTheDocument()
+	})
+
+	it('shows no system words or code names', () => {
+		const { container } = render(<LoopPlanCard {...baseProps()} />)
+		const text = container.textContent ?? ''
+		for (const word of [
+			'ITEM TYPE',
+			'TRIGGER',
+			'AGENT',
+			'EVENT',
+			'NEW TYPE',
+			'JUST ADDED',
+			'WHEN',
+			'THEN',
+			'state_change',
+			'state change',
+		]) {
+			expect(text).not.toContain(word)
+		}
+		// Section titles are plain sentence case, not the all-caps eyebrow style.
+		expect(container.querySelector('.eyebrow')).toBeNull()
+	})
+
+	it("says what the agent does in the user's words", () => {
+		render(<LoopPlanCard {...baseProps()} />)
+		expect(
+			screen.getByText('Triages feedback, then moves Feedback to Triage and tells you. 1 step.'),
+		).toBeInTheDocument()
+	})
+
+	it('says the flow does not stop for you when the plan has no stop point', () => {
+		render(<LoopPlanCard {...baseProps({ plan: { ...plan, stopForOperator: null } })} />)
+		expect(screen.getByText('It does not stop for you. It runs on its own.')).toBeInTheDocument()
+		expect(
+			screen.getByText('Want to decide something first? Try “Ask me before it publishes”.'),
+		).toBeInTheDocument()
+		expect(screen.queryByText('Before it proceeds.')).not.toBeInTheDocument()
+	})
+
+	it('names the new item type with its number of states', () => {
+		render(<LoopPlanCard {...baseProps()} />)
+		expect(
+			screen.getByText(
+				/Feedback does not exist in your workspace yet\. Creating this flow adds it, with 4 states\./,
+			),
+		).toBeInTheDocument()
 		expect(screen.getByText('new')).toBeInTheDocument()
-		expect(screen.getAllByText('triage').length).toBeGreaterThan(0)
-		// `kindLabel` is the trigger's kind; "just added" is a separate badge.
-		expect(screen.getByText('EVENT')).toBeInTheDocument()
-		expect(screen.getByText('JUST ADDED')).toBeInTheDocument()
-		expect(screen.getByText('NEW TYPE')).toBeInTheDocument()
-		expect(screen.getByText('when a new feedback is added')).toBeInTheDocument()
-		// v2 renders the agent name on both the trigger row and the AGENTS section.
-		expect(screen.getAllByText('Feedback agent').length).toBeGreaterThan(0)
-		expect(screen.getByText('before it proceeds')).toBeInTheDocument()
+	})
+
+	it('hides the new item type section when no type is new', () => {
+		render(
+			<LoopPlanCard
+				{...baseProps({
+					plan: { ...plan, objectTypes: [{ ...plan.objectTypes[0], isNew: false }] },
+				})}
+			/>,
+		)
+		expect(screen.queryByText('This adds a new type of item')).not.toBeInTheDocument()
+	})
+
+	it('pulses nothing on a finished plan', () => {
+		const { container } = render(<LoopPlanCard {...baseProps()} />)
+		expect(container.querySelector('[class*="animate-pulse"]')).toBeNull()
 	})
 
 	it('does not fire create on render (nothing is created until Create is pressed)', () => {
@@ -101,7 +165,7 @@ describe('LoopPlanCard', () => {
 		expect(onCreate).not.toHaveBeenCalled()
 	})
 
-	it('offers no builder path — the footer is Start over + Create loop only', () => {
+	it('offers no builder path — the footer is Start over + Create flow only', () => {
 		render(<LoopPlanCard {...baseProps()} />)
 		expect(screen.queryByRole('button', { name: /adjust/i })).not.toBeInTheDocument()
 		expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
@@ -109,39 +173,7 @@ describe('LoopPlanCard', () => {
 		expect(screen.getByRole('button', { name: /create flow/i })).toBeInTheDocument()
 	})
 
-	it('shows the live reading on a type card instead of a fixed label', () => {
-		render(<LoopPlanCard {...baseProps()} />)
-		expect(screen.getByText('new type · 4 states')).toBeInTheDocument()
-		expect(screen.queryByText('tracked live')).not.toBeInTheDocument()
-	})
-
-	it('renders a note instead of a state chain for a read-only type', () => {
-		render(
-			<LoopPlanCard
-				{...baseProps({
-					plan: {
-						...plan,
-						objectTypes: [
-							...plan.objectTypes,
-							{
-								type: 'customer',
-								name: 'Customer',
-								role: 'who hears back',
-								live: 'reused',
-								readOnly: true,
-								note: 'linked, never changed by this flow',
-								stateChain: [],
-								isNew: false,
-							},
-						],
-					},
-				})}
-			/>,
-		)
-		expect(screen.getByText('linked, never changed by this flow')).toBeInTheDocument()
-	})
-
-	it('calls onCreate when Create loop is pressed', async () => {
+	it('calls onCreate when Create flow is pressed', async () => {
 		const user = userEvent.setup()
 		const onCreate = vi.fn()
 		render(<LoopPlanCard {...baseProps({ onCreate })} />)
@@ -162,13 +194,24 @@ describe('LoopPlanCard', () => {
 	it('reads the footer summary off the plan rather than fixed copy', () => {
 		render(<LoopPlanCard {...baseProps()} />)
 		expect(
-			screen.getByText('1 item type · 1 trigger · 1 agent — nothing exists in your workspace yet.'),
+			screen.getByText(
+				'1 new item type, 1 step, 1 agent. Nothing is created until you press Create flow.',
+			),
 		).toBeInTheDocument()
 	})
 
-	it('labels the agents section with the "from your crew" promise', () => {
+	it('keeps Create flow reachable below md as a bar fixed to the bottom', () => {
 		render(<LoopPlanCard {...baseProps()} />)
-		expect(screen.getByText('AGENTS · from your crew, nobody new to hire')).toBeInTheDocument()
+		const bar = screen
+			.getByRole('button', { name: /create flow/i })
+			.closest('div[class*="max-md:fixed"]')
+		expect(bar).not.toBeNull()
+		expect(bar?.className).toContain('max-md:bottom-0')
+		expect(bar?.className).toContain('env(safe-area-inset-bottom)')
+		expect(screen.getByRole('button', { name: /create flow/i }).className).toContain(
+			'max-md:min-h-11',
+		)
+		expect(screen.getByText('Nothing is created until you press Create flow.')).toBeInTheDocument()
 	})
 })
 
@@ -186,10 +229,10 @@ describe('LoopPlanCard — created state', () => {
 		expect(screen.queryByText(/watch it move/i)).not.toBeInTheDocument()
 	})
 
-	it('says the triggers and agents are still a preview', () => {
+	it('says the item type, steps and agent are still a preview', () => {
 		render(<LoopPlanCard {...createdProps()} />)
-		expect(screen.getByText(/nothing fires yet/i)).toBeInTheDocument()
-		expect(screen.getByText(/still a preview/i)).toBeInTheDocument()
+		expect(screen.getByText(/nothing runs yet/i)).toBeInTheDocument()
+		expect(screen.getByText(/are a preview until they are attached/i)).toBeInTheDocument()
 	})
 
 	it('links to the created loop', () => {
@@ -201,8 +244,8 @@ describe('LoopPlanCard — created state', () => {
 	})
 })
 
-// D9 — NEEDS THESE CONNECTED row.
-describe('LoopPlanCard — NEEDS THESE CONNECTED', () => {
+// D9 — Needs connecting first section.
+describe('LoopPlanCard — Needs connecting first', () => {
 	beforeEach(() => {
 		mockProviders.mockReturnValue([
 			{ name: 'slack', displayName: 'Slack', authType: 'oauth2', events: [] },
@@ -225,12 +268,12 @@ describe('LoopPlanCard — NEEDS THESE CONNECTED', () => {
 
 	it('renders the section when the plan has a trigger', () => {
 		render(<LoopPlanCard {...baseProps({ plan: slackPlan() })} />, { wrapper: TestWrapper })
-		expect(screen.getByText('NEEDS THESE CONNECTED')).toBeInTheDocument()
+		expect(screen.getByText('Needs connecting first')).toBeInTheDocument()
 	})
 
 	it('marks a required provider as needs connecting when no integration is active', () => {
 		render(<LoopPlanCard {...baseProps({ plan: slackPlan() })} />, { wrapper: TestWrapper })
-		expect(screen.getByLabelText(/slack needs connecting/i)).toBeInTheDocument()
+		expect(screen.getByLabelText(/slack not connected/i)).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: /^connect$/i })).toHaveAttribute(
 			'href',
 			'/ws-1/settings/integrations',
@@ -256,6 +299,7 @@ describe('LoopPlanCard — NEEDS THESE CONNECTED', () => {
 			wrapper: TestWrapper,
 		})
 		expect(screen.getByText(/connect slack to enable this flow/i)).toBeInTheDocument()
+		expect(screen.getByText(/connect slack or skip it first/i)).toBeInTheDocument()
 
 		mockIntegrations.mockReturnValue([
 			{ id: 'int-1', provider: 'slack', status: 'active', config: {} },
@@ -293,14 +337,16 @@ describe('LoopPlanCard — NEEDS THESE CONNECTED', () => {
 
 	it('renders a "no integrations required" note when the plan needs nothing', () => {
 		render(<LoopPlanCard {...baseProps()} />, { wrapper: TestWrapper })
-		expect(screen.getByText('NEEDS THESE CONNECTED')).toBeInTheDocument()
-		expect(screen.getByText(/no integrations required/i)).toBeInTheDocument()
+		expect(screen.getByText('Needs connecting first')).toBeInTheDocument()
+		expect(
+			screen.getByText('Nothing to connect. This flow runs on Maskin alone.'),
+		).toBeInTheDocument()
 	})
 
 	it('does not render the section when there is no trigger', () => {
 		render(<LoopPlanCard {...baseProps({ plan: { ...plan, triggers: [] } })} />, {
 			wrapper: TestWrapper,
 		})
-		expect(screen.queryByText('NEEDS THESE CONNECTED')).not.toBeInTheDocument()
+		expect(screen.queryByText('Needs connecting first')).not.toBeInTheDocument()
 	})
 })
