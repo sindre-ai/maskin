@@ -4,26 +4,90 @@
 const REDACTED = '[REDACTED]'
 
 /**
+ * Where a token may start: a word boundary, or right after a JSON escape. In a stream-json line a
+ * token that follows a newline reads `\nghp_...`, and `n` then `g` is not a word boundary.
+ */
+const TOKEN_START = String.raw`(?:\b|(?<=\\(?:[nrtbf]|u[0-9a-fA-F]{4})))`
+
+function tokenShape(source: string): RegExp {
+	return new RegExp(`${TOKEN_START}${source}`, 'g')
+}
+
+/**
  * Token-shaped strings, recognised by their prefix or structure alone. Matched wherever they
  * appear (log prose, JSON, argv dumps). Replacing one inside a JSON string keeps the JSON valid.
  */
 export const TOKEN_SHAPE_REDACTIONS: ReadonlyArray<readonly [RegExp, string]> = [
-	[/\bgithub_pat_[A-Za-z0-9_]{20,}/g, REDACTED],
-	[/\bgh[pousr]_[A-Za-z0-9]{16,}/g, REDACTED],
-	[/\bsk-ant-[A-Za-z0-9._-]{16,}/g, REDACTED],
-	[/\bsk-[A-Za-z0-9]{20,}/g, REDACTED],
-	[/\bank_[A-Za-z0-9]{16,}/g, REDACTED],
-	[/\b(?:mat|mrt)_[A-Za-z0-9_-]{16,}/g, REDACTED],
-	[/\bxox[abposr]-[A-Za-z0-9-]{10,}/g, REDACTED],
+	[tokenShape('github_pat_[A-Za-z0-9_]{20,}'), REDACTED],
+	[tokenShape('gh[pousr]_[A-Za-z0-9]{16,}'), REDACTED],
+	[tokenShape('sk-ant-[A-Za-z0-9._-]{16,}'), REDACTED],
+	[tokenShape('sk-[A-Za-z0-9]{20,}'), REDACTED],
+	[tokenShape('ank_[A-Za-z0-9]{16,}'), REDACTED],
+	[tokenShape('(?:mat|mrt)_[A-Za-z0-9_-]{16,}'), REDACTED],
+	[tokenShape('xox[abposr]-[A-Za-z0-9-]{10,}'), REDACTED],
 	// JWTs (Anthropic OAuth, GitHub App installation tokens, MCP bearer tokens).
-	[/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, REDACTED],
+	[tokenShape('eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}'), REDACTED],
 ]
 
-/** Replace token-shaped substrings. Leaves everything else, including JSON structure, as it was. */
+/** What a secret value never contains in a log line: whitespace, a quote, a JSON escape. */
+const STOP = String.raw`\s"'\\`
+
+/** An opening quote as it reads in plain text (`"`) or inside a JSON string (`\"`). */
+const QUOTE = String.raw`(?:\\?["'])?`
+
+/** Already masked, or a stand-in for a value (`$DB_PASSWORD`, `${TOKEN}`, `<token>`): leave it. */
+function isPlaceholder(value: string): boolean {
+	return /^(?:\[REDACTED|\$\{?[A-Z_][A-Z0-9_]*\}?$|<[^<>]*>$)/.test(value)
+}
+
+/**
+ * Secrets with no shape of their own, found by the syntax or name around them. Each one keeps the
+ * id next to the secret (user name, host, header name, scheme word, cookie name) and replaces only
+ * the value. A value stops at a quote or a backslash, so a replacement inside a JSON string keeps
+ * the JSON valid, and a key such as "input_tokens": 123 is never touched.
+ */
+export const CONTEXT_REDACTIONS: ReadonlyArray<readonly [RegExp, (...match: string[]) => string]> =
+	[
+		// Credentials in a URL: postgres://user:PASSWORD@host/db, https://user:TOKEN@host/repo.git.
+		// The password runs to the last @ before a path, query or space, so a raw @ inside it is covered.
+		[
+			new RegExp(String.raw`([a-z][a-z0-9+.-]*://[^${STOP}:/@]*):([^${STOP}/?#]+)@`, 'gi'),
+			(all, head = '', password = '') => (isPlaceholder(password) ? all : `${head}:${REDACTED}@`),
+		],
+		// Authorization and Proxy-Authorization, as a header or a JSON key. Keeps the scheme word.
+		[
+			new RegExp(
+				String.raw`(authorization${QUOTE}[ \t]*[:=][ \t]*${QUOTE})(?:(bearer|basic|token|bot)[ \t]+)?([^${STOP},;]+)`,
+				'gi',
+			),
+			(all, head = '', scheme = '', value = '') =>
+				isPlaceholder(value) ? all : `${head}${scheme ? `${scheme} ` : ''}${REDACTED}`,
+		],
+		// Cookie request header and Set-Cookie response header. Keeps every cookie name and masks each
+		// value. For Set-Cookie only the first pair is the cookie; Path, Expires and the rest are not.
+		[
+			new RegExp(String.raw`((?:set-)?cookie)(${QUOTE}[ \t]*:[ \t]*${QUOTE})([^"'\\\r\n]*)`, 'gi'),
+			(_all, name = '', sep = '', value = '') => {
+				const masked = /^set-/i.test(name)
+					? value.replace(/^(\s*[^=;\s]+)=[^;]*/, `$1=${REDACTED}`)
+					: value.replace(/([^=;\s]+)=[^;]*/g, `$1=${REDACTED}`)
+				return `${name}${sep}${masked}`
+			},
+		],
+	]
+
+/**
+ * Replace token-shaped substrings, and the credentials in URLs, Authorization headers and cookies.
+ * Leaves everything else, including JSON structure and counters such as "input_tokens": 123, as
+ * it was.
+ */
 export function redactTokenShapes(text: string): string {
 	let out = text
 	for (const [pattern, replacement] of TOKEN_SHAPE_REDACTIONS) {
 		out = out.replace(pattern, replacement)
+	}
+	for (const [pattern, replacer] of CONTEXT_REDACTIONS) {
+		out = out.replace(pattern, replacer)
 	}
 	return out
 }
