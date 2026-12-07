@@ -123,6 +123,15 @@ test('caller ids are kept only when they are real ids, from the arguments or the
 	assert.equal(events[1]?.ids.actor_id, ACTOR)
 })
 
+test('every tool asks the caller for its session id and agent id', () => {
+	const { list } = tools({})
+	for (const tool of list) {
+		const required = (tool.inputSchema as { required: string[] }).required
+		assert.ok(required.includes('session_id'), tool.name)
+		assert.ok(required.includes('actor_id'), tool.name)
+	}
+})
+
 test('the PostHog sink posts the event name and the fixed properties, and does nothing without a key', async () => {
 	const sent: { url: string; body: Record<string, unknown> }[] = []
 	const send = (async (url: string, init: RequestInit) => {

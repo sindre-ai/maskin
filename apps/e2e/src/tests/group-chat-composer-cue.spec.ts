@@ -11,8 +11,8 @@ const NEUTRAL = 'Message this conversation'
 const NEUTRAL_PLACEHOLDER = 'Message · @ to mention'
 const HINT_NOBODY = 'No agent will reply. Tag one with @.'
 
-/** The tag input draws its placeholder as a span beside the box, only while the box is empty. */
-const placeholderOf = (box: Locator) => box.locator('xpath=../span[@aria-hidden="true"]')
+/** The formatting box carries its placeholder on the empty paragraph, only while the box is empty. */
+const placeholderOf = (box: Locator) => box.locator('p.is-editor-empty')
 
 /** Holds the requests the cue depends on for `ms`, so loading states can be observed. */
 async function throttleCueRequests(page: Page, ms: number) {
@@ -54,7 +54,7 @@ test.describe('Group chat composer cue', () => {
 			await expect(box).toBeVisible({ timeout: 15_000 })
 
 			// Nobody would answer, but nothing is said on arrival: the box is not focused.
-			await expect(placeholderOf(box)).toHaveText(NEUTRAL_PLACEHOLDER)
+			await expect(placeholderOf(box)).toHaveAttribute('data-placeholder', NEUTRAL_PLACEHOLDER)
 			await expect(page.getByText(HINT_NOBODY)).toHaveCount(0)
 
 			await box.click()
@@ -79,7 +79,7 @@ test.describe('Group chat composer cue', () => {
 			// Picking a tag leaves the chip in the box, so the placeholder gives way to it.
 			await box.press('@')
 			await page.getByRole('option', { name: /Cue Agent 0/ }).click()
-			await expect(box.locator('[data-tag-id]')).toHaveText(/Cue Agent 0/)
+			await expect(box.locator('[data-composer-tag]')).toHaveText(/Cue Agent 0/)
 			await expect(placeholderOf(box)).toHaveCount(0)
 		})
 	}
@@ -99,7 +99,7 @@ test.describe('Group chat composer cue', () => {
 
 			// While the requests are held: neutral text, no hint, and typing works.
 			await expect(box).toBeEnabled()
-			await expect(placeholderOf(box)).toHaveText(NEUTRAL_PLACEHOLDER)
+			await expect(placeholderOf(box)).toHaveAttribute('data-placeholder', NEUTRAL_PLACEHOLDER)
 			await box.fill('typed while loading')
 			await expect(box).toHaveText('typed while loading')
 			await expect(page.getByText(HINT_NOBODY)).toHaveCount(0)

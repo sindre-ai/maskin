@@ -83,7 +83,8 @@ export type SnippetRow = {
  * card button's nudge (`helper_return`, `hidden_from_chat`), are delivered to the agent but hidden
  * from the chat, so they must not be the row's preview either. Mirrors the filter in apps/web
  * `thread-messages.tsx`. The sender comes back with the preview so the row can say who is talking.
- * Left-joined: a message from an actor that has since been deleted still yields its text rather
+ * A message the support chat relay copied over names its real sender (metadata.relay.sender_name),
+ * not the relay actor that carries it. Left-joined: a message from an actor that has since been deleted still yields its text rather
  * than dropping the snippet. A conversation with no visible message has no entry.
  */
 export async function loadLatestSnippets(
@@ -103,7 +104,9 @@ export async function loadLatestSnippets(
 			sql`, `,
 		)}]) AS ids(conversation_id)
 		CROSS JOIN LATERAL (
-			SELECT m.content, m.metadata, m.actor_id, a.name AS actor_name
+			SELECT m.content, m.metadata, m.actor_id,
+				-- A message the support-chat relay copied shows its real sender's name, set by the server.
+				coalesce(m.metadata->'relay'->>'sender_name', a.name) AS actor_name
 			FROM messages m
 			LEFT JOIN actors a ON a.id = m.actor_id
 			WHERE m.conversation_id = ids.conversation_id

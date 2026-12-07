@@ -2,7 +2,6 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	type FileViewerZoomMode,
 	trackFileViewerPageNavigated,
@@ -51,7 +50,7 @@ import {
 	ZOOM_MAX,
 	ZOOM_MIN,
 	clampZoom,
-	computeFit,
+	computeFitWidth,
 	docToStage,
 	settleFit,
 	settleSize,
@@ -335,8 +334,10 @@ function ImageViewerStage({ file }: { file: FileDetail }) {
 	}, [file.content, file.encoding, file.mimeType, file.downloadUrl])
 	return (
 		<StageFrame>
-			<div className="flex h-full w-full items-center justify-center overflow-auto p-6">
-				<img src={src} alt={file.name} className="max-h-full max-w-full object-contain" />
+			{/* Fit to width: the image never exceeds the pane width and is never enlarged past
+			    its real size; a tall image scrolls down. m-auto centres a short one. */}
+			<div className="flex h-full w-full overflow-y-auto overflow-x-hidden p-6">
+				<img src={src} alt={file.name} className="m-auto h-auto max-w-full" />
 			</div>
 		</StageFrame>
 	)
@@ -386,16 +387,11 @@ function HtmlViewerStage({
 	)
 	const isPaged = variant === 'deck'
 	const isMockup = variant === 'mockup'
-	// Living views (flag living-view-refresh): a file that names lists in its maskin-sources
+	// Living views: a file that names lists in its maskin-sources
 	// block is shown through the data bridge, on the isolation frame (the same document the
 	// loop page builds), with a Refresh button above it. A deck keeps the paged document, so
-	// it never gets the bridge. With the flag off nothing here runs and the document is the
-	// one below, as before.
-	const livingViewFlag = useFeatureFlag('living-view-refresh')
-	const viewSources = useMemo(
-		() => (livingViewFlag ? readViewSources(html) : null),
-		[livingViewFlag, html],
-	)
+	// it never gets the bridge.
+	const viewSources = useMemo(() => readViewSources(html), [html])
 	const lists = viewSources?.ok ? viewSources.lists : NO_LISTS
 	const showRefreshBar = lists.size > 0
 	const bridged = showRefreshBar && !isPaged
@@ -612,7 +608,7 @@ function HtmlViewerStage({
 		return () => document.removeEventListener('keydown', onDocKeyDown)
 	}, [designOn, designMode])
 
-	// Track the viewport size so computeFit re-derives k on window resize / a
+	// Track the viewport size so computeFitWidth re-derives k on window resize / a
 	// sidebar toggle that changes the stage width. ResizeObserver is the
 	// invariant-preserving choice — window resize alone misses layout shifts
 	// upstream of the viewport.
@@ -771,9 +767,9 @@ function HtmlViewerStage({
 	// The box fit k is derived from: for a mockup that is the active preset's
 	// (Dw, Dh); for a paged doc that is the visible slide's own box (a deck's
 	// documentElement dimensions are meaningless when exactly one slide is on
-	// screen); non-paged docs fall back to the whole document. `computeFit`
-	// already clamps k = min(Vw/Dw, Vh/Dh) to [ZOOM_MIN, ZOOM_MAX] = [0.1, 4],
-	// so the mockup path reuses the deck path's clamp with no separate math.
+	// screen); non-paged docs fall back to the whole document. `computeFitWidth`
+	// opens every one of them at k = Vw/Dw (document width = pane width), clamped
+	// to [ZOOM_MIN, ZOOM_MAX] = [0.1, 4]. A taller document scrolls down.
 	const presetSize = useMemo<Size | null>(
 		() => (isMockup ? { ...MOCKUP_VIEWPORT_PRESETS[mockupPreset] } : null),
 		[isMockup, mockupPreset],
@@ -785,7 +781,7 @@ function HtmlViewerStage({
 	useEffect(() => {
 		if (!fitSize || !viewportSize) return
 		if (!zoomIsAutoFitRef.current) return
-		setZoom((prev) => settleFit(prev, computeFit(fitSize, viewportSize)))
+		setZoom((prev) => settleFit(prev, computeFitWidth(fitSize, viewportSize)))
 	}, [fitSize, viewportSize])
 
 	const emitZoom = useCallback(
@@ -797,7 +793,7 @@ function HtmlViewerStage({
 
 	const handleFit = useCallback(() => {
 		if (!fitSize || !viewportSize) return
-		const next = computeFit(fitSize, viewportSize)
+		const next = computeFitWidth(fitSize, viewportSize)
 		zoomIsAutoFitRef.current = true
 		setZoom(next)
 		emitZoom('fit', next)
@@ -831,7 +827,7 @@ function HtmlViewerStage({
 			// A new slide gets a fresh auto-fit — its box may differ from the
 			// previous slide's. Manual zoom still sticks once the user steps it.
 			zoomIsAutoFitRef.current = true
-			if (fitSize && viewportSize) setZoom(computeFit(fitSize, viewportSize))
+			if (fitSize && viewportSize) setZoom(computeFitWidth(fitSize, viewportSize))
 			trackFileViewerPageNavigated({
 				file_id: file.id,
 				from_page: from + 1,
@@ -1093,12 +1089,18 @@ function HtmlViewerStage({
 		],
 	)
 
-	// While the zoom sits at the fit, the scaled box is the stage size give or take
-	// float noise. A scrollbar for that sliver narrows the stage, which lowers the
-	// fit, which drops the scrollbar, which widens the stage again: the zoom flickers.
-	// So a fitted stage never scrolls; a zoomed-in one still does.
+	// While the zoom sits at the fit, the scaled width is the stage width give or take
+	// float noise. A sideways scrollbar for that sliver would shrink the stage height,
+	// and a vertical scrollbar narrows the stage width, which lowers the fit, which
+	// drops the scrollbar, which widens the stage again: the zoom flickers.
+	// So a fitted stage never scrolls sideways, and the stage always reserves a
+	// scrollbar gutter so showing the vertical scrollbar never changes its width
+	// (or the width the document was measured at). A zoomed-in one still scrolls
+	// both ways.
 	const isFitted =
-		!!fitSize && !!viewportSize && zoom <= computeFit(fitSize, viewportSize) * (1 + FIT_TOLERANCE)
+		!!fitSize &&
+		!!viewportSize &&
+		zoom <= computeFitWidth(fitSize, viewportSize) * (1 + FIT_TOLERANCE)
 
 	const scaledSize = useMemo(() => {
 		if (!fitSize) return null
@@ -1153,8 +1155,8 @@ function HtmlViewerStage({
 						<div
 							ref={viewportRef}
 							className={cn(
-								'relative flex-1',
-								isFitted ? 'overflow-hidden' : 'overflow-auto',
+								'relative flex-1 [scrollbar-gutter:stable]',
+								isFitted ? 'overflow-y-auto overflow-x-hidden' : 'overflow-auto',
 								annotateMode && 'cursor-crosshair',
 							)}
 							data-annotate-mode={annotateMode || undefined}
@@ -1357,7 +1359,8 @@ function ZoomControls({
 					size="sm"
 					onClick={onFit}
 					disabled={!canFit}
-					aria-label="Fit to screen"
+					aria-label="Fit to width"
+					title="Fit to width (0)"
 				>
 					<Maximize2 size={14} />
 				</Button>

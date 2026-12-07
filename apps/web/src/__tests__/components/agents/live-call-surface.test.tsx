@@ -35,24 +35,56 @@ beforeEach(() => mockMedia.mockReturnValue(true))
 afterEach(() => act(() => publishVoiceCallView(null)))
 
 describe('LiveCallSurface — panel', () => {
-	it('shows the panel with status, captions placeholder, clock and the five controls', () => {
+	it('shows the agent picture, clock, captions placeholder and the controls', () => {
 		render(<LiveCallSurface />)
 		act(() => publishVoiceCallView(makeView()))
 		const panel = screen.getByRole('complementary', { name: 'Call with Developer' })
 		expect(panel).toHaveAttribute('data-voice-call-surface', 'panel')
-		expect(screen.getByText('Listening')).toBeInTheDocument()
+		expect(panel.querySelector('.speaking-ring')).not.toBeNull()
 		expect(screen.getByText('Captions appear here when Developer speaks.')).toBeInTheDocument()
 		expect(screen.getByText('0:37')).toBeInTheDocument()
-		for (const name of ['Mute', 'Speaker off', 'Hide captions', 'Pull up', 'End call']) {
+		for (const name of ['Mute', 'Speaker off', 'Hide captions', 'Search', 'End call']) {
 			expect(screen.getByRole('button', { name })).toBeInTheDocument()
+		}
+		expect(screen.queryByRole('button', { name: 'Pull up' })).toBeNull()
+	})
+
+	it('has no orb, bars or Listening and Speaking words', () => {
+		render(<LiveCallSurface />)
+		for (const state of [
+			'live-user-speaking',
+			'live-agent-speaking',
+			'live-agent-thinking',
+		] as const) {
+			act(() => publishVoiceCallView(makeView({ state })))
+			const panel = screen.getByRole('complementary', { name: 'Call with Developer' })
+			expect(panel.querySelector('.voice-bars')).toBeNull()
+			expect(screen.queryByText(/Listening|Speaking|Working on it/)).toBeNull()
 		}
 	})
 
+	it('breathes only while the agent speaks', () => {
+		render(<LiveCallSurface />)
+		act(() => publishVoiceCallView(makeView({ state: 'live-agent-speaking' })))
+		const panel = screen.getByRole('complementary', { name: 'Call with Developer' })
+		expect(panel.querySelector('.voice-level')).not.toBeNull()
+		act(() => publishVoiceCallView(makeView({ state: 'live-user-speaking' })))
+		expect(panel.querySelector('.voice-level')).toBeNull()
+	})
+
+	it('dims the picture and says Muted while the mic is off', () => {
+		render(<LiveCallSurface />)
+		act(() => publishVoiceCallView(makeView({ state: 'live-muted' })))
+		const panel = screen.getByRole('complementary', { name: 'Call with Developer' })
+		expect(screen.getByText('Muted')).toBeInTheDocument()
+		expect(panel.querySelector('.speaking-ring')?.parentElement).toHaveClass('opacity-50')
+		expect(screen.getByRole('button', { name: 'Unmute' })).toBeInTheDocument()
+	})
+
 	it.each([
-		['live-agent-speaking', 'Speaking'],
-		['live-agent-thinking', 'Working on it'],
-		['live-muted', 'Microphone off'],
-	] as const)('names the %s phase %s', (state, label) => {
+		['connecting', 'Connecting'],
+		['reconnecting', 'Reconnecting'],
+	] as const)('says %s in the status line', (state, label) => {
 		render(<LiveCallSurface />)
 		act(() => publishVoiceCallView(makeView({ state })))
 		expect(screen.getByText(label)).toBeInTheDocument()
@@ -73,7 +105,7 @@ describe('LiveCallSurface — panel', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Mute' }))
 		await userEvent.click(screen.getByRole('button', { name: 'Speaker off' }))
 		await userEvent.click(screen.getByRole('button', { name: 'Hide captions' }))
-		await userEvent.click(screen.getByRole('button', { name: 'Pull up' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Search' }))
 		await userEvent.click(screen.getByRole('button', { name: 'End call' }))
 		await userEvent.click(screen.getByRole('button', { name: 'Minimise call' }))
 		expect(view.toggleMute).toHaveBeenCalled()
@@ -82,12 +114,6 @@ describe('LiveCallSurface — panel', () => {
 		expect(view.pullUp).toHaveBeenCalled()
 		expect(view.end).toHaveBeenCalled()
 		expect(view.setMinimized).toHaveBeenCalledWith(true)
-	})
-
-	it('offers Unmute while the mic is off', () => {
-		render(<LiveCallSurface />)
-		act(() => publishVoiceCallView(makeView({ state: 'live-muted' })))
-		expect(screen.getByRole('button', { name: 'Unmute' })).toBeInTheDocument()
 	})
 })
 
@@ -131,7 +157,7 @@ describe('LiveCallSurface — bar', () => {
 describe('LiveCallSurface — narrow', () => {
 	beforeEach(() => mockMedia.mockReturnValue(false))
 
-	it('docks above the composer instead of taking a column', () => {
+	it('opens full screen with the same content, with or without a thread', () => {
 		render(
 			<>
 				<LiveCallComposerSlot />
@@ -139,19 +165,39 @@ describe('LiveCallSurface — narrow', () => {
 			</>,
 		)
 		act(() => publishVoiceCallView(makeView()))
-		expect(screen.getByRole('region', { name: 'Call with Developer' })).toHaveAttribute(
-			'data-voice-call-surface',
-			'dock',
-		)
+		const call = screen.getByRole('region', { name: 'Call with Developer' })
+		expect(call).toHaveAttribute('data-voice-call-surface', 'full')
+		expect(call).toHaveClass('fixed', 'inset-0')
+		expect(call.querySelector('.speaking-ring')).not.toBeNull()
+		expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'End call' })).toBeInTheDocument()
 		expect(screen.queryByRole('complementary')).toBeNull()
+		expect(document.querySelector('div.empty\\:hidden')).toBeEmptyDOMElement()
 	})
 
-	it('pins the dock to the bottom of the screen where there is no thread to dock in', () => {
-		render(<LiveCallSurface />)
-		act(() => publishVoiceCallView(makeView()))
-		const dock = screen.getByRole('region', { name: 'Call with Developer' })
-		expect(dock).toHaveAttribute('data-voice-call-surface', 'dock')
-		expect(dock.parentElement).toHaveClass('fixed')
+	it('minimises to the bar above the composer and expands back to full screen', async () => {
+		const view = makeView()
+		const setMinimized = vi.fn((minimized: boolean) =>
+			act(() => publishVoiceCallView({ ...view, setMinimized, minimized })),
+		)
+		render(
+			<>
+				<LiveCallComposerSlot />
+				<LiveCallSurface />
+			</>,
+		)
+		act(() => publishVoiceCallView({ ...view, setMinimized }))
+		await userEvent.click(screen.getByRole('button', { name: 'Minimise call' }))
+		const bar = screen.getByRole('region', { name: 'Call with Developer' })
+		expect(bar).toHaveAttribute('data-voice-call-surface', 'bar')
+		expect(bar.parentElement?.parentElement).toBe(
+			document.querySelector('div.empty\\:hidden') as HTMLElement,
+		)
+		await userEvent.click(screen.getByRole('button', { name: 'Expand call' }))
+		expect(screen.getByRole('region', { name: 'Call with Developer' })).toHaveAttribute(
+			'data-voice-call-surface',
+			'full',
+		)
 	})
 })
 

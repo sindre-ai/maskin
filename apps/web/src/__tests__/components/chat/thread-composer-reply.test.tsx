@@ -6,6 +6,17 @@ import { createWorkspaceWrapper } from '../../setup'
 
 const mockMutateAsync = vi.fn()
 
+vi.mock('@/components/chat/chat', async (importOriginal) =>
+	(await import('../../chat-test-seams')).withPlainComposer(
+		await importOriginal<typeof import('@/components/chat/chat')>(),
+	),
+)
+vi.mock('@/hooks/use-undo-send', async (importOriginal) =>
+	(await import('../../chat-test-seams')).withSendAtOnce(
+		await importOriginal<typeof import('@/hooks/use-undo-send')>(),
+	),
+)
+
 vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
 
 const actors = vi.hoisted(() => [

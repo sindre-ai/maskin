@@ -72,6 +72,9 @@ export default defineConfig({
 			// and no APP_URL the invite route refuses to send.
 			env: {
 				AGENT_SERVER_SECRET: E2E_AGENT_SERVER_SECRET,
+				// No LLM login in this stack, so every chat with an agent in it fails to start. The
+				// failure notice would land in all of those chats; the specs expect them quiet.
+				MASKIN_CHAT_FAILURE_NOTICE: 'off',
 				RESEND_API_KEY: 're_e2e_mock',
 				RESEND_BASE_URL: `http://localhost:${E2E_MOCK_RESEND_PORT}`,
 				EMAIL_FROM: 'notifications@e2e.invalid',

@@ -49,6 +49,7 @@ const EXACT: Record<string, FeatureArea> = {
 	object_attached_file: 'objects',
 	knowledge_object_created: 'objects',
 	relationship_created: 'objects',
+	related_map_toggled: 'objects',
 	comment_posted: 'objects',
 	bulk_edit_commit: 'objects',
 	task_created_invalid_initial_status: 'objects',

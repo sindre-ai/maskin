@@ -114,7 +114,7 @@ export function answeredQuestionIds(
 }
 
 /**
- * The agent question the chat is waiting on, for the activity card (flag chat-activity-v2): the
+ * The agent question the chat is waiting on, for the activity card: the
  * newest question in the chat, if it is an open question from an agent that is not working on
  * something else. A helper's question lives in its own thread and never counts. Null when the
  * newest question is answered, comes from a person, or its agent is still working.

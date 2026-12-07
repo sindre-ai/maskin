@@ -76,6 +76,7 @@ import { workspaceForCaller } from '../lib/workspace-redaction'
 import { openWorkspaceLlmSecrets, sealWorkspaceLlmSecrets } from '../lib/workspace-secrets'
 import type { AgentStorageManager } from '../services/agent-storage'
 import type { SessionManager } from '../services/session-manager'
+import { leaveSupportChatsQuietly, syncSupportChatMembersQuietly } from '../services/support-relay'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
 
 type WorkspaceBilling = WorkspaceSettings['billing']
@@ -1210,6 +1211,8 @@ app.openapi(addMemberRoute, (async (c) => {
 	// adds so we can see whether this endpoint's usage goes to zero. Only a real
 	// insert counts; the idempotent already-a-member no-op is not an invite.
 	if (outcome.kind === 'added') {
+		// Someone who joins a workspace with a support chat is added to its copy.
+		await syncSupportChatMembersQuietly(db, workspaceId)
 		void capturePosthogEvent('workspace_member_invited', callerId, {
 			invite_method: 'actor_id',
 			workspace_id: workspaceId,
@@ -1715,6 +1718,8 @@ app.openapi(removeMemberRoute, (async (c) => {
 			// lookup expires.
 			evictMembership(targetActorId, workspaceId)
 			if (outcome.revokedGrants > 0) evictOAuthTokens()
+			// Someone who leaves the workspace leaves its copy of the support chat.
+			await leaveSupportChatsQuietly(db, workspaceId, targetActorId)
 			return c.json({ removed: true as const }, 200)
 	}
 }) as RouteHandler<typeof removeMemberRoute, Env>)

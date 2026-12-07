@@ -78,6 +78,34 @@ describe('checkPlanCap / canUseCreditBalance — soft cap matrix (Integration)',
 		)
 	})
 
+	it('blocks agent sessions once the Free budget is used up, with a plain message', async () => {
+		await seedOverCapUsage()
+		const wsSettings = billingSettings({ plan: 'trial', credit_balance_cents: 0 })
+		const err = await checkPlanCap({ db, workspaceId, wsSettings, enterprise: false }).catch(
+			(e) => e,
+		)
+		expect(err).toBeInstanceOf(PlanCapExceededError)
+		expect(err.message).toBe(
+			'Your free usage is used up. Upgrade your plan or buy a top-up to keep going.',
+		)
+	})
+
+	it('never resets the Free budget when a new period starts', async () => {
+		// The session is older than the stored period start, as it would be after the 1st.
+		await seedOverCapUsage()
+		const later = PERIOD_START_SEC + 40 * 24 * 3600
+		const free = billingSettings({ plan: 'trial', credit_balance_cents: 0, period_start: later })
+		await expect(
+			checkPlanCap({ db, workspaceId, wsSettings: free, enterprise: false }),
+		).rejects.toThrow(PlanCapExceededError)
+
+		// Same history on a paid plan: the new period starts clean.
+		const pro = billingSettings({ plan: 'pro', credit_balance_cents: 0, period_start: later })
+		await expect(
+			checkPlanCap({ db, workspaceId, wsSettings: pro, enterprise: false }),
+		).resolves.toBeUndefined()
+	})
+
 	it('lets a first-time buyer spend before any stripe_customer_id is on file', async () => {
 		// The top-up webhook never wrote `stripe_customer_id`, so requiring it
 		// excluded exactly the workspaces that had just paid.
@@ -306,6 +334,35 @@ describe('debitCreditForSession (Integration)', () => {
 
 		const eventRows = await db.select().from(events).where(eq(events.entityId, session.id))
 		expect(eventRows.some((e) => e.action === 'session_credit_debited')).toBe(true)
+	})
+
+	it('draws a Free workspace top-up down once its one-time budget is gone', async () => {
+		const ws = await insertWorkspace(db, actorId, {
+			enterpriseGranted: false,
+			settings: {
+				billing: {
+					plan: 'trial',
+					status: 'active',
+					hard_cap_usd_cents: CAP_CENTS,
+					credit_balance_cents: 5_000,
+				},
+			},
+		})
+		if (!ws) throw new Error('workspace insert failed')
+		workspaceId = ws.id
+		const session = await seedSessionWithCost('12.00')
+
+		await debitCreditForSession({
+			db,
+			workspaceId,
+			sessionId: session.id,
+			actorId,
+			wsSettings: billingSettings({ plan: 'trial', credit_balance_cents: 5_000 }),
+		})
+
+		const [row] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+		// $12.00 against a $10.00 budget: 200 cents over come out of the balance.
+		expect((row?.settings as WorkspaceSettings).billing?.credit_balance_cents).toBe(4_800)
 	})
 
 	it('preserves settings keys the schema does not model when debiting', async () => {

@@ -5,17 +5,27 @@ import { RelativeTime } from '@/components/shared/relative-time'
 import { TypeBadge } from '@/components/shared/type-badge'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useObjectFileAttachments } from '@/hooks/use-object-file-attachments'
 import { useObjectGraph, useObjects } from '@/hooks/use-objects'
 import { useCreateRelationship, useDeleteRelationship } from '@/hooks/use-relationships'
+import { trackRelatedMapToggled } from '@/lib/analytics'
 import type { ActorListItem, ObjectResponse, RelationshipResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { getStatusColor, getTypeColor, relationshipTypeLabel, statusLabel } from '@/lib/constants'
@@ -25,12 +35,16 @@ import { Plus, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { MimeTile, formatBytes } from './file-tile'
 import { AddLinkForm, type LinkDirectionPill } from './linked-objects'
+import { RelatedMap } from './related-map'
 import {
 	FILES_GROUP,
 	type RelatedGroup,
+	type RelatedGroupBy,
 	type RelatedWorkRow,
+	groupMergedRows,
 	groupProgress,
-	groupRelatedRows,
+	groupRowsBy,
+	mergeRelatedRows,
 	resolveRelatedRows,
 	rowWorkState,
 	unfinishedBlockerCount,
@@ -85,6 +99,11 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 	// null: closed. Otherwise the pill the picker opens on (unset for the Add button).
 	const [picker, setPicker] = useState<{ pillId?: string } | null>(null)
 	const [foldOpen, setFoldOpen] = useState(false)
+	const [groupBy, setGroupBy] = useState<RelatedGroupBy>('relationship')
+	const [view, setView] = useState<'list' | 'map'>('list')
+	const [mapNodeId, setMapNodeId] = useState<string | null>(null)
+	// The map needs room: below the md breakpoint it is off and the list stays.
+	const canShowMap = useMediaQuery('(min-width: 768px)')
 	const addButtonRef = useRef<HTMLButtonElement>(null)
 	const uploadInputRef = useRef<HTMLInputElement>(null)
 	// Set when "Link an item" opens the picker so the menu's close-focus (back to the Add
@@ -106,9 +125,15 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 		() => resolveRelatedRows(graph, allObjects, object.id),
 		[graph, allObjects, object.id],
 	)
-	const groups = useMemo(() => groupRelatedRows(resolved, object.id), [resolved, object.id])
-	const linkedCount = useMemo(() => groups.reduce((n, g) => n + g.rows.length, 0), [groups])
-	const blockerCount = unfinishedBlockerCount(groups)
+	const mergedRows = useMemo(() => mergeRelatedRows(resolved, object.id), [resolved, object.id])
+	const groups = useMemo(() => groupRowsBy(mergedRows, groupBy), [mergedRows, groupBy])
+	const linkedCount = mergedRows.length
+	// The Blocked by strip always reads the relationship view, whatever the lens.
+	const blockerCount = useMemo(
+		() => unfinishedBlockerCount(groupMergedRows(mergedRows)),
+		[mergedRows],
+	)
+	const mapShown = view === 'map' && canShowMap
 	const existingRelationships: RelationshipResponse[] = graph?.relationships ?? []
 
 	const openUpload = () => uploadInputRef.current?.click()
@@ -135,55 +160,121 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 				</div>
 			) : (
 				<>
-					<div className="flex items-center justify-between gap-3">
+					<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
 						<span className="text-[12px] text-muted-foreground">
 							{linkedCount === 1 ? '1 linked item' : `${linkedCount} linked items`}
 						</span>
-						<ViewerTooltip>
-							<DropdownMenu>
-								<DropdownMenuTrigger asChild>
-									<Button
-										ref={addButtonRef}
-										variant="outline"
-										size="sm"
-										disabled={!canWrite || isUploading}
-										className="h-7 gap-1 text-[12px]"
-									>
-										<Plus size={13} aria-hidden="true" />
-										{isUploading ? 'Uploading…' : 'Add'}
-									</Button>
-								</DropdownMenuTrigger>
-								<DropdownMenuContent
-									align="end"
-									onCloseAutoFocus={(e) => {
-										if (pickerOpenedFromMenuRef.current) {
-											e.preventDefault()
-											pickerOpenedFromMenuRef.current = false
-										}
-									}}
-								>
-									<DropdownMenuItem
-										onSelect={() => {
-											pickerOpenedFromMenuRef.current = true
-											setPicker({})
+						<div className="ml-auto flex items-center gap-2">
+							{linkedCount > 0 && (
+								<>
+									{/* The map ignores Group by, so the control only shows with the list. */}
+									{!mapShown && (
+										<Select
+											value={groupBy}
+											onValueChange={(value) => setGroupBy(value as RelatedGroupBy)}
+										>
+											<SelectTrigger
+												size="chip"
+												aria-label="Group by"
+												className="h-7 w-auto gap-1.5 text-[12px]"
+											>
+												<span className="text-muted-foreground">Group by</span>
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												<SelectItem value="relationship">Relationship</SelectItem>
+												<SelectItem value="type">Type</SelectItem>
+												<SelectItem value="status">Status</SelectItem>
+											</SelectContent>
+										</Select>
+									)}
+									{/* Below md the map is off, so the List/Map toggle has nothing to switch between. */}
+									<ButtonGroup aria-label="View" className="hidden md:inline-flex">
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											aria-pressed={!mapShown}
+											onClick={() => setView('list')}
+											className={cn('h-7 text-[12px]', !mapShown && 'bg-muted font-semibold')}
+										>
+											List
+										</Button>
+										<span
+											title={canShowMap ? undefined : 'Map needs a wider screen'}
+											className={cn('inline-flex', !canShowMap && 'hidden md:inline-flex')}
+										>
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												aria-pressed={mapShown}
+												disabled={!canShowMap}
+												onClick={() => {
+													if (view === 'map') return
+													setView('map')
+													trackRelatedMapToggled({
+														shown: true,
+														linked_count: linkedCount,
+														group_by: groupBy,
+													})
+												}}
+												className={cn('h-7 text-[12px]', mapShown && 'bg-muted font-semibold')}
+											>
+												Map
+											</Button>
+										</span>
+									</ButtonGroup>
+								</>
+							)}
+							<ViewerTooltip>
+								<DropdownMenu>
+									<DropdownMenuTrigger asChild>
+										<Button
+											ref={addButtonRef}
+											variant="outline"
+											size="sm"
+											disabled={!canWrite || isUploading}
+											className="h-7 gap-1 text-[12px]"
+										>
+											<Plus size={13} aria-hidden="true" />
+											{isUploading ? 'Uploading…' : 'Add'}
+										</Button>
+									</DropdownMenuTrigger>
+									<DropdownMenuContent
+										align="end"
+										onCloseAutoFocus={(e) => {
+											if (pickerOpenedFromMenuRef.current) {
+												e.preventDefault()
+												pickerOpenedFromMenuRef.current = false
+											}
 										}}
 									>
-										<div>
-											<div className="text-[12.5px] font-medium">Link an item</div>
-											<div className="text-[11px] text-muted-foreground">
-												A task, bet, insight or any other item
+										<DropdownMenuItem
+											onSelect={() => {
+												pickerOpenedFromMenuRef.current = true
+												setPicker({})
+											}}
+										>
+											<div>
+												<div className="text-[12.5px] font-medium">Link an item</div>
+												<div className="text-[11px] text-muted-foreground">
+													A task, bet, insight or any other item
+												</div>
 											</div>
-										</div>
-									</DropdownMenuItem>
-									<DropdownMenuItem onSelect={openUpload}>
-										<div>
-											<div className="text-[12.5px] font-medium">Upload a file</div>
-											<div className="text-[11px] text-muted-foreground">Attached to this item</div>
-										</div>
-									</DropdownMenuItem>
-								</DropdownMenuContent>
-							</DropdownMenu>
-						</ViewerTooltip>
+										</DropdownMenuItem>
+										<DropdownMenuItem onSelect={openUpload}>
+											<div>
+												<div className="text-[12.5px] font-medium">Upload a file</div>
+												<div className="text-[11px] text-muted-foreground">
+													Attached to this item
+												</div>
+											</div>
+										</DropdownMenuItem>
+									</DropdownMenuContent>
+								</DropdownMenu>
+							</ViewerTooltip>
+						</div>
 					</div>
 
 					{picker && (
@@ -250,11 +341,22 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 								</ViewerTooltip>
 							</div>
 						</div>
+					) : mapShown ? (
+						<RelatedMap
+							object={object}
+							rows={mergedRows}
+							allObjects={allObjects}
+							actors={actors}
+							workspaceId={workspaceId}
+							selectedId={mapNodeId}
+							onSelect={setMapNodeId}
+						/>
 					) : (
 						groups.map((group) => (
 							<GroupSection
 								key={group.key}
 								group={group}
+								relationshipView={groupBy === 'relationship'}
 								workspaceId={workspaceId}
 								actors={actors}
 								canWrite={canWrite}
@@ -288,6 +390,7 @@ export function RelatedTab({ object }: { object: ObjectResponse }) {
 
 function GroupSection({
 	group,
+	relationshipView,
 	workspaceId,
 	actors,
 	canWrite,
@@ -297,6 +400,8 @@ function GroupSection({
 	onRemove,
 }: {
 	group: RelatedGroup
+	/** Grouped by relationship: the group says the link, so rows need no chip and the group has a plus. */
+	relationshipView: boolean
 	workspaceId: string
 	actors: ActorListItem[] | undefined
 	canWrite: boolean
@@ -305,7 +410,8 @@ function GroupSection({
 	onAdd: () => void
 	onRemove: (relationshipId: string) => void
 }) {
-	const progress = group.key === 'breaks_into' ? groupProgress(group.rows) : null
+	const progress =
+		relationshipView && group.key === 'breaks_into' ? groupProgress(group.rows) : null
 	// Done rows fold away only where there is a progress count to explain them.
 	const doneRows = progress ? group.rows.filter((row) => rowWorkState(row) === 'done') : []
 	const shownRows =
@@ -342,17 +448,19 @@ function GroupSection({
 					</span>
 				)}
 				<div className="flex-1" />
-				<ViewerTooltip>
-					<button
-						type="button"
-						aria-label={`Add to ${group.label}`}
-						disabled={!canWrite}
-						onClick={onAdd}
-						className="rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-					>
-						<Plus size={13} />
-					</button>
-				</ViewerTooltip>
+				{relationshipView && (
+					<ViewerTooltip>
+						<button
+							type="button"
+							aria-label={`Add to ${group.label}`}
+							disabled={!canWrite}
+							onClick={onAdd}
+							className="rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+						>
+							<Plus size={13} />
+						</button>
+					</ViewerTooltip>
+				)}
 			</div>
 			<div className="overflow-hidden rounded-xl border border-border">
 				{shownRows.map((row, index) => (
@@ -360,6 +468,7 @@ function GroupSection({
 						key={row.endpointId}
 						row={row}
 						first={index === 0}
+						showChips={!relationshipView}
 						workspaceId={workspaceId}
 						actors={actors}
 						canWrite={canWrite}
@@ -386,6 +495,7 @@ function GroupSection({
 function RelatedRow({
 	row,
 	first,
+	showChips,
 	workspaceId,
 	actors,
 	canWrite,
@@ -393,12 +503,14 @@ function RelatedRow({
 }: {
 	row: RelatedWorkRow
 	first: boolean
+	/** Always show the relationship chips, even for a row with one link (Type and Status views). */
+	showChips: boolean
 	workspaceId: string
 	actors: ActorListItem[] | undefined
 	canWrite: boolean
 	onRemove: (relationshipId: string) => void
 }) {
-	const merged = row.edges.length > 1
+	const merged = row.edges.length > 1 || showChips
 	const resolved = row.resolved
 	const title =
 		resolved.kind === 'file' ? resolved.file.name : (resolved.object.title ?? 'Untitled')

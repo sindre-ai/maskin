@@ -373,10 +373,8 @@ async function applyEvent(
 					// its value is minor units in `session.currency` (USD/EUR/DKK),
 					// NOT USD minor. We normalize here so a DKK 349 payment credits
 					// ~$50 in USD cents into `credit_balance_cents` (which is USD
-					// cents), and apply the volume-bonus tier at ledger-write per
-					// Won criterion (e). For a USD top-up normalize is identity —
-					// the only new behaviour there is that a USD top-up ≥ $250 now
-					// gets the Growth/Scale bonus it always should have.
+					// cents). For a USD top-up normalize is identity. There is no
+					// bonus: the credit equals the amount paid.
 					const amountMinor = Number(
 						session.metadata?.amount_usd_cents ?? session.amount_total ?? Number.NaN,
 					)

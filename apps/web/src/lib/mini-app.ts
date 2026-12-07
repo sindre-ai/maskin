@@ -19,11 +19,11 @@
 // ours — browsers enforce every CSP meta in the document.
 //
 // Live data: the file viewer is now a second host of the data bridge (see the bridge
-// section below). Behind the living-view-refresh flag it puts live rows, projected to a
+// section below). It puts live rows, projected to a
 // fixed set of fields, in the frame after the user clicks Refresh. The frame's navigation
 // reset is a tripwire, not protection: the request has already left by the time a second
 // load is seen, and no CSP directive covers it. The controls that matter are what the
-// host answers (only after a click, only contract fields) and who has the flag.
+// host answers (only after a click, only contract fields).
 
 import { type DataQuerySpec, dataQuerySpecSchema } from '@maskin/shared'
 import { DESIGN_FRAME_SCRIPT } from './design-mode'

@@ -37,6 +37,7 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm'
 import { TERMINAL_STATUSES } from '../services/session-lifecycle'
+import { purgeSupportChatsForWorkspace } from '../services/support-relay'
 import { evictBillingUsage } from './billing-usage-cache'
 import { logger } from './logger'
 
@@ -99,6 +100,7 @@ export const WORKSPACE_PURGE_EXPLICIT = [
 	'integrations',
 	'events',
 	'sessions',
+	'support_relay_pairs',
 	'conversations',
 	'triggers',
 	'objects',
@@ -187,6 +189,13 @@ export interface LivePurgedSession {
 }
 
 const DELETED_AGENT_NAME = 'Deleted agent'
+
+/**
+ * Where a sandbox's /agent folder is saved when it exits (session-manager.ts writes it for every
+ * session, and the agent-server for remote ones). It is derived from the session id and is not
+ * recorded on the row, so deleting the session row alone leaves the bytes behind.
+ */
+const sessionWorkspaceKey = (sessionId: string) => `session-workspaces/${sessionId}.tar.gz`
 
 /** Rows per statement in `purgeWorkspaceInBatches`; small enough that cascades stay quick. */
 const PURGE_BATCH_SIZE = 500
@@ -311,7 +320,10 @@ export async function purgeWorkspaceInBatches(
 				page.map((r) => r.id),
 			),
 		)
-		for (const r of page) if (r.snapshotPath) storageKeys.push(r.snapshotPath)
+		for (const r of page) {
+			if (r.snapshotPath) storageKeys.push(r.snapshotPath)
+			storageKeys.push(sessionWorkspaceKey(r.id))
+		}
 	}
 
 	return { storageKeys }
@@ -364,12 +376,12 @@ export async function purgeWorkspace(
 			.from(imports)
 			.where(eq(imports.workspaceId, workspaceId)),
 	)
-	add(
-		await tx
-			.select({ key: sessions.snapshotPath })
-			.from(sessions)
-			.where(eq(sessions.workspaceId, workspaceId)),
-	)
+	const sessionRows = await tx
+		.select({ id: sessions.id, key: sessions.snapshotPath })
+		.from(sessions)
+		.where(eq(sessions.workspaceId, workspaceId))
+	add(sessionRows)
+	add(sessionRows.map((r) => ({ key: sessionWorkspaceKey(r.id) })))
 	// Trashed files and workspace skills keep their stored bytes until the 30 day window ends,
 	// so the rows are gone here but their bytes still need removing.
 	const trashed = await tx
@@ -449,6 +461,10 @@ export async function purgeWorkspace(
 	await tx.delete(imports).where(eq(imports.workspaceId, workspaceId))
 	await tx.delete(integrations).where(eq(integrations.workspaceId, workspaceId))
 	await tx.delete(events).where(eq(events.workspaceId, workspaceId))
+
+	// Support chats: this workspace's half of every pair, the other side's copy of it, and the relay
+	// actor made for it. Before the workspace's own chats go, so both sides end up clean.
+	await purgeSupportChatsForWorkspace(tx, workspaceId)
 
 	// One statement per table: sessions reference each other (retry_of), and NO ACTION is checked
 	// at the end of the statement, so deleting them together is fine.
@@ -577,7 +593,12 @@ export async function purgeWorkspaceStorage(
 ): Promise<void> {
 	if (!storage) return
 	const keys = new Set(result.storageKeys)
-	for (const prefix of [`agents/${workspaceId}/`, `workspaces/${workspaceId}/`]) {
+	// briefs/ holds the cached spoken-brief scripts, which a daily sweep removes a day late.
+	for (const prefix of [
+		`agents/${workspaceId}/`,
+		`workspaces/${workspaceId}/`,
+		`briefs/${workspaceId}/`,
+	]) {
 		try {
 			for (const key of await storage.list(prefix)) keys.add(key)
 		} catch (err) {

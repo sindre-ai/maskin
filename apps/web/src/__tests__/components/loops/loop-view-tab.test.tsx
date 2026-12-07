@@ -5,9 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const flag = vi.hoisted(() => ({ on: false }))
 const mobile = vi.hoisted(() => ({ on: false }))
-vi.mock('@/hooks/use-feature-flag', () => ({ useFeatureFlag: () => flag.on }))
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => mobile.on }))
 const files = vi.hoisted(() => ({ byId: {} as Record<string, unknown> }))
 const exporter = vi.hoisted(() => ({
@@ -126,7 +124,6 @@ vi.mock('@/components/loops/loop-view-change-prompt', () => ({
 
 describe('LoopViewTab', () => {
 	beforeEach(() => {
-		flag.on = false
 		mobile.on = false
 		files.byId = {}
 		exporter.save.mockReset().mockResolvedValue(undefined)
@@ -181,15 +178,7 @@ describe('LoopViewTab', () => {
 		expect(screen.queryByTestId('view')).toBeNull()
 	})
 
-	it('leaves Open to go to the object page when the flag is off', () => {
-		render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" />)
-		expect(screen.getByTestId('view')).toHaveAttribute('data-can-open', 'no')
-		fireEvent.click(screen.getByText('open item'))
-		expect(screen.queryByTestId('panel')).toBeNull()
-	})
-
 	it('shows the opened item beside the view, keeps the view mounted, and closes', () => {
-		flag.on = true
 		render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" />)
 		const view = screen.getByTestId('view')
 		fireEvent.click(screen.getByText('open item'))
@@ -201,21 +190,13 @@ describe('LoopViewTab', () => {
 	})
 
 	it('shows the opened item in a sheet on a phone', () => {
-		flag.on = true
 		mobile.on = true
 		render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" />)
 		fireEvent.click(screen.getByText('open item'))
 		expect(screen.getByRole('dialog')).toContainElement(screen.getByTestId('panel'))
 	})
 
-	it('ignores a proposed change, and shows no question, when the flag is off', () => {
-		render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" />)
-		expect(screen.getByTestId('view')).toHaveAttribute('data-can-propose', 'no')
-		expect(screen.queryByTestId('prompt')).toBeNull()
-	})
-
 	it('asks before anything is saved, and a no leaves the view as it was', () => {
-		flag.on = true
 		render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" />)
 		fireEvent.click(screen.getByText('propose'))
 		expect(screen.getByTestId('prompt')).toHaveTextContent('obj-1:2026-11-14')
@@ -225,7 +206,6 @@ describe('LoopViewTab', () => {
 	})
 
 	it('reloads the view after a yes saved the change', () => {
-		flag.on = true
 		render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" />)
 		fireEvent.click(screen.getByText('propose'))
 		fireEvent.click(screen.getByText('yes'))
@@ -260,7 +240,7 @@ describe('LoopViewTab', () => {
 		expect(onRemove).toHaveBeenCalled()
 	})
 
-	it('puts Refresh first in the menu, above Rename and Remove view', async () => {
+	it('puts Refresh first in the menu, above Export, Rename and Remove view', async () => {
 		const user = userEvent.setup()
 		render(
 			<LoopViewTab
@@ -276,17 +256,18 @@ describe('LoopViewTab', () => {
 		const items = await screen.findAllByRole('menuitem')
 		expect(items.map((item) => item.textContent?.trim())).toEqual([
 			'Refresh',
+			'Export',
 			'Rename',
 			'Remove view',
 		])
 	})
 
-	it('shows the menu with only Refresh for a view the flow does not own', async () => {
+	it('shows only Refresh and Export for a view the flow does not own', async () => {
 		const user = userEvent.setup()
 		render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" name="Briefings" />)
 		await user.click(screen.getByRole('button', { name: 'View actions' }))
-		expect(await screen.findAllByRole('menuitem')).toHaveLength(1)
-		expect(screen.getByRole('menuitem', { name: /Refresh/ })).toBeInTheDocument()
+		const items = await screen.findAllByRole('menuitem')
+		expect(items.map((item) => item.textContent?.trim())).toEqual(['Refresh', 'Export'])
 	})
 
 	it('reloads the view once when Refresh is selected', async () => {
@@ -358,16 +339,7 @@ describe('LoopViewTab', () => {
 			fireEvent.click(screen.getByRole('menuitem', { name: label }))
 		}
 
-		it('has no Export, only Refresh, for a view that cannot be renamed or removed when the flag is off', async () => {
-			files.byId = { good: list }
-			render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" name="Deals" />)
-			await userEvent.setup().click(screen.getByRole('button', { name: 'View actions' }))
-			expect(await screen.findByRole('menuitem', { name: 'Refresh' })).toBeInTheDocument()
-			expect(screen.queryByText('Export')).toBeNull()
-		})
-
-		it('offers Markdown, PDF and PNG when the flag is on', async () => {
-			flag.on = true
+		it('offers Markdown, PDF and PNG', async () => {
 			files.byId = { good: list }
 			render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" name="Deals" />)
 			await openExportChoices()
@@ -381,7 +353,6 @@ describe('LoopViewTab', () => {
 			['PDF', 'pdf'],
 			['PNG', 'png'],
 		])('%s asks the view once and saves once', async (label, format) => {
-			flag.on = true
 			files.byId = { good: list }
 			render(<LoopViewTab workspaceId="w" loopId="l" fileId="good" name="Deals" />)
 			await openExportChoices()
@@ -394,7 +365,6 @@ describe('LoopViewTab', () => {
 		})
 
 		it('exports a deck from its own document, not the live frame', async () => {
-			flag.on = true
 			files.byId = {
 				deck: {
 					id: 'deck',
@@ -416,7 +386,6 @@ describe('LoopViewTab', () => {
 		})
 
 		it('says the export failed in plain words and saves nothing', async () => {
-			flag.on = true
 			files.byId = { good: list }
 			exporter.fromFrame.mockRejectedValue(new Error('boom'))
 			vi.spyOn(console, 'error').mockImplementation(() => {})

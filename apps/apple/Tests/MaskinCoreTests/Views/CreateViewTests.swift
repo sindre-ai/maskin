@@ -57,48 +57,41 @@ struct CreateViewStoreTests {
 		func designStudio(workspaceID: String) async throws -> ChatParticipant? { throw CancellationError() }
 	}
 
-	@Test("flag on, a writer and Design Studio: the agent is offered")
+	@Test("a writer and Design Studio: the agent is offered")
 	func offered() async {
 		let store = CreateViewStore(source: Source())
 		await store.load(workspaceID: "ws-1")
-		#expect(store.agent(forRole: "member", flagOn: true)?.id == "a1")
-		#expect(store.agent(forRole: "owner", flagOn: true)?.id == "a1")
+		#expect(store.agent(forRole: "member")?.id == "a1")
+		#expect(store.agent(forRole: "owner")?.id == "a1")
 	}
 
 	@Test("a viewer is never offered it")
 	func viewer() async {
 		let store = CreateViewStore(source: Source())
 		await store.load(workspaceID: "ws-1")
-		#expect(store.agent(forRole: "viewer", flagOn: true) == nil)
-	}
-
-	@Test("flag off hides it")
-	func flagOff() async {
-		let store = CreateViewStore(source: Source())
-		await store.load(workspaceID: "ws-1")
-		#expect(store.agent(forRole: "member", flagOn: false) == nil)
+		#expect(store.agent(forRole: "viewer") == nil)
 	}
 
 	@Test("no Design Studio in the workspace hides it")
 	func noAgent() async {
 		let store = CreateViewStore(source: Source(agent: nil))
 		await store.load(workspaceID: "ws-1")
-		#expect(store.agent(forRole: "member", flagOn: true) == nil)
+		#expect(store.agent(forRole: "member") == nil)
 	}
 
 	@Test("a failed lookup hides it, and no workspace or a reset clears it")
 	func failureAndReset() async {
 		let failing = CreateViewStore(source: Failing())
 		await failing.load(workspaceID: "ws-1")
-		#expect(failing.agent(forRole: "member", flagOn: true) == nil)
+		#expect(failing.agent(forRole: "member") == nil)
 
 		let store = CreateViewStore(source: Source())
 		await store.load(workspaceID: "ws-1")
 		await store.load(workspaceID: nil)
-		#expect(store.agent(forRole: "member", flagOn: true) == nil)
+		#expect(store.agent(forRole: "member") == nil)
 
 		await store.load(workspaceID: "ws-1")
 		store.reset()
-		#expect(store.agent(forRole: "member", flagOn: true) == nil)
+		#expect(store.agent(forRole: "member") == nil)
 	}
 }

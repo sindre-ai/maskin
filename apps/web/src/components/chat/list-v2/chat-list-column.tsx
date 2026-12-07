@@ -1,7 +1,7 @@
 import { ConversationList } from '@/components/chat/conversation-list'
 import type { ChatListGroupBy } from '@/lib/analytics'
 import type { ChatPill } from '@/lib/chat-list-v2'
-import { useCallback, useState } from 'react'
+import { type ReactNode, useCallback, useState } from 'react'
 import type { ChatsFilter } from '../chats-filter-menu'
 import { ChatListV2 } from './chat-list'
 import { ChatListHeader } from './chat-list-header'
@@ -45,6 +45,8 @@ export function ChatListColumn({
 	titled,
 	pageTitle,
 	hideStartLink,
+	belowHeader,
+	listOverride,
 }: {
 	workspaceId: string
 	filter: ChatsFilter
@@ -56,6 +58,10 @@ export function ChatListColumn({
 	titled: boolean
 	pageTitle?: boolean
 	hideStartLink?: boolean
+	/** Sits between the list head and the list: the External pill. */
+	belowHeader?: ReactNode
+	/** Replaces the list while set: the External list. */
+	listOverride?: ReactNode
 }) {
 	const [groupBy, setGroupBy] = usePersistedGroupBy()
 	// A link that still says ?filter=unread lands on the Unread pill.
@@ -74,7 +80,10 @@ export function ChatListColumn({
 				query={query}
 				onQueryChange={onQueryChange}
 			/>
-			{legacyList ? (
+			{belowHeader}
+			{listOverride ? (
+				listOverride
+			) : legacyList ? (
 				<ConversationList
 					workspaceId={workspaceId}
 					filter={filter}

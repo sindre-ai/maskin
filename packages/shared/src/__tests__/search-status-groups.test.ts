@@ -62,6 +62,7 @@ const TABLE: Array<[type: string, status: string, group: StatusGroupKey]> = [
 	['company', 'icp_match', 'in_progress'],
 	['company', 'engaged', 'in_progress'],
 	['company', 'customer', 'in_progress'],
+	['company', 'advertising_protected', 'in_progress'],
 	['company', 'churned', 'archived'],
 	['company', 'not_a_fit', 'archived'],
 
