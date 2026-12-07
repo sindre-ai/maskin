@@ -1731,8 +1731,11 @@ export class TriggerRunner {
 		logger.info(`Cron trigger '${trigger.name}' running handler '${action.handler.name}'`)
 		const run = await runHandler({ db: this.db, trigger }, action)
 		const matches = run.result?.matches ?? []
+		const sessionPrompt = run.result?.sessionPrompt
 		const startsSession =
-			action.kind === 'handler_then_session' && run.status === 'ok' && matches.length > 0
+			action.kind === 'handler_then_session' &&
+			run.status === 'ok' &&
+			(matches.length > 0 || !!sessionPrompt)
 
 		await this.recordHandlerRun(trigger, run, {
 			handler: action.handler.name,
@@ -1767,7 +1770,9 @@ export class TriggerRunner {
 			workspaceId: trigger.workspaceId,
 			actorId: trigger.targetActorId,
 			callerKind: 'trigger',
-			actionPrompt: `${trigger.actionPrompt}\n\nHandler matches: ${JSON.stringify(matches)}`,
+			actionPrompt: sessionPrompt
+				? `${trigger.actionPrompt}\n\n${sessionPrompt}`
+				: `${trigger.actionPrompt}\n\nHandler matches: ${JSON.stringify(matches)}`,
 			triggerId: trigger.id,
 			triggerType: trigger.type,
 			createdBy: trigger.createdBy,

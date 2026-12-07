@@ -25,6 +25,11 @@ export interface TriggerHandlerResult {
 	 * list is empty or absent. Ignored for 'handler'.
 	 */
 	matches?: HandlerMatch[]
+	/**
+	 * The text the session gets in place of the match list, for a handler that already wrote the
+	 * short list as instructions. A session starts when this is set, or when there are matches.
+	 */
+	sessionPrompt?: string
 }
 
 /**

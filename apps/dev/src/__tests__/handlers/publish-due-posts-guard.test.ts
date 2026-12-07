@@ -47,18 +47,23 @@ const due: DuePost = {
 const ok: PublishOutcome = { ok: true, postUrl: 'https://linkedin.com/p/1', postId: '1' }
 
 describe('publish handler: save fails after LinkedIn accepted the post', () => {
-	it('does not post again on the next run inside the 60 minute guard', async () => {
-		// Like the database side: the attempt is stamped when claimed, and a stamp younger than the
-		// guard refuses the next claim. The post stays approved because the save below fails.
-		let stamp: number | null = null
+	// Like the database side: the attempt stamp expires after the guard, the posted stamp never does.
+	function failingSaveStore(opts: { postedStampSaves: boolean }) {
+		const meta: Record<string, unknown> = { ...due.metadata }
+		const attempts = new Map<string, number>()
 		const store: PublishStore = {
-			listDue: async () => [due],
+			listDue: async () => [{ ...due, metadata: { ...meta } }],
 			approvedAt: async () => new Date('2026-12-01T10:00:00Z'),
 			commentsSince: async () => [],
-			claimAttempt: async (_id, now, guardMs) => {
-				if (stamp !== null && stamp > now.getTime() - guardMs) return false
-				stamp = now.getTime()
+			claimAttempt: async (id, now, guardMs) => {
+				const last = attempts.get(id)
+				if (last !== undefined && last > now.getTime() - guardMs) return false
+				attempts.set(id, now.getTime())
 				return true
+			},
+			markPosted: async (_id, a) => {
+				if (!opts.postedStampSaves) throw new Error('database unavailable')
+				meta.ship_posted_at = a.now.toISOString()
 			},
 			markPublished: async () => {
 				throw new Error('database unavailable')
@@ -68,18 +73,54 @@ describe('publish handler: save fails after LinkedIn accepted the post', () => {
 			note: async () => {},
 			ensureInLoop: async () => {},
 		}
+		return store
+	}
+
+	it('does not post again on a later run, even after the 60 minute guard has run out', async () => {
+		const store = failingSaveStore({ postedStampSaves: true })
 		const linkedin = vi.fn(async () => ok)
 		const deps = { store, mayPostNow: async () => true, linkedin }
 
-		await expect(runPublishDuePosts({ ...deps, now: () => NOW }, settings)).rejects.toThrow(
-			'database unavailable',
-		)
+		const first = await runPublishDuePosts({ ...deps, now: () => NOW }, settings)
 		expect(linkedin).toHaveBeenCalledTimes(1)
+		expect(first.counts).toMatchObject({ published: 0, save_failed: 1, to_model: 1 })
+		expect(first.session?.prompt).toContain('never post it again')
 
+		const threeHoursLater = new Date(NOW.getTime() + 3 * 60 * 60 * 1000)
+		const second = await runPublishDuePosts({ ...deps, now: () => threeHoursLater }, settings)
+		expect(linkedin).toHaveBeenCalledTimes(1)
+		expect(second.counts).toMatchObject({ published: 0, to_model: 1 })
+		expect(second.session?.prompt).toContain('already posted to LinkedIn')
+	})
+
+	it('still does not post again inside the 60 minute guard when even the posted stamp fails', async () => {
+		const store = failingSaveStore({ postedStampSaves: false })
+		const linkedin = vi.fn(async () => ok)
+		const deps = { store, mayPostNow: async () => true, linkedin }
+
+		await runPublishDuePosts({ ...deps, now: () => NOW }, settings)
 		const tenMinutesLater = new Date(NOW.getTime() + 10 * 60 * 1000)
 		const second = await runPublishDuePosts({ ...deps, now: () => tenMinutesLater }, settings)
+
 		expect(linkedin).toHaveBeenCalledTimes(1)
 		expect(second.counts.guarded).toBe(1)
-		expect(second.counts.published).toBe(0)
+	})
+
+	it('keeps going with the other posts when one save fails', async () => {
+		const store = failingSaveStore({ postedStampSaves: true })
+		const second: DuePost = { ...due, id: 'p2' }
+		store.listDue = async () => [due, second]
+		store.markPublished = async (id) => {
+			if (id === 'p1') throw new Error('database unavailable')
+		}
+		const linkedin = vi.fn(async () => ok)
+
+		const result = await runPublishDuePosts(
+			{ store, mayPostNow: async () => true, linkedin, now: () => NOW },
+			settings,
+		)
+
+		expect(linkedin).toHaveBeenCalledTimes(2)
+		expect(result.counts).toMatchObject({ published: 1, save_failed: 1 })
 	})
 })
