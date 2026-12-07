@@ -36,6 +36,16 @@ const SCOPE_TYPES: VocabularyType[] = [
 	{ key: 'agent', label: 'Agent' },
 	{ key: 'person', label: 'Person', plural: 'People' },
 	{ key: 'automation', label: 'Automation' },
+	{ key: 'file', label: 'File' },
+]
+
+// The kinds of file the search tells apart. They have a label for the pill and the chip, but no
+// typed word: "image" or "page" in a query stays a word. The @ menu offers them (@image, @html, @pdf).
+const FILE_KIND_LABELS: ReadonlyArray<[string, string]> = [
+	['file_image', 'Images'],
+	['file_html', 'Pages'],
+	['file_document', 'Documents'],
+	['file_other', 'Other files'],
 ]
 
 // Typed synonyms for a type key. They only activate when that key exists.
@@ -117,13 +127,14 @@ export function buildVocabulary(
 	}
 
 	const typeWords = new Map<string, string>()
-	const typeLabels = new Map<string, string>()
+	const typeLabels = new Map<string, string>(FILE_KIND_LABELS)
 	for (const t of types.values()) {
 		const plural = t.plural ?? pluralize(t.label)
 		typeLabels.set(t.key, plural)
 		// People is a scope with a label for its chip and pill, not a typed word: "person" and
-		// "people" stay synonyms of contact, and only when the workspace has that type.
-		if (t.key === 'person') continue
+		// "people" stay synonyms of contact, and only when the workspace has that type. Files are
+		// the same: "file" is too common a word to turn into a pill, the @ menu offers it.
+		if (t.key === 'person' || t.key === 'file') continue
 		for (const w of [t.key, `${t.key}s`, t.label, plural]) {
 			const word = w.toLowerCase()
 			// A word is claimed by the first type that uses it.

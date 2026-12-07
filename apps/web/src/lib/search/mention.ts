@@ -118,6 +118,29 @@ function typeOptions(vocab: Vocabulary): TypeOption[] {
 		keys: ['automation'],
 		needsQuery: false,
 	})
+	options.push({
+		id: 'type:file',
+		label: label('file', 'Files'),
+		alias: '@file',
+		hint: 'Pages, images, documents',
+		keys: ['file'],
+		needsQuery: false,
+	})
+	const fileKinds: [string, string, string][] = [
+		['file_image', '@image', 'PNG, JPG, SVG, GIF'],
+		['file_html', '@html', 'HTML files'],
+		['file_document', '@pdf', 'PDF, Word, Markdown'],
+	]
+	for (const [key, alias, hint] of fileKinds) {
+		options.push({
+			id: `type:${key}`,
+			label: label(key, key),
+			alias,
+			hint,
+			keys: [key],
+			needsQuery: true,
+		})
+	}
 	for (const key of itemKeys) {
 		options.push({
 			id: `type:${key}`,

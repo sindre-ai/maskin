@@ -112,6 +112,7 @@ export function SearchPageV2() {
 				.filter((t) => t.value !== 'loop')
 				.map((t) => ({ key: t.value, label: t.label })),
 			{ key: 'automation', label: 'Automations' },
+			{ key: 'file', label: 'Files' },
 		],
 		[objectTypes],
 	)
@@ -311,7 +312,7 @@ export function SearchPageV2() {
 		options: typeOptions,
 		counts: facets?.types ?? null,
 		selected: types,
-		fallbackLabel: humanize,
+		fallbackLabel: (key) => vocab.typeLabels.get(key) ?? humanize(key),
 		// A source that failed has no count; its chip stays with a dash.
 		failed: failedTypeKeys(
 			data?.partial ?? [],

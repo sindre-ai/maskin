@@ -16,6 +16,7 @@ export const GROUP_LABEL: Record<SearchSourceGroup, string> = {
 	people: 'People',
 	objects: 'Items',
 	automations: 'Automations',
+	files: 'Files',
 }
 
 const GROUP_ORDER: SearchSourceGroup[] = [
@@ -25,6 +26,7 @@ const GROUP_ORDER: SearchSourceGroup[] = [
 	'people',
 	'objects',
 	'automations',
+	'files',
 ]
 
 /** DOM id of a result option; the field points at it with aria-activedescendant. */

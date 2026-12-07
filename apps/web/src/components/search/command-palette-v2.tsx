@@ -97,6 +97,7 @@ const KIND_BY_GROUP: Record<SearchResultRow['group'], string> = {
 	agents: 'AGENT',
 	people: 'PERSON',
 	automations: 'AUTOMATION',
+	files: 'FILE',
 }
 
 /** The kind column: ITEM / FLOW / CHAT as v3 draws it. Rows in Needs you are decisions. */
