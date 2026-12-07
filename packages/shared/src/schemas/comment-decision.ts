@@ -19,6 +19,23 @@ const TITLE_MAX_WORDS = 9
 const OPTION_LABEL_MAX_WORDS = 4
 const SUMMARY_MAX_SENTENCES = 2
 
+/**
+ * What a card is. Only these two ever reach a person's For You: a decision the rules could not
+ * settle, or an exception (a failure or a hard floor). Information and finished work are comments,
+ * never cards. A card posted without a kind is a decision.
+ */
+export const DECISION_KINDS = ['decision', 'exception'] as const
+export type DecisionKind = (typeof DECISION_KINDS)[number]
+
+/** The one-tap reasons a person can give after they Skip or Hold. Optional, never asked twice. */
+export const ANSWER_REASONS = ['not_now', 'not_needed', 'wrong_ask', 'you_decide'] as const
+export type AnswerReason = (typeof ANSWER_REASONS)[number]
+
+/** Whether an option label is a Skip or a Hold, the two answers that may carry a reason. */
+export function isSkipOrHoldLabel(label: string): boolean {
+	return /^(skip|hold)\b/i.test(label.trim())
+}
+
 export const DRAFTS_MAX = 10
 export const OPTIONS_MIN = 2
 export const OPTIONS_MAX = 3
@@ -253,6 +270,8 @@ export const commentDecisionSchema = z
 		// tool-list-budget.test.ts. The refusal message in findMissingDraftViolations names this
 		// field, and the draft describe below states the rule.
 		no_draft_needed: z.boolean().optional(),
+		// Also undescribed, for the same budget. Left out means decision; the API stamps it.
+		kind: z.enum(DECISION_KINDS).optional(),
 		status_stamp: z
 			.object({ object_id: z.string().uuid(), status: z.string().min(1) })
 			.optional()
