@@ -729,9 +729,11 @@ export function Composer({
 		const focusBox = () => {
 			if (richText) {
 				// The formatting box loads on demand, so on a fresh page its handle can arrive a few
-				// frames after the request. Try again for about a second before giving up.
-				if (richRef.current) return richRef.current.focus()
-				if (tries++ < 60) requestAnimationFrame(focusBox)
+				// frames after the request, and its handle can exist before the editor inside it does,
+				// so focus() may do nothing. Check that focus landed and try again for about a second.
+				richRef.current?.focus()
+				const landed = tagWrapRef.current?.contains(document.activeElement) ?? false
+				if (!landed && tries++ < 60) requestAnimationFrame(focusBox)
 				return
 			}
 			if (inlineTags) return tagRef.current?.focus()
