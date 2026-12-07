@@ -1,29 +1,21 @@
 import { useEditableMarkdown } from '@/components/files/editable-markdown-stage'
-import { isHtml } from '@/components/files/file-body'
-import { FileReadView } from '@/components/files/file-read-view'
-import { FileTagChips, FileTagEditorButton } from '@/components/files/file-tags'
-import { PinFileButton } from '@/components/files/pin-file-button'
+import { FileActionsMenu } from '@/components/files/file-actions-menu'
+import { FileLoadError, FileReadSkeleton, FileReadView } from '@/components/files/file-read-view'
+import { FileTagChips } from '@/components/files/file-tags'
 import { ProvenanceStrip } from '@/components/files/provenance-strip'
 import { type ReviewFilter, ReviewPanel } from '@/components/files/review-panel'
 import { type StagePin, ViewerStage } from '@/components/files/viewer-stage'
 import { PageHeader } from '@/components/layout/page-header'
 import { LinkedObjectsForFile } from '@/components/objects/linked-objects'
-import { EmptyState } from '@/components/shared/empty-state'
+import { FilePropertiesSidebar } from '@/components/objects/object-properties-sidebar'
+import {
+	PropertiesSidebarProvider,
+	SIDEBAR_WIDTH,
+} from '@/components/objects/properties-sidebar-provider'
 import { RouteError } from '@/components/shared/route-error'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
-import { Spinner } from '@/components/ui/spinner'
 import { useActors } from '@/hooks/use-actors'
 import { useAttachingObjects } from '@/hooks/use-attaching-objects'
 import { useCanWrite } from '@/hooks/use-can-write'
@@ -37,7 +29,6 @@ import {
 import { useFile } from '@/hooks/use-files'
 import { useIsDesktopViewport, useIsMobile } from '@/hooks/use-mobile'
 import { useViewerPreferences } from '@/hooks/use-viewer-preferences'
-import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import { trackFileViewerPinPlaced } from '@/lib/analytics'
 import { ApiError, type FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -46,8 +37,7 @@ import {
 	FileCommentsProvider,
 	useFileCommentsContext,
 } from '@/lib/file-comments-context'
-import { decodeBase64Utf8, downloadFile } from '@/lib/file-utils'
-import { isPinned, togglePinnedFile } from '@/lib/pinned-files'
+import { decodeBase64Utf8 } from '@/lib/file-utils'
 import {
 	type TextCommentScrollRequest,
 	type TextCommentsContextValue,
@@ -55,7 +45,6 @@ import {
 	textCommentCardId,
 } from '@/lib/text-comments-context'
 import {
-	MOCKUP_VIEWPORT_PRESETS,
 	type MockupViewportPreset,
 	type ViewerVariantOverride,
 	resolveViewerVariant,
@@ -64,7 +53,7 @@ import { pickTarget, resolveProvenance } from '@/lib/viewer-provenance'
 import { useWorkspace } from '@/lib/workspace-context'
 import type { TextCommentHighlight } from '@maskin/markdown/react/editor'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Download, Link2, MapPin, MessageSquare, MoreHorizontal } from 'lucide-react'
+import { MapPin, MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 // URL search params for the deep-link contract (spec §Solution sketch):
@@ -105,9 +94,9 @@ function FileViewerPage() {
 	const { fileId } = Route.useParams()
 	const search = Route.useSearch()
 	const navigate = useNavigate({ from: Route.fullPath })
-	const { workspace, workspaceId } = useWorkspace()
+	const { workspaceId } = useWorkspace()
 
-	const { data: file, isLoading, error } = useFile(workspaceId, fileId)
+	const { data: file, isLoading, error, refetch } = useFile(workspaceId, fileId)
 	useDocumentTitle(file?.name)
 	const { data: attachers = [] } = useAttachingObjects(workspaceId, fileId)
 	const { data: comments = [] } = useFileComments(workspaceId, fileId)
@@ -115,9 +104,11 @@ function FileViewerPage() {
 	const updateComment = useUpdateFileComment(workspaceId, fileId)
 	const sendRound = useSendFileCommentsRound(workspaceId, fileId)
 	const { data: actors } = useActors(workspaceId, { enabled: true })
+	const driverNames = useMemo(
+		() => new Map((actors ?? []).map((actor) => [actor.id, actor.name])),
+		[actors],
+	)
 
-	const updateWorkspace = useUpdateWorkspace(workspaceId)
-	const pinned = useMemo(() => isPinned(workspace, fileId), [workspace, fileId])
 	const { variantOverride, mockupPreset, setVariantOverride, setMockupPreset } =
 		useViewerPreferences(fileId)
 
@@ -209,12 +200,52 @@ function FileViewerPage() {
 		return () => window.removeEventListener('keydown', onKeyDown)
 	}, [annotateMode, exitAnnotateMode])
 
-	const handleTogglePin = useCallback(
-		(id: string) => {
-			updateWorkspace.mutate({ settings: { pinned_files: togglePinnedFile(workspace, id) } })
-		},
-		[updateWorkspace, workspace],
-	)
+	// The properties drawer. Closed on every visit and local to this page: the item page keeps its
+	// own saved open state and this one must not follow it. A phone opens it as a sheet.
+	const [propertiesOpen, setPropertiesOpen] = useState(false)
+	const [propertiesOpenMobile, setPropertiesOpenMobile] = useState(false)
+	const propertiesExpanded = isMobile ? propertiesOpenMobile : propertiesOpen
+	const menuButtonRef = useRef<HTMLButtonElement>(null)
+	const toggleProperties = useCallback(() => {
+		if (isMobile) setPropertiesOpenMobile((open) => !open)
+		else setPropertiesOpen((open) => !open)
+	}, [isMobile])
+	const closeProperties = useCallback(() => {
+		setPropertiesOpen(false)
+		setPropertiesOpenMobile(false)
+	}, [])
+	// Closing the drawer (Escape, its close button, the phone backdrop) hands focus back to the
+	// File actions button that opened it.
+	const wasPropertiesExpanded = useRef(false)
+	useEffect(() => {
+		if (wasPropertiesExpanded.current && !propertiesExpanded) menuButtonRef.current?.focus()
+		wasPropertiesExpanded.current = propertiesExpanded
+	}, [propertiesExpanded])
+	// Cmd/Ctrl+Shift+\ toggles the drawer, the same chord as on the item page. Shift makes the
+	// backslash a pipe on most layouts, so both count.
+	useEffect(() => {
+		function onKeyDown(event: KeyboardEvent) {
+			if (
+				!(
+					(event.metaKey || event.ctrlKey) &&
+					event.shiftKey &&
+					!event.altKey &&
+					(event.key === '\\' || event.key === '|')
+				)
+			)
+				return
+			const target = event.target as HTMLElement | null
+			if (
+				target &&
+				(target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+			)
+				return
+			event.preventDefault()
+			toggleProperties()
+		}
+		document.addEventListener('keydown', onKeyDown)
+		return () => document.removeEventListener('keydown', onKeyDown)
+	}, [toggleProperties])
 
 	const handlePinPlace = useCallback(
 		(position: { x: number; y: number }, page: number | null) => {
@@ -446,31 +477,8 @@ function FileViewerPage() {
 		return [...fromComments, ...fromDrafts]
 	}, [comments, drafts, fileId])
 
-	if (isLoading) {
-		return (
-			<>
-				<PageHeader
-					scrollLocked
-					crumb={{
-						parentLabel: 'Files',
-						parentTo: '/$workspaceId/files',
-						parentParams: { workspaceId },
-						label: 'Loading…',
-					}}
-				/>
-				<ViewerShell panelOpen={false} strip={null}>
-					<div
-						className="flex h-full w-full items-center justify-center bg-muted"
-						data-viewer-state="loading"
-					>
-						<Spinner />
-					</div>
-				</ViewerShell>
-			</>
-		)
-	}
-
-	if (error || !file) {
+	if (isLoading || error || !file) {
+		const failed = !isLoading
 		const is404 = error instanceof ApiError && error.status === 404
 		return (
 			<>
@@ -480,23 +488,27 @@ function FileViewerPage() {
 						parentLabel: 'Files',
 						parentTo: '/$workspaceId/files',
 						parentParams: { workspaceId },
-						label: is404 ? 'Not found' : 'Failed to load',
+						label: failed ? (is404 ? 'Not found' : 'Failed to load') : 'Loading…',
 					}}
+					actions={
+						// The button stays while the file loads, so the bar does not jump when it arrives.
+						<Button
+							variant="ghost"
+							size="icon"
+							className="size-8 text-muted-foreground max-md:size-11"
+							aria-label="File actions"
+							disabled
+						>
+							<MoreHorizontal size={14} />
+						</Button>
+					}
 				/>
 				<ViewerShell panelOpen={false} strip={null}>
-					<div
-						className="flex h-full w-full items-center justify-center bg-muted p-8"
-						data-viewer-state={is404 ? 'file-404' : 'load-error'}
-					>
-						<EmptyState
-							title={is404 ? 'File not found' : 'Failed to load file'}
-							description={
-								is404
-									? 'This file may have been deleted, or you might not have access to it.'
-									: error?.message
-							}
-						/>
-					</div>
+					{failed ? (
+						<FileLoadError notFound={is404} onRetry={() => void refetch()} />
+					) : (
+						<FileReadSkeleton />
+					)}
 				</ViewerShell>
 			</>
 		)
@@ -515,7 +527,7 @@ function FileViewerPage() {
 			},
 		})
 	}
-	const author = actors?.find((a) => a.id === file.createdBy)?.name ?? null
+	const author = actors?.find((a) => a.id === file.createdBy) ?? null
 
 	const provenance = readMode ? null : (
 		<ProvenanceStrip
@@ -582,18 +594,19 @@ function FileViewerPage() {
 					parentParams: { workspaceId },
 					label: file.name,
 				}}
+				contentPush={!isMobile && propertiesOpen ? SIDEBAR_WIDTH : undefined}
 				actions={
 					<TopBarActions
 						file={file}
-						isPinned={pinned}
-						onTogglePin={handleTogglePin}
+						menuButtonRef={menuButtonRef}
 						variantOverride={variantOverride}
 						mockupPreset={mockupPreset}
 						onVariantOverrideChange={setVariantOverride}
 						onMockupPresetChange={setMockupPreset}
-						panelOpen={panelOpen}
-						onTogglePanel={() => setPanelOpen((prev) => !prev)}
+						onToggleComments={() => setPanelOpen((prev) => !prev)}
+						onOpenProperties={toggleProperties}
 						onOpenLinked={() => setLinkedOpen(true)}
+						showAnnotate={!textMode}
 						annotateMode={annotateMode}
 						onToggleAnnotate={() => {
 							setAnnotateMode(!annotateMode)
@@ -615,8 +628,9 @@ function FileViewerPage() {
 							<FileReadView
 								file={file}
 								workspaceId={workspaceId}
-								authorName={author}
+								author={author}
 								attachers={attachers}
+								driverNames={driverNames}
 								onOpenEditor={() => setEditing(true)}
 								onAsk={askAboutFile}
 							/>
@@ -675,6 +689,19 @@ function FileViewerPage() {
 					</div>
 				</SheetContent>
 			</Sheet>
+			<PropertiesSidebarProvider
+				open={propertiesOpen}
+				onOpenChange={(open) => (open ? setPropertiesOpen(true) : closeProperties())}
+				openMobile={propertiesOpenMobile}
+				onOpenMobileChange={(open) => (open ? setPropertiesOpenMobile(true) : closeProperties())}
+			>
+				<FilePropertiesSidebar
+					file={file}
+					authorName={author?.name ?? null}
+					open={propertiesExpanded}
+					onEscape={closeProperties}
+				/>
+			</PropertiesSidebarProvider>
 		</>
 	)
 }
@@ -702,211 +729,67 @@ function ViewerShell({
 
 function TopBarActions({
 	file,
-	isPinned: pinnedFlag,
-	onTogglePin,
+	menuButtonRef,
 	variantOverride,
 	mockupPreset,
 	onVariantOverrideChange,
 	onMockupPresetChange,
-	panelOpen,
-	onTogglePanel,
+	onToggleComments,
+	onOpenProperties,
 	onOpenLinked,
+	showAnnotate,
 	annotateMode,
 	onToggleAnnotate,
 	commentCount,
 }: {
 	file: FileDetail
-	isPinned: boolean
-	onTogglePin: (id: string) => void
+	menuButtonRef: React.Ref<HTMLButtonElement>
 	variantOverride: ViewerVariantOverride
 	mockupPreset: MockupViewportPreset
 	onVariantOverrideChange: (next: ViewerVariantOverride) => void
 	onMockupPresetChange: (next: MockupViewportPreset) => void
-	panelOpen: boolean
-	onTogglePanel: () => void
+	onToggleComments: () => void
+	onOpenProperties: () => void
 	onOpenLinked: () => void
+	// Files that open in the stage (HTML, decks, images) keep the Annotate button. A text-first
+	// markdown file has none: people comment there by selecting text.
+	showAnnotate: boolean
 	annotateMode: boolean
 	onToggleAnnotate: () => void
-	// Set when the file opens in the document editor: the panel button then reads
-	// "Comments {n}" at every width, since comments are made by selecting text.
+	// Only text-first markdown files know their comment count; for the rest it is null.
 	commentCount: number | null
 }) {
 	const canWrite = useCanWrite()
 	return (
-		<div className="flex flex-wrap md:flex-nowrap items-center gap-1 max-md:min-w-0 max-md:max-w-full">
-			<PinFileButton file={file} isPinned={pinnedFlag} onToggle={onTogglePin} />
-			<FileTagEditorButton file={file} />
-			<Button
-				variant="outline"
-				size="sm"
-				className="max-md:h-11"
-				onClick={() => downloadFile(file)}
-				aria-label="Download file"
-			>
-				<Download size={14} />
-				<span className="hidden lg:inline">Download</span>
-			</Button>
-			<Button
-				variant="ghost"
-				size="sm"
-				className="max-md:h-11"
-				onClick={onOpenLinked}
-				aria-label="Linked items and files"
-			>
-				<Link2 size={14} />
-				<span className="hidden lg:inline">Linked</span>
-			</Button>
-			<ViewerTooltip>
-				<Button
-					variant={annotateMode ? 'secondary' : 'ghost'}
-					size="sm"
-					className="max-md:h-11"
-					onClick={onToggleAnnotate}
-					disabled={!canWrite}
-					aria-label="Toggle annotate mode"
-					aria-pressed={annotateMode}
-				>
-					<MapPin size={14} className="md:hidden" />
-					<span className="hidden lg:inline">Annotate</span>
-				</Button>
-			</ViewerTooltip>
-			<Button
-				variant={panelOpen ? 'secondary' : 'ghost'}
-				size="sm"
-				className="max-md:h-11"
-				onClick={onTogglePanel}
-				aria-label={
-					commentCount === null
-						? 'Toggle review panel'
-						: `Comments ${commentCount}, toggle review panel`
-				}
-				aria-pressed={panelOpen}
-				title="Toggle review panel (C)"
-			>
-				<MessageSquare size={14} />
-				{commentCount === null ? (
-					<span className="hidden lg:inline">Review</span>
-				) : (
-					<span>Comments {commentCount}</span>
-				)}
-			</Button>
-			<ViewerMoreMenu
+		<div className="flex items-center gap-1">
+			{showAnnotate && (
+				<ViewerTooltip>
+					<Button
+						variant={annotateMode ? 'secondary' : 'ghost'}
+						size="sm"
+						className="max-md:h-11"
+						onClick={onToggleAnnotate}
+						disabled={!canWrite}
+						aria-label="Toggle annotate mode"
+						aria-pressed={annotateMode}
+					>
+						<MapPin size={14} className="md:hidden" />
+						<span className="hidden lg:inline">Annotate</span>
+					</Button>
+				</ViewerTooltip>
+			)}
+			<FileActionsMenu
 				file={file}
+				buttonRef={menuButtonRef}
+				commentCount={commentCount}
+				onToggleComments={onToggleComments}
+				onOpenProperties={onOpenProperties}
+				onOpenLinked={onOpenLinked}
 				variantOverride={variantOverride}
 				mockupPreset={mockupPreset}
 				onVariantOverrideChange={onVariantOverrideChange}
 				onMockupPresetChange={onMockupPresetChange}
 			/>
 		</div>
-	)
-}
-
-const VIEW_AS_AUTO = 'auto'
-
-const VIEW_AS_OPTIONS: Array<{ value: string; label: string; override: ViewerVariantOverride }> = [
-	{ value: VIEW_AS_AUTO, label: 'Auto (detect)', override: null },
-	{ value: 'deck', label: 'Deck', override: 'deck' },
-	{ value: 'mockup', label: 'Mockup', override: 'mockup' },
-]
-
-const PRESET_LABELS: Record<MockupViewportPreset, string> = {
-	desktop: 'Desktop',
-	tablet: 'Tablet',
-	phone: 'Phone',
-}
-
-function ViewerMoreMenu({
-	file,
-	variantOverride,
-	mockupPreset,
-	onVariantOverrideChange,
-	onMockupPresetChange,
-}: {
-	file: FileDetail
-	variantOverride: ViewerVariantOverride
-	mockupPreset: MockupViewportPreset
-	onVariantOverrideChange: (next: ViewerVariantOverride) => void
-	onMockupPresetChange: (next: MockupViewportPreset) => void
-}) {
-	const html = isHtml(file.mimeType)
-
-	const resolvedVariant = useMemo(() => {
-		if (!html) return null
-		const text = file.encoding === 'utf8' ? file.content : decodeBase64Utf8(file.content)
-		return resolveViewerVariant({ filename: file.name, html: text, override: variantOverride })
-	}, [html, file.encoding, file.content, file.name, variantOverride])
-
-	if (!html) {
-		return (
-			<Button
-				variant="ghost"
-				size="sm"
-				className="max-md:h-11"
-				disabled
-				aria-label="More actions — no options for this file type"
-				title="More — no options for this file type"
-			>
-				<MoreHorizontal size={14} />
-			</Button>
-		)
-	}
-
-	const viewAsValue =
-		VIEW_AS_OPTIONS.find((option) => option.override === variantOverride)?.value ?? VIEW_AS_AUTO
-
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button variant="ghost" size="sm" className="max-md:h-11" aria-label="More actions">
-					<MoreHorizontal size={14} />
-				</Button>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="min-w-52">
-				<DropdownMenuLabel>View as</DropdownMenuLabel>
-				<DropdownMenuRadioGroup
-					value={viewAsValue}
-					onValueChange={(value) => {
-						const match = VIEW_AS_OPTIONS.find((option) => option.value === value)
-						onVariantOverrideChange(match ? match.override : null)
-					}}
-				>
-					{VIEW_AS_OPTIONS.map((option) => (
-						<DropdownMenuRadioItem key={option.value} value={option.value}>
-							{option.label}
-						</DropdownMenuRadioItem>
-					))}
-				</DropdownMenuRadioGroup>
-				{resolvedVariant === 'mockup' && (
-					<>
-						<DropdownMenuSeparator />
-						<DropdownMenuLabel>Viewport</DropdownMenuLabel>
-						<DropdownMenuRadioGroup
-							value={mockupPreset}
-							onValueChange={(value) => {
-								if (value in MOCKUP_VIEWPORT_PRESETS) {
-									onMockupPresetChange(value as MockupViewportPreset)
-								}
-							}}
-						>
-							{(Object.keys(MOCKUP_VIEWPORT_PRESETS) as MockupViewportPreset[]).map((preset) => {
-								const dims = MOCKUP_VIEWPORT_PRESETS[preset]
-								return (
-									<DropdownMenuRadioItem key={preset} value={preset}>
-										<span>{PRESET_LABELS[preset]}</span>
-										<span className="ml-auto pl-4 font-mono text-xs text-muted-foreground tabular-nums">
-											{dims.w}×{dims.h}
-										</span>
-									</DropdownMenuRadioItem>
-								)
-							})}
-						</DropdownMenuRadioGroup>
-					</>
-				)}
-				<DropdownMenuSeparator />
-				<DropdownMenuItem disabled title="More actions — coming in later slice">
-					More actions coming soon
-				</DropdownMenuItem>
-			</DropdownMenuContent>
-		</DropdownMenu>
 	)
 }

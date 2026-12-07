@@ -4,6 +4,8 @@ import {
 	events,
 	conversationParticipants,
 	conversations,
+	installedLoops,
+	marketplaceLoops,
 	messages,
 	subscriptions,
 	workspaceMembers,
@@ -156,6 +158,83 @@ describe('Conversation subjects', () => {
 		const res = await open(ownerId, { title: 'Plain', participant_actor_ids: [otherId] })
 		const body = (await res.json()) as { subjectType: string | null; subjectId: string | null }
 		expect([body.subjectType, body.subjectId]).toEqual([null, null])
+	})
+
+	describe('loop_id', () => {
+		type Chat = { id: string; loop_id: string | null }
+		const loopIdOn = async (url: string) => {
+			const res = await appFor(ownerId).request(jsonGet(url, ws()))
+			expect(res.status).toBe(200)
+			return ((await res.json()) as Chat).loop_id
+		}
+
+		it('carries the installed flow id on create, get and list for a flow chat', async () => {
+			const [source] = await db
+				.insert(marketplaceLoops)
+				.values({
+					name: 'Flow',
+					slug: `flow-${crypto.randomUUID()}`,
+					description: 'd',
+					version: '1',
+				})
+				.returning()
+			const [installed] = await db
+				.insert(installedLoops)
+				.values({
+					workspaceId,
+					sourceLoopId: source?.id as string,
+					installedVersion: '1',
+				})
+				.returning()
+			const loopId = installed?.id as string
+
+			const res = await open(ownerId, {
+				title: 'Flow chat',
+				participant_actor_ids: [otherId],
+				subject: { type: 'loop', id: loopId },
+			})
+			expect(res.status).toBe(201)
+			const created = (await res.json()) as Chat
+			expect(created.loop_id).toBe(loopId)
+
+			expect(await loopIdOn(`/api/conversations/${created.id}`)).toBe(loopId)
+
+			const list = await appFor(ownerId).request(jsonGet('/api/conversations', ws()))
+			const { conversations: rows } = (await list.json()) as { conversations: Chat[] }
+			expect(rows.find((c) => c.id === created.id)?.loop_id).toBe(loopId)
+
+			// Opening the same flow chat again returns the stored chat with the same loop id.
+			const again = await open(otherId, {
+				title: 'Flow chat',
+				participant_actor_ids: [],
+				subject: { type: 'loop', id: loopId },
+			})
+			expect(again.status).toBe(200)
+			expect(((await again.json()) as Chat).loop_id).toBe(loopId)
+		})
+
+		it('is null for an ordinary chat and for an object chat', async () => {
+			const plain = (await (
+				await open(ownerId, { title: 'Plain', participant_actor_ids: [otherId] })
+			).json()) as Chat
+			const onObject = (await (
+				await open(ownerId, {
+					title: 'Tom',
+					participant_actor_ids: [otherId],
+					subject: { type: 'object', id: objectId },
+				})
+			).json()) as Chat
+			expect(plain.loop_id).toBeNull()
+			expect(onObject.loop_id).toBeNull()
+
+			expect(await loopIdOn(`/api/conversations/${plain.id}`)).toBeNull()
+			expect(await loopIdOn(`/api/conversations/${onObject.id}`)).toBeNull()
+
+			const list = await appFor(ownerId).request(jsonGet('/api/conversations', ws()))
+			const { conversations: rows } = (await list.json()) as { conversations: Chat[] }
+			expect(rows.map((c) => c.loop_id)).toEqual(rows.map(() => null))
+			expect(rows.length).toBeGreaterThanOrEqual(2)
+		})
 	})
 
 	describe('object chats and comments', () => {

@@ -133,6 +133,11 @@ later, so it is off by default and a desktop on msb 0.5.x is created the old way
 
 - `DESKTOP_IDLE_MINUTES` (default 10): minutes with no noVNC viewer and no agent call
   (`desktop_*`) before a desktop is suspended. `0` never suspends automatically.
+- `DESKTOP_MAX_RUNNING` (default 10): most computers running at once on this host. Each is a
+  3 GiB VM, and 15 running at once ran a 64 GB host out of memory on 10 Nov. Starting or waking an
+  11th first suspends the running one idle longest (no viewer, no agent call in flight, untouched
+  for a minute); this needs `DESKTOP_SNAPSHOTS=1`. If none qualifies, the request fails with `503`
+  `desktop_limit_reached` and a message, and nothing is started. Suspended computers do not count.
 - A suspend writes a standalone archive, `<AGENT_SESSION_ROOT>/.workspace-desktop-snapshots/<name>.msb`
   (about 240 MB for a desktop with Chromium open), then stops and removes the VM. A wake
   restores it on the same ports and deletes the archive.

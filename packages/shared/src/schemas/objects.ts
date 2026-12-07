@@ -1,4 +1,11 @@
 import { z } from 'zod'
+import { SAFE_METADATA_FIELD_NAME_RE } from './metadata-field-name'
+import {
+	filterQueryParam,
+	parseCompareParam,
+	parseFieldListParam,
+	parseOlderThanDaysParam,
+} from './object-filters'
 import { safeMetadataSchema } from './primitives'
 
 export const objectTypeSchema = z
@@ -134,6 +141,11 @@ export const updateObjectSchema = z.object({
 	status: z.string().optional(),
 	metadata: safeMetadataSchema.optional(),
 	driver: z.string().uuid().nullable().optional(),
+	/**
+	 * The updatedAt the caller read. Checked under the row lock: if the object changed since,
+	 * nothing is written and the answer is 409. Send it with a whole-body content write.
+	 */
+	expected_updated_at: z.string().datetime({ offset: true }).optional(),
 })
 
 /** Bulk-update many objects in one call. Status/owner/metadata are validated
@@ -184,17 +196,7 @@ export const migrateObjectTypeResponseSchema = z.object({
 	count: z.number().int().nonnegative(),
 })
 
-/**
- * Field names safe to inline via `sql.raw` in `metadata->>'field'` expressions
- * (sort, groupBy, and `metadata.<field>` equality filters) — must start with a
- * letter and contain only letters, numbers, and underscores. Shared by the
- * backend query builder (`apps/dev/src/routes/objects.ts`) and the frontend
- * route (`objects/index.tsx` search validation, `display-panel.tsx` filter
- * rows) so both sides agree on exactly the same set of filterable field names
- * — a field name accepted by one side and rejected by the other is how a
- * filter can silently vanish instead of erroring.
- */
-export const SAFE_METADATA_FIELD_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_]*$/
+export { SAFE_METADATA_FIELD_NAME_RE }
 
 /** Known built-in sort columns — keep in sync with sortColumns in apps/dev/src/routes/objects.ts */
 export const KNOWN_SORT_COLUMNS = [
@@ -298,6 +300,14 @@ export const objectQuerySchema = z.object({
 	group_value: z.string().max(200).optional(),
 	/** IANA timezone the date group axes bucket days in. Defaults to UTC. */
 	tz: z.string().max(64).optional(),
+	/** Comma-separated metadata fields that are missing, null or empty. */
+	metadata_empty: filterQueryParam(parseFieldListParam),
+	/** Comma-separated metadata fields that hold a value. */
+	metadata_not_empty: filterQueryParam(parseFieldListParam),
+	/** `field:days` pairs: the date in the field is more than that many days old. */
+	metadata_older_than_days: filterQueryParam(parseOlderThanDaysParam),
+	/** `field:op:number` entries (op: gt gte lt lte eq ne) on a numeric metadata field. */
+	metadata_compare: filterQueryParam(parseCompareParam),
 })
 
 /** The list route's query: the shared object filters plus free-text `q`. */
@@ -369,6 +379,11 @@ export const searchObjectsSchema = z.object({
 	cursor_created_at: cursorCreatedAtSchema,
 	cursor_id: cursorIdSchema,
 	include_archived: includeArchivedSchema,
+	// Same field filters as the list (see object-filters.ts).
+	metadata_empty: filterQueryParam(parseFieldListParam),
+	metadata_not_empty: filterQueryParam(parseFieldListParam),
+	metadata_older_than_days: filterQueryParam(parseOlderThanDaysParam),
+	metadata_compare: filterQueryParam(parseCompareParam),
 })
 
 export const objectParamsSchema = z.object({

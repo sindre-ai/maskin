@@ -488,11 +488,21 @@ const CATALOG: Record<string, CatalogEntry> = {
 		addedOn: '2026-11-24',
 		description: 'Check compliance tests and evidence',
 	},
+	woocommerce: {
+		category: 'Sales & payments',
+		domain: 'woocommerce.com',
+		description: 'List and update products and orders in your store',
+	},
 	wix: {
 		category: 'Design',
 		domain: 'wix.com',
 		addedOn: '2026-11-24',
 		description: 'Read and update site pages and orders',
+	},
+	wordpress: {
+		category: 'Docs & data',
+		domain: 'wordpress.com',
+		description: 'Read and edit posts and pages on your WordPress.com sites',
 	},
 }
 

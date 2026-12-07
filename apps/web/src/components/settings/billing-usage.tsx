@@ -115,7 +115,7 @@ function PlanPercentSummary({ workspaceId }: { workspaceId: string }) {
 			<PlanMeter percent={state.percent} tone={state.tone} />
 			<p className="mt-2 text-xs text-muted-foreground">
 				{state.warn
-					? 'Work will wait at 100%. Choose a plan to keep going.'
+					? 'Work will wait at 100%. Buy a top-up or choose a plan to keep going.'
 					: isTrial
 						? 'Resets when your trial ends.'
 						: resets

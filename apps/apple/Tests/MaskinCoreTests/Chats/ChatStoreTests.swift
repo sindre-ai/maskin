@@ -650,6 +650,16 @@ struct ChatStoreTests {
 		#expect(call?.1 == "relay")
 	}
 
+	@Test("Try again on a failed turn asks the message that started it, for that agent")
+	func retryTurn() async {
+		let h = ChatHarness(server: [chatMsg(1, by: "me"), chatMsg(2, by: "relay", agent: true)])
+		await h.store.start()
+		await h.store.retryTurn(messageID: 1, agentID: "relay")
+		let call = await h.api.retried.first
+		#expect(call?.0 == 1)
+		#expect(call?.1 == "relay")
+	}
+
 	@Test("a conversation event for this chat pulls the new message in live")
 	func liveEvent() async {
 		let hub = scriptedHub([conversationFrame(10, conversation: "c1")])

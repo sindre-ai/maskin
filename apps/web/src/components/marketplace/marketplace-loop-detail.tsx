@@ -1,3 +1,5 @@
+import { ForkDialog } from '@/components/loops/fork-dialog'
+import { UninstallDialog } from '@/components/loops/uninstall-dialog'
 import { MarketplaceBreadcrumb } from '@/components/marketplace/marketplace-breadcrumb'
 import { getActorInitials, getActorPlateStyle } from '@/components/shared/actor-avatar'
 import { describeTrigger } from '@/components/triggers/trigger-row'
@@ -17,12 +19,10 @@ import { stepAsksYou } from '@/lib/marketplace-asks'
 import { Link } from '@tanstack/react-router'
 import { Check, ChevronRight, MoreHorizontal } from 'lucide-react'
 import { useState } from 'react'
-import { ForkDialog } from './fork-dialog'
 import { InstallButton } from './install-button'
 import { ITEM_TYPE_LABEL, loopKind } from './item-type-label'
 import { MarketplaceDetailHeader } from './marketplace-detail-header'
 import { AsksSection, FlowSection, PermissionsSection, RunsSection } from './marketplace-disclosure'
-import { UninstallDialog } from './uninstall-dialog'
 
 interface MarketplaceLoopDetailProps {
 	workspaceId: string

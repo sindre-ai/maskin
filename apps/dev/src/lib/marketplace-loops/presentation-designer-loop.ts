@@ -1,6 +1,6 @@
 // Shared constants for the Presentation Designer marketplace listing.
 //
-// The listing is a single agent, not a flow: it ships the Presentation Designer and the seven
+// The listing is a single agent, not a flow: it ships the Presentation Designer and the eight
 // skills it loads, with no triggers, no views and no flow page. Install creates the agent and its
 // skills, then opens the agent's chat with a first look for the person's design style (see
 // loop-settings.ts agentOnly and firstLook, and services/agent-only-install.ts).

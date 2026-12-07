@@ -66,6 +66,8 @@ import {
 } from 'lucide-react'
 import { Fragment, type Ref, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { AiBadge } from '../shared/ai-badge'
+import { WaitingCard } from './activity-card'
 import { ComputerRequestCard } from './computer-request-card'
 import { EditMessageCard } from './edit-message-card'
 import { FailedTurnNotice, isPermanentFailure } from './failed-turn-notice'
@@ -116,6 +118,8 @@ interface MessageBubbleProps {
 	 * dockAskCards). It sits above the action row, so the words and the card read as one message.
 	 */
 	dock?: React.ReactNode
+	/** The agent is idle on this question: it is drawn as the Waiting for you card instead of bare options. */
+	waitingCard?: boolean
 	/** Linked objects another message in the chat holds the card for: they are chips here. */
 	shownLinkedObjectIds?: ReadonlySet<string>
 	/** Linked drafts edited since an earlier message showed them: their card here is tagged Updated. */
@@ -154,6 +158,7 @@ export function MessageBubble({
 	questionAnswer,
 	docked = false,
 	dock,
+	waitingCard,
 	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
@@ -165,6 +170,9 @@ export function MessageBubble({
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
 	const chatFormatting = useFeatureFlag('chat-formatting')
+	// With the activity card on, the card says what the turn is doing, so the session chip would say it twice
+	// and the finished Worked line sits under the reply instead of above it.
+	const activityCard = useFeatureFlag('chat-activity-v2')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -534,7 +542,7 @@ export function MessageBubble({
 						</>
 					) : null}
 				</div>
-				{spawnInfo ? <SpawnChip info={spawnInfo} /> : null}
+				{spawnInfo && !activityCard ? <SpawnChip info={spawnInfo} /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}
@@ -663,13 +671,16 @@ export function MessageBubble({
 				/>
 				<div className="flex items-baseline gap-1.5">
 					{message.actorType === 'agent' && message.actorId ? (
-						<Link
-							to="/$workspaceId/agents/$agentId"
-							params={{ workspaceId, agentId: message.actorId }}
-							className="truncate text-[13px] font-semibold text-foreground hover:underline"
-						>
-							{message.actorName}
-						</Link>
+						<>
+							<Link
+								to="/$workspaceId/agents/$agentId"
+								params={{ workspaceId, agentId: message.actorId }}
+								className="truncate text-[13px] font-semibold text-foreground hover:underline"
+							>
+								{message.actorName}
+							</Link>
+							<AiBadge />
+						</>
 					) : (
 						<span className="truncate text-[13px] font-semibold text-foreground">
 							{message.actorName}
@@ -682,7 +693,7 @@ export function MessageBubble({
 					/>
 					{isVoice ? <VoiceMessageMetaTag /> : null}
 				</div>
-				{activity ? <div className="mt-0.5">{activity}</div> : null}
+				{activity && !activityCard ? <div className="mt-0.5">{activity}</div> : null}
 				{liftedAttachments ? <div className="mt-1.5">{liftedAttachments}</div> : null}
 				{message.content.length > 0 && !isQuestionTwin && !isPermanentFailure(message) ? (
 					<div className="mt-0.5 text-base leading-[1.45] [&_li]:text-foreground [&_p]:text-base [&_p]:leading-[1.45] [&_p]:text-foreground">
@@ -716,6 +727,7 @@ export function MessageBubble({
 						</DraftNotesContext.Provider>
 					</div>
 				) : null}
+				{activity && activityCard ? <div className="mt-1">{activity}</div> : null}
 				{isPermanentFailure(message) ? (
 					<FailedTurnNotice message={message} workspaceId={workspaceId} onRetried={onRetried} />
 				) : null}
@@ -725,7 +737,9 @@ export function MessageBubble({
 				    (`isQuestionTwin`) is only for readers that have no card. When the message also
 				    links a draft that can still be approved, the question is a note in the draft's
 				    card instead (`draftQuestion`), so the person is asked once. */}
-				{message.metadata?.question && !draftQuestion ? (
+				{message.metadata?.question && !draftQuestion && waitingCard ? (
+					<WaitingCard workspaceId={workspaceId} message={message} />
+				) : message.metadata?.question && !draftQuestion ? (
 					<QuestionOptions
 						conversationId={message.conversationId}
 						workspaceId={workspaceId}
@@ -855,7 +869,7 @@ export function MessageBubble({
 						))}
 					</div>
 				) : null}
-				{spawnInfo ? <SpawnChip info={spawnInfo} className="mt-1.5" /> : null}
+				{spawnInfo && !activityCard ? <SpawnChip info={spawnInfo} className="mt-1.5" /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}

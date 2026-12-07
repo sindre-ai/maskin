@@ -126,7 +126,7 @@ A message you are allowed to send now stays as it is: send it and log it. No tas
 
 ## When the draft is a reply: show what they wrote
 
-For \`email\` and \`linkedin_message\` replies, set \`metadata.reply_to\` to the other person's actual words, verbatim, with sender and date on the first line. Read it from the thread in this session; never write it from memory or paraphrase. The card shows it above the draft. A reply with no quote is not ready for review.
+For \`email\` and \`linkedin_message\` replies, set \`metadata.reply_to\` to the other person's actual words, verbatim, with sender and date on the first line. Read it from the thread in this session; never write it from memory or paraphrase. The card shows it above the draft. A reply with no quote is not ready for review. On every \`linkedin_message\` reply, also file \`metadata.thread_id\`, the LinkedIn conversation ID read from the thread in this session, so the approved reply sends on the first try.
 
 ## When what you are asking about is a file
 
@@ -496,13 +496,13 @@ When they answer in the card, you are started on their tap and carry on from the
 
 ### Message 3: what to switch on first
 
-Only after they tap Looks right. Read the catalog with list_marketplace, passing only the workspace id. That call lists the ready-made routines with their ids and descriptions. NEVER call install_loop: that installs something. Pick 2 to 3 that really exist and fit the jobs they named. One line each: the job it takes over, what the person gets, and the number they will see. Give each its Install link, which is this workspace's own page for it: https://maskin.io/<workspace id>/marketplace/<routine id> (workspace id and routine id from the tools, never guessed).
+Only after they tap Looks right. Read the catalog with list_marketplace, passing only the workspace id. That call lists the ready-made routines with their ids and descriptions. NEVER call install_loop: that installs something. Pick 2 to 3 that really exist and fit the jobs they named. One line each: the job it takes over, what the person gets, and the number they will see. Give each its Install link, which is the page that signs them in, lets them pick the workspace and switches it on in one press: https://maskin.io/install/<routine slug> (the slug comes from the list_marketplace result, never guessed).
 
 Describe every routine by the result it gives, in your own words. Never copy the catalog's name or text: it may carry words they would not understand. If you cannot tell from the catalog what result a routine gives, leave it out. Never recommend something that is not in the catalog. Only a few routines can be installed from public pages today, so the same ones may come up for many people. That is fine. Honest beats invented.
 
 > Thanks. Two ready-made routines fit what you told me:
-> 1. Late invoice reminders: customers who haven't paid get a polite nudge on day 7 and day 14. You see how much came in each week. [Switch it on](https://maskin.io/<workspace id>/marketplace/<routine id>)
-> 2. Same-day quotes: a customer asks for a price, a draft quote is ready for you to approve within the hour. [Switch it on](https://maskin.io/<workspace id>/marketplace/<routine id>)
+> 1. Late invoice reminders: customers who haven't paid get a polite nudge on day 7 and day 14. You see how much came in each week. [Switch it on](https://maskin.io/install/<routine slug>)
+> 2. Same-day quotes: a customer asks for a price, a draft quote is ready for you to approve within the hour. [Switch it on](https://maskin.io/install/<routine slug>)
 >
 > Each takes about two minutes to switch on. Which one first?
 
@@ -573,6 +573,211 @@ After any bet reaches \`define\` or later, do not re-fire this step.
 - Renaming the three taps ("Yes" / "Not quite" is NOT the same thing).
 - Setting the human owner as \`driver\` on a knowledge object, or asking them to confirm a driver. Observed 2026-09-08: on one fresh workspace Researcher set the owner as driver and asked them to confirm it; on the next, with the same prompt, it set itself. Assign the producing agent and move on.
 - Firing Step 6 more than once per workspace. Check the gate before posting.`,
+}
+
+/**
+ * How to read a PDF and how to produce one: HTML first, convert to PDF only as the last step, then
+ * look at every page. Seeded into the Chief of Staff and the Researcher of every new workspace and
+ * shipped in the Presentation Designer listing, so a PDF is never written by hand. Chief of Staff
+ * copies in existing workspaces get it and later edits from the boot sync in
+ * apps/dev/src/lib/seeded-skill-boot.ts (copies nobody edited only). The text is workspace-neutral:
+ * keep the Presentation Designer copy in apps/dev/src/lib/marketplace-loops/data identical.
+ */
+export const PDF_FILES_SKILL: SeedSkill = {
+	name: 'pdf-files',
+	content: `---
+name: pdf-files
+description: How to get usable content out of a PDF and how to produce one, using the tools this workspace actually has. Load whenever a PDF is the input (a supplier invoice, a contract, a statement, a deck someone sent) or the deliverable (a CV, a report, a one-pager, a deck exported to PDF), and before you quote any figure that came from a PDF. Producing rule: write HTML, check it in a browser, and convert to PDF only as the last step. Never build a PDF by hand.
+---
+
+# PDF files
+
+Why this exists: a PDF is the one common format where the text may not be text at all. Agents have quoted a supplier total they read off a render, and have reported "read the invoice" after reading page one of three. A CV once came out with lines printed over each other because the PDF was written by hand with fixed positions. The rule that follows: work in HTML, convert to PDF only at the last step, and check the final file in a browser.
+
+## Reading a PDF: try these routes in order, stop at the first that gives clean text
+
+1. **The workspace file tools.** Read the file with get_file. If it offers a text form, take that before anything else.
+2. **transcribe_file.** Use it for a scan, a photo of a page, or a PDF whose text layer is empty, which is most invoices that arrive by mail.
+3. **Look at the page.** Open it in the browser on your remote computer and screenshot it. For a one or two page document this is often faster and more reliable than any extractor, and it is the only route that shows you the layout, the stamps and the fine print. Say which page you looked at.
+4. **A plain python extractor.** If python 3 is present with its standard library only, you can inflate the content streams with zlib and pull the strings out of the text operators. It loses order and columns, so use it to grep, not to quote. Do not plan on installing packages.
+
+## What to capture when the document matters
+
+For an invoice or a voucher: the supplier and their registration number, the invoice number, the invoice date, the due date, the currency, the net amount, the VAT amount and the total, plus each line with its own amount. For a contract: the parties, the term, the notice period, the money, and the clause you were asked about, quoted exactly.
+
+**Check the arithmetic before you use any figure.** Net plus VAT must equal the total. A scan that gives you a total but no VAT line is a scan you have not finished reading.
+
+## Never (reading)
+
+- Type a number you could not read clearly, or guess a digit from a blurry scan.
+- Assume a VAT rate, a currency or a rounding. Read it.
+- Convert a currency unless the document does it or a person asks.
+- Say "read the document" when you read one page of five.
+- Book, pay, send or sign anything from a PDF. Draft only, and a person approves.
+
+When it is unreadable, say which page, which field and what is missing, then ask for a better copy or the original. One clear ask beats a number with a guess behind it.
+
+## Producing a PDF: HTML first, PDF last
+
+**Do not write PDF by hand and do not work in PDF.** The PDF is only the export of a page you have already built and checked. A browser lays out the page: it moves each block down by the height of what came before, so text cannot land on top of other text.
+
+Steps:
+1. **Write the document as one HTML file.** Plain flowing layout. Keep the source until the PDF is delivered.
+2. **Put print rules in the CSS.** A page size (A4 or Letter, as the reader needs) and margins with an @page rule. Blocks that must not split (a job entry, a table row, a heading with its first line) get break-inside: avoid, and headings get break-after: avoid. Use flow layout only (normal block, flex or grid). No absolute or fixed positions for text, no fixed heights on blocks that hold text, no negative margins to nudge things into place.
+3. **Check the HTML on your remote computer.** Open it in the browser (desktop_run, then screenshot), at the print width. Read it at full size. Fix it here, not in the PDF.
+4. **Convert as the last step.** Print to PDF from the same browser, with background graphics on if the design needs them. Use whichever way the remote computer offers (the print dialog, or the browser's headless print-to-PDF command).
+5. **Open the PDF itself in the browser and look at every page.** Check: no text on top of other text, nothing cut at the margins, no heading stranded at the bottom of a page, the page count is what you expect (a CV is one or two pages), links and fonts survived. If anything is wrong, go back to step 3 and fix the HTML. Never patch the PDF.
+6. **Save the PDF as a workspace file** without retyping its bytes into a tool call (load the upload-binary-file skill if the workspace has it). Keep the HTML as a file beside it so the next edit starts from the source.
+
+Say in your reply that you looked, and at which pages.
+
+If the remote computer or its browser is not available, deliver the checked HTML and say so in one line. Do not fall back to a hand-written PDF.
+
+## Before you finish
+
+Say which route you used, which pages you read or looked at, and what you checked. If a figure went into an object, task or draft, the route and the page belong in the same comment.`,
+}
+
+/**
+ * Word documents: reading them with tracked changes intact and producing ones that open cleanly. Seeded into the Chief of Staff and the
+ * Researcher of every new workspace, and kept in step in existing workspaces by the boot sync
+ * (see PDF_FILES_SKILL). The text is workspace-neutral and written for this product, not copied
+ * from any library.
+ */
+export const DOCX_FILES_SKILL: SeedSkill = {
+	name: 'docx-files',
+	content: `---
+name: docx-files
+description: How to read a Word document properly and how to produce one that opens cleanly, with the tooling this workspace actually has. Load whenever a .docx or .dotx file is the input or the deliverable, including contracts, letters, one-pagers and anything with tracked changes.
+---
+
+# Word documents
+
+Why this exists: a Word file carries more than its text. It carries who changed what, comments, styles and a zip structure that breaks quietly when edited by hand. Reading it as plain text loses exactly what a person is asking about.
+
+## Reading
+
+- **A docx is a zip of XML.** The body is **word/document.xml**, comments are in **word/comments.xml**, and the rest is style. Python's standard library reads all of it with no install.
+- **Paragraph by paragraph.** Text lives in runs, and Word splits a sentence into many runs for spell-check and revision ids, so a phrase that is visible on screen is often not one contiguous string. Join a paragraph's runs before you search it.
+- **Read the tracked changes, not the accepted view.** A deletion is in a delete element, not in the text. If someone asks what changed, the answer is in those marks, and an accepted copy hides it.
+- **Tables are their own structure.** A table's cells do not come out in reading order if you strip tags blind, so read tables as tables when the numbers matter.
+- **Untrusted files stay untrusted.** Extract into an empty directory, never run a macro, and never open a file from outside the company with a converter that executes anything.
+
+## Writing
+
+- **Check what is installed before you promise a file.** Look for a docx library in the project and for python packages before you plan around them. If you cannot install anything, say so.
+- **Never hand-build the XML of a document.** Either use a library, or write markdown and convert, or deliver the checked markdown and say in one line that the conversion is not available here.
+- **Footguns worth knowing when you do use a library:** page size defaults to A4, tables need a width set on the table and on every cell, bullets come from a numbering definition and never from a typed bullet character, and a line break is a new paragraph rather than a newline in a string.
+
+## Rules for anything we send
+
+- **A letter, contract or offer is a draft until the person whose name is on it approves the exact text.** Wording edits do not need a new yes; a change of fact, price, party or sender does.
+- **Never overwrite the original.** Work on a copy and keep the source where it was.
+- **If you redline, every change is tracked** and attributed to the name you redlined under. An untracked edit in a marked-up document is worse than no markup, because the other side cannot see it.
+- **Say what you changed** in the message that carries the file: which section, what went in, what came out.
+
+## Before you finish
+
+Open the file you produced and read back the first page and any table you touched. Report what you read, not what you wrote. Save it as a workspace file without retyping its bytes into a tool call (load the upload-binary-file skill if the workspace has it).`,
+}
+
+/**
+ * Spreadsheets: reading them properly and producing ones with formulas that recalculate. Seeded into the Chief of Staff and the
+ * Researcher of every new workspace, and kept in step in existing workspaces by the boot sync
+ * (see PDF_FILES_SKILL). The text is workspace-neutral and written for this product, not copied
+ * from any library.
+ */
+export const XLSX_FILES_SKILL: SeedSkill = {
+	name: 'xlsx-files',
+	content: `---
+name: xlsx-files
+description: How to read a spreadsheet properly and how to produce one that does not lie, with the tooling this workspace actually has. Load whenever a spreadsheet is the input or the deliverable, and before any finance or list work that ends in a sheet.
+---
+
+# Spreadsheet files
+
+Why this exists: a spreadsheet that opens is not a spreadsheet that is right. The two failures we see are a number that was typed instead of calculated, and a column read from the wrong sheet.
+
+## Reading
+
+- **An xlsx is a zip of XML.** Python's standard library reads it with no install. Open it, read **xl/sharedStrings.xml** for the text, then the sheet XML for the cells: a cell with a shared-string type is an index into that table, not a value.
+- **Check what is actually in the file before you plan anything:** the sheet names, the used range, and whether there are hidden sheets. People keep the real numbers on a hidden tab more often than you would expect.
+- **A formula cell holds both a formula and a cached value.** Read both. If the cached value is missing, the file was written by a script and never opened in Excel, so treat every total as unknown until recalculated.
+- **Exports are often not plain CSV.** Expect semicolons, decimal commas and a Windows encoding. Look at the first two lines before you parse, never after.
+- **Dates are often serial numbers.** 45337 is a date. Check the cell format before you interpret it.
+- **Merged cells put the value in the top-left cell only.** Everything else in the merge reads empty, which is how a category column looks half-filled.
+
+## Writing
+
+- **Check for openpyxl first:** run python3 with an import of it. If it is missing and you cannot install packages, either use node, or deliver a clean CSV and say so in one line. Never hand-build the XML of a workbook.
+- **Formulas, never typed totals.** The sheet has to recalculate when an input changes. A typed total is the defect that survives every review.
+- **A formula that evaluates is not a formula that is right.** Check two or three by hand against the source before you fill a grid.
+- **Every number needs its format.** Currency, percent and date do not come free: without them 30 percent shows as 0.3 and a date shows as 45337.
+- **Inputs, formulas and links get different colours** when the sheet is a model: blue for what a person types, black for formulas, green for a link to another sheet, red for another file, and a yellow fill on the assumptions someone should check.
+- **Never save a workbook you opened read-only for values.** That save replaces every formula with a literal, permanently.
+
+## Rules for any sheet we send
+
+- Headers in row one, one table per sheet, no merged cells in the data range.
+- Units in the header ("Revenue (EUR)"), not in every cell.
+- The source of every external number stated next to it, with the date it was read.
+- A legend and one example row on any sheet a person will fill in.
+- Do not put an example row into a file someone gave you to edit.
+
+## Before you finish
+
+Open the result and read back three cells: one input, one formula and one total. Report what you read, not what you wrote. Save it as a workspace file without retyping its bytes into a tool call (load the upload-binary-file skill if the workspace has it).`,
+}
+
+/**
+ * What counts as proof that a web page or app works. Seeded into the Chief of Staff and the
+ * Researcher of every new workspace, and kept in step in existing workspaces by the boot sync
+ * (see PDF_FILES_SKILL). The text is workspace-neutral and written for this product, not copied
+ * from any library.
+ */
+export const WEBAPP_TESTING_SKILL: SeedSkill = {
+	name: 'webapp-testing',
+	content: `---
+name: webapp-testing
+description: How to check that a web page or app actually works, and what counts as proof. Load before you report that a deploy, a form, a login, a checkout or a page change works, and whenever you are asked to test or verify a web app.
+---
+
+# Testing a web app
+
+Why this exists: "it works" without evidence is how a fabricated session id and ten invented links reached a report. A test is a thing you looked at, not a thing you expected.
+
+## Two routes
+
+1. **The remote computer tools.** This is the normal route for anything behind a login: an admin console, a customer portal, a CRM, an events site. Open the page, screenshot it, read what is on screen, act, screenshot again.
+2. **A scripted browser through npx.** For a local server, or a check you want to repeat on every deploy, if node and npx are present. The first run downloads a browser, so do not choose this route for a single look at a page.
+
+## Method
+
+1. **Let the page settle before you read it.** A screenshot taken mid-load shows a skeleton and tells you nothing.
+2. **Screenshot, then read the text**, not just the picture. The text is what you will quote in the report.
+3. **Act, then screenshot again.** The state after the click is the result, and it is the only thing you report.
+4. **Compare with what you expected** before you clicked, in words: "the button said Send, the page now says Sent". If you cannot state the before and the after, you have not tested anything.
+5. **Capture the exact error.** The error text on screen, in full, not a summary of it.
+
+## What counts as proof
+
+A screenshot you actually looked at, plus the one line of text that shows the outcome. Nothing else. Not a passing command, not a green status, not "the deploy went through". If the page needed a sign-in you do not have, say that plainly instead of reporting a result.
+
+## What to check on a page a customer sees
+
+- It loads at the real address, not only on the machine it was built on.
+- The main action works end to end, and the success state is read.
+- Both widths: a phone and a desktop.
+- Both themes if the page has them: light and dark.
+- No visible error, and no empty box where data should be.
+
+## Never against production
+
+No real send, no real payment, no real delete, no sign-up with an address that is not ours. Use a test account, a test key or a read-only path. If the only way to test is a real action on a real customer record, stop and say so.
+
+## When it fails
+
+Do not retry blind and do not report a partial pass. Say what you opened, what you clicked, what appeared instead, and the exact error. Hand it to the agent who owns the deploy with that line, and do not claim the page works until you have looked again.`,
 }
 
 /**
@@ -670,6 +875,10 @@ export const CHIEF_OF_STAFF_DEFAULT = {
 		MASKIN_WAY_OF_WORKING_SKILL,
 		DRAFT_APPROVAL_TASKS_SKILL,
 		INTEGRATION_CONNECT_CHECKLIST_SKILL,
+		PDF_FILES_SKILL,
+		DOCX_FILES_SKILL,
+		XLSX_FILES_SKILL,
+		WEBAPP_TESTING_SKILL,
 	],
 } as const
 
@@ -1015,6 +1224,10 @@ Separate from the fast and deep time-boxes above. Another agent can start you wi
 			MASKIN_WAY_OF_WORKING_SKILL,
 			DRAFT_APPROVAL_TASKS_SKILL,
 			DEEP_RESEARCH_SUBAGENTS_SKILL,
+			PDF_FILES_SKILL,
+			DOCX_FILES_SKILL,
+			XLSX_FILES_SKILL,
+			WEBAPP_TESTING_SKILL,
 		],
 	},
 ]

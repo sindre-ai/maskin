@@ -9,6 +9,7 @@ import {
 	computeBackoffMs,
 	isAccountStatusRevoked,
 	isLinkedInIntegrationError,
+	redactedUpstreamReason,
 } from '../../../../../lib/integrations/providers/linkedin-unipile/errors'
 
 /**
@@ -281,5 +282,38 @@ describe('LINKEDIN_CONNECTION_REQUEST_MARKERS', () => {
 			'invite_quota_exceeded',
 		)
 		expect(LINKEDIN_CONNECTION_REQUEST_MARKERS.alreadyConnected).toContain('already_connected')
+	})
+})
+
+describe('redactedUpstreamReason', () => {
+	it('reads the error envelope fields and joins them', () => {
+		expect(
+			redactedUpstreamReason({
+				status: 400,
+				type: 'errors/invalid_parameters',
+				detail: 'limit must be lower',
+			}),
+		).toBe('errors/invalid_parameters: limit must be lower')
+	})
+
+	it('blanks emails, urls, urns and long opaque tokens', () => {
+		const reason = redactedUpstreamReason({
+			detail:
+				'Bad cursor Y3Vyc29yOjEyMzQ1Njc4OTBhYmNkZWZnaGlqa2xtbm9w for a@b.co at https://x.test/a?b=1 and urn:li:person:ACoAAA',
+		})
+		expect(reason).toBe('Bad cursor [id] for [email] at [url] and [urn]')
+	})
+
+	it('clips a long reason', () => {
+		const reason = redactedUpstreamReason({ detail: 'word '.repeat(100) })
+		expect(reason?.length).toBeLessThanOrEqual(203)
+		expect(reason?.endsWith('...')).toBe(true)
+	})
+
+	it('returns undefined for a body with nothing readable', () => {
+		expect(redactedUpstreamReason({})).toBeUndefined()
+		expect(redactedUpstreamReason('plain text')).toBeUndefined()
+		expect(redactedUpstreamReason(null)).toBeUndefined()
+		expect(redactedUpstreamReason({ detail: 42 })).toBeUndefined()
 	})
 })

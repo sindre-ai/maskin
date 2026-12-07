@@ -1,14 +1,15 @@
 import { useDuration } from '@/hooks/use-duration'
+import type { AgentStatus } from '@/lib/agent-status'
 import type { ActorResponse, AgentState, SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
-import { AlertTriangle, Pause, Play } from 'lucide-react'
+import { AlertTriangle, Clock, Pause, Play } from 'lucide-react'
 import { ActorAvatar } from '../shared/actor-avatar'
 import { Spinner } from '../ui/spinner'
 import { AgentRunPauseButton } from './agent-run-pause-button'
 
-export type PortraitStatus = 'running' | 'paused' | 'idle' | 'failed'
+export type PortraitStatus = 'running' | 'queued' | 'paused' | 'idle' | 'failed'
 
 export function AgentPortraitCard({
 	agent,
@@ -37,8 +38,9 @@ export function AgentPortraitCard({
 		<div
 			className={cn(
 				'group relative flex flex-col items-center gap-3 rounded-xl border bg-card p-5 text-center shadow-md transition-colors',
-				isRunning && 'border-brand/60',
+				isRunning && 'border-violet/60',
 				status === 'failed' && 'border-error',
+				status === 'queued' && 'border-border',
 				status === 'paused' && 'border-border',
 				status === 'idle' && 'border-border hover:border-border-strong',
 			)}
@@ -130,8 +132,8 @@ function AvatarPortrait({
 	const ringColor =
 		status === 'failed'
 			? 'stroke-error'
-			: status === 'running'
-				? 'stroke-brand'
+			: status === 'running' || status === 'queued'
+				? 'stroke-violet'
 				: status === 'paused'
 					? 'stroke-muted-foreground/60'
 					: 'stroke-border'
@@ -156,7 +158,7 @@ function AvatarPortrait({
 						ringColor,
 						status === 'running' && 'animate-[spin_3s_linear_infinite] origin-center',
 					)}
-					strokeDasharray={status === 'running' ? '6 4' : undefined}
+					strokeDasharray={status === 'running' ? '6 4' : status === 'queued' ? '2 4' : undefined}
 				/>
 			</svg>
 			<div className="absolute inset-0 flex items-center justify-center">
@@ -172,6 +174,9 @@ export function describeFocus(status: PortraitStatus, session?: SessionResponse)
 	}
 	if (status === 'running') {
 		return session?.actionPrompt ?? 'Working…'
+	}
+	if (status === 'queued') {
+		return session?.actionPrompt ?? 'Queued…'
 	}
 	if (status === 'paused') {
 		return 'Paused — ready when you are'
@@ -290,14 +295,26 @@ interface StatusMeta {
 }
 
 const STATUS_META: Record<PortraitStatus, StatusMeta> = {
+	// Accepted and waiting for a runner: active, never Working. Same plate as a
+	// todo item, so it cannot be mistaken for live work.
+	queued: {
+		label: 'Queued',
+		Icon: Clock,
+		pillBg: 'bg-status-todo-bg',
+		pillText: 'text-foreground',
+		dot: 'bg-muted-foreground',
+		glyph: 'text-muted-foreground',
+		inlineText: 'text-muted-foreground',
+	},
 	running: {
-		label: 'Working',
+		label: 'Running',
 		Icon: Play,
 		// v3: the hero pill carries the Working-now card's cobalt tint; the list passes `neutral`.
 		pillBg: 'bg-status-in_progress-bg',
 		pillText: 'text-foreground',
-		dot: 'bg-success',
-		glyph: 'text-success',
+		// One Running colour, the in-progress token, same as the session panel and header badge.
+		dot: 'bg-status-in_progress-text',
+		glyph: 'text-status-in_progress-text',
 		inlineText: 'text-status-in_progress-text',
 	},
 	// `text-muted-foreground` on `bg-muted` is 4.39:1 in light mode — below the
@@ -347,9 +364,10 @@ const STATUS_META: Record<PortraitStatus, StatusMeta> = {
  */
 export function getPortraitStatus(
 	agent: { agentState?: AgentState | null },
-	sessionStatus: 'working' | 'idle' | 'failed',
+	sessionStatus: AgentStatus,
 ): PortraitStatus {
 	if (sessionStatus === 'working') return 'running'
+	if (sessionStatus === 'queued') return 'queued'
 	if (agent.agentState === 'running') return 'running'
 	if (agent.agentState === 'paused') return 'paused'
 	if (agent.agentState === 'failed') return 'failed'

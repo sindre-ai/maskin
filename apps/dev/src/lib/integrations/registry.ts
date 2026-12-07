@@ -137,7 +137,9 @@ import { config as vantaConfig } from './providers/vanta/config'
 import { config as vercelConfig } from './providers/vercel/config'
 import { config as webflowConfig } from './providers/webflow/config'
 import { config as wixConfig } from './providers/wix/config'
+import { config as woocommerceConfig } from './providers/woocommerce/config'
 import { config as wordpressSelfHostedConfig } from './providers/wordpress-self-hosted/config'
+import { config as wordpressConfig } from './providers/wordpress/config'
 import { config as xeroConfig } from './providers/xero/config'
 import { config as youtubeConfig } from './providers/youtube/config'
 import { revokeYoutubeGrant } from './providers/youtube/disconnect'
@@ -364,6 +366,10 @@ providers.set('looker', {
 
 providers.set('power-bi', {
 	config: powerBiConfig,
+})
+
+providers.set('woocommerce', {
+	config: woocommerceConfig,
 })
 
 providers.set('zendesk', {
@@ -627,6 +633,11 @@ providers.set('coda', {
 
 providers.set('freshbooks', {
 	config: freshbooksConfig,
+})
+
+// wordpress (WordPress.com) — hosted MCP server, signs in through the app Maskin owns at WordPress.com.
+providers.set('wordpress', {
+	config: wordpressConfig,
 })
 
 // ── Public API ─────────────────────────────────────────────────────────────

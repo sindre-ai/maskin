@@ -1,5 +1,7 @@
 import { PageHeader } from '@/components/layout/page-header'
 import { AskBanner } from '@/components/loops/ask-banner'
+import { ForkDialog } from '@/components/loops/fork-dialog'
+import { InstalledFlowStatus } from '@/components/loops/installed-flow-controls'
 import { LoopBlockError } from '@/components/loops/loop-block-error'
 import { LoopBriefingTab } from '@/components/loops/loop-briefing-tab'
 import { itemsNeedingYou } from '@/components/loops/loop-counters'
@@ -20,6 +22,7 @@ import { LoopUtteranceInput } from '@/components/loops/loop-utterance-input'
 import { LoopViewTab } from '@/components/loops/loop-view-tab'
 import { ReceiptRoutesPanel } from '@/components/loops/receipt-routes-panel'
 import { TargetsAndOwners } from '@/components/loops/targets-and-owners'
+import { UninstallDialog } from '@/components/loops/uninstall-dialog'
 import { ListView } from '@/components/objects/list/list-view'
 import { ObjectDetailBody } from '@/components/objects/object-detail-body'
 import { TimelineTab } from '@/components/objects/timeline-tab'
@@ -44,7 +47,7 @@ import { useLoopBriefingPages } from '@/hooks/use-briefings'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useCreateViewWithAgent } from '@/hooks/use-create-view-with-agent'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
+import { useInstalledLoops } from '@/hooks/use-installed-loops'
 import { useLoadFailed } from '@/hooks/use-load-failed'
 import {
 	useLoop,
@@ -85,6 +88,7 @@ import type { GroupingState, RowSelectionState, VisibilityState } from '@tanstac
 import {
 	Check,
 	ChevronDown,
+	GitFork,
 	LayoutDashboard,
 	MoreHorizontal,
 	Pause,
@@ -108,14 +112,7 @@ const SLOW_LOAD_MESSAGE = 'The server may be busy.'
 
 export const Route = createFileRoute('/_authed/$workspaceId/loops/$loopId')({
 	component: LoopDetailRoute,
-	errorComponent: ({ error, reset }) => (
-		<RouteError
-			error={error}
-			reset={reset}
-			title="This page could not load"
-			message="Something went wrong on our side. Try again, or reload the page."
-		/>
-	),
+	errorComponent: ({ error, reset }) => <RouteError error={error} reset={reset} />,
 })
 
 interface ProposedEdit {
@@ -147,7 +144,6 @@ function LoopDetailRoute() {
 	const { loopId } = Route.useParams()
 	const { workspaceId, workspace } = useWorkspace()
 	const canWrite = useCanWrite()
-	const receiptIntakeOn = useFeatureFlag('receipt-intake')
 	const createView = useCreateViewWithAgent()
 	const {
 		data: loop,
@@ -211,6 +207,11 @@ function LoopDetailRoute() {
 	const updateObject = useUpdateObject(workspaceId)
 	const deleteObject = useDeleteObject(workspaceId)
 	const navigate = useNavigate()
+	// The install row of a marketplace flow, found by the flow object it created.
+	const { data: installsData } = useInstalledLoops(workspaceId)
+	const install = installsData?.installs.find((row) => row.objectId === loopId)
+	const [forkOpen, setForkOpen] = useState(false)
+	const [uninstallOpen, setUninstallOpen] = useState(false)
 
 	const composerRef = useRef<HTMLDivElement>(null)
 	const [proposedEdit, setProposedEdit] = useState<ProposedEdit | null>(null)
@@ -777,6 +778,19 @@ function LoopDetailRoute() {
 											</>
 										)}
 									</DropdownMenuItem>
+									{install?.isLocked && (
+										<DropdownMenuItem onSelect={() => setForkOpen(true)}>
+											<GitFork size={14} /> Fork this flow
+										</DropdownMenuItem>
+									)}
+									{install && (
+										<DropdownMenuItem
+											onSelect={() => setUninstallOpen(true)}
+											className="text-error focus:text-error"
+										>
+											<Trash2 size={14} /> Remove from workspace
+										</DropdownMenuItem>
+									)}
 									<DropdownMenuItem
 										onSelect={() => setConfirmDelete(true)}
 										disabled={!canWrite}
@@ -828,6 +842,32 @@ function LoopDetailRoute() {
 					>
 						Installed from marketplace
 					</Link>
+				)}
+				{install && <InstalledFlowStatus install={install} />}
+				{install && (
+					<UninstallDialog
+						open={uninstallOpen}
+						onOpenChange={setUninstallOpen}
+						workspaceId={workspaceId}
+						installedLoopId={install.id}
+						loopName={loop.name ?? 'this flow'}
+						isLocked={install.isLocked}
+						// Removing everything deletes this flow too, so leave its page.
+						onRemoved={(keepItems) => {
+							if (!keepItems) navigate({ to: '/$workspaceId/loops', params: { workspaceId } })
+						}}
+					/>
+				)}
+				{install?.isLocked && (
+					<ForkDialog
+						open={forkOpen}
+						onOpenChange={setForkOpen}
+						workspaceId={workspaceId}
+						installedLoopId={install.id}
+						loopName={loop.name ?? 'this flow'}
+						installedVersion={install.installedVersion}
+						pendingVersion={install.hasUpdate ? install.availableVersion : null}
+					/>
 				)}
 
 				<div className="mt-4 flex flex-wrap items-center gap-2">
@@ -969,7 +1009,7 @@ function LoopDetailRoute() {
 
 						<TargetsAndOwners loop={loop} actors={actors} />
 
-						{receiptIntakeOn && isInstalledFromMarketplace && (
+						{isInstalledFromMarketplace && (
 							<ReceiptRoutesPanel workspaceId={workspaceId} loopId={loopId} />
 						)}
 

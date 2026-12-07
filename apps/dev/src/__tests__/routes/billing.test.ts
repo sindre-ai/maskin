@@ -55,6 +55,7 @@ const VALID_ENV = {
 	STRIPE_PRICE_ULTRA_BASE_DKK: 'price_ultra_base',
 	STRIPE_PRICE_ULTRA_SEAT_DKK: 'price_ultra_seat',
 	STRIPE_PRICE_CREDITS_CUSTOM: 'price_credits_custom_test',
+	STRIPE_PRICE_USAGE_CREDITS: 'price_usage_credits_test',
 	MASKIN_PRO_HARD_CAP_USD_CENTS: PRO_ENV_SENTINEL,
 	MASKIN_TEAM_HARD_CAP_USD_CENTS: TEAM_ENV_SENTINEL,
 }
@@ -416,68 +417,90 @@ describe('POST /api/billing/checkout', () => {
 	})
 })
 
-describe('POST /api/billing/credits/checkout (closed)', () => {
-	// The pricing bet has no top-up: at 100% of a plan work waits for the next
-	// period. The route stays so older clients get a 404 and not an unknown-route
-	// error, and it must never reach Stripe.
+describe('POST /api/billing/credits/checkout', () => {
 	const topupBody = {
-		amount_usd_cents: 2_500,
+		amount_dkk: 299,
 		success_url: 'https://app.test/success',
 		cancel_url: 'https://app.test/cancel',
 	}
+	const post = (app: ReturnType<typeof createTestApp>['app'], workspaceId: string, body: object) =>
+		app.request(
+			jsonRequest('POST', '/api/billing/credits/checkout', body, { 'X-Workspace-Id': workspaceId }),
+		)
 
-	it.each(['trial', 'starter', 'pro', 'team', 'ultra'])(
-		'returns 404 for a %s workspace in good standing and never calls Stripe',
+	it.each(['trial', 'starter', 'pro', 'ultra'])(
+		'starts a kroner checkout for a %s workspace',
 		async (plan) => {
+			vi.mocked(createCreditCheckoutSession).mockResolvedValue({
+				id: 'cs_credit_1',
+				url: 'https://checkout.stripe.com/c/cs_credit_1',
+			} as never)
 			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
 			const workspaceId = randomUUID()
 			mockResults.select = [
-				{
-					id: workspaceId,
-					...OWNER_CALLER,
-					settings: { billing: { plan, status: 'active', stripe_customer_id: 'cus_x' } },
-				},
+				{ id: workspaceId, ...OWNER_CALLER, settings: { billing: { plan, status: 'active' } } },
 			]
 
-			const res = await app.request(
-				jsonRequest('POST', '/api/billing/credits/checkout', topupBody, {
-					'X-Workspace-Id': workspaceId,
-				}),
-			)
-			expect(res.status).toBe(404)
-			const body = await res.json()
-			expect(body.error).toMatchObject({
-				code: 'NOT_FOUND',
-				message: 'Credit top-up is not available',
+			const res = await post(app, workspaceId, topupBody)
+			expect(res.status).toBe(200)
+			expect(await res.json()).toEqual({
+				url: 'https://checkout.stripe.com/c/cs_credit_1',
+				session_id: 'cs_credit_1',
 			})
+			expect(createCreditCheckoutSession).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ workspaceId, amountMinor: 29_900, currency: 'dkk' }),
+				expect.anything(),
+			)
+		},
+	)
+
+	it('accepts exactly the 50 kr minimum', async () => {
+		vi.mocked(createCreditCheckoutSession).mockResolvedValue({
+			id: 'cs_credit_2',
+			url: 'https://checkout.stripe.com/c/cs_credit_2',
+		} as never)
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [{ id: workspaceId, ...OWNER_CALLER, settings: {} }]
+
+		const res = await post(app, workspaceId, { ...topupBody, amount_dkk: 50 })
+		expect(res.status).toBe(200)
+		expect(createCreditCheckoutSession).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ amountMinor: 5_000 }),
+			expect.anything(),
+		)
+	})
+
+	it.each([49, 0, -100, 10.5])(
+		'rejects %s kr on the server and never calls Stripe',
+		async (amount) => {
+			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+			const workspaceId = randomUUID()
+			mockResults.select = [{ id: workspaceId, ...OWNER_CALLER, settings: {} }]
+
+			const res = await post(app, workspaceId, { ...topupBody, amount_dkk: amount })
+			expect(res.status).toBe(400)
 			expect(createCreditCheckoutSession).not.toHaveBeenCalled()
 		},
 	)
 
-	it('returns 404 even when the top-up price env is set, and still when it is unset', async () => {
-		for (const credits of ['price_credits_custom_test', '']) {
-			process.env.STRIPE_PRICE_CREDITS_CUSTOM = credits
-			const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
-			const workspaceId = randomUUID()
-			mockResults.select = [
-				{
-					id: workspaceId,
-					...OWNER_CALLER,
-					settings: { billing: { plan: 'pro', status: 'active' } },
-				},
-			]
+	it('rejects a request that still sends the old dollar amount', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [{ id: workspaceId, ...OWNER_CALLER, settings: {} }]
 
-			const res = await app.request(
-				jsonRequest('POST', '/api/billing/credits/checkout', topupBody, {
-					'X-Workspace-Id': workspaceId,
-				}),
-			)
-			expect(res.status).toBe(404)
-		}
+		const res = await post(app, workspaceId, {
+			amount_usd_cents: 2_500,
+			success_url: topupBody.success_url,
+			cancel_url: topupBody.cancel_url,
+		})
+		expect(res.status).toBe(400)
 		expect(createCreditCheckoutSession).not.toHaveBeenCalled()
 	})
 
-	it('returns 404 for a past_due workspace too, not the old 400', async () => {
+	it('refuses a past_due workspace', async () => {
 		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
 		const workspaceId = randomUUID()
 		mockResults.select = [
@@ -488,22 +511,38 @@ describe('POST /api/billing/credits/checkout (closed)', () => {
 			},
 		]
 
-		const res = await app.request(
-			jsonRequest('POST', '/api/billing/credits/checkout', topupBody, {
-				'X-Workspace-Id': workspaceId,
-			}),
-		)
-		expect(res.status).toBe(404)
+		const res = await post(app, workspaceId, topupBody)
+		expect(res.status).toBe(400)
+		expect(createCreditCheckoutSession).not.toHaveBeenCalled()
+	})
+
+	it('refuses a member who is not an owner or admin', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [
+			{ id: workspaceId, role: 'member', type: 'human', settings: { billing: { plan: 'trial' } } },
+		]
+
+		const res = await post(app, workspaceId, topupBody)
+		expect(res.status).toBe(403)
+		expect(createCreditCheckoutSession).not.toHaveBeenCalled()
+	})
+
+	it('returns a plain error when the Usage credits price is not configured', async () => {
+		process.env.STRIPE_PRICE_CREDITS_CUSTOM = ''
+		process.env.STRIPE_PRICE_USAGE_CREDITS = ''
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [{ id: workspaceId, ...OWNER_CALLER, settings: {} }]
+
+		const res = await post(app, workspaceId, topupBody)
+		expect(res.status).toBe(500)
 		expect(createCreditCheckoutSession).not.toHaveBeenCalled()
 	})
 
 	it('returns 404 when the workspace is missing', async () => {
 		const { app } = createTestApp(billingRoutes, '/api/billing')
-		const res = await app.request(
-			jsonRequest('POST', '/api/billing/credits/checkout', topupBody, {
-				'X-Workspace-Id': randomUUID(),
-			}),
-		)
+		const res = await post(app, randomUUID(), topupBody)
 		expect(res.status).toBe(404)
 		expect(createCreditCheckoutSession).not.toHaveBeenCalled()
 	})
@@ -530,7 +569,8 @@ describe('GET /api/billing/usage', () => {
 			stripe_subscription_id: null,
 			period_start: null,
 		})
-		expect(body.period_resets_in_ms).toBeGreaterThan(0)
+		// Free is a one-time budget: nothing resets it, so there is no reset time.
+		expect(body.period_resets_in_ms).toBeNull()
 	})
 
 	it('sums dollar cost across maskin_plan sessions since period_start', async () => {
@@ -657,7 +697,7 @@ describe('GET /api/billing/usage', () => {
 	})
 
 	it.each([
-		['trial', 286],
+		['trial', 714],
 		['starter', 286],
 		['ultra', 4_286],
 	])('falls back to the kroner cap for %s with no stored cap', async (plan, cap) => {
@@ -908,19 +948,23 @@ describe('GET /api/billing/usage', () => {
 		expect(body).toMatchObject({ credit_balance_cents: 0 })
 	})
 
-	it('reports credit_topup_available false even when the top-up price env is set', async () => {
-		// The top-up is closed (pricing bet): the flag no longer follows the env.
+	it('reports credit_topup_available true on the Free plan when the top-up price is set', async () => {
+		process.env.STRIPE_PRICE_USAGE_CREDITS = 'price_usage_credits_test'
 		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
 		const workspaceId = randomUUID()
 		mockResults.selectQueue = [[{ id: workspaceId, settings: {} }], []]
 
 		const res = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }))
 		expect(res.status).toBe(200)
-		expect(await res.json()).toMatchObject({ credit_topup_available: false })
+		expect(await res.json()).toMatchObject({
+			credit_topup_available: true,
+			period_resets_in_ms: null,
+		})
 	})
 
 	it('reports credit_topup_available false when the top-up price env is unset', async () => {
 		process.env.STRIPE_PRICE_CREDITS_CUSTOM = ''
+		process.env.STRIPE_PRICE_USAGE_CREDITS = ''
 		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
 		const workspaceId = randomUUID()
 		mockResults.selectQueue = [[{ id: workspaceId, settings: {} }], []]
