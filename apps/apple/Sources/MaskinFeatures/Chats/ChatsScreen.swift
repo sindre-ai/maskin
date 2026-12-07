@@ -466,7 +466,8 @@ private struct ThreadHost: View {
 
 	private func make() -> ChatStore {
 		let session = environment.auth.session
-		let source = APIChatsSource(client: environment.client, workspaceID: environment.workspaceId ?? "")
+		let source = APIChatsSource(
+			client: environment.client, workspaceID: environment.workspaceId ?? "", attention: environment.cardAnswers)
 		let chat = ChatStore(
 			conversationID: item.conversationID, currentActorID: session?.actorId ?? "",
 			currentActorName: session?.name ?? "You", api: source,
@@ -525,7 +526,9 @@ private struct ChatThreadHost: View {
 	private func make() -> (chat: ChatStore, composer: ChatComposerModel) {
 		let conversationID = conversationID
 		let session = environment.auth.session
-		let source = APIChatsSource(client: environment.client, workspaceID: environment.workspaceId ?? "", largeUploads: environment.largeUploads)
+		let source = APIChatsSource(
+			client: environment.client, workspaceID: environment.workspaceId ?? "", largeUploads: environment.largeUploads,
+			attention: environment.cardAnswers)
 		let chat = ChatStore(
 			conversationID: conversationID, currentActorID: session?.actorId ?? "",
 			currentActorName: session?.name ?? "You", api: source,
@@ -584,5 +587,13 @@ private struct ChatThreadHost: View {
 				PeopleSheet(chat: chat, conversations: conversations, startAdding: inviting, onLeft: onLeft)
 				.presentationDetents([.medium, .large])
 			}
+	}
+}
+
+extension AppEnvironment {
+	/// The plain-HTTP source a chat answers a question card through (`POST .../answer`). The generated
+	/// client is older than that route, like the list's attention fields.
+	var cardAnswers: APIChatAttention {
+		APIChatAttention(baseURL: baseURL, clientSource: clientSource, credentials: auth.credentialsProvider)
 	}
 }

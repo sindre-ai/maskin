@@ -43,7 +43,9 @@ struct QuestionOptionsView: View {
 	var body: some View {
 		if let answers {
 			// Answered by typing or dismissed with no record of who: nothing to summarise.
-			if !answers.isEmpty || note != nil { answeredSummary(answers) }
+			if !answers.isEmpty || note != nil {
+				answeredRows(answers)
+			}
 		} else {
 			VStack(alignment: .leading, spacing: MaskinSpace.s8) {
 				ForEach(questions) { question in
@@ -179,6 +181,17 @@ struct QuestionOptionsView: View {
 			current = [label]
 		}
 		picked[question.index] = current
+	}
+
+	/// One answered row per question the answer covers.
+	@ViewBuilder private func answeredRows(_ answers: [ChatQuestionAnswer.Answer]) -> some View {
+		let rows = questions.enumerated().compactMap { offset, question -> (ChatQuestionItem, AnsweredOutcome)? in
+			AnsweredOutcome.resolve(question: question, offset: offset, answers: answers, note: note)
+				.map { (question, $0) }
+		}
+		ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+			AnsweredQuestionRow(question: row.0, outcome: row.1, note: note)
+		}
 	}
 
 	/// One quiet row per answered question: what was asked and what was picked (or typed), then who

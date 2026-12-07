@@ -141,7 +141,7 @@ struct MessageRow: View {
 	var questionAnswers: [ChatQuestionAnswer.Answer]?
 	/// Who answered that question, and when; the summary row under it shows both.
 	var questionNote: ChatQuestionState.Note?
-	/// The question is open and shown on the Waiting for you card instead (flag chat-activity-v2).
+	/// The question is open and shown on the Waiting for you card instead.
 	var questionOnCard = false
 	/// Set only on your newest message.
 	var sendStatus: MessageSendStatus?

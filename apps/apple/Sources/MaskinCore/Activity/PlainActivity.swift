@@ -1,8 +1,9 @@
 import Foundation
 
-/// The plain words of the activity card (flag chat-activity-v2): one state line while an agent
+/// The plain words of the activity card: one state line while an agent
 /// works, one sentence per step, and the finished line. The wording matches the web's
-/// `plain-activity` and the card spec (Copy). A raw tool name never comes out of here.
+/// `plain-activity` and the card spec (Copy). A step row names its tool beside the sentence, and the
+/// state line says "Using <tool>" for a tool with no plain line (spec "Four fixes", 2 Dec).
 public enum PlainActivity {
 	public static let working = "Working"
 	public static let thinking = "Thinking"
@@ -64,7 +65,7 @@ public enum PlainActivity {
 			guard let tool = step.tool else { return working }
 			if tool.lowercased() == "bash" || tool.lowercased() == "bashoutput" { return nil }
 			if let exact = toolLines[tool] { return exact }
-			return verbLines.first { tool.hasPrefix($0.prefix) }?.line ?? working
+			return verbLines.first { tool.hasPrefix($0.prefix) }?.line ?? "Using \(toolName(tool))"
 		}
 	}
 
@@ -103,6 +104,27 @@ public enum PlainActivity {
 		}
 	}
 
+	/// The tool's own name as the row shows it. A tool from a connected service shows the service
+	/// first: "mcp__github-sindre-ai__search_code" reads "github-sindre-ai search_code".
+	public static func toolName(_ raw: String) -> String {
+		guard raw.hasPrefix("mcp__") else { return raw }
+		let parts = raw.dropFirst("mcp__".count).components(separatedBy: "__")
+		guard parts.count >= 2, !parts[0].isEmpty else { return raw }
+		return "\(parts[0]) \(parts.dropFirst().joined(separator: "__"))"
+	}
+
+	/// The sentence of a Steps row, now that the tool's own name stands beside it: a step with no
+	/// plain sentence reads "Used" (the name says the rest), never "Used a tool".
+	public static func rowSentence(for step: ActivityStep) -> String {
+		let plain = sentence(for: step)
+		return plain == "Used a tool" && step.tool != nil ? "Used" : plain
+	}
+
+	/// What a Steps row reads aloud: "Looked things up, list_objects, done".
+	public static func rowSpoken(for step: ActivityStep, state: String) -> String {
+		[rowSentence(for: step), step.tool.map(toolName), state].compactMap { $0 }.joined(separator: ", ")
+	}
+
 	/// A step with no tool name (older cached trace, server body): the category still says enough.
 	private static func fallbackSentence(for step: ActivityStep) -> String {
 		switch step.category {
@@ -135,9 +157,28 @@ public enum PlainActivity {
 
 	// MARK: - Finished, failed, stopped
 
-	/// "Worked · 6 steps" (one step: "Worked · 1 step"). No duration.
-	public static func finishedLine(stepCount: Int) -> String {
-		"Worked · \(stepCount) \(stepCount == 1 ? "step" : "steps")"
+	/// "Worked 41s · 7 steps" (one step: "Worked 41s · 1 step"). A turn with no known duration reads
+	/// "Worked · 6 steps".
+	public static func finishedLine(stepCount: Int, duration: TimeInterval? = nil) -> String {
+		let steps = "\(stepCount) \(stepCount == 1 ? "step" : "steps")"
+		guard let duration, duration >= 1 else { return "Worked · \(steps)" }
+		return "Worked \(ActivityTurn.format(duration)) · \(steps)"
+	}
+
+	/// What a screen reader says for the collapsed toggle: "Worked 41 seconds, 7 steps, collapsed".
+	public static func finishedSpoken(stepCount: Int, duration: TimeInterval? = nil, expanded: Bool) -> String {
+		let steps = "\(stepCount) \(stepCount == 1 ? "step" : "steps")"
+		let state = expanded ? "expanded" : "collapsed"
+		guard let duration, duration >= 1 else { return "Worked, \(steps), \(state)" }
+		let seconds = Int(duration.rounded())
+		let time: String
+		if seconds < 60 {
+			time = "\(seconds) \(seconds == 1 ? "second" : "seconds")"
+		} else {
+			let m = seconds / 60, r = seconds % 60
+			time = "\(m) \(m == 1 ? "minute" : "minutes")" + (r > 0 ? " \(r) \(r == 1 ? "second" : "seconds")" : "")
+		}
+		return "Worked \(time), \(steps), \(state)"
 	}
 
 	/// The Steps toggle on a failed card: "Steps · 3".
