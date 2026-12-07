@@ -119,7 +119,10 @@ test.describe('Chat request cards v3', () => {
 			await expect(tool).toBeVisible()
 			await expect(tool.getByText('Runs inside the agent')).toBeVisible()
 			await expect(tool.getByText('npx -y @ahrefs/mcp --read-only')).toBeVisible()
-			await expect(tool.getByText('Read and write, this agent only')).toBeVisible()
+			await expect(tool.getByText('Read and write', { exact: true })).toBeVisible()
+			// The agent picker sits in its own row, so a person can give the server to another agent.
+			await expect(tool.getByText('Give to', { exact: true })).toBeVisible()
+			await expect(tool.getByRole('combobox', { name: 'Give to agent' })).toBeVisible()
 
 			if (viewport.width < 768) {
 				// 44px touch targets on phone widths, including the radio rows.

@@ -152,8 +152,11 @@ test.describe('Voice call: server-side tools, captions and post-call toast', () 
 				noise_reduction: expect.stringMatching(/^(near|far)_field$/),
 			})
 
-			// No greeting: once the call is ready it shows Listening until someone speaks.
-			await expect(page.getByText('Listening').first()).toBeVisible()
+			// Once the call is ready its controls show. The call no longer names who is
+			// talking: no Listening or Speaking words (the status line only says Muted,
+			// Connecting or Reconnecting).
+			await expect(page.getByRole('button', { name: 'End call' })).toBeVisible()
+			await expect(page.getByText(/^(Listening|Speaking)$/)).toHaveCount(0)
 
 			// Model asks for a tool: nothing goes from the browser into the session
 			// (the server answers on its own connection).

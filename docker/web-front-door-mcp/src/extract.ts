@@ -54,8 +54,82 @@ const PRICE_TEXT =
 const DATE_LIKE = /^(\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{2,4})$/
 const CONTACT_LINK = /contact|kontakt|about|om-?os|team|people|medarbejder|impressum|support/i
 
+// Words that carry no meaning when a field is written as a phrase ("price per plan").
+const STOP_WORDS = new Set([
+	'per',
+	'of',
+	'the',
+	'a',
+	'an',
+	'and',
+	'for',
+	'in',
+	'on',
+	'each',
+	'by',
+	'to',
+])
+const PRICE_WORDS = new Set(['price', 'pricing', 'cost', 'fee', 'rate'])
+const PLAN_WORDS = new Set(['plan', 'tier', 'package', 'edition'])
+const NAME_WORDS = new Set(['name', 'title', 'label'])
+// Lines that sit near a plan name on a pricing card but are not the name.
+const CARD_NOISE =
+	/^(save|popular|recommended|most|best|new|monthly|yearly|annual|annually|billed|discount|get|start|per|price|pricing|cost|total|saving|savings)\b/i
+const PRICE_LINE =
+	/^#{0,6}\s*(?:(?:kr\.?|DKK|EUR|USD|GBP|SEK|NOK|€|\$|£)\s?\d[\d.,]*|\d[\d.,]*\s?(?:kr\.?|DKK|EUR|USD|GBP|SEK|NOK|€|\$|£)|quote on request|contact (?:us|sales)|custom pricing)\s*$/i
+const UNIT_LINE = /^(per|\/|a |billed|monthly|yearly|annually|one-time)/i
+const CARD_LOOKBACK = 6
+
 function clip(value: string): string {
 	return value.replace(/\s+/g, ' ').trim().slice(0, MAX_SNIPPET)
+}
+
+/** Content words of a field written as a phrase, lower case, plural s dropped. */
+function contentWords(text: string): string[] {
+	const words = text.toLowerCase().match(/\p{L}+/gu) ?? []
+	return words
+		.filter((w) => !STOP_WORDS.has(w))
+		.map((w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
+}
+
+function looksLikePlanName(line: string): boolean {
+	const text = line.replace(/^#+\s*/, '').trim()
+	if (!text || text.split(/\s+/).length > 4) return false
+	if (!/^\p{L}/u.test(text) || /[$€£\[\]()|]/.test(text)) return false
+	return !CARD_NOISE.test(text)
+}
+
+/**
+ * Pricing cards as they come out of the page text: a short plan name, then a few lines later
+ * a price line, optionally followed by a unit line ("per seat per month").
+ */
+function planCards(lines: string[]): { line: number; name: string; price: string; unit: string }[] {
+	const cards: { line: number; name: string; price: string; unit: string }[] = []
+	let lastPrice = -1
+	lines.forEach((raw, i) => {
+		if (!raw || !PRICE_LINE.test(raw)) return
+		let name = ''
+		let seen = 0
+		for (let j = i - 1; j > lastPrice && seen < CARD_LOOKBACK; j--) {
+			const line = lines[j] ?? ''
+			if (!line) continue
+			seen++
+			if (looksLikePlanName(line)) {
+				name = line.replace(/^#+\s*/, '').trim()
+				break
+			}
+		}
+		lastPrice = i
+		if (!name) return
+		const next = lines.slice(i + 1).find((l) => l.length > 0) ?? ''
+		cards.push({
+			line: i + 1,
+			name,
+			price: raw.replace(/^#+\s*/, '').trim(),
+			unit: UNIT_LINE.test(next) && next.length <= 60 ? next : '',
+		})
+	})
+	return cards
 }
 
 function normalise(field: string): string {
@@ -243,6 +317,49 @@ export function extractFields(input: ExtractInput, fields: string[]): FieldResul
 			})
 		}
 
+		// A field written as a phrase ("price per plan", "AI credits") rarely appears word for word.
+		// Only when nothing was found above, match on its content words instead.
+		if (found.length === 0) fallback(field, lines, add)
+
 		return { field, status: found.length > 0 ? 'found' : 'missing', candidates: found }
 	})
+}
+
+function fallback(field: string, lines: string[], add: (snippet: string, where: string) => void) {
+	const words = contentWords(field)
+	if (words.length === 0) return
+	const wantsPrice = words.some((w) => PRICE_WORDS.has(w))
+	const wantsPlan = words.some((w) => PLAN_WORDS.has(w))
+	const wantsName = words.some((w) => NAME_WORDS.has(w))
+
+	if (wantsPlan && (wantsPrice || wantsName)) {
+		for (const card of planCards(lines)) {
+			if (wantsPrice) {
+				add(
+					`${card.name}: ${card.price}${card.unit ? ` ${card.unit}` : ''}`,
+					`plan card, text line ${card.line}`,
+				)
+			} else add(card.name, `plan card, text line ${card.line}`)
+		}
+	}
+	if (wantsPrice) {
+		lines.forEach((line, i) => {
+			for (const m of line.match(PRICE_TEXT) ?? [])
+				add(`${m} (${clip(line).slice(0, 120)})`, `text line ${i + 1}`)
+		})
+	}
+
+	const lineWords = lines.map((line) =>
+		line.length > 0 && line.length <= 400 ? new Set(contentWords(line)) : new Set<string>(),
+	)
+	lineWords.forEach((set, i) => {
+		if (words.every((w) => set.has(w))) add(lines[i] ?? '', `text line ${i + 1}`)
+	})
+	// Last resort for two or more words: the final word alone ("AI credits" finds "credits").
+	const head = words[words.length - 1]
+	if (words.length > 1 && head && head.length >= 4) {
+		lineWords.forEach((set, i) => {
+			if (set.has(head)) add(lines[i] ?? '', `text line ${i + 1} (matches "${head}" only)`)
+		})
+	}
 }

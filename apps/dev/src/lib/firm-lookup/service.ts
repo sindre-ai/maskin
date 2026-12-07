@@ -50,6 +50,7 @@ export function isContactable(firm: Pick<FirmRecord, 'advertising_protected'>): 
 export interface LookupContext {
 	workspaceId: string
 	actorId: string
+	sessionId?: string | null
 	callId?: string
 }
 
@@ -58,6 +59,7 @@ export function createFirmLookupService(deps: { adapter: RegisterAdapter; debit:
 		const result = await deps.debit.charge({
 			workspaceId: ctx.workspaceId,
 			actorId: ctx.actorId,
+			sessionId: ctx.sessionId,
 			call,
 			callId: ctx.callId ?? randomUUID(),
 		})

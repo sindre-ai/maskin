@@ -96,14 +96,11 @@ describe('view tabs', () => {
 
 	it('lists the views on an item page tab row from metadata.views', () => {
 		const metadata = { views: [{ name: 'Timeline', file_id: A }] }
-		expect(objectViewTabs(metadata, true)).toEqual([
-			{ name: 'Timeline', fileId: A, value: 'view-0' },
-		])
+		expect(objectViewTabs(metadata)).toEqual([{ name: 'Timeline', fileId: A, value: 'view-0' }])
 	})
 
-	it('shows no tabs on an item page when the feature is off, or the item has no views', () => {
-		expect(objectViewTabs({ views: [{ name: 'Timeline', file_id: A }] }, false)).toEqual([])
-		expect(objectViewTabs({}, true)).toEqual([])
-		expect(objectViewTabs(null, true)).toEqual([])
+	it('shows no tabs on an item page when the item has no views', () => {
+		expect(objectViewTabs({})).toEqual([])
+		expect(objectViewTabs(null)).toEqual([])
 	})
 })

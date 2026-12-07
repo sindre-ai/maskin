@@ -53,8 +53,10 @@ const PHONE_SALES_METRICS: Record<string, (days: DayBounds) => SQL> = {
 		sql`count(*) FILTER (WHERE ${objects.status} = 'qualified' AND ${objects.metadata}->>'next_channel' = 'call')`,
 	meetings_booked: () =>
 		sql`count(*) FILTER (WHERE ${objects.status} IN ('meeting_booked', 'converted'))`,
+	// in_conversation only means someone was contacted (voicemail and no answer included),
+	// so interest is a positive reply, or a booked meeting, which implies one.
 	interested: () =>
-		sql`count(*) FILTER (WHERE ${objects.status} IN ('in_conversation', 'meeting_booked', 'converted'))`,
+		sql`count(*) FILTER (WHERE ${objects.metadata}->>'reply_class' = 'positive' OR ${objects.status} IN ('meeting_booked', 'converted'))`,
 	owners_reached: () => sql`count(*) FILTER (WHERE ${objects.metadata}->>'owner_reached' = 'true')`,
 }
 

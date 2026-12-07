@@ -10,7 +10,11 @@ import { jsonGet, jsonRequest } from '../helpers'
 
 const WS = '00000000-0000-4000-8000-000000000001'
 
-function appWith(deps: Parameters<typeof createFirmLookupRoutes>[0] = {}) {
+// The route builds the real debit from the request's database. These tests have no database, so
+// they pass a debit that allows every call and remembers what it was asked.
+const charge = vi.fn(async (_c: unknown) => ({ ok: true as const }))
+
+function appWith(deps: Parameters<typeof createFirmLookupRoutes>[0] = { debit: { charge } }) {
 	const app = new OpenAPIHono()
 	app.use('*', async (c, next) => {
 		const role = c.req.header('X-Test-Role')
@@ -28,7 +32,10 @@ function appWith(deps: Parameters<typeof createFirmLookupRoutes>[0] = {}) {
 
 const headers = { 'X-Test-Role': 'member', 'X-Workspace-Id': WS }
 
-beforeEach(() => capture.mockClear())
+beforeEach(() => {
+	capture.mockClear()
+	charge.mockClear()
+})
 
 describe('POST /api/firm-lookups/find', () => {
 	it('returns firms with provenance and a total, never a protected firm', async () => {
@@ -72,6 +79,26 @@ describe('POST /api/firm-lookups/find', () => {
 		const res = await app.request(jsonRequest('POST', '/api/firm-lookups/find', {}, headers))
 		expect(res.status).toBe(402)
 		expect(JSON.stringify(await res.json())).toContain('Out of lookups')
+	})
+
+	it('hands the debit the caller, the session and the call id it was sent', async () => {
+		await appWith().request(
+			jsonRequest(
+				'POST',
+				'/api/firm-lookups/find',
+				{ name: 'nordlys', call_id: 'retry-1' },
+				headers,
+			),
+		)
+		expect(charge).toHaveBeenCalledWith(
+			expect.objectContaining({
+				workspaceId: WS,
+				actorId: 'actor-1',
+				sessionId: 'session-1',
+				call: 'find_firms',
+				callId: 'retry-1',
+			}),
+		)
 	})
 
 	it('sends one event with call, ok, source, session and actor, and no firm data', async () => {
@@ -129,6 +156,13 @@ describe('GET /api/firm-lookups/firms/:cvr', () => {
 			expect(body.withheld).toBe(true)
 			expect(JSON.stringify(body)).not.toMatch(/Skyggen|Ukendt|main_phone|owners_and_management/)
 		}
+	})
+
+	it('hands the debit the call id sent as a query value', async () => {
+		await appWith().request(jsonGet('/api/firm-lookups/firms/99000001?call_id=retry-2', headers))
+		expect(charge).toHaveBeenCalledWith(
+			expect.objectContaining({ call: 'get_firm', callId: 'retry-2', sessionId: 'session-1' }),
+		)
 	})
 
 	it('404s an unknown firm, 400s a malformed number, and records the failed event', async () => {

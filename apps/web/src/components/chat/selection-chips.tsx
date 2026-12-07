@@ -15,6 +15,8 @@ export interface SelectionChipsProps {
 	 * composer flags self-mentions rather than silently sending them).
 	 */
 	selfActorId?: string | null
+	/** Draws the chips without their remove buttons (the full-screen message view). */
+	readOnly?: boolean
 	className?: string
 }
 
@@ -32,6 +34,7 @@ export function SelectionChips({
 	onRemoveNotification,
 	onRemoveFile,
 	selfActorId,
+	readOnly = false,
 	className,
 }: SelectionChipsProps) {
 	const hasAgents = selection.agents.length > 0
@@ -56,6 +59,7 @@ export function SelectionChips({
 						onRemove={() => onRemoveAgent(agentId)}
 						removeLabel={`Remove mention ${label}`}
 						variant={isSelf ? 'warning' : 'default'}
+						readOnly={readOnly}
 					/>
 				)
 			})}
@@ -68,6 +72,7 @@ export function SelectionChips({
 						label={label}
 						onRemove={() => onRemoveObject(object.id)}
 						removeLabel={`Remove ${label}`}
+						readOnly={readOnly}
 					/>
 				)
 			})}
@@ -80,6 +85,7 @@ export function SelectionChips({
 						label={label}
 						onRemove={() => onRemoveNotification(notification.id)}
 						removeLabel={`Remove ${label}`}
+						readOnly={readOnly}
 					/>
 				)
 			})}
@@ -90,6 +96,7 @@ export function SelectionChips({
 					label={file.name}
 					onRemove={() => onRemoveFile(file.fileId)}
 					removeLabel={`Remove ${file.name}`}
+					readOnly={readOnly}
 				/>
 			))}
 		</ul>
@@ -102,9 +109,17 @@ interface ChipProps {
 	onRemove: () => void
 	removeLabel: string
 	variant?: 'default' | 'warning'
+	readOnly?: boolean
 }
 
-function Chip({ icon, label, onRemove, removeLabel, variant = 'default' }: ChipProps) {
+function Chip({
+	icon,
+	label,
+	onRemove,
+	removeLabel,
+	variant = 'default',
+	readOnly = false,
+}: ChipProps) {
 	return (
 		<li
 			className={cn(
@@ -116,19 +131,21 @@ function Chip({ icon, label, onRemove, removeLabel, variant = 'default' }: ChipP
 		>
 			<span className={variant === 'warning' ? '' : 'text-muted-foreground'}>{icon}</span>
 			<span className="max-w-[12rem] truncate">{label}</span>
-			<button
-				type="button"
-				onClick={onRemove}
-				aria-label={removeLabel}
-				className={cn(
-					'-mr-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-					variant === 'warning'
-						? 'text-warning hover:bg-warning/10'
-						: 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
-				)}
-			>
-				<X size={10} aria-hidden />
-			</button>
+			{readOnly ? null : (
+				<button
+					type="button"
+					onClick={onRemove}
+					aria-label={removeLabel}
+					className={cn(
+						'-mr-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+						variant === 'warning'
+							? 'text-warning hover:bg-warning/10'
+							: 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+					)}
+				>
+					<X size={10} aria-hidden />
+				</button>
+			)}
 		</li>
 	)
 }

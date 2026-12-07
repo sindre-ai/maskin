@@ -252,6 +252,9 @@ describe('POST /api/installed-loops', () => {
 			[loop({ id: loopId })],
 			items,
 			[],
+			// Flow-cap workspace read inside the install transaction: no row, so the
+			// cap check is skipped and the next entry is still the dedup lookup.
+			[],
 			// Dedup lookup: the workspace already holds an actor provisioned from
 			// this exact source item (another loop, or a kept prior install).
 			[{ id: existingActorId }],
@@ -283,6 +286,41 @@ describe('POST /api/installed-loops', () => {
 			unknown
 		>
 		expect(triggerSnapshot.target_actor_id).toBe(existingActorId)
+	})
+
+	it('refuses an install that would add a flow past the Free cap with 403 FLOW_CAP_EXCEEDED', async () => {
+		const { app, mockResults } = setup()
+		const workspaceId = randomUUID()
+		const loopId = randomUUID()
+		const install = installRow({ workspaceId, sourceLoopId: loopId })
+
+		mockResults.selectQueue = [
+			[buildWorkspaceMember({ workspaceId, actorId: ACTOR_ID })],
+			[loop({ id: loopId })],
+			[],
+			[],
+			// Inside the install transaction: workspace read, flow count before the
+			// install, flow count after it.
+			[{ id: workspaceId, settings: { billing: { plan: 'trial' } }, enterpriseGranted: false }],
+			[{ n: 3 }],
+			[{ n: 4 }],
+		]
+		mockResults.insertQueue = [[install], [loopObjectRow()], [], [], []]
+
+		const res = await app.request(
+			jsonRequest('POST', '/api/installed-loops', { loopId, workspaceId }),
+		)
+
+		expect(res.status).toBe(403)
+		const body = await res.json()
+		expect(body.error).toMatchObject({
+			code: 'FLOW_CAP_EXCEEDED',
+			plan: 'trial',
+			used: 3,
+			cap: 3,
+		})
+		await Promise.resolve()
+		expect(trackLoopInstalledMock).not.toHaveBeenCalled()
 	})
 
 	it('returns 403 when the caller is not a member of the workspace', async () => {

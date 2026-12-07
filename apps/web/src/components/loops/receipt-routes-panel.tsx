@@ -9,8 +9,8 @@ import { useEffect, useState } from 'react'
 /**
  * The ways an owner can hand receipts to an Accounting flow besides uploading in chat: a
  * receiving email address and a command. Shows which are on, lets the owner switch the address
- * off or replace it, and make or revoke command keys. Read once by the flow page behind the
- * receipt-intake flag. A flow that is not an Accounting flow answers 404 and this renders nothing.
+ * off or replace it, and make or revoke command keys. Read once by the flow page.
+ * A flow that is not an Accounting flow answers 404 and this renders nothing.
  */
 export function ReceiptRoutesPanel({
 	workspaceId,
@@ -52,9 +52,10 @@ function Panel({
 			<div>
 				<h3 className="font-medium text-[13px]">Ways to send receipts</h3>
 				<p className="text-[12.5px] text-muted-foreground">
-					Uploading in the chat always works. You can also email a receipt or send one with a
-					command. {limits.file_types.join(', ')} only, up to{' '}
-					{Math.round(limits.max_file_bytes / 1048576)} MB each, {limits.daily_cap} a day.
+					Uploading in the chat always works. You can also
+					{email.available ? ' email a receipt or' : ''} send one with a command.{' '}
+					{limits.file_types.join(', ')} only, up to {Math.round(limits.max_file_bytes / 1048576)}{' '}
+					MB each, {limits.daily_cap} a day.
 				</p>
 			</div>
 

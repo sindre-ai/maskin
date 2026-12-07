@@ -44,6 +44,7 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'PATCH /api/workspaces/x', // update_workspace: workspace settings
 	'POST /api/actors', // create_actor: returns a new API key
 	'POST /api/conversations', // newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/conversations/x/archive', // archive_chat: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/conversations/x/participants', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/files/tags/merge', // merge_file_tags: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/files/tags/rename', // rename_file_tag: newer MCP tool, route not yet checked for the token's workspace pin

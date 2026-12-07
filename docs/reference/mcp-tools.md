@@ -240,9 +240,12 @@ since), legal form, the advertising-protection flag, and the register main phone
   (`fixture-adapter.ts`, picked in `register-adapter.ts`). The real adapter replaces it there
   with no change to the service, the routes or the tools. The open filing data is not used: it
   holds annual reports, not employee band, industry code or search.
-- Each call goes through `LookupDebit` (`debit.ts`). The per-call debit task fills it in; until
-  then the wired debit allows every call and charges nothing, which is safe only because the
-  routes are for workspace members and a Claude connector token is refused.
+- Each call goes through `LookupDebit` (`debit.ts`), wired to `chargeLookup` in
+  `lib/lookup-billing.ts`: one row in `lookup_calls` per call id, debited in order of use (tier
+  lookups, then credits at 2 kr), and a plain answer with one link when nothing is left (HTTP 402).
+  Members never draw the free allowance. Send `call_id` (tool input, body field on find, query
+  value on read) to make a retry free: the same id in the same workspace is one row and one debit.
+  Without it every call is its own call.
 - Routes: `POST /api/firm-lookups/find`, `GET /api/firm-lookups/firms/:cvr`. Writer role,
   `X-Workspace-Id` required, member of that workspace (checked by `authMiddleware`).
 - Event: `firm_lookup_completed` with `call`, `ok`, `source`, `session_id`, `actor_id` and

@@ -2515,6 +2515,48 @@ export const workspaceCreditLedger = pgTable(
 	],
 )
 
+// ── Lookup Calls ────────────────────────────────────────────────────────────
+// One row per prospecting lookup that was charged, keyed on the caller's call id so a retried call
+// is one row and one debit. `source` says what paid: 'free' (the per-person free allowance, which
+// also carries `free_key_hash`), 'tier' (included lookups of a prospecting tier) or 'credit' (the
+// workspace credit balance; `price_charged_cents` is the USD cents taken, 0 for the other two).
+// No names and no company numbers are stored. See 0180_lookup_calls.sql and lib/lookup-billing.ts.
+export const lookupCalls = pgTable(
+	'lookup_calls',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		callId: text('call_id').notNull(),
+		callName: text('call_name').notNull(),
+		actorId: uuid('actor_id').references(() => actors.id, { onDelete: 'set null' }),
+		sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+		source: text('source').notNull(),
+		priceChargedCents: integer('price_charged_cents').notNull().default(0),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		uniqueIndex('lookup_calls_workspace_call_uniq').on(t.workspaceId, t.callId),
+		index('lookup_calls_workspace_source_created_idx').on(t.workspaceId, t.source, t.createdAt),
+		check('lookup_calls_source_check', sql`${t.source} IN ('free','tier','credit')`),
+	],
+)
+
+// How many free lookups each person has used, keyed on a keyed hash of the normalised email (never
+// the email). Deliberately no foreign key to workspaces or actors: deleting a workspace must not
+// give the person their free lookups back. The hash secret (LOOKUP_FREE_KEY_SECRET) must never be
+// rotated, or every person's free history is lost. See lib/lookup-billing.ts.
+export const lookupFreeUses = pgTable(
+	'lookup_free_uses',
+	{
+		freeKeyHash: text('free_key_hash').primaryKey(),
+		used: integer('used').notNull().default(0),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [check('lookup_free_uses_used_check', sql`${t.used} >= 0`)],
+)
+
 // ── Workspace AI Usage ──────────────────────────────────────────────────────
 // Plan spend on the Maskin-funded OpenRouter account that does not belong to a
 // session, such as `transcribe_file`. Plan usage is otherwise summed from
@@ -3936,6 +3978,9 @@ export const youtubePendingActions = pgTable(
 		claimedAt: timestamp('claimed_at', { withTimezone: true }),
 		executedAt: timestamp('executed_at', { withTimezone: true }),
 		resultCode: text('result_code'),
+		// Google's reason and message when it refused the call, cut to 300 characters. Null for every
+		// other ending. See 0182_youtube_result_detail.sql.
+		resultDetail: text('result_detail'),
 		// Upload progress (kind upload_video), written back so a cut-off upload resumes. The session
 		// address is cleared when the action ends. See 0169_youtube_upload_progress.sql.
 		uploadSessionUri: text('upload_session_uri'),
@@ -4012,6 +4057,48 @@ export const youtubeQuotaUsage = pgTable(
 		check(
 			'youtube_quota_usage_bucket_check',
 			sql`${t.bucket} IN ('data', 'search', 'upload', 'analytics')`,
+		),
+	],
+)
+
+// ── Trash ──────────────────────────────────────────────────────────────────
+//
+// Reversible deletes. Every agent delete path (object, file, flow/loop, trigger,
+// relationship, workspace skill) copies the deleted row here before deleting it, so
+// a person can restore it from the Trash view. Files and workspace skills keep their
+// stored bytes until purge_at, when the purge job removes the bytes and the row. A
+// loop object also stores its in_loop membership edges in `extra` so a restore can
+// rebuild them; a workspace skill stores its agent_skills attachments there too.
+//
+// The row is a copy, not a soft-delete flag, so no existing read path changes and
+// nothing deleted can leak back into a list. Added in migration 0181.
+export const trash = pgTable(
+	'trash',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		/** Which table the row belongs to: object | file | trigger | relationship | workspace_skill. */
+		kind: text('kind').notNull(),
+		/** The original row's id, kept so the Trash view can link and restore it. */
+		entityId: uuid('entity_id').notNull(),
+		/** The full deleted row, verbatim, so restore can re-insert it. */
+		row: jsonb('row').notNull(),
+		/** Restore aid: a loop's in_loop edges, or a workspace skill's agent attachments. */
+		extra: jsonb('extra'),
+		/** Who deleted it. Null if that actor is later removed. */
+		deletedBy: uuid('deleted_by').references(() => actors.id, { onDelete: 'set null' }),
+		deletedAt: timestamp('deleted_at', { withTimezone: true }).notNull().defaultNow(),
+		/** When the purge job may delete the row (and any stored bytes): deleted_at + 30 days. */
+		purgeAt: timestamp('purge_at', { withTimezone: true }).notNull(),
+	},
+	(t) => [
+		index('trash_ws_deleted_at_idx').on(t.workspaceId, t.deletedAt),
+		index('trash_purge_at_idx').on(t.purgeAt),
+		check(
+			'trash_kind_check',
+			sql`${t.kind} IN ('object','file','trigger','relationship','workspace_skill')`,
 		),
 	],
 )

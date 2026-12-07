@@ -92,12 +92,19 @@ public enum LiveCallAction: Sendable, Equatable {
 		public let agentName: String
 		public let workspaceId: String
 		public let conversationId: String?
+		/// The agent's id, which names its picture in the shared folder (`CallAvatarFile`). Nil on a card
+		/// started by an older build, which then shows the initial tile.
+		public let agentID: String?
 
-		public init(callId: String, agentName: String, workspaceId: String, conversationId: String?) {
+		public init(
+			callId: String, agentName: String, workspaceId: String, conversationId: String?,
+			agentID: String? = nil
+		) {
 			self.callId = callId
 			self.agentName = agentName
 			self.workspaceId = workspaceId
 			self.conversationId = conversationId
+			self.agentID = agentID
 		}
 
 		public var openURL: URL {

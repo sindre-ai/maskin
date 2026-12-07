@@ -36,6 +36,7 @@ import {
 	delay,
 	isAccountStatusRevoked,
 	isLinkedInIntegrationError,
+	redactedUpstreamReason,
 } from './errors'
 import {
 	type InmailBalance,
@@ -399,6 +400,16 @@ export async function callLinkedInWithRetry<T>(
 		const code = classifyLinkedInResponse(result.status, result.body)
 		if (code === null) {
 			return { status: result.status, body: result.body as T, headers: result.headers }
+		}
+		if (code === 'INVALID_INPUT') {
+			// Every upstream 4xx without a class of its own, and every 501, lands here. Keep the
+			// upstream status and a redacted reason so the next failure says which one it was.
+			const upstreamReason = redactedUpstreamReason(result.body)
+			throw new LinkedInIntegrationError(
+				code,
+				`LinkedIn rejected the request with HTTP ${result.status}${upstreamReason ? `: ${upstreamReason}` : ' and gave no reason'}`,
+				{ httpStatus: result.status, upstreamStatus: result.status, upstreamReason },
+			)
 		}
 		const message = extractUpstreamMessage(result.body, code)
 		lastAttemptError = new LinkedInIntegrationError(code, message, { httpStatus: result.status })
@@ -1156,6 +1167,19 @@ function validateSendPayload(input: {
 	}
 }
 
+/**
+ * The slot a reply claims: one per inbound message in one chat. Short ids keep the plain
+ * `inbound:<thread>:<message>` key, so a reply claimed before a deploy still collides after it.
+ * Real chat ids (about 70 characters) and message ids (about 130) do not fit under the cap, so
+ * they fall back to a sha256 of the same pair. The hash is a pure function of the two ids, so
+ * the webhook path and the sweep path still land on the same key.
+ */
+export function deriveReplyKey(threadId: string, inReplyToMessageId: string): string {
+	const plain = `inbound:${threadId}:${inReplyToMessageId}`
+	if (plain.length < IDEMPOTENCY_KEY_MAX) return plain
+	return `inbound:${createHash('sha256').update(`${threadId}:${inReplyToMessageId}`).digest('hex')}`
+}
+
 function validateReplyPayload(input: {
 	thread_id?: unknown
 	body?: unknown
@@ -1180,13 +1204,7 @@ function validateReplyPayload(input: {
 		) {
 			return { ok: false, error: 'in_reply_to_message_id must be a non-empty string' }
 		}
-		const derivedKey = `inbound:${input.thread_id}:${input.in_reply_to_message_id}`
-		if (derivedKey.length >= IDEMPOTENCY_KEY_MAX) {
-			return {
-				ok: false,
-				error: 'thread_id and in_reply_to_message_id are too long to build an idempotency key',
-			}
-		}
+		const derivedKey = deriveReplyKey(input.thread_id, input.in_reply_to_message_id)
 		return {
 			ok: true,
 			payload: {
@@ -1365,6 +1383,13 @@ export async function replyToLinkedInThread(
 }
 
 /**
+ * LinkedIn (through the provider) answers 400 "limit: Expected number to be
+ * less or equal to 25" for any larger page, so a bigger request is clamped
+ * here instead of being sent and failing.
+ */
+export const LIST_CONVERSATIONS_MAX_LIMIT = 25
+
+/**
  * Reads are NOT idempotency-tracked — only mutating verbs need dedup
  * (spec §5).
  */
@@ -1387,7 +1412,8 @@ export async function listLinkedInConversations(
 	>(() =>
 		client.listConversations({
 			account_id: pre.credentials.account_id,
-			limit: input.limit,
+			limit:
+				input.limit === undefined ? undefined : Math.min(input.limit, LIST_CONVERSATIONS_MAX_LIMIT),
 			cursor: input.cursor,
 			...(inboxId ? { inbox_id: inboxId } : {}),
 		}),

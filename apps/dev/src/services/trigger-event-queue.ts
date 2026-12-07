@@ -1,7 +1,7 @@
 import type { Database } from '@maskin/db'
 import { triggerEventQueue } from '@maskin/db/schema'
 import type { PgEvent } from '@maskin/realtime'
-import { and, asc, eq, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 import {
 	type TriggerQueueDrainSource,
 	type TriggerQueueReason,
@@ -28,6 +28,11 @@ export const DRAIN_BATCH_SIZE = 500
 export const QUEUE_SWEEP_INTERVAL_MS = 30_000
 /** Distinct triggers / workspaces the sweep picks up per tick (§4.4). */
 export const QUEUE_SWEEP_SCOPE_LIMIT = 100
+/** Events one batch flush hands to a single session; the rest wait for the next sweep. */
+export const BATCH_MAX_EVENTS = 50
+/** Reason stamped on rows a trigger's batch window is holding. */
+export const BATCH_QUEUE_REASON = 'batch'
+
 /** Rows older than this are deleted whether replayed or not; no durability beyond 7 days (§4.5, §9). */
 export const QUEUE_RETENTION_MS = 7 * 24 * 60 * 60_000
 
@@ -218,9 +223,14 @@ export async function drainQueue(
 	scope: DrainScope,
 	handlers: DrainHandlers,
 ): Promise<number> {
+	// Batch rows are flushed whole by flushBatch; replaying them one by one through the
+	// matcher would find the dispatch already claimed and drop them.
 	const scopeWhere =
 		'triggerId' in scope
-			? eq(triggerEventQueue.triggerId, scope.triggerId)
+			? and(
+					eq(triggerEventQueue.triggerId, scope.triggerId),
+					ne(triggerEventQueue.reason, BATCH_QUEUE_REASON),
+				)
 			: and(
 					eq(triggerEventQueue.workspaceId, scope.workspaceId),
 					isNull(triggerEventQueue.triggerId),
@@ -305,10 +315,120 @@ export async function findDueTriggerIds(db: Database, now: Date): Promise<string
 				lte(triggerEventQueue.replayAfter, now),
 				isNull(triggerEventQueue.replayedAt),
 				isNotNull(triggerEventQueue.triggerId),
+				ne(triggerEventQueue.reason, BATCH_QUEUE_REASON),
 			),
 		)
 		.limit(QUEUE_SWEEP_SCOPE_LIMIT)
 	return rows.flatMap((r) => (r.triggerId ? [r.triggerId] : []))
+}
+
+/** Triggers whose batch window has closed and still hold pending batch rows. */
+export async function findDueBatchTriggerIds(db: Database, now: Date): Promise<string[]> {
+	const rows = await db
+		.selectDistinct({ triggerId: triggerEventQueue.triggerId })
+		.from(triggerEventQueue)
+		.where(
+			and(
+				eq(triggerEventQueue.reason, BATCH_QUEUE_REASON),
+				lte(triggerEventQueue.replayAfter, now),
+				isNull(triggerEventQueue.replayedAt),
+				isNotNull(triggerEventQueue.triggerId),
+			),
+		)
+		.limit(QUEUE_SWEEP_SCOPE_LIMIT)
+	return rows.flatMap((r) => (r.triggerId ? [r.triggerId] : []))
+}
+
+/**
+ * When a new event for this trigger's batch should be flushed: the end of the window
+ * already open (the first pending batch row's), or now + the window when none is open.
+ */
+export async function batchFlushAt(
+	db: Database,
+	triggerId: string,
+	now: Date,
+	windowMs: number,
+): Promise<Date> {
+	const [open] = await db
+		.select({ replayAfter: sql<Date | null>`min(${triggerEventQueue.replayAfter})` })
+		.from(triggerEventQueue)
+		.where(
+			and(
+				eq(triggerEventQueue.triggerId, triggerId),
+				eq(triggerEventQueue.reason, BATCH_QUEUE_REASON),
+				isNull(triggerEventQueue.replayedAt),
+			),
+		)
+	return open?.replayAfter ? new Date(open.replayAfter) : new Date(now.getTime() + windowMs)
+}
+
+/**
+ * Hands one trigger's closed batch to `dispatch` as a single list, oldest event first,
+ * and marks the rows replayed only after `dispatch` returned. Throwing leaves them
+ * pending for the next sweep. At most BATCH_MAX_EVENTS per call; a longer backlog goes
+ * out as further batches on the next sweeps. Returns how many events were handed over.
+ */
+export async function flushBatch(
+	db: Database,
+	triggerId: string,
+	dispatch: (events: PgEvent[]) => Promise<void>,
+): Promise<number> {
+	return db.transaction(async (tx) => {
+		const rows = await tx
+			.select()
+			.from(triggerEventQueue)
+			.where(
+				and(
+					eq(triggerEventQueue.triggerId, triggerId),
+					eq(triggerEventQueue.reason, BATCH_QUEUE_REASON),
+					isNull(triggerEventQueue.replayedAt),
+				),
+			)
+			.orderBy(asc(triggerEventQueue.eventId), asc(triggerEventQueue.id))
+			.limit(BATCH_MAX_EVENTS)
+			.for('update', { skipLocked: true })
+		if (rows.length === 0) return 0
+
+		const snapshots = rows.flatMap((r) =>
+			isPgEventSnapshot(r.eventSnapshot) ? [r.eventSnapshot] : [],
+		)
+		if (snapshots.length > 0) await dispatch(snapshots)
+
+		const now = new Date()
+		await tx
+			.update(triggerEventQueue)
+			.set({ replayedAt: now })
+			.where(
+				sql`${triggerEventQueue.id} IN (${sql.join(
+					rows.map((r) => sql`${r.id}`),
+					sql`, `,
+				)})`,
+			)
+		for (const row of rows) {
+			void trackTriggerEventReplayed({
+				workspaceId: row.workspaceId,
+				triggerId: row.triggerId,
+				eventId: String(row.eventId),
+				drainSource: 'batch_flush',
+				lagSeconds: Math.max(0, Math.round((now.getTime() - row.replayAfter.getTime()) / 1000)),
+			})
+		}
+		return snapshots.length
+	})
+}
+
+/** Marks a trigger's pending batch rows replayed without dispatching (trigger gone or switched off). */
+export async function discardBatch(db: Database, triggerId: string): Promise<void> {
+	await db
+		.update(triggerEventQueue)
+		.set({ replayedAt: new Date() })
+		.where(
+			and(
+				eq(triggerEventQueue.triggerId, triggerId),
+				eq(triggerEventQueue.reason, BATCH_QUEUE_REASON),
+				isNull(triggerEventQueue.replayedAt),
+			),
+		)
 }
 
 /** Workspaces with pending workspace-suppression rows whose replay_after has arrived. */

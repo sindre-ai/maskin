@@ -878,6 +878,9 @@ export const api = {
 			),
 		get: (id: string, workspaceId: string) =>
 			request<TriggerResponse>(`/triggers/${id}`, { workspaceId }),
+		/** The models a trigger in this workspace can be set to. */
+		models: (workspaceId: string) =>
+			request<{ id: string; displayName: string }[]>('/triggers/models', { workspaceId }),
 		create: (workspaceId: string, data: CreateTriggerInput) =>
 			request<TriggerResponse>('/triggers', { method: 'POST', body: data, workspaceId }),
 		update: (id: string, workspaceId: string, data: UpdateTriggerInput) =>
@@ -1053,17 +1056,25 @@ export const api = {
 				body: { sessionId },
 				workspaceId,
 			}),
-		/** Allow the agent whose session asked in a chat to use a connected integration, and restart it. */
+		/**
+		 * Allow the agent whose session asked in a chat to use a connected integration, and restart it.
+		 * `agentId` gives it to another agent instead (a standing level only); that agent is restarted.
+		 */
 		allowAccess: (
 			id: string,
 			workspaceId: string,
 			sessionId: string,
 			level: 'read' | 'read_write',
 			scope: 'chat' | 'always' = 'always',
+			agentId?: string,
 		) =>
 			request<{ actorId: string; changed: boolean; relaunch: 'stopped' | 'failed' }>(
 				`/integrations/${id}/allow-access`,
-				{ method: 'POST', body: { sessionId, level, scope }, workspaceId },
+				{
+					method: 'POST',
+					body: { sessionId, level, scope, ...(agentId ? { agentId } : {}) },
+					workspaceId,
+				},
 			),
 		removeGrant: (id: string, workspaceId: string, actorId: string) =>
 			request<{ actorId: string }>(`/integrations/${id}/grants/${actorId}`, {
@@ -2162,6 +2173,36 @@ export const api = {
 				workspaceId,
 			}),
 	},
+	// Reversible deletes: the Trash view lists deleted rows and restores them inside the
+	// 30 day window. Restore is a writer action.
+	trash: {
+		list: (workspaceId: string) => request<TrashListResponse>('/trash', { workspaceId }),
+		restore: (workspaceId: string, id: string) =>
+			request<{ restored: boolean; kind: TrashRow['kind']; entityId: string }>(
+				`/trash/${id}/restore`,
+				{ method: 'POST', workspaceId },
+			),
+	},
+}
+
+/** One deleted row in the Trash view, without its full body. */
+export interface TrashRow {
+	id: string
+	kind: 'object' | 'file' | 'trigger' | 'relationship' | 'workspace_skill'
+	/** Human label: Flow, Item, File, Trigger, Link, Skill. */
+	kindLabel: string
+	entityId: string
+	title: string
+	subtitle: string | null
+	deletedAt: string
+	purgeAt: string
+	deletedBy: { id: string; name: string } | null
+}
+
+export interface TrashListResponse {
+	rows: TrashRow[]
+	total: number
+	trash_retention_days: number
 }
 
 /**
@@ -2238,7 +2279,8 @@ export interface BillingCheckoutResponse {
 }
 
 export interface BillingBuyCreditsInput {
-	amount_usd_cents: number
+	/** Whole kroner, at least 50. */
+	amount_dkk: number
 	success_url: string
 	cancel_url: string
 }
@@ -2877,6 +2919,13 @@ export interface ResendDnsRecord {
 	ttl?: number
 }
 
+export interface ToolServerHealth {
+	state: 'failed' | 'needs-auth' | 'absent'
+	reason: string
+	/** ISO time of the session that reported it. */
+	at: string
+}
+
 export interface IntegrationResponse {
 	id: string
 	workspaceId: string
@@ -2896,6 +2945,8 @@ export interface IntegrationResponse {
 	needsReconnect?: boolean
 	/** Scopes the install's token response carried. Names only, never the token. */
 	grantedScopes?: string[]
+	/** What the latest session that tried to start this tool server found. Null once a later session connected it. */
+	toolServerHealth?: ToolServerHealth | null
 	/** Keychain: where the credential came from. Never the value. */
 	source?: string
 	/** Keychain: for source chat_capture, the session the key was pasted into. */
@@ -3461,6 +3512,8 @@ export interface MessageKeychainRequest {
 export interface AgentAccessView {
 	/** The Maskin MCP server: on every agent, read & write, and not changeable. */
 	maskin_mcp: { name: string; access: 'read_write'; locked: true }
+	/** May send from its own address (Resend write, send setting not deny) but has no mailbox. */
+	mailbox_missing?: boolean
 	integrations: Array<{
 		integration_id: string
 		provider: string

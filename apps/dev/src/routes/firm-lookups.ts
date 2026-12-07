@@ -1,7 +1,7 @@
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { createApiError, validationFailureHook } from '../lib/errors'
-import { type LookupDebit, passThroughDebit } from '../lib/firm-lookup/debit'
+import { type LookupDebit, createLookupDebit } from '../lib/firm-lookup/debit'
 import { trackFirmLookupCompleted } from '../lib/firm-lookup/events'
 import { getRegisterAdapter } from '../lib/firm-lookup/register-adapter'
 import { LookupRefused, MAX_PAGE_SIZE, createFirmLookupService } from '../lib/firm-lookup/service'
@@ -17,6 +17,11 @@ type Env = {
 		maskinSessionId?: string
 	}
 }
+
+const callId = z.string().min(1).max(200).optional().openapi({
+	description:
+		'Your id for this call. Send the same id when you retry the same call and it is debited once. Omit it and each call is its own.',
+})
 
 const findBody = z
 	.object({
@@ -45,12 +50,15 @@ const findBody = z
 		name: z.string().min(1).max(200).optional(),
 		page: z.number().int().min(1).max(200).default(1),
 		page_size: z.number().int().min(1).max(MAX_PAGE_SIZE).default(20),
+		call_id: callId,
 	})
 	.openapi('FirmFindBody')
 
 const cvrParam = z.object({
 	cvr: z.string().regex(/^\d{8}$/, 'cvr must be 8 digits'),
 })
+
+const getQuery = z.object({ call_id: callId })
 
 const anyJson = z.record(z.string(), z.any())
 
@@ -67,7 +75,9 @@ export interface FirmLookupDeps {
 export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 	const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 	const adapter = deps.adapter ?? getRegisterAdapter()
-	const service = createFirmLookupService({ adapter, debit: deps.debit ?? passThroughDebit })
+	// The real debit needs the request's database, so the service is made per call. Tests pass a debit.
+	const serviceFor = (c: { get: (k: 'db') => Database }) =>
+		createFirmLookupService({ adapter, debit: deps.debit ?? createLookupDebit(c.get('db')) })
 
 	function caller(c: {
 		get: (k: 'workspaceRole' | 'actorId' | 'maskinSessionId') => string | undefined
@@ -104,7 +114,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 		tags: ['Firm lookups'],
 		summary: 'Find Danish firms that fit',
 		description:
-			'Searches the company register for firms by industry code, employee band, postcode or range, legal form, status, age and name. Paged, with a total. Firms with advertising protection, or where the register does not say, are left out. Every value carries source, fetched-on date and stated, derived or conflicting. Requires X-Workspace-Id and a member of that workspace. Each call is debited once.',
+			'Searches the company register for firms by industry code, employee band, postcode or range, legal form, status, age and name. Paged, with a total. Firms with advertising protection, or where the register does not say, are left out. Every value carries source, fetched-on date and stated, derived or conflicting. Requires X-Workspace-Id and a member of that workspace. Each call is debited once; send call_id to make a retry free.',
 		request: {
 			headers: workspaceIdHeader,
 			body: { content: { 'application/json': { schema: findBody } }, required: true },
@@ -125,10 +135,15 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 	app.openapi(findRoute, (async (c) => {
 		const who = caller(c as never)
 		if (!who) return c.json(createApiError('BAD_REQUEST', 'X-Workspace-Id header is required'), 400)
-		const search = c.req.valid('json')
+		const { call_id: callId, ...search } = c.req.valid('json')
 		try {
 			const result = await run('find_firms', who, () =>
-				service.findFirms(search, { workspaceId: who.workspaceId, actorId: who.actorId }),
+				serviceFor(c as never).findFirms(search, {
+					workspaceId: who.workspaceId,
+					actorId: who.actorId,
+					sessionId: who.sessionId,
+					callId,
+				}),
 			)
 			return c.json(result as Record<string, unknown>, 200)
 		} catch (err) {
@@ -145,8 +160,8 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 		tags: ['Firm lookups'],
 		summary: 'Read one Danish firm',
 		description:
-			'Reads one firm by CVR number: owners and managers with role and since, legal form, the advertising protection flag, and the register main phone marked as a main line. A firm that is advertising protected, or where the register does not say, returns only its number, the flag, the date read and a plain line (withheld true). Requires X-Workspace-Id and a member of that workspace. Each call is debited once.',
-		request: { headers: workspaceIdHeader, params: cvrParam },
+			'Reads one firm by CVR number: owners and managers with role and since, legal form, the advertising protection flag, and the register main phone marked as a main line. A firm that is advertising protected, or where the register does not say, returns only its number, the flag, the date read and a plain line (withheld true). Requires X-Workspace-Id and a member of that workspace. Each call is debited once; send call_id to make a retry free.',
+		request: { headers: workspaceIdHeader, params: cvrParam, query: getQuery },
 		responses: {
 			200: { description: 'The firm', content: { 'application/json': { schema: anyJson } } },
 			400: {
@@ -168,9 +183,15 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 		const who = caller(c as never)
 		if (!who) return c.json(createApiError('BAD_REQUEST', 'X-Workspace-Id header is required'), 400)
 		const { cvr } = c.req.valid('param')
+		const { call_id: callId } = c.req.valid('query')
 		try {
 			const result = await run('get_firm', who, () =>
-				service.getFirm(cvr, { workspaceId: who.workspaceId, actorId: who.actorId }),
+				serviceFor(c as never).getFirm(cvr, {
+					workspaceId: who.workspaceId,
+					actorId: who.actorId,
+					sessionId: who.sessionId,
+					callId,
+				}),
 			)
 			if (!result) return c.json(createApiError('NOT_FOUND', 'No firm with that number'), 404)
 			return c.json(result as unknown as Record<string, unknown>, 200)

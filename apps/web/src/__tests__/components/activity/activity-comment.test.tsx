@@ -4,19 +4,31 @@ import userEvent from '@testing-library/user-event'
 import { buildEventResponse } from '../../factories'
 import { TestWrapper } from '../../setup'
 
-const { createMutate, editMutate } = vi.hoisted(() => ({
+type ViewedActor = { id: string; name: string; type: string; email: null }
+
+const { createMutate, editMutate, viewedActor } = vi.hoisted(() => ({
 	createMutate: vi.fn(),
 	editMutate: vi.fn(),
+	// The author useActor() resolves; a test swaps it to render an agent's comment.
+	viewedActor: {
+		current: { id: 'actor-1', name: 'Alice', type: 'human', email: null } as ViewedActor,
+	},
 }))
+
+// Keep the real router (other tests here rely on it) but give Link a plain anchor,
+// so an agent's name link renders without a router provider.
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+	const { mockTanStackRouter } = await import('../../mocks/router')
+	return { ...actual, Link: mockTanStackRouter().Link }
+})
 
 vi.mock('@/hooks/use-conversations', () => ({
 	useConversationsInfinite: () => ({ data: undefined }),
 }))
 
 vi.mock('@/hooks/use-actors', () => ({
-	useActor: () => ({
-		data: { id: 'actor-1', name: 'Alice', type: 'human', email: null },
-	}),
+	useActor: () => ({ data: viewedActor.current }),
 	useActors: () => ({
 		data: [
 			{ id: 'actor-1', name: 'Alice', type: 'human', email: null, isSystem: false },
@@ -563,9 +575,7 @@ describe('ActivityComment', () => {
 	describe('editing your own comment', () => {
 		beforeEach(() => {
 			editMutate.mockClear()
-			localStorage.setItem('ff:comment-edit', 'on')
 		})
-		afterEach(() => localStorage.removeItem('ff:comment-edit'))
 
 		it('lets the author edit and saves the new text', async () => {
 			const user = userEvent.setup()
@@ -598,15 +608,6 @@ describe('ActivityComment', () => {
 			expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
 		})
 
-		it('offers no Edit with the flag off', () => {
-			localStorage.setItem('ff:comment-edit', 'off')
-			const event = buildEventResponse({ action: 'commented', data: { content: 'Mine' } })
-			render(<ActivityComment event={event} workspaceId="ws-1" objectId="obj-1" />, {
-				wrapper: TestWrapper,
-			})
-			expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
-		})
-
 		it('marks an edited comment', () => {
 			const event = buildEventResponse({
 				action: 'commented',
@@ -617,5 +618,36 @@ describe('ActivityComment', () => {
 			})
 			expect(screen.getByText('(edited)')).toBeInTheDocument()
 		})
+	})
+})
+
+describe('ActivityComment AI marker', () => {
+	afterEach(() => {
+		viewedActor.current = { id: 'actor-1', name: 'Alice', type: 'human', email: null }
+	})
+
+	it('marks a comment written by an agent with the AI badge', () => {
+		viewedActor.current = { id: 'actor-2', name: 'Bob', type: 'agent', email: null }
+		const event = buildEventResponse({
+			id: 1,
+			actorId: 'actor-2',
+			action: 'commented',
+			data: { content: 'Done.' },
+		})
+		render(<ActivityComment event={event} workspaceId="ws-1" objectId="obj-1" />)
+
+		expect(screen.getByTestId('ai-badge')).toBeInTheDocument()
+	})
+
+	it('does not mark a comment written by a person', () => {
+		const event = buildEventResponse({
+			id: 1,
+			actorId: 'actor-1',
+			action: 'commented',
+			data: { content: 'Looks good.' },
+		})
+		render(<ActivityComment event={event} workspaceId="ws-1" objectId="obj-1" />)
+
+		expect(screen.queryByTestId('ai-badge')).not.toBeInTheDocument()
 	})
 })

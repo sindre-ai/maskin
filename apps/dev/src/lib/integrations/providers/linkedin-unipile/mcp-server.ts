@@ -716,9 +716,12 @@ export function registerLinkedInMcpInstance(
 		server.registerTool(
 			toolName(cfg, 'list_conversations'),
 			{
-				description: scopedDescription('List LinkedIn conversations', cfg),
+				description: scopedDescription(
+					'List LinkedIn conversations, up to 25 per page (a larger limit is cut to 25). Pass next_cursor back as cursor for the next page',
+					cfg,
+				),
 				inputSchema: {
-					limit: z.number().int().min(1).max(50).optional(),
+					limit: z.number().int().min(1).optional(),
 					cursor: z.string().optional(),
 				},
 			},

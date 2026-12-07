@@ -64,11 +64,15 @@ const KEPT: Record<string, string> = {
 	saved_views:
 		'created_by on a shared workspace view (ON DELETE SET NULL); the view stays when its author leaves',
 	workspace_skills: 'created_by on workspace content',
+	lookup_calls:
+		'actor_id is ON DELETE SET NULL; the row holds only ids, a call name and a price, no names, so it stays as the record of what was charged',
 	workspace_ai_usage:
 		'plan-spend ledger of a kept workspace (actor_id is ON DELETE SET NULL); the cost stays billed',
 	workspaces: 'created_by / billing_owner_id; deletion is blocked until billing is handed over',
 	triggers: 'created_by / target agent on workspace automation',
 	sessions: 'agent run history; actor is the agent or the person who started it',
+	trash:
+		'deleted_by is who deleted a restorable row in a kept workspace (ON DELETE SET NULL); the row stays, attributed to the deleted user',
 	voice_sessions: 'call record in a kept workspace',
 	imports: 'import record in a kept workspace',
 	orphan_thread_detections: 'internal detector state keyed on a kept thread',
