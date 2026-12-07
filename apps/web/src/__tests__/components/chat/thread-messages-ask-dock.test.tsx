@@ -109,11 +109,14 @@ describe('ThreadMessages — ask card connected to its words', () => {
 		expect(isBefore(words, waiting)).toBe(true)
 		expect(dockedCard).toContainElement(waiting)
 		// No border and no tan: the card colour fill, option rows on the card colour.
+		// Whole-token match: a borderless row carries border-0, which is not a border.
+		const hasBorder = (el: HTMLElement) => el.className.split(/\s+/).includes('border')
 		expect(dockedCard.className).toContain('bg-secondary')
-		expect(dockedCard.className).not.toMatch(/\bborder\b|ask-surface|ask-border/)
+		expect(hasBorder(dockedCard)).toBe(false)
+		expect(dockedCard.className).not.toMatch(/ask-surface|ask-border/)
 		const option = screen.getByRole('button', { name: 'Prototype both' })
 		expect(option.className).toContain('bg-card')
-		expect(option.className).not.toMatch(/\bborder\b/)
+		expect(hasBorder(option)).toBe(false)
 	})
 
 	it('shows a card with no reply alone under its own name', async () => {
