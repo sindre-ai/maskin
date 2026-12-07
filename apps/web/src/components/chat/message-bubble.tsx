@@ -170,8 +170,6 @@ export function MessageBubble({
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
 	const chatFormatting = useFeatureFlag('chat-formatting')
-	// One floating toolbar over the message, in place of the small icon rows under it.
-	const oneBox = useFeatureFlag('chat-one-box')
 	// With the activity card on, the card says what the turn is doing, so the session chip would say it twice
 	// and the finished Worked line sits under the reply instead of above it.
 	const activityCard = useFeatureFlag('chat-activity-v2')
@@ -394,10 +392,10 @@ export function MessageBubble({
 					'gap-1',
 					editing && 'w-full',
 					// The toolbar floats over the top right corner of this box.
-					oneBox && 'group relative',
+					'group relative',
 				)}
 			>
-				{oneBox && !editing ? (
+				{!editing ? (
 					<MessageToolbar
 						reactions={reactions}
 						onToggleReaction={onToggleReaction}
@@ -507,7 +505,7 @@ export function MessageBubble({
 											<MarkdownContent
 												content={shownContent}
 												size="sm"
-												chatStyle={oneBox ? 'message' : undefined}
+												chatStyle="message"
 												mentionActors={tagActors}
 												taggedActorIds={mentions}
 												selfActorId={actor?.id ?? null}
@@ -566,8 +564,8 @@ export function MessageBubble({
 						className="text-[10px] text-muted-foreground"
 					/>
 					{isVoice ? <VoiceMessageMetaTag /> : null}
-					{/* Under the redesign the toolbar holds these; a touch screen has no hover, so it keeps the row. */}
-					<span className={cn('contents', oneBox && 'hidden any-pointer-coarse:contents')}>
+					{/* The toolbar holds these; a touch screen has no hover, so it keeps the row. */}
+					<span className="hidden any-pointer-coarse:contents">
 						{canCopy && !editing ? (
 							<button
 								type="button"
@@ -602,7 +600,6 @@ export function MessageBubble({
 							<>
 								<ViewerTooltip>
 									<button
-										ref={oneBox ? undefined : pencilRef}
 										type="button"
 										onClick={startEditing}
 										disabled={!canWrite}
@@ -649,31 +646,29 @@ export function MessageBubble({
 				className="mt-0.5 size-[30px] shrink-0"
 			/>
 			<div className={'relative min-w-0 flex-1'}>
-				{oneBox ? (
-					<MessageToolbar
-						reactions={reactions}
-						onToggleReaction={onToggleReaction}
-						canReact={canReact}
-						canWrite={canWrite}
-						onReply={canReply ? onReplyInThread : undefined}
-						onCopy={canCopy ? () => copyMessage(message.content) : undefined}
-						onRetry={
-							canRetryAgent
-								? () =>
-										retryMessage.mutate(
-											{ messageId: message.id },
-											{ onSuccess: () => onRetried?.(message) },
-										)
-								: undefined
-						}
-						retryPending={retryMessage.isPending}
-						retryLabel="Ask again"
-						pickerOpen={reactionPickerOpen}
-						onPickerOpenChange={setReactionPickerOpen}
-						menuOpen={moreMenuOpen}
-						onMenuOpenChange={setMoreMenuOpen}
-					/>
-				) : null}
+				<MessageToolbar
+					reactions={reactions}
+					onToggleReaction={onToggleReaction}
+					canReact={canReact}
+					canWrite={canWrite}
+					onReply={canReply ? onReplyInThread : undefined}
+					onCopy={canCopy ? () => copyMessage(message.content) : undefined}
+					onRetry={
+						canRetryAgent
+							? () =>
+									retryMessage.mutate(
+										{ messageId: message.id },
+										{ onSuccess: () => onRetried?.(message) },
+									)
+							: undefined
+					}
+					retryPending={retryMessage.isPending}
+					retryLabel="Ask again"
+					pickerOpen={reactionPickerOpen}
+					onPickerOpenChange={setReactionPickerOpen}
+					menuOpen={moreMenuOpen}
+					onMenuOpenChange={setMoreMenuOpen}
+				/>
 				<div className="flex items-baseline gap-1.5">
 					{message.actorType === 'agent' && message.actorId ? (
 						<>
@@ -715,7 +710,7 @@ export function MessageBubble({
 								content={message.content}
 								size="sm"
 								renderVisuals
-								chatStyle={oneBox ? 'message' : undefined}
+								chatStyle="message"
 								linkedCards={{
 									workspaceId,
 									enterprise,
@@ -888,7 +883,7 @@ export function MessageBubble({
 							'mt-1.5 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 any-pointer-coarse:opacity-100',
 							reactionPickerOpen && 'opacity-100',
 							// The toolbar holds these on a pointer device; a touch screen keeps the row.
-							oneBox && 'hidden pointer-coarse:flex any-pointer-coarse:flex',
+							'hidden pointer-coarse:flex any-pointer-coarse:flex',
 						)}
 						aria-label="Message actions"
 					>

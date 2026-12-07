@@ -35,13 +35,11 @@ import { useConversationLinked, useResolvedLinkedItems } from '@/hooks/use-conve
 import { useConversationProduced } from '@/hooks/use-conversation-produced'
 import { useConversationThreads } from '@/hooks/use-conversation-threads'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useHeightVar } from '@/hooks/use-height-var'
 import { useMarkConversationRead } from '@/hooks/use-mark-conversation-read'
 import { useIsDesktopViewport, useIsWideDesktopViewport } from '@/hooks/use-mobile'
 import { useOriginDeepLinkScroll } from '@/hooks/use-origin-deep-link-scroll'
 import type { MessageMetadata } from '@/lib/api'
-import { useChatHeaderThreads } from '@/lib/chat-header-threads'
 import { cn } from '@/lib/cn'
 import { unreadThreadCount } from '@/lib/message-threads'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -60,7 +58,7 @@ const chatSearchSchema = z.object({
 	// `?thread=<root message id>` opens that message's reply thread in the right rail.
 	thread: z.coerce.number().int().positive().optional(),
 	// `?overview=threads|items|background|computers` keeps the Overview drawer open on a tab across reload
-	// and share (chat-page-v2). Anything else is dropped.
+	// and share. Anything else is dropped.
 	overview: z.enum(['items', 'background', 'computers', 'threads']).optional().catch(undefined),
 })
 
@@ -109,9 +107,6 @@ function ConversationThreadPage() {
 		thread: openThreadRootId,
 		overview: overviewParam,
 	} = Route.useSearch()
-	// One read for the page: the Overview drawer in the address, and the drawer sliding over the
-	// conversation when the columns have no room for it.
-	const pageV2 = useFeatureFlag('chat-page-v2')
 	const { workspaceId } = useWorkspace()
 	// New chat list (bet 57d0ac81): this page only adds the "agents are working" line to the thread.
 	const planPercent = usePlanPercentEnabled()
@@ -196,14 +191,13 @@ function ConversationThreadPage() {
 		tab: OverviewTab
 		sessionId: string | null
 	}>(() => {
-		if (pageV2 && overviewParam)
-			return { tab: OVERVIEW_TAB_OF_PARAM[overviewParam], sessionId: null }
+		if (overviewParam) return { tab: OVERVIEW_TAB_OF_PARAM[overviewParam], sessionId: null }
 		return producedRequested ? { tab: 'produced', sessionId: null } : null
 	})
 	// The drawer's tab lives in the address too, so a reload or a shared link keeps it open. The
 	// address follows the drawer; it never reopens one the person just closed.
 	const overviewTab = overview?.tab ?? null
-	// The search bar under the header (chat-page-v2). A different chat starts without one.
+	// The search bar under the header. A different chat starts without one.
 	const [searching, setSearching] = useState(false)
 	// biome-ignore lint/correctness/useExhaustiveDependencies: conversationId is the trigger, its value is not read
 	useEffect(() => {
@@ -211,18 +205,13 @@ function ConversationThreadPage() {
 	}, [conversationId])
 	// biome-ignore lint/correctness/useExhaustiveDependencies: navigate and the current param are read only to skip a no-op write
 	useEffect(() => {
-		if (!pageV2) return
 		const next = overviewTab ? OVERVIEW_PARAM_OF_TAB[overviewTab] : undefined
 		if (next === overviewParam) return
 		navigate({ to: '.', search: (prev) => ({ ...prev, overview: next }), replace: true })
-	}, [pageV2, overviewTab])
+	}, [overviewTab])
 	const threads = useConversationThreads(workspaceId, conversationId)
-	const redesign = useChatHeaderThreads()
 	// Reply threads in this chat that have replies the person has not seen: the header button's dot.
-	const { data: replyThreadData } = useReplyThreads(workspaceId, {
-		enabled: redesign,
-		conversationId,
-	})
+	const { data: replyThreadData } = useReplyThreads(workspaceId, { conversationId })
 	const unreadReplyThreads = useMemo(
 		() => unreadThreadCount(replyThreadData?.threads ?? []),
 		[replyThreadData],
@@ -280,13 +269,9 @@ function ConversationThreadPage() {
 
 	const toggleOverview = useCallback(() => {
 		closeRepliesRef.current()
-		// The first tab is Threads (chat-header-threads), then Items on the new page, else Background.
-		setOverview((prev) =>
-			prev
-				? null
-				: { tab: redesign ? 'replies' : pageV2 ? 'produced' : 'threads', sessionId: null },
-		)
-	}, [pageV2, redesign])
+		// The first tab is Threads, then Items, Background and Computers.
+		setOverview((prev) => (prev ? null : { tab: 'replies', sessionId: null }))
+	}, [])
 	const openReplies = useCallback(
 		(rootId: number) => {
 			setOverview(null)
@@ -345,19 +330,18 @@ function ConversationThreadPage() {
 
 	// Where the right slot sits. The layout tells us when the columns have no room for it beside the
 	// conversation (the list has then already folded to a rail): from 1024 it slides over the
-	// conversation as a 400px panel, below that it is a bottom sheet. Off the flag it is the old
-	// rule: a column from 1280, a bottom sheet under that.
-	const layout = useReportDrawerOpen(pageV2 && (openThreadRootId != null || overview !== null))
-	const slot: 'column' | 'panel' | 'sheet' =
-		pageV2 && layout
-			? layout.drawerMode === 'inline'
-				? 'column'
-				: isLgViewport
-					? 'panel'
-					: 'sheet'
-			: isDesktop
-				? 'column'
+	// conversation as a 400px panel, below that it is a bottom sheet. Without the layout (a phone)
+	// it is a column from 1280, a bottom sheet under that.
+	const layout = useReportDrawerOpen(openThreadRootId != null || overview !== null)
+	const slot: 'column' | 'panel' | 'sheet' = layout
+		? layout.drawerMode === 'inline'
+			? 'column'
+			: isLgViewport
+				? 'panel'
 				: 'sheet'
+		: isDesktop
+			? 'column'
+			: 'sheet'
 
 	// Jump to message: the same pulse the Origin deep-link uses, set directly because that hook
 	// fires once per message id. On a bottom sheet the sheet closes first so the transcript is
@@ -418,7 +402,6 @@ function ConversationThreadPage() {
 			onFocusConsumed={consumeLinkedFocus}
 			onJumpToMessage={jumpToMessage}
 			onClose={() => setOverview(null)}
-			v2={pageV2}
 			className="h-full"
 		/>
 	) : null
@@ -436,7 +419,6 @@ function ConversationThreadPage() {
 						conversationId={conversationId}
 						rootId={openThreadRootId}
 						onClose={closeReplies}
-						v2={pageV2}
 					/>
 				),
 				onClose: closeReplies,
@@ -475,11 +457,10 @@ function ConversationThreadPage() {
 								overviewHasNew={overviewHasNew}
 								unreadThreadCount={unreadReplyThreads}
 								onToggleOverview={toggleOverview}
-								onSearch={pageV2 ? () => setSearching(true) : undefined}
-								v2={pageV2}
+								onSearch={() => setSearching(true)}
 								waitingAgentId={waitingAgentId}
 							/>
-							{pageV2 && searching ? (
+							{searching ? (
 								<ChatSearchBar
 									key={conversationId}
 									workspaceId={workspaceId}
@@ -500,7 +481,6 @@ function ConversationThreadPage() {
 							sendingStep={sendMessage.isPending}
 							onOpenReplies={openReplies}
 							editRequest={editRequest}
-							jumpToLatest={pageV2}
 							onWaitingAgentChange={setWaitingAgentId}
 						/>
 						{/* Live region for the Origin deep-link jump — announced once per
@@ -535,10 +515,7 @@ function ConversationThreadPage() {
 					{rail && slot === 'column' ? (
 						<aside
 							aria-label={rail.label}
-							className={cn(
-								'duration-slide ease-emphasized shrink-0 border-l border-border motion-safe:animate-in motion-safe:slide-in-from-right motion-reduce:animate-none',
-								pageV2 ? 'w-[400px]' : 'w-[440px]',
-							)}
+							className="duration-slide ease-emphasized w-[400px] shrink-0 border-l border-border motion-safe:animate-in motion-safe:slide-in-from-right motion-reduce:animate-none"
 						>
 							{rail.node}
 						</aside>

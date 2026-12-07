@@ -7,11 +7,10 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { LinkedItem } from '@/hooks/use-conversation-linked'
 import type { ProducedFileItem, ProducedObjectItem } from '@/hooks/use-conversation-produced'
-import { useChatHeaderThreads } from '@/lib/chat-header-threads'
 import { cn } from '@/lib/cn'
-import { Hand, Layers, MessageSquare, Monitor, X } from 'lucide-react'
+import { MessageSquare, X } from 'lucide-react'
 
-/** 'replies' is the reply threads of this chat (flag chat-header-threads); 'threads' is background sessions. */
+/** 'replies' is the reply threads of this chat (the reply threads of this chat); 'threads' is background sessions. */
 export type OverviewTab = 'replies' | 'threads' | 'produced' | 'computers'
 
 interface OverviewPaneProps {
@@ -36,8 +35,6 @@ interface OverviewPaneProps {
 	onFocusConsumed: () => void
 	onJumpToMessage: (messageId: number) => void
 	onClose: () => void
-	/** The chat-page-v2 drawer: Items, Background, Computers; tabs stay while a session is open. */
-	v2?: boolean
 	className?: string
 }
 
@@ -73,11 +70,8 @@ export function OverviewPane({
 	onFocusConsumed,
 	onJumpToMessage,
 	onClose,
-	v2 = false,
 	className,
 }: OverviewPaneProps) {
-	const redesign = useChatHeaderThreads()
-	const threadOpen = tab === 'threads' && openSessionId !== null
 	// A produced item that a message also links to is one item, not two.
 	const linkedKeys = new Set(linkedItems.map((i) => `${i.kind}:${i.id}`))
 	const itemsCount =
@@ -87,7 +81,6 @@ export function OverviewPane({
 
 	const itemsTab = (
 		<TabsTrigger value="produced" className="gap-1">
-			{v2 ? null : <Layers size={13} aria-hidden />}
 			Items
 			<CountPill n={itemsCount} />
 		</TabsTrigger>
@@ -98,65 +91,45 @@ export function OverviewPane({
 			className={cn('flex h-full min-h-0 w-full flex-col bg-surface-sunken', className)}
 			aria-label="Overview"
 		>
-			{threadOpen && !v2 ? null : (
-				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-					<Tabs
-						value={tab}
-						onValueChange={(v) => onTabChange(v as OverviewTab)}
-						className="min-w-0 overflow-x-auto"
-					>
-						<TabsList>
-							{redesign ? (
-								<TabsTrigger value="replies" className="gap-1">
-									<MessageSquare size={13} aria-hidden />
-									Threads
-									{unreadReplyThreads > 0 ? <CountPill n={unreadReplyThreads} /> : null}
-								</TabsTrigger>
-							) : null}
-							{v2 ? itemsTab : null}
-							<TabsTrigger value="threads" className="gap-1">
-								{v2 ? null : <Hand size={13} aria-hidden />}
-								{v2 ? 'Background' : 'Background sessions'}
-								<CountPill n={threadsCount} />
-							</TabsTrigger>
-							{v2 ? null : itemsTab}
-							<TabsTrigger value="computers" className="gap-1">
-								{v2 ? null : <Monitor size={13} aria-hidden />}
-								Computers
-								<CountPill n={computersCount} />
-							</TabsTrigger>
-						</TabsList>
-					</Tabs>
-					{v2 ? (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon"
-									className="size-8 shrink-0 rounded-full pointer-coarse:size-11"
-									onClick={onClose}
-									aria-label="Close Overview"
-								>
-									<X size={14} />
-								</Button>
-							</TooltipTrigger>
-							<TooltipContent>Close · P</TooltipContent>
-						</Tooltip>
-					) : (
+			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+				<Tabs
+					value={tab}
+					onValueChange={(v) => onTabChange(v as OverviewTab)}
+					className="min-w-0 overflow-x-auto"
+				>
+					<TabsList>
+						<TabsTrigger value="replies" className="gap-1">
+							<MessageSquare size={13} aria-hidden />
+							Threads
+							{unreadReplyThreads > 0 ? <CountPill n={unreadReplyThreads} /> : null}
+						</TabsTrigger>
+						{itemsTab}
+						<TabsTrigger value="threads" className="gap-1">
+							Background
+							<CountPill n={threadsCount} />
+						</TabsTrigger>
+						<TabsTrigger value="computers" className="gap-1">
+							Computers
+							<CountPill n={computersCount} />
+						</TabsTrigger>
+					</TabsList>
+				</Tabs>
+				<Tooltip>
+					<TooltipTrigger asChild>
 						<Button
 							type="button"
 							variant="ghost"
 							size="icon"
-							className="h-6 w-6"
+							className="size-8 shrink-0 rounded-full pointer-coarse:size-11"
 							onClick={onClose}
 							aria-label="Close Overview"
 						>
 							<X size={14} />
 						</Button>
-					)}
-				</div>
-			)}
+					</TooltipTrigger>
+					<TooltipContent>Close · P</TooltipContent>
+				</Tooltip>
+			</div>
 			{tab === 'replies' ? (
 				<ReplyThreadList
 					workspaceId={workspaceId}
@@ -169,15 +142,12 @@ export function OverviewPane({
 					conversationId={conversationId}
 					openSessionId={openSessionId}
 					onOpenSession={onOpenSession}
-					onClose={v2 ? undefined : onClose}
-					v2={v2}
 					className="min-h-0 flex-1"
 				/>
 			) : tab === 'computers' ? (
 				<ComputersPane
 					workspaceId={workspaceId}
 					conversationId={conversationId}
-					v2={v2}
 					className="min-h-0 flex-1"
 				/>
 			) : (

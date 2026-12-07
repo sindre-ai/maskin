@@ -48,9 +48,6 @@ interface ThreadsPaneProps {
 	/** Session open in the pane; null shows the list. */
 	openSessionId: string | null
 	onOpenSession: (sessionId: string | null) => void
-	onClose?: () => void
-	/** chat-page-v2: loading and error states, and a breadcrumb over an open session. */
-	v2?: boolean
 	className?: string
 }
 
@@ -64,8 +61,6 @@ export function ThreadsPane({
 	conversationId,
 	openSessionId,
 	onOpenSession,
-	onClose,
-	v2 = false,
 	className,
 }: ThreadsPaneProps) {
 	const threads = useConversationThreads(workspaceId, conversationId)
@@ -83,14 +78,13 @@ export function ThreadsPane({
 					conversationId={conversationId}
 					thread={open}
 					onBack={() => onOpenSession(null)}
-					onClose={onClose}
-					breadcrumb={v2}
+					breadcrumb
 				/>
-			) : v2 && messages.isLoading ? (
+			) : messages.isLoading ? (
 				<output className="block px-4 py-4" aria-label="Loading background sessions">
 					<ListSkeleton rows={4} />
 				</output>
-			) : v2 && messages.isError && threads.length === 0 ? (
+			) : messages.isError && threads.length === 0 ? (
 				<div className="flex flex-col items-start gap-2 px-4 py-4">
 					<p className="text-[13px] text-muted-foreground">Couldn't load background sessions.</p>
 					<Button type="button" variant="outline" size="sm" onClick={() => void messages.refetch()}>
@@ -203,7 +197,7 @@ export function ThreadView({
 	onBack?: () => void
 	onClose?: () => void
 	closeLabel?: string
-	/** chat-page-v2: an "Overview › title" line over the header; Overview goes back to the list. */
+	/** An "Overview › title" line over the header; Overview goes back to the list. */
 	breadcrumb?: boolean
 }) {
 	const { open: openChat, opening: openingChat } = useOpenSessionChat(workspaceId, thread.id)

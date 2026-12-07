@@ -1,7 +1,6 @@
 import {
 	defaultReplyRecipient,
 	isTimelineMessage,
-	replyPillLabel,
 	sortThreadsUnreadFirst,
 	threadParticipantIds,
 	threadRootOfQueryKey,
@@ -96,17 +95,6 @@ describe('threadParticipantIds', () => {
 				[{ actorId: 'ada' }, { actorId: 'scout' }],
 			),
 		).toEqual(['ada', 'forge', 'scout'])
-	})
-})
-
-describe('replyPillLabel', () => {
-	it.each([
-		[{ replyCount: 1, unreadCount: 0 }, '1 reply'],
-		[{ replyCount: 3, unreadCount: 0 }, '3 replies'],
-		[{ replyCount: 3, unreadCount: 1 }, '1 new reply'],
-		[{ replyCount: 5, unreadCount: 2 }, '2 new replies'],
-	])('%j reads %s', (summary, label) => {
-		expect(replyPillLabel(summary)).toBe(label)
 	})
 })
 

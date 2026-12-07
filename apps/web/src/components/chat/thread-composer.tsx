@@ -97,8 +97,6 @@ export function ThreadComposer({
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
 	const { data: workspaceActors } = useActors(workspaceId)
 	const richText = useFeatureFlag('chat-formatting')
-	// The line under the box that always says who will reply.
-	const oneBox = useFeatureFlag('chat-one-box')
 
 	const self = getStoredActor()
 	// Where a pasted provider secret gets vaulted: the running session of this chat and
@@ -279,10 +277,9 @@ export function ThreadComposer({
 		}
 		return {
 			cue: deriveComposerCue(input),
-			replyLine: oneBox ? deriveReplyLine(input) : null,
+			replyLine: deriveReplyLine(input),
 		}
 	}, [
-		oneBox,
 		conversation,
 		selection.agents,
 		workspaceActors,
@@ -325,7 +322,8 @@ export function ThreadComposer({
 				onRemoveFile={(fileId) => dispatch({ type: 'remove_file', fileId })}
 				externalError={error}
 				onDismissExternalError={() => setError(null)}
-				hint={oneBox ? (replyLine ?? undefined) : cue ? cue.hint : undefined}
+				// The line under the box that always says who will reply.
+				hint={replyLine ?? undefined}
 				// The accessible name stays constant while the visible placeholder
 				// names the counterpart — a name that changed with the thread's lead
 				// would make the same control a different control to a screen reader.

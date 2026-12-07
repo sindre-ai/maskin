@@ -67,7 +67,7 @@ interface ChatListV2Props {
 	className?: string
 	/** Hide the "Start a new one" link, set beside the new chat screen. */
 	hideStartLink?: boolean
-	/** Select-several mode (chat-page-v2): rows carry a checkbox and a bar offers the actions. */
+	/** Select-several mode: rows carry a checkbox and a bar offers the actions. */
 	selecting?: boolean
 	onSelectingChange?: (next: boolean) => void
 }

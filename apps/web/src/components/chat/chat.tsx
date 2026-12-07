@@ -33,7 +33,6 @@ import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useConversationsInfinite } from '@/hooks/use-conversations'
 import { useDictation } from '@/hooks/use-dictation'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useUploadFile } from '@/hooks/use-files'
 import { useIsMobile } from '@/hooks/use-mobile'
 import {
@@ -64,7 +63,7 @@ import {
 	withStarterPrompt,
 	withoutSecrets,
 } from '@maskin/shared'
-import { ArrowUp, AtSign, FileText, Image, Info, Maximize2, Mic, Plus, Type, X } from 'lucide-react'
+import { ArrowUp, AtSign, FileText, Image, Maximize2, Mic, Plus, Type, X } from 'lucide-react'
 import {
 	type ChangeEvent,
 	type ClipboardEvent,
@@ -586,17 +585,10 @@ export function Composer({
 	const [sending, setSending] = useState(false)
 	const [sendError, setSendError] = useState<string | null>(null)
 	const hintId = useId()
-	const [textareaFocused, setTextareaFocused] = useState(false)
-	// The one message box: its who-will-reply line is always there, not only once you focus the box.
-	const oneBox = useFeatureFlag('chat-one-box')
-	const hintText =
-		hint &&
-		!(sendError || externalError) &&
-		(oneBox || textareaFocused || value.trim().length > 0 || selection.agents.length > 0)
-			? hint
-			: null
+	// The who-will-reply line is always there, not only once you focus the box.
+	const hintText = hint && !(sendError || externalError) ? hint : null
 	// A text over the limit goes as a file: say so while it is typed or pasted, not only after Send.
-	const longPaste = oneBox && longTextAsFile === true && isOverMessageLimit(value)
+	const longPaste = longTextAsFile === true && isOverMessageLimit(value)
 	// In-flight + failed uploads. Only the resolved fileId enters `ChatSelection`
 	// (high-frequency upload events would otherwise churn the selection reducer);
 	// these are the chips shown while bytes are still transferring or after the
@@ -1414,7 +1406,7 @@ export function Composer({
 						</div>
 					</TooltipProvider>
 				) : null}
-				{richText && showFormatting && (!oneBox || expanded) ? (
+				{richText && showFormatting && expanded ? (
 					<ComposerFormatBar
 						active={activeFormats}
 						disabled={disabled || secretFlow?.blocking === true}
@@ -1433,14 +1425,14 @@ export function Composer({
 						// shadow-md: the bar floats over the page, so it lifts off the content behind it.
 						'relative flex items-end gap-1.5 rounded-3xl bg-card p-1.5 shadow-md inset-ring inset-ring-input focus-within:inset-ring-border-strong max-md:p-1',
 						// The formatting bar is the box's top edge, on a line of its own.
-						oneBox && !expanded && 'flex-wrap',
+						!expanded && 'flex-wrap',
 						// The view's text column: the box fills the space between header and footer.
 						expanded &&
 							'min-h-0 flex-1 flex-col items-stretch gap-0 overflow-y-auto rounded-none bg-transparent p-0 shadow-none inset-ring-0 focus-within:inset-ring-0 max-md:p-0',
 						dropTargeted && 'outline-2 outline-dashed outline-ring',
 					)}
 				>
-					{oneBox && !expanded && richText && showFormatting ? (
+					{!expanded && richText && showFormatting ? (
 						<ComposerFormatBar
 							inside
 							active={activeFormats}
@@ -1463,8 +1455,6 @@ export function Composer({
 								showExpand && !expanded && 'pr-9 max-md:pr-12',
 								expanded && EXPANDED_COLUMN,
 							)}
-							onFocus={() => setTextareaFocused(true)}
-							onBlur={() => setTextareaFocused(false)}
 							onPasteCapture={handlePaste}
 						>
 							<RichComposerInput
@@ -1500,8 +1490,6 @@ export function Composer({
 								showExpand && !expanded && 'pr-9 max-md:pr-12',
 								expanded && EXPANDED_COLUMN,
 							)}
-							onFocus={() => setTextareaFocused(true)}
-							onBlur={() => setTextareaFocused(false)}
 							onPasteCapture={handlePaste}
 						>
 							<TagInput
@@ -1555,8 +1543,6 @@ export function Composer({
 							rows={1}
 							aria-label={expanded ? EXPANDED_LABEL : textareaLabel}
 							aria-describedby={hint === undefined ? undefined : hintId}
-							onFocus={() => setTextareaFocused(true)}
-							onBlur={() => setTextareaFocused(false)}
 							aria-controls={mentionTrigger !== null ? 'mention-picker-listbox' : undefined}
 							aria-expanded={mentionTrigger !== null || undefined}
 						/>
@@ -1647,10 +1633,9 @@ export function Composer({
 							// The icon and the 8 px gap above exist only while there is text, so the empty live
 							// region adds no height.
 							hintText ? 'mt-2 flex items-start gap-1.5' : 'block',
-							oneBox && isNoReplyLine(hintText) && 'text-warning',
+							isNoReplyLine(hintText) && 'text-warning',
 						)}
 					>
-						{hintText && !oneBox ? <Info aria-hidden className="mt-px size-3.5 shrink-0" /> : null}
 						{hintText}
 					</output>
 				)}
@@ -1758,9 +1743,8 @@ export function Composer({
 							key={p.tempId}
 							data-upload-status={p.status}
 							className={cn(
-								'inline-flex max-w-full items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-xs text-foreground',
 								// One chip is 28px tall, with a 24px remove button, as the box spec says.
-								oneBox && 'min-h-7 gap-1.5',
+								'inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full border bg-card px-2 py-0.5 text-xs text-foreground',
 								p.status === 'failed' ? 'border-error' : 'border-border',
 							)}
 						>
@@ -1779,10 +1763,7 @@ export function Composer({
 										? `Remove failed upload ${p.name}`
 										: `Cancel upload ${p.name}`
 								}
-								className={cn(
-									'-mr-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-									oneBox && 'size-6',
-								)}
+								className="-mr-0.5 inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 							>
 								<X size={10} aria-hidden />
 							</button>
