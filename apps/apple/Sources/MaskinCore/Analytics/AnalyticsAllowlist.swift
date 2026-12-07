@@ -51,6 +51,7 @@ enum AnalyticsAllowlist {
 			"group_by": .id,
 		],
 		"chat_row_action": ["action": .id, "via": .id],
+		"question_answered": ["seconds_since_shown": .int],
 		"chat_list_search_used": ["result_count_bucket": .id, "operators": .idList],
 		"chat_stop_clicked": [
 			"entity_id": .id, "entity_type": .oneOf(["session"]), "session_id": .id,
