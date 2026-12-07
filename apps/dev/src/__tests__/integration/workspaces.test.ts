@@ -1505,6 +1505,7 @@ describe('Workspaces Integration', () => {
 				if (name === 'pdf-files') {
 					expect(skill.content).toContain('HTML first, PDF last')
 					expect(skill.content).toContain('Do not write PDF by hand')
+					expect(skill.content).toContain('Visual diff: prove the PDF matches what you built')
 				}
 
 				const attached = await db

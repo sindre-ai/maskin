@@ -1,3 +1,4 @@
+import { PDF_FILES_SKILL } from '@maskin/shared'
 import { describe, expect, it } from 'vitest'
 import { getActorData, getSkillData } from '../../../lib/marketplace-loops/loop-data'
 import { loopSettingsSchema } from '../../../lib/marketplace-loops/loop-settings'
@@ -40,7 +41,7 @@ describe('Presentation Designer listing definition', () => {
 		expect(PRESENTATION_DESIGNER_LOOP.slug).toBe('presentation-designer')
 		expect(PRESENTATION_DESIGNER_LOOP.name).toBe('Presentation Designer')
 		expect(PRESENTATION_DESIGNER_LOOP.useCase).toBe('Marketing')
-		expect(PRESENTATION_DESIGNER_LOOP.version).toBe('1.1.0')
+		expect(PRESENTATION_DESIGNER_LOOP.version).toBe('1.2.0')
 		expect(PRESENTATION_DESIGNER_LOOP.description.length).toBeGreaterThan(0)
 	})
 
@@ -116,6 +117,8 @@ describe('Presentation Designer listing definition', () => {
 		)
 		expect(skill?.content).toMatch(/HTML first, PDF last/)
 		expect(skill?.content).toMatch(/Do not write PDF by hand/)
+		expect(skill?.content).toMatch(/Visual diff: prove the PDF matches what you built/)
+		expect(skill?.content).toBe(PDF_FILES_SKILL.content)
 	})
 
 	it('keeps tool access free of connected servers', () => {
