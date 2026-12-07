@@ -14,7 +14,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useDictation } from '@/hooks/use-dictation'
 import { useCreateComment } from '@/hooks/use-events'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { getStoredActor } from '@/lib/auth'
 import { EMPTY_CHAT_SELECTION } from '@/lib/chat-selection'
@@ -120,9 +119,6 @@ function CommentInputForm({
 	onCancel,
 }: CommentInputProps) {
 	const isBar = variant === 'bar'
-	// The one message box: plus, text and one button in a single round shell, on both layouts.
-	const oneBox = useFeatureFlag('chat-one-box')
-	const inlineRow = isBar || oneBox
 	const actor = getStoredActor()
 	const createComment = useCreateComment(workspaceId, objectId)
 	const isMobile = useIsMobile()
@@ -375,11 +371,8 @@ function CommentInputForm({
 					<Button
 						type="button"
 						size="icon"
-						variant={oneBox ? 'ghost' : 'outline'}
-						className={cn(
-							'h-7 w-7 shrink-0 rounded-full text-muted-foreground',
-							oneBox && 'size-8',
-						)}
+						variant="ghost"
+						className="size-8 shrink-0 rounded-full text-muted-foreground"
 						aria-label="Add a file, item, or mention"
 					>
 						<Plus size={15} aria-hidden />
@@ -423,7 +416,8 @@ function CommentInputForm({
 	// One round button in one slot: Dictate while the box is empty, Send once there is text.
 	const hasText = content.trim().length > 0
 	const showDictate = dictation.supported && !hasText
-	const controlsRightOne = (
+	// The one message box: plus, text and one button in a single round shell, on both layouts.
+	const controlsRight = (
 		<Button
 			type="button"
 			size="icon"
@@ -462,48 +456,6 @@ function CommentInputForm({
 				<ArrowUp size={16} aria-hidden />
 			)}
 		</Button>
-	)
-
-	const controlsRight = oneBox ? (
-		controlsRightOne
-	) : (
-		<>
-			{dictation.supported ? (
-				<Button
-					type="button"
-					size="icon"
-					variant={dictation.recording ? 'destructive' : 'outline'}
-					className={cn(
-						'h-7 w-7 shrink-0 rounded-full',
-						dictation.recording ? 'animate-pulse' : 'text-muted-foreground',
-					)}
-					onClick={dictation.toggle}
-					disabled={dictation.transcribing}
-					aria-pressed={dictation.recording}
-					aria-busy={dictation.transcribing}
-					aria-label={
-						dictation.transcribing
-							? 'Transcribing'
-							: dictation.recording
-								? 'Stop dictating'
-								: 'Dictate a comment'
-					}
-				>
-					{dictation.transcribing ? <Spinner /> : <Mic size={14} aria-hidden />}
-				</Button>
-			) : null}
-			<Button
-				size="icon"
-				variant="ghost"
-				className="h-7 w-7 shrink-0 rounded-full"
-				disabled={!content.trim() || createComment.isPending || overLimit}
-				title={isUploadingAny ? 'Send (uploads continue in background)' : 'Send'}
-				aria-label="Send comment"
-				onClick={handleSubmit}
-			>
-				<ArrowUp size={14} />
-			</Button>
-		</>
 	)
 
 	const referenceChips = references.length > 0 && (
@@ -579,13 +531,9 @@ function CommentInputForm({
 					<div
 						className={cn(
 							'border transition-colors',
-							isBar ? 'rounded-2xl bg-background shadow-sm' : 'rounded-md',
-							oneBox && !isBar && 'rounded-3xl bg-background shadow-sm',
-							overLimit
-								? 'border-error'
-								: inlineRow
-									? 'border-control focus-within:border-foreground'
-									: 'border-border',
+							isBar ? 'rounded-2xl' : 'rounded-3xl',
+							'bg-background shadow-sm',
+							overLimit ? 'border-error' : 'border-control focus-within:border-foreground',
 						)}
 					>
 						{!isBar && referenceChips}
@@ -617,9 +565,9 @@ function CommentInputForm({
 								))}
 							</ul>
 						)}
-						<div className={cn(inlineRow && 'flex items-center gap-2 px-2 py-1.5 max-sm:gap-1')}>
+						<div className="flex items-center gap-2 px-2 py-1.5 max-sm:gap-1">
 							{isBar && leading}
-							{inlineRow && !leading && controlsLeft}
+							{!leading && controlsLeft}
 							<TagInput
 								workspaceId={workspaceId}
 								selfActorId={actor.id}
@@ -634,34 +582,20 @@ function CommentInputForm({
 									'min-h-7 max-h-[50vh] px-2 py-1 text-base',
 									// The placeholder stays on one line, ends in an ellipsis when the bar is narrow and
 									// centres on the bar's middle line, level with the chip.
-									inlineRow &&
-										'min-w-0 flex-1 [&>span]:top-1/2 [&>span]:bottom-auto [&>span]:-translate-y-1/2',
+									'min-w-0 flex-1 [&>span]:top-1/2 [&>span]:bottom-auto [&>span]:-translate-y-1/2',
 									overLimit && 'text-error',
 								)}
-								placeholderClassName={inlineRow ? 'truncate' : undefined}
+								placeholderClassName="truncate"
 								invalid={overLimit}
 								autoFocus={autoFocus}
 								onChange={setValue}
 								onKeyDown={handleKeyDown}
 							/>
 							{isBar && leading && controlsLeft}
-							{inlineRow && controlsRight}
+							{controlsRight}
 						</div>
-						{/* Control row — `+` menu, hint, mic, send (mockup 457–472). The
-						    bar variant hoists these controls up beside the field
-						    instead, so this row renders only when stacked. */}
-						{!inlineRow && (
-							<div className="flex items-center gap-2 px-1.5 pb-1.5">
-								{controlsLeft}
-								<span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">
-									{hint ??
-										(isMobile ? 'Tap ↑ to send' : 'Enter to send · @ to mention · + to attach')}
-								</span>
-								{controlsRight}
-							</div>
-						)}
 					</div>
-					{oneBox && !isBar && (
+					{!isBar && (
 						// Under the round box, as under the chat box: keys and who reads it, not inside it.
 						<p className="mt-1.5 truncate px-3 text-xs text-muted-foreground">
 							{hint ?? (isMobile ? 'Tap ↑ to send' : 'Enter to send · @ to mention · + to attach')}

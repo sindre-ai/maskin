@@ -650,6 +650,16 @@ struct ChatStoreTests {
 		#expect(call?.1 == "relay")
 	}
 
+	@Test("Try again on a failed turn asks the message that started it, for that agent")
+	func retryTurn() async {
+		let h = ChatHarness(server: [chatMsg(1, by: "me"), chatMsg(2, by: "relay", agent: true)])
+		await h.store.start()
+		await h.store.retryTurn(messageID: 1, agentID: "relay")
+		let call = await h.api.retried.first
+		#expect(call?.0 == 1)
+		#expect(call?.1 == "relay")
+	}
+
 	@Test("a conversation event for this chat pulls the new message in live")
 	func liveEvent() async {
 		let hub = scriptedHub([conversationFrame(10, conversation: "c1")])
@@ -714,6 +724,49 @@ struct ChatStoreTests {
 		#expect(await h.settled())
 		let meta = await h.api.sentMetadata.first
 		#expect(meta??.questionAnswer == ChatQuestionAnswer(questionMessageID: 7, answers: [.init(header: "Env", selected: ["Prod"])]))
+	}
+
+	@Test("answering from the card posts no message and the card turns into its answered row")
+	func answersCardWithoutMessage() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
+		let h = ChatHarness(server: [q], online: false)
+		await h.store.start()
+		let before = h.store.allMessages.count
+		// Partial answers are refused and never reach the server.
+		#expect(await h.store.answerCard(question: q, picks: [:]) == false)
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == true)
+		#expect(h.store.allMessages.count == before)
+		let calls = await h.api.cardAnswerCalls
+		#expect(calls.count == 1)
+		#expect(calls.first?.messageID == 7)
+		#expect(calls.first?.answers == [.init(header: "Env", selected: ["Prod"])])
+		#expect(h.store.answeredQuestionIDs == [7])
+		#expect(h.store.questionAnswerIndex[7] == [.init(header: "Env", selected: ["Prod"])])
+		#expect(h.store.questionNoteIndex[7]?.byViewer == true)
+		// A second tap on an answered card does nothing.
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Staging"]]) == false)
+		#expect(await h.api.cardAnswerCalls.count == 1)
+	}
+
+	@Test("a refused card answer says why and leaves the card open")
+	func cardAnswerRefused() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
+		let h = ChatHarness(server: [q], online: false)
+		await h.store.start()
+		await h.api.setCardAnswerError(ChatsError("Couldn't send that answer.", status: 409))
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == false)
+		#expect(h.store.notice != nil)
+		#expect(h.store.answeredQuestionIDs.isEmpty)
+	}
+
+	@Test("a server with no answer route gets the answer as a message instead")
+	func cardAnswerFallsBack() async {
+		let q = chatMsg(7, by: "relay", agent: true, "Which environment?", metadata: questionMeta)
+		let h = ChatHarness(server: [q], online: false)
+		await h.store.start()
+		await h.api.setCardAnswerError(ChatsError("missing", status: 404))
+		#expect(await h.store.answerCard(question: q, picks: [0: ["Prod"]]) == true)
+		#expect(h.store.messages.last?.answeredQuestionID == 7)
 	}
 
 	@Test("a typed reply closes the question once the server has it, not while it is still sending")

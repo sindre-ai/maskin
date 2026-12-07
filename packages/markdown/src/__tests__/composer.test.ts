@@ -292,3 +292,96 @@ describe('pasted tables', () => {
 		expect(shapeTablesForMarkdown('<p>hi</p>')).toBe('<p>hi</p>')
 	})
 })
+
+// Paste an address over words: what the browser does, through the editor's own paste hooks (the
+// Link extension's, and the markdown reader's), so the test sees what a person would.
+function paste(editor: Editor, text: string) {
+	// jsdom has no ClipboardEvent, which the editor's paste logic makes when it is not handed one.
+	const event = Object.assign(new Event('paste'), { clipboardData: null }) as ClipboardEvent
+	editor.view.pasteText(text, event)
+}
+
+describe('paste over selected words', () => {
+	it('links the selected words to the pasted address', async () => {
+		const { editor, md } = await open('read the docs here')
+		// "the docs": positions 6 to 14 in the one paragraph (the paragraph opens at 0, text from 1).
+		editor.commands.setTextSelection({ from: 6, to: 14 })
+		paste(editor, 'https://example.com/docs')
+		expect(md()).toBe('read [the docs](https://example.com/docs) here')
+		editor.destroy()
+	})
+
+	it('links a bare domain', async () => {
+		const { editor, md } = await open('see this')
+		editor.commands.setTextSelection({ from: 5, to: 9 })
+		paste(editor, 'example.com')
+		expect(md()).toBe('see [this](https://example.com)')
+		editor.destroy()
+	})
+
+	it('tells the host which address the words were linked to, once, and keeps the selection', async () => {
+		const onLinkPasted = vi.fn()
+		const { editor } = await open('read the docs here', [], { onLinkPasted })
+		editor.commands.setTextSelection({ from: 6, to: 14 })
+		paste(editor, 'https://example.com/docs')
+		await Promise.resolve()
+		expect(onLinkPasted).toHaveBeenCalledTimes(1)
+		expect(onLinkPasted).toHaveBeenCalledWith('https://example.com/docs')
+		expect(editor.state.selection.from).toBe(6)
+		expect(editor.state.selection.to).toBe(14)
+		editor.destroy()
+	})
+
+	it('tells the host nothing when the paste was not an address over words', async () => {
+		const onLinkPasted = vi.fn()
+		const { editor } = await open('read the docs here', [], { onLinkPasted })
+		editor.commands.setTextSelection({ from: 6, to: 14 })
+		paste(editor, 'just some words')
+		editor.commands.setTextSelection(3)
+		paste(editor, 'https://example.com')
+		await Promise.resolve()
+		expect(onLinkPasted).not.toHaveBeenCalled()
+		editor.destroy()
+	})
+
+	it('gives a selection that is already a link the new address', async () => {
+		const { editor, md } = await open('see [this](https://old.example.com) page')
+		editor.commands.setTextSelection({ from: 5, to: 9 })
+		paste(editor, 'https://new.example.com')
+		expect(md()).toBe('see [this](https://new.example.com) page')
+		editor.destroy()
+	})
+
+	it('inserts the address as text when nothing is selected', async () => {
+		const { editor, md } = await open('see ')
+		editor.commands.setTextSelection(5)
+		paste(editor, 'https://example.com')
+		expect(md()).toContain('https://example.com')
+		editor.destroy()
+	})
+
+	it('pastes anything but one address as plain text, leaving the words alone', async () => {
+		const { editor, md } = await open('keep these words')
+		editor.commands.setTextSelection({ from: 6, to: 11 })
+		paste(editor, 'two words')
+		expect(md()).toBe('keep two words words')
+		editor.destroy()
+	})
+
+	it('does not link on an address with a line break or a space', async () => {
+		const { editor, md } = await open('keep these words')
+		editor.commands.setTextSelection({ from: 6, to: 11 })
+		paste(editor, 'https://example.com and more')
+		expect(md()).not.toContain('[these]')
+		editor.destroy()
+	})
+
+	it('undoes the paste in one step', async () => {
+		const { editor, md } = await open('read the docs here')
+		editor.commands.setTextSelection({ from: 6, to: 14 })
+		paste(editor, 'https://example.com/docs')
+		editor.commands.undo()
+		expect(md()).toBe('read the docs here')
+		editor.destroy()
+	})
+})

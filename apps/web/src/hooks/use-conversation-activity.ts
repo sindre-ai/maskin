@@ -6,6 +6,7 @@ import type {
 import {
 	isSessionIdleAwaitingInput,
 	segmentActivityByMessage,
+	segmentSeconds,
 } from '@/components/agents/session-log-transcript'
 import type { BillingUsageResponse, MessageResponse, SessionResponse } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -15,6 +16,12 @@ import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSessionActivityLogs } from './use-session-activity-logs'
 import { useActiveSessionsForConversation } from './use-sessions'
+
+/** The turn's length as a spread-able field: nothing when its start or end was not logged. */
+function turnSeconds(segment: MessageActivitySegment): { seconds?: number } {
+	const seconds = segmentSeconds(segment)
+	return seconds === undefined ? {} : { seconds }
+}
 
 export interface MessageTurnActivity {
 	sessionId: string
@@ -27,6 +34,8 @@ export interface MessageTurnActivity {
 	 */
 	threadRootId?: number | null
 	steps: ActivityStep[]
+	/** Whole seconds the turn took, from its first to its closing log line. Absent when either end is unknown. */
+	seconds?: number
 	/** True for the single most recent turn of a session that hasn't reached a `result` envelope yet. */
 	inProgress: boolean
 	/**
@@ -45,6 +54,10 @@ export interface MessageTurnActivity {
 	 * to know that.
 	 */
 	interrupted?: boolean
+	/** True when `interrupted` is a person pressing Stop, so the card can say "You stopped {agent}". */
+	stopped?: boolean
+	/** True when `interrupted` is the 2-hour backstop ending the session mid-turn. */
+	timedOut?: boolean
 	/**
 	 * The agent's end-of-turn output, read straight from this turn's `result`
 	 * envelope, shown only until the persisted `final_output` message arrives.
@@ -319,6 +332,7 @@ export function useConversationActivity(
 					],
 					inProgress: false,
 					interrupted: true,
+					stopped: true,
 				}
 			: {
 					sessionId: session.id,
@@ -403,6 +417,7 @@ export function useConversationActivity(
 			],
 			inProgress: false,
 			interrupted: true,
+			timedOut: true,
 		}
 		if (typeof messageId === 'number') {
 			const list = byTriggerMessageId.get(messageId) ?? []
@@ -497,6 +512,7 @@ export function useConversationActivity(
 				actorId: session.actorId,
 				threadRootId: sessionThread(session),
 				steps: segment.steps,
+				...turnSeconds(segment),
 				inProgress: false,
 				...pendingFinalOutputFor(
 					segment,
@@ -532,6 +548,7 @@ export function useConversationActivity(
 				actorId: session.actorId,
 				threadRootId: sessionThread(session),
 				steps: segment.steps,
+				...turnSeconds(segment),
 				inProgress: false,
 				...pending,
 			}

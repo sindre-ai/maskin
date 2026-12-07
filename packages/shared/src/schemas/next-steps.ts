@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { sessionModelField } from './primitives'
 
 /** `open` and `blocked` are the live states: an object has at most one of them. */
 export const NEXT_STEP_STATUSES = ['open', 'blocked', 'done', 'skipped'] as const
@@ -91,6 +92,11 @@ export const scheduleNextStepSchema = z.object({
 		.describe(
 			'Set true to replace the current open or blocked step: it is closed as skipped and its wake-up is cancelled.',
 		),
+	model: sessionModelField()
+		.describe(
+			'Optional. The model the wake-up session should run on, for example claude-haiku-4-5-20251001. Only when you wake yourself (no owner_id). Leave it out to use the agent setting. A model this workspace cannot run is refused and nothing is scheduled.',
+		)
+		.optional(),
 })
 
 /** Change or close the object's current (open or blocked) step. Every field is optional. */

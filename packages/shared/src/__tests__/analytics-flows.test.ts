@@ -16,7 +16,70 @@ describe('FLOW_STEPS', () => {
 	})
 })
 
+describe('signup_to_first_result', () => {
+	it('has the welcome chat steps beside the agent intro steps', () => {
+		expect(isFlowStep('signup_to_first_result', 'welcome_shown')).toBe(true)
+		expect(isFlowStep('signup_to_first_result', 'welcome_replied')).toBe(true)
+		expect(isFlowStep('signup_to_first_result', 'intro_shown')).toBe(true)
+		expect(isFlowStep('signup_to_first_result', 'intro_clicked')).toBe(true)
+	})
+})
+
+describe('integration_connect', () => {
+	it('has the four connect steps, in order, and carries the provider when given', () => {
+		expect(FLOW_STEPS.integration_connect).toEqual([
+			'connect_started',
+			'redirected_out',
+			'returned',
+			'connected',
+		])
+		const base = {
+			flow: 'integration_connect',
+			step: 'returned',
+			flowId: 'f1',
+			surface: 'backend' as const,
+		}
+		expect(buildFlowStepProps({ ...base, durationMs: 3, provider: 'notion' })?.provider).toBe(
+			'notion',
+		)
+		expect(
+			buildFlowErrorProps({ ...base, errorCategory: 'timeout', provider: 'notion' })?.provider,
+		).toBe('notion')
+	})
+
+	it('leaves the provider key out when none is given', () => {
+		const props = buildFlowStepProps({
+			flow: 'integration_connect',
+			step: 'returned',
+			flowId: 'f1',
+			surface: 'backend',
+			durationMs: null,
+		})
+		expect(props).not.toHaveProperty('provider')
+	})
+})
+
 describe('buildFlowStepProps', () => {
+	it('adds via and step_index only when the detail has them', () => {
+		const base = {
+			flow: 'signup_to_first_result',
+			step: 'intro_clicked',
+			flowId: 'p-1',
+			surface: 'backend' as const,
+			durationMs: null,
+		}
+		expect(buildFlowStepProps({ ...base, detail: { via: 'button', step_index: 1 } })).toMatchObject(
+			{
+				via: 'button',
+				step_index: 1,
+			},
+		)
+		const typed = buildFlowStepProps({ ...base, detail: { via: 'typed' } })
+		expect(typed).toMatchObject({ via: 'typed' })
+		expect(typed).not.toHaveProperty('step_index')
+		expect(buildFlowStepProps(base)).not.toHaveProperty('via')
+	})
+
 	it('returns exactly flow, step, flow_id, surface and duration_ms', () => {
 		expect(
 			buildFlowStepProps({
@@ -119,5 +182,20 @@ describe('createFlowClock', () => {
 		for (let i = 0; i < 501; i++) clock.tick(`f${i}`)
 		expect(clock.tick('f0')).toBeNull()
 		expect(clock.tick('f500')).toBe(0)
+	})
+})
+
+describe('FLOW_ERROR_CATEGORIES', () => {
+	it('lists missing_model_key and keeps it when building a flow_error', () => {
+		expect(FLOW_ERROR_CATEGORIES).toContain('missing_model_key')
+		expect(
+			buildFlowErrorProps({
+				flow: 'signup_to_first_result',
+				step: 'first_run_completed',
+				flowId: 'p-1',
+				surface: 'backend',
+				errorCategory: 'missing_model_key',
+			})?.error_category,
+		).toBe('missing_model_key')
 	})
 })

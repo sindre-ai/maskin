@@ -214,6 +214,9 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
 	public var thread: ThreadSummary?
 	/// Emoji on this message, in the order each was first used.
 	public var reactions: [MessageReaction]
+	/// The agent session that wrote this message, when the server recorded one. A question card and
+	/// the words of the same turn share it.
+	public var sessionID: String?
 
 	public init(
 		id: String, serverID: Int? = nil, conversationID: String, actorID: String, actorName: String,
@@ -272,6 +275,25 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
 	public var isErrorReply: Bool {
 		metadata?["final_output"]?["is_error"]?.boolValue == true
 	}
+
+	/// The provider's own text behind a failed run, kept on the message for the card's Details fold.
+	public var errorDetail: String? {
+		let text = metadata?["final_output"]?["error_detail"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+		return text?.isEmpty == false ? text : nil
+	}
+
+	/// The failed-run card's cause line: the first line of the provider's text, cut short and ended with
+	/// a full stop. With nothing kept, the plain fallback.
+	public var failureCause: String {
+		guard let first = errorDetail?.split(separator: "\n").first.map({ $0.trimmingCharacters(in: .whitespaces) }),
+			!first.isEmpty
+		else { return "Something went wrong." }
+		let cut = first.count > 160 ? String(first.prefix(159)) + "…" : first
+		return cut.last.map { ".!?".contains($0) } == true ? cut : cut + "."
+	}
+
+	/// The server writes "Nothing was created." only when the turn ran no tools.
+	public var failureCreatedNothing: Bool { content.contains("Nothing was created.") }
 
 	/// The agent's end-of-turn reply (the web's `metadata.source == 'final_output'`).
 	public var isFinalOutput: Bool {

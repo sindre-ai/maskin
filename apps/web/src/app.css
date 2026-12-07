@@ -261,6 +261,26 @@
 		}
 	}
 
+	/* The working row's avatar drifts 1.5px up and down while its agent works (chat activity card). */
+	--animate-working-drift: working-drift 2.6s ease-in-out infinite;
+	@keyframes working-drift {
+		0%,
+		100% {
+			transform: translateY(0);
+		}
+		50% {
+			transform: translateY(-1.5px);
+		}
+	}
+
+	/* A link card's content replacing its loading skeleton (180ms, off for reduced motion). */
+	--animate-card-fade-in: card-fade-in 180ms ease-out;
+	@keyframes card-fade-in {
+		from {
+			opacity: 0;
+		}
+	}
+
 	--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 	--ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
 	--ease-out: ease-out;
@@ -853,6 +873,23 @@
 		}
 	}
 
+	/* Queued: same footprint as the working ring, but a dashed static violet
+	   outline. Motion is reserved for sessions that are actually running. */
+	.actor-avatar-queued-ring {
+		position: relative;
+		padding: 2px;
+		border-radius: 9999px;
+	}
+
+	.actor-avatar-queued-ring::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		border: 2px dashed var(--violet);
+		pointer-events: none;
+	}
+
 	/* The phone sheet of a chat chip: it rises over --duration-slide, the backdrop fades in over 180ms.
 	   The global reduced-motion rule above zeros both. */
 	.chip-sheet-rise {
@@ -1051,6 +1088,19 @@
 		& .ProseMirror li > div > p {
 			margin: 0;
 		}
+	}
+
+	/* Words a sender linked by hand in a chat message (page cards and chips on):
+	   brand colour, underlined, as in the one-box style below. */
+	.chat-link-words .maskin-prose a {
+		color: var(--brand);
+		text-decoration: underline;
+		text-decoration-color: color-mix(in srgb, var(--brand) 40%, transparent);
+		text-underline-offset: 2px;
+	}
+	.chat-link-words .maskin-prose a:hover,
+	.chat-prose .maskin-prose a:hover {
+		text-decoration-color: var(--brand);
 	}
 
 	/* One text style for chat messages and cards (design spec section 18), behind the

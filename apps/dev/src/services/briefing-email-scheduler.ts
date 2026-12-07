@@ -413,7 +413,8 @@ export class BriefingEmailScheduler {
 		void capturePosthogEvent('email_sent', row.actorId, {
 			workspace_id: anchorWorkspaceId,
 			actor_id: row.actorId,
-			actor_type: 'human',
+			// We sent it, the person did not act: keep it out of human activity.
+			actor_type: 'system',
 			kind: 'digest',
 			step: String(due.step),
 			role,
@@ -474,7 +475,7 @@ export class BriefingEmailScheduler {
 				name: found.flow.name,
 				description: found.flow.description,
 				why: found.why,
-				url: `${appUrl}/${workspaceId}/marketplace/${found.flow.id}?surface=email&block=pick`,
+				url: `${appUrl}/install/${found.flow.slug}?surface=email&block=pick`,
 				dismissUrl: buildEmailPickDismissUrl(row.actorId, found.flow.id, this.env),
 			},
 		}

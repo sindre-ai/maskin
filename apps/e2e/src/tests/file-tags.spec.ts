@@ -119,7 +119,8 @@ test.describe('File tags', () => {
 			// A file with no tags shows no tag band.
 			await expect(page.getByTestId('file-tag-chips')).toHaveCount(0)
 
-			await page.getByRole('button', { name: 'Add tag' }).click()
+			await page.getByRole('button', { name: 'File actions' }).click()
+			await page.getByRole('menuitem', { name: 'Edit tags' }).click()
 			// A tag already in use is offered with its file count.
 			await page.getByRole('button', { name: /^interview\s*1$/ }).click()
 			await expect(page.getByTestId('file-tag-chips').getByText('interview')).toBeVisible()

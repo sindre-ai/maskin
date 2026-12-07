@@ -20,8 +20,28 @@ struct LinkedFileCard: View {
 	private var kind: FileContentKind { .classify(mimeType: file.mimeType, name: file.name) }
 	private var target: LinkedTarget { LinkedTarget(kind: .file, uuid: file.id) }
 	private var foldsOpen: Bool { kind == .markdown || kind == .text || kind == .audio || kind == .video }
+	/// An opened card that folds (not a picture or a page) says who made the file, what it is attached
+	/// to and its age, above the title.
+	private var showsProperties: Bool { foldsOpen && expanded }
+
+	/// A page or document with nothing to read inline is one row: tile, name, kind. Pictures stay
+	/// inline, and text, audio and video still fold open.
+	private var isOneRow: Bool { kind != .image && !foldsOpen }
+
+	/// "HTML page" has no size; any other file says what it is.
+	private var kindLine: String {
+		kind == .html ? "HTML page" : FileContentKind.label(forMime: file.mimeType)
+	}
 
 	var body: some View {
+		if isOneRow {
+			LinkedPlainRow(target: target, title: file.name, kindLabel: kindLine)
+		} else {
+			card
+		}
+	}
+
+	private var card: some View {
 		LinkedCardChrome {
 			VStack(alignment: .leading, spacing: 0) {
 				head
@@ -41,6 +61,9 @@ struct LinkedFileCard: View {
 			}
 		}
 		.accessibilityElement(children: .contain)
+		.task(id: showsProperties) {
+			if showsProperties { await store?.loadProperties(of: file) }
+		}
 	}
 
 	private var headLabel: some View {
@@ -50,6 +73,10 @@ struct LinkedFileCard: View {
 				Text(FileStore.sizeText(file.sizeBytes)).maskinText(.microLabel).foregroundStyle(MaskinColor.ink5)
 				Spacer(minLength: 0)
 				if foldsOpen { LinkedChevron(expanded: expanded) }
+			}
+			if showsProperties {
+				let properties = store?.fileProperties[file.id]
+				LinkedFilePropertiesLine(properties: properties, creator: store?.owner(for: properties?.creatorID))
 			}
 			Text(file.name)
 				.maskinText(.subhead).fontWeight(.semibold)
@@ -99,7 +126,8 @@ struct LinkedFileCard: View {
 				VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 					Group {
 						if kind == .markdown {
-							MarkdownContent(text, style: .chat)
+							// Markdown reads like the file's page.
+							LinkedMarkdownBody(text: text)
 						} else {
 							Text(text).font(MaskinTypeface.mono(MaskinFontSize.t13, relativeTo: .footnote))
 								.foregroundStyle(MaskinColor.ink).frame(maxWidth: .infinity, alignment: .leading)

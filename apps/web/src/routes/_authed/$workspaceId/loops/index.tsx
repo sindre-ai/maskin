@@ -40,7 +40,7 @@ import { getActiveAgentSessions } from '@/lib/agent-status'
 import type { DisplaySettingsBody, LoopSummary } from '@/lib/api'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { ChevronRight, LayoutList, RefreshCw, Rows3 } from 'lucide-react'
+import { ChevronRight, LayoutList, Plus, RefreshCw, Rows3 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 // Display settings are keyed by object type; `loop` is a real object type, so
@@ -54,6 +54,10 @@ const LOOP_ORDER_COLUMNS = [
 	{ id: 'name', label: 'Name', canHide: false },
 	{ id: 'inProgressCount', label: 'Open', canHide: false },
 ]
+
+// Below md the label gives way to the plus alone, so the title still fits beside search,
+// Display and New chat at phone width.
+const NEW_FLOW_BUTTON_CLASS = 'max-md:w-9 max-md:gap-0 max-md:px-0'
 
 type FlowsView = 'cards' | 'list'
 const VIEW_STORAGE_KEY = 'maskin-flows-view'
@@ -99,14 +103,7 @@ function compareLoops(a: LoopSummary, b: LoopSummary, sort: string): number {
 
 export const Route = createFileRoute('/_authed/$workspaceId/loops/')({
 	component: LoopsRoute,
-	errorComponent: ({ error, reset }) => (
-		<RouteError
-			error={error}
-			reset={reset}
-			title="This page could not load"
-			message="Something went wrong on our side. Try again, or reload the page."
-		/>
-	),
+	errorComponent: ({ error, reset }) => <RouteError error={error} reset={reset} />,
 })
 
 function LoopsRoute() {
@@ -350,6 +347,21 @@ function LoopsRoute() {
 								setAreaFilter(undefined)
 							}}
 						/>
+						{canWrite ? (
+							<Button size="sm" variant="outline" className={NEW_FLOW_BUTTON_CLASS} asChild>
+								<Link to="/$workspaceId/loops/new" params={{ workspaceId }} title="New flow">
+									<Plus size={14} aria-hidden />
+									<span className="max-md:sr-only">New flow</span>
+								</Link>
+							</Button>
+						) : (
+							<ViewerTooltip>
+								<Button size="sm" variant="outline" className={NEW_FLOW_BUTTON_CLASS} disabled>
+									<Plus size={14} aria-hidden />
+									<span className="max-md:sr-only">New flow</span>
+								</Button>
+							</ViewerTooltip>
+						)}
 					</>
 				}
 			/>

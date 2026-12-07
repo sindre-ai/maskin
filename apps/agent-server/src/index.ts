@@ -12,7 +12,7 @@ import {
 	buildSetModelRequest,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { stream } from 'hono/streaming'
 import { z } from 'zod'
 import { bearerAuth } from './lib/auth'
@@ -46,6 +46,7 @@ import {
 } from './services/session-workspace'
 import {
 	DESKTOP_PREFIX,
+	DesktopLimitError,
 	WorkspaceDesktopRegistry,
 	handleDesktopUpgrade,
 	isValidAgentId,
@@ -1082,15 +1083,26 @@ export function buildApp(deps: AppDeps): Hono {
 			})
 		})
 
+		const limitResponse = (c: Context, err: DesktopLimitError) =>
+			c.json(
+				{ error: 'desktop_limit_reached', message: err.message, max_running: err.maxRunning },
+				503,
+			)
+
 		// PUT is idempotent: returns the running desktop, provisioning (or waking) it if needed.
 		app.put('/desktops/:workspaceId/:agentId', async (c) => {
 			const { workspaceId, agentId } = c.req.param()
 			const invalid = invalidIds(workspaceId, agentId)
 			if (invalid) return c.json({ error: invalid }, 400)
 			if (deps.drainState?.draining) return c.json({ error: 'draining' }, 503)
-			const desktop = await desktops.ensure(workspaceId, agentId)
-			if (!desktop) return c.json({ error: 'desktop_provision_failed' }, 502)
-			return c.json({ status: 'running', password: desktop.password })
+			try {
+				const desktop = await desktops.ensure(workspaceId, agentId)
+				if (!desktop) return c.json({ error: 'desktop_provision_failed' }, 502)
+				return c.json({ status: 'running', password: desktop.password })
+			} catch (err) {
+				if (err instanceof DesktopLimitError) return limitResponse(c, err)
+				throw err
+			}
 		})
 
 		app.get('/desktops/:workspaceId/:agentId', (c) => {
@@ -1181,6 +1193,7 @@ export function buildApp(deps: AppDeps): Hono {
 					if (!result) return c.json({ error: 'not_found' }, 404)
 					return c.json(result.body as Record<string, unknown>, result.status as 200)
 				} catch (err) {
+					if (err instanceof DesktopLimitError) return limitResponse(c, err)
 					logger.warn('workspace desktop control failed', {
 						workspaceId,
 						agentId,
@@ -1875,6 +1888,7 @@ async function main(): Promise<void> {
 	const desktops = new WorkspaceDesktopRegistry({
 		msb,
 		image: env.DESKTOP_IMAGE,
+		maxRunning: env.DESKTOP_MAX_RUNNING,
 		stateFile: join(env.AGENT_SESSION_ROOT, '.workspace-desktops.json'),
 		relay: {
 			portStart: env.DESKTOP_RELAY_PORT_START,

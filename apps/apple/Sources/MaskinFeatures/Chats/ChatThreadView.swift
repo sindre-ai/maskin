@@ -85,7 +85,7 @@ struct ChatThreadView: View {
 	/// The thread open on top of this chat (a pushed screen).
 	@State private var threadRoute: ThreadRoute?
 	@State private var showingLinked = false
-	/// Threads for this chat (flag chat-header-threads): the list sheet, and the thread pushed inside it.
+	/// Threads for this chat: the list sheet, and the thread pushed inside it.
 	@State private var showingThreads = false
 	@State private var listThreadRoute: ThreadRoute?
 	@State private var selectingText: ChatMessage?
@@ -93,11 +93,9 @@ struct ChatThreadView: View {
 	@State private var handsFreeTracker = HandsFreeTracker()
 	/// A sent message waits out its Undo window here (flag chat-undo-send).
 	@State private var undoSend = UndoSendHold()
-	/// The redesigned header, thread pill and thread rows (flag chat-header-threads).
-	private var redesign: Bool { runtime?.chatHeaderThreadsOn == true }
 	/// Threads in this chat with replies the person has not seen: the header button's dot.
 	private var unreadThreads: Int {
-		guard redesign, let conversations else { return 0 }
+		guard let conversations else { return 0 }
 		return ThreadStateText.unreadThreadCount(conversations.threads, conversationID: store.conversationID)
 	}
 	private var failedCount: Int { store.messages.filter(\.isFailed).count }
@@ -124,6 +122,11 @@ struct ChatThreadView: View {
 	private var presences: [(agent: ChatParticipant, presence: ChatAgentPresence)] { store.presences() }
 	/// An agent is typing, streaming or working: the composer shows Stop.
 	private var busy: Bool { !presences.isEmpty }
+	/// Stop in the box. Stop sits on the one working row, so the box keeps it only for an agent that
+	/// is streaming its reply, which has no row.
+	private var composerBusy: Bool {
+		presences.contains { store.liveReplyDraft(for: $0.agent.id) != nil }
+	}
 
 	/// The other party of a direct chat; nil for a group.
 	private var counterpart: ChatParticipant? {
@@ -149,7 +152,8 @@ struct ChatThreadView: View {
 				LiveMeetingChrome.subline(
 					origin: call.origin, threadTitle: topic ?? store.title, leadName: call.lead.name, startedAt: startedAt))
 		}
-		if let live = ThreadNav.status(presences: presences, flow: flow) { return live }
+		// With the one working row the line under the title never says working.
+		if let live = ThreadNav.status(presences: [], flow: flow) { return live }
 		guard topic != nil, let name = counterpart?.name else { return nil }
 		return .quiet(name)
 	}
@@ -185,11 +189,16 @@ struct ChatThreadView: View {
 			observedContent(proxy)
 				.ambientBackground()
 				.safeAreaInset(edge: .bottom, spacing: 0) { composerStack(proxy) }
+				// A call starts full screen over the whole thread; minimising it gives the thread back.
+				.overlay { callFullScreen }
+				.animation(MaskinMotion.panel, value: callIsFullScreen)
 				.navigationTitle(navTitle)
 				#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 				// The tab bar would sit on top of the composer. iPad keeps it: the split view has room.
 				.toolbar(sizeClass == .compact ? .hidden : .automatic, for: .tabBar)
+				// The full-screen call has no bar over it.
+				.toolbar(callIsFullScreen ? .hidden : .automatic, for: .navigationBar)
 				#endif
 				.toolbar { toolbarContent }
 				// Arrow-only back button (user decision). The thread pushes the flow and the agent page.
@@ -267,7 +276,7 @@ struct ChatThreadView: View {
 					}
 					.presentationDetents([.large])
 				}
-				.task(id: redesign) { if redesign { await conversations?.refreshThreads() } }
+				.task { if let conversations { await conversations.refreshThreads() } }
 				.linkedItems(runtime)
 				.sheet(item: $caughtSecret) { caught in
 					if let secretStore {
@@ -295,8 +304,6 @@ struct ChatThreadView: View {
 					Button("Cancel", role: .cancel) {}
 					Button("Save") { Task { await store.rename(to: newTitle) } }
 				}
-				// Last, so the pill, the rows and the sheets above all see it.
-				.environment(\.chatHeaderThreads, redesign)
 		}
 	}
 
@@ -327,26 +334,23 @@ struct ChatThreadView: View {
 				}
 				VStack(spacing: 0) {
 					ThreadNavTitle(
-						title: navTitle, status: redesign ? nil : navStatus,
-						pinned: redesign && (conversations?.conversation(id: store.conversationID)?.pinned ?? false),
+						title: navTitle,
+						pinned: conversations?.conversation(id: store.conversationID)?.pinned ?? false,
 						onTap: titleAction ?? {
 							newTitle = store.title
 							renaming = true
 						},
 						hint: titleAction == nil ? "Renames the chat" : nil)
-					if redesign {
-						ThreadMetaLine(
-							people: ThreadNav.peopleLine(
-								participants: store.participants, currentActorID: store.currentActorID),
-							status: navStatus, onPeople: onShowParticipants)
-					}
+					ThreadMetaLine(
+						people: ThreadNav.peopleLine(
+							participants: store.participants, currentActorID: store.currentActorID),
+						status: navStatus, onPeople: onShowParticipants)
 				}
 			}
 		}
 		// One group so iOS keeps everything in the bar instead of folding into a "More" overflow.
 		ToolbarItemGroup(placement: .primaryAction) {
-			if let call { LiveCallHeaderControls(session: call) { liveCalls?.end() } }
-			if redesign, conversations != nil {
+			if conversations != nil {
 				Button { showingThreads = true } label: {
 					Image(systemName: "bubble.left.and.text.bubble.right")
 						.foregroundStyle(MaskinColor.ink)
@@ -779,12 +783,10 @@ struct ChatThreadView: View {
 				}
 				.transition(.opacity.combined(with: .move(edge: .bottom)))
 			}
-			if let call {
-				callPanel(call)
-			} else {
-				if undoSend.isHeld { UndoSendBar(onUndo: undoSend.undo) }
-				composerField
-			}
+			// A minimised call is the bar above the composer, so the person can type while it runs.
+			if let call { callPanel(call) }
+			if undoSend.isHeld { UndoSendBar(onUndo: undoSend.undo) }
+			composerField
 		}
 		.animation(MaskinMotion.quick, value: undoSend.isHeld)
 		// Floats above the stack instead of sitting in it. This stack is the bottom inset, so a
@@ -812,15 +814,26 @@ struct ChatThreadView: View {
 	private var call: LiveMeetingSession? { liveCalls?.session(for: store.conversationID) }
 
 	private func callPanel(_ call: LiveMeetingSession) -> some View {
-		LiveCallPanel(
-			session: call,
-			mentioned: CallMentions.objects(
-				in: store.messages.filter { ($0.createdAt ?? .distantFuture) >= call.startedAt ?? .distantPast }),
-			onInvite: onInvite,
-			onOpenObject: { runtime?.openObject($0.id) },
-			onEnd: { liveCalls?.end() })
-		.onAppear { liveCalls?.panelAppeared(for: call.chat.conversationID) }
-		.onDisappear { liveCalls?.panelDisappeared(for: call.chat.conversationID) }
+		LiveCallPanel(session: call, onEnd: { liveCalls?.end() })
+			.onAppear { liveCalls?.panelAppeared(for: call.chat.conversationID) }
+			.onDisappear { liveCalls?.panelDisappeared(for: call.chat.conversationID) }
+	}
+
+	/// The call takes the whole screen until it is minimised.
+	private var callIsFullScreen: Bool { call.map { !$0.isMinimized } ?? false }
+
+	@ViewBuilder
+	private var callFullScreen: some View {
+		if let call, !call.isMinimized {
+			LiveCallFullScreen(
+				session: call,
+				mentioned: CallMentions.objects(
+					in: store.messages.filter { ($0.createdAt ?? .distantFuture) >= call.startedAt ?? .distantPast }),
+				onInvite: onInvite,
+				onOpenObject: { runtime?.openObject($0.id) },
+				onEnd: { liveCalls?.end() })
+			.transition(.move(edge: .bottom).combined(with: .opacity))
+		}
 	}
 
 	/// The shared composer (spec 7 §1): Stop in the last slot while an agent is typing, streaming
@@ -839,9 +852,12 @@ struct ChatThreadView: View {
 				inConversation: Set(store.participants.map(\.id)),
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
-				slash: slashSource, replyLine: replyLine),
-			busy: busy,
-			onStop: { Task { await store.stopLiveSessions() } },
+				slash: slashSource, replyLine: replyLine, offersExpand: true),
+			busy: composerBusy,
+			onStop: {
+				trackStop()
+				Task { await store.stopLiveSessions() }
+			},
 			onSend: send
 		)
 	}
@@ -856,6 +872,19 @@ struct ChatThreadView: View {
 			lastOther: lastOther.map { ReplyCue.Speaker(id: $0.actorID, kind: $0.author) },
 			isFirstMessage: real.isEmpty && !store.hasEarlier,
 			historyComplete: lastOther != nil || !store.hasEarlier)
+	}
+
+	/// Stop was pressed: one `chat_stop_clicked` per run that is about to be stopped, carrying whether
+	/// the activity card was showing.
+	private func trackStop() {
+		let now = Date()
+		for session in store.liveSessions() where session.status == .running {
+			let since = LiveActivityClock.since(
+				sentAt: store.awaitingReplySince, turnStartedAt: nil, sessionStartedAt: session.startedAt)
+			Analytics.shared.chatStopClicked(
+				sessionID: session.id, secondsRunning: since.map { Int(now.timeIntervalSince($0)) },
+				activityCard: true)
+		}
 	}
 
 	/// The `/` picker's items for this workspace.
@@ -1141,8 +1170,6 @@ struct ThreadTranscript: View {
 		// A voice call keeps its lines in the call log, which is not observable: reading the running
 		// call's lines here is what redraws the card as each one is transcribed.
 		let _ = call?.lines.count
-		// The same for answers tapped in the dock: their DECIDED rows come from that log too.
-		let _ = call?.decisions.count
 		let items = ThreadLayout.items(
 			for: messages, unreadAfter: store.openedReadCursor, currentActorID: store.currentActorID,
 			calls: LiveCallLog.shared.records(for: store.conversationID), callSummaries: true,
@@ -1151,10 +1178,12 @@ struct ThreadTranscript: View {
 		let statusIDs = ThreadLayout.statusLineIDs(in: messages, currentActorID: store.currentActorID)
 		let namesAgents = namesAgents
 		let runs = ThreadLayout.runs(in: items)
+		// Questions held on the Waiting for you card, found once for the whole thread.
+		let questionsOnCard = Set(waitingQuestions.compactMap(\.question.serverID))
 		ForEach(items) { item in
 			row(
 				item, answers: answers, anchors: anchors, statusIDs: statusIDs,
-				cardOwners: cardOwners, namesAgents: namesAgents, runs: runs)
+				cardOwners: cardOwners, namesAgents: namesAgents, runs: runs, questionsOnCard: questionsOnCard)
 				.padding(.top, ThreadLayout.gap(before: item) == .grouped ? Self.groupedGap : Self.listGap)
 		}
 		TimelineView(.periodic(from: now, by: 15)) { context in
@@ -1186,10 +1215,13 @@ struct ThreadTranscript: View {
 			.padding(.top, Self.listGap)
 			.padding(.horizontal, MaskinSpace.s3)
 		}
+		let waiting = waitingQuestions
 		ForEach(live) { row in
 			Group {
 				let session = sessions.first { $0.actorID == row.agent.id }
-				if let draft = store.liveReplyDraft(for: row.agent.id) {
+				if let asked = waiting.first(where: { $0.id == row.agent.id }) {
+					waitingCard(asked)
+				} else if let draft = store.liveReplyDraft(for: row.agent.id) {
 					StreamingReplyBubble(agent: row.agent, text: draft, namesAgent: namesAgents)
 				} else {
 					LiveActivityView(
@@ -1197,18 +1229,24 @@ struct ThreadTranscript: View {
 						turn: session.flatMap { store.trace?.liveTurn(sessionID: $0.id) },
 						sentAt: store.awaitingReplySince, startedAt: session?.startedAt,
 						isFollowing: session.map { followController?.isFollowing($0.id) ?? false } ?? false,
-						onToggleFollow: session.flatMap { toggleFollow(session: $0, agent: row.agent) })
+						onToggleFollow: session.flatMap { toggleFollow(session: $0, agent: row.agent) },
+						namesAgent: namesAgents,
+						onStop: stopAction(for: session))
 				}
 			}
 			.padding(.top, Self.listGap)
 			.transition(.opacity)
 		}
 		let liveIDs = Set(live.map(\.id))
-		ForEach(store.stoppedAgentIDs.sorted().filter { !liveIDs.contains($0) }, id: \.self) { agentID in
-			StreamingReplyBubble(
-				agent: store.participant(for: agentID), text: store.liveReplyDraft(for: agentID), stopped: true,
-				namesAgent: namesAgents)
-				.padding(.top, Self.listGap)
+		// An agent that asked and went quiet has no live session, so no row above: its card goes here.
+		ForEach(waiting.filter { !liveIDs.contains($0.id) }) { asked in
+			waitingCard(asked).padding(.top, Self.listGap)
+		}
+		let waitingIDs = Set(waiting.map(\.id))
+		ForEach(
+			store.stoppedAgentIDs.sorted().filter { !liveIDs.contains($0) && !waitingIDs.contains($0) }, id: \.self
+		) { agentID in
+			StoppedCard(agent: store.participant(for: agentID)).padding(.top, Self.listGap)
 		}
 		if live.isEmpty, let stalled = store.stalledSession() {
 			ResumeBanner(agent: store.participant(for: stalled.actorID)) {
@@ -1216,6 +1254,53 @@ struct ThreadTranscript: View {
 			}
 			.padding(.top, Self.listGap)
 		}
+	}
+
+	/// A tap on Send answer: the card turns into its answered row with no message in the chat.
+	private func answerQuestion(_ message: ChatMessage, _ picks: [Int: [String]]) {
+		Task { await store.answerCard(question: message, picks: picks) }
+	}
+
+	/// Stop on the working row: stops this agent's run, counted like the box's Stop. Nil when the
+	/// session is not running.
+	private func stopAction(for session: ChatAgentSession?) -> (() -> Void)? {
+		guard let session, session.status == .running else { return nil }
+		return {
+			let since = LiveActivityClock.since(
+				sentAt: store.awaitingReplySince, turnStartedAt: nil, sessionStartedAt: session.startedAt)
+			Analytics.shared.chatStopClicked(
+				sessionID: session.id, secondsRunning: since.map { Int(Date().timeIntervalSince($0)) },
+				activityCard: true)
+			Task { await store.stopSession(session.id) }
+		}
+	}
+
+	/// The agents that are waiting on an answer, with the question, in chat order.
+	private var waitingQuestions: [WaitingAsk] {
+		store.participants.filter { $0.kind == .agent }
+			.compactMap { agent in
+				store.waitingQuestion(by: agent.id).map { WaitingAsk(agent: agent, question: $0) }
+			}
+	}
+
+	/// The Waiting for you card: the agent's open question and its options, answered or dismissed
+	/// the same way the inline card was.
+	private func waitingCard(_ asked: WaitingAsk) -> some View {
+		WaitingForYouCard(
+			agent: asked.agent, question: asked.question,
+			onAnswer: { picks in answerQuestion(asked.question, picks) },
+			onDismiss: { _ = store.dismiss(question: asked.question) })
+	}
+
+	/// A finished turn's line under or above its message: the plain "Worked · n steps".
+	@ViewBuilder
+	private func finishedTrace(_ turn: ActivityTurn) -> some View {
+		let actorID = store.agentSessions.first { $0.id == turn.sessionID }?.actorID
+		FinishedWorkView(
+			turn: turn, agentName: actorID.map { store.participant(for: $0).name } ?? "The agent",
+			onTryAgain: {
+				Task { await store.retryTurn(messageID: turn.messageID, agentID: actorID) }
+			})
 	}
 
 	private var followController: FollowActivityController? { FollowActivityController.shared }
@@ -1308,7 +1393,8 @@ struct ThreadTranscript: View {
 	@ViewBuilder
 	private func row(
 		_ item: ThreadItem, answers: [Int: [ChatQuestionAnswer.Answer]], anchors: ActivityAnchors,
-		statusIDs: Set<String>, cardOwners: [String: String], namesAgents: Bool, runs: [String: ThreadLayout.Run]
+		statusIDs: Set<String>, cardOwners: [String: String], namesAgents: Bool, runs: [String: ThreadLayout.Run],
+		questionsOnCard: Set<Int>
 	) -> some View {
 		switch item {
 		case .daySeparator(let day):
@@ -1330,7 +1416,7 @@ struct ThreadTranscript: View {
 		case .message(let message, let showsAuthor):
 			let isOwn = message.actorID == store.currentActorID
 			if let id = message.serverID, let turn = anchors.aboveReply[id] {
-				FinishedTraceView(turn: turn).padding(.bottom, MaskinSpace.s3)
+				finishedTrace(turn).padding(.bottom, MaskinSpace.s3)
 			}
 			MessageRow(
 				message: message, isOwn: isOwn, showsAuthor: showsAuthor, namesAgent: namesAgents,
@@ -1342,10 +1428,11 @@ struct ThreadTranscript: View {
 				},
 				questionAnswers: message.serverID.flatMap { answers[$0] },
 				questionNote: message.serverID.flatMap { store.questionNoteIndex[$0] },
+				questionOnCard: message.serverID.map { questionsOnCard.contains($0) } ?? false,
 				sendStatus: statusIDs.contains(message.id) ? MessageSendStatus.of(message, readBy: store.readBy(message)) : nil,
 				messageOverride: store.override(for: message.id), isPinned: store.isPinned(message),
 				versionsLocked: store.replyInFlight,
-				working: message.author == .agent && store.presence(of: message.actorID) != nil,
+				working: false,
 				actions: actions(for: message, isOwn: isOwn),
 				onRetrySend: { store.retrySend(message.id) },
 				onReply: canOpenThread(message) ? { onOpenThread(message) } : nil,
@@ -1354,7 +1441,7 @@ struct ThreadTranscript: View {
 				threadSummary: store.threadSummary(for: message),
 				onOpenThread: { onOpenThread(message) },
 				onToggleReaction: { emoji in Task { await store.toggleReaction(emoji, on: message) } },
-				onAnswer: { picks in _ = store.answer(question: message, picks: picks) },
+				onAnswer: { picks in answerQuestion(message, picks) },
 				onDismissQuestion: { _ = store.dismiss(question: message) },
 				onKeychainReply: { text, metadata in _ = store.send(text, metadata: metadata) },
 				onSendStep: { prompt, introID, index in
@@ -1375,13 +1462,14 @@ struct ThreadTranscript: View {
 				onSkippedDraft: {
 					store.tellAgentOfSkip(linkedBy: message.actorID, author: message.author, cardMessageID: message.serverID)
 				},
-				cardOwners: cardOwners
+				cardOwners: cardOwners,
+				onSetPreviewRemoved: store.previewRemover(for: message, runtime: runtime)
 			)
 			// A hairline at the message's foot: once it scrolls into view the message has been read
 			// to its end, however many screens long it is.
 			.seenAtFoot(of: message, in: store)
 			if let id = message.serverID, let turn = anchors.afterTrigger[id] {
-				FinishedTraceView(turn: turn).padding(.top, MaskinSpace.s3)
+				finishedTrace(turn).padding(.top, MaskinSpace.s3)
 			}
 		}
 	}

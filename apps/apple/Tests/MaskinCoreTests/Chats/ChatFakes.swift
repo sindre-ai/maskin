@@ -185,6 +185,16 @@ actor FakeChatAPI: ChatAPI {
 		stopped.append(sessionID)
 	}
 	func resumeSession(sessionID: String) async throws { resumed.append(sessionID) }
+	var cardAnswerCalls: [(messageID: Int, answers: [ChatQuestionAnswer.Answer])] = []
+	var cardAnswerError: (any Error)?
+	func setCardAnswerError(_ e: (any Error)?) { cardAnswerError = e }
+	func answerQuestionCard(conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer])
+		async throws -> ChatQuestionStamp
+	{
+		if let cardAnswerError { throw cardAnswerError }
+		cardAnswerCalls.append((messageID, answers))
+		return ChatQuestionStamp(at: chatT0, actorID: "me", answers: answers)
+	}
 	func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws {
 		helperAnswers.append((sessionID, content, answer))
 	}

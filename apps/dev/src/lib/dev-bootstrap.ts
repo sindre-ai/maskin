@@ -92,6 +92,12 @@ import {
 	SIGNAL_INTAKE_SKILL_IDS,
 	SIGNAL_INTAKE_TRIGGER_IDS,
 } from './marketplace-loops/signal-intake-loop'
+import {
+	SUPPLIER_WATCH_ACTOR_IDS,
+	SUPPLIER_WATCH_LOOP,
+	SUPPLIER_WATCH_SKILL_IDS,
+	SUPPLIER_WATCH_TRIGGER_IDS,
+} from './marketplace-loops/supplier-watch-loop'
 import { viewSnapshot } from './marketplace-loops/view-snapshot'
 import {
 	WORKSPACE_IMPROVEMENTS_LOOP,
@@ -171,6 +177,12 @@ const MARKETPLACE_SEED_CONFIGS: readonly MarketplaceLoopSeedConfig[] = [
 		actorIds: SIGNAL_INTAKE_ACTOR_IDS,
 		triggerIds: SIGNAL_INTAKE_TRIGGER_IDS,
 		skillIds: SIGNAL_INTAKE_SKILL_IDS,
+	},
+	{
+		loop: SUPPLIER_WATCH_LOOP,
+		actorIds: SUPPLIER_WATCH_ACTOR_IDS,
+		triggerIds: SUPPLIER_WATCH_TRIGGER_IDS,
+		skillIds: SUPPLIER_WATCH_SKILL_IDS,
 	},
 	{
 		loop: WORKSPACE_IMPROVEMENTS_LOOP,

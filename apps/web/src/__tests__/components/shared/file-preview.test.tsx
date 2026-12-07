@@ -17,6 +17,9 @@ vi.mock('@/hooks/use-files', () => ({
 	useFile: (...args: unknown[]) => useFileMock(...args),
 	useFiles: (...args: unknown[]) => useFilesMock(...args),
 }))
+// A markdown card draws a properties line above the title; it looks up what the file is attached to.
+vi.mock('@/hooks/use-attaching-objects', () => ({ useAttachingObjects: () => ({ data: [] }) }))
+vi.mock('@/hooks/use-actors', () => ({ useActors: () => ({ data: [] }) }))
 
 const WS = 'ws-1'
 const ID = 'file-1'
@@ -83,7 +86,10 @@ describe('FilePreview', () => {
 			)
 			expect(useFileMock).toHaveBeenLastCalledWith(WS, ID)
 			const frame = screen.getByTitle('Preview of launch-page.html')
-			expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+			expect(frame).toHaveAttribute(
+				'sandbox',
+				'allow-scripts allow-popups allow-popups-to-escape-sandbox',
+			)
 			expect(frame.getAttribute('srcdoc')).toContain('<h1>Hello</h1>')
 		})
 

@@ -525,8 +525,7 @@ function RelatedErrorCard({
 	return (
 		<div
 			role="alert"
-			className="rounded-lg border p-3 text-sm"
-			style={{ backgroundColor: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
+			className="rounded-lg border border-status-failed-text/30 bg-status-failed-bg p-3 text-sm text-status-failed-text"
 		>
 			<div className="font-medium">Couldn't load related items.</div>
 			<div className="mt-1 font-mono text-[10.5px] opacity-90">
@@ -536,8 +535,7 @@ function RelatedErrorCard({
 				<Button
 					variant="outline"
 					size="sm"
-					className="mt-2 h-7 text-[12px]"
-					style={{ color: '#b91c1c', borderColor: '#fecaca' }}
+					className="mt-2 h-7 border-status-failed-text/30 text-[12px] text-status-failed-text"
 					onClick={onRetry}
 				>
 					Retry
@@ -581,6 +579,15 @@ function RelatedEmptyState({
 
 type PickerTab = 'objects' | 'files'
 
+/** One direction-aware choice in the pill row. `reversed` links the other way round: the picked
+ *  item becomes the source of the link and this item the target. */
+export interface LinkDirectionPill {
+	id: string
+	label: string
+	type: string
+	reversed?: boolean
+}
+
 export function AddLinkForm({
 	objectId,
 	objectType,
@@ -590,6 +597,8 @@ export function AddLinkForm({
 	defaultRelationshipType,
 	defaultKind,
 	returnFocusRef,
+	directionPills,
+	defaultPillId,
 	onCreateRelationship,
 	onClose,
 }: {
@@ -606,6 +615,11 @@ export function AddLinkForm({
 	/** Fallback for where focus goes when the form closes, used when the
 	 *  element that had focus on open is gone by then (a menu item). */
 	returnFocusRef?: RefObject<HTMLElement | null>
+	/** Opt-in: replaces the type menu on the Items tab with a row of pills that name the direction.
+	 *  Left out, the form looks and links as it always did (the file page). */
+	directionPills?: LinkDirectionPill[]
+	/** Which pill starts selected. */
+	defaultPillId?: string
 	onCreateRelationship: (data: CreateRelationshipInput, context?: { targetTitle?: string }) => void
 	onClose: () => void
 }) {
@@ -616,6 +630,11 @@ export function AddLinkForm({
 		if (initialTab === 'files') return DEFAULT_FILE_RELATIONSHIP_TYPE
 		return defaultRelationshipType ?? relationshipTypes[0] ?? 'relates_to'
 	})
+
+	const [pillId, setPillId] = useState(
+		() => directionPills?.find((p) => p.id === defaultPillId)?.id ?? directionPills?.[0]?.id,
+	)
+	const activePill = directionPills?.find((p) => p.id === pillId)
 
 	// Reset the default relation-type whenever the tab flips — Files always
 	// defaults to `attached` (the file-attach semantic), Objects goes back to
@@ -698,20 +717,29 @@ export function AddLinkForm({
 
 	const handleLinkObject = useCallback(
 		(target: ObjectResponse) => {
+			const pill = activePill
 			onCreateRelationship(
-				{
-					source_type: objectType,
-					source_id: objectId,
-					target_type: target.type ?? objectType,
-					target_id: target.id,
-					type: relType,
-				},
+				pill?.reversed
+					? {
+							source_type: target.type ?? objectType,
+							source_id: target.id,
+							target_type: objectType,
+							target_id: objectId,
+							type: pill.type,
+						}
+					: {
+							source_type: objectType,
+							source_id: objectId,
+							target_type: target.type ?? objectType,
+							target_id: target.id,
+							type: pill?.type ?? relType,
+						},
 				{ targetTitle: target.title ?? 'Untitled' },
 			)
 			onClose()
 			setSearch('')
 		},
-		[objectType, objectId, relType, onCreateRelationship, onClose],
+		[objectType, objectId, relType, activePill, onCreateRelationship, onClose],
 	)
 
 	const handleLinkFile = useCallback(
@@ -800,25 +828,52 @@ export function AddLinkForm({
 					label="Files"
 				/>
 				<div className="flex-1" />
-				<Label htmlFor="rel-type-select" className="text-xs">
-					Type:
-				</Label>
-				<Select value={relType} onValueChange={setRelType}>
-					<SelectTrigger id="rel-type-select">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						{[
-							DEFAULT_FILE_RELATIONSHIP_TYPE,
-							...relationshipTypes.filter((t) => t !== DEFAULT_FILE_RELATIONSHIP_TYPE),
-						].map((t) => (
-							<SelectItem key={t} value={t}>
-								{relationshipTypeLabel(t)}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+				{!(directionPills && tab === 'objects') && (
+					<>
+						<Label htmlFor="rel-type-select" className="text-xs">
+							Type:
+						</Label>
+						<Select value={relType} onValueChange={setRelType}>
+							<SelectTrigger id="rel-type-select">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{[
+									DEFAULT_FILE_RELATIONSHIP_TYPE,
+									...relationshipTypes.filter((t) => t !== DEFAULT_FILE_RELATIONSHIP_TYPE),
+								].map((t) => (
+									<SelectItem key={t} value={t}>
+										{relationshipTypeLabel(t)}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</>
+				)}
 			</div>
+
+			{directionPills && tab === 'objects' && (
+				<div role="radiogroup" aria-label="Link type" className="flex flex-wrap gap-1.5">
+					{directionPills.map((pill) => (
+						<button
+							key={pill.id}
+							type="button"
+							// biome-ignore lint/a11y/useSemanticElements: a pill row, not a native radio
+							role="radio"
+							aria-checked={pill.id === pillId}
+							onClick={() => setPillId(pill.id)}
+							className={cn(
+								'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+								pill.id === pillId
+									? 'border-foreground bg-foreground text-background'
+									: 'border-border text-muted-foreground hover:text-foreground',
+							)}
+						>
+							{pill.label}
+						</button>
+					))}
+				</div>
+			)}
 
 			<input
 				ref={searchInputRef}

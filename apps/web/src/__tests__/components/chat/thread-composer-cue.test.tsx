@@ -94,16 +94,12 @@ describe('ThreadComposer — group-chat cue', () => {
 		shownPlaceholder('Reply to Forge…')
 	})
 
-	it('says nobody will answer when a person spoke last, only once the box is used', async () => {
+	it('says nobody will answer when a person spoke last, from the moment the box shows', async () => {
 		state.messages = [said(2, 'sam', 'human'), said(1, 'forge', 'agent')]
-		const user = userEvent.setup()
 		renderComposer()
 
 		shownPlaceholder('Message · @ to mention')
-		// Nothing is shown on arrival, even though nobody would answer.
-		expect(screen.queryByText('No agent will reply. Tag one with @.')).not.toBeInTheDocument()
-
-		await user.click(box())
+		// The who-will-reply line is always under the box, not only once the box is used.
 		const hint = await screen.findByText('No agent will reply. Tag one with @.')
 		expect(hint).toHaveAttribute('aria-live', 'polite')
 		expect(box()).toHaveAttribute('aria-describedby', hint.id)
@@ -133,23 +129,6 @@ describe('ThreadComposer — group-chat cue', () => {
 
 		await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
 		expect(screen.queryByText('No agent will reply. Tag one with @.')).not.toBeInTheDocument()
-	})
-
-	it('puts a decorative info icon before the hint, and none while the hint is empty', async () => {
-		state.messages = [said(2, 'sam', 'human')]
-		const user = userEvent.setup()
-		renderComposer()
-
-		const region = document.getElementById(box().getAttribute('aria-describedby') ?? '')
-		expect(region).toBeEmptyDOMElement()
-		expect(region).not.toHaveClass('mt-2')
-
-		await user.click(box())
-		const icon = (await screen.findByText('No agent will reply. Tag one with @.')).querySelector(
-			'svg',
-		)
-		expect(icon).toHaveAttribute('aria-hidden', 'true')
-		expect(region).toHaveClass('mt-2')
 	})
 
 	describe('picking a tag from the @ picker', () => {
@@ -193,12 +172,12 @@ describe('ThreadComposer — group-chat cue', () => {
 		})
 	})
 
-	it('leaves 1-1 chats as they are', () => {
+	it('says who will reply in a 1-1 chat too', () => {
 		state.conversation = { participants: [ME, FORGE] }
 		renderComposer()
 
 		shownPlaceholder('Reply to Forge…')
-		expect(box()).not.toHaveAttribute('aria-describedby')
+		expect(screen.getByText('Forge will reply')).toBeInTheDocument()
 	})
 
 	describe('while data is still loading', () => {

@@ -71,6 +71,7 @@ const ALL_TOOL_NAMES = [
 	'create_comment',
 	'get_conversation',
 	'list_chats',
+	'archive_chat',
 	'list_conversation_messages',
 	'post_conversation_message',
 	'create_trigger',

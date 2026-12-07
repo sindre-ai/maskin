@@ -1,5 +1,6 @@
 import {
 	REQUEST_CARD_LINK,
+	RequestCardActions,
 	RequestCardHeader,
 	RequestCardReadOnly,
 	RequestCardRow,
@@ -9,7 +10,6 @@ import {
 } from '@/components/chat/request-card-parts'
 import {
 	REQUEST_CARD,
-	REQUEST_CARD_ACTIONS,
 	REQUEST_CARD_DECLINE,
 	REQUEST_CARD_PRIMARY,
 } from '@/components/chat/request-card-styles'
@@ -370,7 +370,7 @@ export function McpServerRequestCard({
 				<p className="text-xs text-muted-foreground">Only a person can add a tool server.</p>
 			) : null}
 			<FormError error={error ?? undefined} />
-			<div className={REQUEST_CARD_ACTIONS}>
+			<RequestCardActions>
 				<Button type="submit" className={REQUEST_CARD_PRIMARY} disabled={!canSubmit}>
 					{busy ? 'Adding…' : savedServerId ? 'Give to this agent' : 'Add'}
 				</Button>
@@ -383,7 +383,7 @@ export function McpServerRequestCard({
 				>
 					Not now
 				</Button>
-			</div>
+			</RequestCardActions>
 		</form>
 	)
 }

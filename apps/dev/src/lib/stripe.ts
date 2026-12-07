@@ -1,4 +1,10 @@
-import { PAID_PLANS, type PaidPlan } from '@maskin/shared'
+import {
+	CREDIT_TOPUP_MAX_DKK,
+	CREDIT_TOPUP_MIN_DKK,
+	CREDIT_TOPUP_PRESETS_DKK,
+	PAID_PLANS,
+	type PaidPlan,
+} from '@maskin/shared'
 import Stripe from 'stripe'
 import {
 	LEGACY_USD_PRO_HARD_CAP_USD_CENTS,
@@ -62,7 +68,11 @@ export interface CreditsAmountBounds {
 }
 export const CREDIT_TOPUP_BOUNDS_MINOR: Record<MaskinCreditsCurrency, CreditsAmountBounds> = {
 	usd: { min: 2500, preset: 5000, max: 500000 },
-	dkk: { min: 17500, preset: 34900, max: 3490000 },
+	dkk: {
+		min: CREDIT_TOPUP_MIN_DKK * 100,
+		preset: CREDIT_TOPUP_PRESETS_DKK[1] * 100,
+		max: CREDIT_TOPUP_MAX_DKK * 100,
+	},
 	eur: { min: 2250, preset: 4500, max: 450000 },
 }
 
@@ -180,14 +190,13 @@ interface CreditCheckoutInputs {
 	 * maskin_credits_custom Price via price_data override so Stripe Tax can
 	 * classify it.
 	 */
-	amountUsdCents: number
+	amountMinor: number
 	successUrl: string
 	cancelUrl: string
-	/** Always required — only pro/team workspaces with an active subscription (and thus a Stripe customer) reach this. */
 	/** Undefined for a first-time buyer — Stripe Checkout mints the customer
 	 *  and the webhook persists the id. */
 	existingCustomerId?: string | null
-	/** Currency for the top-up. Defaults to 'usd'. */
+	/** Currency for the top-up. Defaults to 'usd'; the kroner top-up passes 'dkk'. */
 	currency?: MaskinCreditsCurrency
 }
 
@@ -227,7 +236,7 @@ export function readStripeEnv(env: NodeJS.ProcessEnv = process.env): StripeEnv {
 			ultraSeat: env.STRIPE_PRICE_ULTRA_SEAT_DKK || null,
 		},
 		priceLinkedinIdentity: env.STRIPE_PRICE_LINKEDIN_IDENTITY || null,
-		priceCreditsCustom: env.STRIPE_PRICE_CREDITS_CUSTOM || null,
+		priceCreditsCustom: env.STRIPE_PRICE_USAGE_CREDITS || env.STRIPE_PRICE_CREDITS_CUSTOM || null,
 	}
 }
 
@@ -394,7 +403,8 @@ export const CREDIT_TOPUP_METADATA_KIND = 'credit_topup'
  * inline `price_data` (no pre-created Stripe Price) since the amount is
  * user-chosen. Always attached to the workspace's existing Stripe Customer —
  * this flow is only reachable from an already-paid pro/team subscription
- * (see `POST /billing/credits/checkout`), never a fresh checkout.
+ * (see `POST /billing/credits/checkout`). A workspace with no customer yet (Free)
+ * lets Checkout mint one; the webhook stores it.
  */
 export async function createCreditCheckoutSession(
 	stripe: Stripe,
@@ -403,7 +413,7 @@ export async function createCreditCheckoutSession(
 ): Promise<Stripe.Checkout.Session> {
 	const currency: MaskinCreditsCurrency = inputs.currency ?? 'usd'
 	if (!env.priceCreditsCustom) {
-		throw new Error('STRIPE_PRICE_CREDITS_CUSTOM is not configured')
+		throw new Error('STRIPE_PRICE_USAGE_CREDITS is not configured')
 	}
 
 	// Delta 1b: migrate off ad-hoc `price_data` onto the Stripe-managed
@@ -424,7 +434,7 @@ export async function createCreditCheckoutSession(
 				price_data: {
 					currency,
 					product: (await stripe.prices.retrieve(env.priceCreditsCustom)).product as string,
-					unit_amount: inputs.amountUsdCents,
+					unit_amount: inputs.amountMinor,
 					tax_behavior: 'exclusive',
 				},
 				quantity: 1,
@@ -440,14 +450,15 @@ export async function createCreditCheckoutSession(
 		metadata: {
 			workspace_id: inputs.workspaceId,
 			kind: CREDIT_TOPUP_METADATA_KIND,
-			amount_usd_cents: String(inputs.amountUsdCents),
+			// Legacy key name: the value is minor units of `currency`. The webhook reads it.
+			amount_usd_cents: String(inputs.amountMinor),
 			currency,
 		},
 	}
 	const session = await stripe.checkout.sessions.create(params)
 	logger.info('Stripe credit top-up checkout session created', {
 		workspaceId: inputs.workspaceId,
-		amountUsdCents: inputs.amountUsdCents,
+		amountMinor: inputs.amountMinor,
 		currency,
 		sessionId: session.id,
 	})

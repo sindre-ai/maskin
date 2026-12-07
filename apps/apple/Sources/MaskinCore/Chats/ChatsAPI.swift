@@ -144,6 +144,10 @@ public protocol ChatAPI: Sendable {
 	func sessions(conversationID: String) async throws -> [ChatAgentSession]
 	func stopSession(sessionID: String) async throws
 	func resumeSession(sessionID: String) async throws
+	/// Answers a question card without posting a message (`POST .../messages/{id}/answer`). The
+	/// server stamps the card and tells the agent; the reply is the stamp it saved.
+	func answerQuestionCard(conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer]) async throws
+		-> ChatQuestionStamp
 	/// Answer a question a helper agent asked (`POST /api/sessions/{id}/input` with `question_answer`).
 	/// A helper is not in the chat, so the answer goes to its own session, as on web.
 	func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws
@@ -180,6 +184,11 @@ extension ChatAPI {
 	}
 	public func resumeSession(sessionID: String) async throws {
 		throw ChatsError("Resuming isn't available.")
+	}
+	public func answerQuestionCard(conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer])
+		async throws -> ChatQuestionStamp
+	{
+		throw ChatsError("Answering from the card isn't available here.", status: 404)
 	}
 	public func answerHelperQuestion(sessionID: String, content: String, answer: ChatQuestionAnswer) async throws {
 		throw ChatsError("Answering a helper isn't available here.")
