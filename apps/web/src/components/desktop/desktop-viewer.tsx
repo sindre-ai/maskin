@@ -18,7 +18,7 @@ import {
 import { KEYBOARD_SENTINEL, SPECIAL_KEYS, diffTyped, keysymForChar } from '@/lib/desktop-keyboard'
 import type RfbClient from '@novnc/novnc/lib/rfb'
 import { Eye, Keyboard, Maximize2, MousePointer2, RefreshCw, Square } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 type Phase = 'starting' | 'connecting' | 'connected' | 'disconnected' | 'error'
@@ -114,6 +114,8 @@ export function DesktopViewer({
 	onOpen,
 	onOpenAgent,
 	flow,
+	controlling: controllingProp,
+	onControllingChange,
 }: {
 	workspaceId: string
 	/** Whose computer this is: every agent has its own. */
@@ -131,12 +133,28 @@ export function DesktopViewer({
 	onOpenAgent?: (agentId: string) => void
 	/** The analytics flow of this view: it reports mode changes only (opened by the parent). */
 	flow?: ComputerViewFlow
+	/**
+	 * Hand the take-over switch to the parent, so a control line outside the viewer can read and
+	 * flip it. Both go together: without them the viewer keeps the switch to itself.
+	 */
+	controlling?: boolean
+	onControllingChange?: (controlling: boolean) => void
 }) {
 	const targetRef = useRef<HTMLDivElement>(null)
 	const rfbRef = useRef<RfbHandle | null>(null)
 	const [phase, setPhase] = useState<Phase>('starting')
 	const [error, setError] = useState<string | null>(null)
-	const [controlling, setControlling] = useState(false)
+	const [ownControlling, setOwnControlling] = useState(false)
+	const controlling = controllingProp ?? ownControlling
+	const controllingRef = useRef(controlling)
+	controllingRef.current = controlling
+	const onControllingChangeRef = useRef(onControllingChange)
+	onControllingChangeRef.current = onControllingChange
+	const setControlling = useCallback((next: SetStateAction<boolean>) => {
+		const value = typeof next === 'function' ? next(controllingRef.current) : next
+		if (onControllingChangeRef.current) onControllingChangeRef.current(value)
+		else setOwnControlling(value)
+	}, [])
 	const [attempt, setAttempt] = useState(0)
 	// What the computer last copied, for the Copy button.
 	const [remoteText, setRemoteText] = useState('')
@@ -159,7 +177,8 @@ export function DesktopViewer({
 		let cancelled = false
 		setPhase('starting')
 		setError(null)
-		setControlling(false)
+		// A switch the parent holds may already be on (Take control opened this view): keep it.
+		if (!onControllingChangeRef.current) setOwnControlling(false)
 		setRemoteText('')
 		const startedAt = performance.now()
 		let live = false
@@ -188,12 +207,14 @@ export function DesktopViewer({
 				rfb.resizeSession = false
 				// noVNC defaults to JPEG quality 6, which smears text once the picture is scaled to fit.
 				rfb.qualityLevel = 9
-				rfb.viewOnly = true
+				// Take control may have been pressed before this view existed.
+				rfb.viewOnly = !controllingRef.current
 				rfb.addEventListener('connect', () => {
 					if (cancelled) return
 					live = true
 					flow?.firstFrame(performance.now() - startedAt)
 					setPhase('connected')
+					if (controllingRef.current) rfb.focus()
 				})
 				rfb.addEventListener('clipboard', (event) => {
 					if (cancelled) return
@@ -230,7 +251,7 @@ export function DesktopViewer({
 			rfbRef.current?.disconnect()
 			rfbRef.current = null
 		}
-	}, [workspaceId, agentId, attempt, connectDesktop, copyArming, flow])
+	}, [workspaceId, agentId, attempt, connectDesktop, copyArming, flow, setControlling])
 
 	// Take-over started and ended. The flow ends one still running when the view is closed.
 	useEffect(() => {
