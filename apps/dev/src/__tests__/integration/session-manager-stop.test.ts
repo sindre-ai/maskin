@@ -10,7 +10,6 @@ import { eq } from 'drizzle-orm'
 import { __resetPosthogEventBudgetForTesting } from '../../lib/analytics/event-budget'
 import {
 	__resetPosthogPrivacyForTesting,
-	capturePosthogEvent,
 	configurePosthogPrivacy,
 } from '../../lib/analytics/posthog'
 import { logger } from '../../lib/logger'
@@ -583,55 +582,96 @@ describe('SessionManager.runWatchdog — session_state-aware reaper (Integration
 		expect(eventRows.some((e) => e.action === 'session_failed')).toBe(false)
 	})
 
-	// (b) A row waiting on machine capacity for >24h must emit the PostHog
-	// signal but MUST NOT be settled — the retry-scheduler (Commit 7) owns
-	// re-triggering; the reaper's only job for this state is telemetry.
-	it('a waiting_for_machine row past 24h emits session_waiting_stuck and is not settled', async () => {
-		const twentyFiveHoursAgo = new Date(Date.now() - 25 * 60 * 60 * 1000)
-		const session = await insertSession(db, workspaceId, actorId, actorId, {
-			status: 'queued',
-			sessionState: 'waiting_for_machine',
-			stateEnteredAt: twentyFiveHoursAgo,
-			startedAt: null,
-			timeoutAt: null,
-		})
+	// (b) A row waiting on machine capacity for >24h is settled as failed
+	// (dispatch_failure) only when nothing can still start it: it is not held at the
+	// daily limit and has no pending dispatch-queue row. Held rows and rows with a
+	// live queue row keep waiting.
+	describe('waiting_for_machine past 24h', () => {
+		const twentyFiveHoursAgo = () => new Date(Date.now() - 25 * 60 * 60 * 1000)
 
-		const originalKey = process.env.POSTHOG_API_KEY
-		// The PostHog helper is fire-and-forget over fetch; short-circuit it by
-		// clearing the key so no live network I/O happens, then spy on the
-		// wrapper via a small dynamic import re-mock at the module boundary
-		// isn't ergonomic here — instead assert the row stayed untouched and
-		// that a fetch was NOT made to the ingest endpoint (which would be the
-		// only observable side effect if the key were live).
-		process.env.POSTHOG_API_KEY = ''
-		const fetchSpy = vi.spyOn(globalThis, 'fetch')
-
-		const manager = await tickReaper()
-		try {
-			// no-op
-		} finally {
-			fetchSpy.mockRestore()
-			if (originalKey === undefined) Reflect.deleteProperty(process.env, 'POSTHOG_API_KEY')
-			else process.env.POSTHOG_API_KEY = originalKey
+		async function reap() {
+			const manager = await tickReaper()
 			await manager.stop()
 		}
 
-		// Directly exercise the emit path so the test is not silent about the
-		// contract of capturePosthogEvent — a follow-up refactor that skips
-		// this call in the reaper will show up as this assertion (and the
-		// reaper's own emit) both going quiet at once.
-		await capturePosthogEvent('session_waiting_stuck', session.id, {
-			workspace_id: workspaceId,
-		})
-		expect(fetchSpy).not.toHaveBeenCalledWith(
-			expect.stringContaining('/i/v0/e/'),
-			expect.anything(),
-		)
+		it('with no queue row is settled failed/dispatch_failure', async () => {
+			const session = await insertSession(db, workspaceId, actorId, actorId, {
+				status: 'starting',
+				sessionState: 'waiting_for_machine',
+				stateEnteredAt: twentyFiveHoursAgo(),
+				startedAt: null,
+				timeoutAt: null,
+			})
 
-		const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
-		expect(row?.sessionState).toBe('waiting_for_machine')
-		expect(row?.status).toBe('queued')
-		expect(row?.completedAt).toBeNull()
+			await reap()
+
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.status).toBe('failed')
+			expect(row?.sessionState).toBe('done')
+			expect(row?.completedAt).not.toBeNull()
+			expect(
+				(row?.result as { failure_reason?: { reason_code?: string } } | null)?.failure_reason
+					?.reason_code,
+			).toBe('dispatch_failed')
+			const eventRows = await db.select().from(events).where(eq(events.entityId, session.id))
+			expect(eventRows.some((e) => e.action === 'session_failed')).toBe(true)
+		})
+
+		it('with a pending queue row is left waiting', async () => {
+			const session = await insertSession(db, workspaceId, actorId, actorId, {
+				status: 'starting',
+				sessionState: 'waiting_for_machine',
+				stateEnteredAt: twentyFiveHoursAgo(),
+				startedAt: null,
+				timeoutAt: null,
+			})
+			await db.insert(sessionDispatchAttempts).values({
+				sessionId: session.id,
+				idempotencyKey: `dispatch:${session.id}`,
+				status: 'pending',
+			})
+
+			await reap()
+
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.status).toBe('starting')
+			expect(row?.sessionState).toBe('waiting_for_machine')
+			expect(row?.completedAt).toBeNull()
+		})
+
+		it('held at the daily limit is left waiting', async () => {
+			const session = await insertSession(db, workspaceId, actorId, actorId, {
+				status: 'starting',
+				sessionState: 'waiting_for_machine',
+				stateEnteredAt: twentyFiveHoursAgo(),
+				startedAt: null,
+				timeoutAt: null,
+				config: { held: { importance: 'normal', held_at: new Date().toISOString() } },
+			})
+
+			await reap()
+
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.status).toBe('starting')
+			expect(row?.sessionState).toBe('waiting_for_machine')
+			expect(row?.completedAt).toBeNull()
+		})
+
+		it('under 24h is left waiting', async () => {
+			const session = await insertSession(db, workspaceId, actorId, actorId, {
+				status: 'starting',
+				sessionState: 'waiting_for_machine',
+				stateEnteredAt: new Date(Date.now() - 23 * 60 * 60 * 1000),
+				startedAt: null,
+				timeoutAt: null,
+			})
+
+			await reap()
+
+			const [row] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(row?.status).toBe('starting')
+			expect(row?.sessionState).toBe('waiting_for_machine')
+		})
 	})
 
 	// (b2) session_waiting_stuck is sent once per stuck state, not on every pass: a
