@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FLAGS } from '../../../../lib/feature-flags'
 import { GATEWAY_PROVIDERS } from '../../../../lib/integrations/mcp-gateway'
 import { config } from '../../../../lib/integrations/providers/salesforce/config'
 import { getProvider, listProviders } from '../../../../lib/integrations/registry'
@@ -36,11 +35,10 @@ describe('Salesforce provider config', () => {
 		expect(config.mcp?.envKey).toBe('SALESFORCE_TOKEN')
 	})
 
-	it('is registered, gated by its flag, and counted by the gateway', () => {
+	it('is registered and counted by the gateway', () => {
 		expect(getProvider('salesforce').config).toBe(config)
 		expect(listProviders().map((p) => p.config.name)).toContain('salesforce')
 		expect(GATEWAY_PROVIDERS.has('salesforce')).toBe(true)
-		expect(FLAGS.SALESFORCE).toBe('salesforce')
 	})
 
 	it('is one of the providers that ask for a customer app', () => {

@@ -1,4 +1,4 @@
-/** Providers behind the work-integrations flag (apps/dev/src/lib/feature-flags.ts). */
+/** Providers in this group (listed for every workspace). */
 export const WORK_INTEGRATIONS_PROVIDERS = [
 	'klaviyo',
 	'mailchimp',
