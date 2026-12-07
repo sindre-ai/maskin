@@ -1,7 +1,7 @@
 // Shared constants for the Content Marketing Flow marketplace bundle (slug content-marketing-loop).
 //
 // The bundle contains four agents (Social Content Lead, Content Researcher, Content Editor and
-// Social Content Creator), the ten triggers that drive them, ten skills (two written for this flow,
+// Social Content Creator), the ten triggers that drive them, eight skills (two written for this flow,
 // the rest house skills shared with other bundles), the content type the posts are written to, an
 // onboarding checklist and three tabs (Calendar, Ideas, Results). The snapshot data is written to
 // be workspace-neutral and lives in data/content-marketing-*.json.

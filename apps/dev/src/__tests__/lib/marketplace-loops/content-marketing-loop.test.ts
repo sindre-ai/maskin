@@ -243,7 +243,7 @@ describe('Content Marketing Flow definition', () => {
 		)
 		expect(prompts['Approve a finished post']).toMatch(/AND the same platform/)
 		expect(prompts['Approve a finished post']).toMatch(/You never change the date yourself/)
-		expect(prompts['Monday pick posts for next week']).toMatch(
+		expect(prompts['Monday pick posts for next week (08:30 UTC)']).toMatch(
 			/at most one post per day per account per platform/i,
 		)
 		const publish = prompts['Publish posts due today (07:05, 09:05, 10:05 and 11:05 UTC)'] ?? ''
