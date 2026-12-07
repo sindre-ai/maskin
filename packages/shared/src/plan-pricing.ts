@@ -31,10 +31,11 @@ export const ULTRA_EXTRA_USER_DKK = 1295
 
 /**
  * Included usage per plan in whole kroner a month: a fifth of the plan price.
- * The 7-day trial has no price and gets the same 20 as Starter.
+ * The Free plan (stored as `trial`) is different: 50 kroner ONCE, a budget that
+ * never refills. Nothing resets it on the 1st; more usage is bought as a top-up.
  */
 export const INCLUDED_USAGE_DKK = {
-	trial: 20,
+	trial: 50,
 	starter: 20,
 	pro: 50,
 	team: 110,

@@ -30,6 +30,7 @@ import { useCreateConversation } from '@/hooks/use-conversations'
 import { useCreateObject } from '@/hooks/use-objects'
 import { useCreateTrigger } from '@/hooks/use-triggers'
 import { trackAgentCreated, trackObjectCreated } from '@/lib/analytics'
+import { ApiError } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { TYPE_LABELS, getTypeColor } from '@/lib/constants'
@@ -444,7 +445,13 @@ export function CreatePicker({
 				params: { workspaceId, triggerId: created.id },
 			})
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Failed to create')
+			toast.error(
+				err instanceof ApiError && err.code === 'FLOW_CAP_EXCEEDED'
+					? 'Your plan has no room for another flow. Upgrade to create more.'
+					: err instanceof Error
+						? err.message
+						: 'Failed to create',
+			)
 		} finally {
 			setSubmitting(false)
 		}

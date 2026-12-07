@@ -187,7 +187,7 @@ describe('percent display', () => {
 
 		expect(await screen.findByText('50%')).toBeInTheDocument()
 		expect(screen.getByText('of your plan used')).toBeInTheDocument()
-		expect(screen.getByText('Resets when your trial ends.')).toBeInTheDocument()
+		expect(screen.getByText('One-time usage. It does not renew.')).toBeInTheDocument()
 		expect(screen.queryByText('$12.50')).not.toBeInTheDocument()
 	})
 
@@ -201,7 +201,9 @@ describe('percent display', () => {
 		)
 
 		expect(
-			await screen.findByText('Work will wait at 100%. Choose a plan to keep going.'),
+			await screen.findByText(
+				'Work will wait at 100%. Buy a top-up or choose a plan to keep going.',
+			),
 		).toBeInTheDocument()
 	})
 

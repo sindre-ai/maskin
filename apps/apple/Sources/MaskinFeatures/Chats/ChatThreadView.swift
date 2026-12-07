@@ -177,11 +177,16 @@ struct ChatThreadView: View {
 			observedContent(proxy)
 				.ambientBackground()
 				.safeAreaInset(edge: .bottom, spacing: 0) { composerStack(proxy) }
+				// A call starts full screen over the whole thread; minimising it gives the thread back.
+				.overlay { callFullScreen }
+				.animation(MaskinMotion.panel, value: callIsFullScreen)
 				.navigationTitle(navTitle)
 				#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 				// The tab bar would sit on top of the composer. iPad keeps it: the split view has room.
 				.toolbar(sizeClass == .compact ? .hidden : .automatic, for: .tabBar)
+				// The full-screen call has no bar over it.
+				.toolbar(callIsFullScreen ? .hidden : .automatic, for: .navigationBar)
 				#endif
 				.toolbar { toolbarContent }
 				// Arrow-only back button (user decision). The thread pushes the flow and the agent page.
@@ -308,7 +313,6 @@ struct ChatThreadView: View {
 		}
 		// One group so iOS keeps everything in the bar instead of folding into a "More" overflow.
 		ToolbarItemGroup(placement: .primaryAction) {
-			if let call { LiveCallHeaderControls(session: call) { liveCalls?.end() } }
 			Menu {
 				// The bar holds only this menu and Live (v3); what used to sit beside them lives here.
 				if !linkedEntries.isEmpty {
@@ -730,12 +734,10 @@ struct ChatThreadView: View {
 				}
 				.transition(.opacity.combined(with: .move(edge: .bottom)))
 			}
-			if let call {
-				callPanel(call)
-			} else {
-				if undoSend.isHeld { UndoSendBar(onUndo: undoSend.undo) }
-				composerField
-			}
+			// A minimised call is the bar above the composer, so the person can type while it runs.
+			if let call { callPanel(call) }
+			if undoSend.isHeld { UndoSendBar(onUndo: undoSend.undo) }
+			composerField
 		}
 		.animation(MaskinMotion.quick, value: undoSend.isHeld)
 		// Floats above the stack instead of sitting in it. This stack is the bottom inset, so a
@@ -763,15 +765,26 @@ struct ChatThreadView: View {
 	private var call: LiveMeetingSession? { liveCalls?.session(for: store.conversationID) }
 
 	private func callPanel(_ call: LiveMeetingSession) -> some View {
-		LiveCallPanel(
-			session: call,
-			mentioned: CallMentions.objects(
-				in: store.messages.filter { ($0.createdAt ?? .distantFuture) >= call.startedAt ?? .distantPast }),
-			onInvite: onInvite,
-			onOpenObject: { runtime?.openObject($0.id) },
-			onEnd: { liveCalls?.end() })
-		.onAppear { liveCalls?.panelAppeared(for: call.chat.conversationID) }
-		.onDisappear { liveCalls?.panelDisappeared(for: call.chat.conversationID) }
+		LiveCallPanel(session: call, onEnd: { liveCalls?.end() })
+			.onAppear { liveCalls?.panelAppeared(for: call.chat.conversationID) }
+			.onDisappear { liveCalls?.panelDisappeared(for: call.chat.conversationID) }
+	}
+
+	/// The call takes the whole screen until it is minimised.
+	private var callIsFullScreen: Bool { call.map { !$0.isMinimized } ?? false }
+
+	@ViewBuilder
+	private var callFullScreen: some View {
+		if let call, !call.isMinimized {
+			LiveCallFullScreen(
+				session: call,
+				mentioned: CallMentions.objects(
+					in: store.messages.filter { ($0.createdAt ?? .distantFuture) >= call.startedAt ?? .distantPast }),
+				onInvite: onInvite,
+				onOpenObject: { runtime?.openObject($0.id) },
+				onEnd: { liveCalls?.end() })
+			.transition(.move(edge: .bottom).combined(with: .opacity))
+		}
 	}
 
 	/// The shared composer (spec 7 §1): Stop in the last slot while an agent is typing, streaming
@@ -790,7 +803,7 @@ struct ChatThreadView: View {
 				inConversation: Set(store.participants.map(\.id)),
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
-				slash: slashSource),
+				slash: slashSource, offersExpand: true),
 			busy: busy,
 			onStop: {
 				trackStop()
@@ -1096,8 +1109,6 @@ struct ThreadTranscript: View {
 		// A voice call keeps its lines in the call log, which is not observable: reading the running
 		// call's lines here is what redraws the card as each one is transcribed.
 		let _ = call?.lines.count
-		// The same for answers tapped in the dock: their DECIDED rows come from that log too.
-		let _ = call?.decisions.count
 		let items = ThreadLayout.items(
 			for: messages, unreadAfter: store.openedReadCursor, currentActorID: store.currentActorID,
 			calls: LiveCallLog.shared.records(for: store.conversationID), callSummaries: true,

@@ -124,15 +124,13 @@ export function trackBetArchived(p: BaseProps & { entity_type: 'bet' }): void {
 // moment the session starts (never an amount); they are left out when that state has
 // not loaded yet.
 // The Agents page has its roster on screen with every agent's status settled. `duration_ms` runs
-// from entering the route to that moment. `agent_status_live` says whether the page took working
-// agents from the small active-sessions request (flag on) or from the recent-sessions list.
+// from entering the route to that moment.
 // PostHog adds `$pathname` itself.
 export function trackAgentsRosterRendered(p: {
 	duration_ms: number
 	workspace_id: string
 	agent_count: number
 	active_count: number
-	agent_status_live: boolean
 }): void {
 	trackEvent('agents_roster_rendered', p)
 }
@@ -800,8 +798,7 @@ export function trackUpgradeClicked(p: {
 
 // Agent change review: fires when the human opens the review view from the
 // proposal banner. The other two review events (change_proposal_submitted,
-// change_reviewed) are sent from the server. Only mounted behind the
-// agent-change-review flag, so with the flag off it cannot fire.
+// change_reviewed) are sent from the server.
 export function trackChangeReviewOpened(p: {
 	workspace_id: string
 	actor_id: string | null
@@ -841,6 +838,31 @@ export function trackChatMentionInserted(
 	p: BaseProps & { entity_type: 'actor'; kind: 'agent' | 'human' },
 ): void {
 	trackEvent('chat_mention_inserted', { ...fillBase(p), kind: p.kind })
+}
+
+// Full-screen message view (web). Numbers and flags only, never the message text: `char_count` is
+// the length of the draft. `composer_expanded` fires when the view opens, `composer_expanded_send`
+// when a message goes out from inside it.
+export function trackComposerExpanded(p: { char_count: number }): void {
+	trackEvent('composer_expanded', { platform: 'web', char_count: p.char_count })
+}
+
+export function trackComposerExpandedSend(p: { char_count: number }): void {
+	trackEvent('composer_expanded_send', { platform: 'web', char_count: p.char_count })
+}
+
+// The Related tab's Map toggle. Counts and flags only, never a title: `shown` is the state after the
+// click, `linked_count` how many distinct items and files are linked, `group_by` the lens in use.
+export function trackRelatedMapToggled(p: {
+	shown: boolean
+	linked_count: number
+	group_by: 'relationship' | 'type' | 'status'
+}): void {
+	trackEvent('related_map_toggled', {
+		shown: p.shown,
+		linked_count: p.linked_count,
+		group_by: p.group_by,
+	})
 }
 
 // Sidebar legibility bet — click-through proxy for the qualitative ship metric.

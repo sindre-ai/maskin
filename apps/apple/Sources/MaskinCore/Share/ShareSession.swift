@@ -42,6 +42,6 @@ public enum ShareSession {
 			serverURL: baseURL, clientSource: "ios",
 			credentials: { MaskinCredentials(apiKey: credentials.apiKey, workspaceId: credentials.workspaceId) },
 			session: timeoutSession())
-		return APIShareRemote(client: client, workspaceID: credentials.workspaceId)
+		return APIShareRemote(client: client, workspaceID: credentials.workspaceId, baseURL: baseURL)
 	}
 }

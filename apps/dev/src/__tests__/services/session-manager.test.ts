@@ -11,6 +11,12 @@ vi.mock('../../lib/workspace-scope', () => ({
 // The first-run funnel steps read the sessions table on create and settle. These tests queue
 // select results by position, so the steps are stubbed to keep the queues as written; their own
 // queries are covered in lib/analytics/onboarding-funnel.test.ts.
+// The made_change lookup reads three tables; these tests script the mock DB's selects one by
+// one, so it is stubbed here and covered in its own test.
+vi.mock('../../lib/session-made-change', () => ({
+	sessionMadeChange: vi.fn().mockResolvedValue(false),
+}))
+
 vi.mock('../../lib/analytics/onboarding-funnel', () => ({
 	trackFirstRunStarted: vi.fn().mockResolvedValue(undefined),
 	trackFirstRunSettled: vi.fn().mockResolvedValue(undefined),
@@ -120,6 +126,14 @@ vi.mock('../../lib/integrations/registry', () => ({
 	getProvider: vi.fn().mockReturnValue(null),
 }))
 
+const { mockRecordToolServerOutcome } = vi.hoisted(() => ({
+	mockRecordToolServerOutcome: vi.fn(),
+}))
+vi.mock('../../lib/integration-tool-health', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../lib/integration-tool-health')>()),
+	recordToolServerOutcome: mockRecordToolServerOutcome,
+}))
+
 const { mockGetValidToken, mockFetchInstallationOwnerLogin } = vi.hoisted(() => ({
 	mockGetValidToken: vi.fn(),
 	mockFetchInstallationOwnerLogin: vi.fn(),
@@ -172,9 +186,25 @@ const { mockTrackStartedWithPrompt } = vi.hoisted(() => ({
 	mockTrackStartedWithPrompt: vi.fn().mockResolvedValue(undefined),
 }))
 
+const { mockTrackCompletedWithSkills } = vi.hoisted(() => ({
+	mockTrackCompletedWithSkills: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock('../../lib/analytics/agent-session-events', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../lib/analytics/agent-session-events')>()),
 	trackAgentSessionStartedWithPrompt: mockTrackStartedWithPrompt,
+	trackAgentSessionCompletedWithSkills: mockTrackCompletedWithSkills,
+}))
+
+// The made_change lookup runs real selects on the session-completed path. Against the ordered
+// selectQueue those reads would take the rows meant for the steps after them (the credit failover
+// tests), so it is mocked here. The lookup itself is covered in integration/session-made-change.test.ts.
+const { mockSessionMadeChange } = vi.hoisted(() => ({
+	mockSessionMadeChange: vi.fn().mockResolvedValue(false),
+}))
+
+vi.mock('../../lib/session-made-change', () => ({
+	sessionMadeChange: mockSessionMadeChange,
 }))
 
 import { execFile } from 'node:child_process'
@@ -1753,6 +1783,62 @@ describe('SessionManager', () => {
 			expect(routeUpdate?.config?.llm_model_source).toBe('tier')
 		})
 
+		it("stamps the trigger's model and source on a session's first launch", async () => {
+			const session = buildSession({
+				status: 'pending',
+				interactive: false,
+				config: { requested_model: { model: 'claude-haiku-4-5-20251001', source: 'trigger' } },
+			})
+			const agent = testAgent(session.actorId)
+			const workspace = {
+				id: session.workspaceId,
+				enterpriseGranted: true,
+				billingOwnerId: null,
+				settings: { llm_keys: { anthropic: 'sk-ant-test-ws' } },
+			}
+			mockResults.selectQueue = [[agent], [workspace], [workspace], []]
+
+			await manager.buildLaunchSpec(
+				session as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+			)
+
+			const routeUpdate = calls.updates.find(
+				(u): u is { config?: { llm_model_source?: string }; modelName?: string } =>
+					typeof u === 'object' &&
+					u !== null &&
+					'config' in u &&
+					typeof (u as { config?: { llm_route?: unknown } }).config?.llm_route === 'string',
+			)
+			expect(routeUpdate?.modelName).toBe('claude-haiku-4-5-20251001')
+			expect(routeUpdate?.config?.llm_model_source).toBe('trigger')
+		})
+
+		it('keeps a resumed session on its first model, whatever the trigger asks for now', async () => {
+			const session = buildSession({
+				status: 'pending',
+				interactive: false,
+				config: {
+					llm_route: 'maskin_plan',
+					llm_model_source: 'trigger',
+					requested_model: { model: 'claude-opus-5-5', source: 'trigger' },
+				},
+				modelName: 'deepseek/deepseek-v4-flash',
+			})
+			const workspace = {
+				id: session.workspaceId,
+				enterpriseGranted: false,
+				billingOwnerId: null,
+				settings: { billing: { plan: 'pro', hard_cap_usd_cents: 1000, period_start: 0 } },
+			}
+			mockResults.selectQueue = [[testAgent(session.actorId)], [workspace], [], []]
+
+			const spec = await manager.buildLaunchSpec(
+				session as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+			)
+
+			expect(spec.env.ANTHROPIC_MODEL).toBe('deepseek/deepseek-v4-flash[1m]')
+		})
+
 		it('keeps a resumed session on the model it started on, whatever the agent says now', async () => {
 			// First launch stamped the funded default; the agent has since been set to
 			// another funded-route model. The resume must not switch.
@@ -1941,6 +2027,10 @@ describe('SessionManager', () => {
 			emitUnhealthyMcpWarningIfAny(sessionId: string, chunk: string): Promise<void>
 			clearActiveSession(sessionId: string): Promise<void>
 			mcpHealth: Map<string, { timer?: NodeJS.Timeout; resolved: boolean }>
+			mcpExpected: Map<
+				string,
+				{ workspaceId: string; names: string[]; integrationByServer: Map<string, string> }
+			>
 		}
 
 		const initChunk = (servers: Array<{ name: string; status: string }>) =>
@@ -2031,6 +2121,144 @@ describe('SessionManager', () => {
 			expect(vi.getTimerCount()).toBe(0)
 			await vi.advanceTimersByTimeAsync(300_000)
 			expect(logSpy).toHaveBeenCalledTimes(2)
+		})
+
+		describe('a configured server the runtime never listed', () => {
+			const workspaceId = 'ws-mcp-absent'
+			const integrationId = 'int-calendar'
+
+			beforeEach(() => {
+				mockRecordToolServerOutcome.mockReset()
+				mockRecordToolServerOutcome.mockResolvedValue(undefined)
+			})
+
+			function expect_(sessionId: string) {
+				internals.mcpExpected.set(sessionId, {
+					workspaceId,
+					names: ['maskin', 'integration-google-calendar'],
+					integrationByServer: new Map([['integration-google-calendar', integrationId]]),
+				})
+			}
+
+			it('logs it as not started and stores the failure on its integration', async () => {
+				const sessionId = 'sess-mcp-absent'
+				expect_(sessionId)
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([{ name: 'maskin', status: 'connected' }]),
+				)
+
+				expect(logSpy).toHaveBeenCalledTimes(1)
+				expect(logSpy.mock.calls[0]?.[1]).toBe(
+					'MCP server did not start: integration-google-calendar. It was configured but the runtime never listed it, so its tools are unavailable in this session.',
+				)
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledTimes(1)
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledWith(
+					expect.anything(),
+					{ integrationId, workspaceId },
+					{ name: 'integration-google-calendar', state: 'absent' },
+				)
+			})
+
+			it('stores a server the runtime listed as failed', async () => {
+				const sessionId = 'sess-mcp-failed'
+				expect_(sessionId)
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([
+						{ name: 'maskin', status: 'connected' },
+						{ name: 'integration-google-calendar', status: 'failed' },
+					]),
+				)
+
+				expect(logSpy).toHaveBeenCalledTimes(1)
+				expect(logSpy.mock.calls[0]?.[1]).toContain('did not connect: integration-google-calendar')
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledWith(
+					expect.anything(),
+					{ integrationId, workspaceId },
+					{ name: 'integration-google-calendar', state: 'failed' },
+				)
+			})
+
+			it('clears the stored failure when everything connected, and logs nothing', async () => {
+				const sessionId = 'sess-mcp-clear'
+				expect_(sessionId)
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([
+						{ name: 'maskin', status: 'connected' },
+						{ name: 'integration-google-calendar', status: 'connected' },
+					]),
+				)
+
+				expect(logSpy).not.toHaveBeenCalled()
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledWith(
+					expect.anything(),
+					{ integrationId, workspaceId },
+					{ name: 'integration-google-calendar', state: 'connected' },
+				)
+			})
+
+			it('clears it when a pending server later shows tool use, and not before', async () => {
+				vi.useFakeTimers()
+				const sessionId = 'sess-mcp-pending-clear'
+				expect_(sessionId)
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([
+						{ name: 'maskin', status: 'connected' },
+						{ name: 'integration-google-calendar', status: 'pending' },
+					]),
+				)
+				expect(mockRecordToolServerOutcome).not.toHaveBeenCalled()
+
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					toolUseChunk('mcp__integration-google-calendar__list_events'),
+				)
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledTimes(1)
+				expect(mockRecordToolServerOutcome).toHaveBeenCalledWith(
+					expect.anything(),
+					{ integrationId, workspaceId },
+					{ name: 'integration-google-calendar', state: 'connected' },
+				)
+			})
+
+			it('does not store a result for a server that has no integration', async () => {
+				const sessionId = 'sess-mcp-no-integration'
+				internals.mcpExpected.set(sessionId, {
+					workspaceId,
+					names: ['maskin', 'playwright'],
+					integrationByServer: new Map(),
+				})
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([{ name: 'maskin', status: 'connected' }]),
+				)
+
+				expect(logSpy).toHaveBeenCalledTimes(1)
+				expect(logSpy.mock.calls[0]?.[1]).toContain('did not start: playwright')
+				expect(mockRecordToolServerOutcome).not.toHaveBeenCalled()
+			})
+
+			it('keeps logging when storing the result fails', async () => {
+				const sessionId = 'sess-mcp-store-fails'
+				expect_(sessionId)
+				mockRecordToolServerOutcome.mockRejectedValue(new Error('db down'))
+				await internals.emitUnhealthyMcpWarningIfAny(
+					sessionId,
+					initChunk([{ name: 'maskin', status: 'connected' }]),
+				)
+
+				expect(logSpy).toHaveBeenCalledTimes(1)
+			})
+
+			it('forgets the configuration on teardown', async () => {
+				const sessionId = 'sess-mcp-expected-teardown'
+				expect_(sessionId)
+				await internals.clearActiveSession(sessionId)
+				expect(internals.mcpExpected.has(sessionId)).toBe(false)
+			})
 		})
 
 		it('keeps the straddle buffer after emitting so a split line later in the window still parses', async () => {
@@ -4857,6 +5085,74 @@ describe('SessionManager', () => {
 			// processing the stuck starting session through the boot-stall path
 		})
 
+		// A stall with no container and no agent server ran nothing, so the reaper hands it to the
+		// retry scheduler once. Reads the patch settleSession wrote when it failed the row.
+		async function reapStalledStart(overrides: Record<string, unknown>) {
+			const sixMinutesAgo = new Date(Date.now() - 6 * 60 * 1000)
+			const stuckSession = buildSession({
+				status: 'starting',
+				sessionState: 'starting',
+				stateEnteredAt: sixMinutesAgo,
+				containerId: null,
+				agentServerId: null,
+				attemptNumber: 1,
+				updatedAt: sixMinutesAgo,
+				startedAt: null,
+				...overrides,
+			})
+			mockResults.selectQueue = [
+				[], // 1. timedOut
+				[], // 2. idleChatCandidates
+				[], // 3. runningSessions
+				[], // 4. maskinPlanRunning
+				[], // 5. expiredPaused
+				[], // 6. queuedRescueCandidates
+				[], // 7. waitingStuck
+				[stuckSession], // 8. stuckStarting
+				[stuckSession], // 8b. settleSession's own SELECT for the stuck row
+				[{ settings: {} }], // 9. drainQueue > workspace
+				[{ count: 0 }], // 10. drainQueue > count
+				[], // 11. drainQueue > nextQueued (empty = break)
+				[], // 12. final queuedSessions
+			]
+			// The CAS update inside settleSession must return the row for the flip to land.
+			mockResults.updateQueue = [[{ id: stuckSession.id }]]
+
+			const before = Date.now()
+			await (manager as unknown as { runWatchdog(): Promise<void> }).runWatchdog()
+
+			const failedUpdate = calls.updates.find(
+				(u): u is { status: string; retryAt?: Date } =>
+					typeof u === 'object' && u !== null && (u as { status?: string }).status === 'failed',
+			)
+			expect(failedUpdate).toBeDefined()
+			return { failedUpdate, before }
+		}
+
+		it('queues one retry 10 minutes out for a stall on attempt 1 with no runtime assigned', async () => {
+			const { failedUpdate, before } = await reapStalledStart({})
+
+			const retryAt = failedUpdate?.retryAt
+			expect(retryAt).toBeInstanceOf(Date)
+			expect((retryAt as Date).getTime() - before).toBeGreaterThanOrEqual(10 * 60_000)
+			expect((retryAt as Date).getTime() - before).toBeLessThan(10 * 60_000 + 60_000)
+		})
+
+		it('does not queue a retry for a stall on attempt 2', async () => {
+			const { failedUpdate } = await reapStalledStart({ attemptNumber: 2 })
+			expect(failedUpdate?.retryAt).toBeUndefined()
+		})
+
+		it('does not queue a retry when an agent server was assigned', async () => {
+			const { failedUpdate } = await reapStalledStart({ agentServerId: randomUUID() })
+			expect(failedUpdate?.retryAt).toBeUndefined()
+		})
+
+		it('does not queue a retry when a container was assigned', async () => {
+			const { failedUpdate } = await reapStalledStart({ containerId: 'container-live' })
+			expect(failedUpdate?.retryAt).toBeUndefined()
+		})
+
 		it('does not fail sessions in starting for less than BOOT_STALL_MS', async () => {
 			const threeMinutesAgo = new Date(Date.now() - 3 * 60 * 1000)
 			const recentSession = buildSession({
@@ -6493,6 +6789,37 @@ describe('SessionManager', () => {
 					'result' in (u as Record<string, unknown>),
 			)
 			expect(sessionUpdate).toMatchObject({ status: 'completed' })
+		})
+	})
+
+	describe('emitCompletedWithSkills() — made_change', () => {
+		const emit = (session: ReturnType<typeof buildSession>) =>
+			(
+				manager as unknown as {
+					emitCompletedWithSkills(
+						s: unknown,
+						outcome: 'completed' | 'failed' | 'timeout',
+					): Promise<void>
+				}
+			).emitCompletedWithSkills(session, 'completed')
+
+		it('passes made_change through when the lookup answers', async () => {
+			mockSessionMadeChange.mockResolvedValueOnce(true)
+
+			await emit(buildSession({ status: 'completed' }))
+
+			expect(mockTrackCompletedWithSkills).toHaveBeenCalledWith(
+				expect.objectContaining({ madeChange: true }),
+			)
+		})
+
+		it('leaves made_change off when the lookup fails, and still emits the event', async () => {
+			mockSessionMadeChange.mockRejectedValueOnce(new Error('db down'))
+
+			await emit(buildSession({ status: 'completed' }))
+
+			expect(mockTrackCompletedWithSkills).toHaveBeenCalledTimes(1)
+			expect(mockTrackCompletedWithSkills.mock.calls[0]?.[0].madeChange).toBeUndefined()
 		})
 	})
 
