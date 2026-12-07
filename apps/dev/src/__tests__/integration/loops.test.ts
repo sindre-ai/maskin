@@ -601,7 +601,13 @@ describe('Loops read API integration', () => {
 			{ status: 'qualified', metadata: { call_done: true, call_at: '2020-01-01' } },
 			// Not called yet, call-ready.
 			{ status: 'qualified', metadata: { next_channel: 'call' } },
+			// Called, no answer: contacted, not interested.
 			{ status: 'in_conversation', metadata: { call_done: true, call_at: today } },
+			// Called, positive reply: interested.
+			{
+				status: 'in_conversation',
+				metadata: { call_done: true, call_at: today, reply_class: 'positive' },
+			},
 			{ status: 'meeting_booked', metadata: {} },
 			{ status: 'converted', metadata: {} },
 		]
@@ -639,9 +645,9 @@ describe('Loops read API integration', () => {
 			(body.loops[0]?.targets ?? []).map((t) => [t.label, t.actual]),
 		)
 		expect(actualByLabel).toEqual({
-			'Calls today': 2,
-			'Calls this week': 2,
-			'Calls total': 3,
+			'Calls today': 3,
+			'Calls this week': 3,
+			'Calls total': 4,
 			'Call-ready': 2,
 			Meetings: 2,
 			Interested: 3,

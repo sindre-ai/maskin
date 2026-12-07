@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { firstStepSchema } from './first-steps'
-import { booleanQueryParam } from './primitives'
+import { booleanQueryParam, sessionModelField } from './primitives'
 import { tagListSchema } from './tags'
 
 export const CONVERSATION_TITLE_MAX_LENGTH = 200
@@ -440,9 +440,10 @@ export type MessageSources = z.infer<typeof messageSourcesSchema>
  * reader sees clean text and an app that knows `sources` can draw a footer. Only the last line
  * counts, and only JSON in the saved shape is kept: anything else (broken, cut off halfway, too
  * long, empty) gives no sources. The line is removed either way, because it is not for people, so
- * nothing is drawn or made up. A line that is the whole answer leaves empty text.
+ * nothing is drawn or made up. A line that is the whole answer leaves empty text. Whitespace or a
+ * newline after the line is allowed: the live web text is not trimmed before it is parsed.
  */
-const SOURCES_LINE = /(?:^|\n)[ \t]*<!--[ \t]*sources\b([^\n]*)$/
+const SOURCES_LINE = /(?:^|\n)[ \t]*<!--[ \t]*sources\b([^\n]*)(?:\n\s*)?$/
 
 export function extractAnswerSources(text: string): {
 	text: string
@@ -597,6 +598,12 @@ export const setLinkPreviewRemovedSchema = z.object({
 export const messageMetadataSchema = z.object({
 	attachments: z.array(messageAttachmentSchema).max(MESSAGE_MAX_ATTACHMENTS).optional(),
 	mentions: z.array(z.string().uuid()).max(MESSAGE_MAX_MENTIONS).optional(),
+	/**
+	 * Client-supplied: the model the session this message starts for an agent should run on. Only
+	 * a session that this message starts takes it; an agent already running keeps its own model.
+	 * A model this workspace cannot run is refused when the message is posted.
+	 */
+	model: sessionModelField().optional(),
 	context_objects: z.array(messageContextObjectSchema).max(MESSAGE_MAX_CONTEXT_ITEMS).optional(),
 	context_notifications: z
 		.array(messageContextNotificationSchema)

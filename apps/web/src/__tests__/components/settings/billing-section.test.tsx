@@ -90,7 +90,7 @@ describe('BillingSection', () => {
 			</TestWrapper>,
 		)
 
-		expect(await screen.findByText('$1.25 / $2.86 used')).toBeInTheDocument()
+		expect(await screen.findByText('44% of plan used')).toBeInTheDocument()
 		// Free (non-paid-active) plans start with the comparison grid expanded.
 		for (const plan of ['Starter', 'Pro', 'Ultra']) {
 			expect(screen.getByRole('button', { name: `Upgrade to ${plan}` })).toBeInTheDocument()
@@ -173,7 +173,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Pro — 995 kr/user/mo')
-		expect(screen.getByText(/\$2\.50 \/ \$7\.14 used/)).toBeInTheDocument()
+		expect(screen.getByText('35% of plan used')).toBeInTheDocument()
 		expect(screen.getByText(/resets in 23d/)).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: /Manage in Stripe/ })).toBeInTheDocument()
 
@@ -238,7 +238,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Starter — 349 kr/user/mo')
-		expect(screen.getByText(/\$1\.00 \/ \$2\.86 used/)).toBeInTheDocument()
+		expect(screen.getByText('35% of plan used')).toBeInTheDocument()
 	})
 
 	it('labels an Ultra workspace, shows its cap and offers no upgrade', async () => {
@@ -260,7 +260,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Ultra — 4.995 kr/mo')
-		expect(screen.getByText(/\$1\.00 \/ \$42\.86 used/)).toBeInTheDocument()
+		expect(screen.getByText('2% of plan used')).toBeInTheDocument()
 		await user.click(screen.getByRole('button', { name: 'Compare plans' }))
 		expect(screen.queryByRole('button', { name: /Upgrade/ })).not.toBeInTheDocument()
 	})
@@ -445,7 +445,7 @@ describe('BillingSection', () => {
 			</TestWrapper>,
 		)
 
-		await screen.findByText('$1.25 / $2.86 used')
+		await screen.findByText('44% of plan used')
 		const currentPlanButton = screen.getByRole('button', { name: 'Current plan' })
 		expect(currentPlanButton).toBeDisabled()
 	})
@@ -469,7 +469,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Pro — 995 kr/user/mo')
-		expect(screen.getByText('$40.00 usage credits')).toBeInTheDocument()
+		expect(screen.getByText('Usage credits from top-ups left')).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Buy usage credits' })).toBeInTheDocument()
 		// A spendable balance is expected, already-paid-for usage — the bar must not read as an error.
 		const bar = screen.getByRole('progressbar')
@@ -495,7 +495,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Pro — 995 kr/user/mo')
-		expect(screen.getByText('$40.00 usage credits')).toBeInTheDocument()
+		expect(screen.getByText('Usage credits from top-ups left')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Buy usage credits' })).not.toBeInTheDocument()
 	})
 
@@ -565,7 +565,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Pro — 995 kr/user/mo')
-		expect(screen.getByText('$0.00 usage credits')).toBeInTheDocument()
+		expect(screen.getByText('Need more usage? Top up any time.')).toBeInTheDocument()
 		const bar = screen.getByRole('progressbar')
 		expect(bar.className).toContain('bg-error')
 	})
@@ -602,13 +602,13 @@ describe('BillingSection', () => {
 		await user.click(screen.getByRole('button', { name: 'Buy usage credits' }))
 		expect(await screen.findByRole('dialog')).toBeInTheDocument()
 
-		await user.click(screen.getByRole('button', { name: '$25' }))
-		await user.click(screen.getByRole('button', { name: 'Buy $25' }))
+		await user.click(screen.getByRole('button', { name: '799 kr' }))
+		await user.click(screen.getByRole('button', { name: 'Buy 799 kr' }))
 
 		await vi.waitFor(() => {
 			expect(api.billing.buyCredits).toHaveBeenCalledWith(
 				'ws-1',
-				expect.objectContaining({ amount_usd_cents: 2_500 }),
+				expect.objectContaining({ amount_dkk: 799 }),
 			)
 		})
 		await vi.waitFor(() => {
@@ -657,7 +657,7 @@ describe('BillingSection', () => {
 				<BillingSection workspaceId="ws-1" enterprise />
 			</TestWrapper>,
 		)
-		await screen.findByText('$0.00 / $2.86 used')
+		await screen.findByText('0% of plan used')
 		expect(screen.queryByText('LinkedIn Identity')).not.toBeInTheDocument()
 		expect(screen.queryByTestId('linkedin-identity-addon')).not.toBeInTheDocument()
 	})

@@ -59,15 +59,6 @@ export function threadParticipantIds(
 	]
 }
 
-/** "3 replies", or "2 new replies" when some are unread. */
-export function replyPillLabel(
-	summary: Pick<ReplyThreadSummary, 'replyCount' | 'unreadCount'>,
-): string {
-	const unread = summary.unreadCount > 0
-	const count = unread ? summary.unreadCount : summary.replyCount
-	return `${count} ${unread ? 'new ' : ''}${count === 1 ? 'reply' : 'replies'}`
-}
-
 /** The reply count a person has not seen, or the total when nothing is new. */
 function replyCountWord(count: number): string {
 	return `${count} ${count === 1 ? 'reply' : 'replies'}`

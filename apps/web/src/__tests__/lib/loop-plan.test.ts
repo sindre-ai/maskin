@@ -1,5 +1,16 @@
-import { describeLoopPlan, parseLoopDescription, summariseLoopPlan } from '@/lib/loop-plan'
+import {
+	describeLoopPlan,
+	describeStop,
+	describeTriggerActions,
+	describeTriggerStart,
+	humanState,
+	parseLoopDescription,
+	summariseLoopPlan,
+} from '@/lib/loop-plan'
 import { describe, expect, it } from 'vitest'
+
+// The real plan for this sentence has no stop point.
+const NO_STOP_EXAMPLE = 'Have a triage agent review every new feedback item when it comes in.'
 
 const AC_EXAMPLE =
 	'when a customer submits feedback, have the Feedback agent triage it and ask me before publishing'
@@ -235,25 +246,79 @@ describe('parseLoopDescription — clarify signal', () => {
 })
 
 describe('describeLoopPlan / summariseLoopPlan', () => {
-	it('describes the drafted loop rather than fixed copy', () => {
+	it('describes the drafted flow in plain words rather than fixed copy', () => {
 		const plan = parseLoopDescription(AC_EXAMPLE)
 		const description = describeLoopPlan(plan)
-		expect(description).toContain('Moves feedback from new to published.')
-		expect(description).toContain('Feedback agent')
+		expect(description).toContain('Moves Feedback from New to Published.')
+		expect(description).toContain('Feedback agent does the work.')
 		expect(description).toContain('It stops for you before publishing.')
+		expect(description).not.toMatch(/trigger/i)
 	})
 
-	it('counts what would be created and says nothing exists yet', () => {
-		const plan = parseLoopDescription(AC_EXAMPLE)
+	it('says the flow does not stop for you when the plan has no stop point', () => {
+		const plan = parseLoopDescription(NO_STOP_EXAMPLE)
+		expect(plan.stopForOperator).toBeNull()
+		expect(describeLoopPlan(plan)).toBe(
+			'Moves Feedback from New to Published. Triage agent does the work. It does not stop for you.',
+		)
+		expect(describeStop(plan)).toBeNull()
+	})
+
+	it('counts only what is new and says nothing is created yet', () => {
+		const plan = parseLoopDescription(AC_EXAMPLE, { statusChains: { task: ['todo', 'done'] } })
 		expect(summariseLoopPlan(plan)).toBe(
-			'1 item type · 1 trigger · 1 agent — nothing exists in your workspace yet.',
+			'1 new item type, 1 step, 1 agent. Nothing is created until you press Create flow.',
+		)
+	})
+
+	it('leaves the new item type out of the counts when the workspace already has it', () => {
+		const plan = parseLoopDescription(AC_EXAMPLE, { statusChains: { feedback: ['new', 'done'] } })
+		expect(summariseLoopPlan(plan)).toBe(
+			'1 step, 1 agent. Nothing is created until you press Create flow.',
 		)
 	})
 
 	it('says nothing is drafted for an empty plan', () => {
 		expect(describeLoopPlan(parseLoopDescription(''))).toBe(
-			'Nothing is drafted yet — say what should happen.',
+			'Nothing is drafted yet. Say what should happen.',
 		)
+	})
+})
+
+describe('plain-words sentence builders', () => {
+	it('writes the stop point as a sentence', () => {
+		expect(describeStop(parseLoopDescription(AC_EXAMPLE))).toBe('Before publishing.')
+	})
+
+	it('capitalises the trigger clause and ends it with a full stop', () => {
+		const plan = parseLoopDescription(NO_STOP_EXAMPLE)
+		expect(describeTriggerStart(plan.triggers[0])).toBe('When it comes in.')
+	})
+
+	it('drops a dangling joiner when the clause was cut at a following instruction', () => {
+		const plan = parseLoopDescription(
+			`${NO_STOP_EXAMPLE.replace('.', '')} and ask me before it publishes.`,
+		)
+		expect(describeTriggerStart(plan.triggers[0])).toBe('When it comes in.')
+	})
+
+	it('names what a trigger does without act names', () => {
+		const plan = parseLoopDescription(NO_STOP_EXAMPLE)
+		const actions = describeTriggerActions(plan.triggers[0], plan)
+		expect(actions).toEqual(['moves Feedback to Triage, then Approved'])
+		expect(actions.join(' ')).not.toMatch(/state_change|state change/)
+	})
+
+	it('says "tells you" for a notify and "creates a" for a create', () => {
+		const plan = parseLoopDescription('notify me when a bet comes in')
+		const actions = describeTriggerActions(plan.triggers[0], plan)
+		expect(actions).toContain('tells you')
+		expect(actions).toContain('creates a Bet')
+	})
+
+	it('says a state the way a person would', () => {
+		expect(humanState('at_risk')).toBe('At risk')
+		expect(humanState('new')).toBe('New')
 	})
 })
 

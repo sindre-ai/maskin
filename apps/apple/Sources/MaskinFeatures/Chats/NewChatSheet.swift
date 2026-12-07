@@ -342,7 +342,8 @@ struct NewConversationForm: View {
 					HStack(spacing: MaskinSpace.s7) {
 						ActorAvatar(
 							name: actor.participant.name, kind: actor.participant.kind == .agent ? .agent : .human,
-							size: MaskinSpace.s14 + MaskinSpace.s1, seed: actor.id, working: actor.agentState == .running)
+							size: MaskinSpace.s14 + MaskinSpace.s1, seed: actor.id,
+							working: false)
 						VStack(alignment: .leading, spacing: 1) {
 							Text(actor.participant.name)
 								.font(MaskinTypeface.sans(MaskinFontSize.t16, weight: .semibold, relativeTo: .body))

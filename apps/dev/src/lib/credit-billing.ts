@@ -11,6 +11,7 @@ import {
 	canUseCreditBalance,
 	getWorkspacePlanCap,
 	getWorkspacePlanUsdCentsUsage,
+	usageWindowStartMs,
 } from './llm-routing'
 import { logger } from './logger'
 import type { MaskinCreditsCurrency } from './stripe'
@@ -192,15 +193,19 @@ export async function debitCreditForSession(params: {
 }): Promise<void> {
 	const { db, workspaceId, sessionId, actorId, wsSettings } = params
 	const billing = wsSettings.billing
-	if (!billing || !isPaidPlan(billing.plan)) return
+	// Free (stored as trial) spends a top-up too; without this a Free workspace that
+	// bought credits would run past its budget and never have the balance drawn down.
+	if (!billing || !(billing.plan === 'trial' || isPaidPlan(billing.plan))) return
 	if (!canUseCreditBalance(billing.plan, billing)) return
 	if (await isEnterpriseWorkspace(db, workspaceId)) return
 
 	const capCents = getWorkspacePlanCap(wsSettings)
 	if (capCents === null) return
 
-	const periodStartMs =
-		typeof billing.period_start === 'number' ? billing.period_start * 1000 : undefined
+	const periodStartMs = usageWindowStartMs(
+		billing.plan,
+		typeof billing.period_start === 'number' ? billing.period_start * 1000 : undefined,
+	)
 
 	await db.transaction(async (tx) => {
 		// Row-locked read (mirrors routes/stripe-webhook.ts's applyEvent) so a

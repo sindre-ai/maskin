@@ -3,6 +3,7 @@ import { expect, test } from '../fixtures/auth.fixture'
 import { TestAPI, createTestActor } from '../helpers/api.helper'
 import { headerMenuItem } from '../helpers/chat-header'
 import { sendFromComposer } from '../helpers/composer.helper'
+import { pressMessageAction, pressMessageMenuItem } from '../helpers/message-actions.helper'
 import { grantPlanHeadroom } from '../helpers/plan.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
@@ -297,12 +298,9 @@ test.describe('Chats — full-screen multi-party chat', () => {
 				timeout: 10_000,
 			})
 
-			// The action renders only once the optimistic bubble reconciles with
-			// the persisted row (a real message id) — and must be reachable
-			// without hover, so plain toBeVisible is the touch-viewport check.
-			const editButton = page.getByRole('button', { name: 'Edit message' })
-			await expect(editButton).toBeVisible({ timeout: 10_000 })
-			await editButton.click()
+			// The toolbar draws Edit only once the optimistic bubble reconciles with the
+			// persisted row (a real message id); the helper waits for it.
+			await pressMessageAction(page, 'Original wording with a typo', 'Edit message')
 
 			// After entering edit mode the icon button unmounts, so the label
 			// uniquely addresses the edit card's text box.
@@ -340,9 +338,8 @@ test.describe('Chats — full-screen multi-party chat', () => {
 			await composer.fill('Anyone there? Please respond')
 			await sendFromComposer(page, composer, vp.width)
 
-			const retryButton = page.getByRole('button', { name: 'Ask agents to respond again' })
-			await expect(retryButton).toBeVisible({ timeout: 10_000 })
-			await retryButton.click()
+			// Ask again sits in the toolbar's More menu once the message has a real id.
+			await pressMessageMenuItem(page, 'Anyone there? Please respond', 'Ask again')
 
 			// The backend accepts the retry (202) and the UI confirms via toast.
 			await expect(page.getByText('Asked the agents to respond')).toBeVisible({

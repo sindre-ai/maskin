@@ -118,7 +118,7 @@ struct LinkedDraftCard: View {
 					Text(title)
 						.maskinText(.subhead).fontWeight(.semibold)
 						.foregroundStyle(MaskinColor.ink)
-						.lineLimit(expanded ? nil : 1)
+						.lineLimit(expanded ? 3 : 1)
 						.multilineTextAlignment(.leading)
 						.frame(maxWidth: .infinity, alignment: .leading)
 				}
@@ -144,21 +144,29 @@ struct LinkedDraftCard: View {
 			}
 			if canEdit && isEmail { subjectField }
 			if canEdit {
-				bodyEditor
+				cutIfLong(fade: MaskinSurface.fill) { bodyEditor }
 				editedRow
 			} else {
-				Text(preview.body)
-					.font(MaskinTypeface.sans(MaskinFontSize.t15))
-					.lineSpacing(MaskinSpace.s2)
-					.foregroundStyle(MaskinColor.ink)
-					.frame(maxWidth: .infinity, alignment: .leading)
-					.fixedSize(horizontal: false, vertical: true)
+				cutIfLong(fade: MaskinSurface.card) {
+					Text(preview.body)
+						.font(MaskinTypeface.sans(MaskinFontSize.t15))
+						.lineSpacing(MaskinSpace.s2)
+						.foregroundStyle(MaskinColor.ink)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.fixedSize(horizontal: false, vertical: true)
+				}
 			}
 			if let askNote { questionNote(askNote) }
 			footer
 		}
 		.padding(.horizontal, MaskinSpace.s6)
 		.padding(.vertical, MaskinSpace.s5)
+	}
+
+	/// The draft text cut at 12 lines with Show all.
+	@ViewBuilder
+	private func cutIfLong<Body: View>(fade: Color, @ViewBuilder _ body: () -> Body) -> some View {
+		DraftCut(fade: fade) { body() }
 	}
 
 	/// What the agent asked beside the draft, and why it suggests yes. Read only: the buttons below

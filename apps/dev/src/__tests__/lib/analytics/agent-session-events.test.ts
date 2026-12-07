@@ -378,6 +378,25 @@ describe('trackAgentSessionCompletedWithSkills', () => {
 		)
 	})
 
+	it('carries made_change when it is known, and leaves it absent when it is not', async () => {
+		await trackAgentSessionCompletedWithSkills({
+			workspaceId: 'ws-1',
+			sessionId: 'sess-1',
+			agentId: 'agent-1',
+			outcome: 'completed',
+			madeChange: false,
+		})
+		await trackAgentSessionCompletedWithSkills({
+			workspaceId: 'ws-1',
+			sessionId: 'sess-2',
+			agentId: 'agent-1',
+			outcome: 'completed',
+		})
+		const [first, second] = capturePosthogEventMock.mock.calls.slice(-2)
+		expect(first?.[2]).toEqual(expect.objectContaining({ made_change: false }))
+		expect(second?.[2].made_change).toBeUndefined()
+	})
+
 	it('leaves duration_ms absent when the session has no start time', async () => {
 		await trackAgentSessionCompletedWithSkills({
 			workspaceId: 'ws-1',

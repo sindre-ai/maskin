@@ -51,12 +51,14 @@ enum AnalyticsAllowlist {
 			"group_by": .id,
 		],
 		"chat_row_action": ["action": .id, "via": .id],
+		"question_answered": ["seconds_since_shown": .int],
 		"chat_list_search_used": ["result_count_bucket": .id, "operators": .idList],
 		"chat_stop_clicked": [
 			"entity_id": .id, "entity_type": .oneOf(["session"]), "session_id": .id,
 			"chat_activity_card": .bool, "seconds_running": .int,
 		],
-		"question_answered": ["seconds_since_shown": .int],
+		"composer_expanded": ["platform": .oneOf(["web", "iphone"]), "char_count": .int],
+		"composer_expanded_send": ["platform": .oneOf(["web", "iphone"]), "char_count": .int],
 		"caller_id_status": [
 			"status": .oneOf(["enabled", "disabled", "unknown"]),
 			"numbers_bucket": .oneOf(["0", "1_100", "101_500", "501_1000", "1000_plus"]),

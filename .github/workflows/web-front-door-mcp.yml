@@ -1,6 +1,6 @@
 name: web-front-door-mcp
 
-# The web front door in docker/web-front-door-mcp is self-contained (own package file, no
+# Deep research (the code in docker/web-front-door-mcp) is self-contained (own package file, no
 # link to the app's workspace), so it gets its own small check and does not wait on ci.yml.
 on:
   push:

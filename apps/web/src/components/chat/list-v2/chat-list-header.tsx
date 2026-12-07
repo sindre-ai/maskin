@@ -28,7 +28,6 @@ function ChatListMenu({
 	onFilterChange,
 	iconOnly,
 	onSelect,
-	tooltips,
 }: {
 	groupBy: ChatListGroupBy
 	onGroupByChange: (next: ChatListGroupBy) => void
@@ -36,14 +35,12 @@ function ChatListMenu({
 	onFilterChange: (next: ChatsFilter) => void
 	iconOnly?: boolean
 	onSelect?: () => void
-	tooltips?: boolean
 }) {
 	const trigger = (
 		<Button
 			type="button"
 			variant="ghost"
 			size="icon"
-			title={tooltips ? undefined : 'Group and filter'}
 			aria-label="Group and filter chats"
 			className={cn(
 				'relative size-8 rounded-full bg-background shadow-[inset_0_0_0_1px_var(--border)] hover:bg-secondary touch-hit',
@@ -56,14 +53,10 @@ function ChatListMenu({
 	const menuTrigger = <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
 	return (
 		<DropdownMenu>
-			{tooltips ? (
-				<Tooltip>
-					<TooltipTrigger asChild>{menuTrigger}</TooltipTrigger>
-					<TooltipContent>Group and filter</TooltipContent>
-				</Tooltip>
-			) : (
-				menuTrigger
-			)}
+			<Tooltip>
+				<TooltipTrigger asChild>{menuTrigger}</TooltipTrigger>
+				<TooltipContent>Group and filter</TooltipContent>
+			</Tooltip>
 			<DropdownMenuContent align="end" className="w-48">
 				<DropdownMenuLabel>Group by</DropdownMenuLabel>
 				<DropdownMenuRadioGroup
@@ -109,7 +102,6 @@ export function ChatListHeader({
 	titled,
 	pageTitle = true,
 	onSelect,
-	tooltips,
 }: {
 	filter: ChatsFilter
 	onFilterChange: (next: ChatsFilter) => void
@@ -122,10 +114,8 @@ export function ChatListHeader({
 	titled: boolean
 	/** The title is the page's h1. False on the new-chat screen. */
 	pageTitle?: boolean
-	/** chat-page-v2: starts select-several mode; the menu then lists Select chats. */
+	/** Starts select-several mode; the menu then lists Select chats. */
 	onSelect?: () => void
-	/** chat-page-v2: icon buttons carry a tooltip instead of the browser's title. */
-	tooltips?: boolean
 }) {
 	const searchRef = useRef<HTMLInputElement>(null)
 	const [focused, setFocused] = useState(false)
@@ -139,7 +129,6 @@ export function ChatListHeader({
 			onFilterChange={onFilterChange}
 			iconOnly={titled}
 			onSelect={onSelect}
-			tooltips={tooltips}
 		/>
 	)
 
@@ -159,13 +148,7 @@ export function ChatListHeader({
 		)
 	}
 	const newChat = (
-		<Button
-			asChild
-			size="icon"
-			className="size-8 rounded-full"
-			aria-label="New chat"
-			title={tooltips ? undefined : 'New chat'}
-		>
+		<Button asChild size="icon" className="size-8 rounded-full" aria-label="New chat">
 			<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
 				<Plus size={14} strokeWidth={2.6} aria-hidden />
 			</Link>
@@ -194,14 +177,10 @@ export function ChatListHeader({
 			/>
 			<div className={cn('flex flex-none items-center gap-2', expanded && 'hidden')}>
 				{menu}
-				{tooltips ? (
-					<Tooltip>
-						<TooltipTrigger asChild>{newChat}</TooltipTrigger>
-						<TooltipContent>New chat</TooltipContent>
-					</Tooltip>
-				) : (
-					newChat
-				)}
+				<Tooltip>
+					<TooltipTrigger asChild>{newChat}</TooltipTrigger>
+					<TooltipContent>New chat</TooltipContent>
+				</Tooltip>
 			</div>
 		</div>
 	)

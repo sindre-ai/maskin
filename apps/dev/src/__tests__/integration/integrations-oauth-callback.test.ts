@@ -660,3 +660,89 @@ describe('GET /api/integrations/gmail/callback — extra accounts', () => {
 		expect(reconnectedFirst.defaultAgentAccess).toBe('read')
 	})
 })
+
+// A connect that fails after sign-in must leave its cause on the row, so it can be read after a
+// restart. Message only: nothing that looks like a token or secret may be stored.
+describe('GET /api/integrations/:provider/callback — connect error is kept', () => {
+	async function runFailingCallback(opts: {
+		handleCallback?: () => Promise<{ accessToken: string }>
+		postInstall?: () => Promise<void>
+	}) {
+		const actorId = getTestActorId()
+		const ws = await insertWorkspace(db, actorId)
+		const providerName = `test-connect-error-${randomBytes(4).toString('hex')}`
+		vi.mocked(getProvider).mockReturnValue({
+			config: {
+				name: providerName,
+				displayName: `Test ${providerName}`,
+				auth: {
+					type: 'oauth2',
+					config: {
+						authorizationUrl: 'http://example.test/auth',
+						tokenUrl: 'http://example.test/token',
+						scopes: [],
+						clientIdEnv: 'TEST_CLIENT_ID',
+						clientSecretEnv: 'TEST_CLIENT_SECRET',
+					},
+				},
+			},
+			customAuth: {
+				getInstallUrl: () => 'http://example.test/auth',
+				handleCallback: opts.handleCallback ?? (async () => ({ accessToken: 'fresh-token' })),
+				getAccessToken: async () => 'fresh-token',
+			},
+			...(opts.postInstall ? { postInstall: opts.postInstall } : {}),
+		} satisfies ResolvedProvider)
+
+		const nonce = randomBytes(16).toString('hex')
+		await db.insert(integrations).values({
+			workspaceId: ws.id,
+			provider: providerName,
+			status: 'pending',
+			externalId: nonce,
+			credentials: '',
+			createdBy: actorId,
+		})
+		const state = encrypt(JSON.stringify({ workspaceId: ws.id, actorId, ts: Date.now(), nonce }))
+		const res = await buildApp().request(
+			`/api/integrations/${providerName}/callback?state=${encodeURIComponent(state)}&code=irrelevant`,
+			{ headers: { cookie: `maskin_oauth_nonce_${providerName}=${nonce}` } },
+		)
+		const [row] = await db
+			.select()
+			.from(integrations)
+			.where(and(eq(integrations.workspaceId, ws.id), eq(integrations.provider, providerName)))
+		return { res, row }
+	}
+
+	it('keeps the token exchange error on the pending row, with secrets redacted', async () => {
+		const { res, row } = await runFailingCallback({
+			handleCallback: async () => {
+				throw new Error('invalid_grant: Bearer abc.def-123 refresh_token=sekret-value rejected')
+			},
+		})
+
+		expect(res.headers.get('location')).toContain('error=token_exchange_failed')
+		const kept = (row.config as { connect_error?: { stage: string; message: string; at: string } })
+			.connect_error
+		expect(kept?.stage).toBe('token_exchange')
+		expect(kept?.message).toContain('invalid_grant')
+		expect(kept?.message).not.toContain('abc.def-123')
+		expect(kept?.message).not.toContain('sekret-value')
+		expect(Number.isNaN(Date.parse(kept?.at ?? ''))).toBe(false)
+	})
+
+	it('keeps the postInstall error on the row that is marked error', async () => {
+		const { res, row } = await runFailingCallback({
+			postInstall: async () => {
+				throw new Error('drive watch failed: 403 quota')
+			},
+		})
+
+		expect(res.headers.get('location')).toContain('error=post_install_failed')
+		expect(row.status).toBe('error')
+		expect(row.config).toMatchObject({
+			connect_error: { stage: 'post_install', message: 'drive watch failed: 403 quota' },
+		})
+	})
+})

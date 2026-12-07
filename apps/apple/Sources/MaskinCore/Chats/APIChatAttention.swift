@@ -50,6 +50,35 @@ public struct APIChatAttention: Sendable {
 			await makeRequest(url: url, method: "PATCH", body: body), failure: "Couldn't update the conversation.")
 	}
 
+	/// `POST /api/conversations/{id}/messages/{messageId}/answer`: answers a question card without
+	/// posting a message. Returns what the server stamped on the card. A 409 means someone answered
+	/// first (or the helper that asked has stopped).
+	public func answerQuestionCard(
+		conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer]
+	) async throws -> ChatQuestionStamp {
+		let body = try JSONEncoder().encode(AnswerBody(answers: answers))
+		let url = baseURL.appendingPathComponent("api/conversations/\(conversationID)/messages/\(messageID)/answer")
+		let data = try await send(
+			await makeRequest(url: url, method: "POST", body: body), failure: "Couldn't send that answer.")
+		let reply = try JSONDecoder().decode(AnswerReply.self, from: data)
+		return ChatQuestionStamp(
+			at: ChatDates.parse(reply.question_answered.at), actorID: reply.question_answered.by_actor_id,
+			answers: reply.question_answered.answers)
+	}
+
+	private struct AnswerBody: Encodable {
+		var answers: [ChatQuestionAnswer.Answer]
+	}
+
+	private struct AnswerReply: Decodable {
+		struct Stamp: Decodable {
+			var at: String
+			var by_actor_id: String
+			var answers: [ChatQuestionAnswer.Answer]
+		}
+		var question_answered: Stamp
+	}
+
 	/// Built apart from sending so tests can read the URL and headers.
 	func makeRequest(url: URL?, method: String, body: Data?) async -> URLRequest {
 		var request = URLRequest(url: url ?? baseURL)

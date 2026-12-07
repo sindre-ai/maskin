@@ -7,7 +7,7 @@ import SwiftUI
 struct EmojiSuggestions: View {
 	let items: [(name: String, emoji: String)]
 	let onPick: ((name: String, emoji: String)) -> Void
-	/// What follows the colon, for the empty line of the redesigned picker (flag chat-header-threads).
+	/// What follows the colon, for the empty line of the picker.
 	var query = ""
 
 	var body: some View {

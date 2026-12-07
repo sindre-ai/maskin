@@ -44,11 +44,33 @@ struct PlainActivityTests {
 		#expect(PlainActivity.stateLine(for: [tool("Bash", running: true)]) == "Working")
 	}
 
-	@Test("an unknown tool reads Working, never its name")
+	@Test("a tool with no plain line reads Using and its own name")
 	func unknownTool() {
-		let line = PlainActivity.stateLine(for: [tool("frobnicate_widgets")])
-		#expect(line == "Working")
-		#expect(!line.contains("frobnicate"))
+		#expect(PlainActivity.stateLine(for: [tool("frobnicate_widgets")]) == "Using frobnicate_widgets")
+		#expect(
+			PlainActivity.stateLine(for: [tool("mcp__github-sindre-ai__get_me2")]) == "Using github-sindre-ai get_me2")
+	}
+
+	@Test("a connected service's tool names the service first")
+	func serviceTool() {
+		#expect(PlainActivity.toolName("mcp__github-sindre-ai__search_code") == "github-sindre-ai search_code")
+		#expect(PlainActivity.toolName("list_objects") == "list_objects")
+		#expect(PlainActivity.toolName("mcp__oddname") == "mcp__oddname")
+	}
+
+	@Test("a Steps row with no plain sentence reads Used, the tool name beside it says the rest")
+	func rowSentences() {
+		#expect(PlainActivity.rowSentence(for: tool("desktop_click")) == "Used")
+		#expect(PlainActivity.rowSentence(for: tool("list_objects")) == "Looked things up")
+		let bare = ActivityStep(id: "x", kind: .toolUse, label: "Using a tool", status: .completed)
+		#expect(PlainActivity.rowSentence(for: bare) == "Used a tool")
+	}
+
+	@Test("a Steps row is read as the sentence, the tool and where it stands")
+	func rowSpoken() {
+		#expect(
+			PlainActivity.rowSpoken(for: tool("list_objects"), state: "done") == "Looked things up, list_objects, done")
+		#expect(PlainActivity.rowSpoken(for: tool("create_chat"), state: "done") == "Saved changes, create_chat, done")
 	}
 
 	@Test("a step with no tool name (older trace) reads Working")
@@ -89,10 +111,14 @@ struct PlainActivityTests {
 		#expect(PlainActivity.sentence(for: bare) == "Used a tool")
 	}
 
-	@Test("the finished line counts steps and never a duration")
+	@Test("the finished line counts steps and shows the time when known")
 	func finished() {
 		#expect(PlainActivity.finishedLine(stepCount: 6) == "Worked · 6 steps")
 		#expect(PlainActivity.finishedLine(stepCount: 1) == "Worked · 1 step")
+		#expect(PlainActivity.finishedLine(stepCount: 7, duration: 41) == "Worked 41s · 7 steps")
+		#expect(PlainActivity.finishedLine(stepCount: 1, duration: 65) == "Worked 1m 5s · 1 step")
+		#expect(PlainActivity.finishedSpoken(stepCount: 7, duration: 41, expanded: false) == "Worked 41 seconds, 7 steps, collapsed")
+		#expect(PlainActivity.finishedSpoken(stepCount: 2, expanded: true) == "Worked, 2 steps, expanded")
 		#expect(PlainActivity.stepsLabel(stepCount: 3) == "Steps · 3")
 	}
 

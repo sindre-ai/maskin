@@ -86,6 +86,18 @@ describe('LinkedObjectCard, page look', () => {
 		expect(container.querySelector('[data-linked-card]')?.className).toContain('border-border')
 	})
 
+	it('says the driver once, in a quiet line above the title, with the type chip in the header row', () => {
+		useObject.mockReturnValue({ data: insight({ active_session_state: 'running' }) })
+		const { container } = renderCard()
+		const line = container.querySelector('[data-card-properties]') as HTMLElement
+		expect(line).toHaveTextContent('Driver Developer')
+		expect(line).toHaveTextContent('Working now')
+		const title = screen.getByText('File preview looks flat')
+		expect(line.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		expect(screen.queryAllByText('Developer')).toHaveLength(0)
+		expect(screen.getByText('insight')).toBeInTheDocument()
+	})
+
 	it('cuts a long body and opens and closes it with Show all and Show less', async () => {
 		vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900)
 		vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(304)

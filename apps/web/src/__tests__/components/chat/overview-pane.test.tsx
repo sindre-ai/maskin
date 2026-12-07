@@ -1,4 +1,5 @@
 import { OverviewPane } from '@/components/chat/overview-pane'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -54,24 +55,32 @@ const props = {
 	onClose: vi.fn(),
 }
 
+const renderPane = (tab: 'produced' | 'threads' | 'computers') =>
+	render(
+		<TooltipProvider>
+			<OverviewPane {...props} linkedItems={[...props.linkedItems]} tab={tab} />
+		</TooltipProvider>,
+	)
+
 describe('OverviewPane tabs', () => {
 	it('offers Items with its count and renders linked and produced items in one body', () => {
-		render(<OverviewPane {...props} linkedItems={[...props.linkedItems]} tab="produced" />)
+		renderPane('produced')
 		expect(screen.getByRole('tab', { name: /Items/ })).toHaveTextContent('3')
 		expect(screen.getByText('linked body')).toBeInTheDocument()
 	})
 
-	it('offers Background sessions, Items and Computers', () => {
-		render(<OverviewPane {...props} linkedItems={[...props.linkedItems]} tab="threads" />)
+	it('offers Threads, Items, Background and Computers', () => {
+		renderPane('threads')
 		expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/\d+$/, ''))).toEqual([
-			'Background sessions',
+			'Threads',
 			'Items',
+			'Background',
 			'Computers',
 		])
 	})
 
 	it('offers a Computers tab with one entry per agent and shows its pane', () => {
-		render(<OverviewPane {...props} linkedItems={[...props.linkedItems]} tab="computers" />)
+		renderPane('computers')
 		expect(screen.getByRole('tab', { name: /Computers/ })).toHaveTextContent('2')
 		expect(screen.getByText('computers body')).toBeInTheDocument()
 	})

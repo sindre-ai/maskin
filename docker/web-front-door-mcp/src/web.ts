@@ -7,6 +7,7 @@ import type { Config } from './config.js'
 import { decodeBody, htmlToText, isPdf, looksLikeChallenge, pdfToText } from './content.js'
 import { buildCrawlRequest, parseCrawlResponse } from './crawl4ai.js'
 import type { Outcome } from './events.js'
+import { bestExcerpts } from './excerpts.js'
 import { type FieldResult, type PageData, extractFields, pageData } from './extract.js'
 import { type FetchDeps, guardedFetch } from './fetcher.js'
 import { RefusedError, assertPublicUrl } from './guard.js'
@@ -70,6 +71,83 @@ const ROBOTS_REASON = 'The site asks in its robots.txt not to be read at this ad
 const DEFAULT_CHARS = 30_000
 const MAX_CHARS = 100_000
 
+const TIME_RANGES = ['day', 'week', 'month', 'year']
+const MAX_SITES = 10
+const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
+
+function parseTimeRange(value: string | undefined): string | undefined {
+	if (value === undefined) return undefined
+	if (!TIME_RANGES.includes(value)) {
+		throw new Error(`time_range must be one of ${TIME_RANGES.join(', ')}`)
+	}
+	return value
+}
+
+/** Plain domain names only, so a site can never carry search operators or a path into the query. */
+function parseSites(value: string[] | undefined): string[] {
+	if (value === undefined) return []
+	if (value.length === 0 || value.length > MAX_SITES) {
+		throw new Error(`sites must be a list of 1 to ${MAX_SITES} domain names`)
+	}
+	const hosts = value.map((raw) => {
+		const host = raw
+			.trim()
+			.toLowerCase()
+			.replace(/^www\./, '')
+		if (!HOST.test(host)) throw new Error(`sites must be plain domain names, got: ${raw}`)
+		return host
+	})
+	return [...new Set(hosts)]
+}
+
+const LANGUAGE = /^[a-z]{2}(?:-[A-Za-z]{2})?$/
+/** Danish letters or the register's own name are a safe sign the query is Danish. */
+const DANISH_QUERY = /[æøåÆØÅ]|\b(?:cvr|virksomhed(?:er)?|selskab(?:er)?|ejer|kommune)\b/i
+
+function siteQuery(query: string, sites: string[]): string {
+	if (sites.length === 0) return query
+	const filter = sites.map((s) => `site:${s}`).join(' OR ')
+	return `${sites.length > 1 ? `(${filter})` : filter} ${query}`
+}
+
+/** A result link must be an absolute http(s) address with a host. Some engines give http:///go/... */
+function hasHost(link: unknown): link is string {
+	// new URL() reads http:///go/x as host "go", so look at the text first.
+	if (typeof link !== 'string' || !/^https?:\/\/[^/?#\s]/i.test(link)) return false
+	try {
+		const u = new URL(link)
+		return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== ''
+	} catch {
+		return false
+	}
+}
+
+function inSites(link: string, sites: string[]): boolean {
+	let host: string
+	try {
+		host = new URL(link).hostname.toLowerCase()
+	} catch {
+		return false
+	}
+	return sites.some((s) => host === s || host.endsWith(`.${s}`))
+}
+
+/** The answer to a read with a question: the best passages, or a plain note that none matched. */
+function excerptBody(title: string, text: string, query: string): Record<string, unknown> {
+	const excerpts = bestExcerpts(text, query)
+	return {
+		title,
+		query,
+		text_length: text.length,
+		excerpts,
+		...(excerpts.length === 0
+			? {
+					note: 'No passage on this page matches the query. Try other words, or read the page without a query.',
+				}
+			: {}),
+	}
+}
+
 function snapshotIso(stamp: string): string | null {
 	const m = stamp.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/)
 	return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : null
@@ -84,12 +162,27 @@ export class WebFrontDoor {
 		return this.deps.now().toISOString()
 	}
 
-	async search(args: { query: string; limit?: number }): Promise<Done<unknown>> {
+	async search(args: {
+		query: string
+		limit?: number
+		time_range?: string
+		sites?: string[]
+		language?: string
+	}): Promise<Done<unknown>> {
 		const query = args.query.trim()
 		if (!query) throw new Error('query is required')
 		const limit = Math.min(Math.max(Math.trunc(args.limit ?? 10), 1), 20)
+		const timeRange = parseTimeRange(args.time_range)
+		const sites = parseSites(args.sites)
+		if (args.language !== undefined && !LANGUAGE.test(args.language)) {
+			throw new Error('language must be a code like da or da-DK')
+		}
+		const language = args.language ?? (DANISH_QUERY.test(query) ? 'da-DK' : undefined)
 		if (!this.deps.config.searxngUrl) throw new Error(SEARCH_NOT_AVAILABLE)
-		const url = `${this.deps.config.searxngUrl}/search?${new URLSearchParams({ q: query, format: 'json' })}`
+		const params = new URLSearchParams({ q: siteQuery(query, sites), format: 'json' })
+		if (timeRange) params.set('time_range', timeRange)
+		if (language) params.set('language', language)
+		const url = `${this.deps.config.searxngUrl}/search?${params}`
 		let response: Response
 		try {
 			response = await this.deps.http(url, {
@@ -110,12 +203,17 @@ export class WebFrontDoor {
 				content?: string
 				engine?: string
 				engines?: string[]
+				publishedDate?: string | null
 			}[]
 			unresponsive_engines?: [string, string][]
 		}
 		const fetchedOn = this.iso()
-		const results = (data.results ?? [])
-			.filter((r) => typeof r.url === 'string' && /^https?:\/\//i.test(r.url))
+		const returned = data.results ?? []
+		const usable = returned.filter((r) => hasHost(r.url))
+		const dropped = returned.length - usable.length
+		const results = usable
+			// Not every engine honours site:, so the sites list is enforced here as well.
+			.filter((r) => sites.length === 0 || inSites(r.url as string, sites))
 			.slice(0, limit)
 			.map((r) => ({
 				title: r.title ?? '',
@@ -123,6 +221,8 @@ export class WebFrontDoor {
 				snippet: r.content ?? '',
 				engine: r.engine ?? r.engines?.join(', ') ?? '',
 				fetched_on: fetchedOn,
+				// Engines without time range support ignore it, so show the date they gave, if any.
+				...(timeRange && r.publishedDate ? { published_on: r.publishedDate } : {}),
 			}))
 		const unresponsive = (data.unresponsive_engines ?? []).map(([engine, reason]) => ({
 			engine,
@@ -133,6 +233,10 @@ export class WebFrontDoor {
 		return {
 			result: {
 				query,
+				...(timeRange ? { time_range: timeRange } : {}),
+				...(sites.length > 0 ? { sites } : {}),
+				...(language ? { language } : {}),
+				...(dropped > 0 ? { dropped_broken_links: dropped } : {}),
 				fetched_on: fetchedOn,
 				count: results.length,
 				results,
@@ -142,7 +246,7 @@ export class WebFrontDoor {
 		}
 	}
 
-	async read(args: { url: string; max_chars?: number }): Promise<Done<unknown>> {
+	async read(args: { url: string; max_chars?: number; query?: string }): Promise<Done<unknown>> {
 		const loaded = await this.load(args.url)
 		const max = Math.min(Math.max(Math.trunc(args.max_chars ?? DEFAULT_CHARS), 1), MAX_CHARS)
 		if (loaded.kind === 'none') return this.blockedDone('read', loaded)
@@ -154,13 +258,16 @@ export class WebFrontDoor {
 			...(blocked ? { blocked: true, blocked_reason: loaded.blockedReason } : {}),
 			...(loaded.archive ? { archive: loaded.archive } : {}),
 		}
+		const query = args.query?.trim()
 		const body = loaded.social
 			? { site: loaded.site, fields: loaded.social }
-			: {
-					title: loaded.title,
-					text: loaded.text.slice(0, max),
-					truncated: loaded.text.length > max,
-				}
+			: query
+				? excerptBody(loaded.title, loaded.text, query)
+				: {
+						title: loaded.title,
+						text: loaded.text.slice(0, max),
+						truncated: loaded.text.length > max,
+					}
 		return {
 			result: { ...base, ...body },
 			outcome: {
