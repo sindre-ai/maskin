@@ -136,6 +136,7 @@ describe('Marketplace install — seeded bundle end-to-end', () => {
 		'product-release-loop',
 		'product-delivery-loop',
 		'customer-voice-loop',
+		'content-marketing-loop',
 		'knowledge-wiki-loop',
 		'product-usage-loop',
 		'accounting-loop',
@@ -207,13 +208,15 @@ describe('Marketplace install — seeded bundle end-to-end', () => {
 					? ['Radar', 'Learning', 'Briefing', 'Opportunities', 'Opportunity shortlist', 'Pipeline']
 					: slug === 'customer-voice-loop'
 						? ['Results']
-						: slug === 'product-usage-loop'
-							? ['Dashboard', 'Health']
-							: slug === 'knowledge-wiki-loop'
-								? ['Results', 'Strategic context']
-								: slug === 'workspace-improvements-loop'
-									? ['Results']
-									: [],
+						: slug === 'content-marketing-loop'
+							? ['Calendar', 'Ideas', 'Results']
+							: slug === 'product-usage-loop'
+								? ['Dashboard', 'Health']
+								: slug === 'knowledge-wiki-loop'
+									? ['Results', 'Strategic context']
+									: slug === 'workspace-improvements-loop'
+										? ['Results']
+										: [],
 			)
 		})
 	}
