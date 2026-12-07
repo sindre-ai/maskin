@@ -13,6 +13,7 @@ export type ReadVerdict = 'fine' | 'must-exclude'
 
 /** Files (repo-relative) that read the workspace_members table. All fine: the relay actor has no row there. */
 export const WORKSPACE_MEMBER_READS: readonly string[] = [
+	'apps/dev/src/handlers/posthog-signup-sync.ts',
 	'apps/dev/src/lib/actor-tools-redaction.ts',
 	'apps/dev/src/lib/agent-delete-references.ts',
 	'apps/dev/src/lib/analytics/team-member.ts',
@@ -226,6 +227,10 @@ export const CHAT_PARTICIPANT_READS: Readonly<
 	'services/support-chat-email-scheduler.ts': {
 		verdict: 'fine',
 		why: 'mails customer people only (human actors with an email and no support_relay mark), so the relay actor is never picked',
+	},
+	'services/support-chat-wake.ts': {
+		verdict: 'fine',
+		why: 'looks up the Customer Success agent among the participants (type agent, by name): the relay is human-type and never picked',
 	},
 	'services/voice-chat-history.ts': { verdict: 'fine', why: "the caller's own chats" },
 	'services/voice-transcript.ts': { verdict: 'fine', why: 'inserts participants of a voice chat' },
