@@ -5107,6 +5107,7 @@ describe('SessionManager', () => {
 				[], // 4. maskinPlanRunning
 				[], // 5. expiredPaused
 				[], // 6. queuedRescueCandidates
+				[], // 6b. one more select ahead of waitingStuck in the real pass
 				[], // 7. waitingStuck
 				[stuckSession], // 8. stuckStarting
 				[stuckSession], // 8b. settleSession's own SELECT for the stuck row
