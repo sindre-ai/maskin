@@ -3,6 +3,7 @@ import {
 	MAX_TEXT_ANCHOR_QUOTE,
 	createFileCommentSchema,
 	fileCommentSchema,
+	updateFileCommentSchema,
 } from '../schemas/file-comments'
 
 const base = { body: 'a comment', positionDoc: { x: 0.2, y: 0.4 } }
@@ -123,5 +124,19 @@ describe('createFileCommentSchema design mark', () => {
 		expect(createFileCommentSchema.safeParse({ ...base, designMark: edit }).success).toBe(true)
 		const tooLong = { ...edit, newText: 'x'.repeat(1001) }
 		expect(createFileCommentSchema.safeParse({ ...base, designMark: tooLong }).success).toBe(false)
+	})
+})
+
+describe('updateFileCommentSchema selector', () => {
+	it('accepts a selector on its own, and a null one', () => {
+		expect(
+			updateFileCommentSchema.safeParse({ selector: 'body > div:nth-of-type(2)' }).success,
+		).toBe(true)
+		expect(updateFileCommentSchema.safeParse({ selector: null }).success).toBe(true)
+	})
+
+	it('still rejects an empty update, and a selector over 1000 characters', () => {
+		expect(updateFileCommentSchema.safeParse({}).success).toBe(false)
+		expect(updateFileCommentSchema.safeParse({ selector: 's'.repeat(1001) }).success).toBe(false)
 	})
 })

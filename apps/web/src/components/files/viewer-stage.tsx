@@ -591,6 +591,27 @@ function HtmlViewerStage({
 		return () => window.removeEventListener('message', onMessage)
 	}, [designOn, commentOnSelection])
 
+	// Ctrl or Cmd Z also has to work right after a toolbar click. Delete and Select parent remove
+	// or replace the button that had focus, so focus falls to the page body, outside the stage,
+	// and the stage's own key handler never hears it. Listen on the document too, but leave text
+	// fields alone so Ctrl or Cmd Z still undoes typing there. The stage handler already stops
+	// the event when focus is inside it, so a change is never stepped back twice.
+	useEffect(() => {
+		if (!designOn || !designMode) return
+		const onDocKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented) return
+			if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
+			if (event.key !== 'z' && event.key !== 'Z') return
+			const t = event.target as HTMLElement | null
+			if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
+			if (t?.isContentEditable) return
+			event.preventDefault()
+			onDesignStepBackRef.current?.()
+		}
+		document.addEventListener('keydown', onDocKeyDown)
+		return () => document.removeEventListener('keydown', onDocKeyDown)
+	}, [designOn, designMode])
+
 	// Track the viewport size so computeFit re-derives k on window resize / a
 	// sidebar toggle that changes the stage width. ResizeObserver is the
 	// invariant-preserving choice — window resize alone misses layout shifts

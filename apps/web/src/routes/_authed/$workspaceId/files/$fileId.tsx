@@ -354,6 +354,8 @@ function FileViewerPage() {
 	const changeByDraft = useRef(new Map<string, string>())
 	const draftsRef = useRef(drafts)
 	draftsRef.current = drafts
+	const commentsRef = useRef(comments)
+	commentsRef.current = comments
 	// The file hash from the moment the first change in the list was made. Send checks against it,
 	// so a file revised in the meantime gives the "file changed" message and not a write onto the
 	// wrong element.
@@ -426,23 +428,47 @@ function FileViewerPage() {
 	// Saves the round's edits, deletes and duplicates as one new version of the file. Returns an
 	// error line, or null when it saved (or there was nothing to save). The round id marks a save
 	// that already happened, so a retry after a failed round does not apply the changes twice.
+	// `selectors` is where each design draft's element sits in the saved file (null: it was removed).
+	// Paths are picked in the live frame before the changes, so a delete or a copy earlier on the
+	// page would leave every later comment pointing one element off; send reads these instead.
 	const savedForRound = useRef<string | null>(null)
-	const saveDesignChanges = useCallback(async (): Promise<string | null> => {
+	const savedSelectors = useRef(new Map<string, string | null>())
+	const saveDesignChanges = useCallback(async (): Promise<{
+		error: string | null
+		selectors: Map<string, string | null>
+	}> => {
+		const none = new Map<string, string | null>()
 		const changes = draftsRef.current.flatMap((d) =>
 			d.designMark && d.designMark.kind !== 'comment' && d.selector
 				? [{ draft: d, kind: d.designMark.kind, path: d.selector, newText: d.designMark.newText }]
 				: [],
 		)
-		if (changes.length === 0 || savedForRound.current === roundId) return null
+		if (changes.length === 0) return { error: null, selectors: none }
+		if (savedForRound.current === roundId) return { error: null, selectors: savedSelectors.current }
 		if (!file || file.contentOmitted)
-			return 'This file cannot be changed here. Your changes are kept.'
+			return { error: 'This file cannot be changed here. Your changes are kept.', selectors: none }
 		const source = file.encoding === 'utf8' ? file.content : decodeBase64Utf8(file.content)
+		// Unsent drafts, and comments already saved with Save draft but not yet in a round.
+		const marked = [
+			...draftsRef.current.flatMap((d) =>
+				d.designMark && d.selector ? [{ key: d.tempId, selector: d.selector }] : [],
+			),
+			...commentsRef.current.flatMap((c) =>
+				c.designMark && c.selector && c.roundId === null && !c.textAnchor
+					? [{ key: c.id, selector: c.selector }]
+					: [],
+			),
+		]
 		const applied = applyDesignChanges(
 			source,
 			changes.map(({ kind, path, newText }) => ({ kind, path, newText })),
+			marked.map((m) => m.selector),
 		)
 		if (!applied.ok) {
-			return `${applied.missing.length} change${applied.missing.length === 1 ? '' : 's'} could not be found in the file, so nothing was saved. Discard ${applied.missing.length === 1 ? 'it' : 'them'} or send them as comments instead.`
+			return {
+				error: `${applied.missing.length} change${applied.missing.length === 1 ? '' : 's'} could not be found in the file, so nothing was saved. Discard ${applied.missing.length === 1 ? 'it' : 'them'} or send them as comments instead.`,
+				selectors: none,
+			}
 		}
 		try {
 			await updateFile.mutateAsync({
@@ -454,13 +480,20 @@ function FileViewerPage() {
 				},
 			})
 		} catch (err) {
-			return err instanceof ApiError && err.status === 409
-				? 'The file changed since you opened it. Reload it, then make your changes again.'
-				: 'Could not save your changes to the file. They are kept. Try again.'
+			return {
+				error:
+					err instanceof ApiError && err.status === 409
+						? 'The file changed since you opened it. Reload it, then make your changes again.'
+						: 'Could not save your changes to the file. They are kept. Try again.',
+				selectors: none,
+			}
 		}
+		const selectors = new Map<string, string | null>()
+		marked.forEach((m, i) => selectors.set(m.key, applied.paths[i] ?? null))
 		savedForRound.current = roundId
+		savedSelectors.current = selectors
 		baseHashRef.current = null
-		return null
+		return { error: null, selectors }
 	}, [file, fileId, roundId, updateFile])
 
 	const handleSendRound = useCallback(
@@ -476,11 +509,23 @@ function FileViewerPage() {
 			const workflow = async () => {
 				setSendPhase('sending')
 				setSendError(null)
-				const saveError = await saveDesignChanges()
-				if (saveError) {
-					setSendError(saveError)
+				const saved = await saveDesignChanges()
+				if (saved.error) {
+					setSendError(saved.error)
 					setSendPhase('idle')
 					return
+				}
+				// Comments saved earlier with Save draft still hold the path from before the edits.
+				for (const row of comments) {
+					if (row.roundId !== null || !saved.selectors.has(row.id)) continue
+					const next = saved.selectors.get(row.id) ?? null
+					if (next === row.selector) continue
+					try {
+						await updateComment.mutateAsync({ commentId: row.id, data: { selector: next } })
+					} catch {
+						setSendPhase('idle')
+						return
+					}
 				}
 				const commentIds: string[] = []
 				const postedTempIds: string[] = []
@@ -493,7 +538,9 @@ function FileViewerPage() {
 							body: draft.body,
 							page: draft.page,
 							positionDoc: draft.positionDoc,
-							selector: draft.selector,
+							selector: saved.selectors.has(draft.tempId)
+								? saved.selectors.get(draft.tempId)
+								: draft.selector,
 							textAnchor: draft.textAnchor,
 							designMark: draft.designMark,
 							parentId: draft.parentId,
@@ -546,6 +593,7 @@ function FileViewerPage() {
 			drafts,
 			comments,
 			createComment,
+			updateComment,
 			saveDesignChanges,
 			sendRound,
 			roundId,
