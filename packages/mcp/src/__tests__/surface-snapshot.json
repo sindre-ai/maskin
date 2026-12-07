@@ -208,6 +208,7 @@
 		"get_conversation": ["conversation_id", "workspace_id"],
 		"get_events": ["action", "cursor", "entity_type", "id", "limit", "workspace_id"],
 		"get_file": ["id", "workspace_id"],
+		"get_integration_readme": ["id", "workspace_id"],
 		"get_loop": ["id", "workspace_id"],
 		"get_objects": ["ids", "include", "workspace_id"],
 		"get_session": ["id", "include_logs", "log_limit", "workspace_id"],

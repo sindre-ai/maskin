@@ -33,7 +33,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // after trimming the wording, about 190 fewer than the first draft.
 // Raised 4 Dec 2026 for full_reply, events_limit, events_since and since (lean thread reads):
 // 207,915 characters after trimming the wording to a few words each.
-const TOOL_LIST_BUDGET = 208_500
+// Raised 6 Dec 2026 for the get_integration_readme tool (agents read an integration's readme):
+// 208,766 characters after trimming its wording, about 220 fewer than the first draft.
+const TOOL_LIST_BUDGET = 209_200
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

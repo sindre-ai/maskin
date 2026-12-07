@@ -1,6 +1,7 @@
 import { AgentAccess, accessChipLabel } from '@/components/integrations/agent-access'
 import { DisconnectControl } from '@/components/integrations/disconnect-control'
 import { StatusPill } from '@/components/integrations/drive/status-pill'
+import { IntegrationReadme } from '@/components/integrations/integration-readme'
 import { ProviderCard } from '@/components/integrations/provider-card'
 import {
 	ApiKeyDialog,
@@ -24,6 +25,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useActors } from '@/hooks/use-actors'
 import { useAuth } from '@/hooks/use-auth'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIdentityAddonPricing } from '@/hooks/use-identity-addon-pricing'
 import {
 	useConnectIntegration,
@@ -115,6 +117,7 @@ export function ProviderRow({
 	/** A link named this provider: open the card and its agent access so the person lands on it. */
 	focused?: boolean
 }) {
+	const showReadme = useFeatureFlag('integration-readme')
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
@@ -391,6 +394,9 @@ export function ProviderRow({
 							workspaceId={workspaceId}
 							defaultOpen={focused}
 						/>
+						{showReadme && integration && (
+							<IntegrationReadme workspaceId={workspaceId} integrationId={integration.id} />
+						)}
 						{provider.name === 'dinero' && <DineroIntegrationPanel workspaceId={workspaceId} />}
 					</>
 				) : undefined
@@ -674,6 +680,7 @@ function NestedInstallationRow({
 	/** Start with the agent access panel open. */
 	agentAccessOpen?: boolean
 }) {
+	const showReadme = useFeatureFlag('integration-readme')
 	const canWrite = useCanWrite()
 	// Same rule as the single row: a token that predates a scope the provider now asks for
 	// keeps working for what it was granted, so the install stays listed but says so.
@@ -734,12 +741,15 @@ function NestedInstallationRow({
 				className="shrink-0 text-muted-foreground hover:text-error"
 				onDisconnect={onDisconnect}
 			/>
-			<div className="basis-full">
+			<div className="basis-full space-y-3">
 				<AgentAccess
 					integration={integration}
 					workspaceId={workspaceId}
 					defaultOpen={agentAccessOpen}
 				/>
+				{showReadme && (
+					<IntegrationReadme workspaceId={workspaceId} integrationId={integration.id} />
+				)}
 			</div>
 		</div>
 	)

@@ -28,6 +28,13 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
+	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
+	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and
+	 * read-only. Retire once the readme is on for everyone.
+	 */
+	INTEGRATION_README: 'integration-readme',
+	/**
 	 * Gates how the Agents page learns who is working: with it on, the roster paints from the agent
 	 * list at once, shows a neutral status until one small request for the active sessions
 	 * (GET /sessions/active) answers, and then takes working agents from that answer. Frontend only:

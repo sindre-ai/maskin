@@ -18,7 +18,9 @@ import { createMcpServer } from '../server'
 // after trimming the wording, about 190 fewer than the first draft.
 // Raised 4 Dec 2026 for full_reply, events_limit, events_since and since (lean thread reads):
 // 226,953 bytes after trimming the wording to a few words each.
-const WIRE_TOOL_LIST_BUDGET = 227_500
+// Raised 6 Dec 2026 for the get_integration_readme tool: 227,888 bytes after trimming its wording,
+// about 220 fewer than the first draft.
+const WIRE_TOOL_LIST_BUDGET = 228_400
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

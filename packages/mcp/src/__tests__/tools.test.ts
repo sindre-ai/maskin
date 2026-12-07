@@ -123,6 +123,7 @@ const ALL_TOOL_NAMES = [
 	'list_unread',
 	'list_integrations',
 	'list_integration_providers',
+	'get_integration_readme',
 	'connect_integration',
 	'request_keychain_credential',
 	'list_keychain_credentials',
