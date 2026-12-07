@@ -377,7 +377,7 @@ function StepsRow({
 	if (rows.length === 0 && !action) return null
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
-			<div className="mt-1 flex items-center gap-2">
+			<div className="mt-1 flex flex-wrap items-center gap-x-2">
 				{rows.length > 0 ? (
 					<CollapsibleTrigger className="flex min-h-11 cursor-pointer items-center gap-1 py-px text-[10.5px] text-muted-foreground hover:opacity-65 md:min-h-0">
 						<span>{label}</span>
