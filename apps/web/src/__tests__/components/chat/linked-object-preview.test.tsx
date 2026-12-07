@@ -837,18 +837,18 @@ describe('LinkedObjectCard folded cards', () => {
 		expect(screen.getByRole('button', { name: 'Send email' })).toBeInTheDocument()
 	})
 
-	it('says Approved and Sending inside the draft card, with no second status element and no Send button', () => {
+	it('shows an approved draft as Sending... on the Send button, with both buttons disabled', () => {
 		useObject.mockReturnValue({
 			data: objectRow({
 				preview: { ...DRAFT_PREVIEW, delivery: { state: 'approved', at: '2026-12-02T12:32:00Z' } },
 			}),
 		})
 		renderCard({ conversationId: CHAT, agentId: AGENT })
-		expect(screen.getByText(/^Approved at .+\. Sending$/)).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Sending...' })).toBeDisabled()
 		expect(screen.queryByRole('button', { name: 'Send email' })).not.toBeInTheDocument()
 	})
 
-	it('shows a sent draft as Sent at its time inside the draft card', () => {
+	it('folds a sent draft into one Sent at line with its time', () => {
 		useObject.mockReturnValue({
 			data: objectRow({
 				preview: { ...DRAFT_PREVIEW, delivery: { state: 'sent', at: '2026-12-02T12:33:00Z' } },
