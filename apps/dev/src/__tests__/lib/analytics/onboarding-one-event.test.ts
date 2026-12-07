@@ -13,7 +13,7 @@ vi.mock('../../../lib/analytics/flow-events', () => ({
 import type { Database } from '@maskin/db'
 import { FLOW_STEPS } from '@maskin/shared'
 import { maybeTrackOnboardingSecondMessage } from '../../../lib/analytics/onboarding-events'
-import { trackIntroReply } from '../../../lib/analytics/onboarding-funnel'
+import { trackIntroReply, trackWelcomeReply } from '../../../lib/analytics/onboarding-funnel'
 
 // A db whose every select resolves to the next queued row list, whatever the chain looks like.
 function dbWith(...results: unknown[][]): Database {
@@ -27,8 +27,10 @@ function dbWith(...results: unknown[][]): Database {
 }
 
 // Main sends onboarding_second_message and the sign-up funnel sends flow_step. A person's one
-// message in a chat must reach exactly one of them, never both, so no step is counted twice.
-// Every message below goes through both trackers, the way routes/conversations.ts calls them.
+// message in a chat must reach exactly one of them, never both, so no step is counted twice:
+// welcome_replied is the step for the first message in the sign-up chat, onboarding_second_message
+// the event for the second, and the two are never added together.
+// Every message below goes through all three trackers, the way routes/conversations.ts calls them.
 async function sendMessage(p: {
 	messageId: number
 	firstHuman: number
@@ -42,6 +44,11 @@ async function sendMessage(p: {
 		humanId: 'human-1',
 		messageId: p.messageId,
 		tappedStepIndex: null,
+	})
+	await trackWelcomeReply(dbWith([{ metadata: p.opening }], [{ value: p.humanMessagesWritten }]), {
+		workspaceId: 'ws-1',
+		conversationId: 'conv-1',
+		humanId: 'human-1',
 	})
 	await maybeTrackOnboardingSecondMessage(
 		dbWith(p.hasSignupBriefing ? [{ id: 1 }] : [], [{ value: p.humanMessagesWritten }]),
@@ -73,7 +80,7 @@ describe('one message, one onboarding event', () => {
 		expect(trackFlowStepMock).not.toHaveBeenCalled()
 	})
 
-	it('the first message in the sign-up chat sends neither', async () => {
+	it('the first message in the sign-up chat sends welcome_replied and no event', async () => {
 		await sendMessage({
 			messageId: 8,
 			firstHuman: 1,
@@ -83,7 +90,10 @@ describe('one message, one onboarding event', () => {
 		})
 
 		expect(capturePosthogEventMock).not.toHaveBeenCalled()
-		expect(trackFlowStepMock).not.toHaveBeenCalled()
+		expect(trackFlowStepMock).toHaveBeenCalledOnce()
+		expect(trackFlowStepMock).toHaveBeenCalledWith(
+			expect.objectContaining({ step: 'welcome_replied', flowId: 'human-1' }),
+		)
 	})
 
 	it('the first reply under an agent intro sends intro_clicked and not onboarding_second_message', async () => {

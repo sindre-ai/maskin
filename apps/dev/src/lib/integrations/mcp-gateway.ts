@@ -111,6 +111,8 @@ export const GATEWAY_PROVIDERS: ReadonlySet<string> = new Set([
 	'vercel',
 	'webflow',
 	'wix',
+	'woocommerce',
+	'wordpress',
 	'xero',
 	'zapier',
 	'zendesk',
@@ -260,6 +262,28 @@ export function resendSendRefusal(
 			}. Nothing was sent. Save the email as a task or object with metadata.kind email (to, subject; the text as its content), show it to a person (link it in the chat or put it on a decision card), and once they approved it (from the card, or by saying yes in the chat, then call approve_draft_from_chat), call resend_send_email with only object_id.`
 }
 
+/**
+ * Google's hosted Gmail server lists tools that send mail (send_message, reply, forward). Maskin's send
+ * setting (ask first, deny) only covers gmail_send_email, so these are refused for every access level:
+ * there is no second send path. Matched on the verb as well, so a send tool Google adds later is
+ * refused before anyone has listed it.
+ */
+export const GMAIL_SEND_TOOLS: ReadonlySet<string> = new Set([
+	'send_message',
+	'reply',
+	'forward',
+	'send_draft',
+])
+
+export function isGmailSendTool(toolName: string): boolean {
+	return GMAIL_SEND_TOOLS.has(toolName) || /^(send|reply|forward)(_|$)/.test(toolName)
+}
+
+/** The refusal for one of those tools. Points at gmail_send_email, which honours the send setting. */
+export function gmailSendRefusal(toolName: string): string {
+	return `${toolName} is not available: Gmail's own send, reply and forward tools skip the workspace's send settings, so they are turned off for every agent. Nothing was sent. Save the email as a task or object with metadata.kind email (to, subject; the text as its content), show it to a person, and once it is approved call gmail_send_email with only object_id. To answer or forward a thread, write the reply or forward as that email object and send it the same way.`
+}
+
 const COMMAND_GATED_HINT =
 	'Read access runs one query or lookup command per call; create, update and delete commands, chained commands and --confirm are refused.'
 const COMMAND_GATED_LIST_NOTE =
@@ -294,6 +318,9 @@ export function decideToolCall(input: {
 			innerTool,
 			message: toolNotListedMessage(input.providerLabel, input.toolName),
 		}
+	}
+	if (input.provider === 'gmail' && isGmailSendTool(input.toolName)) {
+		return { allowed: false, kind: 'write', message: gmailSendRefusal(input.toolName) }
 	}
 	if (allows(input.access, kind)) return { allowed: true, kind, innerTool }
 	const named = innerTool ? `${input.toolName} (${innerTool})` : input.toolName
@@ -379,6 +406,14 @@ export function annotateToolsList(
 	const tools = listed.map((tool) => {
 		if (tool.annotations) upstreamAnnotations.set(tool.name, tool.annotations)
 		if (isCommandGated(ctx.provider, tool.name)) return annotateCommandGatedTool(tool, ctx)
+		if (ctx.provider === 'gmail' && isGmailSendTool(tool.name)) {
+			return {
+				...tool,
+				annotations: { ...tool.annotations, readOnlyHint: false },
+				description:
+					`[Unavailable: Gmail's own send tools are turned off for every agent. Use gmail_send_email after a person approved the email.] ${tool.description ?? ''}`.trim(),
+			}
+		}
 		const kind = classifyTool(ctx.provider, tool.name, tool.annotations)
 		const usable = kind === 'read' ? canRead(ctx.access) : canWrite(ctx.access)
 		const note = TOOL_DESCRIPTION_NOTES[ctx.provider]?.[tool.name]

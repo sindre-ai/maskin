@@ -78,6 +78,10 @@ export const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 		chat_activity_card: 'bool',
 		seconds_running: 'int',
 	},
+	// The full-screen message view: opened, and a message sent from it. Platform and length only,
+	// never the text. Same names as the web events (platform web, char_count).
+	composer_expanded: { platform: ['web', 'iphone'], char_count: 'int' },
+	composer_expanded_send: { platform: ['web', 'iphone'], char_count: 'int' },
 	caller_id_status: { status: CALLER_ID_STATUS, numbers_bucket: CALLER_ID_NUMBERS_BUCKET },
 	// The two generic step events from the plan, for flows with no screen of their own. The phone's
 	// first-launch steps (push permission shown, chat sent, reply received, first screen with

@@ -690,6 +690,7 @@ describe('every tool of the real toolkit has a write-gate decision', () => {
 	 */
 	const DIRECT_ONLY_WRITES = new Set([
 		'add_chat_participant',
+		'archive_chat',
 		'ask_user_question',
 		'create_chat',
 		'create_file',

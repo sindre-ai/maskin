@@ -1,4 +1,4 @@
-/** Providers behind the sales-automation-integrations flag (apps/dev/src/lib/feature-flags.ts). */
+/** Providers in this group (listed for every workspace). */
 export const SALES_AUTOMATION_PROVIDERS = [
 	'apollo',
 	'zoominfo',

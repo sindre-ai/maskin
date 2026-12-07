@@ -1,9 +1,8 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { Button } from '@/components/ui/button'
 import type { ReplyThreadSummary } from '@/lib/api'
-import { useChatHeaderThreads } from '@/lib/chat-header-threads'
 import { cn } from '@/lib/cn'
-import { clockLabel, replyPillLabel, threadStateLabel } from '@/lib/message-threads'
+import { clockLabel, threadStateLabel } from '@/lib/message-threads'
 
 interface MessageThreadPillProps {
 	summary: ReplyThreadSummary
@@ -23,11 +22,8 @@ export function MessageThreadPill({
 	own = false,
 	className,
 }: MessageThreadPillProps) {
-	const redesign = useChatHeaderThreads()
 	const unread = summary.unreadCount > 0
-	const label = redesign
-		? threadStateLabel(summary, clockLabel(summary.lastReplyAt))
-		: replyPillLabel(summary)
+	const label = threadStateLabel(summary, clockLabel(summary.lastReplyAt))
 	return (
 		<Button
 			type="button"
@@ -40,12 +36,12 @@ export function MessageThreadPill({
 				own ? 'self-end' : 'ml-[39px] self-start',
 				unread ? 'font-semibold text-brand' : 'text-muted-foreground',
 				// The unread state is the brand pill, not only brand text.
-				redesign && unread && 'rounded-full bg-brand-subtle text-brand-subtle-foreground',
+				unread && 'rounded-full bg-brand-subtle text-brand-subtle-foreground',
 				className,
 			)}
 		>
 			<span className="flex items-center">
-				{(redesign ? summary.participants.slice(0, 3) : summary.participants).map((p, index) => (
+				{summary.participants.slice(0, 3).map((p, index) => (
 					<ActorAvatar
 						key={p.actorId}
 						id={p.actorId}
@@ -55,7 +51,7 @@ export function MessageThreadPill({
 					/>
 				))}
 			</span>
-			{redesign && summary.participants.length > 3 ? (
+			{summary.participants.length > 3 ? (
 				<span className="-ml-1 text-[11px] font-semibold">+{summary.participants.length - 3}</span>
 			) : null}
 			{unread ? <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden /> : null}

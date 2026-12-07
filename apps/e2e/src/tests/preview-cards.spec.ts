@@ -48,7 +48,7 @@ async function chatWithAgentMessage(
 
 test.describe('Chat — drafts a message links to', () => {
 	for (const vp of SHIP_GATE_VIEWPORTS) {
-		test(`a LinkedIn message shows where it goes and is approved from the card @ ${vp.label}`, async ({
+		test(`a LinkedIn message shows where it goes and is sent from the card @ ${vp.label}`, async ({
 			page,
 			account,
 		}) => {
@@ -76,13 +76,14 @@ test.describe('Chat — drafts a message links to', () => {
 			await expect(thread.getByText('Merethe Aas', { exact: true }).first()).toBeVisible()
 			await expect(thread.getByText(/Hvad arbejder I med/)).toBeVisible()
 
-			await thread.getByRole('button', { name: 'Approve' }).click()
-			await expect(thread.getByText(/Approved, waiting for send|Sending…/)).toBeVisible()
-			await expect(thread.getByRole('button', { name: 'Approve' })).toHaveCount(0)
+			// The card has one Send button, named for the channel. Once sent, the agent is sending it.
+			await thread.getByRole('button', { name: 'Send message' }).click()
+			await expect(thread.getByText(/Sending$/)).toBeVisible()
+			await expect(thread.getByRole('button', { name: 'Send message' })).toHaveCount(0)
 
 			for (const colorScheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme })
-				await expect(thread.getByText(/Approved, waiting for send|Sending…/)).toBeVisible()
+				await expect(thread.getByText(/Sending$/)).toBeVisible()
 			}
 			await assertNoHorizontalOverflow(page, vp.label)
 		})

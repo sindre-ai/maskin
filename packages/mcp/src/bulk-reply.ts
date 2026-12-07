@@ -47,3 +47,66 @@ export function slimResults<T extends { result?: unknown }>(
 export function slimLoopRow(loop: unknown): Record<string, unknown> {
 	return pick(loop, ['id', 'title', 'status', 'url'])
 }
+
+// Receipts for agent sessions.
+//
+// A caller that draws no widgets (config.omitHeroCard, an agent session) has just written
+// the body it sent, so echoing it back is paid for twice on every write. It gets a receipt
+// instead: which row, its title, status, url and the version to send as expected_updated_at.
+// Send full_reply: true to get the whole record.
+
+/** True when this write should come back as a receipt: an agent session that did not ask for more. */
+export function wantsReceipt(config: { omitHeroCard?: boolean }, fullReply?: boolean): boolean {
+	return config.omitHeroCard === true && fullReply !== true
+}
+
+const RECEIPT_KEYS = ['id', 'type', 'title', 'status', 'url', 'updatedAt'] as const
+
+/** update_objects, create_objects: each entry keeps its id and outcome, its result cut to the receipt. */
+export function receiptResults<T extends { result?: unknown }>(results: T[]): T[] {
+	return results.map((entry) =>
+		entry.result == null || typeof entry.result !== 'object'
+			? entry
+			: {
+					...entry,
+					result: pick(entry.result, [...RECEIPT_KEYS, 'sourceId', 'targetId']),
+				},
+	)
+}
+
+/** create_comment: the event id, where it sits and when, without echoing the text, mentions or decision. */
+export function commentReceipt(row: unknown): Record<string, unknown> {
+	const out = pick(row, ['id', 'entityId', 'createdAt', 'unresolved_mentions'])
+	const parent = (row as { data?: { parentEventId?: unknown } } | null)?.data?.parentEventId
+	if (parent != null) out.parentEventId = parent
+	return out
+}
+
+/**
+ * get_objects, include events: drop what every row repeats or only restates. The workspace and
+ * the object are the ones asked about, and an edit to the body carries two cut previews of the
+ * same text, which say nothing the description ("updated content") does not.
+ */
+export function slimObjectEvents(events: unknown): unknown {
+	if (!Array.isArray(events)) return events
+	return events.map((event) => {
+		if (event == null || typeof event !== 'object') return event
+		const {
+			workspaceId: _workspaceId,
+			entityId: _entityId,
+			...rest
+		} = event as Record<string, unknown>
+		const data = rest.data as { changes?: unknown } | null | undefined
+		if (!data || !Array.isArray(data.changes)) return rest
+		return {
+			...rest,
+			data: {
+				...data,
+				changes: data.changes.map((change) => {
+					const field = (change as { field?: unknown } | null)?.field
+					return field === 'content' ? { field } : change
+				}),
+			},
+		}
+	})
+}

@@ -85,7 +85,7 @@ struct ChatThreadView: View {
 	/// The thread open on top of this chat (a pushed screen).
 	@State private var threadRoute: ThreadRoute?
 	@State private var showingLinked = false
-	/// Threads for this chat (flag chat-header-threads): the list sheet, and the thread pushed inside it.
+	/// Threads for this chat: the list sheet, and the thread pushed inside it.
 	@State private var showingThreads = false
 	@State private var listThreadRoute: ThreadRoute?
 	@State private var selectingText: ChatMessage?
@@ -93,11 +93,9 @@ struct ChatThreadView: View {
 	@State private var handsFreeTracker = HandsFreeTracker()
 	/// A sent message waits out its Undo window here (flag chat-undo-send).
 	@State private var undoSend = UndoSendHold()
-	/// The redesigned header, thread pill and thread rows (flag chat-header-threads).
-	private var redesign: Bool { runtime?.chatHeaderThreadsOn == true }
 	/// Threads in this chat with replies the person has not seen: the header button's dot.
 	private var unreadThreads: Int {
-		guard redesign, let conversations else { return 0 }
+		guard let conversations else { return 0 }
 		return ThreadStateText.unreadThreadCount(conversations.threads, conversationID: store.conversationID)
 	}
 	private var failedCount: Int { store.messages.filter(\.isFailed).count }
@@ -187,11 +185,16 @@ struct ChatThreadView: View {
 			observedContent(proxy)
 				.ambientBackground()
 				.safeAreaInset(edge: .bottom, spacing: 0) { composerStack(proxy) }
+				// A call starts full screen over the whole thread; minimising it gives the thread back.
+				.overlay { callFullScreen }
+				.animation(MaskinMotion.panel, value: callIsFullScreen)
 				.navigationTitle(navTitle)
 				#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 				// The tab bar would sit on top of the composer. iPad keeps it: the split view has room.
 				.toolbar(sizeClass == .compact ? .hidden : .automatic, for: .tabBar)
+				// The full-screen call has no bar over it.
+				.toolbar(callIsFullScreen ? .hidden : .automatic, for: .navigationBar)
 				#endif
 				.toolbar { toolbarContent }
 				// Arrow-only back button (user decision). The thread pushes the flow and the agent page.
@@ -269,7 +272,7 @@ struct ChatThreadView: View {
 					}
 					.presentationDetents([.large])
 				}
-				.task(id: redesign) { if redesign { await conversations?.refreshThreads() } }
+				.task { if let conversations { await conversations.refreshThreads() } }
 				.linkedItems(runtime)
 				.sheet(item: $caughtSecret) { caught in
 					if let secretStore {
@@ -297,8 +300,6 @@ struct ChatThreadView: View {
 					Button("Cancel", role: .cancel) {}
 					Button("Save") { Task { await store.rename(to: newTitle) } }
 				}
-				// Last, so the pill, the rows and the sheets above all see it.
-				.environment(\.chatHeaderThreads, redesign)
 		}
 	}
 
@@ -329,26 +330,23 @@ struct ChatThreadView: View {
 				}
 				VStack(spacing: 0) {
 					ThreadNavTitle(
-						title: navTitle, status: redesign ? nil : navStatus,
-						pinned: redesign && (conversations?.conversation(id: store.conversationID)?.pinned ?? false),
+						title: navTitle,
+						pinned: conversations?.conversation(id: store.conversationID)?.pinned ?? false,
 						onTap: titleAction ?? {
 							newTitle = store.title
 							renaming = true
 						},
 						hint: titleAction == nil ? "Renames the chat" : nil)
-					if redesign {
-						ThreadMetaLine(
-							people: ThreadNav.peopleLine(
-								participants: store.participants, currentActorID: store.currentActorID),
-							status: navStatus, onPeople: onShowParticipants)
-					}
+					ThreadMetaLine(
+						people: ThreadNav.peopleLine(
+							participants: store.participants, currentActorID: store.currentActorID),
+						status: navStatus, onPeople: onShowParticipants)
 				}
 			}
 		}
 		// One group so iOS keeps everything in the bar instead of folding into a "More" overflow.
 		ToolbarItemGroup(placement: .primaryAction) {
-			if let call { LiveCallHeaderControls(session: call) { liveCalls?.end() } }
-			if redesign, conversations != nil {
+			if conversations != nil {
 				Button { showingThreads = true } label: {
 					Image(systemName: "bubble.left.and.text.bubble.right")
 						.foregroundStyle(MaskinColor.ink)
@@ -781,12 +779,10 @@ struct ChatThreadView: View {
 				}
 				.transition(.opacity.combined(with: .move(edge: .bottom)))
 			}
-			if let call {
-				callPanel(call)
-			} else {
-				if undoSend.isHeld { UndoSendBar(onUndo: undoSend.undo) }
-				composerField
-			}
+			// A minimised call is the bar above the composer, so the person can type while it runs.
+			if let call { callPanel(call) }
+			if undoSend.isHeld { UndoSendBar(onUndo: undoSend.undo) }
+			composerField
 		}
 		.animation(MaskinMotion.quick, value: undoSend.isHeld)
 		// Floats above the stack instead of sitting in it. This stack is the bottom inset, so a
@@ -814,15 +810,26 @@ struct ChatThreadView: View {
 	private var call: LiveMeetingSession? { liveCalls?.session(for: store.conversationID) }
 
 	private func callPanel(_ call: LiveMeetingSession) -> some View {
-		LiveCallPanel(
-			session: call,
-			mentioned: CallMentions.objects(
-				in: store.messages.filter { ($0.createdAt ?? .distantFuture) >= call.startedAt ?? .distantPast }),
-			onInvite: onInvite,
-			onOpenObject: { runtime?.openObject($0.id) },
-			onEnd: { liveCalls?.end() })
-		.onAppear { liveCalls?.panelAppeared(for: call.chat.conversationID) }
-		.onDisappear { liveCalls?.panelDisappeared(for: call.chat.conversationID) }
+		LiveCallPanel(session: call, onEnd: { liveCalls?.end() })
+			.onAppear { liveCalls?.panelAppeared(for: call.chat.conversationID) }
+			.onDisappear { liveCalls?.panelDisappeared(for: call.chat.conversationID) }
+	}
+
+	/// The call takes the whole screen until it is minimised.
+	private var callIsFullScreen: Bool { call.map { !$0.isMinimized } ?? false }
+
+	@ViewBuilder
+	private var callFullScreen: some View {
+		if let call, !call.isMinimized {
+			LiveCallFullScreen(
+				session: call,
+				mentioned: CallMentions.objects(
+					in: store.messages.filter { ($0.createdAt ?? .distantFuture) >= call.startedAt ?? .distantPast }),
+				onInvite: onInvite,
+				onOpenObject: { runtime?.openObject($0.id) },
+				onEnd: { liveCalls?.end() })
+			.transition(.move(edge: .bottom).combined(with: .opacity))
+		}
 	}
 
 	/// The shared composer (spec 7 §1): Stop in the last slot while an agent is typing, streaming
@@ -841,7 +848,7 @@ struct ChatThreadView: View {
 				inConversation: Set(store.participants.map(\.id)),
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
-				slash: slashSource, replyLine: replyLine),
+				slash: slashSource, replyLine: replyLine, offersExpand: true),
 			busy: busy,
 			onStop: {
 				trackStop()
@@ -1159,8 +1166,6 @@ struct ThreadTranscript: View {
 		// A voice call keeps its lines in the call log, which is not observable: reading the running
 		// call's lines here is what redraws the card as each one is transcribed.
 		let _ = call?.lines.count
-		// The same for answers tapped in the dock: their DECIDED rows come from that log too.
-		let _ = call?.decisions.count
 		let items = ThreadLayout.items(
 			for: messages, unreadAfter: store.openedReadCursor, currentActorID: store.currentActorID,
 			calls: LiveCallLog.shared.records(for: store.conversationID), callSummaries: true,

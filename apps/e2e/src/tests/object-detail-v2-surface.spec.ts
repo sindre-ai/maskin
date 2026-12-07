@@ -81,15 +81,11 @@ test.describe('Object detail — v2 surface', () => {
 			).toBeVisible()
 			await expect(page.getByText(/is listening$/)).toHaveCount(0)
 
-			// Related tab: a bordered list under its edge label, with the two
-			// dashed add affordances beneath it.
+			// Related tab: only groups that have links, named by direction, with one Add control.
 			await page.getByRole('tab', { name: /^Related/ }).click()
-			await expect(page.getByText('breaks into')).toBeVisible()
+			await expect(page.getByRole('region', { name: 'Breaks into' })).toBeVisible()
 			await expect(page.getByRole('link', { name: 'Linked task' })).toBeVisible()
-			// D11 renders one CTA pair per relationship type, so these are
-			// deliberate multi-matches — pin the first rather than the only.
-			await expect(page.getByRole('button', { name: /Link an item/ }).first()).toBeVisible()
-			await expect(page.getByRole('button', { name: /Upload a file/ }).first()).toBeVisible()
+			await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeVisible()
 
 			// No horizontal page scroll at this ship-gate viewport.
 			const scrollWidth = await page.evaluate(

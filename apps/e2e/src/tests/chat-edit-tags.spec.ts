@@ -1,5 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test'
 import { expect, test } from '../fixtures/auth.fixture'
+import { pressMessageAction } from '../helpers/message-actions.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 // The picture goes into the HTML report as an attachment (apps/e2e/playwright-report, uploaded by
@@ -38,7 +39,7 @@ test.describe('Chat — editing a message with tags inside the text', () => {
 				})
 
 				await page.goto(`/${ws}/chats/${conv.id}`)
-				await page.getByRole('button', { name: 'Edit message' }).first().click()
+				await pressMessageAction(page, 'please start on the MCP tool', 'Edit message')
 				const box = page.getByRole('textbox', { name: 'Edit message' })
 
 				// The tag from outside the text is now a chip at the start.

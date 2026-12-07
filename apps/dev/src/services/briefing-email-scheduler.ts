@@ -475,7 +475,7 @@ export class BriefingEmailScheduler {
 				name: found.flow.name,
 				description: found.flow.description,
 				why: found.why,
-				url: `${appUrl}/${workspaceId}/marketplace/${found.flow.id}?surface=email&block=pick`,
+				url: `${appUrl}/install/${found.flow.slug}?surface=email&block=pick`,
 				dismissUrl: buildEmailPickDismissUrl(row.actorId, found.flow.id, this.env),
 			},
 		}

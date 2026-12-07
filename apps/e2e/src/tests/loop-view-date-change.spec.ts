@@ -15,15 +15,6 @@ import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 const FRAME = 'iframe[title="Custom flow view"]:not([aria-hidden])'
 const viewFrame = (page: Page) => page.frameLocator(FRAME).frameLocator('iframe')
 
-async function flagsOn(page: Page, on = true) {
-	await page.addInitScript(
-		(value) => {
-			localStorage.setItem('ff:loop-view-date-change', value)
-		},
-		on ? 'on' : 'off',
-	)
-}
-
 async function openTab(page: Page, name: string) {
 	await expect(page.getByRole('tablist', { name: 'Flow sections' })).toBeVisible({
 		timeout: 15_000,
@@ -102,7 +93,6 @@ test.describe('Loop page: date change from a view', () => {
 			account,
 		}) => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
-			await flagsOn(page)
 			const { loop, post } = await seed(account)
 
 			await page.goto(`/${account.workspaceId}/loops/${loop.id}`)
@@ -136,7 +126,6 @@ test.describe('Loop page: date change from a view', () => {
 
 	test('saves nothing when the person cancels', async ({ page, account }) => {
 		await page.setViewportSize({ width: 1280, height: 800 })
-		await flagsOn(page)
 		const { loop, post } = await seed(account)
 
 		await page.goto(`/${account.workspaceId}/loops/${loop.id}`)
@@ -158,7 +147,6 @@ test.describe('Loop page: date change from a view', () => {
 		account,
 	}) => {
 		await page.setViewportSize({ width: 1280, height: 800 })
-		await flagsOn(page)
 		// No live updates, so the open question cannot hear about the move below.
 		await page.route('**/api/events**', (route) => route.abort())
 		const { loop, post } = await seed(account)
@@ -184,7 +172,6 @@ test.describe('Loop page: date change from a view', () => {
 		account,
 	}) => {
 		await page.setViewportSize({ width: 1280, height: 800 })
-		await flagsOn(page)
 		const { loop, post } = await seed(account)
 
 		await page.goto(`/${account.workspaceId}/loops/${loop.id}`)
@@ -198,21 +185,5 @@ test.describe('Loop page: date change from a view', () => {
 		const after = await account.api.getObject(post.id, account.workspaceId)
 		expect(after.status).toBe('todo')
 		expect(after.title).toBe('Launch post')
-	})
-
-	test('with the flag off, a proposal is ignored', async ({ page, account }) => {
-		await page.setViewportSize({ width: 1280, height: 800 })
-		await flagsOn(page, false)
-		const { loop, post } = await seed(account)
-
-		await page.goto(`/${account.workspaceId}/loops/${loop.id}`)
-		await openTab(page, 'Custom view')
-		await viewFrame(page)
-			.getByRole('button', { name: 'Drag Launch post to 14 Nov' })
-			.click({ timeout: 15_000 })
-
-		await page.waitForTimeout(500)
-		await expect(page.getByRole('dialog')).toHaveCount(0)
-		expect((await dateOf(account, post.id)).scheduled_date).toBe('2026-11-12')
 	})
 })

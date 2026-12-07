@@ -65,7 +65,7 @@ enum ThreadNav {
 		return nil
 	}
 
-	/// The people button's text under the title (flag chat-header-threads): the others by name, two at
+	/// The people button's text under the title: the others by name, two at
 	/// most then "+N"; "You and Developer" in a chat of two, so it does not repeat the title.
 	static func peopleLine(participants: [ChatParticipant], currentActorID: String) -> String {
 		let others = participants.filter { $0.id != currentActorID }
@@ -87,7 +87,7 @@ enum ThreadNav {
 struct ThreadNavTitle: View {
 	let title: String
 	var status: ThreadNavStatus?
-	/// A pin after the title when the chat is pinned (flag chat-header-threads).
+	/// A pin after the title when the chat is pinned.
 	var pinned = false
 	var onTap: (() -> Void)?
 	/// What a tap does, for VoiceOver; defaults to opening the flow.
@@ -133,7 +133,7 @@ struct ThreadNavTitle: View {
 	}
 }
 
-/// The line under the title in the redesigned header (flag chat-header-threads): a people button that
+/// The line under the title in the redesigned header: a people button that
 /// looks like one (an icon and the names), then who is working. Tapping the people opens People.
 struct ThreadMetaLine: View {
 	let people: String
