@@ -1,11 +1,12 @@
 import type { YoutubeActionKind } from './actions'
+import { googleFailure } from './google-error'
 
 /**
  * The only code that sends a write to Google. Import it from `executor.ts` and nowhere else: a
  * test fails if any other module does, so no tool can reach YouTube without an approved action.
  *
- * The result carries a category and a code, never Google's error text (which can quote the
- * request, and so a comment or a title).
+ * The result carries a code and, when Google sent one, a short reason and message (see
+ * google-error.ts). Never the request, a token or the response body whole.
  */
 
 const API = 'https://www.googleapis.com/youtube/v3'
@@ -29,6 +30,8 @@ export interface YoutubeWriteResult {
 	ok: boolean
 	/** 'ok', 'http_<status>', 'unsupported_kind' or 'bad_payload'. */
 	code: string
+	/** Google's reason and message on a refused call, cut short. */
+	detail?: string
 }
 
 interface PlannedRequest {
@@ -118,7 +121,7 @@ async function setThumbnail(request: YoutubeWriteRequest): Promise<YoutubeWriteR
 		body: request.image.bytes as BodyInit,
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	})
-	return response.ok ? { ok: true, code: 'ok' } : { ok: false, code: `http_${response.status}` }
+	return response.ok ? { ok: true, code: 'ok' } : googleFailure(response)
 }
 
 /**
@@ -159,7 +162,7 @@ async function sendCaption(request: YoutubeWriteRequest): Promise<YoutubeWriteRe
 		body,
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	})
-	return response.ok ? { ok: true, code: 'ok' } : { ok: false, code: `http_${response.status}` }
+	return response.ok ? { ok: true, code: 'ok' } : googleFailure(response)
 }
 
 export const googleWriteClient = {
@@ -180,7 +183,7 @@ export const googleWriteClient = {
 			...(planned.body ? { body: JSON.stringify(planned.body) } : {}),
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		})
-		return response.ok ? { ok: true, code: 'ok' } : { ok: false, code: `http_${response.status}` }
+		return response.ok ? { ok: true, code: 'ok' } : googleFailure(response)
 	},
 }
 

@@ -334,9 +334,9 @@ async function voidSessionDirect(session: Stripe.Checkout.Session, stripe: Strip
  * idempotency gate so a replayed webhook cannot double-credit.
  *
  * `row.amountTotal` is minor units in `row.currency` (both stamped from the
- * original session), NOT USD minor. We normalize to USD minor and apply the
- * Delta 1b volume-bonus tier before writing the ledger row's `amountCents`
- * and the workspace balance (CTO pre-merge fix #4, 10 Sep 2026). The
+ * original session), NOT USD minor. We normalize to USD minor before writing
+ * the ledger row's `amountCents` and the workspace balance (CTO pre-merge
+ * fix #4, 10 Sep 2026); no bonus is added. The
  * currency string on the row has no CHECK constraint, so type-narrow
  * defensively against `MaskinCreditsCurrency` and log-and-fall-back to
  * `'usd'` on an unexpected value rather than silently mis-converting.

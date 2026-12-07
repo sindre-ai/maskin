@@ -28,14 +28,6 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
-	 * Gates how the Agents page learns who is working: with it on, the roster paints from the agent
-	 * list at once, shows a neutral status until one small request for the active sessions
-	 * (GET /sessions/active) answers, and then takes working agents from that answer. Frontend only:
-	 * the agents route reads it once. Off means the page waits for the recent-sessions list as it does
-	 * today. The endpoint behind it is additive and read-only. Retire once it is on for everyone.
-	 */
-	AGENT_STATUS_LIVE: 'agent-status-live',
-	/**
 	 * Gates the Daily budget setting in Settings, Billing (bet [A daily token budget,
 	 * spent on the right work first](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0f3ae096-7efc-4412-aba0-7a21a91ba040),
 	 * slice 1a). UI only: the route layout reads it once and mounts the section
@@ -114,14 +106,6 @@ export const FLAGS = {
 	 * on for everyone.
 	 */
 	IOS_SHARE_SUGGESTIONS: 'ios-share-suggestions',
-	/**
-	 * Gates the ChatGPT tab in Settings, MCP (task
-	 * [Add ChatGPT tab to MCP settings](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/ed2ca427-6de9-46fe-8054-d42941bdab1e)).
-	 * Frontend only: read once in McpConnectionSection with useFeatureFlag. Off means Settings looks
-	 * as it does today. The sign-in behind it is merged and not gated. Retire once the tab is on for
-	 * everyone.
-	 */
-	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
 	/**
 	 * Gates the Model field in the trigger form (bet Choose the model per trigger and session,
 	 * task Let a trigger carry a model). Frontend only: the form reads it once. Off means the form
