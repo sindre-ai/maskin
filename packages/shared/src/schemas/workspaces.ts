@@ -229,6 +229,11 @@ export const workspaceSettingsSchema = z.object({
 			// the customer's money, not forfeited — but is only spendable while
 			// `canUseCreditBalance()` (pro/team + status active) is true.
 			credit_balance_cents: z.number().int().nonnegative().optional(),
+			// Prospecting tier: how many lookups the tier includes per period, and when that period
+			// started (unix seconds). Absent without a tier. lib/lookup-billing.ts draws these before
+			// credits; the subscription that writes them is not built yet.
+			lookup_included: z.number().int().nonnegative().optional(),
+			lookup_period_start: z.number().int().nonnegative().optional(),
 			// ── LinkedIn Identity add-on ($49/connected identity/month) ──
 			// Two shapes, because the add-on has to bill a workspace that may
 			// not have a plan subscription to hang an item on:
