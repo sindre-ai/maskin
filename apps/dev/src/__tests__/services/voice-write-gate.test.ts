@@ -714,6 +714,7 @@ describe('every tool of the real toolkit has a write-gate decision', () => {
 		'show_computer',
 		'skip_done_when',
 		'stop_chat_agent',
+		'submit_check_result',
 		'take_back_go_ahead',
 		'transcribe_file',
 		'update_file',
