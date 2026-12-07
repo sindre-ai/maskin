@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { shouldReportMatchMiss } from '../../lib/analytics/trigger-matcher-events'
 import { evaluateFilterV2 } from '../../services/trigger-runner'
 
 /**
@@ -172,6 +173,27 @@ describe('evaluateFilterV2', () => {
 	describe('empty filter map', () => {
 		it('matches every event (no entries to disqualify it)', () => {
 			expect(evaluateFilterV2({}, { anything: 'anywhere' })).toEqual({ matches: true })
+		})
+	})
+
+	describe('which misses are reported as trigger_match_failed', () => {
+		const shapeOf = (filter: Record<string, unknown>, root: Record<string, unknown>) => {
+			const result = evaluateFilterV2(filter, root)
+			if (result.matches) throw new Error('expected a miss')
+			return result.missShape
+		}
+
+		it('emits nothing for a scalar mismatch (a normal "not for me")', () => {
+			expect(shouldReportMatchMiss(shapeOf({ driver: 'a' }, { driver: 'b' }))).toBe(false)
+		})
+
+		it.each([
+			{ name: 'array_value_mismatch', filter: { status: ['x'] }, root: { status: 'y' } },
+			{ name: 'array_empty', filter: { status: [] }, root: { status: 'y' } },
+			{ name: 'path_missing (scalar)', filter: { status: 'x' }, root: {} },
+			{ name: 'path_missing (array)', filter: { status: ['x'] }, root: {} },
+		])('still emits for $name', ({ filter, root }) => {
+			expect(shouldReportMatchMiss(shapeOf(filter, root))).toBe(true)
 		})
 	})
 })
