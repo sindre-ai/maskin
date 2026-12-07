@@ -274,6 +274,9 @@ describe('SessionManager', () => {
 		// select responses don't need to add a row for this internal DB read,
 		// mirroring the same-file spy on `pullWorkspaceSkillsForAgent`.
 		vi.spyOn(AgentStorageManager.prototype, 'resolveWorkspaceSkillManifest').mockResolvedValue([])
+		// The integration skills lookup is one more DB read for an agent with integration access.
+		// Empty by default for the same reason: queued select results are not for it.
+		vi.spyOn(AgentStorageManager.prototype, 'existingSkillNames').mockResolvedValue(new Set())
 		// Default: pretend GitHub is healthy so preflight in buildLaunchSpec does
 		// not touch the real network. Individual tests override this for the
 		// broken-identity path.
