@@ -32,7 +32,6 @@ import { YoutubeActionsSweepJob } from './jobs/youtube-actions-sweep'
 import { agentBaseWarmupSkipReason } from './lib/agent-base-warmup'
 import { emitInstallCompleted } from './lib/analytics/install-telemetry'
 import { configurePosthogPrivacy, warnIfPosthogKeyUnset } from './lib/analytics/posthog'
-import { verifyVolumeBonusThresholds } from './lib/credit-billing'
 import { STALLED_QUERY_AFTER_MS, resolveDbPoolConfig } from './lib/db-pool-config'
 import {
 	isDbWatchdogEnabled,
@@ -55,7 +54,6 @@ import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
 import { withRunTiming } from './lib/run-timing'
 import { runSeededSkillSyncOnBoot } from './lib/seeded-skill-boot'
-import { getStripeClient } from './lib/stripe'
 import { isWorkspaceMember } from './lib/workspace-auth'
 import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
 import { fetchServerHealth } from './services/agent-server-client'
@@ -237,24 +235,6 @@ try {
 			error: err instanceof Error ? err.message : String(err),
 		},
 	)
-}
-
-// VAT bet Task 1 (Delta 1b): log a warning when the live Stripe
-// maskin_credits_growth / maskin_credits_scale Price amounts drift from the
-// USD-minor thresholds pinned in credit-billing.ts. Fire-and-forget so a
-// Stripe outage or a deployment without STRIPE_SECRET_KEY at boot does not
-// take the API down over an application-level bonus classification.
-try {
-	const stripe = getStripeClient()
-	verifyVolumeBonusThresholds(stripe).catch((err) => {
-		logger.warn('verifyVolumeBonusThresholds failed', {
-			error: err instanceof Error ? err.message : String(err),
-		})
-	})
-} catch (err) {
-	logger.info('Skipping volume-bonus threshold verification — Stripe not configured', {
-		error: err instanceof Error ? err.message : String(err),
-	})
 }
 
 const agentStorage = new AgentStorageManager(storageProvider, db)
