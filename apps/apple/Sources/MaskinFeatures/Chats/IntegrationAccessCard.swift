@@ -90,7 +90,8 @@ struct IntegrationAccessCard: View {
 				}
 			}
 			HStack(spacing: MaskinSpace.s4) {
-				Text("Access").maskinText(.subhead).foregroundStyle(MaskinColor.ink3)
+				Text(request.groups.isEmpty ? "Access" : "Everything else").maskinText(.subhead)
+					.foregroundStyle(MaskinColor.ink3)
 				Spacer(minLength: 0)
 				if request.choosableLevels.count > 1 {
 					Picker("Access", selection: Binding(get: { level }, set: { chosenLevel = $0 })) {
@@ -107,6 +108,14 @@ struct IntegrationAccessCard: View {
 				.maskinText(.caption).foregroundStyle(MaskinColor.ink3)
 				.frame(maxWidth: .infinity, alignment: .leading)
 				.padding(.bottom, MaskinSpace.s4)
+			ForEach(request.groups) { group in
+				Rectangle().fill(MaskinSurface.separator).frame(height: 1)
+				infoRow(group.label, group.level.label)
+				Text(group.level.access.groupEffect)
+					.maskinText(.caption).foregroundStyle(MaskinColor.ink3)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(.bottom, MaskinSpace.s4)
+			}
 			Rectangle().fill(MaskinSurface.separator).frame(height: 1)
 			infoRow(
 				"Lasts",

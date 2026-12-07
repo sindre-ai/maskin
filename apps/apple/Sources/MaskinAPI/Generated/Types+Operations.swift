@@ -39726,6 +39726,32 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/defaultAgentAccess`.
                         public var defaultAgentAccess: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultAgentAccessPayload
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/defaultGroupLevels`.
+                        public struct defaultGroupLevelsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/defaultGroupLevels/additionalProperties`.
+                            @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case read = "read"
+                                case draft = "draft"
+                                case read_write = "read_write"
+                            }
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultGroupLevelsPayload.additionalPropertiesPayload]
+                            /// Creates a new `defaultGroupLevelsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultGroupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/defaultGroupLevels`.
+                        public var defaultGroupLevels: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultGroupLevelsPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload`.
                         public struct grantsPayloadPayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/actorId`.
@@ -39739,21 +39765,51 @@ public enum Operations {
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/access`.
                             public var access: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/groupLevels`.
+                            public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/groupLevels/additionalProperties`.
+                                @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case read = "read"
+                                    case draft = "draft"
+                                    case read_write = "read_write"
+                                }
+                                /// A container of undocumented properties.
+                                public var additionalProperties: [String: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload]
+                                /// Creates a new `groupLevelsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - additionalProperties: A container of undocumented properties.
+                                public init(additionalProperties: [String: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                    self.additionalProperties = additionalProperties
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try encoder.encodeAdditionalProperties(additionalProperties)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/groupLevels`.
+                            public var groupLevels: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload?
                             /// Creates a new `grantsPayloadPayload`.
                             ///
                             /// - Parameters:
                             ///   - actorId:
                             ///   - access:
+                            ///   - groupLevels:
                             public init(
                                 actorId: Swift.String,
-                                access: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                                access: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload,
+                                groupLevels: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload? = nil
                             ) {
                                 self.actorId = actorId
                                 self.access = access
+                                self.groupLevels = groupLevels
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case actorId
                                 case access
+                                case groupLevels
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grants`.
@@ -39766,22 +39822,26 @@ public enum Operations {
                         ///   - integrationId:
                         ///   - mode:
                         ///   - defaultAgentAccess:
+                        ///   - defaultGroupLevels:
                         ///   - grants:
                         public init(
                             integrationId: Swift.String,
                             mode: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.modePayload,
                             defaultAgentAccess: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultAgentAccessPayload,
+                            defaultGroupLevels: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultGroupLevelsPayload? = nil,
                             grants: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayload
                         ) {
                             self.integrationId = integrationId
                             self.mode = mode
                             self.defaultAgentAccess = defaultAgentAccess
+                            self.defaultGroupLevels = defaultGroupLevels
                             self.grants = grants
                         }
                         public enum CodingKeys: String, CodingKey {
                             case integrationId
                             case mode
                             case defaultAgentAccess
+                            case defaultGroupLevels
                             case grants
                         }
                     }
@@ -40058,21 +40118,51 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grantsPayload/access`.
                         public var access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grantsPayload/groupLevels`.
+                        public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grantsPayload/groupLevels/additionalProperties`.
+                            @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case read = "read"
+                                case draft = "draft"
+                                case read_write = "read_write"
+                            }
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload]
+                            /// Creates a new `groupLevelsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grantsPayload/groupLevels`.
+                        public var groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload?
                         /// Creates a new `grantsPayloadPayload`.
                         ///
                         /// - Parameters:
                         ///   - actorId:
                         ///   - access:
+                        ///   - groupLevels:
                         public init(
                             actorId: Swift.String,
-                            access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                            access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.accessPayload,
+                            groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload? = nil
                         ) {
                             self.actorId = actorId
                             self.access = access
+                            self.groupLevels = groupLevels
                         }
                         public enum CodingKeys: String, CodingKey {
                             case actorId
                             case access
+                            case groupLevels
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grants`.
@@ -40139,21 +40229,51 @@ public enum Operations {
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grantsPayload/access`.
                             public var access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grantsPayload/groupLevels`.
+                            public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grantsPayload/groupLevels/additionalProperties`.
+                                @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case read = "read"
+                                    case draft = "draft"
+                                    case read_write = "read_write"
+                                }
+                                /// A container of undocumented properties.
+                                public var additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload]
+                                /// Creates a new `groupLevelsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - additionalProperties: A container of undocumented properties.
+                                public init(additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                    self.additionalProperties = additionalProperties
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try encoder.encodeAdditionalProperties(additionalProperties)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grantsPayload/groupLevels`.
+                            public var groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload?
                             /// Creates a new `grantsPayloadPayload`.
                             ///
                             /// - Parameters:
                             ///   - actorId:
                             ///   - access:
+                            ///   - groupLevels:
                             public init(
                                 actorId: Swift.String,
-                                access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                                access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload,
+                                groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload? = nil
                             ) {
                                 self.actorId = actorId
                                 self.access = access
+                                self.groupLevels = groupLevels
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case actorId
                                 case access
+                                case groupLevels
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grants`.
@@ -40861,15 +40981,47 @@ public enum Operations {
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/requestBody/json/access`.
                     public var access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.accessPayload
+                    /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/requestBody/json/groupLevels`.
+                    public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/requestBody/json/groupLevels/additionalProperties`.
+                        @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case read = "read"
+                            case draft = "draft"
+                            case read_write = "read_write"
+                        }
+                        /// A container of undocumented properties.
+                        public var additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.groupLevelsPayload.additionalPropertiesPayload]
+                        /// Creates a new `groupLevelsPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - additionalProperties: A container of undocumented properties.
+                        public init(additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                            self.additionalProperties = additionalProperties
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                        }
+                        public func encode(to encoder: any Swift.Encoder) throws {
+                            try encoder.encodeAdditionalProperties(additionalProperties)
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/requestBody/json/groupLevels`.
+                    public var groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.groupLevelsPayload?
                     /// Creates a new `jsonPayload`.
                     ///
                     /// - Parameters:
                     ///   - access:
-                    public init(access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.accessPayload) {
+                    ///   - groupLevels:
+                    public init(
+                        access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.accessPayload,
+                        groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.groupLevelsPayload? = nil
+                    ) {
                         self.access = access
+                        self.groupLevels = groupLevels
                     }
                     public enum CodingKeys: String, CodingKey {
                         case access
+                        case groupLevels
                     }
                     public init(from decoder: any Swift.Decoder) throws {
                         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -40877,8 +41029,13 @@ public enum Operations {
                             Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.accessPayload.self,
                             forKey: .access
                         )
+                        self.groupLevels = try container.decodeIfPresent(
+                            Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.groupLevelsPayload.self,
+                            forKey: .groupLevels
+                        )
                         try decoder.ensureNoAdditionalProperties(knownKeys: [
-                            "access"
+                            "access",
+                            "groupLevels"
                         ])
                     }
                 }
@@ -40919,21 +41076,51 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/json/access`.
                         public var access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.accessPayload
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/json/groupLevels`.
+                        public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/json/groupLevels/additionalProperties`.
+                            @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case read = "read"
+                                case draft = "draft"
+                                case read_write = "read_write"
+                            }
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.groupLevelsPayload.additionalPropertiesPayload]
+                            /// Creates a new `groupLevelsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/json/groupLevels`.
+                        public var groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.groupLevelsPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
                         ///   - actorId:
                         ///   - access:
+                        ///   - groupLevels:
                         public init(
                             actorId: Swift.String,
-                            access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.accessPayload
+                            access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.accessPayload,
+                            groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.groupLevelsPayload? = nil
                         ) {
                             self.actorId = actorId
                             self.access = access
+                            self.groupLevels = groupLevels
                         }
                         public enum CodingKeys: String, CodingKey {
                             case actorId
                             case access
+                            case groupLevels
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/application\/json`.
@@ -43839,25 +44026,55 @@ public enum Operations {
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/scope`.
                     public var scope: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.scopePayload?
+                    /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/groups`.
+                    public struct groupsPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/groups/additionalProperties`.
+                        @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case read = "read"
+                            case draft = "draft"
+                            case read_write = "read_write"
+                        }
+                        /// A container of undocumented properties.
+                        public var additionalProperties: [String: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.groupsPayload.additionalPropertiesPayload]
+                        /// Creates a new `groupsPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - additionalProperties: A container of undocumented properties.
+                        public init(additionalProperties: [String: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.groupsPayload.additionalPropertiesPayload] = .init()) {
+                            self.additionalProperties = additionalProperties
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                        }
+                        public func encode(to encoder: any Swift.Encoder) throws {
+                            try encoder.encodeAdditionalProperties(additionalProperties)
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/groups`.
+                    public var groups: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.groupsPayload?
                     /// Creates a new `jsonPayload`.
                     ///
                     /// - Parameters:
                     ///   - sessionId:
                     ///   - level:
                     ///   - scope:
+                    ///   - groups:
                     public init(
                         sessionId: Swift.String,
                         level: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.levelPayload,
-                        scope: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.scopePayload? = nil
+                        scope: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.scopePayload? = nil,
+                        groups: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.groupsPayload? = nil
                     ) {
                         self.sessionId = sessionId
                         self.level = level
                         self.scope = scope
+                        self.groups = groups
                     }
                     public enum CodingKeys: String, CodingKey {
                         case sessionId
                         case level
                         case scope
+                        case groups
                     }
                     public init(from decoder: any Swift.Decoder) throws {
                         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -43873,10 +44090,15 @@ public enum Operations {
                             Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.scopePayload.self,
                             forKey: .scope
                         )
+                        self.groups = try container.decodeIfPresent(
+                            Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.groupsPayload.self,
+                            forKey: .groups
+                        )
                         try decoder.ensureNoAdditionalProperties(knownKeys: [
                             "sessionId",
                             "level",
-                            "scope"
+                            "scope",
+                            "groups"
                         ])
                     }
                 }
@@ -44677,6 +44899,65 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/defaultAgentAccess`.
                         public var defaultAgentAccess: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultAgentAccessPayload?
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/defaultGroupLevels`.
+                        public struct defaultGroupLevelsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/defaultGroupLevels/additionalProperties`.
+                            @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case read = "read"
+                                case draft = "draft"
+                                case read_write = "read_write"
+                            }
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultGroupLevelsPayload.additionalPropertiesPayload]
+                            /// Creates a new `defaultGroupLevelsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultGroupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/defaultGroupLevels`.
+                        public var defaultGroupLevels: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultGroupLevelsPayload?
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroupsPayload`.
+                        public struct actionGroupsPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroupsPayload/key`.
+                            public var key: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroupsPayload/label`.
+                            public var label: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroupsPayload/draft`.
+                            public var draft: Swift.Bool
+                            /// Creates a new `actionGroupsPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - key:
+                            ///   - label:
+                            ///   - draft:
+                            public init(
+                                key: Swift.String,
+                                label: Swift.String,
+                                draft: Swift.Bool
+                            ) {
+                                self.key = key
+                                self.label = label
+                                self.draft = draft
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case key
+                                case label
+                                case draft
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroups`.
+                        public typealias actionGroupsPayload = [Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.actionGroupsPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroups`.
+                        public var actionGroups: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.actionGroupsPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload`.
                         public struct agentGrantsPayloadPayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/actorId`.
@@ -44690,21 +44971,51 @@ public enum Operations {
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/access`.
                             public var access: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.accessPayload
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/groupLevels`.
+                            public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/groupLevels/additionalProperties`.
+                                @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case read = "read"
+                                    case draft = "draft"
+                                    case read_write = "read_write"
+                                }
+                                /// A container of undocumented properties.
+                                public var additionalProperties: [String: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload]
+                                /// Creates a new `groupLevelsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - additionalProperties: A container of undocumented properties.
+                                public init(additionalProperties: [String: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                    self.additionalProperties = additionalProperties
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try encoder.encodeAdditionalProperties(additionalProperties)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/groupLevels`.
+                            public var groupLevels: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.groupLevelsPayload?
                             /// Creates a new `agentGrantsPayloadPayload`.
                             ///
                             /// - Parameters:
                             ///   - actorId:
                             ///   - access:
+                            ///   - groupLevels:
                             public init(
                                 actorId: Swift.String,
-                                access: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.accessPayload
+                                access: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.accessPayload,
+                                groupLevels: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.groupLevelsPayload? = nil
                             ) {
                                 self.actorId = actorId
                                 self.access = access
+                                self.groupLevels = groupLevels
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case actorId
                                 case access
+                                case groupLevels
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrants`.
@@ -44771,6 +45082,8 @@ public enum Operations {
                         ///   - providerMode:
                         ///   - displayName:
                         ///   - defaultAgentAccess:
+                        ///   - defaultGroupLevels:
+                        ///   - actionGroups:
                         ///   - agentGrants:
                         ///   - chatGrants:
                         public init(
@@ -44792,6 +45105,8 @@ public enum Operations {
                             providerMode: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.providerModePayload? = nil,
                             displayName: Swift.String? = nil,
                             defaultAgentAccess: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultAgentAccessPayload? = nil,
+                            defaultGroupLevels: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultGroupLevelsPayload? = nil,
+                            actionGroups: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.actionGroupsPayload? = nil,
                             agentGrants: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayload? = nil,
                             chatGrants: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.chatGrantsPayload? = nil
                         ) {
@@ -44813,6 +45128,8 @@ public enum Operations {
                             self.providerMode = providerMode
                             self.displayName = displayName
                             self.defaultAgentAccess = defaultAgentAccess
+                            self.defaultGroupLevels = defaultGroupLevels
+                            self.actionGroups = actionGroups
                             self.agentGrants = agentGrants
                             self.chatGrants = chatGrants
                         }
@@ -44835,6 +45152,8 @@ public enum Operations {
                             case providerMode
                             case displayName
                             case defaultAgentAccess
+                            case defaultGroupLevels
+                            case actionGroups
                             case agentGrants
                             case chatGrants
                         }

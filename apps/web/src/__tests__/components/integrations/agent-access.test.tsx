@@ -1,5 +1,6 @@
 import {
 	AgentAccess,
+	accessChipLabel,
 	accessOrderFor,
 	startingAccess,
 	summarizeAgentAccess,
@@ -387,5 +388,108 @@ describe('AgentAccess chat grants', () => {
 		const { open } = renderOpen()
 		await open()
 		expect(screen.queryByText('Allowed in a chat')).not.toBeInTheDocument()
+	})
+})
+
+const LINKEDIN_GROUPS = [
+	{ key: 'posts', label: 'Posts', draft: true },
+	{ key: 'messages', label: 'Messages', draft: true },
+	{ key: 'withdraw_delete', label: 'Withdraw and delete', draft: false },
+]
+
+describe('AgentAccess action groups', () => {
+	const renderLinkedIn = (over: Parameters<typeof buildIntegrationResponse>[0] = {}) =>
+		renderOpen({
+			provider: 'linkedin-unipile',
+			actionGroups: LINKEDIN_GROUPS,
+			agentGrants: [{ actorId: 'agent-1', access: 'read' }],
+			...over,
+		})
+
+	it('shows no per-action line on an integration without groups', async () => {
+		const { open } = renderOpen({ agentGrants: [{ actorId: 'agent-1', access: 'read_write' }] })
+		await open()
+		expect(screen.queryByText('Per action')).not.toBeInTheDocument()
+	})
+
+	it('says under an agent which groups differ from its level, and under the default when none do', async () => {
+		const { open } = renderLinkedIn({
+			agentGrants: [
+				{
+					actorId: 'agent-1',
+					access: 'read',
+					groupLevels: { posts: 'read_write', messages: 'draft' },
+				},
+			],
+		})
+		await open()
+		expect(screen.getByText('Posts: Full access · Messages: Draft')).toBeInTheDocument()
+		expect(screen.getByText('Same as Read')).toBeInTheDocument()
+	})
+
+	it('sets LinkedIn posts to Full and messages to Draft for one agent', async () => {
+		const { open, user } = renderLinkedIn()
+		await open()
+		await user.click(screen.getAllByRole('button', { name: /Per action/ })[1] as HTMLElement)
+		await user.click(screen.getByRole('combobox', { name: 'Posts for Infra & DevOps' }))
+		await user.click(await screen.findByRole('option', { name: 'Full access' }))
+		expect(setGrant).toHaveBeenLastCalledWith({
+			actorId: 'agent-1',
+			access: 'read',
+			groupLevels: { posts: 'read_write' },
+		})
+	})
+
+	it('offers Draft on posts and not on withdraw and delete, each with its effect', async () => {
+		const { open, user } = renderLinkedIn()
+		await open()
+		await user.click(screen.getAllByRole('button', { name: /Per action/ })[1] as HTMLElement)
+		await user.click(
+			screen.getByRole('combobox', { name: 'Withdraw and delete for Infra & DevOps' }),
+		)
+		const options = await screen.findAllByRole('option')
+		expect(options.map((o) => o.textContent)).toEqual([
+			'Same as aboveFollows Read',
+			'ReadLooks only. These actions are refused',
+			'Full accessDoes it directly, with no approval',
+		])
+	})
+
+	it('puts a group back to the integration level and drops the groups when none is left', async () => {
+		const { open, user } = renderLinkedIn({
+			agentGrants: [{ actorId: 'agent-1', access: 'read', groupLevels: { posts: 'read_write' } }],
+		})
+		await open()
+		await user.click(screen.getAllByRole('button', { name: /Per action/ })[1] as HTMLElement)
+		await user.click(screen.getByRole('combobox', { name: 'Posts for Infra & DevOps' }))
+		await user.click(await screen.findByRole('option', { name: 'Same as above' }))
+		// Back at the default level with nothing of its own: the entry goes.
+		expect(removeGrant).toHaveBeenCalledWith('agent-1', expect.anything())
+	})
+
+	it('keeps an entry that matches the default while it has groups of its own', async () => {
+		const { open, user } = renderLinkedIn({
+			agentGrants: [{ actorId: 'agent-1', access: 'draft', groupLevels: { posts: 'read_write' } }],
+		})
+		await open()
+		await user.click(screen.getByRole('combobox', { name: 'Access for Infra & DevOps' }))
+		await user.click(await screen.findByRole('option', { name: 'Read' }))
+		expect(removeGrant).not.toHaveBeenCalled()
+		expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-1', access: 'read' })
+	})
+
+	it('sets groups for all other agents on the default', async () => {
+		const { open, user } = renderLinkedIn()
+		await open()
+		await user.click(screen.getAllByRole('button', { name: /Per action/ })[0] as HTMLElement)
+		await user.click(screen.getByRole('combobox', { name: 'Messages for all other agents' }))
+		await user.click(await screen.findByRole('option', { name: 'Draft' }))
+		expect(setDefault).toHaveBeenCalledWith({ access: 'read', groupLevels: { messages: 'draft' } })
+	})
+
+	it('counts an agent with groups of its own as an exception even at the default level', () => {
+		expect(
+			accessChipLabel('read', [{ access: 'read', groupLevels: { posts: 'read_write' } }]),
+		).toBe('Read · 1 exception')
 	})
 })

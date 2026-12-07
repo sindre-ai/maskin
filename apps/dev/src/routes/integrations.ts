@@ -3,6 +3,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import {
 	type AgentGrantAccess,
+	type GroupLevels,
 	actors,
 	agentChatGrants,
 	agentGrants,
@@ -150,6 +151,7 @@ import { ZENDESK_PROVIDER } from '../lib/integrations/providers/zendesk/config'
 import { ZOOM_PROVIDER } from '../lib/integrations/providers/zoom/config'
 import { getProvider, listProviders } from '../lib/integrations/registry'
 import { integrationScopeGaps, parseScopes } from '../lib/integrations/scope-drift'
+import { actionGroupsOf, shownGroupLevels } from '../lib/integrations/tool-groups'
 import type {
 	NormalizedEvent,
 	ResolvedProvider,
@@ -227,6 +229,7 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 			integrationId: agentGrants.integrationId,
 			actorId: agentGrants.actorId,
 			access: agentGrants.access,
+			groupLevels: agentGrants.groupLevels,
 		})
 		.from(agentGrants)
 		.where(eq(agentGrants.workspaceId, workspaceId))
@@ -260,10 +263,13 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 		})
 		chatsByIntegration.set(g.integrationId, list)
 	}
-	const grantsByIntegration = new Map<string, { actorId: string; access: AgentGrantAccess }[]>()
+	const grantsByIntegration = new Map<
+		string,
+		{ actorId: string; access: AgentGrantAccess; groupLevels: GroupLevels | null }[]
+	>()
 	for (const g of grantRows) {
 		const list = grantsByIntegration.get(g.integrationId) ?? []
-		list.push({ actorId: g.actorId, access: g.access })
+		list.push({ actorId: g.actorId, access: g.access, groupLevels: g.groupLevels })
 		grantsByIntegration.set(g.integrationId, list)
 	}
 
@@ -308,12 +314,15 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 		return {
 			...rest,
 			defaultAgentAccess: levelForClient(rest.defaultAgentAccess, client),
+			defaultGroupLevels: shownGroupLevels(rest.provider, rest.defaultGroupLevels),
+			actionGroups: actionGroupsOf(rest.provider),
 			missingScopes,
 			needsReconnect: missingScopes.length > 0,
 			grantedScopes,
 			agentGrants: (grantsByIntegration.get(rest.id) ?? []).map((g) => ({
 				...g,
 				access: levelForClient(g.access, client),
+				groupLevels: shownGroupLevels(rest.provider, g.groupLevels),
 			})),
 			chatGrants: chatsByIntegration.get(rest.id) ?? [],
 		}

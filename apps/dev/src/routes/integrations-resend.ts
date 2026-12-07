@@ -26,7 +26,7 @@ import {
 } from '../lib/integrations/providers/resend/send-claim'
 import { readContextFor } from '../lib/integrations/read-context'
 import { getProvider } from '../lib/integrations/registry'
-import { accessDeniedMessage } from '../lib/integrations/tool-gate'
+import { accessDeniedMessage, refusedGroupOf } from '../lib/integrations/tool-gate'
 import { logger } from '../lib/logger'
 import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
@@ -254,7 +254,13 @@ app.openapi(sendRoute, async (c) => {
 		const f = fail(
 			403,
 			'FORBIDDEN',
-			accessDeniedMessage({ providerLabel: 'Resend', toolName: TOOL_NAME, kind: 'draft', access }),
+			accessDeniedMessage({
+				providerLabel: 'Resend',
+				toolName: TOOL_NAME,
+				kind: 'draft',
+				access,
+				group: refusedGroupOf('resend', TOOL_NAME),
+			}),
 		)
 		return c.json(f.body, f.status)
 	}

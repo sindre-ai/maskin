@@ -293,9 +293,25 @@ export const agentGrantAccessSchema = z.enum(['none', 'read', 'draft', 'read_wri
 /** What an agent with no grant row of its own gets. */
 export const defaultAgentAccessSchema = z.enum(['read', 'draft', 'read_write', 'none'])
 
+/** The level of one named group of actions (LinkedIn posts, Slack deletes): never none. */
+export const agentGroupLevelSchema = z.enum(['read', 'draft', 'read_write'])
+
+/** Group key to level. A group left out follows the level of the row. */
+export const groupLevelsSchema = z.record(z.string(), agentGroupLevelSchema)
+
+/** One named group of actions a provider offers, so a screen can list it without its own copy. */
+export const actionGroupSchema = z.object({
+	key: z.string(),
+	label: z.string(),
+	/** Draft is a choice here. Without it the group takes Read or Full only. */
+	draft: z.boolean(),
+})
+
 export const agentGrantSchema = z.object({
 	actorId: z.string().uuid(),
 	access: agentGrantAccessSchema,
+	/** Levels set for action groups. Left out on a write: the groups already saved stay. null clears them. */
+	groupLevels: groupLevelsSchema.nullable().optional(),
 })
 
 export const integrationResponseSchema = z.object({
@@ -335,6 +351,10 @@ export const integrationResponseSchema = z.object({
 	// Agent grants. defaultAgentAccess is what an agent with no row of its own gets;
 	// agentGrants are the explicit rows. Keychain credentials are explicit-only.
 	defaultAgentAccess: defaultAgentAccessSchema.optional(),
+	/** Group levels for agents with no entry of their own. */
+	defaultGroupLevels: groupLevelsSchema.nullable().optional(),
+	/** The action groups this provider has (LinkedIn posts, Slack deletes). Empty when it has none. */
+	actionGroups: z.array(actionGroupSchema).optional(),
 	agentGrants: z.array(agentGrantSchema).optional(),
 	// Saved credentials shared with an agent for one chat only ("Allow in this chat").
 	chatGrants: z

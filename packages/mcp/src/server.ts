@@ -10353,6 +10353,7 @@ export function createMcpServer(config: McpConfig) {
 					{
 						integration_id: args.integration_id,
 						level: args.level,
+						...(args.groups && Object.keys(args.groups).length > 0 ? { groups: args.groups } : {}),
 						...(args.reason ? { reason: args.reason } : {}),
 					},
 					{ workspaceId: args.workspace_id },
@@ -10543,22 +10544,43 @@ export function createMcpServer(config: McpConfig) {
 				}
 			}
 			if (args.default_agent_access) {
-				await run(`default → ${args.default_agent_access}`, () =>
+				const groups = args.default_group_levels
+				await run(`default → ${args.default_agent_access}${groups ? ' with groups' : ''}`, () =>
 					apiCall(
 						config,
 						'PUT',
 						`/api/integrations/${args.integration_id}/default-access`,
-						{ defaultAgentAccess: args.default_agent_access },
+						{
+							defaultAgentAccess: args.default_agent_access,
+							// {} clears the saved groups (null); a map replaces them; left out keeps them.
+							...(groups
+								? { defaultGroupLevels: Object.keys(groups).length > 0 ? groups : null }
+								: {}),
+						},
 						opts,
 					),
 				)
+			} else if (args.default_group_levels) {
+				failed.push('default groups: give default_agent_access too')
 			}
 			for (const entry of args.agent_access ?? []) {
 				const path = `/api/integrations/${args.integration_id}/grants/${entry.agent_id}`
-				await run(`${entry.agent_id} → ${entry.access}`, () =>
+				const groups = entry.groups
+				await run(`${entry.agent_id} → ${entry.access}${groups ? ' with groups' : ''}`, () =>
 					entry.access === 'default'
 						? apiCall(config, 'DELETE', path, undefined, opts)
-						: apiCall(config, 'PUT', path, { access: entry.access }, opts),
+						: apiCall(
+								config,
+								'PUT',
+								path,
+								{
+									access: entry.access,
+									...(groups
+										? { groupLevels: Object.keys(groups).length > 0 ? groups : null }
+										: {}),
+								},
+								opts,
+							),
 				)
 			}
 			const text = [

@@ -241,3 +241,61 @@ describe('AgentAccessSection', () => {
 		})
 	})
 })
+
+describe('AgentAccessSection action groups', () => {
+	const linkedin = (over: Partial<AgentAccessView['integrations'][number]> = {}) => ({
+		integration_id: 'int-li',
+		provider: 'linkedin-unipile',
+		name: 'LinkedIn',
+		access: 'read' as const,
+		source: 'grant' as const,
+		default_access: 'read' as const,
+		server_attached: true,
+		created_by: 'human-1',
+		kind: 'integration' as const,
+		gated: false,
+		groups: [
+			{
+				key: 'posts',
+				label: 'Posts',
+				draft: true,
+				level: 'read_write' as const,
+				source: 'group' as const,
+			},
+			{
+				key: 'messages',
+				label: 'Messages',
+				draft: true,
+				level: 'read' as const,
+				source: 'integration' as const,
+			},
+		],
+		...over,
+	})
+
+	it('says which groups differ from the level, next to the level', () => {
+		view = data({ integrations: [linkedin()] })
+		render(<AgentAccessSection agent={agent} />)
+		expect(screen.getByText('Posts: Full access')).toBeInTheDocument()
+	})
+
+	it('sets messages to Draft and keeps the posts level it already had', async () => {
+		view = data({ integrations: [linkedin()] })
+		render(<AgentAccessSection agent={agent} />)
+		const user = userEvent.setup()
+		await user.click(screen.getByRole('button', { name: /Per action/ }))
+		await user.click(screen.getByRole('combobox', { name: 'Messages for this agent' }))
+		await user.click(await screen.findByRole('option', { name: 'Draft' }))
+		expect(setGrant).toHaveBeenCalledWith({
+			actorId: 'agent-1',
+			access: 'read',
+			groupLevels: { posts: 'read_write', messages: 'draft' },
+		})
+	})
+
+	it('shows no per-action line on an agent with no access', () => {
+		view = data({ integrations: [linkedin({ access: 'none' })] })
+		render(<AgentAccessSection agent={agent} />)
+		expect(screen.queryByText('Per action')).toBeNull()
+	})
+})

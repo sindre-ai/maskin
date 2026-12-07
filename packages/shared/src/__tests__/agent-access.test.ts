@@ -3,6 +3,8 @@ import {
 	AGENT_ACCESS_LABELS,
 	agentAccessChoices,
 	agentAccessEffectLine,
+	agentGroupEffectLine,
+	agentGroupLevelChoices,
 	providerOffersDraft,
 } from '../agent-access'
 
@@ -41,5 +43,18 @@ describe('access level words', () => {
 
 	it('says Full access on Resend opens sending from the agent’s own address', () => {
 		expect(agentAccessEffectLine('read_write', 'resend')).toContain('own address')
+	})
+})
+
+describe('action group levels', () => {
+	it('offers Draft only on a group that has a draft path', () => {
+		expect(agentGroupLevelChoices(true)).toEqual(['read', 'draft', 'read_write'])
+		expect(agentGroupLevelChoices(false)).toEqual(['read', 'read_write'])
+	})
+
+	it('gives every group level a one-line effect', () => {
+		expect(agentGroupEffectLine('read')).toBe('Looks only. These actions are refused')
+		expect(agentGroupEffectLine('draft')).toBe('Prepares, a person approves it, then it goes out')
+		expect(agentGroupEffectLine('read_write')).toBe('Does it directly, with no approval')
 	})
 })

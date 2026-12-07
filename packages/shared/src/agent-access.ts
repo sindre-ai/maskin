@@ -74,3 +74,18 @@ export function agentAccessChoices(provider?: string | null): AgentAccessLevel[]
 		? ['none', 'read', 'draft', 'read_write']
 		: ['none', 'read', 'read_write']
 }
+
+/** The level of one named group of actions (LinkedIn posts, Slack deletes). Never none. */
+export type AgentGroupLevel = 'read' | 'draft' | 'read_write'
+
+/** The levels a picker offers for one action group: Draft only where the group has a draft path. */
+export function agentGroupLevelChoices(draft: boolean): AgentGroupLevel[] {
+	return draft ? ['read', 'draft', 'read_write'] : ['read', 'read_write']
+}
+
+/** The sentence next to a level in a group picker: what it does for the actions in that group. */
+export function agentGroupEffectLine(level: AgentGroupLevel): string {
+	if (level === 'read') return 'Looks only. These actions are refused'
+	if (level === 'draft') return 'Prepares, a person approves it, then it goes out'
+	return 'Does it directly, with no approval'
+}
