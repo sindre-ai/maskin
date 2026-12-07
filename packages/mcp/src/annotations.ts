@@ -102,7 +102,7 @@ const ROWS: Record<string, Row> = {
 	get_objects: row('Get objects'),
 	update_objects: row('Update objects', { idempotent: true }),
 	delete_object: row('Delete object', { idempotent: true }),
-	bulk_update_objects: row('Bulk update objects', { idempotent: true }),
+	bulk_update_objects: row('Bulk update objects'),
 	set_next_step: row('Set next step'),
 	schedule_next_step: row('Schedule next step'),
 	update_next_step: row('Update next step', { idempotent: true }),
