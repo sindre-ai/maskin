@@ -122,11 +122,13 @@ private struct LoopsContainer: View {
 	private var sidebar: some View {
 		LoopsListView(
 			store: loops, selection: $loopSelection, search: search, isLive: isLive, isGrid: sizeClass == .regular, zoomNamespace: zoom,
-			onNew: { buildLoopInChat() }, rank: rank
+			onNew: { buildLoopInChat() }, rank: rank,
+			onSearchEverything: { runtime?.searchEverything(.init(words: $0, scopes: [.flows])) }
 		)
 		// Search is a button in the top bar that opens into a field and looks only through the
 		// flows on this page; it folds back into the button when dismissed.
-		.pageSearch(text: $search, isPresented: $searchPresented, prompt: "Search flows")
+		.pageSearch(
+			text: $search, isPresented: $searchPresented, prompt: ListSearchKind.flows.placeholder, filters: searchFilters)
 		// Closing the field can't leave a stale query behind.
 		.onChange(of: searchPresented) { if !searchPresented, !search.isEmpty { search = "" } }
 		.onChange(of: search) { _, text in rank.update(text: text) }
@@ -142,6 +144,32 @@ private struct LoopsContainer: View {
 				search: { searchPresented = true }, marketplace: { showMarketplace = true })
 		)
 		.sheet(isPresented: $showDisplay) { FlowsDisplaySheet(store: loops) }
+	}
+
+	/// The pills are the Display filter and the area chip: one state with the list's own controls.
+	private var searchFilters: ListSearchFilters {
+		var catalog = [
+			ListSearchSection(id: "show", title: "Show", values: [("needs_you", "Needs you"), ("running", "Running")])
+		]
+		if !loops.tags.isEmpty { catalog.append(ListSearchSection(id: "area", title: "Area", values: loops.tags.map { ($0, $0) })) }
+		var pills: [ListSearchPill] = []
+		switch loops.filter {
+		case .needsYou: pills.append(ListSearchPill(sectionID: "show", valueID: "needs_you", title: "Show: Needs you"))
+		case .running: pills.append(ListSearchPill(sectionID: "show", valueID: "running", title: "Show: Running"))
+		case .everything: break
+		}
+		if let tag = loops.tagFilter { pills.append(ListSearchPill(sectionID: "area", valueID: tag, title: "Area: \(tag)")) }
+		return ListSearchFilters(
+			catalog: catalog, pills: pills,
+			pick: { option in
+				if option.sectionID == "show" { loops.filter = option.valueID == "running" ? .running : .needsYou }
+				if option.sectionID == "area" { loops.tagFilter = option.valueID }
+			},
+			remove: { pill in
+				if pill.sectionID == "show" { loops.filter = .everything }
+				if pill.sectionID == "area" { loops.tagFilter = nil }
+			},
+			clearAll: { loops.filter = .everything; loops.tagFilter = nil })
 	}
 
 	@ViewBuilder

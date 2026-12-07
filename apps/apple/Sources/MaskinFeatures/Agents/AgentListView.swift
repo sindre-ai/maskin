@@ -20,9 +20,39 @@ struct AgentListView: View {
 	var showsChevron = true
 	/// The server's best-match order while words are typed. Nil keeps the Display order.
 	var rank: PageSearchRank?
+	/// "Search everything" on the last row: hands the words and the pills to the Search tab.
+	var onSearchEverything: (String, Set<SearchScope>) -> Void = { _, _ in }
+
+	/// The pills are the status and team filters the chips already write.
+	private var filters: ListSearchFilters {
+		let status = ListSearchSection(
+			id: "status", title: "Status",
+			values: [AgentStatus.running, .idle, .failed].map { ($0.rawValue, $0.label) })
+		let teams = store.teamChips().filter { $0.id != AgentTeams.none }.map { ($0.id, $0.label) }
+		var catalog = [status]
+		if !teams.isEmpty { catalog.append(ListSearchSection(id: "team", title: "Team", values: teams)) }
+		var pills: [ListSearchPill] = []
+		if let current = display.status {
+			pills.append(ListSearchPill(sectionID: "status", valueID: current.rawValue, title: "Status: \(current.label)"))
+		}
+		if let team = display.team, team != AgentTeams.none {
+			pills.append(ListSearchPill(sectionID: "team", valueID: team, title: "Team: \(team)"))
+		}
+		return ListSearchFilters(
+			catalog: catalog, pills: pills,
+			pick: { option in
+				if option.sectionID == "status" { display.status = AgentStatus(rawValue: option.valueID) }
+				if option.sectionID == "team" { display.team = option.valueID }
+			},
+			remove: { pill in
+				if pill.sectionID == "status" { display.status = nil }
+				if pill.sectionID == "team" { display.team = nil }
+			},
+			clearAll: { display.status = nil; display.team = nil })
+	}
 
 	var body: some View {
-		let sections = store.sections(query: search, display: display, rank: rank?.order)
+		let sections = store.sections(query: ListSearchMenu.textAfterPicking(search), display: display, rank: rank?.order)
 		List(selection: $selection) {
 			if !isLive {
 				OfflineBanner(message: "Live updates paused. Reconnecting…")
@@ -35,6 +65,14 @@ struct AgentListView: View {
 					.listRowInsets(EdgeInsets())
 					.listRowBackground(Color.clear)
 					.listRowSeparator(.hidden)
+			}
+			if !search.isEmpty || display.status != nil || display.team != nil, !store.agents.isEmpty {
+				ListSearchCountLine(
+					kind: .agents, shown: sections.reduce(0) { $0 + $1.items.count }, total: store.agents.count, narrowed: true
+				)
+				.listRowInsets(EdgeInsets(top: 0, leading: MaskinSpace.s9, bottom: 0, trailing: MaskinSpace.s9))
+				.listRowBackground(Color.clear)
+				.listRowSeparator(.hidden)
 			}
 			ForEach(sections) { section in
 				Section {
@@ -57,11 +95,15 @@ struct AgentListView: View {
 					}
 				}
 			}
+			if (!search.isEmpty || display.status != nil || display.team != nil), !sections.isEmpty {
+				ListSearchHandoffRow(words: search) { onSearchEverything(search, [.agents]) }
+					.listRowBackground(Color.clear)
+			}
 		}
 		.listStyle(.plain)
 		.overlay { overlay(isEmpty: sections.isEmpty) }
 		.refreshable { await store.refresh() }
-		.searchable(text: $search, prompt: "Search agents")
+		.listSearchable(text: $search, prompt: ListSearchKind.agents.placeholder, filters: filters)
 		#if os(iOS)
 		.modifier(WorkingSubtitle(count: store.workingCount))
 		#endif
@@ -82,13 +124,11 @@ struct AgentListView: View {
 					EmptyState(
 						symbol: "person.2", title: "No agents yet",
 						message: "Each agent takes one job and gets on with it.")
-				} else if search.isEmpty {
-					EmptyState(symbol: "person.2", title: "No agents match") {
-						Button("Show all") { display.status = nil; display.team = nil }
-							.buttonStyle(.secondaryAction)
-					}
 				} else {
-					ContentUnavailableView.search(text: search)
+					ListSearchEmpty(
+						kind: .agents, words: search, hasPills: display.status != nil || display.team != nil,
+						onClear: { display.status = nil; display.team = nil },
+						onSearchEverything: { onSearchEverything(search, [.agents]) })
 				}
 			}
 		}

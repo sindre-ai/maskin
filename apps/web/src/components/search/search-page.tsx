@@ -430,7 +430,7 @@ export function SearchPageV2() {
 								onDismissSuggestion={onDismissSuggestion}
 								onBackspaceToWord={onBackspaceToWord}
 								onRemovePill={onRemovePill}
-								onClearText={() => dispatch({ type: 'text', text: '' })}
+								onClearText={() => dispatch({ type: 'clearAll' })}
 								onMoveActive={moveActive}
 								onOpenActive={() => activeRow && openRow(activeRow)}
 								onEscape={() => {

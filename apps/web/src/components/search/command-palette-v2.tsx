@@ -927,7 +927,7 @@ function LauncherPanel({
 						}}
 						onBackspaceToWord={onBackspaceToWord}
 						onRemovePill={onRemovePill}
-						onClearText={() => dispatch({ type: 'text', text: '' })}
+						onClearText={() => dispatch({ type: 'clearAll' })}
 						onMoveActive={moveActive}
 						onOpenActive={() => activeRow?.run()}
 						onModEnter={handOver}
