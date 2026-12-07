@@ -125,6 +125,16 @@ export interface MessageActivitySegment {
 	 * lands. Absent while the turn is still running.
 	 */
 	result?: { text: string; isError: boolean; logId: number }
+	/** When the turn's first log line was written, and when its closing result was. Either can be unknown. */
+	startedAt?: string | null
+	endedAt?: string | null
+}
+
+/** Whole seconds a turn took, or none when its start or its end was not logged (or the clock ran backwards). */
+export function segmentSeconds(segment: MessageActivitySegment): number | undefined {
+	if (!segment.startedAt || !segment.endedAt) return undefined
+	const ms = new Date(segment.endedAt).getTime() - new Date(segment.startedAt).getTime()
+	return Number.isFinite(ms) && ms >= 0 ? Math.round(ms / 1000) : undefined
 }
 
 /**
@@ -169,7 +179,10 @@ export function segmentActivityByMessage(logs: SessionLogResponse[]): {
 			// ordinal pairing in useConversationActivity by one for every later
 			// turn in the session.
 			if (event.kind === 'user' && event.isRetry) {
-				if (cursor.current) cursor.current.result = undefined
+				if (cursor.current) {
+					cursor.current.result = undefined
+					cursor.current.endedAt = undefined
+				}
 				return
 			}
 			if (event.kind === 'user' && event.conversationMessageId !== undefined) {
@@ -177,6 +190,7 @@ export function segmentActivityByMessage(logs: SessionLogResponse[]): {
 					conversationMessageId: event.conversationMessageId,
 					steps: [],
 					containsReply: false,
+					...(log.createdAt ? { startedAt: log.createdAt } : {}),
 				}
 				segments.push(cursor.current)
 				return
@@ -189,6 +203,7 @@ export function segmentActivityByMessage(logs: SessionLogResponse[]): {
 			if (event.kind === 'result') {
 				if (cursor.current && event.text) {
 					cursor.current.result = { text: event.text, isError: event.isError, logId: log.id }
+					if (log.createdAt) cursor.current.endedAt = log.createdAt
 				}
 				return
 			}

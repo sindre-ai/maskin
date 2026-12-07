@@ -175,21 +175,63 @@ describe('ActivityCard', () => {
 		expect(screen.queryByRole('button', { name: /^Thought/ })).not.toBeInTheDocument()
 	})
 
-	it('ends a finished turn in one line, Worked · n steps, with no duration', () => {
-		render(<ActivityCard workspaceId="ws-1" turn={buildTurn({ steps: readSteps })} />, {
-			wrapper: TestWrapper,
-		})
-		expect(screen.getByText('Worked · 3 steps')).toBeInTheDocument()
-	})
-
-	it('says Worked · 1 step for a single step', () => {
+	it('ends a finished turn in one line: a plain summary and how long it took', () => {
 		render(
-			<ActivityCard workspaceId="ws-1" turn={buildTurn({ steps: [readSteps[1] as never] })} />,
+			<ActivityCard workspaceId="ws-1" turn={buildTurn({ steps: readSteps, seconds: 41 })} />,
 			{
 				wrapper: TestWrapper,
 			},
 		)
+		// One thought, one file read, one lookup: the thought is not named.
+		expect(screen.getByText('Looked something up, read a file · 41s')).toBeInTheDocument()
+	})
+
+	it('shows no duration when the turn had no known start or end', () => {
+		render(<ActivityCard workspaceId="ws-1" turn={buildTurn({ steps: readSteps })} />, {
+			wrapper: TestWrapper,
+		})
+		const line = screen.getByTestId('message-activity-done')
+		expect(line).not.toHaveTextContent(/\d+s/)
+	})
+
+	it('says Worked · n steps when the steps have nothing worth naming', () => {
+		render(
+			<ActivityCard
+				workspaceId="ws-1"
+				turn={buildTurn({ steps: [{ id: '1', kind: 'thinking', text: 'Thinking…' }] })}
+			/>,
+			{ wrapper: TestWrapper },
+		)
 		expect(screen.getByText('Worked · 1 step')).toBeInTheDocument()
+	})
+
+	it('puts the time after the summary and gives the toggle its state', () => {
+		render(
+			<ActivityCard workspaceId="ws-1" turn={buildTurn({ steps: readSteps, seconds: 41 })} />,
+			{
+				wrapper: TestWrapper,
+			},
+		)
+		expect(screen.getByText(/· 41s$/)).toBeInTheDocument()
+		const toggle = screen.getByRole('button', { name: 'Toggle Workspace Coach steps' })
+		expect(toggle).toHaveAttribute('aria-expanded', 'false')
+		fireEvent.click(toggle)
+		expect(toggle).toHaveAttribute('aria-expanded', 'true')
+		expect(toggle.className).toContain('focus-visible:ring-2')
+	})
+
+	it('opens to one sentence per step with the tool name at the right', () => {
+		render(<ActivityCard workspaceId="ws-1" turn={buildTurn({ steps: readSteps })} />, {
+			wrapper: TestWrapper,
+		})
+		fireEvent.click(screen.getByRole('button', { name: 'Toggle Workspace Coach steps' }))
+		const list = screen.getByLabelText('Steps')
+		expect(list).toHaveTextContent('Read a file')
+		const tool = screen.getByText('get_comments')
+		// The tool name is its own element after the sentence, pushed to the right edge.
+		expect(tool.className).toContain('font-mono')
+		expect(tool.parentElement?.firstElementChild).not.toBe(tool)
+		expect(list).not.toHaveTextContent('mcp__')
 	})
 
 	it('renders nothing for a finished turn with no steps', () => {

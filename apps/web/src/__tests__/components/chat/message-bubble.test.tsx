@@ -279,6 +279,27 @@ describe('MessageBubble', () => {
 		expect(screen.queryByText('Me')).not.toBeInTheDocument()
 	})
 
+	describe('sources footer', () => {
+		it('ends an answer that carries sources with the footer, after the text', () => {
+			renderBubble(
+				buildMessage({
+					sources: {
+						version: 1,
+						items: [{ name: 'Tasks list', as_of: '2026-12-05T20:16:00+00:00' }],
+					},
+				}),
+			)
+			const footer = screen.getByTestId('answer-sources')
+			const reply = screen.getByText('Here is what I found.')
+			expect(reply.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		})
+
+		it('shows no footer when the answer carries none', () => {
+			renderBubble(buildMessage())
+			expect(screen.queryByTestId('answer-sources')).not.toBeInTheDocument()
+		})
+	})
+
 	describe('activity card', () => {
 		it('puts the Worked line under the reply', () => {
 			render(

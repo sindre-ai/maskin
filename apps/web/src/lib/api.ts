@@ -13,6 +13,7 @@ import type {
 	FromSuggestedStep,
 	ListLoopsResponse,
 	LoopSummary,
+	MessageSources,
 	NeededTool,
 	OauthAuthorizeParams,
 	OauthGrantRow,
@@ -3726,6 +3727,8 @@ export interface MessageResponse {
 	reactions?: MessageReaction[]
 	/** Set when the author deleted the message; its content is then empty. */
 	deletedAt?: string | null
+	/** Where the figures in an agent's answer came from and how fresh they are. Absent when the agent named none. */
+	sources?: MessageSources
 }
 
 export interface MessageReaction {

@@ -4,6 +4,7 @@ import {
 	plainStateLine,
 	plainStepLabel,
 	plainStepRow,
+	plainTurnSummary,
 	toolDisplayName,
 } from '@/lib/plain-activity'
 import { describe, expect, it } from 'vitest'
@@ -119,5 +120,21 @@ describe('plainStepRow', () => {
 			'Thought',
 		)
 		expect(plainStepRow({ id: 'u', kind: 'user', text: 'hi' })).toBeNull()
+	})
+})
+
+describe('plainTurnSummary', () => {
+	it('counts the work by kind, lookups first, and names at most two kinds', () => {
+		expect(plainTurnSummary(['lookup', 'lookup', 'thought'])).toBe('Looked up 2 things')
+		expect(plainTurnSummary(['read', 'lookup'])).toBe('Looked something up, read a file')
+		expect(plainTurnSummary(['read', 'read', 'edit', 'command'])).toBe(
+			'Read 2 files, edited a file',
+		)
+		expect(plainTurnSummary(['tool', 'tool', 'tool'])).toBe('Used 3 tools')
+	})
+
+	it('has no summary when the steps are only thoughts, replies or plans', () => {
+		expect(plainTurnSummary(['thought', 'reply', 'plan'])).toBeNull()
+		expect(plainTurnSummary([])).toBeNull()
 	})
 })
