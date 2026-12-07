@@ -34,7 +34,10 @@ import {
 } from '../lib/analytics/comment-responder-events'
 import { trackDriverWoken } from '../lib/analytics/driver-woken-events'
 import { trackTriggerDispatchDeduped } from '../lib/analytics/trigger-dispatch-events'
-import { trackTriggerMatchFailed } from '../lib/analytics/trigger-matcher-events'
+import {
+	shouldReportMatchMiss,
+	trackTriggerMatchFailed,
+} from '../lib/analytics/trigger-matcher-events'
 import {
 	type TriggerQueueDrainSource,
 	trackTriggerCronTickDropped,
@@ -1087,8 +1090,9 @@ export class TriggerRunner {
 			// `actorId`, and the target object's `__target_type` (tech spec §5.4 fold 6).
 			//
 			// Matcher v2 (tech spec §2.1): array-valued entries take any-of semantics
-			// and every miss emits `trigger_match_failed` so the bet #8 dashboard
-			// can watch dead triggers reactivate.
+			// and a miss that can mean a dead trigger emits `trigger_match_failed` so
+			// the bet #8 dashboard can watch dead triggers reactivate. A plain scalar
+			// mismatch is a normal "not for me" and emits nothing.
 			if (config.filter) {
 				const data = await getEventData()
 				if (!data) continue
@@ -1096,12 +1100,14 @@ export class TriggerRunner {
 				const filter = config.filter as Record<string, unknown>
 				const result = evaluateFilterV2(filter, filterRoot)
 				if (!result.matches) {
-					void trackTriggerMatchFailed({
-						workspaceId: event.workspace_id,
-						triggerId: trigger.id,
-						eventId: event.event_id,
-						filterShape: result.missShape,
-					})
+					if (shouldReportMatchMiss(result.missShape)) {
+						void trackTriggerMatchFailed({
+							workspaceId: event.workspace_id,
+							triggerId: trigger.id,
+							eventId: event.event_id,
+							filterShape: result.missShape,
+						})
+					}
 					continue
 				}
 			}
