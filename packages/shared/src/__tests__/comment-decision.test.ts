@@ -186,6 +186,22 @@ describe('validateDecisionProse', () => {
 		).toBe(true)
 	})
 
+	it('lets a server-built card name no recommended option, but never two', () => {
+		const none = buildDecision({
+			options: buildDecision().options.map((option) => ({ ...option, recommended: false })),
+		})
+		const both = buildDecision({
+			options: buildDecision().options.map((option) => ({ ...option, recommended: true })),
+		})
+		const allow = { allowNoRecommended: true }
+		expect(validateDecisionProse(none, new Date(), allow)).toEqual([])
+		expect(
+			validateDecisionProse(both, new Date(), allow).some(
+				(v) => v.path === 'options' && v.message.includes('got 2'),
+			),
+		).toBe(true)
+	})
+
 	it('rejects an option label over 4 words', () => {
 		const decision = buildDecision({
 			options: [

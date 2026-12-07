@@ -1,0 +1,25 @@
+{
+	"name": "web-front-door-mcp",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Deep research for agents: search, read, extract. Public pages only, no login of any kind.",
+	"type": "module",
+	"engines": { "node": ">=20" },
+	"scripts": {
+		"build": "tsc -p tsconfig.json",
+		"start": "node dist/http.js",
+		"test": "node --test dist/test/*.test.js"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/sdk": "1.29.0",
+		"@mozilla/readability": "0.6.0",
+		"linkedom": "0.18.15",
+		"turndown": "7.2.5",
+		"unpdf": "2.2.3"
+	},
+	"devDependencies": {
+		"@types/node": "22.10.0",
+		"@types/turndown": "5.0.5",
+		"typescript": "5.7.2"
+	}
+}

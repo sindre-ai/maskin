@@ -21,7 +21,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.3.2"
+    MARKETING_VERSION: "1.3.3"
     CURRENT_PROJECT_VERSION: "1"
 packages:
   MaskinKit:
@@ -93,9 +93,6 @@ targets:
         # Where the integration connect call is made when MASKIN_API_BASE_URL is the host that skips
         # the Cloudflare Worker. Empty = the API origin (dev).
         MaskinConnectBaseURL: $(MASKIN_CONNECT_BASE_URL)
-        # Product analytics (PostHog). Empty key = the build never sends and never asks; see Analytics.
-        MaskinPostHogKey: $(MASKIN_POSTHOG_KEY)
-        MaskinPostHogHost: $(MASKIN_POSTHOG_HOST)
         # Crash and error reports (Sentry). Empty DSN = the build never reports; see SentrySink.
         MaskinSentryDSN: $(MASKIN_SENTRY_DSN)
         # Guideline 5.1.1(v): in-app sign-up needs in-app account deletion. Settings › Delete
@@ -445,6 +442,7 @@ targets:
       - path: Apps/MaskinLiveActivity
         excludes:
           - Info.plist
+          - MaskinLiveActivity.entitlements
       - path: Apps/LiveActivityShared
       - path: Apps/Maskin/Resources/Fonts
         type: folder
@@ -476,6 +474,8 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
+        # App Group: the agent's picture for the call card (CallAvatarFile).
+        CODE_SIGN_ENTITLEMENTS: Apps/MaskinLiveActivity/MaskinLiveActivity.entitlements
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # DEVELOPMENT_TEAM comes from the optional gitignored Config/Local.xcconfig.
         CODE_SIGN_STYLE: Automatic

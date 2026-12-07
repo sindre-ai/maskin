@@ -66,6 +66,8 @@ import {
 } from 'lucide-react'
 import { Fragment, type Ref, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { AiBadge } from '../shared/ai-badge'
+import { WaitingCard } from './activity-card'
 import { ComputerRequestCard } from './computer-request-card'
 import { EditMessageCard } from './edit-message-card'
 import { FailedTurnNotice, isPermanentFailure } from './failed-turn-notice'
@@ -116,6 +118,8 @@ interface MessageBubbleProps {
 	 * dockAskCards). It sits above the action row, so the words and the card read as one message.
 	 */
 	dock?: React.ReactNode
+	/** The agent is idle on this question: it is drawn as the Waiting for you card instead of bare options. */
+	waitingCard?: boolean
 	/** Linked objects another message in the chat holds the card for: they are chips here. */
 	shownLinkedObjectIds?: ReadonlySet<string>
 	/** Linked drafts edited since an earlier message showed them: their card here is tagged Updated. */
@@ -154,6 +158,7 @@ export function MessageBubble({
 	questionAnswer,
 	docked = false,
 	dock,
+	waitingCard,
 	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
@@ -165,8 +170,9 @@ export function MessageBubble({
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
 	const chatFormatting = useFeatureFlag('chat-formatting')
-	// One floating toolbar over the message, in place of the small icon rows under it.
-	const oneBox = useFeatureFlag('chat-one-box')
+	// With the activity card on, the card says what the turn is doing, so the session chip would say it twice
+	// and the finished Worked line sits under the reply instead of above it.
+	const activityCard = useFeatureFlag('chat-activity-v2')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -390,10 +396,10 @@ export function MessageBubble({
 					'gap-1',
 					editing && 'w-full',
 					// The toolbar floats over the top right corner of this box.
-					oneBox && 'group relative',
+					'group relative',
 				)}
 			>
-				{oneBox && !editing ? (
+				{!editing ? (
 					<MessageToolbar
 						reactions={reactions}
 						onToggleReaction={onToggleReaction}
@@ -503,7 +509,7 @@ export function MessageBubble({
 											<MarkdownContent
 												content={shownContent}
 												size="sm"
-												chatStyle={oneBox ? 'message' : undefined}
+												chatStyle="message"
 												mentionActors={tagActors}
 												taggedActorIds={mentions}
 												selfActorId={actor?.id ?? null}
@@ -540,7 +546,7 @@ export function MessageBubble({
 						</>
 					) : null}
 				</div>
-				{spawnInfo ? <SpawnChip info={spawnInfo} /> : null}
+				{spawnInfo && !activityCard ? <SpawnChip info={spawnInfo} /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}
@@ -562,8 +568,8 @@ export function MessageBubble({
 						className="text-[10px] text-muted-foreground"
 					/>
 					{isVoice ? <VoiceMessageMetaTag /> : null}
-					{/* Under the redesign the toolbar holds these; a touch screen has no hover, so it keeps the row. */}
-					<span className={cn('contents', oneBox && 'hidden any-pointer-coarse:contents')}>
+					{/* The toolbar holds these; a touch screen has no hover, so it keeps the row. */}
+					<span className="hidden any-pointer-coarse:contents">
 						{canCopy && !editing ? (
 							<button
 								type="button"
@@ -598,7 +604,6 @@ export function MessageBubble({
 							<>
 								<ViewerTooltip>
 									<button
-										ref={oneBox ? undefined : pencilRef}
 										type="button"
 										onClick={startEditing}
 										disabled={!canWrite}
@@ -638,7 +643,9 @@ export function MessageBubble({
 	// A question that offers more than Send, Edit and Skip keeps its own card. With the new draft
 	// card it sits above the draft, so the person answers it and then reads the text it is about.
 	const questionCard =
-		message.metadata?.question && !questionFolded ? (
+		message.metadata?.question && !questionFolded && waitingCard ? (
+			<WaitingCard workspaceId={workspaceId} message={message} />
+		) : message.metadata?.question && !questionFolded ? (
 			<QuestionOptions
 				conversationId={message.conversationId}
 				workspaceId={workspaceId}
@@ -661,40 +668,41 @@ export function MessageBubble({
 				className="mt-0.5 size-[30px] shrink-0"
 			/>
 			<div className={'relative min-w-0 flex-1'}>
-				{oneBox ? (
-					<MessageToolbar
-						reactions={reactions}
-						onToggleReaction={onToggleReaction}
-						canReact={canReact}
-						canWrite={canWrite}
-						onReply={canReply ? onReplyInThread : undefined}
-						onCopy={canCopy ? () => copyMessage(message.content) : undefined}
-						onRetry={
-							canRetryAgent
-								? () =>
-										retryMessage.mutate(
-											{ messageId: message.id },
-											{ onSuccess: () => onRetried?.(message) },
-										)
-								: undefined
-						}
-						retryPending={retryMessage.isPending}
-						retryLabel="Ask again"
-						pickerOpen={reactionPickerOpen}
-						onPickerOpenChange={setReactionPickerOpen}
-						menuOpen={moreMenuOpen}
-						onMenuOpenChange={setMoreMenuOpen}
-					/>
-				) : null}
+				<MessageToolbar
+					reactions={reactions}
+					onToggleReaction={onToggleReaction}
+					canReact={canReact}
+					canWrite={canWrite}
+					onReply={canReply ? onReplyInThread : undefined}
+					onCopy={canCopy ? () => copyMessage(message.content) : undefined}
+					onRetry={
+						canRetryAgent
+							? () =>
+									retryMessage.mutate(
+										{ messageId: message.id },
+										{ onSuccess: () => onRetried?.(message) },
+									)
+							: undefined
+					}
+					retryPending={retryMessage.isPending}
+					retryLabel="Ask again"
+					pickerOpen={reactionPickerOpen}
+					onPickerOpenChange={setReactionPickerOpen}
+					menuOpen={moreMenuOpen}
+					onMenuOpenChange={setMoreMenuOpen}
+				/>
 				<div className="flex items-baseline gap-1.5">
 					{message.actorType === 'agent' && message.actorId ? (
-						<Link
-							to="/$workspaceId/agents/$agentId"
-							params={{ workspaceId, agentId: message.actorId }}
-							className="truncate text-[13px] font-semibold text-foreground hover:underline"
-						>
-							{message.actorName}
-						</Link>
+						<>
+							<Link
+								to="/$workspaceId/agents/$agentId"
+								params={{ workspaceId, agentId: message.actorId }}
+								className="truncate text-[13px] font-semibold text-foreground hover:underline"
+							>
+								{message.actorName}
+							</Link>
+							<AiBadge />
+						</>
 					) : (
 						<span className="truncate text-[13px] font-semibold text-foreground">
 							{message.actorName}
@@ -707,7 +715,7 @@ export function MessageBubble({
 					/>
 					{isVoice ? <VoiceMessageMetaTag /> : null}
 				</div>
-				{activity ? <div className="mt-0.5">{activity}</div> : null}
+				{activity && !activityCard ? <div className="mt-0.5">{activity}</div> : null}
 				{liftedAttachments ? <div className="mt-1.5">{liftedAttachments}</div> : null}
 				{questionAbove ? questionCard : null}
 				{message.content.length > 0 && !isQuestionTwin && !isPermanentFailure(message) ? (
@@ -725,7 +733,7 @@ export function MessageBubble({
 								content={message.content}
 								size="sm"
 								renderVisuals
-								chatStyle={oneBox ? 'message' : undefined}
+								chatStyle="message"
 								linkedCards={{
 									workspaceId,
 									enterprise,
@@ -742,6 +750,7 @@ export function MessageBubble({
 						</DraftNotesContext.Provider>
 					</div>
 				) : null}
+				{activity && activityCard ? <div className="mt-1">{activity}</div> : null}
 				{isPermanentFailure(message) ? (
 					<FailedTurnNotice message={message} workspaceId={workspaceId} onRetried={onRetried} />
 				) : null}
@@ -871,7 +880,7 @@ export function MessageBubble({
 						))}
 					</div>
 				) : null}
-				{spawnInfo ? <SpawnChip info={spawnInfo} className="mt-1.5" /> : null}
+				{spawnInfo && !activityCard ? <SpawnChip info={spawnInfo} className="mt-1.5" /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}
@@ -885,7 +894,7 @@ export function MessageBubble({
 							'mt-1.5 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 any-pointer-coarse:opacity-100',
 							reactionPickerOpen && 'opacity-100',
 							// The toolbar holds these on a pointer device; a touch screen keeps the row.
-							oneBox && 'hidden pointer-coarse:flex any-pointer-coarse:flex',
+							'hidden pointer-coarse:flex any-pointer-coarse:flex',
 						)}
 						aria-label="Message actions"
 					>

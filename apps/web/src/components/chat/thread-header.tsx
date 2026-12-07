@@ -19,10 +19,9 @@ import { useUpdateConversation, useUpdateConversationMe } from '@/hooks/use-conv
 import { useLoop } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
+import { isRunning } from '@/lib/agent-status'
 import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
-import { useChatHeaderThreads } from '@/lib/chat-header-threads'
 import { cn } from '@/lib/cn'
 import { copyChatLink } from '@/lib/copy-chat-link'
 import { useVoiceCallView } from '@/lib/voice-call-view'
@@ -56,13 +55,13 @@ interface ThreadHeaderProps {
 	overviewOpen?: boolean
 	/** Something changed since the Overview was last open: pulses a dot. */
 	overviewHasNew?: boolean
-	/** How many reply threads in this chat have replies the person has not seen (flag chat-header-threads). */
+	/** How many reply threads in this chat have replies the person has not seen (the Threads tab and its unread dot). */
 	unreadThreadCount?: number
 	onToggleOverview?: () => void
-	/** chat-page-v2: opens the search bar under the header; the menu gets Search in chat. */
+	/** Opens the search bar under the header; the menu gets Search in chat. */
 	onSearch?: () => void
-	/** chat-page-v2: every icon-only button carries a tooltip, not only an aria-label. */
-	v2?: boolean
+	/** The agent waiting on this person's answer, worked out by the thread (activity card flag on). */
+	waitingAgentId?: string | null
 }
 
 const LOOP_CHIP_MAX = 24
@@ -81,9 +80,8 @@ export function ThreadHeader({
 	unreadThreadCount = 0,
 	onToggleOverview,
 	onSearch,
-	v2 = false,
+	waitingAgentId = null,
 }: ThreadHeaderProps) {
-	const redesign = useChatHeaderThreads()
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
 	const isMobile = useIsMobile()
@@ -184,14 +182,7 @@ export function ThreadHeader({
 	}
 
 	if (!conversation) {
-		return (
-			<div
-				className={cn(
-					'flex shrink-0 items-center px-[var(--chat-gut)]',
-					redesign ? 'h-14' : 'h-12',
-				)}
-			/>
-		)
+		return <div className="flex h-14 shrink-0 items-center px-[var(--chat-gut)]" />
 	}
 
 	const participants = conversation.participants
@@ -217,20 +208,21 @@ export function ThreadHeader({
 		: names.join(', ')
 	const agentCount = participants.filter((p) => p.actorType === 'agent').length
 	const tileLabel = String(agentCount || participants.length)
-	const working = new Set(
-		(sessions ?? []).filter((x) => ACTIVE_STATUSES.has(x.status)).map((x) => x.actorId),
-	).size
+	// With the activity card on, an agent that asked a question and sits idle is waiting, not
+	// working: the status says Waiting for you and the working count leaves that agent out.
+	const workingActorIds = new Set(
+		(sessions ?? []).filter((x) => isRunning(x.status)).map((x) => x.actorId),
+	)
+	if (waitingAgentId) workingActorIds.delete(waitingAgentId)
+	const working = workingActorIds.size
 	const iconButton =
 		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
-	const tip = (label: string, node: ReactNode) =>
-		v2 ? (
-			<Tooltip>
-				<TooltipTrigger asChild>{node}</TooltipTrigger>
-				<TooltipContent>{label}</TooltipContent>
-			</Tooltip>
-		) : (
-			node
-		)
+	const tip = (label: string, node: ReactNode) => (
+		<Tooltip>
+			<TooltipTrigger asChild>{node}</TooltipTrigger>
+			<TooltipContent>{label}</TooltipContent>
+		</Tooltip>
+	)
 
 	return (
 		<div
@@ -238,7 +230,7 @@ export function ThreadHeader({
 			className={cn(
 				'flex shrink-0 items-center gap-x-3 pr-4 pl-[var(--chat-gut)] md:pr-6',
 				// One 56px row at every width; the title and the people button wrap inside it, not the row.
-				redesign ? 'h-14 flex-nowrap' : 'min-h-[69px] flex-wrap gap-y-1 py-2 lg:flex-nowrap',
+				'h-14 flex-nowrap',
 			)}
 		>
 			{/* Below lg the thread replaces the list, so the way back is always there. */}
@@ -310,7 +302,7 @@ export function ThreadHeader({
 						>
 							{conversation.title}
 						</button>
-						{redesign && conversation.pinned ? (
+						{conversation.pinned ? (
 							<Pin
 								size={12}
 								fill="currentColor"
@@ -329,17 +321,16 @@ export function ThreadHeader({
 					>
 						<button
 							type="button"
-							className={cn(
-								'min-w-0 truncate text-left hover:text-foreground',
-								redesign &&
-									'inline-flex items-center gap-1 rounded-md underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-							)}
+							className="inline-flex min-w-0 items-center gap-1 truncate rounded-md text-left underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 							aria-label={`${participants.length} participants — manage`}
 						>
-							{redesign ? <Users size={12} aria-hidden className="shrink-0" /> : null}
-							<span className={cn(redesign && 'truncate')}>{roster}</span>
+							<Users size={12} aria-hidden className="shrink-0" />
+							<span className="truncate">{roster}</span>
 						</button>
 					</ParticipantsPopover>
+					{waitingAgentId ? (
+						<span className="shrink-0 font-semibold text-foreground">Waiting for you</span>
+					) : null}
 					{working > 0 ? (
 						<span className="shrink-0 font-semibold text-success">{working} working</span>
 					) : null}
@@ -448,7 +439,7 @@ export function ThreadHeader({
 							aria-label={
 								overviewOpen
 									? 'Close Overview'
-									: redesign && unreadThreadCount > 0
+									: unreadThreadCount > 0
 										? `Threads, ${unreadThreadCount} with new replies`
 										: 'Open Overview'
 							}
@@ -460,7 +451,7 @@ export function ThreadHeader({
 							)}
 						>
 							<PanelRight size={16} aria-hidden />
-							{redesign && unreadThreadCount > 0 && !overviewOpen ? (
+							{unreadThreadCount > 0 && !overviewOpen ? (
 								<span
 									aria-hidden
 									data-testid="threads-unread-dot"

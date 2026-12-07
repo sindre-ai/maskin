@@ -1,84 +1,13 @@
 import { expect, test } from '../fixtures/auth.fixture'
-import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
-// Covers the marketplace subpages bet: clicking a catalog card opens a
-// read-only detail page (loop bundle, or a single item within a bundle)
-// instead of doing nothing. The dev bootstrap seeds bundle loops (actor +
-// trigger + skill items), so the marketplace grid has both loop cards and
-// individual item cards without extra setup.
+// Covers the marketplace item subpages: clicking an item card opens a
+// read-only detail page for a single item within a bundle. The dev bootstrap
+// seeds bundle loops (actor + trigger + skill items), so the marketplace grid
+// has individual item cards without extra setup. The flow page itself
+// (/marketplace/<id>) redirects to the install page, so it is not covered here.
 
 test.describe('Marketplace detail pages', () => {
-	for (const viewport of SHIP_GATE_VIEWPORTS) {
-		test(`opens a loop's detail page and returns via back @ ${viewport.label}`, async ({
-			page,
-			account,
-		}) => {
-			await page.setViewportSize({ width: viewport.width, height: viewport.height })
-			await page.goto(`/${account.workspaceId}/marketplace`)
-
-			const loopsSection = page.getByRole('region', { name: 'Flows' })
-			await expect(loopsSection).toBeVisible({ timeout: 20000 })
-
-			const firstCard = loopsSection.locator('article').first()
-			const loopName = (await firstCard.locator('h3').first().textContent())?.trim()
-			expect(loopName).toBeTruthy()
-
-			// The whole card is clickable (except the install controls), so clicking
-			// anywhere on the card body — not just the title — must navigate. Click
-			// near the card's top-left (over the title) rather than its default
-			// centroid: bundle cards with many composition chips wrap the chip row
-			// across multiple lines, and those chip buttons paint above the card's
-			// full-bleed overlay link (by design, so they can catch their own
-			// hover/tooltip clicks) — a centroid click can land on a chip instead
-			// of the link on cards with enough items to wrap that far down.
-			await firstCard.getByRole('link').click({ position: { x: 10, y: 10 } })
-
-			await expect(page).toHaveURL(/\/marketplace\/[^/]+\/?$/)
-			await expect(page.getByRole('heading', { name: loopName ?? '', level: 1 })).toBeVisible({
-				timeout: 20000,
-			})
-			// Disclosure sections derived from the loop's real item snapshots. The
-			// bundle loops' seeded agents may or may not hand control back to the
-			// operator, so only the sections that always render from real data are
-			// asserted here — the "asks you" classifier is covered by unit tests.
-			const detail = page.getByRole('main')
-			await expect(detail.getByText('The flow, once installed')).toBeVisible()
-			await expect(detail.getByText('What it brings')).toBeVisible()
-			await expect(detail.getByText('How it runs')).toBeVisible()
-			await expect(detail.getByText('Version', { exact: true })).toBeVisible()
-			await expect(detail.getByRole('heading', { name: 'Permissions' })).toBeVisible()
-			await expect(detail.getByText('This workspace only')).toBeVisible()
-
-			// Layout gate — the detail page must not overflow the viewport.
-			const overflow = await page.evaluate(() => ({
-				scroll: document.documentElement.scrollWidth,
-				client: document.documentElement.clientWidth,
-			}))
-			expect(overflow.scroll).toBeLessThanOrEqual(overflow.client + 1)
-
-			await page.getByRole('button', { name: 'Go back' }).click()
-			await expect(page).toHaveURL(new RegExp(`/${account.workspaceId}/marketplace$`))
-			await expect(loopsSection).toBeVisible()
-		})
-	}
-
-	test('detail surface renders in dark mode with colour tokens', async ({ page, account }) => {
-		await page.setViewportSize({ width: 768, height: 1024 })
-		await page.emulateMedia({ colorScheme: 'dark' })
-		await page.goto(`/${account.workspaceId}/marketplace`)
-
-		const loopsSection = page.getByRole('region', { name: 'Flows' })
-		await expect(loopsSection).toBeVisible({ timeout: 20000 })
-		const firstCard = loopsSection.locator('article').first()
-		await firstCard.getByRole('link').click({ position: { x: 10, y: 10 } })
-
-		const detail = page.getByRole('main')
-		await expect(detail.getByText('The flow, once installed')).toBeVisible({ timeout: 20000 })
-		await expect(detail.getByText('How it runs')).toBeVisible()
-		await expect(detail.getByRole('heading', { name: 'Permissions' })).toBeVisible()
-	})
-
-	test('opens an item detail page from the Agents section and links back to its loop', async ({
+	test('opens an item detail page from the Agents section and shows its flow link', async ({
 		page,
 		account,
 	}) => {
@@ -103,12 +32,7 @@ test.describe('Marketplace detail pages', () => {
 		// unscoped getByText matches both.
 		await expect(page.getByRole('main').getByText(/^AGENT$/i)).toBeVisible()
 
-		const partOfLink = page.getByRole('link', { name: /^Part of / })
-		await expect(partOfLink).toBeVisible()
-		await partOfLink.click()
-
-		await expect(page).toHaveURL(/\/marketplace\/[^/]+\/?$/)
-		await expect(page.getByText('What it brings')).toBeVisible({ timeout: 20000 })
+		await expect(page.getByRole('link', { name: /^Part of / })).toBeVisible()
 	})
 
 	test('clicking non-interactive card content still opens the detail page, but Install installs in place', async ({
@@ -169,82 +93,5 @@ test.describe('Marketplace detail pages', () => {
 		await stableCard.getByRole('button', { name: /^add$/i }).click()
 		await expect(stableCard.getByText('Added')).toBeVisible()
 		await expect(page).toHaveURL(new RegExp(`/${account.workspaceId}/marketplace$`))
-	})
-
-	// Removing a loop discards every agent, trigger and skill it provisioned
-	// and there is no undo, so the detail page's overflow Remove must open the
-	// same UninstallDialog the catalog card uses — never mutate on select. This
-	// spec previously asserted the opposite (immediate uninstall); that was a
-	// safety defect, not a ratified direction. Behavioural invariant only — one
-	// viewport is enough. Mirrored at the unit level in
-	// apps/web/src/__tests__/components/marketplace/marketplace-loop-detail.test.tsx;
-	// this E2E gate is the real-stack backstop that catches API-level breakage
-	// (e.g. the bundle-install 500 root-caused 2026-08-13) which a component
-	// test with mocked mutations can't see.
-	test('overflow "Remove from workspace" confirms before uninstalling', async ({
-		page,
-		account,
-	}) => {
-		await page.setViewportSize({ width: 1024, height: 768 })
-		await page.goto(`/${account.workspaceId}/marketplace`)
-
-		const loopsSection = page.getByRole('region', { name: 'Flows' })
-		await expect(loopsSection).toBeVisible({ timeout: 20000 })
-
-		const firstCard = loopsSection.locator('article').first()
-		const loopName = (await firstCard.locator('h3').first().textContent())?.trim()
-		expect(loopName).toBeTruthy()
-
-		await firstCard.getByRole('link').click({ position: { x: 10, y: 10 } })
-
-		const detailUrl = /\/marketplace\/[^/]+\/?$/
-		await expect(page).toHaveURL(detailUrl)
-		await expect(page.getByRole('heading', { name: loopName ?? '', level: 1 })).toBeVisible({
-			timeout: 20000,
-		})
-
-		// Fresh workspace → loop is not installed yet, so the header shows the
-		// Install button. Installing from the detail surface is the exact flow
-		// that unlocks the overflow menu whose Remove item this test guards.
-		const detail = page.getByRole('main')
-		await detail.getByRole('button', { name: /^install$/i }).click()
-
-		const overflowButton = detail.getByRole('button', { name: 'Flow actions' })
-		await expect(overflowButton).toBeVisible({ timeout: 20000 })
-
-		expect(await page.getByRole('dialog').count()).toBe(0)
-		const urlBefore = page.url()
-
-		await overflowButton.click()
-		const removeItem = page.getByRole('menuitem', { name: 'Remove from workspace' })
-		await expect(removeItem).toBeVisible()
-		await removeItem.click()
-
-		// The confirmation stands between the click and the mutation, and it
-		// carries the keep-or-discard choice for the provisioned items.
-		const dialog = page.getByRole('dialog')
-		await expect(dialog).toBeVisible()
-		await expect(dialog.getByText(`Remove ${loopName}?`)).toBeVisible()
-		await expect(dialog.getByText('Remove everything')).toBeVisible()
-		await expect(dialog.getByText('Keep agents, triggers, and skills')).toBeVisible()
-
-		// Cancelling leaves the install untouched — the loop is still installed
-		// and the page has not navigated.
-		await dialog.getByRole('button', { name: 'Cancel' }).click()
-		await expect(dialog).toHaveCount(0)
-		await expect(overflowButton).toBeVisible()
-		await expect(detail.getByRole('button', { name: /^install$/i })).toHaveCount(0)
-		expect(page.url()).toBe(urlBefore)
-
-		// Confirming is what actually removes it.
-		await overflowButton.click()
-		await page.getByRole('menuitem', { name: 'Remove from workspace' }).click()
-		await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
-
-		await expect(detail.getByRole('button', { name: /^install$/i })).toBeVisible({
-			timeout: 20000,
-		})
-		await expect(overflowButton).toHaveCount(0)
-		expect(page.url()).toBe(urlBefore)
 	})
 })

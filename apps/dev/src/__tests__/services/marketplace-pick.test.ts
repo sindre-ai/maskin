@@ -92,7 +92,7 @@ describe('summary email with a pick', () => {
 		name: 'Beta Watch',
 		description: 'Watches the market <b>for you</b>.',
 		why: 'you already use Alpha Watch, and this is another flow for Discovery.',
-		url: 'https://maskin.test/w/marketplace/b?surface=email&block=pick',
+		url: 'https://maskin.test/install/beta-watch?surface=email&block=pick',
 		dismissUrl: 'https://maskin.test/api/email/pick-dismiss?token=y',
 	}
 

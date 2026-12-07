@@ -306,7 +306,8 @@ export class FlowActivityNotifier {
 		void capturePosthogEvent('email_sent', actorId, {
 			workspace_id: workspaceId,
 			actor_id: actorId,
-			actor_type: 'human',
+			// We sent it, the person did not act: keep it out of human activity.
+			actor_type: 'system',
 			kind: FLOW_ACTIVITY_KIND,
 			run_count: runs.length,
 		})

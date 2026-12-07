@@ -1,3 +1,4 @@
+import { isRunning } from '@/lib/agent-status'
 import type { SessionResponse } from '@/lib/api'
 
 /** The tabs of the agent page, in the order they are drawn. */
@@ -14,7 +15,6 @@ export function parseAgentTab(value: unknown): AgentTab | undefined {
 		: undefined
 }
 
-const LIVE_STATUSES = new Set(['running', 'starting', 'pending'])
 const FAILED_STATUSES = new Set(['failed', 'timeout'])
 
 type SessionLike = Pick<SessionResponse, 'id' | 'status' | 'createdAt'>
@@ -34,7 +34,7 @@ export type AgentFocus<T extends SessionLike> =
  */
 export function deriveAgentFocus<T extends SessionLike>(sessions: T[]): AgentFocus<T> {
 	const newestFirst = [...sessions].sort(byNewest)
-	const live = newestFirst.find((s) => LIVE_STATUSES.has(s.status))
+	const live = newestFirst.find((s) => isRunning(s.status))
 	if (live) return { kind: 'working', session: live }
 	const latest = newestFirst[0]
 	if (latest && FAILED_STATUSES.has(latest.status)) return { kind: 'failed', session: latest }

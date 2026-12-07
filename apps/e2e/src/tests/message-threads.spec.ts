@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures/auth.fixture'
 import { TestAPI, createTestActor } from '../helpers/api.helper'
+import { pressMessageAction } from '../helpers/message-actions.helper'
 import { grantPlanHeadroom } from '../helpers/plan.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
@@ -17,7 +18,8 @@ import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
  */
 
 // The Thread pane is a side rail from 1280 up and a bottom sheet below it (see the chat route).
-const isDesktop = (width: number) => width >= 1280
+// From 1024 the thread opens beside the chat or as a panel over it; below that it is a sheet.
+const isDesktop = (width: number) => width >= 1024
 
 async function seedChat(
 	account: { api: TestAPI; workspaceId: string },
@@ -81,7 +83,8 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			await openChat(page, account.workspaceId, conversationId)
 			await expect(timeline(page).getByText(rootText)).toBeVisible({ timeout: 10_000 })
 
-			const actions = timeline(page).getByLabel('Message actions')
+			// The touch row, not the hover toolbar (which a touch screen does not draw).
+			const actions = timeline(page).locator('[aria-label="Message actions"]:not([role="toolbar"])')
 			await expect(actions).toHaveCSS('opacity', '1')
 			const replyButton = actions.getByRole('button', { name: 'Reply in thread' })
 			await expect(replyButton).toBeVisible()
@@ -107,14 +110,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			await openChat(page, account.workspaceId, conversationId)
 			await expect(timeline(page).getByText(rootText)).toBeVisible({ timeout: 10_000 })
 
-			const replyButton = page.getByRole('button', { name: 'Reply in thread' })
-			await expect(replyButton).toBeVisible()
-			if (vp.width <= 375) {
-				const box = await replyButton.boundingBox()
-				expect(box?.width ?? 0).toBeGreaterThanOrEqual(32)
-				expect(box?.height ?? 0).toBeGreaterThanOrEqual(32)
-			}
-			await replyButton.click()
+			await pressMessageAction(page, rootText, 'Reply in thread')
 
 			await expect(pane(page)).toBeVisible()
 			if (isDesktop(vp.width)) {
@@ -138,7 +134,9 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			await expect(pane(page)).toHaveCount(0)
 			await expect(timeline(page).getByText(rootText)).toBeVisible()
 			await expect(timeline(page).getByText(replyText)).toHaveCount(0)
-			await expect(page.getByRole('button', { name: '1 reply. Open thread' })).toBeVisible()
+			await expect(
+				page.getByRole('button', { name: /1 reply · last \d\d:\d\d\. Open thread/ }),
+			).toBeVisible()
 			expect(page.url()).not.toContain('thread=')
 		})
 
@@ -184,7 +182,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 
 			await openChat(page, account.workspaceId, conversationId)
 			await expect(timeline(page).getByText(rootText)).toBeVisible({ timeout: 10_000 })
-			const pill = page.getByRole('button', { name: '1 new reply. Open thread' })
+			const pill = page.getByRole('button', { name: /1 new reply · \d\d:\d\d\. Open thread/ })
 			await expect(pill).toBeVisible()
 			await pill.click()
 			await expect(paneReply(page, 'Something new for you')).toBeVisible()
@@ -203,7 +201,9 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 				.toBe(0)
 
 			await pane(page).getByRole('button', { name: 'Close thread' }).click()
-			await expect(page.getByRole('button', { name: '1 reply. Open thread' })).toBeVisible()
+			await expect(
+				page.getByRole('button', { name: /1 reply · last \d\d:\d\d\. Open thread/ }),
+			).toBeVisible()
 		})
 
 		test('?thread= opens the pane on load, and Escape closes it on desktop', async ({
@@ -242,8 +242,8 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			await page.goto(`/${account.workspaceId}/chats?filter=threads`)
 			const row = page.getByTestId('reply-thread-list').getByRole('link', { name: /E2E threads/ })
 			await expect(row).toBeVisible({ timeout: 10_000 })
-			await expect(row.getByLabel('1 unread')).toBeVisible()
-			await expect(row).toContainText('1 reply')
+			await expect(row.getByTestId('thread-row-unread-dot')).toBeVisible()
+			await expect(row).toContainText('1 new reply')
 
 			await row.click()
 			await expect(paneReply(page, replyText)).toBeVisible({ timeout: 10_000 })

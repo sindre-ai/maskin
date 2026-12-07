@@ -50,6 +50,9 @@ import productUsageViewsData from './data/product-usage-views.json'
 import signalIntakeActorsData from './data/signal-intake-actors.json'
 import signalIntakeSkillsData from './data/signal-intake-skills.json'
 import signalIntakeTriggersData from './data/signal-intake-triggers.json'
+import supplierWatchActorsData from './data/supplier-watch-actors.json'
+import supplierWatchSkillsData from './data/supplier-watch-skills.json'
+import supplierWatchTriggersData from './data/supplier-watch-triggers.json'
 import workspaceImprovementsSkillsData from './data/workspace-improvements-skills.json'
 import workspaceImprovementsTriggersData from './data/workspace-improvements-triggers.json'
 import workspaceImprovementsViewsData from './data/workspace-improvements-views.json'
@@ -120,6 +123,7 @@ const actorsById: Record<string, ActorData> = {
 	...(knowledgeWikiActorsData as Record<string, ActorData>),
 	...(productUsageActorsData as Record<string, ActorData>),
 	...(signalIntakeActorsData as Record<string, ActorData>),
+	...(supplierWatchActorsData as Record<string, ActorData>),
 }
 
 const triggersById: Record<string, TriggerData> = {
@@ -133,6 +137,7 @@ const triggersById: Record<string, TriggerData> = {
 	...(knowledgeWikiTriggersData as Record<string, TriggerData>),
 	...(productUsageTriggersData as Record<string, TriggerData>),
 	...(signalIntakeTriggersData as Record<string, TriggerData>),
+	...(supplierWatchTriggersData as Record<string, TriggerData>),
 	...(workspaceImprovementsTriggersData as Record<string, TriggerData>),
 }
 
@@ -148,6 +153,7 @@ const skillsById: Record<string, SkillData> = {
 	...(knowledgeWikiSkillsData as Record<string, SkillData>),
 	...(productUsageSkillsData as Record<string, SkillData>),
 	...(signalIntakeSkillsData as Record<string, SkillData>),
+	...(supplierWatchSkillsData as Record<string, SkillData>),
 	...(workspaceImprovementsSkillsData as Record<string, SkillData>),
 }
 

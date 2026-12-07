@@ -45,7 +45,6 @@ export function ChatListColumn({
 	titled,
 	pageTitle,
 	hideStartLink,
-	selectable = false,
 }: {
 	workspaceId: string
 	filter: ChatsFilter
@@ -57,8 +56,6 @@ export function ChatListColumn({
 	titled: boolean
 	pageTitle?: boolean
 	hideStartLink?: boolean
-	/** chat-page-v2: the list can select several chats at once. */
-	selectable?: boolean
 }) {
 	const [selecting, setSelecting] = useState(false)
 	const [groupBy, setGroupBy] = usePersistedGroupBy()
@@ -77,8 +74,7 @@ export function ChatListColumn({
 				onGroupByChange={setGroupBy}
 				query={query}
 				onQueryChange={onQueryChange}
-				onSelect={selectable && !legacyList ? () => setSelecting(true) : undefined}
-				tooltips={selectable}
+				onSelect={legacyList ? undefined : () => setSelecting(true)}
 			/>
 			{legacyList ? (
 				<ConversationList
@@ -95,7 +91,7 @@ export function ChatListColumn({
 					groupBy={groupBy}
 					query={query}
 					hideStartLink={hideStartLink}
-					selecting={selectable && selecting}
+					selecting={selecting}
 					onSelectingChange={setSelecting}
 				/>
 			)}

@@ -85,8 +85,27 @@ const SUSPEND_BACKOFF_MAX_MS = 24 * 60 * 60_000
 // Below this much free space on the archive volume a snapshot is skipped: it would
 // fail halfway and starve everything else on the host (logs, DB, new sessions).
 const DEFAULT_MIN_FREE_BYTES = 20 * 1024 ** 3
+// When the cap forces a suspend, a computer must have sat untouched this long to be picked.
+// Anything touched more recently is treated as in use, even if it is the longest idle.
+const EVICT_MIN_IDLE_MS = 60_000
 
 export type DesktopStatus = 'running' | 'suspended'
+
+/**
+ * Thrown by ensure() when starting another computer would pass `maxRunning` and no running
+ * one could be suspended to make room. The message is meant to be shown as is.
+ */
+export class DesktopLimitError extends Error {
+	constructor(
+		readonly maxRunning: number,
+		reason: string,
+	) {
+		super(
+			`This server already has ${maxRunning} agent computers running and cannot start another. ${reason}`,
+		)
+		this.name = 'DesktopLimitError'
+	}
+}
 
 export type WorkspaceDesktop = {
 	workspaceId: string
@@ -206,6 +225,10 @@ export type WorkspaceDesktopRegistryDeps = {
 	// Tunnels from a computer to dev servers in its agent's session sandbox. Unset
 	// means no computer gets a port block and exposing a port is refused.
 	relay?: DesktopRelayConfig
+	// Most computers running at once. Starting or waking one at the limit first suspends
+	// the one idle longest (needs `snapshots`); if none can be suspended, ensure() throws
+	// DesktopLimitError. Unset means no limit.
+	maxRunning?: number
 }
 
 type PersistedDesktop = {
@@ -232,6 +255,11 @@ export class WorkspaceDesktopRegistry {
 	private readonly suspendFailures = new Map<string, number>()
 	private readonly suspendRetryAt = new Map<string, number>()
 	private readonly viewers = new Map<string, number>()
+	// Agent calls in flight per desktop (a long exec must not be suspended from under itself).
+	private readonly busy = new Map<string, number>()
+	// Desktops being provisioned or woken right now. They hold one of the maxRunning slots
+	// from before the VM exists until ensure() has finished.
+	private readonly starting = new Set<string>()
 	// Live tunnels per desktop. In memory only: a restarted agent-server loses its
 	// tunnel processes, and the agent simply exposes the port again.
 	private readonly relays = new Map<string, Map<number, { relay: SshRelay; sessionId: string }>>()
@@ -258,6 +286,7 @@ export class WorkspaceDesktopRegistry {
 	hostInfo(): {
 		snapshots: { enabled: boolean; idle_minutes: number | null }
 		new_computer_image: string
+		max_running: number | null
 	} {
 		const snapshots = this.deps.snapshots
 		return {
@@ -266,6 +295,7 @@ export class WorkspaceDesktopRegistry {
 				idle_minutes: snapshots ? snapshots.idleSuspendMs / 60_000 : null,
 			},
 			new_computer_image: this.deps.image,
+			max_running: this.deps.maxRunning ?? null,
 		}
 	}
 
@@ -373,7 +403,7 @@ export class WorkspaceDesktopRegistry {
 	 */
 	suspend(workspaceId: string, agentId: string): Promise<boolean> {
 		const key = desktopKey(workspaceId, agentId) // validates
-		return this.enqueue(key, () => this.suspendInner(key))
+		return this.enqueue(key, () => this.suspendInner(key, false))
 	}
 
 	/**
@@ -510,7 +540,12 @@ export class WorkspaceDesktopRegistry {
 		const ref = parseKey(key) as { workspaceId: string; agentId: string }
 		const existing = this.desktops.get(key)
 		if (existing?.status === 'suspended') {
-			if (!(await this.resume(existing))) return null
+			await this.acquireSlot(key)
+			try {
+				if (!(await this.resume(existing))) return null
+			} finally {
+				this.starting.delete(key)
+			}
 			this.lastActivity.set(key, this.now())
 			return existing
 		}
@@ -525,21 +560,95 @@ export class WorkspaceDesktopRegistry {
 			await this.persist()
 			await this.removeQuietly(existing.name)
 		}
-		const created = await this.provision(ref.workspaceId, ref.agentId)
-		if (!created) return null
-		this.desktops.set(key, created)
-		this.lastActivity.set(key, this.now())
-		await this.persist()
-		return created
+		await this.acquireSlot(key)
+		try {
+			const created = await this.provision(ref.workspaceId, ref.agentId)
+			if (!created) return null
+			this.desktops.set(key, created)
+			this.lastActivity.set(key, this.now())
+			await this.persist()
+			return created
+		} finally {
+			this.starting.delete(key)
+		}
 	}
 
-	private async suspendInner(key: string): Promise<boolean> {
+	// Running computers plus the ones being started, other than `except`.
+	private occupiedSlots(except: string): number {
+		const keys = new Set(this.starting)
+		for (const [k, d] of this.desktops) if (d.status === 'running') keys.add(k)
+		keys.delete(except)
+		return keys.size
+	}
+
+	// Reserves one of the maxRunning slots for `key` (the caller releases it from `starting`).
+	// At the limit it suspends the running computer idle longest and counts again, one at a
+	// time, until there is room. Counting and reserving happen with no await between them, so
+	// two starts can never both take the last slot. Throws DesktopLimitError if nothing can
+	// be suspended.
+	private async acquireSlot(key: string): Promise<void> {
+		const max = this.deps.maxRunning
+		const tried = new Set<string>()
+		while (max !== undefined && this.occupiedSlots(key) >= max) {
+			const victim = this.pickIdleVictim(key, tried)
+			if (!victim) {
+				const reason = this.deps.snapshots
+					? 'None is idle right now, so none could be suspended. Try again in a few minutes.'
+					: 'Idle computers cannot be suspended here because snapshots are off.'
+				logger.warn('workspace desktop limit reached, not starting another', {
+					maxRunning: max,
+					running: this.occupiedSlots(key),
+				})
+				throw new DesktopLimitError(max, reason)
+			}
+			tried.add(victim)
+			const ref = parseKey(victim) as { workspaceId: string; agentId: string }
+			logger.info('workspace desktop limit reached, suspending the one idle longest', {
+				maxRunning: max,
+				...ref,
+			})
+			await this.enqueue(victim, () => this.suspendInner(victim, true)).catch((err) => {
+				logger.warn('workspace desktop suspend to make room failed', {
+					...ref,
+					error: String(err),
+				})
+			})
+		}
+		this.starting.add(key)
+	}
+
+	// The running computer untouched for longest that nobody is using, or undefined.
+	private pickIdleVictim(except: string, tried: ReadonlySet<string>): string | undefined {
+		if (!this.deps.snapshots) return undefined // nothing can be suspended
+		let best: { key: string; since: number } | undefined
+		for (const [key, d] of this.desktops) {
+			if (key === except || tried.has(key) || this.starting.has(key)) continue
+			if (!this.isEvictable(key) || d.status !== 'running') continue
+			const since = this.lastActivity.get(key) ?? 0
+			if (!best || since < best.since) best = { key, since }
+		}
+		return best?.key
+	}
+
+	// Not in use: no viewer, no agent call in flight, and untouched for a minute.
+	private isEvictable(key: string): boolean {
+		const desktop = this.desktops.get(key)
+		if (!desktop || desktop.status !== 'running') return false
+		if ((this.viewers.get(key) ?? 0) > 0 || (this.busy.get(key) ?? 0) > 0) return false
+		return this.now() - (this.lastActivity.get(key) ?? 0) >= EVICT_MIN_IDLE_MS
+	}
+
+	// `force` is the cap making room: it skips the idle timeout but still refuses a computer
+	// someone is using (see isEvictable).
+	private async suspendInner(key: string, force: boolean): Promise<boolean> {
 		const config = this.deps.snapshots
 		const desktop = this.desktops.get(key)
 		if (!config || !desktop || desktop.status !== 'running') return false
 		// Re-checked here, inside the queue: the desktop may have been used since
 		// the sweep decided it was idle. An explicit suspend (idleSuspendMs 0) skips it.
-		if (config.idleSuspendMs > 0 && !this.isIdle(key, config.idleSuspendMs)) return false
+		if (force) {
+			if (!this.isEvictable(key)) return false
+		} else if (config.idleSuspendMs > 0 && !this.isIdle(key, config.idleSuspendMs)) return false
 
 		const { msb } = this.deps
 		const run = msb.run ?? defaultRunner()
@@ -1050,6 +1159,8 @@ export class WorkspaceDesktopRegistry {
 		// Touched before AND after: a long /exec must not be suspended from under
 		// itself, and the idle clock should start when the call finished.
 		this.touch(workspaceId, agentId)
+		const key = desktopKey(workspaceId, agentId)
+		this.busy.set(key, (this.busy.get(key) ?? 0) + 1)
 		const doFetch = this.deps.fetchImpl ?? fetch
 		try {
 			const res = await doFetch(`http://${this.bridgeGateway}:${desktop.controlPort}${path}`, {
@@ -1064,6 +1175,9 @@ export class WorkspaceDesktopRegistry {
 			const parsed: unknown = await res.json().catch(() => ({ error: 'bad_gateway' }))
 			return { status: res.status, body: parsed }
 		} finally {
+			const left = (this.busy.get(key) ?? 1) - 1
+			if (left > 0) this.busy.set(key, left)
+			else this.busy.delete(key)
 			this.touch(workspaceId, agentId)
 		}
 	}
@@ -1271,6 +1385,8 @@ export function handleDesktopUpgrade(
 				agentId,
 				error: String(err),
 			})
-			if (!socket.destroyed) rejectUpgrade(socket, 502, 'Bad Gateway')
+			if (socket.destroyed) return
+			if (err instanceof DesktopLimitError) rejectUpgrade(socket, 503, 'Service Unavailable')
+			else rejectUpgrade(socket, 502, 'Bad Gateway')
 		})
 }

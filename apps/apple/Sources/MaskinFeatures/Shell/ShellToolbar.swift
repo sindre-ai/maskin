@@ -28,8 +28,8 @@ enum ShellIdiom {
 		#endif
 	}
 
-	/// The iPad shows the rail. The system tab bar can only be hidden on iOS 18 and later, so an iPad on
-	/// iOS 17 keeps the top tab bar and each screen's own avatar.
+	/// The iPad on iOS 18 and later: the system tab pill is the only navigation (no sidebar, no rail),
+	/// and each screen's top bar carries the avatar. (The name is from when it held a rail.)
 	static var hasRail: Bool {
 		#if os(iOS)
 			if #available(iOS 18, *) { return isPad }
@@ -37,13 +37,6 @@ enum ShellIdiom {
 		return false
 	}
 
-	/// Whether a root screen draws the account avatar itself. The sidebar and the rail hold the account at
-	/// their foot (landscape, Slide Over, a one-third split). Only where the bottom bar is used (portrait at
-	/// regular width) has the window no sidebar or rail, so every top screen carries the avatar. Without a
-	/// rail (iPhone, Mac, iOS 17) the screen always draws it.
-	static func barShowsAvatar(hasRail: Bool, bottomBar: Bool) -> Bool {
-		!hasRail || bottomBar
-	}
 }
 
 /// What a screen puts in the floating pill at the top right, besides its title and the profile
@@ -145,8 +138,6 @@ private struct ShellToolbarModifier: ViewModifier {
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@Environment(\.liveMeeting) private var liveMeeting
 	@Environment(\.shellShowsAvatar) private var avatarAllowed
-	@Environment(\.shellIsPortrait) private var isPortrait
-	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	/// True once the content has scrolled away from the top: New folds away.
 	@State private var scrolled = false
 
@@ -154,9 +145,6 @@ private struct ShellToolbarModifier: ViewModifier {
 	/// not where the iPad's sidebar or rail holds it.
 	private var showsAvatar: Bool {
 		runtime != nil && avatarAllowed && environment.auth.session != nil
-			&& ShellIdiom.barShowsAvatar(
-				hasRail: ShellIdiom.hasRail,
-				bottomBar: PadBarLayout.usesBottomBar(portrait: isPortrait, regularWidth: horizontalSizeClass == .regular))
 			&& (!actions.hidesAvatar || ShellIdiom.isPad)
 	}
 
@@ -210,9 +198,17 @@ private struct ShellToolbarModifier: ViewModifier {
 						.accessibilityLabel(actions.displayActive ? "Display, options changed" : "Display")
 					}
 					if showsAvatar {
-						ShellAccountButton(
-							name: environment.auth.session?.name ?? "", actorID: environment.auth.session?.actorId
-						) { runtime?.showProfile = true }
+						if ShellIdiom.isPad, let runtime {
+							ShellAccountMenu(
+								name: environment.auth.session?.name ?? "", actorID: environment.auth.session?.actorId,
+								workspaceName: environment.workspaces.selected?.name,
+								switchWorkspace: { runtime.showWorkspaceSwitcher = true },
+								profile: { runtime.showProfile = true })
+						} else {
+							ShellAccountButton(
+								name: environment.auth.session?.name ?? "", actorID: environment.auth.session?.actorId
+							) { runtime?.showProfile = true }
+						}
 					}
 					if let new = actions.new, !scrolled || actions.newAlwaysVisible {
 						Button(action: new) {
@@ -276,6 +272,30 @@ struct ShellAccountButton: View {
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel("Account")
+	}
+}
+
+/// The iPad's avatar: a menu with the workspace and the profile, as the rail's account row had.
+struct ShellAccountMenu: View {
+	let name: String
+	var actorID: String? = nil
+	var workspaceName: String?
+	let switchWorkspace: () -> Void
+	let profile: () -> Void
+
+	var body: some View {
+		Menu {
+			Button(action: switchWorkspace) { Label("Switch workspace", systemImage: "arrow.left.arrow.right") }
+			Button(action: profile) { Label("Profile", systemImage: "person.crop.circle") }
+			if let workspaceName {
+				Text("Workspace: \(workspaceName)")
+			}
+		} label: {
+			ShellNavAvatar(name: name, actorID: actorID)
+				.frame(width: MaskinSpace.touchMin, height: MaskinSpace.touchMin)
+				.contentShape(Circle())
+		}
+		.accessibilityLabel("Account, workspace and profile")
 	}
 }
 

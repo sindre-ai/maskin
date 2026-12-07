@@ -41,7 +41,7 @@ interface ChatRowProps {
 	threadUnread?: number
 	/** The row was opened from the list (click or Enter). */
 	onOpen?: () => void
-	/** Select-several mode (chat-page-v2): a checkbox leads the row, a click ticks it instead of opening the chat. */
+	/** Select-several mode: a checkbox leads the row, a click ticks it instead of opening the chat. */
 	selection?: { checked: boolean; onToggle: () => void }
 }
 
