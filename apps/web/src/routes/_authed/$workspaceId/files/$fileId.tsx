@@ -523,6 +523,7 @@ function FileViewerPage() {
 					try {
 						await updateComment.mutateAsync({ commentId: row.id, data: { selector: next } })
 					} catch {
+						setSendError('Could not update a saved comment. Nothing was sent. Try again.')
 						setSendPhase('idle')
 						return
 					}
