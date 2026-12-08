@@ -85,7 +85,7 @@ struct SearchAtMenuTests {
 		#expect(be.typeOptions.map(\.title) == ["Bets"])
 		#expect(be.typeOptions.first?.alias == "@bet")
 		let i = try #require(SearchAtMenu.make(for: "@i", people: [], excluding: []))
-		#expect(i.typeOptions.map(\.title) == ["Items", "Insights"])
+		#expect(i.typeOptions.map(\.title) == ["Items", "Insights", "Images"])
 	}
 
 	@Test("an empty section shows one muted line")
@@ -203,17 +203,6 @@ struct SearchStoreFiltersTests {
 		#expect(store.scopes.isEmpty)
 	}
 
-	@Test("a status choice leaves the files out")
-	func statusHidesFiles() async {
-		let store = make(await seeded())
-		store.setQuery("launch")
-		await store.settle()
-		#expect(store.allResults.contains { $0.kind == .file })
-		store.filters.statuses = [.done]
-		await store.settle()
-		#expect(!store.allResults.contains { $0.kind == .file })
-	}
-
 	@Test("a file kind from the @ menu is a pill that narrows to that kind, and leaves with its pill")
 	func fileKindPill() async throws {
 		let remote = FakeSearchRemote()
@@ -246,7 +235,7 @@ struct SearchStoreFiltersTests {
 		#expect(store.fileKind == nil)
 	}
 
-	@Test("changing a status choice searches again, and files are only ever the server's rows")
+	@Test("a status choice is sent to the server, which leaves the files out; the phone adds no file rows")
 	func statusSentToServer() async {
 		let remote = FakeSearchRemote()
 		await remote.setServerAnswer { _, _ in SearchAnswer(results: [chat("c1", "Launch plan")]) }
@@ -256,6 +245,7 @@ struct SearchStoreFiltersTests {
 		store.filters = SearchFilters(statuses: [.done])
 		await store.settle()
 		#expect(await remote.serverQueries == ["launch", "launch"])
+		#expect(await remote.serverFilters.last?.statuses == [.done])
 		#expect(store.allResults.allSatisfy { $0.kind != .file })
 	}
 }

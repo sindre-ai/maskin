@@ -8,6 +8,8 @@ actor FakeSearchRemote: SearchRemote {
 	var peopleList: [SearchPerson] = []
 	private(set) var serverQueries: [String] = []
 	private(set) var serverParticipants: [[String]] = []
+	/// The Filters sheet's choices of each search, as sent to the server.
+	private(set) var serverFilters: [SearchFilters] = []
 
 	/// What the server search answers for the words, in the order it answers.
 	func setServer(_ h: @escaping @Sendable (String) async throws -> [SearchResult]) {
@@ -22,6 +24,10 @@ actor FakeSearchRemote: SearchRemote {
 		serverParticipants.append(participants)
 		#expect(limit <= 150)
 		return try await serverHandler(query, participants)
+	}
+	func search(query: String, participants: [String], filters: SearchFilters, limit: Int) async throws -> SearchAnswer {
+		serverFilters.append(filters)
+		return try await search(query: query, participants: participants, limit: limit)
 	}
 	func people() async throws -> [SearchPerson] { peopleList }
 }
