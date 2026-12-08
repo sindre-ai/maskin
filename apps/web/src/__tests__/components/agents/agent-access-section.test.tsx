@@ -64,6 +64,20 @@ beforeEach(() => {
 })
 
 describe('AgentAccessSection', () => {
+	it('says an agent that may send email has no mailbox', () => {
+		view = data({ mailbox_missing: true })
+		render(<AgentAccessSection agent={agent} />)
+		expect(screen.getByRole('status')).toHaveTextContent(
+			'No mailbox is set for this agent, so it cannot send email from its own address.',
+		)
+	})
+
+	it('shows no mailbox notice for an agent that has one', () => {
+		view = data({ mailbox_missing: false })
+		render(<AgentAccessSection agent={agent} />)
+		expect(screen.queryByRole('status')).toBeNull()
+	})
+
 	it('shows each tool and credential by name only, with no second line', () => {
 		render(<AgentAccessSection agent={agent} />)
 		expect(screen.getByText('Linear')).toBeInTheDocument()

@@ -32,6 +32,8 @@ vi.mock('@/hooks/use-conversation', () => ({
 	useSendMessage: () => ({ mutate: sendMutate }),
 	useCardAnswer: () => cardAnswer,
 }))
+let actorList: { id: string; type: string; name: string }[] = []
+vi.mock('@/hooks/use-actors', () => ({ useActors: () => ({ data: actorList }) }))
 vi.mock('@/hooks/use-integrations', () => ({ useIntegrations: () => ({ data: integrations }) }))
 const continueMutate = vi.fn()
 const inputMutate = vi.fn()
@@ -48,6 +50,7 @@ import { McpServerRequestCard, buildMcpServer } from '@/components/chat/mcp-serv
 const SESSION_ID = '11111111-1111-1111-1111-111111111111'
 const SERVER_ID = '33333333-3333-3333-3333-333333333333'
 const AGENT = 'agent-1'
+const OTHER_AGENT = 'agent-2'
 
 const request: MessageMcpServerRequest = {
 	session_id: SESSION_ID,
@@ -79,6 +82,11 @@ beforeEach(() => {
 	integrations = []
 	cardAnswer = null
 	canWrite = true
+	actorList = [
+		{ id: AGENT, type: 'agent', name: 'Researcher' },
+		{ id: OTHER_AGENT, type: 'agent', name: 'Developer' },
+		{ id: 'human-1', type: 'human', name: 'Sam' },
+	]
 	actor = { id: 'human-1', type: 'human' }
 	mockCreate.mockResolvedValue({ id: SERVER_ID, name: 'Linear', server: {} })
 	mockAllow.mockResolvedValue({ actorId: 'agent-1', changed: true, relaunch: 'stopped' })
@@ -132,7 +140,15 @@ describe('McpServerRequestCard', () => {
 				},
 			}),
 		)
-		expect(mockAllow).toHaveBeenCalledWith(SERVER_ID, 'ws-1', SESSION_ID, 'read_write')
+		expect(mockAllow).toHaveBeenCalledWith(
+			SERVER_ID,
+			'ws-1',
+			SESSION_ID,
+			'read_write',
+			'always',
+			undefined,
+			undefined,
+		)
 		await waitFor(() => expect(sendMutate).toHaveBeenCalledTimes(1))
 		const { content, metadata } = sendMutate.mock.calls[0][0] as {
 			content: string
@@ -170,7 +186,7 @@ describe('McpServerRequestCard', () => {
 
 		// Saved already: only giving access is left, so no secret is asked for again.
 		expect(screen.queryByLabelText('LINEAR_API_KEY')).not.toBeInTheDocument()
-		await user.click(screen.getByRole('button', { name: 'Give to this agent' }))
+		await user.click(screen.getByRole('button', { name: 'Give access' }))
 
 		await waitFor(() => expect(sendMutate).toHaveBeenCalledTimes(1))
 		expect(mockCreate).toHaveBeenCalledTimes(1)
@@ -231,10 +247,18 @@ describe('McpServerRequestCard', () => {
 		renderCard()
 		expect(screen.queryByText(/gave it to this agent/)).not.toBeInTheDocument()
 		expect(screen.queryByLabelText('LINEAR_API_KEY')).not.toBeInTheDocument()
-		await user.click(screen.getByRole('button', { name: 'Give to this agent' }))
+		await user.click(screen.getByRole('button', { name: 'Give access' }))
 
 		await waitFor(() =>
-			expect(mockAllow).toHaveBeenCalledWith(SERVER_ID, 'ws-1', SESSION_ID, 'read_write'),
+			expect(mockAllow).toHaveBeenCalledWith(
+				SERVER_ID,
+				'ws-1',
+				SESSION_ID,
+				'read_write',
+				'always',
+				undefined,
+				undefined,
+			),
 		)
 		// The server is already saved: nothing is saved a second time.
 		expect(mockCreate).not.toHaveBeenCalled()
@@ -246,9 +270,57 @@ describe('McpServerRequestCard', () => {
 		expect(screen.getByText('https://mcp.linear.app/mcp')).toBeInTheDocument()
 	})
 
-	it('says the access it gives is Full access', () => {
+	it('says the access it gives is Full access, and offers the agents of the workspace, not people', async () => {
+		const user = userEvent.setup()
 		renderCard()
-		expect(screen.getByText('Full access, this agent only')).toBeInTheDocument()
+		expect(screen.getByText('Full access')).toBeInTheDocument()
+		const picker = screen.getByRole('combobox', { name: 'Give to agent' })
+		expect(picker).toHaveTextContent('Researcher')
+		await user.click(picker)
+		expect(screen.getByRole('option', { name: 'Developer' })).toBeInTheDocument()
+		expect(screen.getByRole('option', { name: 'Researcher' })).toBeInTheDocument()
+		expect(screen.queryByRole('option', { name: 'Sam' })).not.toBeInTheDocument()
+	})
+
+	it('Add with another agent picked: gives it to that agent, and tells the asker where it went', async () => {
+		const user = userEvent.setup()
+		renderCard()
+		await user.type(screen.getByLabelText('LINEAR_API_KEY'), 'lin_123')
+		await user.click(screen.getByRole('combobox', { name: 'Give to agent' }))
+		await user.click(screen.getByRole('option', { name: 'Developer' }))
+		await user.click(screen.getByRole('button', { name: 'Add' }))
+
+		await waitFor(() =>
+			expect(mockAllow).toHaveBeenCalledWith(
+				SERVER_ID,
+				'ws-1',
+				SESSION_ID,
+				'read_write',
+				'always',
+				undefined,
+				OTHER_AGENT,
+			),
+		)
+		await waitFor(() => expect(sendMutate).toHaveBeenCalledTimes(1))
+		const { content, metadata } = sendMutate.mock.calls[0][0] as {
+			content: string
+			metadata: { card_answer: { message_id: number; outcome: string } }
+		}
+		expect(content).toContain('given it to Developer')
+		// The asker still gets its answer, and the card is still marked done.
+		expect(metadata.card_answer).toEqual({ message_id: 7, outcome: 'done' })
+		expect(await screen.findByText(/gave it to Developer/)).toBeInTheDocument()
+	})
+
+	it('for a helper, does not restart the asker when the server went to another agent', async () => {
+		const user = userEvent.setup()
+		renderCard({ ...request, secret_env: undefined, reply_to_session: true })
+		await user.click(screen.getByRole('combobox', { name: 'Give to agent' }))
+		await user.click(screen.getByRole('option', { name: 'Developer' }))
+		await user.click(screen.getByRole('button', { name: 'Add' }))
+
+		await waitFor(() => expect(inputMutate).toHaveBeenCalledTimes(1))
+		expect(continueMutate).not.toHaveBeenCalled()
 	})
 
 	it('cannot be added by an agent', () => {

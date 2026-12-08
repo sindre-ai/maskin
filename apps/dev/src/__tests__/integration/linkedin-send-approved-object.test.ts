@@ -231,7 +231,7 @@ describe('sendApprovedLinkedInObject', () => {
 		})
 		await approve(ws.id, actorId, object)
 		await expect(sendApprovedLinkedInObject(ctx, { object_id: object.id })).rejects.toThrow(
-			/A conversation or a recipient is required/,
+			/no LinkedIn conversation to go into.*add the conversation ID to the draft/i,
 		)
 		await sendApprovedLinkedInObject(ctx, { object_id: object.id, thread_id: 'thread-9' })
 		expect(reply).toHaveBeenCalledWith(expect.objectContaining({ thread_id: 'thread-9' }))

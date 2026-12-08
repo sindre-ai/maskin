@@ -876,6 +876,9 @@ export const api = {
 			),
 		get: (id: string, workspaceId: string) =>
 			request<TriggerResponse>(`/triggers/${id}`, { workspaceId }),
+		/** The models a trigger in this workspace can be set to. */
+		models: (workspaceId: string) =>
+			request<{ id: string; displayName: string }[]>('/triggers/models', { workspaceId }),
 		create: (workspaceId: string, data: CreateTriggerInput) =>
 			request<TriggerResponse>('/triggers', { method: 'POST', body: data, workspaceId }),
 		update: (id: string, workspaceId: string, data: UpdateTriggerInput) =>
@@ -1039,7 +1042,10 @@ export const api = {
 				body: { sessionId },
 				workspaceId,
 			}),
-		/** Allow the agent whose session asked in a chat to use a connected integration, and restart it. */
+		/**
+		 * Allow the agent whose session asked in a chat to use a connected integration, and restart it.
+		 * `agentId` gives it to another agent instead (a standing level only); that agent is restarted.
+		 */
 		allowAccess: (
 			id: string,
 			workspaceId: string,
@@ -1047,15 +1053,19 @@ export const api = {
 			level: 'read' | 'draft' | 'read_write',
 			scope: 'chat' | 'always' = 'always',
 			groups?: GroupLevels,
+			agentId?: string,
 		) =>
 			request<{ actorId: string; changed: boolean; relaunch: 'stopped' | 'failed' }>(
 				`/integrations/${id}/allow-access`,
 				{
 					method: 'POST',
-					body:
-						groups && Object.keys(groups).length > 0
-							? { sessionId, level, scope, groups }
-							: { sessionId, level, scope },
+					body: {
+						sessionId,
+						level,
+						scope,
+						...(groups && Object.keys(groups).length > 0 ? { groups } : {}),
+						...(agentId ? { agentId } : {}),
+					},
 					workspaceId,
 				},
 			),
@@ -2175,6 +2185,36 @@ export const api = {
 				workspaceId,
 			}),
 	},
+	// Reversible deletes: the Trash view lists deleted rows and restores them inside the
+	// 30 day window. Restore is a writer action.
+	trash: {
+		list: (workspaceId: string) => request<TrashListResponse>('/trash', { workspaceId }),
+		restore: (workspaceId: string, id: string) =>
+			request<{ restored: boolean; kind: TrashRow['kind']; entityId: string }>(
+				`/trash/${id}/restore`,
+				{ method: 'POST', workspaceId },
+			),
+	},
+}
+
+/** One deleted row in the Trash view, without its full body. */
+export interface TrashRow {
+	id: string
+	kind: 'object' | 'file' | 'trigger' | 'relationship' | 'workspace_skill'
+	/** Human label: Flow, Item, File, Trigger, Link, Skill. */
+	kindLabel: string
+	entityId: string
+	title: string
+	subtitle: string | null
+	deletedAt: string
+	purgeAt: string
+	deletedBy: { id: string; name: string } | null
+}
+
+export interface TrashListResponse {
+	rows: TrashRow[]
+	total: number
+	trash_retention_days: number
 }
 
 /**
@@ -2251,7 +2291,8 @@ export interface BillingCheckoutResponse {
 }
 
 export interface BillingBuyCreditsInput {
-	amount_usd_cents: number
+	/** Whole kroner, at least 50. */
+	amount_dkk: number
 	success_url: string
 	cancel_url: string
 }
@@ -2890,6 +2931,13 @@ export interface ResendDnsRecord {
 	ttl?: number
 }
 
+export interface ToolServerHealth {
+	state: 'failed' | 'needs-auth' | 'absent'
+	reason: string
+	/** ISO time of the session that reported it. */
+	at: string
+}
+
 export interface IntegrationResponse {
 	id: string
 	workspaceId: string
@@ -2909,6 +2957,8 @@ export interface IntegrationResponse {
 	needsReconnect?: boolean
 	/** Scopes the install's token response carried. Names only, never the token. */
 	grantedScopes?: string[]
+	/** What the latest session that tried to start this tool server found. Null once a later session connected it. */
+	toolServerHealth?: ToolServerHealth | null
 	/** Keychain: where the credential came from. Never the value. */
 	source?: string
 	/** Keychain: for source chat_capture, the session the key was pasted into. */
@@ -3322,6 +3372,9 @@ export interface ConversationListItemResponse {
 	later?: boolean
 	/** The last turn failed. `last_person_message_id` is the person's last message, the one Retry re-runs. */
 	error?: ChatListError | null
+	/** One half of a support chat: `customer` is the copy in the customer's workspace, `team` is ours.
+	 *  Both show under the External pill. Null or absent on every other chat. */
+	external?: 'customer' | 'team' | null
 }
 
 export interface ChatListWorking {
@@ -3359,6 +3412,8 @@ export interface ConversationDetailResponse {
 	// no chip, so the payload can start emitting it without a client-side
 	// change.
 	loop_id?: string | null
+	/** `customer` on the customer's copy of a support chat (the notice line shows), `team` on ours. */
+	external?: 'customer' | 'team' | null
 	participants: ConversationParticipantResponse[]
 }
 
@@ -3476,6 +3531,8 @@ export interface MessageKeychainRequest {
 export interface AgentAccessView {
 	/** The Maskin MCP server: on every agent, read & write, and not changeable. */
 	maskin_mcp: { name: string; access: 'read_write'; locked: true }
+	/** May send from its own address (Resend write, send setting not deny) but has no mailbox. */
+	mailbox_missing?: boolean
 	integrations: Array<{
 		integration_id: string
 		provider: string

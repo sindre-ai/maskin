@@ -151,7 +151,7 @@ export async function sendApprovedLinkedInObject(
 	if (!threadId && !recipient) {
 		throw new LinkedInIntegrationError(
 			'INVALID_INPUT',
-			'A conversation or a recipient is required: pass thread_id, or file thread_id or recipient_provider_id on the object.',
+			'This message has no LinkedIn conversation to go into. For a reply, add the conversation ID to the draft. For a first message, add the LinkedIn ID of the person. Then send again.',
 		)
 	}
 

@@ -19,7 +19,6 @@ import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useConversation, useEditMessage, useRetryMessage } from '@/hooks/use-conversation'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFiles } from '@/hooks/use-files'
 import { useFitTextWidth } from '@/hooks/use-fit-text-width'
 import { useLinkedChat } from '@/hooks/use-linked-chat'
@@ -66,6 +65,7 @@ import {
 } from 'lucide-react'
 import { Fragment, type Ref, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { AiBadge } from '../shared/ai-badge'
 import { WaitingCard } from './activity-card'
 import { ComputerRequestCard } from './computer-request-card'
 import { EditMessageCard } from './edit-message-card'
@@ -82,7 +82,6 @@ import { type MessageAttachmentItem, MessageAttachments } from './message-attach
 import { MessageDivider } from './message-divider'
 import { ReactButton, ReactionChips } from './message-reactions'
 import { QuestionOptions } from './question-options'
-import { type MessageSpawnInfo, SpawnChip } from './spawn-indicator'
 import { TagChip } from './tag-chip'
 import { useThreadsPane } from './threads-context'
 import { VoiceMessageMetaTag } from './voice-call-boundary'
@@ -103,10 +102,6 @@ interface MessageBubbleProps {
 	activity?: React.ReactNode
 	/** What a later message in the thread answered to this message's question; absent while it is open. */
 	questionAnswer?: QuestionAnswer
-	/** S2 · bet 34706e2f, task 5. When set, this message spawned an agent
-	 *  session — render the persistent vertical --brand bar to the bubble's
-	 *  right and the spawn chip below it. */
-	spawnInfo?: MessageSpawnInfo
 	/** The agent is idle on this question: it is drawn as the Waiting for you card instead of bare options. */
 	waitingCard?: boolean
 	/** Linked objects another message in the chat holds the card for: they are chips here. */
@@ -146,7 +141,6 @@ export function MessageBubble({
 	activity,
 	questionAnswer,
 	waitingCard,
-	spawnInfo,
 	shownLinkedObjectIds,
 	updatedLinkedObjectIds,
 	onRetried,
@@ -156,11 +150,7 @@ export function MessageBubble({
 	const actor = getStoredActor()
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
-	const chatFormatting = useFeatureFlag('chat-formatting')
 	const ownerCardEnabled = useFeatureFlag('integration-owner-card')
-	// With the activity card on, the card says what the turn is doing, so the session chip would say it twice
-	// and the finished Worked line sits under the reply instead of above it.
-	const activityCard = useFeatureFlag('chat-activity-v2')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -299,8 +289,7 @@ export function MessageBubble({
 
 	// Formatting you typed (bold, a list, a table) is drawn by the same renderer as everyone else's
 	// messages, so it is a block of its own and not a line of words to fit the bubble to.
-	const formatted =
-		chatFormatting && isOwn && !editing && !cardOnly && hasMarkdownSyntax(shownContent)
+	const formatted = isOwn && !editing && !cardOnly && hasMarkdownSyntax(shownContent)
 	// Your own words with a bubble: its column shrinks to the widest line of text, and lifted
 	// attachments take the same width. Editing, a message with no text and a message with a card
 	// (which has its own width) keep the full layout.
@@ -477,7 +466,6 @@ export function MessageBubble({
 						</>
 					) : null}
 				</div>
-				{spawnInfo && !activityCard ? <SpawnChip info={spawnInfo} /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}
@@ -581,13 +569,16 @@ export function MessageBubble({
 			<div className={'relative min-w-0 flex-1'}>
 				<div className="flex items-baseline gap-1.5">
 					{message.actorType === 'agent' && message.actorId ? (
-						<Link
-							to="/$workspaceId/agents/$agentId"
-							params={{ workspaceId, agentId: message.actorId }}
-							className="truncate text-[13px] font-semibold text-foreground hover:underline"
-						>
-							{message.actorName}
-						</Link>
+						<>
+							<Link
+								to="/$workspaceId/agents/$agentId"
+								params={{ workspaceId, agentId: message.actorId }}
+								className="truncate text-[13px] font-semibold text-foreground hover:underline"
+							>
+								{message.actorName}
+							</Link>
+							<AiBadge />
+						</>
 					) : (
 						<span className="truncate text-[13px] font-semibold text-foreground">
 							{message.actorName}
@@ -600,7 +591,6 @@ export function MessageBubble({
 					/>
 					{isVoice ? <VoiceMessageMetaTag /> : null}
 				</div>
-				{activity && !activityCard ? <div className="mt-0.5">{activity}</div> : null}
 				{liftedAttachments ? <div className="mt-1.5">{liftedAttachments}</div> : null}
 				{message.content.length > 0 && !isQuestionTwin ? (
 					<div className="mt-0.5 text-base leading-[1.45] [&_li]:text-foreground [&_p]:text-base [&_p]:leading-[1.45] [&_p]:text-foreground">
@@ -633,7 +623,7 @@ export function MessageBubble({
 						</DraftNotesContext.Provider>
 					</div>
 				) : null}
-				{activity && activityCard ? <div className="mt-1">{activity}</div> : null}
+				{activity ? <div className="mt-1">{activity}</div> : null}
 				{isPermanentFailure(message) ? (
 					<FailedTurnNotice message={message} workspaceId={workspaceId} onRetried={onRetried} />
 				) : null}
@@ -784,7 +774,6 @@ export function MessageBubble({
 						))}
 					</div>
 				) : null}
-				{spawnInfo && !activityCard ? <SpawnChip info={spawnInfo} className="mt-1.5" /> : null}
 				<ReactionChips
 					reactions={reactions}
 					meId={actor?.id}

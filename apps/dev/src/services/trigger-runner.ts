@@ -15,6 +15,11 @@ import {
 } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import {
+	METADATA_COMPARE_OPS,
+	type MetadataCompare,
+	type MetadataCompareOp,
+	OBJECT_FILTER_MAX_DAYS,
+	type ObjectFieldFilters,
 	SAFE_METADATA_FIELD_NAME_RE,
 	readChanges,
 	reversePatch,
@@ -29,11 +34,15 @@ import {
 } from '../lib/analytics/comment-responder-events'
 import { trackDriverWoken } from '../lib/analytics/driver-woken-events'
 import { trackTriggerDispatchDeduped } from '../lib/analytics/trigger-dispatch-events'
-import { trackTriggerMatchFailed } from '../lib/analytics/trigger-matcher-events'
+import {
+	shouldReportMatchMiss,
+	trackTriggerMatchFailed,
+} from '../lib/analytics/trigger-matcher-events'
 import {
 	type TriggerQueueDrainSource,
 	trackTriggerCronTickDropped,
 } from '../lib/analytics/trigger-queue-events'
+import { trackTriggerSkipped } from '../lib/analytics/trigger-skipped-events'
 import { findChiefOfStaffId } from '../lib/chief-of-staff'
 import {
 	claimCommentResponder,
@@ -54,9 +63,12 @@ import {
 	PlanCapExceededError,
 	SubscriptionStillLimitedError,
 	TrialNotStartedError,
+	requestedModelConfig,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
+import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
+import { SCHEDULED_FOR_CONFIG_KEY } from '../lib/run-timing'
 import { returnsToChatByDefault } from './chat-origin-routing'
 import { resolveSpawnLink } from './helper-link'
 import { evaluateAgentMentionGuards, verifyHelperReturn } from './mention-guards'
@@ -64,16 +76,30 @@ import { SessionNotAdmittedError } from './self-start-limits'
 import { startSession } from './session-lifecycle'
 import type { SessionManager } from './session-manager'
 import {
+	BATCH_QUEUE_REASON,
 	QUEUE_EVENT_ENTITY_TYPE,
 	QUEUE_RETENTION_MS,
 	QUEUE_SWEEP_INTERVAL_MS,
+	batchFlushAt,
+	discardBatch,
 	drainQueue,
 	enqueueDroppedEvent,
+	findDueBatchTriggerIds,
 	findDueTriggerIds,
 	findDueWorkspaceIds,
+	flushBatch,
 	sweepQueueRetention,
 } from './trigger-event-queue'
+import { type TriggerCronAction, parseCronAction, runHandler } from './trigger-handlers'
 import { commentPromptHeadline } from './workspace-briefing'
+
+/** The trigger's batch window in ms, or null when it does not batch. */
+function readBatchWindowMs(config: Record<string, unknown>): number | null {
+	const seconds = config.batch_window_seconds
+	return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0
+		? seconds * 1000
+		: null
+}
 
 /** Cap on scope-match rows appended to the action prompt so the payload stays bounded. */
 const SCOPE_MATCH_LIMIT = 100
@@ -126,6 +152,19 @@ interface TriggerFailureState {
 	/** Why the window opened; 'retry_at_x' rows are queued under that reason. */
 	reason?: string
 }
+
+/** A cron trigger skipped this many ticks in a row writes one skip event a day, not one per tick. */
+const CRON_SKIP_EVENT_PER_TICK_LIMIT = 24
+const CRON_SKIP_EVENT_INTERVAL_MS = 24 * 60 * 60_000
+
+/** Why a cron tick was dropped; written as `reason` on the trigger_skipped event. */
+type CronSkipReason =
+	| 'trigger_backoff'
+	| 'retry_at_x'
+	| 'workspace_suppressed'
+	| 'idle'
+	| 'scope_matched_nothing'
+	| 'already_claimed'
 
 /** Maximum backoff duration: 30 minutes */
 const MAX_BACKOFF_MS = 30 * 60_000
@@ -321,6 +360,12 @@ export class TriggerRunner {
 	private eventHandler: ((event: PgEvent) => void) | null = null
 	private sessionEventHandler: ((event: PgEvent) => void) | null = null
 	private triggerFailures: Map<string, TriggerFailureState> = new Map()
+	/**
+	 * triggerId -> cron ticks skipped in a row, and when the last skip event was
+	 * written. Throttles the visible signal (see `recordCronSkip`). In-memory: after a restart the next skip writes
+	 * an event again, which is the safe direction.
+	 */
+	private cronBackoffSkips: Map<string, { consecutive: number; lastEventAt: number }> = new Map()
 	/**
 	 * triggerId -> fingerprint of the editable config as of the last created or
 	 * updated event. Lets `handleTriggerChange` tell a real edit from an updated
@@ -1045,8 +1090,9 @@ export class TriggerRunner {
 			// `actorId`, and the target object's `__target_type` (tech spec §5.4 fold 6).
 			//
 			// Matcher v2 (tech spec §2.1): array-valued entries take any-of semantics
-			// and every miss emits `trigger_match_failed` so the bet #8 dashboard
-			// can watch dead triggers reactivate.
+			// and a miss that can mean a dead trigger emits `trigger_match_failed` so
+			// the bet #8 dashboard can watch dead triggers reactivate. A plain scalar
+			// mismatch is a normal "not for me" and emits nothing.
 			if (config.filter) {
 				const data = await getEventData()
 				if (!data) continue
@@ -1054,12 +1100,14 @@ export class TriggerRunner {
 				const filter = config.filter as Record<string, unknown>
 				const result = evaluateFilterV2(filter, filterRoot)
 				if (!result.matches) {
-					void trackTriggerMatchFailed({
-						workspaceId: event.workspace_id,
-						triggerId: trigger.id,
-						eventId: event.event_id,
-						filterShape: result.missShape,
-					})
+					if (shouldReportMatchMiss(result.missShape)) {
+						void trackTriggerMatchFailed({
+							workspaceId: event.workspace_id,
+							triggerId: trigger.id,
+							eventId: event.event_id,
+							filterShape: result.missShape,
+						})
+					}
 					continue
 				}
 			}
@@ -1135,6 +1183,24 @@ export class TriggerRunner {
 				continue
 			}
 
+			// Batch window: hold the event and start ONE session for the whole window
+			// instead of one per event (flushTriggerBatch). A failed hold falls through to
+			// a session for this event alone, so the event is never lost to batching.
+			const batchWindowMs = readBatchWindowMs(config)
+			if (
+				batchWindowMs !== null &&
+				event.entity_type !== QUEUE_EVENT_ENTITY_TYPE &&
+				!usesItemDriverTarget(config)
+			) {
+				const flushAt = await batchFlushAt(this.db, trigger.id, new Date(), batchWindowMs)
+				const held = await enqueueDroppedEvent(this.db, event, {
+					reason: BATCH_QUEUE_REASON,
+					triggerId: trigger.id,
+					replayAfter: flushAt,
+				})
+				if (held === 'queued') continue
+			}
+
 			// A trigger set to the item's driver starts whoever drives the item at this
 			// moment, read from the same row the driver condition reads. No driver (or a
 			// person driving it) means nobody to wake: log it and fall back to no one.
@@ -1189,6 +1255,8 @@ export class TriggerRunner {
 				triggerType: trigger.type,
 				createdBy: trigger.createdBy,
 				...initiatedFrom,
+				// The model this trigger asks for, if any; the launch decides whether it can run it.
+				config: requestedModelConfig(config.model, 'trigger'),
 				await: 'none',
 			})
 				.then(async (handle) => {
@@ -1276,6 +1344,7 @@ export class TriggerRunner {
 			// removed the persisted row — no DB write needed here beyond clearing
 			// the in-memory Map.
 			this.triggerFailures.delete(triggerId)
+			this.cronBackoffSkips.delete(triggerId)
 			logger.info(`Trigger '${triggerId}' removed (deleted)`)
 			return
 		}
@@ -1350,6 +1419,70 @@ export class TriggerRunner {
 				triggerId: trigger.id,
 				error: String(err),
 			})
+			// An enabled trigger with no schedule never fires: leave the reason on the trigger.
+			void recordEvent(this.db, {
+				workspaceId: trigger.workspaceId,
+				actorId: trigger.targetActorId,
+				action: 'trigger_skipped',
+				entityType: 'trigger',
+				entityId: trigger.id,
+				data: {
+					trigger_name: trigger.name,
+					reason: 'registration_failed',
+					expression: typeof expression === 'string' ? expression : null,
+					error: String(err),
+				},
+			}).catch((recordErr) =>
+				logger.error('Failed to record cron registration failure', {
+					triggerId: trigger.id,
+					error: String(recordErr),
+				}),
+			)
+		}
+	}
+
+	/**
+	 * Leaves a trace on the trigger itself when a cron tick is dropped, so an enabled
+	 * trigger cannot go quiet unseen (the dialer trigger made no session for about 27
+	 * hours). One `trigger_skipped` event per tick; after CRON_SKIP_EVENT_PER_TICK_LIMIT
+	 * skips in a row, one per day. The count resets when a tick fires. Never throws: a
+	 * failed write must not stop the tick handler.
+	 */
+	private async recordCronSkip(
+		trigger: typeof triggers.$inferSelect,
+		tick: Date,
+		reason: CronSkipReason,
+		extra: Record<string, unknown> = {},
+	): Promise<void> {
+		const nowMs = Date.now()
+		const prev = this.cronBackoffSkips.get(trigger.id)
+		const consecutive = (prev?.consecutive ?? 0) + 1
+		const throttled = consecutive > CRON_SKIP_EVENT_PER_TICK_LIMIT
+		if (throttled && prev && nowMs - prev.lastEventAt < CRON_SKIP_EVENT_INTERVAL_MS) {
+			this.cronBackoffSkips.set(trigger.id, { consecutive, lastEventAt: prev.lastEventAt })
+			return
+		}
+		this.cronBackoffSkips.set(trigger.id, { consecutive, lastEventAt: nowMs })
+		try {
+			await recordEvent(this.db, {
+				workspaceId: trigger.workspaceId,
+				actorId: trigger.targetActorId,
+				action: 'trigger_skipped',
+				entityType: 'trigger',
+				entityId: trigger.id,
+				data: {
+					trigger_name: trigger.name,
+					reason,
+					...extra,
+					tick: tick.toISOString(),
+					skipped_in_a_row: consecutive,
+				},
+			})
+		} catch (err) {
+			logger.error('Failed to record skipped cron tick', {
+				triggerId: trigger.id,
+				error: String(err),
+			})
 		}
 	}
 
@@ -1357,7 +1490,14 @@ export class TriggerRunner {
 		// Checked before the scope query and the `trigger_fired` event insert:
 		// a suppressed workspace should cost nothing per tick, and must not
 		// write an audit row claiming a trigger fired when no session follows.
-		if (this.isWorkspaceSuppressed(trigger.workspaceId, trigger.name)) return
+		if (this.isWorkspaceSuppressed(trigger.workspaceId, trigger.name)) {
+			const suppression = this.workspaceSuppressions.get(trigger.workspaceId)
+			await this.recordCronSkip(trigger, tick, 'workspace_suppressed', {
+				suppressed_until: suppression?.until.toISOString(),
+				suppressed_reason: suppression?.reason,
+			})
+			return
+		}
 
 		const cronBackoff = this.triggerFailures.get(trigger.id)
 		if (cronBackoff && cronBackoff.backoffUntil > new Date()) {
@@ -1369,6 +1509,15 @@ export class TriggerRunner {
 				triggerId: trigger.id,
 				backoffUntil: cronBackoff.backoffUntil,
 			})
+			await this.recordCronSkip(
+				trigger,
+				tick,
+				cronBackoff.reason === 'retry_at_x' ? 'retry_at_x' : 'trigger_backoff',
+				{
+					backoff_until: cronBackoff.backoffUntil.toISOString(),
+					failure_count: cronBackoff.count,
+				},
+			)
 			return
 		}
 
@@ -1389,8 +1538,39 @@ export class TriggerRunner {
 				logger.info(
 					`Cron trigger '${trigger.name}' skipped — no human activity in workspace ${trigger.workspaceId} since its last run`,
 				)
+				void trackTriggerSkipped({
+					workspaceId: trigger.workspaceId,
+					triggerId: trigger.id,
+					agentId: trigger.targetActorId,
+					triggerType: trigger.type,
+					reason: 'workspace_idle',
+				})
+				await this.recordCronSkip(trigger, tick, 'idle')
 				return
 			}
+		}
+
+		// A handler trigger runs reviewed server code instead of (or before) a model session. A
+		// config that cannot be read as a handler action stops here and never falls back to a
+		// session: a session is the cost this exists to avoid.
+		let action: TriggerCronAction
+		try {
+			action = parseCronAction(config)
+		} catch (err) {
+			logger.error(`Cron trigger '${trigger.name}' has an unusable action: ${String(err)}`)
+			await this.recordHandlerRun(trigger, {
+				status: 'error',
+				startedAt: tick,
+				endedAt: new Date(),
+				error: err instanceof Error ? err.message : String(err),
+			}).catch((recordErr) =>
+				logger.error('Recording handler run failed', { error: String(recordErr) }),
+			)
+			return
+		}
+		if (action.kind !== 'session') {
+			await this.fireHandlerTrigger(trigger, tick, action)
+			return
 		}
 
 		const scope = parseCronScope(config.scope)
@@ -1401,11 +1581,26 @@ export class TriggerRunner {
 		// at the runner level, not via a silent agent exit.
 		let scopeMatches: { id: string; title: string | null }[] | null = null
 		if (scope) {
-			scopeMatches = await this.queryScopeMatches(trigger.workspaceId, scope)
-			if (scopeMatches.length === 0) {
+			// Fails open, like the idle check above: a gate that cannot run (a bad cast on a
+			// hand-written value, a database error) lets the trigger fire as it always did.
+			scopeMatches = await this.queryScopeMatches(trigger.workspaceId, scope).catch((err) => {
+				logger.warn(
+					`Cron trigger '${trigger.name}' scope check failed — firing anyway: ${String(err)}`,
+				)
+				return null
+			})
+			if (scopeMatches && scopeMatches.length === 0) {
 				logger.info(
 					`Cron trigger '${trigger.name}' skipped — scope matched 0 rows in workspace ${trigger.workspaceId}`,
 				)
+				void trackTriggerSkipped({
+					workspaceId: trigger.workspaceId,
+					triggerId: trigger.id,
+					agentId: trigger.targetActorId,
+					triggerType: trigger.type,
+					reason: 'scope_matched_zero',
+				})
+				await this.recordCronSkip(trigger, tick, 'scope_matched_nothing')
 				return
 			}
 		}
@@ -1426,13 +1621,32 @@ export class TriggerRunner {
 			logger.info(
 				`Cron trigger '${trigger.name}' tick ${tick.toISOString()} already fired by another process`,
 			)
+			await this.recordCronSkip(trigger, tick, 'already_claimed')
 			return
 		}
+		// The trigger is firing: the run of skipped ticks is over.
+		this.cronBackoffSkips.delete(trigger.id)
 
-		// Record-only: ask whether this daily heartbeat has anything to do, log the answer, and run
-		// it either way. After the claim, so one instance writes it, and before trigger_fired is
-		// recorded, so the last run is still the previous one. Fails open, like the idle check.
+		// Ask whether this daily heartbeat has anything to do and log the answer. After the claim, so
+		// one instance writes it, and before trigger_fired is recorded, so the last run is still the
+		// previous one. Fails open, like the idle check.
 		const precheck = await this.recordHeartbeatPrecheck(trigger, tick)
+
+		// Opt-in skip: only when the trigger sets skip_when_nothing_due and the pre-check found
+		// nothing due. A failed check (null) or any reason, floor_reached included, runs as today.
+		// No trigger_fired is written, so the last run stays the last real one and the floor holds.
+		if (config.skip_when_nothing_due === true && precheck?.wouldSkip === true) {
+			logger.info(`Heartbeat '${trigger.name}' skipped — pre-check found nothing due`)
+			await recordEvent(this.db, {
+				workspaceId: trigger.workspaceId,
+				actorId: trigger.targetActorId,
+				action: 'trigger_skipped',
+				entityType: 'trigger',
+				entityId: trigger.id,
+				data: { trigger_name: trigger.name, reason: 'precheck idle' },
+			})
+			return
+		}
 
 		logger.info(`Cron trigger '${trigger.name}' firing`)
 
@@ -1456,6 +1670,16 @@ export class TriggerRunner {
 			? `${trigger.actionPrompt}\n\nScope matches: ${JSON.stringify(scopeMatches)}`
 			: trigger.actionPrompt
 
+		// driver_wake marks the run so DriverWaker reports whether it changed anything when it ends.
+		// The tick lets the run be told how long it waited for a machine (lib/run-timing.ts).
+		// requested_model is the model this trigger asks for, if any; the launch decides whether it
+		// can run it.
+		const sessionConfig = {
+			[SCHEDULED_FOR_CONFIG_KEY]: tick.toISOString(),
+			...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
+			...requestedModelConfig(config.model, 'trigger'),
+		}
+
 		startSession({
 			workspaceId: trigger.workspaceId,
 			actorId: trigger.targetActorId,
@@ -1468,10 +1692,7 @@ export class TriggerRunner {
 			// correct value when no single originating object exists (spec §3.3,
 			// cron/reminder rows).
 			initiatedFromObjectId: null,
-			// Marks the run so DriverWaker reports whether it changed anything when it ends.
-			config: precheck
-				? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } }
-				: undefined,
+			config: sessionConfig,
 			await: 'none',
 		}).catch((err) =>
 			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
@@ -1485,10 +1706,129 @@ export class TriggerRunner {
 	}
 
 	/**
-	 * The heartbeat pre-check, record-only (bet "Agents take the lead", sweep task, item 4). Writes
-	 * what it found as a heartbeat_precheck event on the trigger and as driver_woken (source
-	 * heartbeat, outcome skipped_nothing_due when it would have skipped).
-	 * It never stops a run: enforcing it is a separate step that needs the owners' agreement.
+	 * A cron tick on a handler trigger: run the named handler, record the run, and for
+	 * 'handler_then_session' start one session with the list the handler found, or none when the
+	 * list is empty. Takes the same per-tick claim as the session path, so two instances holding
+	 * the job (a rolling deploy) run the handler once.
+	 */
+	private async fireHandlerTrigger(
+		trigger: typeof triggers.$inferSelect,
+		tick: Date,
+		action: Exclude<TriggerCronAction, { kind: 'session' }>,
+	): Promise<void> {
+		const claimed = await this.db
+			.insert(triggerDispatches)
+			.values({ triggerId: trigger.id, eventId: -Math.floor(tick.getTime() / 1000) })
+			.onConflictDoNothing()
+			.returning({ triggerId: triggerDispatches.triggerId })
+		if (claimed.length === 0) {
+			logger.info(
+				`Cron trigger '${trigger.name}' tick ${tick.toISOString()} already fired by another process`,
+			)
+			return
+		}
+
+		logger.info(`Cron trigger '${trigger.name}' running handler '${action.handler.name}'`)
+		const run = await runHandler({ db: this.db, trigger }, action)
+		const matches = run.result?.matches ?? []
+		const sessionPrompt = run.result?.sessionPrompt
+		const startsSession =
+			action.kind === 'handler_then_session' &&
+			run.status === 'ok' &&
+			(matches.length > 0 || !!sessionPrompt)
+
+		await this.recordHandlerRun(trigger, run, {
+			handler: action.handler.name,
+			action_kind: action.kind,
+			session_started: startsSession,
+		}).catch((err) => logger.error('Recording handler run failed', { error: String(err) }))
+
+		if (run.status === 'error') {
+			logger.error(`Handler '${action.handler.name}' failed on trigger '${trigger.name}'`, {
+				triggerId: trigger.id,
+				error: run.error,
+			})
+			return
+		}
+		if (!startsSession) return
+
+		await recordEvent(this.db, {
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.targetActorId,
+			action: 'trigger_fired',
+			entityType: 'trigger',
+			entityId: trigger.id,
+			data: {
+				trigger_name: trigger.name,
+				prompt: trigger.actionPrompt,
+				target_actor_id: trigger.targetActorId,
+				handler: action.handler.name,
+				handler_matches: matches,
+			},
+		})
+		startSession({
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.targetActorId,
+			callerKind: 'trigger',
+			actionPrompt: sessionPrompt
+				? `${trigger.actionPrompt}\n\n${sessionPrompt}`
+				: `${trigger.actionPrompt}\n\nHandler matches: ${JSON.stringify(matches)}`,
+			triggerId: trigger.id,
+			triggerType: trigger.type,
+			createdBy: trigger.createdBy,
+			initiatedFromObjectId: null,
+			await: 'none',
+		}).catch((err) =>
+			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
+				logger.error('handleSessionCreateFailure persistence failed', {
+					workspaceId: trigger.workspaceId,
+					trigger: trigger.name,
+					error: String(persistErr),
+				}),
+			),
+		)
+	}
+
+	/**
+	 * One event per handler run, written on the trigger the way a session's start and end are:
+	 * start, end, result and error. The run is a record of what code did, not a session.
+	 */
+	private async recordHandlerRun(
+		trigger: typeof triggers.$inferSelect,
+		run: {
+			status: 'ok' | 'error'
+			startedAt: Date
+			endedAt: Date
+			result?: { summary: Record<string, unknown> }
+			error?: string
+		},
+		extra: Record<string, unknown> = {},
+	): Promise<void> {
+		await recordEvent(this.db, {
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.createdBy,
+			action: 'handler_run',
+			entityType: 'trigger',
+			entityId: trigger.id,
+			data: {
+				trigger_name: trigger.name,
+				status: run.status,
+				started_at: run.startedAt.toISOString(),
+				ended_at: run.endedAt.toISOString(),
+				duration_ms: run.endedAt.getTime() - run.startedAt.getTime(),
+				result: run.result?.summary ?? null,
+				error: run.error ?? null,
+				...extra,
+			},
+		})
+	}
+
+	/**
+	 * The heartbeat pre-check (bet "Agents take the lead", sweep task, item 4). Writes what it found
+	 * as a heartbeat_precheck event on the trigger and as driver_woken (source heartbeat, outcome
+	 * skipped_nothing_due when it would skip). It does not stop a run itself: still record-only
+	 * unless the trigger sets skip_when_nothing_due, which fireCronTrigger acts on. Setting that
+	 * needs the owners' agreement.
 	 */
 	private async recordHeartbeatPrecheck(
 		trigger: typeof triggers.$inferSelect,
@@ -1760,6 +2100,132 @@ export class TriggerRunner {
 		for (const workspaceId of await findDueWorkspaceIds(this.db, now)) {
 			await this.drainWorkspaceQueue(workspaceId, 'sweep')
 		}
+		for (const triggerId of await findDueBatchTriggerIds(this.db, now)) {
+			await this.flushTriggerBatch(triggerId)
+		}
+	}
+
+	/**
+	 * Starts one session for the batch a trigger has collected, once its window has
+	 * closed. Held while the trigger is cooling or the workspace is suppressed (the rows
+	 * stay pending), and dropped when the trigger is gone or switched off.
+	 */
+	private async flushTriggerBatch(triggerId: string): Promise<void> {
+		const scopeKey = `batch:${triggerId}`
+		if (this.drainingScopes.has(scopeKey)) return
+		this.drainingScopes.add(scopeKey)
+		try {
+			const [trigger] = await this.db.select().from(triggers).where(eq(triggers.id, triggerId))
+			if (!trigger || !trigger.enabled || trigger.type !== 'event') {
+				await discardBatch(this.db, triggerId)
+				return
+			}
+			const backoff = this.triggerFailures.get(triggerId)
+			if (
+				(backoff !== undefined && backoff.backoffUntil > new Date()) ||
+				this.isWorkspaceSuppressed(trigger.workspaceId)
+			) {
+				return
+			}
+			const handed = await flushBatch(this.db, triggerId, (events) =>
+				this.dispatchBatch(trigger, events),
+			)
+			if (handed > 0) {
+				logger.info(`Trigger '${trigger.name}' batch flushed — ${handed} events in one session`)
+			}
+		} catch (err) {
+			logger.error('Trigger batch flush failed — leaving rows pending', {
+				triggerId,
+				error: String(err),
+			})
+		} finally {
+			this.drainingScopes.delete(scopeKey)
+		}
+	}
+
+	/** Starts the one session for a closed batch; the prompt carries every event. */
+	private async dispatchBatch(
+		trigger: typeof triggers.$inferSelect,
+		events: PgEvent[],
+	): Promise<void> {
+		const withData: Array<PgEvent & { data: Record<string, unknown> | null }> = []
+		for (const e of events) withData.push({ ...e, data: await this.fetchEventData(e.event_id) })
+
+		await recordEvent(this.db, {
+			workspaceId: trigger.workspaceId,
+			actorId: trigger.targetActorId,
+			action: 'trigger_fired',
+			entityType: 'trigger',
+			entityId: trigger.id,
+			data: {
+				trigger_name: trigger.name,
+				prompt: trigger.actionPrompt,
+				target_actor_id: trigger.targetActorId,
+				source_event: events[0],
+				batch_size: events.length,
+				source_event_ids: events.map((e) => e.event_id),
+			},
+		})
+
+		const prompt =
+			events.length === 1
+				? `${trigger.actionPrompt}\n\nTriggering event: ${JSON.stringify(withData[0])}`
+				: `${trigger.actionPrompt}\n\nThese ${events.length} events were collected in one batch window. Handle each one in turn, as if it had arrived alone. Triggering events: ${JSON.stringify(withData)}`
+		const initiatedFrom = await loadInitiatedFromObject(this.db, events[0]?.entity_id)
+		let handle: Awaited<ReturnType<typeof startSession>>
+		try {
+			handle = await startSession({
+				workspaceId: trigger.workspaceId,
+				actorId: trigger.targetActorId,
+				callerKind: 'trigger',
+				actionPrompt: prompt,
+				triggerId: trigger.id,
+				triggerType: trigger.type,
+				createdBy: trigger.createdBy,
+				...initiatedFrom,
+				await: 'none',
+			})
+		} catch (err) {
+			await this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name)
+			// A pause keeps the batch for when it lifts; any other failure drops it, as a
+			// single event's failed start always has.
+			if (this.isWorkspaceSuppressed(trigger.workspaceId)) throw err
+			return
+		}
+
+		// Diagnostic stamps only; the held rows and the dispatch claims are the guarantee.
+		const eventIds = events.map((e) => Number(e.event_id))
+		await this.db
+			.update(triggerDispatches)
+			.set({ sessionId: handle.sessionId })
+			.where(
+				and(
+					eq(triggerDispatches.triggerId, trigger.id),
+					inArray(triggerDispatches.eventId, eventIds),
+				),
+			)
+			.catch((err) =>
+				logger.debug('Could not stamp trigger_dispatches.session_id for batch', {
+					triggerId: trigger.id,
+					sessionId: handle.sessionId,
+					error: String(err),
+				}),
+			)
+		const entityIds = [
+			...new Set(events.map((e) => e.entity_id).filter((id) => id && UUID_RE.test(id))),
+		]
+		if (entityIds.length > 0) {
+			await this.db
+				.update(objects)
+				.set({ activeSessionId: handle.sessionId, updatedAt: new Date() })
+				.where(inArray(objects.id, entityIds))
+				.catch((err) =>
+					logger.debug('Could not link batch objects to active session', {
+						sessionId: handle.sessionId,
+						error: String(err),
+					}),
+				)
+		}
 	}
 
 	private scheduleReminder(trigger: typeof triggers.$inferSelect, attempt = 0) {
@@ -1818,6 +2284,9 @@ export class TriggerRunner {
 			scheduled_at: string
 			object_id?: string
 			step_id?: string
+			model?: string
+			/** The model named for the wake-up session by schedule_next_step. */
+			session_model?: string
 		}
 		const scheduledAt = new Date(config.scheduled_at)
 
@@ -1901,6 +2370,14 @@ export class TriggerRunner {
 				createdBy: trigger.createdBy,
 				// Null for an unpinned reminder: there is no originating object.
 				initiatedFromObjectId: config.object_id ?? null,
+				// The scheduled time, so the run can be told how long it waited for a machine. A model named
+				// when the wake-up was scheduled wins over the trigger's own; the launch decides whether it
+				// can run it.
+				config: {
+					[SCHEDULED_FOR_CONFIG_KEY]: scheduledAt.toISOString(),
+					...(requestedModelConfig(config.session_model, 'session') ??
+						requestedModelConfig(config.model, 'trigger')),
+				},
 				await: 'none',
 			})
 		} catch (err) {
@@ -2010,8 +2487,10 @@ export async function isWorkspaceIdleSinceLastRun(
 	return !humanSession
 }
 
-export interface CronScope {
+export interface CronScope extends ObjectFieldFilters {
 	entity_type: string
+	/** Any of these statuses. */
+	status?: string[]
 	metadata_eq?: Record<string, string>
 	metadata_before_now?: string
 }
@@ -2032,6 +2511,10 @@ export async function queryCronScopeMatches(
 		eq(objects.workspaceId, workspaceId),
 		eq(objects.type, scope.entity_type),
 	]
+	if (scope.status && scope.status.length > 0) {
+		conditions.push(inArray(objects.status, scope.status))
+	}
+	conditions.push(...buildObjectFieldFilterConditions(scope))
 	if (scope.metadata_eq) {
 		for (const [key, value] of Object.entries(scope.metadata_eq)) {
 			// Field name pre-validated by schema; guard against a hand-crafted
@@ -2078,7 +2561,56 @@ export function parseCronScope(raw: unknown): CronScope | null {
 	) {
 		scope.metadata_before_now = s.metadata_before_now
 	}
+	const status = (Array.isArray(s.status) ? s.status : [s.status]).filter(
+		(v): v is string => typeof v === 'string' && v.length > 0,
+	)
+	if (status.length > 0) scope.status = status
+	// The four field filters share one definition with the list read. Entries that do not parse
+	// are dropped one by one: a dropped entry widens the gate, so a bad row fires, never stalls.
+	const empty = pickFieldNames(s.metadata_empty)
+	if (empty.length > 0) scope.metadata_empty = empty
+	const notEmpty = pickFieldNames(s.metadata_not_empty)
+	if (notEmpty.length > 0) scope.metadata_not_empty = notEmpty
+	if (s.metadata_older_than_days && typeof s.metadata_older_than_days === 'object') {
+		const older: Record<string, number> = {}
+		for (const [k, v] of Object.entries(s.metadata_older_than_days as Record<string, unknown>)) {
+			if (
+				SAFE_METADATA_FIELD_NAME_RE.test(k) &&
+				typeof v === 'number' &&
+				Number.isInteger(v) &&
+				v >= 0 &&
+				v <= OBJECT_FILTER_MAX_DAYS
+			) {
+				older[k] = v
+			}
+		}
+		if (Object.keys(older).length > 0) scope.metadata_older_than_days = older
+	}
+	if (Array.isArray(s.metadata_compare)) {
+		const compare: MetadataCompare[] = []
+		for (const c of s.metadata_compare as Record<string, unknown>[]) {
+			if (
+				c &&
+				typeof c.field === 'string' &&
+				SAFE_METADATA_FIELD_NAME_RE.test(c.field) &&
+				typeof c.op === 'string' &&
+				(METADATA_COMPARE_OPS as readonly string[]).includes(c.op) &&
+				typeof c.value === 'number' &&
+				Number.isFinite(c.value)
+			) {
+				compare.push({ field: c.field, op: c.op as MetadataCompareOp, value: c.value })
+			}
+		}
+		if (compare.length > 0) scope.metadata_compare = compare
+	}
 	return scope
+}
+
+function pickFieldNames(raw: unknown): string[] {
+	if (!Array.isArray(raw)) return []
+	return raw.filter(
+		(v): v is string => typeof v === 'string' && SAFE_METADATA_FIELD_NAME_RE.test(v),
+	)
 }
 
 export interface ObjectData {

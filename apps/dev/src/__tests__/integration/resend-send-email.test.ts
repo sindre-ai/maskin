@@ -203,6 +203,7 @@ describe('resend_send_email: an approved email', () => {
 			cc: ['dan@example.com'],
 			subject: 'Thursday',
 			text: 'Hi Ada,\n\nThursday works.',
+			headers: { 'X-AI-Generated': 'true' },
 		})
 
 		// The draft's own log carries the receipt, and the task it carried out is closed.

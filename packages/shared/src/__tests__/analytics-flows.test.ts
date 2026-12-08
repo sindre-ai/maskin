@@ -16,6 +16,15 @@ describe('FLOW_STEPS', () => {
 	})
 })
 
+describe('signup_to_first_result', () => {
+	it('has the welcome chat steps beside the agent intro steps', () => {
+		expect(isFlowStep('signup_to_first_result', 'welcome_shown')).toBe(true)
+		expect(isFlowStep('signup_to_first_result', 'welcome_replied')).toBe(true)
+		expect(isFlowStep('signup_to_first_result', 'intro_shown')).toBe(true)
+		expect(isFlowStep('signup_to_first_result', 'intro_clicked')).toBe(true)
+	})
+})
+
 describe('integration_connect', () => {
 	it('has the four connect steps, in order, and carries the provider when given', () => {
 		expect(FLOW_STEPS.integration_connect).toEqual([

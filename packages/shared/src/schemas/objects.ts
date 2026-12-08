@@ -1,4 +1,11 @@
 import { z } from 'zod'
+import { SAFE_METADATA_FIELD_NAME_RE } from './metadata-field-name'
+import {
+	filterQueryParam,
+	parseCompareParam,
+	parseFieldListParam,
+	parseOlderThanDaysParam,
+} from './object-filters'
 import { safeMetadataSchema } from './primitives'
 
 export const objectTypeSchema = z
@@ -134,23 +141,86 @@ export const updateObjectSchema = z.object({
 	status: z.string().optional(),
 	metadata: safeMetadataSchema.optional(),
 	driver: z.string().uuid().nullable().optional(),
+	/**
+	 * The updatedAt the caller read. Checked under the row lock: if the object changed since,
+	 * nothing is written and the answer is 409. Send it with a whole-body content write.
+	 */
+	expected_updated_at: z.string().datetime({ offset: true }).optional(),
+})
+
+/** Names of the markers a bulk write leaves alone by default (see `skip.include_protected`). */
+export const BULK_PROTECTED_MARKERS = [
+	'held_reason',
+	'parked_reason',
+	'dnc',
+	'do_not_contact',
+	'needs_review',
+] as const
+
+/** Status a record is erased under. Never rewritten by a bulk call unless protection is lifted. */
+export const BULK_PROTECTED_STATUSES = ['deleted_by_request'] as const
+
+const bulkEdgeSchema = z.object({
+	type: z.string().min(1).max(64),
+	/** The object every listed id is linked to. */
+	target_id: z.string().uuid(),
+	/** `out`: id to target (the default). `in`: target to id. */
+	direction: z.enum(['out', 'in']).default('out'),
 })
 
 /** Bulk-update many objects in one call. Status/owner/metadata are validated
  * per-id against the existing object so a single bad row never poisons the batch
- * — the response shape is `{ results: { id, ok, error? }[] }`. */
-export const bulkUpdateObjectsSchema = z.object({
-	ids: z.array(z.string().uuid()).min(1).max(200),
-	patch: z
-		.object({
-			status: z.string().optional(),
-			driver: z.string().uuid().nullable().optional(),
-			metadata: safeMetadataSchema.optional(),
-		})
-		.refine((p) => p.status !== undefined || p.driver !== undefined || p.metadata !== undefined, {
-			message: 'patch must include at least one of status, driver, metadata',
-		}),
-})
+ * — the response shape is `{ results: { id, ok, error? }[] }`. A call may also add
+ * edges and flow membership for the same ids, with or without a patch. */
+export const bulkUpdateObjectsSchema = z
+	.object({
+		ids: z.array(z.string().uuid()).min(1).max(200),
+		patch: z
+			.object({
+				title: z.string().min(1).optional(),
+				content: z.string().optional(),
+				status: z.string().optional(),
+				driver: z.string().uuid().nullable().optional(),
+				metadata: safeMetadataSchema.optional(),
+			})
+			.optional(),
+		/** Edges to add from or to every written id. Idempotent: an existing edge is left as it is. */
+		add_edges: z.array(bulkEdgeSchema).min(1).max(10).optional(),
+		/** Add every written id to this flow (an `in_loop` edge from the flow). */
+		flow_id: z.string().uuid().optional(),
+		/** Report what would change (matched count and 10 sample ids) and write nothing. */
+		dry_run: z.boolean().optional(),
+		/**
+		 * Records to leave untouched, returned as `skipped`. A record is skipped when it matches any
+		 * rule. Records marked held, parked, do-not-contact or needs-review (BULK_PROTECTED_MARKERS), and
+		 * records erased on request, are skipped by default when the caller is an agent. Send
+		 * `include_protected: true` to write them anyway, or `false` to skip them for a person too.
+		 */
+		skip: z
+			.object({
+				statuses: z.array(z.string().min(1)).max(50).optional(),
+				metadata_eq: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/), z.string()).optional(),
+				include_protected: z.boolean().optional(),
+			})
+			.optional(),
+	})
+	.refine(
+		(b) => {
+			const p = b.patch
+			const patches =
+				p !== undefined &&
+				(p.title !== undefined ||
+					p.content !== undefined ||
+					p.status !== undefined ||
+					p.driver !== undefined ||
+					p.metadata !== undefined)
+			return patches || b.add_edges !== undefined || b.flow_id !== undefined
+		},
+		{
+			message:
+				'Send a patch (title, content, status, driver or metadata), add_edges or flow_id: at least one',
+		},
+	)
 
 export const bulkUpdateObjectsResultSchema = z.object({
 	id: z.string().uuid(),
@@ -160,6 +230,14 @@ export const bulkUpdateObjectsResultSchema = z.object({
 
 export const bulkUpdateObjectsResponseSchema = z.object({
 	results: z.array(bulkUpdateObjectsResultSchema),
+	/** Ids left untouched because they matched a `skip` rule. */
+	skipped: z.array(z.string().uuid()).optional(),
+	/** Edges and flow memberships newly created (existing ones are not counted). */
+	edges_added: z.number().int().optional(),
+	/** Present on a dry run: how many records would be written, and 10 sample ids. */
+	dry_run: z
+		.object({ matched: z.number().int(), sample_ids: z.array(z.string().uuid()) })
+		.optional(),
 })
 
 /** Bulk-migrate or delete every object of a given type within a workspace.
@@ -184,17 +262,7 @@ export const migrateObjectTypeResponseSchema = z.object({
 	count: z.number().int().nonnegative(),
 })
 
-/**
- * Field names safe to inline via `sql.raw` in `metadata->>'field'` expressions
- * (sort, groupBy, and `metadata.<field>` equality filters) — must start with a
- * letter and contain only letters, numbers, and underscores. Shared by the
- * backend query builder (`apps/dev/src/routes/objects.ts`) and the frontend
- * route (`objects/index.tsx` search validation, `display-panel.tsx` filter
- * rows) so both sides agree on exactly the same set of filterable field names
- * — a field name accepted by one side and rejected by the other is how a
- * filter can silently vanish instead of erroring.
- */
-export const SAFE_METADATA_FIELD_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_]*$/
+export { SAFE_METADATA_FIELD_NAME_RE }
 
 /** Known built-in sort columns — keep in sync with sortColumns in apps/dev/src/routes/objects.ts */
 export const KNOWN_SORT_COLUMNS = [
@@ -298,6 +366,14 @@ export const objectQuerySchema = z.object({
 	group_value: z.string().max(200).optional(),
 	/** IANA timezone the date group axes bucket days in. Defaults to UTC. */
 	tz: z.string().max(64).optional(),
+	/** Comma-separated metadata fields that are missing, null or empty. */
+	metadata_empty: filterQueryParam(parseFieldListParam),
+	/** Comma-separated metadata fields that hold a value. */
+	metadata_not_empty: filterQueryParam(parseFieldListParam),
+	/** `field:days` pairs: the date in the field is more than that many days old. */
+	metadata_older_than_days: filterQueryParam(parseOlderThanDaysParam),
+	/** `field:op:number` entries (op: gt gte lt lte eq ne) on a numeric metadata field. */
+	metadata_compare: filterQueryParam(parseCompareParam),
 })
 
 /** The list route's query: the shared object filters plus free-text `q`. */
@@ -369,6 +445,11 @@ export const searchObjectsSchema = z.object({
 	cursor_created_at: cursorCreatedAtSchema,
 	cursor_id: cursorIdSchema,
 	include_archived: includeArchivedSchema,
+	// Same field filters as the list (see object-filters.ts).
+	metadata_empty: filterQueryParam(parseFieldListParam),
+	metadata_not_empty: filterQueryParam(parseFieldListParam),
+	metadata_older_than_days: filterQueryParam(parseOlderThanDaysParam),
+	metadata_compare: filterQueryParam(parseCompareParam),
 })
 
 export const objectParamsSchema = z.object({

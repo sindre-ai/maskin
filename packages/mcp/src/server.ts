@@ -25,6 +25,7 @@ import {
 	isPilotHeldMaskinTool,
 	loopStatusTurnsTriggersOff,
 	normalizeLoopViewName,
+	objectFieldFiltersToQuery,
 	readLoopViews,
 	resolveToolKind,
 	resolveWebAppBaseUrl,
@@ -50,11 +51,15 @@ import {
 	extensionToolTitle,
 } from './annotations.js'
 import {
+	commentReceipt,
 	isBulkReply,
+	receiptResults,
 	slimCreatedEdges,
 	slimCreatedNodes,
 	slimLoopRow,
+	slimObjectEvents,
 	slimResults,
+	wantsReceipt,
 } from './bulk-reply.js'
 import { addCopenhagenTimesToResponse } from './copenhagen-times.js'
 import {
@@ -1012,6 +1017,25 @@ function mergeTargetRows(stored: unknown, sent: FlowTargetRow[]): unknown[] {
 }
 
 /**
+ * update_loop `remove_target_labels` for a flow with no target objects: drops the stored rows
+ * with these labels and keeps the rest in order. A label that matches no row is an error and
+ * nothing is written, so a typo never looks like a removal.
+ */
+function removeTargetRows(stored: unknown, labels: string[]): unknown[] {
+	const kept = Array.isArray(stored) ? (stored as Array<{ label?: unknown }>) : []
+	const have = kept.flatMap((row) => (typeof row?.label === 'string' ? [row.label] : []))
+	const unknown = labels.filter((label) => !have.includes(label))
+	if (unknown.length > 0) {
+		const names = have.map((l) => `"${l}"`).join(', ') || 'none'
+		throw new Error(
+			`No target on this flow is called ${unknown.map((l) => `"${l}"`).join(', ')} (it has: ${names}). Nothing was written.`,
+		)
+	}
+	const drop = new Set(labels)
+	return kept.filter((row) => !(typeof row?.label === 'string' && drop.has(row.label)))
+}
+
+/**
  * update_loop `targets` for a flow that has target objects. The flow page reads those objects
  * and ignores the rows in metadata.targets, so the rows are applied to the objects instead:
  * each row goes to the object with the same label (as its title), setting source, actual and
@@ -1092,39 +1116,6 @@ async function assertLoopDriver(
 	if (actor.agentState === 'paused') {
 		throw new Error(`Invalid driver_id ${driverId}: that agent is paused. ${pick}`)
 	}
-}
-
-/**
- * Delete every `in_loop` edge for a loop (source = loop, no target filter) —
- * used by delete_loop. `relationships` rows have no FK/cascade from either
- * side, so these are orphaned unless explicitly cleaned up before the loop
- * object itself is deleted. Returns the member object ids that were detached.
- */
-async function deleteAllLoopMemberships(
-	config: McpConfig,
-	loopId: string,
-	workspaceId?: string,
-): Promise<string[]> {
-	const removedObjectIds: string[] = []
-	// Always re-fetch at offset 0: deleting a page shifts the remaining rows
-	// down, so a fixed offset would skip rows (the same hazard update_loop's
-	// remove_object_ids avoids by collecting before deleting — this avoids it
-	// by never advancing past what's already been deleted).
-	for (;;) {
-		const page = (await apiCall(
-			config,
-			'GET',
-			`/api/relationships?source_id=${loopId}&type=${LOOP_MEMBERSHIP_TYPE}&limit=${RELATIONSHIP_PAGE_LIMIT}&offset=0`,
-			undefined,
-			{ workspaceId },
-		)) as Array<{ id: string; targetId: string }>
-		if (!Array.isArray(page) || page.length === 0) break
-		for (const rel of page) {
-			await apiCall(config, 'DELETE', `/api/relationships/${rel.id}`, undefined, { workspaceId })
-			removedObjectIds.push(rel.targetId)
-		}
-	}
-	return removedObjectIds
 }
 
 /** Inline loop-step input shape — mirrors `loopStepSchema` in tools.ts. */
@@ -2453,12 +2444,64 @@ function updateEntryHasChange(entry: {
 	detach_file_ids?: string[]
 	[key: string]: unknown
 }): boolean {
-	const { id: _id, attach_file_ids, detach_file_ids, ...fields } = entry
+	// expected_updated_at only guards a write, it is not one.
+	const {
+		id: _id,
+		attach_file_ids,
+		detach_file_ids,
+		expected_updated_at: _expected,
+		...fields
+	} = entry
 	return (
 		Object.values(fields).some((v) => v !== undefined) ||
 		Boolean(attach_file_ids?.length) ||
 		Boolean(detach_file_ids?.length)
 	)
+}
+
+/**
+ * Runs fn on every entry and returns the results in the order of the entries. Entries for
+ * different ids run side by side; entries for one id run one after the other, in the order sent,
+ * so the second edit to an object starts from what the first one left.
+ */
+async function mapInOrderPerId<T extends { id: string }, R>(
+	entries: readonly T[],
+	fn: (entry: T) => Promise<R>,
+): Promise<R[]> {
+	const out = new Array<R>(entries.length)
+	const chains = new Map<string, Promise<void>>()
+	entries.forEach((entry, i) => {
+		const previous = chains.get(entry.id) ?? Promise.resolve()
+		chains.set(
+			entry.id,
+			previous.then(async () => {
+				out[i] = await fn(entry)
+			}),
+		)
+	})
+	await Promise.all(chains.values())
+	return out
+}
+
+/**
+ * When one call edits an object more than once, every successful row for it reports the object as
+ * it was stored after the last edit, not the state after that row's own edit.
+ */
+function reportFinalObjectState(
+	rows: ReadonlyArray<{ type: string; id?: string; success: boolean; result?: unknown }>,
+): void {
+	const written = rows.filter((r) => r.type === 'object' && r.success && r.result != null)
+	const finalById = new Map<string, unknown>()
+	const counts = new Map<string, number>()
+	for (const r of written) {
+		const id = r.id as string
+		finalById.set(id, r.result)
+		counts.set(id, (counts.get(id) ?? 0) + 1)
+	}
+	for (const r of written) {
+		const id = r.id as string
+		if ((counts.get(id) ?? 0) > 1) r.result = finalById.get(id)
+	}
 }
 
 /** Extracts a workspace_id from tool args without coupling the wrapper to the schemas. */
@@ -3218,7 +3261,10 @@ interface RawTrigger {
 	createdAt?: string | null
 	updatedAt?: string | null
 	actionPrompt?: string | null
+	metadata?: Record<string, unknown> | null
 	lastRunAt?: string | null
+	backoff?: { until: string; failureCount: number; reason: string | null } | null
+	registrationFailure?: { at: string; error: string | null } | null
 }
 
 // list_triggers cuts a page when its rows pass this many characters, so the
@@ -3609,6 +3655,15 @@ interface ListObjectsArgs {
 	limit?: number
 	cursor?: string
 	metadata_eq?: Record<string, string>
+	metadata_fields?: string[]
+	metadata_empty?: string[]
+	metadata_not_empty?: string[]
+	metadata_older_than_days?: Record<string, number>
+	metadata_compare?: {
+		field: string
+		op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'ne'
+		value: number
+	}[]
 	include_archived?: boolean
 	/** Start offset of a ranked walk when no cursor carries one. Only search_objects sends it. */
 	offset?: number
@@ -3658,6 +3713,16 @@ async function listObjectsPage(
 	}
 	for (const [field, value] of Object.entries(args.metadata_eq ?? {})) {
 		if (typeof value === 'string' && value.length > 0) params.set(`metadata.${field}`, value)
+	}
+	for (const [key, value] of Object.entries(
+		objectFieldFiltersToQuery({
+			metadata_empty: args.metadata_empty,
+			metadata_not_empty: args.metadata_not_empty,
+			metadata_older_than_days: args.metadata_older_than_days,
+			metadata_compare: args.metadata_compare,
+		}),
+	)) {
+		if (value) params.set(key, value)
 	}
 	if (args.include_archived) params.set('include_archived', 'true')
 	const apiOptions = { workspaceId: args.workspace_id }
@@ -3741,7 +3806,10 @@ async function listObjectsPage(
 				}),
 			)
 		: (result as unknown as Record<string, unknown>[])
-	const rows = args.detail === 'concise' ? enriched.map(conciseObjectRow) : enriched
+	const rows =
+		args.detail === 'concise'
+			? enriched.map((row) => conciseObjectRow(row, args.metadata_fields))
+			: enriched
 	return {
 		_meta: uiMeta(toolName, config, args.workspace_id, pickCollectionResourceUri(heroCard)),
 		content: [
@@ -4239,7 +4307,10 @@ export function createMcpServer(config: McpConfig) {
 					})
 				: graphResult.nodes
 			// A big batch echoes ids and titles only, so the reply stays under the tool cap.
-			const bulkReply = isBulkReply(Math.max(nodes.length, edges?.length ?? 0))
+			// An agent session also gets ids and titles only: it just wrote the bodies.
+			const bulkReply =
+				isBulkReply(Math.max(nodes.length, edges?.length ?? 0)) ||
+				wantsReceipt(config, args.full_reply)
 			const enrichedResult = bulkReply
 				? {
 						...graphResult,
@@ -4384,6 +4455,8 @@ export function createMcpServer(config: McpConfig) {
 						workspaceId: withUrl.workspaceId,
 					}
 					if (typeof withUrl.url === 'string') projectedObject.url = withUrl.url
+					// The version the caller read: send it back as expected_updated_at on a whole-body write.
+					if (typeof withUrl.updatedAt === 'string') projectedObject.updatedAt = withUrl.updatedAt
 					// A draft an integration can deliver always carries its preview: who it goes to,
 					// the subject, the exact text and whether a person approved it. Small, and the
 					// reason anyone reads it. Absent for every other object.
@@ -4414,7 +4487,19 @@ export function createMcpServer(config: McpConfig) {
 						if (page) extras.connected_objects_page = page
 					}
 					if (includeSet.has('events') && graph && 'events' in graph) {
-						extras.events = graph.events
+						// Newest first. events_since keeps only what is newer than an event the caller
+						// already read, events_limit only the newest few. An agent session also loses the
+						// ids and body previews every row repeats.
+						let shown = Array.isArray(graph.events)
+							? (graph.events as Array<{ id?: unknown }>)
+							: null
+						if (shown && args.events_since !== undefined) {
+							const since = args.events_since
+							shown = shown.filter((event) => Number(event.id) > since)
+						}
+						if (shown && args.events_limit !== undefined) shown = shown.slice(0, args.events_limit)
+						const events = shown ?? graph.events
+						extras.events = config.omitHeroCard ? slimObjectEvents(events) : events
 					}
 					if (includeSet.has('files') && graph && 'files' in graph) {
 						extras.files = graph.files
@@ -4507,10 +4592,11 @@ export function createMcpServer(config: McpConfig) {
 				)
 			}
 
-			// Update objects in parallel
+			// Update objects in parallel, but the entries for one object in the order sent
 			if (args.updates?.length) {
-				const objectResults = await Promise.all(
-					args.updates.map(async ({ id, attach_file_ids, detach_file_ids, ...body }) => {
+				const objectResults = await mapInOrderPerId(
+					args.updates,
+					async ({ id, attach_file_ids, detach_file_ids, ...body }) => {
 						const out: Array<{
 							type: string
 							id: string
@@ -4542,7 +4628,8 @@ export function createMcpServer(config: McpConfig) {
 						// source_type — matching what create_objects and the web UI write.
 						let objectType: string | undefined
 
-						const hasFieldUpdate = Object.values(body).some((v) => v !== undefined)
+						const { expected_updated_at: _expected, ...fieldsToWrite } = body
+						const hasFieldUpdate = Object.values(fieldsToWrite).some((v) => v !== undefined)
 						if (hasFieldUpdate) {
 							try {
 								const result = await apiCall(config, 'PATCH', `/api/objects/${id}`, body, wsOpts)
@@ -4719,8 +4806,9 @@ export function createMcpServer(config: McpConfig) {
 						}
 
 						return out
-					}),
+					},
 				)
+				reportFinalObjectState(objectResults.flat())
 				for (const entry of objectResults) results.push(...entry)
 			}
 
@@ -4797,7 +4885,13 @@ export function createMcpServer(config: McpConfig) {
 			const setup = mergeBetSetupBlocks(perObjectSetup)
 			// A big batch reports each item's id, success and error, not its full row.
 			const bulkReply = isBulkReply(Math.max(args.updates?.length ?? 0, args.edges?.length ?? 0))
-			const responseBody = { results: bulkReply ? slimResults(results) : results, setup }
+			// An agent session gets a receipt per row (id, title, status, url, updatedAt), not the body it sent.
+			const shownResults = bulkReply
+				? slimResults(results)
+				: wantsReceipt(config, args.full_reply)
+					? receiptResults(results)
+					: results
+			const responseBody = { results: shownResults, setup }
 
 			return {
 				_meta: meta('update_objects', config, (args as { workspace_id?: string }).workspace_id),
@@ -4964,6 +5058,26 @@ export function createMcpServer(config: McpConfig) {
 			})
 			return {
 				_meta: meta('delete_object', config, (args as { workspace_id?: string }).workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'bulk_update_objects',
+		{
+			description: tools.bulk_update_objects.description,
+			inputSchema: tools.bulk_update_objects.inputSchema.shape,
+			_meta: { ui: { resourceUri: UI_RESOURCES.objects, csp: CSP } },
+		},
+		async (args) => {
+			const { workspace_id, ...body } = args
+			const result = await apiCall(config, 'POST', '/api/objects/bulk-update', body, {
+				workspaceId: workspace_id,
+			})
+			return {
+				_meta: meta('bulk_update_objects', config, workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
 			}
 		},
@@ -7055,6 +7169,8 @@ export function createMcpServer(config: McpConfig) {
 			params.set('entity_type', 'object')
 			params.set('entity_id', args.entity_id)
 			params.set('action', 'commented')
+			// The events route keeps only events with an id above this one.
+			if (args.since !== undefined) params.set('since', String(args.since))
 			const { page: pagedRows, nextCursor } = await fetchEventHistoryPage(
 				config,
 				params,
@@ -7104,10 +7220,11 @@ export function createMcpServer(config: McpConfig) {
 			_meta: { ui: { resourceUri: UI_RESOURCES.events, csp: CSP } },
 		},
 		async (args) => {
-			const { workspace_id, no_thread, wait, ...body } = args as {
+			const { workspace_id, no_thread, wait, full_reply, ...body } = args as {
 				workspace_id?: string
 				no_thread?: boolean
 				wait?: boolean
+				full_reply?: boolean
 				parent_event_id?: number
 				[key: string]: unknown
 			}
@@ -7176,10 +7293,12 @@ export function createMcpServer(config: McpConfig) {
 						lookupErrors.length > 0 ? { ...replies, lookup_errors: lookupErrors } : replies
 				}
 			}
+			// An agent session gets the comment's id and place back, not the text it just wrote.
+			const reply = wantsReceipt(config, full_reply) ? commentReceipt(result) : result
 			const payload =
-				waitResult && result && typeof result === 'object'
-					? { ...(result as object), wait: waitResult }
-					: result
+				waitResult && reply && typeof reply === 'object'
+					? { ...(reply as object), wait: waitResult }
+					: reply
 			return {
 				_meta: meta('create_comment', config, (args as { workspace_id?: string }).workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(payload) }],
@@ -7216,6 +7335,29 @@ export function createMcpServer(config: McpConfig) {
 			return {
 				_meta: meta('get_conversation', config, (args as { workspace_id?: string }).workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'archive_chat',
+		{
+			description: tools.archive_chat.description,
+			inputSchema: tools.archive_chat.inputSchema.shape,
+			_meta: { ui: { resourceUri: UI_RESOURCES.events, csp: CSP } },
+		},
+		async (args) => {
+			const result = await apiCall(
+				config,
+				'POST',
+				`/api/conversations/${args.conversation_id}/archive`,
+				{ archived: args.archived ?? true },
+				{ workspaceId: args.workspace_id },
+			)
+			return {
+				_meta: meta('archive_chat', config, (args as { workspace_id?: string }).workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
 			}
 		},
 	)
@@ -7485,9 +7627,15 @@ export function createMcpServer(config: McpConfig) {
 				subject_id,
 				topical,
 				wait,
+				model,
 			} = args
 			if ((subject_type === undefined) !== (subject_id === undefined)) {
 				throw new Error('subject_type and subject_id go together: give both or neither.')
+			}
+			if (model && !first_message) {
+				throw new Error(
+					'model needs first_message: it is the model for the agents that message wakes.',
+				)
 			}
 			// One other actor and no subject is the direct message with them, unless a
 			// separate topical chat was asked for. The API gets or creates it.
@@ -7523,7 +7671,14 @@ export function createMcpServer(config: McpConfig) {
 					`/api/conversations/${conversation.id}/messages`,
 					{
 						content: first_message,
-						...(agentIds.length > 0 ? { metadata: { mentions: agentIds } } : {}),
+						...(agentIds.length > 0 || model
+							? {
+									metadata: {
+										...(agentIds.length > 0 ? { mentions: agentIds } : {}),
+										...(model ? { model } : {}),
+									},
+								}
+							: {}),
 						session_id: config.maskinSessionId ?? process.env.SESSION_ID,
 					},
 					wsOpts,
@@ -7736,7 +7891,12 @@ export function createMcpServer(config: McpConfig) {
 					'Missing required key "target_actor_id": the agent to start (find one with list_actors), or set config.target to "item_driver" to start the item\'s driver.',
 				)
 			}
-			const body = oneTimeOrScheduledBody(fields, run_at)
+			const { model, ...triggerFields } = fields
+			const scheduled = oneTimeOrScheduledBody(triggerFields, run_at)
+			// The model rides in the trigger config, for a one-off reminder too.
+			const body = model
+				? { ...scheduled, config: { ...scheduled.config, model: model.trim() } }
+				: scheduled
 			const saved = (await apiCall(config, 'POST', '/api/triggers', body, {
 				workspaceId: workspace_id,
 			})) as RawTrigger
@@ -7954,6 +8114,8 @@ export function createMcpServer(config: McpConfig) {
 				...summary,
 				actionPrompt: trigger.actionPrompt ?? null,
 				config: trigger.config,
+				// Who last switched it on or off, when, and through what. Null when it never was.
+				last_enabled_change: trigger.metadata?.last_enabled_change ?? null,
 				createdAt: trigger.createdAt ?? null,
 				updatedAt: trigger.updatedAt ?? null,
 			}
@@ -7978,7 +8140,21 @@ export function createMcpServer(config: McpConfig) {
 			_meta: { ui: { resourceUri: UI_RESOURCES.triggers, csp: CSP } },
 		},
 		async (args) => {
-			const { id, workspace_id, ...body } = args
+			const { id, workspace_id, model, ...fields } = args
+			const body: typeof fields = { ...fields }
+			if (model !== undefined) {
+				// The config is replaced whole on save, so start from the one the trigger has now.
+				const current =
+					fields.config ??
+					(
+						(await apiCall(config, 'GET', `/api/triggers/${id}`, undefined, {
+							workspaceId: workspace_id,
+						})) as { config?: Record<string, unknown> | null }
+					).config ??
+					{}
+				const { model: _old, ...rest } = current
+				body.config = model.trim() ? { ...rest, model: model.trim() } : rest
+			}
 			const saved = (await apiCall(config, 'PATCH', `/api/triggers/${id}`, body, {
 				workspaceId: workspace_id,
 			})) as RawTrigger
@@ -8224,6 +8400,7 @@ export function createMcpServer(config: McpConfig) {
 				closed_when,
 				tags,
 				targets,
+				remove_target_labels,
 				add_steps,
 				add_trigger_ids,
 				remove_trigger_ids,
@@ -8258,7 +8435,14 @@ export function createMcpServer(config: McpConfig) {
 				// A flow that has target objects shows those, not metadata.targets, so the rows
 				// go to the objects (or are refused) before anything else is written.
 				const targetObjects =
-					targets !== undefined ? await fetchFlowTargetObjects(config, id, workspace_id) : []
+					targets !== undefined || remove_target_labels !== undefined
+						? await fetchFlowTargetObjects(config, id, workspace_id)
+						: []
+				if (remove_target_labels !== undefined && targetObjects.length > 0) {
+					throw new Error(
+						"This flow shows target objects, so remove_target_labels cannot take one off. Set the target object's status to dropped with update_objects. Nothing was written.",
+					)
+				}
 				const targetObjectWrites =
 					targets !== undefined && targetObjects.length > 0
 						? planTargetObjectWrites(targets as FlowTargetRow[], targetObjects).updates
@@ -8338,6 +8522,12 @@ export function createMcpServer(config: McpConfig) {
 					if (tags !== undefined) metadataPatch.tags = tags
 					if (targets !== undefined && targetObjects.length === 0)
 						metadataPatch.targets = mergeTargetRows(currentMeta.targets, targets as FlowTargetRow[])
+					if (remove_target_labels !== undefined) {
+						metadataPatch.targets = removeTargetRows(
+							metadataPatch.targets ?? currentMeta.targets,
+							remove_target_labels,
+						)
+					}
 
 					const body: Record<string, unknown> = {}
 					if (name !== undefined) body.title = name
@@ -8663,10 +8853,12 @@ export function createMcpServer(config: McpConfig) {
 					)
 				}
 
-				const removedObjectIds = await deleteAllLoopMemberships(config, id, workspace_id)
-				await apiCall(config, 'DELETE', `/api/objects/${id}`, undefined, {
+				// The delete route owns the loop's in_loop edges now: it copies them to the
+				// trash so a restore can put them back, then removes them in the same
+				// transaction. It returns the detached member ids.
+				const result = (await apiCall(config, 'DELETE', `/api/objects/${id}`, undefined, {
 					workspaceId: workspace_id,
-				})
+				})) as { deleted?: boolean; removed_member_object_ids?: string[] }
 
 				return {
 					_meta: meta('delete_loop', config, (args as { workspace_id?: string }).workspace_id),
@@ -8674,7 +8866,10 @@ export function createMcpServer(config: McpConfig) {
 						{
 							type: 'text' as const,
 							text: JSON.stringify(
-								{ deleted: true, removed_member_object_ids: removedObjectIds },
+								{
+									deleted: result?.deleted ?? true,
+									removed_member_object_ids: result?.removed_member_object_ids ?? [],
+								},
 								null,
 								2,
 							),
@@ -8978,6 +9173,7 @@ export function createMcpServer(config: McpConfig) {
 			if (args.status) params.set('status', args.status)
 			if (args.type) params.set('type', args.type)
 			if (args.kind) params.set('kind', args.kind)
+			if (args.order) params.set('order', args.order)
 			if (args.limit) params.set('limit', String(args.limit))
 			if (args.offset) params.set('offset', String(args.offset))
 			const result = await apiCall(config, 'GET', `/api/notifications?${params}`, undefined, {
@@ -11367,6 +11563,7 @@ export function createMcpServer(config: McpConfig) {
 			let loops: Array<{
 				id: string
 				name: string
+				slug: string
 				description: string
 				use_case: string | null
 				item_types: string[]
@@ -11378,6 +11575,7 @@ export function createMcpServer(config: McpConfig) {
 					loops: Array<{
 						id: string
 						name: string
+						slug: string
 						description: string
 						use_case: string | null
 						item_types: string[]
@@ -11397,7 +11595,7 @@ export function createMcpServer(config: McpConfig) {
 			const loopLines = loops.map((l) => {
 				const types = l.item_types.length > 0 ? ` [${l.item_types.join(', ')}]` : ''
 				const useCase = l.use_case ? ` · ${l.use_case}` : ''
-				return `  • ${l.name}${useCase}${types}\n    ${l.description}\n    id: ${l.id}`
+				return `  • ${l.name}${useCase}${types}\n    ${l.description}\n    id: ${l.id}\n    slug: ${l.slug}`
 			})
 
 			return textResponse(

@@ -38,6 +38,7 @@ import { Route as AuthedWorkspaceIdLoopsIndexRouteImport } from './routes/_authe
 import { Route as AuthedWorkspaceIdChatsIndexRouteImport } from './routes/_authed/$workspaceId/chats/index'
 import { Route as AuthedWorkspaceIdAgentsIndexRouteImport } from './routes/_authed/$workspaceId/agents/index'
 import { Route as AuthedWorkspaceIdTriggersTriggerIdRouteImport } from './routes/_authed/$workspaceId/triggers/$triggerId'
+import { Route as AuthedWorkspaceIdSettingsTrashRouteImport } from './routes/_authed/$workspaceId/settings/trash'
 import { Route as AuthedWorkspaceIdSettingsSkillsRouteImport } from './routes/_authed/$workspaceId/settings/skills'
 import { Route as AuthedWorkspaceIdSettingsNotificationsRouteImport } from './routes/_authed/$workspaceId/settings/notifications'
 import { Route as AuthedWorkspaceIdSettingsMembersRouteImport } from './routes/_authed/$workspaceId/settings/members'
@@ -220,6 +221,12 @@ const AuthedWorkspaceIdTriggersTriggerIdRoute =
     id: '/triggers/$triggerId',
     path: '/triggers/$triggerId',
     getParentRoute: () => AuthedWorkspaceIdRoute,
+  } as any)
+const AuthedWorkspaceIdSettingsTrashRoute =
+  AuthedWorkspaceIdSettingsTrashRouteImport.update({
+    id: '/trash',
+    path: '/trash',
+    getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
   } as any)
 const AuthedWorkspaceIdSettingsSkillsRoute =
   AuthedWorkspaceIdSettingsSkillsRouteImport.update({
@@ -416,6 +423,7 @@ export interface FileRoutesByFullPath {
   '/$workspaceId/settings/members': typeof AuthedWorkspaceIdSettingsMembersRoute
   '/$workspaceId/settings/notifications': typeof AuthedWorkspaceIdSettingsNotificationsRoute
   '/$workspaceId/settings/skills': typeof AuthedWorkspaceIdSettingsSkillsRoute
+  '/$workspaceId/settings/trash': typeof AuthedWorkspaceIdSettingsTrashRoute
   '/$workspaceId/triggers/$triggerId': typeof AuthedWorkspaceIdTriggersTriggerIdRoute
   '/$workspaceId/agents/': typeof AuthedWorkspaceIdAgentsIndexRoute
   '/$workspaceId/chats/': typeof AuthedWorkspaceIdChatsIndexRoute
@@ -468,6 +476,7 @@ export interface FileRoutesByTo {
   '/$workspaceId/settings/members': typeof AuthedWorkspaceIdSettingsMembersRoute
   '/$workspaceId/settings/notifications': typeof AuthedWorkspaceIdSettingsNotificationsRoute
   '/$workspaceId/settings/skills': typeof AuthedWorkspaceIdSettingsSkillsRoute
+  '/$workspaceId/settings/trash': typeof AuthedWorkspaceIdSettingsTrashRoute
   '/$workspaceId/triggers/$triggerId': typeof AuthedWorkspaceIdTriggersTriggerIdRoute
   '/$workspaceId/agents': typeof AuthedWorkspaceIdAgentsIndexRoute
   '/$workspaceId/chats': typeof AuthedWorkspaceIdChatsIndexRoute
@@ -526,6 +535,7 @@ export interface FileRoutesById {
   '/_authed/$workspaceId/settings/members': typeof AuthedWorkspaceIdSettingsMembersRoute
   '/_authed/$workspaceId/settings/notifications': typeof AuthedWorkspaceIdSettingsNotificationsRoute
   '/_authed/$workspaceId/settings/skills': typeof AuthedWorkspaceIdSettingsSkillsRoute
+  '/_authed/$workspaceId/settings/trash': typeof AuthedWorkspaceIdSettingsTrashRoute
   '/_authed/$workspaceId/triggers/$triggerId': typeof AuthedWorkspaceIdTriggersTriggerIdRoute
   '/_authed/$workspaceId/agents/': typeof AuthedWorkspaceIdAgentsIndexRoute
   '/_authed/$workspaceId/chats/': typeof AuthedWorkspaceIdChatsIndexRoute
@@ -584,6 +594,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/settings/members'
     | '/$workspaceId/settings/notifications'
     | '/$workspaceId/settings/skills'
+    | '/$workspaceId/settings/trash'
     | '/$workspaceId/triggers/$triggerId'
     | '/$workspaceId/agents/'
     | '/$workspaceId/chats/'
@@ -636,6 +647,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/settings/members'
     | '/$workspaceId/settings/notifications'
     | '/$workspaceId/settings/skills'
+    | '/$workspaceId/settings/trash'
     | '/$workspaceId/triggers/$triggerId'
     | '/$workspaceId/agents'
     | '/$workspaceId/chats'
@@ -693,6 +705,7 @@ export interface FileRouteTypes {
     | '/_authed/$workspaceId/settings/members'
     | '/_authed/$workspaceId/settings/notifications'
     | '/_authed/$workspaceId/settings/skills'
+    | '/_authed/$workspaceId/settings/trash'
     | '/_authed/$workspaceId/triggers/$triggerId'
     | '/_authed/$workspaceId/agents/'
     | '/_authed/$workspaceId/chats/'
@@ -932,6 +945,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedWorkspaceIdTriggersTriggerIdRouteImport
       parentRoute: typeof AuthedWorkspaceIdRoute
     }
+    '/_authed/$workspaceId/settings/trash': {
+      id: '/_authed/$workspaceId/settings/trash'
+      path: '/trash'
+      fullPath: '/$workspaceId/settings/trash'
+      preLoaderRoute: typeof AuthedWorkspaceIdSettingsTrashRouteImport
+      parentRoute: typeof AuthedWorkspaceIdSettingsRoute
+    }
     '/_authed/$workspaceId/settings/skills': {
       id: '/_authed/$workspaceId/settings/skills'
       path: '/skills'
@@ -1163,6 +1183,7 @@ interface AuthedWorkspaceIdSettingsRouteChildren {
   AuthedWorkspaceIdSettingsMembersRoute: typeof AuthedWorkspaceIdSettingsMembersRoute
   AuthedWorkspaceIdSettingsNotificationsRoute: typeof AuthedWorkspaceIdSettingsNotificationsRoute
   AuthedWorkspaceIdSettingsSkillsRoute: typeof AuthedWorkspaceIdSettingsSkillsRoute
+  AuthedWorkspaceIdSettingsTrashRoute: typeof AuthedWorkspaceIdSettingsTrashRoute
   AuthedWorkspaceIdSettingsIndexRoute: typeof AuthedWorkspaceIdSettingsIndexRoute
   AuthedWorkspaceIdSettingsExtensionsExtIdRoute: typeof AuthedWorkspaceIdSettingsExtensionsExtIdRoute
   AuthedWorkspaceIdSettingsIntegrationsGoogleDriveRoute: typeof AuthedWorkspaceIdSettingsIntegrationsGoogleDriveRoute
@@ -1186,6 +1207,7 @@ const AuthedWorkspaceIdSettingsRouteChildren: AuthedWorkspaceIdSettingsRouteChil
     AuthedWorkspaceIdSettingsNotificationsRoute:
       AuthedWorkspaceIdSettingsNotificationsRoute,
     AuthedWorkspaceIdSettingsSkillsRoute: AuthedWorkspaceIdSettingsSkillsRoute,
+    AuthedWorkspaceIdSettingsTrashRoute: AuthedWorkspaceIdSettingsTrashRoute,
     AuthedWorkspaceIdSettingsIndexRoute: AuthedWorkspaceIdSettingsIndexRoute,
     AuthedWorkspaceIdSettingsExtensionsExtIdRoute:
       AuthedWorkspaceIdSettingsExtensionsExtIdRoute,

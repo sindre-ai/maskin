@@ -1,3 +1,4 @@
+import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
 /**
  * session-lifecycle.ts — the one entry point for starting AND ending a session.
  *
@@ -15,7 +16,7 @@
  * no-session-start-outside-lifecycle.guard.test.ts. A second guard test
  * (session-lifecycle.guard.test.ts) pins the terminal-status invariant.
  */
-import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
+import { assertSessionModelAllowed } from '../lib/session-model'
 
 import { revokeSessionKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
@@ -31,15 +32,15 @@ import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { evictBillingUsage } from '../lib/billing-usage-cache'
 import { unclassifiedFingerprint } from '../lib/credit-classifier'
 import { recordEvent } from '../lib/events/record-event'
-import { LLM_ROUTE_MASKIN_PLAN } from '../lib/llm-routing'
+import { LLM_ROUTE_MASKIN_PLAN, readRequestedModel } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { getSessionContextSize } from '../lib/session-context-size'
 import { MAX_RETRY_ATTEMPTS } from '../lib/subscription-limit-reset'
 import { assertInWorkspace } from '../lib/workspace-scope'
-import { postRetryNotice } from './chat-retry-notice'
+import { postFailureNotice, postRetryNotice } from './chat-retry-notice'
 import { recordSessionAdmission } from './daily-budget-events'
 import { returnDeferredHelpers, returnToSender } from './helper-return'
-import { alertOwnersOncePerDay } from './run-death-alerts'
+import { alertOwnersOnChatFailure, alertOwnersOncePerDay } from './run-death-alerts'
 import { admitSessionStart } from './self-start-limits'
 import type { CreateSessionParams, SessionManager } from './session-manager'
 
@@ -200,6 +201,19 @@ export async function startSession(
 	// NotInWorkspaceError (404) before any row is written.
 	await assertInWorkspace(db, input.workspaceId, { actors: [input.actorId] })
 
+	// A model named for this one session must be one the workspace can run: refused here, in plain
+	// words, before any row exists, so nothing starts on a different model.
+	// A trigger's model was checked when the trigger was saved; a stored one that has since
+	// stopped being runnable falls back to the agent's setting at launch instead.
+	const requestedModel = readRequestedModel(input.config)
+	if (requestedModel?.source === 'session') {
+		await assertSessionModelAllowed(db, {
+			workspaceId: input.workspaceId,
+			agentId: input.actorId,
+			model: requestedModel.model,
+		})
+	}
+
 	// §14.5 — opt-in idempotency via input.config.idempotencyKey. Duplicate
 	// submits from a jittery MCP client hit the same live row instead of
 	// spawning a second session.
@@ -272,6 +286,17 @@ export async function startSession(
 	}
 
 	const session = await sessionManager.createSession(input.workspaceId, params)
+
+	// The agent already has a live session on this object, so createSession made no row and returned
+	// that one. It was admitted when it started: no hold, no second admission record, no patch.
+	// Like an idempotency hit, the handle carries no fresh row.
+	if (session.startDeduped) {
+		return {
+			sessionId: session.id,
+			state: (session.sessionState as SessionLifecycleState) ?? 'queued',
+			createdAt: session.createdAt ?? new Date(),
+		}
+	}
 
 	// Held at the daily limit: park the row, or start it as usual when it cannot be parked (no
 	// dispatch queue, or the queue write failed): a gate that cannot hold must not stop work.
@@ -1227,8 +1252,43 @@ export async function settleSession(
 			actorId: row.actorId,
 			retryAt: outcome.retryAt,
 			cause:
-				outcome.failureReason?.reason_code === 'dispatch_failed' ? 'start_failed' : 'usage_limit',
+				outcome.failureReason?.reason_code === 'dispatch_failed' ||
+				outcome.failureReason?.reason_code === 'startup_stalled'
+					? 'start_failed'
+					: 'usage_limit',
 		})
+	}
+
+	// A chat session that failed with no retry coming (no credentials, invalid key, login expired,
+	// credit too low, retries used up) would leave the chat silent. Say so in the chat, and tell the
+	// workspace owners once per reason per day so someone who can fix it hears about it. A death
+	// nothing recognised already has its own owner card below.
+	// MASKIN_CHAT_FAILURE_NOTICE=off turns this off. The e2e stack sets it: it has no LLM login, so
+	// every chat with an agent in it fails, and the specs need those chats to stay as they were.
+	if (
+		process.env.MASKIN_CHAT_FAILURE_NOTICE !== 'off' &&
+		flipped &&
+		outcome.kind === 'fail' &&
+		existing.conversationId &&
+		!(outcome.retryAt && existing.attemptNumber < MAX_RETRY_ATTEMPTS)
+	) {
+		const reasonCode = outcome.failureReason?.reason_code
+		await postFailureNotice(deps.db, {
+			conversationId: existing.conversationId,
+			workspaceId: row.workspaceId,
+			actorId: row.actorId,
+			sessionId,
+			humanMessage: outcome.failureReason?.human_message,
+		})
+		if (reasonCode !== 'unclassified') {
+			await alertOwnersOnChatFailure(deps.db, {
+				workspaceId: row.workspaceId,
+				conversationId: existing.conversationId,
+				sessionId,
+				reasonCode: reasonCode ?? 'unknown',
+				humanMessage: outcome.failureReason?.human_message,
+			})
+		}
 	}
 
 	// A death nothing recognised reaches the workspace owners: one card per cause per day, however

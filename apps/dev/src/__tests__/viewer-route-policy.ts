@@ -192,6 +192,11 @@ export const OPEN_ROUTES: OpenRoute[] = [
 		"Group E, personal state: the caller's own pin, archive and read marker",
 	],
 	[
+		'POST',
+		'/api/conversations/:id/archive',
+		"Group E, personal state: the caller's own archive flag, set by an agent that judged the chat done",
+	],
+	[
 		'PUT',
 		'/api/conversations/:id/messages/:messageId/thread/read',
 		"Group E, personal state: the caller's own thread read marker",

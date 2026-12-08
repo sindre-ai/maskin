@@ -312,6 +312,7 @@ const AGENT_WRITTEN_KEYS = ['plan', 'proposed_edit']
 const CLIENT_SUPPLIED_KEYS = [
 	'attachments',
 	'mentions',
+	'model',
 	'context_objects',
 	'context_notifications',
 	'question_answer',

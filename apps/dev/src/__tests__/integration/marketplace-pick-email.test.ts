@@ -96,7 +96,7 @@ async function flow(name: string, useCase: string | null) {
 			useCase,
 		})
 		.returning()
-	return row as { id: string; name: string }
+	return row as { id: string; name: string; slug: string }
 }
 
 async function install(workspaceId: string, loopId: string) {
@@ -137,9 +137,7 @@ describe('Marketplace pick in the summary email', () => {
 		expect(mail.text).toContain('Marketplace pick')
 		expect(mail.text).toContain('Beta Watch')
 		expect(mail.text).toContain('Why you see this: you already use Alpha Watch')
-		expect(mail.text).toContain(
-			`${ENV.APP_URL}/${p.workspaceId}/marketplace/${offer.id}?surface=email&block=pick`,
-		)
+		expect(mail.text).toContain(`${ENV.APP_URL}/install/${offer.slug}?surface=email&block=pick`)
 		expect(mail.text).toContain(`l=${offer.id}`)
 		expect(mail.text).toContain('Setup and cost are on its Marketplace page.')
 		expect(mail.text.indexOf('Open Maskin')).toBeLessThan(mail.text.indexOf('Marketplace pick'))

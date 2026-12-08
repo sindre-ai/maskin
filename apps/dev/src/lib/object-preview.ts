@@ -174,6 +174,15 @@ export function buildObjectPreview(object: {
 		}
 	}
 
+	const rule = deliverable.requireOneOf
+	if (
+		rule &&
+		stringField(metadata, rule.whenFiled) &&
+		!rule.oneOf.some((key) => stringField(metadata, key))
+	) {
+		missing.push(rule.label)
+	}
+
 	if (!body.trim()) missing.push('Message')
 	const maxLength = deliverable.bodyMaxLength ?? null
 	if (maxLength && body.length > maxLength) {

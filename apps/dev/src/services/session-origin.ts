@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { actors, conversationParticipants, sessions } from '@maskin/db/schema'
 import { and, eq, isNull } from 'drizzle-orm'
 import { startedByPerson } from '../lib/session-access'
+import { isNotSupportRelayActor } from '../lib/support-relay-marker'
 
 type SessionRow = typeof sessions.$inferSelect
 
@@ -91,6 +92,7 @@ async function humanInChat(
 				eq(conversationParticipants.conversationId, conversationId),
 				isNull(conversationParticipants.leftAt),
 				eq(actors.type, 'human'),
+				isNotSupportRelayActor(),
 			),
 		)
 	const humanIds = humans.map((h) => h.id)

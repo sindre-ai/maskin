@@ -1,3 +1,4 @@
+import { PDF_FILES_SKILL } from '@maskin/shared'
 import { describe, expect, it } from 'vitest'
 import { getActorData, getSkillData } from '../../../lib/marketplace-loops/loop-data'
 import { loopSettingsSchema } from '../../../lib/marketplace-loops/loop-settings'
@@ -11,6 +12,7 @@ import {
 const SKILL_NAMES = [
 	'coding-discipline',
 	'frontend-design',
+	'pdf-files',
 	'presentation-html-patterns',
 	'presentation-narrative-craft',
 	'upload-binary-file',
@@ -39,7 +41,7 @@ describe('Presentation Designer listing definition', () => {
 		expect(PRESENTATION_DESIGNER_LOOP.slug).toBe('presentation-designer')
 		expect(PRESENTATION_DESIGNER_LOOP.name).toBe('Presentation Designer')
 		expect(PRESENTATION_DESIGNER_LOOP.useCase).toBe('Marketing')
-		expect(PRESENTATION_DESIGNER_LOOP.version).toBe('1.0.0')
+		expect(PRESENTATION_DESIGNER_LOOP.version).toBe('1.2.0')
 		expect(PRESENTATION_DESIGNER_LOOP.description.length).toBeGreaterThan(0)
 	})
 
@@ -57,11 +59,11 @@ describe('Presentation Designer listing definition', () => {
 		expect(settings.checklist).toBeUndefined()
 	})
 
-	it('ships one agent, no triggers and the seven skills the task names, with no duplicates', () => {
+	it('ships one agent, no triggers and the eight skills the task names, with no duplicates', () => {
 		expect(PRESENTATION_DESIGNER_ACTOR_IDS.length).toBe(1)
 		expect(PRESENTATION_DESIGNER_TRIGGER_IDS.length).toBe(0)
-		expect(PRESENTATION_DESIGNER_SKILL_IDS.length).toBe(7)
-		expect(new Set(PRESENTATION_DESIGNER_SKILL_IDS).size).toBe(7)
+		expect(PRESENTATION_DESIGNER_SKILL_IDS.length).toBe(8)
+		expect(new Set(PRESENTATION_DESIGNER_SKILL_IDS).size).toBe(8)
 		expect(PRESENTATION_DESIGNER_SKILL_IDS.map((id) => getSkillData(id).name).sort()).toEqual(
 			SKILL_NAMES,
 		)
@@ -107,6 +109,16 @@ describe('Presentation Designer listing definition', () => {
 	it('names every shipped skill in the prompt, so the agent can load it', () => {
 		const prompt = getActorData(PRESENTATION_DESIGNER_ACTOR_IDS[0] as string).systemPrompt ?? ''
 		for (const name of SKILL_NAMES) expect(prompt).toContain(name)
+	})
+
+	it('ships the pdf-files skill with the HTML first rule', () => {
+		const skill = PRESENTATION_DESIGNER_SKILL_IDS.map((id) => getSkillData(id)).find(
+			(s) => s.name === 'pdf-files',
+		)
+		expect(skill?.content).toMatch(/HTML first, PDF last/)
+		expect(skill?.content).toMatch(/Do not write PDF by hand/)
+		expect(skill?.content).toMatch(/Visual diff: prove the PDF matches what you built/)
+		expect(skill?.content).toBe(PDF_FILES_SKILL.content)
 	})
 
 	it('keeps tool access free of connected servers', () => {

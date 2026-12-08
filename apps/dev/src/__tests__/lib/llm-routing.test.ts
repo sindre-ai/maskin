@@ -22,7 +22,13 @@ import {
 	TEAM_HARD_CAP_DEFAULT_USD_CENTS,
 	ULTRA_HARD_CAP_DEFAULT_USD_CENTS,
 } from '../../lib/billing-defaults'
-import { type PinnedModel, preflightLlmCredentials } from '../../lib/llm-routing'
+import {
+	type PinnedModel,
+	type RequestedModel,
+	preflightLlmCredentials,
+	readRequestedModel,
+	requestedModelConfig,
+} from '../../lib/llm-routing'
 import {
 	CREDENTIAL_RESOLUTION_TIMEOUT_MS,
 	CredentialResolutionTimeoutError,
@@ -767,8 +773,8 @@ describe('checkPlanCap', () => {
 	})
 
 	it('treats missing billing as trial — enforces cap when over limit', async () => {
-		// Trial default is 20 kr, 286 cents at the fixed rate; $2.87 of reported cost is over.
-		const db = dbWithSessionUsage([{ totalCostUsd: '2.87', inputTokens: 0, outputTokens: 0 }])
+		// Free default is 50 kr, 714 cents at the fixed rate; $7.15 of reported cost is over.
+		const db = dbWithSessionUsage([{ totalCostUsd: '7.15', inputTokens: 0, outputTokens: 0 }])
 		const err = await checkPlanCap({
 			db,
 			workspaceId: 'ws-1',
@@ -777,7 +783,7 @@ describe('checkPlanCap', () => {
 		}).catch((e) => e)
 		expect(err).toBeInstanceOf(PlanCapExceededError)
 		expect(err.plan).toBe('trial')
-		expect(err.cap).toBe(286)
+		expect(err.cap).toBe(714)
 	})
 
 	it('refuses a trial workspace that is waiting for its card, before reading any usage', async () => {
@@ -1890,6 +1896,232 @@ describe('resolveLlmRoute model choice', () => {
 			agent: {},
 		})
 		expect(customResult).toMatchObject({ modelName: 'custom-model', modelSource: 'workspace' })
+	})
+})
+
+describe('resolveLlmRoute requested model (trigger or session start)', () => {
+	const HAIKU = 'claude-haiku-4-5-20251001'
+	const trigger = (model: string): RequestedModel => ({ model, source: 'trigger' })
+	const oauthRow = () =>
+		claudeOAuthWorkspaceRow({
+			encryptedAccessToken: 'oauth-access',
+			encryptedRefreshToken: 'oauth-refresh',
+			expiresAt: Date.now() + 60 * 60 * 1000,
+			scopes: ['read'],
+			subscriptionType: 'pro',
+		})
+
+	beforeEach(() => {
+		process.env.MASKIN_FALLBACK_OPENROUTER_KEY = 'sk-or-maskin'
+	})
+
+	function onSubscription(
+		agent: { model?: string | null },
+		extra: { pinned?: PinnedModel; requested?: RequestedModel } = {},
+	) {
+		return resolveLlmRoute({
+			db: dbWithFallbackUsage([], oauthRow()),
+			workspaceId: 'ws-1',
+			actorId: 'actor-1',
+			wsSettings: emptySettings(),
+			enterprise: true,
+			agent,
+			...extra,
+		})
+	}
+
+	function onFundedPlan(
+		agent: { model?: string | null },
+		extra: { pinned?: PinnedModel; requested?: RequestedModel } = {},
+	) {
+		const settings = emptySettings()
+		settings.billing = { plan: 'pro' }
+		return resolveLlmRoute({
+			db: dbWithSessionUsage([]),
+			workspaceId: 'ws-1',
+			actorId: 'actor-1',
+			wsSettings: settings,
+			enterprise: false,
+			agent,
+			...extra,
+		})
+	}
+
+	describe('subscription route', () => {
+		it('runs the trigger model over the agent model and says trigger', async () => {
+			const result = await onSubscription(
+				{ model: 'claude-opus-5-5' },
+				{ requested: trigger(HAIKU) },
+			)
+			expect(result?.route).toBe(LLM_ROUTE_OAUTH)
+			expect(result).toMatchObject({ modelName: HAIKU, modelSource: 'trigger' })
+			expect(result?.envVars.ANTHROPIC_MODEL).toBe(HAIKU)
+			// The small model and effort come from the requested model's own entry.
+			expect(result?.envVars.ANTHROPIC_SMALL_FAST_MODEL).toBe(HAIKU)
+			expect(result?.envVars.MASKIN_CLAUDE_EFFORT).toBeUndefined()
+		})
+
+		it('says session when the session start named the model', async () => {
+			const result = await onSubscription({}, { requested: { model: HAIKU, source: 'session' } })
+			expect(result).toMatchObject({ modelName: HAIKU, modelSource: 'session' })
+		})
+
+		it('keeps a resumed session on the model it started on, whatever the trigger says now', async () => {
+			const result = await onSubscription(
+				{ model: 'claude-sonnet-5-5' },
+				{
+					pinned: { model: 'claude-opus-5-5', source: 'agent' },
+					requested: trigger(HAIKU),
+				},
+			)
+			expect(result).toMatchObject({ modelName: 'claude-opus-5-5', modelSource: 'agent' })
+		})
+
+		it('falls back to the agent setting, and says agent, when the trigger model cannot run', async () => {
+			for (const model of ['deepseek/deepseek-v4.1-flash', 'some-old-model']) {
+				const result = await onSubscription(
+					{ model: 'claude-opus-5-5' },
+					{ requested: trigger(model) },
+				)
+				expect(result).toMatchObject({ modelName: 'claude-opus-5-5', modelSource: 'agent' })
+			}
+		})
+
+		it('falls back to the tier, and says tier, when neither the trigger nor the agent model can run', async () => {
+			const result = await onSubscription({}, { requested: trigger('some-old-model') })
+			expect(result).toMatchObject({ modelName: 'claude-sonnet-5-5', modelSource: 'tier' })
+		})
+
+		it('behaves as before when nothing is requested', async () => {
+			const result = await onSubscription({ model: 'claude-opus-5-5' })
+			expect(result).toMatchObject({ modelName: 'claude-opus-5-5', modelSource: 'agent' })
+		})
+	})
+
+	describe('funded route', () => {
+		it('runs the requested funded model and says trigger', async () => {
+			const result = await onFundedPlan({}, { requested: trigger('deepseek/deepseek-v4.1-flash') })
+			expect(result?.route).toBe(LLM_ROUTE_MASKIN_PLAN)
+			expect(result).toMatchObject({
+				modelName: 'deepseek/deepseek-v4.1-flash',
+				modelSource: 'trigger',
+			})
+		})
+
+		it('keeps a resumed session on its model over the requested one', async () => {
+			process.env.MASKIN_FALLBACK_MODEL = 'deepseek/deepseek-v4-flash-0731'
+			const result = await onFundedPlan(
+				{},
+				{
+					pinned: { model: 'deepseek/deepseek-v4-flash-0731', source: 'tier' },
+					requested: trigger('deepseek/deepseek-v4.1-flash'),
+				},
+			)
+			expect(result).toMatchObject({
+				modelName: 'deepseek/deepseek-v4-flash-0731',
+				modelSource: 'tier',
+			})
+		})
+
+		it('says tier, never trigger, when the requested model cannot run on this route', async () => {
+			const result = await onFundedPlan({}, { requested: trigger('claude-opus-5-5') })
+			expect(result).toMatchObject({
+				modelName: 'deepseek/deepseek-v4.1-flash',
+				modelSource: 'tier',
+			})
+		})
+	})
+
+	describe('own-key routes', () => {
+		it("sends the requested model as typed on the agent's own key", async () => {
+			const result = await resolveLlmRoute({
+				db: dbWithFallbackUsage([]),
+				workspaceId: 'ws-1',
+				actorId: 'actor-1',
+				wsSettings: emptySettings(),
+				enterprise: true,
+				agent: { provider: 'anthropic', apiKey: 'sk-agent', model: 'claude-sonnet-5-5' },
+				requested: trigger(HAIKU),
+			})
+			expect(result?.route).toBe(LLM_ROUTE_AGENT)
+			expect(result).toMatchObject({ modelName: HAIKU, modelSource: 'trigger' })
+			expect(result?.envVars.ANTHROPIC_MODEL).toBe(HAIKU)
+		})
+
+		it('sends the requested model as typed on the workspace Anthropic key', async () => {
+			const settings = emptySettings()
+			settings.llm_keys = { anthropic: 'sk-ant-from-ws' }
+			const result = await resolveLlmRoute({
+				db: dbWithFallbackUsage([]),
+				workspaceId: 'ws-1',
+				actorId: 'actor-1',
+				wsSettings: settings,
+				enterprise: true,
+				agent: { model: 'claude-sonnet-5-5' },
+				requested: { model: HAIKU, source: 'session' },
+			})
+			expect(result?.route).toBe(LLM_ROUTE_API_KEY)
+			expect(result).toMatchObject({ modelName: HAIKU, modelSource: 'session' })
+		})
+
+		it('says agent on the workspace key when nothing is requested', async () => {
+			const settings = emptySettings()
+			settings.llm_keys = { anthropic: 'sk-ant-from-ws' }
+			const result = await resolveLlmRoute({
+				db: dbWithFallbackUsage([]),
+				workspaceId: 'ws-1',
+				actorId: 'actor-1',
+				wsSettings: settings,
+				enterprise: true,
+				agent: { model: 'claude-sonnet-5-5' },
+			})
+			expect(result).toMatchObject({ modelName: 'claude-sonnet-5-5', modelSource: 'agent' })
+		})
+
+		it('leaves the custom endpoint on its configured model and says workspace', async () => {
+			const settings = emptySettings()
+			settings.custom_llm = {
+				enabled: true,
+				base_url: 'https://example.com',
+				api_key: 'sk-cust',
+				model: 'custom-model',
+			}
+			const result = await resolveLlmRoute({
+				db: dbWithFallbackUsage([]),
+				workspaceId: 'ws-1',
+				actorId: 'actor-1',
+				wsSettings: settings,
+				enterprise: true,
+				agent: {},
+				requested: trigger(HAIKU),
+			})
+			expect(result?.route).toBe(LLM_ROUTE_CUSTOM)
+			expect(result).toMatchObject({ modelName: 'custom-model', modelSource: 'workspace' })
+		})
+	})
+})
+
+describe('requested model on the session config', () => {
+	it('round-trips a trigger model', () => {
+		const config = requestedModelConfig('claude-haiku-4-5-20251001', 'trigger')
+		expect(readRequestedModel(config)).toEqual({
+			model: 'claude-haiku-4-5-20251001',
+			source: 'trigger',
+		})
+	})
+
+	it('adds nothing when the trigger names no model', () => {
+		expect(requestedModelConfig(undefined, 'trigger')).toBeUndefined()
+		expect(requestedModelConfig('  ', 'trigger')).toBeUndefined()
+		expect(requestedModelConfig(42, 'trigger')).toBeUndefined()
+	})
+
+	it('reads nothing from a missing or malformed entry', () => {
+		expect(readRequestedModel(null)).toBeNull()
+		expect(readRequestedModel({})).toBeNull()
+		expect(readRequestedModel({ requested_model: 'haiku' })).toBeNull()
+		expect(readRequestedModel({ requested_model: { model: '', source: 'trigger' } })).toBeNull()
+		expect(readRequestedModel({ requested_model: { model: 'x', source: 'agent' } })).toBeNull()
 	})
 })
 

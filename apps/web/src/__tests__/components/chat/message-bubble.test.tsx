@@ -151,6 +151,18 @@ const CHART_MESSAGE = [
 	'```',
 ].join('\n')
 
+describe('MessageBubble AI marker', () => {
+	it("marks an agent's message with the AI badge", () => {
+		renderBubble(buildMessage())
+		expect(screen.getByTestId('ai-badge')).toBeInTheDocument()
+	})
+
+	it("does not mark a person's message", () => {
+		renderBubble(buildMessage({ actorId: 'me', actorName: 'Me', actorType: 'human' }))
+		expect(screen.queryByTestId('ai-badge')).not.toBeInTheDocument()
+	})
+})
+
 describe('MessageBubble reactions', () => {
 	beforeEach(() => reactToggle.mockClear())
 
@@ -263,30 +275,16 @@ describe('MessageBubble', () => {
 		expect(screen.queryByText('Me')).not.toBeInTheDocument()
 	})
 
-	describe('activity card flag', () => {
-		afterEach(() => localStorage.removeItem('ff:chat-activity-v2'))
-		const withActivity = (message: MessageResponse) =>
+	describe('activity card', () => {
+		it('puts the Worked line under the reply and shows no session chip', () => {
 			render(
 				<MessageBubble
 					workspaceId="ws-1"
-					message={message}
+					message={buildMessage()}
 					activity={<p data-testid="turn-line">Worked · 2 steps</p>}
-					spawnInfo={{ status: 'failed', startedAt: null, completedAt: null } as never}
 				/>,
 				{ wrapper: TestWrapper },
 			)
-
-		it('keeps the line above the reply and the session chip with the flag off', () => {
-			withActivity(buildMessage())
-			const line = screen.getByTestId('turn-line')
-			const reply = screen.getByText('Here is what I found.')
-			expect(line.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-			expect(screen.getByTestId('spawn-chip')).toBeInTheDocument()
-		})
-
-		it('puts the Worked line under the reply and drops the session chip with the flag on', () => {
-			localStorage.setItem('ff:chat-activity-v2', 'on')
-			withActivity(buildMessage())
 			const line = screen.getByTestId('turn-line')
 			const reply = screen.getByText('Here is what I found.')
 			expect(reply.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -297,15 +295,6 @@ describe('MessageBubble', () => {
 	describe('formatting in your own message', () => {
 		const own = (content: string, extra: Partial<MessageResponse> = {}) =>
 			buildMessage({ actorId: 'me', actorName: 'Me', actorType: 'human', content, ...extra })
-		beforeEach(() => localStorage.setItem('ff:chat-formatting', 'on'))
-		afterEach(() => localStorage.removeItem('ff:chat-formatting'))
-
-		it('draws your message as before while the chat-formatting flag is off', () => {
-			localStorage.setItem('ff:chat-formatting', 'off')
-			const { container } = renderBubble(own('**Bold** and a list\n- one'))
-			expect(container.querySelector('strong, ul')).toBeNull()
-			expect(container.textContent).toContain('**Bold**')
-		})
 
 		it('draws bold, italic, strikethrough and inline code as formatted text', () => {
 			const { container } = renderBubble(own('**Bold** and *italic* and ~~gone~~ and `code`'))

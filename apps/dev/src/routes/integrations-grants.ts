@@ -1178,6 +1178,9 @@ const allowAccessRoute = createRoute({
 							// The groups of actions the agent asked for (posts, messages) and the level it needs
 							// in each. The level above is the lowest that does the rest of the job.
 							groups: groupLevelsSchema.optional(),
+							// A person's pick on the card: give it to this agent instead of the one that
+							// asked. Only for a standing level, and only a person can send the call at all.
+							agentId: z.string().uuid().optional(),
 						})
 						.strict(),
 				},
@@ -1209,13 +1212,13 @@ app.openapi(allowAccessRoute, (async (c) => {
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
 	const { id } = c.req.valid('param')
-	const { sessionId, level, scope, groups: askedGroups } = c.req.valid('json')
+	const { sessionId, level, scope, groups: askedGroups, agentId } = c.req.valid('json')
 
 	if (c.get('actorType') !== 'human') {
 		return c.json(createApiError('FORBIDDEN', 'Only a person can change agent access'), 403)
 	}
 
-	// The agent is the one whose session asked: the card cannot name anyone else.
+	// The agent is the one whose session asked, unless the person picked another one on the card.
 	const [session] = await db
 		.select({ actorId: sessions.actorId, conversationId: sessions.conversationId })
 		.from(sessions)
@@ -1228,6 +1231,13 @@ app.openapi(allowAccessRoute, (async (c) => {
 			400,
 		)
 	}
+	if (agentId && scope === 'chat') {
+		return c.json(
+			createApiError('BAD_REQUEST', 'Allow in this chat is for the agent that asked, not another'),
+			400,
+		)
+	}
+	const targetActorId = agentId ?? session.actorId
 	if (scope === 'chat' && (!session.conversationId || level !== 'read_write')) {
 		return c.json(
 			createApiError(
@@ -1247,14 +1257,14 @@ app.openapi(allowAccessRoute, (async (c) => {
 		if (bad) return bad
 		// The list is code, not config: any other provider is refused here, whatever the card said.
 		if (scope === 'chat' && !isChatLiftable(target.provider)) return 'not_liftable' as const
-		if (!(await actorsAreWorkspaceAgents(tx, workspaceId, [session.actorId]))) {
+		if (!(await actorsAreWorkspaceAgents(tx, workspaceId, [targetActorId]))) {
 			return 'outside' as const
 		}
 		const asked = checkGroups(target.provider, askedGroups)
 		if (typeof asked === 'string') return asked
 		// Never narrows: an agent that already has this much (a grant or the default) keeps it.
 		// The integration as a whole (no tool): what the agent already has, so a request never narrows it.
-		const current = await resolveEffectiveLevel(tx, workspaceId, id, session.actorId, null)
+		const current = await resolveEffectiveLevel(tx, workspaceId, id, targetActorId, null)
 		// The groups to raise: those where what the agent has now (its group level, else its level
 		// for the integration) is below what it asked for. A group already at or above stays as it is.
 		const [saved] = await tx
@@ -1263,7 +1273,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 				groupLevels: agentGrants.groupLevels,
 			})
 			.from(agentGrants)
-			.where(and(eq(agentGrants.integrationId, id), eq(agentGrants.actorId, session.actorId)))
+			.where(and(eq(agentGrants.integrationId, id), eq(agentGrants.actorId, targetActorId)))
 			.limit(1)
 		const [integrationRow] = await tx
 			.select({
@@ -1301,7 +1311,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 				.values({
 					workspaceId,
 					integrationId: id,
-					actorId: session.actorId,
+					actorId: targetActorId,
 					conversationId: session.conversationId,
 					createdBy: callerId,
 					expiresAt,
@@ -1323,7 +1333,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 				data: {
 					change: 'agent_grant',
 					provider: target.provider,
-					agent_id: session.actorId,
+					agent_id: targetActorId,
 					access_before: current,
 					access_after: level,
 					via: 'chat_card',
@@ -1339,7 +1349,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 		const previous = await upsertAgentGrant(tx, {
 			workspaceId,
 			integrationId: id,
-			actorId: session.actorId,
+			actorId: targetActorId,
 			access,
 			groupLevels: groupsRaised ? raisedGroups : undefined,
 			createdBy: callerId,
@@ -1353,7 +1363,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 			data: {
 				change: 'agent_grant',
 				provider: target.provider,
-				agent_id: session.actorId,
+				agent_id: targetActorId,
 				access_before: previous,
 				access_after: access,
 				...(groupsRaised
@@ -1390,14 +1400,18 @@ app.openapi(allowAccessRoute, (async (c) => {
 		outcome: 'done',
 	})
 	if (outcome === 'unchanged') {
-		return c.json({ actorId: session.actorId, changed: false, relaunch: 'stopped' as const }, 200)
+		return c.json({ actorId: targetActorId, changed: false, relaunch: 'stopped' as const }, 200)
 	}
 
 	// The running session was told its old access at launch: stop it, and the next message
 	// starts a fresh one that knows. Never fails the grant, which already committed.
 	const relaunch = await relaunchChatSession(
 		{ db, sessionManager: c.get('sessionManager') },
-		{ workspaceId, originSessionId: sessionId },
+		{
+			workspaceId,
+			originSessionId: sessionId,
+			...(targetActorId !== session.actorId ? { agentId: targetActorId } : {}),
+		},
 	).catch((err: unknown) => {
 		logger.error('Relaunch after an integration access grant threw', {
 			workspaceId,
@@ -1406,7 +1420,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 		})
 		return 'failed' as const
 	})
-	return c.json({ actorId: session.actorId, changed: true, relaunch }, 200)
+	return c.json({ actorId: targetActorId, changed: true, relaunch }, 200)
 }) as RouteHandler<typeof allowAccessRoute, Env>)
 
 export default app

@@ -8,6 +8,7 @@ import {
 import { isValidTimezone } from '@maskin/shared'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { formatMoment } from '../services/voice-instructions'
+import { isNotSupportRelayActor } from './support-relay-marker'
 
 /**
  * The zone agents speak in when no person is behind the session (triggers, loops) or the person
@@ -48,6 +49,7 @@ export async function findChatPersonId(
 				eq(conversationParticipants.conversationId, args.conversationId),
 				isNull(conversationParticipants.leftAt),
 				eq(actors.type, 'human'),
+				isNotSupportRelayActor(),
 			),
 		)
 		.orderBy(asc(conversationParticipants.joinedAt))

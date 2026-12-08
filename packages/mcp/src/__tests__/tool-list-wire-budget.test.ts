@@ -14,12 +14,25 @@ import { createMcpServer } from '../server'
 // their wording.
 // Raised 1 Dec 2026 for loop_ids (flow membership) in trigger conditions: 225,062 bytes after
 // trimming the create_trigger and update_trigger wording, about 600 fewer than the first draft.
-// Raised 6 Dec 2026 for the Read, Draft and Full access wording in the two access request tools:
-// 226,197 bytes (the bet branch passes under 226,000 without it).
-// Raised again 6 Dec 2026 for the groups argument of the two access tools: 227,267 bytes.
-// Raised 7 Dec 2026 for the request_integration_owner tool: 228,163 bytes on top of the access
-// levels bet branch (which sat at 227,267).
-const WIRE_TOOL_LIST_BUDGET = 228_500
+// Raised 2 Dec 2026 for four list_objects filters (empty, not empty, older than N days, number
+// compare): 226,766 bytes after trimming their wording.
+// Raised 3 Dec 2026 for expected_updated_at on update_objects (stale-save guard): 226,273 bytes
+// after trimming the wording, about 190 fewer than the first draft.
+// Raised 4 Dec 2026 for full_reply, events_limit, events_since and since (lean thread reads):
+// 226,953 bytes after trimming the wording to a few words each.
+// Raised 5 Dec 2026 when the filter bet branch met main: both sets of additions together, estimated
+// at 228,657 bytes from the two measured raises (not measured by running the test).
+// Raised 6 Dec 2026 for the archive_chat tool: 229,139 bytes (measured) after trimming its
+// wording, about 240 fewer than the first draft (229,379).
+// Raised 6 Dec 2026 when the model bet branch met main: the model input on create_trigger,
+// update_trigger, create_sub_chat, create_chat and schedule_next_step on top of main's measured size.
+// Estimated at 230,686 bytes (main's measured size plus the model bet's measured 1,547), not measured by running the test.
+// Raised 7 Dec 2026 for the bulk_update_objects tool and metadata_fields on list_objects:
+// 233,617 bytes measured by CI on the PR branch, about 400 of room for the query_data filter lists
+// now being separate schemas (no $ref).
+// Raised 8 Dec 2026 when the access levels bet branch met main: the same additions as the character
+// budget (about 2,600 bytes) on top of main's 233,617. Estimated, not measured by running the test.
+const WIRE_TOOL_LIST_BUDGET = 236_800
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

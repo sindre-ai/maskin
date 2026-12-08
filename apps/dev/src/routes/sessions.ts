@@ -72,6 +72,7 @@ import {
 import { refuseRawSecret } from '../lib/integrations/raw-secret-backstop'
 import { listProviders } from '../lib/integrations/registry'
 import { checkGroupLevels, groupsOf } from '../lib/integrations/tool-groups'
+import { requestedModelConfig } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
 	errorSchema,
@@ -219,6 +220,8 @@ app.openapi(createSessionRoute, (async (c) => {
 		...body.config,
 		...(body.entry_agent_role ? { entry_agent_role: body.entry_agent_role } : {}),
 		sent_by_actor_id: actorId,
+		// The model named for this one session. The start refuses one the workspace cannot run.
+		...requestedModelConfig(body.model, 'session'),
 	}
 
 	// Link the new session to the one that started it, so its outcome can be sent

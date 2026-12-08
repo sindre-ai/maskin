@@ -93,9 +93,32 @@ export function targetBasis(target: LoopTarget): string | null {
 	return text
 }
 
+/** A hand-typed number read longer ago than this many days shows its date in amber. */
+export const STALE_READ_DAYS = 14
+
+/**
+ * "Read 2 Dec" for a hand-typed target whose number was last saved on a known day, and whether
+ * that day is more than STALE_READ_DAYS ago. Null for a live-counted target, or when the server
+ * sent no date, so a hand-typed number with no known date still falls back to the word "manual".
+ */
+export function targetReadDate(
+	target: LoopTarget,
+	now: Date = new Date(),
+): { text: string; stale: boolean } | null {
+	if (!target.manual || !target.readAt) return null
+	const read = new Date(target.readAt)
+	if (Number.isNaN(read.getTime())) return null
+	const day = read.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+	return {
+		text: `Read ${day}`,
+		stale: now.getTime() - read.getTime() > STALE_READ_DAYS * 24 * 60 * 60 * 1000,
+	}
+}
+
 export function TargetCard({ target, owner }: TargetCardProps) {
 	const verdict = paceVerdict(target)
 	const basis = targetBasis(target)
+	const readDate = targetReadDate(target)
 	const percent =
 		target.target > 0 ? Math.min(100, Math.max(0, (target.actual / target.target) * 100)) : 0
 
@@ -127,7 +150,7 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 			</div>
 			<p className="text-[26px] font-bold leading-[1.05] tracking-tight text-foreground">
 				{formatFigure(target.actual)} of {formatFigure(target.target)}
-				{target.manual && (
+				{target.manual && !readDate && (
 					<span
 						title="Typed in by hand, not counted live. It can be out of date."
 						className="ml-2 align-middle text-[12px] font-medium tracking-normal text-muted-foreground"
@@ -136,13 +159,22 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 					</span>
 				)}
 			</p>
-			{basis && (
-				<p
-					data-testid="target-basis"
-					title={basis}
-					className="line-clamp-2 text-[12px] leading-snug text-muted-foreground"
-				>
-					{basis}
+			{(basis || readDate) && (
+				<p className="flex items-baseline gap-1 text-[12px] leading-snug text-muted-foreground">
+					{basis && (
+						<span data-testid="target-basis" title={basis} className="line-clamp-2 min-w-0">
+							{basis}
+						</span>
+					)}
+					{readDate && (
+						<span
+							data-testid="target-read-date"
+							className={cn('shrink-0 whitespace-nowrap', readDate.stale && 'text-warning')}
+						>
+							{basis && '· '}
+							{readDate.text}
+						</span>
+					)}
 				</p>
 			)}
 			<div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-border">

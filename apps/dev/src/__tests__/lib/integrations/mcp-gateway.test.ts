@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { flatLevels } from '../../../lib/integrations/agent-access'
 import {
 	GATEWAY_PROVIDERS,
+	GMAIL_SEND_TOOLS,
 	accountSlug,
 	annotateToolsList,
 	buildUpstreamHeaders,
@@ -9,6 +10,7 @@ import {
 	denialResult,
 	gatewayPath,
 	gatewayServerSpec,
+	isGmailSendTool,
 	parseJsonRpc,
 	parseSseData,
 	rewriteMcpServersForGateway,
@@ -100,6 +102,8 @@ describe('GATEWAY_PROVIDERS', () => {
 			'vercel',
 			'webflow',
 			'wix',
+			'woocommerce',
+			'wordpress',
 			'xero',
 			'zapier',
 			'zendesk',
@@ -836,5 +840,69 @@ describe('the level is judged for the tool (effectiveLevel takes the tool)', () 
 			['publish_post', false],
 			['send_message', true],
 		])
+	})
+})
+
+describe('Gmail send tools', () => {
+	const base = { provider: 'gmail', providerLabel: 'Gmail' }
+	const accessLevels = ['none', 'read', 'draft', 'read_write'] as const
+
+	it('refuses every listed send tool at every access level, pointing at gmail_send_email', () => {
+		for (const toolName of GMAIL_SEND_TOOLS) {
+			for (const access of accessLevels) {
+				const d = decideToolCall({ ...base, toolName, levels: flatLevels(access) })
+				expect(d.allowed, `${toolName} at ${access}`).toBe(false)
+				expect(d.message).toContain('gmail_send_email')
+			}
+		}
+	})
+
+	it('names the tools Google lists today as send tools', () => {
+		expect([...GMAIL_SEND_TOOLS].sort()).toEqual(['forward', 'reply', 'send_draft', 'send_message'])
+	})
+
+	it('refuses a send-shaped tool nobody has listed yet', () => {
+		for (const toolName of ['send_email', 'reply_all', 'forward_message', 'send']) {
+			expect(isGmailSendTool(toolName)).toBe(true)
+			expect(decideToolCall({ ...base, toolName, levels: flatLevels('read_write') }).allowed).toBe(
+				false,
+			)
+		}
+	})
+
+	it('does not touch the other Gmail tools, nor the same names on another provider', () => {
+		for (const toolName of ['create_draft', 'update_draft', 'trash_message', 'create_label']) {
+			expect(isGmailSendTool(toolName)).toBe(false)
+			expect(decideToolCall({ ...base, toolName, levels: flatLevels('read_write') }).allowed).toBe(
+				true,
+			)
+		}
+		expect(
+			decideToolCall({ ...base, toolName: 'search_threads', levels: flatLevels('read') }).allowed,
+		).toBe(true)
+		expect(
+			decideToolCall({
+				provider: 'linear',
+				providerLabel: 'Linear',
+				toolName: 'reply',
+				levels: flatLevels('read_write'),
+			}).allowed,
+		).toBe(true)
+	})
+
+	it('marks the send tools unavailable in the tools list, even at read & write', () => {
+		const tools = [...GMAIL_SEND_TOOLS, 'create_draft'].map((name) => ({ name, description: name }))
+		const { result } = annotateToolsList(
+			{ tools },
+			{ provider: 'gmail', providerLabel: 'Gmail', levels: flatLevels('read_write') },
+		)
+		const listed = (result as { tools: Array<{ name: string; description: string }> }).tools
+		for (const t of listed) {
+			if (t.name === 'create_draft') expect(t.description).not.toContain('[Unavailable')
+			else {
+				expect(t.description).toContain('[Unavailable')
+				expect(t.description).toContain('gmail_send_email')
+			}
+		}
 	})
 })

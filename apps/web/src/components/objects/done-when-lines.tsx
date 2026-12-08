@@ -69,10 +69,10 @@ export function DoneWhenCardLines({ block }: { block: DoneWhenBlock }) {
 }
 
 /**
- * `<DoneWhenProgress>` — on the job's Overview: "3 of 6 lines true", then each line with its
- * state and who checks it. Read from the stored list, no agent involved. A person can tick a line
- * of an approved list; until the outcome check lands that is the only way a line becomes true.
- * Renders NOTHING when the job has no list.
+ * `<DoneWhenProgress>` — the lines of the job's done-when list, each with its state and who checks
+ * it. `<DoneWhenRow>` opens it. Read from the stored list, no agent involved. A person can tick a
+ * line of an approved list; until the outcome check lands that is the only way a line becomes
+ * true. Renders NOTHING when the job has no list.
  */
 export function DoneWhenProgress({
 	doneWhen,
@@ -99,12 +99,7 @@ export function DoneWhenProgress({
 	const approved = doneWhen.status === 'approved'
 
 	return (
-		<section data-done-when className="mt-3 flex flex-col gap-1.5">
-			<p className="text-[12.5px] font-medium text-foreground">
-				{approved
-					? `${doneWhen.true_count} of ${doneWhen.total} lines true`
-					: `Waiting for your approval: ${doneWhen.total} lines`}
-			</p>
+		<section data-done-when className="flex flex-col gap-1.5">
 			<ul className="flex flex-col gap-1">
 				{doneWhen.lines.map((line) => (
 					<li

@@ -16,6 +16,7 @@
 export const TOOL_GROUPS_ENV_VAR = 'MASKIN_TOOL_GROUPS'
 
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
+	'archive_chat',
 	'ask_user_question',
 	'create_comment',
 	'create_objects',
@@ -49,6 +50,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
 	'search_objects',
 	'update_notification',
 	'update_objects',
+	'bulk_update_objects',
 	'update_trigger',
 ])
 

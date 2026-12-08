@@ -96,6 +96,10 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 			{ type: 'section', text: { type: 'mrkdwn', text: 'hello' } },
 			{ type: 'context', elements: [{ type: 'mrkdwn', text: 'Synthesizer · in mesh-firm' }] },
 		])
+		expect(body.metadata).toEqual({
+			event_type: 'maskin_ai_generated',
+			event_payload: { ai_generated: true },
+		})
 	})
 
 	it('posts to any channel, not only a listed one', async () => {

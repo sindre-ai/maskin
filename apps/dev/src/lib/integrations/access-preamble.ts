@@ -92,8 +92,11 @@ export function buildAccessPreamble(
 	rows: ActorIntegrationAccess[],
 	{
 		personReachable = false,
+		integrationSkills,
 	}: {
 		personReachable?: boolean
+		/** Skill name per provider key, for the integrations whose skill is staged in this session. */
+		integrationSkills?: ReadonlyMap<string, string>
 	} = {},
 ): string {
 	const byProvider = new Map<string, Set<AgentAccess>>()
@@ -124,7 +127,9 @@ export function buildAccessPreamble(
 					: ''
 			const differing = groupNote(rows.filter((r) => r.provider === provider))
 			const groups = differing ? ` Per action: ${differing}.` : ''
-			return `- ${label}: ${text}${groups}${draftNote}`
+			const skill = integrationSkills?.get(provider)
+			const skillNote = skill ? ` Load the skill named ${skill} before using these tools.` : ''
+			return `- ${label}: ${text}${groups}${draftNote}${skillNote}`
 		})
 
 	const sending = buildSendLevelNote(rows)

@@ -20,6 +20,13 @@ import {
 	ACCOUNTING_LOOP_TRIGGER_IDS,
 } from './marketplace-loops/accounting-loop'
 import {
+	CONTENT_MARKETING_ACTOR_IDS,
+	CONTENT_MARKETING_LOOP,
+	CONTENT_MARKETING_SKILL_IDS,
+	CONTENT_MARKETING_TRIGGER_IDS,
+	CONTENT_MARKETING_VIEW_IDS,
+} from './marketplace-loops/content-marketing-loop'
+import {
 	CUSTOMER_VOICE_ACTOR_IDS,
 	CUSTOMER_VOICE_LOOP,
 	CUSTOMER_VOICE_SKILL_IDS,
@@ -92,6 +99,12 @@ import {
 	SIGNAL_INTAKE_SKILL_IDS,
 	SIGNAL_INTAKE_TRIGGER_IDS,
 } from './marketplace-loops/signal-intake-loop'
+import {
+	SUPPLIER_WATCH_ACTOR_IDS,
+	SUPPLIER_WATCH_LOOP,
+	SUPPLIER_WATCH_SKILL_IDS,
+	SUPPLIER_WATCH_TRIGGER_IDS,
+} from './marketplace-loops/supplier-watch-loop'
 import { viewSnapshot } from './marketplace-loops/view-snapshot'
 import {
 	WORKSPACE_IMPROVEMENTS_LOOP,
@@ -153,6 +166,13 @@ const MARKETPLACE_SEED_CONFIGS: readonly MarketplaceLoopSeedConfig[] = [
 		viewIds: CUSTOMER_VOICE_VIEW_IDS,
 	},
 	{
+		loop: CONTENT_MARKETING_LOOP,
+		actorIds: CONTENT_MARKETING_ACTOR_IDS,
+		triggerIds: CONTENT_MARKETING_TRIGGER_IDS,
+		skillIds: CONTENT_MARKETING_SKILL_IDS,
+		viewIds: CONTENT_MARKETING_VIEW_IDS,
+	},
+	{
 		loop: KNOWLEDGE_WIKI_LOOP,
 		actorIds: KNOWLEDGE_WIKI_ACTOR_IDS,
 		triggerIds: KNOWLEDGE_WIKI_TRIGGER_IDS,
@@ -171,6 +191,12 @@ const MARKETPLACE_SEED_CONFIGS: readonly MarketplaceLoopSeedConfig[] = [
 		actorIds: SIGNAL_INTAKE_ACTOR_IDS,
 		triggerIds: SIGNAL_INTAKE_TRIGGER_IDS,
 		skillIds: SIGNAL_INTAKE_SKILL_IDS,
+	},
+	{
+		loop: SUPPLIER_WATCH_LOOP,
+		actorIds: SUPPLIER_WATCH_ACTOR_IDS,
+		triggerIds: SUPPLIER_WATCH_TRIGGER_IDS,
+		skillIds: SUPPLIER_WATCH_SKILL_IDS,
 	},
 	{
 		loop: WORKSPACE_IMPROVEMENTS_LOOP,

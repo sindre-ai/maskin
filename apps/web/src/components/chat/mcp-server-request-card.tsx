@@ -18,6 +18,14 @@ import { FormError } from '@/components/shared/form-error'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
+import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useCardAnswer, useSendMessage } from '@/hooks/use-conversation'
 import { useIntegrations } from '@/hooks/use-integrations'
@@ -25,6 +33,7 @@ import { useContinueSession, useSendSessionInput } from '@/hooks/use-sessions'
 import { ApiError, type CustomMcpServerSpec, type MessageMcpServerRequest, api } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { queryKeys } from '@/lib/query-keys'
+import { sortByName } from '@/lib/sort'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Plug } from 'lucide-react'
@@ -37,7 +46,7 @@ interface McpServerRequestCardProps {
 	messageId: number
 	/** When the message was posted, so a server added since can be matched back to it. */
 	messageCreatedAt: string | null
-	/** The agent that asked: the one the server is given to. */
+	/** The agent that asked: the one the server is given to, unless the person picks another. */
 	askingAgentId: string
 	request: MessageMcpServerRequest
 }
@@ -63,8 +72,9 @@ export function buildMcpServer(
  * The card an agent puts in chat via `add_mcp_server` for a tool server it already knows how to
  * run or reach. It shows exactly what would be added (the command or address, and any values the
  * agent gave) and an input for each secret the server needs. Add saves the server like Settings →
- * Integrations does, gives it to the agent that asked, stops that agent's idle session and posts a
- * short message, which starts a fresh session that has the server attached. Secrets are typed here
+ * Integrations does, gives it to the agent the person picked (the one that asked, unless they pick
+ * another), stops that agent's idle session and posts a short message to the asker, which starts a
+ * fresh session that has the server attached. Secrets are typed here
  * and go straight to the server definition: they never pass through the agent or the message.
  *
  * Whether it was added is read from the chat (the person's answer) and the integration list, so a
@@ -87,9 +97,11 @@ export function McpServerRequestCard({
 	const sendInput = useSendSessionInput(workspaceId)
 	// Saving and declining both write to the workspace, which a viewer cannot do.
 	const canWrite = useCanWrite()
-	const agentName = useAskingAgentName(conversationId, workspaceId, askingAgentId)
+	const askingAgentName = useAskingAgentName(conversationId, workspaceId, askingAgentId)
+	const { data: actors } = useActors(workspaceId)
 
 	const [name, setName] = useState(request.name)
+	const [pickedAgentId, setPickedAgentId] = useState<string | null>(null)
 	const [secretEnv, setSecretEnv] = useState<Record<string, string>>({})
 	const [secretHeaders, setSecretHeaders] = useState<Record<string, string>>({})
 	const [busy, setBusy] = useState(false)
@@ -109,14 +121,21 @@ export function McpServerRequestCard({
 			!!i.createdAt &&
 			(!messageCreatedAt || i.createdAt >= messageCreatedAt),
 	)
-	const givenEarlier = addedEarlier?.agentGrants?.some(
-		(g) => g.actorId === askingAgentId && g.access !== 'none',
-	)
+	// Given to whoever the person picked, which a reloaded card reads back from the grants.
+	const givenToEarlier = addedEarlier?.agentGrants?.find((g) => g.access !== 'none')?.actorId
+	const givenEarlier = givenToEarlier !== undefined
 	// Only "given" counts as done: a server saved whose grant failed offers to give it instead.
 	const doneName =
 		addedName ??
 		(storedAnswer === 'done' ? request.name : null) ??
 		(givenEarlier ? addedEarlier?.displayName : null)
+	// Who gets the server: the pick, else the agent that asked.
+	const targetAgentId = pickedAgentId ?? askingAgentId
+	const nameOf = (id: string) =>
+		id === askingAgentId
+			? askingAgentName
+			: (actors?.find((a) => a.id === id)?.name ?? 'the chosen agent')
+	const agentName = nameOf(givenToEarlier ?? targetAgentId)
 	// Saved but not given: only the grant is left, so no secrets are asked for again.
 	const savedServerId = savedId ?? (addedEarlier && !givenEarlier ? addedEarlier.id : null)
 
@@ -154,6 +173,11 @@ export function McpServerRequestCard({
 				workspaceId,
 				request.session_id,
 				'read_write',
+				'always',
+				// No action groups: the server is one Full grant.
+				undefined,
+				// Left out for the agent that asked, so the call is the one it always was.
+				targetAgentId === askingAgentId ? undefined : targetAgentId,
 			)
 			setAddedName(displayName)
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
@@ -162,9 +186,14 @@ export function McpServerRequestCard({
 				setAgentStillRunning(true)
 				return
 			}
-			const content = `I've added the ${displayName} tool server for you. Carry on with the work.`
+			const givenElsewhere = targetAgentId !== askingAgentId
+			// The asker is not restarted when the server went to someone else: it carries on as it was.
+			const content = givenElsewhere
+				? `I've added the ${displayName} tool server and given it to ${nameOf(targetAgentId)}. Carry on with the work.`
+				: `I've added the ${displayName} tool server for you. Carry on with the work.`
 			if (helper) {
-				if (res.changed) continueSession.mutate({ id: request.session_id, content })
+				if (res.changed && !givenElsewhere)
+					continueSession.mutate({ id: request.session_id, content })
 				else sendInput.mutate({ id: request.session_id, content, conversationId })
 				return
 			}
@@ -254,7 +283,7 @@ export function McpServerRequestCard({
 					</>
 				) : (
 					<>
-						Declined <strong>{request.name}</strong> for {agentName}.
+						Declined <strong>{request.name}</strong> for {askingAgentName}.
 					</>
 				)}
 			</RequestCardSummary>
@@ -269,6 +298,13 @@ export function McpServerRequestCard({
 		)
 	}
 
+	// The agents of this workspace, A→Z; the asker is always there, even before the list has it.
+	const agentChoices = sortByName([
+		...(actors ?? []).filter((a) => a.type === 'agent'),
+		...((actors ?? []).some((a) => a.id === askingAgentId)
+			? []
+			: [{ id: askingAgentId, name: askingAgentName }]),
+	])
 	const command = [request.command, ...(request.args ?? [])].filter(Boolean).join(' ')
 	const secretFields = [
 		...secretEnvNames.map((n) => ({ kind: 'env' as const, name: n })),
@@ -289,8 +325,8 @@ export function McpServerRequestCard({
 			}}
 		>
 			<RequestCardHeader icon={Plug} title={`Add the ${request.name} tool server?`}>
-				{request.hint ? `${request.hint} ` : `${capFirst(agentName)} asked for it. `}It is saved for
-				this workspace and given to this agent only.
+				{request.hint ? `${request.hint} ` : `${capFirst(askingAgentName)} asked for it. `}It is
+				saved for this workspace and given to the agent you pick, and no one else.
 			</RequestCardHeader>
 
 			<div className="space-y-1.5">
@@ -322,11 +358,25 @@ export function McpServerRequestCard({
 			</div>
 
 			{/* A server that runs inside the agent cannot be limited to reading. */}
-			<RequestCardRow label="Access">Full access, this agent only</RequestCardRow>
+			<RequestCardRow label="Access">Full access</RequestCardRow>
+			<RequestCardRow label="Give to">
+				<Select value={targetAgentId} onValueChange={setPickedAgentId} disabled={busy}>
+					<SelectTrigger aria-label="Give to agent" className="w-full">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{agentChoices.map((agent) => (
+							<SelectItem key={agent.id} value={agent.id}>
+								{agent.name}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</RequestCardRow>
 
 			{savedServerId ? (
 				<p className="text-xs text-muted-foreground">
-					The server is added. Give it to this agent to finish; nothing more to type.
+					The server is added. Give it to the agent you picked to finish; nothing more to type.
 				</p>
 			) : (
 				<>
@@ -372,7 +422,7 @@ export function McpServerRequestCard({
 			<FormError error={error ?? undefined} />
 			<div className={REQUEST_CARD_ACTIONS}>
 				<Button type="submit" className={REQUEST_CARD_PRIMARY} disabled={!canSubmit}>
-					{busy ? 'Adding…' : savedServerId ? 'Give to this agent' : 'Add'}
+					{busy ? 'Adding…' : savedServerId ? 'Give access' : 'Add'}
 				</Button>
 				<Button
 					type="button"

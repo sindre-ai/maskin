@@ -75,6 +75,33 @@ describe('planItemType', () => {
 		})
 	})
 
+	it('names the extension a clashing type came from, and what to do next', () => {
+		// What an installed flow leaves behind: the Products extension, with its own singular type.
+		const installed = {
+			statuses: { product: ['active', 'archived'] },
+			display_names: { product: 'Product' },
+			custom_extensions: { products: { name: 'Products', types: ['product'], enabled: true } },
+		}
+		const result = planItemType({ name: 'Products' }, installed)
+		expect(result).toMatchObject({ ok: false, error: { code: 'clash' } })
+		if (result.ok) throw new Error('expected a clash')
+		expect(result.error.message).toBe(
+			'An item type called Products already exists. It comes from the Products extension, added by an installed flow or extension. Find it under Item types, or choose another name.',
+		)
+
+		const off = planItemType(
+			{ name: 'Products' },
+			{
+				...installed,
+				custom_extensions: { products: { name: 'Products', types: ['product'], enabled: false } },
+			},
+		)
+		expect(off.ok ? '' : off.error.message).toContain('switched off')
+		expect(planItemType({ name: 'Task' }, settings)).toMatchObject({
+			error: { message: expect.stringContaining('built-in type') },
+		})
+	})
+
 	it('refuses a display name that is already in use', () => {
 		const result = planItemType(
 			{ name: 'Gadgets' },

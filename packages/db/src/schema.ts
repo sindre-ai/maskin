@@ -1,5 +1,6 @@
 import type {
 	AgentState,
+	DesignMark,
 	WebhookConfig as ExtensionWebhookConfig,
 	FileAnnotation,
 	McpConfig,
@@ -3111,6 +3112,9 @@ export const fileComments = pgTable(
 		// Text comments: the quoted passage plus a little context each side, so
 		// the editor can find it again by matching. Null for pin comments.
 		textAnchor: jsonb('text_anchor').$type<{ quote: string; prefix: string; suffix: string }>(),
+		// Design mode: a comment on a whole element. Page of the mockup, element text, bounds
+		// and kind (shape: designMarkSchema in packages/shared). Null for pins and old rows.
+		designMark: jsonb('design_mark').$type<DesignMark>(),
 		authorId: uuid('author_id')
 			.notNull()
 			.references(() => actors.id),
@@ -3879,6 +3883,45 @@ export const searchOpens = pgTable(
 	(t) => [primaryKey({ columns: [t.workspaceId, t.actorId, t.entityId] })],
 )
 
+// ── Support chats ──────────────────────────────────────────────────────────
+
+// One row per customer workspace: the customer's copy of the support chat, our copy of it, and the
+// one hidden relay actor each workspace uses to author the other side's text. Found by this row
+// only, never by an id a caller passes in. A relay actor is a human-type actor whose
+// metadata.support_relay.workspace_id names its workspace (unique), with no email, key or
+// membership row. See 0181_support_relay.sql and services/support-relay.ts.
+export const supportRelayPairs = pgTable(
+	'support_relay_pairs',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		customerWorkspaceId: uuid('customer_workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		internalWorkspaceId: uuid('internal_workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		customerConversationId: uuid('customer_conversation_id')
+			.references(() => conversations.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		internalConversationId: uuid('internal_conversation_id')
+			.references(() => conversations.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		customerRelayActorId: uuid('customer_relay_actor_id')
+			.references(() => actors.id)
+			.notNull(),
+		internalRelayActorId: uuid('internal_relay_actor_id')
+			.references(() => actors.id)
+			.notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [index('support_relay_pairs_internal_ws_idx').on(t.internalWorkspaceId)],
+)
+
+export type SupportRelayPair = typeof supportRelayPairs.$inferSelect
+
 // ── YouTube approval gate ──────────────────────────────────────────────────
 
 // One write an agent wants to make on YouTube, held until a person approves it. A tool call only
@@ -3921,6 +3964,9 @@ export const youtubePendingActions = pgTable(
 		claimedAt: timestamp('claimed_at', { withTimezone: true }),
 		executedAt: timestamp('executed_at', { withTimezone: true }),
 		resultCode: text('result_code'),
+		// Google's reason and message when it refused the call, cut to 300 characters. Null for every
+		// other ending. See 0182_youtube_result_detail.sql.
+		resultDetail: text('result_detail'),
 		// Upload progress (kind upload_video), written back so a cut-off upload resumes. The session
 		// address is cleared when the action ends. See 0169_youtube_upload_progress.sql.
 		uploadSessionUri: text('upload_session_uri'),
@@ -3997,6 +4043,48 @@ export const youtubeQuotaUsage = pgTable(
 		check(
 			'youtube_quota_usage_bucket_check',
 			sql`${t.bucket} IN ('data', 'search', 'upload', 'analytics')`,
+		),
+	],
+)
+
+// ── Trash ──────────────────────────────────────────────────────────────────
+//
+// Reversible deletes. Every agent delete path (object, file, flow/loop, trigger,
+// relationship, workspace skill) copies the deleted row here before deleting it, so
+// a person can restore it from the Trash view. Files and workspace skills keep their
+// stored bytes until purge_at, when the purge job removes the bytes and the row. A
+// loop object also stores its in_loop membership edges in `extra` so a restore can
+// rebuild them; a workspace skill stores its agent_skills attachments there too.
+//
+// The row is a copy, not a soft-delete flag, so no existing read path changes and
+// nothing deleted can leak back into a list. Added in migration 0181.
+export const trash = pgTable(
+	'trash',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		/** Which table the row belongs to: object | file | trigger | relationship | workspace_skill. */
+		kind: text('kind').notNull(),
+		/** The original row's id, kept so the Trash view can link and restore it. */
+		entityId: uuid('entity_id').notNull(),
+		/** The full deleted row, verbatim, so restore can re-insert it. */
+		row: jsonb('row').notNull(),
+		/** Restore aid: a loop's in_loop edges, or a workspace skill's agent attachments. */
+		extra: jsonb('extra'),
+		/** Who deleted it. Null if that actor is later removed. */
+		deletedBy: uuid('deleted_by').references(() => actors.id, { onDelete: 'set null' }),
+		deletedAt: timestamp('deleted_at', { withTimezone: true }).notNull().defaultNow(),
+		/** When the purge job may delete the row (and any stored bytes): deleted_at + 30 days. */
+		purgeAt: timestamp('purge_at', { withTimezone: true }).notNull(),
+	},
+	(t) => [
+		index('trash_ws_deleted_at_idx').on(t.workspaceId, t.deletedAt),
+		index('trash_purge_at_idx').on(t.purgeAt),
+		check(
+			'trash_kind_check',
+			sql`${t.kind} IN ('object','file','trigger','relationship','workspace_skill')`,
 		),
 	],
 )

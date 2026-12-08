@@ -340,6 +340,17 @@ export const integrationResponseSchema = z.object({
 	// Scopes this install's token response actually carried, so a provider detail
 	// page can show per-scope status without ever seeing the token. Names only.
 	grantedScopes: z.array(z.string()).optional(),
+	// The latest result of a session starting this integration's tool server. Set when
+	// a session found it failed, needing sign-in, or never started; cleared when a
+	// later session found it connected. Null when nothing is wrong or nothing is known.
+	toolServerHealth: z
+		.object({
+			state: z.enum(['failed', 'needs-auth', 'absent']),
+			reason: z.string(),
+			at: z.string(),
+		})
+		.nullable()
+		.optional(),
 	// Keychain. Where the credential came from, and for source chat_capture the
 	// session the key was pasted into. Never the value or the wrapped data key.
 	source: z.string().optional(),
@@ -443,6 +454,8 @@ export const conversationListItemResponseSchema = z.object({
 	title: z.string(),
 	subjectType: z.enum(['object', 'loop']).nullable(),
 	subjectId: z.string().uuid().nullable(),
+	// The installed flow this chat belongs to: subjectId when subjectType is 'loop', else null.
+	loop_id: z.string().uuid().nullable(),
 	createdBy: z.string().uuid(),
 	// Labels for grouping chats, for example a team name. Shared by every participant.
 	tags: z.array(z.string()),
@@ -480,6 +493,10 @@ export const conversationListItemResponseSchema = z.object({
 	// True while the caller has the chat on Later: set by the caller, ended by the next message.
 	// Only the caller's own mark is ever read.
 	later: z.boolean(),
+	// Set when the chat is one half of a support chat between a customer workspace and ours:
+	// 'customer' for the copy in the customer's workspace, 'team' for ours. Both show under the
+	// External pill at the top of the chat list. Null for every other chat.
+	external: z.enum(['customer', 'team']).nullable(),
 	// Set when the chat's last turn failed: why, and the caller's last message in the chat, so
 	// Retry can run the retry route on it (null when the caller never wrote one).
 	error: z
@@ -502,9 +519,13 @@ export const conversationDetailResponseSchema = conversationListItemResponseSche
 		later: true,
 		error: true,
 		directPairKey: true,
+		external: true,
 	})
 	.extend({
 		last_read_message_id: z.number().nullable(),
+		// Same meaning as on the list item. Read by the chat page for the notice line. Left out of
+		// the replies of the create and update routes, so a client treats a missing value as null.
+		external: z.enum(['customer', 'team']).nullable().optional(),
 	})
 
 export const conversationParticipantStateResponseSchema = z.object({

@@ -36,6 +36,7 @@ import {
 	delay,
 	isAccountStatusRevoked,
 	isLinkedInIntegrationError,
+	redactedUpstreamReason,
 } from './errors'
 import {
 	type InmailBalance,
@@ -61,6 +62,7 @@ import {
 	nextSentOffset,
 	parseSentInvitations,
 } from './invitations'
+import { slugFromLinkedinUrl } from './linkedin-slug'
 import { validateMentions } from './mentions'
 import { parsePostId, withAcceptedForms } from './post-id'
 import type {
@@ -74,6 +76,7 @@ import {
 	type LinkedInMention,
 	buildPeopleSearchUrl,
 	createLinkedInHttpClient,
+	normalizeProfileIdentifier,
 } from './unipile-client'
 import { buildLinkedInClientForWebhook, handleUnipileAccountReconnect } from './webhook'
 
@@ -399,6 +402,16 @@ export async function callLinkedInWithRetry<T>(
 		const code = classifyLinkedInResponse(result.status, result.body)
 		if (code === null) {
 			return { status: result.status, body: result.body as T, headers: result.headers }
+		}
+		if (code === 'INVALID_INPUT') {
+			// Every upstream 4xx without a class of its own, and every 501, lands here. Keep the
+			// upstream status and a redacted reason so the next failure says which one it was.
+			const upstreamReason = redactedUpstreamReason(result.body)
+			throw new LinkedInIntegrationError(
+				code,
+				`LinkedIn rejected the request with HTTP ${result.status}${upstreamReason ? `: ${upstreamReason}` : ' and gave no reason'}`,
+				{ httpStatus: result.status, upstreamStatus: result.status, upstreamReason },
+			)
 		}
 		const message = extractUpstreamMessage(result.body, code)
 		lastAttemptError = new LinkedInIntegrationError(code, message, { httpStatus: result.status })
@@ -1156,6 +1169,19 @@ function validateSendPayload(input: {
 	}
 }
 
+/**
+ * The slot a reply claims: one per inbound message in one chat. Short ids keep the plain
+ * `inbound:<thread>:<message>` key, so a reply claimed before a deploy still collides after it.
+ * Real chat ids (about 70 characters) and message ids (about 130) do not fit under the cap, so
+ * they fall back to a sha256 of the same pair. The hash is a pure function of the two ids, so
+ * the webhook path and the sweep path still land on the same key.
+ */
+export function deriveReplyKey(threadId: string, inReplyToMessageId: string): string {
+	const plain = `inbound:${threadId}:${inReplyToMessageId}`
+	if (plain.length < IDEMPOTENCY_KEY_MAX) return plain
+	return `inbound:${createHash('sha256').update(`${threadId}:${inReplyToMessageId}`).digest('hex')}`
+}
+
 function validateReplyPayload(input: {
 	thread_id?: unknown
 	body?: unknown
@@ -1180,13 +1206,7 @@ function validateReplyPayload(input: {
 		) {
 			return { ok: false, error: 'in_reply_to_message_id must be a non-empty string' }
 		}
-		const derivedKey = `inbound:${input.thread_id}:${input.in_reply_to_message_id}`
-		if (derivedKey.length >= IDEMPOTENCY_KEY_MAX) {
-			return {
-				ok: false,
-				error: 'thread_id and in_reply_to_message_id are too long to build an idempotency key',
-			}
-		}
+		const derivedKey = deriveReplyKey(input.thread_id, input.in_reply_to_message_id)
 		return {
 			ok: true,
 			payload: {
@@ -1365,13 +1385,26 @@ export async function replyToLinkedInThread(
 }
 
 /**
+ * LinkedIn (through the provider) answers 400 "limit: Expected number to be
+ * less or equal to 25" for any larger page, so a bigger request is clamped
+ * here instead of being sent and failing.
+ */
+export const LIST_CONVERSATIONS_MAX_LIMIT = 25
+
+/**
  * Reads are NOT idempotency-tracked — only mutating verbs need dedup
  * (spec §5).
+ *
+ * With `person` set this is a lookup, not a page: the list is newest first and
+ * has no person filter, so an older thread can sit beyond any page an agent is
+ * willing to walk. See {@link findLinkedInConversationsWithPerson}.
  */
 export async function listLinkedInConversations(
 	ctx: LinkedInOperationContext,
-	input: { limit?: number; cursor?: string } = {},
-): Promise<{ conversations: unknown[]; next_cursor?: string }> {
+	input: { limit?: number; cursor?: string; person?: string } = {},
+): Promise<{ conversations: unknown[]; next_cursor?: string } | LinkedInPersonChatResult> {
+	const person = typeof input.person === 'string' ? input.person.trim() : ''
+	if (person) return findLinkedInConversationsWithPerson(ctx, person)
 	const pre = await preamble(ctx.db, ctx.actorId, ctx.workspaceId, { identity: ctx.identity })
 	if (!pre.ok) throw pre.error
 	const client = buildLinkedInClient(pre.credentials)
@@ -1387,12 +1420,126 @@ export async function listLinkedInConversations(
 	>(() =>
 		client.listConversations({
 			account_id: pre.credentials.account_id,
-			limit: input.limit,
+			limit:
+				input.limit === undefined ? undefined : Math.min(input.limit, LIST_CONVERSATIONS_MAX_LIMIT),
 			cursor: input.cursor,
 			...(inboxId ? { inbox_id: inboxId } : {}),
 		}),
 	)
 	return normalizeListResponse(upstream.body)
+}
+
+/** One existing chat with a person, as the provider's chat lookup returns it. */
+export type LinkedInPersonChat = {
+	/** Pass as `thread_id` to list_messages and reply. */
+	thread_id: string
+	inbox_id?: string
+	/** False when the provider says the chat is empty (nothing was ever said in it). */
+	has_history?: boolean
+}
+
+export type LinkedInPersonChatResult = {
+	conversations: LinkedInPersonChat[]
+	/** Who the lookup resolved to. Absent when a name matched several people. */
+	person?: { name: string; profile_url: string; recipient_urn: string }
+	/** A name matched several people: nothing was looked up. Retry with one profile_url. */
+	candidates?: LinkedInPerson[]
+	/** Present when `conversations` is empty, so a zero is never left to speak for itself. */
+	empty_reason?: 'no_chat_with_person' | 'no_person_found' | 'several_people_found'
+}
+
+const PROVIDER_ID_RE = /^ACo[A-Za-z0-9_-]{10,}$/
+const MAX_NAME_CANDIDATES = 5
+
+/**
+ * Find the existing chat with one person, by profile link, handle, provider id
+ * or full name, through the provider's "Get a User Chat" lookup.
+ *
+ * A link, handle or provider id is exact. A name goes through people search and
+ * is only used when it matches exactly one person: with several matches the
+ * candidates come back and nothing is looked up, so a note is never drafted
+ * against the wrong thread. Read-only, so no idempotency key.
+ */
+async function findLinkedInConversationsWithPerson(
+	ctx: LinkedInOperationContext,
+	person: string,
+): Promise<LinkedInPersonChatResult> {
+	const resolved = await resolveChatPerson(ctx, person)
+	if ('result' in resolved) return resolved.result
+	const pre = await preamble(ctx.db, ctx.actorId, ctx.workspaceId, { identity: ctx.identity })
+	if (!pre.ok) throw pre.error
+	const client = buildLinkedInClient(pre.credentials)
+	const upstream = await callLinkedInWithRetry<Record<string, unknown>>(() =>
+		client.getUserChat({ account_id: pre.credentials.account_id, user_id: resolved.userId }),
+	)
+	const { items } = readPage(upstream.body, 'chat lookup')
+	const seen = new Set<string>()
+	const conversations: LinkedInPersonChat[] = []
+	for (const item of items) {
+		const rec = (item ?? {}) as Record<string, unknown>
+		const chatId = typeof rec.chat_id === 'string' ? rec.chat_id : ''
+		if (!chatId || seen.has(chatId)) continue
+		seen.add(chatId)
+		conversations.push({
+			thread_id: chatId,
+			...(typeof rec.inbox_id === 'string' ? { inbox_id: rec.inbox_id } : {}),
+			...(typeof rec.has_history === 'boolean' ? { has_history: rec.has_history } : {}),
+		})
+	}
+	return {
+		conversations,
+		...(resolved.person ? { person: resolved.person } : {}),
+		...(conversations.length === 0 ? { empty_reason: 'no_chat_with_person' as const } : {}),
+	}
+}
+
+async function resolveChatPerson(
+	ctx: LinkedInOperationContext,
+	person: string,
+): Promise<
+	| { userId: string; person?: { name: string; profile_url: string; recipient_urn: string } }
+	| { result: LinkedInPersonChatResult }
+> {
+	const looksLikeLink = /linkedin\.com\//i.test(person)
+	const slug = slugFromLinkedinUrl(person)
+	if (looksLikeLink && !slug) {
+		throw new LinkedInIntegrationError(
+			'INVALID_INPUT',
+			'person must be a linkedin.com/in/<handle> profile link, a handle, a provider id or a full name',
+		)
+	}
+	const providerId = normalizeProfileIdentifier(person)
+	if (!looksLikeLink && PROVIDER_ID_RE.test(providerId)) return { userId: providerId }
+	if (looksLikeLink || !/\s/.test(person)) {
+		// A profile link or a one-word handle: exact, one profile read.
+		const profile = await getLinkedInProfile(ctx, { identifier: slug ?? person })
+		return {
+			userId: profile.recipient_urn,
+			person: {
+				name: profile.name,
+				profile_url: profile.profile_url,
+				recipient_urn: profile.recipient_urn,
+			},
+		}
+	}
+	const found = await searchLinkedInPeople(ctx, { keywords: person, limit: MAX_NAME_CANDIDATES })
+	if (found.people.length === 0) {
+		return { result: { conversations: [], empty_reason: 'no_person_found' } }
+	}
+	if (found.people.length > 1) {
+		return {
+			result: {
+				conversations: [],
+				candidates: found.people.slice(0, MAX_NAME_CANDIDATES),
+				empty_reason: 'several_people_found',
+			},
+		}
+	}
+	const only = found.people[0] as LinkedInPerson
+	return {
+		userId: only.recipient_urn,
+		person: { name: only.name, profile_url: only.profile_url, recipient_urn: only.recipient_urn },
+	}
 }
 
 /**

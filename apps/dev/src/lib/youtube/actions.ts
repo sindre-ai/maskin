@@ -320,7 +320,7 @@ export async function decideYoutubeAction(
 export async function endYoutubeAction(
 	writer: Writer,
 	row: Pick<YoutubeActionRow, 'id'>,
-	end: { status: 'failed' | 'executed' | 'expired'; resultCode: string },
+	end: { status: 'failed' | 'executed' | 'expired'; resultCode: string; resultDetail?: string },
 ) {
 	const now = new Date()
 	await writer
@@ -328,6 +328,8 @@ export async function endYoutubeAction(
 		.set({
 			status: end.status,
 			resultCode: end.resultCode,
+			// Google's reason and message on a refused call (google-error.ts). Not copied to the audit table.
+			resultDetail: end.resultDetail ?? null,
 			payload: null,
 			agentNote: null,
 			// The upload session address lets anyone holding it add bytes to that upload: drop it with the payload.

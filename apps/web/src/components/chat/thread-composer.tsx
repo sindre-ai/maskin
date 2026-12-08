@@ -7,7 +7,6 @@ import {
 	useConversationMessages,
 	useSendMessage,
 } from '@/hooks/use-conversation'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
 import { useUndoSend } from '@/hooks/use-undo-send'
 import { type ConversationParticipantResponse, type MessageMetadata, api } from '@/lib/api'
@@ -33,6 +32,8 @@ interface ThreadComposerProps {
 	 * after the draft) when given, and focus the box.
 	 */
 	fillRequest?: { text?: string; append?: boolean; nonce: number } | null
+	/** Files dropped elsewhere on the chat window, handed to the box to attach. */
+	fileDrop?: { files: File[]; nonce: number } | null
 	/**
 	 * The up arrow in an empty box was pressed and the person has a message of their own to edit:
 	 * called with that message's id. Without it, or in a reply box, the arrow does nothing special.
@@ -68,6 +69,7 @@ export function ThreadComposer({
 	workspaceId,
 	conversationId,
 	fillRequest: parentFill,
+	fileDrop,
 	onEditLast,
 	reply,
 }: ThreadComposerProps) {
@@ -88,7 +90,6 @@ export function ThreadComposer({
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
 	const { data: workspaceActors } = useActors(workspaceId)
-	const richText = useFeatureFlag('chat-formatting')
 
 	const self = getStoredActor()
 	// Where a pasted provider secret gets vaulted: the running session of this chat and
@@ -285,6 +286,8 @@ export function ThreadComposer({
 		}
 	}, [onEditLast, reply, messagesQuery.data, self?.id])
 	const placeholder = reply ? todaysPlaceholder : (cue?.placeholder ?? todaysPlaceholder)
+	const recipientLabel = firstMentionName ?? counterpart
+	const expandTitle = recipientLabel ? `Message ${recipientLabel}` : 'Message'
 
 	return (
 		<>
@@ -314,9 +317,13 @@ export function ThreadComposer({
 				textareaLabel={reply ? 'Reply in thread' : 'Message this conversation'}
 				draftKey={reply ? `${conversationId}:reply:${reply.rootId}` : conversationId}
 				fillRequest={fillRequest}
+				fileDrop={fileDrop}
 				onEditLast={handleEditLast}
 				inlineTags
-				richText={richText}
+				richText
+				// The full-screen view for long text, here and in thread replies. It is named for who the
+				// message goes to, as the placeholder is.
+				expandable={{ title: expandTitle }}
 				secretCapture={secretCapture}
 				secretRestarting={secretRestarting}
 				vaultModeBlocked={vaultModeBlocked}
