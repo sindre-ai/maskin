@@ -20,7 +20,7 @@ const SKILL_TEXTS = SKILLS.map((s) => `${s.name} ${s.description ?? ''} ${s.cont
 const VIEW_TEXTS = WORKSPACE_IMPROVEMENTS_VIEW_IDS.map((id) => getViewData(id).html)
 const checklist = WORKSPACE_IMPROVEMENTS_LOOP.settings.checklist
 const READABLE_TEXTS = [
-	WORKSPACE_IMPROVEMENTS_LOOP.description,
+	WORKSPACE_IMPROVEMENTS_LOOP.body,
 	WORKSPACE_IMPROVEMENTS_LOOP.settings.entryCondition,
 	WORKSPACE_IMPROVEMENTS_LOOP.settings.closeCondition,
 	checklist?.title,
@@ -36,7 +36,7 @@ describe('Workspace improvements flow definition', () => {
 		expect(WORKSPACE_IMPROVEMENTS_LOOP.slug).toBe('workspace-improvements-loop')
 		expect(WORKSPACE_IMPROVEMENTS_LOOP.name).toBe('Workspace improvements')
 		expect(WORKSPACE_IMPROVEMENTS_LOOP.version).toBe('1.0.0')
-		expect(WORKSPACE_IMPROVEMENTS_LOOP.description.length).toBeGreaterThan(0)
+		expect(WORKSPACE_IMPROVEMENTS_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships no agent: triggers and skills name the Coach and the Chief of Staff by role', () => {

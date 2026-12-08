@@ -33,7 +33,7 @@ describe('Product Usage flow definition', () => {
 		expect(PRODUCT_USAGE_LOOP.name).toBe('Product Analytics')
 		expect(PRODUCT_USAGE_LOOP.useCase).toBe('Discovery')
 		expect(PRODUCT_USAGE_LOOP.version).toBe('1.2.0')
-		expect(PRODUCT_USAGE_LOOP.description.length).toBeGreaterThan(0)
+		expect(PRODUCT_USAGE_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships one actor, three triggers and two skills, no duplicates', () => {
@@ -221,7 +221,7 @@ describe('Product Usage flow definition', () => {
 		].join('\n')
 		expect(prompts).toMatch(/flow named Product Analytics/)
 		expect(prompts).not.toMatch(/Product Usage|loop-results-view/)
-		expect(PRODUCT_USAGE_LOOP.description).toContain(PRODUCT_USAGE_SETUP_SECTION)
+		expect(PRODUCT_USAGE_LOOP.body).toContain(PRODUCT_USAGE_SETUP_SECTION)
 	})
 
 	it('ships Setup as a template with empty lines for the installer to fill', () => {

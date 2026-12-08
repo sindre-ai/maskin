@@ -14,7 +14,7 @@ import {
 
 function publishedTexts(): string[] {
 	return [
-		PRODUCT_DELIVERY_LOOP.description,
+		PRODUCT_DELIVERY_LOOP.body,
 		PRODUCT_DELIVERY_LOOP.settings.entryCondition,
 		PRODUCT_DELIVERY_LOOP.settings.closeCondition,
 		...PRODUCT_DELIVERY_ACTOR_IDS.map((id) => {
@@ -38,7 +38,7 @@ describe('Product Delivery flow definition', () => {
 		expect(PRODUCT_DELIVERY_LOOP.name).toBe('Product Delivery')
 		expect(PRODUCT_DELIVERY_LOOP.useCase).toBe('Delivery')
 		expect(PRODUCT_DELIVERY_LOOP.version).toBe('1.0.0')
-		expect(PRODUCT_DELIVERY_LOOP.description.length).toBeGreaterThan(0)
+		expect(PRODUCT_DELIVERY_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships entry condition, close condition and tags, with no targets', () => {

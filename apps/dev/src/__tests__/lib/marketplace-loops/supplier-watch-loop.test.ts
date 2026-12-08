@@ -18,12 +18,12 @@ describe('Supplier watch flow definition', () => {
 		expect(SUPPLIER_WATCH_LOOP.name).toBe('Supplier watch')
 		expect(SUPPLIER_WATCH_LOOP.useCase).toBe('Operations')
 		expect(SUPPLIER_WATCH_LOOP.version).toBe('1.0.0')
-		expect(SUPPLIER_WATCH_LOOP.description.length).toBeGreaterThan(0)
+		expect(SUPPLIER_WATCH_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('is sold as a digital employee with a job, and never pitches approval', () => {
-		expect(SUPPLIER_WATCH_LOOP.description).toMatch(/digital employee/)
-		expect(SUPPLIER_WATCH_LOOP.description).not.toMatch(/approv|sign off|in control/i)
+		expect(SUPPLIER_WATCH_LOOP.body).toMatch(/digital employee/)
+		expect(SUPPLIER_WATCH_LOOP.body).not.toMatch(/approv|sign off|in control/i)
 	})
 
 	it('ships conditions, tags, a checklist and the Products extension, with no targets', () => {
@@ -172,7 +172,7 @@ describe('Supplier watch flow definition', () => {
 
 	it('says flow, not loop, in the text a person reads', () => {
 		const texts = [
-			SUPPLIER_WATCH_LOOP.description,
+			SUPPLIER_WATCH_LOOP.body,
 			...SUPPLIER_WATCH_ACTOR_IDS.map((id) => {
 				const a = getActorData(id)
 				return `${a.name} ${a.description} ${a.systemPrompt}`

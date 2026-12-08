@@ -23,7 +23,7 @@ describe('Product Discovery Flow definition', () => {
 		expect(DISCOVERY_LOOP.name).toBe('Product Discovery Flow')
 		expect(DISCOVERY_LOOP.useCase).toBe('Discovery')
 		expect(DISCOVERY_LOOP.version).toBe('1.7.0')
-		expect(DISCOVERY_LOOP.description.length).toBeGreaterThan(0)
+		expect(DISCOVERY_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships the CPO, the Strategist and the Product Discovery Lead with eleven triggers and sixteen skills', () => {

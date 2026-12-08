@@ -14,7 +14,7 @@ import {
 
 function publishedTexts(): string[] {
 	return [
-		PRODUCT_RELEASE_LOOP.description,
+		PRODUCT_RELEASE_LOOP.body,
 		PRODUCT_RELEASE_LOOP.settings.entryCondition,
 		PRODUCT_RELEASE_LOOP.settings.closeCondition,
 		...PRODUCT_RELEASE_ACTOR_IDS.map((id) => {
@@ -35,7 +35,7 @@ describe('Product release loop definition', () => {
 		expect(PRODUCT_RELEASE_LOOP.name).toBe('Product release')
 		expect(PRODUCT_RELEASE_LOOP.useCase).toBe('Delivery')
 		expect(PRODUCT_RELEASE_LOOP.version).toBe('1.0.0')
-		expect(PRODUCT_RELEASE_LOOP.description.length).toBeGreaterThan(0)
+		expect(PRODUCT_RELEASE_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships entry condition, close condition and tags, with no targets', () => {

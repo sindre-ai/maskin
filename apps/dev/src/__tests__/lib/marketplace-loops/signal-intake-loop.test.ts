@@ -15,7 +15,7 @@ import {
 
 function publishedTexts(): string[] {
 	return [
-		SIGNAL_INTAKE_LOOP.description,
+		SIGNAL_INTAKE_LOOP.body,
 		SIGNAL_INTAKE_LOOP.settings.entryCondition,
 		SIGNAL_INTAKE_LOOP.settings.closeCondition,
 		...SIGNAL_INTAKE_ACTOR_IDS.map((id) => {
@@ -39,7 +39,7 @@ describe('Signal Intake flow definition', () => {
 		expect(SIGNAL_INTAKE_LOOP.name).toBe('Signal Intake Flow')
 		expect(SIGNAL_INTAKE_LOOP.useCase).toBe('Discovery')
 		expect(SIGNAL_INTAKE_LOOP.version).toBe('1.0.0')
-		expect(SIGNAL_INTAKE_LOOP.description.length).toBeGreaterThan(0)
+		expect(SIGNAL_INTAKE_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships entry condition, close condition and tags, with no targets', () => {
