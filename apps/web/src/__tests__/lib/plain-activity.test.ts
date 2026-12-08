@@ -127,10 +127,15 @@ describe('plainTurnSummary', () => {
 	it('counts the work by kind, lookups first, and names at most two kinds', () => {
 		expect(plainTurnSummary(['lookup', 'lookup', 'thought'])).toBe('Looked up 2 things')
 		expect(plainTurnSummary(['read', 'lookup'])).toBe('Looked something up, read a file')
-		expect(plainTurnSummary(['read', 'read', 'edit', 'command'])).toBe(
-			'Read 2 files, edited a file',
-		)
+		expect(plainTurnSummary(['read', 'read', 'edit'])).toBe('Read 2 files, edited a file')
 		expect(plainTurnSummary(['tool', 'tool', 'tool'])).toBe('Used 3 tools')
+	})
+
+	it('reads as one count when the work spans three or more kinds', () => {
+		expect(plainTurnSummary(['read', 'read', 'edit', 'command'])).toBe('Used 4 tools')
+		expect(plainTurnSummary(['lookup', 'lookup', 'lookup', 'read', 'web', 'thought'])).toBe(
+			'Used 5 tools',
+		)
 	})
 
 	it('has no summary when the steps are only thoughts, replies or plans', () => {

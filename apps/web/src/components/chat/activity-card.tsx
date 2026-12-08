@@ -388,9 +388,7 @@ function FinishedLine({
 	indented: boolean
 }) {
 	const [open, setOpen] = useState(false)
-	const summary =
-		plainTurnSummary(rows.map((row) => row.icon)) ??
-		(rows.length === 1 ? 'Worked · 1 step' : `Worked · ${rows.length} steps`)
+	const summary = plainTurnSummary(rows.map((row) => row.icon)) ?? 'Worked'
 	// A turn under a second has no time worth saying.
 	const line =
 		seconds === undefined || seconds < 1

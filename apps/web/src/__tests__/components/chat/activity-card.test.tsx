@@ -194,7 +194,7 @@ describe('ActivityCard', () => {
 		expect(line).not.toHaveTextContent(/\d+s/)
 	})
 
-	it('says Worked · n steps when the steps have nothing worth naming', () => {
+	it('says Worked when the steps have nothing worth naming', () => {
 		render(
 			<ActivityCard
 				workspaceId="ws-1"
@@ -202,7 +202,7 @@ describe('ActivityCard', () => {
 			/>,
 			{ wrapper: TestWrapper },
 		)
-		expect(screen.getByText('Worked · 1 step')).toBeInTheDocument()
+		expect(screen.getByText('Worked')).toBeInTheDocument()
 	})
 
 	it('puts the time after the summary and gives the toggle its state', () => {
