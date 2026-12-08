@@ -41,6 +41,7 @@ import { trackFileViewerPinPlaced } from '@/lib/analytics'
 import { ApiError, type FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { applyDesignChanges } from '@/lib/design-apply'
+import type { DesignLocated } from '@/lib/design-mode'
 import {
 	type FileCommentDraft,
 	FileCommentsProvider,
@@ -303,11 +304,14 @@ function FileViewerPage() {
 				{
 					onSuccess: () => {
 						removeDraft(draft.tempId)
+						// Below lg the panel is a modal sheet: left open, it covers the mockup and
+						// takes the next tap. Closing it hands the mockup back for the next mark.
+						if (panelLayout === 'sheet' && draft.designMark) setPanelOpen(false)
 					},
 				},
 			)
 		},
-		[createComment, removeDraft],
+		[createComment, removeDraft, panelLayout],
 	)
 
 	// Design mode (flag design-mode): a whole-element comment on an HTML mockup. Picking an element
@@ -356,6 +360,43 @@ function FileViewerPage() {
 	draftsRef.current = drafts
 	const commentsRef = useRef(comments)
 	commentsRef.current = comments
+
+	// Items on a page of the mockup that is no longer there, and items whose element is gone from
+	// their page. The frame reports the screens it has (data-screen) and answers every request to
+	// show an item, so both are learned from it: a screen missing from the list is known at once,
+	// any other page when an item is pressed and nothing leads to it.
+	const [screenIds, setScreenIds] = useState<string[] | null>(null)
+	const [failedPageIds, setFailedPageIds] = useState<ReadonlySet<string>>(() => new Set())
+	const [missingElementIds, setMissingElementIds] = useState<ReadonlySet<string>>(() => new Set())
+	const missingPageIds = useMemo(() => {
+		const ids = new Set(failedPageIds)
+		// A mockup that reports no screens is not one that marks them: leave those pages alone.
+		if (screenIds && screenIds.length > 0) {
+			const marks = [...comments.map((c) => c.designMark), ...drafts.map((d) => d.designMark)]
+			for (const mark of marks) {
+				if (mark?.pageId && mark.pageSource === 'data-screen' && !screenIds.includes(mark.pageId))
+					ids.add(mark.pageId)
+			}
+		}
+		return ids
+	}, [failedPageIds, screenIds, comments, drafts])
+	const handleDesignLocated = useCallback((result: DesignLocated) => {
+		const item =
+			commentsRef.current.find((c) => c.id === result.key) ??
+			draftsRef.current.find((d) => d.tempId === result.key)
+		const pageId = item?.designMark?.pageId
+		const toggle = (prev: ReadonlySet<string>, id: string, on: boolean) => {
+			if (prev.has(id) === on) return prev
+			const next = new Set(prev)
+			if (on) next.add(id)
+			else next.delete(id)
+			return next
+		}
+		if (pageId) setFailedPageIds((prev) => toggle(prev, pageId, !result.pageFound))
+		setMissingElementIds((prev) =>
+			toggle(prev, result.key, result.pageFound && !result.elementFound),
+		)
+	}, [])
 	// The file hash from the moment the first change in the list was made. Send checks against it,
 	// so a file revised in the meantime gives the "file changed" message and not a write onto the
 	// wrong element.
@@ -621,11 +662,30 @@ function FileViewerPage() {
 
 	const scrollNonce = useRef(0)
 	// A card was clicked (or its quote): mark it and ask the editor for its highlight.
-	const handleActivateComment = useCallback((id: string, options?: { focus?: boolean }) => {
-		setActiveCommentId(id)
-		scrollNonce.current += 1
-		setScrollRequest({ id, focus: options?.focus ?? false, nonce: scrollNonce.current })
-	}, [])
+	const handleActivateComment = useCallback(
+		(id: string, options?: { focus?: boolean }) => {
+			setActiveCommentId(id)
+			// An item made in design mode: show its page in the mockup and outline its element.
+			const item =
+				commentsRef.current.find((c) => c.id === id) ??
+				draftsRef.current.find((d) => d.tempId === id)
+			const mark = item?.designMark
+			if (designEnabled && mark && item?.selector) {
+				designApiRef.current?.goTo({
+					key: id,
+					pageId: mark.pageId,
+					pageSource: mark.pageSource,
+					path: item.selector,
+				})
+				// Below lg the panel is a sheet over the mockup; close it so the page can be seen.
+				if (panelLayout === 'sheet') setPanelOpen(false)
+				return
+			}
+			scrollNonce.current += 1
+			setScrollRequest({ id, focus: options?.focus ?? false, nonce: scrollNonce.current })
+		},
+		[designEnabled, panelLayout],
+	)
 	// A highlight was clicked: mark its card, open the panel and bring the card into view.
 	const handleHighlightClick = useCallback((id: string | null) => {
 		setActiveCommentId(id)
@@ -798,6 +858,8 @@ function FileViewerPage() {
 			error: sendError,
 		},
 		currentDesignPageId: designEnabled ? designPageId : undefined,
+		missingDesignPageIds: designEnabled ? missingPageIds : undefined,
+		missingDesignElementIds: designEnabled ? missingElementIds : undefined,
 		onSendRound: handleSendRound,
 		onUpdateDraftBody: updateDraftBody,
 		onRemoveDraft: handleDiscardDraft,
@@ -886,6 +948,8 @@ function FileViewerPage() {
 									onDesignStepBack={handleStepBackLastChange}
 									onDesignRevert={handleRevertChange}
 									designApiRef={designApiRef}
+									onDesignScreens={setScreenIds}
+									onDesignLocated={handleDesignLocated}
 								/>
 							</TextCommentsProvider>
 						)}

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
 	DESIGN_FRAME_SCRIPT,
 	readDesignChange,
+	readDesignLocated,
 	readDesignPage,
+	readDesignScreens,
 	readDesignSelection,
 } from '../../lib/design-mode'
 import { prepareViewerHtml } from '../../lib/mini-app'
@@ -91,5 +93,28 @@ describe('the frame script', () => {
 		for (const name of ['edit', 'remove', 'duplicate', 'revert', 'change', 'undo']) {
 			expect(DESIGN_FRAME_SCRIPT).toContain(`maskin:design:${name}`)
 		}
+	})
+})
+
+describe('readDesignLocated', () => {
+	it('needs a key and reads the two answers as strict booleans', () => {
+		expect(readDesignLocated({ pageFound: true })).toBeNull()
+		expect(readDesignLocated({ key: 'c1', pageFound: true, elementFound: false })).toEqual({
+			key: 'c1',
+			pageFound: true,
+			elementFound: false,
+		})
+		expect(readDesignLocated({ key: 'c1', pageFound: 'yes' })).toEqual({
+			key: 'c1',
+			pageFound: false,
+			elementFound: false,
+		})
+	})
+})
+
+describe('readDesignScreens', () => {
+	it('keeps the ids that are text and drops the rest', () => {
+		expect(readDesignScreens({ ids: ['list', 3, '', 'item'] })).toEqual(['list', 'item'])
+		expect(readDesignScreens({})).toEqual([])
 	})
 })
