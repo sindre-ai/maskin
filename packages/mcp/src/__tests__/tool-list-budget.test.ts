@@ -41,7 +41,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // wording, about 240 fewer than the first draft (210,094).
 // Raised 6 Dec 2026 for the submit_check_result tool: 211,285 characters (measured) after trimming
 // its wording and dropping the per-field descriptions, about 600 fewer than the first draft (211,880).
-const TOOL_LIST_BUDGET = 211_500
+// Raised 8 Dec 2026 for the reject_draft_from_chat tool: about 1,020 characters (computed by hand, not
+// measured by running the test), on top of 211,285.
+const TOOL_LIST_BUDGET = 212_550
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

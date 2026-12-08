@@ -1,6 +1,6 @@
 import type { Database, Transaction } from '@maskin/db'
 import { events, actors } from '@maskin/db/schema'
-import type { ObjectPreview } from '@maskin/shared'
+import type { AnswerReason, ObjectPreview } from '@maskin/shared'
 import { and, desc, eq } from 'drizzle-orm'
 import { withAttachmentNames } from './email-attachments'
 import { recordEventReturning } from './events/record-event'
@@ -21,6 +21,7 @@ import { recordEventReturning } from './events/record-event'
 export const APPROVED_ACTION = 'approved'
 export const DELIVERED_ACTION = 'delivered'
 export const AUTO_SENT_ACTION = 'auto_sent'
+export const REJECTED_ACTION = 'rejected'
 
 export interface ObjectApproval {
 	/** The id of the approval event. Send claims are keyed on it: one approval, one send. */
@@ -182,4 +183,64 @@ export async function recordObjectApproval(
 				: {}),
 		},
 	})
+}
+
+/**
+ * Writes a person's no on a draft, bound to the content hash they turned down. A `rejected`
+ * event is a record, not a gate: nothing reads it to decide whether to send, it is the history a
+ * rule is judged against. It says how the person said no (`via`), so a no said in a chat names the
+ * message, the chat and the agent that asked, and may carry one one-tap reason.
+ */
+export async function recordObjectRejection(
+	db: Database | Transaction,
+	params: {
+		workspaceId: string
+		actorId: string
+		objectId: string
+		objectType: string
+		preview: Pick<ObjectPreview, 'content_hash' | 'kind'>
+		reason?: AnswerReason
+		chat: { messageId: number; conversationId: string; agentId: string }
+	},
+) {
+	return recordEventReturning(db, {
+		workspaceId: params.workspaceId,
+		actorId: params.actorId,
+		action: REJECTED_ACTION,
+		entityType: params.objectType,
+		entityId: params.objectId,
+		data: {
+			content_hash: params.preview.content_hash,
+			kind: params.preview.kind,
+			via: 'chat',
+			chat_message_id: params.chat.messageId,
+			conversation_id: params.chat.conversationId,
+			requested_by_agent_id: params.chat.agentId,
+			...(params.reason ? { reason: params.reason } : {}),
+		},
+	})
+}
+
+/** The rejection already recorded for this chat message on this draft, if any. */
+export async function findChatRejection(
+	db: Database,
+	workspaceId: string,
+	objectId: string,
+	messageId: number,
+): Promise<number | null> {
+	const rows = await db
+		.select({ id: events.id, data: events.data })
+		.from(events)
+		.where(
+			and(
+				eq(events.workspaceId, workspaceId),
+				eq(events.entityId, objectId),
+				eq(events.action, REJECTED_ACTION),
+			),
+		)
+		.orderBy(desc(events.id))
+	const match = rows.find(
+		(row) => (row.data as { chat_message_id?: unknown } | null)?.chat_message_id === messageId,
+	)
+	return match ? Number(match.id) : null
 }

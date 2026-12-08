@@ -208,6 +208,7 @@ const ROWS: Record<string, Row> = {
 	// Session activity, drafts, mail and access
 	get_session_activity: row('Get session activity'),
 	approve_draft_from_chat: row('Approve draft from chat', { openWorld: true }),
+	reject_draft_from_chat: row('Reject draft from chat'),
 	approve_object_draft: row('Approve object draft', { openWorld: true }),
 	submit_check_result: row('Submit check result'),
 	gmail_send_email: row('Send Gmail email', { openWorld: true }),

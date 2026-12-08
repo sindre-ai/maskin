@@ -1,4 +1,5 @@
 import {
+	ANSWER_REASONS,
 	CONVERSATION_TITLE_MAX_LENGTH,
 	DATA_QUERY_MAX_PAGE_SIZE,
 	DATA_QUERY_PAGE_SIZE,
@@ -2656,6 +2657,20 @@ export const tools = {
 				.int()
 				.positive()
 				.describe("Id of the person's chat message that says yes."),
+		}),
+	},
+	reject_draft_from_chat: {
+		description:
+			'Log a person\'s "no" in a chat as a rejection of a draft (same checks as approve_draft_from_chat). Only after they said no in a chat you are in, having seen the draft linked there. Pass the draft\'s object_id, the id of that message, and optionally a `reason`. A record only: it does not change what can be sent.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			object_id: z.string().uuid().describe('The draft object.'),
+			message_id: z
+				.number()
+				.int()
+				.positive()
+				.describe("Id of the person's chat message that says no."),
+			reason: z.enum(ANSWER_REASONS).optional(),
 		}),
 	},
 	submit_check_result: {

@@ -112,6 +112,7 @@ const ALL_TOOL_NAMES = [
 	'google_calendar_list_events',
 	'resend_send_email',
 	'approve_draft_from_chat',
+	'reject_draft_from_chat',
 	'approve_object_draft',
 	'submit_check_result',
 	'create_notification',
