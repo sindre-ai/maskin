@@ -109,11 +109,11 @@ function stubClient() {
 	}
 }
 
-async function connect(access: 'draft' | 'full' = 'draft') {
+async function connect(access: 'draft' | 'read_write' = 'draft') {
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
 	// The person (actorId) approves; the agent sends. These tests are about the approval path, so
-	// the agent is on Draft for LinkedIn.
+	// the agent is on Draft for LinkedIn (Full, stored as read_write, for a direct publish).
 	const agent = await insertActor(db, { type: 'agent' })
 	await db
 		.insert(workspaceMembers)
@@ -413,7 +413,7 @@ describe('LinkedIn send tools with object_id', () => {
 	it('hands LinkedIn the text of a direct publish unchanged', async () => {
 		const { client, publishPost } = stubClient()
 		__setLinkedInClientForTests(() => client)
-		const { cfg, mcp } = await connect('full')
+		const { cfg, mcp } = await connect('read_write')
 		// Characters a rewrite or a scrub would be tempted to touch: an em dash, quotes, double
 		// spaces, a trailing space, emoji and an umlaut.
 		const text =
