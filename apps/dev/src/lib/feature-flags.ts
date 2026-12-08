@@ -28,6 +28,15 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates design mode in the file viewer (bet Design mode in the file viewer, task Mark elements
+	 * and send one round): on an HTML mockup, hover outlines a whole element, a click selects it,
+	 * and Comment adds it to the review panel with its path, text and page. Frontend only: the
+	 * file route reads it once and passes it to the stage. Off means the viewer looks as it does
+	 * today, with pin Annotate. The column and the round comment behind it are additive and read
+	 * nothing unless a comment carries a design mark. Retire once it is on for everyone.
+	 */
+	DESIGN_MODE: 'design-mode',
+	/**
 	 * Gates the Daily budget setting in Settings, Billing (bet [A daily token budget,
 	 * spent on the right work first](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0f3ae096-7efc-4412-aba0-7a21a91ba040),
 	 * slice 1a). UI only: the route layout reads it once and mounts the section

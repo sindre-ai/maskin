@@ -648,6 +648,40 @@ describe('File Comments Integration — editing a comment written by someone els
 		const [row] = await db.select().from(fileComments).where(eq(fileComments.id, draftId))
 		expect(row?.body).toBe('edited')
 	})
+
+	it('refuses to let another member change the path of the comment', async () => {
+		const res = await createApp(memberId).request(
+			jsonRequest('PATCH', `/api/files/${fileId}/comments/${draftId}`, {
+				selector: 'body > div:nth-of-type(2)',
+			}),
+		)
+		expect(res.status).toBe(403)
+		const [row] = await db.select().from(fileComments).where(eq(fileComments.id, draftId))
+		expect(row?.selector).toBeNull()
+	})
+
+	it('refuses to change the path once the comment is in a round', async () => {
+		await db.update(fileComments).set({ roundId: randomUUID() }).where(eq(fileComments.id, draftId))
+		const res = await createApp(authorId).request(
+			jsonRequest('PATCH', `/api/files/${fileId}/comments/${draftId}`, {
+				selector: 'body > div:nth-of-type(2)',
+			}),
+		)
+		expect(res.status).toBe(409)
+		const [row] = await db.select().from(fileComments).where(eq(fileComments.id, draftId))
+		expect(row?.selector).toBeNull()
+	})
+
+	it('lets the author change the path of a comment that is not in a round', async () => {
+		const res = await createApp(authorId).request(
+			jsonRequest('PATCH', `/api/files/${fileId}/comments/${draftId}`, {
+				selector: 'body > div:nth-of-type(2)',
+			}),
+		)
+		expect(res.status).toBe(200)
+		const [row] = await db.select().from(fileComments).where(eq(fileComments.id, draftId))
+		expect(row?.selector).toBe('body > div:nth-of-type(2)')
+	})
 })
 
 describe('File Comments Integration — overlapping sends', () => {

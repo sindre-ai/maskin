@@ -32,6 +32,8 @@ const TIER1_EXACT = new Set([
 	'support_chat_notified',
 	'renewal_paid',
 	'refund_issued',
+	// Success event of the design mode bet: a handful a week, must never be sampled or capped.
+	'design_round_sent',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',

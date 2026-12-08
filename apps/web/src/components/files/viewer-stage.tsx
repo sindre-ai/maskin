@@ -9,6 +9,28 @@ import {
 } from '@/lib/analytics'
 import { type FileDetail, api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import {
+	DESIGN_CHANGE_MESSAGE,
+	DESIGN_CLEARED_MESSAGE,
+	DESIGN_CLEAR_MESSAGE,
+	DESIGN_COMMENT_MESSAGE,
+	DESIGN_DUPLICATE_MESSAGE,
+	DESIGN_EDIT_MESSAGE,
+	DESIGN_PAGE_MESSAGE,
+	DESIGN_PARENT_MESSAGE,
+	DESIGN_READY_MESSAGE,
+	DESIGN_REMOVE_MESSAGE,
+	DESIGN_REVERT_MESSAGE,
+	DESIGN_SELECT_MESSAGE,
+	DESIGN_SET_MESSAGE,
+	DESIGN_UNDO_MESSAGE,
+	type DesignChangeKind,
+	type DesignPage,
+	type DesignSelection,
+	readDesignChange,
+	readDesignPage,
+	readDesignSelection,
+} from '@/lib/design-mode'
 import { base64ToBytes, decodeBase64Utf8, downloadFile } from '@/lib/file-utils'
 import { handleBridgeMessage } from '@/lib/loop-view-bridge'
 import {
@@ -48,10 +70,15 @@ import {
 	ChevronLeft,
 	ChevronRight,
 	Code,
+	Copy,
+	CornerLeftUp,
 	Download,
 	Maximize2,
+	MessageSquarePlus,
 	Minus,
+	Pencil,
 	Plus,
+	Trash2,
 } from 'lucide-react'
 import {
 	type MutableRefObject,
@@ -99,6 +126,9 @@ function roundZoom(k: number): number {
 export interface StagePin {
 	id: string
 	page: number | null
+	// Design mode: the mockup page the pin was made on. A pin with one shows only while that page
+	// is on screen. Absent for pins made outside design mode.
+	pageId?: string | null
 	positionDoc: { x: number; y: number }
 	kind: 'saved' | 'draft'
 	label?: string
@@ -121,6 +151,43 @@ interface ViewerStageProps {
 	onPinPlace?: (position: { x: number; y: number }, page: number | null) => void
 	// Kept at the slide on screen (zero-based) so a host outside the stage can export it.
 	pageRef?: MutableRefObject<number>
+	// Design mode (flag design-mode, plain HTML only). `designEnabled` loads the element picker
+	// and page reporter into the frame; `designMode` turns picking on. A click then selects a
+	// whole element and Comment hands it to onElementComment, in normalized doc space.
+	designEnabled?: boolean
+	designMode?: boolean
+	onElementComment?: (element: ElementMark) => void
+	onDesignPage?: (page: DesignPage) => void
+	// A text edit, removal or duplicate made in the frame. Undo is asked for by id (the toast) or
+	// for the latest change (Ctrl or Cmd Z); the host owns the list, so it answers both through
+	// designApiRef.revert.
+	onElementChange?: (change: ElementChange) => void
+	onDesignStepBack?: () => void
+	onDesignRevert?: (id: string) => void
+	designApiRef?: MutableRefObject<DesignFrameApi | null>
+}
+
+/** What the host can ask of the frame: put one change back. */
+export interface DesignFrameApi {
+	revert: (id: string) => void
+}
+
+/** An element picked in design mode, ready to become a comment. */
+export interface ElementMark {
+	path: string
+	text: string
+	bounds: { x: number; y: number; w: number; h: number }
+	positionDoc: { x: number; y: number }
+	page: DesignPage
+}
+
+/** A change made in the frame, in the same normalized space as a mark. */
+export interface ElementChange extends ElementMark {
+	id: string
+	kind: DesignChangeKind
+	oldText: string
+	newText: string
+	tag: string
 }
 
 export function ViewerStage({
@@ -131,6 +198,14 @@ export function ViewerStage({
 	pins,
 	onPinPlace,
 	pageRef,
+	designEnabled = false,
+	designMode = false,
+	onElementComment,
+	onDesignPage,
+	onElementChange,
+	onDesignStepBack,
+	onDesignRevert,
+	designApiRef,
 }: ViewerStageProps) {
 	const editableMarkdown = useEditableMarkdown(file)
 	// Large files arrive without bytes: only media with a storage URL can be shown.
@@ -148,6 +223,14 @@ export function ViewerStage({
 				pins={pins}
 				onPinPlace={onPinPlace}
 				pageRef={pageRef}
+				designEnabled={designEnabled}
+				designMode={designMode}
+				onElementComment={onElementComment}
+				onDesignPage={onDesignPage}
+				onElementChange={onElementChange}
+				onDesignStepBack={onDesignStepBack}
+				onDesignRevert={onDesignRevert}
+				designApiRef={designApiRef}
 			/>
 		)
 	if (editableMarkdown)
@@ -268,6 +351,14 @@ function HtmlViewerStage({
 	pins,
 	onPinPlace,
 	pageRef,
+	designEnabled = false,
+	designMode = false,
+	onElementComment,
+	onDesignPage,
+	onElementChange,
+	onDesignStepBack,
+	onDesignRevert,
+	designApiRef,
 }: {
 	file: FileDetail
 	variantOverride: ViewerVariantOverride
@@ -276,6 +367,14 @@ function HtmlViewerStage({
 	pins?: StagePin[]
 	onPinPlace?: (position: { x: number; y: number }, page: number | null) => void
 	pageRef?: MutableRefObject<number>
+	designEnabled?: boolean
+	designMode?: boolean
+	onElementComment?: (element: ElementMark) => void
+	onDesignPage?: (page: DesignPage) => void
+	onElementChange?: (change: ElementChange) => void
+	onDesignStepBack?: () => void
+	onDesignRevert?: (id: string) => void
+	designApiRef?: MutableRefObject<DesignFrameApi | null>
 }) {
 	const navigate = useNavigate()
 	const html = useMemo(() => fileText(file), [file])
@@ -297,12 +396,15 @@ function HtmlViewerStage({
 	const showRefreshBar = lists.size > 0
 	const bridged = showRefreshBar && !isPaged
 	const refresh = useViewRefresh(file.workspaceId, file.id, lists)
+	// The element picker needs the plain document: a deck shows one slide at a time and a bridged
+	// view runs in a second frame, so neither gets it.
+	const designOn = designEnabled && !isPaged && !bridged
 	const srcDoc = useMemo(
 		() =>
 			bridged
 				? prepareIsolatedViewHtml(html, { forwardWheel: true })
-				: prepareViewerHtml(html, { paged: isPaged }),
-		[html, isPaged, bridged],
+				: prepareViewerHtml(html, { paged: isPaged, design: designOn }),
+		[html, isPaged, bridged, designOn],
 	)
 
 	const viewportRef = useRef<HTMLDivElement>(null)
@@ -332,6 +434,179 @@ function HtmlViewerStage({
 	// (agent HTML blocked the reporter, empty doc, malformed markup). `blocked`
 	// short-circuits to the fallback tile.
 	const [blocked, setBlocked] = useState(false)
+
+	// Design mode: the element picked in the frame, and the mockup page on screen. The frame
+	// script reports both by postMessage (see lib/design-mode.ts); the viewer draws the toolbar.
+	const [selection, setSelection] = useState<DesignSelection | null>(null)
+	const [designPage, setDesignPage] = useState<DesignPage | null>(null)
+	const selectionRef = useRef<DesignSelection | null>(null)
+	selectionRef.current = selection
+	const designModeRef = useRef(designMode)
+	designModeRef.current = designMode
+	const markSourceRef = useRef<Size | null>(null)
+	markSourceRef.current = pageSize ?? docSize
+	const onElementCommentRef = useRef(onElementComment)
+	onElementCommentRef.current = onElementComment
+	const onDesignPageRef = useRef(onDesignPage)
+	onDesignPageRef.current = onDesignPage
+	const onElementChangeRef = useRef(onElementChange)
+	onElementChangeRef.current = onElementChange
+	const onDesignStepBackRef = useRef(onDesignStepBack)
+	onDesignStepBackRef.current = onDesignStepBack
+	const onDesignRevertRef = useRef(onDesignRevert)
+	onDesignRevertRef.current = onDesignRevert
+	// The toast after a delete: Undo for 5 seconds, then it goes. `restored` swaps the words
+	// for a short confirmation.
+	const [toast, setToast] = useState<{ id: string; label: string; restored: boolean } | null>(null)
+
+	const postToFrame = useCallback((message: Record<string, unknown>) => {
+		iframeRef.current?.contentWindow?.postMessage(message, '*')
+	}, [])
+
+	// Turn the element picker in the frame on or off with the mode.
+	useEffect(() => {
+		if (!designOn) return
+		postToFrame({ type: DESIGN_SET_MESSAGE, on: designMode })
+		if (!designMode) setSelection(null)
+	}, [designOn, designMode, postToFrame])
+
+	// Hand the selected element to the route as a comment, in normalized doc space like a pin.
+	const commentOnSelection = useCallback(() => {
+		const sel = selectionRef.current
+		const source = markSourceRef.current
+		const done = onElementCommentRef.current
+		if (!sel || !source || !done) return
+		const b = sel.bounds
+		const clamp = (n: number) => Math.min(1, Math.max(0, n))
+		done({
+			path: sel.path,
+			text: sel.text,
+			bounds: { x: b.x / source.w, y: b.y / source.h, w: b.w / source.w, h: b.h / source.h },
+			positionDoc: { x: clamp((b.x + b.w / 2) / source.w), y: clamp((b.y + b.h / 2) / source.h) },
+			page: sel.page,
+		})
+		setSelection(null)
+		postToFrame({ type: DESIGN_CLEAR_MESSAGE })
+	}, [postToFrame])
+	const selectParent = useCallback(
+		() => postToFrame({ type: DESIGN_PARENT_MESSAGE }),
+		[postToFrame],
+	)
+	const editSelection = useCallback(() => postToFrame({ type: DESIGN_EDIT_MESSAGE }), [postToFrame])
+	const removeSelection = useCallback(
+		() => postToFrame({ type: DESIGN_REMOVE_MESSAGE }),
+		[postToFrame],
+	)
+	const duplicateSelection = useCallback(
+		() => postToFrame({ type: DESIGN_DUPLICATE_MESSAGE }),
+		[postToFrame],
+	)
+
+	// The host reverts a change through the frame: Discard in the panel, Undo, Ctrl or Cmd Z.
+	useEffect(() => {
+		if (!designApiRef) return
+		designApiRef.current = {
+			revert: (id) => postToFrame({ type: DESIGN_REVERT_MESSAGE, id }),
+		}
+		return () => {
+			designApiRef.current = null
+		}
+	}, [designApiRef, postToFrame])
+
+	// Toast lifetime: 5 seconds to undo a delete; a short note after it was undone.
+	useEffect(() => {
+		if (!toast) return
+		const timer = window.setTimeout(() => setToast(null), toast.restored ? 1500 : 5000)
+		return () => window.clearTimeout(timer)
+	}, [toast])
+	const toastRef = useRef(toast)
+	toastRef.current = toast
+	const undoToast = useCallback(() => {
+		const t = toastRef.current
+		if (!t || t.restored) return
+		onDesignRevertRef.current?.(t.id)
+		setToast({ ...t, restored: true })
+	}, [])
+
+	// Same source-window check as the other frame listeners: only our own iframe may speak here.
+	useEffect(() => {
+		if (!designOn) return
+		function onMessage(event: MessageEvent) {
+			const iframe = iframeRef.current
+			if (!iframe || event.source !== iframe.contentWindow) return
+			const data = event.data as Record<string, unknown> | null
+			if (!data || typeof data.type !== 'string') return
+			if (data.type === DESIGN_READY_MESSAGE) {
+				iframe.contentWindow?.postMessage(
+					{ type: DESIGN_SET_MESSAGE, on: designModeRef.current },
+					'*',
+				)
+			} else if (data.type === DESIGN_PAGE_MESSAGE) {
+				const page = readDesignPage(data.page)
+				setDesignPage(page)
+				onDesignPageRef.current?.(page)
+				setSelection(null)
+			} else if (data.type === DESIGN_SELECT_MESSAGE) {
+				setSelection(readDesignSelection(data))
+			} else if (data.type === DESIGN_CLEARED_MESSAGE) {
+				setSelection(null)
+			} else if (data.type === DESIGN_COMMENT_MESSAGE) {
+				commentOnSelection()
+			} else if (data.type === DESIGN_UNDO_MESSAGE) {
+				onDesignStepBackRef.current?.()
+			} else if (data.type === DESIGN_CHANGE_MESSAGE) {
+				const change = readDesignChange(data)
+				const source = markSourceRef.current
+				const done = onElementChangeRef.current
+				if (!change || !source || !done) return
+				const b = change.bounds
+				const clamp = (n: number) => Math.min(1, Math.max(0, n))
+				done({
+					id: change.id,
+					kind: change.kind,
+					path: change.path,
+					text: change.text,
+					oldText: change.oldText,
+					newText: change.newText,
+					tag: change.tag,
+					bounds: { x: b.x / source.w, y: b.y / source.h, w: b.w / source.w, h: b.h / source.h },
+					positionDoc: {
+						x: clamp((b.x + b.w / 2) / source.w),
+						y: clamp((b.y + b.h / 2) / source.h),
+					},
+					page: change.page,
+				})
+				setSelection(null)
+				if (change.kind === 'remove') {
+					const what = change.text ? `"${change.text.slice(0, 40)}"` : `<${change.tag}>`
+					setToast({ id: change.id, label: `Deleted ${what}`, restored: false })
+				}
+			}
+		}
+		window.addEventListener('message', onMessage)
+		return () => window.removeEventListener('message', onMessage)
+	}, [designOn, commentOnSelection])
+
+	// Ctrl or Cmd Z also has to work right after a toolbar click. Delete and Select parent remove
+	// or replace the button that had focus, so focus falls to the page body, outside the stage,
+	// and the stage's own key handler never hears it. Listen on the document too, but leave text
+	// fields alone so Ctrl or Cmd Z still undoes typing there. The stage handler already stops
+	// the event when focus is inside it, so a change is never stepped back twice.
+	useEffect(() => {
+		if (!designOn || !designMode) return
+		const onDocKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented) return
+			if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
+			if (event.key !== 'z' && event.key !== 'Z') return
+			const t = event.target as HTMLElement | null
+			if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
+			if (t?.isContentEditable) return
+			event.preventDefault()
+			onDesignStepBackRef.current?.()
+		}
+		document.addEventListener('keydown', onDocKeyDown)
+		return () => document.removeEventListener('keydown', onDocKeyDown)
+	}, [designOn, designMode])
 
 	// Track the viewport size so computeFitWidth re-derives k on window resize / a
 	// sidebar toggle that changes the stage width. ResizeObserver is the
@@ -716,8 +991,52 @@ function HtmlViewerStage({
 			// still work. `+` / `-` on the numpad don't need shift; on the
 			// number row, `Shift` + `=` produces `+`, which we still want to
 			// accept.
+			if (designOn && designMode && selection && event.altKey && event.key === 'ArrowUp') {
+				event.preventDefault()
+				event.stopPropagation()
+				selectParent()
+				return
+			}
+			if (
+				designOn &&
+				designMode &&
+				(event.metaKey || event.ctrlKey) &&
+				!event.shiftKey &&
+				(event.key === 'z' || event.key === 'Z')
+			) {
+				event.preventDefault()
+				event.stopPropagation()
+				onDesignStepBackRef.current?.()
+				return
+			}
 			if (event.metaKey || event.ctrlKey || event.altKey) return
 			const key = event.key
+			if (
+				designOn &&
+				designMode &&
+				selection &&
+				!selection.isRoot &&
+				(key === 'Delete' || key === 'Backspace')
+			) {
+				event.preventDefault()
+				event.stopPropagation()
+				removeSelection()
+				return
+			}
+			if (designOn && designMode && selection && (key === 'c' || key === 'C')) {
+				// C comments on the selected element, so it must not reach the route's panel toggle.
+				event.preventDefault()
+				event.stopPropagation()
+				commentOnSelection()
+				return
+			}
+			if (designOn && designMode && selection && key === 'Escape') {
+				event.preventDefault()
+				event.stopPropagation()
+				setSelection(null)
+				postToFrame({ type: DESIGN_CLEAR_MESSAGE })
+				return
+			}
 			if (key === '0') {
 				event.preventDefault()
 				event.stopPropagation()
@@ -752,7 +1071,22 @@ function HtmlViewerStage({
 				gotoPage((page?.index ?? 0) + 1)
 			}
 		},
-		[handleFit, handleStepZoom, toggleFullscreen, isPaged, page, gotoPage, annotateMode],
+		[
+			handleFit,
+			handleStepZoom,
+			toggleFullscreen,
+			isPaged,
+			page,
+			gotoPage,
+			annotateMode,
+			designOn,
+			designMode,
+			selection,
+			selectParent,
+			removeSelection,
+			commentOnSelection,
+			postToFrame,
+		],
 	)
 
 	// While the zoom sits at the fit, the scaled width is the stage width give or take
@@ -827,7 +1161,7 @@ function HtmlViewerStage({
 							)}
 							data-annotate-mode={annotateMode || undefined}
 							onClick={(event) => {
-								if (!annotateMode || !onPinPlace || !fitSize) return
+								if (!annotateMode || !onPinPlace || !fitSize || (designOn && designMode)) return
 								const source = pageSize ?? docSize
 								if (!source) return
 								const rect = event.currentTarget.getBoundingClientRect()
@@ -879,7 +1213,7 @@ function HtmlViewerStage({
 										// In annotate mode the iframe must not swallow clicks:
 										// events inside a sandboxed frame never bubble to the
 										// viewport's pin-placement handler.
-										pointerEvents: annotateMode ? 'none' : undefined,
+										pointerEvents: annotateMode && !(designOn && designMode) ? 'none' : undefined,
 									}}
 								/>
 								<PinOverlay
@@ -887,7 +1221,19 @@ function HtmlViewerStage({
 									docSize={pageSize ?? docSize}
 									zoom={zoom}
 									pageIndex={page?.index ?? null}
+									designPageId={designOn ? (designPage?.id ?? null) : undefined}
 								/>
+								{designOn && designMode && selection && fitSize && (
+									<DesignToolbar
+										selection={selection}
+										zoom={zoom}
+										onComment={commentOnSelection}
+										onParent={selectParent}
+										onEdit={editSelection}
+										onDuplicate={duplicateSelection}
+										onDelete={removeSelection}
+									/>
+								)}
 							</div>
 						</div>
 					</div>
@@ -900,6 +1246,7 @@ function HtmlViewerStage({
 						onNext={() => gotoPage(page.index + 1)}
 					/>
 				)}
+				{toast && <DesignToast label={toast.label} restored={toast.restored} onUndo={undoToast} />}
 				{fitSize && !blocked && (
 					<ZoomControls
 						zoom={zoom}
@@ -1074,14 +1421,25 @@ function PinOverlay({
 	docSize,
 	zoom,
 	pageIndex,
+	designPageId,
 }: {
 	pins: StagePin[] | undefined
 	docSize: Size | null
 	zoom: number
 	pageIndex: number | null
+	// Design mode: the mockup page on screen (null when it shows no page marker). Undefined when
+	// the page is not being tracked, so every pin shows as before.
+	designPageId?: string | null
 }) {
 	if (!pins || pins.length === 0 || !docSize || zoom <= 0) return null
-	const visible = pins.filter((p) => (p.page === null ? true : p.page === pageIndex))
+	// A pin made on a mockup page shows only while that page is on screen.
+	const visible = pins.filter((p) =>
+		p.pageId && designPageId !== undefined
+			? p.pageId === designPageId
+			: p.page === null
+				? true
+				: p.page === pageIndex,
+	)
 	return (
 		<div
 			className="pointer-events-none absolute inset-0"
@@ -1114,6 +1472,133 @@ function PinOverlay({
 				)
 			})}
 		</div>
+	)
+}
+
+// Toolbar over the selected element: Comment, and Select parent to walk up to the card or
+// section around it. Placed in stage space (doc pixels times zoom) so it stays full size at
+// any zoom; above the element, or below it when there is no room. 44px tap targets on mobile.
+function DesignToolbar({
+	selection,
+	zoom,
+	onComment,
+	onParent,
+	onEdit,
+	onDuplicate,
+	onDelete,
+}: {
+	selection: DesignSelection
+	zoom: number
+	onComment: () => void
+	onParent: () => void
+	onEdit: () => void
+	onDuplicate: () => void
+	onDelete: () => void
+}) {
+	const { x, y, h } = selection.bounds
+	const above = y * zoom - 40
+	const top = above >= 0 ? above : (y + h) * zoom + 4
+	return (
+		<div
+			role="toolbar"
+			aria-label="Element actions"
+			data-testid="design-toolbar"
+			className="absolute z-10 flex items-center gap-1 rounded-md border border-border bg-popover p-1 shadow-lg"
+			style={{ left: Math.max(0, x * zoom), top }}
+		>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
+				onClick={onComment}
+				aria-label="Comment"
+			>
+				<MessageSquarePlus size={14} />
+				<span className="hidden sm:inline">Comment</span>
+			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
+				onClick={onParent}
+				aria-label="Select parent"
+			>
+				<CornerLeftUp size={14} />
+				<span className="hidden sm:inline">Select parent</span>
+			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
+				onClick={onEdit}
+				disabled={!selection.editable}
+				aria-label="Edit text"
+				title={selection.editable ? undefined : 'Select an element that holds only text'}
+			>
+				<Pencil size={14} />
+				<span className="hidden sm:inline">Edit text</span>
+			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
+				onClick={onDuplicate}
+				disabled={selection.isRoot}
+				aria-label="Duplicate"
+			>
+				<Copy size={14} />
+				<span className="hidden sm:inline">Duplicate</span>
+			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="gap-1 focus-visible:ring-ring max-md:h-11 max-md:min-w-11"
+				onClick={onDelete}
+				disabled={selection.isRoot}
+				aria-label="Delete"
+			>
+				<Trash2 size={14} />
+				<span className="hidden sm:inline">Delete</span>
+			</Button>
+		</div>
+	)
+}
+
+// After a delete: the words and an Undo for 5 seconds. A polite live region, and no motion for
+// people who ask for less of it.
+function DesignToast({
+	label,
+	restored,
+	onUndo,
+}: {
+	label: string
+	restored: boolean
+	onUndo: () => void
+}) {
+	return (
+		<output
+			aria-live="polite"
+			data-testid="design-toast"
+			className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-md border border-border bg-popover px-3 py-2 text-sm shadow-lg motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
+		>
+			<span className="max-w-[60vw] truncate">{restored ? 'Restored' : label}</span>
+			{!restored && (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					className="h-7 px-2 max-md:h-11"
+					onClick={onUndo}
+				>
+					Undo
+				</Button>
+			)}
+		</output>
 	)
 }
 

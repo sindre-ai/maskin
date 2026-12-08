@@ -27,12 +27,54 @@ export const textAnchorSchema = z.object({
 
 export type TextAnchor = z.infer<typeof textAnchorSchema>
 
+// Design mode: a comment on a whole element of an HTML mockup. The full element path goes
+// in the existing `selector` column; the rest lives in one jsonb column (design_mark).
+// Everything is capped so the column stays small on every comments read. There is no
+// picture: a cropped image needs a stored file, so it is not part of this shape yet.
+export const MAX_DESIGN_MARK_TEXT = 300
+export const MAX_DESIGN_MARK_PAGE = 200
+export const MAX_DESIGN_MARK_PATH = 1000
+
+// Where the page id came from, in order of preference: a hash in the mockup's address, a
+// data-screen attribute on the visible screen, else the visible heading text.
+export const DESIGN_MARK_PAGE_SOURCES = ['hash', 'data-screen', 'heading'] as const
+
+// comment: a note on the element. edit, remove and duplicate are changes the reviewer made in the
+// mockup itself: they are saved into the file as one new version when the round is sent, and the
+// round lists them so the agent knows what already changed.
+export const DESIGN_MARK_KINDS = ['comment', 'edit', 'remove', 'duplicate'] as const
+// The old and new text of an edit. Longer than elementText because the new text is whatever the
+// reviewer typed, and it has to reach the agent whole.
+export const MAX_DESIGN_MARK_EDIT_TEXT = 1000
+
+const boundsNumber = z.number().min(-10).max(10)
+
+export const designMarkSchema = z
+	.object({
+		kind: z.enum(DESIGN_MARK_KINDS),
+		// Null for a single-page mockup. Items with no known page show under "No page".
+		pageId: z.string().min(1).max(MAX_DESIGN_MARK_PAGE).nullable(),
+		pageSource: z.enum(DESIGN_MARK_PAGE_SOURCES).nullable(),
+		// Human name of the page for the panel heading and the round comment.
+		pageName: z.string().max(MAX_DESIGN_MARK_PAGE).nullable().optional(),
+		elementText: z.string().max(MAX_DESIGN_MARK_TEXT),
+		// Only on kind edit.
+		oldText: z.string().max(MAX_DESIGN_MARK_EDIT_TEXT).optional(),
+		newText: z.string().max(MAX_DESIGN_MARK_EDIT_TEXT).optional(),
+		// Fractions of the natural document size, like positionDoc.
+		bounds: z.object({ x: boundsNumber, y: boundsNumber, w: boundsNumber, h: boundsNumber }),
+	})
+	.strict()
+
+export type DesignMark = z.infer<typeof designMarkSchema>
+
 export const createFileCommentSchema = z.object({
 	body: z.string().min(1).max(MAX_FILE_COMMENT_BODY),
 	page: z.number().int().nonnegative().nullable().optional(),
 	positionDoc: positionDocSchema,
 	selector: z.string().max(1000).nullable().optional(),
 	textAnchor: textAnchorSchema.nullable().optional(),
+	designMark: designMarkSchema.nullable().optional(),
 	parentId: z.string().uuid().nullable().optional(),
 })
 
@@ -45,10 +87,13 @@ export const updateFileCommentSchema = z
 	.object({
 		body: z.string().min(1).max(MAX_FILE_COMMENT_BODY).optional(),
 		resolved: z.boolean().optional(),
+		// Design mode: where the element sits in the file after the round's edits were saved.
+		// Author only, and only until the comment is in a round.
+		selector: z.string().max(1000).nullable().optional(),
 	})
 	.refine(
-		(o) => o.body !== undefined || o.resolved !== undefined,
-		'At least one of body or resolved must be provided',
+		(o) => o.body !== undefined || o.resolved !== undefined || o.selector !== undefined,
+		'At least one of body, resolved or selector must be provided',
 	)
 
 export type UpdateFileCommentInput = z.infer<typeof updateFileCommentSchema>
@@ -72,6 +117,8 @@ export const fileCommentSchema = z.object({
 	// Always present in API responses (null for pin comments); optional in the
 	// type so existing DTO fixtures stay valid.
 	textAnchor: textAnchorSchema.nullable().optional(),
+	// Always present in API responses (null unless made in design mode).
+	designMark: designMarkSchema.nullable().optional(),
 	authorId: z.string().uuid(),
 	body: z.string(),
 	parentId: z.string().uuid().nullable(),
