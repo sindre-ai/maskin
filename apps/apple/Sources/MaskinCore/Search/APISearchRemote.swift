@@ -4,7 +4,7 @@ import OpenAPIRuntime
 
 /// Production `SearchRemote`. The server search (`GET /api/search`) goes through a plain
 /// `URLSession`, not the generated client: the checked-in client is older than that route (same
-/// reason as `APIChatSearch`). Files and the @ menu's people use the generated client. Responses are
+/// reason as `APIChatSearch`). The @ menu's people use the generated client. Responses are
 /// re-decoded into the small DTOs below so generated payload types never leak.
 public struct APISearchRemote: SearchRemote, PageSearchRanking {
 	private let client: Client
@@ -96,20 +96,6 @@ public struct APISearchRemote: SearchRemote, PageSearchRanking {
 		return request
 	}
 
-	public func searchFiles(query: String, limit: Int) async throws -> [SearchResult] {
-		let workspace = await workspaceHeader()
-		do {
-			let output = try await client.get_sol_api_sol_files(
-				.init(
-					query: .init(q: query, limit: min(limit, ServerLimits.maxPageSize)),
-					headers: .init(x_hyphen_workspace_hyphen_id: workspace)))
-			guard case .ok(let ok) = output else { throw SearchError("Search failed.") }
-			return try Self.convert(ok.body.json, as: [FileHit].self).map(\.result)
-		} catch {
-			throw RemoteFailure.searchError(error)
-		}
-	}
-
 	public func people() async throws -> [SearchPerson] {
 		let workspace = await workspaceHeader()
 		do {
@@ -180,6 +166,12 @@ private struct ServerSearchDTO: Decodable {
 				return SearchResult(
 					kind: .automation, entityId: id, title: trimmed.isEmpty ? "Untitled automation" : trimmed,
 					subtitle: sub ?? "", snippet: snippet ?? "", detail: humanStatus, updatedAt: date)
+			case "files":
+				// A file has no status and no snippet. `type` is the kind (file_html...) and `sub` the
+				// label to show ("HTML page, 48 KB").
+				return SearchResult(
+					kind: .file, entityId: id, title: trimmed.isEmpty ? "Untitled file" : trimmed, subtitle: sub ?? "",
+					detail: type, updatedAt: date)
 			case "loops", "objects":
 				return SearchResult(
 					kind: .object, entityId: id, title: trimmed.isEmpty ? "Untitled" : trimmed, subtitle: humanStatus,
@@ -195,20 +187,6 @@ private struct ServerSearchDTO: Decodable {
 	var results: [Row]
 	var partial: [String]?
 	var facets: Facets?
-}
-
-private struct FileHit: Decodable {
-	var id: String
-	var name: String
-	var description: String?
-	var mimeType: String
-	var updatedAt: String?
-
-	var result: SearchResult {
-		SearchResult(
-			kind: .file, entityId: id, title: name, subtitle: FileContentKind.label(forMime: mimeType),
-			snippet: description ?? "", detail: mimeType, updatedAt: updatedAt.flatMap(ISODate.parse))
-	}
 }
 
 private struct ActorHit: Decodable {

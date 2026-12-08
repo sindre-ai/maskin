@@ -47,6 +47,31 @@ public enum SearchGroup: String, Sendable, Equatable, Hashable, CaseIterable {
 	static let displayOrder: [SearchGroup] = [.team, .flows, .agents, .people, .objects, .automations, .files]
 }
 
+/// The kinds of file the search tells apart (the server's row types `file_image`, `file_html`,
+/// `file_document`, `file_other`). A kind has its own pill in the @ menu (@image, @html, @pdf); the
+/// Files chip counts them all.
+public enum SearchFileKind: String, Sendable, Equatable, Hashable, CaseIterable {
+	case image, html, document, other
+
+	/// The row type the server sends for this kind.
+	public var rowType: String { "file_\(rawValue)" }
+
+	public init?(rowType: String?) {
+		guard let rowType, rowType.hasPrefix("file_") else { return nil }
+		self.init(rawValue: String(rowType.dropFirst("file_".count)))
+	}
+
+	/// The pill and chip word, as on the web ("Type: Pages").
+	public var title: String {
+		switch self {
+		case .image: "Images"
+		case .html: "Pages"
+		case .document: "Documents"
+		case .other: "Other files"
+		}
+	}
+}
+
 /// The scope chips: everything, or one group. Items narrow further by type through
 /// `SearchScope.objectTypes(in:)` (the sub-chips).
 public enum SearchScope: String, Sendable, Equatable, Hashable, CaseIterable, Identifiable {
@@ -84,8 +109,9 @@ public enum SearchScope: String, Sendable, Equatable, Hashable, CaseIterable, Id
 		}
 	}
 
-	/// Whether a result belongs in this scope. `objectType` narrows `.objects` to one type.
-	func includes(_ result: SearchResult, objectType: String? = nil) -> Bool {
+	/// Whether a result belongs in this scope. `objectType` narrows `.objects` to one type, `fileKind`
+	/// narrows `.files` to one kind of file.
+	func includes(_ result: SearchResult, objectType: String? = nil, fileKind: SearchFileKind? = nil) -> Bool {
 		switch self {
 		case .all: true
 		case .team: result.group == .team
@@ -93,7 +119,8 @@ public enum SearchScope: String, Sendable, Equatable, Hashable, CaseIterable, Id
 		case .flows: result.group == .flows
 		case .people: result.group == .people
 		case .automations: result.group == .automations
-		case .files: result.group == .files
+		case .files:
+			result.group == .files && (fileKind == nil || result.fileKind == fileKind)
 		case .objects:
 			result.group == .objects && (objectType == nil || result.detail == objectType)
 		}
@@ -116,14 +143,18 @@ public struct SearchResult: Identifiable, Sendable, Equatable, Hashable {
 	public var kind: SearchKind
 	public var entityId: String
 	public var title: String
-	/// Muted suffix on the title line: status for objects, participants for chats, mime for files.
+	/// Muted suffix on the title line: status for objects, participants for chats, kind and size for
+	/// files ("HTML page, 48 KB").
 	public var subtitle: String
 	public var snippet: String
-	/// Object type (`task`, `bet`...) for objects; mime type for files.
+	/// Object type (`task`, `bet`...) for objects; the row type (`file_html`...) for files.
 	public var detail: String?
 	public var updatedAt: Date?
 
 	public var id: String { "\(kind.rawValue):\(entityId)" }
+
+	/// The kind of file; nil for anything that is not a file.
+	public var fileKind: SearchFileKind? { kind == .file ? SearchFileKind(rowType: detail) : nil }
 
 	/// Flows are loop objects.
 	public var isFlow: Bool { kind == .object && detail == "loop" }
@@ -188,14 +219,12 @@ public struct SearchAnswer: Sendable, Equatable {
 /// Everything Search needs from the server. The production implementation is `APISearchRemote`;
 /// tests supply a fake.
 public protocol SearchRemote: Sendable {
-	/// `GET /api/search`: chats, flows, agents and items, matched and ordered by the server, the same
-	/// answer in the same order as the web. `participants` (actor ids) keeps only the chats all of
+	/// `GET /api/search`: chats, flows, agents, people, items, automations and files, matched and
+	/// ordered by the server, the same answer in the same order as the web. `participants` (actor ids) keeps only the chats all of
 	/// them are in; the other sources then answer nothing.
 	func search(query: String, participants: [String], limit: Int) async throws -> SearchAnswer
 	/// The same with the Filters sheet's choices (status, updated, sort) sent along.
 	func search(query: String, participants: [String], filters: SearchFilters, limit: Int) async throws -> SearchAnswer
-	/// `GET /api/files?q=` (server-side match on file name). Files are not in the server search.
-	func searchFiles(query: String, limit: Int) async throws -> [SearchResult]
 	/// Every person and agent in the workspace, for the @ menu.
 	func people() async throws -> [SearchPerson]
 }

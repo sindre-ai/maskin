@@ -69268,7 +69268,8 @@
 															"agents",
 															"people",
 															"objects",
-															"automations"
+															"automations",
+															"files"
 														]
 													},
 													"type": {
@@ -69407,7 +69408,8 @@
 													"agents",
 													"people",
 													"objects",
-													"automations"
+													"automations",
+													"files"
 												]
 											}
 										}

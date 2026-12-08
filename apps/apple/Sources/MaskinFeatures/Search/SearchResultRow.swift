@@ -26,7 +26,8 @@ struct HighlightedText: View {
 }
 
 /// One search hit, the same anatomy as the web row: kind glyph, then three lines (highlighted title,
-/// kind and status or sub, one-line snippet), then a short age at the right. People have no age.
+/// kind and status or sub, one-line snippet), then a short age at the right. People have no age;
+/// files show "File" and then kind and size, and no snippet.
 struct SearchResultRow: View {
 	let result: SearchResult
 	let query: String
@@ -82,7 +83,7 @@ struct SearchResultRow: View {
 		case .agent: "Agent"
 		case .person: "Person"
 		case .automation: "Automation"
-		case .file: nil
+		case .file: "File"
 		}
 	}
 
@@ -99,7 +100,17 @@ struct SearchResultRow: View {
 		case .automation:
 			glyph("bolt")
 		case .file:
-			glyph("doc.text")
+			glyph(fileGlyph)
+		}
+	}
+
+	/// One glyph per kind of file, the same symbols as the Files list.
+	private var fileGlyph: String {
+		switch result.fileKind {
+		case .image: FileKindIcon.symbol(for: .image)
+		case .html: FileKindIcon.symbol(for: .html)
+		case .document: FileKindIcon.symbol(for: .pdf)
+		case .other, nil: FileKindIcon.symbol(for: .other)
 		}
 	}
 

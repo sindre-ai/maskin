@@ -7,6 +7,8 @@ public struct SearchAtOption: Identifiable, Sendable, Equatable {
 		case scope(SearchScope)
 		/// One item type (`bet`, `task`, `insight`), under Items.
 		case itemType(String)
+		/// One kind of file (images, pages, documents), under Files.
+		case fileKind(SearchFileKind)
 	}
 
 	public var pick: Pick
@@ -21,6 +23,7 @@ public struct SearchAtOption: Identifiable, Sendable, Equatable {
 		switch pick {
 		case .scope(let scope): "scope:\(scope.rawValue)"
 		case .itemType(let type): "type:\(type)"
+		case .fileKind(let kind): "kind:\(kind.rawValue)"
 		}
 	}
 
@@ -32,16 +35,19 @@ public struct SearchAtOption: Identifiable, Sendable, Equatable {
 	}
 }
 
-/// A filter that lives as a pill in the search field: a group, one item type, or a person.
+/// A filter that lives as a pill in the search field: a group, one item type, one kind of file, or
+/// a person.
 public enum SearchToken: Identifiable, Sendable, Equatable, Hashable {
 	case scope(SearchScope)
 	case itemType(String)
+	case fileKind(SearchFileKind)
 	case person(SearchPerson)
 
 	public var id: String {
 		switch self {
 		case .scope(let scope): "scope:\(scope.rawValue)"
 		case .itemType(let type): "type:\(type)"
+		case .fileKind(let kind): "kind:\(kind.rawValue)"
 		case .person(let person): "person:\(person.id)"
 		}
 	}
@@ -51,6 +57,7 @@ public enum SearchToken: Identifiable, Sendable, Equatable, Hashable {
 		switch self {
 		case .scope(let scope): "Type: \(scope.title)"
 		case .itemType(let type): "Type: \(SearchAtMenu.plural(of: type))"
+		case .fileKind(let kind): "Type: \(kind.title)"
 		case .person(let person): person.name
 		}
 	}
@@ -70,6 +77,13 @@ public struct SearchAtMenu: Sendable, Equatable {
 
 	/// The item types the menu offers once the letters after the "@" start them.
 	static let itemTypes = ["bet", "task", "insight"]
+
+	/// The kinds of file the menu offers once the letters after the "@" start them, as on the web.
+	private static let fileKindOptions: [SearchAtOption] = [
+		SearchAtOption(pick: .fileKind(.image), title: "Images", alias: "@image", hint: "PNG, JPG, SVG, GIF"),
+		SearchAtOption(pick: .fileKind(.html), title: "Pages", alias: "@html", hint: "HTML files"),
+		SearchAtOption(pick: .fileKind(.document), title: "Documents", alias: "@pdf", hint: "PDF, Word, Markdown"),
+	]
 
 	/// The groups in the web's order, each with its alias and hint.
 	private static let groupOptions: [SearchAtOption] = [
@@ -100,7 +114,7 @@ public struct SearchAtMenu: Sendable, Equatable {
 	/// already chosen are left out, as are people already picked.
 	public static func make(
 		for text: String, people: [SearchPerson], excluding picked: [SearchPerson],
-		scopes: Set<SearchScope> = [], objectType: String? = nil
+		scopes: Set<SearchScope> = [], objectType: String? = nil, fileKind: SearchFileKind? = nil
 	) -> SearchAtMenu? {
 		guard let typed = SearchMention.fragment(in: text) else { return nil }
 		let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
@@ -117,6 +131,15 @@ public struct SearchAtMenu: Sendable, Equatable {
 					options.append(
 						SearchAtOption(
 							pick: .itemType(type), title: title, alias: "@\(type)", hint: "Search only \(title.lowercased())"))
+				}
+			}
+		}
+		// File kinds the same way: only once typed, and not the one already picked.
+		if !needle.isEmpty {
+			for option in fileKindOptions {
+				guard case .fileKind(let kind) = option.pick, kind != fileKind else { continue }
+				if startsAWord(option.title, with: needle) || startsAWord(String(option.alias.dropFirst()), with: needle) {
+					options.append(option)
 				}
 			}
 		}
