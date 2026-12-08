@@ -103,7 +103,7 @@ describe('IntegrationAccessRequestCard', () => {
 	it('names the integration, the level and the reason, with Allow and Not now', () => {
 		renderCard()
 		expect(screen.getByRole('heading', { name: 'Allow Slack for this agent' })).toBeInTheDocument()
-		expect(screen.getByRole('radio', { name: 'Read and write' })).toBeChecked()
+		expect(screen.getByRole('radio', { name: /Full access/ })).toBeChecked()
 		expect(screen.getByText(/To post the summary\./)).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled()
 		expect(screen.getByRole('button', { name: 'Not now' })).toBeEnabled()
@@ -112,14 +112,36 @@ describe('IntegrationAccessRequestCard', () => {
 	it('lets the level be lowered to Read before Allow, and grants only that', async () => {
 		const user = userEvent.setup()
 		renderCard()
-		await user.click(screen.getByRole('radio', { name: 'Read' }))
+		await user.click(screen.getByRole('radio', { name: /^Read/ }))
 		await user.click(screen.getByRole('button', { name: 'Allow' }))
 
 		await waitFor(() =>
 			expect(mockAllow).toHaveBeenCalledWith(INTEGRATION_ID, 'ws-1', SESSION_ID, 'read'),
 		)
 		const { content } = sendMutate.mock.calls[0][0] as { content: string }
-		expect(content).toContain('allowed you read access to Slack')
+		expect(content).toContain('allowed you Read access to Slack')
+	})
+
+	it('offers Draft between Read and Full access where the provider has it, with each line', async () => {
+		const user = userEvent.setup()
+		renderCard()
+		expect(screen.getAllByRole('radio').map((r) => r.id.replace(/-\d+$/, ''))).toEqual([
+			'ia-read',
+			'ia-draft',
+			'ia-read_write',
+		])
+		expect(screen.getByText('Prepares, a person approves it, then it goes out')).toBeInTheDocument()
+		await user.click(screen.getByRole('radio', { name: /^Draft/ }))
+		await user.click(screen.getByRole('button', { name: 'Allow' }))
+		await waitFor(() =>
+			expect(mockAllow).toHaveBeenCalledWith(INTEGRATION_ID, 'ws-1', SESSION_ID, 'draft'),
+		)
+	})
+
+	it('offers no Draft where the provider has none', () => {
+		renderCard({ ...request, provider: 'github' })
+		expect(screen.queryByRole('radio', { name: /^Draft/ })).not.toBeInTheDocument()
+		expect(screen.getAllByRole('radio')).toHaveLength(2)
 	})
 
 	it('offers no level choice when only read was asked for', () => {
@@ -140,7 +162,7 @@ describe('IntegrationAccessRequestCard', () => {
 			content: string
 			metadata: { hidden_from_chat: boolean }
 		}
-		expect(content).toContain('allowed you read and write access to Slack')
+		expect(content).toContain('allowed you Full access to Slack')
 		expect(metadata.hidden_from_chat).toBe(true)
 		expect(await screen.findByText(/It stays until you remove it/)).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Allow' })).not.toBeInTheDocument()
@@ -337,7 +359,7 @@ describe('IntegrationAccessRequestCard', () => {
 		it('offers no chat button once the level is lowered to Read, or when the server sent no offer', async () => {
 			const user = userEvent.setup()
 			renderCard(lifted)
-			await user.click(screen.getByRole('radio', { name: 'Read' }))
+			await user.click(screen.getByRole('radio', { name: /^Read/ }))
 			expect(
 				screen.queryByRole('button', { name: 'Allow in this chat for 8 hours' }),
 			).not.toBeInTheDocument()

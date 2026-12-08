@@ -1,11 +1,11 @@
-import { events, objects } from '@maskin/db/schema'
+import { events, integrations, objects, workspaceMembers } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSlackMcpServer } from '../../lib/integrations/providers/slack/mcp-server'
 import { SLACK_SEND_RELEASED } from '../../lib/integrations/providers/slack/send-claim'
 import { recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
-import { insertObject, insertSendMode, insertWorkspace } from '../factories'
+import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 vi.mock('../../lib/analytics/posthog', () => ({
@@ -40,10 +40,33 @@ afterEach(() => {
 
 type Result = { isError?: boolean; content: Array<{ text: string }> }
 
+/** The level the agent has on Slack: Full posts as given, Draft posts only a draft a person approved. */
 async function setup(mode: 'always_allow' | 'ask_first' = 'ask_first') {
+	// The person approves and owns the draft; the agent sends it.
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
-	await insertSendMode(db, { workspaceId: ws.id, agentId: actorId, kind: 'slack_message', mode })
+	const agent = await insertActor(db, { type: 'agent' })
+	await db
+		.insert(workspaceMembers)
+		.values({ workspaceId: ws.id, actorId: agent.id, role: 'member' })
+	const [integration] = await db
+		.insert(integrations)
+		.values({
+			workspaceId: ws.id,
+			provider: 'slack',
+			status: 'active',
+			externalId: 'T0123',
+			credentials: 'unused',
+			createdBy: actorId,
+		})
+		.returning()
+	if (!integration) throw new Error('slack integration was not inserted')
+	await insertAgentGrant(db, {
+		workspaceId: ws.id,
+		integrationId: integration.id,
+		actorId: agent.id,
+		access: mode === 'always_allow' ? 'read_write' : 'draft',
+	})
 	const object = await insertObject(db, ws.id, actorId, {
 		type: 'task',
 		content: 'Release 4.2 is out.',
@@ -51,10 +74,10 @@ async function setup(mode: 'always_allow' | 'ask_first' = 'ask_first') {
 	})
 	const server = createSlackMcpServer({
 		botToken: 'xoxb-test-token',
-		integrationId: 'int-1',
+		integrationId: integration.id,
 		agentLabel: 'Test agent · in test-workspace',
 		workspaceId: ws.id,
-		actorId,
+		actorId: agent.id,
 		db,
 	})
 	const tools = (

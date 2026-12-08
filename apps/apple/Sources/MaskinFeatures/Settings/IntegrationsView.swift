@@ -327,7 +327,8 @@ struct IntegrationsView: View {
 		.navigationDestination(item: $accessTarget) { integration in
 			if let services {
 				IntegrationAccessView(
-					store: services.integrationAccessStore(integrationId: integration.id, agents: accessAgents),
+					store: services.integrationAccessStore(
+						integrationId: integration.id, provider: integration.provider, agents: accessAgents),
 					title: store.displayName(for: integration),
 					scopes: IntegrationScopesStore(http: services.http, integrationID: integration.id),
 					onReconnect: store.canManage && store.supportsNativeConnect(integration.provider)

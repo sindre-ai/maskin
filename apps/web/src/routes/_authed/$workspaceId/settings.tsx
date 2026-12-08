@@ -25,7 +25,6 @@ interface SettingsNavItem {
 		| '/$workspaceId/settings/notifications'
 		| '/$workspaceId/settings/keys'
 		| '/$workspaceId/settings/keychain'
-		| '/$workspaceId/settings/send-permissions'
 		| '/$workspaceId/settings/trash'
 	exact?: boolean
 }
@@ -57,12 +56,6 @@ const keychainNavItem: SettingsNavItem = {
 	to: '/$workspaceId/settings/keychain',
 }
 
-// Send permissions is listed only while its flag is on. The route reads the flag too.
-const sendPermissionsNavItem: SettingsNavItem = {
-	label: 'Send permissions',
-	to: '/$workspaceId/settings/send-permissions',
-}
-
 // Trash is listed only while its flag is on. The route reads the flag too.
 const trashNavItem: SettingsNavItem = {
 	label: 'Trash',
@@ -73,7 +66,6 @@ function SettingsLayout() {
 	useDocumentTitle('Settings')
 	const { workspace, workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
-	const sendPermissionsEnabled = useFeatureFlag('send-permissions-screen')
 	const trashEnabled = useFeatureFlag('trash-restore')
 	const isGeneral = !!matchRoute({ to: '/$workspaceId/settings', params: { workspaceId } })
 	const groups: { label: string; items: SettingsNavItem[] }[] = [
@@ -84,12 +76,7 @@ function SettingsLayout() {
 		{ label: 'Agents', items: AGENTS_NAV },
 		{
 			label: 'Access',
-			items: [
-				...ACCESS_NAV,
-				keychainNavItem,
-				...(sendPermissionsEnabled ? [sendPermissionsNavItem] : []),
-				...(workspace?.enterprise ? [keysNavItem] : []),
-			],
+			items: [...ACCESS_NAV, keychainNavItem, ...(workspace?.enterprise ? [keysNavItem] : [])],
 		},
 	]
 	const isItemActive = (item: SettingsNavItem) =>

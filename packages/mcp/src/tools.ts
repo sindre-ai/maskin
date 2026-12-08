@@ -1135,7 +1135,7 @@ export const tools = {
 	},
 	get_actor: {
 		description:
-			"Get an actor by ID. Returns `actor`, the full record: `description` (one-liner), `system_prompt` (longer context on who they are and how to work with them), `skills` (id and name), and `connectedTriggers`/`connectedLoops` (as in list_actors), plus `heroCard`, a display-only summary of the same actor; read `actor`. For an agent, `access` lists what it can use: each integration with its level (`none`, `read`, `read_write`), whether that level is the agent's own (`grant`) or the integration's default, whether its MCP server is attached, and each saved Keychain credential and whether it has access (the same as the Integrations, Keychain and agent pages; change it with update_integration_access). With `workspace_id`, `status` is the actor's membership role there (owner/admin/member). When a human is @mentioned on a comment, call this to pick up their instructions. Read-only: to change `system_prompt`, `tools` or skills use update_actor. In `tools`, env and header values show as `********` unless you are that actor or an owner/admin of a workspace it belongs to.",
+			"Get an actor by ID. Returns `actor`, the full record: `description` (one-liner), `system_prompt` (longer context on who they are and how to work with them), `skills` (id and name), and `connectedTriggers`/`connectedLoops` (as in list_actors), plus `heroCard`, a display-only summary of the same actor; read `actor`. For an agent, `access` lists what it can use: each integration with its level (`none`, `read`, `draft`, `read_write` = Full access), whether that level is the agent's own (`grant`) or the integration's default, whether its MCP server is attached, each action group's level (`groups`), and each saved Keychain credential and whether it has access (the same as the Integrations, Keychain and agent pages; change it with update_integration_access). With `workspace_id`, `status` is the actor's membership role there (owner/admin/member). When a human is @mentioned on a comment, call this to pick up their instructions. Read-only: to change `system_prompt`, `tools` or skills use update_actor. In `tools`, env and header values show as `********` unless you are that actor or an owner/admin of a workspace it belongs to.",
 		inputSchema: z.object({
 			id: z.string().uuid(),
 			workspace_id: z
@@ -2521,7 +2521,7 @@ export const tools = {
 	// ─── Integrations ─────────────────────────────────────────
 	list_integrations: {
 		description:
-			'List integrations connected to the workspace, live ones first, newest first within each group. Dead rows (never finished, revoked) sort last but are listed. Every page starts with a `summary` of the whole workspace (rows per status, which connections are active). A connection missing from this page is NOT proof it is absent: find it with `provider` (e.g. "slack"), `status` or `q` (a word of its name), or follow `next_cursor` while `page.has_more` is true. To answer "can I use X?" call `get_actor` on yourself and read `access`. Rows are slim: `defaultAgentAccess`, `agentGrants` and `chatGrants`; `verbose: true` adds config, granted scopes and provider-side ids. Change access with update_integration_access. Default page 25.',
+			'List integrations connected to the workspace, live ones first, newest first within each group. Dead rows (never finished, revoked) sort last but are listed. Every page starts with a `summary` of the whole workspace (rows per status, which connections are active). A connection missing from this page is NOT proof it is absent: find it with `provider` (e.g. "slack"), `status` or `q` (a word of its name), or follow `next_cursor` while `page.has_more` is true. To answer "can I use X?" call `get_actor` on yourself and read `access`. Rows are slim: `defaultAgentAccess`, `defaultGroupLevels`, `actionGroups`, `agentGrants` (with `groupLevels`) and `chatGrants`; `verbose: true` adds config, granted scopes and provider-side ids. Change access with update_integration_access. Default page 25.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			provider: z
@@ -2575,7 +2575,7 @@ export const tools = {
 	},
 	gmail_send_email: {
 		description:
-			'Send an email from the connected Gmail account (with several connected, pass `account` to pick one; left out, the first). Cannot be undone, never retried. Needs "Read & write" Gmail access; your email send setting decides the rest. Always allow: pass `to`, `subject`, `body` (optional `cc`) to send at once, or `object_id` of a kept email object. Ask first: create_objects with `metadata: { kind: "email", to: "...", subject: "...", cc: "..." }` and the text as `content`, mention the person with create_comment (no `decision` needed); they approve the exact text (may edit first) or say yes in chat (then call approve_draft_from_chat). Any edit withdraws approval. Files: create_file ids in `metadata.attachment_file_ids` (max 5, 20 MB total). Then call this with only `object_id`: it sends the object as it reads now, once. If refused for no approval, end your turn; you are woken after approval. Older route: pass only `approval_comment_id` of a decision comment whose `draft` holds the email, after the person chose send (plus `draft_id` for several drafts). Deny: refused. If the outcome is unknown, do not resend: tell the person to check the Sent folder.',
+			'Send an email from the connected Gmail account (with several connected, pass `account` to pick one; left out, the first). Cannot be undone, never retried. Needs Draft or Full Gmail access; your level decides the rest. Full: pass `to`, `subject`, `body` (optional `cc`) to send at once, or `object_id` of a kept email object. Draft: create_objects with `metadata: { kind: "email", to: "...", subject: "...", cc: "..." }` and the text as `content`, mention the person with create_comment (no `decision` needed); they approve the exact text (may edit first) or say yes in chat (then call approve_draft_from_chat). Any edit withdraws approval. Files: create_file ids in `metadata.attachment_file_ids` (max 5, 20 MB total). Then call this with only `object_id`: it sends the object as it reads now, once. If refused for no approval, end your turn; you are woken after approval. Older route: pass only `approval_comment_id` of a decision comment whose `draft` holds the email, after the person chose send (plus `draft_id` for several drafts). Read: refused. If the outcome is unknown, do not resend: tell the person to check the Sent folder.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			account: z
@@ -2690,7 +2690,7 @@ export const tools = {
 	},
 	resend_send_email: {
 		description:
-			'Send an email from your own maskin.io mailbox through Resend. Cannot be undone. create_objects with `metadata: { kind: "email", to: "...", subject: "...", cc: "..." }` and the text as `content`, then call this with only `object_id`: it sends the object as it reads now, once. With send setting ask first, a person must approve that exact text: mention them with create_comment (no `decision` needed); they approve it in a preview (may edit first) or say yes in chat (then call approve_draft_from_chat). Any edit withdraws approval. If refused for no approval, end your turn; you are woken after approval. Always allow sends at once; deny is refused. Files: create_file ids in `metadata.attachment_file_ids` (max 5, 20 MB total). The sender is your own mailbox, set by an admin (none recorded: refused). Never pass `to`, `subject`, `body` or `from`. If the outcome is unclear, calling again with the same object_id is safe.',
+			'Send an email from your own maskin.io mailbox through Resend. Cannot be undone. create_objects with `metadata: { kind: "email", to: "...", subject: "...", cc: "..." }` and the text as `content`, then call this with only `object_id`: it sends the object as it reads now, once. With Draft access, a person must approve that exact text: mention them with create_comment (no `decision` needed); they approve it in a preview (may edit first) or say yes in chat (then call approve_draft_from_chat). Any edit withdraws approval. If refused for no approval, end your turn; you are woken after approval. Full access sends at once; Read is refused. Files: create_file ids in `metadata.attachment_file_ids` (max 5, 20 MB total). The sender is your own mailbox, set by an admin (none recorded: refused). Never pass `to`, `subject`, `body` or `from`. If the outcome is unclear, calling again with the same object_id is safe.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid().describe('The email object to send (metadata.kind "email").'),
@@ -2698,7 +2698,7 @@ export const tools = {
 	},
 	approve_draft_from_chat: {
 		description:
-			"Count a person's \"send it\" in a chat as the Approve on a draft (email, LinkedIn item, or Slack message). Only for agents whose send setting is ask first, and only after a person just said yes in a chat you are in, having seen the draft in a message there that links the draft object. Pass the draft's object_id and the id of that reply message. The server refuses unless a person wrote it, as their latest message in that chat, after the draft's last edit and after a message linking the draft; if refused, post the link again and ask, or ask them to press Approve on the card. On success call the send tool for that kind (resend_send_email or gmail_send_email, the LinkedIn tool, slack_send_message) with the same object_id. Any edit to recipients, subject, text or files withdraws approval.",
+			"Count a person's \"send it\" in a chat as the Approve on a draft (email, LinkedIn item, or Slack message). Only for agents on Draft access, and only after a person just said yes in a chat you are in, having seen the draft in a message there that links the draft object. Pass the draft's object_id and the id of that reply message. The server refuses unless a person wrote it, as their latest message in that chat, after the draft's last edit and after a message linking the draft; if refused, post the link again and ask, or ask them to press Approve on the card. On success call the send tool for that kind (resend_send_email or gmail_send_email, the LinkedIn tool, slack_send_message) with the same object_id. Any edit to recipients, subject, text or files withdraws approval.",
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			object_id: z.string().uuid().describe('The draft object.'),
@@ -2765,14 +2765,30 @@ export const tools = {
 	},
 	request_integration_access: {
 		description:
-			'Ask the user, with an Allow / Not now card in the chat, to let you use a connected integration you may not use (or not at the level you need). Use it when a call was refused for access, or `list_integrations` shows no access or only read when you need to write. Use `connect_integration` when it is not connected, `request_keychain_access` for a saved key or login. Only a person can change your access (`update_integration_access` refuses agents). For Google Calendar, Google Meet, Gmail and Linear the card also offers Allow in this chat for 8 hours (write access in this chat only). If allowed you are restarted with it. After calling, end your turn without a closing message. Chat with a person only; otherwise say what you need in your reply.',
+			'Ask the user, with an Allow / Not now card in the chat, to let you use a connected integration you may not use (or not at the level you need). Ask for the lowest level that does the job (a drafting agent asking for Dinero asks for Draft). Use it when a call was refused for access, or `list_integrations` shows a lower level than you need. Use `connect_integration` when it is not connected, `request_keychain_access` for a saved key or login. Only a person can change your access (`update_integration_access` refuses agents). For Google Calendar, Google Meet, Gmail and Linear the card also offers Allow in this chat for 8 hours (this chat only). Where it has action groups (LinkedIn posts, Slack deletes), name only the ones you need in `groups` and keep `level` at the lowest for the rest. If allowed you are restarted with it. After calling, end your turn without a closing message. Chat with a person only; otherwise say what you need in your reply.',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			integration_id: z.string().uuid().describe('Id from list_integrations.'),
 			level: z
-				.enum(['read', 'read_write'])
-				.describe('"read" to look up, "read_write" to also change.'),
+				.enum(['read', 'draft', 'read_write'])
+				.describe(
+					'"read" to look. "draft" to prepare something a person checks (only where the integration has a draft tool). "read_write" is Full access: also sends, posts, books, deletes.',
+				),
+			groups: z
+				.record(z.string(), z.enum(['read', 'draft', 'read_write']))
+				.optional()
+				.describe(
+					'Group key from get_actor to the level you need, e.g. { "posts": "read_write" }.',
+				),
 			reason: z.string().min(1).max(300).optional().describe('What it is for, shown on the card.'),
+		}),
+	},
+	request_integration_owner: {
+		description:
+			"After a person connects an integration, show them one card to pick the agent that owns it and set each agent's access. Call once per new integration, with the id from `list_integrations`; it does nothing if an owner is set. Only the person who connected it can answer. After calling, end your turn without a closing message. Chat with a person only.",
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			integration_id: z.string().uuid().describe('Id from list_integrations.'),
 		}),
 	},
 	add_mcp_server: {
@@ -2843,7 +2859,7 @@ export const tools = {
 	},
 	update_integration_access: {
 		description:
-			'Change which agents may use an integration or a saved Keychain credential, and how. Only a person can (its connector or an admin): an agent is refused and should tell the user what it needs. `default_agent_access` is what agents without their own entry get: "read", "read_write" or "none" (not for a saved key or login, which are always explicit). `agent_access` sets individual agents: "read", "read_write" (an irreversible action such as sending Gmail still waits for a person), "none" (beats a read default), or "default" to remove the agent\'s own entry. A saved key or login is on or off per agent: "read_write" gives it, "default" takes it away. Applies to sessions started afterwards. Current access: `list_integrations` (`defaultAgentAccess`, `agentGrants`) or `get_actor` (`access`).',
+			'Change which agents may use an integration or a saved Keychain credential, and how. Only a person can (its connector or an admin): an agent is refused and should tell the user what it needs. Levels: "read", "draft" (prepares, a person checks it; only where the integration has a draft tool), "read_write" (Full access: also sends, posts, books, deletes) and "none". `default_agent_access` is what agents without their own entry get (not for a saved key or login, which are always explicit). `agent_access` sets individual agents ("none" beats a read default) or "default" to remove the agent\'s own entry. Per action group (`actionGroups` in list_integrations): `groups` on an agent or `default_group_levels` replaces the saved groups, so name every group that should differ; a group left out follows the level ({} clears). A saved key or login is on or off per agent: "read_write" gives it, "default" takes it away. Applies to sessions started afterwards. Current access: `list_integrations` (`defaultAgentAccess`, `agentGrants`) or `get_actor` (`access`).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			integration_id: z
@@ -2851,14 +2867,24 @@ export const tools = {
 				.uuid()
 				.describe('Integration or saved credential id, from list_integrations.'),
 			default_agent_access: z
-				.enum(['read', 'read_write', 'none'])
+				.enum(['read', 'draft', 'read_write', 'none'])
 				.optional()
 				.describe('For agents without their own entry. Not for a saved key or login.'),
+			default_group_levels: z
+				.record(z.string(), z.enum(['read', 'draft', 'read_write']))
+				.optional()
+				.describe('Group key to level for the default. Needs default_agent_access.'),
 			agent_access: z
 				.array(
 					z.object({
 						agent_id: z.string().uuid(),
-						access: z.enum(['none', 'read', 'read_write', 'default']),
+						access: z.enum(['none', 'read', 'draft', 'read_write', 'default']),
+						groups: z
+							.record(z.string(), z.enum(['read', 'draft', 'read_write']))
+							.optional()
+							.describe(
+								'Group key to level, e.g. { "posts": "read_write" }. Left out: saved groups stay.',
+							),
 					}),
 				)
 				.max(50)

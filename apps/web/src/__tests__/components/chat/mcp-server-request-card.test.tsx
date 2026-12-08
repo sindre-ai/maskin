@@ -147,6 +147,7 @@ describe('McpServerRequestCard', () => {
 			'read_write',
 			'always',
 			undefined,
+			undefined,
 		)
 		await waitFor(() => expect(sendMutate).toHaveBeenCalledTimes(1))
 		const { content, metadata } = sendMutate.mock.calls[0][0] as {
@@ -256,6 +257,7 @@ describe('McpServerRequestCard', () => {
 				'read_write',
 				'always',
 				undefined,
+				undefined,
 			),
 		)
 		// The server is already saved: nothing is saved a second time.
@@ -268,10 +270,10 @@ describe('McpServerRequestCard', () => {
 		expect(screen.getByText('https://mcp.linear.app/mcp')).toBeInTheDocument()
 	})
 
-	it('says the access it gives is read and write, and offers the agents of the workspace, not people', async () => {
+	it('says the access it gives is Full access, and offers the agents of the workspace, not people', async () => {
 		const user = userEvent.setup()
 		renderCard()
-		expect(screen.getByText('Read and write')).toBeInTheDocument()
+		expect(screen.getByText('Full access')).toBeInTheDocument()
 		const picker = screen.getByRole('combobox', { name: 'Give to agent' })
 		expect(picker).toHaveTextContent('Researcher')
 		await user.click(picker)
@@ -295,6 +297,7 @@ describe('McpServerRequestCard', () => {
 				SESSION_ID,
 				'read_write',
 				'always',
+				undefined,
 				OTHER_AGENT,
 			),
 		)

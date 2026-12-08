@@ -41,7 +41,7 @@ describe('logoDomainFor', () => {
 describe('accessChipLabel', () => {
 	it('names the default level', () => {
 		expect(accessChipLabel('read', [])).toBe('Read')
-		expect(accessChipLabel('read_write', [])).toBe('Read & write')
+		expect(accessChipLabel('read_write', [])).toBe('Full access')
 	})
 
 	it('counts the agents that differ from the default', () => {

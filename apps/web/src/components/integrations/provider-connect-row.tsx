@@ -1,6 +1,7 @@
 import { AgentAccess, accessChipLabel } from '@/components/integrations/agent-access'
 import { DisconnectControl } from '@/components/integrations/disconnect-control'
 import { StatusPill } from '@/components/integrations/drive/status-pill'
+import { IntegrationOwner } from '@/components/integrations/integration-owner'
 import { ProviderCard } from '@/components/integrations/provider-card'
 import {
 	ApiKeyDialog,
@@ -24,6 +25,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useActors } from '@/hooks/use-actors'
 import { useAuth } from '@/hooks/use-auth'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIdentityAddonPricing } from '@/hooks/use-identity-addon-pricing'
 import {
 	useConnectIntegration,
@@ -118,7 +120,14 @@ export function ProviderRow({
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
+	const ownerEnabled = useFeatureFlag('integration-owner-card')
 	const isConnected = !!integration
+	const { data: ownerActors } = useActors(workspaceId, {
+		enabled: ownerEnabled && !!integration?.ownerActorId,
+	})
+	const ownerName = ownerEnabled
+		? (ownerActors ?? []).find((a) => a.id === integration?.ownerActorId)?.name
+		: undefined
 	// The Drive card carries a pill, a one-line pitch and a link to its detail page
 	// in Settings; the chat card stays the plain row every provider gets.
 	const isDrive = provider.name === DRIVE_PROVIDER && variant === 'settings'
@@ -249,7 +258,15 @@ export function ProviderRow({
 			}
 			chip={
 				integration
-					? accessChipLabel(integration.defaultAgentAccess ?? 'read', integration.agentGrants ?? [])
+					? [
+							accessChipLabel(
+								integration.defaultAgentAccess ?? 'read',
+								integration.agentGrants ?? [],
+							),
+							ownerName ? `Owner: ${ownerName}` : null,
+						]
+							.filter(Boolean)
+							.join(' · ')
 					: undefined
 			}
 			name={provider.displayName}
@@ -386,6 +403,9 @@ export function ProviderRow({
 				// Who can use it is managed in Settings, not from the chat card.
 				isConnected && variant === 'settings' ? (
 					<>
+						{ownerEnabled && (
+							<IntegrationOwner integration={integration} workspaceId={workspaceId} />
+						)}
 						<AgentAccess
 							integration={integration}
 							workspaceId={workspaceId}

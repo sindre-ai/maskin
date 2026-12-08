@@ -37,6 +37,15 @@ export const FLAGS = {
 	 */
 	DESIGN_MODE: 'design-mode',
 	/**
+	 * Gates the owner and access card in chat (an agent posts it after an integration is connected,
+	 * the person picks the owner agent and each agent's access) and the owner row on an integration
+	 * in Settings. Actor-scoped, frontend only: the message bubble and the integration row read it
+	 * with useFeatureFlag. Off means the card shows as its plain text and Settings looks as it does
+	 * today. The owner column and routes behind it are additive and inert until someone picks an
+	 * owner. Retire once the card is on for everyone.
+	 */
+	INTEGRATION_OWNER_CARD: 'integration-owner-card',
+	/**
 	 * Gates the Daily budget setting in Settings, Billing (bet [A daily token budget,
 	 * spent on the right work first](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0f3ae096-7efc-4412-aba0-7a21a91ba040),
 	 * slice 1a). UI only: the route layout reads it once and mounts the section
@@ -100,14 +109,6 @@ export const FLAGS = {
 	 * approved. Retire once it is on for everyone.
 	 */
 	PLAN_LIMIT_EMAIL: 'plan-limit-email',
-	/**
-	 * Gates the Send permissions screen under Settings, where a human admin or owner sets
-	 * Always allow, Ask first or Deny per agent and draft kind. Frontend only: read with
-	 * useFeatureFlag in the settings layout (the nav entry) and the route. The send gate and
-	 * the settings API are not flagged, they read the saved settings. Retire once the screen
-	 * is on for everyone.
-	 */
-	SEND_PERMISSIONS_SCREEN: 'send-permissions-screen',
 	/**
 	 * Gates the agents in the top row of the iOS share sheet (task [Agents show as people in the iOS share sheet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e7484a53-3495-4654-b7c3-bded62fb9348)).
 	 * iOS app only, actor-scoped: read by AppRuntime before the app donates an agent to iOS. Off

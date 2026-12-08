@@ -3,6 +3,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import {
 	type AgentGrantAccess,
+	type GroupLevels,
 	actors,
 	agentChatGrants,
 	agentGrants,
@@ -39,6 +40,7 @@ import { decrypt, encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { readToolServerHealth } from '../lib/integration-tool-health'
+import { levelForClient } from '../lib/integrations/access-level'
 import { recordConnectError } from '../lib/integrations/connect-error'
 import { requireCredentials } from '../lib/integrations/credential-column'
 import { CUSTOM_MCP_PROVIDER } from '../lib/integrations/custom-mcp'
@@ -137,6 +139,7 @@ import {
 } from '../lib/integrations/providers/slack/interactive'
 import { getProvider, listProviders } from '../lib/integrations/registry'
 import { integrationScopeGaps, parseScopes } from '../lib/integrations/scope-drift'
+import { actionGroupsOf, shownGroupLevels } from '../lib/integrations/tool-groups'
 import type {
 	NormalizedEvent,
 	ResolvedProvider,
@@ -195,6 +198,11 @@ const listIntegrationsRoute = createRoute({
 app.openapi(listIntegrationsRoute, (async (c) => {
 	const db = c.get('db')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	// An Apple build from before Draft is shown Draft as Read (see levelForClient).
+	const client = {
+		source: c.req.header('x-client-source'),
+		levels: c.req.header('x-client-levels'),
+	}
 
 	// A saved sign-in app is settings, not a connection: it has its own routes and is never listed here.
 	const results = await db
@@ -209,6 +217,7 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 			integrationId: agentGrants.integrationId,
 			actorId: agentGrants.actorId,
 			access: agentGrants.access,
+			groupLevels: agentGrants.groupLevels,
 		})
 		.from(agentGrants)
 		.where(eq(agentGrants.workspaceId, workspaceId))
@@ -242,10 +251,13 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 		})
 		chatsByIntegration.set(g.integrationId, list)
 	}
-	const grantsByIntegration = new Map<string, { actorId: string; access: AgentGrantAccess }[]>()
+	const grantsByIntegration = new Map<
+		string,
+		{ actorId: string; access: AgentGrantAccess; groupLevels: GroupLevels | null }[]
+	>()
 	for (const g of grantRows) {
 		const list = grantsByIntegration.get(g.integrationId) ?? []
-		list.push({ actorId: g.actorId, access: g.access })
+		list.push({ actorId: g.actorId, access: g.access, groupLevels: g.groupLevels })
 		grantsByIntegration.set(g.integrationId, list)
 	}
 
@@ -289,12 +301,19 @@ app.openapi(listIntegrationsRoute, (async (c) => {
 
 		return {
 			...rest,
+			defaultAgentAccess: levelForClient(rest.defaultAgentAccess, client),
+			defaultGroupLevels: shownGroupLevels(rest.provider, rest.defaultGroupLevels),
+			actionGroups: actionGroupsOf(rest.provider),
 			missingScopes,
 			needsReconnect: missingScopes.length > 0,
 			grantedScopes,
 			// What the latest session that tried to start this tool server found, or null.
 			toolServerHealth: readToolServerHealth(rest.metadata),
-			agentGrants: grantsByIntegration.get(rest.id) ?? [],
+			agentGrants: (grantsByIntegration.get(rest.id) ?? []).map((g) => ({
+				...g,
+				access: levelForClient(g.access, client),
+				groupLevels: shownGroupLevels(rest.provider, g.groupLevels),
+			})),
 			chatGrants: chatsByIntegration.get(rest.id) ?? [],
 		}
 	})
