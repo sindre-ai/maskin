@@ -99,14 +99,23 @@ async function recordDenial(cfg: ToolGateConfig, toolName: string, kind: ToolKin
 	}
 }
 
+/** What the rule check needs to know about the integration a call goes through. */
+export type RuleScope = Pick<
+	ToolGateConfig,
+	'db' | 'workspaceId' | 'actorId' | 'integrationId' | 'provider' | 'providerLabel' | 'access'
+>
+
 /**
- * The mandate rules for one write call. Returns the refusal to give the agent, or null when the
- * call may go on. A rule that asks holds the call on a card with its arguments, in a flow or not.
- * With no rows and no group map for the provider the answer is Allow, which is today's behaviour.
+ * The mandate rules for one write call, shared by the hosted tools (here), the gateway and the
+ * proxy for added public servers (routes/integrations-gateway.ts). Returns the text to give the
+ * agent when the call must not go on, or null when it may. A rule that asks holds the call on a
+ * card with its arguments, in a flow or not.
+ * With no rows and no group map for the provider the answer is Allow, except where a hard floor
+ * applies (a finance write, an access change): those ask with no row at all.
  * Not being able to read the rules holds the call: a rule that cannot be read must not be skipped.
  */
-async function ruleStop(
-	cfg: ToolGateConfig,
+export async function ruleStopText(
+	scope: RuleScope,
 	call: {
 		sessionId: string
 		tool: string
@@ -114,44 +123,38 @@ async function ruleStop(
 		args: unknown
 		annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
 	},
-): Promise<{ isError: true; content: Array<{ type: 'text'; text: string }> } | null> {
-	const refusal = (text: string) => ({
-		isError: true as const,
-		content: [{ type: 'text' as const, text }],
-	})
+): Promise<string | null> {
 	try {
-		const rows = await loadMandateRows(cfg.db, cfg.workspaceId)
+		const rows = await loadMandateRows(scope.db, scope.workspaceId)
 		const decision = decideToolCallByRules({
-			provider: cfg.provider,
+			provider: scope.provider,
 			toolName: call.name,
 			args: call.args,
 			annotations: call.annotations,
-			access: cfg.access,
-			agentId: cfg.actorId,
+			access: scope.access,
+			agentId: scope.actorId,
 			rows,
 			approvalPath: true,
 		})
 		if (decision.outcome === 'allow') return null
-		const wording = wordDecision(decision, `${cfg.providerLabel} tools`)
-		if (decision.outcome === 'refuse') return refusal(wording.text)
+		const wording = wordDecision(decision, `${scope.providerLabel} tools`)
+		if (decision.outcome === 'refuse') return wording.text
 		// ask, and check until the check exists: a person decides on the exact call.
-		const hold = await holdOutsideFlow(cfg.db, {
-			workspaceId: cfg.workspaceId,
-			agentId: cfg.actorId,
+		const hold = await holdOutsideFlow(scope.db, {
+			workspaceId: scope.workspaceId,
+			agentId: scope.actorId,
 			sessionId: call.sessionId,
 			tool: call.tool,
 			args: call.args,
 		})
-		return hold.held ? refusal(`${hold.message} ${wording.cause} ${wording.changedBy}`) : null
+		return hold.held ? `${hold.message} ${wording.cause} ${wording.changedBy}` : null
 	} catch (err) {
 		logger.error('Could not read the mandate rules, holding the call', {
-			workspaceId: cfg.workspaceId,
-			integrationId: cfg.integrationId,
+			workspaceId: scope.workspaceId,
+			integrationId: scope.integrationId,
 			error: err instanceof Error ? err.name : 'unknown',
 		})
-		return refusal(
-			'This call was held because the rules for it could not be read just now. Nothing was done. Try again shortly.',
-		)
+		return 'This call was held because the rules for it could not be read just now. Nothing was done. Try again shortly.'
 	}
 }
 
@@ -201,8 +204,8 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 				const args = config.inputSchema ? cbArgs[0] : undefined
 				const tool = `${cfg.provider}__${name}`
 				if (ruleChecked) {
-					const stopped = await ruleStop(cfg, { sessionId, tool, name, args, annotations })
-					if (stopped) return stopped
+					const stopped = await ruleStopText(cfg, { sessionId, tool, name, args, annotations })
+					if (stopped) return { isError: true, content: [{ type: 'text' as const, text: stopped }] }
 				}
 				if (pilotHeld) {
 					const hold = await checkPilotHold(cfg.db, {
