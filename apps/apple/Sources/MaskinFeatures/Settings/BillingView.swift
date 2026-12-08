@@ -35,6 +35,11 @@ struct BillingView: View {
 				PageGroupLabel(text: "Plan")
 				PageCard(rows: rows(usage))
 				percentMeter(usage)
+				if let prospecting = usage.prospecting {
+					PlanPercentMeter(
+						heading: "Prospecting", text: prospecting.text, percent: prospecting.percent,
+						tone: prospecting.tone, caption: prospecting.waitCaption)
+				}
 				PageFootnote(
 					text: "Usage by model, agent and flow is not in the app yet. This is a summary of your plan and this period's usage.")
 				if let manageURL, usage.usedFraction == nil {
@@ -56,7 +61,7 @@ struct BillingView: View {
 	private func percentMeter(_ usage: BillingUsage) -> some View {
 		if let text = usage.percentText, let percent = usage.percent, let tone = usage.percentTone {
 			PlanPercentMeter(
-				text: text, percent: percent, tone: tone,
+				heading: "Plan usage", text: text, percent: percent, tone: tone,
 				caption: Self.percentCaption(usage))
 		} else if usage.plan != "enterprise" {
 			PageStatus(text: "Usage is unavailable right now. We do not show a figure because none is known.")
@@ -170,6 +175,7 @@ private struct PlanLimitBanner: View {
 /// "N% of plan used" with a bar. Colour follows the tone, and the number is always written, so
 /// colour is never the only signal.
 private struct PlanPercentMeter: View {
+	let heading: String
 	let text: String
 	let percent: Int
 	let tone: BillingUsage.PercentTone
@@ -185,7 +191,7 @@ private struct PlanPercentMeter: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s7) {
-			Text("Plan usage").maskinText(.microLabelLarge).textCase(.uppercase).foregroundStyle(MaskinColor.ink4)
+			Text(heading).maskinText(.microLabelLarge).textCase(.uppercase).foregroundStyle(MaskinColor.ink4)
 			Text(text)
 				.font(MaskinTypeface.sans(MaskinFontSize.t20, weight: MaskinFontWeight.semibold))
 				.foregroundStyle(MaskinColor.ink)

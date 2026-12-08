@@ -53010,6 +53010,31 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/billing/usage/GET/responses/200/content/json/trial_state`.
                         public var trial_state: Operations.get_sol_api_sol_billing_sol_usage.Output.Ok.Body.jsonPayload.trial_statePayload?
+                        /// - Remark: Generated from `#/paths/api/billing/usage/GET/responses/200/content/json/prospecting`.
+                        public struct prospectingPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/billing/usage/GET/responses/200/content/json/prospecting/percent_used`.
+                            public var percent_used: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/billing/usage/GET/responses/200/content/json/prospecting/lookups_wait`.
+                            public var lookups_wait: Swift.Bool
+                            /// Creates a new `prospectingPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - percent_used:
+                            ///   - lookups_wait:
+                            public init(
+                                percent_used: Swift.Int,
+                                lookups_wait: Swift.Bool
+                            ) {
+                                self.percent_used = percent_used
+                                self.lookups_wait = lookups_wait
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case percent_used
+                                case lookups_wait
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/billing/usage/GET/responses/200/content/json/prospecting`.
+                        public var prospecting: Operations.get_sol_api_sol_billing_sol_usage.Output.Ok.Body.jsonPayload.prospectingPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -53025,6 +53050,7 @@ public enum Operations {
                         ///   - credit_topup_available:
                         ///   - linkedin_identity_addon:
                         ///   - trial_state:
+                        ///   - prospecting:
                         public init(
                             plan: Operations.get_sol_api_sol_billing_sol_usage.Output.Ok.Body.jsonPayload.planPayload,
                             status: Operations.get_sol_api_sol_billing_sol_usage.Output.Ok.Body.jsonPayload.statusPayload,
@@ -53037,7 +53063,8 @@ public enum Operations {
                             credit_balance_cents: Swift.Int,
                             credit_topup_available: Swift.Bool,
                             linkedin_identity_addon: Operations.get_sol_api_sol_billing_sol_usage.Output.Ok.Body.jsonPayload.linkedin_identity_addonPayload? = nil,
-                            trial_state: Operations.get_sol_api_sol_billing_sol_usage.Output.Ok.Body.jsonPayload.trial_statePayload? = nil
+                            trial_state: Operations.get_sol_api_sol_billing_sol_usage.Output.Ok.Body.jsonPayload.trial_statePayload? = nil,
+                            prospecting: Operations.get_sol_api_sol_billing_sol_usage.Output.Ok.Body.jsonPayload.prospectingPayload? = nil
                         ) {
                             self.plan = plan
                             self.status = status
@@ -53051,6 +53078,7 @@ public enum Operations {
                             self.credit_topup_available = credit_topup_available
                             self.linkedin_identity_addon = linkedin_identity_addon
                             self.trial_state = trial_state
+                            self.prospecting = prospecting
                         }
                         public enum CodingKeys: String, CodingKey {
                             case plan
@@ -53065,6 +53093,7 @@ public enum Operations {
                             case credit_topup_available
                             case linkedin_identity_addon
                             case trial_state
+                            case prospecting
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/billing/usage/GET/responses/200/content/application\/json`.
