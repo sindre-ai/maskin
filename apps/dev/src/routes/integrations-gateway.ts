@@ -55,6 +55,7 @@ import {
 } from '../lib/integrations/providers/dinero/vat-check-tool'
 import { assertPublicHost } from '../lib/integrations/public-host'
 import { getProvider } from '../lib/integrations/registry'
+import { ruleStopText } from '../lib/integrations/tool-gate'
 import type { ToolAnnotationsLike } from '../lib/integrations/tool-kinds'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
@@ -397,6 +398,42 @@ export async function proxyMcp(
 		// provider has a hold of its own (Gmail, Resend). Asked on every call, so a flow moved out of
 		// pilot applies to the next one. Not an access denial, so no denied-call event.
 		const sessionId = callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId'))
+		// The mandate rules, the same decision hosted tools use, for every write that gets this far:
+		// a gateway provider's and an added public server's. A finance write with no rule asks.
+		// Resend's send tools already passed the send gate above and Gmail's are refused, so a send
+		// is never judged twice. Needs a session: with none (a person chatting) there is no item to
+		// post a card on, as with the pilot hold.
+		if (
+			decision.allowed &&
+			decision.kind === 'write' &&
+			sessionId &&
+			!(provider === 'resend' && RESEND_SEND_TOOLS.has(toolName))
+		) {
+			const stopped = await ruleStopText(
+				{
+					db,
+					workspaceId,
+					actorId,
+					integrationId: integration.id,
+					provider,
+					providerLabel: label,
+					access,
+				},
+				{
+					sessionId,
+					tool: `${provider}__${toolName}`,
+					name: toolName,
+					args: rpc?.params?.arguments,
+					annotations: annotationCache.get(cacheKey)?.get(toolName),
+				},
+			)
+			if (stopped) {
+				return new Response(JSON.stringify(denialResult(rpc?.id, stopped)), {
+					status: 200,
+					headers: { 'content-type': 'application/json' },
+				})
+			}
+		}
 		if (decision.allowed && sessionId && isPilotHeldIntegrationTool(provider, decision.kind)) {
 			const hold = await checkPilotHold(db, {
 				workspaceId,
