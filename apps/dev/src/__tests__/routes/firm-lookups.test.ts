@@ -1,7 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const capture = vi.fn(async () => 'sent')
+const { capture } = vi.hoisted(() => ({ capture: vi.fn(async () => 'sent') }))
 vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: capture }))
 
 import { ViewerReadOnlyError } from '../../lib/workspace-auth'

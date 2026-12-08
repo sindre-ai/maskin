@@ -359,6 +359,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/extensions/:id/grants',
 	'GET /api/extensions/recipes',
 	'GET /api/files/:id/proposals',
+	// find_firms and get_firm spend a lookup from the workspace balance, for agents already in a workspace only.
+	'GET /api/firm-lookups/firms/:cvr',
 	'GET /api/for-you',
 	'GET /api/for-you/recap',
 	'GET /api/guardrails',
@@ -423,6 +425,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/files/tags/rename',
 	'POST /api/files/uploads',
 	'POST /api/files/uploads/:id/complete',
+	'POST /api/firm-lookups/find', // find_firms: see GET /api/firm-lookups/firms/:cvr
 	'POST /api/for-you/dismissals',
 	'POST /api/for-you/dismissals/undo',
 	'POST /api/for-you/withdrawals',

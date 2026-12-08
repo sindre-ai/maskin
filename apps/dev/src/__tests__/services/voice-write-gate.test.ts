@@ -700,7 +700,11 @@ describe('every tool of the real toolkit has a write-gate decision', () => {
 		'desktop_move',
 		'desktop_screenshot',
 		'desktop_scroll',
+		// find_firms and get_firm each spend one lookup from the workspace balance, so they are not
+		// free reads: a direct call runs, one made through ask_workspace is held until a yes.
+		'find_firms',
 		'fork_loop',
+		'get_firm',
 		'gmail_change_labels',
 		'gmail_save_attachment',
 		'install_loop',
