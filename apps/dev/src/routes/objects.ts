@@ -3188,6 +3188,13 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 							toStatus: updated.status,
 							resolvedAt: updated.updatedAt ?? now,
 						})
+						await trackAgentOnboardingDone(tx, {
+							workspaceId: plan.previous.workspaceId,
+							actorId,
+							task: { id: plan.id, metadata: updated.metadata },
+							fromStatus: plan.previous.status,
+							toStatus: updated.status,
+						})
 					}
 				}
 
@@ -3225,13 +3232,6 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 						entityType: 'relationship',
 						entityId: created.id,
 						data: created,
-					})
-					await trackAgentOnboardingDone(tx, {
-						workspaceId: plan.previous.workspaceId,
-						actorId,
-						task: { id: plan.id, metadata: updated.metadata },
-						fromStatus: plan.previous.status,
-						toStatus: updated.status,
 					})
 				}
 			}
