@@ -87,10 +87,14 @@ const TIER1_PREFIXES = [
 // lead" bets read it for their Won, Lost or Inconclusive call, so they must read
 // a day as count / 0.1 and not call a result off a day with fewer than about 30
 // sampled events.
+// 8 Dec 2026: 7 Dec was 26.3k, over the 25k target. mcp_tool_call (2.5k sent at 0.1) goes to
+// 0.03 and trigger_fired (1.5k, unsampled) to 0.25, about 2.8k a day less. Both have a fuller
+// source elsewhere: integration_tool_called (tier 1) counts every vendor call, and every
+// trigger firing is a row in the events table. Read a count as count / sample_rate.
 const SAMPLE_RATES: Record<string, number> = {
 	provenance_edge_written: 0,
 	mcp_rate_limit_summary: 0,
-	mcp_tool_call: 0.1,
+	mcp_tool_call: 0.03,
 	mcp_tool_call_response_size: 0.02,
 	mcp_handshake: 0.1,
 	trigger_match_failed: 0.02,
@@ -109,6 +113,7 @@ const SAMPLE_RATES: Record<string, number> = {
 	mcp_misfire_schema_validation_error: 0.25,
 	knowledge_object_read: 0.1,
 	driver_woken: 0.1,
+	trigger_fired: 0.25,
 }
 
 interface Counts {
