@@ -7006,6 +7006,53 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'find_firms',
+		{
+			description: tools.find_firms.description,
+			inputSchema: tools.find_firms.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const wsId = resolveWorkspaceId(args.workspace_id)
+			const { workspace_id: _ws, ...search } = args
+			const result = await apiCall(config, 'POST', '/api/firm-lookups/find', search, {
+				workspaceId: wsId,
+			})
+			return {
+				_meta: meta('find_firms', config, (args as { workspace_id?: string }).workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'get_firm',
+		{
+			description: tools.get_firm.description,
+			inputSchema: tools.get_firm.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const wsId = resolveWorkspaceId(args.workspace_id)
+			const result = await apiCall(
+				config,
+				'GET',
+				`/api/firm-lookups/firms/${args.cvr}${args.call_id ? `?call_id=${encodeURIComponent(args.call_id)}` : ''}`,
+				undefined,
+				{
+					workspaceId: wsId,
+				},
+			)
+			return {
+				_meta: meta('get_firm', config, (args as { workspace_id?: string }).workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'update_file',
 		{
 			description: tools.update_file.description,

@@ -81,6 +81,8 @@ export const TOOL_GROUPS = {
 		'transcribe_file',
 		'update_file',
 	],
+	// Firm lookups from the company register, for agents that prospect.
+	prospecting: ['find_firms', 'get_firm'],
 	sessions: [
 		'get_session_activity',
 		'get_session_logs',

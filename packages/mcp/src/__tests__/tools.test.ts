@@ -63,6 +63,8 @@ const ALL_TOOL_NAMES = [
 	'merge_file_tags',
 	'get_file',
 	'transcribe_file',
+	'find_firms',
+	'get_firm',
 	'update_file',
 	'propose_file_changes',
 	'delete_file',

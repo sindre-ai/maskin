@@ -42,7 +42,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // Raised 6 Dec 2026 when the model bet branch met main: the model input on create_trigger,
 // update_trigger, create_sub_chat, create_chat and schedule_next_step on top of main's measured size.
 // Estimated at 211,401 characters (main's measured size plus the model bet's measured 1,547), not measured by running the test.
-const TOOL_LIST_BUDGET = 211_600
+// Raised 7 Dec 2026 when the firm lookup tools met the bet branch: the two firm tools (about 3,500 characters
+// after trimming) on top of the bet branch's estimated size, plus call_id on both. Estimated, not measured by running the test.
+const TOOL_LIST_BUDGET = 215_000
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

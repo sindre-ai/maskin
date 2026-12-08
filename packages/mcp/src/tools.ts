@@ -1436,6 +1436,68 @@ export const tools = {
 				.describe('Language hint, e.g. "en" or "nb-NO". Omit to detect it.'),
 		}),
 	},
+	find_firms: {
+		description:
+			'Find Danish firms in the company register by `industry_code` (2 to 6 digits), `employee_band`, postcodes or a postcode range, `legal_form`, `status`, age and `name`. Paged (`page`, `page_size` up to 50). Returns `{ firms, total, page, page_size }`. Each value is `{ value, source, fetched_on, confidence }` (stated, derived or conflicting); a value the register lacks has `missing: true`. Firms with advertising protection, or unknown, are never returned. One lookup per call.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			industry_code: z
+				.string()
+				.regex(/^\d{2,6}$/, 'industry_code must be 2 to 6 digits')
+				.optional(),
+			employee_band: z
+				.array(
+					z.enum([
+						'0',
+						'1',
+						'2-4',
+						'5-9',
+						'10-19',
+						'20-49',
+						'50-99',
+						'100-199',
+						'200-499',
+						'500-999',
+						'1000+',
+					]),
+				)
+				.min(1)
+				.optional(),
+			postcodes: z.array(z.number().int().min(1000).max(9999)).min(1).max(100).optional(),
+			postcode_from: z.number().int().min(1000).max(9999).optional(),
+			postcode_to: z.number().int().min(1000).max(9999).optional(),
+			legal_form: z
+				.array(z.enum(['sole_proprietor', 'aps', 'as', 'other']))
+				.min(1)
+				.optional(),
+			status: z.string().min(1).max(50).optional(),
+			min_age_years: z.number().min(0).max(300).optional(),
+			max_age_years: z.number().min(0).max(300).optional(),
+			name: z.string().min(1).max(200).optional(),
+			page: z.number().int().min(1).max(200).optional(),
+			page_size: z.number().int().min(1).max(50).optional(),
+			call_id: z
+				.string()
+				.min(1)
+				.max(200)
+				.optional()
+				.describe('Retry token: the same id is debited once.'),
+		}),
+	},
+	get_firm: {
+		description:
+			'Read one Danish firm by 8-digit CVR number: owners and managers (name, role, since), legal form, advertising-protection flag and the register main phone, marked as a main line. Protected firms or a missing flag return only number, flag, `read_on`, `message` (`withheld`): never contact. Values carry source, fetched_on and confidence; missing ones have `missing: true`. One lookup per call. 404 if the register has no such firm.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			cvr: z.string().regex(/^\d{8}$/, 'cvr must be 8 digits'),
+			call_id: z
+				.string()
+				.min(1)
+				.max(200)
+				.optional()
+				.describe('Retry token: the same id is debited once.'),
+		}),
+	},
 	update_file: {
 		description:
 			'Update a file. Pass any subset of name, description, kind, mime_type, content (at least one). Updating content re-uploads the bytes; other fields update metadata only. Text: pass `content` as a raw string; binary: `encoding` "base64". To avoid overwriting a save made since you read the file, pass the `contentHash` from get_file as `if_match`: a stale hash fails with a 409, writes nothing and returns the current hash; re-read, merge, retry. Without `if_match` the last write wins. To change part of a text file pass `edits` instead of `content`: a list of `{old, new, replace_all?}` applied in order on the server. `old` must match exactly once (add context to be unique) unless `replace_all` is true; an edit that matches nothing or more than once fails with a 400 and nothing is written. `edits` and `content` cannot be combined. `edits` works with `if_match`. Copy `old` from the raw text of get_file, not the `format: "text"` extract.',
