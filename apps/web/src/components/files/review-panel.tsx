@@ -483,7 +483,7 @@ function PageGroup({
 	return (
 		<div className="border-b last:border-b-0">
 			<div className="sticky top-0 z-10 flex items-center justify-between border-b bg-card px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-				<span className="flex min-w-0 items-center gap-2">
+				<div className="flex min-w-0 items-center gap-2">
 					<span className="truncate">{group.pageLabel}</span>
 					{group.current && (
 						<span
@@ -493,7 +493,7 @@ function PageGroup({
 							Current page
 						</span>
 					)}
-				</span>
+				</div>
 				<span className="tabular-nums">{group.comments.length}</span>
 			</div>
 			<ul className="flex flex-col gap-0">
