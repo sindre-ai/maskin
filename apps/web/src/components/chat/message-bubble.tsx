@@ -364,17 +364,20 @@ function MessageBubbleBody({
 	}
 
 	// A card under the words of its own turn: no avatar, name or time (the words carry them), in the
-	// column of the words. Its own top margin is the 8px under them.
+	// column of the words, with "Waiting for you" as its only header. Its own top margin is the 8px
+	// under them. Once answered it is the one quiet row, as before.
 	if (docked && question && !isOwn) {
 		return (
 			<div className="min-w-0 max-w-[660px] empty:hidden">
-				{questionFolded ? null : (
+				{questionFolded ? null : questionAnswer === undefined ? (
+					<WaitingCard workspaceId={workspaceId} message={message} docked />
+				) : (
 					<QuestionOptions
 						conversationId={message.conversationId}
 						workspaceId={workspaceId}
 						questionMessageId={message.id}
 						question={question}
-						answered={questionAnswer !== undefined}
+						answered
 						answer={questionAnswer}
 						threadRootId={message.threadRootId}
 					/>

@@ -28,6 +28,8 @@ interface QuestionOptionsProps {
 	threadRootId?: number | null
 	/** Sits at the right end of the action row, beside "Send answer". */
 	trailingAction?: React.ReactNode
+	/** For a card with a soft grey fill around it: option rows sit on the card colour with no border. */
+	onSoftCard?: boolean
 }
 
 /**
@@ -51,6 +53,7 @@ export function QuestionOptions({
 	answer,
 	threadRootId,
 	trailingAction,
+	onSoftCard = false,
 }: QuestionOptionsProps) {
 	// question index -> chosen labels. Deliberately NOT keyed by header: nothing
 	// makes headers unique (the schema validates each one independently, and the
@@ -224,11 +227,17 @@ export function QuestionOptions({
 												disabled={!canWrite}
 												onClick={() => toggle(q, index, option.label)}
 												className={cn(
-													'max-w-full rounded-[9px] border px-2.5 py-1.5 text-left text-[12.5px] transition-colors disabled:opacity-50',
+													'max-w-full rounded-[9px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors disabled:opacity-50',
+													// No border on a soft card, so the ring is the only keyboard focus cue.
+													onSoftCard
+														? 'border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+														: 'border',
 													option.description ? 'flex w-full flex-col gap-0.5' : 'inline-flex',
 													isChosen
 														? 'border-primary bg-primary text-primary-foreground'
-														: 'border-border bg-card text-foreground hover:border-primary',
+														: onSoftCard
+															? 'bg-card text-foreground hover:bg-border'
+															: 'border-border bg-card text-foreground hover:border-primary',
 												)}
 											>
 												<span className="flex min-w-0 items-center gap-1.5 font-semibold">

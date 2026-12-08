@@ -614,9 +614,12 @@ function Avatar({
 export function WaitingCard({
 	workspaceId,
 	message,
+	docked = false,
 }: {
 	workspaceId: string
 	message: MessageResponse
+	/** Under the words of its own turn: no avatar or name (the words carry them), only "Waiting for you". */
+	docked?: boolean
 }) {
 	const question = message.metadata?.question
 	if (!question) return null
@@ -624,17 +627,24 @@ export function WaitingCard({
 	return (
 		<div
 			className={cn(
-				'mt-1 min-w-0 rounded-xl border border-ask-border bg-ask-surface px-3 py-3 md:max-w-[660px]',
+				'min-w-0 rounded-xl bg-secondary px-3 py-3 md:max-w-[660px]',
+				docked ? 'mt-2' : 'mt-1',
 			)}
 			data-testid="message-activity-waiting"
 		>
-			<div className="flex items-center gap-2">
-				<Avatar actorId={message.actorId} name={name} />
-				<span className="min-w-0 truncate text-[13px] font-bold text-foreground">{name}</span>
-				<output className="ml-auto shrink-0 text-[11px] font-bold text-foreground">
+			{docked ? (
+				<output className="block text-left text-[11px] font-bold text-foreground">
 					Waiting for you
 				</output>
-			</div>
+			) : (
+				<div className="flex items-center gap-2">
+					<Avatar actorId={message.actorId} name={name} />
+					<span className="min-w-0 truncate text-[13px] font-bold text-foreground">{name}</span>
+					<output className="ml-auto shrink-0 text-[11px] font-bold text-foreground">
+						Waiting for you
+					</output>
+				</div>
+			)}
 			<QuestionOptions
 				conversationId={message.conversationId}
 				workspaceId={workspaceId}
@@ -642,6 +652,7 @@ export function WaitingCard({
 				question={question}
 				answered={false}
 				threadRootId={message.threadRootId}
+				onSoftCard
 			/>
 		</div>
 	)
