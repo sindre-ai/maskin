@@ -113,26 +113,27 @@ struct PlainActivityTests {
 
 	@Test("the finished line says what was done in plain words, then the time")
 	func finished() {
-		let twoLists = [thinking(), tool("list_objects"), tool("search_objects"), tool("post_conversation_message")]
-		#expect(PlainActivity.summary(for: twoLists) == "Looked up 2 lists")
-		#expect(PlainActivity.finishedLine(steps: twoLists, duration: 41) == "Looked up 2 lists · 41s")
-		#expect(PlainActivity.finishedLine(steps: twoLists) == "Looked up 2 lists")
-		#expect(PlainActivity.finishedLine(steps: [tool("list_objects")], duration: 65) == "Looked up 1 list · 1m 5s")
-		#expect(PlainActivity.finishedLine(steps: twoLists, duration: 0.4) == "Looked up 2 lists")
+		let twoThings = [thinking(), tool("list_objects"), tool("search_objects"), tool("post_conversation_message")]
+		#expect(PlainActivity.summary(for: twoThings) == "Looked up 2 things")
+		#expect(PlainActivity.finishedLine(steps: twoThings, duration: 41) == "Looked up 2 things · 41s")
+		#expect(PlainActivity.finishedLine(steps: twoThings) == "Looked up 2 things")
+		#expect(PlainActivity.finishedLine(steps: [tool("list_objects")], duration: 65) == "Looked something up · 1m 5s")
+		#expect(PlainActivity.finishedLine(steps: twoThings, duration: 0.4) == "Looked up 2 things")
 		#expect(
-			PlainActivity.finishedSpoken(steps: twoLists, duration: 41, expanded: false)
-				== "Looked up 2 lists, 41 seconds, collapsed")
-		#expect(PlainActivity.finishedSpoken(steps: twoLists, expanded: true) == "Looked up 2 lists, expanded")
+			PlainActivity.finishedSpoken(steps: twoThings, duration: 41, expanded: false)
+				== "Looked up 2 things, 41 seconds, collapsed")
+		#expect(PlainActivity.finishedSpoken(steps: twoThings, expanded: true) == "Looked up 2 things, expanded")
 		#expect(PlainActivity.stepsLabel(stepCount: 3) == "Steps · 3")
 	}
 
-	@Test("a lookup that is not a list reads things, and two kinds read as one sentence")
+	@Test("lookups are things, and two kinds read like the web line, lookups first")
 	func summaryKinds() {
 		#expect(PlainActivity.summary(for: [tool("get_objects"), tool("list_objects")]) == "Looked up 2 things")
-		#expect(PlainActivity.summary(for: [tool("list_objects"), tool("Read")]) == "Looked up 1 list and read 1 file")
-		#expect(PlainActivity.summary(for: [tool("Read"), tool("Read"), tool("Edit")]) == "Read 2 files and edited 1 file")
-		#expect(PlainActivity.summary(for: [tool("WebSearch"), tool("WebFetch")]) == "Searched the web 2 times")
-		#expect(PlainActivity.summary(for: [tool("create_objects")]) == "Saved 1 change")
+		#expect(PlainActivity.summary(for: [tool("Read"), tool("list_objects")]) == "Looked something up, read a file")
+		#expect(PlainActivity.summary(for: [tool("Read"), tool("Read"), tool("Edit")]) == "Read 2 files, edited a file")
+		#expect(PlainActivity.summary(for: [tool("WebSearch"), tool("WebFetch")]) == "Searched the web")
+		#expect(PlainActivity.summary(for: [tool("create_objects")]) == "Saved a change")
+		#expect(PlainActivity.summary(for: [tool("Bash")]) == "Ran a command")
 		#expect(PlainActivity.summary(for: [tool("desktop_click"), tool("desktop_type")]) == "Used 2 tools")
 	}
 

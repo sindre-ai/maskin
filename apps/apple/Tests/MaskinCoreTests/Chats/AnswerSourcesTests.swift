@@ -29,6 +29,14 @@ struct AnswerSourcesTests {
 		#expect(sources.footer(timeZone: copenhagen) == "Sources: Tasks list, done in the last 7 days · As of 5 Dec, 20:16")
 	}
 
+	@Test("the footer splits into the names a narrow phone may cut and the time that always stays")
+	func parts() throws {
+		let sources = try #require(AnswerSources(metadata: block()))
+		#expect(sources.footerNames == "Sources: Tasks list, done in the last 7 days")
+		#expect(sources.footerTime(timeZone: copenhagen) == " · As of 5 Dec, 20:16")
+		#expect(sources.footerNames + sources.footerTime(timeZone: copenhagen) == sources.footer(timeZone: copenhagen))
+	}
+
 	@Test("the time is shown on the phone's clock, and fractions of a second are fine")
 	func clock() throws {
 		let utc = try #require(TimeZone(identifier: "UTC"))

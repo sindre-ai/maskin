@@ -53,7 +53,16 @@ public struct AnswerSources: Equatable, Sendable {
 	/// separated by a semicolon, because a name can hold a comma. The time is shown on the phone's
 	/// own clock unless a time zone is given.
 	public func footer(timeZone: TimeZone = .current) -> String {
-		"Sources: \(items.map(\.name).joined(separator: "; ")) · As of \(Self.format(asOf, timeZone: timeZone))"
+		footerNames + footerTime(timeZone: timeZone)
+	}
+
+	/// "Sources: Tasks list, done in the last 7 days": the part a narrow phone may cut.
+	public var footerNames: String { "Sources: \(items.map(\.name).joined(separator: "; "))" }
+
+	/// " · As of 5 Dec, 20:16": the part that always stays in full, because the date is the reason
+	/// the footer exists.
+	public func footerTime(timeZone: TimeZone = .current) -> String {
+		" · As of \(Self.format(asOf, timeZone: timeZone))"
 	}
 
 	/// "5 Dec, 20:16".

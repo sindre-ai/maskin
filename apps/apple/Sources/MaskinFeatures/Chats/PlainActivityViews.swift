@@ -162,7 +162,7 @@ struct WaitingForYouCard: View {
 	}
 }
 
-/// A finished turn on the plain card: one quiet line, "Looked up 2 lists · 41s", that opens the Steps list. A failed turn
+/// A finished turn on the plain card: one quiet line, "Looked up 2 things · 41s", that opens the Steps list. A failed turn
 /// says so in one short line with the reason under it, then a Steps toggle (closed) and Try again on
 /// one row. A turn with no steps shows nothing.
 struct FinishedWorkView: View {
@@ -172,6 +172,7 @@ struct FinishedWorkView: View {
 	var onTryAgain: (() -> Void)?
 	@State private var expanded = false
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@Environment(\.dynamicTypeSize) private var typeSize
 
 	var body: some View {
 		if turn.failed {
@@ -246,13 +247,15 @@ struct FinishedWorkView: View {
 					Image(systemName: symbol).font(.caption2).foregroundStyle(MaskinColor.ink5)
 						.accessibilityHidden(true)
 				}
-				Text(label).maskinText(.caption).foregroundStyle(MaskinColor.ink4).lineLimit(1)
+				Text(label).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+					.lineLimit(symbol != nil && typeSize.isAccessibilitySize ? 2 : 1)
 				// The failed card keeps the chevron it had (spec: failed does not change).
 				Image(systemName: symbol == nil ? "chevron.down" : "chevron.right").font(.caption2)
 					.rotationEffect(.degrees(symbol == nil ? (expanded ? 180 : 0) : (expanded ? 90 : 0)))
 					.foregroundStyle(MaskinColor.ink5).accessibilityHidden(true)
 			}
-			.frame(minHeight: MaskinSpace.touchMin - MaskinSpace.s8, alignment: .leading)
+			// The finished line is a full 44pt tap target; the failed card's toggle is left as it was.
+			.frame(minHeight: symbol == nil ? MaskinSpace.touchMin - MaskinSpace.s8 : MaskinSpace.touchMin, alignment: .leading)
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)
@@ -289,16 +292,20 @@ struct StoppedCard: View {
 }
 
 /// The foot of an answer that says where its numbers came from: "Sources: Tasks list, done in the
-/// last 7 days · As of 5 Dec, 20:16". One muted line that cuts at the end on a narrow phone and is
-/// read in full by VoiceOver. An answer with no sources has no footer at all.
+/// last 7 days · As of 5 Dec, 20:16". One muted line, in the same grey as the step line. On a narrow
+/// phone the source names are cut and "· As of ..." stays in full. VoiceOver reads all of it. An
+/// answer with no sources has no footer at all.
 struct AnswerSourcesFooter: View {
 	let sources: AnswerSources
 
 	var body: some View {
-		Text(sources.footer())
-			.maskinText(.caption).foregroundStyle(MaskinColor.ink5)
-			.lineLimit(1).truncationMode(.tail)
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.accessibilityLabel(sources.footer())
+		HStack(spacing: 0) {
+			Text(sources.footerNames).lineLimit(1).truncationMode(.tail)
+			Text(sources.footerTime()).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+		}
+		.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel(sources.footer())
 	}
 }

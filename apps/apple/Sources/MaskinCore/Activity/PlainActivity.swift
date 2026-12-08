@@ -158,14 +158,14 @@ public enum PlainActivity {
 	// MARK: - Finished, failed, stopped
 
 	/// The finished turn in one quiet line: what the agent did in plain words, then the time. "Looked up
-	/// 2 lists · 41s". A turn with no known duration shows the summary alone.
+	/// 2 things · 41s". A turn with no known duration shows the summary alone.
 	public static func finishedLine(steps: [ActivityStep], duration: TimeInterval? = nil) -> String {
 		let summary = summary(for: steps)
 		guard let duration, duration >= 1 else { return summary }
 		return "\(summary) · \(ActivityTurn.format(duration))"
 	}
 
-	/// What a screen reader says for the collapsed line: "Looked up 2 lists, 41 seconds, collapsed".
+	/// What a screen reader says for the collapsed line: "Looked up 2 things, 41 seconds, collapsed".
 	public static func finishedSpoken(
 		steps: [ActivityStep], duration: TimeInterval? = nil, expanded: Bool
 	) -> String {
@@ -183,35 +183,32 @@ public enum PlainActivity {
 		return "\(summary), \(time), \(state)"
 	}
 
-	/// What the tool steps of a turn add up to, in plain words: "Looked up 2 lists", "Looked up 2 lists
-	/// and read 1 file". Counted from the tools that really ran. Three or more kinds read "Used 7
+	/// What the tool steps of a turn add up to, in plain words, counted from the tools that really ran
+	/// and worded like the web line: "Looked up 2 things", "Looked something up, read a file". Kinds come
+	/// in a fixed order (lookups first) and join with a comma. Three or more kinds read "Used 7
 	/// tools". A turn that only thought or wrote reads "Worked".
 	public static func summary(for steps: [ActivityStep]) -> String {
-		var order: [SummaryKind] = []
 		var counts: [SummaryKind: Int] = [:]
-		var listsOnly = true
 		for step in steps where step.kind == .toolUse {
 			guard let kind = summaryKind(of: step) else { continue }
-			if !order.contains(kind) { order.append(kind) }
 			counts[kind, default: 0] += 1
-			if kind == .lookup, !isListTool(step.tool) { listsOnly = false }
 		}
-		let parts = order.map { kind -> String in
-			let n = counts[kind] ?? 0
+		let parts = SummaryKind.allCases.compactMap { kind -> String? in
+			guard let n = counts[kind], n > 0 else { return nil }
 			switch kind {
-			case .lookup: return "looked up \(n) \(plural(n, listsOnly ? "list" : "thing"))"
-			case .read: return "read \(n) \(plural(n, "file"))"
-			case .edit: return "edited \(n) \(plural(n, "file"))"
-			case .run: return "ran \(n) \(plural(n, "command"))"
-			case .web: return n == 1 ? "searched the web" : "searched the web \(n) times"
-			case .save: return "saved \(n) \(plural(n, "change"))"
-			case .other: return "used \(n) \(plural(n, "tool"))"
+			case .lookup: return n == 1 ? "looked something up" : "looked up \(n) things"
+			case .read: return n == 1 ? "read a file" : "read \(n) files"
+			case .edit: return n == 1 ? "edited a file" : "edited \(n) files"
+			case .save: return n == 1 ? "saved a change" : "saved \(n) changes"
+			case .web: return "searched the web"
+			case .run: return n == 1 ? "ran a command" : "ran \(n) commands"
+			case .other: return n == 1 ? "used a tool" : "used \(n) tools"
 			}
 		}
 		switch parts.count {
 		case 0: return "Worked"
 		case 1: return parts[0].capitalizedFirst
-		case 2: return "\(parts[0].capitalizedFirst) and \(parts[1])"
+		case 2: return "\(parts[0].capitalizedFirst), \(parts[1])"
 		default:
 			let total = counts.values.reduce(0, +)
 			return "Used \(total) tools"
@@ -227,7 +224,8 @@ public enum PlainActivity {
 		return symbol(for: first)
 	}
 
-	private enum SummaryKind: Hashable { case lookup, read, edit, run, web, save, other }
+	/// The order the kinds are named in, the same as on the web line.
+	private enum SummaryKind: CaseIterable { case lookup, read, edit, save, web, run, other }
 
 	/// Replies and questions are not counted: they are the answer, not work behind it.
 	private static func summaryKind(of step: ActivityStep) -> SummaryKind? {
@@ -256,13 +254,6 @@ public enum PlainActivity {
 			return .other
 		}
 	}
-
-	private static func isListTool(_ tool: String?) -> Bool {
-		guard let tool else { return false }
-		return tool.hasPrefix("list_") || tool.hasPrefix("search_")
-	}
-
-	private static func plural(_ n: Int, _ word: String) -> String { n == 1 ? word : word + "s" }
 
 	/// The Steps toggle on a failed card: "Steps · 3".
 	public static func stepsLabel(stepCount: Int) -> String { "Steps · \(stepCount)" }
