@@ -3,7 +3,7 @@ import type { Database } from '@maskin/db'
 import { toolCallSucceeded } from '../../../analytics/receipt-events'
 import { recordEvent } from '../../../events/record-event'
 import { logger } from '../../../logger'
-import { parseSseData } from '../../mcp-gateway'
+import { parseSseData } from '../../sse'
 import { DINERO_BRIDGE_BOOKING_TOOL_NAMES, DINERO_BRIDGE_TOOL_NAMES } from './bridge'
 
 /** The event action every logged Dinero call is written under. */

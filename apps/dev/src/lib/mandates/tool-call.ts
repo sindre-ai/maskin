@@ -1,0 +1,122 @@
+import type { AgentAccess } from '../integrations/agent-access'
+import { classifyTool } from '../integrations/tool-kinds'
+import { decideAction } from './decide'
+import { detectFloor } from './floors'
+import { classifyUnplacedTool } from './tool-verb'
+import type { GateDecision, GroupLevel, MandateRowInput } from './types'
+
+/**
+ * The mandate decision for one call of an integration tool (not a send: sends pass the send gate).
+ *
+ * Today a tool has no group: an agent's access to an integration is None, Read or Read and write,
+ * and Read and write lets every write through. The groups come with the access levels bet, so
+ * until then every provider is "ungrouped" here and a tool keeps today's level. The seam is
+ * TOOL_GROUP_LEVELS: the day a provider gets an entry, a write tool of that provider that is not
+ * in it is unplaced and asks, and a placed tool takes the level it is listed at. A workspace that
+ * has no rows and a provider with no entry gets exactly today's answer, which is what keeps this
+ * safe to ship before the groups exist (tested before and after in tool-call.test.ts).
+ */
+
+export type PlacedLevel = 'draft' | 'full'
+
+/** provider -> tool name -> level. Empty until the access levels bet lands its group map. */
+export type ToolGroupLevels = Readonly<Record<string, Readonly<Record<string, PlacedLevel>>>>
+
+export const TOOL_GROUP_LEVELS: ToolGroupLevels = {}
+
+/** The group level of one tool, from the agent's access and the group map. */
+export function levelOfTool(
+	provider: string,
+	toolName: string,
+	access: AgentAccess,
+	groups: ToolGroupLevels = TOOL_GROUP_LEVELS,
+): GroupLevel {
+	if (access === 'none') return null
+	if (access === 'read') return 'read'
+	const providerGroups = groups[provider]
+	// No group map for this provider yet: Read and write is today's Full.
+	if (!providerGroups) return 'full'
+	return providerGroups[toolName] ?? 'unplaced'
+}
+
+export interface ToolCallFacts {
+	provider: string
+	toolName: string
+	args?: unknown
+	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | null
+	access: AgentAccess
+	agentId: string
+	rows: readonly MandateRowInput[]
+	/** true when a card can be posted for a person to approve this exact call. */
+	approvalPath: boolean
+	groups?: ToolGroupLevels
+}
+
+/** The row kind a rule on a provider's tools is keyed on. */
+export const toolRowKind = (provider: string): string => `tool:${provider}`
+
+/**
+ * One decision for a tool call. Nothing here is read from the agent beyond the tool name and its
+ * arguments, which are the call itself. The audience is internal and the call is not a send:
+ * first contact and price belong to the send gate, and the tool floors (finance, access) come from
+ * the tool's own name through detectFloor.
+ */
+export function decideToolCallByRules(f: ToolCallFacts): GateDecision {
+	const level = levelOfTool(f.provider, f.toolName, f.access, f.groups)
+	const placedWrite = classifyTool(f.provider, f.toolName, f.annotations ?? undefined) === 'write'
+	// A tool in no group is read by its first word as well, and the stricter reading wins.
+	const write =
+		level === 'unplaced'
+			? placedWrite || classifyUnplacedTool(f.toolName, f.annotations).write
+			: placedWrite
+	const floor = detectFloor({
+		provider: f.provider,
+		tool: f.toolName,
+		args: f.args,
+		write,
+		audience: 'internal',
+		isSend: false,
+	})
+	return decideAction(
+		{
+			agentId: f.agentId,
+			kind: toolRowKind(f.provider),
+			write,
+			audience: 'internal',
+			initiator: 'unknown',
+			ownWork: false,
+			floor,
+			viaDraft: false,
+			approvalPath: f.approvalPath,
+		},
+		f.rows,
+		level,
+	)
+}
+
+const SECRET_KEY =
+	/token|secret|password|passwd|authorization|api[-_]?key|credential|cookie|bearer/i
+const MAX_KEYS = 12
+const MAX_VALUE = 200
+
+function shown(value: unknown): string {
+	const text = typeof value === 'string' ? value : JSON.stringify(value)
+	const flat = (text ?? '').replace(/\s+/g, ' ').trim()
+	return flat.length > MAX_VALUE ? `${flat.slice(0, MAX_VALUE)}…` : flat
+}
+
+/**
+ * The call's arguments as short lines for a card, so a person can judge the call and not only its
+ * name. A value under a key that looks like a secret is hidden, each value is cut short, and only
+ * the first keys are listed (the rest are counted).
+ */
+export function argsForCard(args: unknown): string[] {
+	if (args === null || args === undefined) return []
+	if (typeof args !== 'object' || Array.isArray(args)) return [`input: ${shown(args)}`]
+	const entries = Object.entries(args as Record<string, unknown>).filter(([, v]) => v !== undefined)
+	const lines = entries
+		.slice(0, MAX_KEYS)
+		.map(([k, v]) => `${k}: ${SECRET_KEY.test(k) ? '(hidden)' : shown(v)}`)
+	if (entries.length > MAX_KEYS) lines.push(`and ${entries.length - MAX_KEYS} more`)
+	return lines
+}
