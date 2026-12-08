@@ -116,7 +116,7 @@ describe('admitPosthogEvent', () => {
 
 		it.each([
 			['agent_session_completed', 0.25],
-			['mcp_tool_call', 0.1],
+			['mcp_tool_call', 0.03],
 			['runtime_session_ended', 0.02],
 			['mcp_tool_call_response_size', 0.02],
 			['trigger_match_failed', 0.02],
@@ -132,6 +132,7 @@ describe('admitPosthogEvent', () => {
 			['orphan_thread_detected', 0.1],
 			['knowledge_object_read', 0.1],
 			['driver_woken', 0.1],
+			['trigger_fired', 0.25],
 		])('samples %s at %s', (event, rate) => {
 			vi.spyOn(Math, 'random').mockReturnValue(0)
 			expect(admitPosthogEvent(event)).toEqual({ send: true, sampleRate: rate })
