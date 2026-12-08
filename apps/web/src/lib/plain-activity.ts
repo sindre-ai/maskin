@@ -184,8 +184,9 @@ export function plainStepRow(
 
 /**
  * One plain summary for a finished turn's line: what the agent did, counted by kind ("Looked up 2
- * things, read a file"), at most two kinds. Thoughts, replies and plans are not work worth naming,
- * so a turn made only of those has no summary (null) and the line falls back to counting steps.
+ * things, read a file"). Three or more kinds read as one count ("Used 7 tools"), the same as on the
+ * iPhone. Thoughts, replies and plans are not work worth naming, so a turn made only of those has
+ * no summary (null) and the line says "Worked".
  */
 export function plainTurnSummary(icons: StepIcon[]): string | null {
 	const count = (icon: StepIcon) => icons.filter((i) => i === icon).length
@@ -207,6 +208,10 @@ export function plainTurnSummary(icons: StepIcon[]): string | null {
 	if (ask) parts.push('asked you a question')
 	if (tool) parts.push(tool === 1 ? 'used a tool' : `used ${tool} tools`)
 	if (parts.length === 0) return null
-	const [first = '', ...rest] = parts.slice(0, 2)
+	if (parts.length >= 3) {
+		const total = lookup + read + edit + save + web + command + ask + tool
+		return `Used ${total} tools`
+	}
+	const [first = '', ...rest] = parts
 	return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(', ')
 }
