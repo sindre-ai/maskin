@@ -2,7 +2,7 @@ import type { Database } from '@maskin/db'
 import { events, objects, relationships } from '@maskin/db/schema'
 import { type LinkedInMcpInstanceConfig, listLinkedInMcpInstances } from '@maskin/mcp/linkedin'
 import { type PublishSettings, publishSettingsSchema } from '@maskin/shared'
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, sql } from 'drizzle-orm'
 import { postComment } from '../lib/comments'
 import {
 	LinkedInActionRefusal,
@@ -390,7 +390,7 @@ export function createPublishStore(db: Database, settings: PublishSettings): Pub
 						eq(events.workspaceId, workspaceId),
 						eq(events.entityId, postId),
 						eq(events.action, 'commented'),
-						...(since ? [sql`${events.createdAt} >= ${since}`] : []),
+						...(since ? [gte(events.createdAt, since)] : []),
 					),
 				)
 				.orderBy(asc(events.id))
