@@ -101,7 +101,10 @@ export interface MarketplaceLoopSeedConfig {
 		name: string
 		version: string
 		useCase: string
+		// One short sentence for the marketplace and install screens.
 		description: string
+		// The long text the installed flow carries as its body, which its agents read. Stored in loop_settings.
+		body?: string
 		// Entry/close conditions, tags and starter targets for the loop page. Optional.
 		settings?: LoopSettings
 	}
