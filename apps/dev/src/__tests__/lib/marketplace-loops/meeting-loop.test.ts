@@ -17,7 +17,7 @@ describe('Meeting insights flow definition', () => {
 		expect(MEETING_LOOP.slug).toBe('meeting-loop')
 		expect(MEETING_LOOP.name).toBe('Meeting insights')
 		expect(MEETING_LOOP.useCase).toBe('Operations')
-		expect(MEETING_LOOP.version).toBe('1.2.0')
+		expect(MEETING_LOOP.version).toBe('1.2.1')
 		expect(MEETING_LOOP.body.length).toBeGreaterThan(0)
 	})
 

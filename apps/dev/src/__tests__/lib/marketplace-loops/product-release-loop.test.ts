@@ -34,7 +34,7 @@ describe('Product release loop definition', () => {
 		expect(PRODUCT_RELEASE_LOOP.slug).toBe('product-release-loop')
 		expect(PRODUCT_RELEASE_LOOP.name).toBe('Product release')
 		expect(PRODUCT_RELEASE_LOOP.useCase).toBe('Delivery')
-		expect(PRODUCT_RELEASE_LOOP.version).toBe('1.0.0')
+		expect(PRODUCT_RELEASE_LOOP.version).toBe('1.0.1')
 		expect(PRODUCT_RELEASE_LOOP.body.length).toBeGreaterThan(0)
 	})
 

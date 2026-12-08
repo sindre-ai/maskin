@@ -38,7 +38,7 @@ describe('Signal Intake flow definition', () => {
 		expect(SIGNAL_INTAKE_LOOP.slug).toBe('signal-intake-flow')
 		expect(SIGNAL_INTAKE_LOOP.name).toBe('Signal Intake Flow')
 		expect(SIGNAL_INTAKE_LOOP.useCase).toBe('Discovery')
-		expect(SIGNAL_INTAKE_LOOP.version).toBe('1.0.0')
+		expect(SIGNAL_INTAKE_LOOP.version).toBe('1.0.1')
 		expect(SIGNAL_INTAKE_LOOP.body.length).toBeGreaterThan(0)
 	})
 

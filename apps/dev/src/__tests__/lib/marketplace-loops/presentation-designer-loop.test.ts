@@ -41,7 +41,7 @@ describe('Presentation Designer listing definition', () => {
 		expect(PRESENTATION_DESIGNER_LOOP.slug).toBe('presentation-designer')
 		expect(PRESENTATION_DESIGNER_LOOP.name).toBe('Presentation Designer')
 		expect(PRESENTATION_DESIGNER_LOOP.useCase).toBe('Marketing')
-		expect(PRESENTATION_DESIGNER_LOOP.version).toBe('1.2.0')
+		expect(PRESENTATION_DESIGNER_LOOP.version).toBe('1.2.1')
 		expect(PRESENTATION_DESIGNER_LOOP.body.length).toBeGreaterThan(0)
 	})
 

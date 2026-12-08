@@ -35,7 +35,7 @@ describe('Workspace improvements flow definition', () => {
 	it('uses the correct slug and metadata', () => {
 		expect(WORKSPACE_IMPROVEMENTS_LOOP.slug).toBe('workspace-improvements-loop')
 		expect(WORKSPACE_IMPROVEMENTS_LOOP.name).toBe('Workspace improvements')
-		expect(WORKSPACE_IMPROVEMENTS_LOOP.version).toBe('1.0.0')
+		expect(WORKSPACE_IMPROVEMENTS_LOOP.version).toBe('1.0.1')
 		expect(WORKSPACE_IMPROVEMENTS_LOOP.body.length).toBeGreaterThan(0)
 	})
 

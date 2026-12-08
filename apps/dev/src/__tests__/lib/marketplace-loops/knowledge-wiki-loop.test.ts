@@ -44,7 +44,7 @@ describe('Knowledge Wiki flow definition', () => {
 		expect(KNOWLEDGE_WIKI_LOOP.slug).toBe('knowledge-wiki-loop')
 		expect(KNOWLEDGE_WIKI_LOOP.name).toBe('Knowledge Wiki')
 		expect(KNOWLEDGE_WIKI_LOOP.useCase).toBe('Context')
-		expect(KNOWLEDGE_WIKI_LOOP.version).toBe('1.1.0')
+		expect(KNOWLEDGE_WIKI_LOOP.version).toBe('1.1.1')
 		expect(KNOWLEDGE_WIKI_LOOP.body.length).toBeGreaterThan(0)
 	})
 

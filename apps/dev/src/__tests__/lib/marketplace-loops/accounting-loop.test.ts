@@ -35,7 +35,7 @@ describe('Accounting loop definition', () => {
 		expect(ACCOUNTING_LOOP.slug).toBe('accounting-loop')
 		expect(ACCOUNTING_LOOP.name).toBe('Accounting')
 		expect(ACCOUNTING_LOOP.useCase).toBe('Finance')
-		expect(ACCOUNTING_LOOP.version).toBe('1.10.0')
+		expect(ACCOUNTING_LOOP.version).toBe('1.10.1')
 		expect(ACCOUNTING_LOOP.body.length).toBeGreaterThan(0)
 	})
 

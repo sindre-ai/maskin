@@ -47,7 +47,7 @@ describe('Customer Voice Flow definition', () => {
 		expect(CUSTOMER_VOICE_LOOP.slug).toBe('customer-voice-loop')
 		expect(CUSTOMER_VOICE_LOOP.name).toBe('Customer Voice Flow')
 		expect(CUSTOMER_VOICE_LOOP.useCase).toBe('Discovery')
-		expect(CUSTOMER_VOICE_LOOP.version).toBe('1.0.0')
+		expect(CUSTOMER_VOICE_LOOP.version).toBe('1.0.1')
 		expect(CUSTOMER_VOICE_LOOP.body.length).toBeGreaterThan(0)
 	})
 

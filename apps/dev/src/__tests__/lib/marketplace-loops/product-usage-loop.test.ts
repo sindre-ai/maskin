@@ -32,7 +32,7 @@ describe('Product Usage flow definition', () => {
 		expect(PRODUCT_USAGE_LOOP.slug).toBe('product-usage-loop')
 		expect(PRODUCT_USAGE_LOOP.name).toBe('Product Analytics')
 		expect(PRODUCT_USAGE_LOOP.useCase).toBe('Discovery')
-		expect(PRODUCT_USAGE_LOOP.version).toBe('1.2.0')
+		expect(PRODUCT_USAGE_LOOP.version).toBe('1.2.1')
 		expect(PRODUCT_USAGE_LOOP.body.length).toBeGreaterThan(0)
 	})
 

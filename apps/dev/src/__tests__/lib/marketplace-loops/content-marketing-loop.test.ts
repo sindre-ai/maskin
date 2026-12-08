@@ -73,7 +73,7 @@ describe('Content Marketing Flow definition', () => {
 		expect(CONTENT_MARKETING_LOOP.slug).toBe('content-marketing-loop')
 		expect(CONTENT_MARKETING_LOOP.name).toBe('Content Marketing Flow')
 		expect(CONTENT_MARKETING_LOOP.useCase).toBe('Marketing')
-		expect(CONTENT_MARKETING_LOOP.version).toBe('1.0.0')
+		expect(CONTENT_MARKETING_LOOP.version).toBe('1.0.1')
 		expect(CONTENT_MARKETING_LOOP.body.length).toBeGreaterThan(0)
 	})
 

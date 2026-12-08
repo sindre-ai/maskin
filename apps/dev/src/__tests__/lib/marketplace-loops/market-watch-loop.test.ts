@@ -20,7 +20,7 @@ describe('Competitor watch loop definition', () => {
 		expect(MARKET_WATCH_LOOP.slug).toBe('market-competitor-watch-loop')
 		expect(MARKET_WATCH_LOOP.name).toBe('Competitor watch')
 		expect(MARKET_WATCH_LOOP.useCase).toBe('Discovery')
-		expect(MARKET_WATCH_LOOP.version).toBe('1.3.3')
+		expect(MARKET_WATCH_LOOP.version).toBe('1.3.4')
 		expect(MARKET_WATCH_LOOP.body.length).toBeGreaterThan(0)
 	})
 
