@@ -42,21 +42,6 @@ struct SearchFiltersTests {
 		#expect(SearchSort.allCases.map(\.title) == ["Relevance", "Recently updated", "A to Z"])
 		#expect(SearchSort.allCases.map(\.rawValue) == ["rel", "recent", "az"])
 	}
-
-	@Test("files have no status, so a status choice hides them; the window and order still apply")
-	func files() {
-		let old = SearchResult(kind: .file, entityId: "f1", title: "b.md", updatedAt: now.addingTimeInterval(-10 * 86_400))
-		let fresh = SearchResult(kind: .file, entityId: "f2", title: "a.md", updatedAt: now.addingTimeInterval(-3_600))
-		let undated = SearchResult(kind: .file, entityId: "f3", title: "c.md")
-		let all = [old, fresh, undated]
-
-		#expect(SearchFilters(statuses: [.done]).applying(toFiles: all, now: now).isEmpty)
-		#expect(SearchFilters().applying(toFiles: all, now: now) == all)
-		#expect(SearchFilters(updated: .day).applying(toFiles: all, now: now) == [fresh])
-		#expect(SearchFilters(updated: .week).applying(toFiles: all, now: now) == [fresh])
-		#expect(SearchFilters(sort: .az).applying(toFiles: all, now: now).map(\.entityId) == ["f2", "f1", "f3"])
-		#expect(SearchFilters(sort: .recent).applying(toFiles: all, now: now).map(\.entityId) == ["f2", "f1", "f3"])
-	}
 }
 
 @Suite("SearchAtMenu")
@@ -119,10 +104,29 @@ struct SearchAtMenuTests {
 		#expect(menu.people == [chief])
 	}
 
+	@Test("file kinds show once typed: @im gives Images, @h Pages, @pdf Documents, and @ alone none")
+	func fileKinds() throws {
+		let bare = try #require(SearchAtMenu.make(for: "@", people: [], excluding: []))
+		#expect(bare.typeOptions.contains { $0.pick == .scope(.files) })
+		#expect(!bare.typeOptions.contains { if case .fileKind = $0.pick { true } else { false } })
+		let image = try #require(SearchAtMenu.make(for: "@im", people: [], excluding: []))
+		#expect(image.typeOptions.map(\.title) == ["Images"])
+		#expect(image.typeOptions.first?.alias == "@image")
+		#expect(image.typeOptions.first?.hint == "PNG, JPG, SVG, GIF")
+		let html = try #require(SearchAtMenu.make(for: "@html", people: [], excluding: []))
+		#expect(html.typeOptions.map(\.title) == ["Pages"])
+		let pdf = try #require(SearchAtMenu.make(for: "@pdf", people: [], excluding: []))
+		#expect(pdf.typeOptions.map(\.title) == ["Documents"])
+		#expect(pdf.typeOptions.first?.hint == "PDF, Word, Markdown")
+		let picked = try #require(SearchAtMenu.make(for: "@im", people: [], excluding: [], fileKind: .image))
+		#expect(picked.typeOptions.isEmpty)
+	}
+
 	@Test("pill titles read Type: Chats, Type: Bets or the name")
 	func tokenTitles() {
 		#expect(SearchToken.scope(.team).title == "Type: Chats")
 		#expect(SearchToken.itemType("bet").title == "Type: Bets")
+		#expect(SearchToken.fileKind(.html).title == "Type: Pages")
 		#expect(SearchToken.person(sigrid).title == "Sigrid Larsen")
 	}
 }
@@ -141,8 +145,9 @@ struct SearchStoreFiltersTests {
 
 	private func seeded() async -> FakeSearchRemote {
 		let remote = FakeSearchRemote()
-		await remote.setServer { _ in [chat("c1", "Launch plan"), object("o1", "Launch brief"), agent("a1", "Launcher")] }
-		await remote.setFiles { _ in [file("f1", "launch.md")] }
+		await remote.setServer { _ in
+			[chat("c1", "Launch plan"), object("o1", "Launch brief"), agent("a1", "Launcher"), file("f1", "launch.md")]
+		}
 		return remote
 	}
 
@@ -207,5 +212,50 @@ struct SearchStoreFiltersTests {
 		store.filters.statuses = [.done]
 		await store.settle()
 		#expect(!store.allResults.contains { $0.kind == .file })
+	}
+
+	@Test("a file kind from the @ menu is a pill that narrows to that kind, and leaves with its pill")
+	func fileKindPill() async throws {
+		let remote = FakeSearchRemote()
+		await remote.setServer { _ in
+			[file("f1", "launch.png", kind: .image), file("f2", "launch.html", kind: .html), chat("c1", "Launch plan")]
+		}
+		let store = make(remote)
+		store.setQuery("launch @im")
+		let option = try #require(store.atMenu?.typeOptions.first { $0.pick == .fileKind(.image) })
+		store.pick(option)
+		await store.settle()
+		#expect(store.query == "launch")
+		#expect(store.tokens == [.fileKind(.image)])
+		#expect(store.scopes == [.files])
+		#expect(store.rows.map(\.entityId) == ["f1"])
+		#expect(store.count(in: .files) == 2, "the Files chip counts every kind")
+		store.setTokens([])
+		await store.settle()
+		#expect(store.fileKind == nil)
+		#expect(store.scopes.isEmpty)
+		#expect(store.rows.count == 3)
+	}
+
+	@Test("changing the group clears the file kind")
+	func fileKindClears() async {
+		let store = make(await seeded())
+		store.scopes = [.files]
+		store.fileKind = .html
+		store.scope = .team
+		#expect(store.fileKind == nil)
+	}
+
+	@Test("changing a status choice searches again, and files are only ever the server's rows")
+	func statusSentToServer() async {
+		let remote = FakeSearchRemote()
+		await remote.setServerAnswer { _, _ in SearchAnswer(results: [chat("c1", "Launch plan")]) }
+		let store = make(remote)
+		store.setQuery("launch")
+		await store.settle()
+		store.filters = SearchFilters(statuses: [.done])
+		await store.settle()
+		#expect(await remote.serverQueries == ["launch", "launch"])
+		#expect(store.allResults.allSatisfy { $0.kind != .file })
 	}
 }

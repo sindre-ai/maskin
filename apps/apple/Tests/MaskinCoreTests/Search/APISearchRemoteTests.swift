@@ -123,6 +123,23 @@ struct APISearchRemoteTests {
 		#expect(answer.results[5].subtitle == "cron")
 	}
 
+	@Test("a files row keeps its kind and label, has no snippet or status, and sits in the Files group")
+	func decodesFiles() throws {
+		let json = """
+			{"results":[
+			 {"id":"f1","group":"files","type":"file_html","title":"launch-plan.html","sub":"HTML page, 48 KB","snippet":null,
+			  "status":"file","statusGroup":"in_progress","updatedAt":"2026-11-24T10:00:00.000Z"}],
+			 "total":1,"capped":false,"partial":[]}
+			"""
+		let file = try #require(try APISearchRemote.decode(Data(json.utf8)).results.first)
+		#expect(file.kind == .file)
+		#expect(file.group == .files)
+		#expect(file.fileKind == .html)
+		#expect(file.subtitle == "HTML page, 48 KB")
+		#expect(file.snippet.isEmpty)
+		#expect(file.updatedAt != nil)
+	}
+
 	@Test("an unreadable reply says to update the app")
 	func unreadable() {
 		#expect(throws: SearchError.self) { try APISearchRemote.decode(Data("{}".utf8)) }

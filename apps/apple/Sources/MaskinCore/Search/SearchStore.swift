@@ -1,9 +1,9 @@
 import Foundation
 import Observation
 
-/// Debounced, cancellable workspace search. Chats, flows, agents and items come from the server
-/// search (`GET /api/search`) in the server's own order, the same as the web; files are searched by
-/// name apart and listed last. Nothing is filtered or re-ranked on the phone.
+/// Debounced, cancellable workspace search. Every group, files included, comes from the server
+/// search (`GET /api/search`) in the server's own order, the same as the web. Nothing is filtered
+/// or re-ranked on the phone.
 @MainActor
 @Observable
 public final class SearchStore {
@@ -18,13 +18,15 @@ public final class SearchStore {
 
 	/// Rows asked of the server search, its own default and cap.
 	public static let resultLimit = 150
-	/// Rows asked of the files search.
-	public static let fileLimit = 25
 
 	public private(set) var query = ""
 	/// The groups chosen with the chips; empty means every group. Several can be on at once.
 	public var scopes: Set<SearchScope> = [] {
-		didSet { if scopes != oldValue, scopes != [.objects] { objectType = nil } }
+		didSet {
+			guard scopes != oldValue else { return }
+			if scopes != [.objects] { objectType = nil }
+			if scopes != [.files] { fileKind = nil }
+		}
 	}
 	/// The single chosen group, or `.all` when none or several are on.
 	public var scope: SearchScope {
@@ -33,6 +35,8 @@ public final class SearchStore {
 	}
 	/// The type sub-chip under Objects; nil means every type.
 	public var objectType: String?
+	/// The kind of file picked with @image, @html or @pdf; nil means every kind.
+	public var fileKind: SearchFileKind?
 	/// The Filters sheet's Status, Updated and Sort. They go to the server search, so changing one
 	/// searches again.
 	public var filters = SearchFilters() {
@@ -103,10 +107,11 @@ public final class SearchStore {
 
 	public var visibleCount: Int { rows.count }
 
-	/// The filters shown as pills in the search field: groups, one item type, then people.
+	/// The filters shown as pills in the search field: groups, one item type or file kind, then people.
 	public var tokens: [SearchToken] {
 		let groups: [SearchToken] = SearchScope.chips.filter { scopes.contains($0) }.map { (scope: SearchScope) -> SearchToken in
 			if scope == .objects, let type = objectType { return .itemType(type) }
+			if scope == .files, let kind = fileKind { return .fileKind(kind) }
 			return .scope(scope)
 		}
 		return groups + participants.map(SearchToken.person)
@@ -122,7 +127,8 @@ public final class SearchStore {
 	public var atMenu: SearchAtMenu? {
 		let others = people.filter { $0.id != currentActorId() }
 		return SearchAtMenu.make(
-			for: query, people: others, excluding: participants, scopes: scopes, objectType: objectType)
+			for: query, people: others, excluding: participants, scopes: scopes, objectType: objectType,
+			fileKind: fileKind)
 	}
 
 	/// The people the @ menu offers for the text typed so far. Empty when the "@" matches nobody,
@@ -133,7 +139,7 @@ public final class SearchStore {
 	}
 
 	private func inScope(_ result: SearchResult) -> Bool {
-		scopes.isEmpty || scopes.contains { $0.includes(result, objectType: objectType) }
+		scopes.isEmpty || scopes.contains { $0.includes(result, objectType: objectType, fileKind: fileKind) }
 	}
 
 	/// A chip was tapped: All clears the choice; a group is added or taken off.
@@ -173,8 +179,8 @@ public final class SearchStore {
 		restart()
 	}
 
-	/// An @ type was tapped: it becomes a pill and its "@word" leaves the text. One item type at a
-	/// time; picking one narrows to Items.
+	/// An @ type was tapped: it becomes a pill and its "@word" leaves the text. One item type or file
+	/// kind at a time; picking one narrows to Items or Files.
 	public func pick(_ option: SearchAtOption) {
 		query = SearchMention.removingFragment(from: query)
 		switch option.pick {
@@ -182,6 +188,9 @@ public final class SearchStore {
 		case .itemType(let type):
 			scopes = [.objects]
 			objectType = type
+		case .fileKind(let kind):
+			scopes = [.files]
+			fileKind = kind
 		}
 		restart()
 	}
@@ -193,6 +202,9 @@ public final class SearchStore {
 		case .itemType:
 			scopes.remove(.objects)
 			objectType = nil
+		case .fileKind:
+			scopes.remove(.files)
+			fileKind = nil
 		case .person(let person): removeParticipant(person)
 		}
 		restart()
@@ -209,6 +221,7 @@ public final class SearchStore {
 	public func resetFilters() {
 		scopes = []
 		objectType = nil
+		fileKind = nil
 		filters = SearchFilters()
 	}
 
@@ -360,23 +373,16 @@ public final class SearchStore {
 	private func run(_ text: String, generation mine: Int) async {
 		let remote = self.remote
 		let limit = Self.resultLimit
-		let fileLimit = Self.fileLimit
 		expireStaleDirectories()
 		let startWorkspace = workspaceId()
 		let picked = participants.map(\.id)
 		let filters = self.filters
-		// With people picked only chats can match, and files have no status, so files are not asked
-		// then either.
-		let skipFiles = !picked.isEmpty || !filters.statuses.isEmpty
 
-		async let server = Self.attempt { () async throws -> SearchAnswer in
+		// With people picked the server answers only chats, and a status choice hides files: both are
+		// the server's rule, the phone only sends them along.
+		let answer = await Self.attempt { () async throws -> SearchAnswer in
 			try await remote.search(query: text, participants: picked, filters: filters, limit: limit)
 		}
-		async let files = Self.attempt { () async throws -> [SearchResult] in
-			if skipFiles { return [] }
-			return try await remote.searchFiles(query: text, limit: fileLimit)
-		}
-		let (s, f) = await (server, files)
 		// A newer query (or a cancel) started while this one was in flight.
 		guard mine == generation, !Task.isCancelled else { return }
 		// The workspace changed while this was in flight: these rows belong to the old one.
@@ -386,25 +392,19 @@ public final class SearchStore {
 			return
 		}
 
-		let errors = [s.failureValue, skipFiles ? nil : f.failureValue].compactMap { $0 }
-		if case .failure(let first) = s, skipFiles || f.failureValue != nil {
+		switch answer {
+		case .failure(let error):
 			allResults = []
-			isOffline = first.isOffline
+			isOffline = error.isOffline
 			isPartial = false
-			phase = .failed(first.message)
-			return
-		}
-		isOffline = false
-		isPartial = !errors.isEmpty
-		var merged: [SearchResult] = []
-		if case .success(let answer) = s {
-			merged += answer.results
-			if answer.isPartial { isPartial = true }
+			phase = .failed(error.message)
+		case .success(let answer):
+			isOffline = false
+			isPartial = answer.isPartial
 			statusCounts = answer.statusCounts ?? [:]
+			allResults = answer.results
+			phase = .results
 		}
-		if !skipFiles, case .success(let list) = f { merged += filters.applying(toFiles: list, now: now()) }
-		allResults = merged
-		phase = .results
 	}
 
 	private nonisolated static func attempt<T: Sendable>(
@@ -413,12 +413,5 @@ public final class SearchStore {
 		do { return .success(try await work()) } catch {
 			return .failure((error as? SearchError) ?? RemoteFailure.searchError(error))
 		}
-	}
-}
-
-private extension Result {
-	var failureValue: Failure? {
-		if case .failure(let error) = self { return error }
-		return nil
 	}
 }

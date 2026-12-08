@@ -91,20 +91,4 @@ public struct SearchFilters: Sendable, Equatable {
 		guard let cutoff = updated.cutoff(from: now) else { return nil }
 		return ISO8601DateFormatter().string(from: cutoff)
 	}
-
-	/// The file rows after these filters. Files have no status, so a status choice hides them; the
-	/// time window and the order apply (the file search itself knows neither).
-	public func applying(toFiles files: [SearchResult], now: Date) -> [SearchResult] {
-		guard statuses.isEmpty else { return [] }
-		var rows = files
-		if let cutoff = updated.cutoff(from: now) {
-			rows = rows.filter { ($0.updatedAt ?? .distantPast) > cutoff }
-		}
-		switch sort {
-		case .relevance: break
-		case .recent: rows.sort { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
-		case .az: rows.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-		}
-		return rows
-	}
 }
