@@ -28,7 +28,9 @@ import { createMcpServer } from '../server'
 // wording and dropping the per-field descriptions, about 600 fewer than the first draft (231,246).
 // Raised 8 Dec 2026 for the reject_draft_from_chat tool: about 1,200 bytes (estimated, not measured by
 // running the test), on top of 230,651.
-const WIRE_TOOL_LIST_BUDGET = 232_400
+// Raised 9 Dec 2026 for the get_daily_digest tool: estimated at about 750 bytes, not yet measured, on top
+// of the reject_draft_from_chat budget above.
+const WIRE_TOOL_LIST_BUDGET = 233_150
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

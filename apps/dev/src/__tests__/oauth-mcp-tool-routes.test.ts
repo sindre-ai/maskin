@@ -31,7 +31,8 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'GET /api/conversations', // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/conversations/x/files', // list_files with conversation_id: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/data/query', // newer MCP tool, route not yet checked for the token's workspace pin
-	'GET /api/for-you', // newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/for-you',
+	'GET /api/held-sends/digest', // get_daily_digest: newer MCP tool, route not yet checked for the token's workspace pin // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/installed-loops', // list_marketplace: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/integrations/gmail/search', // gmail_search_mail: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/integrations/gmail/thread', // gmail_read_thread: newer MCP tool, route not yet checked for the token's workspace pin

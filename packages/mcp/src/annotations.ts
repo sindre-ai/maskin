@@ -51,6 +51,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 	'list_loops',
 	'get_loop',
 	'query_data',
+	'get_daily_digest',
 	'list_unread',
 	'list_sessions',
 	'get_session',
@@ -179,6 +180,7 @@ const ROWS: Record<string, Row> = {
 	// Subscriptions
 	mark_read: row('Mark read', { idempotent: true }),
 	list_unread: row('List unread'),
+	get_daily_digest: row('Get daily digest'),
 	// Sessions
 	create_sub_chat: row('Create sub-chat', { openWorld: true }),
 	list_sessions: row('List sessions'),

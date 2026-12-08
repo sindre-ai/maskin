@@ -870,6 +870,32 @@ describe('tool handlers', () => {
 		})
 	})
 
+	describe('get_daily_digest handler', () => {
+		it('reads the digest route and forwards the timezone', async () => {
+			mockFetchSuccess({ done: [] })
+
+			const handler = getHandler('get_daily_digest')
+			await handler({ timezone: 'Europe/Copenhagen' })
+
+			const call = vi
+				.mocked(fetch)
+				.mock.calls.find((c) => (c[0] as string).includes('/api/held-sends/digest'))
+			expect(call?.[0] as string).toContain('timezone=Europe%2FCopenhagen')
+		})
+
+		it('asks without a timezone when none is given', async () => {
+			mockFetchSuccess({ done: [] })
+
+			const handler = getHandler('get_daily_digest')
+			await handler({})
+
+			const call = vi
+				.mocked(fetch)
+				.mock.calls.find((c) => (c[0] as string).includes('/api/held-sends/digest'))
+			expect(call?.[0] as string).not.toContain('timezone=')
+		})
+	})
+
 	describe('get_session_activity handler', () => {
 		const sid = '11111111-1111-4111-8111-111111111111'
 		const payload = {
