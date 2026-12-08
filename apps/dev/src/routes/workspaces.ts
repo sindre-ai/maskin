@@ -802,7 +802,7 @@ app.openapi(createItemTypeRoute, (async (c) => {
 		return c.json(
 			createApiError(
 				'FORBIDDEN',
-				'Only a person who owns or administers the workspace can add item types',
+				'Only a person who is an owner or admin of this workspace can add item types. Ask an owner or admin to add it, or to change your role.',
 			),
 			403,
 		)

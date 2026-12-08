@@ -101,6 +101,27 @@ function dedupe(values: string[]): string[] {
 }
 
 /**
+ * Says where the clashing type came from and what to do next. An extension or an installed flow
+ * (Supplier watch adds a Products one) can have added it, so the person is not left guessing why a
+ * name they never used is taken.
+ */
+function clashHint(id: string, settings: ItemTypeSettings): string {
+	const extension = Object.entries(settings.custom_extensions ?? {}).find(
+		([extId, ext]) => extId === id || (ext?.types ?? []).includes(id),
+	)?.[1]
+	if (extension) {
+		const label = extension.name ? `the ${extension.name} extension` : 'an extension'
+		return extension.enabled === false
+			? `It comes from ${label}, which is switched off. Turn it on under Settings, Extensions, or choose another name.`
+			: `It comes from ${label}, added by an installed flow or extension. Find it under Item types, or choose another name.`
+	}
+	if (RESERVED_ITEM_TYPE_IDS.includes(id)) {
+		return 'That name is used by a built-in type. Choose another name.'
+	}
+	return 'Find it under Item types, or choose another name.'
+}
+
+/**
  * Checks a proposal against what the workspace already has and returns what would be written.
  * `takenTypeIds` are the ids the caller knows are used (module types, the types the web app lists);
  * the settings keys and the reserved ids are always checked on top.
@@ -149,7 +170,10 @@ export function planItemType(
 	if (used.has(id) || extensionIds.has(id) || displayNameTaken) {
 		return {
 			ok: false,
-			error: { code: 'clash', message: `An item type called ${proposal.name} already exists.` },
+			error: {
+				code: 'clash',
+				message: `An item type called ${proposal.name} already exists. ${clashHint(id, settings)}`,
+			},
 		}
 	}
 
