@@ -22,12 +22,7 @@ import {
 	slackClaimRefusal,
 	slackSendState,
 } from './send-claim'
-import {
-	SLACK_MESSAGE_KIND,
-	SlackSendRefusal,
-	loadApprovedSlackMessage,
-	recordSlackPost,
-} from './send-object'
+import { SlackSendRefusal, loadApprovedSlackMessage, recordSlackPost } from './send-object'
 import { SlackApiError } from './slack-api'
 
 const SLACK_API_BASE = 'https://slack.com/api'

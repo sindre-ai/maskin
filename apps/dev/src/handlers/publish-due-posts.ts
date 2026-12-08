@@ -11,7 +11,7 @@ import {
 import { publishLinkedInPost } from '../lib/integrations/providers/linkedin-unipile/operations'
 import { logger } from '../lib/logger'
 import { applyObjectUpdate } from '../lib/object-update'
-import { decideSend } from '../lib/send-gate'
+import { type SendDecision, decideSend } from '../lib/send-gate'
 import { PILOT_FLOW_STATUSES } from '../lib/session-flow'
 import type { HandlerResult } from './types'
 
@@ -27,7 +27,7 @@ import type { HandlerResult } from './types'
  *  - it is a content object with metadata.flow social_post, status approved, scheduled_date today
  *    or earlier, and nothing in needs_owner_yes;
  *  - the account owner wrote no hold, stop, wait or not yet in a comment since it was approved;
- *  - the agent's send setting for a LinkedIn post is Always allow (and not held by a pilot flow);
+ *  - the agent's level for LinkedIn posts is Full (and not held by a pilot flow);
  *  - post_time, when set and later today, has been reached;
  *  - no attempt was started in the last 60 minutes. The attempt is stamped before anything is sent,
  *    so a second run cannot post the same thing twice.
@@ -35,7 +35,7 @@ import type { HandlerResult } from './types'
  * edited. The LinkedIn call itself is the same operation the LinkedIn tool runs and is logged in
  * the same action log.
  *
- * It fails closed. If the hold check or the send setting check cannot run (an error, or no owner
+ * It fails closed. If the hold check or the level check cannot run (an error, or no owner
  * set for the account), the post is skipped, the reason is logged, and the post goes on the model
  * list. Code never sends on a guess.
  */
@@ -173,7 +173,7 @@ export async function runPublishDuePosts(
 		mayPost = await deps.mayPostNow()
 	} catch (err) {
 		sendCheckError = err instanceof Error ? err.message : String(err)
-		logger.warn('Publish due posts: send setting check failed, nothing posted by code', {
+		logger.warn('Publish due posts: level check failed, nothing posted by code', {
 			error: sendCheckError,
 		})
 	}
@@ -572,7 +572,34 @@ export function createLinkedInPublisher(
 }
 
 /**
- * Whether code may post now. The agent's send setting must be Always allow, and the flow the posts
+ * The agent's level for LinkedIn posts, on every connected identity the posts go out through: code
+ * posts only when each of them is Full (send_now). An identity that is not connected is left out
+ * here, since its post fails as not connected anyway; with no identity at all nothing is posted.
+ */
+export async function linkedInPostDecision(
+	db: Database,
+	settings: PublishSettings,
+): Promise<SendDecision> {
+	const integrationIds = new Set<string>()
+	for (const slug of Object.values(settings.linkedinIdentities)) {
+		const cfg = findLinkedInIdentity(settings.workspaceId, slug)
+		if (cfg.ok) integrationIds.add(cfg.config.integrationId)
+	}
+	if (integrationIds.size === 0) return 'denied'
+	for (const integrationId of integrationIds) {
+		const decision = await decideSend(db, {
+			workspaceId: settings.workspaceId,
+			agentId: settings.actorId,
+			integrationId,
+			tool: 'publish_post',
+		})
+		if (decision !== 'send_now') return decision
+	}
+	return 'send_now'
+}
+
+/**
+ * Whether code may post now. The agent's level for LinkedIn posts must be Full, and the flow the posts
  * sit in must not be in pilot (the send gate only checks pilot for a call that has a session, and
  * this handler has none). Fails closed: a flow that cannot be found or read throws, which the
  * caller turns into "nothing posted by code, posts handed to the model".
@@ -599,12 +626,7 @@ export async function runPublishDuePostsHandler(
 			store: createPublishStore(db, settings),
 			mayPostNow: () =>
 				mayPostWithoutAsking({
-					sendDecision: () =>
-						decideSend(db, {
-							workspaceId: settings.workspaceId,
-							agentId: settings.actorId,
-							kind: 'linkedin_post',
-						}),
+					sendDecision: () => linkedInPostDecision(db, settings),
 					flowStatus: async () => {
 						const [flow] = await db
 							.select({ status: objects.status })
