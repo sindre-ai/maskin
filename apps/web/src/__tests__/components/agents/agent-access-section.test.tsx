@@ -1,5 +1,5 @@
 import { AgentAccessSection } from '@/components/agents/agent-access-section'
-import type { ActorResponse, AgentAccessView } from '@/lib/api'
+import { type ActorResponse, type AgentAccessView, ApiError } from '@/lib/api'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,11 @@ vi.mock('@/hooks/use-integrations', () => ({
 	useSetAgentGrant: () => ({ mutate: setGrant, isPending: false }),
 	useRemoveAgentGrant: () => ({ mutate: removeGrant, isPending: false }),
 	useRemoveChatGrant: () => ({ mutate: vi.fn(), isPending: false }),
+}))
+
+const updateActor = vi.fn()
+vi.mock('@/hooks/use-actors', () => ({
+	useUpdateActor: () => ({ mutate: updateActor, isPending: false }),
 }))
 
 let role = 'member'
@@ -76,6 +81,63 @@ describe('AgentAccessSection', () => {
 		view = data({ mailbox_missing: false })
 		render(<AgentAccessSection agent={agent} />)
 		expect(screen.queryByRole('status')).toBeNull()
+	})
+
+	describe('the mailbox field', () => {
+		const field = () => screen.queryByRole('textbox', { name: 'Mailbox address' })
+
+		it('is shown to an admin or owner, beside the no-mailbox notice', () => {
+			view = data({ mailbox_missing: true })
+			for (const r of ['admin', 'owner']) {
+				role = r
+				const { unmount } = render(<AgentAccessSection agent={agent} />)
+				expect(field()).toBeInTheDocument()
+				unmount()
+			}
+		})
+
+		it('is hidden from a member, and when the agent already has a mailbox', () => {
+			view = data({ mailbox_missing: true })
+			role = 'member'
+			const { unmount } = render(<AgentAccessSection agent={agent} />)
+			expect(field()).toBeNull()
+			unmount()
+
+			role = 'admin'
+			view = data({ mailbox_missing: false })
+			render(<AgentAccessSection agent={agent} />)
+			expect(field()).toBeNull()
+		})
+
+		it('saves the trimmed address for this agent', async () => {
+			role = 'admin'
+			view = data({ mailbox_missing: true })
+			const user = userEvent.setup()
+			render(<AgentAccessSection agent={agent} />)
+			expect(screen.getByRole('button', { name: 'Save mailbox' })).toBeDisabled()
+			await user.type(field() as HTMLElement, ' rune@maskin.io ')
+			await user.click(screen.getByRole('button', { name: 'Save mailbox' }))
+			expect(updateActor).toHaveBeenCalledWith(
+				{ id: 'agent-1', data: { mailbox: 'rune@maskin.io' } },
+				expect.any(Object),
+			)
+			expect(screen.queryByRole('alert')).toBeNull()
+		})
+
+		it.each([
+			[400, 'That is not a valid address'],
+			[409, 'Another agent already uses that address'],
+			[500, 'Could not save the mailbox'],
+		])('says in plain words what a %s means', async (status, text) => {
+			role = 'admin'
+			view = data({ mailbox_missing: true })
+			updateActor.mockImplementation((_vars, opts) => opts.onError(new ApiError(status, 'x')))
+			const user = userEvent.setup()
+			render(<AgentAccessSection agent={agent} />)
+			await user.type(field() as HTMLElement, 'rune@maskin.io')
+			await user.click(screen.getByRole('button', { name: 'Save mailbox' }))
+			expect(await screen.findByRole('alert')).toHaveTextContent(text)
+		})
 	})
 
 	it('shows each tool and credential by name only, with no second line', () => {
