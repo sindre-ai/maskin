@@ -28,7 +28,7 @@ const SKILL_TEXTS = KNOWLEDGE_WIKI_SKILL_IDS.map((id) => {
 })
 const VIEW_TEXTS = KNOWLEDGE_WIKI_VIEW_IDS.map((id) => getViewData(id).html)
 const READABLE_TEXTS = [
-	KNOWLEDGE_WIKI_LOOP.description,
+	KNOWLEDGE_WIKI_LOOP.body,
 	KNOWLEDGE_WIKI_LOOP.settings.entryCondition,
 	KNOWLEDGE_WIKI_LOOP.settings.closeCondition,
 	KNOWLEDGE_WIKI_LOOP.settings.checklist?.title,
@@ -44,8 +44,8 @@ describe('Knowledge Wiki flow definition', () => {
 		expect(KNOWLEDGE_WIKI_LOOP.slug).toBe('knowledge-wiki-loop')
 		expect(KNOWLEDGE_WIKI_LOOP.name).toBe('Knowledge Wiki')
 		expect(KNOWLEDGE_WIKI_LOOP.useCase).toBe('Context')
-		expect(KNOWLEDGE_WIKI_LOOP.version).toBe('1.1.0')
-		expect(KNOWLEDGE_WIKI_LOOP.description.length).toBeGreaterThan(0)
+		expect(KNOWLEDGE_WIKI_LOOP.version).toBe('1.1.1')
+		expect(KNOWLEDGE_WIKI_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships the conditions, a tag and the two targets its weekly prune recounts', () => {

@@ -10,7 +10,8 @@ export const PRODUCT_USAGE_LOOP_NAME = 'Product Analytics'
 // 1.1.0: renamed from Product Usage, adds the daily anomaly check, the Setup section and the Lifecycle tab.
 // 1.2.0: generic version: new description and Setup template, case reads and feature verdicts, Dashboard
 // and Health tabs replace Results and Lifecycle, three targets without numbers, an install checklist.
-export const PRODUCT_USAGE_LOOP_VERSION = '1.2.0'
+// 1.2.1: the marketplace description is one sentence; the long text moved to the flow body (PRODUCT_USAGE_LOOP_BODY).
+export const PRODUCT_USAGE_LOOP_VERSION = '1.2.1'
 export const PRODUCT_USAGE_LOOP_USE_CASE = 'Discovery'
 // Earlier names of this flow. An install still carrying one is renamed by the version update.
 export const PRODUCT_USAGE_LOOP_FORMER_NAMES: readonly string[] = ['Product Usage']
@@ -47,4 +48,4 @@ export const PRODUCT_USAGE_SETUP_SECTION = [
 const PRODUCT_USAGE_LOOP_SUMMARY =
 	'Reads how real people use your product, spots meaningful changes, trends, anomalies and friction, and files insights with a recommended action. Every Monday a Product Analyst reads the last seven days of real human usage from the analytics tool you connect, checks the feed is healthy first, reads each new outside workspace as a case, gives each feature a verdict (keep, fix first, improve discovery, question it), and files one sourced insight per finding with the count behind every number. It judges live bets on the data if you allow it. A daily check compares yesterday with the usual level. Two view tabs, Dashboard and Health, and a weekly HTML briefing deck replace a typical analytics dashboard and report. A critical finding notifies the person you name in Setup. A quiet week stays silent. Target numbers are set at install by the person you name in Setup, together with the workspace coordinator if the workspace has one; the analyst never invents one. Needs a product analytics tool such as PostHog, Mixpanel or Amplitude, connected after install. With none connected it says so once and stops.'
 
-export const PRODUCT_USAGE_LOOP_DESCRIPTION = `${PRODUCT_USAGE_LOOP_SUMMARY}\n\n${PRODUCT_USAGE_SETUP_SECTION}`
+export const PRODUCT_USAGE_LOOP_BODY = `${PRODUCT_USAGE_LOOP_SUMMARY}\n\n${PRODUCT_USAGE_SETUP_SECTION}`

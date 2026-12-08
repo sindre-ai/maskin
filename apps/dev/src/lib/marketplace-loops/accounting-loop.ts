@@ -11,7 +11,7 @@
 
 import {
 	ACCOUNTING_LOOP_ACTOR_BOOKKEEPER,
-	ACCOUNTING_LOOP_DESCRIPTION,
+	ACCOUNTING_LOOP_BODY,
 	ACCOUNTING_LOOP_NAME,
 	ACCOUNTING_LOOP_SLUG,
 	ACCOUNTING_LOOP_USE_CASE,
@@ -72,7 +72,9 @@ export const ACCOUNTING_LOOP = {
 	version: ACCOUNTING_LOOP_VERSION,
 	useCase: ACCOUNTING_LOOP_USE_CASE,
 	settings: ACCOUNTING_LOOP_SETTINGS,
-	description: ACCOUNTING_LOOP_DESCRIPTION,
+	description:
+		'Turns receipts into draft vouchers in Dinero and flags anything that breaks Danish bookkeeping and VAT rules.',
+	body: ACCOUNTING_LOOP_BODY,
 } as const
 
 export const ACCOUNTING_LOOP_ACTOR_IDS = [ACCOUNTING_LOOP_ACTOR_BOOKKEEPER] as const

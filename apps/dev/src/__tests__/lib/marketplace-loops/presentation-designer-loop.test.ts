@@ -22,7 +22,7 @@ const SKILL_NAMES = [
 
 function publishedTexts() {
 	return [
-		`${PRESENTATION_DESIGNER_LOOP.name} ${PRESENTATION_DESIGNER_LOOP.description}`,
+		`${PRESENTATION_DESIGNER_LOOP.name} ${PRESENTATION_DESIGNER_LOOP.body}`,
 		PRESENTATION_DESIGNER_LOOP.settings.agentOnly ? 'agentOnly' : '',
 		PRESENTATION_DESIGNER_LOOP.settings.firstLook ?? '',
 		...PRESENTATION_DESIGNER_ACTOR_IDS.map((id) => {
@@ -41,8 +41,8 @@ describe('Presentation Designer listing definition', () => {
 		expect(PRESENTATION_DESIGNER_LOOP.slug).toBe('presentation-designer')
 		expect(PRESENTATION_DESIGNER_LOOP.name).toBe('Presentation Designer')
 		expect(PRESENTATION_DESIGNER_LOOP.useCase).toBe('Marketing')
-		expect(PRESENTATION_DESIGNER_LOOP.version).toBe('1.2.0')
-		expect(PRESENTATION_DESIGNER_LOOP.description.length).toBeGreaterThan(0)
+		expect(PRESENTATION_DESIGNER_LOOP.version).toBe('1.2.1')
+		expect(PRESENTATION_DESIGNER_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('is marked agent-only, with a first look that searches knowledge pages, files and brand notes', () => {
