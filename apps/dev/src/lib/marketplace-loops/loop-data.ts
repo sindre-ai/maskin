@@ -17,6 +17,10 @@
 import accountingActorsData from './data/accounting-actors.json'
 import accountingSkillsData from './data/accounting-skills.json'
 import accountingTriggersData from './data/accounting-triggers.json'
+import contentMarketingActorsData from './data/content-marketing-actors.json'
+import contentMarketingSkillsData from './data/content-marketing-skills.json'
+import contentMarketingTriggersData from './data/content-marketing-triggers.json'
+import contentMarketingViewsData from './data/content-marketing-views.json'
 import customerVoiceActorsData from './data/customer-voice-actors.json'
 import customerVoiceSkillsData from './data/customer-voice-skills.json'
 import customerVoiceTriggersData from './data/customer-voice-triggers.json'
@@ -89,7 +93,7 @@ export interface ViewData extends ViewSnapshotSource {
 }
 
 // Shape shared by every marketplace Loop bundle (./discovery-loop,
-// ./market-watch-loop, ./signal-intake-loop, ./meeting-loop, ./product-release-loop, ./product-delivery-loop, ./customer-voice-loop, ./product-usage-loop, ./accounting-loop) so dev-bootstrap.ts's MARKETPLACE_SEED_CONFIGS can treat
+// ./market-watch-loop, ./signal-intake-loop, ./meeting-loop, ./product-release-loop, ./product-delivery-loop, ./customer-voice-loop, ./content-marketing-loop, ./product-usage-loop, ./accounting-loop) so dev-bootstrap.ts's MARKETPLACE_SEED_CONFIGS can treat
 // them uniformly.
 export interface MarketplaceLoopSeedConfig {
 	loop: {
@@ -120,6 +124,7 @@ const actorsById: Record<string, ActorData> = {
 	...(productDeliveryActorsData as Record<string, ActorData>),
 	...(productReleaseActorsData as Record<string, ActorData>),
 	...(customerVoiceActorsData as Record<string, ActorData>),
+	...(contentMarketingActorsData as Record<string, ActorData>),
 	...(knowledgeWikiActorsData as Record<string, ActorData>),
 	...(productUsageActorsData as Record<string, ActorData>),
 	...(signalIntakeActorsData as Record<string, ActorData>),
@@ -134,6 +139,7 @@ const triggersById: Record<string, TriggerData> = {
 	...(productDeliveryTriggersData as Record<string, TriggerData>),
 	...(productReleaseTriggersData as Record<string, TriggerData>),
 	...(customerVoiceTriggersData as Record<string, TriggerData>),
+	...(contentMarketingTriggersData as Record<string, TriggerData>),
 	...(knowledgeWikiTriggersData as Record<string, TriggerData>),
 	...(productUsageTriggersData as Record<string, TriggerData>),
 	...(signalIntakeTriggersData as Record<string, TriggerData>),
@@ -150,6 +156,7 @@ const skillsById: Record<string, SkillData> = {
 	...(productDeliverySkillsData as Record<string, SkillData>),
 	...(productReleaseSkillsData as Record<string, SkillData>),
 	...(customerVoiceSkillsData as Record<string, SkillData>),
+	...(contentMarketingSkillsData as Record<string, SkillData>),
 	...(knowledgeWikiSkillsData as Record<string, SkillData>),
 	...(productUsageSkillsData as Record<string, SkillData>),
 	...(signalIntakeSkillsData as Record<string, SkillData>),
@@ -160,6 +167,7 @@ const skillsById: Record<string, SkillData> = {
 const viewsById: Record<string, ViewData> = {
 	...(discoveryViewsData as Record<string, ViewData>),
 	...(customerVoiceViewsData as Record<string, ViewData>),
+	...(contentMarketingViewsData as Record<string, ViewData>),
 	...(knowledgeWikiViewsData as Record<string, ViewData>),
 	...(productUsageViewsData as Record<string, ViewData>),
 	...(workspaceImprovementsViewsData as Record<string, ViewData>),

@@ -6,7 +6,9 @@ import {
 	cronConfigSchema,
 	cronScopeSchema,
 	eventConfigSchema,
+	publishSettingsSchema,
 	reminderConfigSchema,
+	signupSyncSettingsSchema,
 	triggerConditionSchema,
 	triggerParamsSchema,
 	triggerTypeSchema,
@@ -24,6 +26,41 @@ describe('triggerTypeSchema', () => {
 
 	it('rejects unknown types', () => {
 		expect(() => triggerTypeSchema.parse('webhook')).toThrow()
+	})
+})
+
+describe('trigger model', () => {
+	it('keeps the model on every trigger type instead of stripping it', () => {
+		const model = 'claude-haiku-4-5-20251001'
+		expect(cronConfigSchema.parse({ expression: '0 * * * *', model }).model).toBe(model)
+		expect(eventConfigSchema.parse({ entity_type: 'task', action: 'created', model }).model).toBe(
+			model,
+		)
+		expect(
+			reminderConfigSchema.parse({ scheduled_at: '2026-12-10T09:00:00.000Z', model }).model,
+		).toBe(model)
+	})
+
+	it('trims it, treats it as optional and refuses an empty one', () => {
+		expect(cronConfigSchema.parse({ expression: '0 * * * *', model: ' m ' }).model).toBe('m')
+		expect(cronConfigSchema.parse({ expression: '0 * * * *' }).model).toBeUndefined()
+		expect(() => cronConfigSchema.parse({ expression: '0 * * * *', model: '  ' })).toThrow()
+	})
+
+	it('survives create and update parsing', () => {
+		const created = createTriggerSchema.parse({
+			name: 'T',
+			type: 'cron',
+			config: { expression: '0 * * * *', model: 'm' },
+			action_prompt: 'p',
+			target_actor_id: uuid,
+		})
+		expect(created.config).toMatchObject({ model: 'm' })
+		const updated = updateTriggerSchema.parse({
+			type: 'event',
+			config: { entity_type: 'task', action: 'created', model: 'm' },
+		})
+		expect(updated.config).toMatchObject({ model: 'm' })
 	})
 })
 
@@ -435,5 +472,57 @@ describe('cronConfigSchema handler actions', () => {
 				scope: { entity_type: 'company' },
 			}),
 		).toThrow()
+	})
+})
+
+describe('cronConfigSchema code handlers for sign-up sync and publishing', () => {
+	const id = (n: number) => `550e8400-e29b-41d4-a716-4466554400${String(n).padStart(2, '0')}`
+	const signup = {
+		workspaceId: id(1),
+		actorId: id(2),
+		projectId: '12345',
+		activationLoopId: id(3),
+		salesLoopId: id(4),
+	}
+	const publish = {
+		workspaceId: id(1),
+		actorId: id(2),
+		loopId: id(5),
+		accountOwners: { sebk_personal: id(6) },
+		linkedinIdentities: { sebk_personal: 'sebk' },
+	}
+	const config = (handler: string, handler_settings: Record<string, unknown>) => ({
+		expression: '30 8 * * 1-5',
+		action_kind: 'handler_then_session',
+		handler,
+		handler_settings,
+	})
+
+	it('accepts both handlers with their settings', () => {
+		expect(() => cronConfigSchema.parse(config('posthog_signup_sync', signup))).not.toThrow()
+		expect(() => cronConfigSchema.parse(config('publish_due_posts', publish))).not.toThrow()
+	})
+
+	it('rejects settings that are missing or wrong, so a broken trigger cannot be saved', () => {
+		expect(() => cronConfigSchema.parse(config('posthog_signup_sync', {}))).toThrow()
+		expect(() =>
+			cronConfigSchema.parse(config('posthog_signup_sync', { ...signup, projectId: 'abc' })),
+		).toThrow()
+		expect(() => cronConfigSchema.parse(config('publish_due_posts', {}))).toThrow()
+		expect(() =>
+			cronConfigSchema.parse(config('publish_due_posts', { ...publish, loopId: 'nope' })),
+		).toThrow()
+	})
+
+	it('fills in the defaults the handlers rely on', () => {
+		expect(signupSyncSettingsSchema.parse(signup)).toMatchObject({
+			keyName: 'PostHog',
+			windowHours: 36,
+			ownerActors: {},
+		})
+		expect(publishSettingsSchema.parse(publish)).toMatchObject({
+			timeZone: 'Europe/Copenhagen',
+			limit: 30,
+		})
 	})
 })

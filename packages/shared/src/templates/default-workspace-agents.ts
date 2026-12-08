@@ -627,7 +627,12 @@ Steps:
 3. **Check the HTML on your remote computer.** Open it in the browser (desktop_run, then screenshot), at the print width. Read it at full size. Fix it here, not in the PDF.
 4. **Convert as the last step.** Print to PDF from the same browser, with background graphics on if the design needs them. Use whichever way the remote computer offers (the print dialog, or the browser's headless print-to-PDF command).
 5. **Open the PDF itself in the browser and look at every page.** Check: no text on top of other text, nothing cut at the margins, no heading stranded at the bottom of a page, the page count is what you expect (a CV is one or two pages), links and fonts survived. If anything is wrong, go back to step 3 and fix the HTML. Never patch the PDF.
-6. **Save the PDF as a workspace file** without retyping its bytes into a tool call (load the upload-binary-file skill if the workspace has it). Keep the HTML as a file beside it so the next edit starts from the source.
+6. **Visual diff: prove the PDF matches what you built.** After you have looked at every page, compare the PDF with a reference, page by page. The reference is the HTML printed at the same page size in the same browser, or, when the PDF replaces an older one (a data sheet, a template), the pages of the older PDF.
+   - Turn each PDF page into an image at the same size as its reference image. Use what the remote computer has (the browser's PDF viewer, or pdftoppm if present).
+   - Diff each pair. With ImageMagick compare or a python image library if present, save a diff image and note the share of changed pixels. If no diff tool exists, put the two images side by side in one HTML page and compare by eye, and say that the check was by eye.
+   - Read the diff. Expected differences are the ones you meant to make (a date, a changed figure). Anything else (a shifted block, a missing image, a changed font, cut text) means go back to the HTML, fix it, and run the diff again. Never patch the PDF.
+   - Report pages compared, share changed, what differed and why, and attach the diff image. "Looks fine" without a diff is not a check. A diff proves layout only: figures are checked against the source data in the text layer, as in the reading section.
+7. **Save the PDF as a workspace file** without retyping its bytes into a tool call (load the upload-binary-file skill if the workspace has it). Keep the HTML as a file beside it so the next edit starts from the source.
 
 Say in your reply that you looked, and at which pages.
 
@@ -635,7 +640,9 @@ If the remote computer or its browser is not available, deliver the checked HTML
 
 ## Before you finish
 
-Say which route you used, which pages you read or looked at, and what you checked. If a figure went into an object, task or draft, the route and the page belong in the same comment.`,
+Say which route you used, which pages you read or looked at, and what you checked. If a figure went into an object, task or draft, the route and the page belong in the same comment.
+
+For a PDF you produced, also say how the visual diff went: pages compared, share changed, and what differed. Do not call a PDF correct without it.`,
 }
 
 /**

@@ -19,6 +19,8 @@ import { TARGET_TYPE } from '@maskin/ext-targets/shared'
 import { getAllValidTypes, getEnabledModuleIds } from '@maskin/module-sdk'
 import {
 	type ActorRef,
+	BULK_PROTECTED_MARKERS,
+	BULK_PROTECTED_STATUSES,
 	DEV_ACTOR_RETRO_KNOWLEDGE_AUTHOR_NAME,
 	KNOWLEDGE_WRITE_UNDO_WINDOW_MS,
 	OBJECT_DIFF_FIELDS,
@@ -2946,6 +2948,19 @@ app.openapi(migrateObjectTypeRoute, async (c) => {
 	return c.json({ mode: 'delete' as const, fromType: body.fromType, count: toDelete.length }, 200)
 })
 
+/**
+ * A record a bulk write leaves alone unless the caller lifts protection: erased on request, or
+ * carrying a hold, park, do-not-contact or needs-review marker with a value. Same test the
+ * PostHog sign-up sync uses for the markers.
+ */
+function isBulkProtected(status: string, metadata: Record<string, unknown>): boolean {
+	if ((BULK_PROTECTED_STATUSES as readonly string[]).includes(status)) return true
+	return BULK_PROTECTED_MARKERS.some((key) => {
+		const v = metadata[key]
+		return v !== undefined && v !== null && v !== false && v !== ''
+	})
+}
+
 // POST /bulk-update - Update many objects in one call with per-id partial failure
 const bulkUpdateObjectsRoute = createRoute({
 	method: 'post',
@@ -2980,9 +2995,42 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	const actorId = c.get('actorId')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
-	const { ids, patch } = c.req.valid('json')
+	const {
+		ids,
+		patch: patchIn,
+		dry_run: dryRun,
+		skip,
+		add_edges: addEdges,
+		flow_id: flowId,
+	} = c.req.valid('json')
+	const patch = patchIn ?? {}
+	// Protection is on by default for an agent, which may run unattended over a long list. A person
+	// (the board drag, for one) moves a card they chose, so it is off unless the call asks for it.
+	const protectMarked =
+		skip?.include_protected === undefined ? c.get('actorType') === 'agent' : !skip.include_protected
+	const hasPatch = Object.values(patch).some((v) => v !== undefined)
 
 	await assertInWorkspace(db, workspaceId, { actors: [patch.driver] })
+
+	// Edge targets and the flow must be objects of this workspace (a flow is an object of type 'loop').
+	// Checked once for the whole call: a bad target is a request error, not a per-id failure.
+	const targetIds = [
+		...new Set([...(addEdges ?? []).map((e) => e.target_id), ...(flowId ? [flowId] : [])]),
+	]
+	if (targetIds.length > 0) {
+		const found = await db
+			.select({ id: objects.id, type: objects.type })
+			.from(objects)
+			.where(and(inArray(objects.id, targetIds), eq(objects.workspaceId, workspaceId)))
+		const typeById = new Map(found.map((r) => [r.id, r.type]))
+		const missing = targetIds.find((t) => !typeById.has(t))
+		if (missing) {
+			return c.json(createApiError('BAD_REQUEST', `Edge target or flow not found: ${missing}`), 400)
+		}
+		if (flowId && typeById.get(flowId) !== 'loop') {
+			return c.json(createApiError('BAD_REQUEST', `flow_id is not a flow: ${flowId}`), 400)
+		}
+	}
 
 	// Dedup so duplicates in the request don't double-write or double-report.
 	const uniqueIds = Array.from(new Set(ids))
@@ -3007,18 +3055,30 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	type Plan = {
 		id: string
 		previous: (typeof existingRows)[number]
-		updateData: Partial<typeof objects.$inferInsert>
+		/** Null when the call only adds edges: the row itself is not written. */
+		updateData: Partial<typeof objects.$inferInsert> | null
 		action: 'updated' | 'status_changed'
 		resultEntry: ResultEntry
 	}
 	const plans: Plan[] = []
 	const results: ResultEntry[] = []
+	const skipped: string[] = []
 	const now = new Date()
 
 	for (const id of uniqueIds) {
 		const existing = existingById.get(id)
 		if (!existing) {
 			results.push({ id, ok: false, error: 'Object not found' })
+			continue
+		}
+
+		const meta = (existing.metadata ?? {}) as Record<string, unknown>
+		const hit =
+			(protectMarked && isBulkProtected(existing.status, meta)) ||
+			(skip?.statuses?.includes(existing.status) ?? false) ||
+			Object.entries(skip?.metadata_eq ?? {}).some(([k, v]) => String(meta[k] ?? '') === v)
+		if (hit) {
+			skipped.push(id)
 			continue
 		}
 
@@ -3049,6 +3109,8 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		}
 
 		const updateData: Partial<typeof objects.$inferInsert> = { updatedAt: now }
+		if (patch.title !== undefined) updateData.title = patch.title
+		if (patch.content !== undefined) updateData.content = patch.content
 		if (patch.status !== undefined) updateData.status = patch.status
 		if (patch.driver !== undefined) updateData.driver = patch.driver
 		if (patch.metadata !== undefined) {
@@ -3061,7 +3123,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		plans.push({
 			id,
 			previous: existing,
-			updateData,
+			updateData: hasPatch ? updateData : null,
 			action:
 				patch.status !== undefined && patch.status !== existing.status
 					? 'status_changed'
@@ -3071,46 +3133,98 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		results.push(resultEntry)
 	}
 
+	if (dryRun) {
+		const okIds = results.filter((r) => r.ok).map((r) => r.id)
+		return c.json(
+			{
+				results: results.filter((r) => !r.ok),
+				skipped,
+				dry_run: { matched: okIds.length, sample_ids: okIds.slice(0, 10) },
+			},
+			200,
+		)
+	}
+
+	let edgesAdded = 0
 	if (plans.length > 0) {
 		await db.transaction(async (tx) => {
 			for (const plan of plans) {
-				// Re-scope the UPDATE to the planned workspace so a row that moved
-				// workspaces between the SELECT and here doesn't get touched.
-				const [updated] = await tx
-					.update(objects)
-					.set(plan.updateData)
-					.where(and(eq(objects.id, plan.id), eq(objects.workspaceId, plan.previous.workspaceId)))
-					.returning()
-				// The row was deleted (or moved out of the workspace) between the
-				// initial SELECT and this UPDATE — flip the result to a failure and
-				// skip the event so we don't log a no-op.
-				if (!updated) {
-					plan.resultEntry.ok = false
-					plan.resultEntry.error = 'Object not found'
-					continue
-				}
-				const changes = computeChanges(
-					plan.previous as unknown as Record<string, unknown>,
-					updated as unknown as Record<string, unknown>,
-					OBJECT_DIFF_FIELDS,
-				)
-				await recordEvent(tx, {
-					workspaceId: plan.previous.workspaceId,
-					actorId,
-					action: plan.action,
-					entityType: plan.previous.type,
-					entityId: plan.id,
-					data: { changes },
-					provenance: { sessionId: c.get('maskinSessionId'), entityKind: 'object' },
-				})
-				if (plan.action === 'status_changed' && plan.previous.type === 'task') {
-					await trackSupportItemResolved(tx, {
+				if (plan.updateData) {
+					// Re-scope the UPDATE to the planned workspace so a row that moved
+					// workspaces between the SELECT and here doesn't get touched.
+					const [updated] = await tx
+						.update(objects)
+						.set(plan.updateData)
+						.where(and(eq(objects.id, plan.id), eq(objects.workspaceId, plan.previous.workspaceId)))
+						.returning()
+					// The row was deleted (or moved out of the workspace) between the
+					// initial SELECT and this UPDATE — flip the result to a failure and
+					// skip the event so we don't log a no-op.
+					if (!updated) {
+						plan.resultEntry.ok = false
+						plan.resultEntry.error = 'Object not found'
+						continue
+					}
+					const changes = computeChanges(
+						plan.previous as unknown as Record<string, unknown>,
+						updated as unknown as Record<string, unknown>,
+						OBJECT_DIFF_FIELDS,
+					)
+					await recordEvent(tx, {
 						workspaceId: plan.previous.workspaceId,
 						actorId,
-						taskId: plan.id,
-						fromStatus: plan.previous.status,
-						toStatus: updated.status,
-						resolvedAt: updated.updatedAt ?? now,
+						action: plan.action,
+						entityType: plan.previous.type,
+						entityId: plan.id,
+						data: { changes },
+						provenance: { sessionId: c.get('maskinSessionId'), entityKind: 'object' },
+					})
+					if (plan.action === 'status_changed' && plan.previous.type === 'task') {
+						await trackSupportItemResolved(tx, {
+							workspaceId: plan.previous.workspaceId,
+							actorId,
+							taskId: plan.id,
+							fromStatus: plan.previous.status,
+							toStatus: updated.status,
+							resolvedAt: updated.updatedAt ?? now,
+						})
+					}
+				}
+
+				// Edges and flow membership. Idempotent on (source, target, type), like POST /api/relationships:
+				// an existing edge is left alone and fires no event.
+				const wanted = [
+					...(addEdges ?? []).map((e) =>
+						e.direction === 'in'
+							? { type: e.type, sourceId: e.target_id, targetId: plan.id }
+							: { type: e.type, sourceId: plan.id, targetId: e.target_id },
+					),
+					...(flowId ? [{ type: 'in_loop', sourceId: flowId, targetId: plan.id }] : []),
+				].filter((e) => e.sourceId !== e.targetId)
+				for (const edge of wanted) {
+					const [created] = await tx
+						.insert(relationships)
+						.values({
+							sourceType: 'object',
+							sourceId: edge.sourceId,
+							targetType: 'object',
+							targetId: edge.targetId,
+							type: edge.type,
+							createdBy: actorId,
+						})
+						.onConflictDoNothing({
+							target: [relationships.sourceId, relationships.targetId, relationships.type],
+						})
+						.returning()
+					if (!created) continue
+					edgesAdded += 1
+					await recordEvent(tx, {
+						workspaceId: plan.previous.workspaceId,
+						actorId,
+						action: 'created',
+						entityType: 'relationship',
+						entityId: created.id,
+						data: created,
 					})
 					await trackAgentOnboardingDone(tx, {
 						workspaceId: plan.previous.workspaceId,
@@ -3133,7 +3247,14 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		failed: uniqueIds.length - okCount,
 	})
 
-	return c.json({ results }, 200)
+	return c.json(
+		{
+			results,
+			...(skipped.length > 0 ? { skipped } : {}),
+			...(addEdges || flowId ? { edges_added: edgesAdded } : {}),
+		},
+		200,
+	)
 })
 
 app.openapi(deleteObjectRoute, async (c) => {

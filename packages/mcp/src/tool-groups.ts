@@ -50,6 +50,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
 	'search_objects',
 	'update_notification',
 	'update_objects',
+	'bulk_update_objects',
 	'update_trigger',
 ])
 

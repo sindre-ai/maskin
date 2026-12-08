@@ -33,6 +33,7 @@ import { dbLoadShed, isExempt as isLoadSheddingExempt } from './middleware/db-lo
 import { createIdempotencyMiddleware } from './middleware/idempotency'
 import { inFlightCap } from './middleware/in-flight-cap'
 import { listReadCache } from './middleware/list-read-cache'
+import { supportChatScope } from './middleware/support-chat-scope'
 import accountRoutes from './routes/account'
 import actorAvatarRoutes from './routes/actor-avatar'
 import actorsRoutes from './routes/actors'
@@ -138,6 +139,7 @@ import workspacesRoutes from './routes/workspaces'
 import youtubeActionsRoutes from './routes/youtube-actions'
 import type { AgentStorageManager } from './services/agent-storage'
 import type { SessionManager } from './services/session-manager'
+import { supportChatSide } from './services/support-relay'
 
 export type Env = {
 	Variables: {
@@ -597,6 +599,15 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		}
 		await next()
 	})
+
+	// A session started from a support chat on our side reads only that chat. Before the read cache
+	// so a cached chat list is never served to it.
+	app.use(
+		'/api/*',
+		supportChatScope(db, async (database, { conversationId }) => {
+			return (await supportChatSide(database, conversationId)) === 'internal'
+		}),
+	)
 
 	app.use('/api/*', createIdempotencyMiddleware(db))
 

@@ -33,11 +33,24 @@ vi.mock('../../lib/integrations/providers/youtube/token', () => ({
 	getYoutubeIntegrationId: async () => integrationId,
 }))
 
+// The stored grant is answered by the test. Default: every write scope, as a reconnect gives.
+let grantedScope: string | undefined
+vi.mock('../../lib/youtube/granted-scope', () => ({
+	readYoutubeGrantedScope: async () => grantedScope,
+}))
+const ALL_WRITE_SCOPES = [
+	'https://www.googleapis.com/auth/youtube.readonly',
+	'https://www.googleapis.com/auth/youtube.force-ssl',
+	'https://www.googleapis.com/auth/youtube',
+	'https://www.googleapis.com/auth/youtube.upload',
+].join(' ')
+
 const { googleWriteClient } = await import('../../lib/youtube/google-write-client')
 const { executeApprovedYoutubeAction, YOUTUBE_WRITE_UNITS } = await import(
 	'../../lib/youtube/executor'
 )
 const { proposeYoutubeWrite } = await import('../../lib/youtube/propose')
+const { prepareUpload } = await import('../../lib/integrations/providers/youtube/upload-tools')
 
 const execute = vi.mocked(googleWriteClient.execute)
 
@@ -75,6 +88,7 @@ describe('YouTube write tools', () => {
 		})
 
 	beforeEach(async () => {
+		grantedScope = ALL_WRITE_SCOPES
 		execute.mockReset()
 		execute.mockResolvedValue({ ok: true, code: 'ok' })
 		youtubeRead.mockReset()
@@ -131,6 +145,32 @@ describe('YouTube write tools', () => {
 			expect(execute).not.toHaveBeenCalled()
 		})
 
+		it('refuses a write on a read-only grant with a reconnect message, and holds nothing', async () => {
+			grantedScope = 'https://www.googleapis.com/auth/youtube.readonly openid'
+			const refused = await comment('vid1', 'Hello').catch((err) => err)
+			expect(refused).toBeInstanceOf(YoutubeError)
+			expect(refused).toMatchObject({ code: 'RECONSENT_REQUIRED' })
+			expect(refused.message).toContain('Reconnect YouTube')
+			await expect(like('vid1')).rejects.toMatchObject({ code: 'RECONSENT_REQUIRED' })
+			expect(await db.select().from(youtubePendingActions)).toHaveLength(0)
+			const cards = await db
+				.select()
+				.from(events)
+				.where(and(eq(events.entityId, objectId), eq(events.action, 'commented')))
+			expect(cards).toHaveLength(0)
+		})
+
+		it('checks the scope each write needs: force-ssl alone does not allow a like', async () => {
+			grantedScope = 'https://www.googleapis.com/auth/youtube.force-ssl'
+			await expect(comment('vid1', 'Hello')).resolves.toBeDefined()
+			await expect(like('vid1')).rejects.toMatchObject({ code: 'RECONSENT_REQUIRED' })
+		})
+
+		it('does not refuse when the stored grant records no scope at all', async () => {
+			grantedScope = undefined
+			await expect(comment('vid1', 'Hello')).resolves.toBeDefined()
+		})
+
 		it('refuses an object that is not in this workspace', async () => {
 			await expect(
 				proposeYoutubeWrite(
@@ -171,6 +211,46 @@ describe('YouTube write tools', () => {
 			})
 			const liked = await like('vid1')
 			expect((await rowOf(liked.action_id))?.payload).toEqual({ id: 'vid1', rating: 'like' })
+		})
+	})
+
+	describe('uploading without upload permission', () => {
+		const READ_ONLY = 'https://www.googleapis.com/auth/youtube.readonly openid'
+		const upload = async () => {
+			const [file] = await db
+				.insert(files)
+				.values({
+					workspaceId,
+					name: 'demo.mp4',
+					mimeType: 'video/mp4',
+					sizeBytes: 1024,
+					storageKey: `test/${crypto.randomUUID()}`,
+					contentHash: 'a'.repeat(64),
+					createdBy: humanId,
+				})
+				.returning()
+			return prepareUpload(ctx(), {
+				file_id: (file as { id: string }).id,
+				object_id: objectId,
+				title: 'Demo',
+			})
+		}
+
+		it('refuses upload_video on a read-only grant and creates no pending action', async () => {
+			grantedScope = READ_ONLY
+			const refused = await upload().catch((err) => err)
+			expect(refused).toBeInstanceOf(YoutubeError)
+			expect(refused).toMatchObject({ code: 'RECONSENT_REQUIRED' })
+			expect(refused.message).toContain('Reconnect YouTube')
+			expect(await db.select().from(youtubePendingActions)).toHaveLength(0)
+		})
+
+		it('refuses upload_video when only force-ssl is granted, and holds it with youtube.upload', async () => {
+			grantedScope = 'https://www.googleapis.com/auth/youtube.force-ssl'
+			await expect(upload()).rejects.toMatchObject({ code: 'RECONSENT_REQUIRED' })
+			grantedScope = ALL_WRITE_SCOPES
+			expect(await upload()).toMatchObject({ status: 'pending_approval' })
+			expect(await db.select().from(youtubePendingActions)).toHaveLength(1)
 		})
 	})
 

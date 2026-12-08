@@ -2,7 +2,6 @@ import type { Database } from '@maskin/db'
 import { sessions, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
 import { isPaidPlan, workspaceSettingsSchema } from '@maskin/shared'
 import { and, eq, gte, sql } from 'drizzle-orm'
-import type Stripe from 'stripe'
 import { maybeAutoTopUp } from './auto-top-up'
 import { evictBillingUsage } from './billing-usage-cache'
 import { isEnterpriseWorkspace } from './enterprise'
@@ -11,34 +10,16 @@ import {
 	canUseCreditBalance,
 	getWorkspacePlanCap,
 	getWorkspacePlanUsdCentsUsage,
+	usageWindowStartMs,
 } from './llm-routing'
 import { logger } from './logger'
 import type { MaskinCreditsCurrency } from './stripe'
 import type { WorkspaceSettings } from './types'
 
-// ── Delta 1b — custom-amount top-up volume bonus tiers ─────────────────────
-//
-// Threshold amounts in USD MINOR UNITS (i.e. cents). Pinned to the current
-// maskin_credits_growth ($250 = 25000 cents) and maskin_credits_scale
-// ($1000 = 100000 cents) Stripe Price amounts per the 7 Sep Pricing
-// lock-down comment on the parent bet. If Stripe rotates those Price
-// amounts the boot-time sanity check below fires a warn log; the constants
-// stay authoritative because the volume bonus is an application-level
-// benefit, not an on-Stripe promotion.
-//
-// Source of truth (Stripe):
-//   maskin_credits_growth  → 25000 USD cents (10% pack)
-//   maskin_credits_scale   → 100000 USD cents (20% pack)
-// Verified live against sk_live_… on 7 Sep by Pricing Strategist.
-export const GROWTH_THRESHOLD_USD_MINOR = 25_000
-export const SCALE_THRESHOLD_USD_MINOR = 100_000
-export const GROWTH_BONUS = 0.1
-export const SCALE_BONUS = 0.2
-
 /**
- * USD-equivalent normalisation reference for the volume-bonus tier check
- * (bet spec Delta 1b, Item 9): $50 = 349 DKK = 45 EUR. This is a bonus tier
- * classification, NOT a payment or Stripe amount — we deliberately do NOT
+ * USD-equivalent normalisation reference for turning a top-up into credits
+ * (bet spec Delta 1b, Item 9): $50 = 349 DKK = 45 EUR. This is a credit
+ * conversion, NOT a payment or Stripe amount — we deliberately do NOT
  * do live FX here. Live FX for the money side of the transaction happens
  * inside Stripe / Adaptive Pricing.
  */
@@ -48,8 +29,8 @@ const USD_EQUIV_45_EUR_MINOR = 4500
 
 /**
  * Convert a minor-unit amount in `currency` into USD minor units using the
- * fixed reference above. Used ONLY to decide which bonus tier applies to a
- * custom-amount top-up; do not call this from any code that touches money.
+ * fixed reference above. Used ONLY to work out how many credits a custom-amount
+ * top-up buys; do not call this from any code that touches the money charged.
  */
 export function normalizeToUsdMinor(amountMinor: number, currency: MaskinCreditsCurrency): number {
 	if (!Number.isFinite(amountMinor) || amountMinor <= 0) return 0
@@ -66,75 +47,20 @@ export function normalizeToUsdMinor(amountMinor: number, currency: MaskinCredits
 }
 
 /**
- * Delta 1b: volume-bonus tier for a custom-amount top-up.
- *
- * Returns the multiplier used to compute bonus credits — 0 / 0.10 / 0.20 —
- * keyed off the USD-equivalent of the paid amount. Scale-first check per the
- * 7 Sep Pricing lock-down (the naive Growth-first order would misclassify a
- * Scale-tier top-up as Growth and under-award). Callers apply the bonus at
- * ledger-write time — see routes/stripe-webhook.ts's credit-topup branch and
- * the awaiting-vies release path (Task 2's fulfilFromAwaitingRow).
- */
-export function bonusFor(amountMinor: number, currency: MaskinCreditsCurrency): number {
-	const usdEquivMinor = normalizeToUsdMinor(amountMinor, currency)
-	if (usdEquivMinor >= SCALE_THRESHOLD_USD_MINOR) return SCALE_BONUS
-	if (usdEquivMinor >= GROWTH_THRESHOLD_USD_MINOR) return GROWTH_BONUS
-	return 0
-}
-
-/**
  * The single source of truth for how a paid custom-amount top-up becomes
  * credits (CTO pre-merge fix #4, 10 Sep 2026): normalize the payment-currency
- * minor units to USD minor, add the volume-bonus tier, and return the total
- * USD-minor amount to credit to `credit_balance_cents`. Both fulfilment paths
- * — the direct branch on `checkout.session.completed` and the awaiting-vies
- * release — write the returned value straight into the ledger row's
- * `amountCents` and bump the workspace balance by the same number. Bonus
- * always applies (a legacy flag-off USD top-up ≥ $250 gets the tier it always
- * should have); currency conversion is the flag-on delta.
+ * minor units to USD minor and return the amount to credit to
+ * `credit_balance_cents`. Both fulfilment paths — the direct branch on
+ * `checkout.session.completed` and the awaiting-vies release — write the
+ * returned value straight into the ledger row's `amountCents` and bump the
+ * workspace balance by the same number. There is no bonus: pay X, get X of
+ * credit (the volume bonus was dropped on 4 Dec 2026).
  */
 export function creditedAmountUsdMinor(
 	amountMinor: number,
 	currency: MaskinCreditsCurrency,
 ): number {
-	const usdMinor = normalizeToUsdMinor(amountMinor, currency)
-	const bonus = bonusFor(amountMinor, currency)
-	return usdMinor + Math.round(usdMinor * bonus)
-}
-
-/**
- * Boot-time sanity check: does the live Stripe Growth/Scale pack amount still
- * match our hardcoded threshold? Called from the app boot path so a Pricing
- * change on Stripe surfaces as a warn log instead of a silent tier mismatch.
- * Never throws — a Stripe outage or a missing price must not take the app
- * down at boot over an application-level bonus classification.
- */
-export async function verifyVolumeBonusThresholds(stripe: Stripe): Promise<void> {
-	const checks: Array<{ lookupKey: string; expectedMinor: number }> = [
-		{ lookupKey: 'maskin_credits_growth', expectedMinor: GROWTH_THRESHOLD_USD_MINOR },
-		{ lookupKey: 'maskin_credits_scale', expectedMinor: SCALE_THRESHOLD_USD_MINOR },
-	]
-	for (const { lookupKey, expectedMinor } of checks) {
-		try {
-			const list = await stripe.prices.list({ lookup_keys: [lookupKey], active: true, limit: 1 })
-			const price = list.data[0]
-			if (!price) {
-				logger.warn('bonusFor: Stripe Price lookup returned nothing', { lookupKey })
-				continue
-			}
-			if (typeof price.unit_amount === 'number' && price.unit_amount !== expectedMinor) {
-				logger.warn(
-					'bonusFor: live Stripe Price amount diverges from hardcoded threshold — bonus tiers may under/over-award',
-					{ lookupKey, live: price.unit_amount, hardcoded: expectedMinor },
-				)
-			}
-		} catch (err) {
-			logger.warn('bonusFor: Stripe threshold check failed', {
-				lookupKey,
-				error: err instanceof Error ? err.message : String(err),
-			})
-		}
-	}
+	return normalizeToUsdMinor(amountMinor, currency)
 }
 
 /**
@@ -192,15 +118,19 @@ export async function debitCreditForSession(params: {
 }): Promise<void> {
 	const { db, workspaceId, sessionId, actorId, wsSettings } = params
 	const billing = wsSettings.billing
-	if (!billing || !isPaidPlan(billing.plan)) return
+	// Free (stored as trial) spends a top-up too; without this a Free workspace that
+	// bought credits would run past its budget and never have the balance drawn down.
+	if (!billing || !(billing.plan === 'trial' || isPaidPlan(billing.plan))) return
 	if (!canUseCreditBalance(billing.plan, billing)) return
 	if (await isEnterpriseWorkspace(db, workspaceId)) return
 
 	const capCents = getWorkspacePlanCap(wsSettings)
 	if (capCents === null) return
 
-	const periodStartMs =
-		typeof billing.period_start === 'number' ? billing.period_start * 1000 : undefined
+	const periodStartMs = usageWindowStartMs(
+		billing.plan,
+		typeof billing.period_start === 'number' ? billing.period_start * 1000 : undefined,
+	)
 
 	await db.transaction(async (tx) => {
 		// Row-locked read (mirrors routes/stripe-webhook.ts's applyEvent) so a

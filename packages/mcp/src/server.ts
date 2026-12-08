@@ -3654,6 +3654,7 @@ interface ListObjectsArgs {
 	limit?: number
 	cursor?: string
 	metadata_eq?: Record<string, string>
+	metadata_fields?: string[]
 	metadata_empty?: string[]
 	metadata_not_empty?: string[]
 	metadata_older_than_days?: Record<string, number>
@@ -3804,7 +3805,10 @@ async function listObjectsPage(
 				}),
 			)
 		: (result as unknown as Record<string, unknown>[])
-	const rows = args.detail === 'concise' ? enriched.map(conciseObjectRow) : enriched
+	const rows =
+		args.detail === 'concise'
+			? enriched.map((row) => conciseObjectRow(row, args.metadata_fields))
+			: enriched
 	return {
 		_meta: uiMeta(toolName, config, args.workspace_id, pickCollectionResourceUri(heroCard)),
 		content: [
@@ -5053,6 +5057,26 @@ export function createMcpServer(config: McpConfig) {
 			})
 			return {
 				_meta: meta('delete_object', config, (args as { workspace_id?: string }).workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'bulk_update_objects',
+		{
+			description: tools.bulk_update_objects.description,
+			inputSchema: tools.bulk_update_objects.inputSchema.shape,
+			_meta: { ui: { resourceUri: UI_RESOURCES.objects, csp: CSP } },
+		},
+		async (args) => {
+			const { workspace_id, ...body } = args
+			const result = await apiCall(config, 'POST', '/api/objects/bulk-update', body, {
+				workspaceId: workspace_id,
+			})
+			return {
+				_meta: meta('bulk_update_objects', config, workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
 			}
 		},
@@ -7602,9 +7626,15 @@ export function createMcpServer(config: McpConfig) {
 				subject_id,
 				topical,
 				wait,
+				model,
 			} = args
 			if ((subject_type === undefined) !== (subject_id === undefined)) {
 				throw new Error('subject_type and subject_id go together: give both or neither.')
+			}
+			if (model && !first_message) {
+				throw new Error(
+					'model needs first_message: it is the model for the agents that message wakes.',
+				)
 			}
 			// One other actor and no subject is the direct message with them, unless a
 			// separate topical chat was asked for. The API gets or creates it.
@@ -7640,7 +7670,14 @@ export function createMcpServer(config: McpConfig) {
 					`/api/conversations/${conversation.id}/messages`,
 					{
 						content: first_message,
-						...(agentIds.length > 0 ? { metadata: { mentions: agentIds } } : {}),
+						...(agentIds.length > 0 || model
+							? {
+									metadata: {
+										...(agentIds.length > 0 ? { mentions: agentIds } : {}),
+										...(model ? { model } : {}),
+									},
+								}
+							: {}),
 						session_id: config.maskinSessionId ?? process.env.SESSION_ID,
 					},
 					wsOpts,
@@ -7853,7 +7890,12 @@ export function createMcpServer(config: McpConfig) {
 					'Missing required key "target_actor_id": the agent to start (find one with list_actors), or set config.target to "item_driver" to start the item\'s driver.',
 				)
 			}
-			const body = oneTimeOrScheduledBody(fields, run_at)
+			const { model, ...triggerFields } = fields
+			const scheduled = oneTimeOrScheduledBody(triggerFields, run_at)
+			// The model rides in the trigger config, for a one-off reminder too.
+			const body = model
+				? { ...scheduled, config: { ...scheduled.config, model: model.trim() } }
+				: scheduled
 			const saved = (await apiCall(config, 'POST', '/api/triggers', body, {
 				workspaceId: workspace_id,
 			})) as RawTrigger
@@ -8097,7 +8139,21 @@ export function createMcpServer(config: McpConfig) {
 			_meta: { ui: { resourceUri: UI_RESOURCES.triggers, csp: CSP } },
 		},
 		async (args) => {
-			const { id, workspace_id, ...body } = args
+			const { id, workspace_id, model, ...fields } = args
+			const body: typeof fields = { ...fields }
+			if (model !== undefined) {
+				// The config is replaced whole on save, so start from the one the trigger has now.
+				const current =
+					fields.config ??
+					(
+						(await apiCall(config, 'GET', `/api/triggers/${id}`, undefined, {
+							workspaceId: workspace_id,
+						})) as { config?: Record<string, unknown> | null }
+					).config ??
+					{}
+				const { model: _old, ...rest } = current
+				body.config = model.trim() ? { ...rest, model: model.trim() } : rest
+			}
 			const saved = (await apiCall(config, 'PATCH', `/api/triggers/${id}`, body, {
 				workspaceId: workspace_id,
 			})) as RawTrigger

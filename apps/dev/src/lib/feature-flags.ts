@@ -28,13 +28,14 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
-	 * Gates how the Agents page learns who is working: with it on, the roster paints from the agent
-	 * list at once, shows a neutral status until one small request for the active sessions
-	 * (GET /sessions/active) answers, and then takes working agents from that answer. Frontend only:
-	 * the agents route reads it once. Off means the page waits for the recent-sessions list as it does
-	 * today. The endpoint behind it is additive and read-only. Retire once it is on for everyone.
+	 * Gates design mode in the file viewer (bet Design mode in the file viewer, task Mark elements
+	 * and send one round): on an HTML mockup, hover outlines a whole element, a click selects it,
+	 * and Comment adds it to the review panel with its path, text and page. Frontend only: the
+	 * file route reads it once and passes it to the stage. Off means the viewer looks as it does
+	 * today, with pin Annotate. The column and the round comment behind it are additive and read
+	 * nothing unless a comment carries a design mark. Retire once it is on for everyone.
 	 */
-	AGENT_STATUS_LIVE: 'agent-status-live',
+	DESIGN_MODE: 'design-mode',
 	/**
 	 * Gates the Daily budget setting in Settings, Billing (bet [A daily token budget,
 	 * spent on the right work first](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0f3ae096-7efc-4412-aba0-7a21a91ba040),
@@ -44,13 +45,6 @@ export const FLAGS = {
 	 * once the daily budget is on for everyone.
 	 */
 	DAILY_BUDGET: 'daily-budget',
-	/**
-	 * Gates formatting in chat messages you write: bold, lists, quotes, code and tables in your
-	 * own sent messages draw formatted, as other people's already do. Frontend only: read once,
-	 * in `MessageBubble`. Off means your own message is drawn exactly as before. The chat typing
-	 * box formatting reads the same id. Retire once it is on for everyone.
-	 */
-	CHAT_FORMATTING: 'chat-formatting',
 	/**
 	 * Gates the 0 to 10 recommend question (bet
 	 * [Product analytics for web and iPhone](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c190a11a-ca7f-4927-8a39-4dc066b0f4f7)).
@@ -97,14 +91,6 @@ export const FLAGS = {
 	 */
 	DECISION_DEFAULT: 'decision-default',
 	/**
-	 * Gates undo send in chat: a sent message is held in the client for a few seconds
-	 * behind an Undo bar, and nothing is posted until the window ends. Frontend only: web reads
-	 * it once, in `useUndoSend`, and iOS reads it from `GET /api/feature-flags` (`FeatureFlagID`).
-	 * Off means a send posts at once, as before. The API is untouched. Retire once undo send is
-	 * on for everyone.
-	 */
-	CHAT_UNDO_SEND: 'chat-undo-send',
-	/**
 	 * Gates the mail to the billing owner when a workspace uses up its plan (task [Email when a
 	 * workspace uses up its plan](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/456ff70b-5c4a-4e2a-80c6-fded357ea84a)).
 	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in
@@ -114,14 +100,6 @@ export const FLAGS = {
 	 * approved. Retire once it is on for everyone.
 	 */
 	PLAN_LIMIT_EMAIL: 'plan-limit-email',
-	/**
-	 * Gates the new chat list on web (bet [Chat list: date groups, attention markers, filter
-	 * search](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/57d0ac81-c1c3-4e5f-9a70-b0bcb941945e)).
-	 * UI only, actor-scoped: the Chats route layout reads it once and swaps the list column. Off
-	 * means the list looks as it does today. The server's new list fields are additive and safe for
-	 * everyone without it. Retire once the new list is on for everyone.
-	 */
-	CHAT_LIST_V2: 'chat-list-v2',
 	/**
 	 * Gates the Send permissions screen under Settings, where a human admin or owner sets
 	 * Always allow, Ask first or Deny per agent and draft kind. Frontend only: read with
@@ -138,118 +116,13 @@ export const FLAGS = {
 	 */
 	IOS_SHARE_SUGGESTIONS: 'ios-share-suggestions',
 	/**
-	 * Gates the Azure DevOps integration (task [Add Azure DevOps integration](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/508145fe-70aa-497c-a08a-d37e76f90c82)).
-	 * Actor-scoped, read by the integrations routes: off means the provider is missing from
-	 * GET /api/integrations/providers and its connect call is refused, so Settings shows nothing
-	 * new. A workspace that is already connected keeps working through the gateway. Retire once
-	 * the Entra app registration is approved for customers and the provider is on for everyone.
+	 * Gates the Model field in the trigger form (bet Choose the model per trigger and session,
+	 * task Let a trigger carry a model). Frontend only: the form reads it once. Off means the form
+	 * looks as it does today. The config field, the save check, the launch order and the MCP tools
+	 * behind it are additive and inert until a trigger names a model. Retire once the field is on
+	 * for everyone.
 	 */
-	AZURE_DEVOPS: 'azure-devops',
-	/**
-	 * Gates the Zoom integration (task [Add Zoom integration](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/db07585a-26e3-462f-b73e-e2690e0f142b)).
-	 * Actor-scoped, read by the integrations routes: off means the provider is missing from
-	 * GET /api/integrations/providers and its connect call is refused, so Settings shows nothing
-	 * new. A workspace that is already connected keeps working through the gateway. Retire once
-	 * the Zoom Marketplace app is approved for customers and the provider is on for everyone.
-	 */
-	ZOOM: 'zoom',
-	/**
-	 * Gates Salesforce and the paste form for a customer's own sign-in app (task
-	 * [Let customers connect with their own app](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1fe9152c-c039-4f84-95d1-0a673fad9957)).
-	 * Actor-scoped, read by the integrations routes: off means Salesforce is missing from
-	 * GET /api/integrations/providers and its connect and app calls are refused, so Settings shows
-	 * nothing new. The sign-in change for providers with a server-wide app is not behind the flag:
-	 * it only does anything when a workspace has saved its own app. Retire once a real Salesforce
-	 * admin has connected through the form and the provider is on for everyone.
-	 */
-	SALESFORCE: 'salesforce',
-	/**
-	 * Gates the tools that sign in with a customer's own app and were added after Salesforce: Box and
-	 * Lattice (task [Add the other eleven customer-app tools](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/126e9c17-63d3-4b0f-86fb-c8918a901b94)).
-	 * Actor-scoped, read by the integrations routes: off means the tools are missing from
-	 * GET /api/integrations/providers and their connect and app calls are refused, so Settings
-	 * shows nothing new. Retire once a real admin has connected each through the form and the
-	 * providers are on for everyone.
-	 */
-	CUSTOMER_APP_TOOLS: 'customer-app-tools',
-	/**
-	 * Gates the four meeting-notes integrations Fireflies, Granola, Fathom and Otter (task
-	 * [Add four meeting-notes integrations](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/7bfb4736-6c21-4cc9-9a19-2e6f8f4d35d6)).
-	 * Actor-scoped, read by the integrations routes: off means the four are missing from
-	 * GET /api/integrations/providers and their connect call is refused, so Settings shows nothing
-	 * new. A workspace that is already connected keeps working through the gateway. Retire once a
-	 * real sign-in has worked for each and the providers are on for everyone.
-	 */
-	MEETING_NOTES_INTEGRATIONS: 'meeting-notes-integrations',
-	/**
-	 * Gates the ten developer and data integrations Cloudflare, Supabase, Neon, PlanetScale, Netlify,
-	 * Datadog, New Relic, PagerDuty, Retool and Hex (task
-	 * [Add developer and data integrations](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a0ecefc6-7add-4653-8157-d6e83ea2163d)).
-	 * Actor-scoped, read by the integrations routes: off means the ten are missing from
-	 * GET /api/integrations/providers and their connect call is refused, so Settings shows nothing
-	 * new. A workspace that is already connected keeps working through the gateway. Retire once a
-	 * real sign-in has worked for each and the providers are on for everyone.
-	 */
-	DEVELOPER_DATA_INTEGRATIONS: 'developer-data-integrations',
-	/**
-	 * Gates the eight sales and automation integrations Apollo, ZoomInfo, Outreach, Gong, Clay,
-	 * Calendly, monday.com and Make (task
-	 * [Add sales and automation integrations](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/18a0ef4c-3cd5-468e-a8cb-3ea3b3344599)).
-	 * Actor-scoped, read by the integrations routes: off means the eight are missing from
-	 * GET /api/integrations/providers and their connect call is refused, so Settings shows nothing
-	 * new. A workspace that is already connected keeps working through the gateway. Retire once a
-	 * real sign-in has worked for each and the providers are on for everyone.
-	 */
-	SALES_AUTOMATION_INTEGRATIONS: 'sales-automation-integrations',
-	/**
-	 * Gates the ten integrations that sign in through an app Maskin owns at the vendor, or need the
-	 * vendor to approve Maskin first: HubSpot, Asana, DocuSign, Figma, Dropbox, Intercom, Pipedrive,
-	 * Ramp, Squarespace and Xero (task
-	 * [Add fourteen tools that need Maskin's own app](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e09203c0-8d1c-472b-b668-f9312024a5f2)).
-	 * Actor-scoped, read by the integrations routes: off means the ten are missing from
-	 * GET /api/integrations/providers and their connect call is refused. On is not enough on its own:
-	 * a provider also stays hidden until its CLIENT_ID is set on the server. A workspace that is
-	 * already connected keeps working through the gateway. Retire once a real sign-in has worked for
-	 * each and the providers are on for everyone.
-	 */
-	OWN_APP_INTEGRATIONS: 'own-app-integrations',
-	/**
-	 * Gates the sixteen marketing, finance and work integrations Klaviyo, Mailchimp, Brevo, Mercury, Brex,
-	 * Gusto, Deel, Greenhouse, Vanta, Drata, Trello, Mural, Framer, Wix, Coda and FreshBooks (task
-	 * [Add marketing, finance and work integrations](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1dd81aed-c6ec-45c9-b406-4869edfbad4b)).
-	 * Actor-scoped, read by the integrations routes: off means the sixteen are missing from
-	 * GET /api/integrations/providers and their connect call is refused, so Settings shows nothing
-	 * new. A workspace that is already connected keeps working through the gateway. Retire once a
-	 * real sign-in has worked for each and the providers are on for everyone.
-	 */
-	WORK_INTEGRATIONS: 'work-integrations',
-	/**
-	 * Gates connecting a self-hosted WordPress site (task
-	 * [Connect self-hosted WordPress sites](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a6f93d68-34b7-42f1-a5a9-5f9811013dc9)).
-	 * Actor-scoped, read by the integrations routes: off means WordPress (self-hosted) is missing from
-	 * GET /api/integrations/providers and its connect call is refused, so Settings shows nothing new.
-	 * A workspace that is already connected keeps working through its tool server. Retire once a real
-	 * customer site has connected and it is on for everyone.
-	 */
-	WORDPRESS_SELF_HOSTED: 'wordpress-self-hosted',
-	/**
-	 * Gates the ChatGPT tab in Settings, MCP (task
-	 * [Add ChatGPT tab to MCP settings](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/ed2ca427-6de9-46fe-8054-d42941bdab1e)).
-	 * Frontend only: read once in McpConnectionSection with useFeatureFlag. Off means Settings looks
-	 * as it does today. The sign-in behind it is merged and not gated. Retire once the tab is on for
-	 * everyone.
-	 */
-	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
-	/**
-	 * Gates the one activity card in a web chat (bet
-	 * [One clear activity card in chat](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/ac4b8cf5-6be1-412f-86d1-91d4429820c5)):
-	 * a live turn, a waiting question, a failed or stopped turn and the finished "Worked" line
-	 * all draw as one card. Frontend only: MessageActivity reads it once and swaps the whole row,
-	 * and the thread reads it once to put an unanswered question on the card. Off means the chat
-	 * looks as it does today. Also read by the analytics module only to tag the Stop and resend
-	 * events with chat_activity_card. Retire once the card is on for everyone.
-	 */
-	CHAT_ACTIVITY_V2: 'chat-activity-v2',
+	TRIGGER_MODEL: 'trigger-model',
 	/**
 	 * Gates the Settings → Trash view, where a person restores a deleted object, flow,
 	 * file, trigger, link or workspace skill (task [Add undo for agent deletes]).

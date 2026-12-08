@@ -329,6 +329,58 @@ describe('AgentStorageManager', () => {
 				)
 			})
 
+			it('also stages the named integration skill, once, and writes nothing to the agent', async () => {
+				const gmailId = '55555555-5555-5555-5555-555555555555'
+				mockResults.selectQueue = [
+					[
+						{
+							id: deployCheckId,
+							name: 'deploy-check',
+							storageKey: workspaceSkillKey(workspaceId, deployCheckId),
+							isFolder: false,
+						},
+					],
+					[
+						{
+							id: gmailId,
+							name: 'gmail-mail',
+							storageKey: workspaceSkillKey(workspaceId, gmailId),
+							isFolder: false,
+						},
+						// Already attached to the agent: must not be staged a second time.
+						{
+							id: deployCheckId,
+							name: 'deploy-check',
+							storageKey: workspaceSkillKey(workspaceId, deployCheckId),
+							isFolder: false,
+						},
+					],
+				]
+				storage.get.mockResolvedValue(Buffer.from('body', 'utf-8'))
+
+				const result = await manager.pullWorkspaceSkillsForAgent(
+					actorId,
+					workspaceId,
+					'/tmp/agent',
+					{ extraSkillNames: ['gmail-mail', 'deploy-check'] },
+				)
+
+				expect(result.pulled).toBe(2)
+				expect(storage.get).toHaveBeenCalledTimes(2)
+				expect(writeFile).toHaveBeenCalledWith(
+					join('/tmp/agent/skills/gmail-mail/SKILL.md'),
+					expect.any(Buffer),
+				)
+			})
+
+			it('stages no integration skill when none is named', async () => {
+				mockResults.select = []
+
+				await manager.pullWorkspaceSkillsForAgent(actorId, workspaceId, '/tmp/agent')
+
+				expect(writeFile).not.toHaveBeenCalled()
+			})
+
 			it('is a no-op when the agent has no attached skills', async () => {
 				mockResults.select = []
 

@@ -94,7 +94,7 @@ test.describe('File viewer stage — shell, controls, and solid surfaces', () =>
 			// visibility check alone.
 			const zoomIn = page.getByRole('button', { name: 'Zoom in' })
 			const zoomOut = page.getByRole('button', { name: 'Zoom out' })
-			const fit = page.getByRole('button', { name: 'Fit to screen' })
+			const fit = page.getByRole('button', { name: 'Fit to width' })
 			await expect(zoomIn).toBeVisible()
 			await expect(zoomOut).toBeVisible()
 			await expect(fit).toBeVisible()

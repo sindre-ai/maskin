@@ -177,7 +177,8 @@ export function ChatRow({
 			</Link>
 			<div
 				className={cn(
-					'absolute top-[9px] right-2 flex items-center gap-0.5 max-sm:top-1',
+					// pr-2, not right-2: the actions button's tap area (touch-hit) reaches 8px past it, and padding keeps that inside this box.
+					'absolute top-[9px] right-0 flex items-center gap-0.5 pr-2 max-sm:top-1',
 					'can-hover:opacity-0 can-hover:focus-within:opacity-100 can-hover:group-hover/row:opacity-100',
 				)}
 			>

@@ -9,7 +9,6 @@ import {
 } from '@maskin/shared'
 import type { CaptureOptions } from 'posthog-js'
 import { getStoredActor } from './auth'
-import { getFlag } from './feature-flags'
 import type { CardKind } from './foryou-card-kind'
 import { capture, isPosthogReady } from './posthog'
 
@@ -124,15 +123,13 @@ export function trackBetArchived(p: BaseProps & { entity_type: 'bet' }): void {
 // moment the session starts (never an amount); they are left out when that state has
 // not loaded yet.
 // The Agents page has its roster on screen with every agent's status settled. `duration_ms` runs
-// from entering the route to that moment. `agent_status_live` says whether the page took working
-// agents from the small active-sessions request (flag on) or from the recent-sessions list.
+// from entering the route to that moment.
 // PostHog adds `$pathname` itself.
 export function trackAgentsRosterRendered(p: {
 	duration_ms: number
 	workspace_id: string
 	agent_count: number
 	active_count: number
-	agent_status_live: boolean
 }): void {
 	trackEvent('agents_roster_rendered', p)
 }
@@ -617,13 +614,6 @@ export function trackChatFirstReplyReceived(p: {
 	})
 }
 
-// Whether the web chat shows the one activity card (flag chat-activity-v2). Tagged on the Stop
-// and resend events because the flag lives in the app, so PostHog cannot otherwise split card
-// from no card.
-function chatActivityCard(): boolean {
-	return getFlag('chat-activity-v2')
-}
-
 // The person pressed Stop on a reply that was still being written. `session_id` is the run
 // they stopped and `seconds_running` how long it had been going (null when its start is unknown).
 export function trackChatStopClicked(p: {
@@ -634,7 +624,6 @@ export function trackChatStopClicked(p: {
 		...fillBase({ entity_id: p.session_id, entity_type: 'session' }),
 		session_id: p.session_id,
 		seconds_running: p.seconds_running,
-		chat_activity_card: chatActivityCard(),
 		feature_area: 'chats',
 	})
 }
@@ -648,7 +637,6 @@ export function trackChatMessageResent(p: {
 	trackEvent('chat_message_resent', {
 		...fillBase({ entity_id: p.entity_id, entity_type: 'conversation' }),
 		seconds_since_previous: p.seconds_since_previous,
-		chat_activity_card: chatActivityCard(),
 		feature_area: 'chats',
 	})
 }

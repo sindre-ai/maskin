@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FLAGS, isFlagEnabled, parseFeatureFlagConfig } from '../../../../lib/feature-flags'
 import { GATEWAY_PROVIDERS } from '../../../../lib/integrations/mcp-gateway'
 import { config as apollo } from '../../../../lib/integrations/providers/apollo/config'
 import { config as calendly } from '../../../../lib/integrations/providers/calendly/config'
@@ -167,7 +166,7 @@ describe('public clients and tile text', () => {
 	})
 })
 
-describe('sales-automation flag', () => {
+describe('sales-automation providers', () => {
 	it('lists exactly the eight providers', () => {
 		expect([...SALES_AUTOMATION_PROVIDERS].sort()).toEqual([
 			'apollo',
@@ -179,16 +178,5 @@ describe('sales-automation flag', () => {
 			'outreach',
 			'zoominfo',
 		])
-	})
-
-	it('is off unless the actor is a tester', () => {
-		const actor = '00000000-0000-4000-8000-000000000001'
-		const off = parseFeatureFlagConfig({})
-		const on = parseFeatureFlagConfig({
-			FF_TESTER_ACTOR_IDS: actor,
-			FF_TESTER_FEATURES: FLAGS.SALES_AUTOMATION_INTEGRATIONS,
-		})
-		expect(isFlagEnabled(actor, FLAGS.SALES_AUTOMATION_INTEGRATIONS, off)).toBe(false)
-		expect(isFlagEnabled(actor, FLAGS.SALES_AUTOMATION_INTEGRATIONS, on)).toBe(true)
 	})
 })

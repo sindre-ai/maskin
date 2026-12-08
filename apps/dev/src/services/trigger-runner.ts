@@ -34,7 +34,10 @@ import {
 } from '../lib/analytics/comment-responder-events'
 import { trackDriverWoken } from '../lib/analytics/driver-woken-events'
 import { trackTriggerDispatchDeduped } from '../lib/analytics/trigger-dispatch-events'
-import { trackTriggerMatchFailed } from '../lib/analytics/trigger-matcher-events'
+import {
+	shouldReportMatchMiss,
+	trackTriggerMatchFailed,
+} from '../lib/analytics/trigger-matcher-events'
 import {
 	type TriggerQueueDrainSource,
 	trackTriggerCronTickDropped,
@@ -60,6 +63,7 @@ import {
 	PlanCapExceededError,
 	SubscriptionStillLimitedError,
 	TrialNotStartedError,
+	requestedModelConfig,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
@@ -1086,8 +1090,9 @@ export class TriggerRunner {
 			// `actorId`, and the target object's `__target_type` (tech spec §5.4 fold 6).
 			//
 			// Matcher v2 (tech spec §2.1): array-valued entries take any-of semantics
-			// and every miss emits `trigger_match_failed` so the bet #8 dashboard
-			// can watch dead triggers reactivate.
+			// and a miss that can mean a dead trigger emits `trigger_match_failed` so
+			// the bet #8 dashboard can watch dead triggers reactivate. A plain scalar
+			// mismatch is a normal "not for me" and emits nothing.
 			if (config.filter) {
 				const data = await getEventData()
 				if (!data) continue
@@ -1095,12 +1100,14 @@ export class TriggerRunner {
 				const filter = config.filter as Record<string, unknown>
 				const result = evaluateFilterV2(filter, filterRoot)
 				if (!result.matches) {
-					void trackTriggerMatchFailed({
-						workspaceId: event.workspace_id,
-						triggerId: trigger.id,
-						eventId: event.event_id,
-						filterShape: result.missShape,
-					})
+					if (shouldReportMatchMiss(result.missShape)) {
+						void trackTriggerMatchFailed({
+							workspaceId: event.workspace_id,
+							triggerId: trigger.id,
+							eventId: event.event_id,
+							filterShape: result.missShape,
+						})
+					}
 					continue
 				}
 			}
@@ -1248,6 +1255,8 @@ export class TriggerRunner {
 				triggerType: trigger.type,
 				createdBy: trigger.createdBy,
 				...initiatedFrom,
+				// The model this trigger asks for, if any; the launch decides whether it can run it.
+				config: requestedModelConfig(config.model, 'trigger'),
 				await: 'none',
 			})
 				.then(async (handle) => {
@@ -1661,6 +1670,16 @@ export class TriggerRunner {
 			? `${trigger.actionPrompt}\n\nScope matches: ${JSON.stringify(scopeMatches)}`
 			: trigger.actionPrompt
 
+		// driver_wake marks the run so DriverWaker reports whether it changed anything when it ends.
+		// The tick lets the run be told how long it waited for a machine (lib/run-timing.ts).
+		// requested_model is the model this trigger asks for, if any; the launch decides whether it
+		// can run it.
+		const sessionConfig = {
+			[SCHEDULED_FOR_CONFIG_KEY]: tick.toISOString(),
+			...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
+			...requestedModelConfig(config.model, 'trigger'),
+		}
+
 		startSession({
 			workspaceId: trigger.workspaceId,
 			actorId: trigger.targetActorId,
@@ -1673,12 +1692,7 @@ export class TriggerRunner {
 			// correct value when no single originating object exists (spec §3.3,
 			// cron/reminder rows).
 			initiatedFromObjectId: null,
-			// Marks the run so DriverWaker reports whether it changed anything when it ends.
-			config: {
-				// The tick, so the run can be told how long it waited for a machine (lib/run-timing.ts).
-				[SCHEDULED_FOR_CONFIG_KEY]: tick.toISOString(),
-				...(precheck ? { driver_wake: { source: 'heartbeat', reasons: precheck.reasons } } : {}),
-			},
+			config: sessionConfig,
 			await: 'none',
 		}).catch((err) =>
 			this.handleSessionCreateFailure(trigger.workspaceId, err, trigger.name).catch((persistErr) =>
@@ -1717,8 +1731,11 @@ export class TriggerRunner {
 		logger.info(`Cron trigger '${trigger.name}' running handler '${action.handler.name}'`)
 		const run = await runHandler({ db: this.db, trigger }, action)
 		const matches = run.result?.matches ?? []
+		const sessionPrompt = run.result?.sessionPrompt
 		const startsSession =
-			action.kind === 'handler_then_session' && run.status === 'ok' && matches.length > 0
+			action.kind === 'handler_then_session' &&
+			run.status === 'ok' &&
+			(matches.length > 0 || !!sessionPrompt)
 
 		await this.recordHandlerRun(trigger, run, {
 			handler: action.handler.name,
@@ -1753,7 +1770,9 @@ export class TriggerRunner {
 			workspaceId: trigger.workspaceId,
 			actorId: trigger.targetActorId,
 			callerKind: 'trigger',
-			actionPrompt: `${trigger.actionPrompt}\n\nHandler matches: ${JSON.stringify(matches)}`,
+			actionPrompt: sessionPrompt
+				? `${trigger.actionPrompt}\n\n${sessionPrompt}`
+				: `${trigger.actionPrompt}\n\nHandler matches: ${JSON.stringify(matches)}`,
 			triggerId: trigger.id,
 			triggerType: trigger.type,
 			createdBy: trigger.createdBy,
@@ -2265,6 +2284,9 @@ export class TriggerRunner {
 			scheduled_at: string
 			object_id?: string
 			step_id?: string
+			model?: string
+			/** The model named for the wake-up session by schedule_next_step. */
+			session_model?: string
 		}
 		const scheduledAt = new Date(config.scheduled_at)
 
@@ -2348,8 +2370,14 @@ export class TriggerRunner {
 				createdBy: trigger.createdBy,
 				// Null for an unpinned reminder: there is no originating object.
 				initiatedFromObjectId: config.object_id ?? null,
-				// The scheduled time, so the run can be told how long it waited for a machine.
-				config: { [SCHEDULED_FOR_CONFIG_KEY]: scheduledAt.toISOString() },
+				// The scheduled time, so the run can be told how long it waited for a machine. A model named
+				// when the wake-up was scheduled wins over the trigger's own; the launch decides whether it
+				// can run it.
+				config: {
+					[SCHEDULED_FOR_CONFIG_KEY]: scheduledAt.toISOString(),
+					...(requestedModelConfig(config.session_model, 'session') ??
+						requestedModelConfig(config.model, 'trigger')),
+				},
 				await: 'none',
 			})
 		} catch (err) {
