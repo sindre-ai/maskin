@@ -542,6 +542,11 @@ export const integrations = pgTable(
 			.$type<IntegrationDefaultAccess>()
 			.notNull()
 			.default('read'),
+		// The one agent that owns this integration: checks it, reports on it. NULL until a person
+		// picks one on the owner card. Cleared if the agent is deleted (ON DELETE SET NULL).
+		ownerActorId: uuid('owner_actor_id').references((): AnyPgColumn => actors.id, {
+			onDelete: 'set null',
+		}),
 		// Group levels for agents with no agent_grants row (see agent_grants.group_levels). NULL: no
 		// group is set, every group follows the level.
 		defaultGroupLevels: jsonb('default_group_levels').$type<GroupLevels>(),

@@ -425,6 +425,7 @@ describe('gateMcpServer (through a real MCP client)', () => {
 			sessionId: null,
 			workspaceId: 'ws-1',
 			accessLevel: 'read',
+			integrationId: 'int-1',
 		})
 	})
 

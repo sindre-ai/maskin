@@ -402,6 +402,18 @@ export function useSetAgentGrant(workspaceId: string, integrationId: string) {
 	)
 }
 
+export function useSetIntegrationOwner(workspaceId: string, integrationId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (actorId: string | null) =>
+			api.integrations.setOwner(integrationId, workspaceId, actorId),
+		onSuccess: () => {
+			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
+		},
+		onError: (err: Error) => toast.error(err.message || 'Could not save the owner'),
+	})
+}
+
 export function useRemoveAgentGrant(workspaceId: string, integrationId: string) {
 	return useGrantMutation(
 		workspaceId,

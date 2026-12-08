@@ -17,7 +17,9 @@ import { createMcpServer } from '../server'
 // Raised 6 Dec 2026 for the Read, Draft and Full access wording in the two access request tools:
 // 226,197 bytes (the bet branch passes under 226,000 without it).
 // Raised again 6 Dec 2026 for the groups argument of the two access tools: 227,267 bytes.
-const WIRE_TOOL_LIST_BUDGET = 227_500
+// Raised 7 Dec 2026 for the request_integration_owner tool: 228,163 bytes on top of the access
+// levels bet branch (which sat at 227,267).
+const WIRE_TOOL_LIST_BUDGET = 228_500
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

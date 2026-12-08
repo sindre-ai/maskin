@@ -356,6 +356,8 @@ export const integrationResponseSchema = z.object({
 	/** The action groups this provider has (LinkedIn posts, Slack deletes). Empty when it has none. */
 	actionGroups: z.array(actionGroupSchema).optional(),
 	agentGrants: z.array(agentGrantSchema).optional(),
+	// The one agent a person picked to own the integration; null until then.
+	ownerActorId: z.string().uuid().nullable().optional(),
 	// Saved credentials shared with an agent for one chat only ("Allow in this chat").
 	chatGrants: z
 		.array(

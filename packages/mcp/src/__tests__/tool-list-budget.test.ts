@@ -33,7 +33,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // update_integration_access: 207,159 characters (the bet branch was already at the old limit).
 // Raised again 6 Dec 2026 for the action group wording (groups in request_integration_access and
 // update_integration_access, get_actor and list_integrations): 208,229 characters after trimming.
-const TOOL_LIST_BUDGET = 209_000
+// Raised 7 Dec 2026 for the request_integration_owner tool: 209,038 characters on top of the access
+// levels bet branch (which sat at 208,229).
+const TOOL_LIST_BUDGET = 209_500
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_000,
 	post_conversation_message: 7_000,

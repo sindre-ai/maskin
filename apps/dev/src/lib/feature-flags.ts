@@ -36,6 +36,15 @@ export const FLAGS = {
 	 */
 	AGENT_STATUS_LIVE: 'agent-status-live',
 	/**
+	 * Gates the owner and access card in chat (an agent posts it after an integration is connected,
+	 * the person picks the owner agent and each agent's access) and the owner row on an integration
+	 * in Settings. Actor-scoped, frontend only: the message bubble and the integration row read it
+	 * with useFeatureFlag. Off means the card shows as its plain text and Settings looks as it does
+	 * today. The owner column and routes behind it are additive and inert until someone picks an
+	 * owner. Retire once the card is on for everyone.
+	 */
+	INTEGRATION_OWNER_CARD: 'integration-owner-card',
+	/**
 	 * Gates the "Ways to send receipts" panel on an Accounting flow's page: the receiving email
 	 * address and the command key (task: Let owners send receipts three ways). Frontend only: the
 	 * flow route reads it once and mounts the panel. Off means the flow page looks as it does today.

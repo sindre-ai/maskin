@@ -1059,6 +1059,13 @@ export const api = {
 					workspaceId,
 				},
 			),
+		/** Pick the one agent that owns an integration, or clear it with null. */
+		setOwner: (id: string, workspaceId: string, actorId: string | null) =>
+			request<{ ownerActorId: string | null }>(`/integrations/${id}/owner`, {
+				method: 'PUT',
+				body: { actorId },
+				workspaceId,
+			}),
 		removeGrant: (id: string, workspaceId: string, actorId: string) =>
 			request<{ actorId: string }>(`/integrations/${id}/grants/${actorId}`, {
 				method: 'DELETE',
@@ -2918,6 +2925,8 @@ export interface IntegrationResponse {
 	actionGroups?: ActionGroup[]
 	/** Explicit per-agent grants. For a Keychain credential these are the only agents with access. */
 	agentGrants?: AgentGrant[]
+	/** The one agent a person picked to own the integration. Null until then. */
+	ownerActorId?: string | null
 	/** Saved credentials shared with an agent for one chat only. */
 	chatGrants?: Array<{
 		id: string
@@ -3534,6 +3543,18 @@ export interface MessageIntegrationAccessRequest {
 	chat_lift?: { hours: number; text: string; tool?: string }
 }
 
+/** An agent's card asking the person who connected an integration to pick its owner and set access. */
+export interface MessageIntegrationOwnerRequest {
+	session_id: string
+	/** The asker is a helper another agent started: answer its session, not the chat. */
+	reply_to_session?: boolean
+	integration_id: string
+	provider: string
+	display_name: string
+	/** The person the card is for: the one who connected the integration. */
+	for_actor_id: string
+}
+
 /** An agent asking the person to add a tool (MCP) server, surfaced as a card. Holds no secret. */
 export interface MessageMcpServerRequest {
 	session_id: string
@@ -3609,6 +3630,8 @@ export interface MessageMetadata {
 	/** Backend-owned: an agent's request to add a tool (MCP) server, rendered as a card. */
 	mcp_server_request?: MessageMcpServerRequest
 	computer_request?: MessageComputerRequest
+	/** Backend-owned: an agent's card to pick an integration's owner and set access. */
+	integration_owner_request?: MessageIntegrationOwnerRequest
 	/** Backend-owned: a helper's result handed to its sender; hidden from the chat. */
 	helper_return?: string
 	/** Client-supplied: marks this message as the person's answer to the card in message `message_id`. */

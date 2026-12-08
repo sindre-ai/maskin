@@ -18,6 +18,7 @@ import {
 	formatComputerRequestAsMarkdown,
 	formatIntegrationAccessRequestAsMarkdown,
 	formatIntegrationConnectAsMarkdown,
+	formatIntegrationOwnerRequestAsMarkdown,
 	formatKeychainAccessRequestAsMarkdown,
 	formatKeychainRequestAsMarkdown,
 	formatMcpServerRequestAsMarkdown,
@@ -31,6 +32,7 @@ import {
 	sessionConnectCardSchema,
 	sessionInputSchema,
 	sessionIntegrationAccessCardSchema,
+	sessionIntegrationOwnerCardSchema,
 	sessionKeychainAccessCardSchema,
 	sessionKeychainCardSchema,
 	sessionLeanRowSchema,
@@ -2696,6 +2698,134 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 	})
 	return c.json({ posted: true, already_granted: false, message_id: created.id }, 200)
 }) as RouteHandler<typeof integrationAccessCardRoute, Env>)
+
+// POST /:id/integration-owner-card - Ask the person who connected an integration to pick its owner
+//
+// Called by the `request_integration_owner` MCP tool. Posts one card naming the integration. The
+// card is for the person who connected it (nobody else gets the buttons). Picking the owner and
+// the levels are that person's own calls to /integrations/:id/grants and /integrations/:id/owner,
+// both people only, so an agent can never name itself owner or widen its own access from here.
+const integrationOwnerCardRoute = createRoute({
+	method: 'post',
+	path: '/{id}/integration-owner-card',
+	'x-viewer-policy': 'writer',
+	tags: ['Sessions'],
+	summary: 'Post a card in the session chat asking the person to pick an integration owner',
+	request: {
+		headers: workspaceIdHeader,
+		params: sessionParamsSchema,
+		body: { content: { 'application/json': { schema: sessionIntegrationOwnerCardSchema } } },
+	},
+	responses: {
+		200: {
+			content: {
+				'application/json': {
+					schema: z.object({ posted: z.boolean(), message_id: z.number().nullable() }),
+				},
+			},
+			description: 'Card posted, or the integration already has an owner',
+		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Caller does not own this session',
+		},
+		404: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Session or active integration not found',
+		},
+		409: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Session is not an interactive chat session',
+		},
+		500: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Card could not be persisted',
+		},
+	},
+})
+
+app.openapi(integrationOwnerCardRoute, (async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { id } = c.req.valid('param')
+	const { integration_id: integrationId } = c.req.valid('json')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+
+	const session = await loadSessionWithAuth(db, id, workspaceId)
+	if (!session) return c.json(createApiError('NOT_FOUND', 'Session not found'), 404)
+	if (session.actorId !== actorId) {
+		return c.json(createApiError('FORBIDDEN', 'Session belongs to a different actor'), 403)
+	}
+	await isWorkspaceWriter(db, actorId, session.workspaceId)
+
+	const target = cardTarget(session)
+	if (!target) return c.json(createApiError('CONFLICT', CARD_CONFLICT_TEXT), 409)
+
+	const [integration] = await db
+		.select({
+			id: integrations.id,
+			provider: integrations.provider,
+			displayName: integrations.displayName,
+			ownerActorId: integrations.ownerActorId,
+			createdBy: integrations.createdBy,
+		})
+		.from(integrations)
+		.where(
+			and(
+				eq(integrations.id, integrationId),
+				eq(integrations.workspaceId, session.workspaceId),
+				eq(integrations.status, 'active'),
+			),
+		)
+		.limit(1)
+	// Without the person who connected it there is nobody the card is for.
+	if (!integration?.createdBy) {
+		return c.json(
+			createApiError(
+				'NOT_FOUND',
+				'No connected integration with that id. Use list_integrations for the ids.',
+			),
+			404,
+		)
+	}
+	// Already has an owner: nothing to ask.
+	if (integration.ownerActorId) return c.json({ posted: false, message_id: null }, 200)
+
+	const displayName = integration.displayName ?? providerLabel(integration.provider)
+	const created = await insertConversationMessage(db, {
+		conversationId: target.conversationId,
+		workspaceId: session.workspaceId,
+		actorId: session.actorId,
+		content: formatIntegrationOwnerRequestAsMarkdown(displayName),
+		metadata: {
+			integration_owner_request: {
+				session_id: session.id,
+				integration_id: integration.id,
+				provider: integration.provider,
+				display_name: displayName,
+				for_actor_id: integration.createdBy,
+				...(target.helper ? { reply_to_session: true } : {}),
+			},
+		},
+		sessionId: session.id,
+	})
+	if (!created) {
+		return c.json(
+			createApiError('INTERNAL_ERROR', 'Integration owner card could not be posted'),
+			500,
+		)
+	}
+	if (target.helper) {
+		await markHelperAwaitingCard(db, session.id, created.id, `set up ${displayName}`)
+	}
+	logger.info('Posted integration owner card into conversation', {
+		sessionId: session.id,
+		conversationId: target.conversationId,
+		messageId: created.id,
+		integrationId: integration.id,
+	})
+	return c.json({ posted: true, message_id: created.id }, 200)
+}) as RouteHandler<typeof integrationOwnerCardRoute, Env>)
 
 // POST /:id/mcp-server-card - Ask the human to add a tool (MCP) server the agent already has the details of
 //
