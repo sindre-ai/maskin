@@ -586,6 +586,56 @@ describe('SearchPageV2 chips', () => {
 	})
 })
 
+describe('SearchPageV2 Files group', () => {
+	const FILE_ID = '00000000-0000-4000-8000-0000000000f1'
+	const withFile = () =>
+		response({
+			results: [
+				...response().results,
+				{
+					id: FILE_ID,
+					group: 'files',
+					type: 'file_html',
+					title: 'Hans pricing page',
+					sub: 'HTML page, 48 KB',
+					snippet: null,
+					// The server stamps a file with the status word 'file', which falls in In progress.
+					status: 'file',
+					statusGroup: 'in_progress',
+					updatedAt: null,
+				},
+			],
+			total: 3,
+			facets: {
+				types: { chat: 1, loop: 1, file: 1 },
+				statuses: { needs_you: 0, in_progress: 1, new: 1, done: 0, archived: 0 },
+			},
+		})
+
+	it('Show only files makes Files the one Type filter, and the link goes away', async () => {
+		const user = userEvent.setup()
+		vi.mocked(api.search.query).mockResolvedValue(withFile())
+		searchState.current = { q: 'hans', types: 'loop' }
+		renderPage()
+		await screen.findByRole('option', { name: /Hans pricing page/ })
+		expect(screen.getByRole('button', { name: 'Remove filter: Flows' })).toBeInTheDocument()
+
+		await user.click(screen.getByRole('button', { name: 'Show only files' }))
+
+		expect(screen.queryByRole('button', { name: 'Remove filter: Flows' })).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /Remove filter: File/ })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Show only files' })).not.toBeInTheDocument()
+	})
+
+	it('draws no link on the other groups', async () => {
+		vi.mocked(api.search.query).mockResolvedValue(withFile())
+		searchState.current = { q: 'hans' }
+		renderPage()
+		await screen.findByRole('option', { name: /Hans pricing page/ })
+		expect(screen.getAllByRole('button', { name: /^Show only/ })).toHaveLength(1)
+	})
+})
+
 describe('SearchPageV2 Sort and Updated', () => {
 	it('sets the sort from the Sort pill and shows it on the pill', async () => {
 		const user = userEvent.setup()

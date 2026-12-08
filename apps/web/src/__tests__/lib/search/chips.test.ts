@@ -73,6 +73,45 @@ describe('buildStatusChips', () => {
 	})
 })
 
+describe('file chips', () => {
+	const options = [
+		{ key: 'chat', label: 'Chats' },
+		{ key: 'file', label: 'Files' },
+	]
+	const counts = { chat: 2, file: 3, file_image: 1, file_html: 2, file_other: 0 }
+
+	it('shows one Files chip with every kind counted, and no chip for a kind', () => {
+		const chips = buildTypeChips({
+			options,
+			counts,
+			selected: [],
+			fallbackLabel: (key) => key,
+		})
+		expect(chips.map((c) => [c.key, c.count])).toEqual([
+			['chat', 2],
+			['file', 3],
+		])
+	})
+
+	it('adds a chip for a kind of file once its pill is picked', () => {
+		const chips = buildTypeChips({
+			options,
+			counts,
+			selected: ['file_image'],
+			fallbackLabel: (key) => (key === 'file_image' ? 'Images' : key),
+		})
+		expect(chips.find((c) => c.key === 'file_image')).toMatchObject({
+			label: 'Images',
+			count: 1,
+			selected: true,
+		})
+	})
+
+	it('dashes the Files chip when the files source failed', () => {
+		expect(failedTypeKeys(['files'], ['chat', 'file'])).toEqual(['file'])
+	})
+})
+
 describe('failedTypeKeys', () => {
 	it('maps a failed fixed source to its own chip', () => {
 		expect(failedTypeKeys(['loops', 'automations'], ['chat', 'loop', 'company'])).toEqual([

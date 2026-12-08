@@ -7,7 +7,7 @@ import {
 	type SearchResultRow,
 	type SearchSourceGroup,
 } from '@maskin/shared'
-import { Bot, MessageCircle, User, Workflow, Zap } from 'lucide-react'
+import { Bot, FileCode, FileText, Image, MessageCircle, User, Workflow, Zap } from 'lucide-react'
 import { Fragment, type ReactNode } from 'react'
 import { statusDotClass } from './search-chips'
 
@@ -21,6 +21,7 @@ const KIND_WORD: Record<SearchSourceGroup, string> = {
 	people: 'Person',
 	objects: 'Item',
 	automations: 'Automation',
+	files: 'File',
 }
 
 /** The kind word of the meta line: Chat, Direct message, Flow, ... or the item's own type. */
@@ -74,6 +75,18 @@ export function RowTile({
 			</span>
 		)
 	}
+	if (row.group === 'files') {
+		const FileIcon =
+			row.type === 'file_html' ? FileCode : row.type === 'file_image' ? Image : FileText
+		return (
+			<span
+				aria-hidden="true"
+				className={cn(base, 'rounded-lg bg-secondary text-muted-foreground', className)}
+			>
+				<FileIcon className={icon} />
+			</span>
+		)
+	}
 	const Icon = row.group === 'agents' ? Bot : Zap
 	return (
 		<span
@@ -88,7 +101,7 @@ export function RowTile({
 /** Kind, then the status dot and word (not for people), then the sub: chat people, how an automation starts. */
 export function RowMeta({ row }: { row: SearchResultRow }) {
 	const parts: ReactNode[] = [rowKindWord(row)]
-	if (row.group !== 'people' && row.status) {
+	if (row.group !== 'people' && row.group !== 'files' && row.status) {
 		parts.push(
 			<span key="status" className="inline-flex items-center gap-1.5">
 				<span

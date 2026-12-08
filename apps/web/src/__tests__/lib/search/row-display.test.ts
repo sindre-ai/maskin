@@ -27,6 +27,10 @@ describe('rowSub', () => {
 		expect(rowSub({ group: 'chats', sub: 'Hans, Magnus' })).toBe('Hans, Magnus')
 		expect(rowSub({ group: 'objects', sub: null })).toBeUndefined()
 	})
+
+	it('shows the kind and size of a file as the server sent them', () => {
+		expect(rowSub({ group: 'files', sub: 'HTML page, 48 KB' })).toBe('HTML page, 48 KB')
+	})
 })
 
 describe('rowAge', () => {
@@ -35,6 +39,11 @@ describe('rowAge', () => {
 		expect(rowAge({ group: 'chats', updatedAt: at })).toBe('20m')
 		expect(rowAge({ group: 'people', updatedAt: at })).toBeUndefined()
 		expect(rowAge({ group: 'objects', updatedAt: null })).toBeUndefined()
+	})
+
+	it('gives a file the age of its last update', () => {
+		const at = new Date(Date.now() - 3 * 3_600_000).toISOString()
+		expect(rowAge({ group: 'files', updatedAt: at })).toBe('3h')
 	})
 })
 

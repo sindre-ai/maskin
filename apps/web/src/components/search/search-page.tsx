@@ -112,6 +112,7 @@ export function SearchPageV2() {
 				.filter((t) => t.value !== 'loop')
 				.map((t) => ({ key: t.value, label: t.label })),
 			{ key: 'automation', label: 'Automations' },
+			{ key: 'file', label: 'Files' },
 		],
 		[objectTypes],
 	)
@@ -275,6 +276,11 @@ export function SearchPageV2() {
 		setEntry('typed')
 		dispatch({ type: kind === 'type' ? 'toggleType' : 'toggleStatus', value })
 	}
+	// The Files group header link: the Type filter becomes Files alone.
+	const showOnlyFiles = () => {
+		for (const key of types) if (key !== 'file') toggleFilter('type', key)
+		if (!types.includes('file')) toggleFilter('type', 'file')
+	}
 	const clearFilters = () => {
 		track({ dimension: 'clear', action: 'reset', value: '', kind: 'clear_button', via: 'click' })
 		dispatch({ type: 'clearFilters' })
@@ -311,7 +317,7 @@ export function SearchPageV2() {
 		options: typeOptions,
 		counts: facets?.types ?? null,
 		selected: types,
-		fallbackLabel: humanize,
+		fallbackLabel: (key) => vocab.typeLabels.get(key) ?? humanize(key),
 		// A source that failed has no count; its chip stays with a dash.
 		failed: failedTypeKeys(
 			data?.partial ?? [],
@@ -578,6 +584,9 @@ export function SearchPageV2() {
 									activeId={activeId}
 									dimmed={isPlaceholderData}
 									onOpen={openRow}
+									onShowOnlyFiles={
+										types.length === 1 && types[0] === 'file' ? undefined : showOnlyFiles
+									}
 								/>
 								{data.capped ? <CapNotice shown={data.results.length} total={data.total} /> : null}
 							</>

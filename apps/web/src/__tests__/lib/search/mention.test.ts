@@ -112,15 +112,38 @@ const at = (text: string) => ({ ...EMPTY_PARTS, text })
 describe('matchTypes', () => {
 	it('lists the scopes for a bare @ and keeps item types out until letters start them', () => {
 		const labels = matchTypes(VOCAB, '', at('@')).map((o) => o.label)
-		expect(labels).toEqual(['Chats', 'Flows', 'Agents', 'People', 'Items', 'Automations'])
+		expect(labels).toEqual(['Chats', 'Flows', 'Agents', 'People', 'Items', 'Automations', 'Files'])
 	})
 
 	it('filters by the start of a word in the name or the alias', () => {
 		expect(matchTypes(VOCAB, 'ch', at('@ch')).map((o) => o.label)).toEqual(['Chats'])
 		expect(matchTypes(VOCAB, 'be', at('@be')).map((o) => o.label)).toEqual(['Bets'])
-		expect(matchTypes(VOCAB, 'i', at('@i')).map((o) => o.label)).toEqual(['Items', 'Insights'])
-		expect(matchTypes(VOCAB, 'p', at('@p')).map((o) => o.label)).toEqual(['People'])
+		expect(matchTypes(VOCAB, 'i', at('@i')).map((o) => o.label)).toEqual([
+			'Items',
+			'Images',
+			'Insights',
+		])
+		expect(matchTypes(VOCAB, 'p', at('@p')).map((o) => o.label)).toEqual([
+			'People',
+			'Pages',
+			'Documents',
+		])
 		expect(matchTypes(VOCAB, 'xy', at('@xy'))).toEqual([])
+	})
+
+	it('offers Files at once and the kinds of file only once letters start them', () => {
+		expect(matchTypes(VOCAB, '', at('@')).map((o) => o.alias)).toContain('@file')
+		expect(matchTypes(VOCAB, '', at('@')).map((o) => o.label)).not.toContain('Images')
+		expect(matchTypes(VOCAB, 'im', at('@im')).map((o) => o.label)).toEqual(['Images'])
+		expect(matchTypes(VOCAB, 'html', at('@html')).map((o) => o.label)).toEqual(['Pages'])
+		expect(matchTypes(VOCAB, 'pdf', at('@pdf')).map((o) => o.label)).toEqual(['Documents'])
+	})
+
+	it('picks Files as one pill that stands for every kind, and a kind as its own pill', () => {
+		const file = matchTypes(VOCAB, 'file', at('@file'))[0]
+		expect(file?.keys).toEqual(['file'])
+		const image = matchTypes(VOCAB, 'im', at('@im'))[0]
+		expect(image?.keys).toEqual(['file_image'])
 	})
 
 	it('leaves out a type that already has a pill', () => {

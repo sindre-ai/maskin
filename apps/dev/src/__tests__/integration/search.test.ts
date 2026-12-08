@@ -1,4 +1,4 @@
-// GET /api/search: six sources, true counts and AND matching. The SQL here is
+// GET /api/search: seven sources, true counts and AND matching. The SQL here is
 // new and uses correlated subqueries, so it is pinned against real Postgres
 // (a mocked DB cannot catch unqualified-column bugs, see known-pitfalls.md).
 
@@ -7,6 +7,7 @@ import type { Database } from '@maskin/db'
 import {
 	conversationParticipants,
 	conversations,
+	files,
 	messages,
 	objects,
 	triggers,
@@ -15,6 +16,7 @@ import type { SearchQuery, SearchResponse } from '@maskin/shared'
 import { and, eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import {
+	buildFile,
 	buildObject,
 	ensureWorkspaceMember,
 	insertActor,
@@ -1342,6 +1344,122 @@ describe('GET /api/search against real Postgres', () => {
 				jsonGet('/api/search?statuses=bogus', auth(workspaceId)),
 			)
 			expect(res.status).toBe(400)
+		})
+	})
+
+	describe('files source', () => {
+		async function seedFile(
+			name: string,
+			mimeType: string,
+			overrides: Record<string, unknown> = {},
+			workspace = workspaceId,
+		) {
+			const row = buildFile({
+				workspaceId: workspace,
+				createdBy: actorId,
+				name,
+				mimeType,
+				sizeBytes: 49_152,
+				description: null,
+				tags: [],
+				...overrides,
+			})
+			await db.insert(files).values(row as typeof files.$inferInsert)
+			return row
+		}
+
+		it('finds a file by name and by tag, not by what is inside', async () => {
+			const byName = await seedFile('quarterly-brief.html', 'text/html')
+			const byTag = await seedFile('notes.md', 'text/markdown', { tags: ['quarterly'] })
+			await seedFile('other.md', 'text/markdown', { description: 'a quarterly summary' })
+
+			const res = await search({ q: 'quarterly' })
+
+			expect(res.results.map((r) => r.id).sort()).toEqual([byName.id, byTag.id].sort())
+			expect(res.results.every((r) => r.group === 'files')).toBe(true)
+		})
+
+		it('puts the kind and size on the sub line and sends no snippet', async () => {
+			await seedFile('landing.html', 'text/html')
+			await seedFile('logo.png', 'image/png', { sizeBytes: 312_000 })
+			await seedFile('contract.pdf', 'application/pdf', { sizeBytes: 1_258_291 })
+
+			const res = await search({ q: 'landing' })
+			expect(res.results).toHaveLength(1)
+			expect(res.results[0]).toMatchObject({
+				group: 'files',
+				type: 'file_html',
+				sub: 'HTML page, 48 KB',
+				snippet: null,
+			})
+
+			const image = await search({ q: 'logo' })
+			expect(image.results[0]).toMatchObject({ type: 'file_image', sub: 'Image, 305 KB' })
+			const pdf = await search({ q: 'contract' })
+			expect(pdf.results[0]).toMatchObject({ type: 'file_document', sub: 'PDF, 1.2 MB' })
+		})
+
+		it('never reads the kind label as a word, so searching html does not list every page', async () => {
+			await seedFile('landing.pdf', 'application/pdf')
+			await seedFile('site.html', 'text/html')
+
+			const res = await search({ q: 'page' })
+
+			expect(res.total).toBe(0)
+		})
+
+		it('counts under the file key and under each kind, and the file type matches all kinds', async () => {
+			await seedFile('alpha-one.html', 'text/html')
+			await seedFile('alpha-two.png', 'image/png')
+			await seedFile('alpha-three.pdf', 'application/pdf')
+
+			const res = await search({ q: 'alpha' })
+			expect(res.facets.types).toMatchObject({
+				file: 3,
+				file_html: 1,
+				file_image: 1,
+				file_document: 1,
+				file_other: 0,
+			})
+
+			const all = await search({ q: 'alpha', types: ['file'] })
+			expect(all.total).toBe(3)
+
+			const images = await search({ q: 'alpha', types: ['file_image'] })
+			expect(images.results.map((r) => r.title)).toEqual(['alpha-two.png'])
+			expect(images.total).toBe(1)
+			// Counts stay over the text only, so the Files chip keeps its number.
+			expect(images.facets.types.file).toBe(3)
+		})
+
+		it('hides files behind any status filter and keeps them out of the status counts', async () => {
+			await seedFile('beta-file.html', 'text/html')
+			await seedObjects('task', 'todo', 1, () => 'beta task')
+
+			const res = await search({ q: 'beta' })
+			expect(res.total).toBe(2)
+			expect(res.facets.statuses.new).toBe(1)
+
+			const filtered = await search({ q: 'beta', statuses: ['new'] })
+			expect(filtered.results.map((r) => r.group)).toEqual(['objects'])
+		})
+
+		it('never returns a file of another workspace', async () => {
+			await seedFile('delta-secret.html', 'text/html', {}, otherWorkspaceId)
+			const mine = await seedFile('delta-mine.html', 'text/html')
+
+			const res = await search({ q: 'delta' })
+
+			expect(res.results.map((r) => r.id)).toEqual([mine.id])
+			expect(res.facets.types.file).toBe(1)
+		})
+
+		it('sends no files with participants picked, like every source but chats', async () => {
+			await seedFile('epsilon.html', 'text/html')
+
+			const res = await search({ q: 'epsilon', participants: [otherUserId] })
+
+			expect(res.total).toBe(0)
 		})
 	})
 })
