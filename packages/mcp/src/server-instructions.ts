@@ -21,7 +21,6 @@ What the rarer tools do:
 - Chats: list_chats, archive_chat (a finished chat), create_chat, create_sub_chat (ask another agent now), post_conversation_message, ask_user_question.
 - Sessions: get_session, get_session_logs, send_session_message, pause_session, resume_session, stop_session.
 - Triggers and flows: the trigger tools, and the loop tools (create_loop, update_loop, get_loop, set_loop_view).
-- Daily digest: get_daily_digest (read-only).
 - Inbox: create_notification, list_for_you, list_unread, mark_read, withdraw_decision_card.
 - Integrations and mail: connect_integration, request_integration_access, add_mcp_server, resend_send_email, gmail_send_email.
 - desktop_* tools drive a remote computer.
