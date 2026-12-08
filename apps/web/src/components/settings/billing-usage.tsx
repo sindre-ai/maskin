@@ -8,8 +8,14 @@ import {
 	type WorkspaceUsageRow,
 	useWorkspaceModelUsage,
 } from '@/hooks/use-workspace-model-usage'
+import type { BillingUsageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { costPercentOfPlan, formatPlanPercent, periodEndLabel } from '@/lib/plan-usage'
+import {
+	costPercentOfPlan,
+	formatPlanPercent,
+	periodEndLabel,
+	prospectingLineState,
+} from '@/lib/plan-usage'
 
 /**
  * Model usage for the billing page (mockup 2803–2813 and 2841–2858).
@@ -122,6 +128,30 @@ function PlanPercentSummary({ workspaceId }: { workspaceId: string }) {
 							? `Resets ${resets}`
 							: null}
 			</p>
+			<ProspectingLine usage={usage} />
+		</div>
+	)
+}
+
+/**
+ * The prospecting tier's own percent line, next to the workspace meter. Only for a workspace with
+ * a tier. Percent only: no kroner, no token counts, no credits (the Maskin plan owns those).
+ */
+function ProspectingLine({ usage }: { usage: BillingUsageResponse }) {
+	const line = prospectingLineState(usage)
+	if (!line) return null
+	return (
+		<div className="mt-5" data-testid="prospecting-usage">
+			<p className="text-[27px] font-bold tabular-nums leading-tight tracking-tight text-foreground">
+				{line.percent}%
+			</p>
+			<p className="mb-2 text-[13px] text-muted-foreground">of your Prospecting lookups used</p>
+			<PlanMeter percent={line.percent} tone={line.tone} label="Prospecting usage" />
+			{line.wait ? (
+				<p className="mt-2 text-xs text-muted-foreground">
+					Lookups wait until next month. Upgrade your plan or add credit to keep going.
+				</p>
+			) : null}
 		</div>
 	)
 }

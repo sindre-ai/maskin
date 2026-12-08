@@ -40,6 +40,7 @@ import {
 import { logger } from '../lib/logger'
 import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-kickoff'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+import { readProspectingUsage } from '../lib/prospecting-usage'
 import {
 	SELLABLE_PLANS,
 	createCheckoutSession,
@@ -177,6 +178,14 @@ const usageResponseSchema = z.object({
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	// awaiting_card means no session starts until a card is saved; started means the 7 days run.
 	trial_state: z.enum(['awaiting_card', 'started']).nullable(),
+	// A prospecting tier's own meter, next to the workspace one. Null on a workspace without a tier.
+	// Percent only: included lookups are internal, and no kroner or token counts are returned.
+	prospecting: z
+		.object({
+			percent_used: z.number().int().min(0).max(100),
+			lookups_wait: z.boolean(),
+		})
+		.nullable(),
 })
 
 const usageRoute = createRoute({
@@ -407,6 +416,8 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 		exempt: linkedinExempt,
 	})
 
+	const prospecting = await readProspectingUsage(db, workspaceId, billing)
+
 	logger.info('Billing usage read', {
 		workspaceId,
 		plan,
@@ -438,6 +449,7 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 		credit_topup_available: topupAvailable(plan),
 		linkedin_identity_addon: linkedinIdentityAddon,
 		trial_state: billing?.trial_state ?? null,
+		prospecting,
 	}
 }
 

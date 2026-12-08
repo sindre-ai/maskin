@@ -57302,6 +57302,26 @@
 												"awaiting_card",
 												"started"
 											]
+										},
+										"prospecting": {
+											"type": [
+												"object",
+												"null"
+											],
+											"properties": {
+												"percent_used": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 100
+												},
+												"lookups_wait": {
+													"type": "boolean"
+												}
+											},
+											"required": [
+												"percent_used",
+												"lookups_wait"
+											]
 										}
 									},
 									"required": [
@@ -57316,7 +57336,8 @@
 										"credit_balance_cents",
 										"credit_topup_available",
 										"linkedin_identity_addon",
-										"trial_state"
+										"trial_state",
+										"prospecting"
 									]
 								}
 							}

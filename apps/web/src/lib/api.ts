@@ -2331,6 +2331,16 @@ export interface BillingUsageResponse {
 	linkedin_identity_addon: LinkedInIdentityAddonLine | null
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	trial_state?: 'awaiting_card' | 'started' | null
+	// A prospecting tier's own meter, next to the workspace one. Null (or absent) on a workspace
+	// without a tier. Percent only: included lookups are internal and never shown.
+	prospecting?: ProspectingUsage | null
+}
+
+export interface ProspectingUsage {
+	/** Whole percent of the tier's included lookups used this period, 0 to 100. */
+	percent_used: number
+	/** Tier used up and no credit left to pay for another lookup: lookups wait. */
+	lookups_wait: boolean
 }
 
 // Types derived from backend response schemas

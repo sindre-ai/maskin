@@ -15,6 +15,40 @@ public struct BillingUsage: Sendable, Equatable {
 	public var resetsInMs: Int?
 	/// Nil on a workspace that never went through the card step.
 	public var trialState: TrialState?
+	/// A prospecting tier's own meter, next to the plan one. Nil on a workspace without a tier.
+	public var prospecting: Prospecting?
+
+	/// How much of the tier's included lookups is used. Percent only: the included count is
+	/// internal, and no kroner or token counts are shown. The tier holds no credits.
+	public struct Prospecting: Sendable, Equatable {
+		/// Whole percent used, as the server sent it.
+		public var percentUsed: Int
+		/// Tier used up and no credit left to pay for another lookup.
+		public var lookupsWait: Bool
+
+		public init(percentUsed: Int, lookupsWait: Bool) {
+			self.percentUsed = percentUsed
+			self.lookupsWait = lookupsWait
+		}
+
+		/// 0...100.
+		public var percent: Int { min(100, max(0, percentUsed)) }
+
+		/// Same points as the plan meter: warning from 80%, error at 100%.
+		public var tone: PercentTone {
+			if percent >= 100 { return .error }
+			return percent >= BillingUsage.warnPercent ? .warning : .primary
+		}
+
+		/// "42% of your Prospecting lookups used".
+		public var text: String { "\(percent)% of your Prospecting lookups used" }
+
+		/// At 100% with no credit: what happens next, the same words as the web.
+		public var waitCaption: String? {
+			lookupsWait
+				? "Lookups wait until next month. Upgrade your plan or add credit to keep going." : nil
+		}
+	}
 
 	public enum TrialState: String, Sendable, Equatable {
 		case awaitingCard = "awaiting_card"
@@ -23,7 +57,7 @@ public struct BillingUsage: Sendable, Equatable {
 
 	public init(
 		plan: String, status: Status, usedCents: Int, capCents: Int?, creditBalanceCents: Int,
-		resetsInMs: Int?, trialState: TrialState? = nil
+		resetsInMs: Int?, trialState: TrialState? = nil, prospecting: Prospecting? = nil
 	) {
 		self.plan = plan
 		self.status = status
@@ -32,6 +66,7 @@ public struct BillingUsage: Sendable, Equatable {
 		self.creditBalanceCents = creditBalanceCents
 		self.resetsInMs = resetsInMs
 		self.trialState = trialState
+		self.prospecting = prospecting
 	}
 
 	/// Signed up through the card step and no card yet: nothing runs until the trial has started.
