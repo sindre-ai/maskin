@@ -109,7 +109,7 @@ function stubClient() {
 	}
 }
 
-async function connect() {
+async function connect(access: 'draft' | 'full' = 'draft') {
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
 	// The person (actorId) approves; the agent sends. These tests are about the approval path, so
@@ -134,7 +134,7 @@ async function connect() {
 		workspaceId: ws.id,
 		integrationId: integration.id,
 		actorId: agent.id,
-		access: 'draft',
+		access,
 	})
 	const cfg: LinkedInMcpInstanceConfig = {
 		unipileAccSlug: 'test-acc',
@@ -353,6 +353,81 @@ describe('LinkedIn send tools with object_id', () => {
 		expect(again.isError).toBe(true)
 		expect(textOf(again)).toContain('already been sent')
 		expect(await statusOf(task.id)).toBe('done')
+	})
+
+	// The 7 Dec post for Magnus: a content object with the Copywriter's header, notes and brief
+	// around the post. What a person approved is the text between the markers, nothing else.
+	const MAGNUS_POST = [
+		'Writing up a customer call, summing up a thread, drafting the update: AI can take that legwork. That frees your week for the product and the customers.',
+		'',
+		'What stays with the PM is knowing the product in and out and picking the right thing to build. Those are the decisions to keep.',
+		'',
+		'Sort your week into legwork to hand over to AI and decisions to keep, then start with one piece.',
+		'',
+		'Which piece of legwork would you hand over first?',
+	].join('\n')
+
+	async function contentPost(workspaceId: string, actorId: string) {
+		return insertObject(db, workspaceId, actorId, {
+			type: 'content',
+			status: 'approved',
+			content: [
+				'Account: magnus_personal',
+				'Voice: magnus-voice',
+				'Media: none',
+				'',
+				'--- POST ---',
+				MAGNUS_POST,
+				'',
+				'--- MEDIA ---',
+				'none',
+				'',
+				'--- NOTES (not part of the post) ---',
+				'Cut the busywork line. Editor trimmed 2 Dec 2026.',
+				'',
+				'--- BRIEF (from the Content Lead, kept as written) ---',
+				'Hand the busywork around it to AI, summarizing a long thread.',
+			].join('\n'),
+			metadata: { content_type: 'linkedin_post', flow: 'social_post', account: 'magnus_personal' },
+		})
+	}
+
+	it('publishes the approved post text word for word, with nothing from the header, notes or brief', async () => {
+		const { client, publishPost } = stubClient()
+		__setLinkedInClientForTests(() => client)
+		const { cfg, mcp, workspaceId, actorId } = await connect()
+		const post = await contentPost(workspaceId, actorId)
+		await approve(workspaceId, actorId, post.id)
+
+		const result = await mcp.callTool({
+			name: toolName(cfg, 'publish_post'),
+			arguments: { object_id: post.id },
+		})
+
+		expect(result.isError).toBeFalsy()
+		expect(publishPost).toHaveBeenCalledTimes(1)
+		const sent = (publishPost.mock.calls[0] as unknown as [{ text: string }])[0].text
+		expect(sent).toBe(MAGNUS_POST)
+	})
+
+	it('hands LinkedIn the text of a direct publish unchanged', async () => {
+		const { client, publishPost } = stubClient()
+		__setLinkedInClientForTests(() => client)
+		const { cfg, mcp } = await connect('full')
+		// Characters a rewrite or a scrub would be tempted to touch: an em dash, quotes, double
+		// spaces, a trailing space, emoji and an umlaut.
+		const text =
+			'Legwork \u2014 \u201Cnot busywork\u201D.  Two spaces, a trailing space \u00F8 \u{1F680} \n\nLast line? '
+
+		const result = await mcp.callTool({
+			name: toolName(cfg, 'publish_post'),
+			arguments: { text },
+		})
+
+		expect(result.isError).toBeFalsy()
+		expect(publishPost).toHaveBeenCalledTimes(1)
+		const sent = (publishPost.mock.calls[0] as unknown as [{ text: string }])[0].text
+		expect(sent).toBe(text)
 	})
 
 	it('will not publish a post nobody approved, or one edited after approval', async () => {
