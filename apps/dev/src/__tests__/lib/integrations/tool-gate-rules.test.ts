@@ -27,7 +27,8 @@ import { toolRowKind } from '../../../lib/mandates/tool-call'
 const HOLD_MESSAGE = 'A rule in this workspace asks a person first. A card is waiting.'
 
 describe('gateMcpServer: rules and the hold outside a flow', () => {
-	async function connect(access: AgentAccess, sessionId: string | undefined = 'session-1') {
+	// null means no session (a person chatting); undefined would fall back to the default.
+	async function connect(access: AgentAccess, sessionId: string | null = 'session-1') {
 		const server = new McpServer({ name: 'test', version: '0.0.0' })
 		gateMcpServer(server, {
 			db: {} as Database,
@@ -37,7 +38,7 @@ describe('gateMcpServer: rules and the hold outside a flow', () => {
 			provider: 'linear',
 			providerLabel: 'Linear',
 			access,
-			sessionId,
+			sessionId: sessionId ?? undefined,
 		})
 		const reads = vi.fn(async () => ({ content: [{ type: 'text' as const, text: 'issues' }] }))
 		const writes = vi.fn(async () => ({ content: [{ type: 'text' as const, text: 'created' }] }))
@@ -113,7 +114,7 @@ describe('gateMcpServer: rules and the hold outside a flow', () => {
 
 	it('does not hold a person chatting, who has no session and no item to post a card on', async () => {
 		loadMandateRows.mockResolvedValue([row({ kind: toolRowKind('linear'), tier: 'ask' })])
-		const { client, writes } = await connect('read_write', undefined)
+		const { client, writes } = await connect('read_write', null)
 		expect((await write(client)).isError).toBeFalsy()
 		expect(writes).toHaveBeenCalledOnce()
 		expect(loadMandateRows).not.toHaveBeenCalled()
