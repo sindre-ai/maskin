@@ -1,13 +1,15 @@
 import type { Database } from '@maskin/db'
-import { actors, workspaceMembers, workspaces } from '@maskin/db/schema'
+import { actors, objects, workspaceMembers, workspaces } from '@maskin/db/schema'
 import {
 	type BillingPlan,
+	FLOW_CAPS,
 	OWNERSHIP_CAPS,
 	SEAT_CAPS,
+	flowLimitState,
 	higherTier,
 	workspaceSettingsSchema,
 } from '@maskin/shared'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import { ApiErrorCode } from './errors'
 
 /**
@@ -219,6 +221,69 @@ export function ownershipCapErrorBody(err: OwnershipCapExceededError) {
 			message: err.message,
 			actor_id: err.actorId,
 			effective_tier: err.effectiveTier,
+			used: err.used,
+			cap: err.cap,
+		},
+	}
+}
+
+/** Count of flows (type 'loop') in a workspace that still count toward the cap: archived ones do not. */
+export async function countFlows(db: Queryable, workspaceId: string): Promise<number> {
+	const [row] = await db
+		.select({ n: sql<number>`COUNT(*)::int` })
+		.from(objects)
+		.where(
+			and(
+				eq(objects.workspaceId, workspaceId),
+				eq(objects.type, 'loop'),
+				ne(objects.status, 'archived'),
+			),
+		)
+	return row?.n ?? 0
+}
+
+export class FlowCapExceededError extends Error {
+	readonly workspaceId: string
+	readonly plan: BillingPlan
+	readonly used: number
+	readonly cap: number
+
+	constructor(ctx: { workspaceId: string; plan: BillingPlan; used: number; cap: number }) {
+		super(`Flow cap reached: ${ctx.used}/${ctx.cap} flows on the ${ctx.plan} plan.`)
+		this.name = 'FlowCapExceededError'
+		this.workspaceId = ctx.workspaceId
+		this.plan = ctx.plan
+		this.used = ctx.used
+		this.cap = ctx.cap
+	}
+}
+
+/**
+ * Refuse a new flow when the workspace is at its plan's cap. Call it before
+ * inserting a flow a person or agent asked for; not for the flows a brand-new
+ * workspace starts with. `ws` is the workspace row's settings and enterprise flag.
+ */
+export async function assertFlowCapacity(
+	db: Queryable,
+	ws: { id: string; settings: unknown; enterpriseGranted: boolean | null },
+): Promise<void> {
+	const plan = resolvePlanTier(ws.settings)
+	if (ws.enterpriseGranted === true || FLOW_CAPS[plan] === null) return
+	const used = await countFlows(db, ws.id)
+	const state = flowLimitState(plan, used)
+	if (state.blocked && state.cap !== null) {
+		throw new FlowCapExceededError({ workspaceId: ws.id, plan, used, cap: state.cap })
+	}
+}
+
+/** HTTP body for a flow-cap rejection. See `seatCapErrorBody`. */
+export function flowCapErrorBody(err: FlowCapExceededError) {
+	return {
+		error: {
+			code: ApiErrorCode.FLOW_CAP_EXCEEDED,
+			message: err.message,
+			workspace_id: err.workspaceId,
+			plan: err.plan,
 			used: err.used,
 			cap: err.cap,
 		},

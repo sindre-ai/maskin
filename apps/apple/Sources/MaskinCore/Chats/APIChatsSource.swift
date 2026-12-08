@@ -44,6 +44,13 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			offset: offset)
 	}
 
+	public func listExternal(limit: Int, offset: Int) async throws -> ConversationPage {
+		guard let attention else { return ConversationPage(conversations: [], hasMore: false) }
+		return try await attention.page(
+			archived: false, pinnedOnly: false, unreadOnly: false, hideQuiet: false, later: false,
+			external: true, limit: limit, offset: offset)
+	}
+
 	public func setLater(conversationID: String, later: Bool) async throws {
 		guard let attention else { throw ChatsError("Later isn't available here.") }
 		try await attention.setLater(conversationID: conversationID, later: later)
@@ -218,7 +225,8 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 				unreadCount: Int(row.unread_count),
 				participants: row.participants.map {
 					ChatParticipant(id: $0.actorId, name: $0.actorName, actorType: $0.actorType)
-				}, lastReadMessageID: row.last_read_message_id.map(Int.init))
+				}, lastReadMessageID: row.last_read_message_id.map(Int.init),
+				external: ExternalChatSide(serverValue: row.external?.rawValue))
 		default:
 			throw ChatsError("Couldn't open this conversation.")
 		}

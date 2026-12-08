@@ -7,6 +7,7 @@ import { TrialNotStartedBanner } from '@/components/billing/trial-not-started-ba
 import { Header, ScrollingPageTitle } from '@/components/layout/header'
 import { MobileNav } from '@/components/layout/mobile-nav'
 import { AppSidebar } from '@/components/layout/sidebar'
+import { WorkspaceUnavailable } from '@/components/layout/workspace-unavailable'
 import { CommandPaletteV2 } from '@/components/search/command-palette-v2'
 import { RouteError } from '@/components/shared/route-error'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
@@ -44,7 +45,7 @@ export const Route = createFileRoute('/_authed/$workspaceId')({
 
 function WorkspaceLayout() {
 	const { workspaceId } = Route.useParams()
-	const { data: workspaces } = useWorkspaces()
+	const { data: workspaces, isPending, isFetching, error, refetch } = useWorkspaces()
 	// One Cmd/Ctrl+F listener for every page that owns a search field.
 	usePageSearchShortcutListener()
 
@@ -92,10 +93,14 @@ function WorkspaceLayout() {
 	})
 
 	if (!workspace) {
+		// A refetch counts as pending: right after creating a workspace the cached list does not
+		// have its id yet, and that must read as loading, not as no access.
 		return (
-			<div className="flex min-h-screen items-center justify-center">
-				<p className="text-sm text-muted-foreground">Loading workspace...</p>
-			</div>
+			<WorkspaceUnavailable
+				isPending={isPending || isFetching}
+				error={error}
+				onRetry={() => refetch()}
+			/>
 		)
 	}
 

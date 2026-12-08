@@ -27,6 +27,7 @@ export type { PostsCrudErrorTrigger } from './handlers/posts-crud'
  *   - GET  /v2/:account_id/inboxes/:inbox_id/chats           — list chats
  *   - POST /v2/:account_id/chats/:chat_id/messages/send     — reply in thread
  *   - GET  /v2/:account_id/chats/:chat_id/messages          — read a thread
+ *   - GET  /v2/:account_id/users/:user_id/chat              — the chat with one person
  *   - GET  /v2/:account_id/users/me/relations               — connections
  *   - POST /v2/:account_id/linkedin/search                  — people search
  *   - GET  /v2/:account_id/users/:identifier                — one profile
@@ -176,6 +177,15 @@ const CANNED_MESSAGES_RESPONSE = () => ({
 		},
 	],
 	next_cursor: 'mock-cursor-msg',
+})
+
+/**
+ * `GET /v2/:account_id/users/:user_id/chat` — reference: "Get a User Chat".
+ * Shape from the reference (`ChatLookup`); not yet captured from the live API.
+ */
+const CANNED_USER_CHAT_RESPONSE = () => ({
+	object: 'ChatLookup',
+	data: [{ chat_id: 'mock-chat-1', inbox_id: 'CLASSIC_PRIMARY', has_history: true }],
 })
 
 /**
@@ -665,6 +675,9 @@ export async function startLinkedInMock(): Promise<LinkedInMockServer> {
 		// unrelated profile on the live API.
 		if (method === 'GET' && /^\/v2\/[^/]+\/chats\/[^/]+\/messages(\?.*)?$/.test(url)) {
 			return send(200, CANNED_MESSAGES_RESPONSE())
+		}
+		if (method === 'GET' && /^\/v2\/[^/]+\/users\/[^/]+\/chat$/.test(url)) {
+			return send(200, CANNED_USER_CHAT_RESPONSE())
 		}
 		if (method === 'GET' && /^\/v2\/[^/]+\/users\/me\/relations(\?.*)?$/.test(url)) {
 			return send(200, CANNED_RELATIONS_RESPONSE())

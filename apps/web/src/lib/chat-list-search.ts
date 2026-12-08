@@ -7,6 +7,10 @@ import type { ChatPill } from '@/lib/chat-list-v2'
  * All the moment a chat opened. Only the list's own state carries over; thread and msg belong to
  * the chat being left.
  */
-export function keepListFilter(prev: { filter?: ChatsFilter; pill?: ChatPill }) {
-	return { filter: prev.filter, pill: prev.pill }
+export function keepListFilter(prev: {
+	filter?: ChatsFilter
+	pill?: ChatPill
+	external?: boolean
+}) {
+	return { filter: prev.filter, pill: prev.pill, external: prev.external }
 }

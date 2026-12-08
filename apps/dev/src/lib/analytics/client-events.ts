@@ -76,9 +76,9 @@ export const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 		seconds_running: 'int',
 	},
 	// The full-screen message view: opened, and a message sent from it. Platform and length only,
-	// never the text.
-	composer_expanded: { platform: ['web', 'ios'], character_count: 'int' },
-	composer_expanded_send: { platform: ['web', 'ios'], character_count: 'int' },
+	// never the text. Same names as the web events (platform web, char_count).
+	composer_expanded: { platform: ['web', 'iphone'], char_count: 'int' },
+	composer_expanded_send: { platform: ['web', 'iphone'], char_count: 'int' },
 	// A result opened from the Search tab. Counts, kinds and ids only, never the words typed. The
 	// surface (iphone) is set by this route, so the phone does not send it.
 	search_result_opened: {

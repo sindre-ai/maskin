@@ -10,7 +10,9 @@ import {
 	updateFileCommentSchema,
 } from '@maskin/shared'
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { trackDesignRoundSent } from '../lib/analytics/file-events'
 import { postComment } from '../lib/comments'
+import { designRoundCounts, designRoundList } from '../lib/design-round'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { reserveRoundSlot } from '../lib/file-comment-round-limiter'
 import { migrateLegacyAnnotationsIfNeeded } from '../lib/file-comments-migration'
@@ -22,6 +24,7 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		actorType?: string
 	}
 }
 
@@ -47,6 +50,7 @@ function toDto(row: typeof fileComments.$inferSelect): z.infer<typeof fileCommen
 		positionDoc: row.positionDoc as { x: number; y: number },
 		selector: row.selector,
 		textAnchor: row.textAnchor ?? null,
+		designMark: row.designMark ?? null,
 		authorId: row.authorId,
 		body: row.body,
 		parentId: row.parentId,
@@ -221,6 +225,7 @@ app.openapi(createFileCommentRoute, (async (c) => {
 			positionDoc: body.positionDoc,
 			selector: body.selector ?? null,
 			textAnchor: body.textAnchor ?? null,
+			designMark: body.designMark ?? null,
 			authorId: actorId,
 			body: body.body,
 			parentId: body.parentId ?? null,
@@ -257,11 +262,15 @@ const patchFileCommentRoute = createRoute({
 		},
 		403: {
 			content: { 'application/json': { schema: errorSchema } },
-			description: "Only the author can edit a comment's text",
+			description: "Only the author can edit a comment's text or what it points at",
 		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Comment not found',
+		},
+		409: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'The comment is already in a round, so what it points at is fixed',
 		},
 	},
 })
@@ -295,8 +304,21 @@ app.openapi(patchFileCommentRoute, (async (c) => {
 		)
 	}
 
+	if (body.selector !== undefined) {
+		if (existing.authorId !== actorId) {
+			return c.json(
+				createApiError('FORBIDDEN', 'Only the author can change what this comment points at'),
+				403 as never,
+			)
+		}
+		if (existing.roundId !== null) {
+			return c.json(createApiError('CONFLICT', 'This comment is already in a round'), 409 as never)
+		}
+	}
+
 	const patch: Partial<typeof fileComments.$inferInsert> = {}
 	if (body.body !== undefined) patch.body = body.body
+	if (body.selector !== undefined) patch.selector = body.selector
 	if (body.resolved === true) {
 		patch.resolvedAt = new Date()
 		patch.resolvedBy = actorId
@@ -458,7 +480,17 @@ app.openapi(sendRoundRoute, (async (c) => {
 	// -- Transactional round write: mark comments + rollup event or nothing.
 	const filename = file.name
 	const attention = commentIds.length >= 3 ? 4 : 3
-	const rollupContent = `${commentIds.length} new comments on ${filename} — open review round`
+	// Marks made in design mode are listed under their page, so the agent can tell which screen
+	// each one is about. A round with none keeps the one-line comment.
+	const marks = targetComments.map((c) => ({
+		body: c.body,
+		selector: c.selector,
+		designMark: c.designMark ?? null,
+	}))
+	const markList = designRoundList(marks)
+	const rollupContent = `${commentIds.length} new comments on ${filename} — open review round${
+		markList ? `\n\n${markList}` : ''
+	}`
 
 	try {
 		const result = await db.transaction(async (tx) => {
@@ -528,6 +560,22 @@ app.openapi(sendRoundRoute, (async (c) => {
 
 			return { rollupEventId: comment.id, comments: updated }
 		})
+
+		// design_round_sent: once, here, after the commit. A replayed retry returns at the
+		// short-circuit above and a lost race returns from the catch below, so neither gets here.
+		// Counts only.
+		const counts = designRoundCounts(marks)
+		if (counts) {
+			void trackDesignRoundSent({
+				workspaceId: file.workspaceId,
+				fileId,
+				actorId,
+				actorType: c.get('actorType') === 'agent' ? 'agent' : 'human',
+				changes: counts.changes,
+				comments: counts.comments,
+				kinds: counts.kinds,
+			})
+		}
 
 		return c.json(
 			{

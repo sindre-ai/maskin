@@ -88,7 +88,7 @@ struct ChatThreadView: View {
 	@State private var selectingText: ChatMessage?
 	/// Tells a reply that arrived after the thread opened from the history it opened with.
 	@State private var handsFreeTracker = HandsFreeTracker()
-	/// A sent message waits out its Undo window here (flag chat-undo-send).
+	/// A sent message waits out its Undo window here (undo send).
 	@State private var undoSend = UndoSendHold()
 	private var failedCount: Int { store.messages.filter(\.isFailed).count }
 
@@ -114,8 +114,8 @@ struct ChatThreadView: View {
 	private var presences: [(agent: ChatParticipant, presence: ChatAgentPresence)] { store.presences() }
 	/// An agent is typing, streaming or working: the composer shows Stop.
 	private var busy: Bool { !presences.isEmpty }
-	/// The one activity card (flag chat-activity-v2). Read here once and passed down; off changes nothing.
-	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
+	/// The one activity card, passed down to the rows.
+	private var activityV2: Bool { true }
 
 	/// The other party of a direct chat; nil for a group.
 	private var counterpart: ChatParticipant? {
@@ -169,6 +169,12 @@ struct ChatThreadView: View {
 	/// the ordinary composer (mic, no Go live).
 	private var isRoom: Bool { flow != nil }
 
+	/// The chat is the customer's copy of a support chat. The chat's own read says so; the list's row
+	/// covers the moment before it has loaded.
+	private var showsExternalNotice: Bool {
+		(store.external ?? conversations?.conversation(id: store.conversationID)?.external) == .customer
+	}
+
 	/// Who a live call from this thread is with: its first agent. Nil (no Live button) without one.
 	private var liveLead: ChatParticipant? { store.participants.first { $0.kind == .agent } }
 
@@ -177,11 +183,24 @@ struct ChatThreadView: View {
 			observedContent(proxy)
 				.ambientBackground()
 				.safeAreaInset(edge: .bottom, spacing: 0) { composerStack(proxy) }
+				// The customer's copy of a support chat says who can read it, in a line that stays put.
+				.safeAreaInset(edge: .top, spacing: 0) {
+					if showsExternalNotice {
+						ExternalNoticeLine()
+							.padding(.horizontal, MaskinSpace.s9)
+							.padding(.bottom, MaskinSpace.s4)
+					}
+				}
+				// A call starts full screen over the whole thread; minimising it gives the thread back.
+				.overlay { callFullScreen }
+				.animation(MaskinMotion.panel, value: callIsFullScreen)
 				.navigationTitle(navTitle)
 				#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 				// The tab bar would sit on top of the composer. iPad keeps it: the split view has room.
 				.toolbar(sizeClass == .compact ? .hidden : .automatic, for: .tabBar)
+				// The full-screen call has no bar over it.
+				.toolbar(callIsFullScreen ? .hidden : .automatic, for: .navigationBar)
 				#endif
 				.toolbar { toolbarContent }
 				// Arrow-only back button (user decision). The thread pushes the flow and the agent page.
@@ -308,7 +327,6 @@ struct ChatThreadView: View {
 		}
 		// One group so iOS keeps everything in the bar instead of folding into a "More" overflow.
 		ToolbarItemGroup(placement: .primaryAction) {
-			if let call { LiveCallHeaderControls(session: call) { liveCalls?.end() } }
 			Menu {
 				// The bar holds only this menu and Live (v3); what used to sit beside them lives here.
 				if !linkedEntries.isEmpty {
@@ -730,12 +748,10 @@ struct ChatThreadView: View {
 				}
 				.transition(.opacity.combined(with: .move(edge: .bottom)))
 			}
-			if let call {
-				callPanel(call)
-			} else {
-				if undoSend.isHeld { UndoSendBar(onUndo: undoSend.undo) }
-				composerField
-			}
+			// A minimised call is the bar above the composer, so the person can type while it runs.
+			if let call { callPanel(call) }
+			if undoSend.isHeld { UndoSendBar(onUndo: undoSend.undo) }
+			composerField
 		}
 		.animation(MaskinMotion.quick, value: undoSend.isHeld)
 		// Floats above the stack instead of sitting in it. This stack is the bottom inset, so a
@@ -763,15 +779,26 @@ struct ChatThreadView: View {
 	private var call: LiveMeetingSession? { liveCalls?.session(for: store.conversationID) }
 
 	private func callPanel(_ call: LiveMeetingSession) -> some View {
-		LiveCallPanel(
-			session: call,
-			mentioned: CallMentions.objects(
-				in: store.messages.filter { ($0.createdAt ?? .distantFuture) >= call.startedAt ?? .distantPast }),
-			onInvite: onInvite,
-			onOpenObject: { runtime?.openObject($0.id) },
-			onEnd: { liveCalls?.end() })
-		.onAppear { liveCalls?.panelAppeared(for: call.chat.conversationID) }
-		.onDisappear { liveCalls?.panelDisappeared(for: call.chat.conversationID) }
+		LiveCallPanel(session: call, onEnd: { liveCalls?.end() })
+			.onAppear { liveCalls?.panelAppeared(for: call.chat.conversationID) }
+			.onDisappear { liveCalls?.panelDisappeared(for: call.chat.conversationID) }
+	}
+
+	/// The call takes the whole screen until it is minimised.
+	private var callIsFullScreen: Bool { call.map { !$0.isMinimized } ?? false }
+
+	@ViewBuilder
+	private var callFullScreen: some View {
+		if let call, !call.isMinimized {
+			LiveCallFullScreen(
+				session: call,
+				mentioned: CallMentions.objects(
+					in: store.messages.filter { ($0.createdAt ?? .distantFuture) >= call.startedAt ?? .distantPast }),
+				onInvite: onInvite,
+				onOpenObject: { runtime?.openObject($0.id) },
+				onEnd: { liveCalls?.end() })
+			.transition(.move(edge: .bottom).combined(with: .opacity))
+		}
 	}
 
 	/// The shared composer (spec 7 §1): Stop in the last slot while an agent is typing, streaming
@@ -846,12 +873,8 @@ struct ChatThreadView: View {
 		deliver(text, metadata: metadata, undoing: snapshot)
 	}
 
-	/// Queues the message, or with undo send on holds it for the Undo window first.
+	/// Holds the message for the Undo window first, then queues it.
 	private func deliver(_ text: String, metadata: ChatSendMetadata?, undoing snapshot: ChatComposerModel.Snapshot) {
-		guard runtime?.featureFlags.isEnabled(FeatureFlagID.chatUndoSend) == true else {
-			queue(text, metadata: metadata)
-			return
-		}
 		MaskinHaptics.play(.light)
 		undoSend.hold(
 			send: { queue(text, metadata: metadata, quietly: true) },
@@ -1130,8 +1153,8 @@ struct ThreadTranscript: View {
 	private func activity(at date: Date) -> some View {
 		let live = store.presences(at: date).map { PresenceRow(agent: $0.agent, presence: $0.presence) }
 		let sessions = store.liveSessions(at: date)
-		// The new chat list (flag chat-list-v2): one line naming who is working, each name a link to its session.
-		if ChatListFlagCache.lastKnown, !sessions.isEmpty {
+		// The new chat list: one line naming who is working, each name a link to its session.
+		if !sessions.isEmpty {
 			ThreadWorkingLine(
 				agents: sessions.map {
 					ThreadWorkingLine.Agent(name: store.participant(for: $0.actorID).name, sessionID: $0.id)
@@ -1188,8 +1211,8 @@ struct ThreadTranscript: View {
 		}
 	}
 
-	/// The one activity card (flag chat-activity-v2), read from the same flag store as the thread.
-	private var activityV2: Bool { runtime?.featureFlags.isEnabled(FeatureFlagID.chatActivityV2) == true }
+	/// The one activity card.
+	private var activityV2: Bool { true }
 	/// The agents that are waiting on an answer, with the question, in chat order. Empty with the flag off.
 	private var waitingQuestions: [WaitingAsk] {
 		guard activityV2 else { return [] }

@@ -81,6 +81,7 @@ export const queryKeys = {
 	triggers: {
 		all: (workspaceId: string) => ['triggers', workspaceId] as const,
 		detail: (id: string) => ['triggers', 'detail', id] as const,
+		models: (workspaceId: string) => ['triggers', workspaceId, 'models'] as const,
 	},
 	loops: {
 		all: (workspaceId: string) => ['loops', workspaceId] as const,

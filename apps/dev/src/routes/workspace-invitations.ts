@@ -29,6 +29,7 @@ import {
 	seatCapForWorkspace,
 } from '../lib/workspace-capacity'
 import { createEmailOnPreferences } from '../services/email-preferences'
+import { syncSupportChatMembersQuietly } from '../services/support-relay'
 
 type Env = {
 	Variables: {
@@ -463,6 +464,7 @@ app.post('/:token/accept', async (c) => {
 			return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 		}
 
+		await syncSupportChatMembersQuietly(db, outcome.workspaceId)
 		void capturePosthogEvent('workspace_member_joined', outcome.actor.id, {
 			from_invite: true,
 			workspace_id: outcome.workspaceId,
@@ -643,6 +645,7 @@ app.post('/:token/accept', async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 	}
 
+	await syncSupportChatMembersQuietly(db, outcome.workspaceId)
 	void capturePosthogEvent('workspace_member_joined', outcome.actorId, {
 		from_invite: true,
 		workspace_id: outcome.workspaceId,

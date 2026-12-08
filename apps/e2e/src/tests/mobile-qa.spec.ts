@@ -498,9 +498,12 @@ test.describe('Mobile chat — long content, send button and safe areas @ 375', 
 	}
 
 	async function assertTextareaCapped(page: Page, surface: string) {
-		const textarea = page.getByLabel('Message this conversation')
-		await textarea.fill(LONG_MESSAGE)
-		const metrics = await textarea.evaluate((el) => ({
+		const box = page.getByLabel('Message this conversation')
+		await box.fill(LONG_MESSAGE)
+		// The formatting box is a contenteditable that grows with its text. Its parent is the one
+		// that stops at the cap and scrolls.
+		const field = box.locator('xpath=..')
+		const metrics = await field.evaluate((el) => ({
 			fontSize: Number.parseFloat(getComputedStyle(el).fontSize),
 			height: el.getBoundingClientRect().height,
 			scrollHeight: el.scrollHeight,

@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { trackOnboardingStep } from '../lib/analytics/onboarding-funnel'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isEnterprise } from '../lib/enterprise'
+import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { listProviders } from '../lib/integrations/registry'
 import { hasConfiguredOAuthSlot, resolveChatCredentials } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
@@ -17,6 +18,7 @@ import {
 	renderIntroFollowUp,
 	renderMinimalAgentIntro,
 } from './agent-intro-template'
+import { provisionAgentChecklist, startAgentChecklistSession } from './agent-onboarding-checklist'
 import { findOrCreateDirectChat, postToDirectChat } from './direct-chat'
 import { resolveHumanBehindSession } from './session-origin'
 
@@ -25,7 +27,7 @@ const INTRO_CAP = 5
 /** The intro names at most this many needed tools. */
 const MAX_NEEDED_TOOLS = 3
 
-type IntroStage = 'resolve' | 'dm' | 'lock' | 'find' | 'insert' | 'render' | 'scan'
+type IntroStage = 'resolve' | 'dm' | 'lock' | 'find' | 'insert' | 'render' | 'scan' | 'checklist'
 type ResolvedVia = 'creator' | 'chat' | 'person_started'
 type SkipReason =
 	| 'no_session'
@@ -164,9 +166,36 @@ export async function introduceAgentToRecipient(args: IntroduceArgs): Promise<vo
 			step: 'intro_shown',
 		})
 
+		// With the startup checklist on, the agent works its own checklist and its opener is the
+		// second message, so the scan follow-up is skipped: one hello, one opener, never three.
+		// If the checklist session cannot start, the scan runs as before.
+		let checklistStarted = false
+		if (isFlagEnabledForWorkspace(args.workspaceId, FLAGS.AGENT_STARTUP_CHECKLIST)) {
+			stage = 'checklist'
+			try {
+				const checklist = await provisionAgentChecklist({
+					db: args.db,
+					workspaceId: args.workspaceId,
+					createdBy: recipient.humanId,
+					agentId: actor.id,
+					conversationId: posted,
+				})
+				if (checklist.parentTaskId && scanPending) {
+					checklistStarted = await startAgentChecklistSession({
+						workspaceId: args.workspaceId,
+						humanId: recipient.humanId,
+						agentId: actor.id,
+						parentTaskId: checklist.parentTaskId,
+					})
+				}
+			} catch (err) {
+				logger.warn('Agent startup checklist failed', { agentId: actor.id, err })
+			}
+		}
+
 		// The hello is out. The agent now looks around and the steps follow; this is the
 		// slow part, so it runs after the capture above and never holds the hello back.
-		if (scanPending && args.scan) {
+		if (scanPending && args.scan && !checklistStarted) {
 			stage = 'scan'
 			await postScannedFollowUp(args, args.scan, recipient.humanId, posted)
 		}

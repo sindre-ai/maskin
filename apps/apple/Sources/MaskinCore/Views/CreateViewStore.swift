@@ -38,10 +38,9 @@ public final class CreateViewStore {
 		agent = nil
 	}
 
-	/// The agent to open the chat with, or nil when the flag is off or the item should not show
-	/// for this role.
-	public func agent(forRole role: String?, flagOn: Bool) -> ChatParticipant? {
-		flagOn && role != "viewer" ? agent : nil
+	/// The agent to open the chat with, or nil when the item should not show for this role.
+	public func agent(forRole role: String?) -> ChatParticipant? {
+		role != "viewer" ? agent : nil
 	}
 }
 

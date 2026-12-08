@@ -19,6 +19,7 @@ import {
 	assertVideoId,
 	buildCaptionFilePayload,
 } from './captions'
+import { assertYoutubeWriteScope } from './write-scopes'
 
 /**
  * What a YouTube write tool does: build the exact request, check what can be checked now, and hand
@@ -758,6 +759,13 @@ export async function proposeYoutubeWrite(
 	const { db, workspaceId, actorId } = ctx
 	// Not connected or revoked: stop here, before anything is stored.
 	const integrationId = await getYoutubeIntegrationId(db, workspaceId, actorId, ctx.integrationId)
+	// A grant without the scope this write needs would only fail after a person approved it.
+	await assertYoutubeWriteScope(db, {
+		workspaceId,
+		integrationId,
+		actorId,
+		kind: request.tool,
+	})
 	await assertObjectInWorkspace(db, workspaceId, common.object_id)
 
 	// The channel's name is read by the server, never taken from the agent, so the card shows the

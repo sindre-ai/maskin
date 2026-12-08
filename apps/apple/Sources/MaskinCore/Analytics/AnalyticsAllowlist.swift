@@ -56,8 +56,8 @@ enum AnalyticsAllowlist {
 			"entity_id": .id, "entity_type": .oneOf(["session"]), "session_id": .id,
 			"chat_activity_card": .bool, "seconds_running": .int,
 		],
-		"composer_expanded": ["platform": .oneOf(["web", "ios"]), "character_count": .int],
-		"composer_expanded_send": ["platform": .oneOf(["web", "ios"]), "character_count": .int],
+		"composer_expanded": ["platform": .oneOf(["web", "iphone"]), "char_count": .int],
+		"composer_expanded_send": ["platform": .oneOf(["web", "iphone"]), "char_count": .int],
 		"search_result_opened": [
 			"entity_id": .id, "entity_type": .id, "result_group": .id, "position": .int, "result_count": .int,
 			"has_query": .bool,

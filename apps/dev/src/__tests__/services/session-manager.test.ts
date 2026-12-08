@@ -11,6 +11,12 @@ vi.mock('../../lib/workspace-scope', () => ({
 // The first-run funnel steps read the sessions table on create and settle. These tests queue
 // select results by position, so the steps are stubbed to keep the queues as written; their own
 // queries are covered in lib/analytics/onboarding-funnel.test.ts.
+// The made_change lookup reads three tables; these tests script the mock DB's selects one by
+// one, so it is stubbed here and covered in its own test.
+vi.mock('../../lib/session-made-change', () => ({
+	sessionMadeChange: vi.fn().mockResolvedValue(false),
+}))
+
 vi.mock('../../lib/analytics/onboarding-funnel', () => ({
 	trackFirstRunStarted: vi.fn().mockResolvedValue(undefined),
 	trackFirstRunSettled: vi.fn().mockResolvedValue(undefined),
@@ -180,9 +186,25 @@ const { mockTrackStartedWithPrompt } = vi.hoisted(() => ({
 	mockTrackStartedWithPrompt: vi.fn().mockResolvedValue(undefined),
 }))
 
+const { mockTrackCompletedWithSkills } = vi.hoisted(() => ({
+	mockTrackCompletedWithSkills: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock('../../lib/analytics/agent-session-events', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../lib/analytics/agent-session-events')>()),
 	trackAgentSessionStartedWithPrompt: mockTrackStartedWithPrompt,
+	trackAgentSessionCompletedWithSkills: mockTrackCompletedWithSkills,
+}))
+
+// The made_change lookup runs real selects on the session-completed path. Against the ordered
+// selectQueue those reads would take the rows meant for the steps after them (the credit failover
+// tests), so it is mocked here. The lookup itself is covered in integration/session-made-change.test.ts.
+const { mockSessionMadeChange } = vi.hoisted(() => ({
+	mockSessionMadeChange: vi.fn().mockResolvedValue(false),
+}))
+
+vi.mock('../../lib/session-made-change', () => ({
+	sessionMadeChange: mockSessionMadeChange,
 }))
 
 import { execFile } from 'node:child_process'
@@ -252,6 +274,9 @@ describe('SessionManager', () => {
 		// select responses don't need to add a row for this internal DB read,
 		// mirroring the same-file spy on `pullWorkspaceSkillsForAgent`.
 		vi.spyOn(AgentStorageManager.prototype, 'resolveWorkspaceSkillManifest').mockResolvedValue([])
+		// The integration skills lookup is one more DB read for an agent with integration access.
+		// Empty by default for the same reason: queued select results are not for it.
+		vi.spyOn(AgentStorageManager.prototype, 'existingSkillNames').mockResolvedValue(new Set())
 		// Default: pretend GitHub is healthy so preflight in buildLaunchSpec does
 		// not touch the real network. Individual tests override this for the
 		// broken-identity path.
@@ -1761,6 +1786,62 @@ describe('SessionManager', () => {
 			expect(routeUpdate?.config?.llm_model_source).toBe('tier')
 		})
 
+		it("stamps the trigger's model and source on a session's first launch", async () => {
+			const session = buildSession({
+				status: 'pending',
+				interactive: false,
+				config: { requested_model: { model: 'claude-haiku-4-5-20251001', source: 'trigger' } },
+			})
+			const agent = testAgent(session.actorId)
+			const workspace = {
+				id: session.workspaceId,
+				enterpriseGranted: true,
+				billingOwnerId: null,
+				settings: { llm_keys: { anthropic: 'sk-ant-test-ws' } },
+			}
+			mockResults.selectQueue = [[agent], [workspace], [workspace], []]
+
+			await manager.buildLaunchSpec(
+				session as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+			)
+
+			const routeUpdate = calls.updates.find(
+				(u): u is { config?: { llm_model_source?: string }; modelName?: string } =>
+					typeof u === 'object' &&
+					u !== null &&
+					'config' in u &&
+					typeof (u as { config?: { llm_route?: unknown } }).config?.llm_route === 'string',
+			)
+			expect(routeUpdate?.modelName).toBe('claude-haiku-4-5-20251001')
+			expect(routeUpdate?.config?.llm_model_source).toBe('trigger')
+		})
+
+		it('keeps a resumed session on its first model, whatever the trigger asks for now', async () => {
+			const session = buildSession({
+				status: 'pending',
+				interactive: false,
+				config: {
+					llm_route: 'maskin_plan',
+					llm_model_source: 'trigger',
+					requested_model: { model: 'claude-opus-5-5', source: 'trigger' },
+				},
+				modelName: 'deepseek/deepseek-v4-flash',
+			})
+			const workspace = {
+				id: session.workspaceId,
+				enterpriseGranted: false,
+				billingOwnerId: null,
+				settings: { billing: { plan: 'pro', hard_cap_usd_cents: 1000, period_start: 0 } },
+			}
+			mockResults.selectQueue = [[testAgent(session.actorId)], [workspace], [], []]
+
+			const spec = await manager.buildLaunchSpec(
+				session as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+			)
+
+			expect(spec.env.ANTHROPIC_MODEL).toBe('deepseek/deepseek-v4-flash[1m]')
+		})
+
 		it('keeps a resumed session on the model it started on, whatever the agent says now', async () => {
 			// First launch stamped the funded default; the agent has since been set to
 			// another funded-route model. The resume must not switch.
@@ -2954,13 +3035,18 @@ describe('SessionManager', () => {
 					gated: false,
 					accountLabel: integration.externalId,
 				})
-				vi.mocked(listAgentAccess).mockResolvedValueOnce([
+				// Read twice by a launch: to stage the integration skills, then for the launch itself.
+				vi.mocked(listAgentAccess).mockResolvedValue([
 					row(first, accessFirst),
 					row(second, accessSecond),
 				] as never)
 
 				setupLaunchMocks(fixtures)
-				await manager.startSession(fixtures.session.id)
+				try {
+					await manager.startSession(fixtures.session.id)
+				} finally {
+					vi.mocked(listAgentAccess).mockResolvedValue([])
+				}
 
 				const env = (
 					mockContainerManager.create.mock.calls[0]?.[0] as { env: Record<string, string> }
@@ -5029,6 +5115,7 @@ describe('SessionManager', () => {
 				[], // 4. maskinPlanRunning
 				[], // 5. expiredPaused
 				[], // 6. queuedRescueCandidates
+				[], // 6b. one more select ahead of waitingStuck in the real pass
 				[], // 7. waitingStuck
 				[stuckSession], // 8. stuckStarting
 				[stuckSession], // 8b. settleSession's own SELECT for the stuck row
@@ -6711,6 +6798,37 @@ describe('SessionManager', () => {
 					'result' in (u as Record<string, unknown>),
 			)
 			expect(sessionUpdate).toMatchObject({ status: 'completed' })
+		})
+	})
+
+	describe('emitCompletedWithSkills() — made_change', () => {
+		const emit = (session: ReturnType<typeof buildSession>) =>
+			(
+				manager as unknown as {
+					emitCompletedWithSkills(
+						s: unknown,
+						outcome: 'completed' | 'failed' | 'timeout',
+					): Promise<void>
+				}
+			).emitCompletedWithSkills(session, 'completed')
+
+		it('passes made_change through when the lookup answers', async () => {
+			mockSessionMadeChange.mockResolvedValueOnce(true)
+
+			await emit(buildSession({ status: 'completed' }))
+
+			expect(mockTrackCompletedWithSkills).toHaveBeenCalledWith(
+				expect.objectContaining({ madeChange: true }),
+			)
+		})
+
+		it('leaves made_change off when the lookup fails, and still emits the event', async () => {
+			mockSessionMadeChange.mockRejectedValueOnce(new Error('db down'))
+
+			await emit(buildSession({ status: 'completed' }))
+
+			expect(mockTrackCompletedWithSkills).toHaveBeenCalledTimes(1)
+			expect(mockTrackCompletedWithSkills.mock.calls[0]?.[0].madeChange).toBeUndefined()
 		})
 	})
 

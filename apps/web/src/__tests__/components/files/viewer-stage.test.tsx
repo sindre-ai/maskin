@@ -224,6 +224,56 @@ describe('ViewerStage — keyboard focus', () => {
 	})
 })
 
+describe('ViewerStage — fit to width on open', () => {
+	// jsdom has no layout, so give the viewport a size: 1000 wide, 500 tall.
+	const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+	const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
+
+	beforeEach(() => {
+		Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1000 })
+		Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 500 })
+		vi.mocked(trackFileViewerZoomUsed).mockClear()
+	})
+
+	afterEach(() => {
+		if (clientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth)
+		if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight)
+	})
+
+	function reportDocSize(w: number, h: number) {
+		const iframe = screen.getByTitle('Preview of mockup.html') as HTMLIFrameElement
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent('message', {
+					source: iframe.contentWindow,
+					data: { type: VIEWER_DOC_SIZE_MESSAGE, w, h },
+				}),
+			)
+		})
+		return iframe
+	}
+
+	it('opens a tall document at viewport width over document width and scrolls down', () => {
+		render(<ViewerStage file={buildHtmlFile()} />)
+		const iframe = reportDocSize(800, 3000)
+		// 1000 / 800 = 125%. A whole-document fit would have been 500 / 3000 = 17%.
+		expect(iframe.style.transform).toBe('scale(1.25)')
+		expect(screen.getByText('125%')).toBeInTheDocument()
+		const viewport = iframe.closest('.overflow-x-hidden') as HTMLElement
+		expect(viewport).not.toBeNull()
+		expect(viewport.className).toContain('overflow-y-auto')
+	})
+
+	it('the Fit button returns to fit-to-width after a manual zoom', () => {
+		render(<ViewerStage file={buildHtmlFile()} />)
+		const iframe = reportDocSize(800, 3000)
+		fireEvent.click(screen.getByLabelText('Zoom in'))
+		expect(iframe.style.transform).not.toBe('scale(1.25)')
+		fireEvent.click(screen.getByLabelText('Fit to width'))
+		expect(iframe.style.transform).toBe('scale(1.25)')
+	})
+})
+
 describe('ViewerStage — loading state', () => {
 	it('shows a spinner while the doc size is still unknown', () => {
 		render(<ViewerStage file={buildHtmlFile()} />)
@@ -721,5 +771,50 @@ describe('ViewerStage — PDF and unsupported types', () => {
 		})
 		render(<ViewerStage file={file} />)
 		expect(screen.getByText('Preview not available')).toBeInTheDocument()
+	})
+})
+
+describe('ViewerStage — design mode undo key', () => {
+	function renderDesign() {
+		const onDesignStepBack = vi.fn()
+		render(
+			<ViewerStage
+				file={buildHtmlFile()}
+				designEnabled
+				designMode
+				onDesignStepBack={onDesignStepBack}
+			/>,
+		)
+		return onDesignStepBack
+	}
+
+	it('steps back when Ctrl Z is pressed with focus outside the stage (after a toolbar click)', () => {
+		const onDesignStepBack = renderDesign()
+		fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+		expect(onDesignStepBack).toHaveBeenCalledTimes(1)
+		fireEvent.keyDown(document.body, { key: 'Z', metaKey: true })
+		expect(onDesignStepBack).toHaveBeenCalledTimes(2)
+	})
+
+	it('steps back once, not twice, when focus is inside the stage', () => {
+		const onDesignStepBack = renderDesign()
+		fireEvent.keyDown(screen.getByRole('application'), { key: 'z', ctrlKey: true })
+		expect(onDesignStepBack).toHaveBeenCalledTimes(1)
+	})
+
+	it('leaves Ctrl Z alone in text fields, so typing can still be undone', () => {
+		const onDesignStepBack = renderDesign()
+		const field = document.createElement('textarea')
+		document.body.appendChild(field)
+		fireEvent.keyDown(field, { key: 'z', ctrlKey: true })
+		field.remove()
+		expect(onDesignStepBack).not.toHaveBeenCalled()
+	})
+
+	it('does nothing when design mode is off', () => {
+		const onDesignStepBack = vi.fn()
+		render(<ViewerStage file={buildHtmlFile()} designEnabled onDesignStepBack={onDesignStepBack} />)
+		fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+		expect(onDesignStepBack).not.toHaveBeenCalled()
 	})
 })

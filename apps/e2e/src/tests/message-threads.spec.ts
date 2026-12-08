@@ -126,7 +126,8 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			const replyText = `Quiet reply ${Date.now()}`
 			await pane(page).getByLabel('Reply in thread').fill(replyText)
 			await pane(page).getByRole('button', { name: 'Send message' }).click()
-			await expect(paneReply(page, replyText)).toBeVisible()
+			// Undo send holds the reply for 5 seconds before it posts.
+			await expect(paneReply(page, replyText)).toBeVisible({ timeout: 15_000 })
 			await expect(timeline(page).getByText(replyText)).toHaveCount(0)
 
 			// Reload: the thread reopens from the URL and the reply is still there.

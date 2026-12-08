@@ -83,10 +83,22 @@ struct ConversationListView: View {
 				searchResults(serverSearch)
 			} else if store.showsArchivedList {
 				archivedSection
-			} else if chatListV2 {
-				v2Content(groups: v2Groups, now: now)
 			} else {
-				activeContent(layout: layout, now: now)
+				// The External pill sits above the list on the new layout and the old one.
+				if store.showsExternalPill {
+					ExternalPill(
+						selected: store.showsExternal, hasUnread: store.externalHasUnread,
+						action: { store.showsExternal.toggle() }
+					)
+					.plainRow(insets: EdgeInsets(top: 0, leading: 0, bottom: MaskinSpace.s4, trailing: 0))
+				}
+				if store.showsExternal {
+					externalContent(now: now)
+				} else if chatListV2 {
+					v2Content(groups: v2Groups, now: now)
+				} else {
+					activeContent(layout: layout, now: now)
+				}
 			}
 		}
 		#if os(iOS)
@@ -287,6 +299,25 @@ struct ConversationListView: View {
 			: layout.chatListPlace(of: id, searching: searching)
 		guard let place else { return }
 		Analytics.shared.chatOpenedFromList(place)
+	}
+
+	// MARK: External (support chats)
+
+	/// The support chats under the External pill, newest first. Our copy only shows once it holds a
+	/// message, and a customer message never pushes, so the pill's dot is how our side learns of one.
+	@ViewBuilder
+	private func externalContent(now: Date) -> some View {
+		let rows = store.externalConversations.sorted {
+			($0.activityDate ?? .distantPast) > ($1.activityDate ?? .distantPast)
+		}
+		ForEach(rows) { c in
+			ChatListRowV2(conversation: c, currentActorID: currentActorID, now: now)
+				.rowChrome()
+				.tag(c.id)
+		}
+		if rows.isEmpty, store.phase == .loaded {
+			EmptyState(symbol: "tray", title: ExternalChatCopy.empty).plainRow()
+		}
 	}
 
 	// MARK: New chat list (flag chat-list-v2)

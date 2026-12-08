@@ -18,7 +18,7 @@ What the rarer tools do:
 - Workspace: get_workspace_schema (statuses, metadata fields, relationship types), workspace fields and skills, list_workspaces.
 - Actors: get_actor, create_actor, update_actor, delete_agent, update_integration_access.
 - Files: create_file, list_files, get_file, update_file, propose_file_changes, transcribe_file.
-- Chats: list_chats, create_chat, create_sub_chat (ask another agent now), post_conversation_message, ask_user_question.
+- Chats: list_chats, archive_chat (a finished chat), create_chat, create_sub_chat (ask another agent now), post_conversation_message, ask_user_question.
 - Sessions: get_session, get_session_logs, send_session_message, pause_session, resume_session, stop_session.
 - Triggers and flows: the trigger tools, and the loop tools (create_loop, update_loop, get_loop, set_loop_view).
 - Inbox: create_notification, list_for_you, list_unread, mark_read, withdraw_decision_card.

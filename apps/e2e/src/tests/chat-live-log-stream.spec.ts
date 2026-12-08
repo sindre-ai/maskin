@@ -130,9 +130,7 @@ test.describe('Chats — live transcript over the SSE log stream', () => {
 			})
 
 			const liveTurn = page.getByTestId('message-activity-live')
-			const activitySteps = liveTurn.getByLabel('Agent activity')
-			// The live step list is closed by default; this spec reads the steps.
-			await liveTurn.getByRole('button', { name: 'Show steps' }).click()
+			const activitySteps = liveTurn.getByRole('list', { name: 'Steps' })
 
 			// Warm-up: opening the segment and proving the stream is live before
 			// the timed assertion, so the 500ms budget measures the ingest →
@@ -145,7 +143,10 @@ test.describe('Chats — live transcript over the SSE log stream', () => {
 				],
 				E2E_AGENT_SERVER_SECRET,
 			)
-			await expect(activitySteps.getByText('warmup tool')).toBeVisible({
+			// The live step list is closed by default and the Steps toggle only exists once the
+			// warm-up row has landed; this spec reads the steps.
+			await liveTurn.getByRole('button', { name: /^Steps/ }).click({ timeout: 10_000 })
+			await expect(activitySteps.getByRole('listitem')).toHaveCount(1, {
 				timeout: 10_000,
 			})
 
@@ -160,10 +161,9 @@ test.describe('Chats — live transcript over the SSE log stream', () => {
 				],
 				E2E_AGENT_SERVER_SECRET,
 			)
-			await expect(activitySteps.getByText('live tool')).toBeVisible({
-				timeout: 5_000,
-			})
-			await expect(activitySteps.getByText('Thinking…')).toBeVisible({ timeout: 5_000 })
+			// Each step is one plain row: the warm-up tool, the live tool and the thought.
+			await expect(activitySteps.getByRole('listitem')).toHaveCount(3, { timeout: 5_000 })
+			await expect(activitySteps.getByText('Thought')).toBeVisible({ timeout: 5_000 })
 			expect(Date.now() - startedAt).toBeLessThan(500)
 		})
 	}

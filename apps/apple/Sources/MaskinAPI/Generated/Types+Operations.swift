@@ -7901,6 +7901,8 @@ public enum Operations {
                     public var metadata: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Input.Body.jsonPayload.metadataPayload?
                     /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/driver`.
                     public var driver: Swift.String?
+                    /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/expected_updated_at`.
+                    public var expected_updated_at: Foundation.Date?
                     /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/chat`.
                     public struct chatPayload: Codable, Hashable, Sendable {
                         /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/chat/conversation_id`.
@@ -7938,6 +7940,7 @@ public enum Operations {
                     ///   - status:
                     ///   - metadata:
                     ///   - driver:
+                    ///   - expected_updated_at:
                     ///   - chat:
                     ///   - expected_status:
                     public init(
@@ -7948,6 +7951,7 @@ public enum Operations {
                         status: Swift.String? = nil,
                         metadata: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Input.Body.jsonPayload.metadataPayload? = nil,
                         driver: Swift.String? = nil,
+                        expected_updated_at: Foundation.Date? = nil,
                         chat: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Input.Body.jsonPayload.chatPayload? = nil,
                         expected_status: Swift.String? = nil
                     ) {
@@ -7958,6 +7962,7 @@ public enum Operations {
                         self.status = status
                         self.metadata = metadata
                         self.driver = driver
+                        self.expected_updated_at = expected_updated_at
                         self.chat = chat
                         self.expected_status = expected_status
                     }
@@ -7969,6 +7974,7 @@ public enum Operations {
                         case status
                         case metadata
                         case driver
+                        case expected_updated_at
                         case chat
                         case expected_status
                     }
@@ -9157,7 +9163,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// The object is no longer in expected_status
+            /// The object is no longer in expected_status, or changed since expected_updated_at
             ///
             /// - Remark: Generated from `#/paths//api/objects/{id}/patch/responses/409`.
             ///
@@ -33997,25 +34003,31 @@ public enum Operations {
                             public var scope: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case1Payload.configPayload.scopePayload?
                             /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case1/config/skip_when_idle`.
                             public var skip_when_idle: Swift.Bool?
+                            /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case1/config/skip_when_nothing_due`.
+                            public var skip_when_nothing_due: Swift.Bool?
                             /// Creates a new `configPayload`.
                             ///
                             /// - Parameters:
                             ///   - expression:
                             ///   - scope:
                             ///   - skip_when_idle:
+                            ///   - skip_when_nothing_due:
                             public init(
                                 expression: Swift.String,
                                 scope: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case1Payload.configPayload.scopePayload? = nil,
-                                skip_when_idle: Swift.Bool? = nil
+                                skip_when_idle: Swift.Bool? = nil,
+                                skip_when_nothing_due: Swift.Bool? = nil
                             ) {
                                 self.expression = expression
                                 self.scope = scope
                                 self.skip_when_idle = skip_when_idle
+                                self.skip_when_nothing_due = skip_when_nothing_due
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case expression
                                 case scope
                                 case skip_when_idle
+                                case skip_when_nothing_due
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case1/config`.
@@ -35485,25 +35497,31 @@ public enum Operations {
                             public var scope: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Input.Body.jsonPayload.configPayload.Value1Payload.scopePayload?
                             /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value1/skip_when_idle`.
                             public var skip_when_idle: Swift.Bool?
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value1/skip_when_nothing_due`.
+                            public var skip_when_nothing_due: Swift.Bool?
                             /// Creates a new `Value1Payload`.
                             ///
                             /// - Parameters:
                             ///   - expression:
                             ///   - scope:
                             ///   - skip_when_idle:
+                            ///   - skip_when_nothing_due:
                             public init(
                                 expression: Swift.String,
                                 scope: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Input.Body.jsonPayload.configPayload.Value1Payload.scopePayload? = nil,
-                                skip_when_idle: Swift.Bool? = nil
+                                skip_when_idle: Swift.Bool? = nil,
+                                skip_when_nothing_due: Swift.Bool? = nil
                             ) {
                                 self.expression = expression
                                 self.scope = scope
                                 self.skip_when_idle = skip_when_idle
+                                self.skip_when_nothing_due = skip_when_nothing_due
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case expression
                                 case scope
                                 case skip_when_idle
+                                case skip_when_nothing_due
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value1`.
@@ -55716,6 +55734,8 @@ public enum Operations {
                 public var limit: Swift.Int?
                 /// - Remark: Generated from `#/paths/api/conversations/GET/query/offset`.
                 public var offset: Swift.Int?
+                /// - Remark: Generated from `#/paths/api/conversations/GET/query/external`.
+                public var external: Swift.Bool?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
@@ -55732,6 +55752,7 @@ public enum Operations {
                 ///   - later:
                 ///   - limit:
                 ///   - offset:
+                ///   - external:
                 public init(
                     pinned: Swift.Bool? = nil,
                     archived: Swift.Bool? = nil,
@@ -55745,7 +55766,8 @@ public enum Operations {
                     hide_quiet: Swift.Bool? = nil,
                     later: Swift.Bool? = nil,
                     limit: Swift.Int? = nil,
-                    offset: Swift.Int? = nil
+                    offset: Swift.Int? = nil,
+                    external: Swift.Bool? = nil
                 ) {
                     self.pinned = pinned
                     self.archived = archived
@@ -55760,6 +55782,7 @@ public enum Operations {
                     self.later = later
                     self.limit = limit
                     self.offset = offset
+                    self.external = external
                 }
             }
             public var query: Operations.get_sol_api_sol_conversations.Input.Query
@@ -55924,6 +55947,13 @@ public enum Operations {
                             public var needs_you: Swift.Bool
                             /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/later`.
                             public var later: Swift.Bool
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/external`.
+                            @frozen public enum externalPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case customer = "customer"
+                                case team = "team"
+                            }
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/external`.
+                            public var external: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.externalPayload?
                             /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/error`.
                             public struct errorPayload: Codable, Hashable, Sendable {
                                 /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/error/reason`.
@@ -55982,6 +56012,7 @@ public enum Operations {
                             ///   - working:
                             ///   - needs_you:
                             ///   - later:
+                            ///   - external:
                             ///   - error:
                             public init(
                                 id: Swift.String,
@@ -56008,6 +56039,7 @@ public enum Operations {
                                 working: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.workingPayload,
                                 needs_you: Swift.Bool,
                                 later: Swift.Bool,
+                                external: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.externalPayload? = nil,
                                 error: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.errorPayload? = nil
                             ) {
                                 self.id = id
@@ -56034,6 +56066,7 @@ public enum Operations {
                                 self.working = working
                                 self.needs_you = needs_you
                                 self.later = later
+                                self.external = external
                                 self.error = error
                             }
                             public enum CodingKeys: String, CodingKey {
@@ -56061,6 +56094,7 @@ public enum Operations {
                                 case working
                                 case needs_you
                                 case later
+                                case external
                                 case error
                             }
                         }
@@ -57633,6 +57667,13 @@ public enum Operations {
                         public var participants: Operations.post_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.participantsPayload
                         /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/json/last_read_message_id`.
                         public var last_read_message_id: Swift.Double?
+                        /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/json/external`.
+                        @frozen public enum externalPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case customer = "customer"
+                            case team = "team"
+                        }
+                        /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/json/external`.
+                        public var external: Operations.post_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.externalPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -57652,6 +57693,7 @@ public enum Operations {
                         ///   - unread_count:
                         ///   - participants:
                         ///   - last_read_message_id:
+                        ///   - external:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -57668,7 +57710,8 @@ public enum Operations {
                             archived: Swift.Bool,
                             unread_count: Swift.Double,
                             participants: Operations.post_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.participantsPayload,
-                            last_read_message_id: Swift.Double? = nil
+                            last_read_message_id: Swift.Double? = nil,
+                            external: Operations.post_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.externalPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -57686,6 +57729,7 @@ public enum Operations {
                             self.unread_count = unread_count
                             self.participants = participants
                             self.last_read_message_id = last_read_message_id
+                            self.external = external
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -57704,6 +57748,7 @@ public enum Operations {
                             case unread_count
                             case participants
                             case last_read_message_id
+                            case external
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/application\/json`.
@@ -57839,6 +57884,13 @@ public enum Operations {
                         public var participants: Operations.post_sol_api_sol_conversations.Output.Created.Body.jsonPayload.participantsPayload
                         /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/json/last_read_message_id`.
                         public var last_read_message_id: Swift.Double?
+                        /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/json/external`.
+                        @frozen public enum externalPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case customer = "customer"
+                            case team = "team"
+                        }
+                        /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/json/external`.
+                        public var external: Operations.post_sol_api_sol_conversations.Output.Created.Body.jsonPayload.externalPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -57858,6 +57910,7 @@ public enum Operations {
                         ///   - unread_count:
                         ///   - participants:
                         ///   - last_read_message_id:
+                        ///   - external:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -57874,7 +57927,8 @@ public enum Operations {
                             archived: Swift.Bool,
                             unread_count: Swift.Double,
                             participants: Operations.post_sol_api_sol_conversations.Output.Created.Body.jsonPayload.participantsPayload,
-                            last_read_message_id: Swift.Double? = nil
+                            last_read_message_id: Swift.Double? = nil,
+                            external: Operations.post_sol_api_sol_conversations.Output.Created.Body.jsonPayload.externalPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -57892,6 +57946,7 @@ public enum Operations {
                             self.unread_count = unread_count
                             self.participants = participants
                             self.last_read_message_id = last_read_message_id
+                            self.external = external
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -57910,6 +57965,7 @@ public enum Operations {
                             case unread_count
                             case participants
                             case last_read_message_id
+                            case external
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/application\/json`.
@@ -59293,6 +59349,13 @@ public enum Operations {
                         public var participants: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.participantsPayload
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/json/last_read_message_id`.
                         public var last_read_message_id: Swift.Double?
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/json/external`.
+                        @frozen public enum externalPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case customer = "customer"
+                            case team = "team"
+                        }
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/json/external`.
+                        public var external: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.externalPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -59312,6 +59375,7 @@ public enum Operations {
                         ///   - unread_count:
                         ///   - participants:
                         ///   - last_read_message_id:
+                        ///   - external:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -59328,7 +59392,8 @@ public enum Operations {
                             archived: Swift.Bool,
                             unread_count: Swift.Double,
                             participants: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.participantsPayload,
-                            last_read_message_id: Swift.Double? = nil
+                            last_read_message_id: Swift.Double? = nil,
+                            external: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.externalPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -59346,6 +59411,7 @@ public enum Operations {
                             self.unread_count = unread_count
                             self.participants = participants
                             self.last_read_message_id = last_read_message_id
+                            self.external = external
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -59364,6 +59430,7 @@ public enum Operations {
                             case unread_count
                             case participants
                             case last_read_message_id
+                            case external
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/application\/json`.
@@ -59753,6 +59820,13 @@ public enum Operations {
                         public var participants: Operations.patch_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.participantsPayload
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/json/last_read_message_id`.
                         public var last_read_message_id: Swift.Double?
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/json/external`.
+                        @frozen public enum externalPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case customer = "customer"
+                            case team = "team"
+                        }
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/json/external`.
+                        public var external: Operations.patch_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.externalPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -59772,6 +59846,7 @@ public enum Operations {
                         ///   - unread_count:
                         ///   - participants:
                         ///   - last_read_message_id:
+                        ///   - external:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -59788,7 +59863,8 @@ public enum Operations {
                             archived: Swift.Bool,
                             unread_count: Swift.Double,
                             participants: Operations.patch_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.participantsPayload,
-                            last_read_message_id: Swift.Double? = nil
+                            last_read_message_id: Swift.Double? = nil,
+                            external: Operations.patch_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.externalPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -59806,6 +59882,7 @@ public enum Operations {
                             self.unread_count = unread_count
                             self.participants = participants
                             self.last_read_message_id = last_read_message_id
+                            self.external = external
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -59824,6 +59901,7 @@ public enum Operations {
                             case unread_count
                             case participants
                             case last_read_message_id
+                            case external
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/application\/json`.

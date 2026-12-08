@@ -201,6 +201,8 @@ struct ChatListPills: View {
 	}
 
 	static let height: CGFloat = 32
+	/// The dot on the External pill, the same size as a row's unread dot.
+	static let unreadDot: CGFloat = 7
 }
 
 /// A group heading: a plain label, no count.

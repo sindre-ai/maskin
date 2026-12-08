@@ -9,7 +9,6 @@ import {
 } from '@maskin/shared'
 import type { CaptureOptions } from 'posthog-js'
 import { getStoredActor } from './auth'
-import { getFlag } from './feature-flags'
 import type { CardKind } from './foryou-card-kind'
 import { capture, isPosthogReady } from './posthog'
 
@@ -124,15 +123,13 @@ export function trackBetArchived(p: BaseProps & { entity_type: 'bet' }): void {
 // moment the session starts (never an amount); they are left out when that state has
 // not loaded yet.
 // The Agents page has its roster on screen with every agent's status settled. `duration_ms` runs
-// from entering the route to that moment. `agent_status_live` says whether the page took working
-// agents from the small active-sessions request (flag on) or from the recent-sessions list.
+// from entering the route to that moment.
 // PostHog adds `$pathname` itself.
 export function trackAgentsRosterRendered(p: {
 	duration_ms: number
 	workspace_id: string
 	agent_count: number
 	active_count: number
-	agent_status_live: boolean
 }): void {
 	trackEvent('agents_roster_rendered', p)
 }
@@ -617,13 +614,6 @@ export function trackChatFirstReplyReceived(p: {
 	})
 }
 
-// Whether the web chat shows the one activity card (flag chat-activity-v2). Tagged on the Stop
-// and resend events because the flag lives in the app, so PostHog cannot otherwise split card
-// from no card.
-function chatActivityCard(): boolean {
-	return getFlag('chat-activity-v2')
-}
-
 // The person pressed Stop on a reply that was still being written. `session_id` is the run
 // they stopped and `seconds_running` how long it had been going (null when its start is unknown).
 export function trackChatStopClicked(p: {
@@ -634,7 +624,6 @@ export function trackChatStopClicked(p: {
 		...fillBase({ entity_id: p.session_id, entity_type: 'session' }),
 		session_id: p.session_id,
 		seconds_running: p.seconds_running,
-		chat_activity_card: chatActivityCard(),
 		feature_area: 'chats',
 	})
 }
@@ -648,7 +637,6 @@ export function trackChatMessageResent(p: {
 	trackEvent('chat_message_resent', {
 		...fillBase({ entity_id: p.entity_id, entity_type: 'conversation' }),
 		seconds_since_previous: p.seconds_since_previous,
-		chat_activity_card: chatActivityCard(),
 		feature_area: 'chats',
 	})
 }
@@ -800,8 +788,7 @@ export function trackUpgradeClicked(p: {
 
 // Agent change review: fires when the human opens the review view from the
 // proposal banner. The other two review events (change_proposal_submitted,
-// change_reviewed) are sent from the server. Only mounted behind the
-// agent-change-review flag, so with the flag off it cannot fire.
+// change_reviewed) are sent from the server.
 export function trackChangeReviewOpened(p: {
 	workspace_id: string
 	actor_id: string | null
@@ -852,6 +839,20 @@ export function trackComposerExpanded(p: { char_count: number }): void {
 
 export function trackComposerExpandedSend(p: { char_count: number }): void {
 	trackEvent('composer_expanded_send', { platform: 'web', char_count: p.char_count })
+}
+
+// The Related tab's Map toggle. Counts and flags only, never a title: `shown` is the state after the
+// click, `linked_count` how many distinct items and files are linked, `group_by` the lens in use.
+export function trackRelatedMapToggled(p: {
+	shown: boolean
+	linked_count: number
+	group_by: 'relationship' | 'type' | 'status'
+}): void {
+	trackEvent('related_map_toggled', {
+		shown: p.shown,
+		linked_count: p.linked_count,
+		group_by: p.group_by,
+	})
 }
 
 // Sidebar legibility bet — click-through proxy for the qualitative ship metric.
