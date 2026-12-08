@@ -218,6 +218,14 @@ export const queryKeys = {
 		usage: (workspaceId: string) => ['billing', workspaceId, 'usage'] as const,
 		dailyBudget: (workspaceId: string) => ['billing', workspaceId, 'daily-budget'] as const,
 	},
+	gateRecords: {
+		list: (workspaceId: string, nobodyWatching: boolean) =>
+			['gate-records', workspaceId, 'list', nobodyWatching] as const,
+		why: (workspaceId: string, entityId: string) =>
+			['gate-records', workspaceId, 'why', entityId] as const,
+		replay: (workspaceId: string, eventId: number) =>
+			['gate-records', workspaceId, 'replay', eventId] as const,
+	},
 	forYou: {
 		list: (workspaceId: string) => ['for-you', workspaceId] as const,
 	},

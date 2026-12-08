@@ -267,6 +267,16 @@ export const FLAGS = {
 	 * safe with the flag off. Retire once the reasons are on for everyone.
 	 */
 	DECISION_REASON: 'decision-reason',
+	/**
+	 * Gates the Why page (bet [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
+	 * task [Build the Why page](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/998db28b-a970-4cdf-a5e0-384216465d8b)):
+	 * the screen that shows what started a gate decision, which rule applied, the checks, who
+	 * decided and the result, with Replay and the Nobody watching filter. Web and iOS, actor-scoped:
+	 * the two web routes read it once each, and the iOS app reads it before it shows the screen.
+	 * Off means no page opens. The three routes behind it are read only and safe with the flag off.
+	 * Retire once the page is on for everyone.
+	 */
+	WHY_PAGE: 'why-page',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

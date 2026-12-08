@@ -90,6 +90,8 @@ public final class AppRuntime {
 		/// The triggers sheet, on one trigger, or on the list when nil.
 		case triggers(String?)
 		case session(String)
+		/// The Why page of one item, or the list of recent gate decisions when nil.
+		case why(String?)
 		case profile
 		case files
 		case agents
@@ -103,6 +105,7 @@ public final class AppRuntime {
 			case .file(let id): "file:\(id)"
 			case .triggers(let id): "triggers:\(id ?? "")"
 			case .session(let id): "session:\(id)"
+			case .why(let id): "why:\(id ?? "")"
 			case .profile: "profile"
 			case .files: "files"
 			case .agents: "agents"
@@ -616,6 +619,9 @@ public final class AppRuntime {
 			openTrigger(id)
 		case .session(_, let id):
 			presentation = .session(id)
+		case .why(_, let id):
+			// Behind the why-page flag, as on the web: with it off the link opens nothing.
+			if featureFlags.isEnabled(FeatureFlagID.whyPage) { presentation = .why(id) }
 		case .settings(_, let page):
 			settingsRoute = page.map(SettingsRoute.init)
 			presentation = .settings
