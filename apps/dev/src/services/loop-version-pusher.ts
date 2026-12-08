@@ -891,6 +891,7 @@ export class LoopVersionPusher {
 						slug: marketplaceLoops.slug,
 						name: marketplaceLoops.name,
 						description: marketplaceLoops.description,
+						loopSettings: marketplaceLoops.loopSettings,
 					})
 					.from(marketplaceLoops)
 					.where(eq(marketplaceLoops.id, install.sourceLoopId))
@@ -901,7 +902,9 @@ export class LoopVersionPusher {
 					.where(eq(objects.id, install.objectId))
 					.limit(1)
 				if (source && flow) {
-					const patch = loopIdentityPatch(source, flow)
+					// The Setup section lives in the flow body, not in the one-sentence description.
+					const body = readLoopSettings(source.loopSettings)?.body ?? source.description
+					const patch = loopIdentityPatch({ ...source, description: body }, flow)
 					if (patch.title !== undefined || patch.content !== undefined) {
 						await tx
 							.update(objects)
