@@ -132,6 +132,16 @@ export const FLAGS = {
 	 * just also keep a restorable copy. Retire once the Trash view is on for everyone.
 	 */
 	TRASH_RESTORE: 'trash-restore',
+	/**
+	 * Gates the startup checklist for a newly created agent (bet [Onboarding checklist on
+	 * install](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/f5e28544-4ef2-4810-8748-0d9295f69400)):
+	 * after the hello, one parent task and six child tasks are made with the new agent as driver
+	 * and the agent is started on them, and its own opener replaces the scanned steps message.
+	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in
+	 * services/agent-intro.ts. Off means the hello and the scan follow-up work as they do today.
+	 * Retire once it is on for everyone.
+	 */
+	AGENT_STARTUP_CHECKLIST: 'agent-startup-checklist',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]
