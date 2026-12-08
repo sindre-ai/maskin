@@ -43,8 +43,8 @@ public struct DraftCardChannel: Equatable, Sendable {
 		}
 	}
 
-	/// A draft longer than this many lines is cut, with Show all under it.
-	public static let previewLineLimit = 12
+	/// The draft shows this many lines until the reader opens it with Show full draft.
+	public static let previewLineLimit = 2
 
 	// MARK: Words
 
@@ -58,19 +58,81 @@ public struct DraftCardChannel: Equatable, Sendable {
 		}
 	}
 
-	public static let sendingLabel = "Sending"
+	public static let sendingLabel = "Sending..."
 	public static let tryAgainLabel = "Try again"
-	public static let skippedLine = "Skipped. Nothing was sent."
+	/// The quiet button: the same action as Skip, in the words of the approval card.
+	public static let dontSendLabel = "Don't send"
+	public static let showFullDraftLabel = "Show full draft"
+	public static let hideDraftLabel = "Hide draft"
+	/// The primary button while the draft is cut: its first tap opens the full text and sends nothing.
+	public static let readFullDraftLabel = "Read full draft to send"
 	public static let noRecipientValue = "No recipient"
 
-	/// The line once it has gone: "Sent to Mette Holm". The server keeps no send time the app reads,
-	/// so no time is shown.
-	public var sentLine: String {
+	/// What the card asks, naming the action and who it goes to: "Send this email to Dana?". A kind
+	/// with no wording of its own gets nil, and the card keeps the draft's own title.
+	public var question: String? {
 		switch kind {
-		case .linkedinPost: "Posted to your LinkedIn profile"
-		case .linkedinMessage: recipientName.map { "Sent to \($0) on LinkedIn" } ?? "Sent on LinkedIn"
-		case .email, .slack, .other: recipientName.map { "Sent to \($0)" } ?? "Sent"
+		case .email: recipientName.map { "Send this email to \($0)?" } ?? "Send this email?"
+		case .linkedinMessage, .slack: recipientName.map { "Send this message to \($0)?" } ?? "Send this message?"
+		case .linkedinPost: "Post this to LinkedIn?"
+		case .other: nil
 		}
+	}
+
+	/// The one sentence under the question. Written by the product, never by the agent: one per
+	/// kind of send, all the same for now, so a kind that needs its own wording is one more line here.
+	public var ruleSentence: String {
+		switch kind {
+		case .email, .linkedinMessage, .linkedinPost, .slack, .other:
+			"Sending something to other people always asks you first."
+		}
+	}
+
+	/// The link that opens what was sent, next to the folded line.
+	public var viewLabel: String {
+		switch kind {
+		case .email: "View email"
+		case .linkedinMessage, .slack: "View message"
+		case .linkedinPost: "View post"
+		case .other: "View"
+		}
+	}
+
+	/// The line once it has gone: "Sent to Mette Holm at 20:31". `time` is the clock time this phone
+	/// saw the send finish; the server keeps none the app reads, so after a reload there is no time
+	/// and none is shown.
+	public func sentLine(at time: String? = nil) -> String {
+		let line: String =
+			switch kind {
+			case .linkedinPost: "Posted to LinkedIn"
+			case .linkedinMessage: recipientName.map { "Sent to \($0) on LinkedIn" } ?? "Sent on LinkedIn"
+			case .email, .slack, .other: recipientName.map { "Sent to \($0)" } ?? "Sent"
+			}
+		return time.map { "\(line) at \($0)" } ?? line
+	}
+
+	/// The line after Don't send: "Not sent. You declined at 20:31." (a post: "Not posted."). Without a
+	/// time (a reload) it reads "Not sent. You declined."
+	public func declinedLine(at time: String? = nil) -> String {
+		let head = kind == .linkedinPost ? "Not posted." : "Not sent."
+		return time.map { "\(head) You declined at \($0)." } ?? "\(head) You declined."
+	}
+
+	/// The title of the error card: "Couldn't send the email".
+	public var failureTitle: String {
+		switch kind {
+		case .email: "Couldn't send the email"
+		case .linkedinMessage, .slack: "Couldn't send the message"
+		case .linkedinPost: "Couldn't post to LinkedIn"
+		case .other: "Couldn't send"
+		}
+	}
+
+	/// A clock time as the card writes it, "20:31".
+	public static func clock(_ date: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+		date.formatted(
+			Date.FormatStyle(
+				date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
 	}
 
 	/// Under the frame while Send is off for want of a recipient.
@@ -88,11 +150,12 @@ public struct DraftCardChannel: Equatable, Sendable {
 		return nil
 	}
 
-	/// The red line after a failed send. The text the reader typed stays in the card.
-	public static func failureLine(_ reason: String, keptChanges: Bool) -> String {
+	/// The cause under the error title, then that nothing was sent. The text the reader typed stays
+	/// in the card.
+	public func failureLine(_ reason: String, keptChanges: Bool) -> String {
 		let cleaned = reason.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-		let head = cleaned.isEmpty ? "Could not send." : "Could not send: \(cleaned)."
-		return head + " Nothing was sent." + (keptChanges ? " Your changes are kept." : "")
+		let head = cleaned.isEmpty ? "" : "\(cleaned). "
+		return head + (kind == .linkedinPost ? "Nothing was posted." : "Nothing was sent.") + (keptChanges ? " Your changes are kept." : "")
 	}
 
 	/// The agent name and workspace line under a Slack message, as Slack shows it.
