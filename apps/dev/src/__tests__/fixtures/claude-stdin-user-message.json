@@ -1,0 +1,7 @@
+{
+	"type": "user",
+	"message": {
+		"role": "user",
+		"content": "Hello Workspace Coach — what's in this workspace?"
+	}
+}

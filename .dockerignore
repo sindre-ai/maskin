@@ -1,0 +1,8 @@
+node_modules
+**/node_modules
+.turbo
+.git
+*.md
+.env*
+apps/e2e/src
+apps/e2e/tests

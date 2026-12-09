@@ -1,0 +1,233 @@
+/* v2 palette — Tailwind's cool zinc scale with the Signal x Patina brand
+   (Patina = verdigris, used ONLY for signals, never for actions; actions are
+   ink). Indigo is retired: the `--accent*` names are kept so existing code
+   keeps compiling, but their values now map onto ink / Patina (see below).
+   Success is neutral ink, not green. Gradient tokens (--badge, --av-bg,
+   --st-bg) are web-usable; the native generator skips them and the iOS
+   client hand-writes them in MaskinDesign/IOS/Patina.swift. */
+
+:root {
+  /* --- surface / neutrals (cool zinc) --- */
+  --surface: #ffffff;                /* card and app background */
+  --surface-muted: #fafafa;          /* zinc-50, page bg on the marketing shell + For You brief */
+  --surface-alt: #f4f4f5;            /* zinc-100, subtle sunken bands */
+  --surface-hover: #f0f0f2;          /* nav-item hover */
+  --surface-hover-2: #ececee;        /* icon-tile hover */
+  --surface-strong: #3f3f46;         /* zinc-700, the dark "Today's brief" pill on For You */
+
+  /* --- rule / hairline --- */
+  --rule: #ececee;                   /* 1px card + input border */
+  --rule-2: #f0f0f2;                 /* internal dividers inside a card */
+  --rule-strong: #c4c4cc;            /* focus/hover border promotion */
+  --rule-input: #e4e4e7;             /* input outline */
+  --rule-control: #7e89a0;           /* field, select and outline-button edge: 3.52:1 on #fff (WCAG 1.4.11 needs 3:1); app --control-border */
+
+  /* --- ink (text) --- */
+  --ink: #18181b;                    /* zinc-950, primary text */
+  --ink-2: #3f3f46;                  /* zinc-700, secondary text */
+  --ink-3: #52525b;                  /* zinc-600, body */
+  --ink-4: #71717a;                  /* zinc-500, meta */
+  --ink-5: #a1a1aa;                  /* zinc-400, muted meta */
+  --ink-placeholder: #b0b0b6;        /* input placeholder */
+
+  /* --- Patina ramp (verdigris; same in both themes) --- */
+  --patina-50: #eef6f4;
+  --patina-100: #d5ebe6;
+  --patina-200: #acd6cd;
+  --patina-300: #7dbcb0;
+  --patina-400: #4f9e91;
+  --patina-500: #2f7d74;             /* the brand colour */
+  --patina-600: #276a62;
+  --patina-700: #20564f;
+  --patina-800: #1a443f;
+  --patina-900: #12302c;             /* text on Patina tints */
+
+  /* --- brand signal (Patina: unread, waiting/running status, rings, avatars) --- */
+  --sig: #2f7d74;                    /* brand signal */
+  --sig-hi: #7dbcb0;                 /* light accents */
+  --sig-ink: #2a7068;                /* Patina TEXT (status, tags, mentions) */
+  --sig-tint: #e6f2ef;               /* chip/tag fill behind sig-ink */
+  --badge: linear-gradient(150deg, #acd6cd, #7dbcb0);   /* unread badges */
+  --badge-fg: #12302c;
+  --av-bg: linear-gradient(150deg, #e6f2ef, #acd6cd);   /* all agent + user avatars */
+  --av-fg: #12302c;
+  --st-bg: linear-gradient(165deg, #ffffff 0%, #f3f8f7 55%, #dcece8 100%); /* unseen brief card */
+  --st-fg: #12302c;
+  --st-lab: #20564f;
+  --wash: rgba(125, 188, 176, .50);  /* ambient bg, top-left */
+  --wash2: rgba(172, 214, 205, .55); /* ambient bg, top-right */
+  --wash3: rgba(125, 188, 176, .32); /* ambient bg, bottom */
+  --pill: rgba(255, 255, 255, .45);  /* glass label pill on brief cards */
+  --pill-bd: rgba(255, 255, 255, .75);
+
+  /* --- accent (legacy names, Patina-era values) ---
+     Indigo is retired. Interactive -> ink; live/status -> sig-ink / sig-tint;
+     dots -> sig. Names are kept only so callers keep compiling; new code
+     should reach for the semantic tokens above. */
+  --accent: #18181b;                 /* ink: actions and selection are ink, never Patina */
+  --accent-strong: #18181b;          /* ink: hover / links (underlined, offset 2px) */
+  --accent-deep: #18181b;            /* ink */
+  --accent-tint: #e6f2ef;            /* sig-tint: quiet status fills */
+  --accent-tint-2: #e6f2ef;          /* sig-tint */
+  --accent-tint-3: #e6f2ef;          /* sig-tint */
+  --accent-fg-strong: #2a7068;       /* sig-ink: text on tint */
+  --accent-fg-quiet: #2f7d74;        /* sig */
+  --accent-fg-quieter: #7dbcb0;      /* sig-hi */
+  --accent-fg-quietest: #7dbcb0;     /* sig-hi */
+  --accent-fg-quietest-2: #acd6cd;   /* patina-200 */
+
+  /* --- semantic --- */
+  /* Done is ink on zinc-100 with a check glyph, never green and never Patina
+     (v4 brand rules). `--done-*` is the v4 family; `--success*` below is a
+     DEPRECATED alias kept with identical values so callers compile. */
+  --done-bg: #f4f4f5;
+  --done-bd: #e4e4e7;
+  --done-fg: #18181b;
+  --done-fg-2: #3f3f46;
+  --done-fg-3: #71717a;
+
+  /* Notice replaces the old amber set: a quiet Patina-tinted callout. */
+  --notice-bg: #eef6f4;
+  --notice-bd: #d5ebe6;
+  --notice-fg: #12302c;
+  --notice-fg-2: #20564f;
+  --notice-fg-3: #2a7068;
+
+  /* DEPRECATED: use --done-*. */
+  --success: #18181b;                /* done-fg */
+  --success-strong: #3f3f46;         /* fg2 */
+  --success-tint: #f4f4f5;           /* bg */
+  --success-tint-2: #e4e4e7;         /* border */
+
+  --warning: #d97706;                /* amber-600 */
+  --warning-strong: #b45309;         /* amber-700 */
+  --warning-tint: #fef3c7;           /* amber-100 (used on the Forge avatar tint) */
+
+  --danger: #dc2626;                 /* red-600 */
+  --danger-strong: #b91c1c;          /* red-700 */
+  --danger-mic: #ef4444;             /* red-500, the mic-pulse ring */
+
+  --info: #0ea5e9;                   /* sky-500, occasional info dot */
+  --info-strong: #0369a1;            /* sky-700 */
+  --info-tint: #e0f2fe;              /* sky-100 */
+
+  /* --- object-type dots (used as 8-10px dots or 3px card top-rules) ---
+     Object types are the shipped `AVATAR_PALETTE` hues; per-type dots on
+     lists must draw from this set, not from ad-hoc greys. */
+  --obj-doc: #94a3b8;                /* slate-400 — Doc */
+  --obj-insight: #fbbf24;            /* amber-400 — Insight (surfaces as `fbbf24` in v2) */
+  --obj-bet: #f59e0b;                /* amber-500 — Bet (used with the amber ink) */
+  --obj-task: #22c55e;               /* green-500 — Task */
+  --obj-knowledge: #7c3aed;          /* violet-600 — Knowledge */
+
+  /* --- agent identity ---
+     One accent only: every agent and the user share the Patina avatar. The
+     per-agent names are kept so callers compile; all resolve to the same
+     tint / fg / strong. Use --av-bg / --av-fg for the real avatar fill. */
+  --agent-relay-tint: #e6f2ef;    --agent-relay-fg: #12302c;    --agent-relay-strong: #2f7d74;
+  --agent-compass-tint: #e6f2ef;  --agent-compass-fg: #12302c;  --agent-compass-strong: #2f7d74;
+  --agent-forge-tint: #e6f2ef;    --agent-forge-fg: #12302c;    --agent-forge-strong: #2f7d74;
+  --agent-sentinel-tint: #e6f2ef; --agent-sentinel-fg: #12302c; --agent-sentinel-strong: #2f7d74;
+  --agent-quill-tint: #e6f2ef;    --agent-quill-fg: #12302c;    --agent-quill-strong: #2f7d74;
+  --agent-you-tint: #e6f2ef;      --agent-you-fg: #12302c;
+
+  /* --- overlays --- */
+  --overlay-dim: rgba(0, 0, 0, .35);       /* modal backdrop */
+  --overlay-strong: rgba(0, 0, 0, .55);    /* dark video/media overlay */
+
+  /* --- shadow --- */
+  --shadow-card: 0 1px 4px rgba(0, 0, 0, .12);
+  --shadow-modal: 0 8px 24px rgba(0, 0, 0, .25);
+  --shadow-mic-pulse: 0 0 0 0 rgba(239, 68, 68, .5);   /* keyframe start; ring expands to 6px 0-alpha */
+}
+
+/* Dark-mode is a full token swap. v2's inline mockup renders light only, so
+   this swap is derived by inverting the trunk against the same zinc scale;
+   Patina signals lift one step so they read on the dark field. Every UI surface must read from
+   these tokens — no component may hardcode a hex in either theme. */
+[data-theme="dark"], html.dark {
+  --surface: #0a0a0b;
+  --surface-muted: #18181b;
+  --surface-alt: #27272a;
+  --surface-hover: #27272a;
+  --surface-hover-2: #3f3f46;
+  --surface-strong: #d4d4d8;
+
+  --rule: #27272a;
+  --rule-2: #1f1f22;
+  --rule-strong: #52525b;
+  --rule-input: #27272a;
+  --rule-control: #5b6577;           /* 3.26:1 on #0d0f13, 3.11:1 on #12151a; app --control-border */
+
+  --ink: #fafafa;
+  --ink-2: #e4e4e7;
+  --ink-3: #d4d4d8;
+  --ink-4: #a1a1aa;
+  --ink-5: #71717a;
+  --ink-placeholder: #52525b;
+
+  --sig: #5fb3a6;
+  --sig-hi: #6cc4b5;
+  --sig-ink: #6cc4b5;
+  --sig-tint: #15302b;
+  --badge: linear-gradient(150deg, #7dbcb0, #4f9e91);
+  --badge-fg: #0a1a18;
+  --av-bg: linear-gradient(150deg, #20564f, #12302c);
+  --av-fg: #d5ebe6;
+  --st-bg: linear-gradient(165deg, #2f7d74 0%, #1a443f 60%, #12302c 100%);
+  --st-fg: #eef6f4;
+  --st-lab: #acd6cd;
+  --wash: rgba(47, 125, 116, .42);
+  --wash2: rgba(32, 86, 79, .38);
+  --wash3: rgba(47, 125, 116, .26);
+  --pill: rgba(255, 255, 255, .10);
+  --pill-bd: rgba(255, 255, 255, .18);
+
+  --accent: #fafafa;                 /* ink */
+  --accent-strong: #fafafa;
+  --accent-deep: #fafafa;
+  --accent-tint: #15302b;            /* sig-tint */
+  --accent-tint-2: #15302b;
+  --accent-tint-3: #15302b;
+  --accent-fg-strong: #6cc4b5;       /* sig-ink */
+  --accent-fg-quiet: #5fb3a6;        /* sig */
+  --accent-fg-quieter: #6cc4b5;      /* sig-hi */
+  --accent-fg-quietest: #6cc4b5;
+  --accent-fg-quietest-2: #2f7d74;
+
+  --done-bg: #1f1f22;
+  --done-bd: #27272a;
+  --done-fg: #fafafa;
+  --done-fg-2: #d4d4d8;
+  --done-fg-3: #a1a1aa;
+
+  --notice-bg: #15302b;
+  --notice-bd: #20564f;
+  --notice-fg: #d5ebe6;
+  --notice-fg-2: #acd6cd;
+  --notice-fg-3: #7dbcb0;
+
+  /* DEPRECATED: use --done-*. */
+  --success: #fafafa;
+  --success-strong: #d4d4d8;
+  --success-tint: #1f1f22;
+  --success-tint-2: #27272a;
+
+  --agent-relay-tint: #20564f;    --agent-relay-fg: #d5ebe6;    --agent-relay-strong: #5fb3a6;
+  --agent-compass-tint: #20564f;  --agent-compass-fg: #d5ebe6;  --agent-compass-strong: #5fb3a6;
+  --agent-forge-tint: #20564f;    --agent-forge-fg: #d5ebe6;    --agent-forge-strong: #5fb3a6;
+  --agent-sentinel-tint: #20564f; --agent-sentinel-fg: #d5ebe6; --agent-sentinel-strong: #5fb3a6;
+  --agent-quill-tint: #20564f;    --agent-quill-fg: #d5ebe6;    --agent-quill-strong: #5fb3a6;
+  --agent-you-tint: #20564f;      --agent-you-fg: #d5ebe6;
+
+  --overlay-dim: rgba(0, 0, 0, .6);
+  --shadow-card: 0 1px 4px rgba(0, 0, 0, .5);
+  --shadow-modal: 0 8px 24px rgba(0, 0, 0, .6);
+}
+
+/* Follow system preference by default, override with [data-theme]. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+  }
+}

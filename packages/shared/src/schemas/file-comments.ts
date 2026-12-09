@@ -1,0 +1,161 @@
+import { z } from 'zod'
+
+// { x, y } in [0, 1] of the natural document dimensions — NOT viewport
+// fractions. Legacy pins ported from files.annotations preserve their pre-
+// refactor viewport-fraction values verbatim under the same schema (drift
+// on legacy pins is accepted per spec §Research notes).
+export const positionDocSchema = z.object({
+	x: z.number().min(0).max(1),
+	y: z.number().min(0).max(1),
+})
+
+export type PositionDoc = z.infer<typeof positionDocSchema>
+
+export const MAX_FILE_COMMENT_BODY = 4000
+
+// Text comments anchor to the quoted passage plus a little context on each
+// side (about 24 characters) so a duplicate quote can be told apart. The
+// context fields are capped so the jsonb column stays bounded.
+export const MAX_TEXT_ANCHOR_QUOTE = 500
+export const MAX_TEXT_ANCHOR_CONTEXT = 100
+
+export const textAnchorSchema = z.object({
+	quote: z.string().min(1).max(MAX_TEXT_ANCHOR_QUOTE),
+	prefix: z.string().max(MAX_TEXT_ANCHOR_CONTEXT),
+	suffix: z.string().max(MAX_TEXT_ANCHOR_CONTEXT),
+})
+
+export type TextAnchor = z.infer<typeof textAnchorSchema>
+
+// Design mode: a comment on a whole element of an HTML mockup. The full element path goes
+// in the existing `selector` column; the rest lives in one jsonb column (design_mark).
+// Everything is capped so the column stays small on every comments read. There is no
+// picture: a cropped image needs a stored file, so it is not part of this shape yet.
+export const MAX_DESIGN_MARK_TEXT = 300
+export const MAX_DESIGN_MARK_PAGE = 200
+export const MAX_DESIGN_MARK_PATH = 1000
+
+// Where the page id came from, in order of preference: a hash in the mockup's address, a
+// data-screen attribute on the visible screen, else the visible heading text.
+export const DESIGN_MARK_PAGE_SOURCES = ['hash', 'data-screen', 'heading'] as const
+
+// comment: a note on the element. edit, remove and duplicate are changes the reviewer made in the
+// mockup itself: they are saved into the file as one new version when the round is sent, and the
+// round lists them so the agent knows what already changed.
+export const DESIGN_MARK_KINDS = ['comment', 'edit', 'remove', 'duplicate'] as const
+// The old and new text of an edit. Longer than elementText because the new text is whatever the
+// reviewer typed, and it has to reach the agent whole.
+export const MAX_DESIGN_MARK_EDIT_TEXT = 1000
+
+const boundsNumber = z.number().min(-10).max(10)
+
+export const designMarkSchema = z
+	.object({
+		kind: z.enum(DESIGN_MARK_KINDS),
+		// Null for a single-page mockup. Items with no known page show under "No page".
+		pageId: z.string().min(1).max(MAX_DESIGN_MARK_PAGE).nullable(),
+		pageSource: z.enum(DESIGN_MARK_PAGE_SOURCES).nullable(),
+		// Human name of the page for the panel heading and the round comment.
+		pageName: z.string().max(MAX_DESIGN_MARK_PAGE).nullable().optional(),
+		elementText: z.string().max(MAX_DESIGN_MARK_TEXT),
+		// Only on kind edit.
+		oldText: z.string().max(MAX_DESIGN_MARK_EDIT_TEXT).optional(),
+		newText: z.string().max(MAX_DESIGN_MARK_EDIT_TEXT).optional(),
+		// Fractions of the natural document size, like positionDoc.
+		bounds: z.object({ x: boundsNumber, y: boundsNumber, w: boundsNumber, h: boundsNumber }),
+	})
+	.strict()
+
+export type DesignMark = z.infer<typeof designMarkSchema>
+
+export const createFileCommentSchema = z.object({
+	body: z.string().min(1).max(MAX_FILE_COMMENT_BODY),
+	page: z.number().int().nonnegative().nullable().optional(),
+	positionDoc: positionDocSchema,
+	selector: z.string().max(1000).nullable().optional(),
+	textAnchor: textAnchorSchema.nullable().optional(),
+	designMark: designMarkSchema.nullable().optional(),
+	parentId: z.string().uuid().nullable().optional(),
+})
+
+export type CreateFileCommentInput = z.infer<typeof createFileCommentSchema>
+
+// PATCH body: `body`, or resolve/reopen. `resolved: true` writes resolvedAt +
+// resolvedBy; `resolved: false` clears them. Either or both fields may be
+// present; at least one must be, so a body-less no-op PATCH is rejected.
+export const updateFileCommentSchema = z
+	.object({
+		body: z.string().min(1).max(MAX_FILE_COMMENT_BODY).optional(),
+		resolved: z.boolean().optional(),
+		// Design mode: where the element sits in the file after the round's edits were saved.
+		// Author only, and only until the comment is in a round.
+		selector: z.string().max(1000).nullable().optional(),
+	})
+	.refine(
+		(o) => o.body !== undefined || o.resolved !== undefined || o.selector !== undefined,
+		'At least one of body, resolved or selector must be provided',
+	)
+
+export type UpdateFileCommentInput = z.infer<typeof updateFileCommentSchema>
+
+// POST /files/:id/comments/rounds — client generates `roundId` at draft time
+// so a retried Send from a wobbly client is a no-op after the first success.
+export const sendRoundSchema = z.object({
+	roundId: z.string().uuid(),
+	targetObjectId: z.string().uuid(),
+	commentIds: z.array(z.string().uuid()).min(1).max(200),
+})
+
+export type SendRoundInput = z.infer<typeof sendRoundSchema>
+
+export const fileCommentSchema = z.object({
+	id: z.string().uuid(),
+	fileId: z.string().uuid(),
+	page: z.number().int().nullable(),
+	positionDoc: positionDocSchema,
+	selector: z.string().nullable(),
+	// Always present in API responses (null for pin comments); optional in the
+	// type so existing DTO fixtures stay valid.
+	textAnchor: textAnchorSchema.nullable().optional(),
+	// Always present in API responses (null unless made in design mode).
+	designMark: designMarkSchema.nullable().optional(),
+	authorId: z.string().uuid(),
+	body: z.string(),
+	parentId: z.string().uuid().nullable(),
+	roundId: z.string().uuid().nullable(),
+	resolvedAt: z.string().nullable(),
+	resolvedBy: z.string().uuid().nullable(),
+	createdAt: z.string(),
+	updatedAt: z.string(),
+})
+
+export type FileCommentDto = z.infer<typeof fileCommentSchema>
+
+export const sendRoundResponseSchema = z.object({
+	roundId: z.string().uuid(),
+	count: z.number().int().nonnegative(),
+	rollupEventId: z.number().int().nonnegative(),
+	comments: z.array(fileCommentSchema),
+})
+
+export type SendRoundResponse = z.infer<typeof sendRoundResponseSchema>
+
+// Error codes returned by the round endpoint's attaching-object validation
+// (spec §Attaching-object lookup rules).
+export const FILE_COMMENTS_ROUND_ERROR_CODES = {
+	NO_ATTACHER: 'NO_ATTACHER',
+	WRONG_TARGET: 'WRONG_TARGET',
+	TARGET_ARCHIVED: 'TARGET_ARCHIVED',
+	RATE_LIMITED: 'RATE_LIMITED',
+	// One or more of the listed comments is gone, belongs to another file, or
+	// was already sent — the client's view of the panel is out of date.
+	STALE_COMMENTS: 'STALE_COMMENTS',
+} as const
+
+export type FileCommentsRoundErrorCode =
+	(typeof FILE_COMMENTS_ROUND_ERROR_CODES)[keyof typeof FILE_COMMENTS_ROUND_ERROR_CODES]
+
+// Rate limit — 10 rounds per user per rolling 60s window on the round
+// endpoint, so a single wobbly client can't spam the driver's For You feed.
+export const ROUND_RATE_LIMIT_PER_MINUTE = 10
+export const ROUND_RATE_LIMIT_WINDOW_MS = 60_000

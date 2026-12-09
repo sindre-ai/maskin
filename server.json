@@ -1,0 +1,19 @@
+{
+	"$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+	"name": "io.github.sindre-ai/maskin",
+	"title": "Maskin",
+	"description": "Open-source workspace where AI agents do the work and humans set direction. Apache 2.0.",
+	"version": "0.1.0",
+	"websiteUrl": "https://maskin.io",
+	"repository": {
+		"url": "https://github.com/sindre-ai/maskin",
+		"source": "github",
+		"id": "1191465792"
+	},
+	"remotes": [
+		{
+			"type": "streamable-http",
+			"url": "https://maskin.io/mcp"
+		}
+	]
+}

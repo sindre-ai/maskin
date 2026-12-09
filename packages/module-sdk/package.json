@@ -1,0 +1,30 @@
+{
+	"name": "@maskin/module-sdk",
+	"version": "0.0.1",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./dist/index.js"
+		}
+	},
+	"scripts": {
+		"build": "tsc",
+		"type-check": "tsc --noEmit",
+		"test": "vitest"
+	},
+	"dependencies": {
+		"@maskin/db": "workspace:*",
+		"@maskin/realtime": "workspace:*",
+		"@maskin/storage": "workspace:*",
+		"@hono/zod-openapi": "^0.18.0",
+		"hono": "^4.12.14",
+		"zod": "^3.24.0"
+	},
+	"devDependencies": {
+		"typescript": "^5.7.0",
+		"vitest": "^3.0.0"
+	}
+}

@@ -1,0 +1,1227 @@
+@import "tailwindcss";
+@plugin '@tailwindcss/typography';
+
+/* Workspace packages ship React components whose utility classes live outside
+   apps/web, so Tailwind's automatic source detection misses them. Scan the
+   markdown package explicitly or its prose utilities are never generated. */
+@source "../../../packages/markdown/src";
+
+@custom-variant dark (&:is(.dark *));
+@custom-variant can-hover (@media (hover: hover));
+
+/* Self-hosted webfonts — the v2 mockup ships Schibsted Grotesk (variable
+   400–900) and JetBrains Mono (400/500/600/700). We serve them from
+   /public/fonts/ so the app has no runtime dependency on fonts.googleapis.com.
+   `font-display: swap` lets text render immediately in the metric-tuned
+   fallback below; the swap is CLS-neutral because the fallback box matches
+   the webfont box. Payload budget ≤120 KB (latin + latin-ext for both). */
+@font-face {
+	font-family: "Schibsted Grotesk";
+	font-style: normal;
+	font-weight: 400 900;
+	font-display: swap;
+	src: url("/fonts/schibsted-grotesk-latin.woff2") format("woff2");
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+		U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+	font-family: "Schibsted Grotesk";
+	font-style: normal;
+	font-weight: 400 900;
+	font-display: swap;
+	src: url("/fonts/schibsted-grotesk-latin-ext.woff2") format("woff2");
+	unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+		U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+	font-family: "JetBrains Mono";
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+		U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+	font-family: "JetBrains Mono";
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url("/fonts/jetbrains-mono-latin-ext.woff2") format("woff2");
+	unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+		U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Metric-tuned fallback fonts.
+   Render box is matched to Schibsted Grotesk / JetBrains Mono so text laid
+   out in the fallback doesn't shift when the webfont swaps in. Values are
+   a conservative first pass — later work pins them against measured CLS. */
+@font-face {
+	font-family: "Schibsted Grotesk Fallback";
+	src: local("Arial"), local("Helvetica Neue"), local("Helvetica");
+	font-display: swap;
+	size-adjust: 100%;
+	ascent-override: 96%;
+	descent-override: 22%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "JetBrains Mono Fallback";
+	src: local("Menlo"), local("Consolas"), local("Courier New");
+	font-display: swap;
+	size-adjust: 95%;
+	ascent-override: 100%;
+	descent-override: 24%;
+	line-gap-override: 0%;
+}
+
+@theme inline {
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-destructive-foreground: var(--destructive-foreground);
+	--color-border: var(--border);
+	--color-border-strong: var(--border-strong);
+	--color-border-hover: var(--border-hover);
+	--color-border-subtle: var(--border-subtle);
+	--color-input: var(--input);
+	--color-control: var(--control-border);
+	--color-ring: var(--ring);
+	--color-brand: var(--brand);
+	--color-brand-foreground: var(--brand-foreground);
+	--color-brand-hover: var(--brand-hover);
+
+	/* v2 brand — indigo accent for small surfaces (chip, focus ring, left rule).
+	   Not the app-wide solid button; that stays on --primary per v2. */
+	--color-brand: var(--brand);
+	--color-brand-foreground: var(--brand-foreground);
+	--color-brand-subtle: var(--brand-subtle);
+	--color-brand-subtle-foreground: var(--brand-subtle-foreground);
+	--color-ask-surface: var(--ask-surface);
+	--color-ask-border: var(--ask-border);
+
+	/* The quieter half of a two-pane split (the chats index column). */
+	--color-surface-sunken: var(--surface-sunken);
+
+	/* Today's brief — the one deliberately inverted surface in the light feed. */
+	--color-brief-surface: var(--brief-surface);
+	--color-brief-surface-hover: var(--brief-surface-hover);
+	--color-brief-foreground: var(--brief-foreground);
+
+	/* Semantic */
+	--color-success: var(--success);
+	--color-warning: var(--warning);
+	--color-error: var(--error);
+	--color-violet: var(--violet);
+
+	/* Status badge colors */
+	--color-status-new-bg: var(--st-new-bg);
+	--color-status-new-text: var(--st-new-text);
+	--color-status-backlog-bg: var(--st-backlog-bg);
+	--color-status-backlog-text: var(--st-backlog-text);
+	--color-status-todo-bg: var(--st-todo-bg);
+	--color-status-todo-text: var(--st-todo-text);
+	--color-status-processing-bg: var(--st-processing-bg);
+	--color-status-processing-text: var(--st-processing-text);
+	--color-status-in_progress-bg: var(--st-in_progress-bg);
+	--color-status-in_progress-text: var(--st-in_progress-text);
+	--color-status-active-bg: var(--st-active-bg);
+	--color-status-active-text: var(--st-active-text);
+	--color-status-opportunity-bg: var(--st-opportunity-bg);
+	--color-status-opportunity-text: var(--st-opportunity-text);
+	--color-status-proposed-bg: var(--st-proposed-bg);
+	--color-status-proposed-text: var(--st-proposed-text);
+	--color-status-clustered-bg: var(--st-clustered-bg);
+	--color-status-clustered-text: var(--st-clustered-text);
+	--color-status-done-bg: var(--st-done-bg);
+	--color-status-done-text: var(--st-done-text);
+	--color-status-completed-bg: var(--st-completed-bg);
+	--color-status-completed-text: var(--st-completed-text);
+	--color-status-succeeded-bg: var(--st-succeeded-bg);
+	--color-status-succeeded-text: var(--st-succeeded-text);
+	--color-status-blocked-bg: var(--st-blocked-bg);
+	--color-status-blocked-text: var(--st-blocked-text);
+	--color-status-failed-bg: var(--st-failed-bg);
+	--color-status-failed-text: var(--st-failed-text);
+	--color-status-paused-bg: var(--st-paused-bg);
+	--color-status-paused-text: var(--st-paused-text);
+	--color-status-discarded-bg: var(--st-discarded-bg);
+	--color-status-discarded-text: var(--st-discarded-text);
+	--color-status-in_review-bg: var(--st-in_review-bg);
+	--color-status-in_review-text: var(--st-in_review-text);
+	--color-status-validated-bg: var(--st-validated-bg);
+	--color-status-validated-text: var(--st-validated-text);
+	--color-status-qualified-bg: var(--st-qualified-bg);
+	--color-status-qualified-text: var(--st-qualified-text);
+	--color-status-define-bg: var(--st-define-bg);
+	--color-status-define-text: var(--st-define-text);
+	--color-status-live-bg: var(--st-live-bg);
+	--color-status-live-text: var(--st-live-text);
+	--color-status-scored-bg: var(--st-scored-bg);
+	--color-status-scored-text: var(--st-scored-text);
+	--color-status-parked-bg: var(--st-parked-bg);
+	--color-status-parked-text: var(--st-parked-text);
+	--color-status-archived-bg: var(--st-archived-bg);
+	--color-status-archived-text: var(--st-archived-text);
+	--color-status-holding-bg: var(--st-holding-bg);
+	--color-status-holding-text: var(--st-holding-text);
+	--color-status-at_risk-bg: var(--st-at_risk-bg);
+	--color-status-at_risk-text: var(--st-at_risk-text);
+	--color-status-breached-bg: var(--st-breached-bg);
+	--color-status-breached-text: var(--st-breached-text);
+
+	/* Type badge colors */
+	--color-type-insight-bg: var(--tp-insight-bg);
+	--color-type-insight-text: var(--tp-insight-text);
+	--color-type-bet-bg: var(--tp-bet-bg);
+	--color-type-bet-text: var(--tp-bet-text);
+	--color-type-task-bg: var(--tp-task-bg);
+	--color-type-task-text: var(--tp-task-text);
+	/* S2 · provenance graph endpoints (bet 34706e2f) get their own TypeBadge
+	 * variants so a `spawned` / `produced_by` edge row reads as a first-class
+	 * node not a generic muted chip. Palettes stay inside the existing v2
+	 * zinc / cyan / fuchsia families (per §Design system reuse); text stops
+	 * hit ≥ 4.5:1 in both modes. */
+	--color-type-file-bg: var(--tp-file-bg);
+	--color-type-file-text: var(--tp-file-text);
+	--color-type-conversation-bg: var(--tp-conversation-bg);
+	--color-type-conversation-text: var(--tp-conversation-text);
+	--color-type-session-bg: var(--tp-session-bg);
+	--color-type-session-text: var(--tp-session-text);
+
+	--color-sidebar-ring: var(--sidebar-ring);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar: var(--sidebar);
+
+	/* Motion — matches the mockup's popUp/hover timings */
+	--ease-brand: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@theme {
+	--font-sans: "Schibsted Grotesk", "Schibsted Grotesk Fallback", system-ui, -apple-system,
+		"Segoe UI", Roboto, sans-serif;
+	--font-mono: "JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, Menlo, Consolas, monospace;
+
+	/* v2 radius scale (mockup: pills, chips 8px; menus/icon buttons 9px; cards
+	   13–14px; large surfaces 16px). Base 10px keeps sm/md/lg/xl equidistant
+	   around the two most-used stops (8 and 14). */
+	--radius-sm: calc(var(--radius) - 4px); /* 6px  — subtle */
+	--radius-md: calc(var(--radius) - 2px); /* 8px  — chip / menu item */
+	--radius-lg: var(--radius); /* 10px — icon button / control */
+	--radius-xl: calc(var(--radius) + 4px); /* 14px — card / dropdown */
+	--radius-2xl: calc(var(--radius) + 6px); /* 16px — modal / large card */
+
+	/* v2 shadows — matches the mockup's dropdown and modal elevations. */
+	--shadow-xs: 0 1px 2px rgba(24, 24, 27, 0.04);
+	--shadow-sm: 0 1px 3px rgba(24, 24, 27, 0.06), 0 1px 2px rgba(24, 24, 27, 0.04);
+	--shadow-md: 0 4px 12px rgba(24, 24, 27, 0.06);
+	--shadow-lg: 0 12px 34px rgba(0, 0, 0, 0.1);
+	--shadow-xl: 0 24px 70px rgba(0, 0, 0, 0.3);
+
+	/* Motion scale — v2 design system (see .claude/skills/maskin-design/tokens/motion.css).
+	   Named durations + easings so surfaces don't hardcode raw ms values.
+	   Guidance: 150 on colour/border, 180 on fades, 200 on shadow +
+	   transform, 250 on nav/panel state, slide on drawer/sheet slide-in.
+	   Tailwind v4 auto-generates `ease-<name>` utilities from --ease-*, but
+	   not `duration-<name>` from --duration-* — the semantic durations that
+	   don't map onto Tailwind's built-in numeric scale (180, 250, slide) get
+	   explicit @utility blocks below. */
+	--duration-180: 180ms;
+	--duration-250: 250ms;
+	--duration-slide: 300ms;
+
+	/* Activity loading skeleton pulse (1.4s, v11 states mockup). */
+	--animate-pulse-fast: pulse-fast 1.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+	@keyframes pulse-fast {
+		50% {
+			opacity: 0.5;
+		}
+	}
+
+	--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+	--ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+	--ease-out: ease-out;
+}
+
+@utility duration-180 {
+	transition-duration: var(--duration-180);
+}
+@utility duration-250 {
+	transition-duration: var(--duration-250);
+}
+@utility duration-slide {
+	transition-duration: var(--duration-slide);
+}
+/* Grows a small icon button's tap area to 44px at 1024px and below without
+   changing how it looks. The element must be positioned (add `relative`). */
+@utility touch-hit {
+	@media (max-width: 1024px) {
+		&::after {
+			content: "";
+			position: absolute;
+			top: 50%;
+			left: 50%;
+			width: max(100%, 44px);
+			height: max(100%, 44px);
+			transform: translate(-50%, -50%);
+		}
+	}
+}
+
+/* ------------------------------------------------------------------------- */
+/* v2 tokens                                                                 */
+/*                                                                           */
+/* Palette source: the web v16 prototype's neutral palette (the README list  */
+/* is stale) — neutral greys (ink #10131a on white, sidebar #f6f7f9; dark    */
+/* #0d0f13) + cobalt brand accent (#2545c8 light, #6a8cff dark). Token names  */
+/* are unchanged from v2; only the values moved. Font stays Schibsted        */
+/* Grotesk + JetBrains Mono.                                                 */
+/* Raw hex values in this block are intentional — this is the sole place a  */
+/* colour literal is allowed; every consumer downstream must go through a   */
+/* semantic token (bg-background, text-foreground, border-border, etc.).    */
+/* ------------------------------------------------------------------------- */
+:root {
+	--radius: 0.625rem; /* 10px — base radius unit */
+
+	/* Neutral surface + text */
+	--background: #ffffff;
+	--foreground: #10131a;
+	--card: #ffffff;
+	--card-foreground: #10131a;
+	--popover: #ffffff;
+	--popover-foreground: #10131a;
+
+	/* Primary = the near-black used for solid buttons and titles */
+	--primary: #10131a;
+	--primary-foreground: #ffffff;
+
+	/* Secondary + muted surfaces */
+	--secondary: #eef0f4;
+	--secondary-foreground: #10131a;
+	--muted: #eef0f4;
+	--muted-foreground: #5a6372;
+	--accent: #eef0f4;
+	--accent-foreground: #10131a;
+
+	--destructive: #c0392b;
+	--destructive-foreground: #ffffff;
+
+	--border: #e5e8ec;
+	/* The quietest rule in v2 — the row-to-row hairline inside a long list,
+	   softer than --border so a list of rows reads as one block rather than a
+	   stack of cards (mockup 2327's `border-bottom:1px solid #f7f7f8`). */
+	--border-subtle: #eef0f4;
+	--border-strong: #c9ced6;
+	--border-hover: #c9ced6;
+	/* Hairline that separates panes without drawing a line the eye stops on
+	   (settings rail, chat message meta rules). Sits between the card surface
+	   and --border, nearer the surface. */
+	--border-subtle: #eef0f4;
+	--input: #e5e8ec;
+	/* Edge of a field, select or outline button. 3.52:1 on --background and --card
+	   (WCAG 1.4.11 asks 3:1 for a control boundary); --input stays the quiet
+	   fill for decoration such as the switch track. */
+	--control-border: #7e89a0;
+	--ring: #7e89a0;
+
+	/* Brand — the indigo used for links and primary actions on light surfaces */
+	--brand: #2545c8;
+	--brand-foreground: #ffffff;
+	--brand-hover: #1b36a0;
+
+	/* v2 brand accent (indigo-600 / indigo-50 chip). */
+	--brand: #2545c8;
+	--brand-foreground: #ffffff;
+	--brand-subtle: #e8edfb;
+	--brand-subtle-foreground: #1b36a0;
+
+	/* v2 ask banner — warm parchment surface, semantically distinct from brand-subtle. */
+	--ask-surface: #faefd6;
+	--ask-border: #ebdcb4;
+
+	/* The index column of a two-pane screen — the chats list beside an open
+	   thread. One notch off --background so the pane reads as the quieter half
+	   of the split without becoming a card (mockup 273's `#fcfcfd`). Distinct
+	   from --sidebar, which is the app-wide nav rail. */
+	--surface-sunken: #f6f7f9;
+
+	/* Today's brief card — zinc-700, the mockup's one inverted block in the
+	   light feed (Feed v4 line 108). Dark mode drops it to zinc-800 so it still
+	   reads as a raised block rather than a hole in the page. */
+	--brief-surface: #2b3140;
+	--brief-surface-hover: #3a4152;
+	--brief-foreground: #ffffff;
+
+	/* Semantic */
+	--success: #1b7f5a;
+	/* amber-800, not amber-700: `text-warning` is routinely drawn on a
+	   `bg-warning/10` tint (#f8eee6 over the light background), where amber-700
+	   lands at 4.39:1 — under WCAG AA for the 12px body sizes these controls
+	   use, and caught by the a11y route sweep on agent detail. */
+	--warning: #8f5508;
+	--error: #c0392b;
+
+	/* Working-ring accent (violet-500). Named after the spec token, not the
+	   brand indigo — the driver-avatar ring is the ONE surface that carries it,
+	   and reusing --brand there would confuse the ring's "an agent is running
+	   right now" signal with the brand-action visual language it lives next to
+	   on a row. */
+	--violet: #8b5cf6;
+
+	/* Status badges */
+	--st-new-bg: #eef0f4;
+	--st-new-text: #5a6372;
+	--st-backlog-bg: #f6f7f9;
+	--st-backlog-text: #5a6372;
+	--st-todo-bg: #eef0f4;
+	--st-todo-text: #5a6372;
+	--st-processing-bg: #fef3c7;
+	--st-processing-text: #b45309;
+	--st-in_progress-bg: #e8edfb;
+	--st-in_progress-text: #1b36a0;
+	--st-active-bg: #dff1e8;
+	--st-active-text: #166a49;
+	--st-opportunity-bg: #ede9fe;
+	--st-opportunity-text: #6d28d9;
+	--st-proposed-bg: #e8edfb;
+	--st-proposed-text: #1b36a0;
+	--st-clustered-bg: #ccfbf1;
+	--st-clustered-text: #0f766e;
+	--st-done-bg: #dff1e8;
+	--st-done-text: #166a49;
+	--st-completed-bg: #dff1e8;
+	--st-completed-text: #166a49;
+	--st-succeeded-bg: #dff1e8;
+	--st-succeeded-text: #166a49;
+	--st-blocked-bg: #ffe4e6;
+	--st-blocked-text: #be123c;
+	/* Failed + breached read as danger (red family), separate from blocked's
+	   rose "waiting on someone" tone. Kept aligned across both badges so
+	   the two failure-mode states read as the same visual family. */
+	--st-failed-bg: #fadfdb;
+	--st-failed-text: #a8271f;
+	--st-paused-bg: #eef0f4;
+	--st-paused-text: #5a6372;
+	--st-discarded-bg: #eef0f4;
+	--st-discarded-text: #5a6372;
+	--st-in_review-bg: #fef3c7;
+	--st-in_review-text: #b45309;
+	--st-validated-bg: #ede9fe;
+	--st-validated-text: #6d28d9;
+	--st-qualified-bg: #e0f2fe;
+	--st-qualified-text: #0369a1;
+	--st-define-bg: #fef3c7;
+	--st-define-text: #92560a;
+	--st-live-bg: #dff1e8;
+	--st-live-text: #166a49;
+	--st-scored-bg: #fae8ff;
+	--st-scored-text: #a21caf;
+	--st-parked-bg: #eef0f4;
+	--st-parked-text: #3f4756;
+	--st-archived-bg: #e8eaee;
+	--st-archived-text: #3f4756;
+	--st-holding-bg: #eef0f4;
+	--st-holding-text: #3f4756;
+	--st-at_risk-bg: #fef3c7;
+	--st-at_risk-text: #b45309;
+	--st-breached-bg: #fadfdb;
+	--st-breached-text: #a8271f;
+
+	/* Type badges */
+	--tp-insight-bg: #fef3c7;
+	--tp-insight-text: #b45309;
+	--tp-bet-bg: #e8edfb;
+	--tp-bet-text: #1b36a0;
+	--tp-task-bg: #eef0f4;
+	--tp-task-text: #5a6372;
+	--tp-file-bg: #ecfeff;
+	--tp-file-text: #0e7490;
+	--tp-conversation-bg: #cffafe;
+	--tp-conversation-text: #155e75;
+	--tp-session-bg: #fae8ff;
+	--tp-session-text: #86198f;
+
+	/* Sidebar */
+	--sidebar: #f6f7f9;
+	--sidebar-foreground: #10131a;
+	--sidebar-primary: #10131a;
+	--sidebar-primary-foreground: #ffffff;
+	--sidebar-accent: #e9ecf0;
+	--sidebar-accent-foreground: #10131a;
+	--sidebar-border: #e5e8ec;
+	--sidebar-ring: #7e89a0;
+}
+
+.dark {
+	/* v16 dark theme — values from the prototype's dark palette (bg #0d0f13,
+	   ink #e8eaee, cobalt lifted to #6a8cff, tint = cobalt at 16% over the field). */
+	--background: #0d0f13;
+	--foreground: #e8eaee;
+	--card: #12151a;
+	--card-foreground: #e8eaee;
+	--popover: #161a1f;
+	--popover-foreground: #e8eaee;
+
+	--primary: #e8eaee;
+	--primary-foreground: #0d0f13;
+
+	--secondary: #181b21;
+	--secondary-foreground: #e8eaee;
+	--muted: #181b21;
+	--muted-foreground: #8a93a0;
+	--accent: #181b21;
+	--accent-foreground: #e8eaee;
+
+	--destructive: #ff8478;
+	--destructive-foreground: #0d0f13;
+
+	--border: #23272e;
+	--border-subtle: #1a1d23;
+	--border-strong: #373d47;
+	--border-hover: #373d47;
+	/* Same relationship inverted: one step up from --card (#18181b) rather
+	   than one step down from --background. */
+	--border-subtle: #1a1d23;
+	--input: #23272e;
+	/* 3.26:1 on --background, 3.11:1 on --card. */
+	--control-border: #5b6577;
+	--ring: #5b6577;
+
+	/* Brand stays indigo but shifts one stop lighter so it reads on dark. */
+	--brand: #6a8cff;
+	--brand-foreground: #060b1f;
+	--brand-hover: #8da9ff;
+	--brand-subtle: #1c2339;
+	--brand-subtle-foreground: #a9bcff;
+
+	/* v2 ask banner — warm parchment surface, dark derived by cooling the warm ramp one stop. */
+	--ask-surface: #2a2312;
+	--ask-border: #403318;
+
+	/* Dark keeps the same relationship — one notch off --background (#09090b),
+	   still below --card so the split reads the same way round. */
+	--surface-sunken: #0a0c0f;
+
+	--brief-surface: #1a1e26;
+	--brief-surface-hover: #242933;
+	--brief-foreground: #e8eaee;
+
+	--success: #4fd39a;
+	--warning: #e8b03e;
+	--error: #ff8478;
+
+	/* Working-ring accent — violet-400, lifted one stop for legibility on the
+	   zinc-950 dark field (same one-stop lift pattern the brand indigo uses
+	   below). */
+	--violet: #a78bfa;
+
+	--st-new-bg: #181b21;
+	--st-new-text: #8a93a0;
+	--st-backlog-bg: #161a1f;
+	--st-backlog-text: #8a93a0;
+	--st-todo-bg: #181b21;
+	--st-todo-text: #8a93a0;
+	--st-processing-bg: #422006;
+	--st-processing-text: #fbbf24;
+	--st-in_progress-bg: #1c2339;
+	--st-in_progress-text: #a9bcff;
+	--st-active-bg: #052e16;
+	--st-active-text: #86efac;
+	--st-opportunity-bg: #2e1065;
+	--st-opportunity-text: #c4b5fd;
+	--st-proposed-bg: #1c2339;
+	--st-proposed-text: #a9bcff;
+	--st-clustered-bg: #042f2e;
+	--st-clustered-text: #5eead4;
+	--st-done-bg: #022c22;
+	--st-done-text: #6ee7b7;
+	--st-completed-bg: #022c22;
+	--st-completed-text: #6ee7b7;
+	--st-succeeded-bg: #022c22;
+	--st-succeeded-text: #6ee7b7;
+	--st-blocked-bg: #4c0519;
+	--st-blocked-text: #fda4af;
+	--st-failed-bg: #450a0a;
+	--st-failed-text: #fca5a5;
+	--st-paused-bg: #181b21;
+	--st-paused-text: #8a93a0;
+	--st-discarded-bg: #181b21;
+	--st-discarded-text: #8a93a0;
+	--st-in_review-bg: #422006;
+	--st-in_review-text: #fbbf24;
+	--st-validated-bg: #2e1065;
+	--st-validated-text: #c4b5fd;
+	--st-qualified-bg: #0c4a6e;
+	--st-qualified-text: #7dd3fc;
+	--st-define-bg: #422006;
+	--st-define-text: #fbbf24;
+	--st-live-bg: #064e3b;
+	--st-live-text: #34d399;
+	--st-scored-bg: #4a044e;
+	--st-scored-text: #e879f9;
+	--st-parked-bg: #181b21;
+	--st-parked-text: #8a93a0;
+	--st-archived-bg: #12151a;
+	--st-archived-text: #8a93a0;
+	--st-holding-bg: #181b21;
+	--st-holding-text: #8a93a0;
+	--st-at_risk-bg: #422006;
+	--st-at_risk-text: #fbbf24;
+	--st-breached-bg: #450a0a;
+	--st-breached-text: #fca5a5;
+
+	--tp-insight-bg: #422006;
+	--tp-insight-text: #fbbf24;
+	--tp-bet-bg: #1c2339;
+	--tp-bet-text: #a9bcff;
+	--tp-task-bg: #181b21;
+	--tp-task-text: #8a93a0;
+	--tp-file-bg: #083344;
+	--tp-file-text: #67e8f9;
+	--tp-conversation-bg: #164e63;
+	--tp-conversation-text: #a5f3fc;
+	--tp-session-bg: #4a044e;
+	--tp-session-text: #f0abfc;
+
+	--sidebar: #111419;
+	--sidebar-foreground: #e8eaee;
+	--sidebar-primary: #e8eaee;
+	--sidebar-primary-foreground: #0d0f13;
+	--sidebar-accent: #181b21;
+	--sidebar-accent-foreground: #e8eaee;
+	--sidebar-border: #23272e;
+	--sidebar-ring: #5b6577;
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	body {
+		@apply bg-background text-foreground font-sans antialiased;
+	}
+
+	/* Contain any accidental horizontal overflow at the viewport edge so a
+	   single stray min-w on a deep child can never produce a page-level
+	   horizontal scrollbar on mobile. Elements that legitimately scroll
+	   horizontally (tables, tab strips) still do so inside their own
+	   overflow-auto wrapper — `clip` on the outer box does not create a
+	   scroll container the way `hidden` would. */
+	html,
+	body {
+		overflow-x: clip;
+	}
+
+	/* Tabular numerals on mono surfaces — keeps numeric columns column-aligned
+	   without each call site having to remember the utility class (AC-U4). */
+	code,
+	kbd,
+	samp,
+	pre,
+	.font-mono {
+		font-variant-numeric: tabular-nums;
+	}
+
+	/* Slim scrollbars — matches the v2 mockup's 9px indigo-neutral track. */
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: var(--border-strong) transparent;
+	}
+	*::-webkit-scrollbar {
+		width: 9px;
+		height: 9px;
+	}
+	*::-webkit-scrollbar-track {
+		background: transparent;
+	}
+	*::-webkit-scrollbar-thumb {
+		background-color: var(--border-strong);
+		border-radius: 9999px;
+	}
+	*::-webkit-scrollbar-thumb:hover {
+		background-color: var(--muted-foreground);
+	}
+}
+
+/* iOS/Android auto-zoom on focus fires when a form control's computed
+   font-size is under 16px. `text-xs` (12px) on `SelectTrigger` (and any
+   ad-hoc small text-size on an input) trips it. Enforce a 16px floor on
+   mobile viewports for every form control. Unlayered so it wins over
+   Tailwind's `text-*` utilities in @layer utilities — layered inside
+   @layer base, it would lose to the utility class it's meant to override.
+   Scoped with :not(:where(...)) to skip elements that carry an explicit
+   Tailwind size utility of text-lg (18px) or larger: those are already
+   above the 16px iOS floor, and bumping them to 16px would shrink title
+   textareas from 24px (text-2xl) down to 16px. :where() keeps the exclusion
+   at zero-specificity so the base selector's specificity is unchanged.
+   The floor also applies to touch devices at any width (pointer: coarse):
+   an iPhone in landscape (~844px+) or an iPad is wider than 767px but still
+   zooms on a sub-16px field. */
+@media (max-width: 767px), (pointer: coarse) {
+	:is(input, select, textarea, [role="combobox"], [role="textbox"][contenteditable]):not(
+			:where(
+					[class~="text-lg"],
+					[class~="text-xl"],
+					[class~="text-2xl"],
+					[class~="text-3xl"],
+					[class~="text-4xl"],
+					[class~="text-5xl"],
+					[class~="text-6xl"],
+					[class~="text-7xl"],
+					[class~="text-8xl"],
+					[class~="text-9xl"]
+				)
+		) {
+		font-size: 16px;
+	}
+}
+
+@layer base {
+	/* Search highlight (<mark>) — tuned to the v2 warm palette so the
+	   command palette and /search view highlights read cleanly in both
+	   themes. Light: soft amber wash + indigo text; dark: indigo tint with
+	   a lighter indigo text stop. Rounded so the highlight sits inside the
+	   cell without touching the row edges. */
+	mark {
+		background-color: color-mix(in oklab, var(--brand) 12%, transparent);
+		color: var(--brand-hover);
+		border-radius: var(--radius-sm);
+		padding: 0 2px;
+	}
+	.dark mark {
+		background-color: color-mix(in oklab, var(--brand) 20%, transparent);
+		color: var(--brand);
+	}
+
+	/* Comment highlight in the markdown file editor (a ProseMirror decoration
+	   from packages/markdown/src/comment-highlights.ts, never saved in the
+	   file). Default = the base mark look; hover and the open card add a 1px
+	   brand ring; a resolved comment loses the background but stays clickable.
+	   Text colour is left alone so contrast against body text holds. */
+	.maskin-comment-highlight {
+		background-color: color-mix(in oklab, var(--brand) 12%, transparent);
+		border-radius: var(--radius-sm);
+		cursor: pointer;
+		transition: box-shadow 120ms ease;
+	}
+	.dark .maskin-comment-highlight {
+		background-color: color-mix(in oklab, var(--brand) 20%, transparent);
+	}
+	.maskin-comment-highlight:hover,
+	.maskin-comment-highlight--active {
+		box-shadow: 0 0 0 1px var(--brand);
+	}
+	.maskin-comment-highlight--resolved,
+	.dark .maskin-comment-highlight--resolved {
+		background-color: transparent;
+	}
+
+	/* Reduced motion — kill animations and transitions, don't just slow
+	   them. Mirrors .claude/skills/maskin-design/tokens/motion.css so every
+	   animated surface (Tailwind utilities, Radix data-state animations,
+	   custom keyframes) inherits the preference without per-component
+	   wiring. */
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			animation-duration: 0.001ms !important;
+			animation-iteration-count: 1 !important;
+			transition-duration: 0.001ms !important;
+			scroll-behavior: auto !important;
+		}
+	}
+}
+
+@layer utilities {
+	/* Micro eyebrow — the mockup's uppercase JetBrains Mono section labels
+	   ("VIEW", "SHOW", "SORT"). Locked to muted-foreground so it never
+	   competes with real headers. */
+	.eyebrow {
+		font-family: var(--font-mono);
+		font-size: 0.5rem; /* 8px — matches the v2 mockup exactly */
+		font-weight: 700;
+		letter-spacing: 0.11em;
+		text-transform: uppercase;
+		color: var(--muted-foreground);
+	}
+
+	/* Page title — the v10 mockup's 34px screen heading. 34px is off the Tailwind
+	   scale, so it ships as a utility (like .eyebrow) rather than an arbitrary
+	   value. 24px below md, 28px at md, 34px from lg; 48rem / 64rem are Tailwind's own `md` / `lg`. */
+	.page-title {
+		font-size: 1.5rem;
+		font-weight: 700;
+		letter-spacing: -0.035em;
+		line-height: 1.15;
+		color: var(--foreground);
+	}
+	@media (min-width: 48rem) {
+		.page-title {
+			font-size: 1.75rem; /* 28px at md */
+		}
+	}
+	@media (min-width: 64rem) {
+		.page-title {
+			font-size: 2.125rem; /* 34px from lg */
+		}
+	}
+
+	/* Settings section label — the mockup's other uppercase label, used only on
+	   the Settings surface ("WORKSPACE NAME", "APPEARANCE", "PRIVACY & DATA",
+	   mockup 2697, 2704, 2710). It is the body sans at 11px with
+	   near-flat tracking, not `.eyebrow`'s 8px mono — Settings labels sit above
+	   full-width form blocks and need to read as headings, not micro-captions. */
+	.settings-label {
+		font-size: 0.9375rem; /* 15px */
+		font-weight: 600;
+		color: var(--foreground);
+	}
+
+	/* D2 · Agent-working ring around the driver avatar on Objects list rows.
+	   The wrapper composes a 2px violet conic-gradient ring around its child
+	   avatar, animating clockwise at ~1.6s/rev. The ring lives in a positioned
+	   ::before pseudo-element so it can spin without rotating the child
+	   avatar's initials.
+
+	   The gradient stops at 300deg intentionally: the paused-state (any time
+	   the animation is halted, either mid-loop OR by prefers-reduced-motion)
+	   is a static 300° arc — exactly what the SPEC asks for on reduced motion.
+	   The global @media (prefers-reduced-motion: reduce) rule above zeros the
+	   animation-duration, so no duplicate override here.
+
+	   `will-change: transform` opts the ring onto the compositor layer so the
+	   360°-per-1.6s repaint doesn't thrash the row's paint tree — matters
+	   because the list view is virtualized and many rings can be on-screen at
+	   once. */
+	.actor-avatar-working-ring {
+		position: relative;
+		padding: 2px;
+		border-radius: 9999px;
+	}
+
+	.actor-avatar-working-ring::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		background: conic-gradient(
+			from 0deg,
+			var(--violet) 0deg,
+			var(--violet) 300deg,
+			transparent 300deg,
+			transparent 360deg
+		);
+		-webkit-mask: radial-gradient(
+			farthest-side,
+			transparent calc(100% - 2px),
+			#000 calc(100% - 2px)
+		);
+		mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+		animation: actor-avatar-ring-spin 1.6s linear infinite;
+		will-change: transform;
+		pointer-events: none;
+	}
+
+	@keyframes actor-avatar-ring-spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+
+	/* Queued: same footprint as the working ring, but a dashed static violet
+	   outline. Motion is reserved for sessions that are actually running. */
+	.actor-avatar-queued-ring {
+		position: relative;
+		padding: 2px;
+		border-radius: 9999px;
+	}
+
+	.actor-avatar-queued-ring::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		border: 2px dashed var(--violet);
+		pointer-events: none;
+	}
+
+	/* The phone sheet of a chat chip: it rises over --duration-slide, the backdrop fades in over 180ms.
+	   The global reduced-motion rule above zeros both. */
+	.chip-sheet-rise {
+		animation: chip-sheet-rise var(--duration-slide) var(--ease-emphasized);
+	}
+	.chip-sheet-fade {
+		animation: chip-sheet-fade var(--duration-180) var(--ease-standard);
+	}
+	@keyframes chip-sheet-rise {
+		from {
+			transform: translateY(100%);
+		}
+	}
+	@keyframes chip-sheet-fade {
+		from {
+			opacity: 0;
+		}
+	}
+
+	/* The hover preview of a chat chip: it fades in and rises 2px over 180ms.
+	   The global reduced-motion rule above zeros it. */
+	.chip-preview-rise {
+		animation: chip-preview-rise var(--duration-180) var(--ease-standard);
+	}
+	@keyframes chip-preview-rise {
+		from {
+			opacity: 0;
+			transform: translateY(2px);
+		}
+	}
+
+	/* Full-contrast prose: @tailwindcss/typography sets paragraph/list-item color
+	   to var(--tw-prose-body), which resolves to a muted tone inside .prose.
+	   The compound selector (.agent-output p/li) has higher specificity than the
+	   plugin's bare element rules, so it wins. Keep in @layer utilities (not base)
+	   so inline Tailwind utilities can still override if needed. */
+	.agent-output p,
+	.agent-output li {
+		color: var(--foreground);
+	}
+	/* Compact vertical rhythm — matches comment-surface density so agent
+	   output doesn't balloon the feed with default prose spacing. */
+	.agent-output p {
+		margin-top: 0.375rem;
+		margin-bottom: 0.375rem;
+		line-height: 1.5;
+	}
+	.agent-output li {
+		line-height: 1.5;
+	}
+	.agent-output ul,
+	.agent-output ol,
+	.agent-output blockquote,
+	.agent-output pre {
+		margin-top: 0.25rem;
+		margin-bottom: 0.25rem;
+	}
+	/* Code blocks get a muted background with a visible border instead of the
+	   plain card background, keeping them distinct without dark inversion. */
+	.agent-output pre {
+		background-color: var(--muted);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+	}
+
+	/* v3 markdown look: em dash bullets, plain italic quotes, dark-fill task
+	   checkboxes. One block, keyed to the shared prose class that both the
+	   read renderer and the editor mount with (packages/markdown/src/react/
+	   prose.ts). To revert to the old look, delete this block. Design tokens
+	   only. */
+	.maskin-prose {
+		/* Bullets: em dash marker in muted grey. Numbered lists keep their
+		   native numerals, set tabular. Task lists are excluded here. */
+		& ul:not([data-type="taskList"], .contains-task-list) {
+			list-style: none;
+			padding-left: 0;
+		}
+		& ul:not([data-type="taskList"], .contains-task-list) > li {
+			position: relative;
+			padding-left: 22px;
+		}
+		& ul:not([data-type="taskList"], .contains-task-list) > li::before {
+			content: "\2014";
+			position: absolute;
+			left: 0;
+			color: var(--border-strong);
+		}
+		& ol > li::marker {
+			font-variant-numeric: tabular-nums;
+		}
+
+		/* Quotes: italic, muted, 20px left padding, no rule. */
+		& blockquote {
+			font-style: italic;
+			color: var(--muted-foreground);
+			padding-left: 20px;
+			border-left: 0;
+			quotes: none;
+		}
+		& blockquote p {
+			color: var(--muted-foreground);
+		}
+		& blockquote p::before,
+		& blockquote p::after {
+			content: none;
+		}
+
+		/* Task items: 17px square, 5px radius, 1.5px border; checked is filled
+		   with the foreground colour plus a tick, label struck through and muted.
+		   The box is pinned to the first line of the label so inline markup in
+		   the label never splits into separate flex items. */
+		& :is(ul[data-type="taskList"], ul.contains-task-list) {
+			list-style: none;
+			padding-left: 0;
+		}
+		& :is(li[data-checked], li.task-list-item) {
+			position: relative;
+			padding-left: 27px;
+		}
+		& li.task-list-item > input[type="checkbox"],
+		& li[data-checked] > label {
+			position: absolute;
+			left: 0;
+			top: calc((1lh - 17px) / 2);
+			margin: 0;
+		}
+		/* Loose task lists (blank lines between items) wrap the label, and the
+		   checkbox with it, in a paragraph. */
+		& li.task-list-item > p:first-child {
+			position: relative;
+		}
+		& li.task-list-item > p:first-child > input[type="checkbox"] {
+			position: absolute;
+			left: -27px;
+			top: calc((1lh - 17px) / 2);
+		}
+		& li[data-checked] > label > span {
+			display: none;
+		}
+		& :is(li[data-checked], li.task-list-item) input[type="checkbox"] {
+			appearance: none;
+			box-sizing: border-box;
+			display: grid;
+			place-content: center;
+			width: 17px;
+			height: 17px;
+			margin: 0;
+			border: 1.5px solid var(--border-strong);
+			border-radius: 5px;
+			background: transparent;
+			opacity: 1;
+			cursor: pointer;
+		}
+		& li.task-list-item input[type="checkbox"]:disabled {
+			cursor: default;
+		}
+		/* Unchecked boxes darken on hover; read-only (disabled) boxes stay still. */
+		&
+			:is(li[data-checked], li.task-list-item)
+			input[type="checkbox"]:hover:not(:disabled, :checked) {
+			border-color: var(--muted-foreground);
+		}
+		/* appearance: none drops the native look, so keep an explicit keyboard
+		   focus ring. */
+		& :is(li[data-checked], li.task-list-item) input[type="checkbox"]:focus-visible {
+			outline: 2px solid var(--ring);
+			outline-offset: 2px;
+		}
+		& :is(li[data-checked], li.task-list-item) input[type="checkbox"]:checked {
+			border-color: var(--foreground);
+			background: var(--foreground);
+		}
+		& :is(li[data-checked], li.task-list-item) input[type="checkbox"]:checked::after {
+			content: "";
+			width: 4px;
+			height: 8px;
+			margin-top: -1px;
+			border: solid var(--background);
+			border-width: 0 1.5px 1.5px 0;
+			transform: rotate(45deg);
+		}
+		& li[data-checked="true"] > div > p,
+		& li.task-list-item:has(> input:checked),
+		& li.task-list-item:has(> p:first-child > input:checked) {
+			color: var(--muted-foreground);
+			text-decoration: line-through;
+			text-decoration-color: var(--border-strong);
+		}
+		& li.task-list-item:has(> p:first-child > input:checked) > p:first-child {
+			color: var(--muted-foreground);
+		}
+
+		/* The editor wraps list item text in a paragraph; zero its margins so
+		   markers and boxes line up with the first line, as in the read view. */
+		& .ProseMirror li > p,
+		& .ProseMirror li > div > p {
+			margin: 0;
+		}
+	}
+
+	/* Origin deep-link — the message that spawned a session, pulsing once on
+	   arrival + carrying a persistent vertical brand rail on its right edge.
+	   Both attributes are stamped by `useOriginDeepLinkScroll` in the chat
+	   detail route from `?msg=<id>`, and read here as CSS selectors so no
+	   per-message-bubble prop threading is needed. The pulse attribute is
+	   removed after 2.2s so it never loops; the spawn attribute persists for
+	   the duration of the page view.
+
+	   `position: relative` is added so the ::after rule can pin the bar to
+	   the wrapper's right edge — the wrapper is already a flex column and
+	   otherwise has no positioning context. */
+	[data-origin-spawn] {
+		position: relative;
+	}
+	[data-origin-spawn]::after {
+		content: "";
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		right: -6px;
+		width: 3px;
+		border-radius: 2px;
+		background-color: var(--brand);
+		pointer-events: none;
+	}
+	[data-origin-pulse] {
+		animation: origin-spawn-pulse 2.2s ease-out 1;
+	}
+	@keyframes origin-spawn-pulse {
+		0% {
+			background-color: color-mix(in oklab, var(--brand) 22%, transparent);
+		}
+		100% {
+			background-color: color-mix(in oklab, var(--brand) 0%, transparent);
+		}
+	}
+
+	/* Voice call — speaking-ring around the agent avatar while the agent is
+	   speaking on a live voice call. Same shape as .actor-avatar-working-ring
+	   above (2px conic-gradient ring, ::before spins, mask cuts the interior)
+	   but swings the gradient to --brand so the visual grammar is
+	   "voice-active" instead of "session-working". Paused state (reduced
+	   motion) is a static 300° arc — matches the design SPEC verbatim. */
+	.speaking-ring {
+		position: relative;
+		padding: 4px;
+		border-radius: 9999px;
+	}
+	.speaking-ring::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		background: conic-gradient(
+			from 0deg,
+			var(--brand) 0deg,
+			var(--brand) 300deg,
+			transparent 300deg,
+			transparent 360deg
+		);
+		-webkit-mask: radial-gradient(
+			farthest-side,
+			transparent calc(100% - 4px),
+			#000 calc(100% - 4px)
+		);
+		mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 4px));
+		animation: speaking-ring-spin 1.6s linear infinite;
+		will-change: transform;
+		pointer-events: none;
+	}
+	@keyframes speaking-ring-spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+	/* Paused ring: same static 300° arc, no spin. Used by the agent-thinking,
+	   user-speaking and muted states. -faded halves the arc for user-speaking
+	   (SPEC: reduced-opacity ring). */
+	.speaking-ring-paused::before {
+		animation: none;
+	}
+	.speaking-ring-faded::before {
+		opacity: 0.5;
+	}
+
+	/* Voice-level breathing shadow around the avatar. Amplitude is a static
+	   swell in this task — Task 3 wires it to the Realtime data-channel audio
+	   frames. Halted by prefers-reduced-motion (global rule above zeros
+	   animation-duration) and by the .speaking-ring-paused sibling class the
+	   agent-thinking + reconnecting states use. */
+	.voice-level {
+		animation: voice-level-breathe 1.2s ease-in-out infinite;
+	}
+	@keyframes voice-level-breathe {
+		0%,
+		100% {
+			box-shadow: 0 0 0 0 color-mix(in oklab, var(--brand) 24%, transparent);
+		}
+		50% {
+			box-shadow: 0 0 0 10px color-mix(in oklab, var(--brand) 0%, transparent);
+		}
+	}
+
+	/* Five vertical audio bars — the industry-conventional "we're hearing you"
+	   glyph. Rendered by the user-speaking + agent-thinking states in
+	   VoiceCallDialog. Staggered 120ms per bar (5 × 120ms = 600ms across the
+	   set, comfortably inside the 900ms bar keyframe). */
+	.voice-bars {
+		display: inline-flex;
+		align-items: flex-end;
+		gap: 2px;
+		height: 14px;
+	}
+	.voice-bars > span {
+		display: block;
+		width: 2px;
+		background-color: currentColor;
+		border-radius: 1px;
+		animation: voice-bars-bounce 900ms ease-in-out infinite;
+	}
+	.voice-bars > span:nth-child(1) {
+		animation-delay: 0ms;
+	}
+	.voice-bars > span:nth-child(2) {
+		animation-delay: 120ms;
+	}
+	.voice-bars > span:nth-child(3) {
+		animation-delay: 240ms;
+	}
+	.voice-bars > span:nth-child(4) {
+		animation-delay: 360ms;
+	}
+	.voice-bars > span:nth-child(5) {
+		animation-delay: 480ms;
+	}
+	@keyframes voice-bars-bounce {
+		0%,
+		100% {
+			height: 30%;
+		}
+		50% {
+			height: 100%;
+		}
+	}
+}
+
+/* Tiptap's Placeholder extension only sets data-placeholder on the empty
+   first block; this is the rule that paints it. Without it the empty-state
+   hint ("Add a description. Type / for blocks.") never shows. */
+.ProseMirror p.is-editor-empty:first-child::before {
+	content: attr(data-placeholder);
+	float: left;
+	height: 0;
+	pointer-events: none;
+	color: var(--muted-foreground);
+}

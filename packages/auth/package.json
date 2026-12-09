@@ -1,0 +1,42 @@
+{
+	"name": "@maskin/auth",
+	"version": "0.0.1",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./dist/index.js"
+		},
+		"./middleware": {
+			"types": "./src/middleware.ts",
+			"default": "./dist/middleware.js"
+		},
+		"./mcp": {
+			"types": "./src/mcp.ts",
+			"default": "./dist/mcp.js"
+		},
+		"./kms": {
+			"types": "./src/kms.ts",
+			"default": "./dist/kms.js"
+		}
+	},
+	"scripts": {
+		"build": "tsc",
+		"type-check": "tsc --noEmit",
+		"test": "vitest"
+	},
+	"dependencies": {
+		"@maskin/db": "workspace:*",
+		"@maskin/shared": "workspace:*",
+		"bcryptjs": "^3.0.3",
+		"drizzle-orm": "^0.45.2",
+		"hono": "^4.12.14"
+	},
+	"devDependencies": {
+		"@types/bcryptjs": "^3.0.0",
+		"typescript": "^5.7.0",
+		"vitest": "^3.0.0"
+	}
+}

@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest'
+import {
+	customMcpServerSchema,
+	customMcpServerWriteSchema,
+	placedToolLevel,
+	summarizeServer,
+	toolLevelsFromAllowedList,
+} from '../../../lib/integrations/custom-mcp'
+
+const HTTP = { type: 'http' as const, url: 'https://tools.example.com/mcp' }
+
+describe('toolLevelsFromAllowedList', () => {
+	it('places a read by the sorter as read and any other listed tool as draft', () => {
+		expect(
+			toolLevelsFromAllowedList(['list_vouchers', 'get_contact', 'create_voucher_draft']),
+		).toEqual({ list_vouchers: 'read', get_contact: 'read', create_voucher_draft: 'draft' })
+	})
+
+	it('puts a tool the sorter cannot read at draft, as it needed Read and write before', () => {
+		// CamelCase names are not read verbs to the sorter, so a Read agent could not call them
+		// under the old list either: Draft keeps exactly that.
+		expect(toolLevelsFromAllowedList(['GetContactByName', 'SearchBankTransactions'])).toEqual({
+			GetContactByName: 'draft',
+			SearchBankTransactions: 'draft',
+		})
+	})
+
+	it('never places a tool at full, and leaves the unlisted ones unplaced', () => {
+		const levels = toolLevelsFromAllowedList(['delete_voucher', 'book_voucher'])
+		expect(Object.values(levels)).not.toContain('full')
+		expect(Object.keys(levels)).toEqual(['delete_voucher', 'book_voucher'])
+	})
+})
+
+describe('placedToolLevel', () => {
+	it('is null when the server places nothing, so the sorter decides', () => {
+		expect(placedToolLevel(undefined, 'list_docs')).toBeNull()
+	})
+
+	it('is Full for a tool a placing server did not name', () => {
+		expect(placedToolLevel({ list_vouchers: 'read' }, 'list_docs')).toBe('full')
+		expect(placedToolLevel({ list_vouchers: 'read' }, 'toString')).toBe('full')
+		expect(placedToolLevel({ list_vouchers: 'read' }, 'list_vouchers')).toBe('read')
+	})
+})
+
+describe('the server definition', () => {
+	it('accepts tool levels on a gated server and says so in the summary', () => {
+		const server = customMcpServerWriteSchema.parse({
+			...HTTP,
+			tool_levels: { list_vouchers: 'read', create_voucher_draft: 'draft' },
+		})
+		expect(summarizeServer(server)).toMatchObject({ gated: true, drafts: true })
+		expect(
+			summarizeServer(customMcpServerWriteSchema.parse({ ...HTTP, tool_levels: { a: 'read' } })),
+		).toMatchObject({ drafts: false })
+	})
+
+	it('refuses levels it cannot enforce, an empty set, an unknown level and too many tools', () => {
+		const bad = [
+			{ type: 'stdio', command: 'npx', tool_levels: { a: 'read' } },
+			{ type: 'http', url: 'http://localhost:9000/mcp', tool_levels: { a: 'read' } },
+			{ ...HTTP, tool_levels: {} },
+			{ ...HTTP, tool_levels: { a: 'admin' } },
+			{
+				...HTTP,
+				tool_levels: Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`t${i}`, 'read'])),
+			},
+		]
+		for (const server of bad) {
+			expect(customMcpServerWriteSchema.safeParse(server).success, JSON.stringify(server)).toBe(
+				false,
+			)
+		}
+	})
+
+	it('no longer accepts the old list on write, but still reads a stored one until it is moved', () => {
+		const withList = { ...HTTP, allowed_tools: ['list_vouchers'] }
+		expect(customMcpServerWriteSchema.safeParse(withList).success).toBe(false)
+		expect(customMcpServerSchema.safeParse(withList).success).toBe(true)
+	})
+})

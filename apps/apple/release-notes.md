@@ -1,0 +1,51 @@
+# 1.4.0
+
+- Search works the same on your phone as on the web. Open the filters sheet to narrow by type, and type @ to pick a person, Flow or file as a pill.
+- Search the Chats, Items, Flows and Agents lists, and find files too.
+- Chats: an External pill shows your chats with us, so you can message us from inside Maskin.
+- Chats: the list names who is working on a chat, and each name opens its session.
+- Chat: one activity card shows what is happening, tells you when it is waiting for you, and lists the steps.
+- Chat: Undo send holds a message for a few seconds so you can take it back.
+- Add tool card: choose which agent gets the access.
+- Integrations show one access level each: Read, Draft or Full access.
+- The + tab now reads New chat.
+- Free usage: the meter now says your usage is one-time and does not renew.
+
+# 1.3.3
+
+- iPad: the tab bar at the top is the only navigation. The left rail and the bottom bar are gone.
+- iPad: your avatar is at the top right of every screen, with Switch workspace and Profile.
+- iPad: the chat list stays beside the open chat in portrait and landscape. Hide or show it with the button at the top left.
+
+# 1.3.2
+
+- iPad: the chat list stays beside the open chat.
+- iPad portrait: a bottom tab bar, with your avatar on every screen.
+- iPad landscape: the sidebar folds to icons when you open a chat.
+- Chat: touch and hold a message to open a menu from the bottom of the screen.
+- Scan a document with the camera and attach it to a message.
+- Quick actions: touch and hold the app icon to start a new message or open For you.
+- Preview files right in the chat.
+- Fixes: Settings rows open inside your profile.
+
+# 1.3.1
+
+- iPad: a new navigation rail on the left side of the screen.
+- Chat: touch and hold a message to open a menu from the bottom of the screen.
+- A tidier chat list: each chat shows a one-line preview.
+- Fixes: the message field no longer crashes on the newest iOS, dictation in thread replies works, and Settings rows open inside your profile.
+
+# 1.3
+
+- iPad: a new navigation rail on the left side of the screen.
+- Chat: touch and hold a message to open a menu from the bottom of the screen.
+- A tidier chat list: each chat shows a one-line preview.
+- Fixes: the message field no longer crashes on the newest iOS, dictation in thread replies works, and Settings rows open inside your profile.
+
+# 1.2
+
+- iPad: one simple navigation. The sidebar is gone, your avatar is on every screen, and each screen has a single + button.
+- Join a workspace from an invite link and create your account without leaving the app.
+- Attach files up to 1 GB in chat. Files too large to preview show an Open button.
+- Links to sessions, settings, triggers, Flows and chats now open inside Maskin instead of Safari.
+- Chat: touch and hold a word to select it. Message actions now sit behind a More button next to each message.
