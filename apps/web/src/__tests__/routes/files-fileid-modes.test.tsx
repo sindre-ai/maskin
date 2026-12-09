@@ -63,7 +63,10 @@ vi.mock('@/hooks/use-viewer-preferences', () => ({
 		setMockupPreset: vi.fn(),
 	}),
 }))
-vi.mock('@/components/layout/page-header', () => ({ PageHeader: () => null }))
+// The Browse and Review control lives in the header actions, so the mock renders them.
+vi.mock('@/components/layout/page-header', () => ({
+	PageHeader: ({ actions }: { actions?: React.ReactNode }) => <div>{actions}</div>,
+}))
 vi.mock('@/components/files/provenance-strip', () => ({ ProvenanceStrip: () => null }))
 vi.mock('@/components/files/viewer-stage', () => ({ ViewerStage: () => null }))
 vi.mock('@/components/objects/linked-objects', () => ({ LinkedObjectsForFile: () => null }))
