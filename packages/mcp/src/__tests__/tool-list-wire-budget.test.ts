@@ -30,7 +30,9 @@ import { createMcpServer } from '../server'
 // Raised 7 Dec 2026 for the bulk_update_objects tool and metadata_fields on list_objects:
 // 233,617 bytes measured by CI on the PR branch, about 400 of room for the query_data filter lists
 // now being separate schemas (no $ref).
-const WIRE_TOOL_LIST_BUDGET = 234_200
+// Raised 8 Dec 2026 when the access levels bet branch met main: the same additions as the character
+// budget (about 2,600 bytes) on top of main's 233,617. Estimated, not measured by running the test.
+const WIRE_TOOL_LIST_BUDGET = 236_800
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

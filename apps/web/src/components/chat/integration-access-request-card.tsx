@@ -25,6 +25,12 @@ import { ApiError, type MessageIntegrationAccessRequest, api } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { queryKeys } from '@/lib/query-keys'
 import { useWorkspace } from '@/lib/workspace-context'
+import {
+	AGENT_ACCESS_LABELS,
+	agentAccessChoices,
+	agentAccessEffectLine,
+	agentGroupEffectLine,
+} from '@maskin/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { KeyRound } from 'lucide-react'
@@ -40,10 +46,18 @@ interface IntegrationAccessRequestCardProps {
 	request: MessageIntegrationAccessRequest
 }
 
-const RANK = { none: 0, read: 1, read_write: 2 } as const
+const RANK = { none: 0, read: 1, draft: 2, read_write: 3 } as const
 
-const levelText = (level: MessageIntegrationAccessRequest['level']) =>
-	level === 'read_write' ? 'read and write access' : 'read access'
+type RequestLevel = MessageIntegrationAccessRequest['level']
+
+const levelText = (level: RequestLevel) =>
+	level === 'read_write' ? 'Full access' : level === 'draft' ? 'Draft access' : 'Read access'
+
+/** The levels the person can pick: the one asked for, or lower, and only ones this provider has. */
+const lowerChoices = (provider: string, asked: RequestLevel): RequestLevel[] =>
+	(agentAccessChoices(provider).filter((l) => l !== 'none') as RequestLevel[]).filter(
+		(l) => RANK[l] <= RANK[asked],
+	)
 
 /**
  * The card an agent puts in chat via `request_integration_access` for an integration that is
@@ -81,18 +95,29 @@ export function IntegrationAccessRequestCard({
 	const [chatAllowedNow, setChatAllowedNow] = useState(false)
 	const [agentStillRunning, setAgentStillRunning] = useState(false)
 	// The level can be lowered before Allow, never raised above what the agent asked for.
-	const [chosen, setChosen] = useState<'read' | 'read_write'>(request.level)
+	// A card from a build that knew only Read and Full carries the level in `level`; `asked_level`
+	// is the real ask, and `level` shows Read to apps that cannot read Draft.
+	const asked: RequestLevel = request.asked_level ?? request.level
+	const askedGroups = request.groups ?? []
+	const groupsToSave = Object.fromEntries(askedGroups.map((g) => [g.key, g.level]))
+	const [chosen, setChosen] = useState<RequestLevel>(asked)
 	const storedAnswer = useCardAnswer(conversationId, workspaceId, messageId)
 	const declined = declinedNow || storedAnswer === 'declined'
 	// Offered by the server for a write ask on a provider on the in-code list. Only the full level can be lifted.
-	const lift = request.level === 'read_write' ? (request.chat_lift ?? null) : null
+	const lift =
+		asked === 'read_write' && askedGroups.length === 0 ? (request.chat_lift ?? null) : null
 	const chatAllowed = lift !== null && (chatAllowedNow || storedAnswer === 'done')
 
 	const integration = (integrations ?? []).find((i) => i.id === request.integration_id)
 	// An agent's own entry wins over the default for agents without one.
-	const own = integration?.agentGrants?.find((g) => g.actorId === askingAgentId)?.access
-	const current = own ?? integration?.defaultAgentAccess ?? 'none'
-	const allowed = allowedNow || RANK[current] >= RANK[request.level]
+	const ownGrant = integration?.agentGrants?.find((g) => g.actorId === askingAgentId)
+	const current = ownGrant?.access ?? integration?.defaultAgentAccess ?? 'none'
+	// The groups the agent has now: its own entry's, else the default's (as the server reads them).
+	const haveGroups = ownGrant ? ownGrant.groupLevels : integration?.defaultGroupLevels
+	const groupsCovered = askedGroups.every(
+		(g) => RANK[haveGroups?.[g.key] ?? current] >= RANK[g.level],
+	)
+	const allowed = allowedNow || (RANK[current] >= RANK[asked] && groupsCovered)
 	const gone = integrations !== undefined && (!integration || integration.status !== 'active')
 
 	const me = getStoredActor()
@@ -114,12 +139,21 @@ export function IntegrationAccessRequestCard({
 							'read_write',
 							'chat',
 						)
-					: await api.integrations.allowAccess(
-							request.integration_id,
-							workspaceId,
-							request.session_id,
-							chosen,
-						)
+					: askedGroups.length > 0
+						? await api.integrations.allowAccess(
+								request.integration_id,
+								workspaceId,
+								request.session_id,
+								chosen,
+								'always',
+								groupsToSave,
+							)
+						: await api.integrations.allowAccess(
+								request.integration_id,
+								workspaceId,
+								request.session_id,
+								chosen,
+							)
 			if (scope === 'chat') setChatAllowedNow(true)
 			else setAllowedNow(true)
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
@@ -130,7 +164,7 @@ export function IntegrationAccessRequestCard({
 			}
 			const content =
 				scope === 'chat'
-					? `I've allowed you read and write access to ${request.display_name} for the next ${lift?.hours ?? 8} hours, in this chat only. Carry on with the work.`
+					? `I've allowed you more access to ${request.display_name} for the next ${lift?.hours ?? 8} hours, in this chat only. Carry on with the work.`
 					: res.changed
 						? `I've allowed you ${levelText(chosen)} to ${request.display_name}. Carry on with the work.`
 						: `You already have ${levelText(chosen)} to ${request.display_name}. Carry on with the work.`
@@ -276,31 +310,43 @@ export function IntegrationAccessRequestCard({
 			{lift && request.reason ? (
 				<RequestCardRow label="The agent says">{request.reason}</RequestCardRow>
 			) : null}
-			<RequestCardRow label="Access">
-				{request.level === 'read_write' ? (
+			<RequestCardRow label={askedGroups.length > 0 ? 'Everything else' : 'Access'}>
+				{lowerChoices(request.provider, asked).length > 1 ? (
 					<RadioGroup
 						value={chosen}
-						onValueChange={(v) => setChosen(v === 'read' ? 'read' : 'read_write')}
+						onValueChange={(v) => setChosen(v as RequestLevel)}
 						aria-label="Access level"
-						className="flex flex-wrap gap-x-4 gap-y-1"
+						className="flex flex-col gap-y-1"
 					>
-						<div className="flex items-center gap-2 max-md:min-h-11">
-							<RadioGroupItem value="read" id={`ia-read-${messageId}`} />
-							<Label htmlFor={`ia-read-${messageId}`} className="font-normal">
-								Read
-							</Label>
-						</div>
-						<div className="flex items-center gap-2 max-md:min-h-11">
-							<RadioGroupItem value="read_write" id={`ia-rw-${messageId}`} />
-							<Label htmlFor={`ia-rw-${messageId}`} className="font-normal">
-								Read and write
-							</Label>
-						</div>
+						{lowerChoices(request.provider, asked).map((level) => (
+							<div key={level} className="flex items-start gap-2 max-md:min-h-11">
+								<RadioGroupItem value={level} id={`ia-${level}-${messageId}`} className="mt-0.5" />
+								<Label htmlFor={`ia-${level}-${messageId}`} className="flex flex-col font-normal">
+									{AGENT_ACCESS_LABELS[level]}
+									<span className="text-xs text-muted-foreground">
+										{agentAccessEffectLine(level, request.provider)}
+									</span>
+								</Label>
+							</div>
+						))}
 					</RadioGroup>
 				) : (
-					'Read'
+					<>
+						{AGENT_ACCESS_LABELS[asked]}
+						<span className="block text-xs text-muted-foreground">
+							{agentAccessEffectLine(asked, request.provider)}
+						</span>
+					</>
 				)}
 			</RequestCardRow>
+			{askedGroups.map((g) => (
+				<RequestCardRow key={g.key} label={g.label}>
+					{AGENT_ACCESS_LABELS[g.level]}
+					<span className="block text-xs text-muted-foreground">
+						{agentGroupEffectLine(g.level)}
+					</span>
+				</RequestCardRow>
+			))}
 			<RequestCardRow label="Lasts">
 				{lift
 					? `Allow in this chat: ${lift.hours} hours. Always allow: until you remove it in Integrations`

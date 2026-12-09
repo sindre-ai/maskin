@@ -9,7 +9,7 @@ import { assertValidCredentialValue } from './credential-value'
 
 /** Provider id of a row that holds a workspace's own sign-in app. The tool it is for is the externalId. */
 export const OAUTH_APP_PROVIDER = 'oauth-app'
-/** Mode of those rows. Lists skip them and resolveAgentAccess answers 'none' for them, so no grant can open the secret. */
+/** Mode of those rows. Lists skip them and the level function answers 'none' for them, so no grant can open the secret. */
 export const OAUTH_APP_MODE = 'oauth_app'
 /** Source on the audit row an app write leaves. */
 export const OAUTH_APP_SOURCE = 'oauth_app_form'

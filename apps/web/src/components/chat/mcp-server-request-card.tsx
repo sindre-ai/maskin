@@ -167,13 +167,15 @@ export function McpServerRequestCard({
 				setSecretEnv({})
 				setSecretHeaders({})
 			}
-			// A server that runs inside the agent cannot be limited to reading, so it is always read & write.
+			// A server that runs inside the agent cannot be limited to reading, so it is always Full access.
 			const res = await api.integrations.allowAccess(
 				id,
 				workspaceId,
 				request.session_id,
 				'read_write',
 				'always',
+				// No action groups: the server is one Full grant.
+				undefined,
 				// Left out for the agent that asked, so the call is the one it always was.
 				targetAgentId === askingAgentId ? undefined : targetAgentId,
 			)
@@ -356,7 +358,7 @@ export function McpServerRequestCard({
 			</div>
 
 			{/* A server that runs inside the agent cannot be limited to reading. */}
-			<RequestCardRow label="Access">Read and write</RequestCardRow>
+			<RequestCardRow label="Access">Full access</RequestCardRow>
 			<RequestCardRow label="Give to">
 				<Select value={targetAgentId} onValueChange={setPickedAgentId} disabled={busy}>
 					<SelectTrigger aria-label="Give to agent" className="w-full">

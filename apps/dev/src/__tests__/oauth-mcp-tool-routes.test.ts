@@ -70,6 +70,7 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'POST /api/sessions/x/continue', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/input', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/integration-access-card', // newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/sessions/x/integration-owner-card', // request_integration_owner: a person picks the owner, never through their own AI tool
 	'POST /api/sessions/x/keychain-access-card', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/keychain-card', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/mcp-server-card', // newer MCP tool, route not yet checked for the token's workspace pin

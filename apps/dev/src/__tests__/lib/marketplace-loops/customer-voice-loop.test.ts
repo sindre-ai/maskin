@@ -18,7 +18,7 @@ import { LOOP_ID_TOKEN } from '../../../lib/marketplace-loops/view-snapshot'
 function publishedTexts() {
 	return [
 		CUSTOMER_VOICE_LOOP.name,
-		CUSTOMER_VOICE_LOOP.description,
+		CUSTOMER_VOICE_LOOP.body,
 		CUSTOMER_VOICE_LOOP.settings.entryCondition,
 		CUSTOMER_VOICE_LOOP.settings.closeCondition,
 		...(CUSTOMER_VOICE_LOOP.settings.targets ?? []).map((t) => `${t.label} ${t.source}`),
@@ -47,8 +47,8 @@ describe('Customer Voice Flow definition', () => {
 		expect(CUSTOMER_VOICE_LOOP.slug).toBe('customer-voice-loop')
 		expect(CUSTOMER_VOICE_LOOP.name).toBe('Customer Voice Flow')
 		expect(CUSTOMER_VOICE_LOOP.useCase).toBe('Discovery')
-		expect(CUSTOMER_VOICE_LOOP.version).toBe('1.0.0')
-		expect(CUSTOMER_VOICE_LOOP.description.length).toBeGreaterThan(0)
+		expect(CUSTOMER_VOICE_LOOP.version).toBe('1.0.1')
+		expect(CUSTOMER_VOICE_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships entry condition, close condition, tags and one owner-less target the heartbeat keeps', () => {

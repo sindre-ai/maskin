@@ -140,7 +140,7 @@ struct McpServerRequestCard: View {
 			ForEach(request.givenValues, id: \.self) { line in
 				RequestCardRow(label: "Given", value: line, monospaced: true)
 			}
-			RequestCardRow(label: "Access", value: "Read and write")
+			RequestCardRow(label: "Access", value: "Full access")
 		}
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
 			Text("Give to").maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)

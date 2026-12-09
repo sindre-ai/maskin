@@ -145,10 +145,10 @@ const CATALOG: Record<string, CatalogEntry> = {
 		description: 'Run reports and read dashboards',
 	},
 	microsoft: {
-		category: 'Chat & social',
+		category: 'Email & calendar',
 		domain: 'microsoft.com',
 		vendor: 'Microsoft',
-		description: 'Read Teams meeting transcripts',
+		description: 'Search Outlook mail, save drafts and read Teams meeting transcripts',
 	},
 	miro: { category: 'Design', domain: 'miro.com', description: 'Read and add to whiteboards' },
 	neon: {

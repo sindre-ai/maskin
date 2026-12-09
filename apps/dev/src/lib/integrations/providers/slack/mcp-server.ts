@@ -22,12 +22,7 @@ import {
 	slackClaimRefusal,
 	slackSendState,
 } from './send-claim'
-import {
-	SLACK_MESSAGE_KIND,
-	SlackSendRefusal,
-	loadApprovedSlackMessage,
-	recordSlackPost,
-} from './send-object'
+import { SlackSendRefusal, loadApprovedSlackMessage, recordSlackPost } from './send-object'
 import { SlackApiError } from './slack-api'
 
 const SLACK_API_BASE = 'https://slack.com/api'
@@ -224,14 +219,14 @@ const sendMessageInput = {
 		.uuid()
 		.optional()
 		.describe(
-			'Optional. A Slack message draft (an object with `metadata.kind` slack_message and `metadata.channel`) to post. The channel and text come from the draft, so pass nothing else except an optional `thread_ts`. Required when this agent is set to ask first: then it is refused until a person approved this exact text, and once it has been posted.',
+			'Optional. A Slack message draft (an object with `metadata.kind` slack_message and `metadata.channel`) to post. The channel and text come from the draft, so pass nothing else except an optional `thread_ts`. Required when this agent has Draft access: then it is refused until a person approved this exact text, and once it has been posted.',
 		),
 	channel: z
 		.string()
 		.min(1)
 		.optional()
 		.describe(
-			'The channel to post to: a channel ID (`C0123456789`) or name. Use with `text` for a direct post. An agent set to ask first drafts and passes `object_id` instead.',
+			'The channel to post to: a channel ID (`C0123456789`) or name. Use with `text` for a direct post. An agent with Draft access drafts and passes `object_id` instead.',
 		),
 	text: z
 		.string()
@@ -319,37 +314,39 @@ async function resolveChannelId(ctx: SlackPostContext, ref: string): Promise<str
 }
 
 /**
- * What a Slack send does for this caller, read now from the agent's send setting for Slack
- * messages. A call with no database handle (the capability scan) cannot be resolved and asks
- * first.
+ * What a Slack send does for this caller, read now from the agent's level on Slack: Full posts,
+ * Draft waits for a person's approval. A call with no database handle (the capability scan)
+ * cannot be resolved and waits.
  */
-function slackSendDecision(ctx: SlackPostContext) {
+function slackSendDecision(ctx: SlackPostContext, tool: string) {
 	return decideSend(ctx.db, {
 		workspaceId: ctx.workspaceId,
 		agentId: ctx.actorId,
-		kind: SLACK_MESSAGE_KIND,
+		integrationId: ctx.integrationId,
+		tool,
 		sessionId: ctx.sessionId,
 	})
 }
 
 /** The refusal text, led by the pilot reason when the flow is why this send waits. */
-async function slackHeldText(ctx: SlackPostContext, text: string): Promise<string> {
+async function slackHeldText(ctx: SlackPostContext, tool: string, text: string): Promise<string> {
 	return withPilotReason(
 		text,
 		await pilotIsReason(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
-			kind: SLACK_MESSAGE_KIND,
+			integrationId: ctx.integrationId,
+			tool,
 			sessionId: ctx.sessionId,
 		}),
 	)
 }
 
 const ASK_FIRST_SLACK_EDIT =
-	'Slack edits from this agent wait for a person. Nothing was changed. Save the new text as a task whose content is only the exact text, with metadata.kind slack_message and metadata.channel (the channel the message is in). Show it to the person (link it in the chat or put it on a decision card whose draft.object_id is that task). They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this tool again with object_id set to that task and ts set to the message to edit. Do not retry with channel and text.'
+	'This agent has Draft access to Slack, so its edits wait for a person. Nothing was changed. Save the new text as a task whose content is only the exact text, with metadata.kind slack_message and metadata.channel (the channel the message is in). Show it to the person (link it in the chat or put it on a decision card whose draft.object_id is that task). They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this tool again with object_id set to that task and ts set to the message to edit. Do not retry with channel and text.'
 
 const ASK_FIRST_SLACK =
-	'Slack posts from this agent wait for a person. Nothing was posted. Save the message as a task whose content is only the exact text, with metadata.kind slack_message and metadata.channel (for example #coach-maskin). Show it to the person (link it in the chat or put it on a decision card whose draft.object_id is that task). They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this tool again with object_id set to that task. Do not retry with channel and text.'
+	'This agent has Draft access to Slack, so its posts wait for a person. Nothing was posted. Save the message as a task whose content is only the exact text, with metadata.kind slack_message and metadata.channel (for example #coach-maskin). Show it to the person (link it in the chat or put it on a decision card whose draft.object_id is that task). They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this tool again with object_id set to that task. Do not retry with channel and text.'
 
 // ── Read-history + fold-in tool internals ──────────────────────────────────
 
@@ -467,7 +464,7 @@ export function createSlackMcpServer(
 		'slack_send_message',
 		{
 			description:
-				'Post a message to Slack as Maskin. With Read & write access, pass `channel` and `text` and it posts. If this agent is set to ask first, draft the message (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id`. The calling agent\'s name and the workspace name are appended automatically as the `username` subscript (e.g. "Synthesizer · AI agent · in mesh-firm") — do not prefix the message text with your own identity.',
+				'Post a message to Slack as Maskin. With Full access, pass `channel` and `text` and it posts. With Draft access, draft the message (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id`. The calling agent\'s name and the workspace name are appended automatically as the `username` subscript (e.g. "Synthesizer · AI agent · in mesh-firm") — do not prefix the message text with your own identity.',
 			inputSchema: sendMessageInput,
 		},
 		async (args) => {
@@ -475,7 +472,7 @@ export function createSlackMcpServer(
 			let text: string
 			let approved: Awaited<ReturnType<typeof loadApprovedSlackMessage>> | undefined
 			try {
-				const decision = await slackSendDecision(ctx)
+				const decision = await slackSendDecision(ctx, 'slack_send_message')
 				if (decision === 'denied') throw new SlackSendRefusal(deniedMessage('Slack messages'))
 				if (args.object_id) {
 					if (!ctx.db) throw new SlackSendRefusal('Sending a draft is not available here.')
@@ -489,7 +486,9 @@ export function createSlackMcpServer(
 					text = approved.preview.body
 				} else {
 					if (decision === 'needs_approval')
-						throw new SlackSendRefusal(await slackHeldText(ctx, ASK_FIRST_SLACK))
+						throw new SlackSendRefusal(
+							await slackHeldText(ctx, 'slack_send_message', ASK_FIRST_SLACK),
+						)
 					if (!args.channel || !args.text) {
 						throw new SlackSendRefusal('Give channel and text (or object_id for a draft).')
 					}
@@ -941,21 +940,21 @@ export function createSlackMcpServer(
 		'slack_update_message',
 		{
 			description:
-				"Replace the text of a Slack message the bot previously posted. With Read & write access, pass `channel`, `ts` and `text` and it edits. If this agent is set to ask first, draft the new text (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id` and the `ts` of the message to edit. Slack replaces content in full (not a diff). The bot can only edit its OWN messages: `cant_update_message` is returned if the target wasn't posted by this bot token.",
+				"Replace the text of a Slack message the bot previously posted. With Full access, pass `channel`, `ts` and `text` and it edits. If this agent has Draft access, draft the new text (an object with `metadata.kind` slack_message and `metadata.channel`), get it approved, then pass its `object_id` and the `ts` of the message to edit. Slack replaces content in full (not a diff). The bot can only edit its OWN messages: `cant_update_message` is returned if the target wasn't posted by this bot token.",
 			inputSchema: {
 				object_id: z
 					.string()
 					.uuid()
 					.optional()
 					.describe(
-						'Optional. A Slack message draft (an object with `metadata.kind` slack_message and `metadata.channel`). The channel and the new text come from the draft, so pass only `ts` besides this. Required when this agent is set to ask first: then it is refused until a person approved this exact text, and once it has been used.',
+						'Optional. A Slack message draft (an object with `metadata.kind` slack_message and `metadata.channel`). The channel and the new text come from the draft, so pass only `ts` besides this. Required when this agent has Draft access: then it is refused until a person approved this exact text, and once it has been used.',
 					),
 				channel: z
 					.string()
 					.min(1)
 					.optional()
 					.describe(
-						'The channel the message is in, for a direct edit with `text`: a channel ID (`C0123456789`) or name. An agent set to ask first drafts and passes `object_id` instead.',
+						'The channel the message is in, for a direct edit with `text`: a channel ID (`C0123456789`) or name. An agent with Draft access drafts and passes `object_id` instead.',
 					),
 				ts: z
 					.string()
@@ -979,7 +978,7 @@ export function createSlackMcpServer(
 			let text: string
 			let approved: Awaited<ReturnType<typeof loadApprovedSlackMessage>> | undefined
 			try {
-				const decision = await slackSendDecision(ctx)
+				const decision = await slackSendDecision(ctx, 'slack_update_message')
 				if (decision === 'denied') throw new SlackSendRefusal(deniedMessage('Slack messages'))
 				if (args.object_id) {
 					if (!ctx.db) throw new SlackSendRefusal('Editing with a draft is not available here.')
@@ -993,7 +992,9 @@ export function createSlackMcpServer(
 					text = approved.preview.body
 				} else {
 					if (decision === 'needs_approval') {
-						throw new SlackSendRefusal(await slackHeldText(ctx, ASK_FIRST_SLACK_EDIT))
+						throw new SlackSendRefusal(
+							await slackHeldText(ctx, 'slack_update_message', ASK_FIRST_SLACK_EDIT),
+						)
 					}
 					if (!args.channel || !args.text) {
 						throw new SlackSendRefusal('Give channel and text (or object_id for a draft).')

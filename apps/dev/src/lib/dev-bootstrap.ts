@@ -286,9 +286,10 @@ export async function seedMarketplaceLoops(db: Database): Promise<MarketplaceSyn
 			}
 
 			// A bad settings seed fails here, not on a customer's install.
-			const loopSettings = config.loop.settings
-				? loopSettingsSchema.parse(config.loop.settings)
-				: null
+			const loopSettings =
+				config.loop.settings || config.loop.body
+					? loopSettingsSchema.parse({ ...config.loop.settings, body: config.loop.body })
+					: null
 
 			let loopId: string
 			if (existing) {

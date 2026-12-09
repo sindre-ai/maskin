@@ -4,6 +4,7 @@ import {
 	type AgentGrantAccess,
 	type CustomMcpServerSpec,
 	type DefaultAgentAccess,
+	type GroupLevels,
 	api,
 } from '../lib/api'
 import { queryKeys } from '../lib/query-keys'
@@ -12,6 +13,16 @@ export function useIntegrations(workspaceId: string) {
 	return useQuery({
 		queryKey: queryKeys.integrations.all(workspaceId),
 		queryFn: () => api.integrations.list(workspaceId),
+	})
+}
+
+/** The readme of one integration. Fetched only when `enabled`, because it asks the provider live. */
+export function useIntegrationReadme(workspaceId: string, integrationId: string, enabled: boolean) {
+	return useQuery({
+		queryKey: queryKeys.integrations.readme(workspaceId, integrationId),
+		queryFn: () => api.integrations.readme(integrationId, workspaceId),
+		enabled,
+		staleTime: 5 * 60_000,
 	})
 }
 
@@ -395,10 +406,22 @@ export function useAgentAccess(workspaceId: string, actorId: string) {
 export function useSetAgentGrant(workspaceId: string, integrationId: string) {
 	return useGrantMutation(
 		workspaceId,
-		(v: { actorId: string; access: AgentGrantAccess }) =>
-			api.integrations.setGrant(integrationId, workspaceId, v.actorId, v.access),
+		(v: { actorId: string; access: AgentGrantAccess; groupLevels?: GroupLevels | null }) =>
+			api.integrations.setGrant(integrationId, workspaceId, v.actorId, v.access, v.groupLevels),
 		'Agent access updated',
 	)
+}
+
+export function useSetIntegrationOwner(workspaceId: string, integrationId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (actorId: string | null) =>
+			api.integrations.setOwner(integrationId, workspaceId, actorId),
+		onSuccess: () => {
+			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
+		},
+		onError: (err: Error) => toast.error(err.message || 'Could not save the owner'),
+	})
 }
 
 export function useRemoveAgentGrant(workspaceId: string, integrationId: string) {
@@ -420,8 +443,11 @@ export function useRemoveChatGrant(workspaceId: string, integrationId: string) {
 export function useSetDefaultAgentAccess(workspaceId: string, integrationId: string) {
 	return useGrantMutation(
 		workspaceId,
-		(defaultAgentAccess: DefaultAgentAccess) =>
-			api.integrations.setDefaultAccess(integrationId, workspaceId, defaultAgentAccess),
+		// A level alone leaves the groups as they are; with groupLevels they are replaced (null clears).
+		(v: DefaultAgentAccess | { access: DefaultAgentAccess; groupLevels?: GroupLevels | null }) =>
+			typeof v === 'string'
+				? api.integrations.setDefaultAccess(integrationId, workspaceId, v)
+				: api.integrations.setDefaultAccess(integrationId, workspaceId, v.access, v.groupLevels),
 		'Default access updated',
 	)
 }

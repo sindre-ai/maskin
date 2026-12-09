@@ -292,7 +292,7 @@ export const messageKeychainAccessRequestSchema = z.object({
 })
 
 /** The levels an agent can ask for on an integration that is already connected. */
-export const INTEGRATION_ACCESS_REQUEST_LEVELS = ['read', 'read_write'] as const
+export const INTEGRATION_ACCESS_REQUEST_LEVELS = ['read', 'draft', 'read_write'] as const
 export type IntegrationAccessRequestLevel = (typeof INTEGRATION_ACCESS_REQUEST_LEVELS)[number]
 
 /**
@@ -317,7 +317,27 @@ export const messageIntegrationAccessRequestSchema = z.object({
 	 * Never a provider id.
 	 */
 	account: z.string().min(1).max(320).optional(),
+	/**
+	 * The level the card shows to builds from before Draft: Read when the agent asked for Draft, since
+	 * an app that does not know Draft drops a card with a level it cannot read. Read `asked_level` first.
+	 */
 	level: z.enum(INTEGRATION_ACCESS_REQUEST_LEVELS),
+	/** The level the agent asked for. Left out on a card from before this field: then `level` is it. */
+	asked_level: z.enum(INTEGRATION_ACCESS_REQUEST_LEVELS).optional(),
+	/**
+	 * The action groups the agent asked for (LinkedIn posts), each with the level it needs there.
+	 * `level` is then the lowest level for the rest of the integration. Labels are the server's own.
+	 */
+	groups: z
+		.array(
+			z.object({
+				key: z.string().min(1).max(60),
+				label: z.string().min(1).max(60),
+				level: z.enum(INTEGRATION_ACCESS_REQUEST_LEVELS),
+			}),
+		)
+		.max(10)
+		.optional(),
 	/** One line on what the agent needs it for. */
 	reason: z.string().min(1).max(300).optional(),
 	/**
@@ -367,6 +387,26 @@ export const messageMcpServerRequestSchema = z.object({
 	secret_env: mcpServerSecretNamesSchema().optional(),
 	/** Header names the person must fill in, e.g. ["Authorization"]. */
 	secret_headers: mcpServerSecretNamesSchema().optional(),
+})
+
+/**
+ * An agent's card asking the person who just connected an integration to pick its one owner
+ * agent and set each agent's access. Never accepted from a client. Holds only names and ids:
+ * the person's choices are saved by their own calls to the grants and owner routes, so an
+ * agent can never widen its own access from here.
+ */
+export const messageIntegrationOwnerRequestSchema = z.object({
+	/** The session whose turn asked. Ties the card back to the right agent. */
+	session_id: z.string().uuid(),
+	reply_to_session: replyToSessionSchema(),
+	/** The connected integration the owner is for. */
+	integration_id: z.string().uuid(),
+	/** Its provider name, e.g. 'slack'. */
+	provider: z.string().min(1).max(100),
+	/** The name the person knows it by, e.g. "Slack". */
+	display_name: z.string().min(1).max(100),
+	/** The person this card is for: the one who just connected it. Nobody else sees the buttons. */
+	for_actor_id: z.string().uuid(),
 })
 
 /**
@@ -466,6 +506,7 @@ export const REQUEST_CARD_METADATA_KEYS = [
 	'integration_access_request',
 	'mcp_server_request',
 	'computer_request',
+	'integration_owner_request',
 ] as const
 export type RequestCardMetadataKey = (typeof REQUEST_CARD_METADATA_KEYS)[number]
 
@@ -555,6 +596,8 @@ export const messageMetadataSchema = z.object({
 	mcp_server_request: messageMcpServerRequestSchema.optional(),
 	/** Backend-owned: an agent asking the person to act on its computer, shown as a card. */
 	computer_request: messageComputerRequestSchema.optional(),
+	/** Backend-owned: an agent's card asking the person to pick an integration's owner and set access. */
+	integration_owner_request: messageIntegrationOwnerRequestSchema.optional(),
 	/** Agent-written: the steps the agent plans, shown as a plan card. Old apps show the text. */
 	plan: messagePlanSchema
 		.describe(
@@ -635,6 +678,7 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 		integration_access_request: _integrationAccessRequest,
 		mcp_server_request: _mcpServerRequest,
 		computer_request: _computerRequest,
+		integration_owner_request: _integrationOwnerRequest,
 		comment_event_id: _commentEventId,
 		card_resolved: _cardResolved,
 		relay: _relay,
@@ -908,6 +952,8 @@ export function formatKeychainAccessRequestAsMarkdown(
 export const sessionIntegrationAccessCardSchema = z.object({
 	integration_id: z.string().uuid(),
 	level: z.enum(INTEGRATION_ACCESS_REQUEST_LEVELS),
+	/** Action group key to the level needed in it. Only on an integration with action groups. */
+	groups: z.record(z.string().max(60), z.enum(INTEGRATION_ACCESS_REQUEST_LEVELS)).optional(),
 	reason: z.string().trim().min(1).max(300).optional(),
 })
 
@@ -916,10 +962,16 @@ export function formatIntegrationAccessRequestAsMarkdown(
 	displayName: string,
 	level: IntegrationAccessRequestLevel,
 	reason?: string,
+	groups: { label: string; level: IntegrationAccessRequestLevel }[] = [],
 ): string {
-	const what = level === 'read_write' ? 'read and write access' : 'read access'
+	const name = (l: IntegrationAccessRequestLevel) =>
+		l === 'read_write' ? 'Full access' : l === 'draft' ? 'Draft access' : 'Read access'
 	const why = reason ? ` ${reason}` : ''
-	return `I'd like ${what} to **${displayName}**.${why} Allow it with the card below, or in Settings → Integrations.`
+	const perGroup =
+		groups.length > 0
+			? `, and ${groups.map((g) => `${name(g.level)} for ${g.label.toLowerCase()}`).join(', ')}`
+			: ''
+	return `I'd like ${name(level)} to **${displayName}**${perGroup}.${why} Allow it with the card below, or in Settings → Integrations.`
 }
 
 /** The `mcp-server-card` request body: the tool input, minus the session the server knows. */
@@ -951,6 +1003,17 @@ export const sessionComputerCardSchema = z.object({
 /** The plain-markdown rendering of a computer card, for every reader that isn't the chat UI. */
 export function formatComputerRequestAsMarkdown(task: string): string {
 	return `I need you to do something on my computer: ${task}\n\nOpen it with the card below. Press Done there when you have finished, and I will carry on.`
+}
+
+/** The `integration-owner-card` request body: the tool input, minus the session the server knows. */
+export const sessionIntegrationOwnerCardSchema = z.object({
+	/** The connected integration, from list_integrations. */
+	integration_id: z.string().uuid(),
+})
+
+/** The plain-markdown rendering of an owner card, for every reader that isn't the chat UI. */
+export function formatIntegrationOwnerRequestAsMarkdown(name: string): string {
+	return `${name} is connected. Pick the one agent that owns it and set what each agent may do with it, with the card below or in Settings → Integrations.`
 }
 
 /** The `ask` request body: the tool input, as the in-container hook forwards it. */

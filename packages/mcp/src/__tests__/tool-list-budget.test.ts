@@ -45,7 +45,10 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // Raised 7 Dec 2026 for the bulk_update_objects tool and metadata_fields on list_objects:
 // 214,076 characters measured by CI on the PR branch, so 2,675 more than the 211,401 before it.
 // The budget leaves about 400 for the query_data filter lists now being separate schemas (no $ref).
-const TOOL_LIST_BUDGET = 214_500
+// Raised 8 Dec 2026 when the access levels bet branch met main: the Read, Draft and Full wording,
+// the action groups and the request_integration_owner tool (about 2,500 characters, measured on the bet
+// branch as 209,038 against a 206,5xx base), on top of main's 214,076. Estimated, not measured by running the test.
+const TOOL_LIST_BUDGET = 217_000
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

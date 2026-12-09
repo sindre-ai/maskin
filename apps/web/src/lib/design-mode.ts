@@ -10,6 +10,9 @@ export const DESIGN_PAGE_MESSAGE = 'maskin:design:page'
 export const DESIGN_SELECT_MESSAGE = 'maskin:design:select'
 export const DESIGN_COMMENT_MESSAGE = 'maskin:design:comment'
 export const DESIGN_CLEARED_MESSAGE = 'maskin:design:cleared'
+// The screens that exist in the mockup, and the answer to a request to show one item.
+export const DESIGN_SCREENS_MESSAGE = 'maskin:design:screens'
+export const DESIGN_LOCATED_MESSAGE = 'maskin:design:located'
 // A change made in the frame (text edit, remove, duplicate), and a request to undo the last one.
 export const DESIGN_CHANGE_MESSAGE = 'maskin:design:change'
 export const DESIGN_UNDO_MESSAGE = 'maskin:design:undo'
@@ -21,6 +24,8 @@ export const DESIGN_EDIT_MESSAGE = 'maskin:design:edit'
 export const DESIGN_REMOVE_MESSAGE = 'maskin:design:remove'
 export const DESIGN_DUPLICATE_MESSAGE = 'maskin:design:duplicate'
 export const DESIGN_REVERT_MESSAGE = 'maskin:design:revert'
+// Show the page an item was made on and outline its element.
+export const DESIGN_GOTO_MESSAGE = 'maskin:design:goto'
 
 export type DesignPageSource = 'hash' | 'data-screen' | 'heading'
 
@@ -42,6 +47,22 @@ export interface DesignSelection {
 	editable: boolean
 	// The page body: it can be commented on, but not removed or duplicated.
 	isRoot: boolean
+}
+
+/** One saved item to show: the page it was made on and the path of its element. `key` names the
+ *  request, so the answer can be tied back to the item. */
+export interface DesignTarget {
+	key: string
+	pageId: string | null
+	pageSource: DesignPageSource | null
+	path: string | null
+}
+
+/** The frame's answer: whether the page could be shown, and whether the element is on it. */
+export interface DesignLocated {
+	key: string
+	pageFound: boolean
+	elementFound: boolean
 }
 
 export type DesignChangeKind = 'edit' | 'remove' | 'duplicate'
@@ -100,6 +121,19 @@ export function readDesignSelection(data: Record<string, unknown>): DesignSelect
 	}
 }
 
+export function readDesignLocated(data: Record<string, unknown>): DesignLocated | null {
+	const key = str(data.key, 100)
+	if (!key) return null
+	return { key, pageFound: data.pageFound === true, elementFound: data.elementFound === true }
+}
+
+/** The ids of the [data-screen] screens in the mockup, as the frame reported them. */
+export function readDesignScreens(data: Record<string, unknown>): string[] {
+	return Array.isArray(data.ids)
+		? data.ids.filter((id): id is string => typeof id === 'string' && id.length > 0).slice(0, 200)
+		: []
+}
+
 export function readDesignChange(data: Record<string, unknown>): DesignChange | null {
 	const kind = data.kind
 	if (kind !== 'edit' && kind !== 'remove' && kind !== 'duplicate') return null
@@ -130,6 +164,8 @@ function designFrameMain(names: Record<string, string>) {
 	let active = false
 	let selected: Element | null = null
 	let lastPage = ''
+	// True while the script clicks a link or tab of the mockup to show a page.
+	let navigating = false
 	// The element being typed into, and what it said before. Changes already made stay by id, so
 	// the viewer can ask for any one of them to be put back.
 	let editing: HTMLElement | null = null
@@ -250,6 +286,149 @@ function designFrameMain(names: Record<string, string>) {
 		} catch (_) {
 			// The host is gone; nothing to report to.
 		}
+	}
+
+	// The screens the mockup carries, so the viewer can tell when a saved item's screen is gone.
+	let lastScreens = ''
+	function reportScreens() {
+		const ids: string[] = []
+		for (const s of Array.from(document.querySelectorAll('[data-screen]'))) {
+			const v = (s.getAttribute('data-screen') || '').slice(0, 200)
+			if (v && ids.indexOf(v) < 0) ids.push(v)
+		}
+		const key = ids.join('\n')
+		if (key === lastScreens) return
+		lastScreens = key
+		post(names.screens, { ids })
+	}
+
+	function isOnPage(id: string, source: string): boolean {
+		if (source === 'hash')
+			return (window.location.hash || '').replace(/^#\/?/, '').slice(0, 200) === id
+		if (source === 'data-screen') {
+			for (const s of Array.from(document.querySelectorAll('[data-screen]'))) {
+				if (s.getAttribute('data-screen') === id && shown(s)) return true
+			}
+			return false
+		}
+		return heading(document) === id
+	}
+
+	// Ask the mockup to show a page the way a visitor would: a hash address, or a click on the
+	// link or tab that leads to it. False when nothing leads there (the page was renamed or removed).
+	function openPage(id: string, source: string): boolean {
+		if (source === 'hash') {
+			let target = ''
+			for (const a of Array.from(document.querySelectorAll('a[href^="#"]'))) {
+				const h = a.getAttribute('href') || ''
+				if (h.replace(/^#\/?/, '') === id) {
+					target = h
+					break
+				}
+			}
+			if (!target) {
+				let known = false
+				for (const s of Array.from(document.querySelectorAll('[data-screen]'))) {
+					if (s.getAttribute('data-screen') === id) known = true
+				}
+				for (const el of Array.from(document.querySelectorAll('[id]'))) {
+					if (el.id === id) known = true
+				}
+				if (!known) return false
+				target = `#${id}`
+			}
+			window.location.hash = target
+			return true
+		}
+		if (source === 'data-screen') {
+			let exists = false
+			for (const s of Array.from(document.querySelectorAll('[data-screen]'))) {
+				if (s.getAttribute('data-screen') === id) exists = true
+			}
+			if (!exists) return false
+		}
+		const attrs = [
+			'data-target',
+			'data-goto',
+			'data-go',
+			'data-nav',
+			'data-screen-target',
+			'data-page',
+		]
+		const clickables = Array.from(
+			document.querySelectorAll(
+				'a,button,[role="tab"],[role="button"],[data-target],[data-goto],[data-go],[data-nav],[data-screen-target],[data-page]',
+			),
+		)
+		for (const el of clickables) {
+			if (el.hasAttribute('data-maskin-design') || !shown(el)) continue
+			let match = false
+			if (source === 'data-screen') {
+				for (const a of attrs) if (el.getAttribute(a) === id) match = true
+				const href = el.getAttribute('href') || ''
+				if (href.charAt(0) === '#' && href.replace(/^#\/?/, '') === id) match = true
+			} else {
+				match = (el.textContent || '').replace(/\s+/g, ' ').trim() === id
+			}
+			if (match) {
+				// Design mode turns a click into a pick; this one is the mockup's own navigation.
+				navigating = true
+				try {
+					;(el as HTMLElement).click()
+				} finally {
+					navigating = false
+				}
+				return true
+			}
+		}
+		return false
+	}
+
+	function goTo(d: Record<string, unknown>) {
+		const key = typeof d.key === 'string' ? d.key : ''
+		const id = typeof d.pageId === 'string' ? d.pageId : ''
+		const source = typeof d.pageSource === 'string' ? d.pageSource : ''
+		const path = typeof d.path === 'string' ? d.path : ''
+		if (!key) return
+		const answer = (pageFound: boolean) => {
+			let el: Element | null = null
+			if (pageFound && path) {
+				try {
+					el = document.querySelector(path)
+				} catch (_) {
+					el = null
+				}
+			}
+			clear()
+			if (el && shown(el)) {
+				try {
+					el.scrollIntoView({ block: 'center', inline: 'center' })
+				} catch (_) {
+					// Scrolling is a nicety; the outline below still marks the element.
+				}
+				place(selectBox, el)
+				window.setTimeout(() => {
+					if (!selected) place(selectBox, null)
+				}, 3000)
+			}
+			post(names.located, { key, pageFound, elementFound: !!el })
+		}
+		if (!id || !source || isOnPage(id, source)) {
+			answer(true)
+			return
+		}
+		if (!openPage(id, source)) {
+			answer(false)
+			return
+		}
+		// A switch can take a moment (a hash change, a script that shows the screen).
+		let tries = 0
+		const wait = () => {
+			if (isOnPage(id, source)) answer(true)
+			else if (tries++ >= 12) answer(false)
+			else window.setTimeout(wait, 50)
+		}
+		window.setTimeout(wait, 50)
 	}
 
 	function reportPage(force: boolean) {
@@ -445,7 +624,7 @@ function designFrameMain(names: Record<string, string>) {
 	document.addEventListener(
 		'click',
 		(e) => {
-			if (!active) return
+			if (!active || navigating) return
 			// A click inside the text being edited places the caret; it is not a new pick.
 			if (editing?.contains(e.target as Node)) return
 			e.preventDefault()
@@ -516,6 +695,8 @@ function designFrameMain(names: Record<string, string>) {
 			duplicateSelected()
 		} else if (d.type === names.revert && typeof d.id === 'string') {
 			revert(d.id)
+		} else if (d.type === names.goto) {
+			goTo(d)
 		}
 	})
 	window.addEventListener('resize', () => {
@@ -531,6 +712,7 @@ function designFrameMain(names: Record<string, string>) {
 		window.clearTimeout(timer)
 		timer = window.setTimeout(() => {
 			reportPage(false)
+			reportScreens()
 			if (selected && !document.contains(selected)) clear()
 		}, 80)
 	}
@@ -542,6 +724,7 @@ function designFrameMain(names: Record<string, string>) {
 	})
 	const start = () => {
 		reportPage(true)
+		reportScreens()
 		post(names.ready)
 	}
 	if (document.readyState === 'complete') start()
@@ -563,6 +746,9 @@ const FRAME_NAMES = {
 	set: DESIGN_SET_MESSAGE,
 	parent: DESIGN_PARENT_MESSAGE,
 	clear: DESIGN_CLEAR_MESSAGE,
+	goto: DESIGN_GOTO_MESSAGE,
+	located: DESIGN_LOCATED_MESSAGE,
+	screens: DESIGN_SCREENS_MESSAGE,
 }
 
 /** The script tag added to the mockup's document while the design-mode flag is on. */
