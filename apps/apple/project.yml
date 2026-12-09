@@ -662,6 +662,8 @@ targets:
         # Drive both from build settings so `CURRENT_PROJECT_VERSION=… xcodebuild` bumps every target.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIRequiredDeviceCapabilities:
+          - arm64
         UILaunchScreen:
           UIColorName: LaunchBackground
           UIImageName: LaunchMark
@@ -714,6 +716,8 @@ targets:
         CFBundleName: Maskin
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIRequiredDeviceCapabilities:
+          - arm64
         MaskinAPIBaseURL: $(MASKIN_API_BASE_URL)
         NSAppTransportSecurity:
           NSExceptionDomains:

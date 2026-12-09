@@ -59,7 +59,7 @@ public final class EventHub {
 	/// return) refetches everything, so losing the oldest hint costs a moment of staleness, never a
 	/// wrong screen. An unbounded buffer instead grew for the life of the process whenever a consumer
 	/// was slow (see the `subscribe` note on lifetime).
-	static let subscriberBuffer = 128
+	static let subscriberBuffer = 1024
 	/// Live subscriptions. For tests: a screen's store must not leave one behind when it is released.
 	var subscriberCount: Int { subscribers.count }
 	@ObservationIgnored private var pump: Task<Void, Never>?

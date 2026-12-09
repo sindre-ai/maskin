@@ -72,7 +72,7 @@ public final class ChatSendQueue {
 	/// never loses their words, which means it can grow without bound; the newest rows are held
 	/// here and the rest wait in a file beside the failed-send file, coming back as rows are
 	/// retried or deleted.
-	public nonisolated static let failedMemoryLimit = 50
+	public nonisolated static let failedMemoryLimit = 500
 
 	/// The newest failed sends, oldest first, at most `failedMemoryLimit`. Filled in a moment after
 	/// launch: the saved file is read off the main thread.
