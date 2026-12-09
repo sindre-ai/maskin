@@ -310,6 +310,10 @@ interface SocialPostCardProps {
 	children: ReactNode
 	/** The fold control the caller draws right after the text ("…more", "Show less"). */
 	more?: ReactNode
+	/** The text is being edited: a ring goes around the text alone, and nothing else moves. */
+	editing?: boolean
+	/** The text is always a box (For You): the ring shows while the caret is in it. */
+	ringOnFocus?: boolean
 	className?: string
 }
 
@@ -325,17 +329,29 @@ export function SocialPostCard({
 	workspaceId,
 	children,
 	more,
+	editing = false,
+	ringOnFocus = false,
 	className,
 }: SocialPostCardProps) {
 	const network = postNetworkOf(preview.kind)
 	const author = useAuthor(preview)
 	if (!network) return <>{children}</>
 	const media = preview.media ?? []
+	// A ring is a shadow, not a border, so showing it never moves the author row, pictures or bar.
+	const ring = cn(
+		'rounded-sm',
+		editing && 'ring-2 ring-ring',
+		ringOnFocus && 'focus-within:ring-2 focus-within:ring-ring',
+	)
 	const text =
 		network === 'instagram' ? (
 			// The name sits on the first line of the caption, as on Instagram. The caller's text box is a
 			// block, so the two share a row instead of the name stacking above it.
-			<div data-post-text="" className="flex items-baseline gap-1.5 px-3 py-2 text-[14px]">
+			<div
+				data-post-text=""
+				data-editing={editing ? '' : undefined}
+				className="flex items-baseline gap-1.5 px-3 py-2 text-[14px]"
+			>
 				<span
 					data-post-caption-name=""
 					className="shrink-0 text-[14px] font-semibold text-foreground"
@@ -343,13 +359,21 @@ export function SocialPostCard({
 					{author.name}
 				</span>
 				<div className="min-w-0 flex-1">
-					{children}
+					<div data-post-text-ring="" className={ring}>
+						{children}
+					</div>
 					{more}
 				</div>
 			</div>
 		) : (
-			<div data-post-text="" className="px-3 py-2 text-[14px]">
-				{children}
+			<div
+				data-post-text=""
+				data-editing={editing ? '' : undefined}
+				className="px-3 py-2 text-[14px]"
+			>
+				<div data-post-text-ring="" className={ring}>
+					{children}
+				</div>
 				{more}
 			</div>
 		)

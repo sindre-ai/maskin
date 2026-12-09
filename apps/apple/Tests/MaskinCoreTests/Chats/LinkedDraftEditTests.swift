@@ -189,7 +189,7 @@ struct PostLimitTests {
 		#expect(within.blockedReason(isEmail: false, limit: 2200) == nil)
 		#expect(!over.isApprovable(isEmail: false, limit: 2200))
 		#expect(over.charactersOver(limit: 2200) == 3)
-		#expect(over.blockedReason(isEmail: false, limit: 2200) == "3 characters over the limit. Shorten it to approve.")
+		#expect(over.blockedReason(isEmail: false, limit: 2200) == "This is 3 characters over the limit. Shorten it to approve.")
 	}
 
 	@Test("no limit is never over, and an empty text still asks for text")
@@ -205,11 +205,11 @@ struct PostLimitTests {
 		#expect(edit.charactersOver(limit: 4) == 2)
 	}
 
-	@Test("the chat card holds Send over the limit with the same words")
+	@Test("the chat card holds Approve over the limit with the same words")
 	func channelLine() {
 		let post = ObjectPreview(kind: "instagram_post", label: "Instagram post", body: "x", contentHash: "h", maxLength: 2200)
 		let channel = DraftCardChannel(preview: post)
-		#expect(channel.blockedLine(body: "abcdef", subject: nil, limit: 4) == "2 characters over the limit. Shorten it to send.")
+		#expect(channel.blockedLine(body: "abcdef", subject: nil, limit: 4) == "This is 2 characters over the limit. Shorten it to approve.")
 		#expect(channel.blockedLine(body: "abcd", subject: nil, limit: 4) == nil)
 	}
 

@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy-button'
 import type { ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { NO_PICTURE_MESSAGE, lacksPicture, overLimitMessage } from '@/lib/post-limit'
 import type { ObjectPreview } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Check, X } from 'lucide-react'
@@ -74,7 +75,7 @@ interface DraftCardProps {
 /** The send button names the action for the channel; any kind that is none of these just says Send. */
 export function sendLabel(kind: string): string {
 	if (kind === 'email') return 'Send email'
-	if (kind === 'linkedin_post') return 'Post to LinkedIn'
+	if (postNetworkOf(kind)) return 'Approve post'
 	if (kind === 'linkedin_message' || kind === 'slack_message') return 'Send message'
 	return 'Send'
 }
@@ -93,7 +94,11 @@ function recipientOf(preview: ObjectPreview): string | null {
  * the agent, and keyed by action type so a type can get its own wording later. Every send says the
  * same for now.
  */
-const APPROVAL_RULES: Record<string, string> = {}
+const APPROVAL_RULES: Record<string, string> = {
+	linkedin_post: 'Approving posts it to your LinkedIn profile as shown.',
+	instagram_post: 'Approving says this is final. You publish it yourself.',
+	facebook_post: 'Approving says this is final. You publish it yourself.',
+}
 const DEFAULT_APPROVAL_RULE = 'Sending something to other people always asks you first.'
 
 /** What the draft is called in a sentence: "this email", "this message", "this post". */
@@ -107,7 +112,9 @@ function nounOf(kind: string): 'email' | 'message' | 'post' | 'draft' {
 
 /** The question the card asks, naming what goes out and to whom. No recipient leaves the name out. */
 export function approvalTitle(kind: string, who: string | null): string {
-	if (kind === 'linkedin_post') return 'Post this to LinkedIn?'
+	if (kind === 'linkedin_post') return 'Approve this LinkedIn post?'
+	if (kind === 'instagram_post') return 'Approve this Instagram post?'
+	if (kind === 'facebook_post') return 'Approve this Facebook post?'
 	const noun = nounOf(kind)
 	return who ? `Send this ${noun} to ${who}?` : `Send this ${noun}?`
 }
@@ -166,6 +173,7 @@ export function DraftCard({
 	const recipient = recipientOf(preview)
 	// A missing recipient is its own state; any other missing field is told by the rows.
 	const noRecipient = preview.missing.some((m) => /^(to|channel)$/i.test(m))
+	const noPicture = lacksPicture(preview)
 	const limit = preview.kind.startsWith('linkedin_') || postNetwork ? preview.maxLength : null
 	const overLimit = limit !== null && text.length > limit
 	const sent = delivery === 'sent'
@@ -175,6 +183,8 @@ export function DraftCard({
 	const noun = nounOf(preview.kind)
 	// The verb follows the action: a LinkedIn post is posted, everything else is sent.
 	const isPost = preview.kind === 'linkedin_post'
+	// Every post is approved, not sent: Instagram and Facebook are published by the person by hand.
+	const isSocial = Boolean(postNetwork)
 	const title = approvalTitle(preview.kind, recipient)
 	const declined = skipped && !sent
 	const failed = Boolean(error) && !sending && !sent && !declined
@@ -217,8 +227,10 @@ export function DraftCard({
 					{sent
 						? isPost
 							? `Posted to LinkedIn${at ? ` at ${at}` : ''}`
-							: `Sent${recipient ? ` to ${recipient}` : ''}${at ? ` at ${at}` : ''}`
-						: `${isPost ? 'Not posted' : 'Not sent'}. You declined${at ? ` at ${at}` : ''}.`}
+							: isSocial
+								? `Approved${at ? ` at ${at}` : ''}. You publish it yourself.`
+								: `Sent${recipient ? ` to ${recipient}` : ''}${at ? ` at ${at}` : ''}`
+						: `${isSocial ? 'Not approved' : 'Not sent'}. You declined${at ? ` at ${at}` : ''}.`}
 				</RequestCardSummary>
 			</div>
 		)
@@ -238,10 +250,14 @@ export function DraftCard({
 			>
 				<div className="min-w-0">
 					<div className={REQUEST_CARD_TITLE}>
-						{isPost ? "Couldn't post to LinkedIn" : `Couldn't send the ${noun}`}
+						{isPost
+							? "Couldn't post to LinkedIn"
+							: isSocial
+								? `Couldn't approve the ${noun}`
+								: `Couldn't send the ${noun}`}
 					</div>
 					<div className="mt-0.5 break-words text-[13px] text-muted-foreground">
-						{`${error.message.replace(/[.\s]+$/, '')}. Nothing was ${isPost ? 'posted' : 'sent'}.`}
+						{`${error.message.replace(/[.\s]+$/, '')}. Nothing was ${isPost ? 'posted' : isSocial ? 'approved' : 'sent'}.`}
 					</div>
 				</div>
 				<Button type="button" className={cn(REQUEST_CARD_PRIMARY, TOUCH_TARGET)} onClick={onSend}>
@@ -337,7 +353,8 @@ export function DraftCard({
 				data-draft-frame=""
 				className={cn(
 					'mx-3 mb-3 mt-2 rounded-lg border bg-background',
-					editing && canAct ? 'border-ring ring-2 ring-ring' : 'border-border',
+					// A post's ring is on its text alone (see `SocialPostCard`), so the rest of the card stays still.
+					editing && canAct && !postNetwork ? 'border-ring ring-2 ring-ring' : 'border-border',
 				)}
 			>
 				<div className="border-b border-border px-3 py-2 empty:hidden">
@@ -353,6 +370,7 @@ export function DraftCard({
 						<SocialPostCard
 							preview={preview}
 							workspaceId={workspaceId}
+							editing={editing && canAct}
 							more={
 								gated || (overflowing && !clamped) ? (
 									<PostMoreButton open={!gated} onClick={gated ? onShowAll : onShowLess} />
@@ -425,9 +443,14 @@ export function DraftCard({
 						No recipient. Ask the agent to add one before this can be sent.
 					</div>
 				) : null}
+				{noPicture && delivery === 'draft' ? (
+					<div role="alert" className="pb-2 text-xs text-warning">
+						{NO_PICTURE_MESSAGE}
+					</div>
+				) : null}
 				{overLimit && delivery === 'draft' ? (
 					<div role="alert" className="pb-2 text-xs text-destructive">
-						This is {text.length - (limit ?? 0)} characters over the limit.
+						{overLimitMessage(text.length - (limit ?? 0))}
 					</div>
 				) : null}
 				<div className="flex flex-wrap items-center justify-end gap-2">
@@ -441,7 +464,7 @@ export function DraftCard({
 							onClick={onSkip}
 							disabled={busy || sending}
 						>
-							Don't send
+							{isSocial ? "Don't post" : "Don't send"}
 						</Button>
 					) : null}
 					{edited && !editing ? (
@@ -487,7 +510,15 @@ export function DraftCard({
 						disabled={!canAct || busy || sending || preview.missing.length > 0 || overLimit}
 						onClick={onSend}
 					>
-						{sending ? 'Sending...' : gated ? 'Read full draft to send' : sendLabel(preview.kind)}
+						{sending
+							? isSocial
+								? 'Approving...'
+								: 'Sending...'
+							: gated
+								? isSocial
+									? 'Read full post to approve'
+									: 'Read full draft to send'
+								: sendLabel(preview.kind)}
 					</Button>
 				</div>
 			</div>

@@ -1,4 +1,4 @@
-import { DraftTextEditor } from '@/components/shared/draft-text-editor'
+import { DraftTextEditor, useDraftTextEditable } from '@/components/shared/draft-text-editor'
 import { FilePreview } from '@/components/shared/file-preview'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
 import {
@@ -8,7 +8,7 @@ import {
 } from '@/components/shared/social-post-card'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { useDraftPostLimit } from '@/lib/post-limit'
+import { NO_PICTURE_MESSAGE, overLimitMessage, useDraftPostLimit } from '@/lib/post-limit'
 
 interface DraftPreviewProps {
 	workspaceId: string
@@ -75,9 +75,19 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 			{draft.preview && isPost ? (
 				// A social post shows as the network draws it, with its pictures. The text stays whole
 				// and unfolded, as for every draft here: the person reads all of it before approving.
-				<SocialPostCard preview={draft.preview} workspaceId={workspaceId}>
-					{textBox}
-				</SocialPostCard>
+				<>
+					<SocialPostCard preview={draft.preview} workspaceId={workspaceId} ringOnFocus>
+						{textBox}
+					</SocialPostCard>
+					{draft.object_id ? (
+						<PostEditHint workspaceId={workspaceId} objectId={draft.object_id} />
+					) : null}
+					{postLimit.lacksPicture ? (
+						<p role="alert" className="text-xs text-warning">
+							{NO_PICTURE_MESSAGE}
+						</p>
+					) : null}
+				</>
 			) : (
 				textBox
 			)}
@@ -92,13 +102,23 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 				>
 					{postLimit.over > 0 ? (
 						<span role="alert" className="mr-2">
-							{`${postLimit.over} characters over the limit. Shorten it to approve.`}
+							{overLimitMessage(postLimit.over)}
 						</span>
 					) : null}
 					{`${postLimit.length} / ${postLimit.limit}`}
 				</div>
 			) : null}
 		</section>
+	)
+}
+
+/** Says the text is a box when it is one: the hint is never shown for a post that cannot be edited. */
+function PostEditHint({ workspaceId, objectId }: { workspaceId: string; objectId: string }) {
+	if (!useDraftTextEditable(workspaceId, objectId)) return null
+	return (
+		<p data-post-edit-hint="" className="text-xs text-muted-foreground">
+			Click the text to change it. Nothing is saved until you approve.
+		</p>
 	)
 }
 

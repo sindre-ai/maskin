@@ -89,6 +89,19 @@ function focusAtEnd(el: HTMLTextAreaElement | null) {
 	el.setSelectionRange(el.value.length, el.value.length)
 }
 
+/**
+ * Whether the text of a draft can be changed where it stands: the object has been read, it is in
+ * this workspace, and the draft's text can be told from the rest of the object. The same test
+ * `DraftTextEditor` makes before it draws a box, so a hint about editing is never false.
+ */
+export function useDraftTextEditable(workspaceId: string, objectId: string | undefined): boolean {
+	const { data: object } = useObject(objectId ?? '')
+	if (!objectId || !object || object.workspaceId !== workspaceId) return false
+	const content = object.content ?? ''
+	const shown = (object.preview?.body ?? content).trim()
+	return Boolean(shown) && spliceDraftText(content, shown, shown) !== null
+}
+
 interface DraftTextEditorProps {
 	workspaceId: string
 	objectId: string

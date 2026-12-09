@@ -23,6 +23,9 @@ import { buildObjectPreview, getDeliverableKind } from './object-preview'
 
 export const PREVIEW_MEDIA_MAX = 20
 
+/** The label an Instagram post without a picture adds to the preview's missing list. */
+export const PICTURE_MISSING = 'Picture'
+
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -108,7 +111,15 @@ export async function withPreviewMedia(
 	if (preview.media) return preview
 	if (!getDeliverableKind(preview.kind)?.deliverable.showsMedia) return preview
 	const media = await loadPreviewMedia(db, workspaceId, objectId)
-	return { ...preview, media, content_hash: mediaContentHash(preview.content_hash, media) }
+	// Instagram cannot publish text only, so a post with no picture is missing one and cannot be
+	// approved. LinkedIn and Facebook posts do not need a picture.
+	const needsPicture = preview.kind === 'instagram_post' && media.length === 0
+	return {
+		...preview,
+		media,
+		...(needsPicture ? { missing: [...preview.missing, PICTURE_MISSING] } : {}),
+		content_hash: mediaContentHash(preview.content_hash, media),
+	}
 }
 
 /**

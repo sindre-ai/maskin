@@ -335,7 +335,7 @@ struct LinkedSendDraftCard: View {
 		case .sent:
 			return FoldedLine(text: channel.sentLine(at: sentAt), systemImage: "checkmark", showsView: true)
 		case .approved:
-			return FoldedLine(text: DraftCardChannel.sendingLabel, systemImage: nil, showsView: false)
+			return FoldedLine(text: channel.progressLabel, systemImage: nil, showsView: false)
 		case .draft, nil:
 			if isSkipped {
 				return FoldedLine(
@@ -489,7 +489,7 @@ struct LinkedSendDraftCard: View {
 
 	/// Don't send: tells the agent the person declined, and folds the card to the declined line.
 	private var dontSendButton: some View {
-		secondary(DraftCardChannel.dontSendLabel, hint: "Tells the agent not to send this draft") {
+		secondary(channel.declineLabel, hint: "Tells the agent not to send this draft") {
 			declinedAt = DraftCardChannel.clock(Date())
 			skipped = true
 			onSkipped?()
@@ -528,8 +528,8 @@ struct LinkedSendDraftCard: View {
 		let reading = mustReadFirst && !failed && !isApproving
 		let label =
 			isApproving
-			? DraftCardChannel.sendingLabel
-			: (failed ? DraftCardChannel.tryAgainLabel : (reading ? DraftCardChannel.readFullDraftLabel : channel.sendLabel))
+			? channel.progressLabel
+			: (failed ? DraftCardChannel.tryAgainLabel : (reading ? channel.readFullLabel : channel.sendLabel))
 		return Button(action: {
 			if reading {
 				MaskinHaptics.play(.light)

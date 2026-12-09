@@ -54,7 +54,7 @@ extension DraftEdit {
 	public func blockedReason(isEmail: Bool, limit: Int? = nil) -> String? {
 		if isApprovable(isEmail: isEmail, limit: limit) { return nil }
 		let over = charactersOver(limit: limit)
-		if over > 0 { return "\(over) characters over the limit. Shorten it to approve." }
+		if over > 0 { return DraftCardChannel.overLimitLine(over) }
 		if isEmail, (subject ?? "").trimmed.isEmpty { return "Add a subject to approve." }
 		return "Add some text to approve."
 	}

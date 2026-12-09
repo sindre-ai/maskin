@@ -1,6 +1,7 @@
 import { DraftPreview } from '@/components/foryou/draft-preview'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
 import { clearDraftEdit, setDraftEdit } from '@/lib/draft-edits'
+import { queryKeys } from '@/lib/query-keys'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -73,8 +74,59 @@ describe('DraftPreview', () => {
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 		act(() => setDraftEdit('obj-1', 'The post, a little longer.'))
 		expect(screen.getByText('26 / 12')).toBeInTheDocument()
-		expect(screen.getByRole('alert')).toHaveTextContent('14 characters over the limit')
+		expect(screen.getByRole('alert')).toHaveTextContent(
+			'This is 14 characters over the limit. Shorten it to approve.',
+		)
 		act(() => clearDraftEdit('obj-1'))
+	})
+
+	it('hints that the text can be clicked once the post can be edited, and not before', async () => {
+		const draft: LatestMentionDecisionDraft = {
+			object_id: 'obj-2',
+			label: 'LinkedIn post',
+			body: 'The post.',
+			preview,
+		}
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+		const view = render(
+			<QueryClientProvider client={client}>
+				<DraftPreview workspaceId="ws-1" draft={draft} />
+			</QueryClientProvider>,
+		)
+		// The object has not loaded, so the text is not a box and nothing promises it is.
+		expect(
+			screen.queryByText('Click the text to change it. Nothing is saved until you approve.'),
+		).not.toBeInTheDocument()
+		await act(async () => {
+			client.setQueryData(queryKeys.objects.detail('obj-2'), {
+				id: 'obj-2',
+				workspaceId: 'ws-1',
+				content: 'The post.',
+				preview: { ...preview, body: 'The post.' },
+			})
+		})
+		expect(
+			screen.getByText('Click the text to change it. Nothing is saved until you approve.'),
+		).toBeInTheDocument()
+		expect(view.container.querySelector('[data-post-text-ring]')?.className).toContain(
+			'focus-within:ring-2',
+		)
+	})
+
+	it('says an Instagram post needs a picture before it can be approved', () => {
+		render(
+			<DraftPreview
+				workspaceId="ws-1"
+				draft={{
+					label: 'Instagram post',
+					body: 'The post.',
+					preview: { ...preview, kind: 'instagram_post', missing: ['Picture'] },
+				}}
+			/>,
+		)
+		expect(screen.getByRole('alert')).toHaveTextContent(
+			'No picture. Ask the agent to attach one before this can be approved.',
+		)
 	})
 
 	it('shows nothing for a draft with no text and no file', () => {

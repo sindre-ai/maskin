@@ -30,9 +30,13 @@ public struct DraftCardChannel: Equatable, Sendable {
 	/// The agent that wrote the draft: the "As" of a Slack message, and who to ask when a recipient is missing.
 	public let agentName: String?
 	private let preview: ObjectPreview
+	/// The network when the draft is a social post. A post is approved, not sent: Instagram and
+	/// Facebook are published by the person by hand.
+	private let network: ObjectPreview.PostNetwork?
 
 	public init(preview: ObjectPreview, agentName: String? = nil) {
 		self.preview = preview
+		self.network = ObjectPreview.PostNetwork(kind: preview.kind)
 		self.agentName = agentName?.trimmed.nonEmpty
 		switch preview.kind {
 		case "email": kind = .email
@@ -50,7 +54,8 @@ public struct DraftCardChannel: Equatable, Sendable {
 
 	/// The primary button: it names the action.
 	public var sendLabel: String {
-		switch kind {
+		if network != nil { return "Approve post" }
+		return switch kind {
 		case .email: "Send email"
 		case .linkedinPost: "Post to LinkedIn"
 		case .linkedinMessage, .slack: "Send message"
@@ -59,6 +64,7 @@ public struct DraftCardChannel: Equatable, Sendable {
 	}
 
 	public static let sendingLabel = "Sending..."
+	public static let approvingLabel = "Approving..."
 	public static let tryAgainLabel = "Try again"
 	/// The quiet button: the same action as Skip, in the words of the approval card.
 	public static let dontSendLabel = "Don't send"
@@ -66,12 +72,27 @@ public struct DraftCardChannel: Equatable, Sendable {
 	public static let hideDraftLabel = "Hide draft"
 	/// The primary button while the draft is cut: its first tap opens the full text and sends nothing.
 	public static let readFullDraftLabel = "Read full draft to send"
+	public static let dontPostLabel = "Don't post"
+	public static let readFullPostLabel = "Read full post to approve"
+
+	/// The quiet button: a post is not posted, anything else is not sent.
+	public var declineLabel: String { network == nil ? Self.dontSendLabel : Self.dontPostLabel }
+	/// The primary button while the draft is cut.
+	public var readFullLabel: String { network == nil ? Self.readFullDraftLabel : Self.readFullPostLabel }
+	/// The primary button while the action is in flight.
+	public var progressLabel: String { network == nil ? Self.sendingLabel : Self.approvingLabel }
+
+	/// The one over-limit line for a post, on every card: "This is 63 characters over the limit. Shorten it to approve."
+	public static func overLimitLine(_ over: Int) -> String {
+		"This is \(over) \(over == 1 ? "character" : "characters") over the limit. Shorten it to approve."
+	}
 	public static let noRecipientValue = "No recipient"
 
 	/// What the card asks, naming the action and who it goes to: "Send this email to Dana?". A kind
 	/// with no wording of its own gets nil, and the card keeps the draft's own title.
 	public var question: String? {
-		switch kind {
+		if let network { return "Approve this \(network.displayName) post?" }
+		return switch kind {
 		case .email: recipientName.map { "Send this email to \($0)?" } ?? "Send this email?"
 		case .linkedinMessage, .slack: recipientName.map { "Send this message to \($0)?" } ?? "Send this message?"
 		case .linkedinPost: "Post this to LinkedIn?"
@@ -82,15 +103,17 @@ public struct DraftCardChannel: Equatable, Sendable {
 	/// The one sentence under the question. Written by the product, never by the agent: one per
 	/// kind of send, all the same for now, so a kind that needs its own wording is one more line here.
 	public var ruleSentence: String {
-		switch kind {
-		case .email, .linkedinMessage, .linkedinPost, .slack, .other:
-			"Sending something to other people always asks you first."
+		switch network {
+		case .linkedin: return "Approving posts it to your LinkedIn profile as shown."
+		case .instagram, .facebook: return "Approving says this is final. You publish it yourself."
+		case nil: return "Sending something to other people always asks you first."
 		}
 	}
 
 	/// The link that opens what was sent, next to the folded line.
 	public var viewLabel: String {
-		switch kind {
+		if network != nil { return "View post" }
+		return switch kind {
 		case .email: "View email"
 		case .linkedinMessage, .slack: "View message"
 		case .linkedinPost: "View post"
@@ -102,6 +125,10 @@ public struct DraftCardChannel: Equatable, Sendable {
 	/// saw the send finish; the server keeps none the app reads, so after a reload there is no time
 	/// and none is shown.
 	public func sentLine(at time: String? = nil) -> String {
+		// Instagram and Facebook are published by the person: the line says it is approved, not posted.
+		if let network, network != .linkedin {
+			return (time.map { "Approved at \($0)" } ?? "Approved") + ". You publish it yourself."
+		}
 		let line: String =
 			switch kind {
 			case .linkedinPost: "Posted to LinkedIn"
@@ -114,13 +141,14 @@ public struct DraftCardChannel: Equatable, Sendable {
 	/// The line after Don't send: "Not sent. You declined at 20:31." (a post: "Not posted."). Without a
 	/// time (a reload) it reads "Not sent. You declined."
 	public func declinedLine(at time: String? = nil) -> String {
-		let head = kind == .linkedinPost ? "Not posted." : "Not sent."
+		let head = network != nil ? "Not approved." : "Not sent."
 		return time.map { "\(head) You declined at \($0)." } ?? "\(head) You declined."
 	}
 
 	/// The title of the error card: "Couldn't send the email".
 	public var failureTitle: String {
-		switch kind {
+		if let network, network != .linkedin { return "Couldn't approve the post" }
+		return switch kind {
 		case .email: "Couldn't send the email"
 		case .linkedinMessage, .slack: "Couldn't send the message"
 		case .linkedinPost: "Couldn't post to LinkedIn"
@@ -145,6 +173,7 @@ public struct DraftCardChannel: Equatable, Sendable {
 	public func blockedLine(body: String, subject: String?, limit: Int? = nil) -> String? {
 		if body.trimmed.isEmpty { return "Add some text to send." }
 		if let limit, body.utf16.count > limit {
+			if network != nil { return Self.overLimitLine(body.utf16.count - limit) }
 			return "\(body.utf16.count - limit) characters over the limit. Shorten it to send."
 		}
 		if kind == .email, (subject ?? "").trimmed.isEmpty {
@@ -158,7 +187,7 @@ public struct DraftCardChannel: Equatable, Sendable {
 	public func failureLine(_ reason: String, keptChanges: Bool) -> String {
 		let cleaned = reason.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "."))
 		let head = cleaned.isEmpty ? "" : "\(cleaned). "
-		return head + (kind == .linkedinPost ? "Nothing was posted." : "Nothing was sent.") + (keptChanges ? " Your changes are kept." : "")
+		return head + (kind == .linkedinPost ? "Nothing was posted." : (network != nil ? "Nothing was approved." : "Nothing was sent.")) + (keptChanges ? " Your changes are kept." : "")
 	}
 
 	/// The agent name and workspace line under a Slack message, as Slack shows it.

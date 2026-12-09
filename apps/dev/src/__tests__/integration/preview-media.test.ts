@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { recordObjectApproval, withDeliveryState } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
 import {
+	PICTURE_MISSING,
 	PREVIEW_MEDIA_MAX,
 	buildApprovalPreview,
 	loadPreviewMedia,
@@ -212,6 +213,31 @@ describe('withDeliveryState media', () => {
 		if (!base || !inOrder) throw new Error('no preview')
 		const swapped = mediaContentHash(base.content_hash, [...(inOrder.media ?? [])].reverse())
 		expect(swapped).not.toBe(inOrder.content_hash)
+	})
+
+	it('lists a missing picture for an Instagram post only, and drops it once one is attached', async () => {
+		const { actorId, workspace, post } = await setup()
+		const base = buildObjectPreview(post as never)
+		if (!base) throw new Error('no preview')
+		const bare = await withDeliveryState(db, workspace.id, post.id, base)
+		expect(bare.missing).toContain(PICTURE_MISSING)
+		const image = await addFile(workspace.id, actorId, { name: 'cover.png', mimeType: 'image/png' })
+		await attach(actorId, post.id, image, new Date('2026-12-01T10:00:00Z'))
+		const withPicture = await withDeliveryState(db, workspace.id, post.id, base)
+		expect(withPicture.missing).not.toContain(PICTURE_MISSING)
+
+		// LinkedIn and Facebook posts do not need a picture.
+		for (const content_type of ['linkedin_post', 'facebook_post']) {
+			const other = await insertObject(db, workspace.id, actorId, {
+				type: 'content',
+				content: 'A post.',
+				metadata: { content_type },
+			})
+			const otherBase = buildObjectPreview(other as never)
+			if (!otherBase) throw new Error('no preview')
+			const shown = await withDeliveryState(db, workspace.id, other.id, otherBase)
+			expect(shown.missing).not.toContain(PICTURE_MISSING)
+		}
 	})
 
 	it('leaves other kinds without a media key', async () => {

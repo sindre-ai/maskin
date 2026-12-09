@@ -15,6 +15,22 @@ export function postLimitOf(
 	return { limit, over: limit !== null && text.length > limit ? text.length - limit : 0 }
 }
 
+/** The one over-limit line, on every card that shows a post. */
+export function overLimitMessage(over: number): string {
+	return `This is ${over} ${over === 1 ? 'character' : 'characters'} over the limit. Shorten it to approve.`
+}
+
+/** The label an Instagram post without a picture carries on the preview's missing list. */
+const PICTURE_MISSING = 'Picture'
+
+/** Instagram cannot publish text only: the post is missing its picture and cannot be approved. */
+export const NO_PICTURE_MESSAGE =
+	'No picture. Ask the agent to attach one before this can be approved.'
+
+export function lacksPicture(preview: Pick<ObjectPreview, 'missing'> | null | undefined): boolean {
+	return Boolean(preview?.missing.includes(PICTURE_MISSING))
+}
+
 /**
  * The same for a draft on a card: the text the person has typed and not approved yet, or the
  * text the draft has now. A person cannot approve a post that is over the limit.
@@ -23,8 +39,12 @@ export function useDraftPostLimit(draft: {
 	object_id?: string
 	body?: string
 	preview?: ObjectPreview
-}): { limit: number | null; over: number; length: number } {
+}): { limit: number | null; over: number; length: number; lacksPicture: boolean } {
 	const edit = useDraftEdit(draft.object_id ?? '')
 	const text = edit ?? draft.preview?.body ?? draft.body ?? ''
-	return { ...postLimitOf(draft.preview, text), length: text.length }
+	return {
+		...postLimitOf(draft.preview, text),
+		length: text.length,
+		lacksPicture: lacksPicture(draft.preview),
+	}
 }
