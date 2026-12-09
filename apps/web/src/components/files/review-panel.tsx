@@ -1,3 +1,9 @@
+import {
+	type ReceiverAgent,
+	RoundCommentBox,
+	RoundToRow,
+	chatReceiverId,
+} from '@/components/files/round-receiver'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { EmptyState } from '@/components/shared/empty-state'
 import { RelativeTime } from '@/components/shared/relative-time'
@@ -10,7 +16,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import type { ActorListItem, FileCommentDto } from '@/lib/api'
@@ -68,6 +73,10 @@ export interface ReviewPanelProps {
 	onSendRound: (targetObjectId: string) => void
 	// Picks where the round goes when the file has more than one place for it.
 	onSelectTarget?: (targetId: string | null) => void
+	// The agent the reviewer chose in the To row (or with @ in a comment). Null leaves the default
+	// receiver in place.
+	receiver?: ReceiverAgent | null
+	onReceiverChange?: (agent: ReceiverAgent | null) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
 	onRemoveDraft: (tempId: string) => void
 	onPostDraft: (draft: FileCommentDraft) => void
@@ -115,6 +124,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		missingDesignElementIds,
 		onSendRound,
 		onSelectTarget,
+		receiver = null,
+		onReceiverChange,
 		onUpdateDraftBody,
 		onRemoveDraft,
 		onPostDraft,
@@ -258,6 +269,9 @@ export function ReviewPanel(props: ReviewPanelProps) {
 						))}
 						{draftsForFile.length > 0 && (
 							<DraftGroup
+								workspaceId={workspaceId}
+								chatId={chatReceiverId(provenance.receivers)}
+								onPickReceiver={onReceiverChange}
 								drafts={draftsForFile}
 								activeId={activeCommentId}
 								orphanedIds={orphanedIds}
@@ -275,6 +289,9 @@ export function ReviewPanel(props: ReviewPanelProps) {
 			    editor has no Send round foot (its Sent state would imply they are). */}
 			{!textMode && (
 				<PanelFoot
+					workspaceId={workspaceId}
+					receiver={receiver}
+					onReceiverChange={onReceiverChange}
 					unsentCount={draftsForFile.length + comments.filter((c) => c.roundId === null).length}
 					provenance={provenance}
 					sendState={sendState}
@@ -752,6 +769,9 @@ function DesignTarget({
 }
 
 function DraftGroup({
+	workspaceId,
+	chatId,
+	onPickReceiver,
 	drafts,
 	activeId,
 	orphanedIds,
@@ -761,6 +781,9 @@ function DraftGroup({
 	onRemoveDraft,
 	onPostDraft,
 }: {
+	workspaceId: string
+	chatId: string | null
+	onPickReceiver?: (agent: ReceiverAgent) => void
 	drafts: FileCommentDraft[]
 	activeId: string | null
 	orphanedIds?: ReadonlySet<string>
@@ -785,6 +808,9 @@ function DraftGroup({
 				{drafts.map((draft) => (
 					<li key={draft.tempId} className="border-b last:border-b-0 px-3 py-2">
 						<DraftCard
+							workspaceId={workspaceId}
+							chatId={chatId}
+							onPickReceiver={onPickReceiver}
 							draft={draft}
 							active={activeId === draft.tempId}
 							orphaned={orphanedIds?.has(draft.tempId) ?? false}
@@ -834,6 +860,9 @@ function DesignChangeSummary({
 }
 
 function DraftCard({
+	workspaceId,
+	chatId,
+	onPickReceiver,
 	draft,
 	active,
 	orphaned,
@@ -843,6 +872,9 @@ function DraftCard({
 	onRemoveDraft,
 	onPostDraft,
 }: {
+	workspaceId: string
+	chatId: string | null
+	onPickReceiver?: (agent: ReceiverAgent) => void
 	draft: FileCommentDraft
 	active: boolean
 	orphaned: boolean
@@ -933,12 +965,15 @@ function DraftCard({
 					onGo={() => onActivate?.(draft.tempId)}
 				/>
 			)}
-			<Textarea
+			<RoundCommentBox
+				workspaceId={workspaceId}
+				chatId={chatId}
 				value={localBody}
-				onChange={(e) => {
-					setLocalBody(e.target.value)
-					onUpdateDraftBody(draft.tempId, e.target.value)
+				onChange={(next) => {
+					setLocalBody(next)
+					onUpdateDraftBody(draft.tempId, next)
 				}}
+				onPickAgent={(agent) => onPickReceiver?.(agent)}
 				placeholder={textAnchor ? TEXT_DRAFT_PLACEHOLDER : 'What should the driver see?'}
 				className="min-h-[80px] text-xs"
 			/>
@@ -970,6 +1005,9 @@ function DraftCard({
 }
 
 function PanelFoot({
+	workspaceId,
+	receiver,
+	onReceiverChange,
 	unsentCount,
 	provenance,
 	sendState,
@@ -977,6 +1015,9 @@ function PanelFoot({
 	onSelectTarget,
 	actorsById,
 }: {
+	workspaceId: string
+	receiver: ReceiverAgent | null
+	onReceiverChange?: (agent: ReceiverAgent | null) => void
 	unsentCount: number
 	provenance: ProvenanceResolution
 	sendState: ReviewPanelProps['sendState']
@@ -995,11 +1036,14 @@ function PanelFoot({
 	const canWrite = useCanWrite()
 	// The round goes to a person or agent, so the foot names them. The title is the fallback for an
 	// item with no driver.
-	const receiverLabel = target
+	const defaultReceiverName = target
 		? (target.receiverName ??
 			(target.driverId ? actorsById.get(target.driverId)?.name : undefined) ??
 			target.title)
 		: null
+	// An agent picked in the To row is the receiver, and needs no bet, task, flow or chat behind it.
+	const receiverLabel = receiver?.name ?? defaultReceiverName
+	const hasReceiver = receiver !== null || target !== null
 	const receivers = provenance.receivers ?? []
 
 	if (isSent) {
@@ -1062,9 +1106,28 @@ function PanelFoot({
 					</Select>
 				</div>
 			)}
+			{onReceiverChange && (
+				<RoundToRow
+					workspaceId={workspaceId}
+					defaultReceiver={
+						target
+							? {
+									id: target.driverId,
+									name: defaultReceiverName,
+									type: target.driverType,
+								}
+							: null
+					}
+					defaultReceiverName={defaultReceiverName}
+					chatId={chatReceiverId(provenance.receivers)}
+					picked={receiver}
+					onPick={onReceiverChange}
+					disabled={isSending || !canWrite}
+				/>
+			)}
 			<div className="flex items-center gap-2">
 				<div className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-					{target ? (
+					{hasReceiver ? (
 						<>
 							Send round to <b className="font-semibold text-foreground">{receiverLabel}</b>
 						</>
@@ -1078,11 +1141,17 @@ function PanelFoot({
 						size="sm"
 						className="text-xs max-md:h-11"
 						disabled={
-							disabledReason !== null || unsentCount === 0 || !target || isSending || !canWrite
+							(receiver === null && (disabledReason !== null || !target)) ||
+							unsentCount === 0 ||
+							isSending ||
+							!canWrite
 						}
-						onClick={() => target && onSendRound(target.id)}
-						title={disabledReason ?? undefined}
-						aria-label={target ? `Send round to ${receiverLabel}` : 'Send round'}
+						onClick={() => {
+							const id = target?.id ?? receiver?.id
+							if (id) onSendRound(id)
+						}}
+						title={receiver ? undefined : (disabledReason ?? undefined)}
+						aria-label={hasReceiver ? `Send round to ${receiverLabel}` : 'Send round'}
 						data-testid="panel-send-round"
 					>
 						{isSending ? 'Sending…' : 'Send'}

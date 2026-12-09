@@ -104,7 +104,11 @@ export type UpdateFileCommentInput = z.infer<typeof updateFileCommentSchema>
 // `targetObjectId` is the id of whatever receives the round, named by `targetKind`: a bet or task
 // the file is attached to (the default, as before), a flow it is pinned to, or the chat it was
 // made in. The name stays so a client that sends no kind keeps working.
-export const roundTargetKindSchema = z.enum(['object', 'flow', 'chat'])
+//
+// `agent` is a round with no bet, task, flow or chat to land on: `targetObjectId` is the agent the
+// reviewer picked, and the round goes to the sender's direct chat with that agent. On an `object`
+// or `flow` round, `mentionAgentId` names a picked agent to wake in place of the item's driver.
+export const roundTargetKindSchema = z.enum(['object', 'flow', 'chat', 'agent'])
 
 export type RoundTargetKind = z.infer<typeof roundTargetKindSchema>
 
@@ -112,6 +116,7 @@ export const sendRoundSchema = z.object({
 	roundId: z.string().uuid(),
 	targetObjectId: z.string().uuid(),
 	targetKind: roundTargetKindSchema.optional(),
+	mentionAgentId: z.string().uuid().optional(),
 	commentIds: z.array(z.string().uuid()).min(1).max(200),
 })
 
@@ -177,6 +182,8 @@ export const FILE_COMMENTS_ROUND_ERROR_CODES = {
 	// One or more of the listed comments is gone, belongs to another file, or
 	// was already sent — the client's view of the panel is out of date.
 	STALE_COMMENTS: 'STALE_COMMENTS',
+	// The agent a round was addressed to is not an agent of this workspace (or is the sender).
+	UNKNOWN_AGENT: 'UNKNOWN_AGENT',
 } as const
 
 export type FileCommentsRoundErrorCode =
