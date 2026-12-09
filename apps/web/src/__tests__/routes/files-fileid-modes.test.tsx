@@ -48,6 +48,7 @@ vi.mock('@/hooks/use-attaching-objects', () => ({ useAttachingObjects: () => ({ 
 vi.mock('@/hooks/use-actors', () => ({ useActors: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-file-comments', () => ({
 	useFileComments: () => ({ data: [] }),
+	useFileRoundReceivers: () => ({ data: [] }),
 	useCreateFileComment: () => ({ mutate: vi.fn(), mutateAsync: vi.fn() }),
 	useUpdateFileComment: () => ({ mutate: vi.fn(), mutateAsync: vi.fn() }),
 	useSendFileCommentsRound: () => ({ mutate: vi.fn(), mutateAsync: vi.fn() }),
