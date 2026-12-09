@@ -168,8 +168,25 @@ struct LinkedSendDraftCard: View {
 
 	// MARK: Frame
 
-	/// The channel's header rows, then the text exactly as it will be sent.
+	/// The channel's header rows, then the text exactly as it will be sent. A social post is drawn as
+	/// its network shows it, with its pictures, under the same header rows.
+	@ViewBuilder
 	private var draftFrame: some View {
+		if let network = preview.postNetwork {
+			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
+				ForEach(channel.rows) { row in frameRow(row) }
+				SocialPostCardView(preview: preview, network: network) {
+					VStack(alignment: .leading, spacing: MaskinSpace.s3) {
+						if editing { bodyEditor } else { bodyText }
+					}
+				}
+			}
+		} else {
+			textFrame
+		}
+	}
+
+	private var textFrame: some View {
 		VStack(alignment: .leading, spacing: 0) {
 			ForEach(channel.rows) { row in
 				frameRow(row)

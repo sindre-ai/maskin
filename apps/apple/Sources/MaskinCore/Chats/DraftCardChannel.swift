@@ -213,7 +213,7 @@ public struct DraftCardChannel: Equatable, Sendable {
 			rows.append(to)
 			add("As", detail(["as"]) ?? agentName)
 		case .other:
-			rows = preview.metaRows.map { Row(label: $0.label, value: $0.value) }
+			rows = preview.visibleMetaRows.map { Row(label: $0.label, value: $0.value) }
 		}
 		return rows
 	}

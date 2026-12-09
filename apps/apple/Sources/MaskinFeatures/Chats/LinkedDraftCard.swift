@@ -144,16 +144,18 @@ struct LinkedDraftCard: View {
 			}
 			if canEdit && isEmail { subjectField }
 			if canEdit {
-				cutIfLong(fade: MaskinSurface.fill) { bodyEditor }
+				postFramed { cutIfLong(fade: MaskinSurface.fill) { bodyEditor } }
 				editedRow
 			} else {
-				cutIfLong(fade: MaskinSurface.card) {
-					Text(preview.body)
-						.font(MaskinTypeface.sans(MaskinFontSize.t15))
-						.lineSpacing(MaskinSpace.s2)
-						.foregroundStyle(MaskinColor.ink)
-						.frame(maxWidth: .infinity, alignment: .leading)
-						.fixedSize(horizontal: false, vertical: true)
+				postFramed {
+					cutIfLong(fade: MaskinSurface.card) {
+						Text(preview.body)
+							.font(MaskinTypeface.sans(MaskinFontSize.t15))
+							.lineSpacing(MaskinSpace.s2)
+							.foregroundStyle(MaskinColor.ink)
+							.frame(maxWidth: .infinity, alignment: .leading)
+							.fixedSize(horizontal: false, vertical: true)
+					}
 				}
 			}
 			if let askNote { questionNote(askNote) }
@@ -161,6 +163,16 @@ struct LinkedDraftCard: View {
 		}
 		.padding(.horizontal, MaskinSpace.s6)
 		.padding(.vertical, MaskinSpace.s5)
+	}
+
+	/// A social post is drawn as its network shows it, with its pictures; any other draft is its text.
+	@ViewBuilder
+	private func postFramed<Body: View>(@ViewBuilder _ body: () -> Body) -> some View {
+		if let network = preview.postNetwork {
+			SocialPostCardView(preview: preview, network: network) { body() }
+		} else {
+			body()
+		}
 	}
 
 	/// The draft text cut at 12 lines with Show all.

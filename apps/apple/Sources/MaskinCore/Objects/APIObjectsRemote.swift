@@ -650,6 +650,8 @@ struct FeedPreviewDTO: Decodable {
 	struct Recipient: Decodable { var role: String; var name: String?; var address: String? }
 	struct Detail: Decodable { var label: String; var value: String }
 	struct Delivery: Decodable { var state: String }
+	struct Media: Decodable { var file_id: String; var name: String; var mime_type: String }
+	struct Author: Decodable { var name: String?; var headline: String? }
 	var kind: String
 	var label: String
 	var recipients: [Recipient]?
@@ -661,6 +663,8 @@ struct FeedPreviewDTO: Decodable {
 	var warnings: [String]?
 	var content_hash: String
 	var delivery: Delivery?
+	var media: [Media]?
+	var author: Author?
 
 	var model: ObjectPreview {
 		ObjectPreview(
@@ -668,7 +672,9 @@ struct FeedPreviewDTO: Decodable {
 			recipients: (recipients ?? []).map { .init(role: $0.role, name: $0.name, address: $0.address) },
 			subject: subject, details: (details ?? []).map { .init(label: $0.label, value: $0.value) },
 			context: context, body: body, missing: missing ?? [], warnings: warnings ?? [], contentHash: content_hash,
-			delivery: delivery.flatMap { ObjectPreview.Delivery(rawValue: $0.state) })
+			delivery: delivery.flatMap { ObjectPreview.Delivery(rawValue: $0.state) },
+			media: media?.map { .init(fileId: $0.file_id, name: $0.name, mimeType: $0.mime_type) },
+			author: author.map { .init(name: $0.name, headline: $0.headline) })
 	}
 }
 

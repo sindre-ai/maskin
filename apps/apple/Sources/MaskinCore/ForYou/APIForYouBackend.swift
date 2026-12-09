@@ -183,6 +183,8 @@ struct FeedDraftDTO: Decodable {
 	struct Recipient: Decodable { var role: String; var name: String?; var address: String? }
 	struct Detail: Decodable { var label: String; var value: String }
 	struct Delivery: Decodable { var state: String }
+	struct Media: Decodable { var file_id: String; var name: String; var mime_type: String }
+	struct Author: Decodable { var name: String?; var headline: String? }
 	struct Preview: Decodable {
 		var kind: String
 		var label: String
@@ -196,6 +198,8 @@ struct FeedDraftDTO: Decodable {
 		var warnings: [String]?
 		var content_hash: String
 		var delivery: Delivery?
+		var media: [Media]?
+		var author: Author?
 	}
 	struct File: Decodable {
 		var id: String
@@ -230,7 +234,9 @@ struct FeedDraftDTO: Decodable {
 				context: p.context,
 				body: p.body, missing: p.missing ?? [], warnings: p.warnings ?? [],
 				contentHash: p.content_hash,
-				delivery: p.delivery.flatMap { ObjectPreview.Delivery(rawValue: $0.state) })
+				delivery: p.delivery.flatMap { ObjectPreview.Delivery(rawValue: $0.state) },
+				media: p.media?.map { .init(fileId: $0.file_id, name: $0.name, mimeType: $0.mime_type) },
+				author: p.author.map { .init(name: $0.name, headline: $0.headline) })
 		}
 		return DecisionDraft(
 			id: id, label: label ?? objectPreview?.label ?? fallbackLabel, to: to, body: text,
