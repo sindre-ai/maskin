@@ -47,7 +47,12 @@ const CARD_DRAWN_DETAILS = new Set(['Images or video', 'Posting as'])
  */
 export function withoutMediaDetails(preview: ObjectPreview): ObjectPreview {
 	if (!isPostPreview(preview)) return preview
-	return { ...preview, details: preview.details.filter((d) => !CARD_DRAWN_DETAILS.has(d.label)) }
+	return {
+		...preview,
+		details: preview.details.filter((d) => !CARD_DRAWN_DETAILS.has(d.label)),
+		// A missing picture is told by its own line under the card, so "Missing: Picture" is not said twice.
+		missing: preview.missing.filter((m) => m !== 'Picture'),
+	}
 }
 
 const NETWORK_NAME: Record<PostNetwork, string> = {

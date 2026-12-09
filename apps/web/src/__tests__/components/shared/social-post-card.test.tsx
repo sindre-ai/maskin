@@ -61,6 +61,11 @@ describe('postNetworkOf', () => {
 		})
 		expect(withoutMediaDetails(preview).details).toEqual([{ label: 'Scheduled', value: 'Mon' }])
 	})
+
+	it('leaves a missing picture to its own line, and keeps every other missing field', () => {
+		const preview = buildPreview({ missing: ['Picture', 'Account'] })
+		expect(withoutMediaDetails(preview).missing).toEqual(['Account'])
+	})
 })
 
 describe('SocialPostCard', () => {
