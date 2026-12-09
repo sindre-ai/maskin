@@ -159,7 +159,7 @@ interface ViewerStageProps {
 	onPinPlace?: (position: { x: number; y: number }, page: number | null) => void
 	// Kept at the slide on screen (zero-based) so a host outside the stage can export it.
 	pageRef?: MutableRefObject<number>
-	// Design mode (flag design-mode, plain HTML only). `designEnabled` loads the element picker
+	// Design mode (plain HTML only). `designEnabled` loads the element picker
 	// and page reporter into the frame; `designMode` turns picking on. A click then selects a
 	// whole element and Comment hands it to onElementComment, in normalized doc space.
 	designEnabled?: boolean

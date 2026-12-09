@@ -31,7 +31,7 @@ const DECK_HTML = `<!doctype html>
 `
 
 test.describe('File review viewer — happy path (Slice 4)', () => {
-	test('open → pin → comment → send round → deep-link filter', async ({ page, account }) => {
+	test('open → review pin → comment → send round → deep-link filter', async ({ page, account }) => {
 		// Desktop viewport — the composed flow is desktop-primary per the
 		// parent bet's No-gos section. Responsive coverage lives in the
 		// rendered tests (viewer-responsive.test.tsx).
@@ -70,11 +70,10 @@ test.describe('File review viewer — happy path (Slice 4)', () => {
 		const panel = page.locator('[data-review-panel][data-layout="inline"]')
 		await expect(panel).toBeVisible({ timeout: 10_000 })
 
-		// Enter annotate mode. The stage's click-to-place-pin path is gated
-		// on annotate mode (see viewer-stage.tsx onClick handler); this is
-		// the same affordance mobile uses via long-press but exposed as a
-		// button in the top bar for desktop.
-		await page.getByRole('button', { name: /toggle annotate mode/i }).click()
+		// An HTML file opens in Browse. Switch to Review with the Browse and Review control in the
+		// top bar: that is what turns on the stage's click-to-place-pin path. A deck is paged, so
+		// the element picker is not loaded for it and a click in Review places a pin.
+		await page.getByTestId('mode-review').click()
 
 		// Wait for the iframe/doc to settle before placing a pin —
 		// `data-viewer-state="ready"` is the stage's own "ready-to-annotate"
