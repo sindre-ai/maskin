@@ -1,6 +1,8 @@
 import {
 	type AttachingObject,
 	pickTarget,
+	planRound,
+	receiverOf,
 	resolveProvenance,
 	withReceivers,
 } from '@/lib/viewer-provenance'
@@ -217,5 +219,60 @@ describe('withReceivers — flow and chat as places to send a round', () => {
 		const r = withReceivers(resolveProvenance([gone]), [flow], null)
 		expect(r.send).toBe('enabled')
 		expect(r.defaultTarget).toBe(flow)
+	})
+})
+
+describe('planRound and receiverOf — the To row', () => {
+	const bet = makeAttacher({ id: 'bet-1', driverId: 'driver-1' })
+	const flow = makeAttacher({ id: 'flow-1', kind: 'flow', type: 'loop', driverId: 'driver-2' })
+	const chat = makeAttacher({
+		id: 'chat-1',
+		kind: 'chat',
+		type: 'session',
+		driverId: 'writer-1',
+		driverType: 'agent',
+		receiverName: 'Alpha',
+	})
+	const other = { id: 'agent-9', name: 'Beta', type: 'agent' }
+
+	it('sends nowhere when the file has no receiver and nobody was picked', () => {
+		expect(planRound(null, null)).toBeNull()
+		expect(receiverOf(null, null)).toBeNull()
+	})
+
+	it('sends to the default receiver when nobody was picked', () => {
+		expect(planRound(bet, null)).toEqual({ kind: 'object', targetObjectId: 'bet-1' })
+		expect(planRound(flow, null)).toEqual({ kind: 'flow', targetObjectId: 'flow-1' })
+		expect(planRound(chat, null)).toEqual({ kind: 'chat', targetObjectId: 'chat-1' })
+		expect(receiverOf(chat, null)).toEqual({ id: 'writer-1', name: 'Alpha' })
+	})
+
+	it('sends to a picked agent when the file has nowhere else', () => {
+		expect(planRound(null, other)).toEqual({ kind: 'agent', targetObjectId: 'agent-9' })
+		expect(receiverOf(null, other)).toEqual({ id: 'agent-9', name: 'Beta' })
+	})
+
+	it('mentions a picked agent on the round to a bet, task or flow', () => {
+		expect(planRound(bet, other)).toEqual({
+			kind: 'object',
+			targetObjectId: 'bet-1',
+			toActorId: 'agent-9',
+		})
+		expect(planRound(flow, other)).toEqual({
+			kind: 'flow',
+			targetObjectId: 'flow-1',
+			toActorId: 'agent-9',
+		})
+	})
+
+	it('messages the picked agent directly when the default is a chat with someone else', () => {
+		expect(planRound(chat, other)).toEqual({ kind: 'agent', targetObjectId: 'agent-9' })
+	})
+
+	it('treats a pick that is already the default receiver as no pick', () => {
+		const same = { id: 'driver-1', name: 'Driver', type: 'human' }
+		expect(planRound(bet, same)).toEqual({ kind: 'object', targetObjectId: 'bet-1' })
+		const writer = { id: 'writer-1', name: 'Alpha', type: 'agent' }
+		expect(planRound(chat, writer)).toEqual({ kind: 'chat', targetObjectId: 'chat-1' })
 	})
 })
