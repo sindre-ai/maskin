@@ -61,12 +61,15 @@ const store = new S3StorageProvider({
 	region: process.env.S3_REGION ?? 'us-east-1',
 })
 
+// Note: in the queries below the output column is aliased "id" (text). A bare ORDER BY id would
+// sort by that text alias, which cannot use the primary key index and sorts the whole table.
+// ORDER BY session_logs.id names the real bigint column.
 const db: ArchiveDb = {
 	async readWindow(start, end) {
 		return await sql<LogRow[]>`
 			SELECT id::text AS id, session_id::text AS session_id, stream, content,
 				to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
-			FROM session_logs WHERE id >= ${start} AND id < ${end} ORDER BY id`
+			FROM session_logs WHERE id >= ${start} AND id < ${end} ORDER BY session_logs.id`
 	},
 	async deleteIds(ids) {
 		const r = await sql`DELETE FROM session_logs WHERE id = ANY(${sql.array(ids, 1016)})`
@@ -86,7 +89,7 @@ async function boundaryId(): Promise<{ minId: number; maxId: number; boundary: n
 		const mid = Math.floor((lo + hi) / 2)
 		const [row] = await sql<{ id: string; old: boolean }[]>`
 			SELECT id::text AS id, created_at < ${cutoff} AS old
-			FROM session_logs WHERE id >= ${mid} ORDER BY id LIMIT 1`
+			FROM session_logs WHERE id >= ${mid} ORDER BY session_logs.id LIMIT 1`
 		if (!row) hi = mid
 		else if (row.old) lo = Number(row.id) + 1
 		else hi = mid
