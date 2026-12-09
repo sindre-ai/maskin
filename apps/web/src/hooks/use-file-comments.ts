@@ -15,6 +15,7 @@ import {
 	api,
 } from '../lib/api'
 import { queryKeys } from '../lib/query-keys'
+import type { AttachingObject } from '../lib/viewer-provenance'
 
 // Live server rows for a file. Legacy `file.annotations` are ported into
 // `file_comments` on first read (backend task's migration), so callers of this
@@ -33,6 +34,32 @@ export function useFileComments(
 		queryFn: () => {
 			if (!fileId) return Promise.resolve<FileCommentDto[]>([])
 			return api.fileComments.list(workspaceId, fileId, params)
+		},
+		enabled: !!workspaceId && !!fileId,
+	})
+}
+
+// The flows the file is pinned to and the chat it was made in, shaped like an attached item so the
+// viewer can list them next to the bets and tasks as places to send a round.
+export function useFileRoundReceivers(workspaceId: string, fileId: string | null) {
+	return useQuery({
+		queryKey: queryKeys.fileRoundReceivers.byFile(workspaceId, fileId ?? ''),
+		queryFn: async (): Promise<AttachingObject[]> => {
+			if (!fileId) return []
+			const { receivers } = await api.fileComments.receivers(workspaceId, fileId)
+			return receivers.map((r) => ({
+				id: r.id,
+				title: r.title,
+				kind: r.kind,
+				type: r.kind === 'flow' ? 'loop' : 'session',
+				driverId: r.receiverId,
+				driverType: r.receiverType,
+				receiverName: r.receiverName,
+				attacherName: '',
+				attachedAt: new Date(0).toISOString(),
+				targetArchived: false,
+				archived: false,
+			}))
 		},
 		enabled: !!workspaceId && !!fileId,
 	})

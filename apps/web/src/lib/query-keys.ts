@@ -195,6 +195,10 @@ export const queryKeys = {
 	fileComments: {
 		all: (workspaceId: string, fileId: string) => ['file-comments', workspaceId, fileId] as const,
 	},
+	fileRoundReceivers: {
+		byFile: (workspaceId: string, fileId: string) =>
+			['file-round-receivers', workspaceId, fileId] as const,
+	},
 	fileProposals: {
 		open: (workspaceId: string, fileId: string) =>
 			['file-proposals', workspaceId, fileId, 'open'] as const,
