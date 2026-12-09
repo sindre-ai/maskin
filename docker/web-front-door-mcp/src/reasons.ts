@@ -72,8 +72,9 @@ export function blockedReason(text: string): Reason {
 function engineWord(text: string): Reason {
 	if (/captcha|challenge/i.test(text)) return 'challenge'
 	if (/too many|rate|429|denied|forbidden|403/i.test(text)) return 'rate_limit'
-	if (/suspended/i.test(text)) return 'engine_suspended'
+	// An engine put on hold after slow answers is still a timeout, not a refusal.
 	if (/timeout|timed out/i.test(text)) return 'timeout'
+	if (/suspended/i.test(text)) return 'engine_suspended'
 	return 'engine_error'
 }
 
