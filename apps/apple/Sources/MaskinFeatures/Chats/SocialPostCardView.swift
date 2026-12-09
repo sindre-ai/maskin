@@ -114,14 +114,20 @@ private struct PostReactionBar: View {
 		VStack(spacing: 0) {
 			if network != .instagram { Rectangle().fill(MaskinSurface.separator).frame(height: 1) }
 			HStack(spacing: MaskinSpace.s4) {
-				ForEach(items, id: \.label) { item in
+				ForEach(Array(items.enumerated()), id: \.element.label) { index, item in
 					if network == .instagram {
 						Image(systemName: item.symbol)
 							.font(MaskinTypeface.sans(MaskinFontSize.t20))
+					} else if network == .linkedin {
+						// Four labels did not fit in an equal quarter each ("Comm…"). Each gets its natural width, space goes between them.
+						if index > 0 { Spacer(minLength: MaskinSpace.s2) }
+						Label(item.label, systemImage: item.symbol)
+							.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
+							.lineLimit(1)
+							.fixedSize(horizontal: true, vertical: false)
 					} else {
 						Label(item.label, systemImage: item.symbol)
 							.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
-							// Four LinkedIn labels at 375pt wrapped as "Comm / ent": one line, shrink a little before wrapping.
 							.lineLimit(1)
 							.minimumScaleFactor(0.7)
 							.frame(maxWidth: .infinity)
