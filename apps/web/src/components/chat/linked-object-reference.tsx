@@ -404,7 +404,7 @@ function ChipSheet({
 				aria-modal="true"
 				aria-label="Item preview"
 				aria-describedby={undefined}
-				overlayClassName="bg-foreground/40 chip-sheet-fade"
+				overlayClassName="bg-black/40 chip-sheet-fade"
 				className="chip-sheet-rise flex flex-col gap-3 rounded-t-2xl bg-popover p-4 pb-6 motion-reduce:animate-none"
 				onCloseAutoFocus={(e) => {
 					e.preventDefault()
