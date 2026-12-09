@@ -1,10 +1,16 @@
 import { DraftPreview } from '@/components/foryou/draft-preview'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
 import { clearDraftEdit, setDraftEdit } from '@/lib/draft-edits'
-import { queryKeys } from '@/lib/query-keys'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+
+// The objects the text box reads. None by default, so a draft's text stays a plain read only text.
+const loadedObjects = vi.hoisted(() => ({}) as Record<string, unknown>)
+vi.mock('@/hooks/use-objects', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/hooks/use-objects')>()),
+	useObject: (id: string) => ({ data: loadedObjects[id] }),
+}))
 
 vi.mock('@/components/shared/file-preview', () => ({
 	FilePreview: ({
@@ -80,7 +86,7 @@ describe('DraftPreview', () => {
 		act(() => clearDraftEdit('obj-1'))
 	})
 
-	it('hints that the text can be clicked once the post can be edited, and not before', async () => {
+	it('hints that the text can be clicked once the post can be edited, and not before', () => {
 		const draft: LatestMentionDecisionDraft = {
 			object_id: 'obj-2',
 			label: 'LinkedIn post',
@@ -97,14 +103,17 @@ describe('DraftPreview', () => {
 		expect(
 			screen.queryByText('Click the text to change it. Nothing is saved until you approve.'),
 		).not.toBeInTheDocument()
-		await act(async () => {
-			client.setQueryData(queryKeys.objects.detail('obj-2'), {
-				id: 'obj-2',
-				workspaceId: 'ws-1',
-				content: 'The post.',
-				preview: { ...preview, body: 'The post.' },
-			})
-		})
+		loadedObjects['obj-2'] = {
+			id: 'obj-2',
+			workspaceId: 'ws-1',
+			content: 'The post.',
+			preview: { ...preview, body: 'The post.' },
+		}
+		view.rerender(
+			<QueryClientProvider client={client}>
+				<DraftPreview workspaceId="ws-1" draft={draft} />
+			</QueryClientProvider>,
+		)
 		expect(
 			screen.getByText('Click the text to change it. Nothing is saved until you approve.'),
 		).toBeInTheDocument()
