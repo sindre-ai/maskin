@@ -178,6 +178,7 @@ struct ChatStoreTests {
 		let failedFile = FileManager.default.temporaryDirectory.appendingPathComponent("failed-\(UUID().uuidString).json")
 		defer { try? FileManager.default.removeItem(at: failedFile) }
 		let h = ChatHarness(failedFile: failedFile)
+		await h.queue.waitForFailedLoad()
 		await h.store.start()
 		let key = "sk_live_" + String(repeating: "a1B2", count: 7)
 		await h.api.failNextSends([ChatsHTTPError(status: 400, message: ChatsHTTPError.rawSecretMessage)])
@@ -195,6 +196,7 @@ struct ChatStoreTests {
 		let failedFile = FileManager.default.temporaryDirectory
 			.appendingPathComponent("chat-failed-\(UUID().uuidString).json")
 		let first = ChatHarness(failedFile: failedFile)
+		await first.queue.waitForFailedLoad()
 		await first.api.failNextSends([ChatsHTTPError(status: 422, message: "Rejected.")])
 		first.store.send("keep this")
 		#expect(await eventually { first.store.messages.last?.isFailed == true })
