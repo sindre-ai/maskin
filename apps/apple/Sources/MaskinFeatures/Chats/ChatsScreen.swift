@@ -56,6 +56,9 @@ private struct ChatsContainer: View {
 	private var chatListV2: Bool { true }
 	@State private var selection: String?
 	@State private var search = ""
+	/// The Archived, Team and With pills of the search field. Unread, Working and Later are the
+	/// list's own chips (`store.listFilter`), so they are one state with them.
+	@State private var chatPills: [ListSearchPill] = []
 	@State private var searchPresented = false
 	@State private var newChat: NewChatRequest?
 	@State private var showThreads = false
@@ -106,12 +109,16 @@ private struct ChatsContainer: View {
 	var body: some View {
 		NavigationSplitView(columnVisibility: $columnVisibility) {
 			listChrome(ConversationListView(
-				store: store, selection: $selection, search: $search,
+				store: store, selection: $selection, search: serverQuery,
 				currentActorID: session?.actorId,
 				isLive: environment.events.connection != .failed,
 				sendTick: sendTick,
 				onNewChat: { recipient in newChat = NewChatRequest(recipient: recipient) },
-				onSearchEverywhere: { _ in runtime?.selectedTab = .search },
+				onSearchEverywhere: { words in
+					runtime?.searchEverything(.init(words: ListSearchMenu.textAfterPicking(words), scopes: [.team]))
+				},
+				hasSearchPills: !searchPills.isEmpty,
+				onClearSearchPills: { clearSearchPills() },
 				onSuggestion: { text in Task { await startWithChiefOfStaff(text: text) } },
 				onThreads: { showThreads = true },
 				chatSearch: chatSearch,
@@ -270,11 +277,76 @@ private struct ChatsContainer: View {
 						displayToggle: { showDisplay = true },
 						hidesAvatar: true, newAlwaysVisible: true, newIsPrimary: true,
 						search: { searchPresented = true }))
-				.pageSearch(text: $search, isPresented: $searchPresented, prompt: "Search chats")
+				.pageSearch(
+					text: $search, isPresented: $searchPresented, prompt: ListSearchKind.chats.placeholder,
+					filters: chatListV2 ? searchFilters : nil)
 				.sheet(isPresented: $showDisplay) { ChatsDisplaySheet(store: store, chatListV2: chatListV2) }
 				// iPad spec: the Team column is 430 wide.
 				.navigationSplitViewColumnWidth(min: 360, ideal: 430, max: 520)
 		}
+	}
+
+	// MARK: Search pills
+
+	/// Every pill in the field: the active chip, then Archived, Team and With.
+	private var searchPills: [ListSearchPill] {
+		var pills: [ListSearchPill] = []
+		if store.listFilter != .all {
+			pills.append(
+				ListSearchPill(sectionID: "show", valueID: store.listFilter.rawValue, title: "Show: \(store.listFilter.label)"))
+		}
+		return pills + chatPills
+	}
+
+	/// The words and operators the server search reads. A chip alone leaves the grouped list in place.
+	private var serverQuery: Binding<String> {
+		Binding(
+			get: { ChatListSearchQuery.compose(words: ListSearchMenu.textAfterPicking(search), pills: searchPills) },
+			set: { _ in })
+	}
+
+	private func clearSearchPills() {
+		chatPills = []
+		store.listFilter = .all
+	}
+
+	private var searchFilters: ListSearchFilters {
+		let me = session?.actorId
+		var people: [String: SearchPerson] = [:]
+		for chat in store.conversations {
+			for other in chat.others(excluding: me) {
+				people[other.id] = SearchPerson(id: other.id, name: other.name, isAgent: other.kind == .agent)
+			}
+		}
+		let teams = Set(store.conversations.flatMap(\.tags)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+		var catalog = [ListSearchSection(id: "show", title: "Show", values: ChatListSearchQuery.showValues)]
+		if !teams.isEmpty { catalog.append(ListSearchSection(id: "team", title: "Team", values: teams.map { ($0, $0) })) }
+		if !people.isEmpty { catalog.append(ListSearchSection(id: "with", title: "With", people: Array(people.values))) }
+		return ListSearchFilters(
+			catalog: catalog, pills: searchPills,
+			pick: { option in
+				switch option.sectionID {
+				case "show":
+					// Unread, Working and Later press their chip; Archived is a filter word.
+					if let chip = ChatListFilter(rawValue: option.valueID) {
+						store.listFilter = chip
+					} else {
+						chatPills.removeAll { $0.sectionID == "show" }
+						chatPills.append(option.pill)
+					}
+				default:
+					chatPills.removeAll { $0.sectionID == option.sectionID && option.sectionID == "team" }
+					chatPills.append(option.pill)
+				}
+			},
+			remove: { pill in
+				if pill.sectionID == "show", ChatListFilter(rawValue: pill.valueID) != nil {
+					store.listFilter = .all
+				} else {
+					chatPills.removeAll { $0.id == pill.id }
+				}
+			},
+			clearAll: { clearSearchPills() })
 	}
 
 	/// The Display options differ from the defaults.

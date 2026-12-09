@@ -4,7 +4,7 @@ import OpenAPIRuntime
 
 /// Production `SearchRemote`. The server search (`GET /api/search`) goes through a plain
 /// `URLSession`, not the generated client: the checked-in client is older than that route (same
-/// reason as `APIChatSearch`). Files and the @ menu's people use the generated client. Responses are
+/// reason as `APIChatSearch`). The @ menu's people use the generated client. Responses are
 /// re-decoded into the small DTOs below so generated payload types never leak.
 public struct APISearchRemote: SearchRemote, PageSearchRanking {
 	private let client: Client
@@ -32,7 +32,16 @@ public struct APISearchRemote: SearchRemote, PageSearchRanking {
 	private func workspaceHeader() async -> String { await credentials()?.workspaceId ?? "" }
 
 	public func search(query: String, participants: [String], limit: Int) async throws -> SearchAnswer {
-		let request = await makeRequest(query: query, participants: participants, limit: limit)
+		try await search(query: query, participants: participants, filters: SearchFilters(), limit: limit)
+	}
+
+	public func search(
+		query: String, participants: [String], filters: SearchFilters, limit: Int
+	) async throws -> SearchAnswer {
+		let request = await makeRequest(
+			query: query, participants: participants, limit: limit,
+			statuses: SearchStatus.allCases.filter { filters.statuses.contains($0) }.map(\.rawValue),
+			sort: filters.sort, updatedAfter: filters.updatedAfter(now: Date()))
 		return try await answer(for: request)
 	}
 
@@ -63,7 +72,8 @@ public struct APISearchRemote: SearchRemote, PageSearchRanking {
 	/// statuses are sent, so the server applies its defaults, the same as the web Search page
 	/// (every group, archived chats stay out).
 	func makeRequest(
-		query: String, participants: [String], limit: Int, types: [String] = [], statuses: [String] = []
+		query: String, participants: [String], limit: Int, types: [String] = [], statuses: [String] = [],
+		sort: SearchSort = .relevance, updatedAfter: String? = nil
 	) async -> URLRequest {
 		let url = baseURL.appendingPathComponent("api/search")
 		var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -72,6 +82,8 @@ public struct APISearchRemote: SearchRemote, PageSearchRanking {
 		if !types.isEmpty { items.append(URLQueryItem(name: "types", value: types.joined(separator: ","))) }
 		if !statuses.isEmpty { items.append(URLQueryItem(name: "statuses", value: statuses.joined(separator: ","))) }
 		if !participants.isEmpty { items.append(URLQueryItem(name: "participants", value: participants.joined(separator: ","))) }
+		if sort != .relevance { items.append(URLQueryItem(name: "sort", value: sort.rawValue)) }
+		if let updatedAfter { items.append(URLQueryItem(name: "updated_after", value: updatedAfter)) }
 		parts?.queryItems = items
 		var request = URLRequest(url: parts?.url ?? url)
 		request.httpMethod = "GET"
@@ -82,20 +94,6 @@ public struct APISearchRemote: SearchRemote, PageSearchRanking {
 			if let workspaceId = creds.workspaceId { request.setValue(workspaceId, forHTTPHeaderField: "X-Workspace-Id") }
 		}
 		return request
-	}
-
-	public func searchFiles(query: String, limit: Int) async throws -> [SearchResult] {
-		let workspace = await workspaceHeader()
-		do {
-			let output = try await client.get_sol_api_sol_files(
-				.init(
-					query: .init(q: query, limit: min(limit, ServerLimits.maxPageSize)),
-					headers: .init(x_hyphen_workspace_hyphen_id: workspace)))
-			guard case .ok(let ok) = output else { throw SearchError("Search failed.") }
-			return try Self.convert(ok.body.json, as: [FileHit].self).map(\.result)
-		} catch {
-			throw RemoteFailure.searchError(error)
-		}
 	}
 
 	public func people() async throws -> [SearchPerson] {
@@ -116,14 +114,19 @@ public struct APISearchRemote: SearchRemote, PageSearchRanking {
 		}
 	}
 
-	/// Maps the server's rows onto results, keeping the server's order. People and automations have no
-	/// screen on the phone, so they are left out.
+	/// Maps the server's rows onto results, keeping the server's order. A group this version does not
+	/// know is left out.
 	static func decode(_ data: Data) throws -> SearchAnswer {
 		let response: ServerSearchDTO
 		do { response = try JSONDecoder().decode(ServerSearchDTO.self, from: data) } catch {
 			throw SearchError("Maskin sent a reply this version can't read. Update the app and try again.")
 		}
-		return SearchAnswer(results: response.results.compactMap(\.result), isPartial: !(response.partial ?? []).isEmpty)
+		let counts = response.facets?.statuses.map { raw in
+			Dictionary(uniqueKeysWithValues: raw.compactMap { key, value in SearchStatus(rawValue: key).map { ($0, value) } })
+		}
+		return SearchAnswer(
+			results: response.results.compactMap(\.result), isPartial: !(response.partial ?? []).isEmpty,
+			statusCounts: counts)
 	}
 
 	static func convert<T: Decodable>(_ value: some Encodable, as: T.Type) throws -> T {
@@ -155,6 +158,20 @@ private struct ServerSearchDTO: Decodable {
 					snippet: snippet ?? "", updatedAt: date)
 			case "agents":
 				return SearchResult(kind: .agent, entityId: id, title: trimmed, snippet: snippet ?? "", updatedAt: date)
+			case "people":
+				// No date: a person's updated time is a profile edit, which misleads.
+				return SearchResult(
+					kind: .person, entityId: id, title: trimmed.isEmpty ? "Unnamed" : trimmed, subtitle: sub ?? "")
+			case "automations":
+				return SearchResult(
+					kind: .automation, entityId: id, title: trimmed.isEmpty ? "Untitled automation" : trimmed,
+					subtitle: sub ?? "", snippet: snippet ?? "", detail: humanStatus, updatedAt: date)
+			case "files":
+				// A file has no status and no snippet. `type` is the kind (file_html...) and `sub` the
+				// label to show ("HTML page, 48 KB").
+				return SearchResult(
+					kind: .file, entityId: id, title: trimmed.isEmpty ? "Untitled file" : trimmed, subtitle: sub ?? "",
+					detail: type, updatedAt: date)
 			case "loops", "objects":
 				return SearchResult(
 					kind: .object, entityId: id, title: trimmed.isEmpty ? "Untitled" : trimmed, subtitle: humanStatus,
@@ -164,22 +181,12 @@ private struct ServerSearchDTO: Decodable {
 			}
 		}
 	}
+	struct Facets: Decodable {
+		var statuses: [String: Int]?
+	}
 	var results: [Row]
 	var partial: [String]?
-}
-
-private struct FileHit: Decodable {
-	var id: String
-	var name: String
-	var description: String?
-	var mimeType: String
-	var updatedAt: String?
-
-	var result: SearchResult {
-		SearchResult(
-			kind: .file, entityId: id, title: name, subtitle: FileContentKind.label(forMime: mimeType),
-			snippet: description ?? "", detail: mimeType, updatedAt: updatedAt.flatMap(ISODate.parse))
-	}
+	var facets: Facets?
 }
 
 private struct ActorHit: Decodable {

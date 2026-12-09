@@ -33,6 +33,9 @@ export function navigateToSearchRow(
 				params: { workspaceId, triggerId: row.id },
 			})
 			return
+		case 'files':
+			navigate({ to: '/$workspaceId/files/$fileId', params: { workspaceId, fileId: row.id } })
+			return
 		case 'objects':
 			navigate({
 				to: '/$workspaceId/objects/$objectId',

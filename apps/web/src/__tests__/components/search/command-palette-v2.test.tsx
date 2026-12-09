@@ -721,7 +721,7 @@ describe('launcher: a teammate first', () => {
 		status: 'active',
 	})
 
-	it('lists the direct message first with its last message and age, and Enter opens it', async () => {
+	it('lists the direct message first with its last message, kind and age, and Enter opens it', async () => {
 		vi.mocked(api.search.query).mockImplementation(async () =>
 			response([row({ title: 'Magnus sync' }), dmRow]),
 		)
@@ -733,9 +733,10 @@ describe('launcher: a teammate first', () => {
 		const first = await screen.findByRole('option', { name: /Magnus Nodegard/ })
 		expect((await screen.findAllByRole('option'))[0]).toBe(first)
 		expect(first).toHaveTextContent('Magnus Nodegard')
-		expect(first).toHaveTextContent('You: Booked the room · 2h')
-		expect(first).toHaveTextContent('DIRECT MESSAGE')
-		expect(first).toHaveTextContent('DM')
+		expect(first).toHaveTextContent('You: Booked the room')
+		expect(first).toHaveTextContent('Direct message')
+		// The age sits at the right, not inside the grey line.
+		expect(within(first).getByText('2h')).toBeInTheDocument()
 		expect(first).toHaveAttribute('aria-selected', 'true')
 
 		await user.keyboard('{Enter}')

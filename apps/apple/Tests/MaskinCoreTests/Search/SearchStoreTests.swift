@@ -5,10 +5,11 @@ import Testing
 
 actor FakeSearchRemote: SearchRemote {
 	var serverHandler: @Sendable (String, [String]) async throws -> SearchAnswer = { _, _ in SearchAnswer(results: []) }
-	var filesHandler: @Sendable (String) async throws -> [SearchResult] = { _ in [] }
 	var peopleList: [SearchPerson] = []
 	private(set) var serverQueries: [String] = []
 	private(set) var serverParticipants: [[String]] = []
+	/// The Filters sheet's choices of each search, as sent to the server.
+	private(set) var serverFilters: [SearchFilters] = []
 
 	/// What the server search answers for the words, in the order it answers.
 	func setServer(_ h: @escaping @Sendable (String) async throws -> [SearchResult]) {
@@ -16,7 +17,6 @@ actor FakeSearchRemote: SearchRemote {
 	}
 	/// The server search with the picked people's ids and the whole answer, partial flag included.
 	func setServerAnswer(_ h: @escaping @Sendable (String, [String]) async throws -> SearchAnswer) { serverHandler = h }
-	func setFiles(_ h: @escaping @Sendable (String) async throws -> [SearchResult]) { filesHandler = h }
 	func setPeople(_ list: [SearchPerson]) { peopleList = list }
 
 	func search(query: String, participants: [String], limit: Int) async throws -> SearchAnswer {
@@ -25,9 +25,9 @@ actor FakeSearchRemote: SearchRemote {
 		#expect(limit <= 150)
 		return try await serverHandler(query, participants)
 	}
-	func searchFiles(query: String, limit: Int) async throws -> [SearchResult] {
-		#expect(limit <= ServerLimits.maxPageSize)
-		return try await filesHandler(query)
+	func search(query: String, participants: [String], filters: SearchFilters, limit: Int) async throws -> SearchAnswer {
+		serverFilters.append(filters)
+		return try await search(query: query, participants: participants, limit: limit)
 	}
 	func people() async throws -> [SearchPerson] { peopleList }
 }
@@ -53,8 +53,10 @@ func agent(_ id: String, _ name: String) -> SearchResult {
 func flow(_ id: String, _ title: String) -> SearchResult {
 	SearchResult(kind: .object, entityId: id, title: title, subtitle: "active", detail: "loop")
 }
-func file(_ id: String, _ name: String) -> SearchResult {
-	SearchResult(kind: .file, entityId: id, title: name, subtitle: "Markdown", detail: "text/markdown")
+/// A file row as the server search sends it: the row type is the kind, the sub line its label.
+func file(_ id: String, _ name: String, kind: SearchFileKind = .document, at updatedAt: Date? = nil) -> SearchResult {
+	SearchResult(
+		kind: .file, entityId: id, title: name, subtitle: "Markdown, 2 KB", detail: kind.rowType, updatedAt: updatedAt)
 }
 
 @MainActor
@@ -131,10 +133,9 @@ struct SearchStoreTests {
 			[
 				agent("a1", "Forge"), chat("c1", "Forge sync", at: Date(timeIntervalSince1970: 100)),
 				flow("l1", "Forge release"), chat("c2", "Forge notes", at: Date(timeIntervalSince1970: 900)),
-				object("o1", "Forge plan"),
+				object("o1", "Forge plan"), file("f1", "forge.md"),
 			]
 		}
-		await remote.setFiles { _ in [file("f1", "forge.md")] }
 		let store = makeStore(remote)
 		store.setQuery("forge")
 		await store.settle()
@@ -157,8 +158,7 @@ struct SearchStoreTests {
 	@Test("scope narrows the visible rows without asking again")
 	func scopes() async {
 		let remote = FakeSearchRemote()
-		await remote.setServer { _ in [chat("c1", "Launch chat"), object("o1", "Plan the launch")] }
-		await remote.setFiles { _ in [file("f1", "launch.md")] }
+		await remote.setServer { _ in [chat("c1", "Launch chat"), object("o1", "Plan the launch"), file("f1", "launch.md")] }
 		let store = makeStore(remote)
 		store.setQuery("launch")
 		await store.settle()
@@ -201,22 +201,45 @@ struct SearchStoreTests {
 		#expect(store.count(in: .all) == 4)
 	}
 
-	@Test("the search tab offers All, Team, Objects, Flows and Agents")
+	@Test("the search tab offers one chip per group, in the web's order")
 	func chipOrder() {
-		#expect(SearchScope.chips.map(\.title) == ["All", "Items", "Chats", "Flows", "Files"])
+		#expect(
+			SearchScope.chips.map(\.title)
+				== ["All", "Chats", "Flows", "Agents", "People", "Items", "Automations", "Files"])
+		#expect(SearchGroup.displayOrder.map(\.title) == Array(SearchScope.chips.dropFirst().map(\.title)))
 	}
 
-	@Test("a failing files search still yields the server's results and flags the list as partial")
-	func partialFailure() async {
+	@Test("chips are multi-select, All clears them, and groups come in the web's order")
+	func multiSelect() async {
 		let remote = FakeSearchRemote()
-		await remote.setServer { _ in [object("o1", "Launch")] }
-		await remote.setFiles { _ in throw SearchError("boom") }
+		await remote.setServer { _ in
+			[
+				object("o1", "Launch plan"),
+				SearchResult(kind: .automation, entityId: "t1", title: "Launch nightly"),
+				SearchResult(kind: .person, entityId: "p1", title: "Launch Person"),
+				chat("c1", "Launch chat"), agent("a1", "Launch agent"), flow("l1", "Launch flow"),
+			]
+		}
 		let store = makeStore(remote)
 		store.setQuery("launch")
 		await store.settle()
-		#expect(store.phase == .results)
-		#expect(store.isPartial)
-		#expect(store.allResults.count == 1)
+		#expect(
+			store.sections.map(\.group) == [.team, .flows, .agents, .people, .objects, .automations])
+		store.toggle(.people)
+		store.toggle(.automations)
+		#expect(store.rows.map(\.id) == ["automation:t1", "person:p1"], "the server order is kept")
+		store.toggle(.people)
+		#expect(store.rows.map(\.id) == ["automation:t1"])
+		store.toggle(.all)
+		#expect(store.scopes.isEmpty)
+		#expect(store.visibleCount == 6)
+	}
+
+	@Test("every group but Items has a Show only word")
+	func showOnly() {
+		#expect(SearchGroup.team.showOnlyWord == "chats")
+		#expect(SearchGroup.automations.showOnlyWord == "automations")
+		#expect(SearchGroup.objects.showOnlyWord == nil)
 	}
 
 	@Test("sources the server could not search flag the list as partial")
@@ -230,32 +253,17 @@ struct SearchStoreTests {
 		#expect(store.isPartial)
 	}
 
-	@Test("a failing server search still shows the files")
-	func serverFailsFilesStay() async {
-		let remote = FakeSearchRemote()
-		await remote.setServer { _ in throw SearchError("boom") }
-		await remote.setFiles { _ in [file("f1", "launch.md")] }
-		let store = makeStore(remote)
-		store.setQuery("launch")
-		await store.settle()
-		#expect(store.phase == .results)
-		#expect(store.isPartial)
-		#expect(store.allResults.map(\.id) == ["file:f1"])
-	}
-
-	@Test("every source failing is a failed phase, and retry recovers")
+	@Test("a failing search is a failed phase, and retry recovers")
 	func totalFailure() async {
 		let remote = FakeSearchRemote()
 		let offline = SearchError("You're offline.", isOffline: true)
 		await remote.setServer { _ in throw offline }
-		await remote.setFiles { _ in throw offline }
 		let store = makeStore(remote)
 		store.setQuery("x")
 		await store.settle()
 		#expect(store.phase == .failed("You're offline."))
 		#expect(store.isOffline)
 		await remote.setServer { _ in [object("o1", "x marks")] }
-		await remote.setFiles { _ in [] }
 		await store.retry()
 		#expect(store.phase == .results)
 		#expect(!store.isOffline)
