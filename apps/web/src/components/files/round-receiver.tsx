@@ -142,7 +142,13 @@ export function RoundToRow({
 						data-testid="panel-to-chip"
 					>
 						{shown.id ? (
-							<ActorAvatar id={shown.id} name={shown.name} type={shown.type ?? 'agent'} size="sm" />
+							<ActorAvatar
+								id={shown.id}
+								name={shown.name}
+								type={shown.type ?? 'agent'}
+								size="sm"
+								className="shrink-0"
+							/>
 						) : null}
 						<span className="truncate font-medium text-foreground">{shown.name}</span>
 					</span>
