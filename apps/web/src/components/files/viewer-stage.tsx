@@ -18,6 +18,7 @@ import {
 	DESIGN_EDIT_MESSAGE,
 	DESIGN_GOTO_MESSAGE,
 	DESIGN_LOCATED_MESSAGE,
+	DESIGN_MODE_MESSAGE,
 	DESIGN_PAGE_MESSAGE,
 	DESIGN_PARENT_MESSAGE,
 	DESIGN_READY_MESSAGE,
@@ -172,6 +173,10 @@ interface ViewerStageProps {
 	onDesignStepBack?: () => void
 	onDesignRevert?: (id: string) => void
 	designApiRef?: MutableRefObject<DesignFrameApi | null>
+	// A key pressed inside the frame asks for the other mode (R, B or Esc).
+	onDesignMode?: (mode: 'browse' | 'review') => void
+	// A pin was clicked: the viewer opens its comment.
+	onPinOpen?: (id: string) => void
 	// The mockup's [data-screen] ids, and the answer to a goTo request.
 	onDesignScreens?: (ids: string[]) => void
 	onDesignLocated?: (result: DesignLocated) => void
@@ -219,6 +224,8 @@ export function ViewerStage({
 	onDesignStepBack,
 	onDesignRevert,
 	designApiRef,
+	onDesignMode,
+	onPinOpen,
 	onDesignScreens,
 	onDesignLocated,
 }: ViewerStageProps) {
@@ -246,6 +253,8 @@ export function ViewerStage({
 				onDesignStepBack={onDesignStepBack}
 				onDesignRevert={onDesignRevert}
 				designApiRef={designApiRef}
+				onDesignMode={onDesignMode}
+				onPinOpen={onPinOpen}
 				onDesignScreens={onDesignScreens}
 				onDesignLocated={onDesignLocated}
 			/>
@@ -376,6 +385,8 @@ function HtmlViewerStage({
 	onDesignStepBack,
 	onDesignRevert,
 	designApiRef,
+	onDesignMode,
+	onPinOpen,
 	onDesignScreens,
 	onDesignLocated,
 }: {
@@ -394,6 +405,8 @@ function HtmlViewerStage({
 	onDesignStepBack?: () => void
 	onDesignRevert?: (id: string) => void
 	designApiRef?: MutableRefObject<DesignFrameApi | null>
+	onDesignMode?: (mode: 'browse' | 'review') => void
+	onPinOpen?: (id: string) => void
 	onDesignScreens?: (ids: string[]) => void
 	onDesignLocated?: (result: DesignLocated) => void
 }) {
@@ -480,6 +493,8 @@ function HtmlViewerStage({
 	onDesignScreensRef.current = onDesignScreens
 	const onDesignLocatedRef = useRef(onDesignLocated)
 	onDesignLocatedRef.current = onDesignLocated
+	const onDesignModeRef = useRef(onDesignMode)
+	onDesignModeRef.current = onDesignMode
 	// The toast after a delete: Undo for 5 seconds, then it goes. `restored` swaps the words
 	// for a short confirmation.
 	const [toast, setToast] = useState<{ id: string; label: string; restored: boolean } | null>(null)
@@ -577,6 +592,8 @@ function HtmlViewerStage({
 			} else if (data.type === DESIGN_LOCATED_MESSAGE) {
 				const located = readDesignLocated(data)
 				if (located) onDesignLocatedRef.current?.(located)
+			} else if (data.type === DESIGN_MODE_MESSAGE) {
+				if (data.mode === 'browse' || data.mode === 'review') onDesignModeRef.current?.(data.mode)
 			} else if (data.type === DESIGN_SELECT_MESSAGE) {
 				setSelection(readDesignSelection(data))
 			} else if (data.type === DESIGN_CLEARED_MESSAGE) {
@@ -1022,7 +1039,7 @@ function HtmlViewerStage({
 			// still work. `+` / `-` on the numpad don't need shift; on the
 			// number row, `Shift` + `=` produces `+`, which we still want to
 			// accept.
-			if (designOn && designMode && selection && event.altKey && event.key === 'ArrowUp') {
+			if (designOn && selection && event.altKey && event.key === 'ArrowUp') {
 				event.preventDefault()
 				event.stopPropagation()
 				selectParent()
@@ -1042,26 +1059,20 @@ function HtmlViewerStage({
 			}
 			if (event.metaKey || event.ctrlKey || event.altKey) return
 			const key = event.key
-			if (
-				designOn &&
-				designMode &&
-				selection &&
-				!selection.isRoot &&
-				(key === 'Delete' || key === 'Backspace')
-			) {
+			if (designOn && selection && !selection.isRoot && (key === 'Delete' || key === 'Backspace')) {
 				event.preventDefault()
 				event.stopPropagation()
 				removeSelection()
 				return
 			}
-			if (designOn && designMode && selection && (key === 'c' || key === 'C')) {
+			if (designOn && selection && (key === 'c' || key === 'C')) {
 				// C comments on the selected element, so it must not reach the route's panel toggle.
 				event.preventDefault()
 				event.stopPropagation()
 				commentOnSelection()
 				return
 			}
-			if (designOn && designMode && selection && key === 'Escape') {
+			if (designOn && selection && key === 'Escape') {
 				event.preventDefault()
 				event.stopPropagation()
 				setSelection(null)
@@ -1168,7 +1179,7 @@ function HtmlViewerStage({
 				{blocked ? (
 					<IframeBlockedFallback file={file} />
 				) : (
-					<div className="flex min-h-0 flex-1">
+					<div className="relative flex min-h-0 flex-1">
 						{isPaged && page && page.total > 1 && (
 							// Slice 4 responsive shape (spec §Responsive):
 							// - >1200 (xl:): full thumbnail rail alongside the stage.
@@ -1253,8 +1264,9 @@ function HtmlViewerStage({
 									zoom={zoom}
 									pageIndex={page?.index ?? null}
 									designPageId={designOn ? (designPage?.id ?? null) : undefined}
+									onOpen={onPinOpen}
 								/>
-								{designOn && designMode && selection && fitSize && (
+								{designOn && selection && fitSize && (
 									<DesignToolbar
 										selection={selection}
 										zoom={zoom}
@@ -1267,6 +1279,14 @@ function HtmlViewerStage({
 								)}
 							</div>
 						</div>
+						{/* Review is on: a thin brand edge around the frame, so nobody clicks expecting the mockup to answer. */}
+						{designOn && designMode && (
+							<div
+								aria-hidden="true"
+								data-testid="design-review-edge"
+								className="pointer-events-none absolute inset-0 z-20 ring-2 ring-inset ring-brand"
+							/>
+						)}
 					</div>
 				)}
 				{isPaged && page && page.total > 1 && !blocked && (
@@ -1453,6 +1473,7 @@ function PinOverlay({
 	zoom,
 	pageIndex,
 	designPageId,
+	onOpen,
 }: {
 	pins: StagePin[] | undefined
 	docSize: Size | null
@@ -1461,6 +1482,8 @@ function PinOverlay({
 	// Design mode: the mockup page on screen (null when it shows no page marker). Undefined when
 	// the page is not being tracked, so every pin shows as before.
 	designPageId?: string | null
+	// Clicking a pin opens its comment, in both modes.
+	onOpen?: (id: string) => void
 }) {
 	if (!pins || pins.length === 0 || !docSize || zoom <= 0) return null
 	// A pin made on a mockup page shows only while that page is on screen.
@@ -1480,12 +1503,21 @@ function PinOverlay({
 			{visible.map((pin) => {
 				const stage = docToStage(pin.positionDoc, docSize, zoom)
 				return (
-					<div
+					<button
+						type="button"
 						key={pin.id}
 						data-pin-id={pin.id}
 						data-pin-kind={pin.kind}
+						onClick={
+							onOpen
+								? (event) => {
+										event.stopPropagation()
+										onOpen(pin.id)
+									}
+								: undefined
+						}
 						className={cn(
-							'pointer-events-auto absolute flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-medium shadow-md',
+							'pointer-events-auto absolute flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[10px] font-medium shadow-md',
 							pin.kind === 'draft'
 								? 'bg-warning text-warning-foreground'
 								: 'bg-primary text-primary-foreground',
@@ -1499,7 +1531,7 @@ function PinOverlay({
 						title={pin.label}
 					>
 						{pin.label ?? ''}
-					</div>
+					</button>
 				)
 			})}
 		</div>

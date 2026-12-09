@@ -118,3 +118,136 @@ describe('readDesignScreens', () => {
 		expect(readDesignScreens({})).toEqual([])
 	})
 })
+
+describe('the frame script modes', () => {
+	// The script runs in a real document of its own, the way it does inside the viewer's frame.
+	async function openFrame(body: string) {
+		const { JSDOM } = await import('jsdom')
+		const dom = new JSDOM(
+			`<!doctype html><html><head></head><body>${body}${DESIGN_FRAME_SCRIPT}</body></html>`,
+			{ runScripts: 'dangerously', pretendToBeVisual: true },
+		)
+		const { window } = dom
+		const messages: Array<Record<string, unknown>> = []
+		window.addEventListener('message', (e: MessageEvent) => {
+			if (e.data && typeof e.data.type === 'string') messages.push(e.data)
+		})
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+		const setReview = async (on: boolean) => {
+			window.postMessage({ type: 'maskin:design:set', on }, '*')
+			await settle()
+		}
+		const ofType = (type: string) => messages.filter((m) => m.type === `maskin:design:${type}`)
+		return { window, settle, setReview, ofType }
+	}
+
+	it('lets every click through in Browse', async () => {
+		const frame = await openFrame('<a id="go" href="#two">Go</a>')
+		const seen: boolean[] = []
+		frame.window.document.getElementById('go')?.addEventListener('click', (e) => {
+			seen.push(e.defaultPrevented)
+		})
+		frame.window.document
+			.getElementById('go')
+			?.dispatchEvent(new frame.window.MouseEvent('click', { bubbles: true, cancelable: true }))
+		await frame.settle()
+		expect(seen).toEqual([false])
+		expect(frame.ofType('select')).toHaveLength(0)
+	})
+
+	it('picks the element in Review and keeps the click from the mockup', async () => {
+		const frame = await openFrame('<button id="go">Go</button>')
+		await frame.setReview(true)
+		let reached = 0
+		const go = frame.window.document.getElementById('go')
+		go?.addEventListener('click', () => {
+			reached += 1
+		})
+		go?.dispatchEvent(new frame.window.MouseEvent('click', { bubbles: true, cancelable: true }))
+		await frame.settle()
+		expect(reached).toBe(0)
+		expect(frame.ofType('select')).toHaveLength(1)
+	})
+
+	it('passes an Alt click through to the mockup in Review without picking', async () => {
+		const frame = await openFrame('<button id="go">Go</button>')
+		await frame.setReview(true)
+		const clicks: boolean[] = []
+		const go = frame.window.document.getElementById('go')
+		go?.addEventListener('click', (e) => {
+			clicks.push((e as MouseEvent).altKey)
+		})
+		go?.dispatchEvent(
+			new frame.window.MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }),
+		)
+		await frame.settle()
+		// The mockup gets one click, repeated without Alt so the browser does not read it as a download.
+		expect(clicks).toEqual([false])
+		expect(frame.ofType('select')).toHaveLength(0)
+	})
+
+	it('picks one element with Alt and Shift in Browse', async () => {
+		const frame = await openFrame('<button id="go">Go</button>')
+		let reached = 0
+		const go = frame.window.document.getElementById('go')
+		go?.addEventListener('click', () => {
+			reached += 1
+		})
+		go?.dispatchEvent(
+			new frame.window.MouseEvent('click', {
+				bubbles: true,
+				cancelable: true,
+				altKey: true,
+				shiftKey: true,
+			}),
+		)
+		await frame.settle()
+		expect(reached).toBe(0)
+		expect(frame.ofType('select')).toHaveLength(1)
+	})
+
+	it('asks for Review with R, Browse with B, and Esc leaves Review after letting go of the element', async () => {
+		const frame = await openFrame('<button id="go">Go</button>')
+		const key = async (k: string) => {
+			frame.window.document.body.dispatchEvent(
+				new frame.window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
+			)
+			await frame.settle()
+		}
+		await key('r')
+		expect(frame.ofType('mode').at(-1)?.mode).toBe('review')
+		await frame.setReview(true)
+		await key('R')
+		expect(frame.ofType('mode').at(-1)?.mode).toBe('browse')
+		await key('b')
+		expect(frame.ofType('mode')).toHaveLength(3)
+		// An element is picked: the first Esc lets go of it and stays in Review.
+		frame.window.document
+			.getElementById('go')
+			?.dispatchEvent(new frame.window.MouseEvent('click', { bubbles: true, cancelable: true }))
+		await key('Escape')
+		expect(frame.ofType('mode')).toHaveLength(3)
+		expect(frame.ofType('cleared')).toHaveLength(1)
+		await key('Escape')
+		expect(frame.ofType('mode').at(-1)?.mode).toBe('browse')
+	})
+
+	it('shows a crosshair in Review and a hand while Alt is held', async () => {
+		const frame = await openFrame('<p>Hi</p>')
+		const cursor = () =>
+			frame.window.document.querySelector('style[data-maskin-design]')?.textContent ?? ''
+		expect(cursor()).toBe('')
+		await frame.setReview(true)
+		expect(cursor()).toContain('crosshair')
+		frame.window.document.body.dispatchEvent(
+			new frame.window.KeyboardEvent('keydown', { key: 'Alt', altKey: true, bubbles: true }),
+		)
+		expect(cursor()).toContain('pointer')
+		frame.window.document.body.dispatchEvent(
+			new frame.window.KeyboardEvent('keyup', { key: 'Alt', bubbles: true }),
+		)
+		expect(cursor()).toContain('crosshair')
+		await frame.setReview(false)
+		expect(cursor()).toBe('')
+	})
+})

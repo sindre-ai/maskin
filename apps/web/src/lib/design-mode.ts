@@ -26,6 +26,8 @@ export const DESIGN_DUPLICATE_MESSAGE = 'maskin:design:duplicate'
 export const DESIGN_REVERT_MESSAGE = 'maskin:design:revert'
 // Show the page an item was made on and outline its element.
 export const DESIGN_GOTO_MESSAGE = 'maskin:design:goto'
+// The frame asks the viewer to switch mode (a key pressed while the frame has focus).
+export const DESIGN_MODE_MESSAGE = 'maskin:design:mode'
 
 export type DesignPageSource = 'hash' | 'data-screen' | 'heading'
 
@@ -171,6 +173,22 @@ function designFrameMain(names: Record<string, string>) {
 	let editing: HTMLElement | null = null
 	const changes: Record<string, () => void> = {}
 	let counter = 0
+	// Modifier keys held right now. Alt in Review lets a click through to the mockup; Alt and Shift
+	// in Browse picks one element without changing mode.
+	let altHeld = false
+	let shiftHeld = false
+	const cursorStyle = document.createElement('style')
+	cursorStyle.setAttribute('data-maskin-design', '')
+
+	// Arrow in Browse, crosshair in Review, a hand while Alt lets clicks through.
+	function applyCursor() {
+		let cursor = ''
+		if (active) cursor = altHeld ? 'pointer' : 'crosshair'
+		else if (altHeld && shiftHeld) cursor = 'crosshair'
+		cursorStyle.textContent = cursor ? `html,html *{cursor:${cursor} !important}` : ''
+		if (!cursorStyle.parentNode)
+			(document.head || document.documentElement).appendChild(cursorStyle)
+	}
 
 	function box(solid: boolean): HTMLDivElement {
 		const el = document.createElement('div')
@@ -614,21 +632,47 @@ function designFrameMain(names: Record<string, string>) {
 		'mousemove',
 		(e) => {
 			if (!active || editing) return
+			// With Alt held the click goes to the mockup, so there is nothing to outline.
+			if (e.altKey) {
+				place(hoverBox, null)
+				return
+			}
 			const el = document.elementFromPoint(e.clientX, e.clientY)
 			place(hoverBox, el && !el.hasAttribute('data-maskin-design') ? el : null)
 		},
 		true,
 	)
-	// In design mode a click picks the element and never reaches the mockup, so links and
-	// buttons do not fire while you are marking.
+	// In Review a click picks the element and never reaches the mockup, so links and buttons do
+	// not fire while you are marking. Alt lets one click through. In Browse every click is the
+	// mockup's own, except Alt and Shift, which picks one element and stays in Browse.
 	document.addEventListener(
 		'click',
 		(e) => {
-			if (!active || navigating) return
+			if (navigating) return
+			if (!active) {
+				if (!(e.altKey && e.shiftKey)) return
+				e.preventDefault()
+				e.stopPropagation()
+				select(e.target as Element)
+				return
+			}
 			// A click inside the text being edited places the caret; it is not a new pick.
 			if (editing?.contains(e.target as Node)) return
 			e.preventDefault()
 			e.stopPropagation()
+			if (e.altKey) {
+				// A browser reads Alt and click on a link as a download, so the click is stopped here
+				// and repeated without Alt, as if the visitor had clicked it.
+				navigating = true
+				try {
+					e.target?.dispatchEvent(
+						new MouseEvent('click', { bubbles: true, cancelable: true, view: window }),
+					)
+				} finally {
+					navigating = false
+				}
+				return
+			}
 			select(e.target as Element)
 		},
 		true,
@@ -637,7 +681,7 @@ function designFrameMain(names: Record<string, string>) {
 	document.addEventListener(
 		'dblclick',
 		(e) => {
-			if (!active || editing) return
+			if (!active || editing || e.altKey) return
 			e.preventDefault()
 			e.stopPropagation()
 			select(e.target as Element)
@@ -648,10 +692,32 @@ function designFrameMain(names: Record<string, string>) {
 	document.addEventListener(
 		'keydown',
 		(e) => {
-			if (!active || typing(e.target)) return
+			if (e.altKey !== altHeld || e.shiftKey !== shiftHeld) {
+				altHeld = e.altKey
+				shiftHeld = e.shiftKey
+				applyCursor()
+				if (altHeld) place(hoverBox, null)
+			}
+			if (typing(e.target)) return
+			const plain = !e.metaKey && !e.ctrlKey && !e.altKey
+			// R toggles Review, B returns to Browse. The viewer owns the mode, so it is asked.
+			if (plain && (e.key === 'r' || e.key === 'R')) {
+				post(names.mode, { mode: active ? 'browse' : 'review' })
+				return
+			}
+			if (plain && (e.key === 'b' || e.key === 'B')) {
+				post(names.mode, { mode: 'browse' })
+				return
+			}
 			if (e.key === 'Escape') {
-				clear()
-			} else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
+				// First press lets go of the element, the next one leaves Review.
+				if (selected || editing) clear()
+				else if (active) post(names.mode, { mode: 'browse' })
+				return
+			}
+			// An element picked with Alt and Shift in Browse can still be acted on.
+			if (!active && !selected) return
+			if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
 				// The viewer owns the list of changes, so it decides which one is last.
 				e.preventDefault()
 				post(names.undo)
@@ -671,11 +737,29 @@ function designFrameMain(names: Record<string, string>) {
 		},
 		true,
 	)
+	document.addEventListener(
+		'keyup',
+		(e) => {
+			if (e.altKey === altHeld && e.shiftKey === shiftHeld) return
+			altHeld = e.altKey
+			shiftHeld = e.shiftKey
+			applyCursor()
+		},
+		true,
+	)
+	// Alt released while the window was away would otherwise stay held.
+	window.addEventListener('blur', () => {
+		if (!altHeld && !shiftHeld) return
+		altHeld = false
+		shiftHeld = false
+		applyCursor()
+	})
 	window.addEventListener('message', (e) => {
 		const d = e.data
 		if (!d || typeof d !== 'object') return
 		if (d.type === names.set) {
 			active = !!d.on
+			applyCursor()
 			if (!active) {
 				selected = null
 				place(selectBox, null)
@@ -739,6 +823,7 @@ const FRAME_NAMES = {
 	duplicate: DESIGN_DUPLICATE_MESSAGE,
 	revert: DESIGN_REVERT_MESSAGE,
 	ready: DESIGN_READY_MESSAGE,
+	mode: DESIGN_MODE_MESSAGE,
 	page: DESIGN_PAGE_MESSAGE,
 	select: DESIGN_SELECT_MESSAGE,
 	comment: DESIGN_COMMENT_MESSAGE,
