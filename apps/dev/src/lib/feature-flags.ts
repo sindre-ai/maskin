@@ -28,6 +28,13 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
+	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
+	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and
+	 * read-only. Retire once the readme is on for everyone.
+	 */
+	INTEGRATION_README: 'integration-readme',
+	/**
 	 * Gates design mode in the file viewer (bet Design mode in the file viewer, task Mark elements
 	 * and send one round): on an HTML mockup, hover outlines a whole element, a click selects it,
 	 * and Comment adds it to the review panel with its path, text and page. Frontend only: the
@@ -36,6 +43,15 @@ export const FLAGS = {
 	 * nothing unless a comment carries a design mark. Retire once it is on for everyone.
 	 */
 	DESIGN_MODE: 'design-mode',
+	/**
+	 * Gates the owner and access card in chat (an agent posts it after an integration is connected,
+	 * the person picks the owner agent and each agent's access) and the owner row on an integration
+	 * in Settings. Actor-scoped, frontend only: the message bubble and the integration row read it
+	 * with useFeatureFlag. Off means the card shows as its plain text and Settings looks as it does
+	 * today. The owner column and routes behind it are additive and inert until someone picks an
+	 * owner. Retire once the card is on for everyone.
+	 */
+	INTEGRATION_OWNER_CARD: 'integration-owner-card',
 	/**
 	 * Gates the Daily budget setting in Settings, Billing (bet [A daily token budget,
 	 * spent on the right work first](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0f3ae096-7efc-4412-aba0-7a21a91ba040),
@@ -101,14 +117,6 @@ export const FLAGS = {
 	 */
 	PLAN_LIMIT_EMAIL: 'plan-limit-email',
 	/**
-	 * Gates the Send permissions screen under Settings, where a human admin or owner sets
-	 * Always allow, Ask first or Deny per agent and draft kind. Frontend only: read with
-	 * useFeatureFlag in the settings layout (the nav entry) and the route. The send gate and
-	 * the settings API are not flagged, they read the saved settings. Retire once the screen
-	 * is on for everyone.
-	 */
-	SEND_PERMISSIONS_SCREEN: 'send-permissions-screen',
-	/**
 	 * Gates the agents in the top row of the iOS share sheet (task [Agents show as people in the iOS share sheet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e7484a53-3495-4654-b7c3-bded62fb9348)).
 	 * iOS app only, actor-scoped: read by AppRuntime before the app donates an agent to iOS. Off
 	 * means nothing new is donated and the row shows what it shows today. Retire once the row is
@@ -132,6 +140,16 @@ export const FLAGS = {
 	 * just also keep a restorable copy. Retire once the Trash view is on for everyone.
 	 */
 	TRASH_RESTORE: 'trash-restore',
+	/**
+	 * Gates the startup checklist for a newly created agent (bet [Onboarding checklist on
+	 * install](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/f5e28544-4ef2-4810-8748-0d9295f69400)):
+	 * after the hello, one parent task and six child tasks are made with the new agent as driver
+	 * and the agent is started on them, and its own opener replaces the scanned steps message.
+	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in
+	 * services/agent-intro.ts. Off means the hello and the scan follow-up work as they do today.
+	 * Retire once it is on for everyone.
+	 */
+	AGENT_STARTUP_CHECKLIST: 'agent-startup-checklist',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

@@ -108,7 +108,7 @@ test.describe('Chat request cards v3', () => {
 			await expect(access).toBeVisible()
 			await expect(access.getByText('Integration', { exact: true })).toBeVisible()
 			await expect(access.getByText('Lasts', { exact: true })).toBeVisible()
-			await expect(access.getByRole('radio', { name: 'Read and write' })).toBeChecked()
+			await expect(access.getByRole('radio', { name: /Full access/ })).toBeChecked()
 			const allow = access.getByRole('button', { name: 'Allow', exact: true })
 			const notNow = access.getByRole('button', { name: 'Not now' })
 			await expect(allow).toBeVisible()
@@ -119,7 +119,7 @@ test.describe('Chat request cards v3', () => {
 			await expect(tool).toBeVisible()
 			await expect(tool.getByText('Runs inside the agent')).toBeVisible()
 			await expect(tool.getByText('npx -y @ahrefs/mcp --read-only')).toBeVisible()
-			await expect(tool.getByText('Read and write', { exact: true })).toBeVisible()
+			await expect(tool.getByText('Full access', { exact: true })).toBeVisible()
 			// The agent picker sits in its own row, so a person can give the server to another agent.
 			await expect(tool.getByText('Give to', { exact: true })).toBeVisible()
 			await expect(tool.getByRole('combobox', { name: 'Give to agent' })).toBeVisible()
@@ -177,7 +177,7 @@ test.describe('Chat request cards v3', () => {
 		await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
 
 		const access = page.getByRole('group', { name: 'Allow Gmail' })
-		await access.getByRole('radio', { name: 'Read', exact: true }).click()
+		await access.getByRole('radio', { name: /^Read/ }).click()
 		await access.getByRole('button', { name: 'Allow', exact: true }).click()
 		await expect.poll(() => allows.length).toBe(1)
 		expect(allows[0]).toMatchObject({ level: 'read' })

@@ -20,8 +20,8 @@ describe('Competitor watch loop definition', () => {
 		expect(MARKET_WATCH_LOOP.slug).toBe('market-competitor-watch-loop')
 		expect(MARKET_WATCH_LOOP.name).toBe('Competitor watch')
 		expect(MARKET_WATCH_LOOP.useCase).toBe('Discovery')
-		expect(MARKET_WATCH_LOOP.version).toBe('1.3.3')
-		expect(MARKET_WATCH_LOOP.description.length).toBeGreaterThan(0)
+		expect(MARKET_WATCH_LOOP.version).toBe('1.3.4')
+		expect(MARKET_WATCH_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships entry condition, close condition and tags, with no targets', () => {
@@ -192,7 +192,7 @@ describe('Competitor watch loop definition', () => {
 
 	it('keeps the published text free of workspace-specific references and credentials', () => {
 		const texts = [
-			MARKET_WATCH_LOOP.description,
+			MARKET_WATCH_LOOP.body,
 			MARKET_WATCH_LOOP.settings.entryCondition,
 			MARKET_WATCH_LOOP.settings.closeCondition,
 			MARKET_WATCH_LOOP.settings.checklist?.title,
@@ -216,7 +216,7 @@ describe('Competitor watch loop definition', () => {
 
 	it('says flow, not loop, in the text a person reads', () => {
 		const texts = [
-			MARKET_WATCH_LOOP.description,
+			MARKET_WATCH_LOOP.body,
 			...(MARKET_WATCH_LOOP.settings.checklist?.items ?? []).map((i) => `${i.title} ${i.body}`),
 			...MARKET_WATCH_ACTOR_IDS.map((id) => {
 				const a = getActorData(id)

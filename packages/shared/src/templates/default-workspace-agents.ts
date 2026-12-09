@@ -93,7 +93,7 @@ A draft that lives inside a comment, an object body or a metadata field cannot b
 
 ## When to create one
 
-- **Needs approval**: a message in a person's name or to the outside world that a human must approve before it goes out. With Read & write you send directly; a message waits only when your send setting for its kind is Ask first, or your own instructions say a human must approve it.
+- **Needs approval**: a message in a person's name or to the outside world that a human must approve before it goes out. With Full access you send directly; a message waits when you only have Draft access to that integration, or your own instructions say a human must approve it.
 - **Is for later**: a reminder date, a wait for an answer, "follow up in November".
 - **A human asked for it** in chat or on a card.
 

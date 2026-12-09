@@ -63,6 +63,7 @@ import {
 	or,
 	sql,
 } from 'drizzle-orm'
+import { trackAgentOnboardingDone } from '../lib/analytics/agent-onboarding-events'
 import {
 	CLIENT_SOURCE_HEADER,
 	resolveAccessedVia,
@@ -3186,6 +3187,13 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 							fromStatus: plan.previous.status,
 							toStatus: updated.status,
 							resolvedAt: updated.updatedAt ?? now,
+						})
+						await trackAgentOnboardingDone(tx, {
+							workspaceId: plan.previous.workspaceId,
+							actorId,
+							task: { id: plan.id, metadata: updated.metadata },
+							fromStatus: plan.previous.status,
+							toStatus: updated.status,
 						})
 					}
 				}

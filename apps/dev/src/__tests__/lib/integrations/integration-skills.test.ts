@@ -15,6 +15,7 @@ function row(
 		providerMode,
 		displayName: null,
 		access,
+		groups: {},
 		source: 'default',
 		chatCount: 0,
 		defaultAgentAccess: 'read',

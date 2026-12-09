@@ -11,7 +11,7 @@
 
 import {
 	CUSTOMER_VOICE_ACTOR_ANALYST,
-	CUSTOMER_VOICE_LOOP_DESCRIPTION,
+	CUSTOMER_VOICE_LOOP_BODY,
 	CUSTOMER_VOICE_LOOP_NAME,
 	CUSTOMER_VOICE_LOOP_SLUG,
 	CUSTOMER_VOICE_LOOP_USE_CASE,
@@ -50,7 +50,9 @@ export const CUSTOMER_VOICE_LOOP = {
 	version: CUSTOMER_VOICE_LOOP_VERSION,
 	useCase: CUSTOMER_VOICE_LOOP_USE_CASE,
 	settings: CUSTOMER_VOICE_SETTINGS,
-	description: CUSTOMER_VOICE_LOOP_DESCRIPTION,
+	description:
+		'Reads what customers write to you by email and chat, and files each request or complaint once as an insight.',
+	body: CUSTOMER_VOICE_LOOP_BODY,
 } as const
 
 export const CUSTOMER_VOICE_ACTOR_IDS = [CUSTOMER_VOICE_ACTOR_ANALYST] as const

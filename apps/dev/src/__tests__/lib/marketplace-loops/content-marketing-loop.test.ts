@@ -45,7 +45,7 @@ function houseSkillTexts() {
 function publishedTexts() {
 	return [
 		CONTENT_MARKETING_LOOP.name,
-		CONTENT_MARKETING_LOOP.description,
+		CONTENT_MARKETING_LOOP.body,
 		CONTENT_MARKETING_LOOP.settings.entryCondition,
 		CONTENT_MARKETING_LOOP.settings.closeCondition,
 		...(CONTENT_MARKETING_LOOP.settings.targets ?? []).map((t) => `${t.label} ${t.source}`),
@@ -73,8 +73,8 @@ describe('Content Marketing Flow definition', () => {
 		expect(CONTENT_MARKETING_LOOP.slug).toBe('content-marketing-loop')
 		expect(CONTENT_MARKETING_LOOP.name).toBe('Content Marketing Flow')
 		expect(CONTENT_MARKETING_LOOP.useCase).toBe('Marketing')
-		expect(CONTENT_MARKETING_LOOP.version).toBe('1.0.0')
-		expect(CONTENT_MARKETING_LOOP.description.length).toBeGreaterThan(0)
+		expect(CONTENT_MARKETING_LOOP.version).toBe('1.0.1')
+		expect(CONTENT_MARKETING_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships four agents, ten triggers, eight skills and three views, no duplicates', () => {

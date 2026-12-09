@@ -56,6 +56,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 	'get_session',
 	'list_integrations',
 	'list_integration_providers',
+	'get_integration_readme',
 	'list_extensions',
 	'list_marketplace',
 	'get_session_logs',
@@ -193,6 +194,7 @@ const ROWS: Record<string, Row> = {
 	// Integrations
 	list_integrations: row('List integrations', { openWorld: true }),
 	list_integration_providers: row('List integration providers', { openWorld: true }),
+	get_integration_readme: row('Get integration readme', { openWorld: true }),
 	connect_integration: row('Connect integration', { openWorld: true }),
 	disconnect_integration: row('Disconnect integration', { openWorld: true }),
 	// Extensions
@@ -227,6 +229,7 @@ const ROWS: Record<string, Row> = {
 	list_keychain_credentials: row('List keychain credentials'),
 	request_keychain_access: row('Request keychain access'),
 	request_integration_access: row('Request integration access'),
+	request_integration_owner: row('Request integration owner'),
 	add_mcp_server: row('Add MCP server'),
 	show_computer: row('Show computer'),
 	// Workspace desktop

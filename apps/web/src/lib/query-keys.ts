@@ -99,12 +99,6 @@ export const queryKeys = {
 			['dinero-review', workspaceId, 'vat-check-note', from, to] as const,
 		all: (workspaceId: string) => ['dinero-review', workspaceId] as const,
 	},
-	dineroBooking: {
-		all: (workspaceId: string) => ['dinero-booking', workspaceId] as const,
-	},
-	sendPermissions: {
-		all: (workspaceId: string) => ['send-permissions', workspaceId] as const,
-	},
 	integrations: {
 		all: (workspaceId: string) => ['integrations', workspaceId] as const,
 		providers: () => ['integrations', 'providers'] as const,
@@ -112,6 +106,8 @@ export const queryKeys = {
 		// a disconnect, an SSE event) refreshes what each agent can use as well.
 		agentAccess: (workspaceId: string, actorId: string) =>
 			['integrations', workspaceId, 'agent-access', actorId] as const,
+		readme: (workspaceId: string, integrationId: string) =>
+			['integrations', workspaceId, integrationId, 'readme'] as const,
 		auditLog: (workspaceId: string, integrationId: string) =>
 			['integrations', workspaceId, integrationId, 'audit-log'] as const,
 		oauthApp: (workspaceId: string, provider: string) =>

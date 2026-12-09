@@ -19,6 +19,7 @@ import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useConversation, useEditMessage, useRetryMessage } from '@/hooks/use-conversation'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useFiles } from '@/hooks/use-files'
 import { useFitTextWidth } from '@/hooks/use-fit-text-width'
 import { useLinkedChat } from '@/hooks/use-linked-chat'
@@ -74,6 +75,7 @@ import { HandedOffStrip } from './handed-off-strip'
 import { HandoffCard } from './handoff-card'
 import { IntegrationAccessRequestCard } from './integration-access-request-card'
 import { IntegrationConnectCard } from './integration-connect-card'
+import { IntegrationOwnerRequestCard } from './integration-owner-request-card'
 import { KeychainAccessRequestCard } from './keychain-access-request-card'
 import { KeychainRequestCard } from './keychain-request-card'
 import { McpServerRequestCard } from './mcp-server-request-card'
@@ -149,6 +151,7 @@ export function MessageBubble({
 	const actor = getStoredActor()
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
+	const ownerCardEnabled = useFeatureFlag('integration-owner-card')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -685,6 +688,16 @@ export function MessageBubble({
 						messageId={message.id}
 						askingAgentId={message.actorId}
 						request={message.metadata.integration_access_request}
+					/>
+				) : null}
+				{/* An agent's request_integration_owner call: pick the owner agent and set each agent's access.
+				    Behind the integration-owner-card flag; off, the message text above stands alone. */}
+				{message.metadata?.integration_owner_request && ownerCardEnabled ? (
+					<IntegrationOwnerRequestCard
+						workspaceId={workspaceId}
+						conversationId={message.conversationId}
+						messageId={message.id}
+						request={message.metadata.integration_owner_request}
 					/>
 				) : null}
 				{/* An agent's add_mcp_server call: the server's details ready to Add, with an input for

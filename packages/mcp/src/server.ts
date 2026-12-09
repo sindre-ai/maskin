@@ -336,6 +336,7 @@ const CARD_METADATA_KEYS: Record<string, string | null> = {
 	keychain_request: 'request_keychain_credential',
 	keychain_access_request: 'request_keychain_access',
 	mcp_server_request: 'add_mcp_server',
+	integration_owner_request: 'request_integration_owner',
 	computer_request: 'show_computer',
 	question: 'ask_user_question',
 	needed_tools: null,
@@ -10269,6 +10270,31 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'get_integration_readme',
+		{
+			description: tools.get_integration_readme.description,
+			inputSchema: tools.get_integration_readme.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const input = args as { id: string; workspace_id?: string }
+			const result = (await apiCall(
+				config,
+				'GET',
+				`/api/integrations/${input.id}/readme`,
+				undefined,
+				{ workspaceId: input.workspace_id },
+			)) as { markdown?: string }
+			return {
+				_meta: meta('get_integration_readme', config, input.workspace_id),
+				content: [{ type: 'text' as const, text: result.markdown ?? JSON.stringify(result) }],
+				structuredContent: result as Record<string, unknown>,
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'connect_integration',
 		{
 			description: tools.connect_integration.description,
@@ -10549,6 +10575,7 @@ export function createMcpServer(config: McpConfig) {
 					{
 						integration_id: args.integration_id,
 						level: args.level,
+						...(args.groups && Object.keys(args.groups).length > 0 ? { groups: args.groups } : {}),
 						...(args.reason ? { reason: args.reason } : {}),
 					},
 					{ workspaceId: args.workspace_id },
@@ -10578,7 +10605,7 @@ export function createMcpServer(config: McpConfig) {
 				}
 				if (status === 400) {
 					return fail(
-						'That integration cannot be asked for this way. For a saved key or login use list_keychain_credentials and request_keychain_access. A tool server that runs inside you cannot be limited to reading: ask for read_write.',
+						'That integration cannot be asked for this way. For a saved key or login use list_keychain_credentials and request_keychain_access. A tool server that runs inside you cannot be limited to reading: ask for read_write (Full access).',
 					)
 				}
 				throw err
@@ -10589,6 +10616,70 @@ export function createMcpServer(config: McpConfig) {
 					{
 						type: 'text' as const,
 						text: 'A card asking for that access is now in the chat. The user decides there. End your turn now without a closing message. If they allow it you are restarted with the new access.',
+					},
+				],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'request_integration_owner',
+		{
+			description: tools.request_integration_owner.description,
+			inputSchema: tools.request_integration_owner.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			// One card for the person who connected the integration: pick the owner agent and set
+			// each agent's access. The person saves it with their own calls; an agent can never name
+			// itself owner or widen its own access from here.
+			const sessionId = config.maskinSessionId ?? process.env.SESSION_ID
+			const toolMeta = meta(
+				'request_integration_owner',
+				config,
+				(args as { workspace_id?: string }).workspace_id,
+			)
+			const fail = (text: string) => ({
+				_meta: toolMeta,
+				isError: true,
+				content: [{ type: 'text' as const, text }],
+			})
+			if (!sessionId || !UUID_RE.test(sessionId)) {
+				return fail(
+					'There is no chat to show a card in. Say in your reply that the integration needs an owner; a person can pick one under Settings → Integrations.',
+				)
+			}
+			let posted = false
+			try {
+				const res = (await apiCall(
+					config,
+					'POST',
+					`/api/sessions/${sessionId}/integration-owner-card`,
+					{ integration_id: args.integration_id },
+					{ workspaceId: args.workspace_id },
+				)) as { posted?: boolean }
+				posted = res.posted === true
+			} catch (err) {
+				const status = parseApiErrorStatus(err)
+				if (status === 409) {
+					return fail(
+						'This session has no person in a chat to ask, so no card could be shown. Say in your reply that the integration needs an owner.',
+					)
+				}
+				if (status === 404) {
+					return fail('No connected integration with that id. Call list_integrations for the ids.')
+				}
+				throw err
+			}
+			return {
+				_meta: toolMeta,
+				content: [
+					{
+						type: 'text' as const,
+						text: posted
+							? 'A card to pick the owner and set access is now in the chat. The user decides there. End your turn now without a closing message.'
+							: 'That integration already has an owner, so no card was shown.',
 					},
 				],
 			}
@@ -10739,22 +10830,43 @@ export function createMcpServer(config: McpConfig) {
 				}
 			}
 			if (args.default_agent_access) {
-				await run(`default → ${args.default_agent_access}`, () =>
+				const groups = args.default_group_levels
+				await run(`default → ${args.default_agent_access}${groups ? ' with groups' : ''}`, () =>
 					apiCall(
 						config,
 						'PUT',
 						`/api/integrations/${args.integration_id}/default-access`,
-						{ defaultAgentAccess: args.default_agent_access },
+						{
+							defaultAgentAccess: args.default_agent_access,
+							// {} clears the saved groups (null); a map replaces them; left out keeps them.
+							...(groups
+								? { defaultGroupLevels: Object.keys(groups).length > 0 ? groups : null }
+								: {}),
+						},
 						opts,
 					),
 				)
+			} else if (args.default_group_levels) {
+				failed.push('default groups: give default_agent_access too')
 			}
 			for (const entry of args.agent_access ?? []) {
 				const path = `/api/integrations/${args.integration_id}/grants/${entry.agent_id}`
-				await run(`${entry.agent_id} → ${entry.access}`, () =>
+				const groups = entry.groups
+				await run(`${entry.agent_id} → ${entry.access}${groups ? ' with groups' : ''}`, () =>
 					entry.access === 'default'
 						? apiCall(config, 'DELETE', path, undefined, opts)
-						: apiCall(config, 'PUT', path, { access: entry.access }, opts),
+						: apiCall(
+								config,
+								'PUT',
+								path,
+								{
+									access: entry.access,
+									...(groups
+										? { groupLevels: Object.keys(groups).length > 0 ? groups : null }
+										: {}),
+								},
+								opts,
+							),
 				)
 			}
 			const text = [
