@@ -3,6 +3,7 @@ import { FileActionsMenu } from '@/components/files/file-actions-menu'
 import { isHtml } from '@/components/files/file-body'
 import { FileLoadError, FileReadSkeleton, FileReadView } from '@/components/files/file-read-view'
 import { FileTagChips } from '@/components/files/file-tags'
+import { ModeHint } from '@/components/files/mode-hint'
 import { ProvenanceStrip } from '@/components/files/provenance-strip'
 import { type ReviewFilter, ReviewPanel } from '@/components/files/review-panel'
 import type { ReceiverAgent } from '@/components/files/round-receiver'
@@ -24,6 +25,7 @@ import { RouteError } from '@/components/shared/route-error'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useActors } from '@/hooks/use-actors'
 import { useAttachingObjects } from '@/hooks/use-attaching-objects'
 import { useCanWrite } from '@/hooks/use-can-write'
@@ -65,7 +67,7 @@ import { pickTarget, resolveProvenance, withReceivers } from '@/lib/viewer-prove
 import { useWorkspace } from '@/lib/workspace-context'
 import type { TextCommentHighlight } from '@maskin/markdown/react/editor'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { MapPin, MoreHorizontal } from 'lucide-react'
+import { Crosshair, MapPin, MoreHorizontal, MousePointer2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 // URL search params for the deep-link contract (spec §Solution sketch):
@@ -329,13 +331,42 @@ function FileViewerPage() {
 	const canWrite = useCanWrite()
 	const designEnabled = designFlag && !!file && isHtml(file.mimeType)
 	const [designPageId, setDesignPageId] = useState<string | null>(null)
-	// Design mode starts on for an HTML file the person can edit; the header button turns it off.
-	const designDefaulted = useRef<string | null>(null)
+	// A file opens in Browse: the mockup works as built. Review is entered with the control or R,
+	// and left with B or Esc. The mode is kept while the viewer stays on a file, never carried to
+	// the next one.
+	const designReview = designEnabled && annotateMode
+	const setReview = useCallback(
+		(on: boolean) => {
+			setAnnotateMode(on)
+			// Below lg the panel is a sheet over the mockup: opening it here would take the first tap.
+			if (on && panelLayout === 'inline') setPanelOpen(true)
+		},
+		[setAnnotateMode, panelLayout],
+	)
+	const modeFileId = useRef<string | null>(null)
 	useEffect(() => {
-		if (!designEnabled || !canWrite || designDefaulted.current === fileId) return
-		designDefaulted.current = fileId
-		setAnnotateMode(true)
-	}, [designEnabled, canWrite, fileId, setAnnotateMode])
+		if (modeFileId.current !== null && modeFileId.current !== fileId) setAnnotateMode(false)
+		modeFileId.current = fileId
+	}, [fileId, setAnnotateMode])
+	// R toggles Review, B returns to Browse. Keys pressed inside the mockup frame come in as a
+	// message instead (see onDesignMode below).
+	useEffect(() => {
+		if (!designEnabled || !canWrite) return
+		function onKeyDown(event: KeyboardEvent) {
+			if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return
+			const target = event.target as HTMLElement | null
+			if (
+				target?.tagName === 'INPUT' ||
+				target?.tagName === 'TEXTAREA' ||
+				target?.isContentEditable
+			)
+				return
+			if (event.key === 'r' || event.key === 'R') setReview(!annotateMode)
+			else if (event.key === 'b' || event.key === 'B') setReview(false)
+		}
+		window.addEventListener('keydown', onKeyDown)
+		return () => window.removeEventListener('keydown', onKeyDown)
+	}, [designEnabled, canWrite, annotateMode, setReview])
 	const handleElementComment = useCallback(
 		(mark: ElementMark) => {
 			addDraft({
@@ -931,6 +962,8 @@ function FileViewerPage() {
 							setAnnotateMode(!annotateMode)
 							if (!annotateMode) setPanelOpen(true)
 						}}
+						onSetReview={setReview}
+						mobileMode={isMobile}
 						commentCount={
 							textMode
 								? comments.filter((c) => !c.resolvedAt).length +
@@ -943,6 +976,11 @@ function FileViewerPage() {
 			<ViewerShell panelOpen={panelOpen} strip={strip}>
 				<div className="flex min-h-0 flex-1 overflow-hidden">
 					<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+						{isMobile && designEnabled && !textMode && (
+							<div className="flex shrink-0 justify-center px-4 pb-2">
+								<ModeControl review={annotateMode} disabled={!canWrite} onChange={setReview} />
+							</div>
+						)}
 						{readMode ? (
 							<FileReadView
 								file={file}
@@ -963,7 +1001,9 @@ function FileViewerPage() {
 									pins={stagePins}
 									onPinPlace={handlePinPlace}
 									designEnabled={designEnabled}
-									designMode={designEnabled && annotateMode}
+									designMode={designReview}
+									onDesignMode={(mode) => setReview(mode === 'review')}
+									onPinOpen={handleHighlightClick}
 									onElementComment={handleElementComment}
 									onDesignPage={(page) => setDesignPageId(page.id)}
 									onElementChange={handleElementChange}
@@ -1056,6 +1096,75 @@ function ViewerShell({
 	)
 }
 
+// Browse and Review, side by side. The current mode is always in view, with its label at every
+// width. Browse is the mockup as built; Review is for marking it.
+function ModeControl({
+	review,
+	disabled,
+	onChange,
+}: {
+	review: boolean
+	disabled: boolean
+	onChange: (review: boolean) => void
+}) {
+	const modes = [
+		{
+			id: 'browse',
+			label: 'Browse',
+			hint: 'Browse mode: use the mockup',
+			key: 'B',
+			Icon: MousePointer2,
+			active: !review,
+			position: 'rounded-r-none',
+		},
+		{
+			id: 'review',
+			label: 'Review',
+			hint: 'Review mode: click an element to mark it',
+			key: 'R',
+			Icon: Crosshair,
+			active: review,
+			position: 'rounded-l-none border-l-0',
+		},
+	] as const
+	return (
+		<ViewerTooltip>
+			<TooltipProvider delayDuration={300}>
+				<fieldset aria-label="Mode" className="m-0 flex min-w-0 items-center border-0 p-0">
+					{modes.map(({ id, label, hint, key, Icon, active, position }) => (
+						<Tooltip key={id}>
+							<TooltipTrigger asChild>
+								<Button
+									variant="outline"
+									size="sm"
+									className={cn(
+										'h-8 gap-1.5 max-md:h-11 max-md:min-w-11',
+										position,
+										active && 'bg-brand-subtle text-brand-subtle-foreground hover:bg-brand-subtle',
+									)}
+									onClick={() => onChange(id === 'review')}
+									disabled={disabled}
+									aria-pressed={active}
+									data-testid={`mode-${id}`}
+								>
+									<Icon size={14} aria-hidden="true" />
+									{label}
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent className="flex items-center gap-2 whitespace-nowrap">
+								{hint}
+								<kbd className="rounded border border-border bg-secondary px-1 font-mono text-[10px]">
+									{key}
+								</kbd>
+							</TooltipContent>
+						</Tooltip>
+					))}
+				</fieldset>
+			</TooltipProvider>
+		</ViewerTooltip>
+	)
+}
+
 function TopBarActions({
 	file,
 	menuButtonRef,
@@ -1070,6 +1179,8 @@ function TopBarActions({
 	designLabel,
 	annotateMode,
 	onToggleAnnotate,
+	onSetReview,
+	mobileMode,
 	commentCount,
 }: {
 	file: FileDetail
@@ -1084,17 +1195,27 @@ function TopBarActions({
 	// Files that open in the stage (HTML, decks, images) keep the Annotate button. A text-first
 	// markdown file has none: people comment there by selecting text.
 	showAnnotate: boolean
-	// Design mode (flag design-mode) on an HTML file: the same button reads Design mode.
+	// Design mode (flag design-mode) on an HTML file: the Annotate button becomes Browse and Review.
 	designLabel: boolean
 	annotateMode: boolean
 	onToggleAnnotate: () => void
+	onSetReview: (on: boolean) => void
+	// Below md the Browse and Review control sits in its own row above the stage, not in this bar:
+	// two labelled buttons at tap size do not fit beside the file name and New chat.
+	mobileMode: boolean
 	// Only text-first markdown files know their comment count; for the rest it is null.
 	commentCount: number | null
 }) {
 	const canWrite = useCanWrite()
 	return (
 		<div className="flex items-center gap-1">
-			{showAnnotate && (
+			{showAnnotate && designLabel && !mobileMode && (
+				<>
+					<ModeHint review={annotateMode} />
+					<ModeControl review={annotateMode} disabled={!canWrite} onChange={onSetReview} />
+				</>
+			)}
+			{showAnnotate && !designLabel && (
 				<ViewerTooltip>
 					<Button
 						variant={annotateMode ? 'secondary' : 'ghost'}
@@ -1102,11 +1223,11 @@ function TopBarActions({
 						className="max-md:h-11"
 						onClick={onToggleAnnotate}
 						disabled={!canWrite}
-						aria-label={designLabel ? 'Toggle design mode' : 'Toggle annotate mode'}
+						aria-label="Toggle annotate mode"
 						aria-pressed={annotateMode}
 					>
 						<MapPin size={14} className="md:hidden" />
-						<span className="hidden lg:inline">{designLabel ? 'Design mode' : 'Annotate'}</span>
+						<span className="hidden lg:inline">Annotate</span>
 					</Button>
 				</ViewerTooltip>
 			)}

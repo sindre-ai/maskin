@@ -818,3 +818,12 @@ describe('ViewerStage — design mode undo key', () => {
 		expect(onDesignStepBack).not.toHaveBeenCalled()
 	})
 })
+
+describe('ViewerStage — Review edge and pins', () => {
+	it('draws the brand edge in Review only', () => {
+		const { rerender } = render(<ViewerStage file={buildHtmlFile()} designEnabled designMode />)
+		expect(screen.getByTestId('design-review-edge')).toBeInTheDocument()
+		rerender(<ViewerStage file={buildHtmlFile()} designEnabled designMode={false} />)
+		expect(screen.queryByTestId('design-review-edge')).not.toBeInTheDocument()
+	})
+})
