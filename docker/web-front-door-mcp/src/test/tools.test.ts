@@ -110,6 +110,16 @@ test('the event properties are a fixed list, and site appears for social reads o
 	assert.equal(social.actor_id, ACTOR)
 })
 
+test('the reader property is sent when a read says which reader ran, and only then', () => {
+	const browser = eventProperties(
+		{ call: 'read', kind: 'page', ok: true, blocked: false, reader: 'browser' },
+		{},
+	)
+	assert.equal(browser.reader, 'browser')
+	const search = eventProperties({ call: 'search', kind: 'search', ok: true, blocked: false }, {})
+	assert.equal('reader' in search, false)
+})
+
 test('caller ids are kept only when they are real ids, from the arguments or the headers', async () => {
 	const { events, byName } = tools({ 'https://example.com/': html('<p>x</p>') })
 	await byName.web_read?.handler({

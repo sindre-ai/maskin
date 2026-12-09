@@ -255,6 +255,7 @@ export class WebFrontDoor {
 			url: loaded.url,
 			fetched_on: loaded.fetchedOn,
 			kind: loaded.kind,
+			reader: readerOf(loaded.rendered),
 			...(blocked ? { blocked: true, blocked_reason: loaded.blockedReason } : {}),
 			...(loaded.archive ? { archive: loaded.archive } : {}),
 		}
@@ -276,6 +277,7 @@ export class WebFrontDoor {
 				site: loaded.site,
 				ok: loaded.live,
 				blocked,
+				reader: readerOf(loaded.rendered),
 			},
 		}
 	}
@@ -297,6 +299,7 @@ export class WebFrontDoor {
 		let fields: FieldResult[] = []
 		let data: PageData | null = null
 		let records: TemplateResult | undefined
+		let rendered = loaded.rendered
 		if (loaded.social) {
 			fields = socialFieldResults(loaded, wanted)
 		} else {
@@ -312,27 +315,46 @@ export class WebFrontDoor {
 				)
 			}
 			data = loaded.html ? pageData(loaded.html, loaded.url) : null
-			if (args.template) records = await this.applyToPage(loaded, args.template)
+			if (args.template) {
+				const applied = await this.applyToPage(loaded, args.template)
+				records = applied.result
+				rendered = rendered || applied.rendered
+			}
 		}
 		return {
 			result: {
 				url: loaded.url,
 				fetched_on: loaded.fetchedOn,
 				kind: loaded.kind,
+				reader: readerOf(rendered),
 				...(blocked ? { blocked: true, blocked_reason: loaded.blockedReason } : {}),
 				...(loaded.archive ? { archive: loaded.archive } : {}),
 				fields,
 				...(records ? { schema_result: records } : {}),
 				page_data: data,
 			},
-			outcome: { call: 'extract', kind: loaded.kind, site: loaded.site, ok: loaded.live, blocked },
+			outcome: {
+				call: 'extract',
+				kind: loaded.kind,
+				site: loaded.site,
+				ok: loaded.live,
+				blocked,
+				reader: readerOf(rendered),
+			},
 		}
 	}
 
-	/** Applies the schema. A page that came back empty may be built by script, so try the browser reader once. */
-	private async applyToPage(loaded: Loaded, template: Template): Promise<TemplateResult> {
+	/**
+	 * Applies the schema. A page that came back empty may be built by script, so try the browser
+	 * reader once. `rendered` is true only when the browser's page was the one the schema ran on.
+	 */
+	private async applyToPage(
+		loaded: Loaded,
+		template: Template,
+	): Promise<{ result: TemplateResult; rendered: boolean }> {
 		const source = { sourceUrl: loaded.url, fetchedOn: loaded.fetchedOn }
 		let result = applyTemplate(loaded.html, template, source)
+		let rendered = false
 		if (
 			result.record_count === 0 &&
 			loaded.html &&
@@ -340,10 +362,13 @@ export class WebFrontDoor {
 			!loaded.rendered &&
 			this.deps.config.crawl4aiUrl
 		) {
-			const rendered = await this.render(loaded.url)
-			if (rendered?.html) result = applyTemplate(rendered.html, template, source)
+			const page = await this.render(loaded.url)
+			if (page?.html) {
+				result = applyTemplate(page.html, template, source)
+				rendered = true
+			}
 		}
-		return result
+		return { result, rendered }
 	}
 
 	private blockedDone(call: 'read' | 'extract', b: Blocked): Done<unknown> {
@@ -641,6 +666,11 @@ class RedirectCapped extends Error {
 	) {
 		super(reason)
 	}
+}
+
+/** Which reader produced the text: the plain fetch, or the browser reader (Crawl4AI). */
+function readerOf(rendered: boolean): 'plain' | 'browser' {
+	return rendered ? 'browser' : 'plain'
 }
 
 function safeUrl(raw: string): URL {
