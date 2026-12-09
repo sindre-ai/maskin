@@ -68,10 +68,26 @@ public enum ChatSendEvent: Sendable, Equatable {
 public final class ChatSendQueue {
 	public nonisolated static let sendKind = "chat.send"
 
+	/// How many failed rows stay in memory. The queue keeps every refused message so the person
+	/// never loses their words, which means it can grow without bound; the newest rows are held
+	/// here and the rest wait in a file beside the failed-send file, coming back as rows are
+	/// retried or deleted.
+	public nonisolated static let failedMemoryLimit = 50
+
+	/// The newest failed sends, oldest first, at most `failedMemoryLimit`. Filled in a moment after
+	/// launch: the saved file is read off the main thread.
 	public private(set) var failed: [PendingChatSend] = []
+	/// False until the saved failed sends have been read (true at once when nothing is saved).
+	public private(set) var failedLoaded = false
 
 	@ObservationIgnored private let outbox: Outbox
 	@ObservationIgnored private let failedFileURL: URL?
+	@ObservationIgnored private let overflow: FailedOverflow?
+	@ObservationIgnored private var hasOlderFailed = false
+	@ObservationIgnored private var refilling = false
+	/// A save asked for before the saved file was read waits, so it cannot overwrite rows not read yet.
+	@ObservationIgnored private var saveWaitingForLoad = false
+	@ObservationIgnored private var loader: Task<Void, Never>?
 	@ObservationIgnored private let fileManager: FileManager
 	@ObservationIgnored private let now: @Sendable () -> Date
 	@ObservationIgnored private var subscribers: [UUID: AsyncStream<ChatSendEvent>.Continuation] = [:]
@@ -84,9 +100,10 @@ public final class ChatSendQueue {
 	) {
 		self.outbox = outbox
 		self.failedFileURL = failedFileURL
+		overflow = failedFileURL.map { FailedOverflow(beside: $0) }
 		self.fileManager = fileManager
 		self.now = now
-		loadFailed()
+		startLoadingFailed()
 	}
 
 	/// Not main-actor-assumed: `deinit` can run on any thread. `listener` is `nonisolated(unsafe)`.
@@ -164,6 +181,7 @@ public final class ChatSendQueue {
 		guard let row = failed.first(where: { $0.id == clientID }) else { return }
 		failed.removeAll { $0.id == clientID }
 		saveFailed()
+		refillIfNeeded()
 		_ = try? send(
 			conversationID: row.conversationID, content: row.content, metadata: row.metadata,
 			afterServerID: row.afterServerID, thread: row.thread, clientID: clientID)
@@ -176,6 +194,7 @@ public final class ChatSendQueue {
 		if failed.contains(where: { $0.id == clientID }) {
 			failed.removeAll { $0.id == clientID }
 			saveFailed()
+			refillIfNeeded()
 			return true
 		}
 		return outbox.cancel(groupId: clientID)
@@ -222,6 +241,7 @@ public final class ChatSendQueue {
 				id: payload.clientID, conversationID: payload.conversationID, content: kept,
 				metadata: payload.metadata, afterServerID: payload.afterServerID,
 				createdAt: payload.createdAt, state: .failed(message), thread: payload.thread))
+		_ = moveExcessToOverflow()
 		saveFailed()
 		for continuation in subscribers.values {
 			continuation.yield(.failed(clientID: payload.clientID, reason: message))
@@ -230,7 +250,9 @@ public final class ChatSendQueue {
 
 	/// Sign-out: forget everything this queue holds on disk.
 	public static func deletePersistedFailures(actorId: String?, directory: URL? = nil) {
-		try? FileManager.default.removeItem(at: failedFileURL(actorId: actorId, directory: directory))
+		let url = failedFileURL(actorId: actorId, directory: directory)
+		try? FileManager.default.removeItem(at: url)
+		FailedOverflow(beside: url).delete()
 	}
 
 	public static func failedFileURL(actorId: String?, directory: URL? = nil) -> URL {
@@ -240,46 +262,83 @@ public final class ChatSendQueue {
 
 	// MARK: Persistence
 
-	private func loadFailed() {
-		guard let url = failedFileURL, let data = try? Data(contentsOf: url),
-			let rows = try? JSONDecoder().decode([FailedRow].self, from: data)
+	/// Read the saved failed sends off the main thread. A queue created while a very large file is
+	/// on disk must not hold up the first frame, and nothing here may block the main thread.
+	private func startLoadingFailed() {
+		guard let url = failedFileURL, let overflow else {
+			failedLoaded = true
+			return
+		}
+		let limit = Self.failedMemoryLimit
+		loader = Task { [weak self] in
+			let loaded = await Task.detached(priority: .utility) {
+				FailedRowsFile.load(window: url, overflow: overflow, limit: limit)
+			}.value
+			self?.finishLoadingFailed(loaded)
+		}
+	}
+
+	/// Resolves once the saved failed sends have been read. For tests.
+	func waitForFailedLoad() async { await loader?.value }
+
+	private func finishLoadingFailed(_ loaded: FailedLoad) {
+		// A send can be refused while the file is still being read; its row stays and wins.
+		let recorded = failed
+		let recordedIDs = Set(recorded.map(\.id))
+		failed = loaded.rows.map(\.pending).filter { !recordedIDs.contains($0.id) } + recorded
+		hasOlderFailed = hasOlderFailed || loaded.hasOlder
+		failedLoaded = true
+		let trimmed = moveExcessToOverflow()
+		if saveWaitingForLoad || trimmed { saveFailed() }
+		saveWaitingForLoad = false
+		refillIfNeeded()
+	}
+
+	/// Keep memory bounded: the oldest rows past the limit go to the overflow file. The rows are
+	/// written there first, and only then dropped from memory (and, in the caller's save, from the
+	/// failed-send file), so no unsent words are lost. If the write fails they stay in memory.
+	private func moveExcessToOverflow() -> Bool {
+		guard failedLoaded, let overflow, failed.count > Self.failedMemoryLimit else { return false }
+		let extra = Array(failed.prefix(failed.count - Self.failedMemoryLimit))
+		guard overflow.append(extra.map(FailedRow.init)) else { return false }
+		failed.removeFirst(extra.count)
+		hasOlderFailed = true
+		return true
+	}
+
+	/// Room has opened up: bring older rows back from the overflow file, read off the main thread.
+	/// They are saved in the failed-send file before they are removed from the overflow file.
+	private func refillIfNeeded() {
+		guard failedLoaded, hasOlderFailed, !refilling, let overflow,
+			failed.count < Self.failedMemoryLimit
 		else { return }
-		failed = rows.map(\.pending)
+		refilling = true
+		let wanted = Self.failedMemoryLimit - failed.count
+		Task { [weak self] in
+			let taken = await Task.detached(priority: .utility) { overflow.peekNewest(wanted) }.value
+			self?.finishRefill(taken, wanted: wanted, overflow: overflow)
+		}
+	}
+
+	private func finishRefill(_ taken: FailedOverflow.Taken, wanted: Int, overflow: FailedOverflow) {
+		refilling = false
+		let held = Set(failed.map(\.id))
+		failed = taken.rows.map(\.pending).filter { !held.contains($0.id) } + failed
+		// Fewer than asked for means the file ran out.
+		hasOlderFailed = taken.rows.count >= wanted
+		_ = moveExcessToOverflow()
+		saveFailed()
+		overflow.remove(taken)
+		refillIfNeeded()
 	}
 
 	private func saveFailed() {
 		guard let url = failedFileURL else { return }
-		do {
-			if failed.isEmpty {
-				try? fileManager.removeItem(at: url)
-				return
-			}
-			try fileManager.createDirectory(
-				at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-			try JSONEncoder().encode(failed.map(FailedRow.init)).write(to: url, options: .atomic)
-		} catch {
-			// Best effort: the in-memory list still serves this launch.
+		guard failedLoaded else {
+			saveWaitingForLoad = true
+			return
 		}
-	}
-
-	private struct FailedRow: Codable {
-		var payload: ChatSendPayload
-		var reason: String
-
-		init(_ row: PendingChatSend) {
-			payload = ChatSendPayload(
-				clientID: row.id, conversationID: row.conversationID, content: row.content,
-				metadata: row.metadata, afterServerID: row.afterServerID, createdAt: row.createdAt,
-				thread: row.thread)
-			if case .failed(let message) = row.state { reason = message } else { reason = "Not sent" }
-		}
-
-		var pending: PendingChatSend {
-			PendingChatSend(
-				id: payload.clientID, conversationID: payload.conversationID, content: payload.content,
-				metadata: payload.metadata, afterServerID: payload.afterServerID,
-				createdAt: payload.createdAt, state: .failed(reason), thread: payload.thread)
-		}
+		FailedRowsFile.write(failed.map(FailedRow.init), to: url, fileManager: fileManager)
 	}
 }
 
