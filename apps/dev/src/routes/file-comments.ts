@@ -1,6 +1,14 @@
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, fileComments, files, objects, relationships } from '@maskin/db/schema'
+import {
+	events,
+	actors,
+	fileComments,
+	files,
+	objects,
+	relationships,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import {
 	FILE_COMMENTS_ROUND_ERROR_CODES,
 	createFileCommentSchema,
@@ -22,11 +30,13 @@ import {
 	loadChatReceiver,
 	loadFlowReceivers,
 } from '../lib/file-round-receivers'
+import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
 import { logger } from '../lib/logger'
 import { errorSchema } from '../lib/openapi-schemas'
 import { isWorkspaceMember, isWorkspaceWriter } from '../lib/workspace-auth'
 import { insertConversationMessage } from '../services/conversation-messages'
 import { evaluateAndRespond } from '../services/conversation-responder'
+import { findOrCreateDirectChat } from '../services/direct-chat'
 import type { SessionManager } from '../services/session-manager'
 
 type Env = {
@@ -102,6 +112,12 @@ function rateLimitedBody(retryAfterMs: number) {
 		code: FILE_COMMENTS_ROUND_ERROR_CODES.RATE_LIMITED,
 		message: `Too many rounds sent. Try again in ${seconds} second${seconds === 1 ? '' : 's'}.`,
 		retryAfterMs,
+	}
+}
+function unknownAgentBody() {
+	return {
+		code: FILE_COMMENTS_ROUND_ERROR_CODES.UNKNOWN_AGENT,
+		message: "That isn't an agent of this workspace.",
 	}
 }
 function staleCommentsBody() {
@@ -390,7 +406,7 @@ const sendRoundRoute = createRoute({
 	'x-viewer-policy': 'writer',
 	tags: ['Files'],
 	summary:
-		'Send a batched review round to the driver of an attached item or a pinned flow, or to the chat the file was made in.',
+		'Send a batched review round to the driver of an attached item or a pinned flow, to the chat the file was made in, or to an agent picked by name.',
 	request: {
 		params: fileCommentParamSchema,
 		body: { content: { 'application/json': { schema: sendRoundSchema } } },
@@ -423,7 +439,13 @@ app.openapi(sendRoundRoute, (async (c) => {
 	const db = c.get('db')
 	const actorId = c.get('actorId')
 	const { id: fileId } = c.req.valid('param')
-	const { roundId, targetObjectId, commentIds, targetKind = 'object' } = c.req.valid('json')
+	const {
+		roundId,
+		targetObjectId,
+		commentIds,
+		targetKind = 'object',
+		mentionAgentId,
+	} = c.req.valid('json')
 
 	const [file] = await db.select().from(files).where(eq(files.id, fileId)).limit(1)
 	if (!file || !(await isWorkspaceWriter(db, actorId, file.workspaceId))) {
@@ -478,7 +500,39 @@ app.openapi(sendRoundRoute, (async (c) => {
 	// A bet, task or flow takes the round as one comment that mentions its driver.
 	let target: { id: string; driver: string | null } | null = null
 	let chatTarget: Awaited<ReturnType<typeof loadChatReceiver>> = null
-	if (targetKind === 'chat') {
+
+	// An agent the reviewer picked in the To row. On its own (no bet, task, flow or chat to land on)
+	// it is the receiver, through the sender's direct chat with it. Next to a bet, task or flow it is
+	// woken in place of that item's driver.
+	const pickedAgentId =
+		targetKind === 'agent'
+			? targetObjectId
+			: targetKind === 'chat'
+				? null
+				: (mentionAgentId ?? null)
+	let pickedAgent: { id: string; name: string } | null = null
+	if (pickedAgentId) {
+		const [found] = await db
+			.select({ id: actors.id, name: actors.name })
+			.from(actors)
+			.innerJoin(workspaceMembers, eq(workspaceMembers.actorId, actors.id))
+			.where(
+				and(
+					eq(actors.id, pickedAgentId),
+					eq(actors.type, 'agent'),
+					eq(workspaceMembers.workspaceId, file.workspaceId),
+				),
+			)
+			.limit(1)
+		if (!found || found.id === actorId) {
+			return c.json(unknownAgentBody() as never, 400)
+		}
+		pickedAgent = found
+	}
+
+	if (targetKind === 'agent') {
+		// Nothing to validate: the agent above is the whole receiver.
+	} else if (targetKind === 'chat') {
 		chatTarget = await loadChatReceiver(db, file, actorId)
 		if (!chatTarget || chatTarget.id !== targetObjectId) {
 			return c.json(wrongTargetBody() as never, 400)
@@ -514,6 +568,7 @@ app.openapi(sendRoundRoute, (async (c) => {
 	// Constants, so the narrowing holds inside the transaction callback below.
 	const objectTarget = target
 	const chatReceiver = chatTarget
+	const directReceiver = targetKind === 'agent' ? pickedAgent : null
 
 	// Comments must all belong to this file, be unsent (roundId IS NULL), and
 	// exist. Anything else is a stale client — STALE_COMMENTS so the caller
@@ -543,9 +598,20 @@ app.openapi(sendRoundRoute, (async (c) => {
 		designMark: c.designMark ?? null,
 	}))
 	const markList = designRoundList(marks)
+	// A message carries the file id, so the agent can open it. In a direct chat it is also a link.
+	let fileLink: string | null = null
+	if (directReceiver) {
+		try {
+			fileLink = fileViewerUrl(frontendBaseUrl(), file.workspaceId, fileId)
+		} catch {
+			// No public address configured: the file id below still names it.
+		}
+	}
 	const rollupContent = `${commentIds.length} new comments on ${filename} — open review round${
 		markList ? `\n\n${markList}` : ''
-	}${chatReceiver ? `\n\nFile id: ${fileId}` : ''}`
+	}${fileLink ? `\n\nFile: [${filename}](${fileLink})` : ''}${
+		chatReceiver || directReceiver ? `\n\nFile id: ${fileId}` : ''
+	}`
 
 	try {
 		const result = await db.transaction(async (tx) => {
@@ -603,7 +669,39 @@ app.openapi(sendRoundRoute, (async (c) => {
 					sessionId: null,
 				})
 				if (!message) throw new Error('round message was not created')
-				return { rollupEventId: message.id, comments: updated, messageId: message.id }
+				return {
+					rollupEventId: message.id,
+					comments: updated,
+					messageId: message.id,
+					conversationId: chatReceiver.id,
+				}
+			}
+
+			// An agent picked with nothing else to land on gets the round in the sender's direct chat
+			// with it, created when they have none yet.
+			if (directReceiver) {
+				const dm = await findOrCreateDirectChat(tx, {
+					workspaceId: file.workspaceId,
+					humanId: actorId,
+					agentId: directReceiver.id,
+					title: directReceiver.name,
+					createdBy: actorId,
+				})
+				const message = await insertConversationMessage(tx, {
+					conversationId: dm.id,
+					workspaceId: file.workspaceId,
+					actorId,
+					content: rollupContent,
+					metadata: { mentions: [directReceiver.id] },
+					sessionId: null,
+				})
+				if (!message) throw new Error('round message was not created')
+				return {
+					rollupEventId: message.id,
+					comments: updated,
+					messageId: message.id,
+					conversationId: dm.id,
+				}
 			}
 
 			// ONE rollup event on the target object — see spec §Comment→timeline
@@ -612,7 +710,7 @@ app.openapi(sendRoundRoute, (async (c) => {
 			// mentions is `[driverId]` when set; the driver may legitimately be
 			// null on very fresh objects — in that case ship an empty mentions
 			// array so the row still commits.
-			const mentions = driverId ? [driverId] : []
+			const mentions = pickedAgent ? [pickedAgent.id] : driverId ? [driverId] : []
 			const { comment } = await postComment(tx, {
 				workspaceId: file.workspaceId,
 				actorId,
@@ -630,22 +728,23 @@ app.openapi(sendRoundRoute, (async (c) => {
 				},
 			})
 
-			return { rollupEventId: comment.id, comments: updated, messageId: null }
+			return { rollupEventId: comment.id, comments: updated, messageId: null, conversationId: null }
 		})
 
 		// The message is committed, so the agent it tags can be woken. Best effort: the round is sent.
-		if (chatReceiver && result.messageId !== null) {
+		if (result.conversationId !== null && result.messageId !== null) {
+			const conversationId = result.conversationId
 			evaluateAndRespond({
 				db,
 				sessionManager: c.get('sessionManager'),
 				workspaceId: file.workspaceId,
-				conversationId: chatReceiver.id,
+				conversationId,
 				messageId: result.messageId,
 			}).catch((err: unknown) =>
 				logger.error('file-comments round: waking the chat agent failed', {
 					fileId,
 					roundId,
-					conversationId: chatReceiver.id,
+					conversationId,
 					error: String(err),
 				}),
 			)

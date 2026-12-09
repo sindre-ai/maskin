@@ -5,6 +5,7 @@ import { FileLoadError, FileReadSkeleton, FileReadView } from '@/components/file
 import { FileTagChips } from '@/components/files/file-tags'
 import { ProvenanceStrip } from '@/components/files/provenance-strip'
 import { type ReviewFilter, ReviewPanel } from '@/components/files/review-panel'
+import type { ReceiverAgent } from '@/components/files/round-receiver'
 import {
 	type DesignFrameApi,
 	type ElementChange,
@@ -145,6 +146,10 @@ function FileViewerPage() {
 	const [linkedOpen, setLinkedOpen] = useState(false)
 	const [filter, setFilter] = useState<ReviewFilter>('open')
 	const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null)
+	// The agent picked in the To row or with @ in a comment. Null leaves the default receiver.
+	const [receiver, setReceiver] = useState<ReceiverAgent | null>(null)
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a different file starts with its own default receiver.
+	useEffect(() => setReceiver(null), [fileId])
 
 	// Comments on selected text. The document editor draws the highlights; this
 	// page owns which card is open, which quotes no longer match, and the
@@ -609,23 +614,31 @@ function FileViewerPage() {
 					return
 				}
 				const target = [...attachers, ...extraReceivers].find((a) => a.id === targetObjectId)
+				// A picked agent that is already who the item or chat would wake changes nothing.
+				const picked = receiver && receiver.id !== target?.driverId ? receiver : null
+				// With nothing to land on (or a chat, which only its own agent can hear) the round goes
+				// to the sender's direct chat with the picked agent.
+				const viaDirectChat = picked !== null && (!target || target.kind === 'chat')
 				try {
 					await sendRound.mutateAsync({
 						roundId,
-						targetObjectId,
-						targetKind: target?.kind ?? 'object',
+						targetObjectId: viaDirectChat ? picked.id : targetObjectId,
+						targetKind: viaDirectChat ? 'agent' : (target?.kind ?? 'object'),
+						...(picked && !viaDirectChat ? { mentionAgentId: picked.id } : {}),
 						commentIds,
-						driverId: target?.driverId ?? null,
+						driverId: picked?.id ?? target?.driverId ?? null,
 					})
-					const driver =
-						target?.driverId && actors ? actors.find((a) => a.id === target.driverId) : null
+					const driverId = picked?.id ?? target?.driverId
+					const driver = driverId && actors ? actors.find((a) => a.id === driverId) : null
 					setLockedDriverName(driver?.name ?? 'driver')
 					setLockedDriverType(
-						target?.driverType === 'agent'
+						picked
 							? 'agent'
-							: target?.driverType === 'human'
-								? 'human'
-								: null,
+							: target?.driverType === 'agent'
+								? 'agent'
+								: target?.driverType === 'human'
+									? 'human'
+									: null,
 					)
 					setSendPhase('sent')
 					completeRound(postedTempIds)
@@ -645,6 +658,7 @@ function FileViewerPage() {
 			roundId,
 			attachers,
 			extraReceivers,
+			receiver,
 			actors,
 			completeRound,
 			removeDraft,
@@ -867,6 +881,8 @@ function FileViewerPage() {
 		missingDesignElementIds: designEnabled ? missingElementIds : undefined,
 		onSendRound: handleSendRound,
 		onSelectTarget: setSelectedTargetId,
+		receiver,
+		onReceiverChange: setReceiver,
 		onUpdateDraftBody: updateDraftBody,
 		onRemoveDraft: handleDiscardDraft,
 		onPostDraft: handlePostDraft,

@@ -56,6 +56,7 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/routes/devices.ts',
 	'apps/dev/src/routes/events.ts',
 	'apps/dev/src/routes/extensions.ts',
+	'apps/dev/src/routes/file-comments.ts',
 	'apps/dev/src/routes/guardrails.ts',
 	'apps/dev/src/routes/installed-loops.ts',
 	'apps/dev/src/routes/integrations-skjald-connect.ts',
