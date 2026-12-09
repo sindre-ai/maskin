@@ -434,7 +434,7 @@ async function loadAndRefreshSlot(
 		const result = await refreshSlotSingleFlight(db, workspaceId, slot, encrypted, bufferMs)
 		return { tokens: result.tokens, refreshFailure: null }
 	} catch (err) {
-		reportClaudeRefreshFailure({ workspaceId, slot, caller: 'session_start', error: err })
+		reportClaudeRefreshFailure({ workspaceId, slot, caller: 'session_start', error: err, db })
 		logger.warn('Failed to refresh Claude OAuth slot', {
 			workspaceId,
 			slot,
@@ -490,6 +490,7 @@ async function attemptChainHeadRecovery(params: {
 					slot: headSlot,
 					caller: 'failover_recovery',
 					error: err,
+					db,
 				})
 				const decision = classifyClaudeFailureWithReset(classifierInputFromError(err))
 				return { healthy: false, reason: decision.reason }
@@ -655,13 +656,33 @@ export function reportClaudeSessionAuthDeath(params: {
 	sessionId: string
 	workspaceId: string
 	config: Record<string, unknown> | null | undefined
+	/** When the session began running. */
+	startedAt?: Date | null
+	now?: number
 }): void {
 	const { sessionId, workspaceId } = params
 	const config = params.config ?? {}
+	const now = params.now ?? Date.now()
 	try {
 		const route = typeof config.llm_route === 'string' ? config.llm_route : 'unknown'
 		const slot = typeof config.llm_oauth_slot === 'string' ? config.llm_oauth_slot : 'none'
-		const refreshWithheld = typeof config[SESSION_OAUTH_EXPIRES_AT_KEY] === 'number'
+		const expiresAtRaw = config[SESSION_OAUTH_EXPIRES_AT_KEY]
+		const expiresAt = typeof expiresAtRaw === 'number' ? expiresAtRaw : undefined
+		const refreshWithheld = expiresAt !== undefined
+		// Does the death line up with the access token the container launched
+		// with running out? Only known when the refresh token was withheld, because
+		// only then is that expiry stamped on the session. A burst of 'yes' with
+		// the same expiry points at the launch buffer; 'no' points at the renewal.
+		const expiredAtDeath =
+			expiresAt === undefined
+				? 'unknown'
+				: now >= expiresAt - ACCESS_TOKEN_EXPIRY_SLACK_MS
+					? 'yes'
+					: 'no'
+		const sessionAgeSeconds = params.startedAt
+			? Math.max(0, Math.round((now - params.startedAt.getTime()) / 1000))
+			: null
+		const msPastExpiry = expiresAt === undefined ? null : Math.round(now - expiresAt)
 		Sentry.captureMessage('Claude session died on a 401', {
 			level: 'error',
 			tags: {
@@ -670,6 +691,7 @@ export function reportClaudeSessionAuthDeath(params: {
 				route,
 				slot,
 				refresh_withheld: String(refreshWithheld),
+				expired_at_death: expiredAtDeath,
 			},
 			extra: {
 				workspaceId,
@@ -677,9 +699,12 @@ export function reportClaudeSessionAuthDeath(params: {
 				route,
 				slot,
 				refreshWithheld,
-				failedAt: new Date().toISOString(),
+				expiredAtDeath,
+				sessionAgeSeconds,
+				msPastExpiry,
+				failedAt: new Date(now).toISOString(),
 			},
-			fingerprint: ['claude-session-auth-death', route, String(refreshWithheld)],
+			fingerprint: ['claude-session-auth-death', route, String(refreshWithheld), expiredAtDeath],
 		})
 	} catch (sentryErr) {
 		console.error('[sentry] captureMessage failed', sentryErr)

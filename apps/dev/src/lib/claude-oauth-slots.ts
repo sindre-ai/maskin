@@ -26,6 +26,17 @@ export interface OAuthSlotFailure {
 	reason?: string
 }
 
+/** Last token refresh failure for a slot. Never holds token values or response text. */
+export interface OAuthSlotRefreshError {
+	at: number
+	/** HTTP status of the token endpoint, null for a timeout or network error. */
+	status: number | null
+	/** OAuth error code (invalid_grant, ...) or timeout / network / unknown. */
+	error_type: string
+	/** Which code path asked for the refresh. */
+	caller: string
+}
+
 /**
  * Per-workspace failover state. `active_slot` names the slot session-start
  * reads; `failures` records why each slot last failed, keyed by slot id.
@@ -61,6 +72,8 @@ export interface OAuthSlotStorage {
 	backup?: OAuthSlotData
 	extras?: Record<string, OAuthSlotData>
 	failover?: OAuthFailoverState
+	/** Last refresh failure per slot id. Diagnostic only: nothing reads it to decide anything. */
+	refresh_errors?: Record<string, OAuthSlotRefreshError>
 }
 
 /** Slot record keyed by id. `primary`/`backup` are named for convenience. */
@@ -316,6 +329,7 @@ function toStorage(raw: unknown): OAuthSlotStorage {
 			backup: raw.backup,
 			...(raw.extras ? { extras: { ...raw.extras } } : {}),
 			failover: raw.failover,
+			...(raw.refresh_errors ? { refresh_errors: { ...raw.refresh_errors } } : {}),
 		}
 	}
 	if (isLegacyShape(raw)) return { primary: raw }
@@ -347,6 +361,16 @@ export function writeSlot(
 		return normalise({ ...storage, [slot]: data })
 	}
 	return normalise({ ...storage, extras: { ...(storage.extras ?? {}), [slot]: data } })
+}
+
+/** Record the last refresh failure of a slot, keeping every other field of the row. */
+export function writeRefreshError(
+	raw: unknown,
+	slot: OAuthSlotKind,
+	error: OAuthSlotRefreshError,
+): OAuthSlotStorage {
+	const storage = toStorage(raw)
+	return { ...storage, refresh_errors: { ...(storage.refresh_errors ?? {}), [slot]: error } }
 }
 
 /**
@@ -381,6 +405,11 @@ export function clearSlot(raw: unknown, slot: OAuthSlotKind): OAuthSlotStorage |
 		next.extras = { ...next.extras }
 		delete next.extras[slot]
 	}
+	if (next.refresh_errors) {
+		const { [slot]: _gone, ...rest } = next.refresh_errors
+		if (Object.keys(rest).length > 0) next.refresh_errors = rest
+		else next.refresh_errors = undefined
+	}
 	if (next.failover) {
 		const cleared = withSlotFailure(readFailoverState(raw), slot, undefined)
 		next.failover = writeFailoverState(next, cleared).failover
@@ -408,6 +437,8 @@ export function promoteSlot(raw: unknown, slot: OAuthSlotKind): OAuthSlotStorage
 	if (!promoted) return undefined
 	const reordered = [promoted, ...chain.filter((_, i) => i !== position)]
 	let next = toStorage(raw)
+	// Records are keyed by slot id and the credentials underneath are moving.
+	next.refresh_errors = undefined
 	for (const [index, entry] of reordered.entries()) {
 		const target = chain[index]
 		if (!target) continue

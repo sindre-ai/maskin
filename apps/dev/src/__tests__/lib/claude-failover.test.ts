@@ -1299,8 +1299,49 @@ describe('reportClaudeSessionAuthDeath', () => {
 			route: 'claude_oauth',
 			slot: 'primary',
 			refresh_withheld: 'false',
+			expired_at_death: 'unknown',
 		})
-		expect(options.fingerprint).toEqual(['claude-session-auth-death', 'claude_oauth', 'false'])
+		expect(options.fingerprint).toEqual([
+			'claude-session-auth-death',
+			'claude_oauth',
+			'false',
+			'unknown',
+		])
+	})
+
+	it('records the session age and that the launch token had run out', () => {
+		const now = 1_700_000_600_000
+		reportClaudeSessionAuthDeath({
+			sessionId: 'session-1',
+			workspaceId: 'workspace-1',
+			config: { llm_route: 'claude_oauth', claude_oauth_expires_at: now - 120_000 },
+			startedAt: new Date(now - 3_600_000),
+			now,
+		})
+		const [, options] = vi.mocked(Sentry.captureMessage).mock.calls[0] as [
+			string,
+			{ tags: Record<string, string>; extra: Record<string, unknown>; fingerprint: string[] },
+		]
+		expect(options.tags.expired_at_death).toBe('yes')
+		expect(options.extra).toMatchObject({ sessionAgeSeconds: 3600, msPastExpiry: 120_000 })
+		expect(options.fingerprint).toContain('yes')
+	})
+
+	it('says the token had not run out when the session died before its expiry', () => {
+		const now = 1_700_000_600_000
+		reportClaudeSessionAuthDeath({
+			sessionId: 'session-1',
+			workspaceId: 'workspace-1',
+			config: { llm_route: 'claude_oauth', claude_oauth_expires_at: now + 3_600_000 },
+			startedAt: new Date(now - 60_000),
+			now,
+		})
+		const [, options] = vi.mocked(Sentry.captureMessage).mock.calls[0] as [
+			string,
+			{ tags: Record<string, string>; extra: Record<string, unknown> },
+		]
+		expect(options.tags.expired_at_death).toBe('no')
+		expect(options.extra).toMatchObject({ sessionAgeSeconds: 60, msPastExpiry: -3_600_000 })
 	})
 
 	it('marks a session that was launched without a refresh token', () => {

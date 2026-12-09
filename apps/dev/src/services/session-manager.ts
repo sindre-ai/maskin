@@ -5284,6 +5284,7 @@ ${cont.continues_prompt}
 				sessionId,
 				workspaceId: session.workspaceId,
 				config: session.config as Record<string, unknown> | null,
+				startedAt: session.startedAt,
 			})
 		}
 
@@ -6213,6 +6214,7 @@ ${cont.continues_prompt}
 			reportClaudeSessionAuthDeath({
 				sessionId: session.id,
 				workspaceId: session.workspaceId,
+				startedAt: session.startedAt,
 				config: session.config as Record<string, unknown> | null,
 			})
 		}
@@ -7974,6 +7976,7 @@ ${cont.continues_prompt}
 				sessionId,
 				workspaceId: updated.workspaceId,
 				config: updated.config as Record<string, unknown> | null,
+				startedAt: updated.startedAt,
 			})
 		}
 
