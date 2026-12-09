@@ -31,7 +31,10 @@ const DECK_HTML = `<!doctype html>
 `
 
 test.describe('File review viewer — happy path (Slice 4)', () => {
-	test('open → pin → comment → send round → deep-link filter', async ({ page, account }) => {
+	test('open → review pick → comment → send round → deep-link filter', async ({
+		page,
+		account,
+	}) => {
 		// Desktop viewport — the composed flow is desktop-primary per the
 		// parent bet's No-gos section. Responsive coverage lives in the
 		// rendered tests (viewer-responsive.test.tsx).
@@ -70,24 +73,20 @@ test.describe('File review viewer — happy path (Slice 4)', () => {
 		const panel = page.locator('[data-review-panel][data-layout="inline"]')
 		await expect(panel).toBeVisible({ timeout: 10_000 })
 
-		// Enter annotate mode. The stage's click-to-place-pin path is gated
-		// on annotate mode (see viewer-stage.tsx onClick handler); this is
-		// the same affordance mobile uses via long-press but exposed as a
-		// button in the top bar for desktop.
-		await page.getByRole('button', { name: /toggle annotate mode/i }).click()
+		// An HTML file opens in Browse. Switch to Review so a click picks an element instead of
+		// reaching the mockup (design mode: Browse and Review control in the top bar).
+		await page.getByTestId('mode-review').click()
 
-		// Wait for the iframe/doc to settle before placing a pin —
-		// `data-viewer-state="ready"` is the stage's own "ready-to-annotate"
-		// signal, wired in Slice 1.
+		// Wait for the iframe/doc to settle before picking — `data-viewer-state="ready"` is the
+		// stage's own "ready" signal, wired in Slice 1.
 		await expect(page.locator('[data-viewer-state="ready"]')).toBeVisible({ timeout: 15_000 })
 
-		// Click the stage viewport to place a pin. The absolute pixel doesn't
-		// matter — the point is that the click lands on the pin-placement
-		// surface and Slice 1's coord math translates it into doc space.
-		const stage = page.locator('[data-annotate-mode="true"]').first()
-		await stage.click({ position: { x: 400, y: 300 } })
+		// Pick the first heading inside the mockup frame, then press Comment on the element toolbar.
+		// The pick carries the element path and its page, and the comment becomes a draft in the panel.
+		await page.frameLocator('iframe[title^="Preview of"]').locator('h1').first().click()
+		await page.getByTestId('design-toolbar').getByRole('button', { name: 'Comment' }).click()
 
-		// The pin landed → the panel now shows a Drafts group + one draft
+		// The element comment landed → the panel now shows a Drafts group + one draft
 		// card with a Textarea. `data-viewer-state="draft-in-progress"` is
 		// the Slice 4 marker on the DraftGroup.
 		await expect(panel.locator('[data-viewer-state="draft-in-progress"]')).toBeVisible()
