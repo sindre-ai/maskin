@@ -288,9 +288,10 @@ function ReactionBar({ network }: { network: PostNetwork }) {
 			{items.map(({ icon: Icon, label }) => (
 				<span
 					key={label}
-					className="flex flex-1 items-center justify-center gap-1.5 text-[12.5px] font-semibold text-muted-foreground"
+					className="flex min-w-0 flex-1 items-center justify-center gap-1.5 text-[12.5px] font-semibold text-muted-foreground"
 				>
-					<Icon size={16} />
+					{/* The icons go first when the card is narrow (the chat card on a phone), so no label is cut. */}
+					<Icon size={16} className="hidden @[300px]:block" />
 					{label}
 				</span>
 			))}
@@ -339,7 +340,10 @@ export function SocialPostCard({
 		<article
 			data-social-post={network}
 			aria-label={`${NETWORK_NAME[network]} post preview`}
-			className={cn('overflow-hidden rounded-lg border border-border bg-card', className)}
+			className={cn(
+				'@container overflow-hidden rounded-lg border border-border bg-card',
+				className,
+			)}
 		>
 			<div className="px-3 pt-3 pb-1">
 				<AuthorRow name={author.name} headline={network === 'linkedin' ? author.headline : null} />
