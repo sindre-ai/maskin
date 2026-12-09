@@ -2367,6 +2367,11 @@ describe('SessionManager', () => {
 			// GITHUB_INTEGRATION_ID lets the container's credential helper mint fresh
 			// tokens mid-session; it's also aliased from the first installation
 			expect(createArgs.env.GITHUB_INTEGRATION_ID).toBe(integrationA.id)
+			// the helper picks the install by the owner of the repo being pushed to
+			expect(JSON.parse(createArgs.env.GITHUB_INTEGRATION_IDS as string)).toEqual({
+				'sindre-ai': integrationA.id,
+				'vaerksted-ai': integrationB.id,
+			})
 			// each installation gets its own auto-injected MCP server entry
 			const mcpKeys = createArgs.env.MCP_SERVERS_JSON
 				? Object.keys(

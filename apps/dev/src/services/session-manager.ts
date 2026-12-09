@@ -3966,6 +3966,16 @@ ${cont.continues_prompt}
 		const primaryGithubIntegrationId = resolvedGithubInstalls[0]?.integrationId
 		if (primaryGithubIntegrationId) {
 			envVars.GITHUB_INTEGRATION_ID = primaryGithubIntegrationId
+			// Owner (lowercase login) -> integration id for every install, so the helper can
+			// pick the install that owns the repo being pushed to. GITHUB_INTEGRATION_ID above
+			// stays the first install: it is the fallback when the owner has no entry here.
+			envVars.GITHUB_INTEGRATION_IDS = JSON.stringify(
+				Object.fromEntries(
+					[...resolvedGithubInstalls]
+						.reverse()
+						.map((r) => [r.ownerLogin.toLowerCase(), r.integrationId]),
+				),
+			)
 			// GITHUB_REPO lets the credential helper append ?repo=owner/name to the
 			// token-mint request; the API side (integrations.ts githubTokenRoute)
 			// uses it to re-discover the current installation id when the App is
@@ -4026,6 +4036,7 @@ ${cont.continues_prompt}
 		}
 		if (primaryGithubIntegrationId) {
 			RESERVED_ENV_KEYS.add('GITHUB_INTEGRATION_ID')
+			RESERVED_ENV_KEYS.add('GITHUB_INTEGRATION_IDS')
 			RESERVED_ENV_KEYS.add('GITHUB_REPO')
 		}
 		const userEnvVars = (sessionConfig.env_vars as Record<string, string>) ?? {}
