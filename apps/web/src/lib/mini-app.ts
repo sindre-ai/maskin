@@ -349,7 +349,7 @@ export function prepareViewerHtml(
 ): string {
 	const scrubbed = stripMetaRefresh(stripAgentCsp(html))
 	const paging = options?.paged ? VIEWER_PAGING_CONTROLLER : ''
-	// Design mode (flag design-mode): the element picker and page reporter ride the same fragment.
+	// Design mode: the element picker and page reporter ride the same fragment.
 	const design = options?.design ? DESIGN_FRAME_SCRIPT : ''
 	return injectIntoHtml(
 		scrubbed,

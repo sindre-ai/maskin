@@ -1,4 +1,4 @@
-// Design mode in the file viewer (flag design-mode): pick a whole element of an HTML mockup.
+// Design mode in the file viewer: pick a whole element of an HTML mockup.
 //
 // The mockup runs in a sandboxed frame with no same-origin access, so everything about the
 // elements is read by a small script inside the frame and sent to the viewer by postMessage.
@@ -836,5 +836,5 @@ const FRAME_NAMES = {
 	screens: DESIGN_SCREENS_MESSAGE,
 }
 
-/** The script tag added to the mockup's document while the design-mode flag is on. */
+/** The script tag added to the mockup's document for design mode. */
 export const DESIGN_FRAME_SCRIPT = `<script>(${designFrameMain.toString()})(${JSON.stringify(FRAME_NAMES)});</script>`

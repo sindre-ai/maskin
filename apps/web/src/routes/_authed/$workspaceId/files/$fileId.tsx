@@ -30,7 +30,6 @@ import { useActors } from '@/hooks/use-actors'
 import { useAttachingObjects } from '@/hooks/use-attaching-objects'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	useCreateFileComment,
 	useFileComments,
@@ -324,12 +323,11 @@ function FileViewerPage() {
 		[createComment, removeDraft, panelLayout],
 	)
 
-	// Design mode (flag design-mode): a whole-element comment on an HTML mockup. Picking an element
+	// Design mode: a whole-element comment on an HTML mockup. Picking an element
 	// and pressing Comment adds a draft that carries the element path, its text, where it sits and
 	// the mockup page it was made on. The existing panel lists it and the existing Send posts it.
-	const designFlag = useFeatureFlag('design-mode')
 	const canWrite = useCanWrite()
-	const designEnabled = designFlag && !!file && isHtml(file.mimeType)
+	const designEnabled = !!file && isHtml(file.mimeType)
 	const [designPageId, setDesignPageId] = useState<string | null>(null)
 	// A file opens in Browse: the mockup works as built. Review is entered with the control or R,
 	// and left with B or Esc. The mode is kept while the viewer stays on a file, never carried to
@@ -1195,7 +1193,7 @@ function TopBarActions({
 	// Files that open in the stage (HTML, decks, images) keep the Annotate button. A text-first
 	// markdown file has none: people comment there by selecting text.
 	showAnnotate: boolean
-	// Design mode (flag design-mode) on an HTML file: the Annotate button becomes Browse and Review.
+	// An HTML file has design mode: the Annotate button becomes Browse and Review.
 	designLabel: boolean
 	annotateMode: boolean
 	onToggleAnnotate: () => void
