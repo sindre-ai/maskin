@@ -12,6 +12,7 @@ import { type FieldResult, type PageData, extractFields, pageData } from './extr
 import { type FetchDeps, guardedFetch } from './fetcher.js'
 import { RefusedError, assertPublicUrl } from './guard.js'
 import type { Site, SiteLimiter } from './limiter.js'
+import { blockedReason, engineReason } from './reasons.js'
 import { type Robots, allowAll, denyAll, parseRobots } from './robots.js'
 import {
 	type SocialFields,
@@ -242,7 +243,13 @@ export class WebFrontDoor {
 				results,
 				...(blocked ? { blocked: true, unresponsive_engines: unresponsive } : {}),
 			},
-			outcome: { call: 'search', kind: 'search', ok: !blocked, blocked },
+			outcome: {
+				call: 'search',
+				kind: 'search',
+				ok: !blocked,
+				blocked,
+				...(blocked ? { reason: engineReason(data.unresponsive_engines ?? []) } : {}),
+			},
 		}
 	}
 
@@ -278,6 +285,7 @@ export class WebFrontDoor {
 				ok: loaded.live,
 				blocked,
 				reader: readerOf(loaded.rendered),
+				...(loaded.blockedReason ? { reason: blockedReason(loaded.blockedReason) } : {}),
 			},
 		}
 	}
@@ -340,6 +348,7 @@ export class WebFrontDoor {
 				ok: loaded.live,
 				blocked,
 				reader: readerOf(rendered),
+				...(loaded.blockedReason ? { reason: blockedReason(loaded.blockedReason) } : {}),
 			},
 		}
 	}
@@ -383,7 +392,14 @@ export class WebFrontDoor {
 				archive: null,
 				...(call === 'extract' ? { fields: [], page_data: null } : {}),
 			},
-			outcome: { call, kind: 'none', site: b.site, ok: false, blocked: true },
+			outcome: {
+				call,
+				kind: 'none',
+				site: b.site,
+				ok: false,
+				blocked: true,
+				reason: blockedReason(b.blockedReason),
+			},
 		}
 	}
 

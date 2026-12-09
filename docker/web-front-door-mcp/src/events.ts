@@ -5,6 +5,7 @@
  */
 
 import type { Site } from './limiter.js'
+import type { Reason } from './reasons.js'
 
 export interface Outcome {
 	call: 'search' | 'read' | 'extract'
@@ -14,6 +15,8 @@ export interface Outcome {
 	blocked: boolean
 	/** Which reader produced the text. Set on reads and extracts that loaded a page, not on search or a block before any read. */
 	reader?: 'plain' | 'browser'
+	/** One word from a fixed list, set when the call was blocked or failed. Never text from the call. */
+	reason?: Reason
 }
 
 /** Optional ids an agent may pass so real sessions can be counted. Only UUIDs are kept. */
@@ -51,6 +54,7 @@ export function eventProperties(outcome: Outcome, ids: CallerIds): Record<string
 	}
 	if (outcome.site) props.site = outcome.site
 	if (outcome.reader) props.reader = outcome.reader
+	if (outcome.reason) props.reason = outcome.reason
 	if (ids.session_id) props.session_id = ids.session_id
 	if (ids.actor_id) props.actor_id = ids.actor_id
 	if (ids.workspace_id) props.workspace_id = ids.workspace_id

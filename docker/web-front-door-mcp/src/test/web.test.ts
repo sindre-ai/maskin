@@ -267,6 +267,28 @@ test('search says blocked when every engine failed', async () => {
 	assert.equal(asResult(result).blocked, true)
 	assert.equal(outcome.ok, false)
 	assert.equal(outcome.blocked, true)
+	assert.equal(outcome.reason, 'captcha')
+})
+
+test('search that every engine refused names the reason, and one that merely found nothing has none', async () => {
+	const answer = (unresponsive: [string, string][]) =>
+		rig(
+			{},
+			{
+				env: { SEARXNG_URL: 'http://searxng:8080' },
+				http: (async () =>
+					Response.json({ results: [], unresponsive_engines: unresponsive })) as typeof fetch,
+			},
+		)
+	const limited = await answer([['duckduckgo', 'too many requests']]).web.search({ query: 'x' })
+	assert.equal(limited.outcome.reason, 'rate_limit')
+	const slow = await answer([['bing', 'timeout']]).web.search({ query: 'x' })
+	assert.equal(slow.outcome.reason, 'timeout')
+	const odd = await answer([['brave', 'unexpected crash']]).web.search({ query: 'x' })
+	assert.equal(odd.outcome.reason, 'engine_error')
+	const nothing = await answer([]).web.search({ query: 'x' })
+	assert.equal(nothing.outcome.blocked, false)
+	assert.equal('reason' in nothing.outcome, false)
 })
 
 test('search without a search server says it is not available yet and calls nothing', async () => {
@@ -401,6 +423,7 @@ test('a sign-in wall is blocked with its reason, the archive copy is labelled, a
 		ok: false,
 		blocked: true,
 		reader: 'plain',
+		reason: 'login_wall',
 	})
 
 	// The next LinkedIn read, even for another person, never reaches LinkedIn.
@@ -500,6 +523,7 @@ test('a 403 on an ordinary site is blocked, and no archive copy means none is cl
 	assert.equal(out.archive, null)
 	assert.match(String(out.blocked_reason), /403/)
 	assert.equal(outcome.ok, false)
+	assert.equal(outcome.reason, 'login_wall')
 })
 
 test('a captcha page is blocked, but a long page that merely has a captcha form is not', async () => {

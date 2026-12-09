@@ -5,6 +5,7 @@
 
 import { type CallerIds, type EventSink, type Outcome, cleanIds } from './events.js'
 import { RefusedError } from './guard.js'
+import { failureReason } from './reasons.js'
 import { parseTemplate } from './template.js'
 import type { Done, WebFrontDoor } from './web.js'
 
@@ -44,7 +45,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 			sink(done.outcome, caller)
 			return done.result
 		} catch (err) {
-			sink({ call, kind: 'none', ok: false, blocked: false }, caller)
+			sink({ call, kind: 'none', ok: false, blocked: false, reason: failureReason(err) }, caller)
 			throw err
 		}
 	}

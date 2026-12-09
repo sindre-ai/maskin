@@ -34,7 +34,11 @@ Used for script-heavy pages, and only when CRAWL4AI_URL is set. Each call is POS
 
 ## The event
 
-web_read_completed fires on every call. Properties: call (search, read, extract), kind, site (social only), reader (plain or browser, on reads and extracts that loaded a page), ok, blocked, surface backend, actor_type agent, and session_id, actor_id, workspace_id when the caller passes real ids (tool arguments, or headers X-Session-Id, X-Actor-Id, X-Workspace-Id). Never an address, a query or any page text. ok means live content was returned. An archive copy of a blocked page is ok false, blocked true.
+web_read_completed fires on every call. Properties: call (search, read, extract), kind, site (social only), reader (plain or browser, on reads and extracts that loaded a page), ok, blocked, reason (only when blocked or failed, see below), surface backend, actor_type agent, and session_id, actor_id, workspace_id when the caller passes real ids (tool arguments, or headers X-Session-Id, X-Actor-Id, X-Workspace-Id). Never an address, a query or any page text. ok means live content was returned.
+
+reason is one word from a fixed list (see reasons.ts), set when blocked is true or the call failed: robots, login_wall, captcha, rate_limit, site_cap (our own LinkedIn and Facebook caps), timeout, refused (internal or out-of-scope address), engine_error (every search engine failed for another reason), http_error, too_large, backend_down, not_available, other. For a blocked search it is picked from what the search server says about each engine (captcha, then rate_limit, then timeout, else engine_error). It is chosen from our own text, which is never sent. A call with ok false and blocked false is a failure; its reason says which kind.
+
+Reading the numbers: blocked search means no results and at least one engine did not answer, so it counts a throttled engine even when the others honestly found nothing. Break down by reason before drawing a conclusion. An archive copy of a blocked page is ok false, blocked true.
 
 ## Checked and not checked
 
