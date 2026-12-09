@@ -229,6 +229,16 @@ struct PostLimitTests {
 		#expect(drafts.first?.maxLength == 5)
 		#expect(drafts.first?.isPost == true)
 		#expect(drafts.first?.postPreview?.postNetwork == .facebook)
-		#expect(drafts.first?.sentText == "Posted to Facebook.")
+		#expect(drafts.first?.sentText == "Approved. You publish it yourself.")
+		#expect(drafts.first?.sendingText == "Approving…")
+	}
+
+	@Test("a LinkedIn post in For You still says posted, because it is")
+	func linkedinReceipt() {
+		let draft = ReviewDraft(
+			objectId: "o1", target: DecisionTarget(entityId: "e1"), kind: "linkedin_post",
+			kindLabel: "LinkedIn post", label: "Post", body: "Hi", contentHash: "h")
+		#expect(draft.sentText == "Posted to LinkedIn.")
+		#expect(draft.sendingText == "Posting to LinkedIn…")
 	}
 }

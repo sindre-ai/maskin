@@ -73,8 +73,8 @@ public struct ReviewDraft: Identifiable, Equatable, Sendable {
 	public var isEmail: Bool { kind == "email" }
 	/// A post for one of the three networks. Only these carry a limit and are drawn as a post card.
 	public var isPost: Bool { ObjectPreview.PostNetwork(kind: kind) != nil }
-	/// The network the post goes to ("LinkedIn"); nil for anything else.
-	private var networkName: String? { ObjectPreview.PostNetwork(kind: kind)?.displayName }
+	/// The network the post goes to; nil for anything else.
+	private var network: ObjectPreview.PostNetwork? { ObjectPreview.PostNetwork(kind: kind) }
 
 	/// The grey tag on the card: "EMAIL DRAFT", "LINKEDIN POST".
 	public var chip: String {
@@ -105,16 +105,19 @@ public struct ReviewDraft: Identifiable, Equatable, Sendable {
 		return line.nonEmpty ?? to?.trimmed.nonEmpty
 	}
 
-	/// What the receipt says once it has gone: "Email sent to Mette Holm.", "Posted to LinkedIn."
+	/// What the receipt says once it has gone: "Email sent to Mette Holm.", "Posted to LinkedIn.".
+	/// Instagram and Facebook are published by the person, so they say it is approved, not posted.
 	public var sentText: String {
-		if let networkName { return "Posted to \(networkName)." }
+		if let network {
+			return network == .linkedin ? "Posted to LinkedIn." : "Approved. You publish it yourself."
+		}
 		let name = recipientName.map { " to \($0)" } ?? ""
 		return isEmail ? "Email sent\(name)." : "\(kindLabel) sent\(name)."
 	}
 
 	/// What the receipt says while the Undo window is open.
 	public var sendingText: String {
-		if let networkName { return "Posting to \(networkName)…" }
+		if let network { return network == .linkedin ? "Posting to LinkedIn…" : "Approving…" }
 		return "Sending\(recipientName.map { " to \($0)" } ?? "")…"
 	}
 
