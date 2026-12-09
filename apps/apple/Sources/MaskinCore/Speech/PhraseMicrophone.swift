@@ -44,15 +44,15 @@ extension PhraseMicrophone {
 
 		public func start() throws -> AsyncStream<Data> {
 			#if os(iOS) || os(watchOS)
-				let session = AVAudioSession.sharedInstance()
-				// Measurement mode switches off the automatic gain; on a watch that leaves speech too
-				// quiet to ever count as a voice.
 				#if os(watchOS)
+					// Measurement mode switches off the automatic gain; on a watch that leaves speech too
+					// quiet to ever count as a voice.
+					let session = AVAudioSession.sharedInstance()
 					try session.setCategory(.record, mode: .default, options: .duckOthers)
+					try session.setActive(true, options: .notifyOthersOnDeactivation)
 				#else
-					try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+					try DictationAudioSession.activate()
 				#endif
-				try session.setActive(true, options: .notifyOthersOnDeactivation)
 			#endif
 			let input = engine.inputNode
 			let format = input.outputFormat(forBus: 0)
