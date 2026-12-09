@@ -62,7 +62,7 @@
 				Task.detached { [weak self] in
 					for await data in activity.pushTokenUpdates {
 						// Only the activity on screen owns the device's update token.
-						guard await self?.current()?.id == activity.id else { continue }
+						guard await self?.currentID() == activity.id else { continue }
 						await self?.coordinator?.updateTokenChanged(data.pushTokenHex)
 					}
 				})
@@ -70,7 +70,7 @@
 				Task.detached { [weak self] in
 					for await state in activity.activityStateUpdates where state == .ended || state == .dismissed {
 						// Another live one (a duplicate we collapsed) means the card is still there.
-						if await self?.current() == nil { await self?.coordinator?.activityEnded() }
+						if await self?.currentID() == nil { await self?.coordinator?.activityEnded() }
 						return
 					}
 				})
@@ -81,6 +81,9 @@
 		private func current() async -> Activity<MaskinAgentsAttributes>? {
 			await offMainThread { Self.pickCurrent() }
 		}
+
+		/// For the detached listeners: an id crosses back to them, an `Activity` does not.
+		private func currentID() async -> String? { await current()?.id }
 
 		private nonisolated static func pickCurrent() -> Activity<MaskinAgentsAttributes>? {
 			let live = Activity<MaskinAgentsAttributes>.activities.filter { $0.activityState == .active }
