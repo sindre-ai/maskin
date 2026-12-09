@@ -10270,6 +10270,31 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'get_integration_readme',
+		{
+			description: tools.get_integration_readme.description,
+			inputSchema: tools.get_integration_readme.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const input = args as { id: string; workspace_id?: string }
+			const result = (await apiCall(
+				config,
+				'GET',
+				`/api/integrations/${input.id}/readme`,
+				undefined,
+				{ workspaceId: input.workspace_id },
+			)) as { markdown?: string }
+			return {
+				_meta: meta('get_integration_readme', config, input.workspace_id),
+				content: [{ type: 'text' as const, text: result.markdown ?? JSON.stringify(result) }],
+				structuredContent: result as Record<string, unknown>,
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'connect_integration',
 		{
 			description: tools.connect_integration.description,

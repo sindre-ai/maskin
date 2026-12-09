@@ -28,6 +28,13 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
+	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
+	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and
+	 * read-only. Retire once the readme is on for everyone.
+	 */
+	INTEGRATION_README: 'integration-readme',
+	/**
 	 * Gates design mode in the file viewer (bet Design mode in the file viewer, task Mark elements
 	 * and send one round): on an HTML mockup, hover outlines a whole element, a click selects it,
 	 * and Comment adds it to the review panel with its path, text and page. Frontend only: the

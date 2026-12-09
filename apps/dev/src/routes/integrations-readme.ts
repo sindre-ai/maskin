@@ -1,0 +1,135 @@
+import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
+import type { Database } from '@maskin/db'
+import { actors, integrations } from '@maskin/db/schema'
+import { and, eq } from 'drizzle-orm'
+import { probeSource } from '../lib/capabilities/probe'
+import { enumerateSources } from '../lib/capabilities/sources'
+import { createApiError, validationFailureHook } from '../lib/errors'
+import { buildReadmeMarkdown, readmeToolKind } from '../lib/integrations/readme'
+import { logger } from '../lib/logger'
+import { defaultAgentAccessSchema, errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+
+type Env = { Variables: { db: Database; actorId: string } }
+
+// The readme of one integration: its tools, built from what the provider's own server lists,
+// with the owner and the default access from the card. Nothing here is written per provider.
+const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
+
+const readmeSchema = z.object({
+	integrationId: z.string().uuid(),
+	provider: z.string(),
+	name: z.string(),
+	owner: z.object({ actorId: z.string().uuid(), name: z.string() }).nullable(),
+	defaultAgentAccess: defaultAgentAccessSchema,
+	/** null: this provider has no tool list Maskin can read. [] with a note: reading it failed. */
+	tools: z
+		.array(
+			z.object({
+				name: z.string(),
+				kind: z.enum(['read', 'write']),
+				description: z.string().nullable(),
+			}),
+		)
+		.nullable(),
+	note: z.string().nullable(),
+	markdown: z.string(),
+})
+
+const route = createRoute({
+	method: 'get',
+	path: '/{id}/readme',
+	tags: ['integrations'],
+	summary: 'Readme of an integration: what it offers and its tools',
+	request: { headers: workspaceIdHeader, params: z.object({ id: z.string().uuid() }) },
+	responses: {
+		200: {
+			description: 'The readme',
+			content: { 'application/json': { schema: readmeSchema } },
+		},
+		404: { description: 'Not found', content: { 'application/json': { schema: errorSchema } } },
+	},
+})
+
+app.openapi(route, (async (c) => {
+	const db = c.get('db')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { id } = c.req.valid('param')
+
+	const [row] = await db
+		.select({
+			provider: integrations.provider,
+			displayName: integrations.displayName,
+			status: integrations.status,
+			createdBy: integrations.createdBy,
+			defaultAgentAccess: integrations.defaultAgentAccess,
+		})
+		.from(integrations)
+		.where(and(eq(integrations.id, id), eq(integrations.workspaceId, workspaceId)))
+		.limit(1)
+	if (!row) return c.json(createApiError('NOT_FOUND', 'Integration not found'), 404)
+
+	let owner: { actorId: string; name: string } | null = null
+	if (row.createdBy) {
+		const [actor] = await db
+			.select({ name: actors.name })
+			.from(actors)
+			.where(eq(actors.id, row.createdBy))
+			.limit(1)
+		if (actor) owner = { actorId: row.createdBy, name: actor.name }
+	}
+
+	let tools: Array<{ name: string; kind: 'read' | 'write'; description: string | null }> | null =
+		null
+	let note: string | null = 'This tool has no tool list Maskin can read.'
+	if (row.status === 'active') {
+		const sources = await enumerateSources(db, workspaceId)
+		const source = sources.find((s) => s.integrationId === id)
+		if (source && (source.probe === 'in_process' || source.probe === 'hosted_http')) {
+			try {
+				await probeSource(db, workspaceId, source, (listed) => {
+					tools = listed
+						.map((t) => ({
+							name: t.name,
+							kind: readmeToolKind(t, row.provider),
+							description: t.description?.trim() ? t.description.trim().slice(0, 400) : null,
+						}))
+						.sort((a, b) => a.name.localeCompare(b.name))
+				})
+				note = null
+			} catch (err) {
+				logger.warn('integration readme: tool list failed', {
+					integrationId: id,
+					error: String(err),
+				})
+				tools = []
+				note = 'The tool list could not be read right now. Try again in a moment.'
+			}
+		}
+	} else {
+		note = 'Connect this tool to see what it offers.'
+	}
+
+	const name = row.displayName?.trim() || row.provider
+	const defaultAgentAccess = row.defaultAgentAccess
+	return c.json(
+		{
+			integrationId: id,
+			provider: row.provider,
+			name,
+			owner,
+			defaultAgentAccess,
+			tools,
+			note,
+			markdown: buildReadmeMarkdown({
+				name,
+				owner: owner?.name ?? null,
+				defaultAgentAccess,
+				tools,
+				note,
+			}),
+		},
+		200,
+	)
+}) as RouteHandler<typeof route, Env>)
+
+export default app

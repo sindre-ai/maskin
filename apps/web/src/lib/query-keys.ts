@@ -106,6 +106,8 @@ export const queryKeys = {
 		// a disconnect, an SSE event) refreshes what each agent can use as well.
 		agentAccess: (workspaceId: string, actorId: string) =>
 			['integrations', workspaceId, 'agent-access', actorId] as const,
+		readme: (workspaceId: string, integrationId: string) =>
+			['integrations', workspaceId, integrationId, 'readme'] as const,
 		auditLog: (workspaceId: string, integrationId: string) =>
 			['integrations', workspaceId, integrationId, 'audit-log'] as const,
 		oauthApp: (workspaceId: string, provider: string) =>

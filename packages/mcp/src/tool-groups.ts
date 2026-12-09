@@ -102,6 +102,7 @@ export const TOOL_GROUPS = {
 		'delete_object',
 		'delete_workspace_field',
 		'disconnect_integration',
+		'get_integration_readme',
 		'list_extensions',
 		'list_integration_providers',
 		'list_keychain_credentials',
