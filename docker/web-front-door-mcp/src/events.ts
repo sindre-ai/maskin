@@ -12,6 +12,8 @@ export interface Outcome {
 	site?: Site
 	ok: boolean
 	blocked: boolean
+	/** Which reader produced the text. Set on reads and extracts that loaded a page, not on search or a block before any read. */
+	reader?: 'plain' | 'browser'
 }
 
 /** Optional ids an agent may pass so real sessions can be counted. Only UUIDs are kept. */
@@ -48,6 +50,7 @@ export function eventProperties(outcome: Outcome, ids: CallerIds): Record<string
 		$process_person_profile: false,
 	}
 	if (outcome.site) props.site = outcome.site
+	if (outcome.reader) props.reader = outcome.reader
 	if (ids.session_id) props.session_id = ids.session_id
 	if (ids.actor_id) props.actor_id = ids.actor_id
 	if (ids.workspace_id) props.workspace_id = ids.workspace_id

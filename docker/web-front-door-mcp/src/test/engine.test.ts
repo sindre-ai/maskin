@@ -309,6 +309,8 @@ test('a schema that matches nothing says missing, and tries the browser reader o
 	const s = asResult(out.result).schema_result as { status: string; record_count: number }
 	assert.equal(s.record_count, 2)
 	assert.ok(calls.length >= 1 && calls.every((c) => c.endsWith('/crawl')))
+	assert.equal(asResult(out.result).reader, 'browser')
+	assert.equal(out.outcome.reader, 'browser')
 
 	const empty = rig({ 'https://plain.example/': html('<html><body>nothing</body></html>') })
 	const none = await empty.web.extract({
