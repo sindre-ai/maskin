@@ -6,6 +6,12 @@ import {
 } from '@/components/chat/request-card-styles'
 import { DraftReadOnlyBox, DraftTextEditor } from '@/components/shared/draft-text-editor'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
+import {
+	PostMoreButton,
+	SocialPostCard,
+	postNetworkOf,
+	withoutMediaDetails,
+} from '@/components/shared/social-post-card'
 import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy-button'
 import type { ObjectResponse } from '@/lib/api'
@@ -93,7 +99,8 @@ const DEFAULT_APPROVAL_RULE = 'Sending something to other people always asks you
 /** What the draft is called in a sentence: "this email", "this message", "this post". */
 function nounOf(kind: string): 'email' | 'message' | 'post' | 'draft' {
 	if (kind === 'email') return 'email'
-	if (kind === 'linkedin_post') return 'post'
+	if (kind === 'linkedin_post' || kind === 'instagram_post' || kind === 'facebook_post')
+		return 'post'
 	if (kind === 'linkedin_message' || kind === 'slack_message') return 'message'
 	return 'draft'
 }
@@ -151,13 +158,15 @@ export function DraftCard({
 }: DraftCardProps) {
 	const delivery = preview.delivery?.state ?? 'draft'
 	const isSlack = preview.kind === 'slack_message'
+	// A social post is drawn as the network shows it, with its pictures (see `SocialPostCard`).
+	const postNetwork = postNetworkOf(preview.kind)
 	const edited = edit !== undefined
 	const text = edit ?? shown
 	const gated = clamped && overflowing
 	const recipient = recipientOf(preview)
 	// A missing recipient is its own state; any other missing field is told by the rows.
 	const noRecipient = preview.missing.some((m) => /^(to|channel)$/i.test(m))
-	const limit = preview.kind.startsWith('linkedin_') ? preview.maxLength : null
+	const limit = preview.kind.startsWith('linkedin_') || postNetwork ? preview.maxLength : null
 	const overLimit = limit !== null && text.length > limit
 	const sent = delivery === 'sent'
 	// Approved and not yet sent is the agent sending it now.
@@ -242,6 +251,27 @@ export function DraftCard({
 		)
 	}
 
+	// A post reads three lines before its "…more"; every other draft reads two before Show full draft.
+	const textEditor = (
+		<DraftTextEditor
+			workspaceId={workspaceId}
+			objectId={object.id}
+			fallback={shown}
+			bare
+			canEdit={editing && canAct}
+			readOnly={(value) => (
+				<DraftReadOnlyBox
+					text={edit ?? value}
+					clamped={clamped}
+					lines={postNetwork ? 3 : 2}
+					fade={gated}
+					textRef={textRef}
+					bare
+				/>
+			)}
+		/>
+	)
+
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: a fieldset would bring its own border and legend styling
 		<div
@@ -311,30 +341,28 @@ export function DraftCard({
 			>
 				<div className="border-b border-border px-3 py-2 empty:hidden">
 					<ObjectPreviewMeta
-						preview={preview}
+						preview={withoutMediaDetails(preview)}
 						noRecipient={noRecipient}
 						relabel={isSlack ? { Channel: 'To' } : undefined}
 						extraRows={isSlack && agentName ? [{ label: 'As', value: agentName }] : undefined}
 					/>
 				</div>
-				<div className="px-3 py-2 text-[13.5px]">
-					<DraftTextEditor
-						workspaceId={workspaceId}
-						objectId={object.id}
-						fallback={shown}
-						bare
-						canEdit={editing && canAct}
-						readOnly={(value) => (
-							<DraftReadOnlyBox
-								text={edit ?? value}
-								clamped={clamped}
-								lines={2}
-								fade={gated}
-								textRef={textRef}
-								bare
-							/>
-						)}
-					/>
+				<div className={postNetwork ? 'p-2 text-[13.5px]' : 'px-3 py-2 text-[13.5px]'}>
+					{postNetwork ? (
+						<SocialPostCard
+							preview={preview}
+							workspaceId={workspaceId}
+							more={
+								gated || (overflowing && !clamped) ? (
+									<PostMoreButton open={!gated} onClick={gated ? onShowAll : onShowLess} />
+								) : null
+							}
+						>
+							{textEditor}
+						</SocialPostCard>
+					) : (
+						textEditor
+					)}
 					{isSlack && (agentName || workspaceName) ? (
 						<div data-draft-card-as="" className="pt-1.5 text-xs text-muted-foreground">
 							{[agentName, workspaceName].filter(Boolean).join(' · ')}
@@ -350,7 +378,7 @@ export function DraftCard({
 							{text.length} / {limit}
 						</div>
 					) : null}
-					{gated || (overflowing && !clamped) ? (
+					{!postNetwork && (gated || (overflowing && !clamped)) ? (
 						<Button
 							type="button"
 							variant="link"

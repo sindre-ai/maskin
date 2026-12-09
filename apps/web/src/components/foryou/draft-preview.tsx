@@ -1,6 +1,11 @@
 import { DraftTextEditor } from '@/components/shared/draft-text-editor'
 import { FilePreview } from '@/components/shared/file-preview'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
+import {
+	SocialPostCard,
+	isPostPreview,
+	withoutMediaDetails,
+} from '@/components/shared/social-post-card'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
 
 interface DraftPreviewProps {
@@ -38,6 +43,17 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 	const body = draft.body?.trim()
 	if (!body) return null
 
+	const textBox = draft.object_id ? (
+		<DraftTextEditor
+			workspaceId={workspaceId}
+			objectId={draft.object_id}
+			fallback={body}
+			readOnly={(text) => <DraftText text={text} />}
+		/>
+	) : (
+		<DraftText text={body} />
+	)
+
 	return (
 		<section
 			aria-label={draft.label ?? 'Draft'}
@@ -49,16 +65,15 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 					<span className="min-w-0 truncate text-[12px] text-muted-foreground">To {draft.to}</span>
 				) : null}
 			</div>
-			{draft.preview ? <ObjectPreviewMeta preview={draft.preview} /> : null}
-			{draft.object_id ? (
-				<DraftTextEditor
-					workspaceId={workspaceId}
-					objectId={draft.object_id}
-					fallback={body}
-					readOnly={(text) => <DraftText text={text} />}
-				/>
+			{draft.preview ? <ObjectPreviewMeta preview={withoutMediaDetails(draft.preview)} /> : null}
+			{draft.preview && isPostPreview(draft.preview) ? (
+				// A social post shows as the network draws it, with its pictures. The text stays whole
+				// and unfolded, as for every draft here: the person reads all of it before approving.
+				<SocialPostCard preview={draft.preview} workspaceId={workspaceId}>
+					{textBox}
+				</SocialPostCard>
 			) : (
-				<DraftText text={body} />
+				textBox
 			)}
 		</section>
 	)

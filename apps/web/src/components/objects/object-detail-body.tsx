@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn'
 import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { MarkdownContent } from '../shared/markdown-content'
+import { SocialPostCard, isPostPreview } from '../shared/social-post-card'
 import { getDocumentFold, getEvidence } from './object-detail-fixtures'
 import { ObjectEvidenceBlock } from './object-evidence-block'
 
@@ -34,6 +35,11 @@ export function ObjectDetailBody({
 		// The mockup runs the body at the document scale and holds it to a 75ch
 		// measure (1105–1122); sections below it sit on the same column.
 		<div className="mt-4 flex flex-col gap-3.5">
+			{/* A social post draft shows as the network draws it, with its pictures, above the
+			    document that holds the copy and its header. */}
+			{object.preview && isPostPreview(object.preview) ? (
+				<PostPreviewBlock preview={object.preview} workspaceId={workspaceId} />
+			) : null}
 			{/* Editable when the host wires a commit handler — an empty body still
 			    renders the editor so a new item can be written into, which a
 			    truthy-content guard alone would make impossible. */}
@@ -57,6 +63,29 @@ export function ObjectDetailBody({
 			{fold && <DocumentFold fold={fold} workspaceId={workspaceId} />}
 
 			{evidence.length > 0 && <ObjectEvidenceBlock evidence={evidence} />}
+		</div>
+	)
+}
+
+function PostPreviewBlock({
+	preview,
+	workspaceId,
+}: {
+	preview: NonNullable<ObjectResponse['preview']>
+	workspaceId: string
+}) {
+	return (
+		<div data-post-preview="" className="max-w-[560px]">
+			<SocialPostCard preview={preview} workspaceId={workspaceId}>
+				<p className="whitespace-pre-wrap break-words text-[14px] leading-[1.55] text-foreground">
+					{preview.body}
+				</p>
+			</SocialPostCard>
+			{preview.warnings.map((warning) => (
+				<p key={warning} role="alert" className="pt-1.5 text-[12.5px] text-warning">
+					{warning}
+				</p>
+			))}
 		</div>
 	)
 }

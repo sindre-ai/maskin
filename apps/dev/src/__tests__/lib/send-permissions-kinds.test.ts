@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { listDeliverableKinds } from '../../lib/object-preview'
 
 // Deliverable kinds that are never sent through a send tool, so there is no send to gate.
-// manual_message is typed by hand by the agent after a person approves the text.
-const KINDS_WITHOUT_A_SEND_TOOL = ['manual_message']
+// manual_message is typed by hand by the agent after a person approves the text; an Instagram
+// or Facebook post is posted by a person in the network's own app.
+const KINDS_WITHOUT_A_SEND_TOOL = ['manual_message', 'instagram_post', 'facebook_post']
 
 // A draft kind an integration can send needs a send setting. A kind missing from the list still
 // asks first (the safe side), but then no one can switch it from the settings screen.

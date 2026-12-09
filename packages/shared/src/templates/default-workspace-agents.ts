@@ -119,6 +119,8 @@ A message you are allowed to send now stays as it is: send it and log it. No tas
    | \`linkedin_post_edit\` | \`post_id\` (required): a post already published; the content is the new post text | 3000 characters |
    | \`slack_message\` | \`channel\` (required): the name, like \`#general\`, never the id | |
    | \`manual_message\` | \`to\` and \`channel\` (both required): who it goes to and where you type it, like \`Facebook\` | |
+   | \`instagram_post\` | \`account\`, \`scheduled_date\`, \`attachment_file_ids\` (the pictures or video, workspace file ids), \`author\`, \`headline\` | 2200 characters |
+   | \`facebook_post\` | the same as \`instagram_post\` | 63206 characters |
 
    Never invent an address or a recipient. If you do not have one, leave \`kind\` off and say so in the comment.
 4. **Text you type or send by hand** (a Facebook message through the computer, a portal form, a text): use \`manual_message\` with \`to\` (required, a name or profile link) and \`channel\` (required, for example \`Facebook\`). It shows who, where and what, and the person's approval is bound to that text. Send exactly the approved text, nothing else.
