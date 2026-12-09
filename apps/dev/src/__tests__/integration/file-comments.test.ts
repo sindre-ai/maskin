@@ -1079,6 +1079,54 @@ describe('File Comments Integration — flow and chat receivers', () => {
 		expect(((await res.json()) as { receivers: unknown[] }).receivers).toEqual([])
 	})
 
+	it('does not offer a chat the sender archived, and refuses a send to it', async () => {
+		const agent = await newAgent()
+		const file = await insertFile(workspaceId, agent.id)
+		const chat = await madeInChat(file.id, agent.id)
+		await db
+			.update(conversationParticipants)
+			.set({ archived: true })
+			.where(
+				and(
+					eq(conversationParticipants.conversationId, chat.id),
+					eq(conversationParticipants.actorId, actorId),
+				),
+			)
+		const app = createApp(actorId)
+		const res = await app.request(jsonGet(`/api/files/${file.id}/comments/receivers`))
+		expect(((await res.json()) as { receivers: unknown[] }).receivers).toEqual([])
+
+		const draft = await createDraft(app, file.id, { body: 'make the card taller' })
+		const sent = await send(app, file.id, {
+			targetObjectId: chat.id,
+			targetKind: 'chat',
+			commentIds: [draft.id],
+		})
+		expect(sent.status).toBe(400)
+		const posted = await db.select().from(messages).where(eq(messages.conversationId, chat.id))
+		expect(posted).toHaveLength(0)
+	})
+
+	it('still offers a chat only the agent archived', async () => {
+		const agent = await newAgent()
+		const file = await insertFile(workspaceId, agent.id)
+		const chat = await madeInChat(file.id, agent.id)
+		await db
+			.update(conversationParticipants)
+			.set({ archived: true })
+			.where(
+				and(
+					eq(conversationParticipants.conversationId, chat.id),
+					eq(conversationParticipants.actorId, agent.id),
+				),
+			)
+		const app = createApp(actorId)
+		const res = await app.request(jsonGet(`/api/files/${file.id}/comments/receivers`))
+		expect(((await res.json()) as { receivers: { id: string }[] }).receivers).toMatchObject([
+			{ id: chat.id },
+		])
+	})
+
 	it('sends a round to the chat as one message tagging the agent, and wakes it', async () => {
 		const agent = await newAgent()
 		const file = await insertFile(workspaceId, agent.id)

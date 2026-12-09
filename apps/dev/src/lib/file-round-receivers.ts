@@ -78,6 +78,10 @@ export async function loadFlowReceivers(db: Database, file: FileRow): Promise<Fl
  * The writer is the actor of the session that made the file, else the file's creator when that
  * is an agent. No receiver when the caller or that agent is not in the chat, so a round never
  * lands in a chat its sender cannot see.
+ *
+ * Archive is per participant. The sender's flag is the one that counts: the round is posted as the
+ * sender and lands in their view, so a chat they archived is treated as gone and is not offered.
+ * The agent's flag is not read, since an agent has no inbox to archive from.
  */
 export async function loadChatReceiver(
 	db: Database,
@@ -123,7 +127,10 @@ export async function loadChatReceiver(
 	if (!writer || writer.type !== 'agent') return null
 
 	const inChat = await db
-		.select({ actorId: conversationParticipants.actorId })
+		.select({
+			actorId: conversationParticipants.actorId,
+			archived: conversationParticipants.archived,
+		})
 		.from(conversationParticipants)
 		.where(
 			and(
@@ -134,6 +141,7 @@ export async function loadChatReceiver(
 		)
 	const present = new Set(inChat.map((p) => p.actorId))
 	if (!present.has(callerId) || !present.has(writer.id)) return null
+	if (inChat.some((p) => p.actorId === callerId && p.archived)) return null
 
 	const [conversation] = await db
 		.select({ title: conversations.title })
