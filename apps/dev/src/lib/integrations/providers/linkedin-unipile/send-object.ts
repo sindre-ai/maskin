@@ -55,8 +55,8 @@ export async function sendApprovedLinkedInObject(
 		object_id: string
 		thread_id?: string
 		/**
-		 * True (the default) for an agent set to ask first: nothing goes out until a person approved
-		 * this exact text. False for an agent set to always allow, which may pass a draft to have the
+		 * True (the default) for an agent on Draft: nothing goes out until a person approved
+		 * this exact text. False for an agent on Full, which may pass a draft to have the
 		 * send recorded on it; then the other checks still hold.
 		 */
 		requireApproval?: boolean
@@ -106,7 +106,7 @@ export async function sendApprovedLinkedInObject(
 	if (!input.inmail && preview.kind === 'linkedin_inmail') {
 		throw new LinkedInIntegrationError(
 			'INVALID_INPUT',
-			'An InMail draft is sent with send_inmail, not with send_message or reply.',
+			'LinkedIn InMails are retired and can no longer be sent. Send a plain message with send_message or reply.',
 		)
 	}
 	if (preview.missing.length > 0) {
@@ -124,6 +124,16 @@ export async function sendApprovedLinkedInObject(
 			'This text has already been sent. Do not send it again.',
 		)
 	}
+	// Files on a LinkedIn message are retired (2026-11-27, task e8c8277a): the path shipped and
+	// never ran, so it is refused rather than left as an unproven surface. Take the file off the
+	// draft to send the text alone.
+	if (optionalString(((object.metadata ?? {}) as Record<string, unknown>).attachment_file_id)) {
+		throw new LinkedInIntegrationError(
+			'INVALID_INPUT',
+			'Files on LinkedIn messages are no longer sent. Remove the attachment from the draft and send the text on its own.',
+		)
+	}
+
 	const approval = await findCurrentApproval(
 		ctx.db,
 		ctx.workspaceId,
@@ -141,11 +151,11 @@ export async function sendApprovedLinkedInObject(
 	if (!threadId && !recipient) {
 		throw new LinkedInIntegrationError(
 			'INVALID_INPUT',
-			'A conversation or a recipient is required: pass thread_id, or file thread_id or recipient_provider_id on the object.',
+			'This message has no LinkedIn conversation to go into. For a reply, add the conversation ID to the draft. For a first message, add the LinkedIn ID of the person. Then send again.',
 		)
 	}
 
-	// Released on Always allow with no approval: log it on the draft.
+	// Released on Full with no approval: log it on the draft.
 	if (!approval) {
 		await recordAutoSent(ctx.db, {
 			workspaceId: ctx.workspaceId,
@@ -189,6 +199,7 @@ export async function sendApprovedLinkedInObject(
 			actorId: ctx.actorId,
 			target: { id: object.id, type: object.type, status: object.status },
 			provider: 'linkedin-unipile',
+			sent: { kind: 'linkedin', approved: Boolean(approval) },
 			data: {
 				content_hash: preview.content_hash,
 				message_id: sent.message_id,
@@ -217,6 +228,7 @@ export async function sendApprovedLinkedInObject(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: {
 			content_hash: preview.content_hash,
 			message_id: sent.message_id,
@@ -228,7 +240,7 @@ export async function sendApprovedLinkedInObject(
 
 /**
  * The file a draft carries. With a person's approval the file must be unchanged since it
- * (an approval covers the file id, not what the file holds). An agent set to always allow has
+ * (an approval covers the file id, not what the file holds). An agent on Full has
  * no approval to protect, so the file is read as it is now, with the same type and size checks.
  */
 function loadDraftAttachment(
@@ -299,7 +311,7 @@ async function loadApprovedDraft(
 	if (!approval && requireApproval) {
 		throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
 	}
-	// Released on Always allow with no approval: log it on the draft.
+	// Released on Full with no approval: log it on the draft.
 	if (!approval) {
 		await recordAutoSent(ctx.db, {
 			workspaceId: ctx.workspaceId,
@@ -324,7 +336,7 @@ export async function sendApprovedLinkedInConnectionRequest(
 	ctx: LinkedInOperationContext,
 	input: {
 		object_id: string
-		/** False for an agent set to always allow: no approval needed (see sendApprovedLinkedInObject). */
+		/** False for an agent on Full: no approval needed (see sendApprovedLinkedInObject). */
 		requireApproval?: boolean
 		onResolved?: (resolved: { targetProviderId: string; approvalId?: string }) => void
 		beforeSend?: (targetProviderId: string) => Promise<void>
@@ -366,6 +378,7 @@ export async function sendApprovedLinkedInConnectionRequest(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: {
 			content_hash: preview.content_hash,
 			invitation_id: sent.invitation_id,
@@ -386,7 +399,7 @@ export async function publishApprovedLinkedInPost(
 	ctx: LinkedInOperationContext,
 	input: {
 		object_id: string
-		/** False for an agent set to always allow: no approval needed (see sendApprovedLinkedInObject). */
+		/** False for an agent on Full: no approval needed (see sendApprovedLinkedInObject). */
 		requireApproval?: boolean
 		onResolved?: (resolved: { approvalId?: string }) => void
 	},
@@ -433,6 +446,7 @@ export async function publishApprovedLinkedInPost(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: { content_hash: preview.content_hash, post_id: published.post_id },
 	})
 	return { ...published, object: { id: object.id, ...outcome } }
@@ -448,7 +462,7 @@ export async function commentOnApprovedLinkedInPost(
 	ctx: LinkedInOperationContext,
 	input: {
 		object_id: string
-		/** False for an agent set to always allow: no approval needed (see sendApprovedLinkedInObject). */
+		/** False for an agent on Full: no approval needed (see sendApprovedLinkedInObject). */
 		requireApproval?: boolean
 		onResolved?: (resolved: { approvalId?: string }) => void
 	},
@@ -477,6 +491,7 @@ export async function commentOnApprovedLinkedInPost(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: { content_hash: preview.content_hash, post_id: postId, comment_id: posted.comment_id },
 	})
 	return { ...posted, object: { id: object.id, ...outcome } }
@@ -493,7 +508,7 @@ export async function replyToApprovedLinkedInComment(
 	ctx: LinkedInOperationContext,
 	input: {
 		object_id: string
-		/** False for an agent set to always allow: no approval needed (see sendApprovedLinkedInObject). */
+		/** False for an agent on Full: no approval needed (see sendApprovedLinkedInObject). */
 		requireApproval?: boolean
 		onResolved?: (resolved: { approvalId?: string }) => void
 	},
@@ -522,6 +537,7 @@ export async function replyToApprovedLinkedInComment(
 		actorId: ctx.actorId,
 		target: { id: object.id, type: object.type, status: object.status },
 		provider: 'linkedin-unipile',
+		sent: { kind: 'linkedin', approved: Boolean(approval) },
 		data: {
 			content_hash: preview.content_hash,
 			comment_id: commentId,
@@ -541,7 +557,7 @@ export async function editApprovedLinkedInPost(
 	ctx: LinkedInOperationContext,
 	input: {
 		object_id: string
-		/** False for an agent set to always allow: no approval needed (see sendApprovedLinkedInObject). */
+		/** False for an agent on Full: no approval needed (see sendApprovedLinkedInObject). */
 		requireApproval?: boolean
 		onResolved?: (resolved: { approvalId?: string }) => void
 	},

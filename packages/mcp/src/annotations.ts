@@ -56,6 +56,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 	'get_session',
 	'list_integrations',
 	'list_integration_providers',
+	'get_integration_readme',
 	'list_extensions',
 	'list_marketplace',
 	'get_session_logs',
@@ -73,6 +74,8 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 	'list_file_tags',
 	'gmail_search_mail',
 	'gmail_read_thread',
+	'google_calendar_list_calendars',
+	'google_calendar_list_events',
 ])
 
 interface Row {
@@ -100,6 +103,7 @@ const ROWS: Record<string, Row> = {
 	get_objects: row('Get objects'),
 	update_objects: row('Update objects', { idempotent: true }),
 	delete_object: row('Delete object', { idempotent: true }),
+	bulk_update_objects: row('Bulk update objects'),
 	set_next_step: row('Set next step'),
 	schedule_next_step: row('Schedule next step'),
 	update_next_step: row('Update next step', { idempotent: true }),
@@ -151,6 +155,7 @@ const ROWS: Record<string, Row> = {
 	create_comment: row('Create comment'),
 	get_conversation: row('Get conversation'),
 	list_chats: row('List chats'),
+	archive_chat: row('Archive chat'),
 	list_conversation_messages: row('List conversation messages'),
 	post_conversation_message: row('Post conversation message'),
 	create_chat: row('Create chat', { openWorld: true }),
@@ -189,6 +194,7 @@ const ROWS: Record<string, Row> = {
 	// Integrations
 	list_integrations: row('List integrations', { openWorld: true }),
 	list_integration_providers: row('List integration providers', { openWorld: true }),
+	get_integration_readme: row('Get integration readme', { openWorld: true }),
 	connect_integration: row('Connect integration', { openWorld: true }),
 	disconnect_integration: row('Disconnect integration', { openWorld: true }),
 	// Extensions
@@ -211,6 +217,8 @@ const ROWS: Record<string, Row> = {
 	gmail_search_mail: row('Search Gmail', { openWorld: true }),
 	gmail_read_thread: row('Read Gmail thread', { openWorld: true }),
 	gmail_change_labels: row('Archive or label Gmail thread', { openWorld: true }),
+	google_calendar_list_calendars: row('List calendars', { openWorld: true }),
+	google_calendar_list_events: row('List calendar events', { openWorld: true }),
 	resend_send_email: row('Send Resend email', { openWorld: true }),
 	update_integration_access: row('Update integration access', {
 		idempotent: true,
@@ -221,6 +229,7 @@ const ROWS: Record<string, Row> = {
 	list_keychain_credentials: row('List keychain credentials'),
 	request_keychain_access: row('Request keychain access'),
 	request_integration_access: row('Request integration access'),
+	request_integration_owner: row('Request integration owner'),
 	add_mcp_server: row('Add MCP server'),
 	show_computer: row('Show computer'),
 	// Workspace desktop

@@ -21,6 +21,19 @@ export type MatcherMissShape =
  */
 export type SuspiciousFilterShape = 'object_value' | 'null_value'
 
+/**
+ * Whether a miss can mean a dead trigger and so deserves a `trigger_match_failed`.
+ * A scalar mismatch is how per-agent triggers normally say "not for me" (the
+ * filter names one agent or status and the event carries another), so it was
+ * about 90 percent of the events and hid the real failures. Array misses
+ * (`array_value_mismatch`, `array_empty`) and `path_missing` (a filter path
+ * that resolves to nothing, i.e. a broken path or a hydration slip) still
+ * report.
+ */
+export function shouldReportMatchMiss(shape: MatcherMissShape): boolean {
+	return shape !== 'scalar_mismatch'
+}
+
 export interface TriggerMatchFailedProps {
 	workspaceId: string
 	triggerId: string
@@ -29,9 +42,10 @@ export interface TriggerMatchFailedProps {
 }
 
 /**
- * Fires once per matcher miss. The bet's Won criteria pivot on this event — a
- * workspace's dead triggers show up as sustained rows here. Distinct id is the
- * workspace so frequency can be read per workspace.
+ * Fires once per reportable matcher miss (see `shouldReportMatchMiss`). The
+ * bet's Won criteria pivot on this event — a workspace's dead triggers show up
+ * as sustained rows here. Distinct id is the workspace so frequency can be read
+ * per workspace.
  *
  * Best-effort: any capture failure is swallowed so analytics never blocks
  * dispatch.

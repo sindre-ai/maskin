@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { actors, objects } from '@maskin/db/schema'
 import { OBJECT_DIFF_FIELDS, computeChanges } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
+import { type SendKind, trackSendExecuted } from './analytics/send-events'
 import { recordEvent } from './events/record-event'
 import { logger } from './logger'
 import { DELIVERED_ACTION, hasDelivered } from './object-delivery'
@@ -89,9 +90,12 @@ export async function recordSendOutcome(
 		data?: Record<string, unknown>
 		/** Gmail records its own `delivered` event with the content hash; skip the second one. */
 		skipDeliveredEvent?: boolean
+		/** Set for a message that went out (not an edit): fires send_executed. */
+		sent?: { kind: SendKind; approved: boolean }
 	},
 ): Promise<SendClosure> {
 	const { workspaceId, actorId, target } = params
+	if (params.sent) void trackSendExecuted({ workspaceId, actorId, ...params.sent })
 	const result: SendClosure = { delivered: false, task_closed: false }
 	try {
 		if (!params.skipDeliveredEvent) {

@@ -162,6 +162,23 @@ describe('tool handlers', () => {
 		return handler
 	}
 
+	/**
+	 * A failed write on the objects, comments, notifications and sessions tools comes
+	 * back as an error reply with the same envelope a failed read has, not a throw.
+	 * Returns the reason, after checking the envelope is whole.
+	 */
+	async function errorReason(call: Promise<unknown>): Promise<string> {
+		const result = (await call) as { isError?: boolean; content: Array<{ text: string }> }
+		expect(result.isError).toBe(true)
+		const { error } = JSON.parse(result.content[0]?.text ?? '{}') as {
+			error: { tool: string; reason: string; next: { tool: string; hint: string } }
+		}
+		expect(error.tool).toBeTruthy()
+		expect(error.next.tool).toBeTruthy()
+		expect(error.next.hint).toBeTruthy()
+		return error.reason
+	}
+
 	function mockFetchSuccess(data: unknown, headers?: Record<string, string>) {
 		vi.spyOn(globalThis, 'fetch').mockResolvedValue({
 			ok: true,
@@ -824,6 +841,35 @@ describe('tool handlers', () => {
 		})
 	})
 
+	describe('list_notifications handler', () => {
+		it('forwards status and order to the route', async () => {
+			mockFetchSuccess([])
+
+			const handler = getHandler('list_notifications')
+			await handler({ status: 'pending', kind: 'for_you', order: 'desc' })
+
+			const call = vi
+				.mocked(fetch)
+				.mock.calls.find((c) => (c[0] as string).includes('/api/notifications?'))
+			const calledUrl = call?.[0] as string
+			expect(calledUrl).toContain('status=pending')
+			expect(calledUrl).toContain('kind=for_you')
+			expect(calledUrl).toContain('order=desc')
+		})
+
+		it('omits order when not given so the route default applies', async () => {
+			mockFetchSuccess([])
+
+			const handler = getHandler('list_notifications')
+			await handler({ status: 'dismissed' })
+
+			const call = vi
+				.mocked(fetch)
+				.mock.calls.find((c) => (c[0] as string).includes('/api/notifications?'))
+			expect(call?.[0] as string).not.toContain('order=')
+		})
+	})
+
 	describe('get_session_activity handler', () => {
 		const sid = '11111111-1111-4111-8111-111111111111'
 		const payload = {
@@ -1066,7 +1112,7 @@ describe('tool handlers', () => {
 			const parsed = JSON.parse(result.content[0].text)
 			expect(parsed.results[0].type).toBe('file_detachment')
 			expect(parsed.results[0].success).toBe(false)
-			expect(parsed.results[0].error).toMatch(/no attached relationship/i)
+			expect(parsed.results[0].error.reason).toMatch(/no attached relationship/i)
 		})
 	})
 
@@ -1220,27 +1266,29 @@ describe('tool handlers', () => {
 		it('returns 404 when source_id belongs to neither an object nor a file', async () => {
 			mockWorkspace(new Set([OBJ_A]), new Set())
 			const handler = getHandler('create_relationship')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					workspace_id: 'ws-1',
 					source_id: OBJ_B,
 					target_id: OBJ_A,
 					type: 'relates_to',
 				}),
-			).rejects.toThrow(/404/)
+			)
+			expect(reason).toMatch(/Not found/)
 		})
 
 		it('returns 404 when target_id is unknown', async () => {
 			mockWorkspace(new Set([OBJ_A]), new Set([FILE_A]))
 			const handler = getHandler('create_relationship')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					workspace_id: 'ws-1',
 					source_id: OBJ_A,
 					target_id: OBJ_B,
 					type: 'relates_to',
 				}),
-			).rejects.toThrow(/404/)
+			)
+			expect(reason).toMatch(/Not found/)
 		})
 
 		it('is idempotent — double-call with identical params returns the same row', async () => {
@@ -2530,6 +2578,7 @@ describe('tool handlers', () => {
 				vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
 					const u = String(url)
 					const method = (init as RequestInit | undefined)?.method
+					if (u.includes('/api/relationships?target_id=loop-1&type=target_of')) return okJson([])
 					if (u.endsWith('/api/objects/loop-1') && method === 'GET')
 						return okJson({
 							id: 'loop-1',
@@ -2557,6 +2606,207 @@ describe('tool handlers', () => {
 
 				expect(patches[0]?.metadata).toEqual({ targets: rows })
 				expect(patches[1]?.metadata).toEqual({ targets: [] })
+			})
+
+			it('keeps the stored targets that were not sent, replaces the one with the same label, adds a new one', async () => {
+				const patches: Array<Record<string, unknown>> = []
+				const stored = [
+					{ label: 'Cadence', source: 'old text', actual: 1, target: 4 },
+					{ label: 'Routing', source: 'metric:flow.routing', actual: 70, target: 80 },
+				]
+				vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+					const u = String(url)
+					const method = (init as RequestInit | undefined)?.method
+					if (u.includes('/api/relationships?target_id=loop-1&type=target_of')) return okJson([])
+					if (u.endsWith('/api/objects/loop-1') && method === 'GET')
+						return okJson({
+							id: 'loop-1',
+							type: 'loop',
+							workspaceId: 'ws-default-123',
+							metadata: { targets: stored },
+						})
+					if (u.endsWith('/api/objects/loop-1') && method === 'PATCH') {
+						patches.push(JSON.parse((init as RequestInit).body as string))
+						return okJson({ id: 'loop-1', type: 'loop', workspaceId: 'ws-default-123' })
+					}
+					throw new Error(`Unexpected fetch: ${method ?? 'GET'} ${u}`)
+				})
+
+				const cadence = {
+					label: 'Cadence',
+					source: 'Week of 30 Nov: 3 of 4 read by the owner',
+					actual: 3,
+					target: 4,
+				}
+				const reach = { label: 'Reach', source: 'posts', actual: 5, target: 9 }
+				await getHandler('update_loop')({ id: 'loop-1', targets: [cadence, reach] })
+
+				expect(patches[0]?.metadata).toEqual({ targets: [cadence, stored[1], reach] })
+			})
+
+			describe('remove_target_labels on a flow with no target objects', () => {
+				function mockStored(stored: Array<Record<string, unknown>>) {
+					const patches: Array<Record<string, unknown>> = []
+					vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+						const u = String(url)
+						const method = (init as RequestInit | undefined)?.method
+						if (u.includes('/api/relationships?target_id=loop-1&type=target_of')) return okJson([])
+						if (u.endsWith('/api/objects/loop-1') && method === 'GET')
+							return okJson({
+								id: 'loop-1',
+								type: 'loop',
+								workspaceId: 'ws-default-123',
+								metadata: { targets: stored },
+							})
+						if (u.endsWith('/api/objects/loop-1') && method === 'PATCH') {
+							patches.push(JSON.parse((init as RequestInit).body as string))
+							return okJson({ id: 'loop-1', type: 'loop', workspaceId: 'ws-default-123' })
+						}
+						throw new Error(`Unexpected fetch: ${method ?? 'GET'} ${u}`)
+					})
+					return patches
+				}
+				const rows = [
+					{ label: 'Cadence', source: 'a', actual: 1, target: 4 },
+					{ label: 'Reach', source: 'b', actual: 2, target: 5 },
+					{ label: 'Score', source: 'c', actual: 3, target: 6 },
+				]
+
+				it('removes one of several and leaves the others in place', async () => {
+					const patches = mockStored(rows)
+					await getHandler('update_loop')({ id: 'loop-1', remove_target_labels: ['Reach'] })
+					expect(patches[0]?.metadata).toEqual({ targets: [rows[0], rows[2]] })
+				})
+
+				it('refuses an unknown label and writes nothing', async () => {
+					const patches = mockStored(rows)
+					await expect(
+						getHandler('update_loop')({ id: 'loop-1', remove_target_labels: ['Nope'] }),
+					).rejects.toThrow(/No target on this flow is called "Nope".*Nothing was written/)
+					expect(patches).toEqual([])
+				})
+
+				it('removes the last remaining target', async () => {
+					const patches = mockStored([rows[0] as Record<string, unknown>])
+					await getHandler('update_loop')({ id: 'loop-1', remove_target_labels: ['Cadence'] })
+					expect(patches[0]?.metadata).toEqual({ targets: [] })
+				})
+			})
+
+			describe('targets on a flow that has target objects', () => {
+				const targetObject = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
+					id,
+					type: 'target',
+					status: 'open',
+					title,
+					workspaceId: 'ws-default-123',
+					metadata: {},
+					...extra,
+				})
+
+				function mockFlow(objects: Array<Record<string, unknown>>) {
+					const writes: Array<{ url: string; body: Record<string, unknown> }> = []
+					vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+						const u = String(url)
+						const method = (init as RequestInit | undefined)?.method ?? 'GET'
+						if (u.endsWith('/api/objects/loop-1') && method === 'GET')
+							return okJson({
+								id: 'loop-1',
+								type: 'loop',
+								workspaceId: 'ws-default-123',
+								metadata: {},
+							})
+						if (u.includes('/api/relationships?target_id=loop-1&type=target_of'))
+							return okJson(objects.map((o) => ({ sourceId: o.id })))
+						const obj = objects.find((o) => u.endsWith(`/api/objects/${o.id}`))
+						if (obj && method === 'GET') return okJson(obj)
+						if (method === 'PATCH') {
+							writes.push({ url: u, body: JSON.parse((init as RequestInit).body as string) })
+							return okJson({ id: 'loop-1', type: 'loop', workspaceId: 'ws-default-123' })
+						}
+						throw new Error(`Unexpected fetch: ${method} ${u}`)
+					})
+					return writes
+				}
+
+				it('saves actual and source on the target object with the same label, not on the flow', async () => {
+					const writes = mockFlow([
+						targetObject('tgt-1', 'Cadence'),
+						targetObject('tgt-2', 'Routing'),
+					])
+
+					const result = (await getHandler('update_loop')({
+						id: 'loop-1',
+						targets: [
+							{ label: 'Routing', source: 'Week of 30 Nov: 85 of 80', actual: 85, target: 80 },
+						],
+					})) as { content: Array<{ text: string }> }
+
+					expect(writes).toEqual([
+						{
+							url: expect.stringMatching(/\/api\/objects\/tgt-2$/),
+							body: { metadata: { source: 'Week of 30 Nov: 85 of 80', actual: 85, target: 80 } },
+						},
+					])
+					expect(JSON.parse(result.content[0].text).targets_saved_on_objects).toEqual([
+						{ id: 'tgt-2', label: 'Routing' },
+					])
+				})
+
+				it('sets the owner as the target object driver when ownerActorId is sent', async () => {
+					const writes = mockFlow([targetObject('tgt-1', 'Cadence')])
+					const owner = '11111111-1111-4111-8111-111111111111'
+
+					await getHandler('update_loop')({
+						id: 'loop-1',
+						targets: [{ label: 'Cadence', source: 'x', actual: 3, target: 4, ownerActorId: owner }],
+					})
+
+					expect(writes[0]?.body.driver).toBe(owner)
+				})
+
+				it('refuses a label that matches no target object and writes nothing', async () => {
+					const writes = mockFlow([targetObject('tgt-1', 'Cadence')])
+
+					await expect(
+						getHandler('update_loop')({
+							id: 'loop-1',
+							targets: [
+								{ label: 'Cadence', source: 'x', actual: 3, target: 4 },
+								{ label: 'Nope', source: 'x', actual: 1, target: 2 },
+							],
+						}),
+					).rejects.toThrow(/Nothing was written.*no target on this flow is called "Nope"/)
+					expect(writes).toEqual([])
+				})
+
+				it('refuses [] and pace_policy instead of accepting them and ignoring them', async () => {
+					const writes = mockFlow([targetObject('tgt-1', 'Cadence')])
+
+					await expect(getHandler('update_loop')({ id: 'loop-1', targets: [] })).rejects.toThrow(
+						/cannot clear them.*dropped/,
+					)
+					await expect(
+						getHandler('update_loop')({
+							id: 'loop-1',
+							targets: [
+								{ label: 'Cadence', source: 'x', actual: 3, target: 4, pace_policy: 'strict' },
+							],
+						}),
+					).rejects.toThrow(/pace_policy cannot be saved/)
+					expect(writes).toEqual([])
+				})
+
+				it('ignores dropped target objects, so the rows fall back to metadata.targets', async () => {
+					const writes = mockFlow([targetObject('tgt-1', 'Cadence', { status: 'dropped' })])
+					const rows = [{ label: 'Cadence', source: 'x', actual: 3, target: 4 }]
+
+					await getHandler('update_loop')({ id: 'loop-1', targets: rows })
+
+					expect(writes).toHaveLength(1)
+					expect(writes[0]?.url).toMatch(/\/api\/objects\/loop-1$/)
+					expect(writes[0]?.body.metadata).toEqual({ targets: rows })
+				})
 			})
 
 			it('read-modify-writes trigger_ids and adds/removes in_loop membership edges', async () => {
@@ -2817,32 +3067,21 @@ describe('tool handlers', () => {
 				await expect(handler({ id: 'obj-7' })).rejects.toThrow(/not 'loop'/)
 			})
 
-			it('deletes every in_loop edge then the loop object, leaving members untouched', async () => {
-				const relationshipDeletes: string[] = []
+			it('deletes the loop object and returns the member ids the API detached', async () => {
 				let objectDeleted = false
-				// Two membership rows exist; each GET at offset=0 returns whatever is
-				// left after the previous page's deletes, mirroring how the real API
-				// behaves once rows are removed.
-				const remaining = [
-					{ id: 'rel-1', targetId: 'obj-a' },
-					{ id: 'rel-2', targetId: 'obj-b' },
-				]
+				const methodCalls: string[] = []
+				// The API delete route now captures the loop's in_loop edges for the trash and
+				// removes them itself, returning the detached member ids. The tool makes one
+				// DELETE and does no per-relationship cleanup.
 				vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
 					const u = String(url)
 					const method = (init as RequestInit | undefined)?.method
+					methodCalls.push(`${method ?? 'GET'} ${u}`)
 					if (u.endsWith('/api/objects/loop-1') && method === 'GET')
 						return okJson({ id: 'loop-1', type: 'loop', workspaceId: 'ws-default-123' })
-					if (u.includes('/api/relationships?source_id=loop-1')) return okJson([...remaining])
-					if (u.startsWith('http://localhost:3000/api/relationships/') && method === 'DELETE') {
-						const relId = u.split('/').pop() as string
-						relationshipDeletes.push(relId)
-						const idx = remaining.findIndex((r) => r.id === relId)
-						if (idx >= 0) remaining.splice(idx, 1)
-						return okJson({ deleted: true })
-					}
 					if (u.endsWith('/api/objects/loop-1') && method === 'DELETE') {
 						objectDeleted = true
-						return okJson({ deleted: true })
+						return okJson({ deleted: true, removed_member_object_ids: ['obj-a', 'obj-b'] })
 					}
 					throw new Error(`Unexpected fetch: ${method ?? 'GET'} ${u}`)
 				})
@@ -2850,8 +3089,12 @@ describe('tool handlers', () => {
 				const handler = getHandler('delete_loop')
 				const result = (await handler({ id: 'loop-1' })) as { content: Array<{ text: string }> }
 
-				expect(relationshipDeletes.sort()).toEqual(['rel-1', 'rel-2'])
 				expect(objectDeleted).toBe(true)
+				expect(
+					methodCalls.some(
+						(call) => call.startsWith('DELETE ') && call.includes('/api/relationships/'),
+					),
+				).toBe(false)
 
 				const parsed = JSON.parse(result.content[0].text)
 				expect(parsed.deleted).toBe(true)
@@ -3043,7 +3286,7 @@ describe('tool handlers', () => {
 					'GET /api/sessions/s1': () => ({ body: { id: 's1', actorId: 'a1', status: 'running' } }),
 				})
 
-				await expect(getHandler('resume_session')({ id: 's1' })).rejects.toThrow(
+				expect(await errorReason(getHandler('resume_session')({ id: 's1' }))).toMatch(
 					/send_session_message/,
 				)
 				expect(sent(spy, 'POST /api/sessions/s1/resume')).toHaveLength(0)
@@ -3116,9 +3359,11 @@ describe('tool handlers', () => {
 					}),
 				})
 
-				await expect(
-					getHandler('send_session_message')({ id: 's1', content: 'Hello again' }),
-				).rejects.toThrow(/resume_session/)
+				expect(
+					await errorReason(
+						getHandler('send_session_message')({ id: 's1', content: 'Hello again' }),
+					),
+				).toMatch(/resume_session/)
 			})
 
 			it('with wait: holds until a session that ends after replying has finished', async () => {
@@ -3209,6 +3454,7 @@ describe('tool handlers', () => {
 			{
 				id: 'loop-dev-1',
 				name: 'Development',
+				slug: 'development-loop',
 				description: 'Product team shipping software',
 				use_case: 'development',
 				item_types: ['actor', 'trigger'],
@@ -3216,6 +3462,7 @@ describe('tool handlers', () => {
 			{
 				id: 'loop-growth-1',
 				name: 'Growth',
+				slug: 'growth-loop',
 				description: 'Founder running a launch pipeline',
 				use_case: 'growth',
 				item_types: ['actor'],
@@ -3238,6 +3485,7 @@ describe('tool handlers', () => {
 			expect(text).toContain('Development')
 			expect(text).toContain('Growth')
 			expect(text).toContain('loop-dev-1')
+			expect(text).toContain('slug: development-loop')
 			expect(text).toContain('loop_id')
 			expect(text).toContain('install_loop')
 		})
@@ -3874,40 +4122,43 @@ describe('tool handlers', () => {
 			expect(body.metadata.actions).toEqual(actions)
 		})
 
-		it('throws when metadata.actions is an invalid JSON string', async () => {
+		it('refuses when metadata.actions is an invalid JSON string', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: 'not valid json' },
 				}),
-			).rejects.toThrow('metadata.actions must be a valid JSON array or native array')
+			)
+			expect(reason).toMatch('metadata.actions must be a valid JSON array or native array')
 		})
 
-		it('throws when metadata.actions is a JSON string of a non-array', async () => {
+		it('refuses when metadata.actions is a JSON string of a non-array', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: '{"label": "test"}' },
 				}),
-			).rejects.toThrow('metadata.actions must be an array')
+			)
+			expect(reason).toMatch('metadata.actions must be an array')
 		})
 
-		it('throws when metadata.actions is a non-array non-string', async () => {
+		it('refuses when metadata.actions is a non-array non-string', async () => {
 			const handler = getHandler('create_notification')
-			await expect(
+			const reason = await errorReason(
 				handler({
 					type: 'needs_input',
 					title: 'Test',
 					source_actor_id: '00000000-0000-0000-0000-000000000001',
 					metadata: { actions: 42 },
 				}),
-			).rejects.toThrow('metadata.actions must be an array')
+			)
+			expect(reason).toMatch('metadata.actions must be an array')
 		})
 
 		it('works when metadata has no actions field', async () => {
@@ -6640,7 +6891,7 @@ describe('tool handlers', () => {
 			// attach workspace_id/role, and mockActor is shared across this describe
 			// block, so reusing it here would leak state into later tests.
 			const freshActor = { id: actorId, name: 'Test Actor' }
-			vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
 				const u = String(url)
 				if (u.endsWith(`/api/actors/${actorId}`)) {
 					return {
@@ -6650,10 +6901,13 @@ describe('tool handlers', () => {
 					} as Response
 				}
 				if (u.endsWith(`/api/workspaces/${workspaceId}/members`)) {
+					// The membership pre-check lists members (GET); the actor is not
+					// one yet, so the add-member POST that follows succeeds.
+					const body = init?.method === 'GET' ? [] : { actorId, workspaceId, role: 'admin' }
 					return {
 						ok: true,
 						headers: new Headers(),
-						json: () => Promise.resolve({ actorId, workspaceId, role: 'admin' }),
+						json: () => Promise.resolve(body),
 					} as Response
 				}
 				return { ok: true, headers: new Headers(), json: () => Promise.resolve([]) } as Response
@@ -6682,13 +6936,30 @@ describe('tool handlers', () => {
 		it('records workspace_membership_error without throwing when add-member fails', async () => {
 			const workspaceId = '770e8400-e29b-41d4-a716-446655440003'
 			const freshActor = { id: actorId, name: 'Test Actor' }
-			vi.spyOn(globalThis, 'fetch')
-				.mockResolvedValueOnce({
-					ok: true,
-					headers: new Headers(),
-					json: () => Promise.resolve(freshActor),
-				} as Response)
-				.mockRejectedValueOnce(new Error('workspace not found'))
+			let memberLookups = 0
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+				const u = String(url)
+				if (u.endsWith(`/api/actors/${actorId}`)) {
+					return {
+						ok: true,
+						headers: new Headers(),
+						json: () => Promise.resolve(freshActor),
+					} as Response
+				}
+				if (u.endsWith(`/api/workspaces/${workspaceId}/members`)) {
+					if (init?.method === 'GET') {
+						// Not a member before or after the failed add — an honest error.
+						memberLookups += 1
+						return {
+							ok: true,
+							headers: new Headers(),
+							json: () => Promise.resolve([]),
+						} as Response
+					}
+					throw new Error('workspace not found')
+				}
+				return { ok: true, headers: new Headers(), json: () => Promise.resolve([]) } as Response
+			})
 
 			const handler = getHandler('update_actor')
 			const result = (await handler({
@@ -6700,24 +6971,37 @@ describe('tool handlers', () => {
 			const parsed = JSON.parse(result.content[0].text)
 			expect(parsed.workspace_membership_error).toContain('workspace not found')
 			expect(parsed.workspace_id).toBeUndefined()
+			expect(memberLookups).toBe(2)
 		})
 
 		it('folds a membership failure into partial_failure when combined with skill ops', async () => {
 			const workspaceId = '770e8400-e29b-41d4-a716-446655440003'
 			const freshActor = { id: actorId, name: 'Test Actor' }
-			vi.spyOn(globalThis, 'fetch')
-				.mockResolvedValueOnce({
-					ok: true,
-					headers: new Headers(),
-					json: () => Promise.resolve(freshActor),
-				} as Response)
-				.mockRejectedValueOnce(new Error('workspace not found'))
-				.mockResolvedValueOnce({
-					ok: true,
-					headers: new Headers(),
-					json: () =>
-						Promise.resolve([{ workspaceSkillId: skillId1, success: true, skill: mockSkill }]),
-				} as Response)
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+				const u = String(url)
+				if (u.endsWith(`/api/actors/${actorId}`)) {
+					return {
+						ok: true,
+						headers: new Headers(),
+						json: () => Promise.resolve(freshActor),
+					} as Response
+				}
+				if (u.endsWith(`/api/workspaces/${workspaceId}/members`)) {
+					if (init?.method === 'GET') {
+						return { ok: true, headers: new Headers(), json: () => Promise.resolve([]) } as Response
+					}
+					throw new Error('workspace not found')
+				}
+				if (u.endsWith('/workspace-skills/batch')) {
+					return {
+						ok: true,
+						headers: new Headers(),
+						json: () =>
+							Promise.resolve([{ workspaceSkillId: skillId1, success: true, skill: mockSkill }]),
+					} as Response
+				}
+				return { ok: true, headers: new Headers(), json: () => Promise.resolve([]) } as Response
+			})
 
 			const handler = getHandler('update_actor')
 			const result = (await handler({
@@ -6730,6 +7014,120 @@ describe('tool handlers', () => {
 			const parsed = JSON.parse(result.content[0].text)
 			expect(parsed.partial_failure).toBe(true)
 			expect(parsed.actor.workspace_membership_error).toContain('workspace not found')
+			expect(parsed.attached_skills).toHaveLength(1)
+		})
+
+		it('skips the add-member call when the actor is already a member', async () => {
+			const workspaceId = '770e8400-e29b-41d4-a716-446655440003'
+			const freshActor = { id: actorId, name: 'Test Actor' }
+			const memberWrites: string[] = []
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+				const u = String(url)
+				if (u.endsWith(`/api/actors/${actorId}`)) {
+					return {
+						ok: true,
+						headers: new Headers(),
+						json: () => Promise.resolve(freshActor),
+					} as Response
+				}
+				if (u.endsWith(`/api/workspaces/${workspaceId}/members`)) {
+					if (init?.method === 'POST') memberWrites.push(u)
+					return {
+						ok: true,
+						headers: new Headers(),
+						json: () => Promise.resolve([{ actorId, role: 'member' }]),
+					} as Response
+				}
+				if (u.endsWith('/workspace-skills/batch')) {
+					return {
+						ok: true,
+						headers: new Headers(),
+						json: () =>
+							Promise.resolve([{ workspaceSkillId: skillId1, success: true, skill: mockSkill }]),
+					} as Response
+				}
+				return { ok: true, headers: new Headers(), json: () => Promise.resolve([]) } as Response
+			})
+
+			const handler = getHandler('update_actor')
+			const result = (await handler({
+				id: actorId,
+				workspace_id: workspaceId,
+				attach_skill_ids: [skillId1],
+			})) as { content: Array<{ text: string }> }
+
+			const parsed = JSON.parse(result.content[0].text)
+			// An existing membership needs no invite, and asking for one only ever
+			// gets a 403 from an agent caller — the bug this fixes.
+			expect(memberWrites).toHaveLength(0)
+			expect(parsed.partial_failure).toBeUndefined()
+			expect(parsed.actor.workspace_membership_error).toBeUndefined()
+			expect(parsed.actor.workspace_id).toBe(workspaceId)
+			expect(parsed.actor.role).toBe('member')
+			expect(parsed.attached_skills).toHaveLength(1)
+		})
+
+		it('treats a refused add-member as success when the actor is already a member', async () => {
+			const workspaceId = '770e8400-e29b-41d4-a716-446655440003'
+			const freshActor = { id: actorId, name: 'Test Actor' }
+			let memberLookups = 0
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+				const u = String(url)
+				if (u.endsWith(`/api/actors/${actorId}`)) {
+					return {
+						ok: true,
+						headers: new Headers(),
+						json: () => Promise.resolve(freshActor),
+					} as Response
+				}
+				if (u.endsWith(`/api/workspaces/${workspaceId}/members`)) {
+					if (init?.method === 'GET') {
+						memberLookups += 1
+						// Not visible before the attempt, already a member after it.
+						const body = memberLookups === 1 ? [] : [{ actorId, role: 'member' }]
+						return {
+							ok: true,
+							headers: new Headers(),
+							json: () => Promise.resolve(body),
+						} as Response
+					}
+					return {
+						ok: false,
+						status: 403,
+						text: () =>
+							Promise.resolve(
+								JSON.stringify({
+									error: {
+										code: 'FORBIDDEN',
+										message: 'Only a human admin or owner can add workspace members',
+									},
+								}),
+							),
+					} as Response
+				}
+				if (u.endsWith('/workspace-skills/batch')) {
+					return {
+						ok: true,
+						headers: new Headers(),
+						json: () =>
+							Promise.resolve([{ workspaceSkillId: skillId1, success: true, skill: mockSkill }]),
+					} as Response
+				}
+				return { ok: true, headers: new Headers(), json: () => Promise.resolve([]) } as Response
+			})
+
+			const handler = getHandler('update_actor')
+			const result = (await handler({
+				id: actorId,
+				workspace_id: workspaceId,
+				attach_skill_ids: [skillId1],
+			})) as { content: Array<{ text: string }> }
+
+			const parsed = JSON.parse(result.content[0].text)
+			expect(parsed.actor.workspace_membership_error).toBeUndefined()
+			expect(parsed.actor.workspace_id).toBe(workspaceId)
+			expect(parsed.actor.role).toBe('member')
+			expect(parsed.partial_failure).toBeUndefined()
 			expect(parsed.attached_skills).toHaveLength(1)
 		})
 

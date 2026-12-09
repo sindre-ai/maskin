@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { capturePosthogEventMock, decideSendMock } = vi.hoisted(() => ({
 	capturePosthogEventMock: vi.fn().mockResolvedValue(undefined),
-	// The agent's send setting for Slack messages: send_now (always allow), needs_approval
-	// (ask first) or denied.
+	// What the agent's level says for a Slack send: send_now (Full), needs_approval (Draft)
+	// or denied (Read).
 	decideSendMock: vi.fn().mockResolvedValue('send_now'),
 }))
 vi.mock('../../../../lib/analytics/posthog', () => ({
@@ -96,6 +96,10 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 			{ type: 'section', text: { type: 'mrkdwn', text: 'hello' } },
 			{ type: 'context', elements: [{ type: 'mrkdwn', text: 'Synthesizer · in mesh-firm' }] },
 		])
+		expect(body.metadata).toEqual({
+			event_type: 'maskin_ai_generated',
+			event_payload: { ai_generated: true },
+		})
 	})
 
 	it('posts to any channel, not only a listed one', async () => {
@@ -114,7 +118,7 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 		expect(fetchMock).toHaveBeenCalledOnce()
 	})
 
-	it('asks for a draft when the agent is set to ask first, and calls Slack not at all', async () => {
+	it('asks for a draft when the agent is on Draft, and calls Slack not at all', async () => {
 		decideSendMock.mockResolvedValue('needs_approval')
 		const result = (await callSendMessage({ channel: 'C06LC37JJCS', text: 'hello' })) as {
 			isError?: boolean
@@ -127,14 +131,14 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 		expect(capturePosthogEventMock).not.toHaveBeenCalled()
 	})
 
-	it('refuses when sending Slack messages is turned off for the agent', async () => {
+	it('refuses when the agent only has Read access to Slack', async () => {
 		decideSendMock.mockResolvedValue('denied')
 		const result = (await callSendMessage({ channel: 'C06LC37JJCS', text: 'hello' })) as {
 			isError?: boolean
 			content: Array<{ text: string }>
 		}
 		expect(result.isError).toBe(true)
-		expect(result.content[0].text).toMatch(/turned off/)
+		expect(result.content[0].text).toMatch(/only has Read/)
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
@@ -222,12 +226,12 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 	it('emits slack.message.posted to PostHog after a successful send — drives the bet ship metric', async () => {
 		await callSendMessage({ channel: 'C06LC37JJCS', text: 'hello' })
 
-		expect(capturePosthogEventMock).toHaveBeenCalledOnce()
-		const [event, distinctId, props] = capturePosthogEventMock.mock.calls[0] as [
-			string,
-			string,
-			Record<string, unknown>,
-		]
+		// A send also fires send_executed through the same capture, so pick the event by name.
+		const posted = capturePosthogEventMock.mock.calls.filter(
+			(call) => call[0] === 'slack.message.posted',
+		)
+		expect(posted).toHaveLength(1)
+		const [event, distinctId, props] = posted[0] as [string, string, Record<string, unknown>]
 		expect(event).toBe('slack.message.posted')
 		expect(distinctId).toBe('ws-1')
 		expect(props).toEqual({
@@ -236,6 +240,20 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 			posted_as_machine: true,
 			has_agent_subscript: true,
 			agent_actor_id: 'actor-1',
+		})
+	})
+
+	it('emits send_executed for a Slack send that went out, with no message text', async () => {
+		await callSendMessage({ channel: 'C06LC37JJCS', text: 'hello' })
+
+		const sent = capturePosthogEventMock.mock.calls.filter((call) => call[0] === 'send_executed')
+		expect(sent).toHaveLength(1)
+		expect(sent[0]?.[1]).toBe('actor-1')
+		expect(sent[0]?.[2]).toEqual({
+			workspace_id: 'ws-1',
+			actor_id: 'actor-1',
+			send_kind: 'slack',
+			approved: false,
 		})
 	})
 
@@ -250,7 +268,9 @@ describe('createSlackMcpServer — slack_send_message (direct)', () => {
 			}
 		)._registeredTools.slack_send_message
 		await tool.handler({ channel: 'C06LC37JJCS', text: 'hi' }, {})
-		const props = capturePosthogEventMock.mock.calls[0]?.[2] as Record<string, unknown>
+		const props = capturePosthogEventMock.mock.calls.find(
+			(call) => call[0] === 'slack.message.posted',
+		)?.[2] as Record<string, unknown>
 		expect(props.slack_team_id).toBeNull()
 	})
 
@@ -766,7 +786,7 @@ describe('createSlackMcpServer — discovery and membership tools', () => {
 			).rejects.toThrow(/Reconnect Slack/)
 		})
 
-		it('asks for a draft when the agent is set to ask first, and calls Slack not at all', async () => {
+		it('asks for a draft when the agent is on Draft, and calls Slack not at all', async () => {
 			decideSendMock.mockResolvedValue('needs_approval')
 			const out = (await tool('slack_update_message').handler(
 				{ channel: 'C0123456789', ts: '1717000003.000100', text: 'edited' },
@@ -777,14 +797,14 @@ describe('createSlackMcpServer — discovery and membership tools', () => {
 			expect(fetchMock).not.toHaveBeenCalled()
 		})
 
-		it('refuses an edit when sending Slack messages is turned off for the agent', async () => {
+		it('refuses an edit when the agent only has Read access to Slack', async () => {
 			decideSendMock.mockResolvedValue('denied')
 			const out = (await tool('slack_update_message').handler(
 				{ channel: 'C0123456789', ts: '1717000003.000100', text: 'edited' },
 				{},
 			)) as { isError?: boolean; content: Array<{ text: string }> }
 			expect(out.isError).toBe(true)
-			expect(out.content[0].text).toMatch(/turned off/)
+			expect(out.content[0].text).toMatch(/only has Read/)
 			expect(fetchMock).not.toHaveBeenCalled()
 		})
 	})

@@ -10,6 +10,18 @@ describe('buildVocabulary', () => {
 		}
 	})
 
+	it('labels Files and each kind of file, but never turns "file" or "image" into a typed type word', () => {
+		const empty = buildVocabulary([])
+		expect(empty.typeLabels.get('file')).toBe('Files')
+		expect(empty.typeLabels.get('file_image')).toBe('Images')
+		expect(empty.typeLabels.get('file_html')).toBe('Pages')
+		expect(empty.typeLabels.get('file_document')).toBe('Documents')
+		for (const w of ['file', 'files', 'image', 'images', 'page', 'pages']) {
+			expect(empty.typeWords.has(w)).toBe(false)
+		}
+		expect(pillLabel(empty, 'type', 'file_image')).toBe('Images')
+	})
+
 	it('maps typed synonyms when the target type exists', () => {
 		const expected = {
 			company: ['customer', 'client', 'account'],

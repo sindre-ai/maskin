@@ -23,6 +23,10 @@ struct ConversationListView: View {
 	/// New conversation, optionally with someone already in the To field.
 	let onNewChat: (ChatParticipant?) -> Void
 	var onSearchEverywhere: (String) -> Void = { _ in }
+	/// A pill (Show, Team, With) is in the search field.
+	var hasSearchPills = false
+	/// Clears every pill; the empty block offers it.
+	var onClearSearchPills: () -> Void = {}
 	/// A suggested first message from the empty state, sent to the Chief of Staff.
 	var onSuggestion: (String) -> Void = { _ in }
 	/// Opens the Threads screen; nil hides its chip (previews and snapshots).
@@ -79,10 +83,22 @@ struct ConversationListView: View {
 				searchResults(serverSearch)
 			} else if store.showsArchivedList {
 				archivedSection
-			} else if chatListV2 {
-				v2Content(groups: v2Groups, now: now)
 			} else {
-				activeContent(layout: layout, now: now)
+				// The External pill sits above the list on the new layout and the old one.
+				if store.showsExternalPill {
+					ExternalPill(
+						selected: store.showsExternal, hasUnread: store.externalHasUnread,
+						action: { store.showsExternal.toggle() }
+					)
+					.plainRow(insets: EdgeInsets(top: 0, leading: 0, bottom: MaskinSpace.s4, trailing: 0))
+				}
+				if store.showsExternal {
+					externalContent(now: now)
+				} else if chatListV2 {
+					v2Content(groups: v2Groups, now: now)
+				} else {
+					activeContent(layout: layout, now: now)
+				}
 			}
 		}
 		#if os(iOS)
@@ -179,7 +195,11 @@ struct ConversationListView: View {
 				.plainRow(insets: EdgeInsets(top: MaskinSpace.s9, leading: MaskinSpace.s9, bottom: MaskinSpace.s4, trailing: MaskinSpace.s9))
 		} else if model.phase == .loaded, model.hits.isEmpty {
 			if chatListV2 {
-				EmptyState(symbol: "magnifyingglass", title: ChatListCopy.noMatches).plainRow()
+				ListSearchEmpty(
+					kind: .chats, words: ChatListSearchQuery.words(in: query),
+					hasPills: hasSearchPills, onClear: onClearSearchPills,
+					onSearchEverything: { onSearchEverywhere(query) }
+				).plainRow()
 			} else {
 				EmptyState(
 					symbol: "magnifyingglass", title: "No chats found",
@@ -187,6 +207,10 @@ struct ConversationListView: View {
 					.plainRow()
 			}
 		} else {
+			if chatListV2 {
+				ListSearchCountLine(kind: .chats, shown: model.hits.count, total: max(store.conversations.count, model.hits.count), narrowed: true)
+					.plainRow(insets: EdgeInsets(top: MaskinSpace.s3, leading: MaskinSpace.s9, bottom: MaskinSpace.s3, trailing: MaskinSpace.s9))
+			}
 			Section {
 				ForEach(model.hits) { hit in
 					ChatSearchRow(
@@ -199,6 +223,10 @@ struct ConversationListView: View {
 				}
 			}
 			.opacity(model.phase == .loading ? 0.6 : 1)
+			if chatListV2 {
+				ListSearchHandoffRow(words: query) { onSearchEverywhere(query) }
+					.plainRow(insets: EdgeInsets(top: MaskinSpace.s3, leading: MaskinSpace.s9, bottom: MaskinSpace.s3, trailing: MaskinSpace.s9))
+			}
 		}
 	}
 
@@ -271,6 +299,25 @@ struct ConversationListView: View {
 			: layout.chatListPlace(of: id, searching: searching)
 		guard let place else { return }
 		Analytics.shared.chatOpenedFromList(place)
+	}
+
+	// MARK: External (support chats)
+
+	/// The support chats under the External pill, newest first. Our copy only shows once it holds a
+	/// message, and a customer message never pushes, so the pill's dot is how our side learns of one.
+	@ViewBuilder
+	private func externalContent(now: Date) -> some View {
+		let rows = store.externalConversations.sorted {
+			($0.activityDate ?? .distantPast) > ($1.activityDate ?? .distantPast)
+		}
+		ForEach(rows) { c in
+			ChatListRowV2(conversation: c, currentActorID: currentActorID, now: now)
+				.rowChrome()
+				.tag(c.id)
+		}
+		if rows.isEmpty, store.phase == .loaded {
+			EmptyState(symbol: "tray", title: ExternalChatCopy.empty).plainRow()
+		}
 	}
 
 	// MARK: New chat list (flag chat-list-v2)

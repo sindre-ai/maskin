@@ -1,7 +1,8 @@
 // Shared constants for the Accounting marketplace bundle (slug accounting-loop).
 //
-// The bundle contains the Bookkeeper, plus every trigger and skill attached to it. Its snapshot
-// data is written to be workspace-neutral and lives in data/accounting-*.json. The Dinero
+// The bundle contains the Bookkeeper, plus every trigger (daily check, receipt event, weekly
+// checks) and skill attached to it. Its snapshot data is written to be workspace-neutral and
+// lives in data/accounting-*.json. The Dinero
 // connection is not shipped: the installer connects Dinero under Settings, Integrations after
 // install, by the steps in the accounting-connection-check skill.
 //
@@ -10,7 +11,7 @@
 
 import {
 	ACCOUNTING_LOOP_ACTOR_BOOKKEEPER,
-	ACCOUNTING_LOOP_DESCRIPTION,
+	ACCOUNTING_LOOP_BODY,
 	ACCOUNTING_LOOP_NAME,
 	ACCOUNTING_LOOP_SLUG,
 	ACCOUNTING_LOOP_USE_CASE,
@@ -33,7 +34,7 @@ const ACCOUNTING_CHECKLIST: LoopChecklist = {
 		},
 		{
 			title: 'Run the first connection check',
-			body: 'Needed: the connection check from the skill accounting-connection-check run once with no receipt. It must read the right company and offer no tool that books, pays or sends, unless a person has switched booking on. If Dinero was added as a custom tool, it must also show only Dinero tools on the allowed list. Do it as soon as Dinero is connected. If it fails, say the line that fits the failure and what the owner must do.',
+			body: 'Needed: the connection check from the skill accounting-connection-check run once with no receipt. It must read the right company and offer no tool that books, pays or sends, unless a person has switched booking on. If Dinero was added as a custom tool, it must also show that only the 18 tools placed at read or draft are open to the Bookkeeper. Do it as soon as Dinero is connected. If it fails, say the line that fits the failure and what the owner must do.',
 		},
 		{
 			title: 'Say which Dinero plan you have',
@@ -61,7 +62,7 @@ const ACCOUNTING_LOOP_SETTINGS: LoopSettings = {
 	entryCondition:
 		"A person uploads a receipt, a photo or a PDF, in the flow's chat, and Dinero is connected. With booking switched on, the owner can also ask the flow to work a period.",
 	closeCondition:
-		'The receipt is saved as a draft voucher in Dinero, or it is on the owner list with the reason. With booking off, nothing is booked, changed or deleted by the flow. With booking on, a clear item is booked and logged, and a doubtful one stays a flagged draft.',
+		'The receipt is saved as a draft voucher in Dinero, or it is on the owner list with the reason. Before the accounting year ends, the year-end checklist and draft pack is saved for the owner. With booking off, nothing is booked, changed, deleted, signed or filed by the flow. With booking on, a clear item is booked and logged, and a doubtful one stays a flagged draft.',
 	tags: ['Finance'],
 }
 
@@ -71,7 +72,9 @@ export const ACCOUNTING_LOOP = {
 	version: ACCOUNTING_LOOP_VERSION,
 	useCase: ACCOUNTING_LOOP_USE_CASE,
 	settings: ACCOUNTING_LOOP_SETTINGS,
-	description: ACCOUNTING_LOOP_DESCRIPTION,
+	description:
+		'Turns receipts into draft vouchers in Dinero and flags anything that breaks Danish bookkeeping and VAT rules.',
+	body: ACCOUNTING_LOOP_BODY,
 } as const
 
 export const ACCOUNTING_LOOP_ACTOR_IDS = [ACCOUNTING_LOOP_ACTOR_BOOKKEEPER] as const

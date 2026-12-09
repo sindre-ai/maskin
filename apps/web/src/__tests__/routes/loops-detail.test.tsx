@@ -45,12 +45,40 @@ vi.mock('@/hooks/use-loops', () => ({
 	useLoops: () => mockUseLoops(),
 	useLoopActivity: () => mockUseLoopActivity(),
 	useLoopMembership: () => mockUseRelationships(),
+	useLoopFileIds: () => ({ data: [] }),
+	useLoopMembersAmong: () => ({ data: [] }),
 	useObjectsByIds: () => ({ data: [] }),
 }))
 
 const mockUseActors = vi.fn()
 vi.mock('@/hooks/use-actors', () => ({
 	useActors: () => mockUseActors(),
+}))
+
+const mockUseInstalledLoops = vi.fn()
+vi.mock('@/hooks/use-installed-loops', () => ({
+	useInstalledLoops: () => mockUseInstalledLoops(),
+}))
+// The dialogs bring their own mutations; the page only decides when they open and what
+// happens after a removal, so stand in small versions.
+vi.mock('@/components/loops/fork-dialog', () => ({
+	ForkDialog: ({ open }: { open: boolean }) => (open ? <div>Fork dialog open</div> : null),
+}))
+vi.mock('@/components/loops/uninstall-dialog', () => ({
+	UninstallDialog: ({
+		open,
+		onRemoved,
+	}: { open: boolean; onRemoved?: (keepItems: boolean) => void }) =>
+		open ? (
+			<div>
+				<button type="button" onClick={() => onRemoved?.(false)}>
+					Finish remove everything
+				</button>
+				<button type="button" onClick={() => onRemoved?.(true)}>
+					Finish keep
+				</button>
+			</div>
+		) : null,
 }))
 
 const mockUseTriggers = vi.fn()
@@ -69,7 +97,7 @@ vi.mock('@/hooks/use-notifications', () => ({
 	useNotifications: () => ({ data: [] }),
 }))
 vi.mock('@/hooks/use-triggers', () => ({
-	useTriggers: () => mockUseTriggers(),
+	useTriggerSummaries: () => mockUseTriggers(),
 	useCreateTrigger: () => ({ mutateAsync: vi.fn(), isPending: false }),
 	useUpdateTrigger: () => ({ mutate: vi.fn(), isPending: false }),
 }))
@@ -92,9 +120,11 @@ vi.mock('@/lib/workspace-context', async (importOriginal) => ({
 
 const trackAskBannerDecideClicked = vi.fn()
 const trackLoopViewed = vi.fn()
+const trackLoopResultOpened = vi.fn()
 vi.mock('@/lib/analytics', () => ({
 	trackAskBannerDecideClicked: (payload: unknown) => trackAskBannerDecideClicked(payload),
 	trackLoopViewed: (payload: unknown) => trackLoopViewed(payload),
+	trackLoopResultOpened: (payload: unknown) => trackLoopResultOpened(payload),
 }))
 
 // Layout + heavy child components are irrelevant to the AskBanner wiring
@@ -131,6 +161,9 @@ vi.mock('@/components/loops/loop-detail-tabs', () => ({
 			))}
 		</div>
 	),
+}))
+vi.mock('@/components/loops/loop-view-tab', () => ({
+	LoopViewTab: () => null,
 }))
 vi.mock('@/components/loops/loop-stats', () => ({
 	LoopStats: () => null,
@@ -177,6 +210,7 @@ beforeEach(() => {
 	mockUseActors.mockReturnValue({ data: [] })
 	mockUseRelationships.mockReturnValue({ data: { itemIds: [], fileIds: [] } })
 	mockUseObject.mockReturnValue({ data: undefined })
+	mockUseInstalledLoops.mockReturnValue({ data: undefined })
 })
 
 describe('LoopDetailRoute — AskBanner wiring', () => {
@@ -265,6 +299,42 @@ describe('LoopDetailRoute — loop_viewed', () => {
 	})
 })
 
+describe('LoopDetailRoute — loop_result_opened', () => {
+	const viewFileId = '6f1c2a52-0a53-4a43-9f4e-0d7a3a2d1b11'
+
+	beforeEach(() => {
+		mockUseLoops.mockReturnValue({ data: [buildLoopSummary({ id: 'loop-1' })] })
+		mockUseObject.mockReturnValue({
+			data: {
+				id: 'loop-1',
+				driver: null,
+				metadata: { views: [{ name: 'Weekly numbers', file_id: viewFileId }] },
+			},
+		})
+	})
+
+	it('sends nothing while the flow opens on its overview', () => {
+		render(<LoopDetailRoute />)
+
+		expect(trackLoopResultOpened).not.toHaveBeenCalled()
+	})
+
+	it('sends one event with the flow id the first time a view is opened, not on later switches', async () => {
+		const user = userEvent.setup()
+		render(<LoopDetailRoute />)
+
+		await user.click(screen.getByRole('button', { name: 'Weekly numbers' }))
+		await user.click(screen.getByRole('button', { name: 'Overview' }))
+		await user.click(screen.getByRole('button', { name: 'Weekly numbers' }))
+
+		expect(trackLoopResultOpened).toHaveBeenCalledOnce()
+		expect(trackLoopResultOpened).toHaveBeenCalledWith({
+			entity_id: 'loop-1',
+			result_kind: 'view',
+		})
+	})
+})
+
 describe('LoopDetailRoute — delete affordance', () => {
 	beforeEach(() => {
 		mockUseLoops.mockReturnValue({
@@ -318,6 +388,91 @@ describe('LoopDetailRoute — delete affordance', () => {
 		expect(screen.queryByText(/Delete this flow\?/i)).not.toBeInTheDocument()
 		expect(mockDeleteObject).not.toHaveBeenCalled()
 		expect(mockNavigate).not.toHaveBeenCalled()
+	})
+})
+
+describe('LoopDetailRoute — installed marketplace flow', () => {
+	function install(overrides: Record<string, unknown> = {}) {
+		return {
+			id: 'inst-1',
+			workspaceId: 'ws-1',
+			sourceLoopId: 'src-1',
+			objectId: 'loop-1',
+			loopName: 'Meeting Flow',
+			installedVersion: '1.0.0',
+			isLocked: true,
+			forkedAt: null,
+			installedAt: null,
+			updatedAt: null,
+			availableVersion: '1.0.0',
+			hasUpdate: false,
+			...overrides,
+		}
+	}
+
+	beforeEach(() => {
+		mockUseLoops.mockReturnValue({
+			data: [buildLoopSummary({ id: 'loop-1', name: 'Meeting Flow' })],
+		})
+	})
+
+	it('offers nothing extra on a flow that was not installed from the marketplace', async () => {
+		const user = userEvent.setup()
+		mockUseInstalledLoops.mockReturnValue({
+			data: { installs: [install({ objectId: 'another-flow' })] },
+		})
+		render(<LoopDetailRoute />)
+
+		await user.click(screen.getByRole('button', { name: 'More' }))
+		expect(screen.queryByRole('menuitem', { name: /Fork this flow/i })).not.toBeInTheDocument()
+		expect(
+			screen.queryByRole('menuitem', { name: /Remove from workspace/i }),
+		).not.toBeInTheDocument()
+		expect(screen.queryByText(/Managed ·/)).not.toBeInTheDocument()
+	})
+
+	it('shows the state line and opens the fork dialog from the menu on a managed flow', async () => {
+		const user = userEvent.setup()
+		mockUseInstalledLoops.mockReturnValue({ data: { installs: [install()] } })
+		render(<LoopDetailRoute />)
+
+		expect(screen.getByText(/Managed · v1\.0\.0/)).toBeInTheDocument()
+		expect(screen.queryByText('Fork dialog open')).not.toBeInTheDocument()
+
+		await user.click(screen.getByRole('button', { name: 'More' }))
+		expect(screen.getByRole('menuitem', { name: /Remove from workspace/i })).toBeInTheDocument()
+		await user.click(screen.getByRole('menuitem', { name: /Fork this flow/i }))
+
+		expect(screen.getByText('Fork dialog open')).toBeInTheDocument()
+	})
+
+	it('keeps Remove but drops Fork once the flow is a fork', async () => {
+		const user = userEvent.setup()
+		mockUseInstalledLoops.mockReturnValue({ data: { installs: [install({ isLocked: false })] } })
+		render(<LoopDetailRoute />)
+
+		expect(screen.getByText(/Forked from v1\.0\.0/)).toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: 'More' }))
+		expect(screen.queryByRole('menuitem', { name: /Fork this flow/i })).not.toBeInTheDocument()
+		expect(screen.getByRole('menuitem', { name: /Remove from workspace/i })).toBeInTheDocument()
+	})
+
+	it('leaves the page after Remove everything, and stays after Keep', async () => {
+		const user = userEvent.setup()
+		mockUseInstalledLoops.mockReturnValue({ data: { installs: [install()] } })
+		render(<LoopDetailRoute />)
+
+		await user.click(screen.getByRole('button', { name: 'More' }))
+		await user.click(screen.getByRole('menuitem', { name: /Remove from workspace/i }))
+
+		await user.click(screen.getByRole('button', { name: 'Finish keep' }))
+		expect(mockNavigate).not.toHaveBeenCalled()
+
+		await user.click(screen.getByRole('button', { name: 'Finish remove everything' }))
+		expect(mockNavigate).toHaveBeenCalledWith({
+			to: '/$workspaceId/loops',
+			params: { workspaceId: 'ws-1' },
+		})
 	})
 })
 

@@ -141,7 +141,7 @@ test.describe('Agents index', () => {
 			// Selecting Working empties the list; the counts stay pre-filter.
 			await workingChip.click()
 			await expect(page.getByRole('link', { name: /Ada Atom/ })).toHaveCount(0)
-			await expect(page.getByText('No agents in that state right now.')).toBeVisible()
+			await expect(page.getByText('No agents match these filters')).toBeVisible()
 			// Counts are computed pre-filter, so they do not move when a chip is on.
 			await expect(allChip).toBeVisible()
 			await expect(workingChip).toHaveAttribute('aria-pressed', 'true')
@@ -186,7 +186,7 @@ test.describe('Agents index', () => {
 			await expect(adaRow).toHaveCount(0)
 
 			await search.fill('zzzz-nothing')
-			await expect(page.getByText('No agents match.')).toBeVisible()
+			await expect(page.getByText('No agents match “zzzz-nothing”')).toBeVisible()
 
 			await search.fill('')
 			await expect(adaRow).toBeVisible()
@@ -207,7 +207,7 @@ test.describe('Agents index', () => {
 			await expect(page.getByRole('link', { name: /Ada Atom/ })).toBeVisible({ timeout: 10_000 })
 
 			// The note explaining the group rides beside the count at every width.
-			const note = page.getByText('Standing by for their next run')
+			const note = page.getByText('Standing by, or waiting for a runner')
 			for (const scheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme: scheme })
 				await expect(note).toBeVisible()
@@ -368,7 +368,9 @@ test.describe('Agents index', () => {
 			await alpha.click()
 			await expect(page.getByRole('link', { name: /Ada Atom/ })).toBeVisible()
 			await expect(page.getByRole('link', { name: /Brian Bot/ })).toHaveCount(0)
-			await expect(page.getByText('Team:')).toBeVisible()
+			// The filter shows twice now (a pill in the search box and the pill row), so look for the
+			// row's own remove button instead of its text.
+			await expect(page.getByRole('button', { name: 'Remove Team filter' })).toBeVisible()
 			await expect(page.getByRole('button', { name: 'Clear all' })).toHaveCount(0)
 
 			// Removing the pill brings everyone back.
@@ -381,7 +383,7 @@ test.describe('Agents index', () => {
 				.getByRole('group', { name: 'Filter agents by status' })
 				.getByRole('button', { name: /^Idle \(\d+\)$/ })
 				.click()
-			await expect(page.getByText('Status:')).toBeVisible()
+			await expect(page.getByRole('button', { name: 'Remove Status filter' })).toBeVisible()
 			await page.getByRole('button', { name: 'Clear all' }).click()
 			await expect(page.getByText('Team:')).toHaveCount(0)
 			await expect(page.getByText('Status:')).toHaveCount(0)

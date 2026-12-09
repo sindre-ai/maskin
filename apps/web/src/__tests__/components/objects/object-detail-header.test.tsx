@@ -16,6 +16,13 @@ vi.mock('@tanstack/react-router', async () => {
 	return mockTanStackRouter()
 })
 
+const useSessionMock = vi.fn()
+vi.mock('@/hooks/use-sessions', async () => {
+	const actual =
+		await vi.importActual<typeof import('@/hooks/use-sessions')>('@/hooks/use-sessions')
+	return { ...actual, useSession: (...args: unknown[]) => useSessionMock(...args) }
+})
+
 const subscribeMock = vi.fn()
 const unsubscribeMock = vi.fn()
 
@@ -289,5 +296,154 @@ describe('ObjectDetailBarActions overflow menu', () => {
 		await user.click(screen.getByRole('button', { name: /more actions/i }))
 		expect(await screen.findByRole('menuitem', { name: /archive/i })).toBeInTheDocument()
 		expect(screen.getByRole('menuitem', { name: /delete/i })).toBeInTheDocument()
+	})
+})
+
+describe('ObjectDetailIdentity working badge', () => {
+	const identityProps = {
+		statuses: baseProps.statuses,
+		members,
+		workspaceId: 'ws-1',
+		onStatusChange: vi.fn(),
+		onDriverChange: vi.fn(),
+	}
+
+	beforeEach(() => {
+		// The session has not loaded unless a test says so.
+		useSessionMock.mockReturnValue({ data: undefined })
+	})
+
+	// One row per session state that counts as active, and what each must read as.
+	it.each([
+		['running', 'Running'],
+		['snapshotting', 'Running'],
+		['starting', 'Queued'],
+		['pending', 'Queued'],
+		['queued', 'Queued'],
+	])('draws %s as %s', (state, label) => {
+		const object = buildObjectResponse({ activeSessionId: 'sess-1', active_session_state: state })
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		expect(screen.getByText(label)).toBeInTheDocument()
+	})
+
+	it.each(['paused', 'completed', 'failed'])('draws nothing for a %s session', (state) => {
+		const object = buildObjectResponse({ activeSessionId: 'sess-1', active_session_state: state })
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		expect(screen.queryByText('Running')).toBeNull()
+		expect(screen.queryByText('Queued')).toBeNull()
+	})
+
+	it('draws nothing when the object has no active session', () => {
+		const object = buildObjectResponse({ activeSessionId: null, active_session_state: null })
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		expect(screen.queryByText('Running')).toBeNull()
+		expect(screen.queryByText('Queued')).toBeNull()
+	})
+
+	it('draws nothing when the session state did not hydrate', () => {
+		const object = buildObjectResponse({ activeSessionId: 'sess-1', active_session_state: null })
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		expect(screen.queryByText('Running')).toBeNull()
+		expect(screen.queryByText('Queued')).toBeNull()
+	})
+
+	it('links Running to the live session', () => {
+		const object = buildObjectResponse({
+			activeSessionId: 'sess-1',
+			active_session_state: 'running',
+		})
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		const link = screen.getByRole('link', { name: /running/i })
+		expect(link).toHaveAttribute('href', '/$workspaceId/sessions/$sessionId')
+	})
+
+	it('reads "Running · 2m" and opens the Watch panel once the session has loaded', async () => {
+		const user = userEvent.setup()
+		useSessionMock.mockReturnValue({
+			data: {
+				id: 'sess-1',
+				actorId: 'a-2',
+				status: 'running',
+				startedAt: new Date(Date.now() - 2 * 60_000 - 5_000).toISOString(),
+				completedAt: null,
+			},
+		})
+		const object = buildObjectResponse({
+			activeSessionId: 'sess-1',
+			active_session_state: 'running',
+		})
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		const chip = screen.getByRole('button', { name: 'Status: Running' })
+		// The time is on screen but hidden from assistive tech, so the live region does not
+		// announce a new time every 30 seconds.
+		// The spinner text and the hidden "Status:" label sit in the same text, and the gap between
+		// "Running" and the time is flex spacing, not a space character.
+		expect(chip).toHaveTextContent(/Running\s*· 2m/)
+		expect(screen.getByText('· 2m')).toHaveAttribute('aria-hidden', 'true')
+		expect(screen.queryByRole('link', { name: /running/i })).toBeNull()
+		expect(screen.queryByRole('dialog')).toBeNull()
+		await user.click(chip)
+		expect(await screen.findByRole('dialog')).toBeInTheDocument()
+	})
+
+	it('keeps the Running chip, as a link, while the session has not loaded', () => {
+		const object = buildObjectResponse({
+			activeSessionId: 'sess-1',
+			active_session_state: 'running',
+		})
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		expect(screen.getByRole('link', { name: 'Status: Running' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /running/i })).toBeNull()
+	})
+
+	it('shows Queued without a link, since no session is running yet', () => {
+		const object = buildObjectResponse({
+			activeSessionId: 'sess-1',
+			active_session_state: 'queued',
+		})
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		expect(screen.getByText('Queued')).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: /queued/i })).toBeNull()
+	})
+
+	// The words sit in the chip's text, not in an aria-label: a label on a span with no role is
+	// ignored by many screen readers, which would then read only "Queued".
+	it('names the chip "Status: ..." in its text, inside a polite live region', () => {
+		const { rerender } = render(
+			<ObjectDetailIdentity
+				{...identityProps}
+				object={buildObjectResponse({ activeSessionId: 'sess-1', active_session_state: 'running' })}
+			/>,
+			{ wrapper: makeWrapper() },
+		)
+		const region = screen
+			.getAllByRole('status')
+			.find((el) => el.getAttribute('aria-live') === 'polite')
+		expect(region).toBeDefined()
+		expect(screen.getByRole('link', { name: 'Status: Running' })).toBeInTheDocument()
+
+		rerender(
+			<ObjectDetailIdentity
+				{...identityProps}
+				object={buildObjectResponse({ activeSessionId: 'sess-1', active_session_state: 'queued' })}
+			/>,
+		)
+		const queued = screen.getByText('Queued')
+		expect(queued).toHaveTextContent('Status: Queued')
+		expect(queued).not.toHaveAttribute('aria-label')
+	})
+
+	it('sits after the status chip and before the owner chip', () => {
+		const object = buildObjectResponse({
+			status: 'active',
+			activeSessionId: 'sess-1',
+			active_session_state: 'running',
+		})
+		render(<ObjectDetailIdentity {...identityProps} object={object} />, { wrapper: makeWrapper() })
+		const status = screen.getByText('active')
+		const badge = screen.getByText('Running')
+		const owner = screen.getByText('Driver')
+		expect(status.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		expect(badge.compareDocumentPosition(owner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 	})
 })

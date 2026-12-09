@@ -17,8 +17,6 @@ import {
 } from './action-log'
 import type { CapSpec } from './caps'
 import { LinkedInIntegrationError, isLinkedInIntegrationError } from './errors'
-import { INMAIL_DAILY_CAP } from './inmail'
-import { sendInmailDirect } from './inmail-send'
 import {
 	REINVITE_LOCK_DAYS,
 	WITHDRAW_DAILY_CAP,
@@ -47,8 +45,8 @@ import {
 	withdrawLinkedInInvitation,
 } from './operations'
 import { POST_ID_DESCRIPTION } from './post-id'
-import { getLinkedInCompany, listLinkedInUserPosts, reactToLinkedInPost } from './posts-operations'
-import { PROFILE_VIEW_CAP, type PostsToolDeps, REACT_TO_POST_CAP } from './posts-tools'
+import { getLinkedInCompany, listLinkedInUserPosts } from './posts-operations'
+import { PROFILE_VIEW_CAP, type PostsToolDeps } from './posts-tools'
 import {
 	commentOnApprovedLinkedInPost,
 	editApprovedLinkedInPost,
@@ -144,12 +142,12 @@ const sendObjectIdSchema = z
 	.uuid()
 	.optional()
 	.describe(
-		'Optional. A task or draft this send carries out. Once LinkedIn accepts it, the server records the send on the object and moves a task to done, so do not update it yourself. Required when this agent is set to ask first: then the text, recipient and files are read from the object and nothing goes out until a person has approved it, again after any edit, and once it was sent. Refused, with nothing sent, if the object was already sent.',
+		'Optional. A task or draft this send carries out. Once LinkedIn accepts it, the server records the send on the object and moves a task to done, so do not update it yourself. Required when this agent has Draft access: then the text, recipient and files are read from the object and nothing goes out until a person has approved it, again after any edit, and once it was sent. Refused, with nothing sent, if the object was already sent.',
 	)
 
 /**
  * What a caller gets for a send, post or invitation with no `object_id` when this agent is set
- * to ask first for the kind. The person approves a draft from its card (editing first if they
+ * to Draft. The person approves a draft from its card (editing first if they
  * want) or by saying yes in the chat.
  */
 function heldForApproval(what: string, kind: string, pilot: boolean): LinkedInActionRefusal {
@@ -165,7 +163,7 @@ function heldForApproval(what: string, kind: string, pilot: boolean): LinkedInAc
 
 /**
  * Refuses a call that passes anything but `object_id`: what is sent is what is on the object
- * (and, for an agent set to ask first, what a person approved), so a field next to it that
+ * (and, for an agent on Draft, what a person approved), so a field next to it that
  * would change the send is an error, not ignored.
  */
 function refuseExtraFields(args: Record<string, unknown>, what: string): void {
@@ -216,19 +214,22 @@ export function registerLinkedInMcpInstance(
 		storage: ctx.storage,
 	}
 	/**
-	 * What this agent's send setting says for one draft kind, read now: send at once, or draft and
-	 * get a person's approval first. A setting of deny refuses the call.
+	 * What this agent's level on LinkedIn says for a send, read now: Full sends at once, Draft
+	 * drafts and gets a person's approval first. Read refuses the call. The kind only words the
+	 * refusal. `tool` is the tool's own name (its verb), so the group it is in (posts, messages) and
+	 * that group's level decide.
 	 */
 	// Set by sendDecision: whether pilot is why the send in hand waits, for the refusal's wording.
 	let pilotHeld = false
 	const sendDecision = async (
-		kind: string,
+		tool: string,
 		what: string,
 	): Promise<'send_now' | 'needs_approval'> => {
 		const params = {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
-			kind,
+			integrationId: cfg.integrationId,
+			tool,
 			sessionId: ctx.sessionId,
 		}
 		const decision = await decideSend(ctx.db, params)
@@ -282,7 +283,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'publish_post'),
 			{
 				description: scopedDescription(
-					'Publish a LinkedIn post. Pass text (and optionally attachment_file_ids: workspace file ids of up to 9 PNG or JPEG images, shown as a carousel, or exactly one MP4 or MOV video of up to 64 MB) and it posts. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_post draft; it is refused until a person has approved it, again after any edit, and once it has been posted. The server reads the files; never send file bytes. A video post can take about 30 seconds to come back, so wait for the answer and do not call again: the same call is never posted twice. Documents are not supported. To tag a person or company, put {{0}} in the text where the tag goes and pass mentions: [{name, profile_id}]; a typed @name tags nobody. Get profile_id from search_people, get_profile or list_connections (recipient_urn) for a person, or get_company (company_id) for a company. Tags work on direct calls only, not with object_id',
+					'Publish a LinkedIn post. Pass text (and optionally attachment_file_ids: workspace file ids of up to 9 PNG or JPEG images, shown as a carousel, or exactly one MP4 or MOV video of up to 64 MB) and it posts. With Draft access, pass only object_id instead: the task or object that holds a linkedin_post draft; it is refused until a person has approved it, again after any edit, and once it has been posted. The server reads the files; never send file bytes. A video post can take about 30 seconds to come back, so wait for the answer and do not call again: the same call is never posted twice. Documents are not supported. To tag a person or company, put {{0}} in the text where the tag goes and pass mentions: [{name, profile_id}]; a typed @name tags nobody. Get profile_id from search_people, get_profile or list_connections (recipient_urn) for a person, or get_company (company_id) for a company. Tags work on direct calls only, not with object_id',
 					cfg,
 				),
 				// Passthrough so a call that still sends the removed `attachments` reaches the handler and
@@ -327,7 +328,7 @@ export function registerLinkedInMcpInstance(
 								PUBLISH_ATTACHMENTS_REFUSED_MESSAGE,
 							)
 						}
-						const decision = await sendDecision('linkedin_post', 'LinkedIn posts')
+						const decision = await sendDecision('publish_post', 'LinkedIn posts')
 						if (args.object_id) {
 							rec.set({ objectId: args.object_id })
 							const extra = Object.keys(args).filter((key) => key !== 'object_id')
@@ -392,7 +393,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'comment_on_post'),
 			{
 				description: scopedDescription(
-					'Post a top-level comment on a LinkedIn post. Pass post_id and text and it posts. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_comment draft (the comment is its text, the post is its post_id); it is refused until a person has approved it, again after any edit, and once it has been posted. To tag a person or company in a direct comment, put {{0}} in the text where the tag goes and pass mentions: [{name, profile_id}] (profile_id from search_people, get_profile or list_connections recipient_urn, or get_company company_id); tags are not used with object_id',
+					'Post a top-level comment on a LinkedIn post. Pass post_id and text and it posts. If this agent has Draft access, pass only object_id instead: the task or object that holds a linkedin_comment draft (the comment is its text, the post is its post_id); it is refused until a person has approved it, again after any edit, and once it has been posted. To tag a person or company in a direct comment, put {{0}} in the text where the tag goes and pass mentions: [{name, profile_id}] (profile_id from search_people, get_profile or list_connections recipient_urn, or get_company company_id); tags are not used with object_id',
 					cfg,
 				),
 				// Passthrough so a stray field reaches the handler and is refused by name with object_id.
@@ -408,7 +409,7 @@ export function registerLinkedInMcpInstance(
 			async (args) => {
 				try {
 					return await logged('comment_on_post', 'write', undefined, async (rec) => {
-						const decision = await sendDecision('linkedin_comment', 'LinkedIn comments')
+						const decision = await sendDecision('comment_on_post', 'LinkedIn comments')
 						if (args.object_id) {
 							rec.set({ objectId: args.object_id })
 							refuseExtraFields(args, 'the comment and the post are the ones on the object.')
@@ -446,7 +447,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'reply_to_comment'),
 			{
 				description: scopedDescription(
-					'Reply to an existing LinkedIn comment. Pass comment_id and text and it posts. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_comment_reply draft (the reply is its text; the post is its post_id and the comment answered is its comment_id; reply_to holds the comment text, shown above the draft); it is refused until a person has approved it, again after any edit, and once it has been posted. To tag a person or company in a direct reply, put {{0}} in the text where the tag goes and pass mentions: [{name, profile_id}] (profile_id from search_people, get_profile or list_connections recipient_urn, or get_company company_id); tags are not used with object_id',
+					'Reply to an existing LinkedIn comment. Pass comment_id and text and it posts. If this agent has Draft access, pass only object_id instead: the task or object that holds a linkedin_comment_reply draft (the reply is its text; the post is its post_id and the comment answered is its comment_id; reply_to holds the comment text, shown above the draft); it is refused until a person has approved it, again after any edit, and once it has been posted. To tag a person or company in a direct reply, put {{0}} in the text where the tag goes and pass mentions: [{name, profile_id}] (profile_id from search_people, get_profile or list_connections recipient_urn, or get_company company_id); tags are not used with object_id',
 					cfg,
 				),
 				inputSchema: z
@@ -461,10 +462,7 @@ export function registerLinkedInMcpInstance(
 			async (args) => {
 				try {
 					return await logged('reply_to_comment', 'write', undefined, async (rec) => {
-						const decision = await sendDecision(
-							'linkedin_comment_reply',
-							'LinkedIn comment replies',
-						)
+						const decision = await sendDecision('reply_to_comment', 'LinkedIn comment replies')
 						if (args.object_id) {
 							rec.set({ objectId: args.object_id })
 							refuseExtraFields(
@@ -506,7 +504,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'edit_post'),
 			{
 				description: scopedDescription(
-					'Edit the text or commenting permissions of a LinkedIn post this identity already published. Pass post_id and text (or can_comment) and it edits. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_post_edit draft (the new post text is its text, the post is its post_id); it is refused until a person has approved it, again after any edit, and once it has been applied, and only the text changes. To tag a person or company in a direct edit, put {{0}} in the new text where the tag goes and pass mentions: [{name, profile_id}] for every tag in the new text (profile_id from search_people, get_profile or list_connections recipient_urn, or get_company company_id); tags are not used with object_id. Does NOT accept attachments: LinkedIn only allows a text edit (attachments are frozen at publish time). Fails with POST_NOT_FOUND if this identity is not the post author. LinkedIn shows an "edited" marker on the post after this call. Two identical edits of the same post_id within 24h dedup on the linkedin_tool_calls ledger keyed on (actor_id, tool_name, target_id).',
+					'Edit the text or commenting permissions of a LinkedIn post this identity already published. Pass post_id and text (or can_comment) and it edits. If this agent has Draft access, pass only object_id instead: the task or object that holds a linkedin_post_edit draft (the new post text is its text, the post is its post_id); it is refused until a person has approved it, again after any edit, and once it has been applied, and only the text changes. To tag a person or company in a direct edit, put {{0}} in the new text where the tag goes and pass mentions: [{name, profile_id}] for every tag in the new text (profile_id from search_people, get_profile or list_connections recipient_urn, or get_company company_id); tags are not used with object_id. Does NOT accept attachments: LinkedIn only allows a text edit (attachments are frozen at publish time). Fails with POST_NOT_FOUND if this identity is not the post author. LinkedIn shows an "edited" marker on the post after this call. Two identical edits of the same post_id within 24h dedup on the linkedin_tool_calls ledger keyed on (actor_id, tool_name, target_id).',
 					cfg,
 				),
 				inputSchema: z
@@ -522,7 +520,7 @@ export function registerLinkedInMcpInstance(
 					// No ref id: the same post can be edited many times and each edit is a real action,
 					// so it must not collide on the one-ok-row-per-ref index.
 					return await logged('edit_post', 'write', undefined, async (rec) => {
-						const decision = await sendDecision('linkedin_post_edit', 'LinkedIn post edits')
+						const decision = await sendDecision('edit_post', 'LinkedIn post edits')
 						if (args.object_id) {
 							rec.set({ objectId: args.object_id })
 							refuseExtraFields(args, 'the new text and the post are the ones on the object.')
@@ -605,7 +603,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'send_message'),
 			{
 				description: scopedDescription(
-					'Send a LinkedIn direct message. Pass recipient_urn, body and idempotency_key and it sends; plain text only, this tool takes no attachments. If this agent is set to ask first, pass only object_id instead (the task or object that holds the draft): the text sent is the approved text read from the object, and it is refused until a person has approved it. The recipient (recipient_provider_id) and an optional file (attachment_file_id) are filed on the object, and a message with a thread_id on the object goes into that conversation. Then recipient_urn, body and idempotency_key are not used',
+					'Send a LinkedIn direct message. Pass recipient_urn, body and idempotency_key and it sends; plain text only, this tool takes no attachments. If this agent has Draft access, pass only object_id instead (the task or object that holds the draft): the text sent is the approved text read from the object, and it is refused until a person has approved it. The recipient (recipient_provider_id) is filed on the object, and a message with a thread_id on the object goes into that conversation. Files on messages are no longer sent: a draft that carries an attachment_file_id is refused. Then recipient_urn, body and idempotency_key are not used',
 					cfg,
 				),
 				// Passthrough so a call that still sends the removed `attachments` reaches the handler and
@@ -625,7 +623,7 @@ export function registerLinkedInMcpInstance(
 						if ((args as { attachments?: unknown }).attachments !== undefined) {
 							throw new LinkedInIntegrationError('INVALID_INPUT', ATTACHMENTS_REFUSED_MESSAGE)
 						}
-						const decision = await sendDecision('linkedin_message', 'LinkedIn messages')
+						const decision = await sendDecision('send_message', 'LinkedIn messages')
 						if (args.object_id) {
 							rec.set({ objectId: args.object_id })
 							if (args.body !== undefined || args.recipient_urn !== undefined) {
@@ -658,7 +656,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'reply'),
 			{
 				description: scopedDescription(
-					'Reply in an existing LinkedIn conversation thread. Pass thread_id, body and in_reply_to_message_id and it sends. If this agent is set to ask first, pass object_id instead (the task or object that holds the draft): the text sent is the approved text read from the object, and it is refused until a person has approved it. thread_id is optional when the object has metadata.thread_id. body, in_reply_to_message_id and idempotency_key are not used with object_id',
+					'Reply in an existing LinkedIn conversation thread. Pass thread_id, body and in_reply_to_message_id and it sends. If this agent has Draft access, pass object_id instead (the task or object that holds the draft): the text sent is the approved text read from the object, and it is refused until a person has approved it. thread_id is optional when the object has metadata.thread_id. body, in_reply_to_message_id and idempotency_key are not used with object_id',
 					cfg,
 				),
 				inputSchema: {
@@ -685,7 +683,7 @@ export function registerLinkedInMcpInstance(
 			async (args) => {
 				try {
 					return await logged('reply', 'send', undefined, async (rec) => {
-						const decision = await sendDecision('linkedin_message', 'LinkedIn messages')
+						const decision = await sendDecision('reply', 'LinkedIn messages')
 						if (args.object_id) {
 							rec.set({ objectId: args.object_id })
 							if (args.body !== undefined) {
@@ -718,10 +716,14 @@ export function registerLinkedInMcpInstance(
 		server.registerTool(
 			toolName(cfg, 'list_conversations'),
 			{
-				description: scopedDescription('List LinkedIn conversations', cfg),
+				description: scopedDescription(
+					"List LinkedIn conversations, newest first, up to 25 per page (a larger limit is cut to 25). Pass next_cursor back as cursor for the next page. To open the chat with one person, pass person instead of paging: a linkedin.com/in/ profile link, a handle, a provider id or a full name. It returns that person's thread_id (read it with list_messages). A name that matches several people returns candidates and looks nothing up: retry with one profile_url. person ignores limit and cursor",
+					cfg,
+				),
 				inputSchema: {
-					limit: z.number().int().min(1).max(50).optional(),
+					limit: z.number().int().min(1).optional(),
 					cursor: z.string().optional(),
+					person: z.string().min(1).max(300).optional(),
 				},
 			},
 			async (args) => {
@@ -881,7 +883,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'send_connection_request'),
 			{
 				description: scopedDescription(
-					'Send a LinkedIn connection invitation. Pass user_id and an optional message and it sends. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_connection_request draft (the note is its text, the person is its recipient_provider_id); it is refused until a person has approved it, again after any edit, and once it has been sent. user_id and message are not used with object_id',
+					'Send a LinkedIn connection invitation. Pass user_id and an optional message and it sends. If this agent has Draft access, pass only object_id instead: the task or object that holds a linkedin_connection_request draft (the note is its text, the person is its recipient_provider_id); it is refused until a person has approved it, again after any edit, and once it has been sent. user_id and message are not used with object_id',
 					cfg,
 				),
 				inputSchema: {
@@ -894,7 +896,7 @@ export function registerLinkedInMcpInstance(
 				try {
 					return await logged('send_connection_request', 'send', args.user_id, async (rec) => {
 						const decision = await sendDecision(
-							'linkedin_connection_request',
+							'send_connection_request',
 							'LinkedIn connection requests',
 						)
 						// LinkedIn blocks a new invite to someone whose invite was withdrawn, and the
@@ -992,7 +994,7 @@ export function registerLinkedInMcpInstance(
 			toolName(cfg, 'list_user_posts'),
 			{
 				description: scopedDescription(
-					'List the recent posts of one person or one company. Pass exactly one of person (public handle, provider id or member URN) or company (numeric id, slug or company URL). Returns author (provider_id, type, name, public_identifier), posts (post_id, posted_at, text cut to 500 characters, is_repost, reactions, comments, already_liked, url) and next_cursor. Use post_id exactly as returned for react_to_post and read_post_comments. A handle or slug costs two profile views, a provider id or numeric company id costs one; profile views share a budget of 100 a day with get_profile and get_company.',
+					'List the recent posts of one person or one company. Pass exactly one of person (public handle, provider id or member URN) or company (numeric id, slug or company URL). Returns author (provider_id, type, name, public_identifier), posts (post_id, posted_at, text cut to 500 characters, is_repost, reactions, comments, already_liked, url) and next_cursor. Use post_id exactly as returned for read_post_comments. A handle or slug costs two profile views, a provider id or numeric company id costs one; profile views share a budget of 100 a day with get_profile and get_company.',
 					cfg,
 				),
 				inputSchema: {
@@ -1049,122 +1051,6 @@ export function registerLinkedInMcpInstance(
 					)
 				} catch (err) {
 					return toolError(toolName(cfg, 'get_company'), err)
-				}
-			},
-		)
-	}
-
-	if (allowed.has('react_to_post')) {
-		server.registerTool(
-			toolName(cfg, 'react_to_post'),
-			{
-				description: scopedDescription(
-					'Like one LinkedIn post. Pass post_id exactly as list_user_posts returned it and author_provider_id (author.provider_id from the same call). Only a like is supported. Limits: 15 likes a day, and one like per author per 7 days; a post this account already liked returns already_liked: true and sends nothing.',
-					cfg,
-				),
-				inputSchema: {
-					post_id: z.string().trim().min(1),
-					author_provider_id: z.string().trim().min(1),
-					reaction: z.enum(['like']).optional(),
-				},
-			},
-			async (args) => {
-				try {
-					return jsonResult(
-						await logged(
-							'react_to_post',
-							'write',
-							args.author_provider_id,
-							async (rec) => {
-								const result = await reactToLinkedInPost(opCtx, logCtx, args)
-								rec.set({ refId: result.post_id })
-								if (result.already_liked) rec.markNoop()
-								return result
-							},
-							REACT_TO_POST_CAP,
-						),
-					)
-				} catch (err) {
-					return toolError(toolName(cfg, 'react_to_post'), err)
-				}
-			},
-		)
-	}
-
-	if (allowed.has('send_inmail')) {
-		server.registerTool(
-			toolName(cfg, 'send_inmail'),
-			{
-				description: scopedDescription(
-					'Send a LinkedIn InMail to someone you are not connected to, spending exactly one InMail credit. Pass recipient_provider_id, body (at most 1900 characters, no subject, plain text) and idempotency_key and it sends. If this agent is set to ask first, pass only object_id instead: the task or object that holds a linkedin_inmail draft (recipient_provider_id, body, optional attachment_file_id); the text, recipient and file sent are the ones on the object, and it is refused until a person has approved it, again after any edit, and once it has been sent. Refused with nothing sent when the recipient is already a 1st-degree connection (use send_message), when classic credits are 2 or fewer (LINKEDIN_INMAIL_UNAVAILABLE: stop drafting InMails for this account and use another channel; check get_inmail_balance first), or after 5 InMails in a rolling 24 hours (RATE_LIMITED_LINKEDIN). Returns message_id, chat_id, sent_at, credits_before and credits_after.',
-					cfg,
-				),
-				inputSchema: {
-					object_id: z.string().uuid().optional(),
-					recipient_provider_id: z.string().min(1).optional(),
-					body: z.string().min(1).max(1900).optional(),
-					idempotency_key: z
-						.string()
-						.min(1)
-						.max(128)
-						.optional()
-						.describe(
-							'Required for a direct send: a retry with the same key cannot spend a second credit. Not used with object_id.',
-						),
-				},
-			},
-			async (args) => {
-				try {
-					return await logged(
-						'send_inmail',
-						'send',
-						args.recipient_provider_id,
-						async (rec) => {
-							const decision = await sendDecision('linkedin_inmail', 'LinkedIn InMails')
-							if (args.object_id) {
-								rec.set({ objectId: args.object_id })
-								if (
-									args.recipient_provider_id !== undefined ||
-									args.body !== undefined ||
-									args.idempotency_key !== undefined
-								) {
-									throw new LinkedInIntegrationError(
-										'INVALID_INPUT',
-										'Do not pass recipient_provider_id, body or idempotency_key with object_id: the InMail sent is the one on the object.',
-									)
-								}
-								const sent = await sendApprovedLinkedInObject(opCtx, {
-									object_id: args.object_id,
-									requireApproval: decision === 'needs_approval',
-									onResolved: (resolved) => rec.set(resolved),
-									inmail: { onCredits: (data) => rec.set({ data }) },
-								})
-								return jsonResult(learned(rec, sent, { refId: sent.message_id }))
-							}
-							if (decision === 'needs_approval') {
-								throw heldForApproval('An InMail', 'linkedin_inmail', pilotHeld)
-							}
-							if (!args.recipient_provider_id || !args.body || !args.idempotency_key) {
-								throw new LinkedInIntegrationError(
-									'INVALID_INPUT',
-									'Give recipient_provider_id, body and idempotency_key, or object_id for a draft.',
-								)
-							}
-							const sent = await sendInmailDirect(
-								opCtx,
-								{
-									recipient_provider_id: args.recipient_provider_id,
-									body: args.body,
-									idempotency_key: args.idempotency_key,
-								},
-								(data) => rec.set({ data }),
-							)
-							return jsonResult(learned(rec, sent, { refId: sent.message_id }))
-						},
-						INMAIL_DAILY_CAP,
-					)
-				} catch (err) {
-					return toolError(toolName(cfg, 'send_inmail'), err)
 				}
 			},
 		)

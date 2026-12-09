@@ -17,6 +17,10 @@
 import accountingActorsData from './data/accounting-actors.json'
 import accountingSkillsData from './data/accounting-skills.json'
 import accountingTriggersData from './data/accounting-triggers.json'
+import contentMarketingActorsData from './data/content-marketing-actors.json'
+import contentMarketingSkillsData from './data/content-marketing-skills.json'
+import contentMarketingTriggersData from './data/content-marketing-triggers.json'
+import contentMarketingViewsData from './data/content-marketing-views.json'
 import customerVoiceActorsData from './data/customer-voice-actors.json'
 import customerVoiceSkillsData from './data/customer-voice-skills.json'
 import customerVoiceTriggersData from './data/customer-voice-triggers.json'
@@ -35,6 +39,8 @@ import marketWatchTriggersData from './data/market-watch-triggers.json'
 import meetingLoopActorsData from './data/meeting-loop-actors.json'
 import meetingLoopSkillsData from './data/meeting-loop-skills.json'
 import meetingLoopTriggersData from './data/meeting-loop-triggers.json'
+import presentationDesignerActorsData from './data/presentation-designer-actors.json'
+import presentationDesignerSkillsData from './data/presentation-designer-skills.json'
 import productDeliveryActorsData from './data/product-delivery-actors.json'
 import productDeliverySkillsData from './data/product-delivery-skills.json'
 import productDeliveryTriggersData from './data/product-delivery-triggers.json'
@@ -48,6 +54,9 @@ import productUsageViewsData from './data/product-usage-views.json'
 import signalIntakeActorsData from './data/signal-intake-actors.json'
 import signalIntakeSkillsData from './data/signal-intake-skills.json'
 import signalIntakeTriggersData from './data/signal-intake-triggers.json'
+import supplierWatchActorsData from './data/supplier-watch-actors.json'
+import supplierWatchSkillsData from './data/supplier-watch-skills.json'
+import supplierWatchTriggersData from './data/supplier-watch-triggers.json'
 import workspaceImprovementsSkillsData from './data/workspace-improvements-skills.json'
 import workspaceImprovementsTriggersData from './data/workspace-improvements-triggers.json'
 import workspaceImprovementsViewsData from './data/workspace-improvements-views.json'
@@ -84,7 +93,7 @@ export interface ViewData extends ViewSnapshotSource {
 }
 
 // Shape shared by every marketplace Loop bundle (./discovery-loop,
-// ./market-watch-loop, ./signal-intake-loop, ./meeting-loop, ./product-release-loop, ./product-delivery-loop, ./customer-voice-loop, ./product-usage-loop, ./accounting-loop) so dev-bootstrap.ts's MARKETPLACE_SEED_CONFIGS can treat
+// ./market-watch-loop, ./signal-intake-loop, ./meeting-loop, ./product-release-loop, ./product-delivery-loop, ./customer-voice-loop, ./content-marketing-loop, ./product-usage-loop, ./accounting-loop) so dev-bootstrap.ts's MARKETPLACE_SEED_CONFIGS can treat
 // them uniformly.
 export interface MarketplaceLoopSeedConfig {
 	loop: {
@@ -92,7 +101,10 @@ export interface MarketplaceLoopSeedConfig {
 		name: string
 		version: string
 		useCase: string
+		// One short sentence for the marketplace and install screens.
 		description: string
+		// The long text the installed flow carries as its body, which its agents read. Stored in loop_settings.
+		body?: string
 		// Entry/close conditions, tags and starter targets for the loop page. Optional.
 		settings?: LoopSettings
 	}
@@ -110,13 +122,16 @@ const actorsById: Record<string, ActorData> = {
 	...(accountingActorsData as Record<string, ActorData>),
 	...(marketWatchActorsData as Record<string, ActorData>),
 	...(meetingLoopActorsData as Record<string, ActorData>),
+	...(presentationDesignerActorsData as Record<string, ActorData>),
 	...(discoveryActorsData as Record<string, ActorData>),
 	...(productDeliveryActorsData as Record<string, ActorData>),
 	...(productReleaseActorsData as Record<string, ActorData>),
 	...(customerVoiceActorsData as Record<string, ActorData>),
+	...(contentMarketingActorsData as Record<string, ActorData>),
 	...(knowledgeWikiActorsData as Record<string, ActorData>),
 	...(productUsageActorsData as Record<string, ActorData>),
 	...(signalIntakeActorsData as Record<string, ActorData>),
+	...(supplierWatchActorsData as Record<string, ActorData>),
 }
 
 const triggersById: Record<string, TriggerData> = {
@@ -127,9 +142,11 @@ const triggersById: Record<string, TriggerData> = {
 	...(productDeliveryTriggersData as Record<string, TriggerData>),
 	...(productReleaseTriggersData as Record<string, TriggerData>),
 	...(customerVoiceTriggersData as Record<string, TriggerData>),
+	...(contentMarketingTriggersData as Record<string, TriggerData>),
 	...(knowledgeWikiTriggersData as Record<string, TriggerData>),
 	...(productUsageTriggersData as Record<string, TriggerData>),
 	...(signalIntakeTriggersData as Record<string, TriggerData>),
+	...(supplierWatchTriggersData as Record<string, TriggerData>),
 	...(workspaceImprovementsTriggersData as Record<string, TriggerData>),
 }
 
@@ -137,19 +154,23 @@ const skillsById: Record<string, SkillData> = {
 	...(accountingSkillsData as Record<string, SkillData>),
 	...(marketWatchSkillsData as Record<string, SkillData>),
 	...(meetingLoopSkillsData as Record<string, SkillData>),
+	...(presentationDesignerSkillsData as Record<string, SkillData>),
 	...(discoverySkillsData as Record<string, SkillData>),
 	...(productDeliverySkillsData as Record<string, SkillData>),
 	...(productReleaseSkillsData as Record<string, SkillData>),
 	...(customerVoiceSkillsData as Record<string, SkillData>),
+	...(contentMarketingSkillsData as Record<string, SkillData>),
 	...(knowledgeWikiSkillsData as Record<string, SkillData>),
 	...(productUsageSkillsData as Record<string, SkillData>),
 	...(signalIntakeSkillsData as Record<string, SkillData>),
+	...(supplierWatchSkillsData as Record<string, SkillData>),
 	...(workspaceImprovementsSkillsData as Record<string, SkillData>),
 }
 
 const viewsById: Record<string, ViewData> = {
 	...(discoveryViewsData as Record<string, ViewData>),
 	...(customerVoiceViewsData as Record<string, ViewData>),
+	...(contentMarketingViewsData as Record<string, ViewData>),
 	...(knowledgeWikiViewsData as Record<string, ViewData>),
 	...(productUsageViewsData as Record<string, ViewData>),
 	...(workspaceImprovementsViewsData as Record<string, ViewData>),

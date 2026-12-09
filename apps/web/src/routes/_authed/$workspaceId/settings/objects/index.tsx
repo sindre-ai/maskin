@@ -1,3 +1,4 @@
+import { AddItemTypeDialog, parseItemTypeProposal } from '@/components/objects/add-item-type-dialog'
 import { PropertyTypeGrid, propertyTypeLabel } from '@/components/objects/property-type-grid'
 import { SettingsLinkRow } from '@/components/settings/settings-link-row'
 import { SettingsPageTitle } from '@/components/settings/settings-page-title'
@@ -22,9 +23,11 @@ import { relationshipTypeLabel } from '@/lib/constants'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
 import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import type { ItemTypeSettings } from '@maskin/shared'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ChevronRight, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 
 interface FieldDefinition {
 	name: string
@@ -33,9 +36,19 @@ interface FieldDefinition {
 	values?: string[]
 }
 
+const ADD_TYPE_ADMIN_ONLY = 'Only owners and admins can add item types'
+
 export const Route = createFileRoute('/_authed/$workspaceId/settings/objects/')({
-	validateSearch: (search: Record<string, unknown>): { type?: string } => ({
+	validateSearch: (search: Record<string, unknown>): { type?: string; proposal?: string } => ({
 		type: typeof search.type === 'string' ? search.type : undefined,
+		// An item type an agent proposed in chat, as JSON. It opens the Add type dialog, prefilled.
+		// The router has already turned the JSON into an object by now, so turn it back into text.
+		proposal:
+			typeof search.proposal === 'string'
+				? search.proposal
+				: search.proposal && typeof search.proposal === 'object'
+					? JSON.stringify(search.proposal)
+					: undefined,
 	}),
 	component: ObjectsPage,
 	errorComponent: ({ error }) => <RouteError error={error} />,
@@ -56,8 +69,14 @@ function ObjectsPage() {
 		.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
 	const typeValues = objectTypes.map((t) => t.value)
 	// No ?type= shows the list of types; a type opens its properties (mockup: Item types).
-	const { type: typeParam } = Route.useSearch()
+	const { type: typeParam, proposal: proposalParam } = Route.useSearch()
 	const activeType = typeParam && typeValues.includes(typeParam) ? typeParam : undefined
+	const navigate = useNavigate()
+	const isAdmin = workspace.role === 'owner' || workspace.role === 'admin'
+	// Adding a type changes what everyone sees, so only owners and admins can.
+	const canAddType = canWrite && isAdmin
+	const proposal = useMemo(() => parseItemTypeProposal(proposalParam), [proposalParam])
+	const [showAddType, setShowAddType] = useState(proposal !== undefined && canAddType)
 
 	const [showAdd, setShowAdd] = useState(false)
 	const [newName, setNewName] = useState('')
@@ -101,6 +120,19 @@ function ObjectsPage() {
 		})
 		resetForm()
 		setShowAdd(false)
+	}
+
+	const closeAddType = (open: boolean) => {
+		setShowAddType(open)
+		// Drop a handled proposal from the address so a refresh does not reopen it.
+		if (!open && proposalParam) {
+			navigate({
+				to: '/$workspaceId/settings/objects',
+				params: { workspaceId },
+				search: { type: typeParam },
+				replace: true,
+			})
+		}
 	}
 
 	return (
@@ -170,6 +202,24 @@ function ObjectsPage() {
 							)
 						})}
 					</ul>
+					<div className="mt-5 px-2">
+						<ViewerTooltip className="inline-flex shrink-0">
+							<Button
+								className={PILL_BUTTON}
+								disabled={!canAddType}
+								title={canWrite && !isAdmin ? ADD_TYPE_ADMIN_ONLY : undefined}
+								onClick={() => setShowAddType(true)}
+							>
+								<Plus size={14} aria-hidden className="mr-1" />
+								Add type
+							</Button>
+						</ViewerTooltip>
+						{canWrite && !isAdmin && (
+							<p className="mt-2 text-xs text-muted-foreground">
+								{ADD_TYPE_ADMIN_ONLY}. Ask an owner or admin to add one, or to change your role.
+							</p>
+						)}
+					</div>
 				</>
 			)}
 
@@ -186,6 +236,24 @@ function ObjectsPage() {
 					</div>
 				</>
 			)}
+
+			<AddItemTypeDialog
+				open={showAddType}
+				onOpenChange={closeAddType}
+				workspaceId={workspaceId}
+				settings={settings as ItemTypeSettings}
+				takenTypeIds={typeValues}
+				initial={proposal}
+				onCreated={(typeId, displayName) => {
+					toast.success(`${displayName} added`)
+					navigate({
+						to: '/$workspaceId/settings/objects',
+						params: { workspaceId },
+						search: { type: typeId },
+						replace: true,
+					})
+				}}
+			/>
 
 			<ResponsiveDialog
 				open={showAdd}

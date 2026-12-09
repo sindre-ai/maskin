@@ -219,6 +219,7 @@ Update one or more existing objects and/or create relationships between existing
 | `updates[].content` | `string` | no | New markdown body (the whole body). |
 | `updates[].append` | `string` | no | Text added to the end of the stored body, exactly as sent. Not together with `content` or `replace`. |
 | `updates[].replace` | `object` | no | `{ find, with, all? }`. Swaps one exact piece of the stored body for new text. If `find` is not in the body, or is in it more than once and `all` is not `true`, nothing is written and the error says which. Not together with `content` or `append`. |
+| `updates[].expected_updated_at` | `string` (ISO timestamp) | no | The `updatedAt` you read. If the object changed since, nothing is written and the error gives the current `updatedAt`. Send it with a whole-body `content` write. |
 | `updates[].status` | `string` | no | New status. Must be valid for the object's type in this workspace. |
 | `updates[].metadata` | `object` | no | Key/value patch. **Shallow-merged** — see below. |
 | `updates[].driver` | `uuid \| null` | no | Set a new driver, or pass `null` to clear the driver. |
@@ -249,6 +250,10 @@ Update one or more existing objects and/or create relationships between existing
   }
 }
 ```
+
+To write a whole body safely, read the object first (`get_objects` returns `updatedAt`) and send that value as `expected_updated_at`. If someone else saved in between, you get "This object changed after you read it. Read it again and redo your edit. Nothing was written." with the current `updatedAt`, instead of silently overwriting their change. Leave it out and the write works as before.
+
+Several entries for one `id` in one call run in the order sent, and every row for that `id` returns the object as stored after the last of them, not the state after its own edit.
 
 Sending `content` with `append` or `replace` on one entry, or `append` with `replace`, is refused. A refused edit writes nothing.
 

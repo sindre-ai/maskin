@@ -1,4 +1,4 @@
-import { FEATURE_AREAS } from '@maskin/shared'
+import { FEATURE_AREAS, isFlowStep } from '@maskin/shared'
 
 /**
  * What the iPhone app may send through `POST /api/telemetry/client`: the event names and, per
@@ -12,12 +12,19 @@ import { FEATURE_AREAS } from '@maskin/shared'
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 // A short label such as a screen name ("For you"). Words only, no sentences.
 const LABEL = /^[A-Za-z0-9 _.:-]{1,40}$/
+// Several ids or slugs joined by commas ("agent,from"): a fixed list of categories, no sentences.
+const ID_LIST = /^[A-Za-z0-9_-]{1,32}(,[A-Za-z0-9_-]{1,32}){0,7}$/
 
-type ValueRule = 'id' | 'label' | 'int' | readonly string[]
+type ValueRule = 'id' | 'idlist' | 'label' | 'int' | 'bool' | readonly string[]
 
 const CARD_KIND = ['decision', 'thread'] as const
 
-const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
+// Caller ID from contacts: whether the phone has Maskin switched on, and how many numbers it holds
+// as a bucket. Never a number or a name.
+const CALLER_ID_STATUS = ['enabled', 'disabled', 'unknown'] as const
+const CALLER_ID_NUMBERS_BUCKET = ['0', '1_100', '101_500', '501_1000', '1000_plus'] as const
+
+export const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 	app_installed: {},
 	first_sign_in: {},
 	app_opened: {},
@@ -49,7 +56,44 @@ const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 		bulk_batch_size: 'int',
 	},
 	object_viewed: { entity_id: 'id', entity_type: ['object'], object_type: 'id' },
-	// The two generic step events from the plan, for flows with no screen of their own.
+	// The Chats list events: buckets and categories only, never a chat title, id or search text.
+	chat_opened_from_list: {
+		source: 'id',
+		section: 'id',
+		position_bucket: 'id',
+		marker: 'id',
+		filter: 'id',
+		group_by: 'id',
+	},
+	chat_row_action: { action: 'id', via: 'id' },
+	chat_list_search_used: { result_count_bucket: 'id', operators: 'idlist' },
+	// Stop pressed on a reply that was still being written, as on the web.
+	chat_stop_clicked: {
+		entity_id: 'id',
+		entity_type: ['session'],
+		session_id: 'id',
+		chat_activity_card: 'bool',
+		seconds_running: 'int',
+	},
+	// The full-screen message view: opened, and a message sent from it. Platform and length only,
+	// never the text. Same names as the web events (platform web, char_count).
+	composer_expanded: { platform: ['web', 'iphone'], char_count: 'int' },
+	composer_expanded_send: { platform: ['web', 'iphone'], char_count: 'int' },
+	// A result opened from the Search tab. Counts, kinds and ids only, never the words typed. The
+	// surface (iphone) is set by this route, so the phone does not send it.
+	search_result_opened: {
+		entity_id: 'id',
+		entity_type: 'id',
+		result_group: 'id',
+		position: 'int',
+		result_count: 'int',
+		has_query: 'bool',
+	},
+	caller_id_status: { status: CALLER_ID_STATUS, numbers_bucket: CALLER_ID_NUMBERS_BUCKET },
+	// The two generic step events from the plan, for flows with no screen of their own. The phone's
+	// first-launch steps (push permission shown, chat sent, reply received, first screen with
+	// content, computer view) are flow_step with flow iphone_first_launch. The flow and step must
+	// be a pair from FLOW_STEPS in @maskin/shared, checked in checkClientEvent.
 	flow_step: { flow: 'id', step: 'id', flow_id: 'id', duration_ms: 'int' },
 	flow_error: { flow: 'id', step: 'id', error_category: 'id' },
 }
@@ -71,7 +115,10 @@ function valueProblem(rule: ValueRule, value: string | number | boolean): string
 			? null
 			: 'must be a whole number, zero or more'
 	}
+	if (rule === 'bool') return typeof value === 'boolean' ? null : 'must be true or false'
 	if (typeof value !== 'string') return 'must be a string'
+	if (rule === 'idlist')
+		return ID_LIST.test(value) ? null : 'must be a short list of ids joined by commas'
 	if (rule === 'id')
 		return ID.test(value) ? null : 'must be an id or slug (letters, digits, _ or -)'
 	if (rule === 'label') return LABEL.test(value) ? null : 'must be a short label'
@@ -101,6 +148,15 @@ export function checkClientEvent(
 		}
 		const problem = valueProblem(rule, value)
 		if (problem) return { path, message: `Property "${key}" ${problem}` }
+	}
+	if (name === 'flow_step' || name === 'flow_error') {
+		const { flow, step } = properties
+		if (typeof flow !== 'string' || typeof step !== 'string' || !isFlowStep(flow, step)) {
+			return {
+				path: `events[${index}].properties.step`,
+				message: `"${name}" needs a flow and a step that are in the shared step list`,
+			}
+		}
 	}
 	return null
 }

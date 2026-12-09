@@ -38,6 +38,8 @@ public final class ObjectsStore {
 	public private(set) var scope: ObjectsScope = .all
 	public private(set) var typeFilter: String?
 	public private(set) var statusFilter: String?
+	/// The actor id picked with "Driver" in the search field; nil shows every driver.
+	public private(set) var driverFilter: String?
 	/// Only the actor's starred objects. The API has no star filter, so this narrows what is
 	/// loaded; while it is on the list keeps paging until the starred ones surface.
 	public var starredOnly = false
@@ -223,12 +225,12 @@ public final class ObjectsStore {
 	public var statusOptions: [String] { directory.schema.statuses(for: typeFilter) }
 
 	public var isFiltered: Bool {
-		typeFilter != nil || statusFilter != nil || starredOnly || !searchText.isEmpty || effectiveScope == .needsYou
+		typeFilter != nil || statusFilter != nil || driverFilter != nil || starredOnly || !searchText.isEmpty || effectiveScope == .needsYou
 	}
 
 	private var query: ObjectsQuery {
 		ObjectsQuery(
-			type: typeFilter, status: statusFilter,
+			type: typeFilter, status: statusFilter, driver: driverFilter,
 			search: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
 			limit: Self.pageSize, offset: 0, sort: display.sort,
 			reversed: display.isReversed)
@@ -267,6 +269,7 @@ public final class ObjectsStore {
 		scope = .all
 		typeFilter = nil
 		statusFilter = nil
+		driverFilter = nil
 		starredOnly = false
 		quickFilters = []
 		searchText = ""
@@ -365,6 +368,12 @@ public final class ObjectsStore {
 		await fetchFirstPage(showSpinner: true)
 	}
 
+	public func setDriver(_ driver: String?) async {
+		guard driver != driverFilter else { return }
+		driverFilter = driver
+		await fetchFirstPage(showSpinner: true)
+	}
+
 	public func setStarredOnly(_ on: Bool) async {
 		guard on != starredOnly else { return }
 		await setScope(on ? .favourites : .all)
@@ -410,6 +419,7 @@ public final class ObjectsStore {
 		await setSort(.needsYou)
 		await setLayout(.list)
 		if statusFilter != nil { await setStatus(nil) }
+		if driverFilter != nil { await setDriver(nil) }
 		if typeFilter != nil { await setScope(.all) }
 	}
 
@@ -898,6 +908,7 @@ public final class ObjectsStore {
 	private func matchesFilters(_ object: WorkObject) -> Bool {
 		if let typeFilter, object.type != typeFilter { return false }
 		if let statusFilter, object.status != statusFilter { return false }
+		if let driverFilter, object.driverId != driverFilter { return false }
 		if !searchText.isEmpty {
 			return object.displayTitle.localizedCaseInsensitiveContains(searchText)
 		}

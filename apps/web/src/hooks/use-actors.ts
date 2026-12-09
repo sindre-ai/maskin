@@ -117,6 +117,12 @@ export function useUpdateActor(workspaceId?: string) {
 			if (data.default_workspace_id !== undefined) {
 				queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
 			}
+			// The no-mailbox notice on the agent page comes from the access view, so it clears on a save.
+			if (data.mailbox !== undefined && workspaceId) {
+				queryClient.invalidateQueries({
+					queryKey: queryKeys.integrations.agentAccess(workspaceId, id),
+				})
+			}
 		},
 	})
 }

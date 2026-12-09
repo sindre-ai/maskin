@@ -18,7 +18,7 @@ import { sendApprovedLinkedInObject } from '../../lib/integrations/providers/lin
 import type { LinkedInClient } from '../../lib/integrations/providers/linkedin-unipile/unipile-client'
 import { DELIVERED_ACTION, recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
-import { insertActor, insertLinkedinSendModes, insertObject, insertWorkspace } from '../factories'
+import { insertActor, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 /**
@@ -83,11 +83,6 @@ function fakeStorage() {
 }
 
 const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(64)])
-const PNG = Buffer.concat([
-	Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-	Buffer.alloc(64),
-])
-const EXE = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(64)])
 
 async function fileIn(
 	wsId: string,
@@ -113,8 +108,6 @@ async function fileIn(
 async function setup(overrides: Record<string, unknown> = {}) {
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
-	// These tests are about the approval path: the agent is set to ask first for LinkedIn sends.
-	await insertLinkedinSendModes(db, { workspaceId: ws.id, agentId: actorId, mode: 'ask_first' })
 	await db.insert(integrations).values({
 		workspaceId: ws.id,
 		provider: 'linkedin-unipile',
@@ -238,7 +231,7 @@ describe('sendApprovedLinkedInObject', () => {
 		})
 		await approve(ws.id, actorId, object)
 		await expect(sendApprovedLinkedInObject(ctx, { object_id: object.id })).rejects.toThrow(
-			/A conversation or a recipient is required/,
+			/no LinkedIn conversation to go into.*add the conversation ID to the draft/i,
 		)
 		await sendApprovedLinkedInObject(ctx, { object_id: object.id, thread_id: 'thread-9' })
 		expect(reply).toHaveBeenCalledWith(expect.objectContaining({ thread_id: 'thread-9' }))
@@ -301,124 +294,12 @@ describe('sendApprovedLinkedInObject with a file', () => {
 		return { ...base, store, file, object, ctx: { ...base.ctx, storage: store.storage } }
 	}
 
-	it('sends exactly one file with the approved message', async () => {
+	it('refuses an approved draft that carries a file, and sends nothing', async () => {
 		const reply = stubbedClient()
 		const { ctx, ws, actorId, object } = await withFile()
 		await approve(ws.id, actorId, object)
-
-		await sendApprovedLinkedInObject(ctx, { object_id: object.id })
-
-		expect(reply).toHaveBeenCalledTimes(1)
-		const payload = reply.mock.calls[0]?.[0] as { attachments: Array<Record<string, string>> }
-		expect(payload.attachments).toEqual([
-			{ content: PDF.toString('base64'), content_type: 'application/pdf', filename: 'deck.pdf' },
-		])
-	})
-
-	it('refuses a file nobody approved, and sends nothing', async () => {
-		const reply = stubbedClient()
-		const { ctx, object } = await withFile()
 		await expect(sendApprovedLinkedInObject(ctx, { object_id: object.id })).rejects.toThrow(
-			/No person has approved/,
-		)
-		expect(reply).not.toHaveBeenCalled()
-	})
-
-	it('withdraws the approval when the file is swapped for another', async () => {
-		const reply = stubbedClient()
-		const { ctx, ws, actorId, object, store } = await withFile()
-		await approve(ws.id, actorId, object)
-		const other = await fileIn(ws.id, actorId, store, { name: 'other.pdf', bytes: PDF })
-		await db
-			.update(objects)
-			.set({ metadata: { ...(object.metadata as object), attachment_file_id: other.id } })
-			.where(eq(objects.id, object.id))
-		await expect(sendApprovedLinkedInObject(ctx, { object_id: object.id })).rejects.toThrow(
-			/No person has approved/,
-		)
-		expect(reply).not.toHaveBeenCalled()
-	})
-
-	it('refuses a file that changed after the approval', async () => {
-		const reply = stubbedClient()
-		const { ctx, ws, actorId, object, file } = await withFile()
-		await approve(ws.id, actorId, object)
-		await db
-			.update(files)
-			.set({ updatedAt: new Date(Date.now() + 60_000) })
-			.where(eq(files.id, file.id))
-		await expect(sendApprovedLinkedInObject(ctx, { object_id: object.id })).rejects.toThrow(
-			/changed after it was approved/,
-		)
-		expect(reply).not.toHaveBeenCalled()
-	})
-
-	it('types a file by its bytes: a .pdf name holding PNG bytes goes as a PNG', async () => {
-		const reply = stubbedClient()
-		const { ctx, ws, actorId, object } = await withFile({ name: 'report.pdf', bytes: PNG })
-		await approve(ws.id, actorId, object)
-		await sendApprovedLinkedInObject(ctx, { object_id: object.id })
-		const payload = reply.mock.calls[0]?.[0] as { attachments: Array<Record<string, string>> }
-		expect(payload.attachments[0]?.content_type).toBe('image/png')
-	})
-
-	it('refuses an .exe renamed .pdf', async () => {
-		const reply = stubbedClient()
-		const { ctx, ws, actorId, object } = await withFile({ name: 'invoice.pdf', bytes: EXE })
-		await approve(ws.id, actorId, object)
-		await expect(sendApprovedLinkedInObject(ctx, { object_id: object.id })).rejects.toThrow(
-			/not a PDF, PNG or JPEG/,
-		)
-		expect(reply).not.toHaveBeenCalled()
-	})
-
-	it('allows 10 MB and refuses one byte more', async () => {
-		const reply = stubbedClient()
-		const tenMb = 10 * 1024 * 1024
-		const atLimit = await withFile({
-			bytes: Buffer.concat([PDF, Buffer.alloc(tenMb - PDF.length)]),
-		})
-		await approve(atLimit.ws.id, atLimit.actorId, atLimit.object)
-		await sendApprovedLinkedInObject(atLimit.ctx, { object_id: atLimit.object.id })
-		expect(reply).toHaveBeenCalledTimes(1)
-
-		const over = await withFile({
-			bytes: Buffer.concat([PDF, Buffer.alloc(tenMb + 1 - PDF.length)]),
-		})
-		await approve(over.ws.id, over.actorId, over.object)
-		await expect(
-			sendApprovedLinkedInObject(over.ctx, { object_id: over.object.id }),
-		).rejects.toThrow(/over the 10 MB limit/)
-		expect(reply).toHaveBeenCalledTimes(1)
-	})
-
-	it('checks the stored bytes too, not only the size on the file row', async () => {
-		const reply = stubbedClient()
-		const tenMb = 10 * 1024 * 1024
-		const { ctx, ws, actorId, object } = await withFile({
-			bytes: Buffer.concat([PDF, Buffer.alloc(tenMb + 1 - PDF.length)]),
-			sizeBytes: 100,
-		})
-		await approve(ws.id, actorId, object)
-		await expect(sendApprovedLinkedInObject(ctx, { object_id: object.id })).rejects.toThrow(
-			/over the 10 MB limit/,
-		)
-		expect(reply).not.toHaveBeenCalled()
-	})
-
-	it('refuses a file that belongs to another workspace', async () => {
-		const reply = stubbedClient()
-		const { ctx, ws, actorId, object, store } = await withFile()
-		const elsewhere = await insertWorkspace(db, actorId)
-		const foreign = await fileIn(elsewhere.id, actorId, store, { name: 'x.pdf', bytes: PDF })
-		await db
-			.update(objects)
-			.set({ metadata: { ...(object.metadata as object), attachment_file_id: foreign.id } })
-			.where(eq(objects.id, object.id))
-		const [edited] = await db.select().from(objects).where(eq(objects.id, object.id))
-		await approve(ws.id, actorId, edited)
-		await expect(sendApprovedLinkedInObject(ctx, { object_id: object.id })).rejects.toThrow(
-			/not a file in this workspace/,
+			/Files on LinkedIn messages are no longer sent/,
 		)
 		expect(reply).not.toHaveBeenCalled()
 	})
@@ -433,7 +314,7 @@ describe('sendApprovedLinkedInObject with a file', () => {
 				idempotency_key: 'k-1',
 				attachments: [{ content: 'AAAA', content_type: 'application/pdf', filename: 'a.pdf' }],
 			}),
-		).rejects.toThrow(/attachment_file_id/)
+		).rejects.toThrow(/no longer sent/)
 		expect(stub.sendMessage).not.toHaveBeenCalled()
 	})
 })

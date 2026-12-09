@@ -5,6 +5,7 @@ import {
 	buildFlowErrorProps,
 	buildFlowStepProps,
 	createFlowClock,
+	featureAreaForEvent,
 } from '@maskin/shared'
 import type { CaptureOptions } from 'posthog-js'
 import { getStoredActor } from './auth'
@@ -121,6 +122,18 @@ export function trackBetArchived(p: BaseProps & { entity_type: 'bet' }): void {
 // `plan` and `trial_state` are categories read from the cached billing state at the
 // moment the session starts (never an amount); they are left out when that state has
 // not loaded yet.
+// The Agents page has its roster on screen with every agent's status settled. `duration_ms` runs
+// from entering the route to that moment.
+// PostHog adds `$pathname` itself.
+export function trackAgentsRosterRendered(p: {
+	duration_ms: number
+	workspace_id: string
+	agent_count: number
+	active_count: number
+}): void {
+	trackEvent('agents_roster_rendered', p)
+}
+
 export function trackAgentSessionStarted(
 	p: BaseProps & { entity_type: 'session'; plan?: string; trial_state?: string },
 ): void {
@@ -257,6 +270,29 @@ export function trackAppActive(now: Date = new Date()): boolean {
 		// No storage: the in-memory record above still stops repeats this page load.
 	}
 	trackEvent('app_active', { utc_day: utcDay })
+	return true
+}
+
+// Tells PostHog this browser's person may be asked the 0 to 10 recommend question.
+// The survey in PostHog starts on this event and decides the rest (signed up 14+ days
+// ago, not our team, shown once). One a day per browser, the same way as app_active,
+// so a person who already answered does not add an event to every page load. Carries
+// no properties: the answer is the rating alone. Call it after identify.
+const NPS_SURVEY_DUE_DAY_KEY = 'maskin-nps-survey-due-day'
+
+let npsSurveyDueDaySent = ''
+
+export function trackNpsSurveyDue(now: Date = new Date()): boolean {
+	const utcDay = now.toISOString().slice(0, 10)
+	if (npsSurveyDueDaySent === utcDay) return false
+	npsSurveyDueDaySent = utcDay
+	try {
+		if (localStorage.getItem(NPS_SURVEY_DUE_DAY_KEY) === utcDay) return false
+		localStorage.setItem(NPS_SURVEY_DUE_DAY_KEY, utcDay)
+	} catch {
+		// No storage: the in-memory record above still stops repeats this page load.
+	}
+	trackEvent('nps_survey_due')
 	return true
 }
 
@@ -461,7 +497,7 @@ export function trackBriefingViewed(
 // Feature usage events. Each carries `feature_area` so a dashboard can read use
 // per area, and ids only: no titles, names or text. `workspace_id`, `actor_id` and
 // `actor_type` ride as super-properties.
-export type FeatureArea = 'objects' | 'loops' | 'agents' | 'chats' | 'billing'
+export type FeatureArea = 'objects' | 'loops_triggers' | 'agents' | 'chats' | 'billing'
 
 // A person opened an object page. `object_type` is the object's `type` column
 // (bet, task, insight, knowledge and so on), so knowledge pages are covered.
@@ -473,10 +509,63 @@ export function trackObjectViewed(p: { entity_id: string; object_type: string })
 	})
 }
 
+// A person opened an item page, with where it came from. `source_session_id` is the run that
+// made it (its produced_by edge), null when nobody's run did. `created_by_actor_type` is the
+// maker's actor type (human, agent) or `unknown` when the actor list has not loaded or no longer
+// holds the maker. Ids and categories only. Sits beside `object_viewed`, which keeps its name.
+export function trackObjectOpened(p: {
+	entity_id: string
+	object_subtype: string
+	source_session_id: string | null
+	created_by_actor_type: string
+}): void {
+	trackEvent('object_opened', {
+		...fillBase({ entity_id: p.entity_id, entity_type: 'object' }),
+		object_subtype: p.object_subtype,
+		source_session_id: p.source_session_id,
+		created_by_actor_type: p.created_by_actor_type,
+		feature_area: 'objects',
+	})
+}
+
+// A person opened an item that a flow's run made. Same payload as `object_opened` plus the flow,
+// so the open can be joined to the run's `agent_session_completed` on `source_session_id`. Named
+// `flow_item_opened`, not `loop_result_opened`: main already sends that name when a flow's
+// briefing or view is opened on the flow page, and the two must not share one name.
+export function trackFlowItemOpened(p: {
+	entity_id: string
+	loop_id: string
+	object_subtype: string
+	source_session_id: string | null
+	created_by_actor_type: string
+}): void {
+	trackEvent('flow_item_opened', {
+		...fillBase({ entity_id: p.entity_id, entity_type: 'object' }),
+		loop_id: p.loop_id,
+		object_subtype: p.object_subtype,
+		source_session_id: p.source_session_id,
+		created_by_actor_type: p.created_by_actor_type,
+		feature_area: 'loops',
+	})
+}
+
 export function trackLoopViewed(p: { entity_id: string }): void {
 	trackEvent('loop_viewed', {
 		...fillBase({ entity_id: p.entity_id, entity_type: 'loop' }),
-		feature_area: 'loops',
+		feature_area: featureAreaForEvent('loop_viewed'),
+	})
+}
+
+// A person opened something a flow produced: a briefing or a pinned view tab on the flow page.
+// Sent once per visit to the flow, on the first such tab opened. Ids and a category only, never
+// titles or text. `result_kind` tells the two apart.
+export type LoopResultKind = 'briefing' | 'view'
+
+export function trackLoopResultOpened(p: { entity_id: string; result_kind: LoopResultKind }): void {
+	trackEvent('loop_result_opened', {
+		...fillBase({ entity_id: p.entity_id, entity_type: 'loop' }),
+		result_kind: p.result_kind,
+		feature_area: featureAreaForEvent('loop_result_opened'),
 	})
 }
 
@@ -699,8 +788,7 @@ export function trackUpgradeClicked(p: {
 
 // Agent change review: fires when the human opens the review view from the
 // proposal banner. The other two review events (change_proposal_submitted,
-// change_reviewed) are sent from the server. Only mounted behind the
-// agent-change-review flag, so with the flag off it cannot fire.
+// change_reviewed) are sent from the server.
 export function trackChangeReviewOpened(p: {
 	workspace_id: string
 	actor_id: string | null
@@ -740,6 +828,31 @@ export function trackChatMentionInserted(
 	p: BaseProps & { entity_type: 'actor'; kind: 'agent' | 'human' },
 ): void {
 	trackEvent('chat_mention_inserted', { ...fillBase(p), kind: p.kind })
+}
+
+// Full-screen message view (web). Numbers and flags only, never the message text: `char_count` is
+// the length of the draft. `composer_expanded` fires when the view opens, `composer_expanded_send`
+// when a message goes out from inside it.
+export function trackComposerExpanded(p: { char_count: number }): void {
+	trackEvent('composer_expanded', { platform: 'web', char_count: p.char_count })
+}
+
+export function trackComposerExpandedSend(p: { char_count: number }): void {
+	trackEvent('composer_expanded_send', { platform: 'web', char_count: p.char_count })
+}
+
+// The Related tab's Map toggle. Counts and flags only, never a title: `shown` is the state after the
+// click, `linked_count` how many distinct items and files are linked, `group_by` the lens in use.
+export function trackRelatedMapToggled(p: {
+	shown: boolean
+	linked_count: number
+	group_by: 'relationship' | 'type' | 'status'
+}): void {
+	trackEvent('related_map_toggled', {
+		shown: p.shown,
+		linked_count: p.linked_count,
+		group_by: p.group_by,
+	})
 }
 
 // Sidebar legibility bet — click-through proxy for the qualitative ship metric.
@@ -1023,7 +1136,14 @@ export function trackCommandPaletteOpened(p: { surface: SearchSurface }): void {
 	trackEvent('command_palette_opened', { surface: p.surface, source: 'web' })
 }
 
-export type SearchResultGroup = 'chats' | 'loops' | 'agents' | 'people' | 'objects' | 'automations'
+export type SearchResultGroup =
+	| 'chats'
+	| 'loops'
+	| 'agents'
+	| 'people'
+	| 'objects'
+	| 'automations'
+	| 'files'
 
 // Which search UI produced the event. Events from the old page and launcher carry
 // 'legacy' (or nothing, when they predate the field), so the two stay comparable.
@@ -1352,4 +1472,24 @@ export function trackFlowError<F extends FlowName>(p: {
 		errorCategory: p.errorCategory,
 	})
 	if (props) trackEvent('flow_error', props)
+}
+
+// The last step of the sign-up to first result flow: a person opened something a run made. Sent
+// once per person per browser, on the person's own id as the flow_id, which is also the id the
+// server uses for the earlier steps. With no usable storage it is sent once per page load.
+const FIRST_RESULT_OPENED_KEY = 'maskin-first-result-opened'
+const firstResultOpenedFor = new Set<string>()
+
+export function trackFirstResultOpened(): boolean {
+	const actorId = getStoredActor()?.id
+	if (!actorId || firstResultOpenedFor.has(actorId)) return false
+	firstResultOpenedFor.add(actorId)
+	try {
+		if (localStorage.getItem(`${FIRST_RESULT_OPENED_KEY}:${actorId}`)) return false
+		localStorage.setItem(`${FIRST_RESULT_OPENED_KEY}:${actorId}`, '1')
+	} catch {
+		// No storage: the in-memory record above still stops repeats this page load.
+	}
+	trackFlowStep({ flow: 'signup_to_first_result', step: 'result_opened', flowId: actorId })
+	return true
 }

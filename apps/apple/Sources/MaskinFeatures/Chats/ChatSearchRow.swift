@@ -9,19 +9,28 @@ import SwiftUI
 struct ChatSearchRow: View {
 	let hit: ChatSearchHit
 	let query: String
-	/// The people in the chat when the list has loaded it; a hit it never loaded gets its title's initials.
+	/// The people in the chat when the list has loaded it. A hit it never loaded shows the chat glyph,
+	/// never initials made from the title.
 	let participants: [ChatParticipant]
 	let isArchived: Bool
 
-	private var avatarParticipants: [ChatParticipant] {
-		participants.isEmpty ? [ChatParticipant(id: hit.id, name: hit.title, kind: .human)] : participants
-	}
 
 	var body: some View {
 		HStack(alignment: .top, spacing: MaskinSpace.s7) {
-			ConversationAvatar(participants: avatarParticipants, size: MaskinSpace.s14 + MaskinSpace.s4)
-				.opacity(isArchived ? 0.5 : 1)
-				.accessibilityHidden(true)
+			Group {
+				if participants.isEmpty {
+					Image(systemName: "bubble.left.and.bubble.right")
+						.foregroundStyle(MaskinColor.ink4)
+						.frame(width: MaskinSpace.s14 + MaskinSpace.s4, height: MaskinSpace.s14 + MaskinSpace.s4)
+						.background(
+							MaskinSurface.fill,
+							in: RoundedRectangle(cornerRadius: (MaskinSpace.s14 + MaskinSpace.s4) * 0.3, style: .continuous))
+				} else {
+					ConversationAvatar(participants: participants, size: MaskinSpace.s14 + MaskinSpace.s4)
+				}
+			}
+			.opacity(isArchived ? 0.5 : 1)
+			.accessibilityHidden(true)
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 				HStack(spacing: MaskinSpace.s3) {
 					HighlightedText(text: hit.title, query: query)

@@ -25,8 +25,7 @@ interface SettingsNavItem {
 		| '/$workspaceId/settings/notifications'
 		| '/$workspaceId/settings/keys'
 		| '/$workspaceId/settings/keychain'
-		| '/$workspaceId/settings/send-permissions'
-		| '/$workspaceId/settings/dinero-review'
+		| '/$workspaceId/settings/trash'
 	exact?: boolean
 }
 
@@ -57,40 +56,27 @@ const keychainNavItem: SettingsNavItem = {
 	to: '/$workspaceId/settings/keychain',
 }
 
-// Send permissions is listed only while its flag is on. The route reads the flag too.
-const sendPermissionsNavItem: SettingsNavItem = {
-	label: 'Send permissions',
-	to: '/$workspaceId/settings/send-permissions',
-}
-
-// Dinero review is listed only while its flag is on, and only for an admin or owner. The route reads
-// the flag too.
-const dineroReviewNavItem: SettingsNavItem = {
-	label: 'Dinero review',
-	to: '/$workspaceId/settings/dinero-review',
+// Trash is listed only while its flag is on. The route reads the flag too.
+const trashNavItem: SettingsNavItem = {
+	label: 'Trash',
+	to: '/$workspaceId/settings/trash',
 }
 
 function SettingsLayout() {
 	useDocumentTitle('Settings')
 	const { workspace, workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
-	const sendPermissionsEnabled = useFeatureFlag('send-permissions-screen')
-	const dineroReviewEnabled =
-		useFeatureFlag('dinero-review-screen') &&
-		(workspace?.role === 'owner' || workspace?.role === 'admin')
+	const trashEnabled = useFeatureFlag('trash-restore')
 	const isGeneral = !!matchRoute({ to: '/$workspaceId/settings', params: { workspaceId } })
 	const groups: { label: string; items: SettingsNavItem[] }[] = [
-		{ label: 'Workspace', items: WORKSPACE_NAV },
+		{
+			label: 'Workspace',
+			items: [...WORKSPACE_NAV, ...(trashEnabled ? [trashNavItem] : [])],
+		},
 		{ label: 'Agents', items: AGENTS_NAV },
 		{
 			label: 'Access',
-			items: [
-				...ACCESS_NAV,
-				keychainNavItem,
-				...(sendPermissionsEnabled ? [sendPermissionsNavItem] : []),
-				...(dineroReviewEnabled ? [dineroReviewNavItem] : []),
-				...(workspace?.enterprise ? [keysNavItem] : []),
-			],
+			items: [...ACCESS_NAV, keychainNavItem, ...(workspace?.enterprise ? [keysNavItem] : [])],
 		},
 	]
 	const isItemActive = (item: SettingsNavItem) =>

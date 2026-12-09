@@ -22,8 +22,8 @@ describe('Product Discovery Flow definition', () => {
 		expect(DISCOVERY_LOOP.slug).toBe('product-discovery-loop')
 		expect(DISCOVERY_LOOP.name).toBe('Product Discovery Flow')
 		expect(DISCOVERY_LOOP.useCase).toBe('Discovery')
-		expect(DISCOVERY_LOOP.version).toBe('1.7.0')
-		expect(DISCOVERY_LOOP.description.length).toBeGreaterThan(0)
+		expect(DISCOVERY_LOOP.version).toBe('1.7.1')
+		expect(DISCOVERY_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships the CPO, the Strategist and the Product Discovery Lead with eleven triggers and sixteen skills', () => {
@@ -149,7 +149,7 @@ describe('Product Discovery Flow definition', () => {
 			/\bCTO\b|\bCCO\b|chief of staff/i,
 			/assum/i,
 			// Agents that do not ship in this bundle are named by role in plain words
-			/\b(Customer Success|Content Lead|Product Marketing|Head of Growth|Prospector|Events Lead|Fundraiser|Skjald PM|Product Designer|Workspace Coach|Design Studio|Product Validator|Code Reviewer|Developer|Planner|Architect|Product Insights Analyst|Signal Analyst|Bet Revalidator|Product Lead|Bet Shaper|Workspace Driver|Researcher|Product Manager|Linker)\b/,
+			/\b(Customer Success|Content Lead|Product Marketing|Head of Growth|Prospector|Events Lead|Fundraiser|Skjald PM|Product Designer|Workspace Coach|Design Studio|Product Validator|Code Reviewer|Developer|Planner|Architect|Product Insights Analyst|Signal Analyst|Bet Revalidator|Product Lead|Bet Shaper|Researcher|Product Manager|Linker)\b/,
 			// Dates and years, whether written out or numeric
 			/\b20\d\d\b/,
 			/\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b/,

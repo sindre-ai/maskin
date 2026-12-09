@@ -2,6 +2,8 @@ import { LiveCallComposerSlot } from '@/components/agents/live-call-surface'
 import { PlanLimitComposerGate } from '@/components/billing/plan-limit-banner'
 import { usePlanPercentEnabled } from '@/components/billing/plan-percent-context'
 import { ArchivedBar } from '@/components/chat/archived-bar'
+import { ChatDropZone } from '@/components/chat/chat-drop-zone'
+import { ExternalNotice } from '@/components/chat/external-notice'
 import type { LinkedFocus } from '@/components/chat/linked-pane'
 import { LinkedPanelContext } from '@/components/chat/linked-panel-context'
 import { OverviewPane, type OverviewTab } from '@/components/chat/overview-pane'
@@ -100,6 +102,13 @@ function ConversationThreadPage() {
 		nonce: number
 	} | null>(null)
 	const fillNonceRef = useRef(0)
+	// Files dropped on the window outside the composer ride to it the same way, one nonce each.
+	const [fileDrop, setFileDrop] = useState<{ files: File[]; nonce: number } | null>(null)
+	const dropNonceRef = useRef(0)
+	const handleWindowDrop = useCallback((files: File[]) => {
+		dropNonceRef.current += 1
+		setFileDrop({ files, nonce: dropNonceRef.current })
+	}, [])
 	// The up arrow in the empty box asks one bubble to open its edit card. Same nonce idea as above.
 	const [editRequest, setEditRequest] = useState<{ messageId: number; nonce: number } | null>(null)
 	const editNonceRef = useRef(0)
@@ -107,6 +116,8 @@ function ConversationThreadPage() {
 		editNonceRef.current += 1
 		setEditRequest({ messageId, nonce: editNonceRef.current })
 	}, [])
+	// The thread works out which agent waits on the person; the header only shows it.
+	const [waitingAgentId, setWaitingAgentId] = useState<string | null>(null)
 	const headerBarRef = useRef<HTMLDivElement>(null)
 	const composerBarRef = useRef<HTMLDivElement>(null)
 	useHeightVar(headerBarRef, '--thread-header-h')
@@ -366,7 +377,10 @@ function ConversationThreadPage() {
 			    viewport. Without it the column — and its header/composer children —
 			    blow out past the phone's right edge, which `overflow-x: clip` on
 			    html/body then hides instead of surfacing as a scrollbar. */}
-					<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+					<ChatDropZone
+						onFiles={handleWindowDrop}
+						className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+					>
 						{/* The header and the composer float over the transcript, which fills the whole
 						    column and pads itself by their measured heights (see FLOATING_EDGE). */}
 						<div ref={headerBarRef} className={cn(FLOATING_EDGE, 'top-0 bg-background pb-3')}>
@@ -376,8 +390,10 @@ function ConversationThreadPage() {
 								overviewOpen={overview !== null}
 								overviewHasNew={overviewHasNew}
 								onToggleOverview={toggleOverview}
+								waitingAgentId={waitingAgentId}
 							/>
 							<ArchivedBar workspaceId={workspaceId} conversationId={conversationId} />
+							<ExternalNotice workspaceId={workspaceId} conversationId={conversationId} />
 						</div>
 						<ThreadMessages
 							className="pt-[calc(var(--thread-header-h,4.5rem)+18px)] pb-[calc(var(--thread-composer-h,6.75rem)+6px)] scroll-pt-[max(0px,calc(var(--thread-header-h,4.5rem)-54px))] scroll-pb-[calc(var(--thread-composer-h,6.75rem)+6px)]"
@@ -389,6 +405,7 @@ function ConversationThreadPage() {
 							sendingStep={sendMessage.isPending}
 							onOpenReplies={openReplies}
 							editRequest={editRequest}
+							onWaitingAgentChange={setWaitingAgentId}
 						/>
 						{/* Live region for the Origin deep-link jump — announced once per
 				    navigation (spec §7 accessibility). Kept out of ThreadMessages so
@@ -407,12 +424,13 @@ function ConversationThreadPage() {
 										workspaceId={workspaceId}
 										conversationId={conversationId}
 										fillRequest={fillRequest}
+										fileDrop={fileDrop}
 										onEditLast={requestEditLast}
 									/>
 								</PlanLimitComposerGate>
 							</div>
 						</div>
-					</div>
+					</ChatDropZone>
 					{/* Wide desktop (≥1280): persistent right-rail column at 440px, sliding
 			    in on --duration-slide + ease-emphasized. Reduced motion drops the
 			    animation via `motion-reduce:animate-none` — the underlying

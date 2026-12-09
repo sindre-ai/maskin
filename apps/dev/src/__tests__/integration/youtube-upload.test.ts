@@ -34,6 +34,18 @@ vi.mock('../../lib/analytics/posthog', async (importOriginal) => ({
 
 const HASH = 'a'.repeat(64)
 
+// The fake clock must start at the real hour: a pending action expires 7 days after the fake
+// "now", and the approve path compares that with the database clock, which is real. A fixed
+// start date made every action expire once the real date passed it plus 7 days.
+const clockStart = () => {
+	const start = new Date()
+	start.setUTCMinutes(0, 0, 0)
+	return start
+}
+const hoursAfter = (start: Date, hours: number) => new Date(start.getTime() + hours * 3_600_000)
+// The same instant without milliseconds, the way a caller would write publishAt.
+const plain = (date: Date) => date.toISOString().replace('.000Z', 'Z')
+
 describe('YouTube upload and publish', () => {
 	let workspaceId: string
 	let humanId: string
@@ -203,14 +215,16 @@ describe('YouTube upload and publish', () => {
 		it('uploads with the visibility that was approved: private, unlisted, public or scheduled', async () => {
 			vi.useFakeTimers({ toFake: ['Date'] })
 			try {
-				vi.setSystemTime(new Date('2026-12-01T08:00:00Z'))
+				const start = clockStart()
+				vi.setSystemTime(start)
+				const publishAt = hoursAfter(start, 4)
 				const cases = [
 					[{}, { privacyStatus: 'private' }],
 					[{ visibility: 'unlisted' as const }, { privacyStatus: 'unlisted' }],
 					[{ visibility: 'public' as const }, { privacyStatus: 'public' }],
 					[
-						{ visibility: 'public' as const, publishAt: '2026-12-01T12:00:00Z' },
-						{ privacyStatus: 'private', publishAt: '2026-12-01T12:00:00.000Z' },
+						{ visibility: 'public' as const, publishAt: plain(publishAt) },
+						{ privacyStatus: 'private', publishAt: publishAt.toISOString() },
 					],
 				] as const
 				for (const [over, status] of cases) {
@@ -235,10 +249,14 @@ describe('YouTube upload and publish', () => {
 		it('refuses a scheduled upload whose time has gone by before it starts', async () => {
 			vi.useFakeTimers({ toFake: ['Date'] })
 			try {
-				vi.setSystemTime(new Date('2026-12-01T08:00:00Z'))
-				const held = await holdUpload({ visibility: 'public', publishAt: '2026-12-01T09:00:00Z' })
+				const start = clockStart()
+				vi.setSystemTime(start)
+				const held = await holdUpload({
+					visibility: 'public',
+					publishAt: plain(hoursAfter(start, 1)),
+				})
 				await approve(held.id)
-				vi.setSystemTime(new Date('2026-12-01T09:30:00Z'))
+				vi.setSystemTime(new Date(hoursAfter(start, 1).getTime() + 30 * 60_000))
 				expect(await executeApprovedYoutubeAction(db, held.id, deps)).toMatchObject({
 					status: 'failed',
 					resultCode: 'publish_time_passed',
@@ -421,10 +439,11 @@ describe('YouTube upload and publish', () => {
 		it('refuses at run time a time that has passed', async () => {
 			vi.useFakeTimers({ toFake: ['Date'] })
 			try {
-				vi.setSystemTime(new Date('2026-12-01T08:00:00Z'))
-				const pub = await holdPublish('2026-12-01T09:00:00Z')
+				const start = clockStart()
+				vi.setSystemTime(start)
+				const pub = await holdPublish(plain(hoursAfter(start, 1)))
 				await approve(pub.id)
-				vi.setSystemTime(new Date('2026-12-01T09:30:00Z'))
+				vi.setSystemTime(new Date(hoursAfter(start, 1).getTime() + 30 * 60_000))
 				expect(await executeApprovedYoutubeAction(db, pub.id, deps)).toMatchObject({
 					status: 'failed',
 					resultCode: 'publish_time_passed',

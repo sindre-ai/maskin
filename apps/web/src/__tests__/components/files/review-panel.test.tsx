@@ -95,6 +95,7 @@ const draft: FileCommentDraft = {
 	positionDoc: { x: 0.4, y: 0.4 },
 	selector: null,
 	textAnchor: null,
+	designMark: null,
 	parentId: null,
 	body: 'Draft body',
 	roundId: 'round-uuid-1',
@@ -116,6 +117,9 @@ interface Overrides {
 	activeCommentId?: string | null
 	orphanedIds?: string[]
 	onActivateComment?: (id: string, options?: { focus?: boolean }) => void
+	currentDesignPageId?: string | null
+	missingDesignPageIds?: string[]
+	missingDesignElementIds?: string[]
 }
 
 function renderPanel(overrides: Overrides = {}) {
@@ -152,6 +156,13 @@ function renderPanel(overrides: Overrides = {}) {
 				activeCommentId={overrides.activeCommentId}
 				orphanedIds={overrides.orphanedIds ? new Set(overrides.orphanedIds) : undefined}
 				onActivateComment={overrides.onActivateComment}
+				currentDesignPageId={overrides.currentDesignPageId}
+				missingDesignPageIds={
+					overrides.missingDesignPageIds ? new Set(overrides.missingDesignPageIds) : undefined
+				}
+				missingDesignElementIds={
+					overrides.missingDesignElementIds ? new Set(overrides.missingDesignElementIds) : undefined
+				}
 			/>
 		</QueryClientProvider>,
 	)
@@ -500,5 +511,102 @@ describe('ReviewPanel — comments on selected text', () => {
 		expect(screen.getByText('No review comments yet')).toBeInTheDocument()
 		expect(screen.getByText('Select text in the document to comment on it.')).toBeInTheDocument()
 		expect(screen.queryByText(/click on the stage to place a pin/i)).toBeNull()
+	})
+})
+
+describe('ReviewPanel — design mode pages', () => {
+	const mark = (
+		pageId: string,
+		pageName: string,
+		elementText: string,
+	): FileCommentDto['designMark'] => ({
+		kind: 'comment',
+		pageId,
+		pageSource: 'data-screen',
+		pageName,
+		elementText,
+		bounds: { x: 0.1, y: 0.1, w: 0.2, h: 0.1 },
+	})
+	const onList: FileCommentDto = {
+		...freshComment,
+		id: 'd1',
+		page: null,
+		selector: 'body > ul > li:nth-of-type(2)',
+		body: 'Make this bigger',
+		designMark: mark('list', 'All items', 'Item two'),
+	}
+	const onItem: FileCommentDto = {
+		...onList,
+		id: 'd2',
+		selector: 'body > h1',
+		body: 'Rename this',
+		designMark: mark('item', 'One item', 'Title'),
+	}
+
+	it('labels the group of the page on screen as the current page, and lists it first', () => {
+		renderPanel({ comments: [onList, onItem], currentDesignPageId: 'item' })
+		expect(screen.getAllByTestId('current-page-label')).toHaveLength(1)
+		const headings = screen.getAllByText(/^(All items|One item)$/).map((el) => el.textContent)
+		expect(headings).toEqual(['One item', 'All items'])
+		expect(
+			within(screen.getByTestId('current-page-label').closest('div') as HTMLElement).getByText(
+				'One item',
+			),
+		).toBeInTheDocument()
+	})
+
+	it('puts items of a page that is gone in a Page not found group', () => {
+		renderPanel({
+			comments: [onList, onItem],
+			currentDesignPageId: 'item',
+			missingDesignPageIds: ['list'],
+		})
+		expect(screen.getByText('Page not found')).toBeInTheDocument()
+		expect(screen.queryByText('All items')).toBeNull()
+		expect(screen.getByText('Make this bigger')).toBeInTheDocument()
+	})
+
+	it('keeps the page on screen out of Page not found even if it was reported missing', () => {
+		renderPanel({
+			comments: [onItem],
+			currentDesignPageId: 'item',
+			missingDesignPageIds: ['item'],
+		})
+		expect(screen.queryByText('Page not found')).toBeNull()
+		expect(screen.getByText('One item')).toBeInTheDocument()
+	})
+
+	it('shows Element not found on this page on the card and keeps the comment', () => {
+		renderPanel({ comments: [onList], missingDesignElementIds: ['d1'] })
+		expect(screen.getByText('Element not found on this page')).toBeInTheDocument()
+		expect(screen.getByText('Make this bigger')).toBeInTheDocument()
+	})
+
+	it('asks to show the item when its card or its element line is pressed', () => {
+		const onActivateComment = vi.fn()
+		renderPanel({ comments: [onList], onActivateComment })
+		fireEvent.click(screen.getByRole('button', { name: 'Show in mockup' }))
+		expect(onActivateComment).toHaveBeenCalledWith('d1')
+		fireEvent.click(screen.getByText('Make this bigger'))
+		expect(onActivateComment).toHaveBeenCalledTimes(2)
+	})
+
+	it('shows a draft comment on an element with the same way back to it', () => {
+		const onActivateComment = vi.fn()
+		renderPanel({
+			comments: [],
+			drafts: [
+				{
+					...draft,
+					tempId: 'dd1',
+					page: null,
+					selector: 'body > h1',
+					designMark: mark('item', 'One item', 'Title') ?? null,
+				},
+			],
+			onActivateComment,
+		})
+		fireEvent.click(screen.getByRole('button', { name: 'Show in mockup' }))
+		expect(onActivateComment).toHaveBeenCalledWith('dd1')
 	})
 })

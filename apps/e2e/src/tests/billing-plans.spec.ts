@@ -177,9 +177,9 @@ test.describe('Billing plans — Settings UI', () => {
 			await page.getByRole('button', { name: 'Buy usage credits' }).click()
 			await expect(page.getByRole('dialog')).toBeVisible()
 
-			// exact — otherwise the dialog's "Buy $25" submit also matches.
-			await page.getByRole('button', { name: '$25', exact: true }).click()
-			await page.getByRole('button', { name: 'Buy $25' }).click()
+			// exact — otherwise the dialog's "Buy 799 kr" submit also matches.
+			await page.getByRole('button', { name: '799 kr', exact: true }).click()
+			await page.getByRole('button', { name: 'Buy 799 kr' }).click()
 
 			await page.waitForURL((url) => url.toString().includes('billing=mock-credit-checkout'))
 		})

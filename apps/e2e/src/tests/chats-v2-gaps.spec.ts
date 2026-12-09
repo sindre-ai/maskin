@@ -43,7 +43,7 @@ test.describe('Chats v2 — list affordances', () => {
 		})
 
 		await page.goto(`/${account.workspaceId}/chats`)
-		const list = page.getByTestId('conversation-list')
+		const list = page.getByTestId('chat-list-v2')
 		await expect(list).toBeVisible({ timeout: 15_000 })
 
 		// One page of history: the list just ends — no scroll affordance and no
@@ -98,7 +98,10 @@ test.describe('Chats v2 — agent data-viz card', () => {
 
 test.describe('Chats v2 — the / key', () => {
 	for (const vp of SHIP_GATE_VIEWPORTS) {
-		test(`typing / is a plain slash and opens no list @ ${vp.label}`, async ({ page, account }) => {
+		test(`typing / opens the slash menu and Esc leaves a plain slash @ ${vp.label}`, async ({
+			page,
+			account,
+		}) => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
 			const conversation = await account.api.createConversation(account.workspaceId, {
 				title: `Slash chat ${Date.now()}`,
@@ -113,8 +116,11 @@ test.describe('Chats v2 — the / key', () => {
 			await composer.click()
 			await composer.pressSequentially('/')
 
+			// The slash menu opens (a short list of blocks); Esc closes it and the "/" stays as typed.
+			await expect(page.getByRole('option')).toHaveCount(5)
+			await page.keyboard.press('Escape')
+			await expect(page.getByRole('option')).toHaveCount(0)
 			await expect(composer).toHaveText('/')
-			await expect(page.getByRole('listbox')).toHaveCount(0)
 		})
 	}
 })

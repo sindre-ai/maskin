@@ -50,6 +50,7 @@ import {
 } from '../lib/analytics/chat-tag-events'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { maybeTrackOnboardingSecondMessage } from '../lib/analytics/onboarding-events'
+import { trackIntroReply, trackWelcomeReply } from '../lib/analytics/onboarding-funnel'
 import { linkFilesToConversation } from '../lib/conversation-file-links'
 import { createApiError, formatZodError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
@@ -73,6 +74,8 @@ import {
 import { serialize } from '../lib/serialize'
 import { serializeMessage } from '../lib/serialize-message'
 import { forgetConversationParticipants } from '../lib/session-frame-cache'
+import { assertSessionModelAllowed } from '../lib/session-model'
+import { findUnknownActorIds } from '../lib/unknown-actor-ids'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 import {
 	type ChatErrorReason,
@@ -105,6 +108,12 @@ import {
 	loadPendingSpawnedSessions,
 	loadSpawnedSessionsByMessage,
 } from '../services/spawned-sessions'
+import { wakeCustomerSuccessHook } from '../services/support-chat-wake'
+import {
+	isSupportRelayActor,
+	loadSupportChatSides,
+	supportChatSide,
+} from '../services/support-relay'
 import {
 	type ThreadReplyDelivery,
 	routeThreadReplyToSubSession,
@@ -204,6 +213,29 @@ async function loadWorkspaceMemberIds(
 	return new Set(rows.map((r) => r.actorId))
 }
 
+/**
+ * Error body for actor ids that are not workspace members. An id that matches
+ * no actor is named as unknown (a typo), apart from a real actor outside the
+ * workspace, so a bad id is not mistaken for a broken account.
+ */
+async function notMemberError(
+	db: Database,
+	invalid: string[],
+	field: string,
+	notMemberMessage: string,
+) {
+	const unknown = await findUnknownActorIds(db, invalid)
+	const unknownIds = invalid.filter((id) => unknown.has(id))
+	return createApiError(
+		'BAD_REQUEST',
+		unknownIds.length > 0 ? `Unknown actor id: ${unknownIds.join(', ')}` : notMemberMessage,
+		invalid.map((id) => ({
+			field,
+			message: unknown.has(id) ? `Unknown actor id: ${id}` : `Not a member: ${id}`,
+		})),
+	)
+}
+
 async function loadUnreadCounts(
 	db: Database,
 	callerId: string,
@@ -294,6 +326,31 @@ async function resolveMentionedActors(
 	}
 }
 
+/**
+ * Refuses a model named on a message when this workspace cannot run it for an agent the message
+ * would wake: the agents it tags, or every agent in the chat when it tags nobody. Throws a 400
+ * with the reason in plain words, so the message is never posted and nothing starts.
+ */
+async function assertModelForWokenAgents(
+	db: Database,
+	ctx: { workspaceId: string; conversationId: string; mentions?: string[]; model: string },
+): Promise<void> {
+	const participants = (await loadParticipantsByConversation(db, [ctx.conversationId])).get(
+		ctx.conversationId,
+	)
+	const agentIds = new Set(
+		(participants ?? []).filter((p) => p.actorType === 'agent').map((p) => p.actorId),
+	)
+	const targets = ctx.mentions?.length ? Array.from(new Set(ctx.mentions)) : Array.from(agentIds)
+	for (const agentId of targets) {
+		await assertSessionModelAllowed(db, {
+			workspaceId: ctx.workspaceId,
+			agentId,
+			model: ctx.model,
+		})
+	}
+}
+
 /** Pulls tagged workspace members into the conversation so they are candidates for the very message that tagged them. */
 async function joinMentionedActors(
 	db: Database,
@@ -309,6 +366,31 @@ async function joinMentionedActors(
 		entityId: ctx.conversationId,
 		data: { added_actor_ids: ctx.toAdd, via: 'mention' },
 	})
+}
+
+/**
+ * The customer's copy of a support chat holds only people (and the one relay actor): no agent can
+ * be added to it, by hand or by an @mention. Splits the ids into those that may join and the
+ * agents that may not. Any other chat, and our own copy, allow everyone.
+ */
+async function splitAgentsOutOfCustomerCopy(
+	db: Database,
+	conversationId: string,
+	actorIds: string[],
+): Promise<{ allowed: string[]; refused: string[] }> {
+	if (actorIds.length === 0) return { allowed: [], refused: [] }
+	if ((await supportChatSide(db, conversationId)) !== 'customer') {
+		return { allowed: actorIds, refused: [] }
+	}
+	const agents = await db
+		.select({ id: actors.id })
+		.from(actors)
+		.where(and(inArray(actors.id, actorIds), ne(actors.type, 'human')))
+	const refused = new Set(agents.map((a) => a.id))
+	return {
+		allowed: actorIds.filter((id) => !refused.has(id)),
+		refused: actorIds.filter((id) => refused.has(id)),
+	}
 }
 
 /** Load a conversation and verify the caller is an active (non-left) participant. */
@@ -402,6 +484,11 @@ async function joinSubjectConversation(
 	return conversationDetailForCaller(db, conversation, callerId)
 }
 
+// The installed flow a chat belongs to, or null. The web chat header reads this to show the Flow chip.
+function loopIdFor(conversation: { subjectType: string | null; subjectId: string | null }) {
+	return conversation.subjectType === 'loop' ? conversation.subjectId : null
+}
+
 // The conversation as the caller sees it: their own pin, archive and read state.
 async function conversationDetailForCaller(
 	db: Database,
@@ -422,6 +509,7 @@ async function conversationDetailForCaller(
 	)
 	return {
 		...serialize(conversation),
+		loop_id: loopIdFor(conversation),
 		title: directChatTitleForViewer(conversation, participants ?? [], callerId),
 		pinned: mine?.pinned ?? false,
 		archived: mine?.archived ?? false,
@@ -467,6 +555,21 @@ app.openapi(createConversationRoute, (async (c) => {
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	const body = c.req.valid('json')
 
+	// A model named on the first message: refused here for every agent it would wake, so the chat
+	// is never created with a message that cannot start.
+	if (body.initial_message_metadata?.model) {
+		const woken = body.initial_message_metadata.mentions?.length
+			? body.initial_message_metadata.mentions
+			: body.participant_actor_ids
+		for (const agentId of new Set(woken)) {
+			await assertSessionModelAllowed(db, {
+				workspaceId,
+				agentId,
+				model: body.initial_message_metadata.model,
+			})
+		}
+	}
+
 	if (body.initial_message) {
 		const secretRefusal = await refuseRawSecret(db, {
 			content: body.initial_message,
@@ -488,10 +591,11 @@ app.openapi(createConversationRoute, (async (c) => {
 	const invalid = participantIds.filter((id) => !memberIds.has(id))
 	if (invalid.length > 0) {
 		return c.json(
-			createApiError(
-				'BAD_REQUEST',
+			await notMemberError(
+				db,
+				invalid,
+				'participant_actor_ids',
 				'One or more participants are not members of this workspace',
-				invalid.map((id) => ({ field: 'participant_actor_ids', message: `Not a member: ${id}` })),
 			),
 			400,
 		)
@@ -695,6 +799,7 @@ app.openapi(createConversationRoute, (async (c) => {
 	return c.json(
 		{
 			...serialize(conversation),
+			loop_id: loopIdFor(conversation),
 			title: directChatTitleForViewer(conversation, createdParticipants, callerId),
 			pinned: false,
 			archived: false,
@@ -782,6 +887,27 @@ app.openapi(listConversationsRoute, (async (c) => {
 	} else if (!query.archived && !query.subject_type && !query.subject_id) {
 		conditions.push(not(laterActive))
 	}
+	// Our copy of a customer's support chat shows only once it holds a message, so a customer who
+	// never writes adds nothing to the list. Literal, table-qualified SQL like the subqueries above.
+	conditions.push(
+		sql`NOT EXISTS (
+			SELECT 1 FROM support_relay_pairs srp
+			WHERE srp.internal_conversation_id = conversations.id
+				AND NOT EXISTS (
+					SELECT 1 FROM messages sm
+					WHERE sm.conversation_id = conversations.id AND sm.kind = 'message'
+				)
+		)`,
+	)
+	if (query.external) {
+		conditions.push(
+			sql`EXISTS (
+				SELECT 1 FROM support_relay_pairs srx
+				WHERE srx.customer_conversation_id = conversations.id
+					OR srx.internal_conversation_id = conversations.id
+			)`,
+		)
+	}
 	if (query.unread_only) conditions.push(hasUnread)
 	if (query.hide_quiet) conditions.push(visibleInDefaultListCondition(hasUnread))
 	if (query.scope) {
@@ -828,6 +954,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 		snippetByConversation,
 		workingByConversation,
 		openAskChats,
+		externalByConversation,
 	] = await Promise.all([
 		loadParticipantsByConversation(db, conversationIds),
 		conversationIds.length === 0
@@ -856,6 +983,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 		loadLatestSnippets(db, conversationIds),
 		loadWorkingByConversation(db, conversationIds),
 		loadChatsWithOpenAsk(db, callerId, attentionIds),
+		loadSupportChatSides(db, conversationIds),
 	])
 
 	// A last turn that failed: the reason from the notice itself, and the caller's last message so
@@ -872,6 +1000,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 	return c.json({
 		conversations: page.map((r) => ({
 			...serialize(r.conversation),
+			loop_id: loopIdFor(r.conversation),
 			title: directChatTitleForViewer(
 				r.conversation,
 				participantsByConversation.get(r.conversation.id) ?? [],
@@ -894,6 +1023,7 @@ app.openapi(listConversationsRoute, (async (c) => {
 				!r.onLater &&
 				(openAskChats.has(r.conversation.id) || failedByConversation.has(r.conversation.id)),
 			later: r.onLater,
+			external: externalByConversation.get(r.conversation.id) ?? null,
 			error: failedByConversation.has(r.conversation.id)
 				? {
 						reason: failedByConversation.get(r.conversation.id)?.reason ?? 'other',
@@ -1056,12 +1186,15 @@ app.openapi(getConversationRoute, (async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404)
 	}
 
-	const [participantsByConversation, unreadByConversation] = await Promise.all([
-		loadParticipantsByConversation(db, [id]),
-		loadUnreadCounts(db, callerId, [id]),
-	])
+	const [participantsByConversation, unreadByConversation, externalByConversation] =
+		await Promise.all([
+			loadParticipantsByConversation(db, [id]),
+			loadUnreadCounts(db, callerId, [id]),
+			loadSupportChatSides(db, [id]),
+		])
 	return c.json({
 		...serialize(row.conversation),
+		loop_id: loopIdFor(row.conversation),
 		title: directChatTitleForViewer(
 			row.conversation,
 			participantsByConversation.get(id) ?? [],
@@ -1072,6 +1205,7 @@ app.openapi(getConversationRoute, (async (c) => {
 		unread_count: unreadByConversation.get(id) ?? 0,
 		last_read_message_id: row.participant.lastReadMessageId ?? null,
 		participants: participantsByConversation.get(id) ?? [],
+		external: externalByConversation.get(id) ?? null,
 	} as z.infer<typeof conversationDetailResponseSchema>)
 }) as RouteHandler<typeof getConversationRoute, Env>)
 
@@ -1262,6 +1396,7 @@ app.openapi(updateConversationRoute, (async (c) => {
 	])
 	return c.json({
 		...serialize(updated),
+		loop_id: loopIdFor(updated),
 		pinned: row.participant.pinned,
 		archived: row.participant.archived,
 		unread_count: unreadByConversation.get(id) ?? 0,
@@ -1310,11 +1445,20 @@ app.openapi(addParticipantsRoute, (async (c) => {
 	const invalid = body.actor_ids.filter((actorId) => !memberIds.has(actorId))
 	if (invalid.length > 0) {
 		return c.json(
-			createApiError(
-				'BAD_REQUEST',
+			await notMemberError(
+				db,
+				invalid,
+				'actor_ids',
 				'One or more actors are not members of this workspace',
-				invalid.map((actorId) => ({ field: 'actor_ids', message: `Not a member: ${actorId}` })),
 			),
+			400,
+		)
+	}
+
+	const { refused } = await splitAgentsOutOfCustomerCopy(db, id, body.actor_ids)
+	if (refused.length > 0) {
+		return c.json(
+			createApiError('BAD_REQUEST', 'Agents cannot be added to a chat with an outside workspace'),
 			400,
 		)
 	}
@@ -1374,6 +1518,11 @@ app.openapi(removeParticipantRoute, (async (c) => {
 			createApiError('FORBIDDEN', 'Only the conversation creator can remove other participants'),
 			403,
 		)
+	}
+
+	// The relay actor of a support chat carries the other side's text and never leaves.
+	if (await isSupportRelayActor(db, actorId)) {
+		return c.json(createApiError('FORBIDDEN', 'This participant cannot be removed'), 403)
 	}
 
 	const removed = await db
@@ -1633,6 +1782,17 @@ app.openapi(postMessageRoute, (async (c) => {
 	// against `source`, so a forged one would strand that bubble forever.
 	const metadata = stripServerOwnedMetadata(body.metadata, { callerType }) ?? null
 
+	// A model named for the session this message starts: refused here, in plain words, for every
+	// agent it would wake, before the message exists.
+	if (metadata?.model) {
+		await assertModelForWokenAgents(db, {
+			workspaceId,
+			conversationId: id,
+			mentions: metadata.mentions,
+			model: metadata.model,
+		})
+	}
+
 	const created = await insertConversationMessage(db, {
 		conversationId: id,
 		workspaceId,
@@ -1642,6 +1802,8 @@ app.openapi(postMessageRoute, (async (c) => {
 		sessionId,
 		threadRootId: body.thread_root_id ?? turnThreadRootId,
 		threadAlsoInChannel: body.thread_root_id !== undefined && body.also_in_channel === true,
+		// A customer's message copied into our support chat wakes Customer Success (insert alone never wakes).
+		onCopiedToTeam: wakeCustomerSuccessHook({ db, sessionManager }),
 	})
 	if (!created) throw new Error('Failed to create message')
 
@@ -1671,6 +1833,13 @@ app.openapi(postMessageRoute, (async (c) => {
 	// mid-turn may not have seen what landed since, and moving its cursor would hide that
 	// from its unread list.
 	if (callerType === 'human') {
+		void trackIntroReply(db, {
+			workspaceId,
+			conversationId: id,
+			humanId: callerId,
+			messageId: created.id,
+			tappedStepIndex: metadata?.from_suggested_step?.index ?? null,
+		})
 		await db
 			.update(conversationParticipants)
 			.set({
@@ -1737,11 +1906,13 @@ app.openapi(postMessageRoute, (async (c) => {
 		id,
 		mentionedIds,
 	)
+	// In the customer's copy of a support chat an @mention never pulls an agent in.
+	const { allowed: mentionedAllowed } = await splitAgentsOutOfCustomerCopy(db, id, mentionedToAdd)
 	await joinMentionedActors(db, {
 		workspaceId,
 		conversationId: id,
 		callerId,
-		toAdd: mentionedToAdd,
+		toAdd: mentionedAllowed,
 	})
 	if (mentionedIds.length > 0) {
 		void trackMessageSentTagged(db, {
@@ -1755,6 +1926,7 @@ app.openapi(postMessageRoute, (async (c) => {
 	}
 
 	if (callerType === 'human') {
+		void trackWelcomeReply(db, { workspaceId, conversationId: id, humanId: callerId })
 		void maybeTrackOnboardingSecondMessage(db, {
 			workspaceId,
 			conversationId: id,
@@ -1925,11 +2097,16 @@ app.openapi(editMessageRoute, (async (c) => {
 		.returning()
 	if (!updated) throw new Error('Failed to update message')
 
+	const { allowed: editMentionedAllowed } = await splitAgentsOutOfCustomerCopy(
+		db,
+		id,
+		mentionedToAdd,
+	)
 	await joinMentionedActors(db, {
 		workspaceId,
 		conversationId: id,
 		callerId,
-		toAdd: mentionedToAdd,
+		toAdd: editMentionedAllowed,
 	})
 	if (addedMentions.length > 0) {
 		void trackMessageEditedWithTags({
@@ -2382,5 +2559,94 @@ app.openapi(updateMeRoute, (async (c) => {
 		last_read_message_id: updated.lastReadMessageId ?? null,
 	} as z.infer<typeof conversationParticipantStateResponseSchema>)
 }) as RouteHandler<typeof updateMeRoute, Env>)
+
+// POST /:id/archive - Archive or unarchive a chat for the caller, for agents that judged it done.
+// The guard lives here, not in the tool: a chat whose newest message is from a person nobody has
+// answered is never archived, so a heartbeat cannot hide a question. Unarchive is always allowed.
+const archiveChatRoute = createRoute({
+	method: 'post',
+	path: '/{id}/archive',
+	tags: ['Conversations'],
+	summary: 'Archive or unarchive a chat for the caller',
+	request: {
+		headers: workspaceIdHeader,
+		params: idParamSchema,
+		body: {
+			content: {
+				'application/json': { schema: z.object({ archived: z.boolean().default(true) }) },
+			},
+		},
+	},
+	responses: {
+		200: {
+			content: { 'application/json': { schema: z.object({ archived: z.boolean() }) } },
+			description: 'The caller state after the change',
+		},
+		404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not found' },
+		409: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'The newest message is from a person and has no reply',
+		},
+	},
+})
+
+app.openapi(archiveChatRoute, (async (c) => {
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { id } = c.req.valid('param')
+	const { archived } = c.req.valid('json')
+
+	const row = await loadConversationWithAuth(db, id, callerId)
+	if (!row || row.conversation.workspaceId !== workspaceId) {
+		return c.json(createApiError('NOT_FOUND', 'Conversation not found'), 404)
+	}
+
+	if (archived) {
+		const [latest] = await db
+			.select({ actorType: actors.type })
+			.from(messages)
+			.innerJoin(actors, eq(actors.id, messages.actorId))
+			.where(
+				and(
+					eq(messages.conversationId, id),
+					eq(messages.kind, 'message'),
+					isNull(messages.deletedAt),
+				),
+			)
+			.orderBy(desc(messages.id))
+			.limit(1)
+		if (latest?.actorType === 'human') {
+			return c.json(
+				createApiError(
+					'CONFLICT',
+					'The newest message in this chat is from a person and has no reply yet, so it was not archived. Answer it first.',
+				),
+				409,
+			)
+		}
+	}
+
+	await db
+		.update(conversationParticipants)
+		.set({ archived, updatedAt: new Date() })
+		.where(
+			and(
+				eq(conversationParticipants.conversationId, id),
+				eq(conversationParticipants.actorId, callerId),
+			),
+		)
+
+	await recordEvent(db, {
+		workspaceId,
+		actorId: callerId,
+		action: 'conversation_participant_state_updated',
+		entityType: 'conversation',
+		entityId: id,
+		data: { archived, via: 'archive_chat' },
+	})
+
+	return c.json({ archived })
+}) as RouteHandler<typeof archiveChatRoute, Env>)
 
 export default app

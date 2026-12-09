@@ -38,15 +38,14 @@ import { Route as AuthedWorkspaceIdLoopsIndexRouteImport } from './routes/_authe
 import { Route as AuthedWorkspaceIdChatsIndexRouteImport } from './routes/_authed/$workspaceId/chats/index'
 import { Route as AuthedWorkspaceIdAgentsIndexRouteImport } from './routes/_authed/$workspaceId/agents/index'
 import { Route as AuthedWorkspaceIdTriggersTriggerIdRouteImport } from './routes/_authed/$workspaceId/triggers/$triggerId'
+import { Route as AuthedWorkspaceIdSettingsTrashRouteImport } from './routes/_authed/$workspaceId/settings/trash'
 import { Route as AuthedWorkspaceIdSettingsSkillsRouteImport } from './routes/_authed/$workspaceId/settings/skills'
-import { Route as AuthedWorkspaceIdSettingsSendPermissionsRouteImport } from './routes/_authed/$workspaceId/settings/send-permissions'
 import { Route as AuthedWorkspaceIdSettingsNotificationsRouteImport } from './routes/_authed/$workspaceId/settings/notifications'
 import { Route as AuthedWorkspaceIdSettingsMembersRouteImport } from './routes/_authed/$workspaceId/settings/members'
 import { Route as AuthedWorkspaceIdSettingsMcpRouteImport } from './routes/_authed/$workspaceId/settings/mcp'
 import { Route as AuthedWorkspaceIdSettingsKeysRouteImport } from './routes/_authed/$workspaceId/settings/keys'
 import { Route as AuthedWorkspaceIdSettingsKeychainRouteImport } from './routes/_authed/$workspaceId/settings/keychain'
 import { Route as AuthedWorkspaceIdSettingsIntegrationsRouteImport } from './routes/_authed/$workspaceId/settings/integrations'
-import { Route as AuthedWorkspaceIdSettingsDineroReviewRouteImport } from './routes/_authed/$workspaceId/settings/dinero-review'
 import { Route as AuthedWorkspaceIdSettingsBillingRouteImport } from './routes/_authed/$workspaceId/settings/billing'
 import { Route as AuthedWorkspaceIdSessionsSessionIdRouteImport } from './routes/_authed/$workspaceId/sessions/$sessionId'
 import { Route as AuthedWorkspaceIdPeopleActorIdRouteImport } from './routes/_authed/$workspaceId/people.$actorId'
@@ -223,16 +222,16 @@ const AuthedWorkspaceIdTriggersTriggerIdRoute =
     path: '/triggers/$triggerId',
     getParentRoute: () => AuthedWorkspaceIdRoute,
   } as any)
+const AuthedWorkspaceIdSettingsTrashRoute =
+  AuthedWorkspaceIdSettingsTrashRouteImport.update({
+    id: '/trash',
+    path: '/trash',
+    getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
+  } as any)
 const AuthedWorkspaceIdSettingsSkillsRoute =
   AuthedWorkspaceIdSettingsSkillsRouteImport.update({
     id: '/skills',
     path: '/skills',
-    getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
-  } as any)
-const AuthedWorkspaceIdSettingsSendPermissionsRoute =
-  AuthedWorkspaceIdSettingsSendPermissionsRouteImport.update({
-    id: '/send-permissions',
-    path: '/send-permissions',
     getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
   } as any)
 const AuthedWorkspaceIdSettingsNotificationsRoute =
@@ -269,12 +268,6 @@ const AuthedWorkspaceIdSettingsIntegrationsRoute =
   AuthedWorkspaceIdSettingsIntegrationsRouteImport.update({
     id: '/integrations',
     path: '/integrations',
-    getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
-  } as any)
-const AuthedWorkspaceIdSettingsDineroReviewRoute =
-  AuthedWorkspaceIdSettingsDineroReviewRouteImport.update({
-    id: '/dinero-review',
-    path: '/dinero-review',
     getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
   } as any)
 const AuthedWorkspaceIdSettingsBillingRoute =
@@ -423,15 +416,14 @@ export interface FileRoutesByFullPath {
   '/$workspaceId/people/$actorId': typeof AuthedWorkspaceIdPeopleActorIdRoute
   '/$workspaceId/sessions/$sessionId': typeof AuthedWorkspaceIdSessionsSessionIdRoute
   '/$workspaceId/settings/billing': typeof AuthedWorkspaceIdSettingsBillingRoute
-  '/$workspaceId/settings/dinero-review': typeof AuthedWorkspaceIdSettingsDineroReviewRoute
   '/$workspaceId/settings/integrations': typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   '/$workspaceId/settings/keychain': typeof AuthedWorkspaceIdSettingsKeychainRouteWithChildren
   '/$workspaceId/settings/keys': typeof AuthedWorkspaceIdSettingsKeysRoute
   '/$workspaceId/settings/mcp': typeof AuthedWorkspaceIdSettingsMcpRoute
   '/$workspaceId/settings/members': typeof AuthedWorkspaceIdSettingsMembersRoute
   '/$workspaceId/settings/notifications': typeof AuthedWorkspaceIdSettingsNotificationsRoute
-  '/$workspaceId/settings/send-permissions': typeof AuthedWorkspaceIdSettingsSendPermissionsRoute
   '/$workspaceId/settings/skills': typeof AuthedWorkspaceIdSettingsSkillsRoute
+  '/$workspaceId/settings/trash': typeof AuthedWorkspaceIdSettingsTrashRoute
   '/$workspaceId/triggers/$triggerId': typeof AuthedWorkspaceIdTriggersTriggerIdRoute
   '/$workspaceId/agents/': typeof AuthedWorkspaceIdAgentsIndexRoute
   '/$workspaceId/chats/': typeof AuthedWorkspaceIdChatsIndexRoute
@@ -478,14 +470,13 @@ export interface FileRoutesByTo {
   '/$workspaceId/people/$actorId': typeof AuthedWorkspaceIdPeopleActorIdRoute
   '/$workspaceId/sessions/$sessionId': typeof AuthedWorkspaceIdSessionsSessionIdRoute
   '/$workspaceId/settings/billing': typeof AuthedWorkspaceIdSettingsBillingRoute
-  '/$workspaceId/settings/dinero-review': typeof AuthedWorkspaceIdSettingsDineroReviewRoute
   '/$workspaceId/settings/integrations': typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   '/$workspaceId/settings/keys': typeof AuthedWorkspaceIdSettingsKeysRoute
   '/$workspaceId/settings/mcp': typeof AuthedWorkspaceIdSettingsMcpRoute
   '/$workspaceId/settings/members': typeof AuthedWorkspaceIdSettingsMembersRoute
   '/$workspaceId/settings/notifications': typeof AuthedWorkspaceIdSettingsNotificationsRoute
-  '/$workspaceId/settings/send-permissions': typeof AuthedWorkspaceIdSettingsSendPermissionsRoute
   '/$workspaceId/settings/skills': typeof AuthedWorkspaceIdSettingsSkillsRoute
+  '/$workspaceId/settings/trash': typeof AuthedWorkspaceIdSettingsTrashRoute
   '/$workspaceId/triggers/$triggerId': typeof AuthedWorkspaceIdTriggersTriggerIdRoute
   '/$workspaceId/agents': typeof AuthedWorkspaceIdAgentsIndexRoute
   '/$workspaceId/chats': typeof AuthedWorkspaceIdChatsIndexRoute
@@ -537,15 +528,14 @@ export interface FileRoutesById {
   '/_authed/$workspaceId/people/$actorId': typeof AuthedWorkspaceIdPeopleActorIdRoute
   '/_authed/$workspaceId/sessions/$sessionId': typeof AuthedWorkspaceIdSessionsSessionIdRoute
   '/_authed/$workspaceId/settings/billing': typeof AuthedWorkspaceIdSettingsBillingRoute
-  '/_authed/$workspaceId/settings/dinero-review': typeof AuthedWorkspaceIdSettingsDineroReviewRoute
   '/_authed/$workspaceId/settings/integrations': typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   '/_authed/$workspaceId/settings/keychain': typeof AuthedWorkspaceIdSettingsKeychainRouteWithChildren
   '/_authed/$workspaceId/settings/keys': typeof AuthedWorkspaceIdSettingsKeysRoute
   '/_authed/$workspaceId/settings/mcp': typeof AuthedWorkspaceIdSettingsMcpRoute
   '/_authed/$workspaceId/settings/members': typeof AuthedWorkspaceIdSettingsMembersRoute
   '/_authed/$workspaceId/settings/notifications': typeof AuthedWorkspaceIdSettingsNotificationsRoute
-  '/_authed/$workspaceId/settings/send-permissions': typeof AuthedWorkspaceIdSettingsSendPermissionsRoute
   '/_authed/$workspaceId/settings/skills': typeof AuthedWorkspaceIdSettingsSkillsRoute
+  '/_authed/$workspaceId/settings/trash': typeof AuthedWorkspaceIdSettingsTrashRoute
   '/_authed/$workspaceId/triggers/$triggerId': typeof AuthedWorkspaceIdTriggersTriggerIdRoute
   '/_authed/$workspaceId/agents/': typeof AuthedWorkspaceIdAgentsIndexRoute
   '/_authed/$workspaceId/chats/': typeof AuthedWorkspaceIdChatsIndexRoute
@@ -597,15 +587,14 @@ export interface FileRouteTypes {
     | '/$workspaceId/people/$actorId'
     | '/$workspaceId/sessions/$sessionId'
     | '/$workspaceId/settings/billing'
-    | '/$workspaceId/settings/dinero-review'
     | '/$workspaceId/settings/integrations'
     | '/$workspaceId/settings/keychain'
     | '/$workspaceId/settings/keys'
     | '/$workspaceId/settings/mcp'
     | '/$workspaceId/settings/members'
     | '/$workspaceId/settings/notifications'
-    | '/$workspaceId/settings/send-permissions'
     | '/$workspaceId/settings/skills'
+    | '/$workspaceId/settings/trash'
     | '/$workspaceId/triggers/$triggerId'
     | '/$workspaceId/agents/'
     | '/$workspaceId/chats/'
@@ -652,14 +641,13 @@ export interface FileRouteTypes {
     | '/$workspaceId/people/$actorId'
     | '/$workspaceId/sessions/$sessionId'
     | '/$workspaceId/settings/billing'
-    | '/$workspaceId/settings/dinero-review'
     | '/$workspaceId/settings/integrations'
     | '/$workspaceId/settings/keys'
     | '/$workspaceId/settings/mcp'
     | '/$workspaceId/settings/members'
     | '/$workspaceId/settings/notifications'
-    | '/$workspaceId/settings/send-permissions'
     | '/$workspaceId/settings/skills'
+    | '/$workspaceId/settings/trash'
     | '/$workspaceId/triggers/$triggerId'
     | '/$workspaceId/agents'
     | '/$workspaceId/chats'
@@ -710,15 +698,14 @@ export interface FileRouteTypes {
     | '/_authed/$workspaceId/people/$actorId'
     | '/_authed/$workspaceId/sessions/$sessionId'
     | '/_authed/$workspaceId/settings/billing'
-    | '/_authed/$workspaceId/settings/dinero-review'
     | '/_authed/$workspaceId/settings/integrations'
     | '/_authed/$workspaceId/settings/keychain'
     | '/_authed/$workspaceId/settings/keys'
     | '/_authed/$workspaceId/settings/mcp'
     | '/_authed/$workspaceId/settings/members'
     | '/_authed/$workspaceId/settings/notifications'
-    | '/_authed/$workspaceId/settings/send-permissions'
     | '/_authed/$workspaceId/settings/skills'
+    | '/_authed/$workspaceId/settings/trash'
     | '/_authed/$workspaceId/triggers/$triggerId'
     | '/_authed/$workspaceId/agents/'
     | '/_authed/$workspaceId/chats/'
@@ -958,18 +945,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedWorkspaceIdTriggersTriggerIdRouteImport
       parentRoute: typeof AuthedWorkspaceIdRoute
     }
+    '/_authed/$workspaceId/settings/trash': {
+      id: '/_authed/$workspaceId/settings/trash'
+      path: '/trash'
+      fullPath: '/$workspaceId/settings/trash'
+      preLoaderRoute: typeof AuthedWorkspaceIdSettingsTrashRouteImport
+      parentRoute: typeof AuthedWorkspaceIdSettingsRoute
+    }
     '/_authed/$workspaceId/settings/skills': {
       id: '/_authed/$workspaceId/settings/skills'
       path: '/skills'
       fullPath: '/$workspaceId/settings/skills'
       preLoaderRoute: typeof AuthedWorkspaceIdSettingsSkillsRouteImport
-      parentRoute: typeof AuthedWorkspaceIdSettingsRoute
-    }
-    '/_authed/$workspaceId/settings/send-permissions': {
-      id: '/_authed/$workspaceId/settings/send-permissions'
-      path: '/send-permissions'
-      fullPath: '/$workspaceId/settings/send-permissions'
-      preLoaderRoute: typeof AuthedWorkspaceIdSettingsSendPermissionsRouteImport
       parentRoute: typeof AuthedWorkspaceIdSettingsRoute
     }
     '/_authed/$workspaceId/settings/notifications': {
@@ -1012,13 +999,6 @@ declare module '@tanstack/react-router' {
       path: '/integrations'
       fullPath: '/$workspaceId/settings/integrations'
       preLoaderRoute: typeof AuthedWorkspaceIdSettingsIntegrationsRouteImport
-      parentRoute: typeof AuthedWorkspaceIdSettingsRoute
-    }
-    '/_authed/$workspaceId/settings/dinero-review': {
-      id: '/_authed/$workspaceId/settings/dinero-review'
-      path: '/dinero-review'
-      fullPath: '/$workspaceId/settings/dinero-review'
-      preLoaderRoute: typeof AuthedWorkspaceIdSettingsDineroReviewRouteImport
       parentRoute: typeof AuthedWorkspaceIdSettingsRoute
     }
     '/_authed/$workspaceId/settings/billing': {
@@ -1196,15 +1176,14 @@ const AuthedWorkspaceIdSettingsKeychainRouteWithChildren =
 
 interface AuthedWorkspaceIdSettingsRouteChildren {
   AuthedWorkspaceIdSettingsBillingRoute: typeof AuthedWorkspaceIdSettingsBillingRoute
-  AuthedWorkspaceIdSettingsDineroReviewRoute: typeof AuthedWorkspaceIdSettingsDineroReviewRoute
   AuthedWorkspaceIdSettingsIntegrationsRoute: typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   AuthedWorkspaceIdSettingsKeychainRoute: typeof AuthedWorkspaceIdSettingsKeychainRouteWithChildren
   AuthedWorkspaceIdSettingsKeysRoute: typeof AuthedWorkspaceIdSettingsKeysRoute
   AuthedWorkspaceIdSettingsMcpRoute: typeof AuthedWorkspaceIdSettingsMcpRoute
   AuthedWorkspaceIdSettingsMembersRoute: typeof AuthedWorkspaceIdSettingsMembersRoute
   AuthedWorkspaceIdSettingsNotificationsRoute: typeof AuthedWorkspaceIdSettingsNotificationsRoute
-  AuthedWorkspaceIdSettingsSendPermissionsRoute: typeof AuthedWorkspaceIdSettingsSendPermissionsRoute
   AuthedWorkspaceIdSettingsSkillsRoute: typeof AuthedWorkspaceIdSettingsSkillsRoute
+  AuthedWorkspaceIdSettingsTrashRoute: typeof AuthedWorkspaceIdSettingsTrashRoute
   AuthedWorkspaceIdSettingsIndexRoute: typeof AuthedWorkspaceIdSettingsIndexRoute
   AuthedWorkspaceIdSettingsExtensionsExtIdRoute: typeof AuthedWorkspaceIdSettingsExtensionsExtIdRoute
   AuthedWorkspaceIdSettingsIntegrationsGoogleDriveRoute: typeof AuthedWorkspaceIdSettingsIntegrationsGoogleDriveRoute
@@ -1217,8 +1196,6 @@ const AuthedWorkspaceIdSettingsRouteChildren: AuthedWorkspaceIdSettingsRouteChil
   {
     AuthedWorkspaceIdSettingsBillingRoute:
       AuthedWorkspaceIdSettingsBillingRoute,
-    AuthedWorkspaceIdSettingsDineroReviewRoute:
-      AuthedWorkspaceIdSettingsDineroReviewRoute,
     AuthedWorkspaceIdSettingsIntegrationsRoute:
       AuthedWorkspaceIdSettingsIntegrationsRoute,
     AuthedWorkspaceIdSettingsKeychainRoute:
@@ -1229,9 +1206,8 @@ const AuthedWorkspaceIdSettingsRouteChildren: AuthedWorkspaceIdSettingsRouteChil
       AuthedWorkspaceIdSettingsMembersRoute,
     AuthedWorkspaceIdSettingsNotificationsRoute:
       AuthedWorkspaceIdSettingsNotificationsRoute,
-    AuthedWorkspaceIdSettingsSendPermissionsRoute:
-      AuthedWorkspaceIdSettingsSendPermissionsRoute,
     AuthedWorkspaceIdSettingsSkillsRoute: AuthedWorkspaceIdSettingsSkillsRoute,
+    AuthedWorkspaceIdSettingsTrashRoute: AuthedWorkspaceIdSettingsTrashRoute,
     AuthedWorkspaceIdSettingsIndexRoute: AuthedWorkspaceIdSettingsIndexRoute,
     AuthedWorkspaceIdSettingsExtensionsExtIdRoute:
       AuthedWorkspaceIdSettingsExtensionsExtIdRoute,

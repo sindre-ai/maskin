@@ -20,6 +20,13 @@ import {
 	ACCOUNTING_LOOP_TRIGGER_IDS,
 } from './marketplace-loops/accounting-loop'
 import {
+	CONTENT_MARKETING_ACTOR_IDS,
+	CONTENT_MARKETING_LOOP,
+	CONTENT_MARKETING_SKILL_IDS,
+	CONTENT_MARKETING_TRIGGER_IDS,
+	CONTENT_MARKETING_VIEW_IDS,
+} from './marketplace-loops/content-marketing-loop'
+import {
 	CUSTOMER_VOICE_ACTOR_IDS,
 	CUSTOMER_VOICE_LOOP,
 	CUSTOMER_VOICE_SKILL_IDS,
@@ -62,6 +69,12 @@ import {
 	MEETING_LOOP_TRIGGER_IDS,
 } from './marketplace-loops/meeting-loop'
 import {
+	PRESENTATION_DESIGNER_ACTOR_IDS,
+	PRESENTATION_DESIGNER_LOOP,
+	PRESENTATION_DESIGNER_SKILL_IDS,
+	PRESENTATION_DESIGNER_TRIGGER_IDS,
+} from './marketplace-loops/presentation-designer-loop'
+import {
 	PRODUCT_DELIVERY_ACTOR_IDS,
 	PRODUCT_DELIVERY_LOOP,
 	PRODUCT_DELIVERY_SKILL_IDS,
@@ -86,6 +99,12 @@ import {
 	SIGNAL_INTAKE_SKILL_IDS,
 	SIGNAL_INTAKE_TRIGGER_IDS,
 } from './marketplace-loops/signal-intake-loop'
+import {
+	SUPPLIER_WATCH_ACTOR_IDS,
+	SUPPLIER_WATCH_LOOP,
+	SUPPLIER_WATCH_SKILL_IDS,
+	SUPPLIER_WATCH_TRIGGER_IDS,
+} from './marketplace-loops/supplier-watch-loop'
 import { viewSnapshot } from './marketplace-loops/view-snapshot'
 import {
 	WORKSPACE_IMPROVEMENTS_LOOP,
@@ -122,6 +141,12 @@ const MARKETPLACE_SEED_CONFIGS: readonly MarketplaceLoopSeedConfig[] = [
 		skillIds: MEETING_LOOP_SKILL_IDS,
 	},
 	{
+		loop: PRESENTATION_DESIGNER_LOOP,
+		actorIds: PRESENTATION_DESIGNER_ACTOR_IDS,
+		triggerIds: PRESENTATION_DESIGNER_TRIGGER_IDS,
+		skillIds: PRESENTATION_DESIGNER_SKILL_IDS,
+	},
+	{
 		loop: PRODUCT_RELEASE_LOOP,
 		actorIds: PRODUCT_RELEASE_ACTOR_IDS,
 		triggerIds: PRODUCT_RELEASE_TRIGGER_IDS,
@@ -139,6 +164,13 @@ const MARKETPLACE_SEED_CONFIGS: readonly MarketplaceLoopSeedConfig[] = [
 		triggerIds: CUSTOMER_VOICE_TRIGGER_IDS,
 		skillIds: CUSTOMER_VOICE_SKILL_IDS,
 		viewIds: CUSTOMER_VOICE_VIEW_IDS,
+	},
+	{
+		loop: CONTENT_MARKETING_LOOP,
+		actorIds: CONTENT_MARKETING_ACTOR_IDS,
+		triggerIds: CONTENT_MARKETING_TRIGGER_IDS,
+		skillIds: CONTENT_MARKETING_SKILL_IDS,
+		viewIds: CONTENT_MARKETING_VIEW_IDS,
 	},
 	{
 		loop: KNOWLEDGE_WIKI_LOOP,
@@ -161,6 +193,12 @@ const MARKETPLACE_SEED_CONFIGS: readonly MarketplaceLoopSeedConfig[] = [
 		skillIds: SIGNAL_INTAKE_SKILL_IDS,
 	},
 	{
+		loop: SUPPLIER_WATCH_LOOP,
+		actorIds: SUPPLIER_WATCH_ACTOR_IDS,
+		triggerIds: SUPPLIER_WATCH_TRIGGER_IDS,
+		skillIds: SUPPLIER_WATCH_SKILL_IDS,
+	},
+	{
 		loop: WORKSPACE_IMPROVEMENTS_LOOP,
 		actorIds: [],
 		roleActorIds: WORKSPACE_IMPROVEMENTS_ROLE_IDS,
@@ -180,7 +218,9 @@ export interface MarketplaceSyncResult {
 
 /**
  * Syncs the global marketplace with the installable Loop bundles (Product
- * Discovery, Competitor watch, Meeting Loop, Product release, Product Delivery, Customer voice, Knowledge Wiki, Product Usage, Signal Intake), upserting by slug. A loop missing from marketplace_loops is inserted; a loop whose
+ * Discovery, Competitor watch, Meeting Loop, Presentation Designer, Product
+ * release, Product Delivery, Customer voice, Knowledge Wiki, Product Usage,
+ * Signal Intake), upserting by slug. A loop missing from marketplace_loops is inserted; a loop whose
  * code-defined version differs from the stored row is updated in place (its
  * marketplace_loop_items are replaced wholesale); a loop whose version
  * matches is left untouched. Safe to call on every startup/deploy.
@@ -246,9 +286,10 @@ export async function seedMarketplaceLoops(db: Database): Promise<MarketplaceSyn
 			}
 
 			// A bad settings seed fails here, not on a customer's install.
-			const loopSettings = config.loop.settings
-				? loopSettingsSchema.parse(config.loop.settings)
-				: null
+			const loopSettings =
+				config.loop.settings || config.loop.body
+					? loopSettingsSchema.parse({ ...config.loop.settings, body: config.loop.body })
+					: null
 
 			let loopId: string
 			if (existing) {

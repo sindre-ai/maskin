@@ -16,6 +16,7 @@
 export const TOOL_GROUPS_ENV_VAR = 'MASKIN_TOOL_GROUPS'
 
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
+	'archive_chat',
 	'ask_user_question',
 	'create_comment',
 	'create_objects',
@@ -49,11 +50,13 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
 	'search_objects',
 	'update_notification',
 	'update_objects',
+	'bulk_update_objects',
 	'update_trigger',
 ])
 
 export const TOOL_GROUPS = {
 	// The agent's own computer. Every desktop_* tool belongs here too (see groupOfTool).
+	calendar: ['google_calendar_list_calendars', 'google_calendar_list_events'],
 	computer: ['show_computer'],
 	automation: [
 		'create_loop',
@@ -99,10 +102,12 @@ export const TOOL_GROUPS = {
 		'delete_object',
 		'delete_workspace_field',
 		'disconnect_integration',
+		'get_integration_readme',
 		'list_extensions',
 		'list_integration_providers',
 		'list_keychain_credentials',
 		'request_integration_access',
+		'request_integration_owner',
 		'request_keychain_access',
 		'request_keychain_credential',
 		'update_actor',

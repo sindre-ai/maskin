@@ -14,6 +14,11 @@ import { DisplayPanel } from '@/components/objects/data-table/display-panel'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { FilterChip } from '@/components/shared/filter-chip'
 import { FilterTabs } from '@/components/shared/filter-tabs'
+import {
+	ListCountLine,
+	ListEmptyState,
+	SearchEverythingRow,
+} from '@/components/shared/list-search/list-search-parts'
 import { PageSearchInput } from '@/components/shared/page-search-input'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,19 +27,24 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { sortByRank, usePageSearchRank } from '@/hooks/use-page-search-rank'
+import { useSearchEverything } from '@/hooks/use-search-everything'
 import {
 	useUpdateUserDisplaySettings,
 	useUserDisplaySettings,
 } from '@/hooks/use-user-display-settings'
 import {
+	type AgentStatus,
 	deriveAgentKind,
 	deriveAgentStatus,
 	deriveAgentStatusFromStats,
 	getLatestSession,
 	groupSessionsByAgent,
+	isActive,
+	isRunning,
 	statsToCounts,
 	summarizeAgentSessions,
 } from '@/lib/agent-status'
@@ -46,7 +56,9 @@ import {
 } from '@/lib/agents-index-filters'
 import type { ActorListItem, DisplaySettingsBody, SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import type { SessionStatsRow } from '@maskin/shared'
+import { type ListSection, sectionsFromDisplay } from '@/lib/list-search'
+import { highlightText } from '@/lib/search-highlight'
+import type { SessionActiveRow, SessionStatsRow } from '@maskin/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Ellipsis } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -69,7 +81,7 @@ const COLUMNS: DisplayPanelColumn[] = [
 
 export const STATUS_GROUP_META: Record<StatusBucket, { label: string; note: string }> = {
 	working: { label: 'Working', note: 'Agents with a session in progress' },
-	idle: { label: 'Idle', note: 'Standing by for their next run' },
+	idle: { label: 'Idle', note: 'Standing by, or waiting for a runner' },
 	failed: { label: 'Failed', note: 'Last run errored' },
 }
 
@@ -80,9 +92,21 @@ function statusLabel(bucket: string): string {
 
 const STATUS_RANK: Record<PortraitStatus, number> = {
 	running: 0,
-	paused: 1,
-	idle: 2,
-	failed: 3,
+	queued: 1,
+	paused: 2,
+	idle: 3,
+	failed: 4,
+}
+
+/**
+ * Queued agents share the Idle group (they are not working yet); keep them at the top of it so the
+ * Queued pill and the group read together. Stable: every other row keeps its sort order.
+ */
+function sortQueuedFirst(rows: AgentRow[]): AgentRow[] {
+	return [
+		...rows.filter((row) => row.portrait === 'queued'),
+		...rows.filter((row) => row.portrait !== 'queued'),
+	]
 }
 
 interface AgentRow {
@@ -95,6 +119,8 @@ interface AgentRow {
 	last30dCostUsd: number
 	/** The agent's first tag (A to Z), or the no-team label. */
 	team: string
+	/** True while the active set has not answered: the row shows a neutral placeholder, not Idle. */
+	statusPending: boolean
 }
 
 export function AgentsIndexView({
@@ -102,6 +128,8 @@ export function AgentsIndexView({
 	agents,
 	sessions,
 	stats,
+	activeSessions,
+	statusPending = false,
 	query,
 	onQueryChange,
 }: {
@@ -111,6 +139,13 @@ export function AgentsIndexView({
 	sessions: SessionResponse[]
 	/** Per-agent counts and cost over the whole history; the recent list stands in until it loads. */
 	stats?: SessionStatsRow[]
+	/**
+	 * The sessions still doing work, once they are known. When given they decide who is working:
+	 * the recent list can only say who is not.
+	 */
+	activeSessions?: SessionActiveRow[]
+	/** True while `activeSessions` is on its way: status shows a placeholder instead of Idle. */
+	statusPending?: boolean
 	/** Search text; the input itself sits beside the page title (see PageSearchInput). */
 	query: string
 	onQueryChange: (value: string) => void
@@ -172,6 +207,20 @@ export function AgentsIndexView({
 
 	const statsByAgent = useMemo(() => new Map((stats ?? []).map((s) => [s.actor_id, s])), [stats])
 
+	// The active set holds queued sessions too, so it only says who is not idle. Working is the
+	// agents with a running or snapshotting session; the rest of the set are Queued.
+	const activeStatusByActor = useMemo(() => {
+		if (!activeSessions) return undefined
+		const byActor = new Map<string, AgentStatus>()
+		for (const session of activeSessions) {
+			if (isRunning(session.status)) byActor.set(session.actorId, 'working')
+			else if (isActive(session.status) && !byActor.has(session.actorId)) {
+				byActor.set(session.actorId, 'queued')
+			}
+		}
+		return byActor
+	}, [activeSessions])
+
 	const teamByAgent = useMemo(() => buildTeamByAgentId(agents), [agents])
 
 	const rows = useMemo<AgentRow[]>(
@@ -180,9 +229,14 @@ export function AgentsIndexView({
 				const agentStats = statsByAgent.get(agent.id)
 				// Live status comes from the recent list; an agent with nothing in it falls back to the
 				// stats (active run, or a failed latest run) so older history still shows.
-				const sessionStatus = sessionsByAgent.has(agent.id)
+				const listStatus = sessionsByAgent.has(agent.id)
 					? deriveAgentStatus(agent.id, sessionsByAgent)
 					: deriveAgentStatusFromStats(agentStats)
+				// The active set is authoritative for who is working or queued; the list keeps failed vs idle.
+				const sessionStatus = activeStatusByActor
+					? (activeStatusByActor.get(agent.id) ??
+						(listStatus === 'working' || listStatus === 'queued' ? 'idle' : listStatus))
+					: listStatus
 				const counts = stats
 					? statsToCounts(agentStats)
 					: summarizeAgentSessions(sessionsByAgent.get(agent.id))
@@ -195,9 +249,10 @@ export function AgentsIndexView({
 					totalCostUsd: counts.totalCostUsd,
 					last30dCostUsd: counts.last30dCostUsd,
 					team: teamByAgent.get(agent.id) ?? NO_TEAM,
+					statusPending,
 				}
 			}),
-		[agents, sessionsByAgent, statsByAgent, stats, teamByAgent],
+		[agents, sessionsByAgent, statsByAgent, stats, teamByAgent, activeStatusByActor, statusPending],
 	)
 
 	const activeStatuses = useMemo(
@@ -296,7 +351,9 @@ export function AgentsIndexView({
 					id: bucket,
 					label: meta.label,
 					note: meta.note,
-					rows: sortedRows.filter((row) => portraitStatusToFilter(row.portrait) === bucket),
+					rows: sortQueuedFirst(
+						sortedRows.filter((row) => portraitStatusToFilter(row.portrait) === bucket),
+					),
 				}
 			})
 		}
@@ -349,9 +406,11 @@ export function AgentsIndexView({
 	// that chip is the active filter (mockup 2290–2293).
 	const statusCounts = useMemo(() => {
 		const counts: Record<StatusBucket, number> = { working: 0, idle: 0, failed: 0 }
+		// Nothing can be counted as working or idle until the active set answers.
+		if (statusPending) return counts
 		for (const row of rows) counts[portraitStatusToFilter(row.portrait)]++
 		return counts
-	}, [rows])
+	}, [rows, statusPending])
 
 	// One chip per team that has agents, counted before any filter so a chip's
 	// number stays put while it is the active one.
@@ -435,6 +494,15 @@ export function AgentsIndexView({
 		[teamChips],
 	)
 
+	// The @ menu: one section for each filter the page has. Selected options come from the same
+	// state as the chips, so a pill and a chip are one filter.
+	const searchSections = useMemo<ListSection[]>(
+		() => sectionsFromDisplay(filterSections, [{ id: 'status' }, { id: 'team' }]),
+		[filterSections],
+	)
+	const searchEverything = useSearchEverything(workspaceId)
+	const narrowed = words.length > 0 || statusOnlyFilters.length > 0 || teamFilter !== undefined
+
 	const pills = buildAgentFilterPills({
 		statuses: statusOnlyFilters,
 		team: teamFilter,
@@ -452,7 +520,12 @@ export function AgentsIndexView({
 				title="Agents"
 				actions={
 					<>
-						<PageSearchInput value={query} onChange={onQueryChange} label="Search agents" />
+						<PageSearchInput
+							value={query}
+							onChange={onQueryChange}
+							label="Search agents"
+							sections={searchSections}
+						/>
 						<DisplayPanel
 							// The current DisplayPanel derives both the Ordering and Grouping
 							// pickers from `columns`, so every property is offered as a sort and
@@ -510,6 +583,13 @@ export function AgentsIndexView({
 					/>
 				)}
 			</div>
+			<ListCountLine
+				noun={{ singular: 'agent', plural: 'agents' }}
+				shown={sortedRows.length}
+				total={rows.length}
+				narrowed={narrowed}
+				className="mt-3"
+			/>
 			{pills.length > 0 && (
 				<div className="mt-2 flex flex-wrap items-center gap-2">
 					{pills.map((pill) => (
@@ -538,11 +618,21 @@ export function AgentsIndexView({
 			)}
 
 			{sortedRows.length === 0 ? (
-				// A centred line, not a bordered empty-state card — the list this
-				// replaces has no frame of its own to sit inside (mockup 2313).
-				<p className="py-9 text-center text-[12.5px] text-muted-foreground">
-					{words.length > 0 ? 'No agents match.' : 'No agents in that state right now.'}
-				</p>
+				narrowed ? (
+					<ListEmptyState
+						noun={{ singular: 'agent', plural: 'agents' }}
+						words={query}
+						hasPills={statusOnlyFilters.length > 0 || teamFilter !== undefined}
+						onClearFilters={clearFilters}
+						onSearchEverything={() => searchEverything(query.trim())}
+					/>
+				) : (
+					// A centred line, not a bordered empty-state card: the list this
+					// replaces has no frame of its own to sit inside (mockup 2313).
+					<p className="py-9 text-center text-[12.5px] text-muted-foreground">
+						No agents in that state right now.
+					</p>
+				)
 			) : (
 				// Groups are separated by the header's own top padding, not a gap —
 				// the hairlines have to run unbroken down the list (mockup 2315–2341).
@@ -560,8 +650,12 @@ export function AgentsIndexView({
 							showTeam={showTeam}
 							showActivity={showActivity}
 							showSessions={showSessions}
+							query={query}
 						/>
 					))}
+					{narrowed && (
+						<SearchEverythingRow words={query} onClick={() => searchEverything(query.trim())} />
+					)}
 				</div>
 			)}
 		</TooltipProvider>
@@ -605,14 +699,16 @@ function AgentGroupSection({
 	showTeam,
 	showActivity,
 	showSessions,
+	query,
 }: {
 	workspaceId: string
 	group: { id: string; label?: string; note?: string; rows: AgentRow[] }
 	showTeam: boolean
 	showActivity: boolean
 	showSessions: boolean
+	query: string
 }) {
-	const rowProps = { workspaceId, showTeam, showActivity, showSessions }
+	const rowProps = { workspaceId, showTeam, showActivity, showSessions, query }
 	if (group.label === undefined) {
 		return (
 			<ul>
@@ -655,17 +751,20 @@ function AgentRowItem({
 	showTeam,
 	showActivity,
 	showSessions,
+	query,
 }: {
 	workspaceId: string
 	row: AgentRow
 	showTeam: boolean
 	showActivity: boolean
 	showSessions: boolean
+	query: string
 }) {
 	const { agent, portrait, latestSession } = row
 	const navigate = useNavigate()
 	const outcome = agent.description?.split('\n')[0]?.trim() || 'No outcome set yet'
-	const latest = describeFocus(portrait, latestSession)
+	// "Standing by" would say Idle: leave the Latest text blank until the status is known.
+	const latest = row.statusPending ? '' : describeFocus(portrait, latestSession)
 
 	return (
 		// A hairline under every row; the whole row is the click target (mockup 15).
@@ -680,14 +779,18 @@ function AgentRowItem({
 					type={agent.type}
 					size="md"
 					id={agent.id}
-					status={agentAvatarStatus(portrait)}
+					status={row.statusPending ? undefined : agentAvatarStatus(portrait)}
 					className="size-8 shrink-0"
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-					<span className="truncate text-[15px] font-semibold text-foreground">{agent.name}</span>
+					<span className="truncate text-[15px] font-semibold text-foreground">
+						{highlightText(agent.name, query)}
+					</span>
 					<Tooltip>
 						<TooltipTrigger asChild>
-							<span className="truncate text-[13px] text-muted-foreground">{outcome}</span>
+							<span className="truncate text-[13px] text-muted-foreground">
+								{highlightText(outcome, query)}
+							</span>
 						</TooltipTrigger>
 						<TooltipContent className="max-w-xs">{outcome}</TooltipContent>
 					</Tooltip>
@@ -732,7 +835,11 @@ function AgentRowItem({
 					</span>
 				)}
 				<span className="shrink-0 text-[13px] md:w-[100px]">
-					<AgentStatusPill status={portrait} pulse neutral />
+					{row.statusPending ? (
+						<Skeleton className="h-5 w-16" role="status" aria-label="Loading status" />
+					) : (
+						<AgentStatusPill status={portrait} pulse neutral />
+					)}
 				</span>
 			</Link>
 			<DropdownMenu>

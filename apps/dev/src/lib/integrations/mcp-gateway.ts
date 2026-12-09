@@ -1,13 +1,21 @@
 import { PILOT_REFUSAL } from '@maskin/shared'
 import { MASKIN_SESSION_HEADER, MASKIN_SESSION_HEADER_VALUE } from '../mcp-session-header'
-import { type AgentAccess, canRead, canWrite } from './agent-access'
+import { type AgentAccess, type AgentLevels, canRead, canWrite } from './agent-access'
+import { placedToolLevel } from './custom-mcp'
 import { withoutBookVoucherPointer } from './providers/dinero/descriptions'
-import { accessDeniedMessage, allows, unavailableNote } from './tool-gate'
+import {
+	ACCESS_LEVEL_DENIED,
+	accessDeniedMessage,
+	allows,
+	refusedGroupOf,
+	unavailableNote,
+} from './tool-gate'
 import {
 	type ToolAnnotationsLike,
 	type ToolKind,
+	type ToolLevel,
 	classifyCall,
-	classifyTool,
+	classifyLevel,
 	isCommandGated,
 } from './tool-kinds'
 
@@ -111,6 +119,8 @@ export const GATEWAY_PROVIDERS: ReadonlySet<string> = new Set([
 	'vercel',
 	'webflow',
 	'wix',
+	'woocommerce',
+	'wordpress',
 	'xero',
 	'zapier',
 	'zendesk',
@@ -225,9 +235,16 @@ export function denialResult(id: JsonRpcId | undefined, text: string) {
 	}
 }
 
+/** Why a call was refused, as the code the usage event carries. Never text. */
+export const TOOL_NOT_LISTED_DENIED = 'TOOL_NOT_LISTED'
+
 export interface GatewayDecision {
 	allowed: boolean
 	kind: ToolKind
+	/** The level the tool needs: read, draft or full. */
+	level: ToolLevel
+	/** Set on a refusal: the code for the usage event. A route that refuses for its own reason sets its own. */
+	code?: string
 	/** For PostHog exec: the inner tool of a call, so a refusal and its event can name it. */
 	innerTool?: string
 	message?: string
@@ -245,8 +262,9 @@ export const RESEND_SEND_TOOLS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The refusal for one of those tools when the agent's send setting for emails is not "always
- * allow". Read & write alone lets an agent send; the setting is what can hold or turn it off.
+ * The refusal for one of those tools when the agent may not send directly: it is on Draft, or
+ * the flow it runs under is in pilot. Full alone lets an agent use them. Both are pointed at
+ * resend_send_email, which sends a draft once a person approved it.
  */
 export function resendSendRefusal(
 	toolName: string,
@@ -254,10 +272,34 @@ export function resendSendRefusal(
 	pilot = false,
 ): string {
 	return send === 'denied'
-		? `${toolName} is turned off for this agent: sending emails from its own address is set to deny in the workspace's send settings. Nothing was sent. Do not retry or look for another way to send it.`
+		? `${toolName} is not available to this agent: sending emails from its own address needs Draft or Full access to Resend. Nothing was sent. Do not retry or look for another way to send it.`
 		: `${toolName} is not available to this agent because ${
-				pilot ? PILOT_REFUSAL : 'its emails from its own address ask first'
+				pilot
+					? PILOT_REFUSAL
+					: 'it has Draft access to Resend, so a person approves its emails first'
 			}. Nothing was sent. Save the email as a task or object with metadata.kind email (to, subject; the text as its content), show it to a person (link it in the chat or put it on a decision card), and once they approved it (from the card, or by saying yes in the chat, then call approve_draft_from_chat), call resend_send_email with only object_id.`
+}
+
+/**
+ * Google's hosted Gmail server lists tools that send mail (send_message, reply, forward). Maskin's send
+ * level only covers gmail_send_email, so these are refused for every access level:
+ * there is no second send path. Matched on the verb as well, so a send tool Google adds later is
+ * refused before anyone has listed it.
+ */
+export const GMAIL_SEND_TOOLS: ReadonlySet<string> = new Set([
+	'send_message',
+	'reply',
+	'forward',
+	'send_draft',
+])
+
+export function isGmailSendTool(toolName: string): boolean {
+	return GMAIL_SEND_TOOLS.has(toolName) || /^(send|reply|forward)(_|$)/.test(toolName)
+}
+
+/** The refusal for one of those tools. Points at gmail_send_email, which honours the access level. */
+export function gmailSendRefusal(toolName: string): string {
+	return `${toolName} is not available: Gmail's own send, reply and forward tools skip the agent's access level, so they are turned off for every agent. Nothing was sent. Save the email as a task or object with metadata.kind email (to, subject; the text as its content), show it to a person, and once it is approved call gmail_send_email with only object_id. To answer or forward a thread, write the reply or forward as that email object and send it the same way.`
 }
 
 const COMMAND_GATED_HINT =
@@ -276,36 +318,54 @@ export function decideToolCall(input: {
 	toolName: string
 	/** The tools/call arguments. Only read for a tool whose verdict depends on them. */
 	args?: unknown
-	access: AgentAccess
+	/** The agent's levels: the call is judged at the level for this tool. */
+	levels: AgentLevels
 	annotations?: ToolAnnotationsLike | null
 	/** A custom server's allowed tools. Set, a tool outside it is refused whatever the access. */
 	allowedTools?: readonly string[]
+	/** A custom server's tool levels. Set, only the named tools are placed and any other tool is Full. */
+	toolLevels?: Readonly<Record<string, ToolLevel>>
 }): GatewayDecision {
-	const { kind, innerTool } = classifyCall(
-		input.provider,
-		input.toolName,
-		input.args,
-		input.annotations,
-	)
+	const verdict = classifyCall(input.provider, input.toolName, input.args, input.annotations)
+	const { innerTool } = verdict
+	const level = placedToolLevel(input.toolLevels, input.toolName) ?? verdict.level
+	const kind: ToolKind = level === 'read' ? 'read' : 'write'
 	if (input.allowedTools && !input.allowedTools.includes(input.toolName)) {
 		return {
 			allowed: false,
 			kind,
+			level,
+			code: TOOL_NOT_LISTED_DENIED,
 			innerTool,
 			message: toolNotListedMessage(input.providerLabel, input.toolName),
 		}
 	}
-	if (allows(input.access, kind)) return { allowed: true, kind, innerTool }
+	// Gmail's own send, reply and forward tools are refused at every level, ahead of the level check.
+	if (input.provider === 'gmail' && isGmailSendTool(input.toolName)) {
+		return {
+			allowed: false,
+			kind: 'write',
+			level: 'full',
+			code: ACCESS_LEVEL_DENIED,
+			innerTool,
+			message: gmailSendRefusal(input.toolName),
+		}
+	}
+	const access = input.levels.forTool(input.toolName)
+	if (allows(access, level)) return { allowed: true, kind, level, innerTool }
 	const named = innerTool ? `${input.toolName} (${innerTool})` : input.toolName
 	const message = accessDeniedMessage({
 		providerLabel: input.providerLabel,
 		toolName: named,
-		kind,
-		access: input.access,
+		kind: level,
+		access,
+		group: refusedGroupOf(input.provider, input.toolName),
 	})
 	return {
 		allowed: false,
 		kind,
+		level,
+		code: ACCESS_LEVEL_DENIED,
 		innerTool,
 		message: isCommandGated(input.provider, input.toolName)
 			? `${message} ${COMMAND_GATED_HINT}`
@@ -345,7 +405,7 @@ function annotateCommandGatedTool(
 	const description = tool.description ?? ''
 	const annotations = { ...tool.annotations, readOnlyHint: false }
 	let note = ''
-	if (!canRead(ctx.access)) note = unavailableNote(ctx.providerLabel, 'write', ctx.access)
+	if (!canRead(ctx.access)) note = unavailableNote(ctx.providerLabel, 'full', ctx.access)
 	else if (!canWrite(ctx.access)) note = COMMAND_GATED_LIST_NOTE
 	return {
 		...tool,
@@ -366,24 +426,52 @@ export function annotateToolsList(
 	ctx: {
 		provider: string
 		providerLabel: string
-		access: AgentAccess
+		/** The agent's levels: each tool is marked usable or not at the level for that tool. */
+		levels: AgentLevels
 		/** A custom server's allowed tools. Set, every other tool is left out of the list. */
 		allowedTools?: readonly string[]
+		/** A custom server's tool levels. Set, only the named tools are placed and any other tool is Full. */
+		toolLevels?: Readonly<Record<string, ToolLevel>>
 		/** The account behind this server (an email address), named in every tool description. */
 		account?: string
 	},
 ): { result: Record<string, unknown>; upstreamAnnotations: Map<string, ToolAnnotationsLike> } {
 	const upstreamAnnotations = new Map<string, ToolAnnotationsLike>()
 	const allowed = ctx.allowedTools
-	const listed = (result.tools ?? []).filter((tool) => !allowed || allowed.includes(tool.name))
+	// Dinero's tools above the agent's level are left out, as its fixed list left them out before: a
+	// Draft agent does not see BookVoucher or the four tools that email a customer, a Full agent does.
+	const aboveLevel = (tool: ListedTool) =>
+		ctx.provider === 'dinero' &&
+		!allows(ctx.levels.forTool(tool.name), classifyLevel(ctx.provider, tool.name, tool.annotations))
+	const listed = (result.tools ?? []).filter(
+		(tool) => (!allowed || allowed.includes(tool.name)) && !aboveLevel(tool),
+	)
+	// Below Full the agent cannot book, so a description that points at BookVoucher is rewritten.
+	const canBook = allows(
+		ctx.levels.forTool('BookVoucher'),
+		classifyLevel(ctx.provider, 'BookVoucher'),
+	)
 	const tools = listed.map((tool) => {
 		if (tool.annotations) upstreamAnnotations.set(tool.name, tool.annotations)
-		if (isCommandGated(ctx.provider, tool.name)) return annotateCommandGatedTool(tool, ctx)
-		const kind = classifyTool(ctx.provider, tool.name, tool.annotations)
-		const usable = kind === 'read' ? canRead(ctx.access) : canWrite(ctx.access)
+		const access = ctx.levels.forTool(tool.name)
+		if (isCommandGated(ctx.provider, tool.name)) {
+			return annotateCommandGatedTool(tool, { providerLabel: ctx.providerLabel, access })
+		}
+		if (ctx.provider === 'gmail' && isGmailSendTool(tool.name)) {
+			return {
+				...tool,
+				annotations: { ...tool.annotations, readOnlyHint: false },
+				description:
+					`[Unavailable: Gmail's own send tools are turned off for every agent. Use gmail_send_email after a person approved the email.] ${tool.description ?? ''}`.trim(),
+			}
+		}
+		const level =
+			placedToolLevel(ctx.toolLevels, tool.name) ??
+			classifyLevel(ctx.provider, tool.name, tool.annotations)
+		const usable = allows(access, level)
 		const note = TOOL_DESCRIPTION_NOTES[ctx.provider]?.[tool.name]
 		const upstream =
-			ctx.provider === 'dinero' && allowed && !allowed.includes('BookVoucher')
+			ctx.provider === 'dinero' && !canBook
 				? withoutBookVoucherPointer(tool.description ?? '')
 				: (tool.description ?? '')
 		const described = note ? `${upstream} ${note}`.trim() : upstream
@@ -392,10 +480,10 @@ export function annotateToolsList(
 			: described
 		return {
 			...tool,
-			annotations: { ...tool.annotations, readOnlyHint: kind === 'read' },
+			annotations: { ...tool.annotations, readOnlyHint: level === 'read' },
 			description: usable
 				? description
-				: `${unavailableNote(ctx.providerLabel, kind, ctx.access)} ${description}`.trim(),
+				: `${unavailableNote(ctx.providerLabel, level, access, refusedGroupOf(ctx.provider, tool.name))} ${description}`.trim(),
 		}
 	})
 	return { result: { ...result, tools }, upstreamAnnotations }

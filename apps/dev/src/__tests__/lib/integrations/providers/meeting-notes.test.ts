@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FLAGS, isFlagEnabled, parseFeatureFlagConfig } from '../../../../lib/feature-flags'
 import { GATEWAY_PROVIDERS } from '../../../../lib/integrations/mcp-gateway'
 import { config as fathom } from '../../../../lib/integrations/providers/fathom/config'
 import { config as fireflies } from '../../../../lib/integrations/providers/fireflies/config'
@@ -100,19 +99,8 @@ describe('Fathom is a public client', () => {
 	})
 })
 
-describe('meeting-notes flag', () => {
+describe('meeting-notes providers', () => {
 	it('lists exactly the four providers', () => {
 		expect([...MEETING_NOTES_PROVIDERS].sort()).toEqual(['fathom', 'fireflies', 'granola', 'otter'])
-	})
-
-	it('is off unless the actor is a tester', () => {
-		const actor = '00000000-0000-4000-8000-000000000001'
-		const off = parseFeatureFlagConfig({})
-		const on = parseFeatureFlagConfig({
-			FF_TESTER_ACTOR_IDS: actor,
-			FF_TESTER_FEATURES: FLAGS.MEETING_NOTES_INTEGRATIONS,
-		})
-		expect(isFlagEnabled(actor, FLAGS.MEETING_NOTES_INTEGRATIONS, off)).toBe(false)
-		expect(isFlagEnabled(actor, FLAGS.MEETING_NOTES_INTEGRATIONS, on)).toBe(true)
 	})
 })

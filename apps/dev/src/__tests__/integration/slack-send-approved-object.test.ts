@@ -1,10 +1,10 @@
-import { events, objects } from '@maskin/db/schema'
+import { events, integrations, objects, workspaceMembers } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSlackMcpServer } from '../../lib/integrations/providers/slack/mcp-server'
 import { DELIVERED_ACTION, recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
-import { insertObject, insertSendMode, insertWorkspace } from '../factories'
+import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 vi.mock('../../lib/analytics/posthog', () => ({
@@ -12,10 +12,10 @@ vi.mock('../../lib/analytics/posthog', () => ({
 }))
 
 /**
- * slack_send_message follows the agent's send setting for Slack messages: always allow posts
- * the call as given, ask first posts only a draft a person approved, deny refuses. The setting,
- * the approval and the once-only rule live in rows and events (bound to a content hash), so they
- * can only be proven against real Postgres. Slack itself is a stubbed fetch here, which says
+ * slack_send_message follows the agent's level on Slack: Full posts the call as given, Draft
+ * posts only a draft a person approved, Read refuses. The level, the approval and the once-only
+ * rule live in rows and events (bound to a content hash), so they can only be proven against
+ * real Postgres. Slack itself is a stubbed fetch here, which says
  * nothing about what Slack does with the call.
  */
 
@@ -36,13 +36,38 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
+/** Shorthand for the level the agent has: always_allow is Full, ask_first is Draft, deny is Read. */
+const LEVEL_OF_MODE = { always_allow: 'read_write', ask_first: 'draft', deny: 'read' } as const
+
 async function setup(
 	overrides: Record<string, unknown> = {},
 	mode: 'always_allow' | 'ask_first' | 'deny' = 'ask_first',
 ) {
+	// The person approves and owns the draft; the agent sends it.
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
-	await insertSendMode(db, { workspaceId: ws.id, agentId: actorId, kind: 'slack_message', mode })
+	const agent = await insertActor(db, { type: 'agent' })
+	await db
+		.insert(workspaceMembers)
+		.values({ workspaceId: ws.id, actorId: agent.id, role: 'member' })
+	const [integration] = await db
+		.insert(integrations)
+		.values({
+			workspaceId: ws.id,
+			provider: 'slack',
+			status: 'active',
+			externalId: 'T0123',
+			credentials: 'unused',
+			createdBy: actorId,
+		})
+		.returning()
+	if (!integration) throw new Error('slack integration was not inserted')
+	await insertAgentGrant(db, {
+		workspaceId: ws.id,
+		integrationId: integration.id,
+		actorId: agent.id,
+		access: LEVEL_OF_MODE[mode],
+	})
 	const object = await insertObject(db, ws.id, actorId, {
 		type: 'task',
 		content: 'Release 4.2 is out.',
@@ -51,10 +76,10 @@ async function setup(
 	})
 	const server = createSlackMcpServer({
 		botToken: 'xoxb-test-token',
-		integrationId: 'int-1',
+		integrationId: integration.id,
 		agentLabel: 'Test agent · in test-workspace',
 		workspaceId: ws.id,
-		actorId,
+		actorId: agent.id,
 		db,
 	})
 	const tool = (
@@ -70,7 +95,7 @@ async function setup(
 			isError?: boolean
 			content: Array<{ text: string }>
 		}>
-	return { actorId, ws, object, send }
+	return { actorId, agentId: agent.id, integration, ws, object, send }
 }
 
 async function approve(wsId: string, actorId: string, object: typeof objects.$inferSelect) {
@@ -86,8 +111,8 @@ async function approve(wsId: string, actorId: string, object: typeof objects.$in
 	})
 }
 
-describe('slack_send_message with the send setting', () => {
-	it('posts a call with a channel and text when the agent is set to always allow', async () => {
+describe('slack_send_message follows the level', () => {
+	it('posts a call with a channel and text when the agent is on Full', async () => {
 		const { send } = await setup({}, 'always_allow')
 		const result = await send({ channel: OTHER_CHANNEL_ID, text: 'main is red' })
 		expect(result.isError).toBeUndefined()
@@ -97,14 +122,14 @@ describe('slack_send_message with the send setting', () => {
 		expect(body.text).toBe('main is red')
 	})
 
-	it('posts to a direct message when the agent is set to always allow', async () => {
+	it('posts to a direct message when the agent is on Full', async () => {
 		const { send } = await setup({}, 'always_allow')
 		const result = await send({ channel: DM_ID, text: 'hello' })
 		expect(result.isError).toBeUndefined()
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('posts a draft nobody approved when the agent is set to always allow, and records it', async () => {
+	it('posts a draft nobody approved when the agent is on Full, and records it', async () => {
 		const { send, object, ws } = await setup({}, 'always_allow')
 		const result = await send({ object_id: object.id })
 		expect(result.isError).toBeUndefined()
@@ -126,33 +151,7 @@ describe('slack_send_message with the send setting', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('posts when no setting was ever saved, because a workspace starts by sending', async () => {
-		const actorId = getTestActorId()
-		const ws = await insertWorkspace(db, actorId)
-		const server = createSlackMcpServer({
-			botToken: 'xoxb-test-token',
-			integrationId: 'int-1',
-			agentLabel: 'Test agent · in test-workspace',
-			workspaceId: ws.id,
-			actorId,
-			db,
-		})
-		const tool = (
-			server as unknown as {
-				_registeredTools: Record<
-					string,
-					{ handler: (args: unknown, extra: unknown) => Promise<unknown> }
-				>
-			}
-		)._registeredTools.slack_send_message
-		const result = (await tool.handler({ channel: OTHER_CHANNEL_ID, text: 'hello' }, {})) as {
-			isError?: boolean
-		}
-		expect(result.isError).toBeUndefined()
-		expect(fetchMock).toHaveBeenCalledTimes(1)
-	})
-
-	it('refuses a call with a channel and text when the agent is set to ask first, and posts nothing', async () => {
+	it('refuses a call with a channel and text when the agent is on Draft, and posts nothing', async () => {
 		const { send } = await setup()
 		const result = await send({ channel: OTHER_CHANNEL_ID, text: 'hello' })
 		expect(result.isError).toBe(true)
@@ -162,14 +161,14 @@ describe('slack_send_message with the send setting', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('refuses every call when the agent is set to deny, even an approved draft', async () => {
+	it('refuses every call when the agent is on Read, even an approved draft', async () => {
 		const { send, object, ws, actorId } = await setup({}, 'deny')
 		await approve(ws.id, actorId, object)
 		const direct = await send({ channel: OTHER_CHANNEL_ID, text: 'hello' })
 		const draft = await send({ object_id: object.id })
 		expect(direct.isError).toBe(true)
 		expect(draft.isError).toBe(true)
-		expect(draft.content[0].text).toMatch(/turned off/)
+		expect(draft.content[0].text).toMatch(/only has Read/)
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
@@ -258,7 +257,7 @@ describe('slack_send_message with the send setting', () => {
 	})
 })
 
-describe('slack_update_message with the send setting', () => {
+describe('slack_update_message follows the level', () => {
 	const TS = '1717000000.000100'
 
 	async function setupUpdate(
@@ -268,10 +267,10 @@ describe('slack_update_message with the send setting', () => {
 		const base = await setup({ content: 'Release 4.2 is out (fixed link).', ...overrides }, mode)
 		const server = createSlackMcpServer({
 			botToken: 'xoxb-test-token',
-			integrationId: 'int-1',
+			integrationId: base.integration.id,
 			agentLabel: 'Test agent · in test-workspace',
 			workspaceId: base.ws.id,
-			actorId: base.actorId,
+			actorId: base.agentId,
 			db,
 		})
 		const tool = (
@@ -297,7 +296,7 @@ describe('slack_update_message with the send setting', () => {
 		}))
 	}
 
-	it('refuses a direct edit with a channel and text when the agent is set to ask first', async () => {
+	it('refuses a direct edit with a channel and text when the agent is on Draft', async () => {
 		const { update } = await setupUpdate()
 		const result = await update({ channel: OTHER_CHANNEL_ID, ts: TS, text: 'rewritten' })
 		expect(result.isError).toBe(true)
@@ -306,7 +305,7 @@ describe('slack_update_message with the send setting', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('edits directly in any channel when the agent is set to always allow', async () => {
+	it('edits directly in any channel when the agent is on Full', async () => {
 		const { update } = await setupUpdate({}, 'always_allow')
 		const result = await update({ channel: OTHER_CHANNEL_ID, ts: TS, text: 'main is green' })
 		expect(result.isError).toBeUndefined()
@@ -315,11 +314,11 @@ describe('slack_update_message with the send setting', () => {
 		expect(call.body).toMatchObject({ channel: OTHER_CHANNEL_ID, ts: TS, text: 'main is green' })
 	})
 
-	it('refuses an edit when the agent is set to deny', async () => {
+	it('refuses an edit when the agent is on Read', async () => {
 		const { update } = await setupUpdate({}, 'deny')
 		const result = await update({ channel: OTHER_CHANNEL_ID, ts: TS, text: 'rewritten' })
 		expect(result.isError).toBe(true)
-		expect(result.content[0].text).toMatch(/turned off/)
+		expect(result.content[0].text).toMatch(/only has Read/)
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 

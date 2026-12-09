@@ -81,9 +81,12 @@ export const queryKeys = {
 	triggers: {
 		all: (workspaceId: string) => ['triggers', workspaceId] as const,
 		detail: (id: string) => ['triggers', 'detail', id] as const,
+		models: (workspaceId: string) => ['triggers', workspaceId, 'models'] as const,
 	},
 	loops: {
 		all: (workspaceId: string) => ['loops', workspaceId] as const,
+		detail: (workspaceId: string, loopId: string) =>
+			['loops', workspaceId, 'detail', loopId] as const,
 		activity: (workspaceId: string, loopId: string) =>
 			['loops', workspaceId, 'activity', loopId] as const,
 	},
@@ -96,12 +99,6 @@ export const queryKeys = {
 			['dinero-review', workspaceId, 'vat-check-note', from, to] as const,
 		all: (workspaceId: string) => ['dinero-review', workspaceId] as const,
 	},
-	dineroBooking: {
-		all: (workspaceId: string) => ['dinero-booking', workspaceId] as const,
-	},
-	sendPermissions: {
-		all: (workspaceId: string) => ['send-permissions', workspaceId] as const,
-	},
 	integrations: {
 		all: (workspaceId: string) => ['integrations', workspaceId] as const,
 		providers: () => ['integrations', 'providers'] as const,
@@ -109,6 +106,8 @@ export const queryKeys = {
 		// a disconnect, an SSE event) refreshes what each agent can use as well.
 		agentAccess: (workspaceId: string, actorId: string) =>
 			['integrations', workspaceId, 'agent-access', actorId] as const,
+		readme: (workspaceId: string, integrationId: string) =>
+			['integrations', workspaceId, integrationId, 'readme'] as const,
 		auditLog: (workspaceId: string, integrationId: string) =>
 			['integrations', workspaceId, integrationId, 'audit-log'] as const,
 		oauthApp: (workspaceId: string, provider: string) =>
@@ -172,6 +171,7 @@ export const queryKeys = {
 		firstOutput: (workspaceId: string, sessionId: string) =>
 			['sessions', workspaceId, 'first-output', sessionId] as const,
 		stats: (workspaceId: string) => ['sessions', workspaceId, 'stats'] as const,
+		active: (workspaceId: string) => ['sessions', workspaceId, 'active'] as const,
 		usage: (
 			workspaceId: string,
 			actorId: string,
@@ -250,5 +250,9 @@ export const queryKeys = {
 	installedLoops: {
 		all: (workspaceId: string) => ['installed-loops', workspaceId] as const,
 		list: (workspaceId: string) => ['installed-loops', workspaceId, 'list'] as const,
+	},
+	trash: {
+		all: (workspaceId: string) => ['trash', workspaceId] as const,
+		list: (workspaceId: string) => ['trash', workspaceId, 'list'] as const,
 	},
 } as const

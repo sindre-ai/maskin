@@ -10,12 +10,14 @@ export interface RecentItem {
 	title: string
 	/** Object type for objects ("bet"), so the row can show its kind. */
 	type?: string
+	/** When it last changed, if the data already carries it. */
+	updatedAt?: string | null
 }
 
 interface RecentsInput {
 	/** Object ids in the order they were opened, newest first. */
 	objectIds: string[]
-	objects: { id: string; title: string | null; type: string }[]
+	objects: { id: string; title: string | null; type: string; updatedAt?: string | null }[]
 	chats: { id: string; title: string; lastMessageAt: string | null; archived?: boolean }[]
 	loops: { id: string; name: string | null; updatedAt: string | null }[]
 	limit?: number
@@ -42,17 +44,33 @@ export function buildRecents({
 	for (const id of objectIds) {
 		const object = byId.get(id)
 		if (object) {
-			items.push({ kind: 'object', id, title: object.title ?? 'Untitled', type: object.type })
+			items.push({
+				kind: 'object',
+				id,
+				title: object.title ?? 'Untitled',
+				type: object.type,
+				updatedAt: object.updatedAt,
+			})
 		}
 	}
 	for (const chat of newestFirst(
 		chats.filter((c) => !c.archived),
 		(c) => c.lastMessageAt,
 	)) {
-		items.push({ kind: 'chat', id: chat.id, title: chat.title || 'Untitled chat' })
+		items.push({
+			kind: 'chat',
+			id: chat.id,
+			title: chat.title || 'Untitled chat',
+			updatedAt: chat.lastMessageAt,
+		})
 	}
 	for (const loop of newestFirst(loops, (l) => l.updatedAt)) {
-		items.push({ kind: 'loop', id: loop.id, title: loop.name ?? 'Untitled flow' })
+		items.push({
+			kind: 'loop',
+			id: loop.id,
+			title: loop.name ?? 'Untitled flow',
+			updatedAt: loop.updatedAt,
+		})
 	}
 
 	return items.slice(0, limit)

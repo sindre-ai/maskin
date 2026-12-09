@@ -67,10 +67,15 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			await expect(page).toHaveURL(/types=agent/)
 
 			// Counts sit in the Type rows and come from the endpoint: one agent, one result.
-			const typeRows = page.getByRole('region', { name: 'Type' })
-			const agentsRow = typeRows.getByRole('button', { name: 'Agents 1' })
+			// Below 1024px the rows live in the Filters sheet; from 1024px they sit in the rail.
+			// The results come first, so check them before the sheet (a modal) hides the page.
 			await expect(page.getByText(/^1 result for/)).toBeVisible({ timeout: 20_000 })
 			await expect(page.getByRole('option', { name: new RegExp(`${TOKEN} Agent`) })).toBeVisible()
+			const narrow = vp.width < 1024
+			if (narrow) await page.getByRole('button', { name: /^Filters/ }).click()
+			const filters = narrow ? page.getByRole('dialog', { name: 'Filters' }) : page
+			const typeRows = filters.getByRole('region', { name: 'Type' })
+			const agentsRow = typeRows.getByRole('button', { name: 'Agents 1' })
 			await expect(agentsRow).toBeVisible()
 			await expect(agentsRow).toContainText('Selected')
 
@@ -81,11 +86,12 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			await expect(agentsRow).toBeFocused()
 
 			// The Status rows narrow by group. An idle agent is In progress.
-			await page
+			await filters
 				.getByRole('region', { name: 'Status' })
 				.getByRole('button', { name: /^In progress/ })
 				.click()
 			await expect(page).toHaveURL(/statuses=in_progress/)
+			if (narrow) await page.keyboard.press('Escape')
 
 			// A reload restores the same view.
 			await page.reload()
@@ -244,8 +250,10 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			).toBeVisible({
 				timeout: 20_000,
 			})
-			await expect(panel.getByRole('option', { name: /Agent AGENT/ })).toBeVisible()
-			await expect(panel.getByRole('option', { name: /CHAT/ })).toHaveCount(0)
+			await expect(panel.getByRole('option', { name: new RegExp(`${TOKEN} Agent`) })).toBeVisible()
+			await expect(
+				panel.getByRole('option', { name: new RegExp(`${TOKEN}.*\\bChat\\b`) }),
+			).toHaveCount(0)
 
 			// ⌘↵ hands over: the page opens with the same words and pill.
 			await field.press('ControlOrMeta+Enter')
@@ -306,7 +314,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			).toBeVisible({
 				timeout: 20_000,
 			})
-			await expect(panel.getByRole('option', { name: /Agent AGENT/ })).toBeVisible()
+			await expect(panel.getByRole('option', { name: new RegExp(`${TOKEN} Agent`) })).toBeVisible()
 			await field.press('Enter')
 			await expect(page).toHaveURL(new RegExp(`/agents/${agent.id}`))
 		})
@@ -411,7 +419,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			})
 			await panel.getByRole('option', { name: /Ask Chief of Staff/ }).click()
 			await expect(page).toHaveURL(/\/chats\/new/)
-			await expect(page.getByLabel('First message')).toHaveValue(nothing)
+			await expect(page.getByLabel('First message')).toHaveText(nothing)
 			// Nothing was sent: the page is still the new-chat page, not a conversation.
 			await expect(page).toHaveURL(/\/chats\/new/)
 		})

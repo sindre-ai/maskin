@@ -108,7 +108,7 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 
 				// Person or agent types the @ and the mention picker opens.
 				await page.getByRole('menuitem', { name: 'Person or agent' }).click()
-				await expect(page.getByRole('textbox').last()).toHaveText('@')
+				await expect(page.locator('.ProseMirror').last()).toContainText('@')
 			})
 		})
 	}

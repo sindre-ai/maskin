@@ -3,10 +3,13 @@ import {
 	type McpServerHealthMap,
 	applyMcpEnvelope,
 	applyMcpToolUse,
+	changedOutcomes,
 	detectMcpToolUse,
 	expireMcpPending,
 	formatMcpHealthLine,
 	hasPendingMcpServers,
+	initOutcomes,
+	mcpFailureReason,
 	parseMcpInit,
 	registerMcpInit,
 } from '../../lib/mcp-health'
@@ -105,6 +108,135 @@ describe('registerMcpInit', () => {
 		const { health, lines } = register([{ name: 'maskin', status: 'connected' }])
 		expect(lines).toEqual([])
 		expect(health.size).toBe(0)
+	})
+})
+
+describe('registerMcpInit with configured servers', () => {
+	function registerConfigured(
+		servers: Array<{ name: string; status: string }>,
+		configured: string[],
+	) {
+		const health: McpServerHealthMap = new Map()
+		const init = parseMcpInit(initLine(servers))
+		if (!init) throw new Error('init line did not parse')
+		const lines = registerMcpInit(health, init, configured)
+		return { health, init, lines }
+	}
+
+	it('reports a configured server the envelope does not list as absent', () => {
+		const { health, lines } = registerConfigured(
+			[{ name: 'maskin', status: 'connected' }],
+			['maskin', 'integration-google-calendar'],
+		)
+		expect(health.get('integration-google-calendar')?.state).toBe('absent')
+		expect(lines).toEqual([
+			'MCP server did not start: integration-google-calendar. It was configured but the runtime never listed it, so its tools are unavailable in this session.',
+		])
+	})
+
+	it('puts the envelope lines first, then the absent ones in config order', () => {
+		const { lines } = registerConfigured(
+			[
+				{ name: 'maskin', status: 'connected' },
+				{ name: 'linear', status: 'failed' },
+			],
+			['maskin', 'linear', 'zeta', 'alpha'],
+		)
+		expect(lines).toEqual([
+			formatMcpHealthLine('failed', 'linear'),
+			formatMcpHealthLine('absent', 'zeta'),
+			formatMcpHealthLine('absent', 'alpha'),
+		])
+	})
+
+	it('does not call a server absent when the envelope lists it, whatever its status', () => {
+		const { health, lines } = registerConfigured(
+			[
+				{ name: 'maskin', status: 'connected' },
+				{ name: 'legacy', status: 'disabled' },
+				{ name: 'playwright', status: 'pending' },
+			],
+			['maskin', 'legacy', 'playwright'],
+		)
+		expect(health.has('legacy')).toBe(false)
+		expect(health.get('playwright')?.state).toBe('pending')
+		expect(lines).toEqual([formatMcpHealthLine('pending', 'playwright')])
+	})
+
+	it('reports nothing extra when every configured server is listed', () => {
+		const { health, lines } = registerConfigured(
+			[{ name: 'maskin', status: 'connected' }],
+			['maskin'],
+		)
+		expect(lines).toEqual([])
+		expect(health.size).toBe(0)
+	})
+
+	it('treats absent as terminal: a later envelope or tool use cannot move it', () => {
+		const { health } = registerConfigured(
+			[{ name: 'maskin', status: 'connected' }],
+			['maskin', 'x'],
+		)
+		expect(
+			applyMcpEnvelope(health, [
+				{ name: 'maskin', status: 'connected' },
+				{ name: 'x', status: 'connected' },
+			]),
+		).toEqual([])
+		expect(applyMcpToolUse(health, toolUseLine('mcp__x__do'))).toEqual([])
+		expect(health.get('x')?.state).toBe('absent')
+		expect(hasPendingMcpServers(health)).toBe(false)
+	})
+})
+
+describe('integration outcomes', () => {
+	function outcomes(servers: Array<{ name: string; status: string }>, configured: string[]) {
+		const health: McpServerHealthMap = new Map()
+		const init = parseMcpInit(initLine(servers))
+		if (!init) throw new Error('init line did not parse')
+		registerMcpInit(health, init, configured)
+		return initOutcomes(health, init, configured)
+	}
+
+	it('gives failed, needs-auth, absent and connected, and nothing for pending or disabled', () => {
+		expect(
+			outcomes(
+				[
+					{ name: 'a', status: 'connected' },
+					{ name: 'b', status: 'failed' },
+					{ name: 'c', status: 'needs-auth' },
+					{ name: 'd', status: 'pending' },
+					{ name: 'e', status: 'disabled' },
+				],
+				['a', 'b', 'c', 'd', 'e', 'f'],
+			),
+		).toEqual([
+			{ name: 'a', state: 'connected' },
+			{ name: 'b', state: 'failed' },
+			{ name: 'c', state: 'needs-auth' },
+			{ name: 'f', state: 'absent' },
+		])
+	})
+
+	it('reports only the servers that left pending', () => {
+		const health: McpServerHealthMap = new Map()
+		registerMcpInit(
+			health,
+			[
+				{ name: 'a', status: 'pending' },
+				{ name: 'b', status: 'pending' },
+			],
+			['a', 'b'],
+		)
+		const before = new Map([...health].map(([name, h]) => [name, h.state]))
+		applyMcpToolUse(health, toolUseLine('mcp__a__go'))
+		expect(changedOutcomes(health, before, ['a', 'b'])).toEqual([{ name: 'a', state: 'connected' }])
+	})
+
+	it('has a short plain reason for each failing state', () => {
+		for (const state of ['failed', 'needs-auth', 'absent'] as const) {
+			expect(mcpFailureReason(state)).toMatch(/tools were unavailable\.$/)
+		}
 	})
 })
 

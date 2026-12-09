@@ -112,3 +112,24 @@ export function answeredQuestionIds(
 	}
 	return answered
 }
+
+/**
+ * The agent question the chat is waiting on, for the activity card: the
+ * newest question in the chat, if it is an open question from an agent that is not working on
+ * something else. A helper's question lives in its own thread and never counts. Null when the
+ * newest question is answered, comes from a person, or its agent is still working.
+ */
+export function waitingQuestionMessage<M extends QuestionStateMessage>(
+	messages: readonly M[],
+	answeredIds: { has(id: number): boolean },
+	liveActorIds: ReadonlySet<string>,
+): M | null {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const m = messages[i]
+		if (!m?.metadata?.question || m.metadata.question.reply_to_session) continue
+		return m.actorType === 'agent' && !answeredIds.has(m.id) && !liveActorIds.has(m.actorId)
+			? m
+			: null
+	}
+	return null
+}

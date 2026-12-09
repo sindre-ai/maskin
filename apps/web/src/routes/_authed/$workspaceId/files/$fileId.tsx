@@ -1,53 +1,53 @@
 import { useEditableMarkdown } from '@/components/files/editable-markdown-stage'
+import { FileActionsMenu } from '@/components/files/file-actions-menu'
 import { isHtml } from '@/components/files/file-body'
-import { FileReadView } from '@/components/files/file-read-view'
-import { FileTagChips, FileTagEditorButton } from '@/components/files/file-tags'
-import { PinFileButton } from '@/components/files/pin-file-button'
+import { FileLoadError, FileReadSkeleton, FileReadView } from '@/components/files/file-read-view'
+import { FileTagChips } from '@/components/files/file-tags'
 import { ProvenanceStrip } from '@/components/files/provenance-strip'
 import { type ReviewFilter, ReviewPanel } from '@/components/files/review-panel'
-import { type StagePin, ViewerStage } from '@/components/files/viewer-stage'
+import {
+	type DesignFrameApi,
+	type ElementChange,
+	type ElementMark,
+	type StagePin,
+	ViewerStage,
+} from '@/components/files/viewer-stage'
 import { PageHeader } from '@/components/layout/page-header'
 import { LinkedObjectsForFile } from '@/components/objects/linked-objects'
-import { EmptyState } from '@/components/shared/empty-state'
+import { FilePropertiesSidebar } from '@/components/objects/object-properties-sidebar'
+import {
+	PropertiesSidebarProvider,
+	SIDEBAR_WIDTH,
+} from '@/components/objects/properties-sidebar-provider'
 import { RouteError } from '@/components/shared/route-error'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
-import { Spinner } from '@/components/ui/spinner'
 import { useActors } from '@/hooks/use-actors'
 import { useAttachingObjects } from '@/hooks/use-attaching-objects'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useDocumentTitle } from '@/hooks/use-document-title'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	useCreateFileComment,
 	useFileComments,
 	useSendFileCommentsRound,
 	useUpdateFileComment,
 } from '@/hooks/use-file-comments'
-import { useFile } from '@/hooks/use-files'
+import { useFile, useUpdateFile } from '@/hooks/use-files'
 import { useIsDesktopViewport, useIsMobile } from '@/hooks/use-mobile'
 import { useViewerPreferences } from '@/hooks/use-viewer-preferences'
-import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import { trackFileViewerPinPlaced } from '@/lib/analytics'
 import { ApiError, type FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { applyDesignChanges } from '@/lib/design-apply'
+import type { DesignLocated } from '@/lib/design-mode'
 import {
 	type FileCommentDraft,
 	FileCommentsProvider,
 	useFileCommentsContext,
 } from '@/lib/file-comments-context'
-import { decodeBase64Utf8, downloadFile } from '@/lib/file-utils'
-import { isPinned, togglePinnedFile } from '@/lib/pinned-files'
+import { decodeBase64Utf8 } from '@/lib/file-utils'
 import {
 	type TextCommentScrollRequest,
 	type TextCommentsContextValue,
@@ -55,7 +55,6 @@ import {
 	textCommentCardId,
 } from '@/lib/text-comments-context'
 import {
-	MOCKUP_VIEWPORT_PRESETS,
 	type MockupViewportPreset,
 	type ViewerVariantOverride,
 	resolveViewerVariant,
@@ -64,7 +63,7 @@ import { pickTarget, resolveProvenance } from '@/lib/viewer-provenance'
 import { useWorkspace } from '@/lib/workspace-context'
 import type { TextCommentHighlight } from '@maskin/markdown/react/editor'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Download, Link2, MapPin, MessageSquare, MoreHorizontal } from 'lucide-react'
+import { MapPin, MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 // URL search params for the deep-link contract (spec §Solution sketch):
@@ -105,19 +104,22 @@ function FileViewerPage() {
 	const { fileId } = Route.useParams()
 	const search = Route.useSearch()
 	const navigate = useNavigate({ from: Route.fullPath })
-	const { workspace, workspaceId } = useWorkspace()
+	const { workspaceId } = useWorkspace()
 
-	const { data: file, isLoading, error } = useFile(workspaceId, fileId)
+	const { data: file, isLoading, error, refetch } = useFile(workspaceId, fileId)
 	useDocumentTitle(file?.name)
 	const { data: attachers = [] } = useAttachingObjects(workspaceId, fileId)
 	const { data: comments = [] } = useFileComments(workspaceId, fileId)
 	const createComment = useCreateFileComment(workspaceId, fileId)
 	const updateComment = useUpdateFileComment(workspaceId, fileId)
 	const sendRound = useSendFileCommentsRound(workspaceId, fileId)
+	const updateFile = useUpdateFile(workspaceId)
 	const { data: actors } = useActors(workspaceId, { enabled: true })
+	const driverNames = useMemo(
+		() => new Map((actors ?? []).map((actor) => [actor.id, actor.name])),
+		[actors],
+	)
 
-	const updateWorkspace = useUpdateWorkspace(workspaceId)
-	const pinned = useMemo(() => isPinned(workspace, fileId), [workspace, fileId])
 	const { variantOverride, mockupPreset, setVariantOverride, setMockupPreset } =
 		useViewerPreferences(fileId)
 
@@ -171,6 +173,7 @@ function FileViewerPage() {
 
 	// Post-send lock (spec §Solution sketch, §No-gos: send is final).
 	const [sendPhase, setSendPhase] = useState<'idle' | 'sending' | 'sent'>('idle')
+	const [sendError, setSendError] = useState<string | null>(null)
 	const [lockedDriverName, setLockedDriverName] = useState<string | null>(null)
 	const [lockedDriverType, setLockedDriverType] = useState<'human' | 'agent' | null>(null)
 
@@ -209,12 +212,52 @@ function FileViewerPage() {
 		return () => window.removeEventListener('keydown', onKeyDown)
 	}, [annotateMode, exitAnnotateMode])
 
-	const handleTogglePin = useCallback(
-		(id: string) => {
-			updateWorkspace.mutate({ settings: { pinned_files: togglePinnedFile(workspace, id) } })
-		},
-		[updateWorkspace, workspace],
-	)
+	// The properties drawer. Closed on every visit and local to this page: the item page keeps its
+	// own saved open state and this one must not follow it. A phone opens it as a sheet.
+	const [propertiesOpen, setPropertiesOpen] = useState(false)
+	const [propertiesOpenMobile, setPropertiesOpenMobile] = useState(false)
+	const propertiesExpanded = isMobile ? propertiesOpenMobile : propertiesOpen
+	const menuButtonRef = useRef<HTMLButtonElement>(null)
+	const toggleProperties = useCallback(() => {
+		if (isMobile) setPropertiesOpenMobile((open) => !open)
+		else setPropertiesOpen((open) => !open)
+	}, [isMobile])
+	const closeProperties = useCallback(() => {
+		setPropertiesOpen(false)
+		setPropertiesOpenMobile(false)
+	}, [])
+	// Closing the drawer (Escape, its close button, the phone backdrop) hands focus back to the
+	// File actions button that opened it.
+	const wasPropertiesExpanded = useRef(false)
+	useEffect(() => {
+		if (wasPropertiesExpanded.current && !propertiesExpanded) menuButtonRef.current?.focus()
+		wasPropertiesExpanded.current = propertiesExpanded
+	}, [propertiesExpanded])
+	// Cmd/Ctrl+Shift+\ toggles the drawer, the same chord as on the item page. Shift makes the
+	// backslash a pipe on most layouts, so both count.
+	useEffect(() => {
+		function onKeyDown(event: KeyboardEvent) {
+			if (
+				!(
+					(event.metaKey || event.ctrlKey) &&
+					event.shiftKey &&
+					!event.altKey &&
+					(event.key === '\\' || event.key === '|')
+				)
+			)
+				return
+			const target = event.target as HTMLElement | null
+			if (
+				target &&
+				(target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+			)
+				return
+			event.preventDefault()
+			toggleProperties()
+		}
+		document.addEventListener('keydown', onKeyDown)
+		return () => document.removeEventListener('keydown', onKeyDown)
+	}, [toggleProperties])
 
 	const handlePinPlace = useCallback(
 		(position: { x: number; y: number }, page: number | null) => {
@@ -255,17 +298,244 @@ function FileViewerPage() {
 					positionDoc: draft.positionDoc,
 					selector: draft.selector,
 					textAnchor: draft.textAnchor,
+					designMark: draft.designMark,
 					parentId: draft.parentId,
 				},
 				{
 					onSuccess: () => {
 						removeDraft(draft.tempId)
+						// Below lg the panel is a modal sheet: left open, it covers the mockup and
+						// takes the next tap. Closing it hands the mockup back for the next mark.
+						if (panelLayout === 'sheet' && draft.designMark) setPanelOpen(false)
 					},
 				},
 			)
 		},
-		[createComment, removeDraft],
+		[createComment, removeDraft, panelLayout],
 	)
+
+	// Design mode (flag design-mode): a whole-element comment on an HTML mockup. Picking an element
+	// and pressing Comment adds a draft that carries the element path, its text, where it sits and
+	// the mockup page it was made on. The existing panel lists it and the existing Send posts it.
+	const designFlag = useFeatureFlag('design-mode')
+	const canWrite = useCanWrite()
+	const designEnabled = designFlag && !!file && isHtml(file.mimeType)
+	const [designPageId, setDesignPageId] = useState<string | null>(null)
+	// Design mode starts on for an HTML file the person can edit; the header button turns it off.
+	const designDefaulted = useRef<string | null>(null)
+	useEffect(() => {
+		if (!designEnabled || !canWrite || designDefaulted.current === fileId) return
+		designDefaulted.current = fileId
+		setAnnotateMode(true)
+	}, [designEnabled, canWrite, fileId, setAnnotateMode])
+	const handleElementComment = useCallback(
+		(mark: ElementMark) => {
+			addDraft({
+				fileId,
+				page: null,
+				positionDoc: mark.positionDoc,
+				selector: mark.path,
+				designMark: {
+					kind: 'comment',
+					pageId: mark.page.id,
+					pageSource: mark.page.source,
+					pageName: mark.page.name,
+					elementText: mark.text,
+					bounds: mark.bounds,
+				},
+				body: '',
+			})
+			setPanelOpen(true)
+		},
+		[addDraft, fileId],
+	)
+
+	// Edits, deletes and duplicates made in the mockup. The frame shows each one at once and names
+	// it by an id; the draft carries it into the panel. Both maps tie the two together so Discard,
+	// the toast and Ctrl or Cmd Z can put a change back in the frame as well as drop it from the list.
+	const designApiRef = useRef<DesignFrameApi | null>(null)
+	const draftByChange = useRef(new Map<string, string>())
+	const changeByDraft = useRef(new Map<string, string>())
+	const draftsRef = useRef(drafts)
+	draftsRef.current = drafts
+	const commentsRef = useRef(comments)
+	commentsRef.current = comments
+
+	// Items on a page of the mockup that is no longer there, and items whose element is gone from
+	// their page. The frame reports the screens it has (data-screen) and answers every request to
+	// show an item, so both are learned from it: a screen missing from the list is known at once,
+	// any other page when an item is pressed and nothing leads to it.
+	const [screenIds, setScreenIds] = useState<string[] | null>(null)
+	const [failedPageIds, setFailedPageIds] = useState<ReadonlySet<string>>(() => new Set())
+	const [missingElementIds, setMissingElementIds] = useState<ReadonlySet<string>>(() => new Set())
+	const missingPageIds = useMemo(() => {
+		const ids = new Set(failedPageIds)
+		// A mockup that reports no screens is not one that marks them: leave those pages alone.
+		if (screenIds && screenIds.length > 0) {
+			const marks = [...comments.map((c) => c.designMark), ...drafts.map((d) => d.designMark)]
+			for (const mark of marks) {
+				if (mark?.pageId && mark.pageSource === 'data-screen' && !screenIds.includes(mark.pageId))
+					ids.add(mark.pageId)
+			}
+		}
+		return ids
+	}, [failedPageIds, screenIds, comments, drafts])
+	const handleDesignLocated = useCallback((result: DesignLocated) => {
+		const item =
+			commentsRef.current.find((c) => c.id === result.key) ??
+			draftsRef.current.find((d) => d.tempId === result.key)
+		const pageId = item?.designMark?.pageId
+		const toggle = (prev: ReadonlySet<string>, id: string, on: boolean) => {
+			if (prev.has(id) === on) return prev
+			const next = new Set(prev)
+			if (on) next.add(id)
+			else next.delete(id)
+			return next
+		}
+		if (pageId) setFailedPageIds((prev) => toggle(prev, pageId, !result.pageFound))
+		setMissingElementIds((prev) =>
+			toggle(prev, result.key, result.pageFound && !result.elementFound),
+		)
+	}, [])
+	// The file hash from the moment the first change in the list was made. Send checks against it,
+	// so a file revised in the meantime gives the "file changed" message and not a write onto the
+	// wrong element.
+	const fileRef = useRef(file)
+	fileRef.current = file
+	const baseHashRef = useRef<string | null>(null)
+	const handleElementChange = useCallback(
+		(change: ElementChange) => {
+			const hasChanges = draftsRef.current.some((d) => changeByDraft.current.has(d.tempId))
+			if (!hasChanges) baseHashRef.current = fileRef.current?.contentHash ?? null
+			const clip = (text: string, n: number) =>
+				text.length > n ? `${text.slice(0, n - 1)}…` : text
+			const body =
+				change.kind === 'edit'
+					? `Text changed from "${clip(change.oldText, 200)}" to "${clip(change.newText, 200)}"`
+					: change.kind === 'remove'
+						? 'Removed this element'
+						: 'Duplicated this element'
+			const draft = addDraft({
+				fileId,
+				page: null,
+				positionDoc: change.positionDoc,
+				selector: change.path,
+				designMark: {
+					kind: change.kind,
+					pageId: change.page.id,
+					pageSource: change.page.source,
+					pageName: change.page.name,
+					elementText: change.text,
+					...(change.kind === 'edit' ? { oldText: change.oldText, newText: change.newText } : {}),
+					bounds: change.bounds,
+				},
+				body,
+			})
+			draftByChange.current.set(change.id, draft.tempId)
+			changeByDraft.current.set(draft.tempId, change.id)
+			setPanelOpen(true)
+		},
+		[addDraft, fileId],
+	)
+	// Put one change back: in the frame, and out of the list.
+	const handleRevertChange = useCallback(
+		(changeId: string) => {
+			designApiRef.current?.revert(changeId)
+			const tempId = draftByChange.current.get(changeId)
+			draftByChange.current.delete(changeId)
+			if (tempId) {
+				changeByDraft.current.delete(tempId)
+				removeDraft(tempId)
+			}
+		},
+		[removeDraft],
+	)
+	// Ctrl or Cmd Z: the latest change that is still in the list.
+	const handleStepBackLastChange = useCallback(() => {
+		const last = [...draftsRef.current].reverse().find((d) => changeByDraft.current.has(d.tempId))
+		const changeId = last ? changeByDraft.current.get(last.tempId) : undefined
+		if (changeId) handleRevertChange(changeId)
+	}, [handleRevertChange])
+	// Discard in the panel: a design change also goes back in the frame.
+	const handleDiscardDraft = useCallback(
+		(tempId: string) => {
+			const changeId = changeByDraft.current.get(tempId)
+			if (changeId) handleRevertChange(changeId)
+			else removeDraft(tempId)
+		},
+		[handleRevertChange, removeDraft],
+	)
+
+	// Saves the round's edits, deletes and duplicates as one new version of the file. Returns an
+	// error line, or null when it saved (or there was nothing to save). The round id marks a save
+	// that already happened, so a retry after a failed round does not apply the changes twice.
+	// `selectors` is where each design draft's element sits in the saved file (null: it was removed).
+	// Paths are picked in the live frame before the changes, so a delete or a copy earlier on the
+	// page would leave every later comment pointing one element off; send reads these instead.
+	const savedForRound = useRef<string | null>(null)
+	const savedSelectors = useRef(new Map<string, string | null>())
+	const saveDesignChanges = useCallback(async (): Promise<{
+		error: string | null
+		selectors: Map<string, string | null>
+	}> => {
+		const none = new Map<string, string | null>()
+		const changes = draftsRef.current.flatMap((d) =>
+			d.designMark && d.designMark.kind !== 'comment' && d.selector
+				? [{ draft: d, kind: d.designMark.kind, path: d.selector, newText: d.designMark.newText }]
+				: [],
+		)
+		if (changes.length === 0) return { error: null, selectors: none }
+		if (savedForRound.current === roundId) return { error: null, selectors: savedSelectors.current }
+		if (!file || file.contentOmitted)
+			return { error: 'This file cannot be changed here. Your changes are kept.', selectors: none }
+		const source = file.encoding === 'utf8' ? file.content : decodeBase64Utf8(file.content)
+		// Unsent drafts, and comments already saved with Save draft but not yet in a round.
+		const marked = [
+			...draftsRef.current.flatMap((d) =>
+				d.designMark && d.selector ? [{ key: d.tempId, selector: d.selector }] : [],
+			),
+			...commentsRef.current.flatMap((c) =>
+				c.designMark && c.selector && c.roundId === null && !c.textAnchor
+					? [{ key: c.id, selector: c.selector }]
+					: [],
+			),
+		]
+		const applied = applyDesignChanges(
+			source,
+			changes.map(({ kind, path, newText }) => ({ kind, path, newText })),
+			marked.map((m) => m.selector),
+		)
+		if (!applied.ok) {
+			return {
+				error: `${applied.missing.length} change${applied.missing.length === 1 ? '' : 's'} could not be found in the file, so nothing was saved. Discard ${applied.missing.length === 1 ? 'it' : 'them'} or send them as comments instead.`,
+				selectors: none,
+			}
+		}
+		try {
+			await updateFile.mutateAsync({
+				id: fileId,
+				data: {
+					content: applied.html,
+					encoding: 'utf8',
+					if_match: baseHashRef.current ?? file.contentHash ?? undefined,
+				},
+			})
+		} catch (err) {
+			return {
+				error:
+					err instanceof ApiError && err.status === 409
+						? 'The file changed since you opened it. Reload it, then make your changes again.'
+						: 'Could not save your changes to the file. They are kept. Try again.',
+				selectors: none,
+			}
+		}
+		const selectors = new Map<string, string | null>()
+		marked.forEach((m, i) => selectors.set(m.key, applied.paths[i] ?? null))
+		savedForRound.current = roundId
+		savedSelectors.current = selectors
+		baseHashRef.current = null
+		return { error: null, selectors }
+	}, [file, fileId, roundId, updateFile])
 
 	const handleSendRound = useCallback(
 		(targetObjectId: string) => {
@@ -279,6 +549,26 @@ function FileViewerPage() {
 			// commentId under the same roundId. If a draft is empty we skip it.
 			const workflow = async () => {
 				setSendPhase('sending')
+				setSendError(null)
+				const saved = await saveDesignChanges()
+				if (saved.error) {
+					setSendError(saved.error)
+					setSendPhase('idle')
+					return
+				}
+				// Comments saved earlier with Save draft still hold the path from before the edits.
+				for (const row of comments) {
+					if (row.roundId !== null || !saved.selectors.has(row.id)) continue
+					const next = saved.selectors.get(row.id) ?? null
+					if (next === row.selector) continue
+					try {
+						await updateComment.mutateAsync({ commentId: row.id, data: { selector: next } })
+					} catch {
+						setSendError('Could not update a saved comment. Nothing was sent. Try again.')
+						setSendPhase('idle')
+						return
+					}
+				}
 				const commentIds: string[] = []
 				const postedTempIds: string[] = []
 				for (const draft of drafts) {
@@ -290,8 +580,11 @@ function FileViewerPage() {
 							body: draft.body,
 							page: draft.page,
 							positionDoc: draft.positionDoc,
-							selector: draft.selector,
+							selector: saved.selectors.has(draft.tempId)
+								? saved.selectors.get(draft.tempId)
+								: draft.selector,
 							textAnchor: draft.textAnchor,
+							designMark: draft.designMark,
 							parentId: draft.parentId,
 						})
 						commentIds.push(posted.id)
@@ -342,6 +635,8 @@ function FileViewerPage() {
 			drafts,
 			comments,
 			createComment,
+			updateComment,
+			saveDesignChanges,
 			sendRound,
 			roundId,
 			attachers,
@@ -367,11 +662,30 @@ function FileViewerPage() {
 
 	const scrollNonce = useRef(0)
 	// A card was clicked (or its quote): mark it and ask the editor for its highlight.
-	const handleActivateComment = useCallback((id: string, options?: { focus?: boolean }) => {
-		setActiveCommentId(id)
-		scrollNonce.current += 1
-		setScrollRequest({ id, focus: options?.focus ?? false, nonce: scrollNonce.current })
-	}, [])
+	const handleActivateComment = useCallback(
+		(id: string, options?: { focus?: boolean }) => {
+			setActiveCommentId(id)
+			// An item made in design mode: show its page in the mockup and outline its element.
+			const item =
+				commentsRef.current.find((c) => c.id === id) ??
+				draftsRef.current.find((d) => d.tempId === id)
+			const mark = item?.designMark
+			if (designEnabled && mark && item?.selector) {
+				designApiRef.current?.goTo({
+					key: id,
+					pageId: mark.pageId,
+					pageSource: mark.pageSource,
+					path: item.selector,
+				})
+				// Below lg the panel is a sheet over the mockup; close it so the page can be seen.
+				if (panelLayout === 'sheet') setPanelOpen(false)
+				return
+			}
+			scrollNonce.current += 1
+			setScrollRequest({ id, focus: options?.focus ?? false, nonce: scrollNonce.current })
+		},
+		[designEnabled, panelLayout],
+	)
 	// A highlight was clicked: mark its card, open the panel and bring the card into view.
 	const handleHighlightClick = useCallback((id: string | null) => {
 		setActiveCommentId(id)
@@ -428,49 +742,35 @@ function FileViewerPage() {
 	// every unsent draft as a draft pin. Pins render only for the file
 	// currently on screen; filtering by page happens inside the overlay.
 	const stagePins = useMemo<StagePin[]>(() => {
-		const fromComments: StagePin[] = comments.map((c, idx) => ({
-			id: c.id,
-			page: c.page,
-			positionDoc: c.positionDoc,
-			kind: 'saved',
-			label: String(idx + 1),
-		}))
+		// A text edit, delete or duplicate is already visible in the mockup, so it gets no pin.
+		const isChange = (mark: { kind: string } | null | undefined) =>
+			!!mark && mark.kind !== 'comment'
+		const fromComments: StagePin[] = comments
+			.map((c, idx) => ({
+				id: c.id,
+				page: c.page,
+				pageId: c.designMark?.pageId,
+				positionDoc: c.positionDoc,
+				kind: 'saved' as const,
+				label: String(idx + 1),
+				change: isChange(c.designMark),
+			}))
+			.filter((p) => !p.change)
+			.map(({ change: _change, ...pin }) => pin)
 		const fromDrafts: StagePin[] = drafts
-			.filter((d) => d.fileId === fileId)
+			.filter((d) => d.fileId === fileId && !isChange(d.designMark))
 			.map((d) => ({
 				id: d.tempId,
 				page: d.page,
+				pageId: d.designMark?.pageId,
 				positionDoc: d.positionDoc,
 				kind: 'draft',
 			}))
 		return [...fromComments, ...fromDrafts]
 	}, [comments, drafts, fileId])
 
-	if (isLoading) {
-		return (
-			<>
-				<PageHeader
-					scrollLocked
-					crumb={{
-						parentLabel: 'Files',
-						parentTo: '/$workspaceId/files',
-						parentParams: { workspaceId },
-						label: 'Loading…',
-					}}
-				/>
-				<ViewerShell panelOpen={false} strip={null}>
-					<div
-						className="flex h-full w-full items-center justify-center bg-muted"
-						data-viewer-state="loading"
-					>
-						<Spinner />
-					</div>
-				</ViewerShell>
-			</>
-		)
-	}
-
-	if (error || !file) {
+	if (isLoading || error || !file) {
+		const failed = !isLoading
 		const is404 = error instanceof ApiError && error.status === 404
 		return (
 			<>
@@ -480,23 +780,27 @@ function FileViewerPage() {
 						parentLabel: 'Files',
 						parentTo: '/$workspaceId/files',
 						parentParams: { workspaceId },
-						label: is404 ? 'Not found' : 'Failed to load',
+						label: failed ? (is404 ? 'Not found' : 'Failed to load') : 'Loading…',
 					}}
+					actions={
+						// The button stays while the file loads, so the bar does not jump when it arrives.
+						<Button
+							variant="ghost"
+							size="icon"
+							className="size-8 text-muted-foreground max-md:size-11"
+							aria-label="File actions"
+							disabled
+						>
+							<MoreHorizontal size={14} />
+						</Button>
+					}
 				/>
 				<ViewerShell panelOpen={false} strip={null}>
-					<div
-						className="flex h-full w-full items-center justify-center bg-muted p-8"
-						data-viewer-state={is404 ? 'file-404' : 'load-error'}
-					>
-						<EmptyState
-							title={is404 ? 'File not found' : 'Failed to load file'}
-							description={
-								is404
-									? 'This file may have been deleted, or you might not have access to it.'
-									: error?.message
-							}
-						/>
-					</div>
+					{failed ? (
+						<FileLoadError notFound={is404} onRetry={() => void refetch()} />
+					) : (
+						<FileReadSkeleton />
+					)}
 				</ViewerShell>
 			</>
 		)
@@ -515,7 +819,7 @@ function FileViewerPage() {
 			},
 		})
 	}
-	const author = actors?.find((a) => a.id === file.createdBy)?.name ?? null
+	const author = actors?.find((a) => a.id === file.createdBy) ?? null
 
 	const provenance = readMode ? null : (
 		<ProvenanceStrip
@@ -551,10 +855,14 @@ function FileViewerPage() {
 			phase: sendPhase,
 			lockedDriverName,
 			lockedDriverType,
+			error: sendError,
 		},
+		currentDesignPageId: designEnabled ? designPageId : undefined,
+		missingDesignPageIds: designEnabled ? missingPageIds : undefined,
+		missingDesignElementIds: designEnabled ? missingElementIds : undefined,
 		onSendRound: handleSendRound,
 		onUpdateDraftBody: updateDraftBody,
-		onRemoveDraft: removeDraft,
+		onRemoveDraft: handleDiscardDraft,
 		onPostDraft: handlePostDraft,
 		onResolveComment: (c: (typeof comments)[number]) =>
 			updateComment.mutate({ commentId: c.id, data: { resolved: true } }),
@@ -582,18 +890,20 @@ function FileViewerPage() {
 					parentParams: { workspaceId },
 					label: file.name,
 				}}
+				contentPush={!isMobile && propertiesOpen ? SIDEBAR_WIDTH : undefined}
 				actions={
 					<TopBarActions
 						file={file}
-						isPinned={pinned}
-						onTogglePin={handleTogglePin}
+						menuButtonRef={menuButtonRef}
 						variantOverride={variantOverride}
 						mockupPreset={mockupPreset}
 						onVariantOverrideChange={setVariantOverride}
 						onMockupPresetChange={setMockupPreset}
-						panelOpen={panelOpen}
-						onTogglePanel={() => setPanelOpen((prev) => !prev)}
+						onToggleComments={() => setPanelOpen((prev) => !prev)}
+						onOpenProperties={toggleProperties}
 						onOpenLinked={() => setLinkedOpen(true)}
+						showAnnotate={!textMode}
+						designLabel={designEnabled}
 						annotateMode={annotateMode}
 						onToggleAnnotate={() => {
 							setAnnotateMode(!annotateMode)
@@ -615,8 +925,9 @@ function FileViewerPage() {
 							<FileReadView
 								file={file}
 								workspaceId={workspaceId}
-								authorName={author}
+								author={author}
 								attachers={attachers}
+								driverNames={driverNames}
 								onOpenEditor={() => setEditing(true)}
 								onAsk={askAboutFile}
 							/>
@@ -629,6 +940,16 @@ function FileViewerPage() {
 									annotateMode={annotateMode}
 									pins={stagePins}
 									onPinPlace={handlePinPlace}
+									designEnabled={designEnabled}
+									designMode={designEnabled && annotateMode}
+									onElementComment={handleElementComment}
+									onDesignPage={(page) => setDesignPageId(page.id)}
+									onElementChange={handleElementChange}
+									onDesignStepBack={handleStepBackLastChange}
+									onDesignRevert={handleRevertChange}
+									designApiRef={designApiRef}
+									onDesignScreens={setScreenIds}
+									onDesignLocated={handleDesignLocated}
 								/>
 							</TextCommentsProvider>
 						)}
@@ -675,6 +996,19 @@ function FileViewerPage() {
 					</div>
 				</SheetContent>
 			</Sheet>
+			<PropertiesSidebarProvider
+				open={propertiesOpen}
+				onOpenChange={(open) => (open ? setPropertiesOpen(true) : closeProperties())}
+				openMobile={propertiesOpenMobile}
+				onOpenMobileChange={(open) => (open ? setPropertiesOpenMobile(true) : closeProperties())}
+			>
+				<FilePropertiesSidebar
+					file={file}
+					authorName={author?.name ?? null}
+					open={propertiesExpanded}
+					onEscape={closeProperties}
+				/>
+			</PropertiesSidebarProvider>
 		</>
 	)
 }
@@ -702,211 +1036,70 @@ function ViewerShell({
 
 function TopBarActions({
 	file,
-	isPinned: pinnedFlag,
-	onTogglePin,
+	menuButtonRef,
 	variantOverride,
 	mockupPreset,
 	onVariantOverrideChange,
 	onMockupPresetChange,
-	panelOpen,
-	onTogglePanel,
+	onToggleComments,
+	onOpenProperties,
 	onOpenLinked,
+	showAnnotate,
+	designLabel,
 	annotateMode,
 	onToggleAnnotate,
 	commentCount,
 }: {
 	file: FileDetail
-	isPinned: boolean
-	onTogglePin: (id: string) => void
+	menuButtonRef: React.Ref<HTMLButtonElement>
 	variantOverride: ViewerVariantOverride
 	mockupPreset: MockupViewportPreset
 	onVariantOverrideChange: (next: ViewerVariantOverride) => void
 	onMockupPresetChange: (next: MockupViewportPreset) => void
-	panelOpen: boolean
-	onTogglePanel: () => void
+	onToggleComments: () => void
+	onOpenProperties: () => void
 	onOpenLinked: () => void
+	// Files that open in the stage (HTML, decks, images) keep the Annotate button. A text-first
+	// markdown file has none: people comment there by selecting text.
+	showAnnotate: boolean
+	// Design mode (flag design-mode) on an HTML file: the same button reads Design mode.
+	designLabel: boolean
 	annotateMode: boolean
 	onToggleAnnotate: () => void
-	// Set when the file opens in the document editor: the panel button then reads
-	// "Comments {n}" at every width, since comments are made by selecting text.
+	// Only text-first markdown files know their comment count; for the rest it is null.
 	commentCount: number | null
 }) {
 	const canWrite = useCanWrite()
 	return (
-		<div className="flex flex-wrap md:flex-nowrap items-center gap-1 max-md:min-w-0 max-md:max-w-full">
-			<PinFileButton file={file} isPinned={pinnedFlag} onToggle={onTogglePin} />
-			<FileTagEditorButton file={file} />
-			<Button
-				variant="outline"
-				size="sm"
-				className="max-md:h-11"
-				onClick={() => downloadFile(file)}
-				aria-label="Download file"
-			>
-				<Download size={14} />
-				<span className="hidden lg:inline">Download</span>
-			</Button>
-			<Button
-				variant="ghost"
-				size="sm"
-				className="max-md:h-11"
-				onClick={onOpenLinked}
-				aria-label="Linked items and files"
-			>
-				<Link2 size={14} />
-				<span className="hidden lg:inline">Linked</span>
-			</Button>
-			<ViewerTooltip>
-				<Button
-					variant={annotateMode ? 'secondary' : 'ghost'}
-					size="sm"
-					className="max-md:h-11"
-					onClick={onToggleAnnotate}
-					disabled={!canWrite}
-					aria-label="Toggle annotate mode"
-					aria-pressed={annotateMode}
-				>
-					<MapPin size={14} className="md:hidden" />
-					<span className="hidden lg:inline">Annotate</span>
-				</Button>
-			</ViewerTooltip>
-			<Button
-				variant={panelOpen ? 'secondary' : 'ghost'}
-				size="sm"
-				className="max-md:h-11"
-				onClick={onTogglePanel}
-				aria-label={
-					commentCount === null
-						? 'Toggle review panel'
-						: `Comments ${commentCount}, toggle review panel`
-				}
-				aria-pressed={panelOpen}
-				title="Toggle review panel (C)"
-			>
-				<MessageSquare size={14} />
-				{commentCount === null ? (
-					<span className="hidden lg:inline">Review</span>
-				) : (
-					<span>Comments {commentCount}</span>
-				)}
-			</Button>
-			<ViewerMoreMenu
+		<div className="flex items-center gap-1">
+			{showAnnotate && (
+				<ViewerTooltip>
+					<Button
+						variant={annotateMode ? 'secondary' : 'ghost'}
+						size="sm"
+						className="max-md:h-11"
+						onClick={onToggleAnnotate}
+						disabled={!canWrite}
+						aria-label={designLabel ? 'Toggle design mode' : 'Toggle annotate mode'}
+						aria-pressed={annotateMode}
+					>
+						<MapPin size={14} className="md:hidden" />
+						<span className="hidden lg:inline">{designLabel ? 'Design mode' : 'Annotate'}</span>
+					</Button>
+				</ViewerTooltip>
+			)}
+			<FileActionsMenu
 				file={file}
+				buttonRef={menuButtonRef}
+				commentCount={commentCount}
+				onToggleComments={onToggleComments}
+				onOpenProperties={onOpenProperties}
+				onOpenLinked={onOpenLinked}
 				variantOverride={variantOverride}
 				mockupPreset={mockupPreset}
 				onVariantOverrideChange={onVariantOverrideChange}
 				onMockupPresetChange={onMockupPresetChange}
 			/>
 		</div>
-	)
-}
-
-const VIEW_AS_AUTO = 'auto'
-
-const VIEW_AS_OPTIONS: Array<{ value: string; label: string; override: ViewerVariantOverride }> = [
-	{ value: VIEW_AS_AUTO, label: 'Auto (detect)', override: null },
-	{ value: 'deck', label: 'Deck', override: 'deck' },
-	{ value: 'mockup', label: 'Mockup', override: 'mockup' },
-]
-
-const PRESET_LABELS: Record<MockupViewportPreset, string> = {
-	desktop: 'Desktop',
-	tablet: 'Tablet',
-	phone: 'Phone',
-}
-
-function ViewerMoreMenu({
-	file,
-	variantOverride,
-	mockupPreset,
-	onVariantOverrideChange,
-	onMockupPresetChange,
-}: {
-	file: FileDetail
-	variantOverride: ViewerVariantOverride
-	mockupPreset: MockupViewportPreset
-	onVariantOverrideChange: (next: ViewerVariantOverride) => void
-	onMockupPresetChange: (next: MockupViewportPreset) => void
-}) {
-	const html = isHtml(file.mimeType)
-
-	const resolvedVariant = useMemo(() => {
-		if (!html) return null
-		const text = file.encoding === 'utf8' ? file.content : decodeBase64Utf8(file.content)
-		return resolveViewerVariant({ filename: file.name, html: text, override: variantOverride })
-	}, [html, file.encoding, file.content, file.name, variantOverride])
-
-	if (!html) {
-		return (
-			<Button
-				variant="ghost"
-				size="sm"
-				className="max-md:h-11"
-				disabled
-				aria-label="More actions — no options for this file type"
-				title="More — no options for this file type"
-			>
-				<MoreHorizontal size={14} />
-			</Button>
-		)
-	}
-
-	const viewAsValue =
-		VIEW_AS_OPTIONS.find((option) => option.override === variantOverride)?.value ?? VIEW_AS_AUTO
-
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button variant="ghost" size="sm" className="max-md:h-11" aria-label="More actions">
-					<MoreHorizontal size={14} />
-				</Button>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="min-w-52">
-				<DropdownMenuLabel>View as</DropdownMenuLabel>
-				<DropdownMenuRadioGroup
-					value={viewAsValue}
-					onValueChange={(value) => {
-						const match = VIEW_AS_OPTIONS.find((option) => option.value === value)
-						onVariantOverrideChange(match ? match.override : null)
-					}}
-				>
-					{VIEW_AS_OPTIONS.map((option) => (
-						<DropdownMenuRadioItem key={option.value} value={option.value}>
-							{option.label}
-						</DropdownMenuRadioItem>
-					))}
-				</DropdownMenuRadioGroup>
-				{resolvedVariant === 'mockup' && (
-					<>
-						<DropdownMenuSeparator />
-						<DropdownMenuLabel>Viewport</DropdownMenuLabel>
-						<DropdownMenuRadioGroup
-							value={mockupPreset}
-							onValueChange={(value) => {
-								if (value in MOCKUP_VIEWPORT_PRESETS) {
-									onMockupPresetChange(value as MockupViewportPreset)
-								}
-							}}
-						>
-							{(Object.keys(MOCKUP_VIEWPORT_PRESETS) as MockupViewportPreset[]).map((preset) => {
-								const dims = MOCKUP_VIEWPORT_PRESETS[preset]
-								return (
-									<DropdownMenuRadioItem key={preset} value={preset}>
-										<span>{PRESET_LABELS[preset]}</span>
-										<span className="ml-auto pl-4 font-mono text-xs text-muted-foreground tabular-nums">
-											{dims.w}×{dims.h}
-										</span>
-									</DropdownMenuRadioItem>
-								)
-							})}
-						</DropdownMenuRadioGroup>
-					</>
-				)}
-				<DropdownMenuSeparator />
-				<DropdownMenuItem disabled title="More actions — coming in later slice">
-					More actions coming soon
-				</DropdownMenuItem>
-			</DropdownMenuContent>
-		</DropdownMenu>
 	)
 }

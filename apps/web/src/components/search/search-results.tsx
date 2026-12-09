@@ -1,14 +1,13 @@
 import { cn } from '@/lib/cn'
-import { TYPE_LABELS, statusLabel } from '@/lib/constants'
 import { highlightText } from '@/lib/search-highlight'
-import { rowSub, rowTitle } from '@/lib/search/row-display'
+import { plainSnippet, rowAge, rowTitle } from '@/lib/search/row-display'
 import {
 	DIRECT_MESSAGE_ROW_TYPE,
 	START_CHAT_ROW_TYPE,
 	type SearchResultRow,
 	type SearchSourceGroup,
 } from '@maskin/shared'
-import { ChevronRight } from 'lucide-react'
+import { RowAge, RowMeta, RowTile } from './search-row-parts'
 
 export const GROUP_LABEL: Record<SearchSourceGroup, string> = {
 	chats: 'Chats',
@@ -17,15 +16,7 @@ export const GROUP_LABEL: Record<SearchSourceGroup, string> = {
 	people: 'People',
 	objects: 'Items',
 	automations: 'Automations',
-}
-
-const KIND_WORD: Record<SearchSourceGroup, string> = {
-	chats: 'Chat',
-	loops: 'Flow',
-	agents: 'Agent',
-	people: 'Person',
-	objects: 'Item',
-	automations: 'Automation',
+	files: 'Files',
 }
 
 const GROUP_ORDER: SearchSourceGroup[] = [
@@ -35,6 +26,7 @@ const GROUP_ORDER: SearchSourceGroup[] = [
 	'people',
 	'objects',
 	'automations',
+	'files',
 ]
 
 /** DOM id of a result option; the field points at it with aria-activedescendant. */
@@ -82,12 +74,10 @@ interface RowProps {
 	onOpen: (row: SearchResultRow) => void
 }
 
-// v3 row: the title over one grey meta line ("Bet · Proposed") with a chevron at the right.
-// The matched snippet is for chats only.
+// One row: a type tile, the title over a meta line (kind, status, sub) and a snippet, and the
+// short age at the right. People rows have no age.
 function ResultRow({ row, query, id, active, onOpen }: RowProps) {
-	const sub = rowSub(row)
-	const kind =
-		row.group === 'objects' ? (TYPE_LABELS[row.type] ?? KIND_WORD.objects) : KIND_WORD[row.group]
+	const snippet = plainSnippet(row.snippet)
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: keyboard use goes through the search field (combobox with aria-activedescendant), not through focus on the row
 		<div
@@ -102,22 +92,21 @@ function ResultRow({ row, query, id, active, onOpen }: RowProps) {
 				active && 'bg-secondary',
 			)}
 		>
+			<RowTile row={row} className="size-8" />
 			<span className="flex min-w-0 flex-1 flex-col">
-				<span className="truncate text-[15px] font-medium text-foreground">
+				<span className="truncate text-[15px] font-semibold text-foreground">
 					{highlightText(rowTitle(row), query)}
 				</span>
 				<span className="truncate text-[13px] text-muted-foreground">
-					{[kind, row.group === 'people' ? null : statusLabel(row.status), sub]
-						.filter(Boolean)
-						.join(' · ')}
+					<RowMeta row={row} />
 				</span>
-				{row.group === 'chats' && row.snippet ? (
+				{snippet ? (
 					<span className="truncate text-xs leading-normal text-muted-foreground">
-						{highlightText(row.snippet, query)}
+						{highlightText(snippet, query)}
 					</span>
 				) : null}
 			</span>
-			<ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+			<RowAge age={rowAge(row)} />
 		</div>
 	)
 }
@@ -131,6 +120,8 @@ interface ListProps {
 	/** The previous answer is on screen while a new one loads. */
 	dimmed: boolean
 	onOpen: (row: SearchResultRow) => void
+	/** Narrows the Type filter to Files. Absent when it already is, so the link is not drawn. */
+	onShowOnlyFiles?: () => void
 }
 
 export function SearchResultList({
@@ -141,6 +132,7 @@ export function SearchResultList({
 	activeId,
 	dimmed,
 	onOpen,
+	onShowOnlyFiles,
 }: ListProps) {
 	const renderRow = (row: SearchResultRow) => {
 		const id = optionId(listboxId, row)
@@ -180,11 +172,19 @@ export function SearchResultList({
 								aria-label={GROUP_LABEL[group]}
 								className="flex flex-col"
 							>
-								<div
-									aria-hidden="true"
-									className="px-2 pb-2 pt-4 text-[13px] font-semibold text-muted-foreground"
-								>
-									{GROUP_LABEL[group]} · {groupRows.length}
+								<div className="flex items-baseline justify-between gap-3 px-2 pb-2 pt-4 text-[13px]">
+									<span aria-hidden="true" className="font-semibold text-muted-foreground">
+										{GROUP_LABEL[group]} · {groupRows.length}
+									</span>
+									{group === 'files' && onShowOnlyFiles ? (
+										<button
+											type="button"
+											onClick={onShowOnlyFiles}
+											className="rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11 pointer-coarse:min-h-11"
+										>
+											Show only files
+										</button>
+									) : null}
 								</div>
 								{groupRows.map(renderRow)}
 							</div>

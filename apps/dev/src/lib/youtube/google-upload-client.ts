@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream'
+import { googleFailure, readGoogleErrorDetail } from './google-error'
 import type { PublishPayload, UploadPayload } from './upload'
 
 /**
@@ -9,7 +10,8 @@ import type { PublishPayload, UploadPayload } from './upload'
  * Privacy is enforced here, not trusted from the request. Google now treats an upload with no
  * privacy status as public, so `buildInsertBody` always writes an explicit status (the one the
  * person approved, private when the stored request holds anything else) and `startUploadSession`
- * refuses any body that does not say so. Results carry a category and a code, never Google's text.
+ * refuses any body that does not say so. Results carry a code and, when Google sent one, a short
+ * reason and message (see google-error.ts), never the request or a token.
  */
 
 const API = 'https://www.googleapis.com/youtube/v3'
@@ -21,14 +23,14 @@ const CHUNK_TRIES = 3
 
 export type SessionResult =
 	| { ok: true; sessionUri: string }
-	| { ok: false; code: string; retryable: boolean }
+	| { ok: false; code: string; retryable: boolean; detail?: string }
 
 export type UploadResult =
 	| { state: 'done'; videoId: string }
 	| { state: 'interrupted' }
-	| { state: 'failed'; code: string }
+	| { state: 'failed'; code: string; detail?: string }
 
-export type PublishResult = { ok: true } | { ok: false; code: string }
+export type PublishResult = { ok: true } | { ok: false; code: string; detail?: string }
 
 const RETRYABLE = new Set([408, 429, 500, 502, 503, 504])
 
@@ -101,11 +103,9 @@ export async function startUploadSession(request: {
 	}
 	const location = response.headers.get('location')
 	if (!response.ok || !location) {
-		return {
-			ok: false,
-			code: response.ok ? 'no_session' : `http_${response.status}`,
-			retryable: RETRYABLE.has(response.status),
-		}
+		if (response.ok) return { ok: false, code: 'no_session', retryable: false }
+		const failed = await googleFailure(response)
+		return { ...failed, retryable: RETRYABLE.has(response.status) }
 	}
 	return { ok: true, sessionUri: location }
 }
@@ -114,7 +114,7 @@ type Progress =
 	| { kind: 'received'; next: number }
 	| { kind: 'done'; videoId: string }
 	| { kind: 'gone' }
-	| { kind: 'error'; code: string; retryable: boolean }
+	| { kind: 'error'; code: string; retryable: boolean; detail?: string }
 
 /** How far Google got: the next byte it wants, or the finished video. */
 function readProgress(response: Response, body: string): Progress {
@@ -153,8 +153,13 @@ async function put(
 			...(body ? { body: body as RequestInit['body'] } : {}),
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		})
-		const text = response.status === 200 || response.status === 201 ? await response.text() : ''
-		return readProgress(response, text)
+		const finished = response.status === 200 || response.status === 201
+		const progress = readProgress(response, finished ? await response.text() : '')
+		if (progress.kind === 'error' && !finished) {
+			const detail = await readGoogleErrorDetail(response)
+			if (detail) progress.detail = detail
+		}
+		return progress
 	} catch {
 		return { kind: 'error', code: 'request_failed', retryable: true }
 	}
@@ -222,7 +227,9 @@ export async function uploadFile(request: UploadRequest): Promise<UploadResult> 
 	if (first.kind === 'done') return { state: 'done', videoId: first.videoId }
 	if (first.kind === 'gone') return { state: 'failed', code: 'session_expired' }
 	if (first.kind === 'error') {
-		return first.retryable ? { state: 'interrupted' } : { state: 'failed', code: first.code }
+		return first.retryable
+			? { state: 'interrupted' }
+			: { state: 'failed', code: first.code, ...(first.detail ? { detail: first.detail } : {}) }
 	}
 	let confirmed = first.next
 	await request.onProgress(confirmed)
@@ -263,7 +270,11 @@ export async function uploadFile(request: UploadRequest): Promise<UploadResult> 
 			if (progress.kind === 'error') {
 				return progress.retryable
 					? { state: 'interrupted' }
-					: { state: 'failed', code: progress.code }
+					: {
+							state: 'failed',
+							code: progress.code,
+							...(progress.detail ? { detail: progress.detail } : {}),
+						}
 			}
 			if (progress.next < chunkStart) return { state: 'failed', code: 'progress_mismatch' }
 			confirmed = progress.next
@@ -312,7 +323,7 @@ export async function publishVideo(request: {
 	} catch {
 		return { ok: false, code: 'request_failed' }
 	}
-	if (!current.ok) return { ok: false, code: `http_${current.status}` }
+	if (!current.ok) return googleFailure(current)
 	const found = (
 		(await current.json().catch(() => null)) as {
 			items?: Array<{ status?: Record<string, unknown> }>
@@ -340,7 +351,7 @@ export async function publishVideo(request: {
 			body: JSON.stringify({ id: payload.videoId, status }),
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		})
-		return response.ok ? { ok: true } : { ok: false, code: `http_${response.status}` }
+		return response.ok ? { ok: true } : googleFailure(response)
 	} catch {
 		return { ok: false, code: 'request_failed' }
 	}

@@ -10,6 +10,7 @@ const recordEvent = vi.hoisted(() => vi.fn(async (): Promise<void> => undefined)
 vi.mock('../../../../../lib/events/record-event', () => ({ recordEvent }))
 
 import type { AgentAccess } from '../../../../../lib/integrations/agent-access'
+import { flatLevels } from '../../../../../lib/integrations/agent-access'
 import type { WordPressCredentials } from '../../../../../lib/integrations/providers/wordpress-self-hosted/credentials'
 import {
 	type WordPressMcpContext,
@@ -137,7 +138,7 @@ async function connect(access?: AgentAccess, overrides: Partial<WordPressMcpCont
 						integrationId: 'int-1',
 						provider: 'wordpress-self-hosted',
 						providerLabel: 'WordPress',
-						access,
+						levels: flatLevels(access),
 					})
 			: undefined,
 	)

@@ -35,6 +35,7 @@ import {
 	cardHeadline,
 	classifyCardKind,
 	decisionOf,
+	isSendingOption,
 	sendsWithoutMessage,
 } from '@/lib/foryou-card-kind'
 import { bylineName, heldNote, isObjectlessCard } from '@/lib/foryou-feed'
@@ -246,7 +247,14 @@ export function FeedCard({
 	if (decided) {
 		return (
 			<CardShell expanded={false} shellRef={shellRef}>
-				<Receipt testId="decision-receipt" label={decided.label} who={sender?.name} />
+				<Receipt
+					testId="decision-receipt"
+					label={decided.label}
+					detail={
+						// Only a send option reaches the agent as a send. Hold, Skip and the rest are recorded.
+						isSendingOption(item, decided.label) ? sentLine(sender?.name) : 'Recorded'
+					}
+				/>
 			</CardShell>
 		)
 	}
@@ -258,7 +266,7 @@ export function FeedCard({
 				<Receipt
 					testId="reply-receipt"
 					label={repliedText || 'Reply sent'}
-					who={sender?.name}
+					detail={sentLine(sender?.name)}
 					multiline
 					chat={
 						senderId && !objectless
@@ -321,45 +329,56 @@ export function FeedCard({
 						className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground hover:underline"
 					>
 						<ObjectIcon size={13} aria-hidden className="shrink-0" />
-						<span className="min-w-0 truncate">{object?.title?.trim() || 'Open'}</span>
+						{/* Keyed to the card's own width, not the window's: at 768 the sidebar takes
+						    248px, so the card is narrower there than at 640. Narrow gets two lines;
+						    a wide card keeps one ellipsised line. */}
+						<span className="min-w-0 line-clamp-2 @lg:line-clamp-1">
+							{object?.title?.trim() || 'Open'}
+						</span>
 					</Link>
 				)}
-				<div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-					<ActorAvatar
-						id={senderId ?? undefined}
-						name={sender?.name ?? 'Agent'}
-						type={sender?.type ?? 'agent'}
-						size="sm"
-					/>
-					<span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">
-						{bylineName(sender?.name)}
-					</span>
-					{!objectless && (
-						<TimelineHistory workspaceId={workspaceId} objectId={objectId} item={item} />
-					)}
-					{status && <StatusBadge status={status} variant="word" className="text-[11px]" />}
-					<RelativeTime
-						date={item.latest_activity_at}
-						compact
-						compactDayLimit={7}
-						className="shrink-0 font-mono text-[10px] font-medium uppercase tabular-nums text-muted-foreground"
-					/>
-					<MarkReadButton
-						cardKind={cardKind}
-						cardId={objectId}
-						onMarkRead={onMarkRead}
-						alwaysVisible
-					/>
-					{onToggleExpanded && (
-						<button
-							type="button"
-							aria-label="Collapse"
-							onClick={onToggleExpanded}
-							className="grid size-[22px] shrink-0 self-center place-items-center rounded-sm text-muted-foreground hover:bg-secondary hover:text-foreground"
-						>
-							<ChevronUp size={11} aria-hidden />
-						</button>
-					)}
+				{/* Who wrote it, then its controls. Stacked on a narrow card so the name stays whole
+				    and the controls get their own line instead of crowding the byline. */}
+				<div className="flex flex-col gap-y-1.5 @lg:flex-row @lg:flex-wrap @lg:items-center @lg:gap-x-2.5">
+					<div className="flex min-w-0 items-center gap-2.5 @lg:flex-1">
+						<ActorAvatar
+							id={senderId ?? undefined}
+							name={sender?.name ?? 'Agent'}
+							type={sender?.type ?? 'agent'}
+							size="sm"
+						/>
+						<span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">
+							{bylineName(sender?.name)}
+						</span>
+					</div>
+					<div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+						{!objectless && (
+							<TimelineHistory workspaceId={workspaceId} objectId={objectId} item={item} />
+						)}
+						{status && <StatusBadge status={status} variant="word" className="text-[11px]" />}
+						<RelativeTime
+							date={item.latest_activity_at}
+							compact
+							compactDayLimit={7}
+							className="shrink-0 font-mono text-[10px] font-medium uppercase tabular-nums text-muted-foreground"
+						/>
+						<MarkReadButton
+							cardKind={cardKind}
+							cardId={objectId}
+							onMarkRead={onMarkRead}
+							alwaysVisible
+						/>
+						{onToggleExpanded && (
+							<button
+								type="button"
+								aria-label="Collapse"
+								onClick={onToggleExpanded}
+								className="grid size-[22px] shrink-0 self-center place-items-center rounded-sm text-muted-foreground hover:bg-secondary hover:text-foreground"
+							>
+								<ChevronUp size={11} aria-hidden />
+							</button>
+						)}
+					</div>
 				</div>
 
 				{/* The headline is the object itself; in List view clicking it folds
@@ -578,13 +597,19 @@ function CardShell({
 			ref={shellRef}
 			data-testid="foryou-feed-card"
 			className={cn(
-				'overflow-clip rounded-[20px] border border-border bg-card',
+				// The card is its own container: the sidebar and page padding decide how much
+				// room it really has, so the header keys off the card's width, not the window's.
+				'@container overflow-clip rounded-[20px] border border-border bg-card',
 				expanded ? 'shadow-sm' : 'shadow-xs',
 			)}
 		>
 			{children}
 		</div>
 	)
+}
+
+function sentLine(who?: string): string {
+	return who ? `Sent to ${who}` : 'Reply sent'
 }
 
 // The green strip a settled card collapses to (mockup's `isDone`), minus the
@@ -594,13 +619,14 @@ function CardShell({
 function Receipt({
 	testId,
 	label,
-	who,
+	detail,
 	multiline = false,
 	chat,
 }: {
 	testId: string
 	label: string
-	who?: string
+	/** The line under the label: what happened to the answer. */
+	detail: string
 	multiline?: boolean
 	/** A reply receipt offers to carry on in a chat, with the typed message already in the box. */
 	chat?: {
@@ -625,9 +651,7 @@ function Receipt({
 				>
 					{label}
 				</div>
-				<div className="mt-px truncate text-[10.5px] text-status-done-text/70">
-					{who ? `Sent to ${who}` : 'Reply sent'}
-				</div>
+				<div className="mt-px truncate text-[10.5px] text-status-done-text/70">{detail}</div>
 			</div>
 			{chat && (
 				<Button asChild variant="secondary" size="sm" className="shrink-0 rounded-full">

@@ -11,6 +11,10 @@ export const INTEGRATION_CONNECTED = 'integration_connected'
 export const INTEGRATION_SYNC_COMPLETED = 'integration_sync_completed'
 export const INTEGRATION_TOOL_CALLED = 'integration_tool_called'
 export const INTEGRATION_CONNECT_STARTED = 'integration_connect_started'
+export const INTEGRATION_DISCONNECTED = 'integration_disconnected'
+// A person picked the owner agent of an integration on the owner card. Ids, provider, the owner's
+// access level and a flag only: never text. Success event of the integration owner bet.
+export const INTEGRATION_OWNER_SET = 'integration_owner_set'
 // A new connect started the workspace's Chief of Staff on its connect checklist. Properties are
 // provider and workspace only: never text.
 export const CONNECT_CHECKLIST_STARTED = 'connect_checklist_started'
@@ -91,11 +95,17 @@ export async function trackIntegrationSyncCompleted(
 export interface IntegrationToolCalledProps {
 	provider: string
 	tool: string
-	outcome: 'success' | 'error'
+	/** 'denied' is a call the gate refused: it never reached the provider. */
+	outcome: 'success' | 'error' | 'denied'
+	/** The vendor's code for an error, or the gate's refusal code for a denied call. Never text. */
 	errorCode: string | null
 	actorId: string
 	sessionId: string | null
 	workspaceId: string
+	/** The agent's level on the integration: a category, never text. */
+	accessLevel?: 'none' | 'read' | 'draft' | 'full'
+	/** Which connection the call used, so two accounts of one provider stay apart. Id only. */
+	integrationId?: string | null
 }
 
 /**
@@ -118,6 +128,8 @@ export async function trackIntegrationToolCalled(p: IntegrationToolCalledProps):
 		actor_id: p.actorId,
 		session_id: p.sessionId,
 		workspace_id: p.workspaceId,
+		access_level: p.accessLevel ?? null,
+		integration_id: p.integrationId ?? null,
 	})
 }
 
@@ -140,6 +152,28 @@ export async function trackIntegrationConnectStarted(
 		workspace_id: p.workspaceId,
 		actor_id: p.actorId,
 		auth_type: 'oauth',
+	})
+}
+
+interface IntegrationDisconnectedProps {
+	provider: string
+	workspaceId: string
+	actorId: string
+	daysConnected: number
+}
+
+/**
+ * Fire `integration_disconnected` when a live integration is switched off. `days_connected` is
+ * whole days since the row was created, so "disconnected within 7 days" is a filter on it. For a
+ * sign-in provider the row is created when the connect starts, minutes before the token lands.
+ * Provider, a number and ids only. Not sampled (see event-budget).
+ */
+export async function trackIntegrationDisconnected(p: IntegrationDisconnectedProps): Promise<void> {
+	await capturePosthogEvent(INTEGRATION_DISCONNECTED, p.actorId, {
+		provider: p.provider,
+		workspace_id: p.workspaceId,
+		actor_id: p.actorId,
+		days_connected: p.daysConnected,
 	})
 }
 
@@ -166,5 +200,35 @@ export async function trackConnectChecklistStarted(p: {
 	await capturePosthogEvent(CONNECT_CHECKLIST_STARTED, p.workspaceId, {
 		provider: p.provider,
 		workspace_id: p.workspaceId,
+	})
+}
+
+export interface IntegrationOwnerSetProps {
+	integrationId: string
+	provider: string
+	workspaceId: string
+	/** The person who picked the owner: the distinct id. */
+	actorId: string
+	ownerActorId: string
+	accessLevel: 'none' | 'read' | 'draft' | 'read_write'
+	dailyCheckTriggerId: string | null
+	hasReadme: boolean
+}
+
+/**
+ * Fire `integration_owner_set` when a person picks the owner agent of an integration. The payload
+ * is the whole contract: ids, provider, access_level and has_readme. Never names or text.
+ * Best-effort per capturePosthogEvent: never throws.
+ */
+export async function trackIntegrationOwnerSet(p: IntegrationOwnerSetProps): Promise<void> {
+	await capturePosthogEvent(INTEGRATION_OWNER_SET, p.actorId, {
+		integration_id: p.integrationId,
+		provider: p.provider,
+		workspace_id: p.workspaceId,
+		actor_id: p.actorId,
+		owner_actor_id: p.ownerActorId,
+		access_level: p.accessLevel,
+		daily_check_trigger_id: p.dailyCheckTriggerId,
+		has_readme: p.hasReadme,
 	})
 }

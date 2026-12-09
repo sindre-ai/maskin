@@ -2,6 +2,7 @@ import type { ActorListItem, LoopSummary, SessionResponse, TriggerResponse } fro
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createWorkspaceWrapper } from '../setup'
 
 vi.mock('@tanstack/react-router', async () => {
 	const { mockTanStackRouter } = await import('../mocks/router')
@@ -25,7 +26,7 @@ vi.mock('@/hooks/use-page-search-rank', async (importOriginal) => ({
 
 const mockUseTriggers = vi.fn()
 vi.mock('@/hooks/use-triggers', () => ({
-	useTriggers: () => mockUseTriggers(),
+	useTriggerSummaries: () => mockUseTriggers(),
 	useUpdateTrigger: () => ({ mutate: mockUpdateTrigger, isPending: false }),
 }))
 
@@ -292,7 +293,15 @@ describe('LoopsPage', () => {
 			render(<LoopsPage />)
 
 			await user.type(screen.getAllByRole('searchbox', { name: 'Search flows' })[0], 'cco')
-			const names = screen.getAllByText(/Alpha growth|CCO pipeline/).map((el) => el.textContent)
+			// The typed words are highlighted in the title, so the name is split across a mark. On the
+			// Cards view the title is the card's link; on the List view it is a paragraph.
+			const names = screen
+				.getAllByText(
+					(_, el) =>
+						(el?.tagName === 'A' || el?.tagName === 'P') &&
+						/^(Alpha growth|CCO pipeline)$/.test(el.textContent ?? ''),
+				)
+				.map((el) => el.textContent)
 			expect(names).toEqual(['CCO pipeline', 'Alpha growth'])
 		})
 
@@ -302,7 +311,7 @@ describe('LoopsPage', () => {
 			render(<LoopsPage />)
 
 			await user.type(screen.getAllByRole('searchbox', { name: 'Search flows' })[0], 'zzzz')
-			expect(screen.getByText('No flows match.')).toBeInTheDocument()
+			expect(screen.getByText('No flows match “zzzz”')).toBeInTheDocument()
 		})
 
 		it('offers an Area row with one option per first tag, A to Z, untagged last', () => {
@@ -429,6 +438,35 @@ describe('LoopsPage', () => {
 		await user.click(screen.getByRole('switch', { name: /disable nightly sweep/i }))
 
 		expect(mockUpdateTrigger).toHaveBeenCalledWith({ id: 't-1', data: { enabled: false } })
+	})
+
+	describe('New flow button in the header', () => {
+		it('links to the new flow page once a flow exists', () => {
+			mockUseLoops.mockReturnValue({ data: [buildLoop()], isLoading: false })
+
+			render(<LoopsPage />, { wrapper: createWorkspaceWrapper({ role: 'member' }) })
+
+			const link = screen.getByRole('link', { name: 'New flow' })
+			expect(link).toHaveAttribute('href', '/$workspaceId/loops/new')
+			// The empty state's Start a flow is not on the page any more.
+			expect(screen.queryByRole('link', { name: 'Start a flow' })).not.toBeInTheDocument()
+		})
+
+		it('sits beside Start a flow in the empty state, which stays as it is', () => {
+			render(<LoopsPage />, { wrapper: createWorkspaceWrapper({ role: 'member' }) })
+
+			expect(screen.getByRole('link', { name: 'New flow' })).toBeInTheDocument()
+			expect(screen.getByRole('link', { name: 'Start a flow' })).toBeInTheDocument()
+		})
+
+		it('is disabled, not a link, for a viewer', () => {
+			mockUseLoops.mockReturnValue({ data: [buildLoop()], isLoading: false })
+
+			render(<LoopsPage />, { wrapper: createWorkspaceWrapper({ role: 'viewer' }) })
+
+			expect(screen.queryByRole('link', { name: 'New flow' })).not.toBeInTheDocument()
+			expect(screen.getByRole('button', { name: 'New flow' })).toBeDisabled()
+		})
 	})
 
 	it('renders the list skeleton while loops are loading', () => {

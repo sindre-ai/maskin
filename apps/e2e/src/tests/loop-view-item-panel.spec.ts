@@ -14,15 +14,6 @@ const FRAME = 'iframe[title="Custom flow view"]'
 const viewFrame = (page: Page) => page.frameLocator(FRAME).frameLocator('iframe')
 const panel = (page: Page) => page.getByRole('region', { name: 'Item' })
 
-async function flagOn(page: Page, on = true) {
-	await page.addInitScript(
-		(value) => {
-			localStorage.setItem('ff:loop-view-item-panel', value)
-		},
-		on ? 'on' : 'off',
-	)
-}
-
 async function openTab(page: Page, name: string) {
 	await expect(page.getByRole('tablist', { name: 'Flow sections' })).toBeVisible({
 		timeout: 15_000,
@@ -91,7 +82,6 @@ test.describe('Loop page: item card beside a view', () => {
 			account,
 		}) => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
-			await flagOn(page)
 			const { loop, post } = await seed(account)
 
 			await page.goto(`/${account.workspaceId}/loops/${loop.id}`)
@@ -118,9 +108,30 @@ test.describe('Loop page: item card beside a view', () => {
 		})
 	}
 
+	test('edits the text in the card and saves it as the person', async ({ page, account }) => {
+		await page.setViewportSize({ width: 1280, height: 800 })
+		const { loop, post } = await seed(account)
+
+		await page.goto(`/${account.workspaceId}/loops/${loop.id}`)
+		await openTab(page, 'Custom view')
+		await viewFrame(page)
+			.getByRole('button', { name: 'Open Launch post' })
+			.click({ timeout: 15_000 })
+
+		const editor = panel(page).getByRole('textbox', { name: 'Edit the text' })
+		await editor.click()
+		await page.keyboard.press('Control+End')
+		await page.keyboard.type(' Edited in the card.')
+		// Clicking away saves, like the text of any other object.
+		await panel(page).getByText('Launch post').first().click()
+
+		await expect
+			.poll(async () => (await account.api.getObject(post.id, account.workspaceId)).content)
+			.toContain('Edited in the card.')
+	})
+
 	test('an item with no text still shows its title and status', async ({ page, account }) => {
 		await page.setViewportSize({ width: 1280, height: 800 })
-		await flagOn(page)
 		const { loop } = await seed(account)
 
 		await page.goto(`/${account.workspaceId}/loops/${loop.id}`)
@@ -138,7 +149,6 @@ test.describe('Loop page: item card beside a view', () => {
 		account,
 	}) => {
 		await page.setViewportSize({ width: 1280, height: 800 })
-		await flagOn(page)
 		// No live updates, so the open card cannot hear about the move below.
 		await page.route('**/api/events**', (route) => route.abort())
 		const { loop, post } = await seed(account)
@@ -159,19 +169,5 @@ test.describe('Loop page: item card beside a view', () => {
 		await expect(panel(page).getByRole('alert')).toContainText('no longer')
 		const after = await account.api.getObject(post.id, account.workspaceId)
 		expect(after.status).toBe('in_progress')
-	})
-
-	test('with the flag off, Open goes to the object page as before', async ({ page, account }) => {
-		await page.setViewportSize({ width: 1280, height: 800 })
-		await flagOn(page, false)
-		const { loop, post } = await seed(account)
-
-		await page.goto(`/${account.workspaceId}/loops/${loop.id}`)
-		await openTab(page, 'Custom view')
-		await viewFrame(page)
-			.getByRole('button', { name: 'Open Launch post' })
-			.click({ timeout: 15_000 })
-
-		await expect(page).toHaveURL(new RegExp(`/objects/${post.id}`))
 	})
 })

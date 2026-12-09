@@ -6,13 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
 import { recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
-import {
-	insertActor,
-	insertAgentGrant,
-	insertObject,
-	insertSendMode,
-	insertWorkspace,
-} from '../factories'
+import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 const { default: resendRoutes } = await import('../../routes/integrations-resend')
@@ -76,12 +70,17 @@ function post(actorId: string, workspaceId: string, body: Record<string, unknown
 
 const MAILBOX = 'developer-test@example.com'
 
-/** A workspace with Resend connected, a person, and an agent with (or without) a mailbox and write access. */
+/**
+ * Shorthand for the level: always_allow is Full, ask_first is Draft, deny is Read. The agent is on
+ * Draft unless a test says otherwise. An explicit `access` wins.
+ */
+const LEVEL_OF_MODE = { always_allow: 'read_write', ask_first: 'draft', deny: 'read' } as const
+
+/** A workspace with Resend connected, a person, and an agent with (or without) a mailbox and a level. */
 async function setup(
 	opts: {
-		access?: 'read' | 'read_write' | null
+		access?: 'read' | 'draft' | 'read_write' | null
 		mailbox?: string | null
-		/** The agent's send setting for emails. Ask first unless a test says otherwise. */
 		sendMode?: 'always_allow' | 'ask_first' | 'deny'
 	} = {},
 ) {
@@ -96,12 +95,6 @@ async function setup(
 	await db
 		.insert(workspaceMembers)
 		.values({ workspaceId: workspace.id, actorId: agent.id, role: 'member' })
-	await insertSendMode(db, {
-		workspaceId: workspace.id,
-		agentId: agent.id,
-		kind: 'agent_email',
-		mode: opts.sendMode ?? 'ask_first',
-	})
 	const [resend] = await db
 		.insert(integrations)
 		.values({
@@ -114,13 +107,19 @@ async function setup(
 		})
 		.returning()
 	if (!resend) throw new Error('resend integration was not inserted')
-	const access = opts.access === undefined ? 'read_write' : opts.access
+	const access =
+		opts.access === undefined ? LEVEL_OF_MODE[opts.sendMode ?? 'ask_first'] : opts.access
 	if (access) {
 		await insertAgentGrant(db, {
 			workspaceId: workspace.id,
 			integrationId: resend.id,
 			actorId: agent.id,
 			access,
+			// Full on the integration alone sends from the own address only after approval: it takes a
+			// saved Full on the group. Always allow is that saved Full.
+			...(opts.sendMode === 'always_allow' && opts.access === undefined
+				? { groupLevels: { own_address_email: 'read_write' as const } }
+				: {}),
 		})
 	}
 	return { human, workspace, agent, resend, mailbox }
@@ -204,6 +203,7 @@ describe('resend_send_email: an approved email', () => {
 			cc: ['dan@example.com'],
 			subject: 'Thursday',
 			text: 'Hi Ada,\n\nThursday works.',
+			headers: { 'X-AI-Generated': 'true' },
 		})
 
 		// The draft's own log carries the receipt, and the task it carried out is closed.
@@ -261,8 +261,8 @@ describe('resend_send_email: an approved email', () => {
 	})
 })
 
-describe('resend_send_email: the send setting', () => {
-	it('sends a draft nobody approved when the agent is set to always allow, once', async () => {
+describe('resend_send_email: Full sends, Draft waits', () => {
+	it('sends a draft nobody approved when the agent is on Full, once', async () => {
 		const s = await setup({ sendMode: 'always_allow' })
 		const email = await insertEmail(s, { approve: false })
 		fetchMock.mockResolvedValueOnce(resendOk('em_direct'))
@@ -293,19 +293,19 @@ describe('resend_send_email: the send setting', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('refuses everything when the agent is set to deny, even an approved email', async () => {
+	it('refuses everything when the agent is on Read, even an approved email', async () => {
 		const s = await setup({ sendMode: 'deny' })
 		const email = await insertEmail(s)
 
 		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
 
 		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('turned off')
+		expect(JSON.stringify(await res.json())).toContain('needs Draft access to Resend')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('still cannot send for an agent with only Read access, whatever the setting', async () => {
-		const s = await setup({ access: 'read', sendMode: 'always_allow' })
+	it('still cannot send for an agent with only Read access', async () => {
+		const s = await setup({ access: 'read' })
 		const email = await insertEmail(s, { approve: false })
 
 		expect((await post(s.agent.id, s.workspace.id, { object_id: email.id })).status).toBe(403)
@@ -313,15 +313,31 @@ describe('resend_send_email: the send setting', () => {
 	})
 })
 
-describe('resend_send_email: own address is its own kind', () => {
-	it('is not opened by always allow on Gmail email', async () => {
-		const s = await setup()
-		await insertSendMode(db, {
+describe('resend_send_email: its own level, apart from Gmail', () => {
+	async function gmailGrant(s: Setup, access: 'read' | 'draft' | 'read_write') {
+		const [gmail] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: s.workspace.id,
+				provider: 'gmail',
+				status: 'active',
+				externalId: 'gmail-account',
+				credentials: encrypt(JSON.stringify({ accessToken: 'live-token' })),
+				createdBy: s.human,
+			})
+			.returning()
+		if (!gmail) throw new Error('gmail integration was not inserted')
+		await insertAgentGrant(db, {
 			workspaceId: s.workspace.id,
-			agentId: s.agent.id,
-			kind: 'email',
-			mode: 'always_allow',
+			integrationId: gmail.id,
+			actorId: s.agent.id,
+			access,
 		})
+	}
+
+	it('is not opened by Full on Gmail', async () => {
+		const s = await setup()
+		await gmailGrant(s, 'read_write')
 		const email = await insertEmail(s, { approve: false })
 
 		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
@@ -330,14 +346,9 @@ describe('resend_send_email: own address is its own kind', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('is not closed by deny on Gmail email', async () => {
+	it('is not closed by Read on Gmail', async () => {
 		const s = await setup({ sendMode: 'always_allow' })
-		await insertSendMode(db, {
-			workspaceId: s.workspace.id,
-			agentId: s.agent.id,
-			kind: 'email',
-			mode: 'deny',
-		})
+		await gmailGrant(s, 'read')
 		const email = await insertEmail(s, { approve: false })
 		fetchMock.mockResolvedValueOnce(resendOk('em_own'))
 
@@ -353,7 +364,7 @@ describe('resend_send_email: what stops a send', () => {
 		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
 
 		expect(res.status).toBe(403)
-		expect(JSON.stringify(await res.json())).toContain('set to ask first')
+		expect(JSON.stringify(await res.json())).toContain('has Draft access')
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 

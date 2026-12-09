@@ -151,6 +151,18 @@ const CHART_MESSAGE = [
 	'```',
 ].join('\n')
 
+describe('MessageBubble AI marker', () => {
+	it("marks an agent's message with the AI badge", () => {
+		renderBubble(buildMessage())
+		expect(screen.getByTestId('ai-badge')).toBeInTheDocument()
+	})
+
+	it("does not mark a person's message", () => {
+		renderBubble(buildMessage({ actorId: 'me', actorName: 'Me', actorType: 'human' }))
+		expect(screen.queryByTestId('ai-badge')).not.toBeInTheDocument()
+	})
+})
+
 describe('MessageBubble reactions', () => {
 	beforeEach(() => reactToggle.mockClear())
 
@@ -263,18 +275,26 @@ describe('MessageBubble', () => {
 		expect(screen.queryByText('Me')).not.toBeInTheDocument()
 	})
 
+	describe('activity card', () => {
+		it('puts the Worked line under the reply and shows no session chip', () => {
+			render(
+				<MessageBubble
+					workspaceId="ws-1"
+					message={buildMessage()}
+					activity={<p data-testid="turn-line">Worked · 2 steps</p>}
+				/>,
+				{ wrapper: TestWrapper },
+			)
+			const line = screen.getByTestId('turn-line')
+			const reply = screen.getByText('Here is what I found.')
+			expect(reply.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+			expect(screen.queryByTestId('spawn-chip')).not.toBeInTheDocument()
+		})
+	})
+
 	describe('formatting in your own message', () => {
 		const own = (content: string, extra: Partial<MessageResponse> = {}) =>
 			buildMessage({ actorId: 'me', actorName: 'Me', actorType: 'human', content, ...extra })
-		beforeEach(() => localStorage.setItem('ff:chat-formatting', 'on'))
-		afterEach(() => localStorage.removeItem('ff:chat-formatting'))
-
-		it('draws your message as before while the chat-formatting flag is off', () => {
-			localStorage.setItem('ff:chat-formatting', 'off')
-			const { container } = renderBubble(own('**Bold** and a list\n- one'))
-			expect(container.querySelector('strong, ul')).toBeNull()
-			expect(container.textContent).toContain('**Bold**')
-		})
 
 		it('draws bold, italic, strikethrough and inline code as formatted text', () => {
 			const { container } = renderBubble(own('**Bold** and *italic* and ~~gone~~ and `code`'))

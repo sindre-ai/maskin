@@ -1,5 +1,5 @@
 // The loop-page settings a marketplace loop ships: entry condition, close condition, tags,
-// starter targets and an optional onboarding checklist. Stored as one jsonb column on marketplace_loops (loop_settings) and copied
+// starter targets, an optional onboarding checklist and optional extensions. Stored as one jsonb column on marketplace_loops (loop_settings) and copied
 // onto the installer's loop object (metadata.entry_condition and so on) at install and on a
 // version push.
 
@@ -22,18 +22,58 @@ export const loopChecklistSchema = z.object({
 })
 export type LoopChecklist = z.infer<typeof loopChecklistSchema>
 
+// An extension (object types with their statuses, fields and relationship types) a flow brings
+// along, so the flow's agents have the types they write to. Install adds it to the workspace
+// settings only when the workspace does not have it yet (see services/loop-extensions.ts).
+const shippedFieldSchema = z.object({
+	name: z.string().min(1),
+	type: z.enum(['text', 'number', 'date', 'enum', 'boolean']),
+	required: z.boolean().optional(),
+	values: z.array(z.string().min(1)).optional(),
+})
+export const shippedExtensionSchema = z.object({
+	id: z.string().regex(/^[a-z][a-z0-9_]*$/),
+	name: z.string().min(1),
+	objectTypes: z
+		.array(
+			z.object({
+				type: z.string().regex(/^[a-z][a-z0-9_]*$/),
+				displayName: z.string().min(1),
+				statuses: z.array(z.string().min(1)).min(1),
+				fields: z.array(shippedFieldSchema).optional(),
+				relationshipTypes: z.array(z.string().min(1)).optional(),
+			}),
+		)
+		.min(1),
+})
+export type ShippedExtension = z.infer<typeof shippedExtensionSchema>
+
 export const loopSettingsSchema = z.object({
+	// The long text the installed flow object carries as its body (the agents read it). The marketplace
+	// description column holds one short sentence instead. Without it the description is used as the body.
+	body: z.string().min(1).optional(),
 	entryCondition: z.string().min(1).optional(),
 	closeCondition: z.string().min(1).optional(),
 	tags: z.array(z.string().min(1)).optional(),
 	targets: z.array(shippedTargetSchema).optional(),
 	checklist: loopChecklistSchema.optional(),
+	// Extensions the flow needs, added to the installer's workspace if missing. Never changes a type
+	// or extension the workspace already has.
+	extensions: z.array(shippedExtensionSchema).optional(),
 	// A workspace that already has a hand-made flow with this name keeps it: install links that flow
 	// to the marketplace instead of creating a second one (see services/loop-install.ts).
 	adoptExisting: z.boolean().optional(),
 	// With adoptExisting: names of the adopted flow's old triggers this bundle replaces. Only a trigger
 	// with one of these names, running on an agent the install bound, is switched off.
 	replacesTriggerNames: z.array(z.string().min(1)).optional(),
+	// A listing that is one agent, not a flow: install creates the agent, its skills and the install
+	// record, but no flow page, no flow setup chat and no checklist. The agent says hello in a direct
+	// message instead (see routes/installed-loops.ts). Without this field here the zod parse would
+	// drop it and the listing would install as an empty flow.
+	agentOnly: z.boolean().optional(),
+	// With agentOnly: where the new agent should look first to fit the person, in plain words (for
+	// example knowledge pages and files for a design style). Passed to the hello scan.
+	firstLook: z.string().min(1).optional(),
 })
 export type LoopSettings = z.infer<typeof loopSettingsSchema>
 

@@ -59,9 +59,9 @@ function appAs(actorId: string, actorType = 'agent') {
 const inMinutes = (m: number) => new Date(Date.now() + m * 60_000).toISOString()
 const tomorrow = () => inMinutes(24 * 60)
 
-async function setup() {
+async function setup(workspaceOverrides?: Record<string, unknown>) {
 	const human = getTestActorId()
-	const workspace = await insertWorkspace(db, human)
+	const workspace = await insertWorkspace(db, human, workspaceOverrides)
 	const agent = await insertActor(db, { type: 'agent', name: 'Owner agent' })
 	await ensureWorkspaceMember(db, workspace.id, agent.id)
 	const bet = await insertObject(db, workspace.id, human, {
@@ -131,6 +131,41 @@ describe('scheduling the next step for yourself', () => {
 		expect(trigger?.actionPrompt).toContain('Read the sign-up numbers')
 		expect(trigger?.actionPrompt).toContain('more than 1 hour')
 		expect((await readStep(body.next_step.id))?.wakeTriggerId).toBe(trigger?.id)
+	})
+
+	it('keeps a model named for the wake-up on the reminder, for the session it starts', async () => {
+		// The factory makes workspaces enterprise, which do not run the funded deepseek route.
+		const { agent, bet } = await setup({ enterpriseGranted: false })
+		const res = await schedule(agent.id, bet.id, {
+			action: 'Sort the inbox',
+			due_at: tomorrow(),
+			model: 'deepseek/deepseek-v4.1-flash',
+		})
+		expect(res.status).toBe(201)
+		const body = (await res.json()) as { wake_up: { trigger_id: string } }
+		const trigger = await readTrigger(body.wake_up.trigger_id)
+		expect(trigger?.config).toMatchObject({ session_model: 'deepseek/deepseek-v4.1-flash' })
+	})
+
+	it('saves no session_model when no model is named', async () => {
+		const { agent, bet } = await setup()
+		const res = await schedule(agent.id, bet.id, { action: 'Check back', due_at: tomorrow() })
+		const body = (await res.json()) as { wake_up: { trigger_id: string } }
+		const trigger = await readTrigger(body.wake_up.trigger_id)
+		expect(trigger?.config).not.toHaveProperty('session_model')
+	})
+
+	it('refuses a model this workspace cannot run, in plain words, and writes nothing', async () => {
+		const { agent, bet } = await setup()
+		const res = await schedule(agent.id, bet.id, {
+			action: 'Sort the inbox',
+			due_at: tomorrow(),
+			model: 'gpt-nonexistent',
+		})
+		expect(res.status).toBe(400)
+		expect(await res.text()).toContain('is not a model Maskin offers')
+		const steps = await db.select().from(nextSteps).where(eq(nextSteps.objectId, bet.id))
+		expect(steps).toHaveLength(0)
 	})
 
 	it('refuses a time less than five minutes away and writes nothing', async () => {
@@ -296,6 +331,21 @@ describe('the cap on wake-ups left by runs that started on their own', () => {
 })
 
 describe('scheduling the next step for someone else', () => {
+	it('refuses a model when the step goes to another agent, and writes nothing', async () => {
+		const { agent, bet, workspace } = await setup()
+		const other = await insertActor(db, { type: 'agent', name: 'Researcher' })
+		await ensureWorkspaceMember(db, workspace.id, other.id)
+		const res = await schedule(agent.id, bet.id, {
+			action: 'Find ten leads',
+			due_at: tomorrow(),
+			owner_id: other.id,
+			model: 'deepseek/deepseek-v4.1-flash',
+		})
+		expect(res.status).toBe(400)
+		expect(JSON.stringify(await res.json())).toContain('model only applies when you wake yourself')
+		expect(await db.select().from(nextSteps).where(eq(nextSteps.objectId, bet.id))).toHaveLength(0)
+	})
+
 	it('gives another agent a task and blocks the step on it, with no timer', async () => {
 		const { agent, bet, workspace } = await setup()
 		const other = await insertActor(db, { type: 'agent', name: 'Researcher' })

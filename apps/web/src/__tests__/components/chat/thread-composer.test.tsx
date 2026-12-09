@@ -6,6 +6,12 @@ import { createWorkspaceWrapper } from '../../setup'
 
 const mockMutateAsync = vi.fn()
 
+vi.mock('@/components/chat/chat', async (importOriginal) =>
+	(await import('../../chat-test-seams')).withPlainComposer(
+		await importOriginal<typeof import('@/components/chat/chat')>(),
+	),
+)
+
 vi.mock('@/hooks/use-conversation', () => ({
 	useSendMessage: () => ({ mutateAsync: mockMutateAsync, isPending: false }),
 	// The composer names who you are answering ("Reply to Forge…"), so it reads

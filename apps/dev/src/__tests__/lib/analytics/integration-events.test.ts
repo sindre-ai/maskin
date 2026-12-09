@@ -11,11 +11,15 @@ import {
 	CONNECT_CHECKLIST_STARTED,
 	INTEGRATION_CONNECTED,
 	INTEGRATION_CONNECT_STARTED,
+	INTEGRATION_DISCONNECTED,
+	INTEGRATION_OWNER_SET,
 	INTEGRATION_SYNC_COMPLETED,
 	INTEGRATION_TOOL_CALLED,
 	trackConnectChecklistStarted,
 	trackIntegrationConnectStarted,
 	trackIntegrationConnected,
+	trackIntegrationDisconnected,
+	trackIntegrationOwnerSet,
 	trackIntegrationSyncCompleted,
 	trackIntegrationToolCalled,
 } from '../../../lib/analytics/integration-events'
@@ -191,8 +195,98 @@ describe('trackIntegrationToolCalled', () => {
 			actor_id: 'actor-1',
 			session_id: null,
 			workspace_id: 'ws-1',
+			access_level: null,
+			integration_id: null,
 		})
 		expect(INTEGRATION_TOOL_CALLED).toBe('integration_tool_called')
+	})
+
+	it('carries a refusal as outcome denied, with the refusal code and the level, and no text', async () => {
+		await trackIntegrationToolCalled({
+			provider: 'dinero',
+			tool: 'BookVoucher',
+			outcome: 'denied',
+			errorCode: 'ACCESS_LEVEL',
+			actorId: 'actor-1',
+			sessionId: null,
+			workspaceId: 'ws-1',
+			accessLevel: 'draft',
+		})
+
+		expect(capturePosthogEventMock).toHaveBeenCalledWith(INTEGRATION_TOOL_CALLED, 'actor-1', {
+			provider: 'dinero',
+			tool: 'BookVoucher',
+			outcome: 'denied',
+			error_code: 'ACCESS_LEVEL',
+			actor_id: 'actor-1',
+			session_id: null,
+			workspace_id: 'ws-1',
+			access_level: 'draft',
+			integration_id: null,
+		})
+	})
+
+	it('carries the integration id when the caller has it', async () => {
+		await trackIntegrationToolCalled({
+			provider: 'gmail',
+			tool: 'search',
+			outcome: 'success',
+			errorCode: null,
+			actorId: 'actor-1',
+			sessionId: null,
+			workspaceId: 'ws-1',
+			integrationId: 'int-1',
+		})
+
+		expect(capturePosthogEventMock.mock.calls.at(-1)?.[2]).toMatchObject({
+			integration_id: 'int-1',
+		})
+	})
+})
+
+describe('trackIntegrationOwnerSet', () => {
+	it('sends ids, provider, access level and has_readme only', async () => {
+		await trackIntegrationOwnerSet({
+			integrationId: 'int-1',
+			provider: 'gmail',
+			workspaceId: 'ws-1',
+			actorId: 'person-1',
+			ownerActorId: 'agent-1',
+			accessLevel: 'draft',
+			dailyCheckTriggerId: null,
+			hasReadme: false,
+		})
+
+		expect(capturePosthogEventMock).toHaveBeenCalledWith(INTEGRATION_OWNER_SET, 'person-1', {
+			integration_id: 'int-1',
+			provider: 'gmail',
+			workspace_id: 'ws-1',
+			actor_id: 'person-1',
+			owner_actor_id: 'agent-1',
+			access_level: 'draft',
+			daily_check_trigger_id: null,
+			has_readme: false,
+		})
+	})
+})
+
+describe('trackIntegrationDisconnected', () => {
+	it('sends the provider, the ids and whole days connected, and nothing else', async () => {
+		await trackIntegrationDisconnected({
+			provider: 'notion',
+			workspaceId: 'ws-1',
+			actorId: 'actor-1',
+			daysConnected: 12,
+		})
+
+		expect(capturePosthogEventMock).toHaveBeenCalledOnce()
+		expect(capturePosthogEventMock).toHaveBeenCalledWith(INTEGRATION_DISCONNECTED, 'actor-1', {
+			provider: 'notion',
+			workspace_id: 'ws-1',
+			actor_id: 'actor-1',
+			days_connected: 12,
+		})
+		expect(INTEGRATION_DISCONNECTED).toBe('integration_disconnected')
 	})
 })
 

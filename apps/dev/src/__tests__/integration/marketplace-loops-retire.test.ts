@@ -153,18 +153,21 @@ describe('Marketplace loop retirement', () => {
 		expect(slugs).not.toContain(legacy.slug)
 		expect(slugs.sort()).toEqual([
 			'accounting-loop',
+			'content-marketing-loop',
 			'customer-voice-loop',
 			'knowledge-wiki-loop',
 			'market-competitor-watch-loop',
 			'meeting-loop',
+			'presentation-designer',
 			'product-delivery-loop',
 			'product-discovery-loop',
 			'product-release-loop',
 			'product-usage-loop',
 			'signal-intake-flow',
+			'supplier-watch-loop',
 			'workspace-improvements-loop',
 		])
-		expect(body.counts.total).toBe(11)
+		expect(body.counts.total).toBe(14)
 	})
 
 	it('restores a retired slug that is back in the seed list', async () => {

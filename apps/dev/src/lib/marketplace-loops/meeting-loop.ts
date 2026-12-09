@@ -9,7 +9,7 @@
 
 import {
 	MEETING_LOOP_ACTOR_MEETING_MANAGER,
-	MEETING_LOOP_DESCRIPTION,
+	MEETING_LOOP_BODY,
 	MEETING_LOOP_NAME,
 	MEETING_LOOP_SLUG,
 	MEETING_LOOP_USE_CASE,
@@ -34,7 +34,9 @@ export const MEETING_LOOP = {
 	version: MEETING_LOOP_VERSION,
 	useCase: MEETING_LOOP_USE_CASE,
 	settings: MEETING_LOOP_SETTINGS,
-	description: MEETING_LOOP_DESCRIPTION,
+	description:
+		'Turns every meeting into notes, tasks and decisions, then follows up until each promise is done and checked.',
+	body: MEETING_LOOP_BODY,
 } as const
 
 export const MEETING_LOOP_ACTOR_IDS = [MEETING_LOOP_ACTOR_MEETING_MANAGER] as const

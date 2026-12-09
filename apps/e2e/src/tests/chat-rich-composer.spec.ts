@@ -2,8 +2,7 @@ import { expect, test } from '../fixtures/auth.fixture'
 import type { TestAPI } from '../helpers/api.helper'
 
 /**
- * The chat message box with formatting (flag chat-formatting, switched on here through the
- * test-only localStorage override). Typing markdown or using the shortcuts formats the text, a
+ * The chat message box with formatting. Typing markdown or using the shortcuts formats the text, a
  * tag stays a chip, Enter sends, and what reaches the server is the markdown.
  */
 
@@ -23,10 +22,6 @@ async function lastSent(api: TestAPI, conversationId: string, workspaceId: strin
 }
 
 test.describe('Chat message box with formatting', () => {
-	test.beforeEach(async ({ page }) => {
-		await page.addInitScript(() => localStorage.setItem('ff:chat-formatting', 'on'))
-	})
-
 	test('formats with markdown typing and shortcuts, then sends markdown', async ({
 		page,
 		account,
@@ -55,6 +50,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toContain('**bold**')
 		const sent = await lastSent(account.api, conversation.id, account.workspaceId)
@@ -85,6 +82,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toMatch(/- one\n- two/)
 
@@ -95,6 +94,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toContain('> quoted')
 	})
@@ -114,6 +115,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toBe('line one\nline two')
 	})
@@ -134,6 +137,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toContain('@E2E Rich Agent')
 		const sent = await lastSent(account.api, conversation.id, account.workspaceId)
@@ -162,6 +167,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toContain('| Name | Qty |')
 		const sent = await lastSent(account.api, conversation.id, account.workspaceId)
@@ -209,6 +216,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toContain('second')
 	})
@@ -237,6 +246,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toContain('**word**')
 		const sent = await lastSent(account.api, conversation.id, account.workspaceId)
@@ -266,6 +277,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toBe('this is a [Link](https://example.com/docs)')
 	})
@@ -305,6 +318,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toContain('https://example.com/docs')
 		// The sent message, not the box: until the send settles the box still holds the pasted link.
@@ -356,6 +371,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toBe('make **bold**')
 
@@ -389,6 +406,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toBe('read the [docs](https://example.com/docs)')
 	})
@@ -413,6 +432,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toBe('tap **bold**')
 	})
@@ -443,6 +464,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toBe('nice 😃')
 	})
@@ -494,6 +517,8 @@ test.describe('Chat message box with formatting', () => {
 		await expect
 			.poll(
 				async () => (await lastSent(account.api, conversation.id, account.workspaceId))?.content,
+				// A send is held for 5 seconds behind the Undo bar before it reaches the server.
+				{ timeout: 15_000 },
 			)
 			.toBe('❤️')
 	})
@@ -508,16 +533,5 @@ test.describe('Chat message box with formatting', () => {
 		await page.keyboard.type('hello')
 		await expect(box.locator('strong')).toHaveText('hello')
 		await page.screenshot({ path: 'test-results/rich-composer-new-chat.png' })
-	})
-})
-
-test.describe('Flag off', () => {
-	test('the plain box stays: no editor, a textarea', async ({ page, account }) => {
-		const { conversation } = await setUpConversation(account.api, account.workspaceId)
-		await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
-		await expect(page.getByLabel('Message this conversation')).toBeVisible({ timeout: 15_000 })
-		await expect(page.locator('.ProseMirror')).toHaveCount(0)
-		await page.getByLabel('Message this conversation').fill(':smi')
-		await expect(page.getByRole('dialog', { name: 'Insert emoji' })).toHaveCount(0)
 	})
 })

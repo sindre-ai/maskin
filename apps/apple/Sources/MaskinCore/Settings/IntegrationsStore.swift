@@ -72,7 +72,7 @@ public final class IntegrationsStore {
 		"linear": "Linear", "linkedin-unipile": "LinkedIn", "microsoft": "Microsoft", "miro": "Miro",
 		"mixpanel": "Mixpanel", "notion": "Notion", "posthog": "PostHog", "resend": "Resend",
 		"sentry": "Sentry", "skjald": "Skjald", "slack": "Slack", "stripe": "Stripe",
-		"ubersuggest": "Ubersuggest", "vercel": "Vercel", "webflow": "Webflow", "zapier": "Zapier",
+		"ubersuggest": "Ubersuggest", "vercel": "Vercel", "webflow": "Webflow", "youtube": "YouTube", "zapier": "Zapier",
 	]
 
 	/// Providers whose connect runs in the app's sheet: every OAuth provider the server lists. The
@@ -82,7 +82,7 @@ public final class IntegrationsStore {
 		"airtable", "amplitude", "atlassian", "attio", "canva", "clickup", "deepdots", "github",
 		"gmail", "google-calendar", "google-drive", "google-meet", "google-search-console", "linear",
 		"linkedin-unipile", "microsoft", "miro", "mixpanel", "notion", "sentry", "slack", "stripe",
-		"ubersuggest", "vercel", "webflow", "zapier",
+		"ubersuggest", "vercel", "webflow", "youtube", "zapier",
 	]
 
 	@ObservationIgnored private let api: any IntegrationsAPI
@@ -140,6 +140,17 @@ public final class IntegrationsStore {
 
 	public func provider(for slug: String) -> IntegrationProvider? { providers.first { $0.id == slug } }
 
+	/// Whether the workspace has a live connection for `providerID`.
+	public func isConnected(_ providerID: String) -> Bool {
+		connected.contains { $0.provider == providerID && $0.state == .connected }
+	}
+
+	/// A row exists for `providerID` (revoked, expired, unfinished) but none is live, so the
+	/// action is Reconnect rather than Connect.
+	public func needsReconnect(_ providerID: String) -> Bool {
+		!isConnected(providerID) && connected.contains { $0.provider == providerID }
+	}
+
 	/// The provider slug a person-added tool server (custom MCP) is stored under.
 	nonisolated public static let toolServerProvider = "custom-mcp"
 
@@ -153,50 +164,12 @@ public final class IntegrationsStore {
 		connected.filter { $0.provider != Self.toolServerProvider }
 	}
 
-	/// Whether `name` is shown for the typed `query` and the chosen `category` (nil is All).
-	private func matches(
-		name: String, providerID: String, query: String, category: IntegrationCategory?
-	) -> Bool {
-		if let category, IntegrationCategory.category(for: providerID) != category { return false }
-		let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-		return needle.isEmpty || name.localizedCaseInsensitiveContains(needle)
-	}
-
-	/// The Connected tab's provider accounts under a search and a category chip.
-	public func connectedAccounts(query: String, category: IntegrationCategory?) -> [ConnectedIntegration] {
-		accounts.filter {
-			matches(name: displayName(for: $0), providerID: $0.provider, query: query, category: category)
-		}
-	}
-
 	/// Whether Google Drive is connected, which is when its Folder watches page has something to show.
 	public var hasConnectedDrive: Bool {
 		accounts.contains { $0.provider == Self.driveProvider && $0.state == .connected }
 	}
 
 	public static let driveProvider = "google-drive"
-
-	/// The Discover tab: providers nobody has connected, under a search and a category chip.
-	public func availableProviders(query: String, category: IntegrationCategory?) -> [IntegrationProvider] {
-		available.filter {
-			$0.id != Self.toolServerProvider
-				&& matches(name: $0.displayName, providerID: $0.id, query: query, category: category)
-		}
-	}
-
-	/// The Connected tab's tool servers; they sit under the All and Custom chips only.
-	public func connectedToolServers(query: String, category: IntegrationCategory?) -> [ConnectedIntegration] {
-		guard category == nil || category == .custom else { return [] }
-		return toolServers.filter {
-			matches(name: displayName(for: $0), providerID: $0.provider, query: query, category: nil)
-		}
-	}
-
-	/// The number beside the Connected tab: accounts plus tool servers.
-	public var connectedCount: Int { accounts.count + toolServers.count }
-
-	/// The number beside the Discover tab.
-	public var discoverCount: Int { availableProviders(query: "", category: nil).count }
 
 	public func displayName(for integration: ConnectedIntegration) -> String {
 		if integration.provider == Self.toolServerProvider {

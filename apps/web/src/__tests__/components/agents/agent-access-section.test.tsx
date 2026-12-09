@@ -1,5 +1,5 @@
 import { AgentAccessSection } from '@/components/agents/agent-access-section'
-import type { ActorResponse, AgentAccessView } from '@/lib/api'
+import { type ActorResponse, type AgentAccessView, ApiError } from '@/lib/api'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,11 @@ vi.mock('@/hooks/use-integrations', () => ({
 	useSetAgentGrant: () => ({ mutate: setGrant, isPending: false }),
 	useRemoveAgentGrant: () => ({ mutate: removeGrant, isPending: false }),
 	useRemoveChatGrant: () => ({ mutate: vi.fn(), isPending: false }),
+}))
+
+const updateActor = vi.fn()
+vi.mock('@/hooks/use-actors', () => ({
+	useUpdateActor: () => ({ mutate: updateActor, isPending: false }),
 }))
 
 let role = 'member'
@@ -64,6 +69,77 @@ beforeEach(() => {
 })
 
 describe('AgentAccessSection', () => {
+	it('says an agent that may send email has no mailbox', () => {
+		view = data({ mailbox_missing: true })
+		render(<AgentAccessSection agent={agent} />)
+		expect(screen.getByRole('status')).toHaveTextContent(
+			'No mailbox is set for this agent, so it cannot send email from its own address.',
+		)
+	})
+
+	it('shows no mailbox notice for an agent that has one', () => {
+		view = data({ mailbox_missing: false })
+		render(<AgentAccessSection agent={agent} />)
+		expect(screen.queryByRole('status')).toBeNull()
+	})
+
+	describe('the mailbox field', () => {
+		const field = () => screen.queryByRole('textbox', { name: 'Mailbox address' })
+
+		it('is shown to an admin or owner, beside the no-mailbox notice', () => {
+			view = data({ mailbox_missing: true })
+			for (const r of ['admin', 'owner']) {
+				role = r
+				const { unmount } = render(<AgentAccessSection agent={agent} />)
+				expect(field()).toBeInTheDocument()
+				unmount()
+			}
+		})
+
+		it('is hidden from a member, and when the agent already has a mailbox', () => {
+			view = data({ mailbox_missing: true })
+			role = 'member'
+			const { unmount } = render(<AgentAccessSection agent={agent} />)
+			expect(field()).toBeNull()
+			unmount()
+
+			role = 'admin'
+			view = data({ mailbox_missing: false })
+			render(<AgentAccessSection agent={agent} />)
+			expect(field()).toBeNull()
+		})
+
+		it('saves the trimmed address for this agent', async () => {
+			role = 'admin'
+			view = data({ mailbox_missing: true })
+			const user = userEvent.setup()
+			render(<AgentAccessSection agent={agent} />)
+			expect(screen.getByRole('button', { name: 'Save mailbox' })).toBeDisabled()
+			await user.type(field() as HTMLElement, ' rune@maskin.io ')
+			await user.click(screen.getByRole('button', { name: 'Save mailbox' }))
+			expect(updateActor).toHaveBeenCalledWith(
+				{ id: 'agent-1', data: { mailbox: 'rune@maskin.io' } },
+				expect.any(Object),
+			)
+			expect(screen.queryByRole('alert')).toBeNull()
+		})
+
+		it.each([
+			[400, 'That is not a valid address'],
+			[409, 'Another agent already uses that address'],
+			[500, 'Could not save the mailbox'],
+		])('says in plain words what a %s means', async (status, text) => {
+			role = 'admin'
+			view = data({ mailbox_missing: true })
+			updateActor.mockImplementation((_vars, opts) => opts.onError(new ApiError(status, 'x')))
+			const user = userEvent.setup()
+			render(<AgentAccessSection agent={agent} />)
+			await user.type(field() as HTMLElement, 'rune@maskin.io')
+			await user.click(screen.getByRole('button', { name: 'Save mailbox' }))
+			expect(await screen.findByRole('alert')).toHaveTextContent(text)
+		})
+	})
+
 	it('shows each tool and credential by name only, with no second line', () => {
 		render(<AgentAccessSection agent={agent} />)
 		expect(screen.getByText('Linear')).toBeInTheDocument()
@@ -103,7 +179,7 @@ describe('AgentAccessSection', () => {
 		const user = userEvent.setup()
 		render(<AgentAccessSection agent={agent} />)
 		await user.click(screen.getByRole('combobox', { name: 'Access to Linear' }))
-		await user.click(await screen.findByRole('option', { name: 'Read & write' }))
+		await user.click(await screen.findByRole('option', { name: 'Full access' }))
 		expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-1', access: 'read_write' })
 
 		view = data({
@@ -130,12 +206,17 @@ describe('AgentAccessSection', () => {
 		expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-1', access: 'none' })
 	})
 
-	it('offers Read, Read & write and No access, and no Write-only level', async () => {
+	it('offers Read, Full access and No access, and no Write-only level', async () => {
 		const user = userEvent.setup()
 		render(<AgentAccessSection agent={agent} />)
 		await user.click(screen.getByRole('combobox', { name: 'Access to Linear' }))
 		const options = (await screen.findAllByRole('option')).map((o) => o.textContent)
-		expect(options).toEqual(['Default (Read)', 'Read', 'Read & write', 'No access'])
+		expect(options).toEqual([
+			'Default (Read)Read tools only; write tools are refused',
+			'ReadRead tools only; write tools are refused',
+			'Full accessAlso sends, posts, books and deletes',
+			'No accessNo tools',
+		])
 	})
 
 	it('is read-only for someone who did not connect it and is not an admin', () => {
@@ -156,7 +237,7 @@ describe('AgentAccessSection', () => {
 		const tools = screen.getByRole('list', { name: 'Tools' })
 		expect(within(tools).getByText('Maskin')).toBeInTheDocument()
 		expect(within(tools).queryByText(/Every agent has it/)).toBeNull()
-		expect(within(tools).getByText('Read & write')).toBeInTheDocument()
+		expect(within(tools).getByText('Full access')).toBeInTheDocument()
 		expect(within(tools).queryByRole('switch')).not.toBeInTheDocument()
 		expect(within(tools).queryByRole('combobox')).not.toBeInTheDocument()
 	})
@@ -191,7 +272,7 @@ describe('AgentAccessSection', () => {
 			expect(select).toHaveTextContent('Read')
 			expect(screen.queryByRole('switch', { name: 'Docs search for this agent' })).toBeNull()
 			await userEvent.setup().click(select)
-			await userEvent.setup().click(await screen.findByRole('option', { name: 'Read & write' }))
+			await userEvent.setup().click(await screen.findByRole('option', { name: 'Full access' }))
 			expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-1', access: 'read_write' })
 		})
 
@@ -234,5 +315,63 @@ describe('AgentAccessSection', () => {
 				.click(screen.getByRole('switch', { name: 'Docs search for this agent' }))
 			expect(removeGrant).toHaveBeenCalledWith('agent-1')
 		})
+	})
+})
+
+describe('AgentAccessSection action groups', () => {
+	const linkedin = (over: Partial<AgentAccessView['integrations'][number]> = {}) => ({
+		integration_id: 'int-li',
+		provider: 'linkedin-unipile',
+		name: 'LinkedIn',
+		access: 'read' as const,
+		source: 'grant' as const,
+		default_access: 'read' as const,
+		server_attached: true,
+		created_by: 'human-1',
+		kind: 'integration' as const,
+		gated: false,
+		groups: [
+			{
+				key: 'posts',
+				label: 'Posts',
+				draft: true,
+				level: 'read_write' as const,
+				source: 'group' as const,
+			},
+			{
+				key: 'messages',
+				label: 'Messages',
+				draft: true,
+				level: 'read' as const,
+				source: 'integration' as const,
+			},
+		],
+		...over,
+	})
+
+	it('says which groups differ from the level, next to the level', () => {
+		view = data({ integrations: [linkedin()] })
+		render(<AgentAccessSection agent={agent} />)
+		expect(screen.getByText('Posts: Full access')).toBeInTheDocument()
+	})
+
+	it('sets messages to Draft and keeps the posts level it already had', async () => {
+		view = data({ integrations: [linkedin()] })
+		render(<AgentAccessSection agent={agent} />)
+		const user = userEvent.setup()
+		await user.click(screen.getByRole('button', { name: /Per action/ }))
+		await user.click(screen.getByRole('combobox', { name: 'Messages for this agent' }))
+		await user.click(await screen.findByRole('option', { name: 'Draft' }))
+		expect(setGrant).toHaveBeenCalledWith({
+			actorId: 'agent-1',
+			access: 'read',
+			groupLevels: { posts: 'read_write', messages: 'draft' },
+		})
+	})
+
+	it('shows no per-action line on an agent with no access', () => {
+		view = data({ integrations: [linkedin({ access: 'none' })] })
+		render(<AgentAccessSection agent={agent} />)
+		expect(screen.queryByText('Per action')).toBeNull()
 	})
 })

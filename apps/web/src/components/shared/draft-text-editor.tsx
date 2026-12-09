@@ -1,10 +1,60 @@
 import { Textarea } from '@/components/ui/textarea'
 import { useDraftChange, useDraftEdit } from '@/hooks/use-draft-editor'
 import { useObject } from '@/hooks/use-objects'
+import { cn } from '@/lib/cn'
 import { clearDraftEdit, setDraftEdit, spliceDraftText } from '@/lib/draft-edits'
 import { queryKeys } from '@/lib/query-keys'
 import { useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useEffect } from 'react'
+import { type ReactNode, type Ref, useEffect } from 'react'
+
+/**
+ * How a draft's text box looks, edited or read. The text box and the read only box both take
+ * this, so the card does not change look when the text is opened (see `DraftReadOnlyBox`).
+ * The size is the shared Textarea's own (16px on a phone, so iOS does not zoom, 14px from md up);
+ * a `text-[13px]` here never took effect on it.
+ */
+const DRAFT_BOX_CLASS =
+	'min-h-24 w-full rounded-md border border-control bg-background px-3 py-2 text-base leading-[1.55] md:text-sm'
+
+interface DraftReadOnlyBoxProps {
+	text: string
+	/** Cuts the text at about 12 lines. Off draws all of it. */
+	clamped?: boolean
+	/** Fades the cut edge into the box. Only for text that is really cut. */
+	fade?: boolean
+	/** The text itself, not the padded box: its height against its own cut says whether it overflows. */
+	textRef?: Ref<HTMLDivElement>
+}
+
+/**
+ * A draft's text that cannot be edited here (or not yet), in the same box as the text box:
+ * same border, padding, size and raw line breaks, with no markdown reflow, so opening the
+ * text changes the height and nothing else.
+ */
+export function DraftReadOnlyBox({
+	text,
+	clamped = false,
+	fade = false,
+	textRef,
+}: DraftReadOnlyBoxProps) {
+	return (
+		<div data-draft-box="read-only" className={cn('relative', DRAFT_BOX_CLASS)}>
+			<div
+				ref={textRef}
+				className={cn('whitespace-pre-wrap break-words', clamped && 'max-h-[12lh] overflow-hidden')}
+			>
+				{text}
+			</div>
+			{fade ? (
+				<div
+					aria-hidden
+					data-draft-box-fade=""
+					className="pointer-events-none absolute inset-x-0 bottom-px h-6 rounded-b-md bg-gradient-to-t from-background to-transparent"
+				/>
+			) : null}
+		</div>
+	)
+}
 
 interface DraftTextEditorProps {
 	workspaceId: string
@@ -64,7 +114,8 @@ export function DraftTextEditor({
 					if (value === shown) clearDraftEdit(objectId)
 					else setDraftEdit(objectId, value)
 				}}
-				className="min-h-24 resize-none bg-background text-[13px] leading-[1.55]"
+				data-draft-box="edit"
+				className={cn('resize-none', DRAFT_BOX_CLASS)}
 			/>
 		</div>
 	)

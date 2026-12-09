@@ -137,6 +137,13 @@ function createdIdsOf(resultText: string | null, sentIds: Array<string | null>):
 	})
 }
 
+/** A failed row's reason: the structured error's reason, or the plain string older replies carry. */
+function failureReasonOf(error: unknown): string {
+	if (typeof error === 'string') return error
+	const reason = asRecord(error)?.reason
+	return typeof reason === 'string' && reason ? reason : 'It was not updated.'
+}
+
 /**
  * The objects update_objects reports it could not update ({ results: [{ type, id, success, error }] }),
  * by id. The call as a whole still reads as ok when one item in the batch failed.
@@ -148,7 +155,7 @@ function updateFailuresOf(resultText: string | null): Map<string, string> {
 	for (const entry of results) {
 		const r = asRecord(entry)
 		if (r?.type !== 'object' || r.success !== false || typeof r.id !== 'string') continue
-		failures.set(r.id.toLowerCase(), typeof r.error === 'string' ? r.error : 'It was not updated.')
+		failures.set(r.id.toLowerCase(), failureReasonOf(r.error))
 	}
 	return failures
 }

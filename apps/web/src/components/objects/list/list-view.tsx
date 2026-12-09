@@ -1,4 +1,9 @@
 import { EmptyState } from '@/components/shared/empty-state'
+import {
+	ListEmptyState,
+	ListSearchError,
+	SearchEverythingRow,
+} from '@/components/shared/list-search/list-search-parts'
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { QueryStateError } from '@/components/shared/query-state'
 import { StatusBadge } from '@/components/shared/status-badge'
@@ -85,6 +90,13 @@ interface ListViewProps {
 	 *  rather than read from `useWorkspace()` here so the list stays renderable
 	 *  outside a workspace provider; rows fall back to the raw key without it. */
 	objectTypeLabel?: (type: string) => string
+	/** The list's own search. Words are marked in the titles, and a narrowed list ends with the
+	 *  hand-off row, an empty one says what was searched, a failed one offers Try again. */
+	search?: {
+		words: string
+		onSearchEverything: () => void
+		onRetry: () => void
+	}
 }
 
 interface ListGroup {
@@ -125,6 +137,7 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 		hasActiveFilters,
 		onClearFilters,
 		objectTypeLabel,
+		search,
 	},
 	ref,
 ) {
@@ -372,11 +385,16 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 				columnVisibility={columnVisibility}
 				anySelected={selectedIdSet.size > 0}
 				typeLabel={objectTypeLabel?.(object.type)}
+				query={search?.words}
 			/>
 		))
 
 	if (isLoading) {
 		return <ListSkeleton />
+	}
+
+	if (isError && isEmpty && search) {
+		return <ListSearchError onRetry={search.onRetry} />
 	}
 
 	if (isError && isEmpty) {
@@ -395,7 +413,15 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 		// infinite query dead and report "none" over a partial fetch.
 		return (
 			<div ref={scrollRef} className={cn('min-h-0 flex-1 overflow-auto', 'touch-pan-y')}>
-				{hasActiveFilters ? (
+				{hasActiveFilters && search ? (
+					<ListEmptyState
+						noun={{ singular: 'item', plural: 'items' }}
+						words={search.words}
+						hasPills
+						onClearFilters={() => onClearFilters?.()}
+						onSearchEverything={search.onSearchEverything}
+					/>
+				) : hasActiveFilters ? (
 					<EmptyState
 						icon={<Layers size={24} aria-hidden="true" />}
 						title={emptyTitle ?? 'No items match these filters.'}
@@ -520,6 +546,9 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 					<ListSkeleton rows={2} />
 				</div>
 			)}
+			{search && hasActiveFilters && !hasNextPage ? (
+				<SearchEverythingRow words={search.words} onClick={search.onSearchEverything} />
+			) : null}
 		</div>
 	)
 })

@@ -21,7 +21,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.3.2"
+    MARKETING_VERSION: "1.4.0"
     CURRENT_PROJECT_VERSION: "1"
 packages:
   MaskinKit:
@@ -60,6 +60,9 @@ targets:
       # Notification service extension: builds per-push action buttons for decision pushes.
       - target: MaskinNotificationService
         platformFilter: iOS
+      # Caller ID: names for incoming calls from known contacts, embedded in PlugIns/.
+      - target: MaskinCallDirectory
+        platformFilter: iOS
       # Home- and lock-screen widgets (decisions that need you), embedded in PlugIns/.
       - target: MaskinWidgets
         platformFilter: iOS
@@ -90,9 +93,6 @@ targets:
         # Where the integration connect call is made when MASKIN_API_BASE_URL is the host that skips
         # the Cloudflare Worker. Empty = the API origin (dev).
         MaskinConnectBaseURL: $(MASKIN_CONNECT_BASE_URL)
-        # Product analytics (PostHog). Empty key = the build never sends and never asks; see Analytics.
-        MaskinPostHogKey: $(MASKIN_POSTHOG_KEY)
-        MaskinPostHogHost: $(MASKIN_POSTHOG_HOST)
         # Crash and error reports (Sentry). Empty DSN = the build never reports; see SentrySink.
         MaskinSentryDSN: $(MASKIN_SENTRY_DSN)
         # Guideline 5.1.1(v): in-app sign-up needs in-app account deletion. Settings › Delete
@@ -326,6 +326,43 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         CODE_SIGN_STYLE: Automatic
+  # iOS call directory extension (Caller ID): hands the phone the numbers and names the app keeps in
+  # the shared App Group file, so a call from a known contact shows their name. Switched on by the
+  # person under Settings, Phone, Call Blocking and Identification. No network, no UI. It compiles
+  # only the file reader and links nothing, to stay far inside an extension's memory limit.
+  MaskinCallDirectory:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Apps/MaskinCallDirectory
+        excludes:
+          - Info.plist
+          - MaskinCallDirectory.entitlements
+      - path: Sources/MaskinCore/CallerID/CallerIDDirectoryReader.swift
+    info:
+      path: Apps/MaskinCallDirectory/Info.plist
+      properties:
+        CFBundleDisplayName: Maskin Caller ID
+        CFBundleName: Maskin Caller ID
+        # Drive both from build settings so `CURRENT_PROJECT_VERSION=… xcodebuild` bumps every target.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.callkit.call-directory
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CallDirectoryHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.maskin.app.calldirectory
+        PRODUCT_NAME: MaskinCallDirectory
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: Apps/MaskinCallDirectory/MaskinCallDirectory.entitlements
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # DEVELOPMENT_TEAM comes from the optional gitignored Config/Local.xcconfig.
+        CODE_SIGN_STYLE: Automatic
   # iOS WidgetKit extension: home-screen (small/medium/large) and lock-screen (circular/rectangular/
   # inline) widgets showing the decisions that need you. Separate process with tight memory/time
   # limits, so it links only MaskinCore (UI-free), MaskinAPI, MaskinDesign and MaskinUI, never
@@ -405,6 +442,7 @@ targets:
       - path: Apps/MaskinLiveActivity
         excludes:
           - Info.plist
+          - MaskinLiveActivity.entitlements
       - path: Apps/LiveActivityShared
       - path: Apps/Maskin/Resources/Fonts
         type: folder
@@ -436,6 +474,8 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
+        # App Group: the agent's picture for the call card (CallAvatarFile).
+        CODE_SIGN_ENTITLEMENTS: Apps/MaskinLiveActivity/MaskinLiveActivity.entitlements
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # DEVELOPMENT_TEAM comes from the optional gitignored Config/Local.xcconfig.
         CODE_SIGN_STYLE: Automatic

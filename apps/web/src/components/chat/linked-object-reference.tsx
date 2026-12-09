@@ -21,7 +21,7 @@ import { useObject } from '@/hooks/use-objects'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
 import { useTrigger } from '@/hooks/use-triggers'
 import { useWorkspaces } from '@/hooks/use-workspaces'
-import { ACTIVE_STATUSES } from '@/lib/agent-status'
+import { isRunning } from '@/lib/agent-status'
 import type { ActorListItem, LoopSummary, ObjectResponse, TriggerResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -404,7 +404,7 @@ function ChipSheet({
 				aria-modal="true"
 				aria-label="Item preview"
 				aria-describedby={undefined}
-				overlayClassName="bg-foreground/40 chip-sheet-fade"
+				overlayClassName="bg-black/40 chip-sheet-fade"
 				className="chip-sheet-rise flex flex-col gap-3 rounded-t-2xl bg-popover p-4 pb-6 motion-reduce:animate-none"
 				onCloseAutoFocus={(e) => {
 					e.preventDefault()
@@ -1396,7 +1396,7 @@ function useLinkedAgent(workspaceId: string, agentId: string) {
 	return {
 		state: 'known' as const,
 		actor,
-		working: !actor.isSystem && own.some((s) => ACTIVE_STATUSES.has(s.status)),
+		working: !actor.isSystem && own.some((s) => isRunning(s.status)),
 		lastActive: newest ? (newest.updatedAt ?? newest.createdAt) : null,
 	}
 }

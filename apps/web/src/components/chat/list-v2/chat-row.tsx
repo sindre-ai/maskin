@@ -14,7 +14,7 @@ import { previewMarker } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
 import { plainPreview } from '@/lib/linked-objects'
 import { Link } from '@tanstack/react-router'
-import { MoreHorizontal } from 'lucide-react'
+import { Hash, MessageCircle, MoreHorizontal } from 'lucide-react'
 import { ConversationAvatarStack } from '../conversation-avatar-stack'
 
 type RowActions = ReturnType<typeof useChatRowActions>
@@ -62,6 +62,8 @@ export function ChatRow({
 	const others = conversation.participants.filter((p) => p.actorId !== self?.id)
 	const lead = others[0] ?? conversation.participants[0]
 	const isDirect = !!conversation.directPairKey
+	// A team channel is a topical chat tagged with a team (the tags the team: filter reads).
+	const isTeamChannel = !isDirect && (conversation.tags?.length ?? 0) > 0
 	const names = (others.length > 0 ? others : conversation.participants)
 		.map((p) => p.actorName)
 		.join(', ')
@@ -109,7 +111,15 @@ export function ChatRow({
 				activeProps={{ className: 'bg-accent' }}
 				className="flex items-start gap-3 rounded-lg px-2 py-[11px] text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			>
-				{others.length > 1 ? (
+				{isTeamChannel ? (
+					<span
+						data-testid="chat-row-team-tile"
+						aria-hidden="true"
+						className="mt-px grid size-8 shrink-0 place-items-center rounded-[30%] bg-type-conversation-bg text-muted-foreground"
+					>
+						<Hash className="size-4" />
+					</span>
+				) : others.length > 1 ? (
 					<ConversationAvatarStack participants={others} className="mt-1 w-[46px]" />
 				) : lead ? (
 					<ActorAvatar
@@ -119,7 +129,15 @@ export function ChatRow({
 						size="md"
 						className="mt-px size-8 shrink-0"
 					/>
-				) : null}
+				) : (
+					// No known participant: the conversation glyph, never initials made from the title.
+					<span
+						aria-hidden="true"
+						className="mt-px grid size-8 shrink-0 place-items-center rounded-[30%] bg-type-conversation-bg text-muted-foreground"
+					>
+						<MessageCircle className="size-4" />
+					</span>
+				)}
 				<div className="min-w-0 flex-1">
 					<div className="flex items-center gap-2">
 						<span
@@ -177,7 +195,8 @@ export function ChatRow({
 			</Link>
 			<div
 				className={cn(
-					'absolute top-[9px] right-2 flex items-center gap-0.5 max-sm:top-1',
+					// pr-2, not right-2: the actions button's tap area (touch-hit) reaches 8px past it, and padding keeps that inside this box.
+					'absolute top-[9px] right-0 flex items-center gap-0.5 pr-2 max-sm:top-1',
 					'can-hover:opacity-0 can-hover:focus-within:opacity-100 can-hover:group-hover/row:opacity-100',
 				)}
 			>

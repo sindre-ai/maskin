@@ -23,6 +23,7 @@ import {
 	findEndpointIdsInWorkspace,
 } from '../lib/relationships-endpoint-kind'
 import { serialize } from '../lib/serialize'
+import { moveToTrash } from '../lib/trash'
 import {
 	assertWorkspaceWriterRole,
 	isWorkspaceMember,
@@ -279,6 +280,11 @@ app.openapi(listRelationshipsRoute, (async (c) => {
 	if (query.source_id) conditions.push(eq(relationships.sourceId, query.source_id))
 	if (query.target_id) conditions.push(eq(relationships.targetId, query.target_id))
 	if (query.type) conditions.push(eq(relationships.type, query.type))
+	if (query.target_type) conditions.push(eq(relationships.targetType, query.target_type))
+	if (query.target_ids !== undefined) {
+		const ids = query.target_ids === '' ? [] : query.target_ids.split(',')
+		conditions.push(ids.length > 0 ? inArray(relationships.targetId, ids) : sql`false`)
+	}
 	conditions.push(
 		...buildCreatedAtCursorConditions(
 			{ createdAt: relationships.createdAt, id: relationships.id },
@@ -427,7 +433,18 @@ app.openapi(deleteRelationshipRoute, (async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Relationship not found'), 404)
 	}
 
-	await db.delete(relationships).where(eq(relationships.id, id))
+	// A relationship has no workspace column; sourceWorkspaceId is the workspace that owns
+	// its source endpoint, and that is where the trash entry belongs.
+	await db.transaction(async (tx) => {
+		await moveToTrash(tx, {
+			workspaceId: sourceWorkspaceId,
+			kind: 'relationship',
+			entityId: id,
+			row: existing,
+			deletedBy: actorId,
+		})
+		await tx.delete(relationships).where(eq(relationships.id, id))
+	})
 
 	if (workspaceId) {
 		await recordEvent(db, {

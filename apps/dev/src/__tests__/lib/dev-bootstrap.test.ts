@@ -6,6 +6,7 @@ import {
 	seedMarketplaceLoops,
 } from '../../lib/dev-bootstrap'
 import { ACCOUNTING_LOOP } from '../../lib/marketplace-loops/accounting-loop'
+import { CONTENT_MARKETING_LOOP } from '../../lib/marketplace-loops/content-marketing-loop'
 import { CUSTOMER_VOICE_LOOP } from '../../lib/marketplace-loops/customer-voice-loop'
 import {
 	DISCOVERY_ACTOR_IDS,
@@ -16,10 +17,12 @@ import {
 import { KNOWLEDGE_WIKI_LOOP } from '../../lib/marketplace-loops/knowledge-wiki-loop'
 import { MARKET_WATCH_LOOP } from '../../lib/marketplace-loops/market-watch-loop'
 import { MEETING_LOOP } from '../../lib/marketplace-loops/meeting-loop'
+import { PRESENTATION_DESIGNER_LOOP } from '../../lib/marketplace-loops/presentation-designer-loop'
 import { PRODUCT_DELIVERY_LOOP } from '../../lib/marketplace-loops/product-delivery-loop'
 import { PRODUCT_RELEASE_LOOP } from '../../lib/marketplace-loops/product-release-loop'
 import { PRODUCT_USAGE_LOOP } from '../../lib/marketplace-loops/product-usage-loop'
 import { SIGNAL_INTAKE_LOOP } from '../../lib/marketplace-loops/signal-intake-loop'
+import { SUPPLIER_WATCH_LOOP } from '../../lib/marketplace-loops/supplier-watch-loop'
 import { WORKSPACE_IMPROVEMENTS_LOOP } from '../../lib/marketplace-loops/workspace-improvements-loop'
 import { createTestContext } from '../setup'
 
@@ -27,13 +30,16 @@ const ALL_PACKAGES = [
 	MARKET_WATCH_LOOP,
 	DISCOVERY_LOOP,
 	MEETING_LOOP,
+	PRESENTATION_DESIGNER_LOOP,
 	PRODUCT_RELEASE_LOOP,
 	PRODUCT_DELIVERY_LOOP,
 	CUSTOMER_VOICE_LOOP,
+	CONTENT_MARKETING_LOOP,
 	KNOWLEDGE_WIKI_LOOP,
 	PRODUCT_USAGE_LOOP,
 	ACCOUNTING_LOOP,
 	SIGNAL_INTAKE_LOOP,
+	SUPPLIER_WATCH_LOOP,
 	WORKSPACE_IMPROVEMENTS_LOOP,
 ]
 

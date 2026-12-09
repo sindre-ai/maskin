@@ -14,7 +14,7 @@ import {
 
 function publishedTexts(): string[] {
 	return [
-		PRODUCT_DELIVERY_LOOP.description,
+		PRODUCT_DELIVERY_LOOP.body,
 		PRODUCT_DELIVERY_LOOP.settings.entryCondition,
 		PRODUCT_DELIVERY_LOOP.settings.closeCondition,
 		...PRODUCT_DELIVERY_ACTOR_IDS.map((id) => {
@@ -37,8 +37,8 @@ describe('Product Delivery flow definition', () => {
 		expect(PRODUCT_DELIVERY_LOOP.slug).toBe('product-delivery-loop')
 		expect(PRODUCT_DELIVERY_LOOP.name).toBe('Product Delivery')
 		expect(PRODUCT_DELIVERY_LOOP.useCase).toBe('Delivery')
-		expect(PRODUCT_DELIVERY_LOOP.version).toBe('1.0.0')
-		expect(PRODUCT_DELIVERY_LOOP.description.length).toBeGreaterThan(0)
+		expect(PRODUCT_DELIVERY_LOOP.version).toBe('1.0.1')
+		expect(PRODUCT_DELIVERY_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships entry condition, close condition and tags, with no targets', () => {
@@ -161,7 +161,7 @@ describe('Product Delivery flow definition', () => {
 			expect(text).not.toMatch(/—|–|assum/i)
 			// People, company, product, repositories, channels and other workflows from the source.
 			expect(text).not.toMatch(
-				/sebastian|sebk|magnus|\bcto\b|\bcpo\b|\bpmm\b|strategist|code reviewer|workspace driver|product marketing|skjald|sindre|vaerksted|maskin|posthog|slack|#development|fast track|release-gate|bet execution|drive-to-outcome/i,
+				/sebastian|sebk|magnus|\bcto\b|\bcpo\b|\bpmm\b|strategist|code reviewer|product marketing|skjald|sindre|vaerksted|maskin|posthog|slack|#development|fast track|release-gate|bet execution|drive-to-outcome/i,
 			)
 			expect(text).not.toMatch(/\b20(2\d)\b|https?:\/\/|\bPR \d|\b\d{4}\b/)
 			// Never pitch approval as the value of the flow.

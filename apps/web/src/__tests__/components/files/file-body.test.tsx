@@ -155,7 +155,9 @@ describe('FileBody', () => {
 			// our origin. `allow-same-origin` must NOT be present.
 			const sandbox = iframe?.getAttribute('sandbox') ?? ''
 			expect(sandbox).toContain('allow-scripts')
+			expect(sandbox).toContain('allow-popups-to-escape-sandbox')
 			expect(sandbox).not.toContain('allow-same-origin')
+			expect(sandbox).not.toContain('allow-top-navigation')
 
 			// The script in the HTML must not have been parsed into our document.
 			expect(container.querySelector('script')).toBeNull()

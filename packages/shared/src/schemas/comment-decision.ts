@@ -315,6 +315,9 @@ function contentTokens(value: string): string[] {
 export function validateDecisionProse(
 	decision: CommentDecision,
 	now: Date = new Date(),
+	// A card the server builds (the pilot gate) may name no recommended option. Agent-written
+	// cards never pass this: the route validating them calls with two arguments.
+	{ allowNoRecommended = false }: { allowNoRecommended?: boolean } = {},
 ): DecisionProseViolation[] {
 	const violations: DecisionProseViolation[] = []
 	const add = (path: string, message: string) => violations.push({ path, message })
@@ -443,7 +446,7 @@ export function validateDecisionProse(
 	}
 
 	const recommended = decision.options.filter((option) => option.recommended).length
-	if (recommended !== 1) {
+	if (allowNoRecommended ? recommended > 1 : recommended !== 1) {
 		add(
 			'options',
 			`Exactly one option must be marked recommended, got ${recommended}. Say which one you would take.`,

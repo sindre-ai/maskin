@@ -8,6 +8,9 @@ vi.mock('@tanstack/react-router', async () => {
 	return mockTanStackRouter()
 })
 
+// Your own message draws its links itself here; the formatted path is covered elsewhere.
+vi.mock('@/lib/markdown-syntax', () => ({ hasMarkdownSyntax: () => false }))
+
 vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
 
 vi.mock('@/lib/api', () => ({

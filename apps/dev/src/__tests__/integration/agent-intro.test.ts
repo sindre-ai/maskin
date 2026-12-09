@@ -266,6 +266,7 @@ describe('Agent intro — human creator (POST /api/actors)', () => {
 		expect(sent).toHaveLength(1)
 		expect(sent[0]?.[1]).toBe(human.id)
 		expect(sent[0]?.[2]).toMatchObject({
+			actor_type: 'system',
 			agent_id: created.id,
 			workspace_id: ws.id,
 			conversation_id: chat?.id,
@@ -305,7 +306,11 @@ describe('Agent intro — human creator (POST /api/actors)', () => {
 			const calls = capturesOf('agent_intro_failed')
 			return calls.length > 0 ? calls : undefined
 		})
-		expect(failed?.[0]?.[2]).toMatchObject({ agent_id: created.id, stage: 'insert' })
+		expect(failed?.[0]?.[2]).toMatchObject({
+			actor_type: 'system',
+			agent_id: created.id,
+			stage: 'insert',
+		})
 		// The intro's transaction rolled back with no message, but the DM was made first.
 		const chats = await directChatsFor(created.id)
 		expect(chats).toHaveLength(1)
@@ -457,6 +462,7 @@ describe('Agent intro — agent creator (Chief of Staff style)', () => {
 			return calls.length > 0 ? calls : undefined
 		})
 		expect(skipped?.[0]?.[2]).toMatchObject({
+			actor_type: 'system',
 			reason: 'unattended_origin',
 			creator_actor_type: 'agent',
 			creator_actor_id: cos.agent.id,
@@ -932,7 +938,10 @@ describe('Agent intro — scanned first steps', () => {
 			],
 			needed_tools: [{ provider: 'linear' }],
 		})
-		expect(capturesOf('agent_intro_followup_sent')[0]?.[2]).toMatchObject({ variant: 'scanned' })
+		expect(capturesOf('agent_intro_followup_sent')[0]?.[2]).toMatchObject({
+			actor_type: 'system',
+			variant: 'scanned',
+		})
 	})
 
 	it('falls back to the generic steps when the scan finds nothing', async () => {
@@ -998,6 +1007,7 @@ describe('Agent intro — scanned first steps', () => {
 
 		expect(await chatMessages(agent.id)).toHaveLength(2)
 		expect(capturesOf('agent_intro_followup_skipped')[0]?.[2]).toMatchObject({
+			actor_type: 'system',
 			reason: 'person_replied',
 		})
 	})

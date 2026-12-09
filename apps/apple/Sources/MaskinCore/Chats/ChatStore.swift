@@ -215,6 +215,8 @@ public final class ChatStore {
 			others: participants.filter { $0.id != currentActorID }, actors: workspaceActors)
 	}
 	public var title: String { detail?.title ?? "Chat" }
+	/// Which half of a support chat this is, nil for every other chat.
+	public var external: ExternalChatSide? { detail?.external }
 	public var lastServerID: Int? { confirmed.last?.serverID }
 
 	/// The main timeline: server rows then unconfirmed sends, without thread replies (those live
@@ -905,6 +907,7 @@ public final class ChatStore {
 				afterServerID: lastServerID, thread: thread)
 			sentRows[pending.id] = pending
 			awaitingReplySince = now()
+			Analytics.shared.firstLaunch(.chatSent)
 			// Asking again lifts the "Stopped" marker: a new answer is on its way.
 			stoppedAgentIDs = []
 			return "local-\(pending.id)"
@@ -967,6 +970,16 @@ public final class ChatStore {
 			try await api.retry(
 				conversationID: conversationID, messageID: target,
 				agentID: message.author == .agent ? message.actorID : nil)
+			awaitingReplySince = now()
+		} catch {
+			notice = Self.message(error)
+		}
+	}
+
+	/// Ask one agent to answer the message that started a failed turn again (the card's Try again).
+	public func retryTurn(messageID: Int, agentID: String?) async {
+		do {
+			try await api.retry(conversationID: conversationID, messageID: messageID, agentID: agentID)
 			awaitingReplySince = now()
 		} catch {
 			notice = Self.message(error)
@@ -1301,7 +1314,10 @@ public final class ChatStore {
 
 	/// Publish only a real change: re-reading an unchanged thread must not make the view rebuild.
 	private func publish(_ result: (rows: [ChatMessage], clearsReply: Bool)) {
-		if result.clearsReply { awaitingReplySince = nil }
+		if result.clearsReply {
+			awaitingReplySince = nil
+			Analytics.shared.firstLaunch(.replyReceived)
+		}
 		if result.rows != confirmed { confirmed = result.rows }
 		pruneSentRows()
 	}

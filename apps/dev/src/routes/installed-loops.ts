@@ -25,8 +25,10 @@ import {
 	workspaceSkills,
 	workspaces,
 } from '@maskin/db/schema'
+import { FLOW_CAPS } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, inArray, or, sql } from 'drizzle-orm'
+import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import {
 	trackLoopForked,
 	trackLoopInstalled,
@@ -37,11 +39,20 @@ import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-kickoff'
 import { errorSchema, idParamSchema, jsonbField } from '../lib/openapi-schemas'
+import { resolveClientSourceTag } from '../lib/sentry'
 import { serialize } from '../lib/serialize'
 import { isWorkspaceMember, isWorkspaceWriter } from '../lib/workspace-auth'
+import {
+	FlowCapExceededError,
+	countFlows,
+	flowCapErrorBody,
+	resolvePlanTier,
+} from '../lib/workspace-capacity'
+import { greetInstalledAgent } from '../services/agent-only-install'
 import type { AgentStorageManager } from '../services/agent-storage'
 import { startLoopChecklistSession } from '../services/loop-checklist-provisioning'
 import {
+	type AgentOnlyInstall,
 	type ChecklistStart,
 	type ProvisionedCounts,
 	SkillNameConflictError,
@@ -74,6 +85,9 @@ type Env = {
 		agentStorage: AgentStorageManager
 		storageProvider: StorageProvider
 		sessionManager: SessionManager
+		// The caller's running session, when the install came from one. Read by the
+		// agent-only hello so the intro scan is attributed to the same session.
+		maskinSessionId?: string
 	}
 }
 
@@ -128,6 +142,9 @@ const installedLoopResponseSchema = z.object({
 		skills: z.number(),
 		integrations: z.number(),
 	}),
+	// Only for an agent-only listing: the direct message with the installed agent, where it says
+	// hello. Null when the installer is an agent. Absent for a flow, which has its own page.
+	chatId: z.string().uuid().nullable().optional(),
 	metadata: jsonbField.optional(),
 })
 
@@ -308,18 +325,43 @@ app.openapi(installLoopRoute, async (c) => {
 	let installed: typeof installedLoops.$inferSelect
 	let provisioned: ProvisionedCounts
 	let checklistStart: ChecklistStart | null
+	let agentOnly: AgentOnlyInstall | null
 	try {
-		;({ installed, provisioned, checklistStart } = await db.transaction((tx) =>
-			installLoopInTransaction(tx, {
+		;({ installed, provisioned, checklistStart, agentOnly } = await db.transaction(async (tx) => {
+			// An install that adds a flow counts toward the plan's flow cap. Agent-only listings
+			// and adopted hand-made flows add none, so compare the count before and after and
+			// let the throw roll the whole install back.
+			const [ws] = await tx
+				.select({
+					id: workspaces.id,
+					settings: workspaces.settings,
+					enterpriseGranted: workspaces.enterpriseGranted,
+				})
+				.from(workspaces)
+				.where(eq(workspaces.id, workspaceId))
+				.limit(1)
+			const before = ws ? await countFlows(tx, workspaceId) : 0
+			const result = await installLoopInTransaction(tx, {
 				workspaceId,
 				actorId,
 				loop,
 				items,
 				agentStorage,
 				storageProvider: c.get('storageProvider'),
-			}),
-		))
+			})
+			if (ws && (await countFlows(tx, workspaceId)) > before) {
+				// Check as if the flow were not there yet: at the cap already means refuse.
+				const plan = resolvePlanTier(ws.settings)
+				const cap = ws.enterpriseGranted === true ? null : FLOW_CAPS[plan]
+				const after = before + 1
+				if (cap !== null && after > cap) {
+					throw new FlowCapExceededError({ workspaceId, plan, used: before, cap })
+				}
+			}
+			return result
+		}))
 	} catch (err) {
+		if (err instanceof FlowCapExceededError) return c.json(flowCapErrorBody(err), 403)
 		if (err instanceof SkillNameConflictError) {
 			return c.json(
 				createApiError(
@@ -370,7 +412,8 @@ app.openapi(installLoopRoute, async (c) => {
 	// Ask the Chief of Staff how to tailor the new loop to this workspace. Suggest-only
 	// and best effort: the install is done, so a failure here is logged, never returned.
 	// Skipped in E2E stacks, which have no LLM credentials for the session to run on.
-	if (!shouldSkipOnboardingKickoff()) {
+	// An agent-only listing has no flow to tailor: the agent says hello instead (below).
+	if (!agentOnly && !shouldSkipOnboardingKickoff()) {
 		startLoopPersonalizationChat({
 			db,
 			sessionManager: c.get('sessionManager'),
@@ -402,10 +445,37 @@ app.openapi(installLoopRoute, async (c) => {
 		})
 	}
 
+	// An agent-only listing: the new agent says hello in a direct message with the installer, and
+	// the reply carries that chat so the app can open it. Best effort, like the steps above: a
+	// failure to open the chat is logged and the install still succeeds.
+	let chatId: string | null | undefined
+	if (agentOnly) {
+		try {
+			;({ chatId } = await greetInstalledAgent({
+				db,
+				sessionManager: c.get('sessionManager'),
+				workspaceId,
+				installerId: actorId,
+				agentId: agentOnly.actorId,
+				firstLook: agentOnly.firstLook,
+				claimedSessionId: c.get('maskinSessionId'),
+				clientSource: resolveClientSourceTag(c.req.header(CLIENT_SOURCE_HEADER)),
+			}))
+		} catch (err) {
+			chatId = null
+			logger.error('Failed to start the hello for an agent-only install', {
+				installedLoopId: installed.id,
+				workspaceId,
+				error: String(err),
+			})
+		}
+	}
+
 	return c.json(
 		{
 			...serialize(installed),
 			provisioned,
+			...(chatId !== undefined ? { chatId } : {}),
 		},
 		201,
 	)

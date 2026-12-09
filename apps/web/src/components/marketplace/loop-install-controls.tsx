@@ -1,3 +1,4 @@
+import { UninstallDialog } from '@/components/loops/uninstall-dialog'
 import { Button } from '@/components/ui/button'
 import type { InstalledLoopRow, MarketplaceLoopSummary } from '@/lib/api'
 import { Link } from '@tanstack/react-router'
@@ -5,7 +6,6 @@ import { Check } from 'lucide-react'
 import { useState } from 'react'
 import { InstallButton } from './install-button'
 import { ROW_ACTION_CLASS, RowPill } from './marketplace-row'
-import { UninstallDialog } from './uninstall-dialog'
 
 interface LoopInstallControlsProps {
 	workspaceId: string
@@ -37,6 +37,7 @@ export function LoopInstallControls({
 	if (row) {
 		return (
 			<>
+				{loop.agent_only ? <RowPill>Agent</RowPill> : null}
 				{install && locked && install.hasUpdate ? (
 					<RowPill tone="tint">v{install.availableVersion} available</RowPill>
 				) : null}

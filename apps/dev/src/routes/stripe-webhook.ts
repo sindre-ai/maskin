@@ -49,7 +49,6 @@ import {
 	type BillingEvent,
 	PLAN_BILLING_INTERVAL,
 	billingTerms,
-	checkoutSessionCompletedProps,
 	refundIssuedEvent,
 	renewalPaidEvent,
 	sendBillingEvents,
@@ -58,7 +57,6 @@ import {
 	subscriptionStartedEvent,
 	trialConvertedEvent,
 } from '../lib/analytics/billing-events'
-import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { creditedAmountUsdMinor } from '../lib/credit-billing'
 import { recordEvent } from '../lib/events/record-event'
 import { billingAfterCancel, settingsAfterPaidPlanActivation } from '../lib/llm-source-mutex'
@@ -72,6 +70,7 @@ import {
 	isHandledStripeEvent,
 	isLinkedInAddonPrice,
 	mapSubscriptionStatus,
+	planForPriceId,
 	planFromSubscription,
 	priceIdsFromSubscription,
 	readStripeEnv,
@@ -353,27 +352,13 @@ async function applyEvent(
 		switch (event.type) {
 			case 'checkout.session.completed': {
 				const session = event.data.object as Stripe.Checkout.Session
-				// Delta 4: checkout_session_completed PostHog event fires on every
-				// session.completed, closing the checkout-regression blind spot for
-				// this and every future bet. `awaiting_vies` is always false at
-				// Task 1's scope — Task 2 (VAT webhook state machine) wires the
-				// held branch and flips this to true when the fresh customers.retrieve
-				// guard finds a pending tax_id. Distinct id = customer id when the
-				// session carries one, otherwise the session id itself so a
-				// customerless session (first-time buyer before Stripe mints one) still
-				// captures. Fire-and-forget; capturePosthogEvent never throws.
+				// The checkout_session_completed PostHog event is emitted once, by the VAT guard
+				// (emitCompletedEvent in lib/vat-webhook.ts), which runs before this switch.
+				// Distinct id = customer id when the session carries one, otherwise the session id,
+				// so the billing events below still key on the same buyer.
 				const posthogDistinctId =
 					(typeof session.customer === 'string' ? session.customer : session.customer?.id) ??
 					session.id
-				// `kind` tells a credit top-up from a subscription payment, and `livemode` a test
-				// payment from real money.
-				await capturePosthogEvent(
-					'checkout_session_completed',
-					posthogDistinctId,
-					// Task 1 scope: awaiting_vies is always false. Task 2 will re-fire this event from
-					// the held-branch write site with awaiting_vies=true.
-					checkoutSessionCompletedProps(session, workspaceId, false),
-				)
 				if (session.mode === 'payment' && session.metadata?.kind === CREDIT_TOPUP_METADATA_KIND) {
 					// Prepaid usage-credits top-up: money has already been captured
 					// by Stripe — credit the balance unconditionally (eligibility
@@ -388,10 +373,8 @@ async function applyEvent(
 					// its value is minor units in `session.currency` (USD/EUR/DKK),
 					// NOT USD minor. We normalize here so a DKK 349 payment credits
 					// ~$50 in USD cents into `credit_balance_cents` (which is USD
-					// cents), and apply the volume-bonus tier at ledger-write per
-					// Won criterion (e). For a USD top-up normalize is identity —
-					// the only new behaviour there is that a USD top-up ≥ $250 now
-					// gets the Growth/Scale bonus it always should have.
+					// cents). For a USD top-up normalize is identity. There is no
+					// bonus: the credit equals the amount paid.
 					const amountMinor = Number(
 						session.metadata?.amount_usd_cents ?? session.amount_total ?? Number.NaN,
 					)
@@ -602,8 +585,13 @@ async function applyEvent(
 					hard_cap_usd_cents: matched
 						? hardCapForPrice(matched.plan, matched.priceId, stripeEnv)
 						: next.hard_cap_usd_cents,
-					period_start: sub.current_period_start ?? next.period_start,
-					period_end: sub.current_period_end ?? next.period_end,
+					// A delayed or retried older subscription event must not move the same
+					// subscription's period back; a different subscription replaces it.
+					...periodAfterEvent(
+						next,
+						subscriptionPeriod(sub, stripeEnv),
+						next.stripe_subscription_id === sub.id,
+					),
 					...(seats !== null ? { seats } : {}),
 				}
 				break
@@ -689,14 +677,18 @@ async function applyEvent(
 						)
 					}
 				}
-				const periodStart = invoice.period_start ?? invoice.lines?.data?.[0]?.period?.start
-				const periodEnd = invoice.period_end ?? invoice.lines?.data?.[0]?.period?.end
+				// An invoice's own `period_start/end` is the period it BILLS, which on a
+				// renewal is the one that just ended (and on a first invoice both are the
+				// same instant). Taking it overwrote the new period one cycle back, so the
+				// usage meter counted two periods of spend and read 100%. The period of the
+				// plan comes from the invoice's plan line, and only moves the stored one
+				// forward, so an event that arrives late or twice changes nothing.
+				const linePeriod = planLinePeriod(invoice, next.stripe_subscription_id, stripeEnv)
 				planMutated = true
 				next = {
 					...next,
 					status: 'active',
-					period_start: periodStart ?? next.period_start,
-					period_end: periodEnd ?? next.period_end,
+					...periodAfterEvent(next, linePeriod, true),
 				}
 				break
 			}
@@ -754,6 +746,11 @@ async function applyEvent(
 					plan_after: next.plan ?? null,
 					status_before: current.status ?? null,
 					status_after: next.status ?? null,
+					// Numbers only, so a stored period that differs from Stripe shows without a hand check.
+					period_start_before: numberOrNull(current.period_start),
+					period_start_after: numberOrNull(next.period_start),
+					period_end_before: numberOrNull(current.period_end),
+					period_end_after: numberOrNull(next.period_end),
 				},
 			})
 		}
@@ -764,6 +761,119 @@ async function applyEvent(
 }
 
 const DAY_SECONDS = 24 * 60 * 60
+
+/** A billing period we can store: whole numbers, and the end after the start. */
+interface BillingPeriod {
+	start: number
+	end: number
+}
+
+function usablePeriod(start: unknown, end: unknown): BillingPeriod | null {
+	if (typeof start !== 'number' || typeof end !== 'number') return null
+	if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return null
+	return end > start ? { start, end } : null
+}
+
+function numberOrNull(value: unknown): number | null {
+	return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+/**
+ * The fields of an invoice line or subscription item this file reads, in both Stripe shapes. The
+ * webhook endpoint sends the shape of its own API version (2019-10-17 today: a `plan`, no `price`,
+ * the period on the subscription), the code client is pinned to a newer one (a `price`), and the
+ * newest versions nest the price under `pricing` and the period on the items. All are read, so an
+ * endpoint version change does not switch the behaviour.
+ */
+interface PeriodCarrier {
+	proration?: boolean | null
+	period?: { start?: unknown; end?: unknown } | null
+	current_period_start?: unknown
+	current_period_end?: unknown
+	price?: { id?: string | null } | null
+	plan?: { id?: string | null } | null
+	pricing?: { price_details?: { price?: string | null } | null } | null
+	subscription?: string | { id?: string } | null
+	parent?: {
+		subscription_item_details?: { proration?: boolean | null; subscription?: string | null } | null
+		subscription_details?: { subscription?: string | null } | null
+	} | null
+}
+
+function priceIdOf(row: PeriodCarrier): string | null {
+	return row.price?.id ?? row.plan?.id ?? row.pricing?.price_details?.price ?? null
+}
+
+function subscriptionIdOf(row: PeriodCarrier | undefined | null): string | null {
+	const direct = row?.subscription
+	if (typeof direct === 'string') return direct
+	if (direct && typeof direct === 'object' && typeof direct.id === 'string') return direct.id
+	return row?.parent?.subscription_item_details?.subscription ?? null
+}
+
+/** The period of a subscription: its plan item first, then the subscription's own fields. */
+function subscriptionPeriod(sub: Stripe.Subscription, env: StripeEnv): BillingPeriod | null {
+	const planItem = (sub.items?.data ?? []).find((item) => {
+		const priceId = priceIdOf(item as unknown as PeriodCarrier)
+		return priceId !== null && planForPriceId(priceId, env) !== null
+	}) as unknown as PeriodCarrier | undefined
+	return (
+		usablePeriod(planItem?.current_period_start, planItem?.current_period_end) ??
+		usablePeriod(sub.current_period_start, sub.current_period_end)
+	)
+}
+
+/**
+ * The period an invoice bills for the plan, read from its plan line. Never the
+ * invoice-level fields: those describe the period just ended on a renewal, and are
+ * a single instant on the first invoice. Only a line at a plan price counts, so
+ * proration lines and the LinkedIn add-on's line are skipped. An invoice that belongs
+ * to another subscription than the one stored, or one with no plan line, gives nothing:
+ * the subscription event owns the period then.
+ */
+function planLinePeriod(
+	invoice: Stripe.Invoice,
+	storedSubscriptionId: string | null | undefined,
+	env: StripeEnv,
+): BillingPeriod | null {
+	const header = invoice as unknown as PeriodCarrier
+	const invoiceSubscriptionId =
+		subscriptionIdOf(header) ?? header.parent?.subscription_details?.subscription ?? null
+	if (
+		storedSubscriptionId &&
+		invoiceSubscriptionId &&
+		storedSubscriptionId !== invoiceSubscriptionId
+	) {
+		return null
+	}
+	const lines = (invoice.lines?.data ?? []) as unknown as PeriodCarrier[]
+	const planLine = lines.find((line) => {
+		if (line.proration || line.parent?.subscription_item_details?.proration) return false
+		const priceId = priceIdOf(line)
+		if (priceId === null || isLinkedInAddonPrice(priceId, env)) return false
+		return planForPriceId(priceId, env) !== null
+	})
+	return usablePeriod(planLine?.period?.start, planLine?.period?.end)
+}
+
+/**
+ * The period fields to store after an event brought `incoming`. A period only ever moves
+ * forward: when the stored one is valid and the incoming one starts earlier, the stored
+ * one stays (the event arrived late). The same start is taken, so a replay is a no-op. An unusable or missing incoming period
+ * changes nothing; an unusable stored one is replaced. `forwardOnly` false (a different
+ * subscription than the stored one) takes the incoming period as it is.
+ */
+function periodAfterEvent(
+	stored: { period_start?: number | null; period_end?: number | null },
+	incoming: BillingPeriod | null,
+	forwardOnly: boolean,
+): { period_start?: number | null; period_end?: number | null } {
+	const keep = { period_start: stored.period_start, period_end: stored.period_end }
+	if (!incoming) return keep
+	const current = usablePeriod(stored.period_start, stored.period_end)
+	if (forwardOnly && current && incoming.start < current.start) return keep
+	return { period_start: incoming.start, period_end: incoming.end }
+}
 
 /** The stored billing fields the subscription events read. */
 interface StoredBilling {

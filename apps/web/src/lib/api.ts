@@ -48,7 +48,7 @@ export type {
 	UpdateFileCommentInput,
 	WorkspaceDeletionPreview,
 }
-import { DATA_QUERY_MAX_PAGE_SIZE, parseRelativeBound } from '@maskin/shared'
+import { DATA_QUERY_MAX_PAGE_SIZE, type ItemTypeProposal, parseRelativeBound } from '@maskin/shared'
 import { getApiKey } from './auth'
 import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
@@ -61,8 +61,7 @@ import type {
 	DailyBudgetResponse,
 	NotificationPreferencesResponse,
 	ObjectPreview,
-	SendPermissionKind,
-	SendPermissionMode,
+	SessionActiveRow,
 	SessionStatsRow,
 	TeachRequest,
 	TeachResponse,
@@ -803,6 +802,8 @@ export const api = {
 			request<WorkspaceResponse>('/workspaces', { method: 'POST', body: data }),
 		update: (id: string, data: UpdateWorkspaceInput) =>
 			request<WorkspaceResponse>(`/workspaces/${id}`, { method: 'PATCH', body: data }),
+		createItemType: (id: string, data: ItemTypeProposal) =>
+			request<CreatedItemType>(`/workspaces/${id}/item-types`, { method: 'POST', body: data }),
 		members: {
 			list: (workspaceId: string) =>
 				request<MemberResponse[]>(`/workspaces/${workspaceId}/members`),
@@ -855,6 +856,9 @@ export const api = {
 
 	loops: {
 		list: (workspaceId: string) => request<ListLoopsResponse>('/loops', { workspaceId }),
+		/** One flow, worked out on its own: the server skips the stats of every other flow. */
+		get: (id: string, workspaceId: string) =>
+			request<ListLoopsResponse>(`/loops?id=${encodeURIComponent(id)}`, { workspaceId }),
 		activity: (id: string, workspaceId: string) =>
 			request<{ events: EventResponse[] }>(`/loops/${id}/activity`, { workspaceId }),
 	},
@@ -865,9 +869,16 @@ export const api = {
 	},
 
 	triggers: {
-		list: (workspaceId: string) => request<TriggerResponse[]>('/triggers', { workspaceId }),
+		list: (workspaceId: string, opts?: { promptPreview?: boolean }) =>
+			request<TriggerResponse[]>(
+				opts?.promptPreview ? '/triggers?prompt_preview=true' : '/triggers',
+				{ workspaceId },
+			),
 		get: (id: string, workspaceId: string) =>
 			request<TriggerResponse>(`/triggers/${id}`, { workspaceId }),
+		/** The models a trigger in this workspace can be set to. */
+		models: (workspaceId: string) =>
+			request<{ id: string; displayName: string }[]>('/triggers/models', { workspaceId }),
 		create: (workspaceId: string, data: CreateTriggerInput) =>
 			request<TriggerResponse>('/triggers', { method: 'POST', body: data, workspaceId }),
 		update: (id: string, workspaceId: string, data: UpdateTriggerInput) =>
@@ -948,27 +959,10 @@ export const api = {
 			return res.blob()
 		},
 	},
-	dineroBooking: {
-		get: (workspaceId: string) => request<DineroBookingState>('/dinero-booking', { workspaceId }),
-		set: (workspaceId: string, body: { enabled: boolean; acknowledged?: boolean }) =>
-			request<DineroBookingState>('/dinero-booking', { method: 'PUT', body, workspaceId }),
-	},
-	sendPermissions: {
-		get: (workspaceId: string) =>
-			request<SendPermissionsView>('/send-permissions', { workspaceId }),
-		/** `agentId` null is the workspace default; `mode` null removes an agent's own setting. */
-		set: (
-			workspaceId: string,
-			body: { agent_id: string | null; kind: SendPermissionKind; mode: SendPermissionMode | null },
-		) =>
-			request<{ agent_id: string | null; kind: string; mode: string | null }>('/send-permissions', {
-				method: 'PUT',
-				body,
-				workspaceId,
-			}),
-	},
 	integrations: {
 		list: (workspaceId: string) => request<IntegrationResponse[]>('/integrations', { workspaceId }),
+		readme: (id: string, workspaceId: string) =>
+			request<IntegrationReadme>(`/integrations/${id}/readme`, { workspaceId }),
 		chatCapture: (workspaceId: string, body: ChatCaptureInput) =>
 			request<ChatCaptureResponse>('/integrations/chat-capture', {
 				method: 'POST',
@@ -1019,10 +1013,17 @@ export const api = {
 				body: { grants },
 				workspaceId,
 			}),
-		setGrant: (id: string, workspaceId: string, actorId: string, access: AgentGrantAccess) =>
+		/** groupLevels left out keeps the groups already saved; null clears them. */
+		setGrant: (
+			id: string,
+			workspaceId: string,
+			actorId: string,
+			access: AgentGrantAccess,
+			groupLevels?: GroupLevels | null,
+		) =>
 			request<AgentGrant>(`/integrations/${id}/grants/${actorId}`, {
 				method: 'PUT',
-				body: { access },
+				body: groupLevels === undefined ? { access } : { access, groupLevels },
 				workspaceId,
 			}),
 		/** Allow the agent whose session asked in a chat to use a saved credential, and restart it. */
@@ -1043,18 +1044,40 @@ export const api = {
 				body: { sessionId },
 				workspaceId,
 			}),
-		/** Allow the agent whose session asked in a chat to use a connected integration, and restart it. */
+		/**
+		 * Allow the agent whose session asked in a chat to use a connected integration, and restart it.
+		 * `agentId` gives it to another agent instead (a standing level only); that agent is restarted.
+		 */
 		allowAccess: (
 			id: string,
 			workspaceId: string,
 			sessionId: string,
-			level: 'read' | 'read_write',
+			level: 'read' | 'draft' | 'read_write',
 			scope: 'chat' | 'always' = 'always',
+			groups?: GroupLevels,
+			agentId?: string,
 		) =>
 			request<{ actorId: string; changed: boolean; relaunch: 'stopped' | 'failed' }>(
 				`/integrations/${id}/allow-access`,
-				{ method: 'POST', body: { sessionId, level, scope }, workspaceId },
+				{
+					method: 'POST',
+					body: {
+						sessionId,
+						level,
+						scope,
+						...(groups && Object.keys(groups).length > 0 ? { groups } : {}),
+						...(agentId ? { agentId } : {}),
+					},
+					workspaceId,
+				},
 			),
+		/** Pick the one agent that owns an integration, or clear it with null. */
+		setOwner: (id: string, workspaceId: string, actorId: string | null) =>
+			request<{ ownerActorId: string | null }>(`/integrations/${id}/owner`, {
+				method: 'PUT',
+				body: { actorId },
+				workspaceId,
+			}),
 		removeGrant: (id: string, workspaceId: string, actorId: string) =>
 			request<{ actorId: string }>(`/integrations/${id}/grants/${actorId}`, {
 				method: 'DELETE',
@@ -1065,12 +1088,24 @@ export const api = {
 				method: 'DELETE',
 				workspaceId,
 			}),
-		setDefaultAccess: (id: string, workspaceId: string, defaultAgentAccess: DefaultAgentAccess) =>
-			request<{ defaultAgentAccess: DefaultAgentAccess }>(`/integrations/${id}/default-access`, {
-				method: 'PUT',
-				body: { defaultAgentAccess },
-				workspaceId,
-			}),
+		/** defaultGroupLevels left out keeps the groups already saved; null clears them. */
+		setDefaultAccess: (
+			id: string,
+			workspaceId: string,
+			defaultAgentAccess: DefaultAgentAccess,
+			defaultGroupLevels?: GroupLevels | null,
+		) =>
+			request<{ defaultAgentAccess: DefaultAgentAccess; defaultGroupLevels?: GroupLevels | null }>(
+				`/integrations/${id}/default-access`,
+				{
+					method: 'PUT',
+					body:
+						defaultGroupLevels === undefined
+							? { defaultAgentAccess }
+							: { defaultAgentAccess, defaultGroupLevels },
+					workspaceId,
+				},
+			),
 		undo: (id: string, workspaceId: string) =>
 			request<{ id: string; status: 'undone'; sessionEnded: boolean }>(`/integrations/${id}/undo`, {
 				method: 'POST',
@@ -1311,6 +1346,8 @@ export const api = {
 			return request<SessionUsageResponse>(`/sessions/usage?${qs}`, { workspaceId })
 		},
 		stats: (workspaceId: string) => request<SessionStatsRow[]>('/sessions/stats', { workspaceId }),
+		active: (workspaceId: string) =>
+			request<SessionActiveRow[]>('/sessions/active', { workspaceId }),
 	},
 
 	events: {
@@ -2150,6 +2187,36 @@ export const api = {
 				workspaceId,
 			}),
 	},
+	// Reversible deletes: the Trash view lists deleted rows and restores them inside the
+	// 30 day window. Restore is a writer action.
+	trash: {
+		list: (workspaceId: string) => request<TrashListResponse>('/trash', { workspaceId }),
+		restore: (workspaceId: string, id: string) =>
+			request<{ restored: boolean; kind: TrashRow['kind']; entityId: string }>(
+				`/trash/${id}/restore`,
+				{ method: 'POST', workspaceId },
+			),
+	},
+}
+
+/** One deleted row in the Trash view, without its full body. */
+export interface TrashRow {
+	id: string
+	kind: 'object' | 'file' | 'trigger' | 'relationship' | 'workspace_skill'
+	/** Human label: Flow, Item, File, Trigger, Link, Skill. */
+	kindLabel: string
+	entityId: string
+	title: string
+	subtitle: string | null
+	deletedAt: string
+	purgeAt: string
+	deletedBy: { id: string; name: string } | null
+}
+
+export interface TrashListResponse {
+	rows: TrashRow[]
+	total: number
+	trash_retention_days: number
 }
 
 /**
@@ -2226,7 +2293,8 @@ export interface BillingCheckoutResponse {
 }
 
 export interface BillingBuyCreditsInput {
-	amount_usd_cents: number
+	/** Whole kroner, at least 50. */
+	amount_dkk: number
 	success_url: string
 	cancel_url: string
 }
@@ -2670,6 +2738,8 @@ export interface UpdateActorInput {
 	llm_config?: Record<string, unknown>
 	/** Your own default workspace; null clears it. */
 	default_workspace_id?: string | null
+	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
+	mailbox?: string | null
 }
 
 export interface RunAgentInput {
@@ -2710,6 +2780,14 @@ export interface WorkspaceWithRole extends WorkspaceResponse {
 export interface UpdateWorkspaceInput {
 	name?: string
 	settings?: Record<string, unknown>
+}
+
+/** What POST /workspaces/:id/item-types answers: the type as it was stored. */
+export interface CreatedItemType {
+	id: string
+	display_name: string
+	statuses: string[]
+	properties: { name: string; type: string; required: boolean; values?: string[] }[]
 }
 
 export interface InviteSummary {
@@ -2857,6 +2935,24 @@ export interface ResendDnsRecord {
 	ttl?: number
 }
 
+export interface ToolServerHealth {
+	state: 'failed' | 'needs-auth' | 'absent'
+	reason: string
+	/** ISO time of the session that reported it. */
+	at: string
+}
+
+export interface IntegrationReadme {
+	integrationId: string
+	provider: string
+	name: string
+	owner: { actorId: string; name: string } | null
+	defaultAgentAccess: DefaultAgentAccess
+	tools: { name: string; kind: 'read' | 'write'; description: string | null }[] | null
+	note: string | null
+	markdown: string
+}
+
 export interface IntegrationResponse {
 	id: string
 	workspaceId: string
@@ -2876,6 +2972,8 @@ export interface IntegrationResponse {
 	needsReconnect?: boolean
 	/** Scopes the install's token response carried. Names only, never the token. */
 	grantedScopes?: string[]
+	/** What the latest session that tried to start this tool server found. Null once a later session connected it. */
+	toolServerHealth?: ToolServerHealth | null
 	/** Keychain: where the credential came from. Never the value. */
 	source?: string
 	/** Keychain: for source chat_capture, the session the key was pasted into. */
@@ -2886,8 +2984,14 @@ export interface IntegrationResponse {
 	displayName?: string | null
 	/** What an agent with no grant of its own may do. Keychain credentials are always 'none'. */
 	defaultAgentAccess?: DefaultAgentAccess
+	/** Levels set for action groups (LinkedIn posts), for agents with no grant of their own. */
+	defaultGroupLevels?: GroupLevels | null
+	/** The action groups this provider has. Empty or absent when it has none. */
+	actionGroups?: ActionGroup[]
 	/** Explicit per-agent grants. For a Keychain credential these are the only agents with access. */
 	agentGrants?: AgentGrant[]
+	/** The one agent a person picked to own the integration. Null until then. */
+	ownerActorId?: string | null
 	/** Saved credentials shared with an agent for one chat only. */
 	chatGrants?: Array<{
 		id: string
@@ -2897,35 +3001,31 @@ export interface IntegrationResponse {
 	}>
 }
 
-/** Where a send setting came from: the agent's own, the workspace default, or the starting table. */
-export type SendPermissionSource = 'agent' | 'workspace' | 'starting'
-
-export interface SendPermissionSetting {
-	mode: SendPermissionMode
-	source: SendPermissionSource
-}
-
-/** GET /api/send-permissions: the workspace default and each agent's resulting mode per kind. */
-export interface SendPermissionsView {
-	kinds: SendPermissionKind[]
-	modes: SendPermissionMode[]
-	workspace_default: Record<SendPermissionKind, SendPermissionSetting>
-	agents: Array<{
-		agent_id: string
-		name: string
-		settings: Record<SendPermissionKind, SendPermissionSetting>
-	}>
-}
-
 /** 'none' is an explicit no that beats a read default. A saved credential only uses read_write. */
-export type AgentGrantAccess = 'none' | 'read' | 'read_write'
+export type AgentGrantAccess = 'none' | 'read' | 'draft' | 'read_write'
 
 /** What an agent with no grant of its own gets. */
-export type DefaultAgentAccess = 'read' | 'read_write' | 'none'
+export type DefaultAgentAccess = 'read' | 'draft' | 'read_write' | 'none'
+
+/** The level of one named group of actions. Never 'none': the level for the integration does that. */
+export type AgentGroupLevel = 'read' | 'draft' | 'read_write'
+
+/** Group key to level. A group left out follows the level of the row. */
+export type GroupLevels = Record<string, AgentGroupLevel>
+
+/** One named group of actions a provider has, as the API lists it. */
+export interface ActionGroup {
+	key: string
+	label: string
+	/** Draft is a choice here. Without it the group takes Read or Full only. */
+	draft: boolean
+}
 
 export interface AgentGrant {
 	actorId: string
 	access: AgentGrantAccess
+	/** Levels set for action groups. Left out on a write: the groups already saved stay. */
+	groupLevels?: GroupLevels | null
 }
 
 export interface IntegrationGrants {
@@ -3287,6 +3387,9 @@ export interface ConversationListItemResponse {
 	later?: boolean
 	/** The last turn failed. `last_person_message_id` is the person's last message, the one Retry re-runs. */
 	error?: ChatListError | null
+	/** One half of a support chat: `customer` is the copy in the customer's workspace, `team` is ours.
+	 *  Both show under the External pill. Null or absent on every other chat. */
+	external?: 'customer' | 'team' | null
 }
 
 export interface ChatListWorking {
@@ -3324,6 +3427,8 @@ export interface ConversationDetailResponse {
 	// no chip, so the payload can start emitting it without a client-side
 	// change.
 	loop_id?: string | null
+	/** `customer` on the customer's copy of a support chat (the notice line shows), `team` on ours. */
+	external?: 'customer' | 'team' | null
 	participants: ConversationParticipantResponse[]
 }
 
@@ -3441,11 +3546,13 @@ export interface MessageKeychainRequest {
 export interface AgentAccessView {
 	/** The Maskin MCP server: on every agent, read & write, and not changeable. */
 	maskin_mcp: { name: string; access: 'read_write'; locked: true }
+	/** May send from its own address (Resend write, send setting not deny) but has no mailbox. */
+	mailbox_missing?: boolean
 	integrations: Array<{
 		integration_id: string
 		provider: string
 		name: string
-		access: 'none' | 'read' | 'read_write'
+		access: 'none' | 'read' | 'draft' | 'read_write'
 		source: 'grant' | 'default'
 		default_access: DefaultAgentAccess
 		server_attached: boolean
@@ -3454,6 +3561,15 @@ export interface AgentAccessView {
 		kind: 'integration' | 'tool_server'
 		/** Tool server Maskin sits in front of: Read / Read & write / No access, not just on or off. */
 		gated: boolean
+		/** The action groups the integration has, each with this agent's level for it. */
+		groups?: Array<{
+			key: string
+			label: string
+			draft: boolean
+			level: 'none' | 'read' | 'draft' | 'read_write'
+			/** 'group': a person set it for the group. 'integration': it follows the level above. */
+			source: 'group' | 'integration'
+		}>
 	}>
 	credentials: Array<{
 		integration_id: string
@@ -3488,10 +3604,27 @@ export interface MessageIntegrationAccessRequest {
 	integration_id: string
 	provider: string
 	display_name: string
-	level: 'read' | 'read_write'
+	/** What a build from before Draft sees: Read when the agent asked for Draft. Read `asked_level` first. */
+	level: 'read' | 'draft' | 'read_write'
+	/** The level the agent asked for. Absent on a card from before this field: then `level` is it. */
+	asked_level?: 'read' | 'draft' | 'read_write'
+	/** The action groups the agent asked for, each with the level it needs there. */
+	groups?: Array<{ key: string; label: string; level: 'read' | 'draft' | 'read_write' }>
 	reason?: string
 	/** Set by the server: the card can also allow write for a few hours in this chat only. */
 	chat_lift?: { hours: number; text: string; tool?: string }
+}
+
+/** An agent's card asking the person who connected an integration to pick its owner and set access. */
+export interface MessageIntegrationOwnerRequest {
+	session_id: string
+	/** The asker is a helper another agent started: answer its session, not the chat. */
+	reply_to_session?: boolean
+	integration_id: string
+	provider: string
+	display_name: string
+	/** The person the card is for: the one who connected the integration. */
+	for_actor_id: string
 }
 
 /** An agent asking the person to add a tool (MCP) server, surfaced as a card. Holds no secret. */
@@ -3569,6 +3702,8 @@ export interface MessageMetadata {
 	/** Backend-owned: an agent's request to add a tool (MCP) server, rendered as a card. */
 	mcp_server_request?: MessageMcpServerRequest
 	computer_request?: MessageComputerRequest
+	/** Backend-owned: an agent's card to pick an integration's owner and set access. */
+	integration_owner_request?: MessageIntegrationOwnerRequest
 	/** Backend-owned: a helper's result handed to its sender; hidden from the chat. */
 	helper_return?: string
 	/** Client-supplied: marks this message as the person's answer to the card in message `message_id`. */
@@ -3949,6 +4084,8 @@ export interface MarketplaceLoopSummary {
 	version: string
 	use_case: string | null
 	item_types: MarketplaceItemType[]
+	/** A listing that is one agent with no flow page: shown with an Agent label, opens a chat on install. */
+	agent_only?: boolean
 	created_at: string | null
 	updated_at: string | null
 }
@@ -4013,7 +4150,7 @@ export interface InstalledLoopsListResponse {
 	installs: InstalledLoopRow[]
 }
 
-interface InstalledLoopInstallResponse {
+export interface InstalledLoopInstallResponse {
 	id: string
 	workspaceId: string
 	sourceLoopId: string
@@ -4024,6 +4161,8 @@ interface InstalledLoopInstallResponse {
 	installedAt: string | null
 	updatedAt: string | null
 	provisioned: { actors: number; triggers: number; skills: number; integrations: number }
+	/** Agent-only installs: the direct message where the agent says hello (null when it could not be opened). */
+	chatId?: string | null
 }
 
 interface InstalledLoopForkResponse {
@@ -4037,13 +4176,6 @@ interface InstalledLoopForkResponse {
 	installedAt: string | null
 	updatedAt: string | null
 	detached: { actors: number; triggers: number; skills: number; integrations: number }
-}
-
-export interface DineroBookingState {
-	enabled: boolean
-	statement: string
-	set_by: string | null
-	set_at: string | null
 }
 
 export interface DineroReviewLine {

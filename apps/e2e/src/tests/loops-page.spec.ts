@@ -44,6 +44,37 @@ test.describe('Loops list page', () => {
 			await expect(page.getByTestId('loop-pill')).toHaveText('Pilot')
 		})
 
+		test(`New flow in the header opens the new flow page, with no sideways scroll at ${viewport.label}`, async ({
+			page,
+			account,
+		}) => {
+			await page.setViewportSize({ width: viewport.width, height: viewport.height })
+			await clearSeededAutomations(account.api, account.workspaceId)
+			await account.api.createObject(account.workspaceId, {
+				type: 'loop',
+				title: 'Customer feedback',
+				status: 'pilot',
+			})
+
+			await page.goto(`/${account.workspaceId}/loops`)
+			await expect(page.getByText('Customer feedback')).toBeVisible({ timeout: 10000 })
+
+			// With a flow on the page the empty state is gone; the header is the way in.
+			await expect(page.getByRole('link', { name: 'Start a flow' })).toHaveCount(0)
+			const newFlow = page.getByRole('link', { name: 'New flow' })
+			await expect(newFlow).toBeVisible()
+			const overflow = await page.evaluate(() => ({
+				scroll: document.documentElement.scrollWidth,
+				client: document.documentElement.clientWidth,
+			}))
+			expect(overflow.scroll).toBeLessThanOrEqual(overflow.client)
+
+			await newFlow.click()
+			await expect(page).toHaveURL(new RegExp(`${account.workspaceId}/loops/new$`), {
+				timeout: 10000,
+			})
+		})
+
 		test(`page search narrows flows; both searches are reachable with no sideways scroll at ${viewport.label}`, async ({
 			page,
 			account,
@@ -83,7 +114,7 @@ test.describe('Loops list page', () => {
 			await expect(page.getByText('Zulu pipeline')).toBeVisible()
 			await expect(page.getByText('Alpha pipeline')).toHaveCount(0)
 			await search.fill('zzzz-nothing')
-			await expect(page.getByText('No flows match.')).toBeVisible()
+			await expect(page.getByText('No flows match “zzzz-nothing”')).toBeVisible()
 			await search.fill('')
 			await expect(page.getByText('Alpha pipeline')).toBeVisible()
 		})

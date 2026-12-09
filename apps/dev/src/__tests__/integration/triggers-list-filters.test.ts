@@ -6,10 +6,11 @@ import { createIntegrationApp, db, getTestActorId } from './global-setup'
 
 const { default: triggersRoutes } = await import('../../routes/triggers')
 
-type Row = { id: string; name: string; createdAt: string }
+type Row = { id: string; name: string; createdAt: string; actionPrompt: string }
 
 describe('GET /api/triggers — filters', () => {
 	const app = createIntegrationApp({ path: '/api/triggers', module: triggersRoutes })
+	let ws: { id: string }
 	let headers: Record<string, string>
 	let agentA: string
 	let agentB: string
@@ -25,7 +26,7 @@ describe('GET /api/triggers — filters', () => {
 	}
 
 	beforeEach(async () => {
-		const ws = await insertWorkspace(db, getTestActorId())
+		ws = await insertWorkspace(db, getTestActorId())
 		headers = { 'x-workspace-id': ws.id }
 		agentA = (await insertActor(db, { type: 'agent', name: 'Agent A' })).id
 		agentB = (await insertActor(db, { type: 'agent', name: 'Agent B' })).id
@@ -102,6 +103,22 @@ describe('GET /api/triggers — filters', () => {
 		for (const query of ['?target_actor_id=nope', '?enabled=maybe']) {
 			const res = await app.request(jsonGet(`/api/triggers${query}`, headers))
 			expect(res.status).toBe(400)
+		}
+	})
+
+	it('cuts each prompt to a preview only when asked, in both the paged and the full list', async () => {
+		const long = `first line
+${'x'.repeat(5_000)}`
+		const row = await insertTrigger(db, ws.id, getTestActorId(), agentA, { actionPrompt: long })
+
+		const full = await list('')
+		expect(full.rows.find((r) => r.id === row.id)?.actionPrompt).toBe(long)
+
+		for (const query of ['?prompt_preview=true', '?prompt_preview=true&limit=100']) {
+			const { rows } = await list(query)
+			const found = rows.find((r) => r.id === row.id)
+			expect(found?.actionPrompt).toBe(long.slice(0, 200))
+			expect(found?.name).toBeDefined()
 		}
 	})
 })

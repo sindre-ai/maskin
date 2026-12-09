@@ -5,13 +5,19 @@ vi.mock('@/lib/analytics', () => ({
 	trackChatFirstReplyReceived: vi.fn(),
 	trackChatLeft: vi.fn(),
 	trackChatMessageResent: vi.fn(),
+	trackSindreMessageReceived: vi.fn(),
 }))
 vi.mock('@/lib/auth', () => ({
 	getStoredActor: () => ({ id: 'me' }),
 }))
 
 import { useChatOutcomeTracking } from '@/hooks/use-chat-outcome-tracking'
-import { trackChatFirstReplyReceived, trackChatLeft, trackChatMessageResent } from '@/lib/analytics'
+import {
+	trackChatFirstReplyReceived,
+	trackChatLeft,
+	trackChatMessageResent,
+	trackSindreMessageReceived,
+} from '@/lib/analytics'
 import type { MessageResponse } from '@/lib/api'
 
 let nextId = 1
@@ -202,5 +208,45 @@ describe('useChatOutcomeTracking', () => {
 		mount(history)
 
 		expect(trackChatMessageResent).not.toHaveBeenCalled()
+	})
+
+	it('sends sindre_message_received once per agent message that arrives after opening', () => {
+		const first = mine()
+		const reply = agent()
+		const hook = mount([first])
+
+		hook.rerender({ messages: [first, reply], isLoaded: true, id: 'c-1' })
+		hook.rerender({ messages: [first, reply], isLoaded: true, id: 'c-1' })
+		hook.rerender({ messages: [first, reply, agent()], isLoaded: true, id: 'c-1' })
+
+		expect(trackSindreMessageReceived).toHaveBeenCalledTimes(2)
+		expect(trackSindreMessageReceived).toHaveBeenCalledWith({
+			session_id: 'c-1',
+			model: null,
+			tokens: null,
+		})
+	})
+
+	it('does not count agent messages already in the chat, or older ones paged in later', () => {
+		const older = agent()
+		const history = [mine(), agent()]
+		const hook = mount(history)
+
+		hook.rerender({ messages: [older, ...history], isLoaded: true, id: 'c-1' })
+
+		expect(trackSindreMessageReceived).not.toHaveBeenCalled()
+	})
+
+	it('does not count the person own messages or system messages as received', () => {
+		const first = mine()
+		const hook = mount([first])
+
+		hook.rerender({
+			messages: [first, mine(), msg('agent', 'agent-1', 'system')],
+			isLoaded: true,
+			id: 'c-1',
+		})
+
+		expect(trackSindreMessageReceived).not.toHaveBeenCalled()
 	})
 })

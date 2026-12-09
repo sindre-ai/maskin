@@ -106,10 +106,10 @@ describe('ToolsSection', () => {
 		expect(screen.getByRole('button', { name: /Import from Claude/ })).toBeEnabled()
 	})
 
-	it('always shows Maskin as read & write and always on, with nothing to change', () => {
+	it('always shows Maskin as Full access and always on, with nothing to change', () => {
 		render(<ToolsSection workspaceId="ws-1" />)
 		expect(screen.getByText('Maskin')).toBeInTheDocument()
-		expect(screen.getByText(/Read & write · always on/)).toBeInTheDocument()
+		expect(screen.getByText(/Full access · always on/)).toBeInTheDocument()
 		expect(screen.queryByRole('switch')).not.toBeInTheDocument()
 	})
 
@@ -132,6 +132,19 @@ describe('ToolsSection', () => {
 		integrations = [server({ status: 'revoked' })]
 		render(<ToolsSection workspaceId="ws-1" />)
 		expect(screen.queryByText('Docs search')).not.toBeInTheDocument()
+	})
+
+	it('opens the form when the page asks, and tells the page when it closes', async () => {
+		const user = userEvent.setup()
+		const onAddingChange = vi.fn()
+		const { rerender } = render(
+			<ToolsSection workspaceId="ws-1" adding={false} onAddingChange={onAddingChange} />,
+		)
+		expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
+		rerender(<ToolsSection workspaceId="ws-1" adding onAddingChange={onAddingChange} />)
+		expect(screen.getByLabelText('Name')).toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: 'Cancel' }))
+		expect(onAddingChange).toHaveBeenCalledWith(false)
 	})
 
 	it('saves a new http server from the form', async () => {
@@ -317,7 +330,7 @@ describe('ToolServerAccess', () => {
 		expect(screen.queryByText('Magnus')).not.toBeInTheDocument()
 	})
 
-	it('turns an agent on with a read & write grant', async () => {
+	it('turns an agent on with a Full access grant', async () => {
 		const user = await renderOpen()
 		await user.click(screen.getByRole('switch', { name: 'Docs search for Code Reviewer' }))
 		expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-2', access: 'read_write' })
@@ -351,7 +364,7 @@ describe('ToolServerAccess', () => {
 })
 
 describe('ToolServerAccess for a server Maskin sits in front of', () => {
-	it('has the Read / Read & write / No access controls of a built-in integration', async () => {
+	it('has the Read / Full access / No access controls of a built-in integration', async () => {
 		const user = userEvent.setup()
 		render(
 			<ToolServerAccess

@@ -25,7 +25,9 @@ struct HighlightedText: View {
 	}
 }
 
-/// One search hit: kind glyph, highlighted title, muted subtitle and a snippet around the match.
+/// One search hit, the same anatomy as the web row: kind glyph, then three lines (highlighted title,
+/// kind and status or sub, one-line snippet), then a short age at the right. People have no age;
+/// files show "File" and then kind and size, and no snippet.
 struct SearchResultRow: View {
 	let result: SearchResult
 	let query: String
@@ -37,15 +39,11 @@ struct SearchResultRow: View {
 				HighlightedText(text: result.title, query: query)
 					.maskinText(.headline)
 					.foregroundStyle(MaskinColor.ink)
-					.lineLimit(2)
+					.lineLimit(1)
 				HStack(spacing: MaskinSpace.s3) {
 					if let label = kindLabel { MonoLabel(label) }
 					if !result.subtitle.isEmpty {
 						Text(result.subtitle).lineLimit(1)
-					}
-					if result.updatedAt != nil {
-						Text("·")
-						RelativeTime(result.updatedAt, style: .compact)
 					}
 				}
 				.maskinText(.caption)
@@ -54,10 +52,16 @@ struct SearchResultRow: View {
 					HighlightedText(text: snippet, query: query)
 						.maskinText(.subhead)
 						.foregroundStyle(MaskinColor.ink4)
-						.lineLimit(2)
+						.lineLimit(1)
 				}
 			}
 			Spacer(minLength: MaskinSpace.s2)
+			if showsAge {
+				RelativeTime(result.updatedAt, style: .compact)
+					.maskinText(.caption)
+					.foregroundStyle(MaskinColor.ink4)
+					.monospacedDigit()
+			}
 		}
 		.padding(.vertical, MaskinSpace.s2)
 		.contentShape(Rectangle())
@@ -68,13 +72,18 @@ struct SearchResultRow: View {
 		SearchHighlight.snippet(of: result.snippet, around: query)
 	}
 
-	/// Objects lead with their type; the other kinds are named by their group.
+	/// People never show a date (their updated time is a profile edit), and a row with none omits it.
+	private var showsAge: Bool { result.kind != .person && result.updatedAt != nil }
+
+	/// The kind word of the web row: Chat, Flow, Agent, Person, Automation, or the item type.
 	private var kindLabel: String? {
 		switch result.kind {
-		case .object: result.detail
+		case .object: result.isFlow ? "Flow" : result.detail
 		case .chat: "Chat"
 		case .agent: "Agent"
-		case .file: nil
+		case .person: "Person"
+		case .automation: "Automation"
+		case .file: "File"
 		}
 	}
 
@@ -84,10 +93,24 @@ struct SearchResultRow: View {
 			TypeBadge(result.detail ?? "task", style: .tile)
 		case .agent:
 			ActorAvatar(name: result.title, kind: .agent, seed: result.entityId)
+		case .person:
+			ActorAvatar(name: result.title, kind: .human, seed: result.entityId)
 		case .chat:
 			glyph("bubble.left.and.bubble.right")
+		case .automation:
+			glyph("bolt")
 		case .file:
-			glyph("doc.text")
+			glyph(fileGlyph)
+		}
+	}
+
+	/// One glyph per kind of file, the same symbols as the Files list.
+	private var fileGlyph: String {
+		switch result.fileKind {
+		case .image: FileKindIcon.symbol(for: .image)
+		case .html: FileKindIcon.symbol(for: .html)
+		case .document: FileKindIcon.symbol(for: .pdf)
+		case .other, nil: FileKindIcon.symbol(for: .other)
 		}
 	}
 

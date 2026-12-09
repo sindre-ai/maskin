@@ -1,9 +1,9 @@
 import type {
 	AgentState,
+	DesignMark,
 	WebhookConfig as ExtensionWebhookConfig,
 	FileAnnotation,
 	McpConfig,
-	SendPermissionMode,
 	SessionResult,
 	ToolGrants,
 } from '@maskin/shared'
@@ -483,15 +483,25 @@ export type IntegrationSource = 'admin_ui' | 'chat_capture' | 'oauth_callback' |
 
 /**
  * What an agent may do with an integration. 'none' is an explicit no that beats a read default.
- * Keychain credentials only ever use 'read_write' (on/off): no row is off.
+ * 'draft' prepares something a person checks and never sends, books or deletes. 'read_write' is
+ * shown as Full. Keychain credentials only ever use 'read_write' (on/off): no row is off.
  */
-export type AgentGrantAccess = 'none' | 'read' | 'read_write'
+export type AgentGrantAccess = 'none' | 'read' | 'draft' | 'read_write'
 
 /**
  * What an agent with no grant row gets. 'none' for Keychain credentials, 'read' for everything
  * else unless a person picked 'read_write' (every agent may write) or 'none'.
  */
-export type IntegrationDefaultAccess = 'read' | 'read_write' | 'none'
+export type IntegrationDefaultAccess = 'read' | 'draft' | 'read_write' | 'none'
+
+/**
+ * The level of one named group of actions (LinkedIn posts, Slack deletes) inside an agent's row.
+ * Never 'none': the integration level switches everything off, a group only sets its own tools.
+ */
+export type AgentGroupLevel = 'read' | 'draft' | 'read_write'
+
+/** Group key (from the code map in apps/dev/src/lib/integrations/tool-groups.ts) to its level. */
+export type GroupLevels = Record<string, AgentGroupLevel>
 
 export const integrations = pgTable(
 	'integrations',
@@ -527,12 +537,20 @@ export const integrations = pgTable(
 			.default('registered'),
 		// Required (CHECK) when providerMode != 'registered'; NULL for registered providers.
 		displayName: text('display_name'),
-		// What an agent with no agent_grants row may do: 'read' (default), 'read_write' or 'none'.
+		// What an agent with no agent_grants row may do: 'read' (default), 'draft', 'read_write' or 'none'.
 		// Keychain credentials are always 'none': explicit grant only. See agent_grants.
 		defaultAgentAccess: text('default_agent_access')
 			.$type<IntegrationDefaultAccess>()
 			.notNull()
 			.default('read'),
+		// The one agent that owns this integration: checks it, reports on it. NULL until a person
+		// picks one on the owner card. Cleared if the agent is deleted (ON DELETE SET NULL).
+		ownerActorId: uuid('owner_actor_id').references((): AnyPgColumn => actors.id, {
+			onDelete: 'set null',
+		}),
+		// Group levels for agents with no agent_grants row (see agent_grants.group_levels). NULL: no
+		// group is set, every group follows the level.
+		defaultGroupLevels: jsonb('default_group_levels').$type<GroupLevels>(),
 		// Master-key-wrapped per-credential DEK. NULL = legacy row, decrypted under
 		// INTEGRATION_ENCRYPTION_KEY and upgraded to envelope on its next write.
 		dekCiphertext: text('dek_ciphertext'),
@@ -568,7 +586,7 @@ export const integrations = pgTable(
 		),
 		check(
 			'integrations_default_agent_access_enum',
-			sql`${t.defaultAgentAccess} IN ('read', 'read_write', 'none')`,
+			sql`${t.defaultAgentAccess} IN ('read', 'draft', 'read_write', 'none')`,
 		),
 		check(
 			'integrations_source_enum',
@@ -604,6 +622,10 @@ export const agentGrants = pgTable(
 			.references(() => actors.id, { onDelete: 'cascade' })
 			.notNull(),
 		access: text('access').$type<AgentGrantAccess>().notNull(),
+		// Optional level per named action group, on providers that have groups (LinkedIn, Gmail,
+		// Slack, Resend). A group not listed follows `access`. NULL: none is set. Unknown keys are
+		// ignored when read; apps/dev/src/lib/integrations/tool-groups.ts holds the groups.
+		groupLevels: jsonb('group_levels').$type<GroupLevels>(),
 		createdBy: uuid('created_by').references(() => actors.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -611,46 +633,10 @@ export const agentGrants = pgTable(
 	(t) => [
 		unique('agent_grants_integration_actor_uniq').on(t.integrationId, t.actorId),
 		index('agent_grants_ws_actor_idx').on(t.workspaceId, t.actorId),
-		check('agent_grants_access_enum', sql`${t.access} IN ('none', 'read', 'read_write')`),
+		check('agent_grants_access_enum', sql`${t.access} IN ('none', 'read', 'draft', 'read_write')`),
 	],
 )
 export type AgentGrant = typeof agentGrants.$inferSelect
-
-/**
- * How an agent's sends of one draft kind are treated: always_allow, ask_first or deny. A row
- * with a null agent_id is the workspace default for that kind; a row with an agent is that
- * agent's own setting and beats the default. No row at all falls back to the starting table in
- * packages/shared/src/send-permissions.ts. Only a human admin or owner writes it. Read at send
- * time by apps/dev/src/lib/send-permissions.ts.
- */
-export const sendPermissions = pgTable(
-	'send_permissions',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		workspaceId: uuid('workspace_id')
-			.references(() => workspaces.id, { onDelete: 'cascade' })
-			.notNull(),
-		// Null is the workspace default.
-		agentId: uuid('agent_id').references(() => actors.id, { onDelete: 'cascade' }),
-		kind: text('kind').notNull(),
-		mode: text('mode').$type<SendPermissionMode>().notNull(),
-		updatedBy: uuid('updated_by').references(() => actors.id, { onDelete: 'set null' }),
-		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-	},
-	(t) => [
-		// One setting per agent and kind, and one workspace default per kind. Two indexes
-		// because a null agent_id would never collide in a single unique constraint.
-		uniqueIndex('send_permissions_agent_kind_uniq')
-			.on(t.workspaceId, t.agentId, t.kind)
-			.where(sql`agent_id IS NOT NULL`),
-		uniqueIndex('send_permissions_default_kind_uniq')
-			.on(t.workspaceId, t.kind)
-			.where(sql`agent_id IS NULL`),
-		check('send_permissions_mode_enum', sql`${t.mode} IN ('always_allow', 'ask_first', 'deny')`),
-	],
-)
-export type SendPermission = typeof sendPermissions.$inferSelect
 
 /**
  * Access to a saved credential for one conversation ("Allow in this chat"). Reaches only
@@ -3126,6 +3112,9 @@ export const fileComments = pgTable(
 		// Text comments: the quoted passage plus a little context each side, so
 		// the editor can find it again by matching. Null for pin comments.
 		textAnchor: jsonb('text_anchor').$type<{ quote: string; prefix: string; suffix: string }>(),
+		// Design mode: a comment on a whole element. Page of the mockup, element text, bounds
+		// and kind (shape: designMarkSchema in packages/shared). Null for pins and old rows.
+		designMark: jsonb('design_mark').$type<DesignMark>(),
 		authorId: uuid('author_id')
 			.notNull()
 			.references(() => actors.id),
@@ -3894,6 +3883,45 @@ export const searchOpens = pgTable(
 	(t) => [primaryKey({ columns: [t.workspaceId, t.actorId, t.entityId] })],
 )
 
+// ── Support chats ──────────────────────────────────────────────────────────
+
+// One row per customer workspace: the customer's copy of the support chat, our copy of it, and the
+// one hidden relay actor each workspace uses to author the other side's text. Found by this row
+// only, never by an id a caller passes in. A relay actor is a human-type actor whose
+// metadata.support_relay.workspace_id names its workspace (unique), with no email, key or
+// membership row. See 0181_support_relay.sql and services/support-relay.ts.
+export const supportRelayPairs = pgTable(
+	'support_relay_pairs',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		customerWorkspaceId: uuid('customer_workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		internalWorkspaceId: uuid('internal_workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		customerConversationId: uuid('customer_conversation_id')
+			.references(() => conversations.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		internalConversationId: uuid('internal_conversation_id')
+			.references(() => conversations.id, { onDelete: 'cascade' })
+			.notNull()
+			.unique(),
+		customerRelayActorId: uuid('customer_relay_actor_id')
+			.references(() => actors.id)
+			.notNull(),
+		internalRelayActorId: uuid('internal_relay_actor_id')
+			.references(() => actors.id)
+			.notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [index('support_relay_pairs_internal_ws_idx').on(t.internalWorkspaceId)],
+)
+
+export type SupportRelayPair = typeof supportRelayPairs.$inferSelect
+
 // ── YouTube approval gate ──────────────────────────────────────────────────
 
 // One write an agent wants to make on YouTube, held until a person approves it. A tool call only
@@ -3936,6 +3964,9 @@ export const youtubePendingActions = pgTable(
 		claimedAt: timestamp('claimed_at', { withTimezone: true }),
 		executedAt: timestamp('executed_at', { withTimezone: true }),
 		resultCode: text('result_code'),
+		// Google's reason and message when it refused the call, cut to 300 characters. Null for every
+		// other ending. See 0182_youtube_result_detail.sql.
+		resultDetail: text('result_detail'),
 		// Upload progress (kind upload_video), written back so a cut-off upload resumes. The session
 		// address is cleared when the action ends. See 0169_youtube_upload_progress.sql.
 		uploadSessionUri: text('upload_session_uri'),
@@ -4012,6 +4043,48 @@ export const youtubeQuotaUsage = pgTable(
 		check(
 			'youtube_quota_usage_bucket_check',
 			sql`${t.bucket} IN ('data', 'search', 'upload', 'analytics')`,
+		),
+	],
+)
+
+// ── Trash ──────────────────────────────────────────────────────────────────
+//
+// Reversible deletes. Every agent delete path (object, file, flow/loop, trigger,
+// relationship, workspace skill) copies the deleted row here before deleting it, so
+// a person can restore it from the Trash view. Files and workspace skills keep their
+// stored bytes until purge_at, when the purge job removes the bytes and the row. A
+// loop object also stores its in_loop membership edges in `extra` so a restore can
+// rebuild them; a workspace skill stores its agent_skills attachments there too.
+//
+// The row is a copy, not a soft-delete flag, so no existing read path changes and
+// nothing deleted can leak back into a list. Added in migration 0181.
+export const trash = pgTable(
+	'trash',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		/** Which table the row belongs to: object | file | trigger | relationship | workspace_skill. */
+		kind: text('kind').notNull(),
+		/** The original row's id, kept so the Trash view can link and restore it. */
+		entityId: uuid('entity_id').notNull(),
+		/** The full deleted row, verbatim, so restore can re-insert it. */
+		row: jsonb('row').notNull(),
+		/** Restore aid: a loop's in_loop edges, or a workspace skill's agent attachments. */
+		extra: jsonb('extra'),
+		/** Who deleted it. Null if that actor is later removed. */
+		deletedBy: uuid('deleted_by').references(() => actors.id, { onDelete: 'set null' }),
+		deletedAt: timestamp('deleted_at', { withTimezone: true }).notNull().defaultNow(),
+		/** When the purge job may delete the row (and any stored bytes): deleted_at + 30 days. */
+		purgeAt: timestamp('purge_at', { withTimezone: true }).notNull(),
+	},
+	(t) => [
+		index('trash_ws_deleted_at_idx').on(t.workspaceId, t.deletedAt),
+		index('trash_purge_at_idx').on(t.purgeAt),
+		check(
+			'trash_kind_check',
+			sql`${t.kind} IN ('object','file','trigger','relationship','workspace_skill')`,
 		),
 	],
 )

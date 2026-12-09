@@ -105,7 +105,9 @@ describe('GET /api/sessions/stats (Integration)', () => {
 		])
 	})
 
-	it('counts starting and pending sessions as active', async () => {
+	it('counts running and snapshotting sessions as active, not queued ones', async () => {
+		await insertSession(db, workspaceId, agentA, ownerId, { status: 'running' })
+		await insertSession(db, workspaceId, agentA, ownerId, { status: 'snapshotting' })
 		await insertSession(db, workspaceId, agentA, ownerId, { status: 'starting' })
 		await insertSession(db, workspaceId, agentA, ownerId, { status: 'pending' })
 		await insertSession(db, workspaceId, agentA, ownerId, { status: 'completed' })
@@ -113,7 +115,7 @@ describe('GET /api/sessions/stats (Integration)', () => {
 		const app = createIntegrationApp({ path: '/api/sessions', module: sessionsRoutes })
 		const rows = await getStats(app, workspaceId)
 
-		expect(rows.find((r) => r.actor_id === agentA)).toMatchObject({ total: 3, active: 2 })
+		expect(rows.find((r) => r.actor_id === agentA)).toMatchObject({ total: 5, active: 2 })
 	})
 
 	it('is scoped to the requested workspace', async () => {

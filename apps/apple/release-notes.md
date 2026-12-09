@@ -1,3 +1,22 @@
+# 1.4.0
+
+- Search works the same on your phone as on the web. Open the filters sheet to narrow by type, and type @ to pick a person, Flow or file as a pill.
+- Search the Chats, Items, Flows and Agents lists, and find files too.
+- Chats: an External pill shows your chats with us, so you can message us from inside Maskin.
+- Chats: the list names who is working on a chat, and each name opens its session.
+- Chat: one activity card shows what is happening, tells you when it is waiting for you, and lists the steps.
+- Chat: Undo send holds a message for a few seconds so you can take it back.
+- Add tool card: choose which agent gets the access.
+- Integrations show one access level each: Read, Draft or Full access.
+- The + tab now reads New chat.
+- Free usage: the meter now says your usage is one-time and does not renew.
+
+# 1.3.3
+
+- iPad: the tab bar at the top is the only navigation. The left rail and the bottom bar are gone.
+- iPad: your avatar is at the top right of every screen, with Switch workspace and Profile.
+- iPad: the chat list stays beside the open chat in portrait and landscape. Hide or show it with the button at the top left.
+
 # 1.3.2
 
 - iPad: the chat list stays beside the open chat.

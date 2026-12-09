@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('@/lib/analytics', () => ({ trackSindreMessageSent: vi.fn() }))
 vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
 
 vi.mock('@/lib/api', () => ({
@@ -23,6 +24,7 @@ import {
 	useSendMessage,
 	useThreadReplies,
 } from '@/hooks/use-conversation'
+import { trackSindreMessageSent } from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type { MessageResponse, MessagesListResponse } from '@/lib/api'
 import { isTimelineMessage } from '@/lib/message-threads'
@@ -81,6 +83,41 @@ function deferred<T>() {
 	})
 	return { promise, resolve, reject }
 }
+
+describe('useSendMessage — analytics', () => {
+	beforeEach(() => vi.clearAllMocks())
+
+	it('sends sindre_message_sent once per accepted message, naming the chat it landed in', async () => {
+		const client = newClient()
+		client.setQueryData(mainKey, pages(message(1)))
+		vi.mocked(api.conversations.postMessage).mockResolvedValue(
+			message(10, { actorId: 'me', actorType: 'human' }),
+		)
+
+		const { result } = renderHook(() => useSendMessage(CONV, WS), { wrapper: wrapper(client) })
+		act(() => result.current.mutate({ content: 'hi' }))
+		await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+		expect(trackSindreMessageSent).toHaveBeenCalledOnce()
+		expect(trackSindreMessageSent).toHaveBeenCalledWith({ session_id: CONV })
+	})
+
+	it('uses the held message own chat, and sends nothing when the post fails', async () => {
+		const client = newClient()
+		vi.mocked(api.conversations.postMessage).mockRejectedValueOnce(new Error('no'))
+		const { result } = renderHook(() => useSendMessage(CONV, WS), { wrapper: wrapper(client) })
+		act(() => result.current.mutate({ content: 'x' }))
+		await waitFor(() => expect(result.current.isError).toBe(true))
+		expect(trackSindreMessageSent).not.toHaveBeenCalled()
+
+		vi.mocked(api.conversations.postMessage).mockResolvedValue(message(11))
+		act(() =>
+			result.current.mutate({ content: 'y', target: { conversationId: 'other', workspaceId: WS } }),
+		)
+		await waitFor(() => expect(result.current.isSuccess).toBe(true))
+		expect(trackSindreMessageSent).toHaveBeenCalledWith({ session_id: 'other' })
+	})
+})
 
 describe('useSendMessage — cache routing', () => {
 	beforeEach(() => vi.clearAllMocks())

@@ -1,4 +1,9 @@
-import { INTEGRATION_STATUS_ACTIVE, integrations, linkedinActions } from '@maskin/db/schema'
+import {
+	INTEGRATION_STATUS_ACTIVE,
+	integrations,
+	linkedinActions,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import type { LinkedInMcpInstanceConfig } from '@maskin/mcp/linkedin'
 import { toolName } from '@maskin/mcp/linkedin'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -13,14 +18,13 @@ import { encrypt } from '../../lib/crypto'
 import { registerLinkedInMcpInstance } from '../../lib/integrations/providers/linkedin-unipile/mcp-server'
 import { __setLinkedInClientForTests } from '../../lib/integrations/providers/linkedin-unipile/operations'
 import type { LinkedInClient } from '../../lib/integrations/providers/linkedin-unipile/unipile-client'
-import { insertLinkedinSendModes, insertWorkspace } from '../factories'
+import { insertActor, insertAgentGrant, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 /**
- * The LinkedIn send tools for an agent set to always allow (and for a workspace that never
- * saved a setting): the call goes out as given, with no draft and no card. Driven through a
- * real MCP client and server pair against real Postgres, because the send setting and the
- * action log are rows. The Unipile client is our own stub: this proves what we send and
+ * The LinkedIn send tools for an agent on Full: the call goes out as given, with no draft and
+ * no card. Driven through a real MCP client and server pair against real Postgres, because the
+ * level and the action log are rows. The Unipile client is our own stub: this proves what we send and
  * record, not what LinkedIn does with it.
  */
 
@@ -90,11 +94,13 @@ function stubClient() {
 	}
 }
 
-/** `mode` null saves no setting at all, the way a fresh workspace starts. */
-async function connect(mode: 'always_allow' | 'ask_first' | 'deny' | null = 'always_allow') {
-	const actorId = getTestActorId()
-	const ws = await insertWorkspace(db, actorId)
-	if (mode) await insertLinkedinSendModes(db, { workspaceId: ws.id, agentId: actorId, mode })
+/** The agent that sends has the given level on LinkedIn (Full unless a test says otherwise). */
+async function connect(level: 'read' | 'draft' | 'read_write' = 'read_write') {
+	const owner = getTestActorId()
+	const ws = await insertWorkspace(db, owner)
+	const agent = await insertActor(db, { type: 'agent' })
+	const actorId = agent.id
+	await db.insert(workspaceMembers).values({ workspaceId: ws.id, actorId, role: 'member' })
 	const [integration] = await db
 		.insert(integrations)
 		.values({
@@ -102,11 +108,17 @@ async function connect(mode: 'always_allow' | 'ask_first' | 'deny' | null = 'alw
 			provider: 'linkedin-unipile',
 			status: INTEGRATION_STATUS_ACTIVE,
 			credentials: encrypt(JSON.stringify({ account_id: 'acc-1', account_status: 'OK' })),
-			actorId,
-			createdBy: actorId,
+			actorId: owner,
+			createdBy: owner,
 		})
 		.returning()
 	if (!integration) throw new Error('integration was not inserted')
+	await insertAgentGrant(db, {
+		workspaceId: ws.id,
+		integrationId: integration.id,
+		actorId,
+		access: level,
+	})
 	const cfg: LinkedInMcpInstanceConfig = {
 		unipileAccSlug: 'test-acc',
 		identityType: 'personal',
@@ -136,7 +148,7 @@ const textOf = (result: unknown) =>
 		.map((c) => c.text ?? '')
 		.join('')
 
-describe('LinkedIn send tools for an agent set to always allow', () => {
+describe('LinkedIn send tools for an agent on Full', () => {
 	it('sends a message and a reply as given', async () => {
 		const stubs = stubClient()
 		const { call } = await connect()
@@ -188,37 +200,6 @@ describe('LinkedIn send tools for an agent set to always allow', () => {
 
 		expect(sent.isError).toBeFalsy()
 		expect(stubs.sendConnectionRequest).toHaveBeenCalledTimes(1)
-	})
-
-	it('sends an InMail as given, with the same credit rules, and needs an idempotency key', async () => {
-		const stubs = stubClient()
-		const { call } = await connect()
-
-		const missingKey = await call('send_inmail', {
-			recipient_provider_id: 'ACoRecipient',
-			body: 'Hi Ada, a question about your work.',
-		})
-		const sent = await call('send_inmail', {
-			recipient_provider_id: 'ACoRecipient',
-			body: 'Hi Ada, a question about your work.',
-			idempotency_key: 'k-direct-inmail',
-		})
-
-		expect(missingKey.isError).toBe(true)
-		expect(textOf(missingKey)).toContain('idempotency_key')
-		expect(sent.isError).toBeFalsy()
-		expect(stubs.sendMessage).toHaveBeenCalledTimes(1)
-		expect(stubs.sendMessage.mock.calls[0]?.[0]).toMatchObject({ inmail: true })
-	})
-
-	it('sends directly when no setting was ever saved, because a workspace starts by sending', async () => {
-		const stubs = stubClient()
-		const { call } = await connect(null)
-
-		const post = await call('publish_post', { text: 'Direct post, no setting saved' })
-
-		expect(post.isError).toBeFalsy()
-		expect(stubs.publishPost).toHaveBeenCalledTimes(1)
 	})
 
 	it('refuses a message or reply with no text, and sends nothing', async () => {
@@ -278,9 +259,9 @@ describe('LinkedIn send tools for an agent set to always allow', () => {
 		expect(stubs.publishPost).not.toHaveBeenCalled()
 	})
 
-	it('refuses every send when the setting is deny', async () => {
+	it('refuses every send for an agent on Read', async () => {
 		const stubs = stubClient()
-		const { call } = await connect('deny')
+		const { call } = await connect('read')
 
 		const results = [
 			await call('send_message', { recipient_urn: 'ACoAAA1', body: 'Hej', idempotency_key: 'k-d' }),
@@ -290,7 +271,7 @@ describe('LinkedIn send tools for an agent set to always allow', () => {
 
 		for (const result of results) {
 			expect(result.isError).toBe(true)
-			expect(textOf(result)).toContain('turned off')
+			expect(textOf(result)).toContain('only has Read')
 		}
 		expect(stubs.sendMessage).not.toHaveBeenCalled()
 		expect(stubs.publishPost).not.toHaveBeenCalled()

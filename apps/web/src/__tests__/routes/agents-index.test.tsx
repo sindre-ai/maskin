@@ -2,13 +2,21 @@ import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildActorListItem, buildSessionResponse } from '../factories'
 
-const { useActorsMock, useWorkspaceSessionsMock, useWorkspaceSessionStatsMock } = vi.hoisted(
-	() => ({
-		useActorsMock: vi.fn(),
-		useWorkspaceSessionsMock: vi.fn(),
-		useWorkspaceSessionStatsMock: vi.fn(),
-	}),
-)
+const {
+	useActorsMock,
+	useActiveWorkspaceSessionsMock,
+	useFeatureFlagMock,
+	useWorkspaceSessionsMock,
+	useWorkspaceSessionStatsMock,
+	trackRosterRenderedMock,
+} = vi.hoisted(() => ({
+	useActorsMock: vi.fn(),
+	useActiveWorkspaceSessionsMock: vi.fn(),
+	useFeatureFlagMock: vi.fn(),
+	useWorkspaceSessionsMock: vi.fn(),
+	useWorkspaceSessionStatsMock: vi.fn(),
+	trackRosterRenderedMock: vi.fn(),
+}))
 
 vi.mock('@tanstack/react-router', async () => {
 	const { mockTanStackRouter } = await import('../mocks/router')
@@ -26,7 +34,14 @@ vi.mock('@/lib/workspace-context', async (importOriginal) => ({
 
 vi.mock('@/hooks/use-loops', () => ({ useLoops: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-actors', () => ({ useActors: (wsId?: string) => useActorsMock(wsId) }))
+vi.mock('@/hooks/use-feature-flag', () => ({
+	useFeatureFlag: (id: string) => useFeatureFlagMock(id),
+}))
+vi.mock('@/lib/analytics', () => ({
+	trackAgentsRosterRendered: (p: unknown) => trackRosterRenderedMock(p),
+}))
 vi.mock('@/hooks/use-sessions', () => ({
+	useActiveWorkspaceSessions: (...args: unknown[]) => useActiveWorkspaceSessionsMock(...args),
 	useWorkspaceSessions: (...args: unknown[]) => useWorkspaceSessionsMock(...args),
 	useWorkspaceSessionStats: (wsId?: string) => useWorkspaceSessionStatsMock(wsId),
 }))
@@ -87,6 +102,11 @@ beforeEach(() => {
 	useWorkspaceSessionsMock.mockReturnValue({ data: [] })
 	useWorkspaceSessionStatsMock.mockReset()
 	useWorkspaceSessionStatsMock.mockReturnValue({ data: undefined })
+	useFeatureFlagMock.mockReset()
+	useFeatureFlagMock.mockReturnValue(false)
+	useActiveWorkspaceSessionsMock.mockReset()
+	useActiveWorkspaceSessionsMock.mockReturnValue({ data: undefined, isPending: true })
+	trackRosterRenderedMock.mockReset()
 })
 
 describe('AgentsPage', () => {
@@ -161,5 +181,82 @@ describe('AgentsPage', () => {
 		expect(useWorkspaceSessionStatsMock).toHaveBeenCalledWith('ws-1')
 		// One 100-newest list, no paged option: the page issues a constant number of session requests.
 		for (const call of useWorkspaceSessionsMock.mock.calls) expect(call).toEqual(['ws-1'])
+	})
+
+	describe('live status', () => {
+		it('paints the roster while the recent list is still loading, status pending', () => {
+			useActorsMock.mockReturnValue({
+				data: [buildActorListItem({ id: 'agent-a', type: 'agent' })],
+				isLoading: false,
+			})
+			useWorkspaceSessionsMock.mockReturnValue({ data: undefined, isLoading: true })
+			useActiveWorkspaceSessionsMock.mockReturnValue({ data: undefined, isPending: true })
+			mount()
+			expect(screen.queryByTestId('list-skeleton')).not.toBeInTheDocument()
+			expect(screen.getByTestId('agents-index-view')).toBeInTheDocument()
+			const props = viewCapture.__agentsViewCapture.lastProps
+			expect(props?.statusPending).toBe(true)
+			expect(props?.activeSessions).toBeUndefined()
+			expect(useActiveWorkspaceSessionsMock).toHaveBeenCalledWith('ws-1')
+			expect(trackRosterRenderedMock).not.toHaveBeenCalled()
+		})
+
+		it('hands the active set to the view once it answers and reports the render once', () => {
+			const agentA = buildActorListItem({ id: 'agent-a', type: 'agent' })
+			const agentB = buildActorListItem({ id: 'agent-b', type: 'agent' })
+			const human = buildActorListItem({ id: 'human-1', type: 'human' })
+			const activeSessions = [
+				{ id: 's-1', actorId: 'agent-a', status: 'running' },
+				// A queued agent is not working, so the roster event does not count it.
+				{ id: 's-3', actorId: 'agent-b', status: 'queued' },
+				{ id: 's-2', actorId: 'human-1', status: 'running' },
+			]
+			useActorsMock.mockReturnValue({ data: [agentA, agentB, human], isLoading: false })
+			useActiveWorkspaceSessionsMock.mockReturnValue({ data: activeSessions, isPending: false })
+			const { rerender } = mount()
+			const props = viewCapture.__agentsViewCapture.lastProps
+			expect(props?.activeSessions).toEqual(activeSessions)
+			expect(props?.statusPending).toBe(false)
+
+			rerender(<AgentsPage />)
+			expect(trackRosterRenderedMock).toHaveBeenCalledTimes(1)
+			expect(trackRosterRenderedMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					workspace_id: 'ws-1',
+					agent_count: 2,
+					active_count: 1,
+					duration_ms: expect.any(Number),
+				}),
+			)
+		})
+
+		it('keeps the roster usable and stops waiting when the active set fails', () => {
+			useActorsMock.mockReturnValue({
+				data: [buildActorListItem({ id: 'agent-a', type: 'agent' })],
+				isLoading: false,
+			})
+			useActiveWorkspaceSessionsMock.mockReturnValue({
+				data: undefined,
+				isPending: false,
+				isError: true,
+			})
+			mount()
+			const props = viewCapture.__agentsViewCapture.lastProps
+			expect(props?.statusPending).toBe(false)
+			expect(props?.activeSessions).toBeUndefined()
+			expect(trackRosterRenderedMock).toHaveBeenCalledTimes(1)
+		})
+
+		it('treats an empty active set as everyone idle, not as pending', () => {
+			useActorsMock.mockReturnValue({
+				data: [buildActorListItem({ id: 'agent-a', type: 'agent' })],
+				isLoading: false,
+			})
+			useActiveWorkspaceSessionsMock.mockReturnValue({ data: [], isPending: false })
+			mount()
+			const props = viewCapture.__agentsViewCapture.lastProps
+			expect(props?.activeSessions).toEqual([])
+			expect(props?.statusPending).toBe(false)
+		})
 	})
 })

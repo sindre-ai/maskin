@@ -52,16 +52,21 @@ private struct ChatsContainer: View {
 	@State private var store: ConversationsStore
 	@State private var chatSearch: ChatListSearchModel
 	@State private var showDisplay = false
-	/// The new chat list (flag chat-list-v2). Starts at the last answer and is read again on appear.
-	@State private var chatListV2 = ChatListFlagCache.lastKnown
+	/// The new chat list.
+	private var chatListV2: Bool { true }
 	@State private var selection: String?
 	@State private var search = ""
+	/// The Archived, Team and With pills of the search field. Unread, Working and Later are the
+	/// list's own chips (`store.listFilter`), so they are one state with them.
+	@State private var chatPills: [ListSearchPill] = []
 	@State private var searchPresented = false
 	@State private var newChat: NewChatRequest?
 	@State private var showThreads = false
 	/// iPad: which columns show. Regular width keeps the list beside the chat.
 	@State private var columnVisibility: NavigationSplitViewVisibility = .automatic
 	@State private var isPortrait = false
+	/// iPad: the panel button hid the list. Kept across chats and relaunch.
+	@AppStorage("chats.padListHidden") private var listHidden = false
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@Environment(\.liveMeeting) private var liveMeeting
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -85,7 +90,7 @@ private struct ChatsContainer: View {
 				source: APIChatSearch(
 					baseURL: environment.baseURL, clientSource: environment.clientSource,
 					credentials: environment.auth.credentialsProvider,
-					operators: { ChatListFlagCache.lastKnown })))
+					operators: { true })))
 		let store = ConversationsStore(
 			api: APIChatsSource(
 				client: environment.client, workspaceID: workspaceID,
@@ -94,8 +99,8 @@ private struct ChatsContainer: View {
 					credentials: environment.auth.credentialsProvider)),
 			events: environment.events, cache: environment.snapshotCache,
 			preferences: TeamPreferences(actorID: environment.auth.session?.actorId, workspaceID: workspaceID))
-		// The new list reads the attention fields from the first page when the flag was on last time.
-		store.readsAttention = ChatListFlagCache.lastKnown
+		// The new list reads the attention fields from the first page.
+		store.readsAttention = true
 		_store = State(initialValue: store)
 	}
 
@@ -104,12 +109,16 @@ private struct ChatsContainer: View {
 	var body: some View {
 		NavigationSplitView(columnVisibility: $columnVisibility) {
 			listChrome(ConversationListView(
-				store: store, selection: $selection, search: $search,
+				store: store, selection: $selection, search: serverQuery,
 				currentActorID: session?.actorId,
 				isLive: environment.events.connection != .failed,
 				sendTick: sendTick,
 				onNewChat: { recipient in newChat = NewChatRequest(recipient: recipient) },
-				onSearchEverywhere: { _ in runtime?.selectedTab = .search },
+				onSearchEverywhere: { words in
+					runtime?.searchEverything(.init(words: ListSearchMenu.textAfterPicking(words), scopes: [.team]))
+				},
+				hasSearchPills: !searchPills.isEmpty,
+				onClearSearchPills: { clearSearchPills() },
 				onSuggestion: { text in Task { await startWithChiefOfStaff(text: text) } },
 				onThreads: { showThreads = true },
 				chatSearch: chatSearch,
@@ -135,10 +144,19 @@ private struct ChatsContainer: View {
 						message: "Chat with your team and your agents.")
 				}
 			}
-			// The list stays beside the chat, so no panel button: the system's one goes too at regular
-			// width. A narrow window keeps its own back button.
+			// The panel button sits at the top left (ChatsListToggle) in place of the system's one, at
+			// regular width. A narrow window keeps its own back button.
 			.toolbar(
 				removing: ShellIdiom.isPad && horizontalSizeClass == .regular ? ToolbarDefaultItemKind.sidebarToggle : nil)
+			#if os(iOS)
+				.toolbar {
+					if ShellIdiom.isPad && horizontalSizeClass == .regular {
+						ToolbarItem(placement: .topBarLeading) {
+							ChatsListToggle(isShown: !listHidden) { listHidden.toggle() }
+						}
+					}
+				}
+			#endif
 		}
 		// Portrait pushes the thread aside for the list instead of drawing the list over it.
 		.modifier(PadSplitStyle())
@@ -152,27 +170,23 @@ private struct ChatsContainer: View {
 		.onChange(of: isPortrait, initial: true) {
 			guard ShellIdiom.isPad else { return }
 			columnVisibility = ChatsPadLayout.visibility(
-				portrait: isPortrait, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular)
+				portrait: isPortrait, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular,
+				listHidden: listHidden)
+		}
+		.onChange(of: listHidden, initial: true) {
+			guard ShellIdiom.isPad else { return }
+			columnVisibility = ChatsPadLayout.visibility(
+				portrait: isPortrait, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular,
+				listHidden: listHidden)
 		}
 		.onChange(of: selection) {
 			// Landscape keeps whatever the person chose. In portrait the list stays beside the chat at
 			// regular width; a narrow window gives an open chat the whole width.
 			guard ShellIdiom.isPad, isPortrait else { return }
 			columnVisibility = ChatsPadLayout.visibility(
-				portrait: true, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular)
+				portrait: true, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular,
+				listHidden: listHidden)
 		}
-		// The bottom bar under the list: it knows when a chat is open beside the list and leaves when a
-		// sheet of ours is up. Leaving Chats from that bar closes the chat.
-		.onChange(of: barBesideList, initial: true) { runtime?.chatOpenBesideList = barBesideList }
-		.onChange(of: runtime?.selectedTab) {
-			// Only where the bottom bar replaces the rail. Slide Over and a one-third split are portrait
-			// at compact width, keep the rail, and keep their open chat when the tab changes.
-			guard ShellIdiom.isPad, horizontalSizeClass == .regular, isPortrait,
-				runtime?.selectedTab != .chats
-			else { return }
-			selection = nil
-		}
-		.hidesPadBar(newChat != nil || showDisplay || showThreads)
 		.onChange(of: requestedConversationId, initial: true) {
 			ChatsScreen.consume(request: &requestedConversationId, into: &selection)
 		}
@@ -203,15 +217,6 @@ private struct ChatsContainer: View {
 			Task { await startWithChiefOfStaff(text: draft.text) }
 		}
 		.task { await store.start() }
-		.task {
-			let on = await ChatListFlag.isOn(APIFeatureFlags(client: environment.client))
-			ChatListFlagCache.lastKnown = on
-			chatListV2 = on
-			guard store.readsAttention != on else { return }
-			store.readsAttention = on
-			await store.refresh()
-			await store.refreshLater()
-		}
 		.onChange(of: selection != nil, initial: true) { _, open in runtime?.chatIsOpen = open }
 		.onChange(of: selection != nil || showThreads, initial: true) { _, covered in
 			runtime?.teamPill.isCovered = covered
@@ -220,7 +225,6 @@ private struct ChatsContainer: View {
 		.onDisappear {
 			store.stop()
 			runtime?.teamPill.detach(store)
-			runtime?.chatOpenBesideList = false
 		}
 		.sheet(isPresented: $showThreads) {
 			ThreadsSheet(environment: environment, conversations: store)
@@ -253,13 +257,7 @@ private struct ChatsContainer: View {
 				.safeAreaInset(edge: .top, spacing: 0) {
 					ChatsListHeader(
 						search: $search, displayActive: displayActive,
-						onDisplay: { showDisplay = true }, onNew: { newChat = NewChatRequest() },
-						onAccount: showsAccountAvatar ? { runtime?.showProfile = true } : nil,
-						accountName: session?.name ?? "", accountActorID: session?.actorId)
-				}
-				// The compact bar floats over the foot of this column: leave it room.
-				.safeAreaInset(edge: .bottom, spacing: 0) {
-					if barBesideList { Color.clear.frame(height: PadBarLayout.reserve) }
+						onDisplay: { showDisplay = true }, onNew: { newChat = NewChatRequest() })
 				}
 				#if os(iOS)
 					.toolbar(.hidden, for: .navigationBar)
@@ -279,31 +277,81 @@ private struct ChatsContainer: View {
 						displayToggle: { showDisplay = true },
 						hidesAvatar: true, newAlwaysVisible: true, newIsPrimary: true,
 						search: { searchPresented = true }))
-				.pageSearch(text: $search, isPresented: $searchPresented, prompt: "Search chats")
+				.pageSearch(
+					text: $search, isPresented: $searchPresented, prompt: ListSearchKind.chats.placeholder,
+					filters: chatListV2 ? searchFilters : nil)
 				.sheet(isPresented: $showDisplay) { ChatsDisplaySheet(store: store, chatListV2: chatListV2) }
 				// iPad spec: the Team column is 430 wide.
 				.navigationSplitViewColumnWidth(min: 360, ideal: 430, max: 520)
 		}
 	}
 
-	/// The bottom bar's layout has no sidebar or rail to hold the account, so the list header carries the avatar.
-	private var showsAccountAvatar: Bool {
-		runtime != nil && session != nil
-			&& ShellIdiom.barShowsAvatar(
-				hasRail: ShellIdiom.hasRail,
-				bottomBar: PadBarLayout.usesBottomBar(portrait: isPortrait, regularWidth: horizontalSizeClass == .regular))
+	// MARK: Search pills
+
+	/// Every pill in the field: the active chip, then Archived, Team and With.
+	private var searchPills: [ListSearchPill] {
+		var pills: [ListSearchPill] = []
+		if store.listFilter != .all {
+			pills.append(
+				ListSearchPill(sectionID: "show", valueID: store.listFilter.rawValue, title: "Show: \(store.listFilter.label)"))
+		}
+		return pills + chatPills
+	}
+
+	/// The words and operators the server search reads. A chip alone leaves the grouped list in place.
+	private var serverQuery: Binding<String> {
+		Binding(
+			get: { ChatListSearchQuery.compose(words: ListSearchMenu.textAfterPicking(search), pills: searchPills) },
+			set: { _ in })
+	}
+
+	private func clearSearchPills() {
+		chatPills = []
+		store.listFilter = .all
+	}
+
+	private var searchFilters: ListSearchFilters {
+		let me = session?.actorId
+		var people: [String: SearchPerson] = [:]
+		for chat in store.conversations {
+			for other in chat.others(excluding: me) {
+				people[other.id] = SearchPerson(id: other.id, name: other.name, isAgent: other.kind == .agent)
+			}
+		}
+		let teams = Set(store.conversations.flatMap(\.tags)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+		var catalog = [ListSearchSection(id: "show", title: "Show", values: ChatListSearchQuery.showValues)]
+		if !teams.isEmpty { catalog.append(ListSearchSection(id: "team", title: "Team", values: teams.map { ($0, $0) })) }
+		if !people.isEmpty { catalog.append(ListSearchSection(id: "with", title: "With", people: Array(people.values))) }
+		return ListSearchFilters(
+			catalog: catalog, pills: searchPills,
+			pick: { option in
+				switch option.sectionID {
+				case "show":
+					// Unread, Working and Later press their chip; Archived is a filter word.
+					if let chip = ChatListFilter(rawValue: option.valueID) {
+						store.listFilter = chip
+					} else {
+						chatPills.removeAll { $0.sectionID == "show" }
+						chatPills.append(option.pill)
+					}
+				default:
+					chatPills.removeAll { $0.sectionID == option.sectionID && option.sectionID == "team" }
+					chatPills.append(option.pill)
+				}
+			},
+			remove: { pill in
+				if pill.sectionID == "show", ChatListFilter(rawValue: pill.valueID) != nil {
+					store.listFilter = .all
+				} else {
+					chatPills.removeAll { $0.id == pill.id }
+				}
+			},
+			clearAll: { clearSearchPills() })
 	}
 
 	/// The Display options differ from the defaults.
 	private var displayActive: Bool {
 		chatListV2 ? store.listGroupBy != .date : !store.displayOptions.isDefault
-	}
-
-	/// A chat is open beside the list in portrait, where the bottom bar shrinks to icons under the list.
-	private var barBesideList: Bool {
-		ShellIdiom.hasRail
-			&& PadBarLayout.usesBottomBar(portrait: isPortrait, regularWidth: horizontalSizeClass == .regular)
-			&& selection != nil
 	}
 
 	/// A flow row's selection key is `flow:<id>`; everything else is a conversation id.

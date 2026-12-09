@@ -340,6 +340,27 @@ describe('Conversations Integration', () => {
 				),
 			)
 			expect(res.status).toBe(400)
+			const body = (await res.json()) as { error: { message: string } }
+			expect(body.error.message).toBe('One or more participants are not members of this workspace')
+			expect(JSON.stringify(body)).toContain(`Not a member: ${outsider.id}`)
+		})
+
+		it('names a participant id that matches no actor as unknown, not as a non-member', async () => {
+			const unknownId = crypto.randomUUID()
+			const { app } = createConversationsApp(ownerId)
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/conversations',
+					{ title: 'Typo', participant_actor_ids: [unknownId] },
+					{ 'x-workspace-id': workspaceId },
+				),
+			)
+			expect(res.status).toBe(400)
+			const body = (await res.json()) as { error: { message: string } }
+			expect(body.error.message).toBe(`Unknown actor id: ${unknownId}`)
+			expect(JSON.stringify(body)).not.toContain('Not a member')
 		})
 
 		it('lists conversations for the caller with unread counts, excluding non-participants', async () => {
@@ -1228,6 +1249,43 @@ describe('Conversations Integration', () => {
 			expect(detail.status).toBe(200)
 			const detailBody = (await detail.json()) as { pinned: boolean }
 			expect(detailBody.pinned).toBe(true)
+		})
+
+		it('tells an add of an unknown actor id apart from an add of a non-member', async () => {
+			const outsider = await insertActor(db, { type: 'human' })
+			const unknownId = crypto.randomUUID()
+			const { app: ownerApp } = createConversationsApp(ownerId)
+			const created = await ownerApp.request(
+				jsonRequest(
+					'POST',
+					'/api/conversations',
+					{ title: 'Add errors', participant_actor_ids: [] },
+					{ 'x-workspace-id': workspaceId },
+				),
+			)
+			const conversation = (await created.json()) as { id: string }
+			const add = (actorId: string) =>
+				ownerApp.request(
+					jsonRequest(
+						'POST',
+						`/api/conversations/${conversation.id}/participants`,
+						{ actor_ids: [actorId] },
+						{ 'x-workspace-id': workspaceId },
+					),
+				)
+
+			const unknownRes = await add(unknownId)
+			expect(unknownRes.status).toBe(400)
+			const unknownBody = (await unknownRes.json()) as { error: { message: string } }
+			expect(unknownBody.error.message).toBe(`Unknown actor id: ${unknownId}`)
+
+			const outsiderRes = await add(outsider.id)
+			expect(outsiderRes.status).toBe(400)
+			const outsiderBody = (await outsiderRes.json()) as { error: { message: string } }
+			expect(outsiderBody.error.message).toBe(
+				'One or more actors are not members of this workspace',
+			)
+			expect(JSON.stringify(outsiderBody)).toContain(`Not a member: ${outsider.id}`)
 		})
 
 		it('replies to an add with the participant list, matching the declared reply schema', async () => {

@@ -19,13 +19,14 @@
 // ours — browsers enforce every CSP meta in the document.
 //
 // Live data: the file viewer is now a second host of the data bridge (see the bridge
-// section below). Behind the living-view-refresh flag it puts live rows, projected to a
+// section below). It puts live rows, projected to a
 // fixed set of fields, in the frame after the user clicks Refresh. The frame's navigation
 // reset is a tripwire, not protection: the request has already left by the time a second
 // load is seen, and no CSP directive covers it. The controls that matter are what the
-// host answers (only after a click, only contract fields) and who has the flag.
+// host answers (only after a click, only contract fields).
 
 import { type DataQuerySpec, dataQuerySpecSchema } from '@maskin/shared'
+import { DESIGN_FRAME_SCRIPT } from './design-mode'
 import {
 	LIST_REFUSED_MESSAGE,
 	type ListSourceEntry,
@@ -55,6 +56,17 @@ const CSP_META = `<meta http-equiv="Content-Security-Policy" content="${MINI_APP
 // future dynamic bridge reuses: v2 swaps this getter's population source
 // without touching the app-facing global. Missing/invalid data yields null.
 const DATA_SLOT_BOOTSTRAP = `<script>Object.defineProperty(window,'${APP_DATA_GLOBAL}',{configurable:true,get:function(){var n=document.getElementById('${DATA_SLOT_ID}');if(!n)return null;try{return JSON.parse(n.textContent||'{}')}catch(e){return null}}});</script>`
+
+// Opens a plain link in a new tab. The frames that run this have no origin and no same-origin
+// access, so a link without target=_blank navigates the frame itself and the page it loads
+// (the app, a customer site) runs without storage and shows blank. A new tab escapes the sandbox
+// (allow-popups-to-escape-sandbox) and loads as a normal page. It reads the click in the bubble
+// phase, so a deck that handles its own click first (and calls preventDefault) is left alone, and
+// it takes the middle click too, since a modifier or middle click opens a tab that keeps the
+// sandbox. Same-document links (#id) and other schemes (mailto, tel) keep their default. A link
+// that already has target=_blank is left to the browser. Not injected into the isolation frame,
+// which has no allow-popups on purpose (see the isolation frame below).
+const LINK_OPENER = `<script>(function(){function open(e){if(e.defaultPrevented||e.button>1)return;var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.getAttribute('href')||'';if(h.charAt(0)==='#')return;var u;try{u=new URL(h,document.baseURI)}catch(x){return}if(u.protocol!=='http:'&&u.protocol!=='https:')return;if((a.getAttribute('target')||'').toLowerCase()==='_blank'&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.button===0)return;e.preventDefault();window.open(u.href,'_blank','noopener')}document.addEventListener('click',open);document.addEventListener('auxclick',open)})();</script>`
 
 // Advances past the tag that starts at `start` (which points at `<`), returning
 // the index just past its closing `>`. A `>` inside a quoted attribute value is
@@ -194,7 +206,7 @@ export function stripDnsPrefetchControl(html: string): string {
 // metas, then the platform footer is placed by the byte-preserving scan.
 export function prepareMiniAppHtml(html: string): string {
 	const scrubbed = stripMetaRefresh(stripAgentCsp(html))
-	return injectIntoHtml(scrubbed, CSP_META + DATA_SLOT_BOOTSTRAP)
+	return injectIntoHtml(scrubbed, CSP_META + DATA_SLOT_BOOTSTRAP + LINK_OPENER)
 }
 
 // postMessage type the viewer stage listens for to learn the natural document
@@ -320,7 +332,7 @@ export function prepareStoryHtml(html: string, start = 0): string {
 	const scrubbed = stripMetaRefresh(stripAgentCsp(html))
 	return injectIntoHtml(
 		scrubbed,
-		CSP_META + DATA_SLOT_BOOTSTRAP + pagingController({ takeover: true, start }),
+		CSP_META + DATA_SLOT_BOOTSTRAP + LINK_OPENER + pagingController({ takeover: true, start }),
 	)
 }
 
@@ -331,10 +343,18 @@ export function prepareStoryHtml(html: string, start = 0): string {
 // deck render mode to additionally inject the paging controller. Both scripts
 // ride the same fragment, so this stays a single `injectIntoHtml` call — see
 // the header comment on `injectIntoHtml` above.
-export function prepareViewerHtml(html: string, options?: { paged?: boolean }): string {
+export function prepareViewerHtml(
+	html: string,
+	options?: { paged?: boolean; design?: boolean },
+): string {
 	const scrubbed = stripMetaRefresh(stripAgentCsp(html))
 	const paging = options?.paged ? VIEWER_PAGING_CONTROLLER : ''
-	return injectIntoHtml(scrubbed, CSP_META + DATA_SLOT_BOOTSTRAP + VIEWER_REPORTER + paging)
+	// Design mode (flag design-mode): the element picker and page reporter ride the same fragment.
+	const design = options?.design ? DESIGN_FRAME_SCRIPT : ''
+	return injectIntoHtml(
+		scrubbed,
+		CSP_META + DATA_SLOT_BOOTSTRAP + LINK_OPENER + VIEWER_REPORTER + paging + design,
+	)
 }
 
 // ---------------------------------------------------------------------------

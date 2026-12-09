@@ -16,7 +16,7 @@ import {
 } from '@/components/chat/linked-object-reference'
 import { useLinkedPanel } from '@/components/chat/linked-panel-context'
 import { StatusSelect } from '@/components/objects/property-selects'
-import { DraftTextEditor } from '@/components/shared/draft-text-editor'
+import { DraftReadOnlyBox, DraftTextEditor } from '@/components/shared/draft-text-editor'
 import { FilePreview, isPreviewableFile } from '@/components/shared/file-preview'
 import { type LinkedCardsOptions, MarkdownContent } from '@/components/shared/markdown-content'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
@@ -136,10 +136,15 @@ export function LinkedObjectCard({
 	)
 	const measured = verdict !== null && verdict.hash === draftHash
 	const overflowing = measured && verdict.overflowing
-	// Editing the text needs a chat; a standalone card changes the status and approves only.
+	// A chat card and a standalone card (beside a loop view) both let the person edit the text:
+	// the person types it on this card, outside any view, and it saves as them. Skip needs a chat.
 	const inChat = Boolean(conversationId && agentId)
+	const canEditBody = inChat || standalone
 	const canEditText =
-		inChat && object?.preview?.delivery?.state !== 'sent' && measured && !(clamped && overflowing)
+		canEditBody &&
+		object?.preview?.delivery?.state !== 'sent' &&
+		measured &&
+		!(clamped && overflowing)
 	const editorOpen = Boolean(object?.preview) && canEditText
 	const note = useContext(DraftNotesContext).get(objectId)
 	// Skip is a message to the agent in this chat. Whether it was sent is read back from the chat's
@@ -388,10 +393,10 @@ export function LinkedObjectCard({
 					    saw. Any other object: click the text to edit it, saved when you click away.
 					    A long draft is cut at about 12 lines with Show all, never a scroll box. */}
 					<div
-						ref={textRef}
+						ref={preview ? undefined : textRef}
 						className={cn(
 							'px-3 pt-2 text-[13.5px]',
-							clamped && !editorOpen && 'max-h-76 overflow-hidden',
+							!preview && clamped && !editorOpen && 'max-h-76 overflow-hidden',
 						)}
 					>
 						{preview ? (
@@ -401,13 +406,21 @@ export function LinkedObjectCard({
 								fallback={shown}
 								// A clamped draft is read first (the gate below), so it is edited once opened in full.
 								canEdit={canEditText}
-								readOnly={(text) => <MarkdownContent content={edit ?? text} size="sm" />}
+								// The same box as the text box, so opening the text changes the height and nothing else.
+								readOnly={(text) => (
+									<DraftReadOnlyBox
+										text={edit ?? text}
+										clamped={clamped}
+										fade={clamped && overflowing}
+										textRef={textRef}
+									/>
+								)}
 							/>
 						) : shown ? (
 							<MarkdownContent
 								content={shown}
 								size="sm"
-								editable={inChat}
+								editable={canEditBody}
 								editorLabel="Edit the text"
 								onChange={async (value) => {
 									await update.mutateAsync({ id: object.id, data: { content: value } })

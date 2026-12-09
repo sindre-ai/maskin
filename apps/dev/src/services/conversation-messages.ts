@@ -1,14 +1,16 @@
 import type { Database, Transaction } from '@maskin/db'
-import { conversations, messages } from '@maskin/db/schema'
-import type { MessageMetadata } from '@maskin/shared'
-import { eq } from 'drizzle-orm'
+import { actors, conversationParticipants, conversations, messages } from '@maskin/db/schema'
+import type { MessageMetadata, MessageRelay } from '@maskin/shared'
+import { and, eq, isNull } from 'drizzle-orm'
 import { postComment } from '../lib/comments'
 import { fileIdsInText, linkFilesToConversation } from '../lib/conversation-file-links'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
+import { isNotSupportRelayActor } from '../lib/support-relay-marker'
 import { resolveCardFromAnswerMessage } from './card-resolution'
 import { messageNeedsPerson, reopenArchivedChat } from './chat-needs-person'
 import { notifyChatMention, notifyChatReply, resolveAnsweredQuestions } from './chat-notifications'
+import { type TeamCopy, relaySupportMessage } from './support-relay'
 
 export type InsertConversationMessageArgs = {
 	conversationId: string
@@ -16,7 +18,7 @@ export type InsertConversationMessageArgs = {
 	/** The author — human or agent; role is derived from actors.type. */
 	actorId: string
 	content: string
-	metadata: MessageMetadata | null
+	metadata: (MessageMetadata & { relay?: MessageRelay }) | null
 	sessionId: string | null
 	kind?: 'message' | 'system'
 	/** Reply in the thread rooted at this message id; null/absent for a top-level message. */
@@ -25,6 +27,14 @@ export type InsertConversationMessageArgs = {
 	threadAlsoInChannel?: boolean
 	/** Do not copy a message of an object's chat onto the object as a comment (a call receipt is not something said). */
 	skipObjectMirror?: boolean
+	/** Do not copy this message to the other half of a support-chat pair (set by the relay itself, never by a caller). */
+	skipRelay?: boolean
+	/**
+	 * Called once when this message is a customer's and was freshly copied into our copy of the
+	 * support chat. Only the post route passes it, because only it holds the session manager that
+	 * can wake Customer Success. Insert itself never wakes anyone.
+	 */
+	onCopiedToTeam?: (copy: TeamCopy) => Promise<void> | void
 }
 
 export type InsertedConversationMessage = typeof messages.$inferSelect
@@ -183,7 +193,57 @@ export async function insertConversationMessage(
 		})
 	}
 
+	// A message in a support chat is copied to the other half of its pair. Last, so the message is
+	// fully in (notified, answered) before anything else is written. A relay copy and a notice set
+	// skipRelay, so a copy is never copied again. Never throws: the message is already saved.
+	if (!args.skipRelay) {
+		try {
+			await relaySupportMessage(
+				db,
+				{
+					id: created.id,
+					conversationId: args.conversationId,
+					workspaceId: args.workspaceId,
+					actorId: args.actorId,
+					content: args.content,
+					metadata: args.metadata,
+					kind: args.kind ?? 'message',
+					threadRootId: args.threadRootId ?? null,
+				},
+				{ onCopiedToTeam: args.onCopiedToTeam },
+			)
+		} catch (err) {
+			logger.error('Support relay copy failed', {
+				conversationId: args.conversationId,
+				messageId: created.id,
+				error: String(err),
+			})
+		}
+	}
+
 	return created
+}
+
+/**
+ * Whether a person is in the chat right now: a participant who has not left, of actor type human.
+ * The hidden actor that carries a support chat's copied messages is typed human too but is not a
+ * person, so it does not count.
+ */
+async function chatHasPerson(db: Database | Transaction, conversationId: string): Promise<boolean> {
+	const [row] = await db
+		.select({ actorId: conversationParticipants.actorId })
+		.from(conversationParticipants)
+		.innerJoin(actors, eq(actors.id, conversationParticipants.actorId))
+		.where(
+			and(
+				eq(conversationParticipants.conversationId, conversationId),
+				isNull(conversationParticipants.leftAt),
+				eq(actors.type, 'human'),
+				isNotSupportRelayActor(),
+			),
+		)
+		.limit(1)
+	return row !== undefined
 }
 
 /**
@@ -193,6 +253,12 @@ export async function insertConversationMessage(
  * own responder already wakes the agents, and the comment dispatcher must not wake
  * them a second time. Event triggers still see it. Best effort: a failed mirror is
  * logged and never blocks the message.
+ *
+ * Only a chat with no person in it is copied (Magnus, 7 Dec 2026): when a person is talking in
+ * the chat, their messages stay in the chat and do not flood the object's activity. The check
+ * runs on every message, so a person who joins an agent-only chat stops the copying from then on,
+ * and one who leaves starts it again. Comments already copied stay. The other direction, a
+ * comment on the object shown in its chat, is unchanged (object-chat-sync).
  */
 export async function mirrorAsObjectComment(
 	db: Database | Transaction,
@@ -214,6 +280,7 @@ export async function mirrorAsObjectComment(
 			.where(eq(conversations.id, msg.conversationId))
 			.limit(1)
 		if (conversation?.subjectType !== 'object' || !conversation.subjectId) return
+		if (await chatHasPerson(db, msg.conversationId)) return
 
 		await postComment(db, {
 			workspaceId: msg.workspaceId,

@@ -74,10 +74,13 @@ test.describe('Sandboxed iframe mini-app viewer', () => {
 
 			// The html file's bytes render inside a srcdoc iframe whose sandbox
 			// grants scripts but not same-origin — the isolation contract, and the
-			// reason the sandbox attribute must be exactly "allow-scripts".
+			// reason the sandbox attribute must be exactly scripts plus popups (never same-origin).
 			const preview = page.getByTitle(`Preview of ${file.name}`)
 			await expect(preview).toBeVisible({ timeout: 10000 })
-			await expect(preview).toHaveAttribute('sandbox', 'allow-scripts')
+			await expect(preview).toHaveAttribute(
+				'sandbox',
+				'allow-scripts allow-popups allow-popups-to-escape-sandbox',
+			)
 
 			// The document body is the prepared html: platform CSP meta + data slot
 			// injected, the agent's own CSP meta stripped.

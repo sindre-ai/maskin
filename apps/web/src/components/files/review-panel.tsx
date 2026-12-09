@@ -13,6 +13,7 @@ import type { FileCommentDraft } from '@/lib/file-comments-context'
 import { summarizeOpenComments } from '@/lib/file-review-summary'
 import { textCommentCardId } from '@/lib/text-comments-context'
 import type { AttachingObject, ProvenanceResolution } from '@/lib/viewer-provenance'
+import type { DesignMark } from '@maskin/shared'
 import { Check } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
@@ -47,7 +48,15 @@ export interface ReviewPanelProps {
 		// After a successful send the panel foot names the driver in the lock.
 		lockedDriverName: string | null
 		lockedDriverType: 'human' | 'agent' | null
+		// Set when a send failed before the round went out. The changes stay in the list.
+		error?: string | null
 	}
+	// Design mode: id of the mockup page on screen, so its group comes first. Absent otherwise.
+	currentDesignPageId?: string | null
+	// Design mode: ids of mockup pages that no longer exist (their items group under "Page not
+	// found"), and ids of items whose element is gone from the page they were made on.
+	missingDesignPageIds?: ReadonlySet<string>
+	missingDesignElementIds?: ReadonlySet<string>
 	// Callbacks
 	onSendRound: (targetObjectId: string) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
@@ -92,6 +101,9 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		onFilterChange,
 		provenance,
 		sendState,
+		currentDesignPageId,
+		missingDesignPageIds,
+		missingDesignElementIds,
 		onSendRound,
 		onUpdateDraftBody,
 		onRemoveDraft,
@@ -147,9 +159,9 @@ export function ReviewPanel(props: ReviewPanelProps) {
 	// pins that lost their page during migration) get their own "No page" bucket
 	// pinned at the end.
 	const groups = useMemo(() => {
-		const byPage = groupByPage(pinned)
+		const byPage = groupByPage(pinned, currentDesignPageId, missingDesignPageIds)
 		return textGroup ? [textGroup, ...byPage] : byPage
-	}, [pinned, textGroup])
+	}, [pinned, textGroup, currentDesignPageId, missingDesignPageIds])
 
 	const emptyCopy = emptyStateCopy(filter, roundComments.length, roundFilter !== null, textMode)
 
@@ -200,7 +212,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 			//   at ≤600).
 			className={cn(
 				'flex h-full flex-col bg-card',
-				layout === 'inline' ? 'w-[344px] flex-shrink-0 border-l' : 'w-full',
+				layout === 'inline' ? 'w-[344px] flex-shrink-0 border-l' : 'min-h-0 w-full',
 			)}
 			aria-label="Review panel"
 		>
@@ -230,6 +242,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 								onReopen={onReopenComment}
 								activeId={activeCommentId}
 								orphanedIds={orphanedIds}
+								missingElementIds={missingDesignElementIds}
 								onActivate={onActivateComment}
 							/>
 						))}
@@ -238,6 +251,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 								drafts={draftsForFile}
 								activeId={activeCommentId}
 								orphanedIds={orphanedIds}
+								missingElementIds={missingDesignElementIds}
 								onActivate={onActivateComment}
 								onUpdateDraftBody={onUpdateDraftBody}
 								onRemoveDraft={onRemoveDraft}
@@ -330,6 +344,8 @@ interface PageGroupData {
 	key: string
 	pageLabel: string
 	comments: FileCommentDto[]
+	// The mockup page on screen.
+	current?: boolean
 }
 
 // The text group is the one group that is not a page: comments anchored to a
@@ -350,9 +366,38 @@ function splitTextComments(comments: FileCommentDto[]): {
 	}
 }
 
-function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
+// Items whose mockup page was renamed or removed stay visible in one group of their own.
+const PAGE_MISSING_KEY = '__pagemissing'
+
+function groupByPage(
+	comments: FileCommentDto[],
+	currentDesignPageId?: string | null,
+	missingDesignPageIds?: ReadonlySet<string>,
+): PageGroupData[] {
 	const byPage = new Map<string, FileCommentDto[]>()
+	// Marks made in design mode group under the mockup page they were made on, headed by the
+	// page's own name. Their keys start with "design:" so they never mix with numeric pages.
+	const designNames = new Map<string, string>()
 	for (const c of comments) {
+		const mark = c.designMark
+		if (
+			mark?.pageId &&
+			missingDesignPageIds?.has(mark.pageId) &&
+			mark.pageId !== currentDesignPageId
+		) {
+			const arr = byPage.get(PAGE_MISSING_KEY)
+			if (arr) arr.push(c)
+			else byPage.set(PAGE_MISSING_KEY, [c])
+			continue
+		}
+		if (mark?.pageId) {
+			const key = `design:${mark.pageId}`
+			designNames.set(key, mark.pageName || mark.pageId)
+			const arr = byPage.get(key)
+			if (arr) arr.push(c)
+			else byPage.set(key, [c])
+			continue
+		}
 		const key = c.page === null ? '__nopage' : String(c.page)
 		const arr = byPage.get(key)
 		if (arr) arr.push(c)
@@ -361,7 +406,7 @@ function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
 	const groups: PageGroupData[] = []
 	// Numeric pages first, ascending, then the no-page bucket.
 	for (const [key, list] of byPage.entries()) {
-		if (key === '__nopage') continue
+		if (key === '__nopage' || key === PAGE_MISSING_KEY || key.startsWith('design:')) continue
 		groups.push({
 			key,
 			pageLabel: `Page ${Number(key) + 1}`,
@@ -369,6 +414,30 @@ function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
 		})
 	}
 	groups.sort((a, b) => Number(a.key) - Number(b.key))
+	// Mockup pages next, the page on screen first.
+	const design: PageGroupData[] = []
+	for (const [key, list] of byPage.entries()) {
+		if (!key.startsWith('design:')) continue
+		design.push({
+			key,
+			pageLabel: designNames.get(key) ?? 'Page',
+			comments: list,
+			current: currentDesignPageId != null && key === `design:${currentDesignPageId}`,
+		})
+	}
+	design.sort(
+		(a, b) =>
+			Number(b.key === `design:${currentDesignPageId}`) -
+			Number(a.key === `design:${currentDesignPageId}`),
+	)
+	groups.unshift(...design)
+	const missing = byPage.get(PAGE_MISSING_KEY)
+	if (missing)
+		groups.splice(design.length, 0, {
+			key: PAGE_MISSING_KEY,
+			pageLabel: 'Page not found',
+			comments: missing,
+		})
 	if (byPage.has('__nopage')) {
 		groups.push({
 			key: '__nopage',
@@ -387,6 +456,7 @@ function PageGroup({
 	onReopen,
 	activeId,
 	orphanedIds,
+	missingElementIds,
 	onActivate,
 }: {
 	group: PageGroupData
@@ -395,6 +465,7 @@ function PageGroup({
 	onReopen: (c: FileCommentDto) => void
 	activeId: string | null
 	orphanedIds?: ReadonlySet<string>
+	missingElementIds?: ReadonlySet<string>
 	onActivate?: (id: string, options?: { focus?: boolean }) => void
 }) {
 	// Thread rendering: any comment with `parentId === null` is a root; its
@@ -412,7 +483,17 @@ function PageGroup({
 	return (
 		<div className="border-b last:border-b-0">
 			<div className="sticky top-0 z-10 flex items-center justify-between border-b bg-card px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-				<span>{group.pageLabel}</span>
+				<div className="flex min-w-0 items-center gap-2">
+					<span className="truncate">{group.pageLabel}</span>
+					{group.current && (
+						<span
+							className="rounded-sm bg-secondary px-1.5 py-0.5 text-[9px] font-medium text-secondary-foreground"
+							data-testid="current-page-label"
+						>
+							Current page
+						</span>
+					)}
+				</div>
 				<span className="tabular-nums">{group.comments.length}</span>
 			</div>
 			<ul className="flex flex-col gap-0">
@@ -425,6 +506,7 @@ function PageGroup({
 							onReopen={onReopen}
 							active={activeId === root.id}
 							orphaned={orphanedIds?.has(root.id) ?? false}
+							elementMissing={missingElementIds?.has(root.id) ?? false}
 							onActivate={onActivate}
 						/>
 						{(repliesByParent.get(root.id) ?? []).map((reply) => (
@@ -453,6 +535,7 @@ function CommentCard({
 	onReopen,
 	active,
 	orphaned,
+	elementMissing,
 	onActivate,
 }: {
 	comment: FileCommentDto
@@ -462,6 +545,7 @@ function CommentCard({
 	onReopen: (c: FileCommentDto) => void
 	active?: boolean
 	orphaned?: boolean
+	elementMissing?: boolean
 	onActivate?: (id: string, options?: { focus?: boolean }) => void
 }) {
 	const author = actorsById.get(comment.authorId)
@@ -470,6 +554,9 @@ function CommentCard({
 	const canWrite = useCanWrite()
 
 	const textAnchor = comment.textAnchor ?? null
+	// A mark made in design mode: its card is the way back to the page and element it was made on.
+	const designMark =
+		!textAnchor && !isReply && comment.selector ? (comment.designMark ?? null) : null
 
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: a click on the card supplements the quote button, which is the keyboard way to the same highlight
@@ -487,7 +574,7 @@ function CommentCard({
 				active && 'bg-brand-subtle',
 			)}
 			onClick={
-				textAnchor && !orphaned && onActivate
+				((textAnchor && !orphaned) || designMark) && onActivate
 					? (event) => {
 							if ((event.target as HTMLElement).closest('button, a')) return
 							onActivate(comment.id)
@@ -523,6 +610,13 @@ function CommentCard({
 					quote={textAnchor.quote}
 					orphaned={orphaned ?? false}
 					onGo={() => onActivate?.(comment.id, { focus: true })}
+				/>
+			)}
+			{designMark && (
+				<DesignTarget
+					label={designMark.elementText || comment.selector || 'Element'}
+					missing={elementMissing ?? false}
+					onGo={() => onActivate?.(comment.id)}
 				/>
 			)}
 			<p className="whitespace-pre-wrap text-foreground/90">{comment.body}</p>
@@ -611,10 +705,45 @@ function CommentQuote({
 	)
 }
 
+// The element an item was made on. Pressing it shows that page in the mockup and outlines the
+// element; when the element is no longer there the card says so and stays.
+function DesignTarget({
+	label,
+	missing,
+	onGo,
+}: {
+	label: string
+	missing: boolean
+	onGo: () => void
+}) {
+	return (
+		<>
+			<button
+				type="button"
+				aria-label="Show in mockup"
+				title={label}
+				onClick={onGo}
+				className={cn(
+					QUOTE_CLASS,
+					'transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11',
+				)}
+			>
+				{label}
+			</button>
+			{missing && (
+				<p className="text-[11px] text-warning" data-testid="element-not-found">
+					Element not found on this page
+				</p>
+			)}
+		</>
+	)
+}
+
 function DraftGroup({
 	drafts,
 	activeId,
 	orphanedIds,
+	missingElementIds,
 	onActivate,
 	onUpdateDraftBody,
 	onRemoveDraft,
@@ -623,6 +752,7 @@ function DraftGroup({
 	drafts: FileCommentDraft[]
 	activeId: string | null
 	orphanedIds?: ReadonlySet<string>
+	missingElementIds?: ReadonlySet<string>
 	onActivate?: (id: string, options?: { focus?: boolean }) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
 	onRemoveDraft: (tempId: string) => void
@@ -646,6 +776,7 @@ function DraftGroup({
 							draft={draft}
 							active={activeId === draft.tempId}
 							orphaned={orphanedIds?.has(draft.tempId) ?? false}
+							elementMissing={missingElementIds?.has(draft.tempId) ?? false}
 							onActivate={onActivate}
 							onUpdateDraftBody={onUpdateDraftBody}
 							onRemoveDraft={onRemoveDraft}
@@ -658,10 +789,43 @@ function DraftGroup({
 	)
 }
 
+const DESIGN_CHANGE_LABEL = {
+	edit: 'Text change',
+	remove: 'Delete',
+	duplicate: 'Duplicate',
+} as const
+
+function DesignChangeSummary({
+	mark,
+	selector,
+}: {
+	mark: DesignMark
+	selector: string | null
+}) {
+	return (
+		<div className="flex flex-col gap-0.5 text-xs">
+			{mark.kind === 'edit' ? (
+				<p className="break-words">
+					<span className="text-muted-foreground line-through">
+						{mark.oldText ?? mark.elementText}
+					</span>{' '}
+					<span className="font-medium text-foreground">{mark.newText}</span>
+				</p>
+			) : (
+				<p className="break-words text-foreground">{mark.elementText || selector}</p>
+			)}
+			{mark.kind === 'remove' && (
+				<p className="text-[11px] text-muted-foreground">Agent will also close the leftover gap.</p>
+			)}
+		</div>
+	)
+}
+
 function DraftCard({
 	draft,
 	active,
 	orphaned,
+	elementMissing,
 	onActivate,
 	onUpdateDraftBody,
 	onRemoveDraft,
@@ -670,6 +834,7 @@ function DraftCard({
 	draft: FileCommentDraft
 	active: boolean
 	orphaned: boolean
+	elementMissing: boolean
 	onActivate?: (id: string, options?: { focus?: boolean }) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
 	onRemoveDraft: (tempId: string) => void
@@ -678,6 +843,37 @@ function DraftCard({
 	const [localBody, setLocalBody] = useState(draft.body)
 	const canWrite = useCanWrite()
 	const textAnchor = draft.textAnchor
+	const mark = draft.designMark
+	// A text edit, removal or duplicate made in the mockup: nothing to type, only to keep or drop.
+	if (mark && mark.kind !== 'comment') {
+		return (
+			<article
+				data-comment-draft
+				data-comment-id={draft.tempId}
+				data-design-change={mark.kind}
+				className="flex flex-col gap-1.5"
+			>
+				<header className="flex items-center gap-2 text-[11px] text-muted-foreground">
+					<span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[9px] font-medium uppercase text-warning">
+						{DESIGN_CHANGE_LABEL[mark.kind]}
+					</span>
+					<span className="min-w-0 truncate">{mark.pageName || mark.pageId || 'No page'}</span>
+				</header>
+				<DesignChangeSummary mark={mark} selector={draft.selector} />
+				<div className="flex items-center gap-1">
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						className="h-7 px-2 text-xs max-md:h-11"
+						onClick={() => onRemoveDraft(draft.tempId)}
+					>
+						Discard
+					</Button>
+				</div>
+			</article>
+		)
+	}
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: a click on the card supplements the quote button, which is the keyboard way to the same highlight
 		<article
@@ -699,7 +895,12 @@ function DraftCard({
 				<span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[9px] font-medium uppercase text-warning">
 					Draft
 				</span>
-				{!textAnchor && (
+				{!textAnchor && draft.designMark && (
+					<span className="min-w-0 truncate">
+						{draft.designMark.pageName || draft.designMark.pageId || 'No page'}
+					</span>
+				)}
+				{!textAnchor && !draft.designMark && (
 					<span>
 						{draft.page !== null ? `Page ${draft.page + 1}` : 'Unpaged'} · pin (
 						{Math.round(draft.positionDoc.x * 100)}%, {Math.round(draft.positionDoc.y * 100)}%)
@@ -711,6 +912,13 @@ function DraftCard({
 					quote={textAnchor.quote}
 					orphaned={orphaned}
 					onGo={() => onActivate?.(draft.tempId, { focus: true })}
+				/>
+			)}
+			{!textAnchor && draft.designMark && draft.selector && (
+				<DesignTarget
+					label={draft.designMark.elementText || draft.selector}
+					missing={elementMissing}
+					onGo={() => onActivate?.(draft.tempId)}
 				/>
 			)}
 			<Textarea
@@ -794,6 +1002,15 @@ function PanelFoot({
 
 	return (
 		<div className="flex flex-col gap-2 border-t p-3">
+			{sendState.error && (
+				<p
+					role="alert"
+					className="rounded-sm bg-destructive/10 px-2 py-1 text-[11px] text-destructive"
+					data-testid="panel-foot-error"
+				>
+					{sendState.error}
+				</p>
+			)}
 			<div className="text-[11px] text-muted-foreground" data-testid="panel-foot-status">
 				{unsentCount === 0
 					? 'Add comments on the stage, then send the round.'

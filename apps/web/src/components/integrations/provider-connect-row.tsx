@@ -1,10 +1,12 @@
 import { AgentAccess, accessChipLabel } from '@/components/integrations/agent-access'
+import { DisconnectControl } from '@/components/integrations/disconnect-control'
 import { StatusPill } from '@/components/integrations/drive/status-pill'
+import { IntegrationOwner } from '@/components/integrations/integration-owner'
+import { IntegrationReadme } from '@/components/integrations/integration-readme'
 import { ProviderCard } from '@/components/integrations/provider-card'
 import {
 	ApiKeyDialog,
 	DeepdotsConnectDialog,
-	DisconnectConfirmDialog,
 	InstallGithubOrgButton,
 	LinkGithubDialog,
 	OwnAppDialog,
@@ -13,12 +15,18 @@ import {
 } from '@/components/integrations/provider-dialogs'
 import { ProviderLogo } from '@/components/integrations/provider-logo'
 import { ResendConnectDialog } from '@/components/integrations/resend/resend-connect-dialog'
+import {
+	ToolServerFailedBadge,
+	ToolServerFailedNote,
+} from '@/components/integrations/tool-server-failed'
+import { DineroIntegrationPanel } from '@/components/settings/dinero-integration-panel'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useActors } from '@/hooks/use-actors'
 import { useAuth } from '@/hooks/use-auth'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIdentityAddonPricing } from '@/hooks/use-identity-addon-pricing'
 import {
 	useConnectIntegration,
@@ -26,11 +34,11 @@ import {
 	useLinkableGithubInstallations,
 	useOAuthApp,
 } from '@/hooks/use-integrations'
-import type { IntegrationResponse, ProviderInfo } from '@/lib/api'
+import type { IntegrationResponse, ProviderInfo, ToolServerHealth } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { DRIVE_COPY } from '@/lib/drive-copy'
 import { DRIVE_PROVIDER } from '@/lib/drive-humans'
-import { descriptionFor, logoDomainFor } from '@/lib/integration-catalog'
+import { categoryFor, descriptionFor, logoDomainFor } from '@/lib/integration-catalog'
 import type { IntegrationToolState } from '@/lib/integration-tool-state'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { MULTI_INSTALL_PROVIDERS } from '@maskin/shared'
@@ -38,7 +46,7 @@ import { Link } from '@tanstack/react-router'
 import { Check, ChevronDown, Link2, Plus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
-const SLACK_HISTORY_SCOPES: readonly string[] = [
+export const SLACK_HISTORY_SCOPES: readonly string[] = [
 	'channels:history',
 	'groups:history',
 	'mpim:history',
@@ -69,6 +77,8 @@ export function ProviderRow({
 	variant = 'settings',
 	reconnect = false,
 	introState,
+	layout = 'card',
+	showCategory = false,
 	focused = false,
 }: {
 	provider: ProviderInfo
@@ -101,14 +111,25 @@ export function ProviderRow({
 	reconnect?: boolean
 	/** Draws the quiet row of an agent intro: tighter, an outline Connect and plain state subtitles. */
 	introState?: IntegrationToolState
+	/** `row` draws a tool that is not connected as the compact shelf row of Settings → Integrations. */
+	layout?: 'card' | 'row'
+	/** In the shelf row, a tool with no written description shows its category on the second line. */
+	showCategory?: boolean
 	/** A link named this provider: open the card and its agent access so the person lands on it. */
 	focused?: boolean
 }) {
+	const showReadme = useFeatureFlag('integration-readme')
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
+	const ownerEnabled = useFeatureFlag('integration-owner-card')
 	const isConnected = !!integration
-	const [confirmingDisconnect, setConfirmingDisconnect] = useState(false)
+	const { data: ownerActors } = useActors(workspaceId, {
+		enabled: ownerEnabled && !!integration?.ownerActorId,
+	})
+	const ownerName = ownerEnabled
+		? (ownerActors ?? []).find((a) => a.id === integration?.ownerActorId)?.name
+		: undefined
 	// The Drive card carries a pill, a one-line pitch and a link to its detail page
 	// in Settings; the chat card stays the plain row every provider gets.
 	const isDrive = provider.name === DRIVE_PROVIDER && variant === 'settings'
@@ -192,6 +213,10 @@ export function ProviderRow({
 
 	const tagline = variant === 'settings' ? descriptionFor(provider.name) : undefined
 
+	// What the last session that tried to start this tool server found. Shown on a connected
+	// card only: a row that is not connected has nothing a session could have started.
+	const toolServerHealth = isConnected ? (integration?.toolServerHealth ?? null) : null
+
 	const connectedLabel = isConnected
 		? needsReconnect
 			? missingSlackHistoryScopes
@@ -202,11 +227,13 @@ export function ProviderRow({
 				: integration.externalId
 					? `Connected · Installation ${integration.externalId}`
 					: tagline || 'Connected'
-		: tagline
-			? tagline
-			: provider.events.length > 0
-				? `${provider.events.length} event types available`
-				: 'Available to connect'
+		: layout === 'row'
+			? (tagline ?? (showCategory ? categoryFor(provider.name) : undefined))
+			: tagline
+				? tagline
+				: provider.events.length > 0
+					? `${provider.events.length} event types available`
+					: 'Available to connect'
 
 	// The intro's quiet row says plainly where the tool stands for this agent, in
 	// place of the event count and the install id.
@@ -233,11 +260,27 @@ export function ProviderRow({
 			}
 			chip={
 				integration
-					? accessChipLabel(integration.defaultAgentAccess ?? 'read', integration.agentGrants ?? [])
+					? [
+							accessChipLabel(
+								integration.defaultAgentAccess ?? 'read',
+								integration.agentGrants ?? [],
+							),
+							ownerName ? `Owner: ${ownerName}` : null,
+						]
+							.filter(Boolean)
+							.join(' · ')
 					: undefined
 			}
 			name={provider.displayName}
-			badge={isDrive && <StatusPill tone="new">{DRIVE_COPY.providerCard.pill}</StatusPill>}
+			badge={
+				isDrive || toolServerHealth ? (
+					<>
+						{isDrive && <StatusPill tone="new">{DRIVE_COPY.providerCard.pill}</StatusPill>}
+						{toolServerHealth && <ToolServerFailedBadge health={toolServerHealth} />}
+					</>
+				) : undefined
+			}
+			layout={layout}
 			compact={introState !== undefined}
 			chat={variant === 'chat'}
 			defaultOpen={focused}
@@ -260,6 +303,7 @@ export function ProviderRow({
 			notes={
 				<>
 					{statusNote && <p className="text-xs text-muted-foreground">{statusNote}</p>}
+					{toolServerHealth && <ToolServerFailedNote health={toolServerHealth} />}
 					{changeAppLink}
 					{isDrive && (
 						<>
@@ -306,29 +350,11 @@ export function ProviderRow({
 							)
 						) : (
 							<>
-								<ViewerTooltip>
-									<Button
-										variant="ghost"
-										size="sm"
-										className={cn(PILL_BUTTON, 'text-error hover:text-error')}
-										onClick={() => setConfirmingDisconnect(true)}
-										disabled={disconnect.isPending || !canWrite}
-									>
-										Disconnect
-									</Button>
-								</ViewerTooltip>
-								<DisconnectConfirmDialog
-									open={confirmingDisconnect}
-									onClose={() => setConfirmingDisconnect(false)}
+								<DisconnectControl
 									name={provider.displayName}
-									account={disconnectAccount}
 									billingNote={isPaidIdentityAddon}
 									pending={disconnect.isPending}
-									onConfirm={() =>
-										disconnect.mutate(integration.id, {
-											onSettled: () => setConfirmingDisconnect(false),
-										})
-									}
+									onDisconnect={(onSettled) => disconnect.mutate(integration.id, { onSettled })}
 								/>
 							</>
 						)}
@@ -378,7 +404,20 @@ export function ProviderRow({
 			footer={
 				// Who can use it is managed in Settings, not from the chat card.
 				isConnected && variant === 'settings' ? (
-					<AgentAccess integration={integration} workspaceId={workspaceId} defaultOpen={focused} />
+					<>
+						{ownerEnabled && (
+							<IntegrationOwner integration={integration} workspaceId={workspaceId} />
+						)}
+						<AgentAccess
+							integration={integration}
+							workspaceId={workspaceId}
+							defaultOpen={focused}
+						/>
+						{showReadme && integration && (
+							<IntegrationReadme workspaceId={workspaceId} integrationId={integration.id} />
+						)}
+						{provider.name === 'dinero' && <DineroIntegrationPanel workspaceId={workspaceId} />}
+					</>
 				) : undefined
 			}
 		/>
@@ -443,6 +482,14 @@ export function GroupedProviderRow({
 			: 'Connect another installation'
 
 	const unitLabel = isActorScoped || isEmailAccount ? 'connected account' : 'active installation'
+
+	// The install lists are collapsed by default, so a failure on any one of them shows on the
+	// header too (the most recent report, since the reader can open the list for each install).
+	const toolServerHealth = installations.reduce<ToolServerHealth | null>((latest, installation) => {
+		const health = installation.toolServerHealth
+		if (!health) return latest
+		return !latest || health.at > latest.at ? health : latest
+	}, null)
 
 	// Same $49/identity disclosure ProviderRow makes, which a workspace on its
 	// second LinkedIn account would otherwise never see again.
@@ -547,6 +594,7 @@ export function GroupedProviderRow({
 						</p>
 					)}
 				</div>
+				{toolServerHealth && <ToolServerFailedBadge health={toolServerHealth} />}
 				<ChevronDown
 					className={cn(
 						'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
@@ -638,9 +686,9 @@ function NestedInstallationRow({
 	actorName?: string
 	isOwn?: boolean
 	workspaceId: string
-	/** The tool's display name, for the confirm dialog. */
+	/** The tool's display name, for the disconnect question. */
 	providerName: string
-	/** The card states a per-identity charge, so the confirm dialog repeats how Disconnect stops it. */
+	/** The card states a per-identity charge, so the disconnect question repeats how Disconnect stops it. */
 	billingNote?: boolean
 	/** Runs the disconnect; `onSettled` fires once it has finished, either way. */
 	onDisconnect: (onSettled: () => void) => void
@@ -651,8 +699,8 @@ function NestedInstallationRow({
 	/** Start with the agent access panel open. */
 	agentAccessOpen?: boolean
 }) {
+	const showReadme = useFeatureFlag('integration-readme')
 	const canWrite = useCanWrite()
-	const [confirmingDisconnect, setConfirmingDisconnect] = useState(false)
 	// Same rule as the single row: a token that predates a scope the provider now asks for
 	// keeps working for what it was granted, so the install stays listed but says so.
 	const needsReconnect =
@@ -688,6 +736,9 @@ function NestedInstallationRow({
 			<StatusPill soft tone={needsReconnect ? 'warn' : 'ok'}>
 				{needsReconnect ? 'Reconnect needed' : 'Active'}
 			</StatusPill>
+			{integration.toolServerHealth && (
+				<ToolServerFailedBadge health={integration.toolServerHealth} />
+			)}
 			{needsReconnect && (
 				<ViewerTooltip>
 					<Button
@@ -702,32 +753,22 @@ function NestedInstallationRow({
 					</Button>
 				</ViewerTooltip>
 			)}
-			<ViewerTooltip>
-				<Button
-					variant="ghost"
-					size="sm"
-					className={cn(PILL_BUTTON, 'shrink-0 text-muted-foreground hover:text-error')}
-					onClick={() => setConfirmingDisconnect(true)}
-					disabled={disconnecting || !canWrite}
-				>
-					Disconnect
-				</Button>
-			</ViewerTooltip>
-			<DisconnectConfirmDialog
-				open={confirmingDisconnect}
-				onClose={() => setConfirmingDisconnect(false)}
-				name={providerName}
-				account={actorScoped ? (isOwn ? 'your account' : `${label}'s account`) : label}
+			<DisconnectControl
+				name={`${providerName} (${actorScoped ? (isOwn ? 'your account' : `${label}'s account`) : label})`}
 				billingNote={billingNote}
 				pending={disconnecting}
-				onConfirm={() => onDisconnect(() => setConfirmingDisconnect(false))}
+				className="shrink-0 text-muted-foreground hover:text-error"
+				onDisconnect={onDisconnect}
 			/>
-			<div className="basis-full">
+			<div className="basis-full space-y-3">
 				<AgentAccess
 					integration={integration}
 					workspaceId={workspaceId}
 					defaultOpen={agentAccessOpen}
 				/>
+				{showReadme && (
+					<IntegrationReadme workspaceId={workspaceId} integrationId={integration.id} />
+				)}
 			</div>
 		</div>
 	)
@@ -814,6 +855,8 @@ export function ProviderConnectRow({
 	variant = 'settings',
 	reconnect,
 	introState,
+	layout,
+	showCategory,
 	focused,
 }: {
 	provider: ProviderInfo
@@ -825,6 +868,10 @@ export function ProviderConnectRow({
 	reconnect?: boolean
 	/** The quiet row of an agent intro; see ProviderRow. */
 	introState?: IntegrationToolState
+	/** `row`: a tool that is not connected is drawn as a compact shelf row; see ProviderRow. */
+	layout?: 'card' | 'row'
+	/** In the shelf row, show the category when the tool has no description; see ProviderRow. */
+	showCategory?: boolean
 	/** A link named this provider; see ProviderRow. */
 	focused?: boolean
 }) {
@@ -896,6 +943,8 @@ export function ProviderConnectRow({
 							variant={variant}
 							reconnect={reconnect}
 							introState={introState}
+							layout={layout}
+							showCategory={showCategory}
 							focused={focused}
 						/>
 					)}

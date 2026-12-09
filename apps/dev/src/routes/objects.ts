@@ -19,9 +19,12 @@ import { TARGET_TYPE } from '@maskin/ext-targets/shared'
 import { getAllValidTypes, getEnabledModuleIds } from '@maskin/module-sdk'
 import {
 	type ActorRef,
+	BULK_PROTECTED_MARKERS,
+	BULK_PROTECTED_STATUSES,
 	DEV_ACTOR_RETRO_KNOWLEDGE_AUTHOR_NAME,
 	KNOWLEDGE_WRITE_UNDO_WINDOW_MS,
 	OBJECT_DIFF_FIELDS,
+	type ObjectPreview,
 	SAFE_METADATA_FIELD_NAME_RE,
 	SIGNUP_CAPTURE_SOURCE,
 	boardObjectQuerySchema,
@@ -37,6 +40,7 @@ import {
 	migrateObjectTypeSchema,
 	objectFacetsQuerySchema,
 	objectFacetsResponseSchema,
+	objectFieldFiltersFromQuery,
 	objectListQuerySchema,
 	reversePatch,
 	searchObjectsSchema,
@@ -59,6 +63,7 @@ import {
 	or,
 	sql,
 } from 'drizzle-orm'
+import { trackAgentOnboardingDone } from '../lib/analytics/agent-onboarding-events'
 import {
 	CLIENT_SOURCE_HEADER,
 	resolveAccessedVia,
@@ -68,6 +73,7 @@ import {
 } from '../lib/analytics/knowledge-events'
 import { trackObjectCreated } from '../lib/analytics/object-events'
 import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analytics/support-events'
+import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
 import { getDoneWhen } from '../lib/done-when'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
 import { recordEvent, recordEvents } from '../lib/events/record-event'
@@ -76,8 +82,10 @@ import { getLiveGoAhead } from '../lib/go-aheads'
 import { resolveEndpointTitles, sessionTitleFrom } from '../lib/graph/endpoint-titles'
 import { findKnowledgeDuplicate, isKnowledgeTitleUniqueViolation } from '../lib/knowledge-dedup'
 import { logger } from '../lib/logger'
+import { draftMailboxWarning } from '../lib/mailbox-gap'
 import { getLiveNextStep, serializeNextStep } from '../lib/next-steps'
 import { withDeliveryState } from '../lib/object-delivery'
+import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { buildObjectPreview } from '../lib/object-preview'
 import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
 import { postSignupWelcomeComment } from '../lib/onboarding/signup-welcome'
@@ -99,6 +107,7 @@ import {
 } from '../lib/search-rank'
 import { serialize, serializeArray } from '../lib/serialize'
 import { checkTaskInitialStatus } from '../lib/task-initial-status'
+import { moveToTrash } from '../lib/trash'
 import type { WorkspaceSettings } from '../lib/types'
 import {
 	assertWorkspaceWriterRole,
@@ -106,6 +115,11 @@ import {
 	isWorkspaceMember,
 	isWorkspaceWriter,
 } from '../lib/workspace-auth'
+import {
+	FlowCapExceededError,
+	assertFlowCapacity,
+	flowCapErrorBody,
+} from '../lib/workspace-capacity'
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { movedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
 import { loadObjectLastSession } from '../services/object-last-session'
@@ -153,6 +167,28 @@ const sortColumns: Record<string, Column | SQL> = {
 	driver: objects.driver,
 	createdBy: objects.createdBy,
 	boardOrder: sql`coalesce((${objects.metadata}->>'board_order')::numeric, 2147483647)`,
+}
+
+/**
+ * An agent that reads an email draft it could not send is told so in the preview's warnings (not
+ * its missing list, so the draft still saves). Anyone else, and any other object, reads the
+ * preview unchanged.
+ */
+async function withMailboxWarning(
+	db: Database,
+	actorId: string,
+	actorType: string,
+	object: { workspaceId: string; content: string | null; metadata: unknown },
+	preview: ObjectPreview | null,
+): Promise<ObjectPreview | null> {
+	if (!preview) return null
+	const warning = await draftMailboxWarning(db, {
+		workspaceId: object.workspaceId,
+		actorId,
+		actorType,
+		object,
+	})
+	return warning ? { ...preview, warnings: [...preview.warnings, warning] } : preview
 }
 
 /** Resolve sort expression — built-in column or metadata->>'field_name'. Returns null for unknown/unsafe fields. */
@@ -499,6 +535,10 @@ export function buildObjectListConditions(
 		group_by?: string
 		group_value?: string
 		tz?: string
+		metadata_empty?: string
+		metadata_not_empty?: string
+		metadata_older_than_days?: string
+		metadata_compare?: string
 	},
 	metadataFilters: { field: string; value: string }[] = [],
 	context: { actorId?: string } = {},
@@ -571,6 +611,9 @@ export function buildObjectListConditions(
 	for (const { field, value } of metadataFilters) {
 		conditions.push(sql`${objects.metadata}->>'${sql.raw(field)}' = ${value}`)
 	}
+	// Empty / not empty, older than N days, number compare: the same filters a cron scope takes.
+	// The query schema has already refused a malformed value.
+	conditions.push(...buildObjectFieldFilterConditions(objectFieldFiltersFromQuery(query)))
 	return { conditions, searchRankExpr }
 }
 
@@ -635,6 +678,10 @@ const createObjectRoute = createRoute({
 		400: {
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Invalid request',
+		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Flow limit for the workspace plan reached (FLOW_CAP_EXCEEDED)',
 		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -710,6 +757,16 @@ app.openapi(createObjectRoute, async (c) => {
 
 	await assertInWorkspace(db, workspaceId, { actors: [body.driver] })
 
+	// A flow is an object of type 'loop'; the plan caps how many a workspace holds.
+	if (body.type === 'loop') {
+		try {
+			await assertFlowCapacity(db, workspace)
+		} catch (err) {
+			if (err instanceof FlowCapExceededError) return c.json(flowCapErrorBody(err), 403)
+			throw err
+		}
+	}
+
 	if (body.type === 'knowledge') {
 		const duplicate = await findKnowledgeDuplicate(db, workspaceId, body.title)
 		if (duplicate) {
@@ -726,6 +783,19 @@ app.openapi(createObjectRoute, async (c) => {
 					],
 					`Update the existing object (PATCH /api/objects/${duplicate.id}) or link them with a 'duplicates' relationship instead of creating a new one.`,
 				),
+				409,
+			)
+		}
+	}
+
+	if (body.type === 'contact') {
+		const duplicate = await findContactDuplicate(db, workspaceId, body.metadata)
+		if (duplicate) {
+			return c.json(
+				contactDuplicateConflict(duplicate, {
+					field: 'metadata.linkedin_url',
+					received: (body.metadata as Record<string, unknown>).linkedin_url,
+				}),
 				409,
 			)
 		}
@@ -1667,9 +1737,16 @@ app.openapi(getObjectGraphRoute, async (c) => {
 	}
 
 	const basePreview = buildObjectPreview(object)
-	const preview = basePreview
+	const shownPreview = basePreview
 		? await withDeliveryState(db, object.workspaceId, object.id, basePreview)
 		: null
+	const preview = await withMailboxWarning(
+		db,
+		c.get('actorId'),
+		c.get('actorType'),
+		object,
+		shownPreview,
+	)
 
 	return c.json(
 		{
@@ -2101,9 +2178,13 @@ app.openapi(getObjectRoute, async (c) => {
 			unread_count: unreadCount,
 			subscriber_count: subscriberCount,
 			is_starred_by_me: starred,
-			preview: basePreview
-				? await withDeliveryState(db, object.workspaceId, id, basePreview)
-				: null,
+			preview: await withMailboxWarning(
+				db,
+				actorId,
+				actorType,
+				object,
+				basePreview ? await withDeliveryState(db, object.workspaceId, id, basePreview) : null,
+			),
 		} as z.infer<typeof objectResponseSchema>,
 		200,
 	)
@@ -2148,7 +2229,8 @@ const updateObjectRoute = createRoute({
 		},
 		409: {
 			content: { 'application/json': { schema: errorSchema } },
-			description: 'The object is no longer in expected_status',
+			description:
+				'The object is no longer in expected_status, or changed since expected_updated_at',
 		},
 	},
 })
@@ -2227,6 +2309,7 @@ app.openapi(updateObjectRoute, async (c) => {
 	// One transaction for the update, its status event and the notification fan-out.
 	let updated: typeof objects.$inferSelect | undefined
 	let staleStatus: string | null | undefined
+	let staleUpdatedAt: Date | null | undefined
 	try {
 		const result = await db.transaction((tx) =>
 			applyObjectUpdate(tx, {
@@ -2241,6 +2324,7 @@ app.openapi(updateObjectRoute, async (c) => {
 		)
 		updated = result.row
 		staleStatus = result.staleStatus
+		staleUpdatedAt = result.staleUpdatedAt
 	} catch (err) {
 		if (err instanceof OutcomeCheckError) {
 			return c.json(createApiError('CONFLICT', err.message), 409)
@@ -2262,6 +2346,17 @@ app.openapi(updateObjectRoute, async (c) => {
 			409,
 		)
 	}
+	if (staleUpdatedAt !== undefined) {
+		return c.json(
+			createApiError(
+				'CONFLICT',
+				`This object changed after you read it. Read it again and redo your edit. Nothing was written. It was last changed at ${staleUpdatedAt?.toISOString() ?? 'an unknown time'} (updatedAt).`,
+				undefined,
+				'Read the object again, take its updatedAt, and send your edit again with that value.',
+			),
+			409,
+		)
+	}
 	if (!updated) {
 		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
 	}
@@ -2279,7 +2374,19 @@ app.openapi(updateObjectRoute, async (c) => {
 		})
 	}
 
-	return c.json(serialize(updated) as z.infer<typeof objectResponseSchema>, 200)
+	const mailboxWarning = await draftMailboxWarning(db, {
+		workspaceId: updated.workspaceId,
+		actorId,
+		actorType: c.get('actorType'),
+		object: updated,
+	})
+	return c.json(
+		{
+			...serialize(updated),
+			...(mailboxWarning ? { warnings: [mailboxWarning] } : {}),
+		} as z.infer<typeof objectResponseSchema>,
+		200,
+	)
 })
 
 // POST /{id}/verification — human-only stamp/unstamp on a Knowledge Author write.
@@ -2632,7 +2739,15 @@ const deleteObjectRoute = createRoute({
 	},
 	responses: {
 		200: {
-			content: { 'application/json': { schema: z.object({ deleted: z.boolean() }) } },
+			content: {
+				'application/json': {
+					schema: z.object({
+						deleted: z.boolean(),
+						// Loop only: the member object ids whose in_loop edges were removed.
+						removed_member_object_ids: z.array(z.string().uuid()).optional(),
+					}),
+				},
+			},
 			description: 'Object deleted',
 		},
 		404: {
@@ -2833,6 +2948,19 @@ app.openapi(migrateObjectTypeRoute, async (c) => {
 	return c.json({ mode: 'delete' as const, fromType: body.fromType, count: toDelete.length }, 200)
 })
 
+/**
+ * A record a bulk write leaves alone unless the caller lifts protection: erased on request, or
+ * carrying a hold, park, do-not-contact or needs-review marker with a value. Same test the
+ * PostHog sign-up sync uses for the markers.
+ */
+function isBulkProtected(status: string, metadata: Record<string, unknown>): boolean {
+	if ((BULK_PROTECTED_STATUSES as readonly string[]).includes(status)) return true
+	return BULK_PROTECTED_MARKERS.some((key) => {
+		const v = metadata[key]
+		return v !== undefined && v !== null && v !== false && v !== ''
+	})
+}
+
 // POST /bulk-update - Update many objects in one call with per-id partial failure
 const bulkUpdateObjectsRoute = createRoute({
 	method: 'post',
@@ -2867,9 +2995,42 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	const actorId = c.get('actorId')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
-	const { ids, patch } = c.req.valid('json')
+	const {
+		ids,
+		patch: patchIn,
+		dry_run: dryRun,
+		skip,
+		add_edges: addEdges,
+		flow_id: flowId,
+	} = c.req.valid('json')
+	const patch = patchIn ?? {}
+	// Protection is on by default for an agent, which may run unattended over a long list. A person
+	// (the board drag, for one) moves a card they chose, so it is off unless the call asks for it.
+	const protectMarked =
+		skip?.include_protected === undefined ? c.get('actorType') === 'agent' : !skip.include_protected
+	const hasPatch = Object.values(patch).some((v) => v !== undefined)
 
 	await assertInWorkspace(db, workspaceId, { actors: [patch.driver] })
+
+	// Edge targets and the flow must be objects of this workspace (a flow is an object of type 'loop').
+	// Checked once for the whole call: a bad target is a request error, not a per-id failure.
+	const targetIds = [
+		...new Set([...(addEdges ?? []).map((e) => e.target_id), ...(flowId ? [flowId] : [])]),
+	]
+	if (targetIds.length > 0) {
+		const found = await db
+			.select({ id: objects.id, type: objects.type })
+			.from(objects)
+			.where(and(inArray(objects.id, targetIds), eq(objects.workspaceId, workspaceId)))
+		const typeById = new Map(found.map((r) => [r.id, r.type]))
+		const missing = targetIds.find((t) => !typeById.has(t))
+		if (missing) {
+			return c.json(createApiError('BAD_REQUEST', `Edge target or flow not found: ${missing}`), 400)
+		}
+		if (flowId && typeById.get(flowId) !== 'loop') {
+			return c.json(createApiError('BAD_REQUEST', `flow_id is not a flow: ${flowId}`), 400)
+		}
+	}
 
 	// Dedup so duplicates in the request don't double-write or double-report.
 	const uniqueIds = Array.from(new Set(ids))
@@ -2894,18 +3055,30 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 	type Plan = {
 		id: string
 		previous: (typeof existingRows)[number]
-		updateData: Partial<typeof objects.$inferInsert>
+		/** Null when the call only adds edges: the row itself is not written. */
+		updateData: Partial<typeof objects.$inferInsert> | null
 		action: 'updated' | 'status_changed'
 		resultEntry: ResultEntry
 	}
 	const plans: Plan[] = []
 	const results: ResultEntry[] = []
+	const skipped: string[] = []
 	const now = new Date()
 
 	for (const id of uniqueIds) {
 		const existing = existingById.get(id)
 		if (!existing) {
 			results.push({ id, ok: false, error: 'Object not found' })
+			continue
+		}
+
+		const meta = (existing.metadata ?? {}) as Record<string, unknown>
+		const hit =
+			(protectMarked && isBulkProtected(existing.status, meta)) ||
+			(skip?.statuses?.includes(existing.status) ?? false) ||
+			Object.entries(skip?.metadata_eq ?? {}).some(([k, v]) => String(meta[k] ?? '') === v)
+		if (hit) {
+			skipped.push(id)
 			continue
 		}
 
@@ -2936,6 +3109,8 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		}
 
 		const updateData: Partial<typeof objects.$inferInsert> = { updatedAt: now }
+		if (patch.title !== undefined) updateData.title = patch.title
+		if (patch.content !== undefined) updateData.content = patch.content
 		if (patch.status !== undefined) updateData.status = patch.status
 		if (patch.driver !== undefined) updateData.driver = patch.driver
 		if (patch.metadata !== undefined) {
@@ -2948,7 +3123,7 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		plans.push({
 			id,
 			previous: existing,
-			updateData,
+			updateData: hasPatch ? updateData : null,
 			action:
 				patch.status !== undefined && patch.status !== existing.status
 					? 'status_changed'
@@ -2958,46 +3133,105 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		results.push(resultEntry)
 	}
 
+	if (dryRun) {
+		const okIds = results.filter((r) => r.ok).map((r) => r.id)
+		return c.json(
+			{
+				results: results.filter((r) => !r.ok),
+				skipped,
+				dry_run: { matched: okIds.length, sample_ids: okIds.slice(0, 10) },
+			},
+			200,
+		)
+	}
+
+	let edgesAdded = 0
 	if (plans.length > 0) {
 		await db.transaction(async (tx) => {
 			for (const plan of plans) {
-				// Re-scope the UPDATE to the planned workspace so a row that moved
-				// workspaces between the SELECT and here doesn't get touched.
-				const [updated] = await tx
-					.update(objects)
-					.set(plan.updateData)
-					.where(and(eq(objects.id, plan.id), eq(objects.workspaceId, plan.previous.workspaceId)))
-					.returning()
-				// The row was deleted (or moved out of the workspace) between the
-				// initial SELECT and this UPDATE — flip the result to a failure and
-				// skip the event so we don't log a no-op.
-				if (!updated) {
-					plan.resultEntry.ok = false
-					plan.resultEntry.error = 'Object not found'
-					continue
-				}
-				const changes = computeChanges(
-					plan.previous as unknown as Record<string, unknown>,
-					updated as unknown as Record<string, unknown>,
-					OBJECT_DIFF_FIELDS,
-				)
-				await recordEvent(tx, {
-					workspaceId: plan.previous.workspaceId,
-					actorId,
-					action: plan.action,
-					entityType: plan.previous.type,
-					entityId: plan.id,
-					data: { changes },
-					provenance: { sessionId: c.get('maskinSessionId'), entityKind: 'object' },
-				})
-				if (plan.action === 'status_changed' && plan.previous.type === 'task') {
-					await trackSupportItemResolved(tx, {
+				if (plan.updateData) {
+					// Re-scope the UPDATE to the planned workspace so a row that moved
+					// workspaces between the SELECT and here doesn't get touched.
+					const [updated] = await tx
+						.update(objects)
+						.set(plan.updateData)
+						.where(and(eq(objects.id, plan.id), eq(objects.workspaceId, plan.previous.workspaceId)))
+						.returning()
+					// The row was deleted (or moved out of the workspace) between the
+					// initial SELECT and this UPDATE — flip the result to a failure and
+					// skip the event so we don't log a no-op.
+					if (!updated) {
+						plan.resultEntry.ok = false
+						plan.resultEntry.error = 'Object not found'
+						continue
+					}
+					const changes = computeChanges(
+						plan.previous as unknown as Record<string, unknown>,
+						updated as unknown as Record<string, unknown>,
+						OBJECT_DIFF_FIELDS,
+					)
+					await recordEvent(tx, {
 						workspaceId: plan.previous.workspaceId,
 						actorId,
-						taskId: plan.id,
-						fromStatus: plan.previous.status,
-						toStatus: updated.status,
-						resolvedAt: updated.updatedAt ?? now,
+						action: plan.action,
+						entityType: plan.previous.type,
+						entityId: plan.id,
+						data: { changes },
+						provenance: { sessionId: c.get('maskinSessionId'), entityKind: 'object' },
+					})
+					if (plan.action === 'status_changed' && plan.previous.type === 'task') {
+						await trackSupportItemResolved(tx, {
+							workspaceId: plan.previous.workspaceId,
+							actorId,
+							taskId: plan.id,
+							fromStatus: plan.previous.status,
+							toStatus: updated.status,
+							resolvedAt: updated.updatedAt ?? now,
+						})
+						await trackAgentOnboardingDone(tx, {
+							workspaceId: plan.previous.workspaceId,
+							actorId,
+							task: { id: plan.id, metadata: updated.metadata },
+							fromStatus: plan.previous.status,
+							toStatus: updated.status,
+						})
+					}
+				}
+
+				// Edges and flow membership. Idempotent on (source, target, type), like POST /api/relationships:
+				// an existing edge is left alone and fires no event.
+				const wanted = [
+					...(addEdges ?? []).map((e) =>
+						e.direction === 'in'
+							? { type: e.type, sourceId: e.target_id, targetId: plan.id }
+							: { type: e.type, sourceId: plan.id, targetId: e.target_id },
+					),
+					...(flowId ? [{ type: 'in_loop', sourceId: flowId, targetId: plan.id }] : []),
+				].filter((e) => e.sourceId !== e.targetId)
+				for (const edge of wanted) {
+					const [created] = await tx
+						.insert(relationships)
+						.values({
+							sourceType: 'object',
+							sourceId: edge.sourceId,
+							targetType: 'object',
+							targetId: edge.targetId,
+							type: edge.type,
+							createdBy: actorId,
+						})
+						.onConflictDoNothing({
+							target: [relationships.sourceId, relationships.targetId, relationships.type],
+						})
+						.returning()
+					if (!created) continue
+					edgesAdded += 1
+					await recordEvent(tx, {
+						workspaceId: plan.previous.workspaceId,
+						actorId,
+						action: 'created',
+						entityType: 'relationship',
+						entityId: created.id,
+						data: created,
 					})
 				}
 			}
@@ -3013,7 +3247,14 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		failed: uniqueIds.length - okCount,
 	})
 
-	return c.json({ results }, 200)
+	return c.json(
+		{
+			results,
+			...(skipped.length > 0 ? { skipped } : {}),
+			...(addEdges || flowId ? { edges_added: edgesAdded } : {}),
+		},
+		200,
+	)
 })
 
 app.openapi(deleteObjectRoute, async (c) => {
@@ -3045,7 +3286,29 @@ app.openapi(deleteObjectRoute, async (c) => {
 		)
 	}
 
+	let removedMemberObjectIds: string[] = []
 	await db.transaction(async (tx) => {
+		// A flow is an object of type 'loop'. Capture its in_loop edges for the trash and
+		// remove them here, so a restore can put them back and a direct object delete no
+		// longer leaves orphaned membership edges behind.
+		const loopMembership =
+			existing.type === 'loop'
+				? await tx
+						.select()
+						.from(relationships)
+						.where(and(eq(relationships.sourceId, id), eq(relationships.type, 'in_loop')))
+				: []
+		removedMemberObjectIds = loopMembership.map((edge) => edge.targetId)
+
+		await moveToTrash(tx, {
+			workspaceId: existing.workspaceId,
+			kind: 'object',
+			entityId: id,
+			row: existing,
+			extra: loopMembership.length > 0 ? { loop_membership: loopMembership } : null,
+			deletedBy: actorId,
+		})
+
 		// Polymorphic subscription + read_state + star_state rows aren't FK'd to
 		// objects, so drop them explicitly to avoid orphans pointing at a freed
 		// entity_id.
@@ -3058,6 +3321,25 @@ app.openapi(deleteObjectRoute, async (c) => {
 		await tx
 			.delete(starState)
 			.where(and(eq(starState.entityType, 'object'), eq(starState.entityId, id)))
+
+		if (loopMembership.length > 0) {
+			await tx
+				.delete(relationships)
+				.where(and(eq(relationships.sourceId, id), eq(relationships.type, 'in_loop')))
+			// Every entity mutation gets an audit row. The old delete_loop removed each edge
+			// through DELETE /api/relationships, which logged one per edge; keep that trail.
+			await recordEvents(
+				tx,
+				loopMembership.map((edge) => ({
+					workspaceId: existing.workspaceId,
+					actorId,
+					action: 'deleted' as const,
+					entityType: 'relationship',
+					entityId: edge.id,
+					data: edge,
+				})),
+			)
+		}
 
 		await tx.delete(objects).where(eq(objects.id, id))
 
@@ -3072,7 +3354,13 @@ app.openapi(deleteObjectRoute, async (c) => {
 		})
 	})
 
-	return c.json({ deleted: true as const }, 200)
+	return c.json(
+		{
+			deleted: true as const,
+			...(existing.type === 'loop' ? { removed_member_object_ids: removedMemberObjectIds } : {}),
+		},
+		200,
+	)
 })
 
 // ── POST/DELETE /{id}/star — server-persisted per-actor star toggle ──────

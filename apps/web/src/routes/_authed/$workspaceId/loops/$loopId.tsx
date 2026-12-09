@@ -1,5 +1,7 @@
 import { PageHeader } from '@/components/layout/page-header'
 import { AskBanner } from '@/components/loops/ask-banner'
+import { ForkDialog } from '@/components/loops/fork-dialog'
+import { InstalledFlowStatus } from '@/components/loops/installed-flow-controls'
 import { LoopBlockError } from '@/components/loops/loop-block-error'
 import { LoopBriefingTab } from '@/components/loops/loop-briefing-tab'
 import { itemsNeedingYou } from '@/components/loops/loop-counters'
@@ -20,6 +22,7 @@ import { LoopUtteranceInput } from '@/components/loops/loop-utterance-input'
 import { LoopViewTab } from '@/components/loops/loop-view-tab'
 import { ReceiptRoutesPanel } from '@/components/loops/receipt-routes-panel'
 import { TargetsAndOwners } from '@/components/loops/targets-and-owners'
+import { UninstallDialog } from '@/components/loops/uninstall-dialog'
 import { ListView } from '@/components/objects/list/list-view'
 import { ObjectDetailBody } from '@/components/objects/object-detail-body'
 import { TimelineTab } from '@/components/objects/timeline-tab'
@@ -44,19 +47,25 @@ import { useLoopBriefingPages } from '@/hooks/use-briefings'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useCreateViewWithAgent } from '@/hooks/use-create-view-with-agent'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
+import { useInstalledLoops } from '@/hooks/use-installed-loops'
 import { useLoadFailed } from '@/hooks/use-load-failed'
 import {
 	useLoop,
 	useLoopActivity,
+	useLoopFileIds,
+	useLoopMembersAmong,
 	useLoopMembership,
 	useLoops,
 	useObjectsByIds,
 } from '@/hooks/use-loops'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useDeleteObject, useObject, useUpdateObject } from '@/hooks/use-objects'
-import { useCreateTrigger, useTriggers } from '@/hooks/use-triggers'
-import { trackAskBannerDecideClicked, trackLoopViewed } from '@/lib/analytics'
+import { useCreateTrigger, useTriggerSummaries } from '@/hooks/use-triggers'
+import {
+	trackAskBannerDecideClicked,
+	trackLoopResultOpened,
+	trackLoopViewed,
+} from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type { LoopSummary } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
@@ -79,6 +88,7 @@ import type { GroupingState, RowSelectionState, VisibilityState } from '@tanstac
 import {
 	Check,
 	ChevronDown,
+	GitFork,
 	LayoutDashboard,
 	MoreHorizontal,
 	Pause,
@@ -102,14 +112,7 @@ const SLOW_LOAD_MESSAGE = 'The server may be busy.'
 
 export const Route = createFileRoute('/_authed/$workspaceId/loops/$loopId')({
 	component: LoopDetailRoute,
-	errorComponent: ({ error, reset }) => (
-		<RouteError
-			error={error}
-			reset={reset}
-			title="This page could not load"
-			message="Something went wrong on our side. Try again, or reload the page."
-		/>
-	),
+	errorComponent: ({ error, reset }) => <RouteError error={error} reset={reset} />,
 })
 
 interface ProposedEdit {
@@ -141,7 +144,6 @@ function LoopDetailRoute() {
 	const { loopId } = Route.useParams()
 	const { workspaceId, workspace } = useWorkspace()
 	const canWrite = useCanWrite()
-	const receiptIntakeOn = useFeatureFlag('receipt-intake')
 	const createView = useCreateViewWithAgent()
 	const {
 		data: loop,
@@ -162,19 +164,33 @@ function LoopDetailRoute() {
 		viewedLoopRef.current = viewedLoopId
 		trackLoopViewed({ entity_id: viewedLoopId })
 	}, [viewedLoopId])
-	const triggersQuery = useTriggers(workspaceId)
+	const triggersQuery = useTriggerSummaries(workspaceId)
 	const { data: triggers } = triggersQuery
 	const actorsQuery = useActors(workspaceId)
 	const { data: actors } = actorsQuery
-	// Every item in the flow and every file attached to it, not just the first page of each.
-	const edgesQuery = useLoopMembership(workspaceId, loopId)
+	const [tab, setTab] = useState('overview')
+	// The whole item list is read only for the Items tab: a flow can hold thousands, and the
+	// rest of the page needs its counts (from the flow) and a few items (below).
+	const edgesQuery = useLoopMembership(workspaceId, loopId, { enabled: tab === 'items' })
 	const { data: membership } = edgesQuery
 	const childIds = membership?.itemIds ?? NO_IDS
 	const childrenQuery = useObjectsByIds(workspaceId, childIds)
 	const { data: children } = childrenQuery
+	const { data: attachedFileIds } = useLoopFileIds(workspaceId, loopId)
 	const activityQuery = useLoopActivity(loopId, workspaceId)
 	const { data: activityEvents } = activityQuery
 	const { data: needsInputNotifications } = useNotifications(workspaceId, { type: 'needs_input' })
+	// The items waiting on the viewer: only those with a pending ask, and only if in this flow.
+	const viewerId = getStoredActor()?.id
+	const askedItemIds = useMemo(
+		() =>
+			(needsInputNotifications ?? []).flatMap((n) =>
+				n.status === 'pending' && n.objectId && n.targetActorId === viewerId ? [n.objectId] : [],
+			),
+		[needsInputNotifications, viewerId],
+	)
+	const { data: askedMemberIds } = useLoopMembersAmong(workspaceId, loopId, askedItemIds)
+	const { data: askedItems } = useObjectsByIds(workspaceId, askedMemberIds ?? NO_IDS)
 	// A block whose calls fail, or stay unanswered for 30 s, says so with a retry instead of
 	// rendering empty. Each block judges only its own calls, so one slow call does not blank
 	// the others. Called before the early returns so hook order stays stable.
@@ -191,13 +207,17 @@ function LoopDetailRoute() {
 	const updateObject = useUpdateObject(workspaceId)
 	const deleteObject = useDeleteObject(workspaceId)
 	const navigate = useNavigate()
+	// The install row of a marketplace flow, found by the flow object it created.
+	const { data: installsData } = useInstalledLoops(workspaceId)
+	const install = installsData?.installs.find((row) => row.objectId === loopId)
+	const [forkOpen, setForkOpen] = useState(false)
+	const [uninstallOpen, setUninstallOpen] = useState(false)
 
 	const composerRef = useRef<HTMLDivElement>(null)
 	const [proposedEdit, setProposedEdit] = useState<ProposedEdit | null>(null)
 	const [confirmDelete, setConfirmDelete] = useState(false)
 	const [itemSelection, setItemSelection] = useState<RowSelectionState>({})
 	const [itemGroupsOpen, setItemGroupsOpen] = useState<Record<string, boolean>>({})
-	const [tab, setTab] = useState('overview')
 
 	// Custom views: an agent pins HTML files with set_loop_view
 	// (metadata.views). Each is its own tab, ahead of the built-in tabs. A tab
@@ -210,8 +230,8 @@ function LoopDetailRoute() {
 	// The flow has one briefing tab. It holds every briefing page attached to the flow and any
 	// pinned view that is a briefing, latest first, so a pinned "Briefing" view is not a second tab.
 	const briefingFileIds = useMemo(
-		() => [...(membership?.fileIds ?? NO_IDS), ...views.map((view) => view.fileId)],
-		[membership?.fileIds, views],
+		() => [...(attachedFileIds ?? NO_IDS), ...views.map((view) => view.fileId)],
+		[attachedFileIds, views],
 	)
 	const briefingPages = useLoopBriefingPages(workspaceId, briefingFileIds)
 	const briefingPageIds = useMemo(() => new Set(briefingPages.map((b) => b.id)), [briefingPages])
@@ -229,6 +249,16 @@ function LoopDetailRoute() {
 		(tab === 'briefings' && hasBriefings)
 			? tab
 			: 'overview'
+
+	// One event per visit when a person first opens something the flow produced: the briefing tab
+	// or a pinned view. Keyed on the flow id, so switching tabs back and forth does not repeat it.
+	const resultKind = activeTab === 'briefings' ? 'briefing' : activeView ? 'view' : null
+	const resultOpenedRef = useRef<string | null>(null)
+	useEffect(() => {
+		if (!viewedLoopId || !resultKind || resultOpenedRef.current === viewedLoopId) return
+		resultOpenedRef.current = viewedLoopId
+		trackLoopResultOpened({ entity_id: viewedLoopId, result_kind: resultKind })
+	}, [viewedLoopId, resultKind])
 
 	// D3 AskBanner wiring — the shared `useWaitingOnViewer` (T1) takes a getter
 	// so `packages/shared` stays React-free. The loop-level `waitingOnViewer` bit
@@ -448,21 +478,24 @@ function LoopDetailRoute() {
 
 	const handleUpdateTags = useCallback(
 		async (tags: string[]) => {
-			// Show the tag at once: the page reads it from the flows list, which only
-			// refreshes after the save and the reload that follows it.
-			const key = queryKeys.loops.all(workspaceId)
-			await queryClient.cancelQueries({ queryKey: key })
-			const previous = queryClient.getQueryData<{ loops: LoopSummary[] }>(key)
-			if (previous) {
-				queryClient.setQueryData(key, {
-					...previous,
-					loops: previous.loops.map((l) => (l.id === loopId ? { ...l, tags } : l)),
-				})
-			}
+			// Show the tag at once: the page reads it from the flow's own query and the
+			// flows list, which only refresh after the save and the reload that follows it.
+			const listKey = queryKeys.loops.all(workspaceId)
+			const detailKey = queryKeys.loops.detail(workspaceId, loopId)
+			await queryClient.cancelQueries({ queryKey: listKey })
+			const previousList = queryClient.getQueryData<{ loops: LoopSummary[] }>(listKey)
+			const previousDetail = queryClient.getQueryData<{ loops: LoopSummary[] }>(detailKey)
+			const withTags = (data: { loops: LoopSummary[] }) => ({
+				...data,
+				loops: data.loops.map((l) => (l.id === loopId ? { ...l, tags } : l)),
+			})
+			if (previousList) queryClient.setQueryData(listKey, withTags(previousList))
+			if (previousDetail) queryClient.setQueryData(detailKey, withTags(previousDetail))
 			try {
 				await updateObject.mutateAsync({ id: loopId, data: { metadata: { tags } } })
 			} catch {
-				if (previous) queryClient.setQueryData(key, previous)
+				if (previousList) queryClient.setQueryData(listKey, previousList)
+				if (previousDetail) queryClient.setQueryData(detailKey, previousDetail)
 				toast.error('Could not save your changes')
 			}
 		},
@@ -641,11 +674,7 @@ function LoopDetailRoute() {
 	const pill = loopPillStyle(loop.pill)
 	// The flow's driver is the object's own `driver`; no driver, no pill.
 	const driver = object?.driver ? actors?.find((a) => a.id === object.driver) : undefined
-	const needsYouRows = itemsNeedingYou(
-		children ?? [],
-		needsInputNotifications ?? [],
-		getStoredActor()?.id,
-	)
+	const needsYouRows = itemsNeedingYou(askedItems ?? [], needsInputNotifications ?? [], viewerId)
 	// Groups follow the workspace's status order; inside a group, A to Z by title.
 	const statusRank = new Map<string, number>()
 	for (const chain of Object.values(statusChains ?? {})) {
@@ -663,8 +692,8 @@ function LoopDetailRoute() {
 	const isPaused = loop.status === 'paused'
 	// Built but never run: no children have entered it and nothing has happened.
 	// Unknown is not empty: when the membership or activity call failed, say nothing.
-	const isPreFirstRun =
-		childIds.length === 0 && (activityEvents?.length ?? 0) === 0 && !edgesFailed && !activityFailed
+	const itemCount = loop.inProgressCount + loop.closedCount
+	const isPreFirstRun = itemCount === 0 && (activityEvents?.length ?? 0) === 0 && !activityFailed
 
 	// Resuming returns the loop to `pilot`, the lowest live rung of the
 	// autonomy ladder, matching every server-side creation path
@@ -749,6 +778,19 @@ function LoopDetailRoute() {
 											</>
 										)}
 									</DropdownMenuItem>
+									{install?.isLocked && (
+										<DropdownMenuItem onSelect={() => setForkOpen(true)}>
+											<GitFork size={14} /> Fork this flow
+										</DropdownMenuItem>
+									)}
+									{install && (
+										<DropdownMenuItem
+											onSelect={() => setUninstallOpen(true)}
+											className="text-error focus:text-error"
+										>
+											<Trash2 size={14} /> Remove from workspace
+										</DropdownMenuItem>
+									)}
 									<DropdownMenuItem
 										onSelect={() => setConfirmDelete(true)}
 										disabled={!canWrite}
@@ -800,6 +842,32 @@ function LoopDetailRoute() {
 					>
 						Installed from marketplace
 					</Link>
+				)}
+				{install && <InstalledFlowStatus install={install} />}
+				{install && (
+					<UninstallDialog
+						open={uninstallOpen}
+						onOpenChange={setUninstallOpen}
+						workspaceId={workspaceId}
+						installedLoopId={install.id}
+						loopName={loop.name ?? 'this flow'}
+						isLocked={install.isLocked}
+						// Removing everything deletes this flow too, so leave its page.
+						onRemoved={(keepItems) => {
+							if (!keepItems) navigate({ to: '/$workspaceId/loops', params: { workspaceId } })
+						}}
+					/>
+				)}
+				{install?.isLocked && (
+					<ForkDialog
+						open={forkOpen}
+						onOpenChange={setForkOpen}
+						workspaceId={workspaceId}
+						installedLoopId={install.id}
+						loopName={loop.name ?? 'this flow'}
+						installedVersion={install.installedVersion}
+						pendingVersion={install.hasUpdate ? install.availableVersion : null}
+					/>
 				)}
 
 				<div className="mt-4 flex flex-wrap items-center gap-2">
@@ -896,7 +964,7 @@ function LoopDetailRoute() {
 								count: needsYouRows.length,
 								startsGroup: hasBriefings || viewTabs.length > 0,
 							},
-							{ value: 'items', label: 'Items', count: childIds.length },
+							{ value: 'items', label: 'Items', count: itemCount },
 							{ value: 'activity', label: 'Activity' },
 							{ value: 'setup', label: 'Setup' },
 						]}
@@ -941,7 +1009,7 @@ function LoopDetailRoute() {
 
 						<TargetsAndOwners loop={loop} actors={actors} />
 
-						{receiptIntakeOn && isInstalledFromMarketplace && (
+						{isInstalledFromMarketplace && (
 							<ReceiptRoutesPanel workspaceId={workspaceId} loopId={loopId} />
 						)}
 
@@ -989,11 +1057,17 @@ function LoopDetailRoute() {
 
 				{activeTab === 'items' && (
 					<div role="tabpanel" className="mt-4 flex min-w-0 flex-col">
-						{childrenFailed ? (
+						{edgesFailed || childrenFailed ? (
 							<LoopBlockError
 								message={`Couldn't load the items of this flow. ${SLOW_LOAD_MESSAGE}`}
 								onRetry={() => childrenQuery.refetch?.()}
 							/>
+						) : edgesQuery.isLoading || childrenQuery.isLoading ? (
+							<div className="flex flex-col gap-2">
+								<Skeleton className="h-10 w-full" />
+								<Skeleton className="h-10 w-full" />
+								<Skeleton className="h-10 w-full" />
+							</div>
 						) : sortedChildren.length === 0 ? (
 							<EmptyState
 								title="No items in this flow yet"

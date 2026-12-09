@@ -13,6 +13,11 @@ import { DisplayPanel } from '@/components/objects/data-table/display-panel'
 import { CreatePicker, isCreateShortcut } from '@/components/shared/create-picker'
 import { EmptyState } from '@/components/shared/empty-state'
 import { FilterTabs } from '@/components/shared/filter-tabs'
+import {
+	ListCountLine,
+	ListEmptyState,
+	SearchEverythingRow,
+} from '@/components/shared/list-search/list-search-parts'
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { PageSearchInput } from '@/components/shared/page-search-input'
 import { QueryStateError } from '@/components/shared/query-state'
@@ -29,8 +34,9 @@ import { useLoops } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { sortByRank, usePageSearchRank } from '@/hooks/use-page-search-rank'
 import { usePlanUsage } from '@/hooks/use-plan-usage'
+import { useSearchEverything } from '@/hooks/use-search-everything'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
-import { useTriggers } from '@/hooks/use-triggers'
+import { useTriggerSummaries } from '@/hooks/use-triggers'
 import { useUpdateTrigger } from '@/hooks/use-triggers'
 import {
 	useUpdateUserDisplaySettings,
@@ -38,9 +44,10 @@ import {
 } from '@/hooks/use-user-display-settings'
 import { getActiveAgentSessions } from '@/lib/agent-status'
 import type { DisplaySettingsBody, LoopSummary } from '@/lib/api'
+import { type ListSection, sectionsFromDisplay } from '@/lib/list-search'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { ChevronRight, LayoutList, RefreshCw, Rows3 } from 'lucide-react'
+import { ChevronRight, LayoutList, Plus, RefreshCw, Rows3 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 // Display settings are keyed by object type; `loop` is a real object type, so
@@ -54,6 +61,10 @@ const LOOP_ORDER_COLUMNS = [
 	{ id: 'name', label: 'Name', canHide: false },
 	{ id: 'inProgressCount', label: 'Open', canHide: false },
 ]
+
+// Below md the label gives way to the plus alone, so the title still fits beside search,
+// Display and New chat at phone width.
+const NEW_FLOW_BUTTON_CLASS = 'max-md:w-9 max-md:gap-0 max-md:px-0'
 
 type FlowsView = 'cards' | 'list'
 const VIEW_STORAGE_KEY = 'maskin-flows-view'
@@ -99,14 +110,7 @@ function compareLoops(a: LoopSummary, b: LoopSummary, sort: string): number {
 
 export const Route = createFileRoute('/_authed/$workspaceId/loops/')({
 	component: LoopsRoute,
-	errorComponent: ({ error, reset }) => (
-		<RouteError
-			error={error}
-			reset={reset}
-			title="This page could not load"
-			message="Something went wrong on our side. Try again, or reload the page."
-		/>
-	),
+	errorComponent: ({ error, reset }) => <RouteError error={error} reset={reset} />,
 })
 
 function LoopsRoute() {
@@ -121,7 +125,7 @@ function LoopsRoute() {
 		error: loopsError,
 		refetch: refetchLoops,
 	} = useLoops(workspaceId)
-	const { data: triggers } = useTriggers(workspaceId)
+	const { data: triggers } = useTriggerSummaries(workspaceId)
 	const { data: actors } = useActors(workspaceId)
 	const { data: sessions } = useWorkspaceSessions(workspaceId)
 	const updateTrigger = useUpdateTrigger(workspaceId)
@@ -296,6 +300,14 @@ function LoopsRoute() {
 		return sections
 	}, [sortedLoops, tab, areaFilter, areas, areaCounts, hasAreas])
 	const activeFilterCount = (tab !== 'all' ? 1 : 0) + (areaFilter !== undefined ? 1 : 0)
+	// The @ menu: Show and Area, built from the same models as the Display menu and the chips, so a
+	// pill and a chip are one filter.
+	const searchSections = useMemo<ListSection[]>(
+		() => sectionsFromDisplay(filterSections, [{ id: 'show' }, { id: 'area' }]),
+		[filterSections],
+	)
+	const searchEverything = useSearchEverything(workspaceId)
+	const narrowed = words.length > 0 || activeFilterCount > 0
 	// Sections follow the loops' first free-form tag (`metadata.tags`: team,
 	// business unit, ...), A to Z, untagged last. With no tags anywhere the list
 	// stays one flat run with no headers.
@@ -321,7 +333,12 @@ function LoopsRoute() {
 				title="Flows"
 				actions={
 					<>
-						<PageSearchInput value={query} onChange={setQuery} label="Search flows" />
+						<PageSearchInput
+							value={query}
+							onChange={setQuery}
+							label="Search flows"
+							sections={searchSections}
+						/>
 						<DisplayPanel
 							viewChoices={[
 								{ id: 'cards', label: 'Cards', icon: <LayoutList size={15} aria-hidden="true" /> },
@@ -350,6 +367,21 @@ function LoopsRoute() {
 								setAreaFilter(undefined)
 							}}
 						/>
+						{canWrite ? (
+							<Button size="sm" variant="outline" className={NEW_FLOW_BUTTON_CLASS} asChild>
+								<Link to="/$workspaceId/loops/new" params={{ workspaceId }} title="New flow">
+									<Plus size={14} aria-hidden />
+									<span className="max-md:sr-only">New flow</span>
+								</Link>
+							</Button>
+						) : (
+							<ViewerTooltip>
+								<Button size="sm" variant="outline" className={NEW_FLOW_BUTTON_CLASS} disabled>
+									<Plus size={14} aria-hidden />
+									<span className="max-md:sr-only">New flow</span>
+								</Button>
+							</ViewerTooltip>
+						)}
 					</>
 				}
 			/>
@@ -375,6 +407,15 @@ function LoopsRoute() {
 					/>
 				</div>
 			)}
+			{hasLoops && !loopsLoading && (
+				<ListCountLine
+					noun={{ singular: 'flow', plural: 'flows' }}
+					shown={visibleLoops.length}
+					total={sortedLoops.length}
+					narrowed={narrowed}
+					className="mb-4"
+				/>
+			)}
 			{loopsLoading ? (
 				<ListSkeleton />
 			) : isLoopsError && !loops ? (
@@ -389,52 +430,69 @@ function LoopsRoute() {
 				<div className="space-y-10">
 					<section className="flex flex-col">
 						{hasLoops && visibleLoops.length === 0 ? (
-							<p className="py-9 text-center text-[12.5px] text-muted-foreground">
-								No flows match.
-							</p>
+							<ListEmptyState
+								noun={{ singular: 'flow', plural: 'flows' }}
+								words={query}
+								hasPills={activeFilterCount > 0}
+								onClearFilters={() => {
+									setTab('all')
+									setAreaFilter(undefined)
+								}}
+								onSearchEverything={() => searchEverything(query.trim())}
+							/>
 						) : hasLoops ? (
-							loopGroups.map((group) => (
-								<div key={group.label || 'untagged'} className="flex flex-col">
-									{hasTaggedLoops && (
-										<h2 className="px-1 pt-3.5 pb-3 text-[15px] font-semibold text-foreground">
-											{group.label || 'No team'}
-										</h2>
-									)}
-									{view === 'cards' ? (
-										<div className="grid grid-cols-1 gap-3 pb-6.5 md:grid-cols-2">
-											{group.items.map((loop) => {
-												const failed = failedByLoopId.get(loop.id) ?? null
-												return (
-													<LoopCard
-														key={loop.id}
-														loop={loop}
-														failed={failed}
-														needsYou={loop.pill === 'waiting_on_you' || failed !== null}
-													/>
-												)
-											})}
-										</div>
-									) : (
-										group.items.map((loop) => (
-											<LoopRow
-												key={loop.id}
-												loop={loop}
-												actors={actors}
-												busyAgentCount={
-													loop.agentIds.filter((id) => workingAgentIds.has(id)).length
-												}
-												showNoCreditsPill={showNoCreditsPill}
-												onNoCreditsClick={() =>
-													navigate({
-														to: '/$workspaceId/settings/billing',
-														params: { workspaceId },
-													})
-												}
-											/>
-										))
-									)}
-								</div>
-							))
+							<>
+								{loopGroups.map((group) => (
+									<div key={group.label || 'untagged'} className="flex flex-col">
+										{hasTaggedLoops && (
+											<h2 className="px-1 pt-3.5 pb-3 text-[15px] font-semibold text-foreground">
+												{group.label || 'No team'}
+											</h2>
+										)}
+										{view === 'cards' ? (
+											<div className="grid grid-cols-1 gap-3 pb-6.5 md:grid-cols-2">
+												{group.items.map((loop) => {
+													const failed = failedByLoopId.get(loop.id) ?? null
+													return (
+														<LoopCard
+															key={loop.id}
+															loop={loop}
+															failed={failed}
+															needsYou={loop.pill === 'waiting_on_you' || failed !== null}
+															query={query}
+														/>
+													)
+												})}
+											</div>
+										) : (
+											group.items.map((loop) => (
+												<LoopRow
+													key={loop.id}
+													loop={loop}
+													actors={actors}
+													busyAgentCount={
+														loop.agentIds.filter((id) => workingAgentIds.has(id)).length
+													}
+													query={query}
+													showNoCreditsPill={showNoCreditsPill}
+													onNoCreditsClick={() =>
+														navigate({
+															to: '/$workspaceId/settings/billing',
+															params: { workspaceId },
+														})
+													}
+												/>
+											))
+										)}
+									</div>
+								))}
+								{narrowed && (
+									<SearchEverythingRow
+										words={query}
+										onClick={() => searchEverything(query.trim())}
+									/>
+								)}
+							</>
 						) : (
 							<EmptyState
 								icon={<RefreshCw size={22} aria-hidden="true" />}

@@ -34,14 +34,20 @@ The Slack app icon is **not** part of the manifest YAML — it is uploaded separ
 
 `icon-512.png` is the final icon. `icon-placeholder.svg` is not loaded by any runtime path and is kept only for reference.
 
-## Scopes — bot vs user
+## Scopes — bot only
 
-The agent-posting path this bet ships uses **only the bot token** (`chat:write` + `chat:write.customize`). The `user` / `user_optional` scopes are retained from the live app because other Maskin features rely on the **user token** — Slack search (`search:read.*` is user-token-only), canvases, and file reads. They are intentionally NOT part of the trust-surface posting path; the runtime guard in `apps/dev/src/services/session-manager.ts` and `mcp-server.ts` refuses to post with a user (`xoxp-`) token. **Do not strip the user scopes** unless you have confirmed nothing in `apps/dev` reads the user token — removing them forces a re-authorise and breaks those features.
+The app asks for a **bot token only**. The manifest has no `user` scopes and `config.ts` sends no `user_scope`: nothing in `apps/` or `packages/` reads a user (`xoxp-`) token (checked 1 Dec 2026), and Slack's reviewers compare every scope to a feature they can see. The runtime guard in `apps/dev/src/services/session-manager.ts` and `mcp-server.ts` still refuses to post with a user token. If a user-token feature (for example Slack message search) is built later, add its scopes to the manifest, to `config.ts` and to `permissions.md` in the same PR.
+
+Adding or removing a bot scope changes what an install is asked to grant. Removing one never asks anyone to reconnect; adding one shows the Reconnect prompt on every existing install.
+
+## What this manifest declares beyond scopes
+
+- **Slash command** `/maskin workspace <name>`, handled at `/api/webhooks/slack-commands`.
+- **Interactivity**, request URL `/api/webhooks/slack-interactive` (account-link picker, unfurl buttons).
+- **Events** `link_shared` (with the Maskin host as unfurl domain) and `app_home_opened` (the Home tab).
 
 ## What this manifest deliberately does NOT include
 
-- **Slash commands** — none defined yet; bet `Slack as a trust surface` is identity-first.
-- **Interactivity / shortcuts** — no shortcut or interactive request URL configured. Add when the bet that needs them is shaped.
 - **Org-wide deploy / Socket Mode / token rotation** — explicitly disabled. Per-workspace install with a non-rotating bot token matches what `apps/dev/src/lib/integrations/providers/slack/config.ts` expects.
 
 ## Agent tool surface (MCP)

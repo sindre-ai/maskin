@@ -93,8 +93,8 @@ async function pasteAndVault(page: Page, viewportWidth: number) {
 	await composer.fill(`use ${FAKE_KEY} please`)
 	await sendFromComposer(page, composer, viewportWidth)
 	await expect(page.getByText('Maskin detected a secret in your message.')).toBeVisible()
-	// The whole value never renders.
-	await expect(page.locator('body')).not.toContainText(FAKE_KEY)
+	// The whole value never renders in the transcript (the message box may still hold what was typed).
+	await expect(page.getByTestId('thread-messages')).not.toContainText(FAKE_KEY)
 	await page.getByRole('button', { name: /Vault \+ assign scope/ }).click()
 	await expect(page.getByLabel('Credential name')).toHaveValue('Cloudflare key')
 	const vaultResponse = page.waitForResponse(
@@ -131,18 +131,21 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 			).toBeVisible()
 			await expect(page.getByText('Resuming with the new credential…')).toBeVisible()
 			await expect(page.getByText('Restarting', { exact: true })).toBeVisible()
-			await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
+			await expect(page.getByTestId('vaulted-undo')).toBeEnabled()
 
-			// The marker, not the key, is what was posted and stored.
-			const stored = await page.request.get(
-				`${BASE}/api/conversations/${live.conversationId}/messages`,
-				{
-					headers: authHeaders(account.apiKey, account.workspaceId),
-				},
-			)
-			const text = JSON.stringify(await stored.json())
-			expect(text).toContain(MARKER)
-			expect(text).not.toContain(FAKE_KEY)
+			// The marker, not the key, is what was posted and stored. The send is held for the 5 second
+			// undo window first, so it lands a little after the vault answer.
+			const storedText = async () => {
+				const stored = await page.request.get(
+					`${BASE}/api/conversations/${live.conversationId}/messages`,
+					{
+						headers: authHeaders(account.apiKey, account.workspaceId),
+					},
+				)
+				return JSON.stringify(await stored.json())
+			}
+			await expect.poll(storedText, { timeout: 15_000 }).toContain(MARKER)
+			expect(await storedText()).not.toContain(FAKE_KEY)
 
 			// The relaunched session shows up and writes its first line: the card goes Live.
 			sessions.bringUpNewSession()
@@ -179,7 +182,7 @@ test.describe('Keychain chat capture: vault, relaunch, undo', () => {
 		const undoResponse = page.waitForResponse((r) =>
 			r.url().includes(`/api/integrations/${vaulted.integrationId}/undo`),
 		)
-		await page.getByRole('button', { name: 'Undo', exact: true }).click()
+		await page.getByTestId('vaulted-undo').click()
 		const undone = (await (await undoResponse).json()) as { status: string; sessionEnded: boolean }
 		expect(undone).toMatchObject({ status: 'undone', sessionEnded: true })
 
@@ -265,9 +268,9 @@ test.describe('Keychain agent access: paste, assign, see who has it', () => {
 				displayName: string | null
 				agentGrants: Array<{ actorId: string; access: string }>
 			}>
-			// Only that agent holds it: a person needs no grant of their own.
+			// Only that agent holds it: a person needs no grant of their own. Group levels are extra fields.
 			const grants = rows.find((r) => r.displayName === name)?.agentGrants
-			expect(grants).toEqual([{ actorId: agent.id, access: 'read_write' }])
+			expect(grants).toMatchObject([{ actorId: agent.id, access: 'read_write' }])
 			const overflow = await page.evaluate(
 				() => document.documentElement.scrollWidth > window.innerWidth,
 			)

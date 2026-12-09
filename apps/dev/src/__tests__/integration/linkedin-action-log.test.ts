@@ -1,4 +1,9 @@
-import { INTEGRATION_STATUS_ACTIVE, integrations, linkedinActions } from '@maskin/db/schema'
+import {
+	INTEGRATION_STATUS_ACTIVE,
+	integrations,
+	linkedinActions,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import type { LinkedInMcpInstanceConfig } from '@maskin/mcp/linkedin'
 import { toolName } from '@maskin/mcp/linkedin'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -22,7 +27,7 @@ import { __setLinkedInClientForTests } from '../../lib/integrations/providers/li
 import type { LinkedInClient } from '../../lib/integrations/providers/linkedin-unipile/unipile-client'
 import { recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
-import { insertLinkedinSendModes, insertObject, insertWorkspace } from '../factories'
+import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 /**
@@ -90,8 +95,12 @@ function stubClient() {
 async function connect() {
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
-	// These tests are about the approval path: the agent is set to ask first for LinkedIn sends.
-	await insertLinkedinSendModes(db, { workspaceId: ws.id, agentId: actorId, mode: 'ask_first' })
+	// The person (actorId) approves; the agent sends. These tests are about the approval path, so
+	// the agent is on Draft for LinkedIn.
+	const agent = await insertActor(db, { type: 'agent' })
+	await db
+		.insert(workspaceMembers)
+		.values({ workspaceId: ws.id, actorId: agent.id, role: 'member' })
 	const [integration] = await db
 		.insert(integrations)
 		.values({
@@ -103,6 +112,13 @@ async function connect() {
 			createdBy: actorId,
 		})
 		.returning()
+	if (!integration) throw new Error('integration was not inserted')
+	await insertAgentGrant(db, {
+		workspaceId: ws.id,
+		integrationId: integration.id,
+		actorId: agent.id,
+		access: 'draft',
+	})
 	const cfg: LinkedInMcpInstanceConfig = {
 		unipileAccSlug: 'test-acc',
 		identityType: 'personal',
@@ -112,14 +128,14 @@ async function connect() {
 		mailboxId: null,
 		messagingEnabled: true,
 		workspaceId: ws.id,
-		actorId,
+		actorId: agent.id,
 		integrationId: integration.id,
 		unipileAccountId: 'acc-1',
 	}
 	const server = new McpServer({ name: 'test', version: '1.0.0' })
 	registerLinkedInMcpInstance(server, cfg, {
 		db,
-		actorId,
+		actorId: agent.id,
 		workspaceId: ws.id,
 		sessionId: SESSION_ID,
 	})
@@ -130,12 +146,20 @@ async function connect() {
 	const logCtx: ActionLogContext = {
 		db,
 		workspaceId: ws.id,
-		actorId,
+		actorId: agent.id,
 		integrationId: integration.id,
 		identityType: 'personal',
 		sessionId: SESSION_ID,
 	}
-	return { cfg, mcp, workspaceId: ws.id, actorId, integrationId: integration.id, logCtx }
+	return {
+		cfg,
+		mcp,
+		workspaceId: ws.id,
+		actorId,
+		agentId: agent.id,
+		integrationId: integration.id,
+		logCtx,
+	}
 }
 
 /** A draft a person approved, the only way a send goes out. */
@@ -285,6 +309,45 @@ describe('every LinkedIn tool call is logged once', () => {
 		expect(row?.refId).toBeNull()
 	})
 
+	it('keeps the upstream status and a redacted reason for an upstream 4xx, in the row and the tool text', async () => {
+		const { client } = stubClient()
+		const cursor = 'Y3Vyc29yOjEyMzQ1Njc4OTBhYmNkZWZnaGlqa2xtbm9w'
+		vi.mocked(client.listConversations).mockResolvedValueOnce({
+			status: 400,
+			body: {
+				status: 400,
+				type: 'errors/invalid_parameters',
+				detail: `Invalid cursor ${cursor} for liz@example.com`,
+			},
+			headers: {},
+		})
+		__setLinkedInClientForTests(() => client)
+		const { cfg, mcp, integrationId } = await connect()
+
+		const result = await mcp.callTool({
+			name: toolName(cfg, 'list_conversations'),
+			arguments: { cursor },
+		})
+
+		expect(result.isError).toBe(true)
+		const text = JSON.stringify(result.content)
+		expect(text).toContain('INVALID_INPUT')
+		expect(text).toContain('HTTP 400')
+		expect(text).toContain('errors/invalid_parameters')
+		expect(text).not.toContain(cursor)
+		expect(text).not.toContain('liz@example.com')
+		const [row] = await rowsFor(integrationId)
+		expect(row).toMatchObject({
+			tool: 'list_conversations',
+			outcome: 'error',
+			errorCode: 'INVALID_INPUT',
+			data: {
+				upstream_status: 400,
+				upstream_reason: 'errors/invalid_parameters: Invalid cursor [id] for [email]',
+			},
+		})
+	})
+
 	it('logs a repeated send of the same draft as an error, never a second ok row', async () => {
 		const { client, sendMessage } = stubClient()
 		__setLinkedInClientForTests(() => client)
@@ -339,7 +402,7 @@ describe('every LinkedIn tool call is logged once', () => {
 		const { client } = stubClient()
 		__setLinkedInClientForTests(() => client)
 		const c = await connect()
-		const { cfg, mcp, actorId } = c
+		const { cfg, mcp, agentId } = c
 		const message = await messageDraft(c)
 
 		await mcp.callTool({
@@ -358,13 +421,13 @@ describe('every LinkedIn tool call is logged once', () => {
 			Record<string, unknown>,
 		]
 		expect(event).toBe('linkedin_tool_called')
-		expect(distinctId).toBe(actorId)
+		expect(distinctId).toBe(agentId)
 		expect(props).toEqual({
 			tool: 'send_message',
 			kind: 'send',
 			outcome: 'ok',
 			error_code: null,
-			actor_id: actorId,
+			actor_id: agentId,
 			session_id: SESSION_ID,
 			identity_type: 'personal',
 		})

@@ -11,6 +11,11 @@ import {
 } from '../lib/analytics/knowledge-events'
 import { trackObjectCreated } from '../lib/analytics/object-events'
 import { trackSupportItemOpened } from '../lib/analytics/support-events'
+import {
+	contactDuplicateConflict,
+	contactLinkedinSlug,
+	findContactDuplicate,
+} from '../lib/contact-dedup'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
 import { capturePosthogRelationshipCreated, recordEvent } from '../lib/events/record-event'
 import {
@@ -20,6 +25,7 @@ import {
 	normalizeTitle,
 } from '../lib/knowledge-dedup'
 import { logger } from '../lib/logger'
+import { draftMailboxWarning } from '../lib/mailbox-gap'
 import {
 	errorSchema,
 	objectResponseSchema,
@@ -238,6 +244,48 @@ app.openapi(createGraphRoute, async (c) => {
 					],
 					`Update the existing object (PATCH /api/objects/${duplicate.id}) or link them with a 'duplicates' relationship instead of creating a new one.`,
 				),
+				409,
+			)
+		}
+	}
+
+	// Reject contact nodes whose LinkedIn profile already belongs to an existing
+	// (non-archived) contact, or to a sibling contact node earlier in this batch.
+	const seenContactSlugs = new Map<string, string>()
+	for (const node of body.nodes) {
+		if (node.type !== 'contact') continue
+		const slug = contactLinkedinSlug(node.metadata)
+		if (!slug) continue
+		const received = (node.metadata as Record<string, unknown>).linkedin_url
+
+		const siblingId = seenContactSlugs.get(slug)
+		if (siblingId) {
+			return c.json(
+				createApiError(
+					'CONFLICT',
+					`Node '${node.$id}' has the same LinkedIn profile as node '${siblingId}' in the same request`,
+					[
+						{
+							field: `nodes[${node.$id}].metadata.linkedin_url`,
+							message: 'LinkedIn profile matches another contact node in this batch',
+							received: `'${String(received)}'`,
+						},
+					],
+					'Merge the two contact nodes into one.',
+				),
+				409,
+			)
+		}
+		seenContactSlugs.set(slug, node.$id)
+
+		const duplicate = await findContactDuplicate(db, workspaceId, node.metadata)
+		if (duplicate) {
+			return c.json(
+				contactDuplicateConflict(duplicate, {
+					field: `nodes[${node.$id}].metadata.linkedin_url`,
+					received,
+					prefix: `Node '${node.$id}' has the LinkedIn profile of an existing contact`,
+				}),
 				409,
 			)
 		}
@@ -528,10 +576,20 @@ app.openapi(createGraphRoute, async (c) => {
 		for (const row of externalRows) titleById.set(row.id, row.title ?? null)
 	}
 
+	// An agent that saves an email draft it could not send is told now, not when the approved send
+	// fails. A warning only: the draft is saved either way.
+	const actorType = c.get('actorType')
+	const mailboxWarnings = await Promise.all(
+		result.nodes.map((n) =>
+			draftMailboxWarning(db, { workspaceId, actorId, actorType, object: n }),
+		),
+	)
+
 	const response = {
-		nodes: result.nodes.map((n) => ({
+		nodes: result.nodes.map((n, i) => ({
 			...serialize(n),
 			$id: n.$id,
+			...(mailboxWarnings[i] ? { warnings: [mailboxWarnings[i]] } : {}),
 		})),
 		edges: result.edges.map((e) => ({
 			...serialize(e),

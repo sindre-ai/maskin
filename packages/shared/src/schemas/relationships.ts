@@ -13,6 +13,22 @@ export const relationshipQuerySchema = z.object({
 	target_id: z.string().uuid().optional(),
 	object_id: z.string().uuid().optional(),
 	type: z.string().optional(),
+	/** Only links whose target is of this kind (`file`, `object`, ...). */
+	target_type: z.string().max(40).optional(),
+	/** Only links to these targets: comma-separated ids, at most 100. Present-but-empty
+	 *  matches nothing, so "which of these belong to it" with no candidates is an empty
+	 *  answer rather than an unfiltered one. */
+	target_ids: z
+		.string()
+		.max(100 * 37)
+		.refine(
+			(v) =>
+				v === '' ||
+				(v.split(',').length <= 100 &&
+					v.split(',').every((id) => z.string().uuid().safeParse(id).success)),
+			'target_ids must be at most 100 comma-separated UUIDs',
+		)
+		.optional(),
 	limit: z.coerce.number().int().min(1).max(100).default(50),
 	offset: z.coerce.number().int().min(0).default(0),
 	order: z.enum(['asc', 'desc']).optional(),

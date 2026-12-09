@@ -1,5 +1,9 @@
 import { AgentSectionHeading } from '@/components/agents/agent-section-heading'
+import { ActionGroupRows } from '@/components/integrations/action-group-rows'
+import { accessOrderFor } from '@/components/integrations/agent-access'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
 	Select,
 	SelectContent,
@@ -8,19 +12,25 @@ import {
 	SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { useUpdateActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useAgentAccess, useRemoveAgentGrant, useSetAgentGrant } from '@/hooks/use-integrations'
-import type { ActorResponse, AgentAccessView, AgentGrantAccess } from '@/lib/api'
+import {
+	type ActorResponse,
+	type AgentAccessView,
+	type AgentGrantAccess,
+	ApiError,
+	type GroupLevels,
+} from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { sortByName } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
-import { AGENT_ACCESS_LABELS } from '@maskin/shared'
-import { Lock } from 'lucide-react'
+import { AGENT_ACCESS_LABELS, agentAccessEffectLine } from '@maskin/shared'
+import { Lock, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 
 type IntegrationRowData = AgentAccessView['integrations'][number]
 type CredentialRowData = AgentAccessView['credentials'][number]
-
-const LEVELS: AgentGrantAccess[] = ['read', 'read_write', 'none']
 
 /** Same rule as the Integrations and Keychain pages: whoever connected it, or an admin or owner. */
 function useCanChange(createdBy: string): boolean {
@@ -31,6 +41,63 @@ function useCanChange(createdBy: string): boolean {
 		canWrite &&
 		me?.type === 'human' &&
 		(createdBy === me.id || workspace.role === 'owner' || workspace.role === 'admin')
+	)
+}
+
+/** What the server's refusal means for the person typing the address. */
+function mailboxErrorMessage(error: unknown): string {
+	if (error instanceof ApiError) {
+		if (error.status === 400)
+			return 'That is not a valid address. Use one plain address like name@example.com.'
+		if (error.status === 409)
+			return 'Another agent already uses that address. Pick a different one.'
+		if (error.status === 403) return 'Only a workspace admin or owner can set a mailbox.'
+	}
+	return 'Could not save the mailbox. Try again.'
+}
+
+/** Admin-only: link the agent to the address it sends email from. The server enforces the same rule. */
+function MailboxField({ agentId, workspaceId }: { agentId: string; workspaceId: string }) {
+	const updateActor = useUpdateActor(workspaceId)
+	const [address, setAddress] = useState('')
+	const [error, setError] = useState<string | null>(null)
+
+	const save = () => {
+		if (!address.trim()) return
+		setError(null)
+		updateActor.mutate(
+			{ id: agentId, data: { mailbox: address.trim() } },
+			{ onError: (e) => setError(mailboxErrorMessage(e)) },
+		)
+	}
+
+	return (
+		<form
+			className="mt-2 flex flex-col gap-1.5"
+			onSubmit={(e) => {
+				e.preventDefault()
+				save()
+			}}
+		>
+			<div className="flex flex-wrap items-center gap-2">
+				<Input
+					type="email"
+					aria-label="Mailbox address"
+					placeholder="name@example.com"
+					value={address}
+					onChange={(e) => setAddress(e.target.value)}
+					className="min-w-0 flex-1 basis-56"
+				/>
+				<Button type="submit" disabled={!address.trim() || updateActor.isPending}>
+					{updateActor.isPending ? 'Saving…' : 'Save mailbox'}
+				</Button>
+			</div>
+			{error && (
+				<p role="alert" className="text-xs text-destructive">
+					{error}
+				</p>
+			)}
+		</form>
 	)
 }
 
@@ -48,6 +115,12 @@ function IntegrationRow({
 	const canChange = useCanChange(row.created_by)
 	const busy = setGrant.isPending || removeGrant.isPending
 	const value = row.source === 'default' ? 'default' : row.access
+	// What is set for the action groups, from the same description the launch text is built from.
+	const groups = row.groups ?? []
+	const groupLevels = groups.reduce<GroupLevels>((acc, g) => {
+		if (g.source === 'group' && g.level !== 'none') acc[g.key] = g.level
+		return acc
+	}, {})
 
 	return (
 		<li className="flex flex-wrap items-center gap-2 py-2">
@@ -68,17 +141,40 @@ function IntegrationRow({
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="default">
+						<SelectItem
+							value="default"
+							description={agentAccessEffectLine(row.default_access, row.provider)}
+						>
 							Default ({AGENT_ACCESS_LABELS[row.default_access]})
 						</SelectItem>
-						{LEVELS.map((level) => (
-							<SelectItem key={level} value={level}>
-								{AGENT_ACCESS_LABELS[level]}
-							</SelectItem>
-						))}
+						{accessOrderFor(row.provider, row.source === 'grant' ? row.access : undefined).map(
+							(level) => (
+								<SelectItem
+									key={level}
+									value={level}
+									description={agentAccessEffectLine(level, row.provider)}
+								>
+									{AGENT_ACCESS_LABELS[level]}
+								</SelectItem>
+							),
+						)}
 					</SelectContent>
 				</Select>
 			</ViewerTooltip>
+			<ActionGroupRows
+				groups={groups}
+				levels={groupLevels}
+				access={row.access}
+				onChange={(next) =>
+					setGrant.mutate({
+						actorId: agentId,
+						access: row.access as AgentGrantAccess,
+						groupLevels: next,
+					})
+				}
+				disabled={!canChange || busy}
+				subject="this agent"
+			/>
 		</li>
 	)
 }
@@ -167,20 +263,38 @@ function CredentialRow({
  * integration's grants, so the other pages and the agent's next session see it too.
  */
 export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
-	const { workspaceId } = useWorkspace()
+	const { workspace, workspaceId } = useWorkspace()
 	const { data } = useAgentAccess(workspaceId, agent.id)
 	if (!data) return null
 	// A tool server Maskin cannot sit in front of (one that runs in the container) is on or off;
-	// everything else, custom servers included, has Read / Read & write / No access.
+	// everything else, custom servers included, has Read / Full access / No access.
 	const isSwitchRow = (r: IntegrationRowData) => r.kind === 'tool_server' && !r.gated
 	// One alphabetical list: the Maskin row stays first (fixed, built in), the rest sort by name
 	// whichever control they use.
 	const toolRows = sortByName(data.integrations, (r) => r.integration_id)
 	const credentialRows = sortByName(data.credentials, (r) => r.integration_id)
+	const me = getStoredActor()
+	const canSetMailbox =
+		me?.type === 'human' && (workspace.role === 'owner' || workspace.role === 'admin')
 
 	return (
 		<section aria-labelledby="agent-access-heading" className="flex flex-col gap-2.5">
 			<AgentSectionHeading id="agent-access-heading" title="Access" quiet />
+			{data.mailbox_missing && (
+				<div className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground">
+					<output className="flex items-start gap-2">
+						<TriangleAlert
+							className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+							aria-hidden="true"
+						/>
+						<span>
+							No mailbox is set for this agent, so it cannot send email from its own address. A
+							workspace admin needs to set one before an approved email can go out.
+						</span>
+					</output>
+					{canSetMailbox && <MailboxField agentId={agent.id} workspaceId={workspaceId} />}
+				</div>
+			)}
 			<div className="rounded-xl border border-border bg-card px-4 py-2">
 				<p className="settings-label pb-1 pt-1">Tools</p>
 				<ul className="divide-y divide-border" aria-label="Tools">

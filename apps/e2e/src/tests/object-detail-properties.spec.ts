@@ -163,7 +163,7 @@ test.describe('Object detail — properties drawer', () => {
 			await expect(tabs).toHaveCount(3)
 			const overview = page.getByRole('tab', { name: /^Overview$/ })
 			await expect(overview).toHaveAttribute('aria-selected', 'true')
-			await expect(page.getByRole('button', { name: /^Link an item as / })).toHaveCount(0)
+			await expect(page.getByText('No links yet')).toHaveCount(0)
 
 			const activity = page.getByRole('tab', { name: /^Activity/ })
 			await activity.click()
@@ -177,10 +177,10 @@ test.describe('Object detail — properties drawer', () => {
 				'aria-selected',
 				'true',
 			)
-			// D11: with nothing linked the tab renders its per-type CTA groups,
-			// the actionable empty state that replaced the single sentence, so the
+			// With nothing linked the tab shows its empty card and the one Add control, so the
 			// add affordance is what proves the tab rendered.
-			await expect(page.getByRole('button', { name: /^Link an item as / }).first()).toBeVisible()
+			await expect(page.getByText('No links yet')).toBeVisible()
+			await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeVisible()
 
 			await overview.click()
 			await expect(overview).toHaveAttribute('aria-selected', 'true')

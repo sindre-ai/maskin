@@ -5,6 +5,7 @@ import { useCreateSession } from '@/hooks/use-sessions'
 import type { LoopSummary } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatFigure } from '@/lib/format-number'
+import { highlightText } from '@/lib/search-highlight'
 import { toastSessionCreateError } from '@/lib/session-errors'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { FailedAgent } from './loop-brief'
@@ -29,10 +30,13 @@ export function LoopCard({
 	loop,
 	needsYou,
 	failed,
+	query = '',
 }: {
 	loop: LoopSummary
 	needsYou: boolean
 	failed: FailedAgent | null
+	/** The words typed in the list's search, marked in the title. */
+	query?: string
 }) {
 	const navigate = useNavigate()
 	const canWrite = useCanWrite()
@@ -94,7 +98,7 @@ export function LoopCard({
 						params={{ workspaceId: loop.workspaceId, loopId: loop.id }}
 						className="truncate text-[13px] font-semibold text-foreground after:absolute after:inset-0 after:rounded-[20px] after:content-['']"
 					>
-						{loop.name ?? 'Untitled flow'}
+						{loop.name ? highlightText(loop.name, query) : 'Untitled flow'}
 					</Link>
 				</div>
 				<span data-testid="loop-pill" className={cn('shrink-0 text-xs font-semibold', status.text)}>

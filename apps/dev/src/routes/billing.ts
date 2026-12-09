@@ -4,8 +4,8 @@ import { workspaces } from '@maskin/db/schema'
 import {
 	ApiErrorCode,
 	type BillingPlan,
-	CREDIT_TOPUP_MAX_USD,
-	CREDIT_TOPUP_MIN_USD,
+	CREDIT_TOPUP_MAX_DKK,
+	CREDIT_TOPUP_MIN_DKK,
 	PAID_PLANS,
 	autoTopUpResponseSchema,
 	autoTopUpRuleSchema,
@@ -41,9 +41,9 @@ import { logger } from '../lib/logger'
 import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-kickoff'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import {
-	CREDIT_TOPUP_BOUNDS_MINOR,
 	SELLABLE_PLANS,
 	createCheckoutSession,
+	createCreditCheckoutSession,
 	getStripeClient,
 	readStripeEnv,
 } from '../lib/stripe'
@@ -167,11 +167,11 @@ const usageResponseSchema = z.object({
 	period_resets_in_ms: z.number().int().nullable(),
 	stripe_customer_id: z.string().nullable(),
 	stripe_subscription_id: z.string().nullable(),
-	// Prepaid usage-credits balance, in USD cents. Only meaningful for
-	// paid plans — see `lib/credit-billing.ts`. No new balance can be bought.
+	// Prepaid usage-credits balance, in USD cents. Drawn down once the plan's
+	// included usage is gone — see `lib/credit-billing.ts`.
 	credit_balance_cents: z.number().int().nonnegative(),
-	// Always false now: the top-up is closed (see POST /credits/checkout). Kept so
-	// older clients, which hide Buy usage credits on false, keep working.
+	// True when this workspace can buy a top-up: every metered plan, Free included,
+	// once the Usage credits price is configured.
 	credit_topup_available: z.boolean(),
 	linkedin_identity_addon: linkedinIdentityAddonSchema,
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
@@ -291,14 +291,24 @@ type BillingWorkspace = {
 	billingOwnerId: string | null
 }
 
+// A top-up can be bought on every metered plan once Stripe and the Usage credits price are set.
+function topupAvailable(plan: string): boolean {
+	if (plan === 'enterprise') return false
+	try {
+		return Boolean(readStripeEnv().priceCreditsCustom)
+	} catch {
+		return false
+	}
+}
+
 // The plan and billing window the usage read (and its breakdown) are measured over.
 export function resolveBillingWindow(workspace: BillingWorkspace) {
 	const parsed = workspaceSettingsSchema.partial().safeParse(workspace.settings ?? {})
 	const billing = parsed.success ? parsed.data.billing : undefined
 
-	// No billing row → workspace is on trial. Window starts whenever sessions
-	// first ran; we use a 30d rolling window so the trial usage never grows
-	// unbounded, and the row in Settings has a consistent "X / Y · resets in Zd".
+	// No billing row → workspace is on the Free plan (stored as trial). Free is a
+	// ONE-TIME budget: it is measured over the whole life of the workspace and
+	// nothing resets it (see `usageWindowStartMs`).
 	//
 	// A BYO-LLM entitled workspace (the `enterprise_granted` column) is reported as `enterprise` regardless of what's stored:
 	// `billing.plan === 'enterprise'` is only written by `billingAfterByoTransition()`
@@ -323,8 +333,13 @@ export function resolveBillingWindow(workspace: BillingWorkspace) {
 		typeof rawPeriodStart === 'number' && Number.isFinite(rawPeriodStart) && rawPeriodStart > 0
 			? Math.floor(rawPeriodStart)
 			: null
+	// Free counts all-time (epoch); paid plans count from their period start.
 	const periodStartMs =
-		periodStartSec !== null ? periodStartSec * 1000 : Date.now() - DEFAULT_PERIOD_LENGTH_MS
+		plan === 'trial'
+			? 0
+			: periodStartSec !== null
+				? periodStartSec * 1000
+				: Date.now() - DEFAULT_PERIOD_LENGTH_MS
 	return { billing, plan, status, hardCapCents, periodStartSec, periodStartMs }
 }
 
@@ -410,12 +425,17 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 		period_start: periodStartSec,
 		// No trial clock until the card is down: a workspace waiting for its card has no end date,
 		// and the 30 day rolling fallback would show "30 days left" for a trial that has not begun.
+		// Free never resets: only the card trial (trial_state started) has a clock, its end.
 		period_resets_in_ms:
-			plan === 'enterprise' || billing?.trial_state === 'awaiting_card' ? null : resetsIn,
+			plan === 'enterprise' ||
+			billing?.trial_state === 'awaiting_card' ||
+			(plan === 'trial' && billing?.trial_state !== 'started')
+				? null
+				: resetsIn,
 		stripe_customer_id: billing?.stripe_customer_id ?? null,
 		stripe_subscription_id: billing?.stripe_subscription_id ?? null,
 		credit_balance_cents: creditBalanceCents,
-		credit_topup_available: false,
+		credit_topup_available: topupAvailable(plan),
 		linkedin_identity_addon: linkedinIdentityAddon,
 		trial_state: billing?.trial_state ?? null,
 	}
@@ -957,33 +977,12 @@ async function startWelcomeAfterTrial(db: Database, workspaceId: string, ownerAc
 	if (chiefOfStaffId) await startChiefOfStaffWelcome(db, workspaceId, ownerActorId, chiefOfStaffId)
 }
 
-// The schema only takes the widest range any currency allows. The exact
-// min/max for the chosen currency is checked in the handler, otherwise this
-// check would cap EUR/DKK callers at the USD maximum.
-const BUY_CREDITS_WIDEST_MIN_MINOR = Math.min(
-	CREDIT_TOPUP_MIN_USD * 100,
-	...Object.values(CREDIT_TOPUP_BOUNDS_MINOR).map((b) => b.min),
-)
-const BUY_CREDITS_WIDEST_MAX_MINOR = Math.max(
-	CREDIT_TOPUP_MAX_USD * 100,
-	...Object.values(CREDIT_TOPUP_BOUNDS_MINOR).map((b) => b.max),
-)
-
+// Top-ups are bought in whole kroner. The minimum is enforced here, on the server,
+// whatever the client sends: a request below it is rejected, not rounded up.
 const buyCreditsBodySchema = z.object({
-	amount_usd_cents: z
-		.number()
-		.int()
-		.min(BUY_CREDITS_WIDEST_MIN_MINOR)
-		.max(BUY_CREDITS_WIDEST_MAX_MINOR),
+	amount_dkk: z.number().int().min(CREDIT_TOPUP_MIN_DKK).max(CREDIT_TOPUP_MAX_DKK),
 	success_url: z.string().url(),
 	cancel_url: z.string().url(),
-	/**
-	 * Optional currency for the top-up (custom-amount top-up uses the
-	 * maskin_credits_custom Price). EUR/DKK amounts are checked against the
-	 * per-currency bounds from CREDIT_TOPUP_BOUNDS_MINOR (spec Delta 1b);
-	 * USD or no currency keeps the $10 to $500 range.
-	 */
-	currency: z.enum(['usd', 'eur', 'dkk']).optional(),
 })
 
 const buyCreditsRoute = createRoute({
@@ -1005,7 +1004,8 @@ const buyCreditsRoute = createRoute({
 			content: { 'application/json': { schema: checkoutResponseSchema } },
 		},
 		400: {
-			description: 'Workspace is not eligible to buy usage credits',
+			description:
+				'Workspace is not eligible to buy usage credits, or the amount is below the minimum',
 			content: { 'application/json': { schema: errorSchema } },
 		},
 		403: {
@@ -1023,13 +1023,88 @@ const buyCreditsRoute = createRoute({
 	},
 })
 
-// Closed: the pricing bet (Magnus, 9 Nov 2026) has no top-up. At 100% of a plan
-// work waits for the next period. Existing balances are still honoured when
-// spending (`canUseCreditBalance`) and credited by the webhook if a checkout
-// opened earlier still completes; only starting a new one is shut. The route and
-// its schema stay so older clients get this 404 and not an unknown-route error.
+// Top-ups for every plan (Free included). The balance is credited by the Stripe
+// webhook once the payment is confirmed, never here, and spent only after the
+// plan's included usage runs out (`checkPlanCap`, `debitCreditForSession`).
 app.openapi(buyCreditsRoute, async (c) => {
-	return c.json(createApiError('NOT_FOUND', 'Credit top-up is not available'), 404)
+	const db = c.get('db')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { amount_dkk, success_url, cancel_url } = c.req.valid('json')
+
+	const [workspace] = await db
+		.select({
+			id: workspaces.id,
+			settings: workspaces.settings,
+			enterpriseGranted: workspaces.enterpriseGranted,
+		})
+		.from(workspaces)
+		.where(eq(workspaces.id, workspaceId))
+		.limit(1)
+	if (!workspace) return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+
+	// Same human admin/owner gate as starting a subscription: it spends money.
+	if (!(await isWorkspaceHumanAdminOrOwner(db, c.get('actorId'), workspaceId))) {
+		return c.json(
+			createApiError('FORBIDDEN', 'Only workspace owners/admins can manage billing'),
+			403,
+		)
+	}
+
+	const settingsParse = workspaceSettingsSchema.partial().safeParse(workspace.settings ?? {})
+	const billing = settingsParse.success ? settingsParse.data.billing : undefined
+	// Bring-your-own-LLM workspaces are not metered, and a workspace that cannot be
+	// billed cannot spend a balance (`canUseCreditBalance`): do not sell one.
+	if (
+		isEnterprise(workspace) ||
+		billing?.plan === 'enterprise' ||
+		billing?.status === 'past_due' ||
+		billing?.status === 'canceled'
+	) {
+		return c.json(
+			createApiError('BAD_REQUEST', 'This workspace cannot buy usage credits right now'),
+			400,
+		)
+	}
+
+	let stripeEnv: ReturnType<typeof readStripeEnv>
+	try {
+		stripeEnv = readStripeEnv()
+	} catch (err) {
+		logger.error('Stripe is not configured', {
+			error: err instanceof Error ? err.message : String(err),
+		})
+		return c.json(createApiError('INTERNAL_ERROR', 'Stripe is not configured'), 500)
+	}
+	if (!stripeEnv.priceCreditsCustom) {
+		logger.error('Usage credits price is not configured (STRIPE_PRICE_USAGE_CREDITS)')
+		return c.json(createApiError('INTERNAL_ERROR', 'Top-ups are not set up yet'), 500)
+	}
+
+	try {
+		const session = await createCreditCheckoutSession(
+			getStripeClient(stripeEnv),
+			{
+				workspaceId,
+				amountMinor: amount_dkk * 100,
+				currency: 'dkk',
+				successUrl: success_url,
+				cancelUrl: cancel_url,
+				existingCustomerId: billing?.stripe_customer_id ?? null,
+			},
+			stripeEnv,
+		)
+		if (!session.url) {
+			logger.error('Stripe credit checkout session missing url', { sessionId: session.id })
+			return c.json(createApiError('INTERNAL_ERROR', 'Stripe returned no checkout url'), 500)
+		}
+		return c.json({ url: session.url, session_id: session.id }, 200)
+	} catch (err) {
+		logger.error('Stripe credit checkout session creation failed', {
+			workspaceId,
+			error: err instanceof Error ? err.message : String(err),
+		})
+		return c.json(createApiError('INTERNAL_ERROR', 'Failed to create checkout session'), 500)
+	}
 })
 
 const cancelRoute = createRoute({

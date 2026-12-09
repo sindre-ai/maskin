@@ -41,7 +41,7 @@ describe('logoDomainFor', () => {
 describe('accessChipLabel', () => {
 	it('names the default level', () => {
 		expect(accessChipLabel('read', [])).toBe('Read')
-		expect(accessChipLabel('read_write', [])).toBe('Read & write')
+		expect(accessChipLabel('read_write', [])).toBe('Full access')
 	})
 
 	it('counts the agents that differ from the default', () => {
@@ -65,9 +65,9 @@ describe('vendorFor', () => {
 
 describe('descriptionFor', () => {
 	it('returns the one-line description, or nothing when none is written', () => {
-		expect(descriptionFor('slack')).toBe('Channels and triggers')
-		expect(descriptionFor('github')).toBe('Pull requests')
-		expect(descriptionFor('notion')).toBeUndefined()
+		expect(descriptionFor('slack')).toBe('Read channels, post messages and start work from them')
+		expect(descriptionFor('github')).toBe('Read code, open pull requests and manage issues')
+		expect(descriptionFor('business-central')).toBeUndefined()
 		expect(descriptionFor('brand-new-provider')).toBeUndefined()
 	})
 })

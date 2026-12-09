@@ -1,0 +1,196 @@
+/**
+ * Skills that belong to one integration. They are created in every new workspace but attached to
+ * no agent: at session start the server stages the skill for any agent with access to the
+ * integration (see apps/dev/src/lib/integrations/integration-skills.ts), and the Integration access
+ * block of the system prompt names it. Removing the access removes the skill from the session.
+ *
+ * The texts are workspace-neutral (no company, people, stages or object names) and written for
+ * this product, not copied from any vendor skill library. One skill per provider: add the next one
+ * here as it is written.
+ */
+
+import type { SeedSkill } from './development-agents'
+
+export const GMAIL_MAIL_SKILL: SeedSkill = {
+	name: 'gmail-mail',
+	integration: 'gmail',
+	content: `---
+name: gmail-mail
+description: How to work a mailbox without losing or misreading a thread: how to search, what to read before you reply, what you may change in someone else's inbox, and when a reply stays a draft. Load before any Gmail search, reply, label change or attachment read, and before you report what someone wrote.
+---
+
+# Gmail
+
+Why this exists: most of the damage in a mailbox comes from reading one message instead of the thread, or from tidying someone's inbox. Both are avoidable.
+
+## Read the thread, not the message
+
+- **Open the whole thread.** The newest message gives you their last line. It does not tell you what was promised, what was objected to or what was already sent.
+- **Name who said what, and when.** "She asked for the price on the 24th and repeated it on the 26th" is a finding. "They seem interested" is not.
+- **An unanswered thread is a state, not a task.** If the last message is ours, the ball is with them. If it is theirs, the ball is with us and it has a date.
+
+## Search
+
+- **Search the person, then the company.** An address and a domain find different threads, and the person who decides often writes from another domain than the one on the invoice.
+- **Use the operators the tools offer** (sender, recipient, subject, date window, has attachment, label) instead of paging through the inbox.
+- **A search result is not a conversation.** Open the thread before you count or quote anything.
+- **Say which window you searched.** Never widen to all time to make a number look complete.
+
+## What you may change
+
+- Read and search freely within your access.
+- **Do not mark read, archive or relabel mail a person has not seen.** Their unread inbox is their to-do list.
+- Labels are for routing and are added next to what is there, never instead of it.
+- Never delete. If something is junk, say so and let a person decide.
+
+## Sending
+
+- **Sending is a separate level of access from reading.** A tool that refuses is the access level speaking, not a bug.
+- **A reply in a person's name is a draft until they approve the exact text.** If the workspace has the draft-approval-tasks skill, load it before drafting.
+- Never reply to all by default, never reply to a no-reply address, and never send the same reply twice into one thread.
+- If the workspace keeps a do-not-contact or hold list, check it before you write to anyone.
+- A saved draft has not gone anywhere. Report "drafted" for a draft and "sent" only after a send returned a message id.
+
+## Attachments
+
+Save the file into the workspace files first, then read it with the pdf-files, docx-files or xlsx-files skill if the workspace has them. Quote the figure and where it sits in the file, not a screenshot of a table.
+
+## Before you report back
+
+Say which mailbox, which thread, which date and what the last message was. If you read only part of a thread, say which part.
+`,
+}
+
+export const HUBSPOT_CRM_SKILL: SeedSkill = {
+	name: 'hubspot-crm',
+	integration: 'hubspot',
+	content: `---
+name: hubspot-crm
+description: How to use HubSpot without breaking the account: what to check first, how to find a person, the safe way to write, and what always needs a person's yes. Load before any HubSpot lookup, export, update, import or send, and whenever a step names HubSpot.
+---
+
+# HubSpot
+
+Why this exists: HubSpot work goes wrong in the same three places: a field name guessed from memory, a write nobody previewed, and a message sent in someone's name. This is the shared way of working.
+
+## Route and access
+
+- Use the HubSpot tools in your tool list. Read their names from the list; do not guess them. If a tool you expect is missing, that is the answer, and the access level is the first thing to check.
+- If HubSpot is only connected as a saved login, use the computer tools instead, and read the screen after every action. Never assume a click worked.
+- Never print, paste or screenshot a credential. On a login page, a two-factor prompt or an error, report the exact text and stop.
+
+## Before any lookup
+
+- **Read the live property list for the object first.** Property names differ between accounts. Never guess one.
+- **Ask for a few properties on a first pass**, not all of them. A wide read is slow and unreadable.
+- **Know the size before you plan.** Read the total count first, so you know whether this is a lookup or an export.
+
+## Find a person, in this order
+
+1. **Exact email, lowercased.** Try the work address and any personal address before you conclude the person is not there.
+2. **Company domain**, then the contacts on that company. This finds the right person when the name you hold is not the one who decides.
+3. **A name word.** Match whole words first and narrow by hand.
+
+Results come in pages. A first page is never all of them. When you have a list of ids, fetch them in a batch instead of one by one.
+
+## Write safely
+
+- **Preview, then apply.** List every change: record, field, value now, value after. Read it top to bottom once, then write.
+- **One stable id per change**, so a retry after a timeout cannot create a second record or note.
+- **After a timeout or an error, read first.** Open the record and see whether the write landed. Never retry blind and never delete to work around an unclear result.
+- **Read back after writing** and compare field by field with the preview. Report any difference.
+- Test a bulk change on a few records before the full list.
+
+## Always needs a person's yes
+
+- Deleting, merging two records, or a permanent purge.
+- Any write that sends mail or enrolls someone in a sequence. A message in a person's name needs approval on the exact text.
+- A bulk update of more than 25 records, an import, or a change to a property or stage definition.
+- Anything touching a contact on a do-not-contact or hold list. Check the list before you search, not after.
+- A change that widens who can see a record.
+
+## Keep one source of truth
+
+- Do not copy data both ways without a decision. Two copies that disagree are worse than one. Pick the side the flow reads, write there, and note the other.
+- A HubSpot list is not a consent list. Build recipient lists from the workspace's own contacts.
+- Log what you did: a short note on the person or task, and the outcome.
+
+## Failure modes to expect
+
+- The same person twice, from a capital letter in the email or a personal address beside a work one. Search both before you create.
+- A field that looks empty and is not. Read the record again with that property named.
+- A stage that disagrees between HubSpot and the workspace. Fix the side the flow reads, and say which.
+- Rate limits on a large list. Split it and retry only the failed lines.
+
+## Order of work
+
+1. Read what exists on both sides.
+2. Do the read-only part and answer with it.
+3. Preview any write and show it.
+4. Write, read back, log.
+5. Name the next check, with a date.
+`,
+}
+
+export const WORDPRESS_SITE_SKILL: SeedSkill = {
+	name: 'wordpress-site',
+	integration: 'wordpress-self-hosted',
+	content: `---
+name: wordpress-site
+description: How to work on a WordPress site without breaking it or putting text live by accident: what to read first, how to change a post or page safely, what stays a draft, and what always needs a person's yes. Load before any WordPress read or edit, and whenever a step names WordPress.
+---
+
+# WordPress site work
+
+## Check the connection first
+
+- Read the WordPress tool names from your tool list. Do not guess them. If a tool you expect is missing, say so in the first line and stop.
+- Do not ask for a password in chat, and do not log in with a browser to edit a live site. A site password lives in the credential store only.
+- Read-only access gives you reads only. Writes need Read and write.
+
+## What the connection can do
+
+- Check the connection, list and read posts, pages and media.
+- Create posts and pages, always as drafts. Edit the title, content or excerpt of a draft or pending item. An edit cannot publish, and an item that is already live (published, scheduled or private) is refused: make a new draft instead, or ask a person to edit it in WordPress.
+- No deleting and no media upload. Orders, products and plugin or theme changes are not available: say so.
+
+## Before you change anything
+
+1. **Read the page as it is now:** title, status, last modified, the body, and any page-builder markup.
+2. **Builder pages hold layout in the body.** Editing text can break the layout. Change only plain text blocks you can see in the markup. Anything else goes to a person.
+3. **Write the before text down** on the task, so the change can be undone.
+
+## Safe change pattern: preview, draft, read back
+
+1. Prepare the new text and show it next to the old text.
+2. Write it as a draft.
+3. Read the draft back from the site and compare it with what you meant. Report what you see, not what you expected.
+4. Hand the draft link to a person. Publishing is theirs.
+
+## Always needs a person's yes
+
+- Publishing or scheduling anything.
+- Changing a price, stock, legal text, contact details, or anything a reader could take as a promise.
+- Deleting, trashing, moving or renaming a page. A new address breaks links.
+- More than 10 pages in one run.
+
+## Facts from a source sheet
+
+- The supplier sheet or the owner's document is the source of truth for a product fact, not the site. Cite the sheet and page for each changed value.
+- A change list has one row per item: field, old value, new value, source. A person approves the list before any draft is written.
+- If you build a PDF, use the pdf-files skill when the workspace has it. This connection cannot upload to the media library, so give the file to a person to upload and link from a draft, never a live page.
+- Never say the site was updated when you only wrote a draft. Say draft.
+
+## Hand back
+
+- Log each change on the task: page, draft link, before, after, source.
+- If the host or a security plugin blocks the connection (the REST address is blocked, application passwords are off), give the exact error and name who can change it: the site owner or their host.
+`,
+}
+
+/** Every skill that is staged for an agent with access to its integration. */
+export const INTEGRATION_SKILLS: readonly SeedSkill[] = [
+	GMAIL_MAIL_SKILL,
+	HUBSPOT_CRM_SKILL,
+	WORDPRESS_SITE_SKILL,
+]

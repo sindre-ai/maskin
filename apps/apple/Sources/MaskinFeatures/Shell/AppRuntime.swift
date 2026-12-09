@@ -24,6 +24,34 @@ public final class AppRuntime {
 	/// The signed-in actor's push preferences; nil while signed out.
 	public private(set) var notificationPreferences: NotificationPreferencesStore?
 	@ObservationIgnored private let preferencesAPI: (any NotificationPreferencesAPI)?
+	/// Keeps the contact names and numbers file for the phone's caller ID current. Nil when this
+	/// build isn't signed with the App Group.
+	@ObservationIgnored private let callerID: CallerIDRefresher?
+	/// The phone's own on or off answer for Caller ID, and how many numbers the file holds. Asks the
+	/// phone to load the file again after it changes.
+	public let callerIDStatus = CallerIDStatusStore(
+		directory: SystemCallDirectory(), countLoaded: { FileCallerIDListStore.shared()?.load()?.count ?? 0 })
+
+	/// Words and filters a list's "Search everything" row hands to the Search tab. The tab applies
+	/// them when it appears and clears this.
+	public struct PendingSearch: Equatable, Sendable {
+		public var words: String
+		public var scopes: Set<SearchScope>
+		public var itemType: String?
+		public init(words: String, scopes: Set<SearchScope> = [], itemType: String? = nil) {
+			self.words = words
+			self.scopes = scopes
+			self.itemType = itemType
+		}
+	}
+
+	var pendingSearch: PendingSearch?
+
+	/// Opens the Search tab on what a list had typed and picked.
+	func searchEverything(_ pending: PendingSearch) {
+		pendingSearch = pending
+		selectedTab = .search
+	}
 
 	/// The tab on screen. (Notification permission is NOT asked on a tab change: it waits for a
 	/// moment of value, see `valueMomentSeen()`.)
@@ -61,6 +89,9 @@ public final class AppRuntime {
 
 	/// The Team filter pill the tab bar carries as its bottom accessory (iPhone, iOS 26.1+).
 	let teamPill = TeamPillModel()
+
+	/// The workspace switcher sheet, asked for by the iPad avatar menu. `MainShell` shows it.
+	var showWorkspaceSwitcher = false
 
 	/// iPad portrait: a chat is open beside the chat list. `ChatsScreen` sets it; the bottom bar
 	/// reads it to shrink to icons under the list.
@@ -216,12 +247,11 @@ public final class AppRuntime {
 	/// `sync()` once the flag is on.
 	public let createView: CreateViewStore
 
-	/// Design Studio, when the "Create view with agent" item should show: flag on, the person can
+	/// Design Studio, when the "Create view with agent" item should show: the person can
 	/// write (not a viewer) and the workspace has the agent. Nil hides the item.
 	public var createViewAgent: ChatParticipant? {
 		let role = environment.workspaces.workspaces.first { $0.id == environment.workspaceId }?.role
-		return createView.agent(
-			forRole: role, flagOn: featureFlags.isEnabled(FeatureFlagID.createViewWithAgent))
+		return createView.agent(forRole: role)
 	}
 
 	/// Opens a new chat with Design Studio, the first message filled in and not sent.
@@ -263,6 +293,12 @@ public final class AppRuntime {
 			NotificationPromptCoordinator(policy: NotificationPromptPolicy(storage: promptStorage), push: $0)
 		}
 		self.environment = environment
+		self.callerID = FileCallerIDListStore.shared().map { store in
+			CallerIDRefresher(
+				source: RemoteCallerIDContactSource(
+					remote: APIObjectsRemote(client: environment.client, credentials: environment.auth.credentialsProvider)),
+				store: store, marker: UserDefaultsCallerIDRefreshMarker())
+		}
 		self.featureFlags = FeatureFlagStore(api: APIFeatureFlagsSource(client: environment.client))
 		self.createView = CreateViewStore(source: APICreateViewSource(client: environment.client))
 		self.push = push
@@ -377,12 +413,7 @@ public final class AppRuntime {
 		lastSyncedWorkspaceId = environment.workspaceId
 		Task { [workspaceID = environment.workspaceId] in
 			await featureFlags.load()
-			// Design Studio is only looked up once the flag is on, so flag-off people pay nothing.
-			if featureFlags.isEnabled(FeatureFlagID.createViewWithAgent) {
-				await createView.load(workspaceID: workspaceID)
-			} else {
-				createView.reset()
-			}
+			await createView.load(workspaceID: workspaceID)
 			if featureFlags.isEnabled(FeatureFlagID.iosShareSuggestions) {
 				await ShareSuggestions.refresh(environment: environment)
 			}
@@ -423,6 +454,24 @@ public final class AppRuntime {
 			Task { await syncTimezone() }
 			ChatsRuntime.shared(environment: environment).outbox.appDidBecomeActive()
 			drainShareQueue(apiKey: session.apiKey)
+			// Needs a workspace to read contacts from. Skips itself when it ran in the last 24 hours.
+			if session.workspaceId?.isEmpty == false {
+				Task {
+					await refreshCallerID(force: false)
+					await callerIDStatus.reportStatus(to: .shared)
+				}
+			}
+		}
+	}
+
+	/// Rebuilds the caller ID file when it is due (always, when `force`), and asks the phone to load
+	/// it when it was rewritten. A skipped or failed rebuild leaves the file, and the phone, alone.
+	func refreshCallerID(force: Bool) async {
+		guard let callerID else { return await callerIDStatus.refreshStatus() }
+		if case .refreshed = await callerID.refresh(force: force) {
+			await callerIDStatus.reloadPhone()
+		} else {
+			await callerIDStatus.refreshStatus()
 		}
 	}
 
@@ -460,6 +509,11 @@ public final class AppRuntime {
 		forYouSelection = nil
 		selectedTab = .forYou
 		FileStore.clearExports()
+		// Other people's numbers must not outlive the session.
+		Task {
+			await callerID?.wipe()
+			await callerIDStatus.reloadPhone()
+		}
 	}
 
 	/// The signed-in actor changed (`nil` = signed out): keep the push token registered for them.
@@ -656,13 +710,19 @@ public final class AppRuntime {
 	/// A trigger opens in the triggers sheet, on that trigger.
 	public func openTrigger(_ id: String) { presentation = .triggers(id) }
 
-	/// Where a search result lands: objects, agents and files open in a sheet over the current
-	/// tab; a chat selects the Chats tab and requests the thread.
+	/// Where a search result lands: objects, agents, files and automations open in a sheet over the
+	/// current tab; a chat selects the Chats tab and requests the thread; a person starts a chat.
 	public func openSearchResult(_ result: SearchResult) {
 		switch result.kind {
 		case .object: openObject(result.entityId)
 		case .agent: openAgent(result.entityId)
 		case .file: openFile(result.entityId)
+		case .automation: openTrigger(result.entityId)
+		case .person:
+			// There is no profile page for a person on the phone: opening one starts a chat with them.
+			startChat(
+				with: ChatParticipant(id: result.entityId, name: result.title, kind: .human),
+				entryPoint: "person_message_row")
 		case .chat:
 			presentation = nil
 			selectedTab = .chats
@@ -713,6 +773,10 @@ public final class AppRuntime {
 		ShareQueue.shared()?.removeAll()
 		// The agents offered in the system share sheet are this account's too.
 		ShareSuggestions.clear()
+		// The names and numbers loaded for the phone's caller ID are this account's too.
+		await callerID?.wipe()
+		// The file is gone: have the phone drop the names it was holding.
+		await callerIDStatus.reloadPhone()
 		router.reset()
 		presentation = nil
 		requestedConversationId = nil

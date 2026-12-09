@@ -2,6 +2,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import {
 	events,
+	type GroupLevels,
 	actors,
 	integrations,
 	messages,
@@ -17,11 +18,13 @@ import {
 	formatComputerRequestAsMarkdown,
 	formatIntegrationAccessRequestAsMarkdown,
 	formatIntegrationConnectAsMarkdown,
+	formatIntegrationOwnerRequestAsMarkdown,
 	formatKeychainAccessRequestAsMarkdown,
 	formatKeychainRequestAsMarkdown,
 	formatMcpServerRequestAsMarkdown,
 	formatQuestionsAsMarkdown,
 	getSessionQuerySchema,
+	sessionActiveResponseSchema,
 	sessionActivityQuerySchema,
 	sessionActivityResponseSchema,
 	sessionAskSchema,
@@ -29,6 +32,7 @@ import {
 	sessionConnectCardSchema,
 	sessionInputSchema,
 	sessionIntegrationAccessCardSchema,
+	sessionIntegrationOwnerCardSchema,
 	sessionKeychainAccessCardSchema,
 	sessionKeychainCardSchema,
 	sessionLeanRowSchema,
@@ -51,7 +55,7 @@ import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { accessCovers, levelNotAllowed } from '../lib/integrations/access-level'
 import { providerLabel } from '../lib/integrations/access-preamble'
-import { isKeychainMode, resolveAgentAccess } from '../lib/integrations/agent-access'
+import { isKeychainMode, resolveEffectiveLevel } from '../lib/integrations/agent-access'
 import { describeAgentAccess } from '../lib/integrations/agent-access-view'
 import {
 	CHAT_LIFT_HOURS,
@@ -61,11 +65,14 @@ import {
 } from '../lib/integrations/chat-lift'
 import {
 	customMcpServerSchema,
+	hasDraftRow,
 	isCredentialReference,
 	isGatedRow,
 } from '../lib/integrations/custom-mcp'
 import { refuseRawSecret } from '../lib/integrations/raw-secret-backstop'
 import { listProviders } from '../lib/integrations/registry'
+import { checkGroupLevels, groupsOf } from '../lib/integrations/tool-groups'
+import { requestedModelConfig } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
 	errorSchema,
@@ -213,6 +220,8 @@ app.openapi(createSessionRoute, (async (c) => {
 		...body.config,
 		...(body.entry_agent_role ? { entry_agent_role: body.entry_agent_role } : {}),
 		sent_by_actor_id: actorId,
+		// The model named for this one session. The start refuses one the workspace cannot run.
+		...requestedModelConfig(body.model, 'session'),
 	}
 
 	// Link the new session to the one that started it, so its outcome can be sent
@@ -617,7 +626,10 @@ app.openapi(sessionUsageRoute, (async (c) => {
 // GET /stats - One row per agent: session count, active count, cost and latest status.
 // The Agents page reads this instead of paging the whole session list to count it.
 // Registered before /{id} so the static `stats` segment wins the match.
-const ACTIVE_SESSION_STATUSES = ['running', 'starting', 'pending']
+// Sessions executing on a machine: the web app's RUNNING_STATUSES (agent-status.ts).
+// Pending, queued and starting sessions are waiting for a slot, so they are not
+// counted as working here or on any other status surface.
+const RUNNING_SESSION_STATUSES = ['running', 'snapshotting']
 
 const sessionStatsRoute = createRoute({
 	method: 'get',
@@ -679,7 +691,7 @@ async function loadSessionStats(
 		.select({
 			actorId: sessions.actorId,
 			total: sql<number>`COUNT(*)::int`,
-			active: sql<number>`(COUNT(*) FILTER (WHERE ${inArray(sessions.status, ACTIVE_SESSION_STATUSES)}))::int`,
+			active: sql<number>`(COUNT(*) FILTER (WHERE ${inArray(sessions.status, RUNNING_SESSION_STATUSES)}))::int`,
 			totalCostUsd: sql<number>`COALESCE(SUM(${sessions.totalCostUsd}), 0)::float8`,
 			last30dCostUsd: sql<number>`COALESCE(SUM(${sessions.totalCostUsd}) FILTER (WHERE ${settledAt} >= ${windowStartIso}::timestamptz), 0)::float8`,
 			latestStatus: sql<string>`(ARRAY_AGG(${sessions.status} ORDER BY ${sessions.createdAt} DESC))[1]`,
@@ -699,6 +711,69 @@ async function loadSessionStats(
 		latest_session_at: r.latestSessionAt ? new Date(r.latestSessionAt).toISOString() : null,
 	}))
 }
+
+// GET /active - The sessions that are still doing work, for the Agents page's first paint.
+// One small request: it is bounded by the number of live sessions, not by history, so it needs no
+// paging. Registered before /{id} so the static `active` segment wins the match.
+// A session is active while the agent is working or about to: the full set, so a queued agent is
+// never read as idle.
+const ACTIVE_NOW_STATUSES = ['pending', 'queued', 'starting', 'running', 'snapshotting']
+// A safety cap only; a workspace never has this many live sessions at once.
+const ACTIVE_NOW_MAX_ROWS = 200
+
+const activeSessionsRoute = createRoute({
+	method: 'get',
+	path: '/active',
+	tags: ['Sessions'],
+	summary: 'Sessions that are pending, queued, starting, running or snapshotting',
+	request: { headers: workspaceIdHeader },
+	responses: {
+		200: {
+			content: { 'application/json': { schema: sessionActiveResponseSchema } },
+			description: 'Active sessions the caller can read, newest first. Not paged.',
+		},
+	},
+})
+
+app.openapi(activeSessionsRoute, (async (c) => {
+	const db = c.get('db')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const conditions = [
+		eq(sessions.workspaceId, workspaceId),
+		inArray(sessions.status, ACTIVE_NOW_STATUSES),
+	]
+	// Same read rule as the list, so a viewer never sees a session they cannot open.
+	const visibility = await sessionListVisibility(
+		db,
+		workspaceId,
+		c.get('actorId'),
+		c.get('workspaceRole'),
+	)
+	if (visibility) conditions.push(visibility)
+
+	const rows = await db
+		.select({
+			id: sessions.id,
+			actorId: sessions.actorId,
+			status: sessions.status,
+			currentActivity: sessions.currentActivity,
+			startedAt: sessions.startedAt,
+		})
+		.from(sessions)
+		.where(and(...conditions))
+		.orderBy(desc(sessions.createdAt), desc(sessions.id))
+		.limit(ACTIVE_NOW_MAX_ROWS)
+
+	return c.json(
+		rows.map((r) => ({
+			id: r.id,
+			actorId: r.actorId,
+			status: r.status,
+			currentActivity: r.currentActivity,
+			startedAt: r.startedAt ? new Date(r.startedAt).toISOString() : null,
+		})),
+	)
+}) as RouteHandler<typeof activeSessionsRoute, Env>)
 
 // GET /:id - Get session detail
 const getSessionResponseSchema = sessionResponseSchema.extend({
@@ -2292,11 +2367,13 @@ app.openapi(keychainAccessCardRoute, (async (c) => {
 	}
 
 	// A grant, or an Allow for this very chat, both mean the agent has it already.
-	const current = await resolveAgentAccess(
+	// The integration as a whole (no tool): what the agent already has.
+	const current = await resolveEffectiveLevel(
 		db,
 		session.workspaceId,
 		credential.id,
 		session.actorId,
+		null,
 		{
 			conversationId: session.conversationId,
 		},
@@ -2410,7 +2487,7 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 	const db = c.get('db')
 	const actorId = c.get('actorId')
 	const { id } = c.req.valid('param')
-	const { integration_id: integrationId, level, reason } = c.req.valid('json')
+	const { integration_id: integrationId, level, groups: askedGroups, reason } = c.req.valid('json')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 
 	const session = await loadSessionWithAuth(db, id, workspaceId)
@@ -2465,6 +2542,7 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 				provider: integration.provider,
 				providerMode: integration.providerMode,
 				gated: isGatedRow(integration.config),
+				drafts: hasDraftRow(integration.config),
 			},
 			level,
 		)
@@ -2478,8 +2556,47 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 		)
 	}
 
-	const current = await resolveAgentAccess(db, session.workspaceId, integration.id, session.actorId)
-	if (current && accessCovers(current, level)) {
+	// The groups asked for: unknown keys are dropped and Draft is refused where the group has none.
+	const asked = checkGroupLevels(integration.provider, askedGroups)
+	if (!asked.ok) {
+		const label = groupsOf(integration.provider).find((g) => g.key === asked.group)?.label
+		return c.json(
+			createApiError(
+				'BAD_REQUEST',
+				asked.reason === 'draft_unavailable'
+					? `${label ?? asked.group} has no draft path: ask for read or read_write there.`
+					: `${label ?? asked.group} can be asked for at read, draft or read_write.`,
+			),
+			400,
+		)
+	}
+
+	// The integration as a whole (no tool): what the agent already has.
+	const current = await resolveEffectiveLevel(
+		db,
+		session.workspaceId,
+		integration.id,
+		session.actorId,
+		null,
+	)
+	// A group the agent already has at the level it asked for, or above, needs no card. The group a
+	// tool is in decides: its group level if one is set, else the level for the integration.
+	const groupsToAsk: { key: string; label: string; level: GroupLevels[string] }[] = []
+	for (const group of groupsOf(integration.provider)) {
+		const wanted = asked.levels?.[group.key]
+		if (!wanted || !group.tools[0]) continue
+		const has = await resolveEffectiveLevel(
+			db,
+			session.workspaceId,
+			integration.id,
+			session.actorId,
+			group.tools[0],
+		)
+		if (!has || !accessCovers(has, wanted)) {
+			groupsToAsk.push({ key: group.key, label: group.label, level: wanted })
+		}
+	}
+	if (current && accessCovers(current, level) && groupsToAsk.length === 0) {
 		return c.json({ posted: false, already_granted: true, message_id: null }, 200)
 	}
 
@@ -2507,7 +2624,7 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 			conversationId: target.conversationId,
 			workspaceId: session.workspaceId,
 			actorId: session.actorId,
-			content: formatIntegrationAccessRequestAsMarkdown(displayName, level, reason),
+			content: formatIntegrationAccessRequestAsMarkdown(displayName, level, reason, groupsToAsk),
 			metadata: {
 				integration_access_request: {
 					session_id: session.id,
@@ -2515,7 +2632,18 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 					provider: integration.provider,
 					display_name: displayName,
 					...(account ? { account } : {}),
-					level,
+					// A build from before Draft drops a card whose level it cannot read, so it is shown Read.
+					level: level === 'draft' ? 'read' : level,
+					asked_level: level,
+					...(groupsToAsk.length > 0
+						? {
+								groups: groupsToAsk.map((g) => ({
+									key: g.key,
+									label: g.label,
+									level: g.level,
+								})),
+							}
+						: {}),
 					...(reason ? { reason } : {}),
 					...(target.helper ? { reply_to_session: true } : {}),
 					...(chatLift
@@ -2573,6 +2701,134 @@ app.openapi(integrationAccessCardRoute, (async (c) => {
 	})
 	return c.json({ posted: true, already_granted: false, message_id: created.id }, 200)
 }) as RouteHandler<typeof integrationAccessCardRoute, Env>)
+
+// POST /:id/integration-owner-card - Ask the person who connected an integration to pick its owner
+//
+// Called by the `request_integration_owner` MCP tool. Posts one card naming the integration. The
+// card is for the person who connected it (nobody else gets the buttons). Picking the owner and
+// the levels are that person's own calls to /integrations/:id/grants and /integrations/:id/owner,
+// both people only, so an agent can never name itself owner or widen its own access from here.
+const integrationOwnerCardRoute = createRoute({
+	method: 'post',
+	path: '/{id}/integration-owner-card',
+	'x-viewer-policy': 'writer',
+	tags: ['Sessions'],
+	summary: 'Post a card in the session chat asking the person to pick an integration owner',
+	request: {
+		headers: workspaceIdHeader,
+		params: sessionParamsSchema,
+		body: { content: { 'application/json': { schema: sessionIntegrationOwnerCardSchema } } },
+	},
+	responses: {
+		200: {
+			content: {
+				'application/json': {
+					schema: z.object({ posted: z.boolean(), message_id: z.number().nullable() }),
+				},
+			},
+			description: 'Card posted, or the integration already has an owner',
+		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Caller does not own this session',
+		},
+		404: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Session or active integration not found',
+		},
+		409: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Session is not an interactive chat session',
+		},
+		500: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Card could not be persisted',
+		},
+	},
+})
+
+app.openapi(integrationOwnerCardRoute, (async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { id } = c.req.valid('param')
+	const { integration_id: integrationId } = c.req.valid('json')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+
+	const session = await loadSessionWithAuth(db, id, workspaceId)
+	if (!session) return c.json(createApiError('NOT_FOUND', 'Session not found'), 404)
+	if (session.actorId !== actorId) {
+		return c.json(createApiError('FORBIDDEN', 'Session belongs to a different actor'), 403)
+	}
+	await isWorkspaceWriter(db, actorId, session.workspaceId)
+
+	const target = cardTarget(session)
+	if (!target) return c.json(createApiError('CONFLICT', CARD_CONFLICT_TEXT), 409)
+
+	const [integration] = await db
+		.select({
+			id: integrations.id,
+			provider: integrations.provider,
+			displayName: integrations.displayName,
+			ownerActorId: integrations.ownerActorId,
+			createdBy: integrations.createdBy,
+		})
+		.from(integrations)
+		.where(
+			and(
+				eq(integrations.id, integrationId),
+				eq(integrations.workspaceId, session.workspaceId),
+				eq(integrations.status, 'active'),
+			),
+		)
+		.limit(1)
+	// Without the person who connected it there is nobody the card is for.
+	if (!integration?.createdBy) {
+		return c.json(
+			createApiError(
+				'NOT_FOUND',
+				'No connected integration with that id. Use list_integrations for the ids.',
+			),
+			404,
+		)
+	}
+	// Already has an owner: nothing to ask.
+	if (integration.ownerActorId) return c.json({ posted: false, message_id: null }, 200)
+
+	const displayName = integration.displayName ?? providerLabel(integration.provider)
+	const created = await insertConversationMessage(db, {
+		conversationId: target.conversationId,
+		workspaceId: session.workspaceId,
+		actorId: session.actorId,
+		content: formatIntegrationOwnerRequestAsMarkdown(displayName),
+		metadata: {
+			integration_owner_request: {
+				session_id: session.id,
+				integration_id: integration.id,
+				provider: integration.provider,
+				display_name: displayName,
+				for_actor_id: integration.createdBy,
+				...(target.helper ? { reply_to_session: true } : {}),
+			},
+		},
+		sessionId: session.id,
+	})
+	if (!created) {
+		return c.json(
+			createApiError('INTERNAL_ERROR', 'Integration owner card could not be posted'),
+			500,
+		)
+	}
+	if (target.helper) {
+		await markHelperAwaitingCard(db, session.id, created.id, `set up ${displayName}`)
+	}
+	logger.info('Posted integration owner card into conversation', {
+		sessionId: session.id,
+		conversationId: target.conversationId,
+		messageId: created.id,
+		integrationId: integration.id,
+	})
+	return c.json({ posted: true, message_id: created.id }, 200)
+}) as RouteHandler<typeof integrationOwnerCardRoute, Env>)
 
 // POST /:id/mcp-server-card - Ask the human to add a tool (MCP) server the agent already has the details of
 //

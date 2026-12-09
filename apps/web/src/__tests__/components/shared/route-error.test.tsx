@@ -1,9 +1,9 @@
 import { RouteError } from '@/components/shared/route-error'
 import * as faroLib from '@/lib/faro'
 import * as sentryLib from '@/lib/sentry'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockInvalidate = vi.fn()
 const mockInvalidateQueries = vi.fn()
@@ -26,7 +26,16 @@ vi.mock('@/lib/faro', () => ({
 const mockCaptureException = vi.mocked(sentryLib.captureException)
 const mockPushFaroError = vi.mocked(faroLib.pushFaroError)
 
+const mockReload = vi.fn()
+
+beforeEach(() => {
+	sessionStorage.clear()
+	mockReload.mockClear()
+	vi.stubGlobal('location', { ...window.location, reload: mockReload })
+})
+
 afterEach(() => {
+	vi.unstubAllGlobals()
 	mockCaptureException.mockClear()
 	mockPushFaroError.mockClear()
 	mockInvalidate.mockClear()
@@ -34,14 +43,31 @@ afterEach(() => {
 })
 
 describe('RouteError', () => {
-	it('renders "Something went wrong" heading', () => {
+	it('shows the plain title and message by default', () => {
 		render(<RouteError error={new Error('test failure')} />)
-		expect(screen.getByText('Something went wrong')).toBeInTheDocument()
+		expect(screen.getByText('This page could not load')).toBeInTheDocument()
+		expect(
+			screen.getByText('Something went wrong on our side. Try again, or reload the page.'),
+		).toBeInTheDocument()
 	})
 
-	it('renders error message text', () => {
-		render(<RouteError error={new Error('Connection refused')} />)
-		expect(screen.getByText('Connection refused')).toBeInTheDocument()
+	it('keeps the raw error text inside a closed Details fold', async () => {
+		const user = userEvent.setup()
+		const { container } = render(
+			<RouteError error={new Error("Cannot read properties of undefined (reading 'label')")} />,
+		)
+		const fold = container.querySelector('details')
+		expect(fold).not.toBeNull()
+		expect(fold).not.toHaveAttribute('open')
+		expect(within(fold as HTMLElement).getByText('Details')).toBeInTheDocument()
+		expect(within(fold as HTMLElement).getByText(/reading 'label'/)).toBeInTheDocument()
+		await user.click(screen.getByText('Details'))
+		expect(fold).toHaveAttribute('open')
+	})
+
+	it('shows no Details fold when the error has no message', () => {
+		const { container } = render(<RouteError error={new Error('')} />)
+		expect(container.querySelector('details')).toBeNull()
 	})
 
 	it('calls router.invalidate on Try Again click', async () => {
@@ -63,17 +89,12 @@ describe('RouteError', () => {
 		expect(reset).toHaveBeenCalledOnce()
 	})
 
-	it('shows the plain message instead of the code error text', () => {
+	it('lets a caller override the title and message', () => {
 		render(
-			<RouteError
-				error={new Error("Cannot read properties of undefined (reading 'label')")}
-				title="This page could not load"
-				message="Something went wrong on our side."
-			/>,
+			<RouteError error={new Error('boom')} title="Custom title" message="Custom plain message." />,
 		)
-		expect(screen.getByText('This page could not load')).toBeInTheDocument()
-		expect(screen.getByText('Something went wrong on our side.')).toBeInTheDocument()
-		expect(screen.queryByText(/reading 'label'/)).not.toBeInTheDocument()
+		expect(screen.getByText('Custom title')).toBeInTheDocument()
+		expect(screen.getByText('Custom plain message.')).toBeInTheDocument()
 	})
 
 	it('reports the error to Sentry on mount', () => {
@@ -112,6 +133,10 @@ describe('RouteError', () => {
 	it('renders the compact variant without the min-h-[50vh] wrapper', () => {
 		const { container } = render(<RouteError error={new Error('x')} compact title="Inline" />)
 		expect(screen.getByText('Inline')).toBeInTheDocument()
+		expect(
+			screen.getByText('Something went wrong on our side. Try again, or reload the page.'),
+		).toBeInTheDocument()
+		expect(container.querySelector('details')).not.toBeNull()
 		expect(container.querySelector('.min-h-\\[50vh\\]')).toBeNull()
 	})
 
@@ -191,5 +216,40 @@ describe('RouteError', () => {
 				vi.useRealTimers()
 			}
 		})
+	})
+})
+
+describe('RouteError for a missing page file', () => {
+	const chunkError = () => new TypeError('Importing a module script failed.')
+
+	it('reloads the page once instead of reporting', () => {
+		render(<RouteError error={chunkError()} />)
+		expect(mockReload).toHaveBeenCalledOnce()
+		expect(mockCaptureException).not.toHaveBeenCalled()
+	})
+
+	it('shows the normal error screen and reports when a reload just happened', () => {
+		sessionStorage.setItem('maskin-stale-build-reload-at', String(Date.now()))
+		render(<RouteError error={chunkError()} />)
+		expect(mockReload).not.toHaveBeenCalled()
+		expect(screen.getByText('This page could not load')).toBeInTheDocument()
+		expect(mockCaptureException).toHaveBeenCalledOnce()
+	})
+
+	it('makes Try again a full reload, not a router invalidate', async () => {
+		sessionStorage.setItem('maskin-stale-build-reload-at', String(Date.now()))
+		const user = userEvent.setup()
+		const reset = vi.fn()
+		render(<RouteError error={chunkError()} reset={reset} />)
+
+		await user.click(screen.getByRole('button', { name: /try again/i }))
+		expect(mockReload).toHaveBeenCalledOnce()
+		expect(mockInvalidate).not.toHaveBeenCalled()
+		expect(reset).not.toHaveBeenCalled()
+	})
+
+	it('does not reload for an ordinary error', () => {
+		render(<RouteError error={new Error('oops')} />)
+		expect(mockReload).not.toHaveBeenCalled()
 	})
 })
