@@ -69,7 +69,7 @@ const db: ArchiveDb = {
 			FROM session_logs WHERE id >= ${start} AND id < ${end} ORDER BY id`
 	},
 	async deleteIds(ids) {
-		const r = await sql`DELETE FROM session_logs WHERE id = ANY(${sql.array(ids, 20)})`
+		const r = await sql`DELETE FROM session_logs WHERE id = ANY(${sql.array(ids, 1016)})`
 		return r.count
 	},
 }
@@ -207,7 +207,7 @@ async function main() {
 				const part = rows.slice(i, i + 500)
 				const r = await sql`
 					INSERT INTO session_logs (id, session_id, stream, content, created_at)
-					SELECT * FROM unnest(${sql.array(
+					SELECT id, session_id, stream, content, created_at::timestamptz FROM unnest(${sql.array(
 						part.map((x) => x.id),
 						20,
 					)}, ${sql.array(
@@ -223,8 +223,8 @@ async function main() {
 						)},
 						${sql.array(
 							part.map((x) => x.created_at),
-							1184,
-						)})
+							25,
+						)}) AS t(id, session_id, stream, content, created_at)
 					ON CONFLICT (id) DO NOTHING`
 				n += r.count
 			}
