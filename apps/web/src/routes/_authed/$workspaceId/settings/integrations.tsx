@@ -220,12 +220,16 @@ function IntegrationsPage() {
 	const groups = groupByCategory(availableMatching)
 
 	// Custom tool servers and the Maskin row sit with the connected tools. They follow the
-	// search and the pill as before: only All and Custom show them.
-	const showServers = pill === 'all' || pill === 'Custom'
-	const serverCount = showServers ? matchingToolServers(integrations, needle).length : 0
+	// search and the pill as before: only All and Custom show them, and the Vaerksted pill shows
+	// Maskin and the servers that belong to it.
+	const serverVendor = pill === 'Vaerksted' ? pill : undefined
+	const showServers = pill === 'all' || pill === 'Custom' || serverVendor !== undefined
+	const serverCount = showServers
+		? matchingToolServers(integrations, needle, serverVendor).length
+		: 0
 	const showTools =
 		showServers &&
-		(maskinRowMatches(needle) || matchingToolServers(integrations, needle).length > 0)
+		(maskinRowMatches(needle) || matchingToolServers(integrations, needle, serverVendor).length > 0)
 	const yoursCount = yours.length + serverCount
 	const collapsed = !showAll && yours.length > YOUR_INTEGRATIONS_VISIBLE
 	const shownYours = collapsed ? yours.slice(0, YOUR_INTEGRATIONS_VISIBLE) : yours
@@ -448,6 +452,7 @@ function IntegrationsPage() {
 											workspaceId={workspaceId}
 											query={query}
 											showServers={showServers}
+											vendor={serverVendor}
 											adding={addingTool}
 											onAddingChange={setAddingTool}
 										/>

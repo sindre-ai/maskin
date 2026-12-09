@@ -1264,6 +1264,24 @@ describe('IntegrationsPage shelves, search and pills', () => {
 		expect(results.queryByText('GitHub')).not.toBeInTheDocument()
 	})
 
+	it('has a Vaerksted pill after Google and Microsoft that lists Skjald, connected or not', async () => {
+		mockUseIntegrations.mockReturnValue({ data: [], isLoading: false })
+		mockUseProviders.mockReturnValue({
+			data: [
+				...providers,
+				{ name: 'skjald', displayName: 'Skjald', authType: 'manual', events: [] },
+			],
+			isLoading: false,
+		})
+		render(<IntegrationsPage />)
+		const names = screen.getAllByRole('button').map((b) => b.textContent)
+		expect(names.indexOf('Vaerksted')).toBe(names.indexOf('Microsoft') + 1)
+		await userEvent.click(screen.getByRole('button', { name: 'Vaerksted' }))
+		const results = within(screen.getByRole('region', { name: 'Vaerksted' }))
+		expect(results.getByText('Skjald')).toBeInTheDocument()
+		expect(results.queryByText('Slack')).not.toBeInTheDocument()
+	})
+
 	it('says so, with a way out, when a search matches nothing', async () => {
 		render(<IntegrationsPage />)
 		await userEvent.type(searchbox(), 'zzz')

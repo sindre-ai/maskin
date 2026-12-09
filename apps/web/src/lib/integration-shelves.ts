@@ -9,17 +9,17 @@ import {
 	vendorFor,
 } from '@/lib/integration-catalog'
 
-/** The pill row on Settings → Integrations: All, the two vendors, then the ten categories. */
+/** The pill row on Settings → Integrations: All, the three vendors, then the ten categories. */
 export type IntegrationPill = 'all' | IntegrationVendor | IntegrationCategory
 
-export const VENDOR_PILLS: readonly IntegrationVendor[] = ['Google', 'Microsoft']
+export const VENDOR_PILLS: readonly IntegrationVendor[] = ['Google', 'Microsoft', 'Vaerksted']
 
 /** Connected tools shown before the "Show all" button. */
 export const YOUR_INTEGRATIONS_VISIBLE = 5
 export const POPULAR_LIMIT = 8
 export const NEW_LIMIT = 6
 
-/** True when the pill is one of the two vendor pills rather than a category. */
+/** True when the pill is one of the vendor pills rather than a category. */
 export function isVendorPill(pill: IntegrationPill): pill is IntegrationVendor {
 	return (VENDOR_PILLS as readonly string[]).includes(pill)
 }

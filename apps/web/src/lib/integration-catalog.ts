@@ -14,8 +14,11 @@ export const INTEGRATION_CATEGORIES = [
 
 export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number]
 
-/** Only these two companies get a pill of their own on Settings → Integrations. */
-export type IntegrationVendor = 'Google' | 'Microsoft'
+/**
+ * Only these get a pill of their own on Settings → Integrations: Google, Microsoft and our own
+ * tools (Maskin, Skjald, Deep Research).
+ */
+export type IntegrationVendor = 'Google' | 'Microsoft' | 'Vaerksted'
 
 /** A tool counts as New for this many days after it was added. */
 export const NEW_WINDOW_DAYS = 30
@@ -230,6 +233,7 @@ const CATALOG: Record<string, CatalogEntry> = {
 	},
 	skjald: {
 		category: 'Docs & data',
+		vendor: 'Vaerksted',
 		description: 'Bring finished Skjald meeting notes into your workspace',
 	},
 	slack: {
@@ -518,6 +522,21 @@ export function logoDomainFor(provider: string): string | undefined {
 
 export function vendorFor(provider: string): IntegrationVendor | undefined {
 	return CATALOG[provider]?.vendor
+}
+
+/**
+ * Custom tool servers are all provider 'custom-mcp', so they are told apart by the name the person
+ * gave them. Exact match only (any case), so "Deep Research secret" or a "Deep Research 2" does not
+ * land in the group.
+ */
+const TOOL_SERVER_VENDORS: Record<string, IntegrationVendor> = {
+	'deep research': 'Vaerksted',
+}
+
+export function vendorForToolServer(
+	displayName: string | null | undefined,
+): IntegrationVendor | undefined {
+	return TOOL_SERVER_VENDORS[(displayName ?? '').trim().toLowerCase()]
 }
 
 export function descriptionFor(provider: string): string | undefined {
