@@ -328,6 +328,11 @@ struct ConversationListView: View {
 	private func v2Content(groups: [ChatListGroup], now: Date) -> some View {
 		ChatListPills(filter: $store.listFilter, counts: store.chatListCounts)
 			.plainRow(insets: EdgeInsets(top: 0, leading: 0, bottom: MaskinSpace.s4, trailing: 0))
+		// Threads has no pill in the new list, so its row stays at the top while there are threads.
+		if let onThreads, !store.threads.isEmpty {
+			ThreadsEntryRow(unread: store.threadSections.unreadCount, onOpen: onThreads)
+				.plainRow(insets: EdgeInsets(top: 0, leading: MaskinSpace.s9, bottom: MaskinSpace.s4, trailing: MaskinSpace.s9))
+		}
 		if store.phase != .loaded, store.conversations.isEmpty {
 			ChatListSkeleton().plainRow()
 		}

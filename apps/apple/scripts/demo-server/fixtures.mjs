@@ -844,6 +844,9 @@ export function overrides({ method, path, params, query, body, base, item }) {
 					snippet_actor_id: r.with[0],
 					snippet_actor_name: r.by,
 					participants: [...r.with.map(participantRow), participantRow(ME.id)],
+					// `error` is a required field, so the schema sample fills it with its first reason
+					// (usage_limit). The chat list row now always shows that stop line instead of the last message.
+					error: null,
 				})),
 				has_more: false,
 			},
