@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { heldSends, objects } from '@maskin/db/schema'
 import type { HeldSendAskCause } from '@maskin/shared'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { trackAutoActionReleased } from '../analytics/auto-action-events'
 import { recordEvent } from '../events/record-event'
 import { logger } from '../logger'
 import { loadMandateRows } from '../mandates/rows'
@@ -133,6 +134,19 @@ async function settle(
 			...(detail ? { detail: detail.slice(0, 300) } : {}),
 		},
 	})
+	// The bet's success event. A floor action never reaches a hold, so floor is always false; a row
+	// that is gone cannot have released (the re-check asks first), so a release always has a rule id.
+	if (to.status === 'released' && held.mandateId) {
+		void trackAutoActionReleased({
+			workspaceId: held.workspaceId,
+			actorId: held.agentId,
+			actionKind: held.kind,
+			ruleId: held.mandateId,
+			tier: held.tier,
+			actionId: held.id,
+			floor: false,
+		})
+	}
 }
 
 export interface ReleaseCounts {

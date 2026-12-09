@@ -119,6 +119,7 @@ export const TOOL_GROUPS = {
 		'create_notification',
 		'get_chat_activity',
 		'get_conversation',
+		'get_daily_digest',
 		'mark_read',
 		'remove_chat_participant',
 		'stop_chat_agent',

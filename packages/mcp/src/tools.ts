@@ -2458,6 +2458,14 @@ export const tools = {
 			last_event_id: z.number().int().positive(),
 		}),
 	},
+	get_daily_digest: {
+		description:
+			'Read-only. The last 24 hours of automatic actions in this workspace: done, checked, cancelled, sent back to Ask and rows dropped, each with its Why path and the taps open for it. On Mondays it adds 5 released actions to judge blind. Ids, categories and times only, never message text. Use it to write the daily digest.',
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			timezone: z.string().max(64).optional().describe("IANA name; default is the caller's."),
+		}),
+	},
 	list_unread: {
 		description:
 			'List subscribed entities with unread activity (comments newer than the actor\'s last_read_event_id), with object summaries inline when entity_type="object". Default page 25; pass `next_cursor` as `cursor` for the next page.',

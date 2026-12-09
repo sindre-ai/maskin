@@ -4,8 +4,9 @@ import { heldSends, objects } from '@maskin/db/schema'
 import { HELD_SEND_CANCEL_REASONS, HELD_SEND_STATUSES } from '@maskin/shared'
 import { and, desc, eq } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
-import { cancelHeldSend, putBackRow } from '../lib/held-sends/cancel'
-import { errorSchema } from '../lib/openapi-schemas'
+import { cancelHeldSend, markNotGone, putBackRow } from '../lib/held-sends/cancel'
+import { buildAutoActionDigest, timezoneOf } from '../lib/held-sends/digest'
+import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { isWorkspaceMember } from '../lib/workspace-auth'
 
 /**
@@ -239,6 +240,153 @@ app.openapi(putBackRoute, async (c) => {
 		row_changed: 'The rule was changed after it dropped, so it was left as it is.',
 	}
 	return c.json(createApiError('CONFLICT', why[outcome.reason] ?? 'Nothing to put back.'), 409)
+})
+
+const notGoneRoute = createRoute({
+	method: 'post',
+	path: '/{id}/not-gone',
+	'x-viewer-policy': 'writer',
+	tags: ['Held sends'],
+	summary: 'Tap that a released send should not have gone',
+	description:
+		'A person says a send that already went out should not have. The rule row it came from drops one tier, once per action (a cancel, a bounce or a complaint on the same action does not drop it twice).',
+	request: { params: idParam },
+	responses: {
+		200: {
+			description: 'Dropped, or already dropped',
+			content: {
+				'application/json': {
+					schema: z.object({
+						drop: z.enum(['dropped', 'already_dropped', 'nothing_to_drop']),
+						dropped_from_tier: z.string().nullable(),
+						dropped_to_tier: z.string().nullable(),
+					}),
+				},
+			},
+		},
+		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
+		404: { description: 'Not found', content: { 'application/json': { schema: errorSchema } } },
+		409: { description: 'Not released', content: { 'application/json': { schema: errorSchema } } },
+	},
+})
+
+app.openapi(notGoneRoute, async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { id } = c.req.valid('param')
+	const workspaceId = await workspaceOfHeldSend(db, id)
+	if (!workspaceId || !(await isWorkspaceMember(db, actorId, workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Held send not found'), 404)
+	}
+	const outcome = await markNotGone(db, { workspaceId, heldSendId: id, actorId })
+	if (outcome.ok) {
+		return c.json(
+			{
+				drop: outcome.drop.result,
+				dropped_from_tier: outcome.drop.result === 'dropped' ? outcome.drop.from : null,
+				dropped_to_tier: outcome.drop.result === 'dropped' ? outcome.drop.to : null,
+			},
+			200,
+		)
+	}
+	if (outcome.reason === 'not_allowed') {
+		return c.json(
+			createApiError(
+				'FORBIDDEN',
+				'Only a person on this workspace can tap that a send should not have gone.',
+			),
+			403,
+		)
+	}
+	if (outcome.reason === 'not_found') {
+		return c.json(createApiError('NOT_FOUND', 'Held send not found'), 404)
+	}
+	return c.json(
+		createApiError(
+			'CONFLICT',
+			'This send has not been released. Cancel is the tap while it waits.',
+		),
+		409,
+	)
+})
+
+const lineSchema = z.object({
+	action_id: z.string().uuid(),
+	object_id: z.string().uuid(),
+	kind: z.string(),
+	agent_id: z.string().uuid(),
+	agent_name: z.string().nullable(),
+	tier: z.enum(['check_then_do', 'do_and_tell']),
+	at: z.string(),
+	why_path: z.string(),
+	taps: z.object({ not_gone: z.string().nullable(), put_back: z.string().nullable() }),
+	cancel_reason: z.enum(HELD_SEND_CANCEL_REASONS).nullable().optional(),
+	ask_cause: z.string().nullable().optional(),
+	dropped_from_tier: z.string().nullable().optional(),
+	dropped_to_tier: z.string().nullable().optional(),
+	drop_cause: z.string().nullable().optional(),
+})
+
+const digestRoute = createRoute({
+	method: 'get',
+	path: '/digest',
+	tags: ['Held sends'],
+	summary: 'The daily digest of auto-actions',
+	description:
+		'What was done, checked, cancelled and sent back to a person in the last 24 hours, the rows that dropped, and on Mondays five released actions to judge blind. Each line has its Why path and the taps open for it. Ids, categories and times only, never message text.',
+	request: {
+		headers: workspaceIdHeader,
+		query: z.object({ timezone: z.string().max(64).optional() }),
+	},
+	responses: {
+		200: {
+			description: 'The digest',
+			content: {
+				'application/json': {
+					schema: z.object({
+						workspace_id: z.string().uuid(),
+						since: z.string(),
+						until: z.string(),
+						is_monday: z.boolean(),
+						done: z.array(lineSchema),
+						checked: z.array(lineSchema),
+						cancelled: z.array(lineSchema),
+						back_to_ask: z.array(lineSchema),
+						row_drops: z.array(lineSchema),
+						monday_sample: z.array(
+							z.object({
+								action_id: z.string().uuid(),
+								object_id: z.string().uuid(),
+								kind: z.string(),
+								agent_id: z.string().uuid(),
+								agent_name: z.string().nullable(),
+								released_at: z.string(),
+								why_path: z.string(),
+								blind: z.literal(true),
+							}),
+						),
+						counts: z.record(z.string(), z.number()),
+					}),
+				},
+			},
+		},
+		404: { description: 'Not found', content: { 'application/json': { schema: errorSchema } } },
+	},
+})
+
+app.openapi(digestRoute, async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { timezone } = c.req.valid('query')
+	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	const digest = await buildAutoActionDigest(db, {
+		workspaceId,
+		timezone: timezone ?? (await timezoneOf(db, actorId)),
+	})
+	return c.json(digest, 200)
 })
 
 export default app

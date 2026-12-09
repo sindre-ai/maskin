@@ -277,6 +277,15 @@ export const FLAGS = {
 	 * Retire once the page is on for everyone.
 	 */
 	WHY_PAGE: 'why-page',
+	/**
+	 * Caps the pushes an agent causes at 5 a day for the person (bet Mandates, autonomy and trace
+	 * for every actor, task 5). Ask cards (needs_you) and a person's own messages are never
+	 * counted or held back. Backend only, actor-scoped on the person the push is for: read once per
+	 * notification in services/notification-push.ts and passed into evaluatePush. Off means the
+	 * pushes behave exactly as before. A held push stays in the app. Retire once it is on for
+	 * everyone.
+	 */
+	PUSH_DAY_CAP: 'push-day-cap',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

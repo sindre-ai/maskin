@@ -9274,6 +9274,26 @@ export function createMcpServer(config: McpConfig) {
 		},
 	)
 
+	registerAppTool(
+		server,
+		'get_daily_digest',
+		{
+			description: tools.get_daily_digest.description,
+			inputSchema: tools.get_daily_digest.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const qs = args.timezone ? `?timezone=${encodeURIComponent(args.timezone)}` : ''
+			const result = await apiCall(config, 'GET', `/api/held-sends/digest${qs}`, undefined, {
+				workspaceId: args.workspace_id,
+			})
+			return {
+				_meta: meta('get_daily_digest', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
 	// ─── Sessions ─────────────────────────────────────────────
 	// create_sub_chat returns straight away; the result comes back to the caller as a new
 	// turn when the agent finishes (always on, see createSubChat).

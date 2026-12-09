@@ -117,6 +117,7 @@ const ALL_TOOL_NAMES = [
 	'submit_check_result',
 	'create_notification',
 	'list_notifications',
+	'get_daily_digest',
 	'list_for_you',
 	'withdraw_decision_card',
 	'get_notification',

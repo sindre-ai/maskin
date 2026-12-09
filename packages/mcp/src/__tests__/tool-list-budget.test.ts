@@ -43,7 +43,9 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // its wording and dropping the per-field descriptions, about 600 fewer than the first draft (211,880).
 // Raised 8 Dec 2026 for the reject_draft_from_chat tool: about 1,020 characters (computed by hand, not
 // measured by running the test), on top of 211,285.
-const TOOL_LIST_BUDGET = 212_550
+// Raised 9 Dec 2026 for the get_daily_digest tool (read-only, two arguments): estimated at about
+// 650 characters, not yet measured; CI's first red or green on this test sets the final number.
+const TOOL_LIST_BUDGET = 213_200
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

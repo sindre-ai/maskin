@@ -11,9 +11,20 @@ import {
 	workspaceMembers,
 } from '@maskin/db/schema'
 import { and, eq, sql } from 'drizzle-orm'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+const { capturePosthogEventMock } = vi.hoisted(() => ({
+	capturePosthogEventMock: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: capturePosthogEventMock }))
+
 import { HeldSendSweeperJob } from '../../jobs/held-send-sweeper'
-import { cancelHeldSend, dropRowForActionId, putBackRow } from '../../lib/held-sends/cancel'
+import {
+	cancelHeldSend,
+	dropRowForActionId,
+	markNotGone,
+	putBackRow,
+} from '../../lib/held-sends/cancel'
+import { buildAutoActionDigest } from '../../lib/held-sends/digest'
 import { holdSend } from '../../lib/held-sends/hold'
 import {
 	type HeldSendSender,
@@ -35,6 +46,7 @@ const { default: heldSendsRoutes, objectHeldSendsRoutes } = await import('../../
  */
 
 afterEach(() => unregisterHeldSendSender('email'))
+beforeEach(() => capturePosthogEventMock.mockClear())
 
 async function agentIn(workspaceId: string, name: string) {
 	const agent = await insertActor(db, { type: 'agent', name })
@@ -642,5 +654,280 @@ describe('the routes', () => {
 		const app = appFor(outsider.id)
 		expect((await post(app, `/api/held-sends/${held.id}/cancel`, {})).status).toBe(404)
 		expect((await app.request(`/api/objects/${s.draft.id}/held-sends`)).status).toBe(404)
+	})
+})
+
+describe('the tracking events', () => {
+	it('sends auto_action_released once a send has gone, with ids and categories only', async () => {
+		const s = await setup()
+		useSender()
+		const held = await hold(s)
+		await windowPasses(held.id)
+		await releaseDueSends(db)
+		await vi.waitFor(() => expect(capturePosthogEventMock).toHaveBeenCalledTimes(1))
+		expect(capturePosthogEventMock).toHaveBeenCalledWith('auto_action_released', s.author.id, {
+			workspace_id: s.workspace.id,
+			actor_id: s.author.id,
+			action_kind: 'email',
+			rule_id: s.rowId,
+			tier: 'do_and_tell',
+			action_id: held.id,
+			floor: false,
+		})
+		expect(JSON.stringify(capturePosthogEventMock.mock.calls)).not.toContain('Thursday')
+	})
+
+	it('sends nothing for a send that went back to Ask', async () => {
+		const s = await setup()
+		const held = await hold(s) // no sender registered: goes back to Ask
+		await windowPasses(held.id)
+		await releaseDueSends(db)
+		expect(capturePosthogEventMock).not.toHaveBeenCalled()
+	})
+
+	it('sends auto_action_cancelled once, with the reason, and not for a refused cancel', async () => {
+		const s = await setup()
+		const held = await hold(s)
+		await cancelHeldSend(db, {
+			workspaceId: s.workspace.id,
+			heldSendId: held.id,
+			actorId: s.human,
+			reason: 'wrong',
+		})
+		// A second cancel of the same send changes nothing and sends nothing.
+		await cancelHeldSend(db, { workspaceId: s.workspace.id, heldSendId: held.id, actorId: s.human })
+		// An agent is refused and sends nothing.
+		await cancelHeldSend(db, {
+			workspaceId: s.workspace.id,
+			heldSendId: held.id,
+			actorId: s.author.id,
+		})
+		await vi.waitFor(() => expect(capturePosthogEventMock).toHaveBeenCalledTimes(1))
+		expect(capturePosthogEventMock).toHaveBeenCalledWith('auto_action_cancelled', s.author.id, {
+			workspace_id: s.workspace.id,
+			actor_id: s.author.id,
+			action_kind: 'email',
+			rule_id: s.rowId,
+			tier: 'do_and_tell',
+			action_id: held.id,
+			reason: 'wrong',
+		})
+	})
+})
+
+describe('it should not have gone', () => {
+	async function released(s: Setup) {
+		useSender()
+		const held = await hold(s)
+		await windowPasses(held.id)
+		await releaseDueSends(db)
+		return held
+	}
+
+	it('drops the row one tier, once, and a later signal on the same action drops nothing more', async () => {
+		const s = await setup('check_then_do')
+		await passCheck(s)
+		const held = await released(s)
+		expect((await statusOf(held.id))?.status).toBe('released')
+		const first = await markNotGone(db, {
+			workspaceId: s.workspace.id,
+			heldSendId: held.id,
+			actorId: s.human,
+		})
+		expect(first).toEqual({
+			ok: true,
+			drop: { result: 'dropped', from: 'check_then_do', to: 'ask' },
+		})
+		expect(await tierOf(s.rowId)).toBe('ask')
+		// The tap again, and a bounce on the same action, drop nothing more.
+		expect(
+			await markNotGone(db, { workspaceId: s.workspace.id, heldSendId: held.id, actorId: s.human }),
+		).toEqual({ ok: true, drop: { result: 'already_dropped' } })
+		expect(
+			await dropRowForActionId(db, {
+				workspaceId: s.workspace.id,
+				actionId: held.id,
+				cause: 'bounced',
+			}),
+		).toEqual({ result: 'already_dropped' })
+	})
+
+	it('is refused before release, for an agent, and for another workspace', async () => {
+		const s = await setup()
+		const held = await hold(s)
+		expect(
+			await markNotGone(db, { workspaceId: s.workspace.id, heldSendId: held.id, actorId: s.human }),
+		).toEqual({ ok: false, reason: 'not_released' })
+		expect(
+			await markNotGone(db, {
+				workspaceId: s.workspace.id,
+				heldSendId: held.id,
+				actorId: s.author.id,
+			}),
+		).toEqual({ ok: false, reason: 'not_allowed' })
+		const other = await setup()
+		expect(
+			await markNotGone(db, {
+				workspaceId: other.workspace.id,
+				heldSendId: held.id,
+				actorId: other.human,
+			}),
+		).toEqual({ ok: false, reason: 'not_found' })
+		expect(await tierOf(s.rowId)).toBe('do_and_tell')
+	})
+})
+
+describe('the daily digest', () => {
+	async function insertReleased(s: Setup, i: number, settledAt: string, tier = s.tier) {
+		const [row] = await db
+			.insert(heldSends)
+			.values({
+				workspaceId: s.workspace.id,
+				agentId: s.author.id,
+				kind: 'email',
+				objectId: s.draft.id,
+				objectType: 'task',
+				contentHash: `hash-${i}`,
+				mandateId: s.rowId,
+				tier,
+				status: 'released',
+				windowSeconds: 900,
+				releaseAt: new Date(settledAt),
+				settledAt: new Date(settledAt),
+			})
+			.returning()
+		if (!row) throw new Error('not inserted')
+		return row
+	}
+
+	it('sorts the last day into done, checked, cancelled and sent back, each with its Why path and taps', async () => {
+		const s = await setup()
+		useSender()
+		// done: a Do and tell send that went out.
+		const doneHeld = await hold(s)
+		await windowPasses(doneHeld.id)
+		await releaseDueSends(db)
+		// cancelled, with the row dropped: has a Put back tap.
+		const draft2 = await insertObject(db, s.workspace.id, s.author.id, {
+			type: 'task',
+			status: 'todo',
+			content: 'A second private line.',
+			metadata: { kind: 'email', to: 'b@example.com', subject: 'Second' },
+		})
+		const p2 = buildObjectPreview(draft2 as never)
+		const cancelledHeld = await hold(s, {
+			objectId: (draft2 as { id: string }).id,
+			contentHash: p2?.content_hash ?? 'x',
+		})
+		await cancelHeldSend(db, {
+			workspaceId: s.workspace.id,
+			heldSendId: cancelledHeld.id,
+			actorId: s.human,
+			reason: 'changed_mind',
+		})
+		// checked: a Check then do send that went out.
+		const checked = await insertReleased(s, 1, new Date().toISOString(), 'check_then_do')
+
+		const digest = await buildAutoActionDigest(db, { workspaceId: s.workspace.id })
+		expect(digest.counts).toEqual({
+			done: 1,
+			checked: 1,
+			cancelled: 1,
+			back_to_ask: 0,
+			row_drops: 1,
+		})
+		expect(digest.done[0]).toMatchObject({
+			action_id: doneHeld.id,
+			agent_name: 'Author',
+			why_path: `/${s.workspace.id}/why/${s.draft.id}`,
+			taps: { not_gone: `/api/held-sends/${doneHeld.id}/not-gone`, put_back: null },
+		})
+		expect(digest.checked[0]?.action_id).toBe(checked.id)
+		expect(digest.cancelled[0]).toMatchObject({
+			action_id: cancelledHeld.id,
+			cancel_reason: 'changed_mind',
+			taps: { not_gone: null, put_back: `/api/held-sends/${cancelledHeld.id}/put-back` },
+		})
+		expect(digest.row_drops[0]).toMatchObject({
+			dropped_from_tier: 'do_and_tell',
+			dropped_to_tier: 'check_then_do',
+		})
+		// Ids, categories and times only: no message text, no recipient, no subject.
+		const text = JSON.stringify(digest)
+		for (const secret of ['Thursday', 'private line', 'ada@example.com', 'Lovelace']) {
+			expect(text).not.toContain(secret)
+		}
+	})
+
+	it('shows a send that went back to Ask under back_to_ask with its cause, and drops old ones', async () => {
+		const s = await setup()
+		const held = await hold(s) // no sender: back to Ask
+		await windowPasses(held.id)
+		await releaseDueSends(db)
+		const old = await insertReleased(s, 2, '2020-01-01T00:00:00Z')
+		const digest = await buildAutoActionDigest(db, { workspaceId: s.workspace.id })
+		expect(digest.back_to_ask).toHaveLength(1)
+		expect(digest.back_to_ask[0]).toMatchObject({ action_id: held.id, ask_cause: 'no_sender' })
+		expect(digest.done.map((l) => l.action_id)).not.toContain(old.id)
+	})
+
+	it('carries a blind sample of at most five released actions on Mondays only', async () => {
+		const s = await setup()
+		for (let i = 0; i < 8; i++) await insertReleased(s, i, '2026-12-05T10:00:00Z')
+		const monday = new Date('2026-12-07T08:00:00Z')
+		const first = await buildAutoActionDigest(db, { workspaceId: s.workspace.id, now: monday })
+		expect(first.is_monday).toBe(true)
+		expect(first.monday_sample).toHaveLength(5)
+		for (const line of first.monday_sample) {
+			expect(line.blind).toBe(true)
+			expect(Object.keys(line)).not.toContain('checker_verdict')
+		}
+		// The same morning picks the same five.
+		const again = await buildAutoActionDigest(db, { workspaceId: s.workspace.id, now: monday })
+		expect(again.monday_sample.map((l) => l.action_id)).toEqual(
+			first.monday_sample.map((l) => l.action_id),
+		)
+		const tuesday = await buildAutoActionDigest(db, {
+			workspaceId: s.workspace.id,
+			now: new Date('2026-12-08T08:00:00Z'),
+		})
+		expect(tuesday.is_monday).toBe(false)
+		expect(tuesday.monday_sample).toEqual([])
+	})
+
+	it('reads only its own workspace', async () => {
+		const s = await setup()
+		const other = await setup()
+		await insertReleased(s, 3, new Date().toISOString())
+		const digest = await buildAutoActionDigest(db, { workspaceId: other.workspace.id })
+		expect(digest.counts.done).toBe(0)
+	})
+
+	it('answers over the route for a member, refuses a workspace that is not theirs, and taps through the route', async () => {
+		const s = await setup()
+		useSender()
+		const held = await hold(s)
+		await windowPasses(held.id)
+		await releaseDueSends(db)
+		const app = new OpenAPIHono<{ Variables: { db: Database; actorId: string } }>()
+		app.use('*', async (c, next) => {
+			c.set('db', db)
+			c.set('actorId', s.human)
+			await next()
+		})
+		app.route('/api/held-sends', heldSendsRoutes as never)
+		const res = await app.request('/api/held-sends/digest', {
+			headers: { 'x-workspace-id': s.workspace.id },
+		})
+		expect(res.status).toBe(200)
+		expect(((await res.json()) as { counts: { done: number } }).counts.done).toBe(1)
+		const tap = await app.request(`/api/held-sends/${held.id}/not-gone`, { method: 'POST' })
+		expect(tap.status).toBe(200)
+		expect(((await tap.json()) as { drop: string }).drop).toBe('dropped')
+
+		const res2 = await app.request('/api/held-sends/digest', {
+			headers: { 'x-workspace-id': crypto.randomUUID() },
+		})
+		expect(res2.status).toBe(404)
 	})
 })
