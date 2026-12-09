@@ -69,7 +69,7 @@ export async function loadFlowReceivers(db: Database, file: FileRow): Promise<Fl
 			),
 		)
 		.orderBy(asc(sql`lower(${objects.title})`), asc(objects.id))
-	return rows
+	return rows.map((r) => ({ ...r, title: r.title ?? 'Untitled flow' }))
 }
 
 /**
@@ -173,7 +173,12 @@ export async function listExtraReceivers(
 		return {
 			receiverId: found?.id ?? null,
 			receiverName: found?.name ?? null,
-			receiverType: found?.type === 'agent' || found?.type === 'human' ? found.type : null,
+			receiverType:
+				found?.type === 'agent'
+					? ('agent' as const)
+					: found?.type === 'human'
+						? ('human' as const)
+						: null,
 		}
 	}
 	return [
