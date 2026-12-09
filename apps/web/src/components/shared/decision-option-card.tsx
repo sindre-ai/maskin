@@ -47,6 +47,7 @@ export function DecisionOptions({
 	variant = 'card',
 	defaultLine = null,
 	hideTagWhenAlone = false,
+	disabledIds,
 }: {
 	/** `row` is the For You feed: no "Suggested" line, the recommended option's first consequence sits under its bar. */
 	variant?: 'card' | 'row'
@@ -58,6 +59,8 @@ export function DecisionOptions({
 	defaultLine?: string | null
 	/** A lone option has nothing to be recommended over, so its "Recommended" tag is left off. */
 	hideTagWhenAlone?: boolean
+	/** Options that cannot be taken right now (a post over its limit cannot be approved). */
+	disabledIds?: readonly string[]
 }) {
 	// Answering posts a comment, which a viewer cannot do.
 	const canWrite = useCanWrite()
@@ -77,7 +80,9 @@ export function DecisionOptions({
 						<Button
 							type="button"
 							data-action-id={option.id}
-							disabled={pendingId !== null || !canWrite}
+							disabled={
+								pendingId !== null || !canWrite || Boolean(disabledIds?.includes(option.id))
+							}
 							onClick={() => onChoose(option)}
 							className="h-auto min-h-12 w-full justify-between whitespace-normal rounded-xl px-4 py-3 text-left text-[14px] font-bold"
 						>
@@ -104,7 +109,9 @@ export function DecisionOptions({
 								type="button"
 								variant="secondary"
 								data-action-id={option.id}
-								disabled={pendingId !== null || !canWrite}
+								disabled={
+									pendingId !== null || !canWrite || Boolean(disabledIds?.includes(option.id))
+								}
 								onClick={() => onChoose(option)}
 								className="h-auto min-h-11 min-w-[8rem] flex-1 whitespace-normal rounded-xl px-3 py-2.5 text-center text-[13px] font-semibold"
 							>

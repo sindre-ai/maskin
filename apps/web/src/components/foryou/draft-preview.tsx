@@ -1,7 +1,14 @@
-import { DraftTextEditor } from '@/components/shared/draft-text-editor'
+import { DraftTextEditor, useDraftTextEditable } from '@/components/shared/draft-text-editor'
 import { FilePreview } from '@/components/shared/file-preview'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
+import {
+	SocialPostCard,
+	isPostPreview,
+	withoutMediaDetails,
+} from '@/components/shared/social-post-card'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { NO_PICTURE_MESSAGE, overLimitMessage, useDraftPostLimit } from '@/lib/post-limit'
 
 interface DraftPreviewProps {
 	workspaceId: string
@@ -19,6 +26,7 @@ interface DraftPreviewProps {
  * the same place: the reader decides on what the file looks like, not on its name.
  */
 export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
+	const postLimit = useDraftPostLimit(draft)
 	if (draft.file) {
 		return (
 			<FilePreview
@@ -38,6 +46,20 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 	const body = draft.body?.trim()
 	if (!body) return null
 
+	// A post's text sits inside the post card, which is the box, so the text box drops its own frame.
+	const isPost = isPostPreview(draft.preview)
+	const textBox = draft.object_id ? (
+		<DraftTextEditor
+			workspaceId={workspaceId}
+			objectId={draft.object_id}
+			fallback={body}
+			bare={isPost}
+			readOnly={(text) => <DraftText text={text} />}
+		/>
+	) : (
+		<DraftText text={body} />
+	)
+
 	return (
 		<section
 			aria-label={draft.label ?? 'Draft'}
@@ -49,18 +71,54 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 					<span className="min-w-0 truncate text-[12px] text-muted-foreground">To {draft.to}</span>
 				) : null}
 			</div>
-			{draft.preview ? <ObjectPreviewMeta preview={draft.preview} /> : null}
-			{draft.object_id ? (
-				<DraftTextEditor
-					workspaceId={workspaceId}
-					objectId={draft.object_id}
-					fallback={body}
-					readOnly={(text) => <DraftText text={text} />}
-				/>
+			{draft.preview ? <ObjectPreviewMeta preview={withoutMediaDetails(draft.preview)} /> : null}
+			{draft.preview && isPost ? (
+				// A social post shows as the network draws it, with its pictures. The text stays whole
+				// and unfolded, as for every draft here: the person reads all of it before approving.
+				<>
+					<SocialPostCard preview={draft.preview} workspaceId={workspaceId} ringOnFocus>
+						{textBox}
+					</SocialPostCard>
+					{draft.object_id ? (
+						<PostEditHint workspaceId={workspaceId} objectId={draft.object_id} />
+					) : null}
+					{postLimit.lacksPicture ? (
+						<p role="alert" className="text-xs text-warning">
+							{NO_PICTURE_MESSAGE}
+						</p>
+					) : null}
+				</>
 			) : (
-				<DraftText text={body} />
+				textBox
 			)}
+			{postLimit.limit !== null ? (
+				// The network's own limit, counted as the person types. Over it, the card cannot be approved.
+				<div
+					data-post-limit=""
+					className={cn(
+						'text-right text-xs tabular-nums',
+						postLimit.over > 0 ? 'text-destructive' : 'text-muted-foreground',
+					)}
+				>
+					{postLimit.over > 0 ? (
+						<span role="alert" className="mr-2">
+							{overLimitMessage(postLimit.over)}
+						</span>
+					) : null}
+					{`${postLimit.length} / ${postLimit.limit}`}
+				</div>
+			) : null}
 		</section>
+	)
+}
+
+/** Says the text is a box when it is one: the hint is never shown for a post that cannot be edited. */
+function PostEditHint({ workspaceId, objectId }: { workspaceId: string; objectId: string }) {
+	if (!useDraftTextEditable(workspaceId, objectId)) return null
+	return (
+		<p data-post-edit-hint="" className="text-xs text-muted-foreground">
+			Click the text to change it. Nothing is saved until you approve.
+		</p>
 	)
 }
 

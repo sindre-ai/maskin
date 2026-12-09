@@ -16,6 +16,20 @@ struct ObjectOverviewView<Decision: View>: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s8) {
+			// A social post draft shows as its network draws it, with its pictures, above the description
+			// that holds the copy and its header.
+			if let preview = store.postPreview, let network = preview.postNetwork {
+				VStack(alignment: .leading, spacing: MaskinSpace.s4) {
+					SocialPostCardView(preview: preview, network: network) {
+						Text(preview.body)
+							.font(MaskinTypeface.sans(MaskinFontSize.t15))
+							.lineSpacing(MaskinSpace.s2)
+							.foregroundStyle(MaskinColor.ink)
+							.frame(maxWidth: .infinity, alignment: .leading)
+					}
+					ObjectPreviewMetaView(rows: [], missing: [], warnings: preview.warnings)
+				}
+			}
 			VStack(alignment: .leading, spacing: MaskinSpace.s5) {
 				SectionHeader("Description")
 				Group {

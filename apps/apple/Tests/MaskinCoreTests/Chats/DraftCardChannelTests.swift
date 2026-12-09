@@ -22,7 +22,9 @@ struct DraftCardChannelTests {
 		#expect(label("email") == "Send email")
 		#expect(label("linkedin_message") == "Send message")
 		#expect(label("linkedin_connection_request") == "Send message")
-		#expect(label("linkedin_post") == "Post to LinkedIn")
+		#expect(label("linkedin_post") == "Approve post")
+		#expect(label("instagram_post") == "Approve post")
+		#expect(label("facebook_post") == "Approve post")
 		#expect(label("slack_message") == "Send message")
 		#expect(label("something_new") == "Send")
 	}
@@ -111,17 +113,37 @@ struct DraftCardChannelTests {
 			body: "b", contentHash: "h")
 		#expect(DraftCardChannel(preview: message).question == "Send this message to Mette?")
 		let post = ObjectPreview(kind: "linkedin_post", label: "LinkedIn post", body: "b", contentHash: "h")
-		#expect(DraftCardChannel(preview: post).question == "Post this to LinkedIn?")
+		#expect(DraftCardChannel(preview: post).question == "Approve this LinkedIn post?")
+		let instagram = ObjectPreview(kind: "instagram_post", label: "Instagram post", body: "b", contentHash: "h")
+		#expect(DraftCardChannel(preview: instagram).question == "Approve this Instagram post?")
+		let facebook = ObjectPreview(kind: "facebook_post", label: "Facebook post", body: "b", contentHash: "h")
+		#expect(DraftCardChannel(preview: facebook).question == "Approve this Facebook post?")
 		let other = ObjectPreview(kind: "something_new", label: "x", body: "b", contentHash: "h")
 		#expect(DraftCardChannel(preview: other).question == nil)
 	}
 
 	@Test("every kind carries the one rule sentence, and the quiet button says Don't send")
 	func ruleAndButtons() {
-		for kind in ["email", "linkedin_message", "linkedin_post", "slack_message", "something_new"] {
+		for kind in ["email", "linkedin_message", "slack_message", "something_new"] {
 			let channel = DraftCardChannel(preview: ObjectPreview(kind: kind, label: "x", body: "b", contentHash: "h"))
 			#expect(channel.ruleSentence == "Sending something to other people always asks you first.")
 		}
+		func post(_ kind: String) -> DraftCardChannel {
+			DraftCardChannel(preview: ObjectPreview(kind: kind, label: "x", body: "b", contentHash: "h"))
+		}
+		#expect(post("linkedin_post").ruleSentence == "Approving posts it to your LinkedIn profile as shown.")
+		for kind in ["instagram_post", "facebook_post"] {
+			#expect(post(kind).ruleSentence == "Approving says this is final. You publish it yourself.")
+		}
+		for kind in ["linkedin_post", "instagram_post", "facebook_post"] {
+			#expect(post(kind).declineLabel == "Don't post")
+			#expect(post(kind).readFullLabel == "Read full post to approve")
+			#expect(post(kind).progressLabel == "Approving...")
+		}
+		#expect(post("email").declineLabel == "Don't send")
+		#expect(post("email").readFullLabel == "Read full draft to send")
+		#expect(post("email").progressLabel == "Sending...")
+		#expect(DraftCardChannel.overLimitLine(63) == "This is 63 characters over the limit. Shorten it to approve.")
 		#expect(DraftCardChannel.dontSendLabel == "Don't send")
 		#expect(DraftCardChannel.sendingLabel == "Sending...")
 		#expect(DraftCardChannel.previewLineLimit == 2)
@@ -138,8 +160,12 @@ struct DraftCardChannelTests {
 		#expect(DraftCardChannel(preview: email()).viewLabel == "View email")
 		let post = ObjectPreview(kind: "linkedin_post", label: "LinkedIn post", body: "b", contentHash: "h")
 		#expect(DraftCardChannel(preview: post).failureTitle == "Couldn't post to LinkedIn")
-		#expect(DraftCardChannel(preview: post).declinedLine(at: "20:31") == "Not posted. You declined at 20:31.")
-		#expect(DraftCardChannel(preview: post).declinedLine() == "Not posted. You declined.")
+		#expect(DraftCardChannel(preview: post).declinedLine(at: "20:31") == "Not approved. You declined at 20:31.")
+		#expect(DraftCardChannel(preview: post).declinedLine() == "Not approved. You declined.")
+		let instagram = ObjectPreview(kind: "instagram_post", label: "Instagram post", body: "b", contentHash: "h")
+		#expect(DraftCardChannel(preview: instagram).sentLine(at: "20:52") == "Approved at 20:52. You publish it yourself.")
+		#expect(DraftCardChannel(preview: instagram).sentLine() == "Approved. You publish it yourself.")
+		#expect(DraftCardChannel(preview: instagram).viewLabel == "View post")
 		#expect(DraftCardChannel(preview: post).failureLine("Offline", keptChanges: false) == "Offline. Nothing was posted.")
 		#expect(DraftCardChannel(preview: post).viewLabel == "View post")
 	}

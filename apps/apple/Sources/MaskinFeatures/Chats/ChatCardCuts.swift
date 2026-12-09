@@ -11,6 +11,9 @@ struct DraftCut<Content: View>: View {
 	static var lines: Int { 12 }
 
 	let fade: Color
+	/// Told whether some of the text is still hidden behind Show all (true) or all of it is shown
+	/// (false), so a card can hold Approve until the whole text has been opened.
+	var onUnread: (Bool) -> Void = { _ in }
 	@ViewBuilder let content: Content
 	@State private var expanded = false
 	@State private var fullHeight: CGFloat = 0
@@ -41,6 +44,7 @@ struct DraftCut<Content: View>: View {
 				CutToggle(expanded: expanded, reduceMotion: reduceMotion) { expanded.toggle() }
 			}
 		}
+		.onChange(of: isCut && !expanded, initial: true) { _, unread in onUnread(unread) }
 	}
 }
 

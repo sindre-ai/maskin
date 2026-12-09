@@ -4,6 +4,7 @@ import type { ObjectPreview } from '@maskin/shared'
 import { and, desc, eq } from 'drizzle-orm'
 import { withAttachmentNames } from './email-attachments'
 import { recordEventReturning } from './events/record-event'
+import { withPreviewMedia } from './preview-media'
 
 /**
  * Where a draft stands, read from the object's own `events` log, so nothing about it is
@@ -101,7 +102,13 @@ export async function withDeliveryState(
 	basePreview: ObjectPreview,
 ): Promise<ObjectPreview> {
 	// File names for display; the hash was computed from the ids and stays as it is.
-	const preview = await withAttachmentNames(db, workspaceId, basePreview)
+	// The pictures and video of a post, for the card. Display only, never hashed.
+	const preview = await withPreviewMedia(
+		db,
+		workspaceId,
+		objectId,
+		await withAttachmentNames(db, workspaceId, basePreview),
+	)
 	// Any delivery on the object counts, whatever its hash. The hash covers the detail lines
 	// read from metadata (a post's "Scheduled" date is dropped when it goes live), so it can
 	// change after a send without anyone editing the text. A sent object stays sent, which is

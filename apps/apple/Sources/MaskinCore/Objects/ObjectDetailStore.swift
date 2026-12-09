@@ -164,6 +164,9 @@ public final class ObjectDetailStore {
 	/// A fetch has succeeded in this session. Links come from the cache but the activity stream
 	/// does not, so before this an empty timeline means "not loaded yet", not "no activity".
 	public private(set) var hasFetched = false
+	/// The server's preview of this object when it is a social post (LinkedIn, Instagram, Facebook), so
+	/// the page can draw the post as the network shows it. Nil for every other object.
+	public private(set) var postPreview: ObjectPreview?
 	/// The last failed write (edit, star, delete), cleared by the next successful one.
 	public private(set) var actionError: String?
 	public private(set) var didDelete = false
@@ -345,6 +348,7 @@ public final class ObjectDetailStore {
 				phase = .loaded
 				hasFetched = true
 				isOffline = false
+				await refreshPostPreview()
 				freshness.refreshed(at: cache?.now() ?? Date())
 				if let object { cache?.write(Snapshot(object: object, links: links), cacheName) }
 			} catch let error as ObjectsError where error.message == ObjectsRemoteMessages.notFound {
@@ -356,6 +360,23 @@ public final class ObjectDetailStore {
 				if object == nil { phase = .failed(Self.message(error)) }
 			}
 		} while refreshQueued
+	}
+
+	/// Reads the post preview for an object filed as a social post, and nothing for any other object.
+	private func refreshPostPreview() async {
+		guard let object, Self.isSocialPost(object), let drafts = remote as? any ObjectDraftsRemote else {
+			postPreview = nil
+			return
+		}
+		if let preview = (try? await drafts.detail(objectId: objectId))?.preview, preview.postNetwork != nil {
+			postPreview = preview
+		}
+	}
+
+	/// Filed with a post `kind` or `content_type`.
+	static func isSocialPost(_ object: WorkObject) -> Bool {
+		let posts: Set<String> = ["linkedin_post", "instagram_post", "facebook_post"]
+		return posts.contains(object.metadata["kind"] ?? "") || posts.contains(object.metadata["content_type"] ?? "")
 	}
 
 	/// Runs until cancelled. Events on this object (comments, edits, status changes) refetch it.

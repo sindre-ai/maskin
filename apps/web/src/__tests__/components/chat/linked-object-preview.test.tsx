@@ -459,7 +459,7 @@ describe('LinkedObjectCard', () => {
 			}
 		})
 
-		it('shows only the post of a LinkedIn post that carries a header, and where it goes', async () => {
+		it('shows only the post of a LinkedIn post that carries a header, and no provider id', async () => {
 			useObject.mockReturnValue({
 				data: draft(
 					{
@@ -480,7 +480,7 @@ describe('LinkedObjectCard', () => {
 			expect(screen.getByText('LinkedIn post')).toBeInTheDocument()
 			await expandDraft()
 			expect(screen.getByText('Most agent demos fail on the handoff.')).toBeInTheDocument()
-			expect(screen.getByText('sebk_personal')).toBeInTheDocument()
+			expect(screen.queryByText('sebk_personal')).not.toBeInTheDocument()
 			expect(screen.queryByText(/--- POST ---/)).not.toBeInTheDocument()
 		})
 	})
@@ -907,7 +907,7 @@ describe('LinkedObjectCard as a draft card', () => {
 		expect(screen.getByText('Send this email?')).toBeInTheDocument()
 		unmount()
 		const post = draftCard({ kind: 'linkedin_post', label: 'LinkedIn post', recipients: [] })
-		expect(screen.getByText('Post this to LinkedIn?')).toBeInTheDocument()
+		expect(screen.getByText('Approve this LinkedIn post?')).toBeInTheDocument()
 		post.unmount()
 		draftCard({
 			kind: 'slack_message',
@@ -932,7 +932,7 @@ describe('LinkedObjectCard as a draft card', () => {
 
 	it('names the send button for LinkedIn and Slack', () => {
 		const { unmount } = draftCard({ kind: 'linkedin_post', label: 'LinkedIn post' })
-		expect(screen.getByRole('button', { name: 'Post to LinkedIn' })).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Approve post' })).toBeInTheDocument()
 		unmount()
 		draftCard({ kind: 'slack_message', label: 'Slack message' })
 		expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument()
@@ -959,6 +959,92 @@ describe('LinkedObjectCard as a draft card', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Undo changes' }))
 		expect(getDraftEdit(ID)).toBeUndefined()
 		expect(screen.queryByText('Edited')).not.toBeInTheDocument()
+	})
+
+	it('edits a post right on its card: tap the text, type, and the limit counts as you type', async () => {
+		draftCard({
+			kind: 'instagram_post',
+			label: 'Instagram post',
+			recipients: [],
+			maxLength: 40,
+		})
+		// The text is the control: no separate editor, and the post card stays around it.
+		const tap = screen.getByRole('button', { name: 'Edit the post text' })
+		expect(document.querySelector('[data-social-post="instagram"]')).not.toBeNull()
+		await userEvent.click(tap)
+		const box = await screen.findByRole('textbox', { name: 'Edit the text' })
+		expect(box).toHaveFocus()
+		expect(document.querySelector('[data-social-post="instagram"]')).not.toBeNull()
+		expect(screen.getByText('33 / 40')).toBeInTheDocument()
+		await userEvent.type(box, ' Mere tekst end der er plads til.')
+		expect(screen.getByText(/\/ 40$/)).toHaveClass('text-destructive')
+		// Over the network's limit the post cannot be approved, edited or not.
+		expect(screen.getByRole('button', { name: 'Approve post' })).toBeDisabled()
+		expect(screen.getByRole('alert')).toHaveTextContent(
+			/^This is \d+ characters over the limit\. Shorten it to approve\.$/,
+		)
+	})
+
+	it('words every post as an approval, with the rule line for its network', () => {
+		const cases = [
+			[
+				'linkedin_post',
+				'LinkedIn post',
+				'Approve this LinkedIn post?',
+				'Approving posts it to your LinkedIn profile as shown.',
+			],
+			[
+				'instagram_post',
+				'Instagram post',
+				'Approve this Instagram post?',
+				'Approving says this is final. You publish it yourself.',
+			],
+			[
+				'facebook_post',
+				'Facebook post',
+				'Approve this Facebook post?',
+				'Approving says this is final. You publish it yourself.',
+			],
+		] as const
+		for (const [kind, label, title, rule] of cases) {
+			const { unmount } = draftCard({ kind, label, recipients: [] })
+			expect(screen.getByText(title)).toBeInTheDocument()
+			expect(screen.getByText(rule)).toBeInTheDocument()
+			expect(screen.getByRole('button', { name: 'Approve post' })).toBeInTheDocument()
+			expect(screen.getByRole('button', { name: "Don't post" })).toBeInTheDocument()
+			expect(screen.queryByText(/Send this|Don't send|Post to LinkedIn/)).not.toBeInTheDocument()
+			unmount()
+		}
+	})
+
+	it('puts the edit ring on the post text alone, not on the frame', async () => {
+		const { container } = draftCard({
+			kind: 'instagram_post',
+			label: 'Instagram post',
+			recipients: [],
+		})
+		await userEvent.click(screen.getByRole('button', { name: 'Edit the post text' }))
+		await screen.findByRole('textbox', { name: 'Edit the text' })
+		expect(container.querySelector('[data-draft-frame]')?.className).not.toContain('ring-2')
+		expect(container.querySelector('[data-post-text-ring]')?.className).toContain('ring-2')
+	})
+
+	it('holds Approve and says why when an Instagram post has no picture', () => {
+		draftCard({
+			kind: 'instagram_post',
+			label: 'Instagram post',
+			recipients: [],
+			missing: ['Picture'],
+		})
+		expect(screen.getByRole('alert')).toHaveTextContent(
+			'No picture. Ask the agent to attach one before this can be approved.',
+		)
+		expect(screen.getByRole('button', { name: 'Approve post' })).toBeDisabled()
+	})
+
+	it('has no tap to edit on a draft that is not a post', () => {
+		draftCard()
+		expect(screen.queryByRole('button', { name: 'Edit the post text' })).not.toBeInTheDocument()
 	})
 
 	it('shows Slack as stored with To and As rows and the agent and workspace line under it', () => {
@@ -1044,7 +1130,7 @@ describe('LinkedObjectCard as a draft card', () => {
 			],
 		})
 		const declined = draftCard({ kind: 'linkedin_post', label: 'LinkedIn post', recipients: [] })
-		expect(screen.getByText(/^Not posted\. You declined at \d.*\.$/)).toBeInTheDocument()
+		expect(screen.getByText(/^Not approved\. You declined at \d.*\.$/)).toBeInTheDocument()
 		declined.unmount()
 		chatMessages.mockReturnValue({ pages: [{ messages: [] }] })
 		approveError = new Error('LinkedIn refused it')
@@ -1166,7 +1252,7 @@ describe('LinkedObjectCard as a draft card', () => {
 			maxLength: 10,
 		})
 		expect(screen.getByText('33 / 10')).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: 'Post to LinkedIn' })).toBeDisabled()
+		expect(screen.getByRole('button', { name: 'Approve post' })).toBeDisabled()
 	})
 
 	it('folds to Not sent with the time once the person declined it', () => {

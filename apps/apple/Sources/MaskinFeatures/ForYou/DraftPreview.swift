@@ -27,6 +27,14 @@ struct DraftPreview: View {
 		}
 	}
 
+	private var bodyText: some View {
+		Text(draft.body)
+			.font(MaskinTypeface.sans(MaskinFontSize.t15))
+			.lineSpacing(MaskinSpace.s2)
+			.foregroundStyle(MaskinColor.ink)
+			.frame(maxWidth: .infinity, alignment: .leading)
+	}
+
 	var body: some View {
 		if let file = draft.file {
 			DraftFileCard(file: file)
@@ -65,11 +73,13 @@ struct DraftPreview: View {
 					Rectangle().fill(MaskinSurface.separator).frame(height: 1)
 				}
 			}
-			Text(draft.body)
-				.font(MaskinTypeface.sans(MaskinFontSize.t15))
-				.lineSpacing(MaskinSpace.s2)
-				.foregroundStyle(MaskinColor.ink)
-				.frame(maxWidth: .infinity, alignment: .leading)
+			if let preview = draft.preview, let network = preview.postNetwork {
+				// A social post shows as its network draws it, with its pictures. The text stays whole,
+				// as for every draft here.
+				SocialPostCardView(preview: preview, network: network) { bodyText }
+			} else {
+				bodyText
+			}
 			if showsReadOnlyNote, receipt == nil {
 				Text("Approve sends this draft as written. To change it, use Discuss or edit it on the web.")
 					.font(MaskinTypeface.sans(MaskinFontSize.t12))

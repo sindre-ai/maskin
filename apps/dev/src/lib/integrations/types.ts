@@ -252,10 +252,11 @@ export interface DeliverableField {
 	/**
 	 * Which part of the preview a `text` field fills: the `subject`, or the `context` (what
 	 * the draft answers, shown above the text and never sent). `hidden` keeps a field the
-	 * send tool needs (a conversation id) off the card. A `text` field with no slot is a
-	 * detail line.
+	 * send tool needs (a conversation id) off the card. `author` and `headline` fill the
+	 * author line of a post preview and, like `context`, are not part of what is approved.
+	 * A `text` field with no slot is a detail line.
 	 */
-	slot?: 'subject' | 'context' | 'hidden'
+	slot?: 'subject' | 'context' | 'hidden' | 'author' | 'headline'
 	/** Not required to send, but worth a warning on the card when empty. */
 	recommended?: boolean
 }
@@ -299,6 +300,11 @@ export interface DeliverableKind {
 	bodyBlock?: DeliverableBodyBlock
 	/** Longest body the channel takes, in characters. */
 	bodyMaxLength?: number
+	/**
+	 * A post that carries pictures or video. Its preview lists them in `media`, read from
+	 * `metadata.attachment_file_ids` and from the files attached to the object.
+	 */
+	showsMedia?: boolean
 	/**
 	 * A reply must say where it goes. When `whenFiled` is filed, at least one of `oneOf` must
 	 * be filed too, or the draft is incomplete and `label` is listed as missing.
