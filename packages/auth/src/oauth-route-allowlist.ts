@@ -135,6 +135,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'PATCH /api/events/:id',
 	'GET /api/feature-flags',
 	'GET /api/files/:id/comments',
+	'GET /api/files/:id/comments/receivers',
 	'POST /api/files/:id/comments',
 	'PATCH /api/files/:id/comments/:cid',
 	'POST /api/files/:id/comments/rounds',

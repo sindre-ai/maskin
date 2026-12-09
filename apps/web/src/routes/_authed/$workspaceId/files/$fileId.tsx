@@ -33,6 +33,7 @@ import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	useCreateFileComment,
 	useFileComments,
+	useFileRoundReceivers,
 	useSendFileCommentsRound,
 	useUpdateFileComment,
 } from '@/hooks/use-file-comments'
@@ -61,7 +62,7 @@ import {
 	type ViewerVariantOverride,
 	resolveViewerVariant,
 } from '@/lib/viewer-detect'
-import { pickTarget, resolveProvenance } from '@/lib/viewer-provenance'
+import { pickTarget, resolveProvenance, withReceivers } from '@/lib/viewer-provenance'
 import { useWorkspace } from '@/lib/workspace-context'
 import type { TextCommentHighlight } from '@maskin/markdown/react/editor'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
@@ -111,6 +112,7 @@ function FileViewerPage() {
 	const { data: file, isLoading, error, refetch } = useFile(workspaceId, fileId)
 	useDocumentTitle(file?.name)
 	const { data: attachers = [] } = useAttachingObjects(workspaceId, fileId)
+	const { data: extraReceivers = [] } = useFileRoundReceivers(workspaceId, fileId)
 	const { data: comments = [] } = useFileComments(workspaceId, fileId)
 	const createComment = useCreateFileComment(workspaceId, fileId)
 	const updateComment = useUpdateFileComment(workspaceId, fileId)
@@ -181,8 +183,9 @@ function FileViewerPage() {
 
 	const resolvedProvenance = useMemo(() => {
 		const base = resolveProvenance(attachers)
-		return selectedTargetId ? pickTarget(base, selectedTargetId) : base
-	}, [attachers, selectedTargetId])
+		const picked = selectedTargetId ? pickTarget(base, selectedTargetId) : base
+		return withReceivers(picked, extraReceivers, selectedTargetId)
+	}, [attachers, extraReceivers, selectedTargetId])
 
 	// Panel toggle: `C` when focus isn't in a text input. `Esc` exits
 	// annotate mode. Both keys check for editable focus so we don't hijack
@@ -636,11 +639,12 @@ function FileViewerPage() {
 					setSendPhase('idle')
 					return
 				}
-				const target = attachers.find((a) => a.id === targetObjectId)
+				const target = [...attachers, ...extraReceivers].find((a) => a.id === targetObjectId)
 				try {
 					await sendRound.mutateAsync({
 						roundId,
 						targetObjectId,
+						targetKind: target?.kind ?? 'object',
 						commentIds,
 						driverId: target?.driverId ?? null,
 					})
@@ -671,6 +675,7 @@ function FileViewerPage() {
 			sendRound,
 			roundId,
 			attachers,
+			extraReceivers,
 			actors,
 			completeRound,
 			removeDraft,
@@ -892,6 +897,7 @@ function FileViewerPage() {
 		missingDesignPageIds: designEnabled ? missingPageIds : undefined,
 		missingDesignElementIds: designEnabled ? missingElementIds : undefined,
 		onSendRound: handleSendRound,
+		onSelectTarget: setSelectedTargetId,
 		onUpdateDraftBody: updateDraftBody,
 		onRemoveDraft: handleDiscardDraft,
 		onPostDraft: handlePostDraft,

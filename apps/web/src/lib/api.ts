@@ -9,6 +9,7 @@ import type {
 	DisplaySettingsBody,
 	FileCommentDto,
 	FileProposalDto,
+	FileRoundReceiver,
 	FileUploadSession,
 	FromSuggestedStep,
 	ListLoopsResponse,
@@ -37,6 +38,7 @@ export type {
 	DisplaySettingsBody,
 	FileCommentDto,
 	FileProposalDto,
+	FileRoundReceiver,
 	ListLoopsResponse,
 	LoopSummary,
 	OauthAuthorizeParams,
@@ -2178,6 +2180,11 @@ export const api = {
 			request<FileCommentDto>(`/files/${fileId}/comments/${commentId}`, {
 				method: 'PATCH',
 				body: data,
+				workspaceId,
+			}),
+		// The flow and chat a round can go to besides the items the file is attached to.
+		receivers: (workspaceId: string, fileId: string) =>
+			request<{ receivers: FileRoundReceiver[] }>(`/files/${fileId}/comments/receivers`, {
 				workspaceId,
 			}),
 		sendRound: (workspaceId: string, fileId: string, data: SendRoundInput) =>

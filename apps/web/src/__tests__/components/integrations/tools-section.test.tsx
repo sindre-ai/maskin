@@ -128,6 +128,20 @@ describe('ToolsSection', () => {
 		expect(screen.queryByText('slack')).not.toBeInTheDocument()
 	})
 
+	it('shows only Vaerksted servers, plus Maskin, under the Vaerksted pill', () => {
+		integrations = [
+			server({ id: 'dr', displayName: 'Deep Research' }),
+			server({ id: 'other', displayName: 'Docs search' }),
+			server({ id: 'near', displayName: 'Deep Research secret' }),
+		]
+		render(<ToolsSection workspaceId="ws-1" vendor="Vaerksted" />)
+		expect(screen.getByText('Maskin')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /Deep Research/ })).toBeInTheDocument()
+		expect(screen.queryByText('Docs search')).not.toBeInTheDocument()
+		expect(screen.queryByText('Deep Research secret')).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /Add your own MCP server/ })).toBeNull()
+	})
+
 	it('ignores a removed server', () => {
 		integrations = [server({ status: 'revoked' })]
 		render(<ToolsSection workspaceId="ws-1" />)

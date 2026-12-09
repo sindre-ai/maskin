@@ -127,6 +127,10 @@ export const CHAT_PARTICIPANT_READS: Readonly<
 		verdict: 'fine',
 		why: 'checks the caller is in the chat; a relay actor never calls the API',
 	},
+	'lib/file-round-receivers.ts': {
+		verdict: 'fine',
+		why: 'finds the chat a design file was made in, and needs the sender and the agent that wrote the file to be in it; the relay is human-type (never the agent) and never calls the API (never the sender), so it is neither',
+	},
 	'lib/integrations/chat-capture.ts': {
 		verdict: 'fine',
 		why: 'checks the caller is in the chat; a relay actor never calls the API',

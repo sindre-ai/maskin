@@ -3,6 +3,13 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
@@ -59,6 +66,8 @@ export interface ReviewPanelProps {
 	missingDesignElementIds?: ReadonlySet<string>
 	// Callbacks
 	onSendRound: (targetObjectId: string) => void
+	// Picks where the round goes when the file has more than one place for it.
+	onSelectTarget?: (targetId: string | null) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
 	onRemoveDraft: (tempId: string) => void
 	onPostDraft: (draft: FileCommentDraft) => void
@@ -105,6 +114,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		missingDesignPageIds,
 		missingDesignElementIds,
 		onSendRound,
+		onSelectTarget,
 		onUpdateDraftBody,
 		onRemoveDraft,
 		onPostDraft,
@@ -269,6 +279,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
 					provenance={provenance}
 					sendState={sendState}
 					onSendRound={onSendRound}
+					onSelectTarget={onSelectTarget}
+					actorsById={actorsById}
 				/>
 			)}
 		</aside>
@@ -962,11 +974,15 @@ function PanelFoot({
 	provenance,
 	sendState,
 	onSendRound,
+	onSelectTarget,
+	actorsById,
 }: {
 	unsentCount: number
 	provenance: ProvenanceResolution
 	sendState: ReviewPanelProps['sendState']
 	onSendRound: (targetObjectId: string) => void
+	onSelectTarget?: (targetId: string | null) => void
+	actorsById: Map<string, ActorListItem>
 }) {
 	// The Send button's enabled/disabled rule follows the spec's provenance
 	// contract: 'enabled' fires immediately; 'picker-required' means the many-
@@ -977,6 +993,14 @@ function PanelFoot({
 	const isSending = sendState.phase === 'sending'
 	const isSent = sendState.phase === 'sent'
 	const canWrite = useCanWrite()
+	// The round goes to a person or agent, so the foot names them. The title is the fallback for an
+	// item with no driver.
+	const receiverLabel = target
+		? (target.receiverName ??
+			(target.driverId ? actorsById.get(target.driverId)?.name : undefined) ??
+			target.title)
+		: null
+	const receivers = provenance.receivers ?? []
 
 	if (isSent) {
 		return (
@@ -1016,11 +1040,33 @@ function PanelFoot({
 					? 'Add comments on the stage, then send the round.'
 					: `${unsentCount} comment${unsentCount === 1 ? '' : 's'} ready to send.`}
 			</div>
+			{receivers.length > 1 && onSelectTarget && (
+				<div className="flex items-center gap-2 text-xs text-muted-foreground">
+					<span className="shrink-0">Send to</span>
+					<Select value={target?.id ?? ''} onValueChange={(id) => onSelectTarget(id)}>
+						<SelectTrigger
+							className="min-w-0 flex-1 max-md:h-11"
+							aria-label="Where to send the round"
+							data-testid="panel-send-to"
+						>
+							<SelectValue placeholder="Pick where to send it" />
+						</SelectTrigger>
+						<SelectContent>
+							{receivers.map((r) => (
+								<SelectItem key={r.id} value={r.id}>
+									{r.title}
+									{r.kind === 'flow' ? ' · Flow' : r.kind === 'chat' ? ' · Chat' : ''}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+			)}
 			<div className="flex items-center gap-2">
 				<div className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
 					{target ? (
 						<>
-							Send round to <b className="font-semibold text-foreground">{target.title}</b>
+							Send round to <b className="font-semibold text-foreground">{receiverLabel}</b>
 						</>
 					) : (
 						'Send round'
@@ -1036,7 +1082,7 @@ function PanelFoot({
 						}
 						onClick={() => target && onSendRound(target.id)}
 						title={disabledReason ?? undefined}
-						aria-label={target ? `Send round to ${target.title}` : 'Send round'}
+						aria-label={target ? `Send round to ${receiverLabel}` : 'Send round'}
 						data-testid="panel-send-round"
 					>
 						{isSending ? 'Sending…' : 'Send'}
@@ -1111,9 +1157,13 @@ function deriveDisabledReason(
 	target: AttachingObject | null,
 	unsentCount: number,
 ): string | null {
-	if (provenance.variant === 'zero') return "This file isn't attached to any item"
-	if (provenance.variant === 'archived') return 'The attached item is archived'
-	if (provenance.variant === 'orphaned') return 'The attached item was archived mid-review'
+	// A flow or chat can make a file with no attached item sendable, so the variant only explains
+	// a refusal when Send really is off.
+	if (provenance.send === 'disabled') {
+		if (provenance.variant === 'zero') return "This file isn't linked to a bet, task, flow or chat"
+		if (provenance.variant === 'archived') return 'The attached item is archived'
+		if (provenance.variant === 'orphaned') return 'The attached item was archived mid-review'
+	}
 	if (provenance.send === 'picker-required') return 'Pick a target item first'
 	if (unsentCount === 0) return 'Nothing to send yet'
 	if (!target) return 'No target item'
