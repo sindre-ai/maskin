@@ -546,6 +546,9 @@ setup_github_credential_helper() {
   # then add ours. An empty value clears the list per git-credential(1).
   git config --global credential."https://github.com".helper ""
   git config --global --add credential."https://github.com".helper "/agent-github-credential-helper.sh"
+  # Make git send the repo path to the helper, so it can pick the install that
+  # owns the repo (a session can carry one install per GitHub owner).
+  git config --global credential."https://github.com".useHttpPath true
 
   echo "[system] GitHub credential helper configured for github.com"
 }
