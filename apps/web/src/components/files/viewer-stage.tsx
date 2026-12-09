@@ -16,19 +16,26 @@ import {
 	DESIGN_COMMENT_MESSAGE,
 	DESIGN_DUPLICATE_MESSAGE,
 	DESIGN_EDIT_MESSAGE,
+	DESIGN_GOTO_MESSAGE,
+	DESIGN_LOCATED_MESSAGE,
 	DESIGN_PAGE_MESSAGE,
 	DESIGN_PARENT_MESSAGE,
 	DESIGN_READY_MESSAGE,
 	DESIGN_REMOVE_MESSAGE,
 	DESIGN_REVERT_MESSAGE,
+	DESIGN_SCREENS_MESSAGE,
 	DESIGN_SELECT_MESSAGE,
 	DESIGN_SET_MESSAGE,
 	DESIGN_UNDO_MESSAGE,
 	type DesignChangeKind,
+	type DesignLocated,
 	type DesignPage,
 	type DesignSelection,
+	type DesignTarget,
 	readDesignChange,
+	readDesignLocated,
 	readDesignPage,
+	readDesignScreens,
 	readDesignSelection,
 } from '@/lib/design-mode'
 import { base64ToBytes, decodeBase64Utf8, downloadFile } from '@/lib/file-utils'
@@ -165,11 +172,17 @@ interface ViewerStageProps {
 	onDesignStepBack?: () => void
 	onDesignRevert?: (id: string) => void
 	designApiRef?: MutableRefObject<DesignFrameApi | null>
+	// The mockup's [data-screen] ids, and the answer to a goTo request.
+	onDesignScreens?: (ids: string[]) => void
+	onDesignLocated?: (result: DesignLocated) => void
 }
 
-/** What the host can ask of the frame: put one change back. */
+/** What the host can ask of the frame: put one change back, or show one saved item. */
 export interface DesignFrameApi {
 	revert: (id: string) => void
+	// Switch the mockup to the page the item was made on and outline its element. The answer
+	// comes back through onDesignLocated.
+	goTo: (target: DesignTarget) => void
 }
 
 /** An element picked in design mode, ready to become a comment. */
@@ -206,6 +219,8 @@ export function ViewerStage({
 	onDesignStepBack,
 	onDesignRevert,
 	designApiRef,
+	onDesignScreens,
+	onDesignLocated,
 }: ViewerStageProps) {
 	const editableMarkdown = useEditableMarkdown(file)
 	// Large files arrive without bytes: only media with a storage URL can be shown.
@@ -231,6 +246,8 @@ export function ViewerStage({
 				onDesignStepBack={onDesignStepBack}
 				onDesignRevert={onDesignRevert}
 				designApiRef={designApiRef}
+				onDesignScreens={onDesignScreens}
+				onDesignLocated={onDesignLocated}
 			/>
 		)
 	if (editableMarkdown)
@@ -359,6 +376,8 @@ function HtmlViewerStage({
 	onDesignStepBack,
 	onDesignRevert,
 	designApiRef,
+	onDesignScreens,
+	onDesignLocated,
 }: {
 	file: FileDetail
 	variantOverride: ViewerVariantOverride
@@ -375,6 +394,8 @@ function HtmlViewerStage({
 	onDesignStepBack?: () => void
 	onDesignRevert?: (id: string) => void
 	designApiRef?: MutableRefObject<DesignFrameApi | null>
+	onDesignScreens?: (ids: string[]) => void
+	onDesignLocated?: (result: DesignLocated) => void
 }) {
 	const navigate = useNavigate()
 	const html = useMemo(() => fileText(file), [file])
@@ -455,6 +476,10 @@ function HtmlViewerStage({
 	onDesignStepBackRef.current = onDesignStepBack
 	const onDesignRevertRef = useRef(onDesignRevert)
 	onDesignRevertRef.current = onDesignRevert
+	const onDesignScreensRef = useRef(onDesignScreens)
+	onDesignScreensRef.current = onDesignScreens
+	const onDesignLocatedRef = useRef(onDesignLocated)
+	onDesignLocatedRef.current = onDesignLocated
 	// The toast after a delete: Undo for 5 seconds, then it goes. `restored` swaps the words
 	// for a short confirmation.
 	const [toast, setToast] = useState<{ id: string; label: string; restored: boolean } | null>(null)
@@ -507,6 +532,7 @@ function HtmlViewerStage({
 		if (!designApiRef) return
 		designApiRef.current = {
 			revert: (id) => postToFrame({ type: DESIGN_REVERT_MESSAGE, id }),
+			goTo: (target) => postToFrame({ type: DESIGN_GOTO_MESSAGE, ...target }),
 		}
 		return () => {
 			designApiRef.current = null
@@ -546,6 +572,11 @@ function HtmlViewerStage({
 				setDesignPage(page)
 				onDesignPageRef.current?.(page)
 				setSelection(null)
+			} else if (data.type === DESIGN_SCREENS_MESSAGE) {
+				onDesignScreensRef.current?.(readDesignScreens(data))
+			} else if (data.type === DESIGN_LOCATED_MESSAGE) {
+				const located = readDesignLocated(data)
+				if (located) onDesignLocatedRef.current?.(located)
 			} else if (data.type === DESIGN_SELECT_MESSAGE) {
 				setSelection(readDesignSelection(data))
 			} else if (data.type === DESIGN_CLEARED_MESSAGE) {
