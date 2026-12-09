@@ -8,6 +8,7 @@ import {
 	newProviders,
 	popularProviders,
 	vendorFor,
+	vendorForToolServer,
 } from '@/lib/integration-catalog'
 import { describe, expect, it } from 'vitest'
 
@@ -52,7 +53,22 @@ describe('accessChipLabel', () => {
 	})
 })
 
+describe('vendorForToolServer', () => {
+	it('matches the Deep Research server by its exact name, any case, and nothing near it', () => {
+		expect(vendorForToolServer('Deep Research')).toBe('Vaerksted')
+		expect(vendorForToolServer(' deep research ')).toBe('Vaerksted')
+		expect(vendorForToolServer('Deep Research secret')).toBeUndefined()
+		expect(vendorForToolServer('Deep Research 2')).toBeUndefined()
+		expect(vendorForToolServer('Lemlist')).toBeUndefined()
+		expect(vendorForToolServer(undefined)).toBeUndefined()
+	})
+})
+
 describe('vendorFor', () => {
+	it('names Skjald as a Vaerksted tool', () => {
+		expect(vendorFor('skjald')).toBe('Vaerksted')
+	})
+
 	it('names Google and Microsoft tools and nothing else', () => {
 		expect(vendorFor('gmail')).toBe('Google')
 		expect(vendorFor('google-search-console')).toBe('Google')

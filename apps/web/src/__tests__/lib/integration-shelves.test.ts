@@ -28,6 +28,12 @@ describe('matchesPill', () => {
 		expect(matchesPill('slack', 'Microsoft')).toBe(false)
 	})
 
+	it('matches Skjald under the Vaerksted pill', () => {
+		expect(matchesPill('skjald', 'Vaerksted')).toBe(true)
+		expect(matchesPill('slack', 'Vaerksted')).toBe(false)
+		expect(matchesPill('skjald', 'Google')).toBe(false)
+	})
+
 	it('matches a category pill by the tool category', () => {
 		expect(matchesPill('github', 'Code')).toBe(true)
 		expect(matchesPill('github', 'Files')).toBe(false)
