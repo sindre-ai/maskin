@@ -66,6 +66,9 @@ export interface MentionPickerProps {
 	 *  the picker shows it. Without these the picker keeps its own, moved by the mouse. */
 	highlightIndex?: number
 	onHighlightChange?: (index: number) => void
+	/** Shown above the list, in the popover and the phone sheet: the search box of a caller that
+	 *  has no composer of its own (the To row of a review round). */
+	header?: ReactNode
 }
 
 interface Section {
@@ -85,6 +88,7 @@ export function MentionPicker({
 	anchor,
 	highlightIndex: controlledIndex,
 	onHighlightChange,
+	header,
 }: MentionPickerProps) {
 	const isMobile = useIsMobile()
 	const { data: conversationPages } = useConversationsInfinite(workspaceId)
@@ -149,6 +153,7 @@ export function MentionPicker({
 				>
 					<SheetTitle className="sr-only">Mention actor</SheetTitle>
 					<div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/40" aria-hidden />
+					{header}
 					<PickerBody
 						sections={sections}
 						flatRows={flatRows}
@@ -176,6 +181,7 @@ export function MentionPicker({
 				// Same on close: don't hijack focus to the invisible anchor.
 				onCloseAutoFocus={(e) => e.preventDefault()}
 			>
+				{header}
 				<ul
 					ref={listboxRef}
 					aria-label="Mention actor"

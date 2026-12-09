@@ -19,6 +19,7 @@ import { reserveRoundSlot } from '../lib/file-comment-round-limiter'
 import { migrateLegacyAnnotationsIfNeeded } from '../lib/file-comments-migration'
 import {
 	listExtraReceivers,
+	loadAgentReceiver,
 	loadChatReceiver,
 	loadFlowReceivers,
 } from '../lib/file-round-receivers'
@@ -27,6 +28,7 @@ import { errorSchema } from '../lib/openapi-schemas'
 import { isWorkspaceMember, isWorkspaceWriter } from '../lib/workspace-auth'
 import { insertConversationMessage } from '../services/conversation-messages'
 import { evaluateAndRespond } from '../services/conversation-responder'
+import { findOrCreateDirectChat } from '../services/direct-chat'
 import type { SessionManager } from '../services/session-manager'
 
 type Env = {
@@ -423,7 +425,13 @@ app.openapi(sendRoundRoute, (async (c) => {
 	const db = c.get('db')
 	const actorId = c.get('actorId')
 	const { id: fileId } = c.req.valid('param')
-	const { roundId, targetObjectId, commentIds, targetKind = 'object' } = c.req.valid('json')
+	const {
+		roundId,
+		targetObjectId,
+		commentIds,
+		targetKind = 'object',
+		toActorId,
+	} = c.req.valid('json')
 
 	const [file] = await db.select().from(files).where(eq(files.id, fileId)).limit(1)
 	if (!file || !(await isWorkspaceWriter(db, actorId, file.workspaceId))) {
@@ -478,7 +486,21 @@ app.openapi(sendRoundRoute, (async (c) => {
 	// A bet, task or flow takes the round as one comment that mentions its driver.
 	let target: { id: string; driver: string | null } | null = null
 	let chatTarget: Awaited<ReturnType<typeof loadChatReceiver>> = null
-	if (targetKind === 'chat') {
+	// An agent the reviewer picked. For kind agent it is the receiver (a message in the sender's
+	// direct chat with it); for a bet, task or flow it is mentioned on the round as well.
+	let pickedAgent: { id: string; name: string } | null = null
+	if (targetKind === 'agent' || toActorId) {
+		pickedAgent = await loadAgentReceiver(
+			db,
+			file,
+			actorId,
+			targetKind === 'agent' ? targetObjectId : (toActorId as string),
+		)
+		if (!pickedAgent) return c.json(wrongTargetBody() as never, 400)
+	}
+	if (targetKind === 'agent') {
+		// Nothing more to look up: any agent of the workspace can receive a round.
+	} else if (targetKind === 'chat') {
 		chatTarget = await loadChatReceiver(db, file, actorId)
 		if (!chatTarget || chatTarget.id !== targetObjectId) {
 			return c.json(wrongTargetBody() as never, 400)
@@ -514,6 +536,8 @@ app.openapi(sendRoundRoute, (async (c) => {
 	// Constants, so the narrowing holds inside the transaction callback below.
 	const objectTarget = target
 	const chatReceiver = chatTarget
+	const directAgent = targetKind === 'agent' ? pickedAgent : null
+	const alsoMention = targetKind === 'agent' || targetKind === 'chat' ? null : pickedAgent
 
 	// Comments must all belong to this file, be unsent (roundId IS NULL), and
 	// exist. Anything else is a stale client — STALE_COMMENTS so the caller
@@ -545,7 +569,13 @@ app.openapi(sendRoundRoute, (async (c) => {
 	const markList = designRoundList(marks)
 	const rollupContent = `${commentIds.length} new comments on ${filename} — open review round${
 		markList ? `\n\n${markList}` : ''
-	}${chatReceiver ? `\n\nFile id: ${fileId}` : ''}`
+	}${
+		chatReceiver
+			? `\n\nFile id: ${fileId}`
+			: directAgent
+				? `\n\nFile: [${filename}](/${file.workspaceId}/files/${fileId})`
+				: ''
+	}`
 
 	try {
 		const result = await db.transaction(async (tx) => {
@@ -592,6 +622,34 @@ app.openapi(sendRoundRoute, (async (c) => {
 				throw new RoundRaceError()
 			}
 
+			// A picked agent gets the round as one message in the sender's direct chat with it. The
+			// chat is found or made under the pair's lock, and the file link in the text ties the
+			// file to it.
+			if (directAgent) {
+				const direct = await findOrCreateDirectChat(tx, {
+					workspaceId: file.workspaceId,
+					humanId: actorId,
+					agentId: directAgent.id,
+					title: directAgent.name,
+					createdBy: actorId,
+				})
+				const message = await insertConversationMessage(tx, {
+					conversationId: direct.id,
+					workspaceId: file.workspaceId,
+					actorId,
+					content: rollupContent,
+					metadata: { mentions: [directAgent.id] },
+					sessionId: null,
+				})
+				if (!message) throw new Error('round message was not created')
+				return {
+					rollupEventId: message.id,
+					comments: updated,
+					messageId: message.id,
+					conversationId: direct.id,
+				}
+			}
+
 			// A chat gets the round as one message that tags the agent that wrote the file.
 			if (chatReceiver) {
 				const message = await insertConversationMessage(tx, {
@@ -603,7 +661,12 @@ app.openapi(sendRoundRoute, (async (c) => {
 					sessionId: null,
 				})
 				if (!message) throw new Error('round message was not created')
-				return { rollupEventId: message.id, comments: updated, messageId: message.id }
+				return {
+					rollupEventId: message.id,
+					comments: updated,
+					messageId: message.id,
+					conversationId: chatReceiver.id,
+				}
 			}
 
 			// ONE rollup event on the target object — see spec §Comment→timeline
@@ -612,7 +675,10 @@ app.openapi(sendRoundRoute, (async (c) => {
 			// mentions is `[driverId]` when set; the driver may legitimately be
 			// null on very fresh objects — in that case ship an empty mentions
 			// array so the row still commits.
-			const mentions = driverId ? [driverId] : []
+			const mentions = [
+				...(driverId ? [driverId] : []),
+				...(alsoMention && alsoMention.id !== driverId ? [alsoMention.id] : []),
+			]
 			const { comment } = await postComment(tx, {
 				workspaceId: file.workspaceId,
 				actorId,
@@ -630,22 +696,22 @@ app.openapi(sendRoundRoute, (async (c) => {
 				},
 			})
 
-			return { rollupEventId: comment.id, comments: updated, messageId: null }
+			return { rollupEventId: comment.id, comments: updated, messageId: null, conversationId: null }
 		})
 
 		// The message is committed, so the agent it tags can be woken. Best effort: the round is sent.
-		if (chatReceiver && result.messageId !== null) {
+		if (result.messageId !== null && result.conversationId !== null) {
 			evaluateAndRespond({
 				db,
 				sessionManager: c.get('sessionManager'),
 				workspaceId: file.workspaceId,
-				conversationId: chatReceiver.id,
+				conversationId: result.conversationId,
 				messageId: result.messageId,
 			}).catch((err: unknown) =>
 				logger.error('file-comments round: waking the chat agent failed', {
 					fileId,
 					roundId,
-					conversationId: chatReceiver.id,
+					conversationId: result.conversationId,
 					error: String(err),
 				}),
 			)

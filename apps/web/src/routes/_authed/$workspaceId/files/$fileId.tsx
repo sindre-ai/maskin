@@ -60,7 +60,13 @@ import {
 	type ViewerVariantOverride,
 	resolveViewerVariant,
 } from '@/lib/viewer-detect'
-import { pickTarget, resolveProvenance, withReceivers } from '@/lib/viewer-provenance'
+import {
+	type PickedAgent,
+	pickTarget,
+	planRound,
+	resolveProvenance,
+	withReceivers,
+} from '@/lib/viewer-provenance'
 import { useWorkspace } from '@/lib/workspace-context'
 import type { TextCommentHighlight } from '@maskin/markdown/react/editor'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
@@ -145,6 +151,12 @@ function FileViewerPage() {
 	const [linkedOpen, setLinkedOpen] = useState(false)
 	const [filter, setFilter] = useState<ReviewFilter>('open')
 	const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null)
+	// The agent picked in the To row, or with @ in a comment. Null means the default receiver.
+	const [toPick, setToPick] = useState<PickedAgent | null>(null)
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new file starts with its own receiver.
+	useEffect(() => {
+		setToPick(null)
+	}, [fileId])
 
 	// Comments on selected text. The document editor draws the highlights; this
 	// page owns which card is open, which quotes no longer match, and the
@@ -608,24 +620,40 @@ function FileViewerPage() {
 					setSendPhase('idle')
 					return
 				}
-				const target = [...attachers, ...extraReceivers].find((a) => a.id === targetObjectId)
+				const target =
+					[...attachers, ...extraReceivers].find((a) => a.id === targetObjectId) ?? null
+				// With an agent picked, the round goes to that agent: mentioned on the bet, task or
+				// flow, or one message in the direct chat when the file has nowhere else.
+				const plan = planRound(target, toPick)
+				if (!plan) {
+					setSendPhase('idle')
+					return
+				}
 				try {
 					await sendRound.mutateAsync({
 						roundId,
-						targetObjectId,
-						targetKind: target?.kind ?? 'object',
+						targetObjectId: plan.targetObjectId,
+						targetKind: plan.kind,
+						...(plan.toActorId ? { toActorId: plan.toActorId } : {}),
 						commentIds,
-						driverId: target?.driverId ?? null,
+						driverId: plan.kind === 'agent' ? plan.targetObjectId : (target?.driverId ?? null),
 					})
+					const receiverId = plan.toActorId ?? (plan.kind === 'agent' ? plan.targetObjectId : null)
 					const driver =
-						target?.driverId && actors ? actors.find((a) => a.id === target.driverId) : null
+						(receiverId ?? target?.driverId) && actors
+							? actors.find((a) => a.id === (receiverId ?? target?.driverId))
+							: null
 					setLockedDriverName(driver?.name ?? 'driver')
 					setLockedDriverType(
-						target?.driverType === 'agent'
-							? 'agent'
-							: target?.driverType === 'human'
-								? 'human'
-								: null,
+						driver
+							? driver.type === 'agent'
+								? 'agent'
+								: 'human'
+							: target?.driverType === 'agent'
+								? 'agent'
+								: target?.driverType === 'human'
+									? 'human'
+									: null,
 					)
 					setSendPhase('sent')
 					completeRound(postedTempIds)
@@ -645,6 +673,7 @@ function FileViewerPage() {
 			roundId,
 			attachers,
 			extraReceivers,
+			toPick,
 			actors,
 			completeRound,
 			removeDraft,
@@ -867,6 +896,8 @@ function FileViewerPage() {
 		missingDesignElementIds: designEnabled ? missingElementIds : undefined,
 		onSendRound: handleSendRound,
 		onSelectTarget: setSelectedTargetId,
+		toPick,
+		onPickTo: setToPick,
 		onUpdateDraftBody: updateDraftBody,
 		onRemoveDraft: handleDiscardDraft,
 		onPostDraft: handlePostDraft,

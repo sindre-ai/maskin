@@ -102,9 +102,14 @@ export type UpdateFileCommentInput = z.infer<typeof updateFileCommentSchema>
 // so a retried Send from a wobbly client is a no-op after the first success.
 //
 // `targetObjectId` is the id of whatever receives the round, named by `targetKind`: a bet or task
-// the file is attached to (the default, as before), a flow it is pinned to, or the chat it was
-// made in. The name stays so a client that sends no kind keeps working.
-export const roundTargetKindSchema = z.enum(['object', 'flow', 'chat'])
+// the file is attached to (the default, as before), a flow it is pinned to, the chat it was made
+// in, or an agent the reviewer picked (the round is then one message in the sender's direct chat
+// with that agent, so no bet, task, flow or chat is needed). The name stays so a client that sends
+// no kind keeps working.
+//
+// `toActorId` is an agent the reviewer also picked while the round goes to a bet, task or flow:
+// it is mentioned on that round so it is woken.
+export const roundTargetKindSchema = z.enum(['object', 'flow', 'chat', 'agent'])
 
 export type RoundTargetKind = z.infer<typeof roundTargetKindSchema>
 
@@ -112,6 +117,7 @@ export const sendRoundSchema = z.object({
 	roundId: z.string().uuid(),
 	targetObjectId: z.string().uuid(),
 	targetKind: roundTargetKindSchema.optional(),
+	toActorId: z.string().uuid().optional(),
 	commentIds: z.array(z.string().uuid()).min(1).max(200),
 })
 

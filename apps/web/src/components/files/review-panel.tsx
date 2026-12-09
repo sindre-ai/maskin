@@ -1,3 +1,4 @@
+import { MentionTextarea, ToRow } from '@/components/files/round-to-row'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { EmptyState } from '@/components/shared/empty-state'
 import { RelativeTime } from '@/components/shared/relative-time'
@@ -19,7 +20,13 @@ import { cn } from '@/lib/cn'
 import type { FileCommentDraft } from '@/lib/file-comments-context'
 import { summarizeOpenComments } from '@/lib/file-review-summary'
 import { textCommentCardId } from '@/lib/text-comments-context'
-import type { AttachingObject, ProvenanceResolution } from '@/lib/viewer-provenance'
+import {
+	type AttachingObject,
+	type PickedAgent,
+	type ProvenanceResolution,
+	planRound,
+	receiverOf,
+} from '@/lib/viewer-provenance'
 import type { DesignMark } from '@maskin/shared'
 import { Check } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -68,6 +75,10 @@ export interface ReviewPanelProps {
 	onSendRound: (targetObjectId: string) => void
 	// Picks where the round goes when the file has more than one place for it.
 	onSelectTarget?: (targetId: string | null) => void
+	// The agent the reviewer picked in the To row (or with @ in a comment), instead of the default
+	// receiver. Null until they pick one.
+	toPick?: PickedAgent | null
+	onPickTo?: (agent: PickedAgent) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
 	onRemoveDraft: (tempId: string) => void
 	onPostDraft: (draft: FileCommentDraft) => void
@@ -115,6 +126,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		missingDesignElementIds,
 		onSendRound,
 		onSelectTarget,
+		toPick = null,
+		onPickTo,
 		onUpdateDraftBody,
 		onRemoveDraft,
 		onPostDraft,
@@ -135,6 +148,23 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		for (const a of actors ?? []) map.set(a.id, a)
 		return map
 	}, [actors])
+
+	// The people the file already involves, for the picker's "In this conversation" group: the
+	// drivers of the items and flows it can go to, and the agent that wrote it.
+	const participantIds = useMemo(() => {
+		const ids = new Set<string>()
+		for (const r of provenance.receivers ?? []) if (r.driverId) ids.add(r.driverId)
+		if (provenance.defaultTarget?.driverId) ids.add(provenance.defaultTarget.driverId)
+		return [...ids]
+	}, [provenance])
+	const selfActorId = getStoredActor()?.id ?? null
+	const mention = useMemo<DraftMention | undefined>(
+		() =>
+			textMode || !onPickTo
+				? undefined
+				: { workspaceId, selfActorId, participantIds, onPickAgent: onPickTo },
+		[textMode, onPickTo, workspaceId, selfActorId, participantIds],
+	)
 
 	const { open, resolved } = useMemo(() => {
 		let openCount = 0
@@ -266,6 +296,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 								onUpdateDraftBody={onUpdateDraftBody}
 								onRemoveDraft={onRemoveDraft}
 								onPostDraft={onPostDraft}
+								mention={mention}
 							/>
 						)}
 					</>
@@ -281,6 +312,10 @@ export function ReviewPanel(props: ReviewPanelProps) {
 					onSendRound={onSendRound}
 					onSelectTarget={onSelectTarget}
 					actorsById={actorsById}
+					workspaceId={workspaceId}
+					toPick={toPick}
+					onPickTo={onPickTo}
+					participantIds={participantIds}
 				/>
 			)}
 		</aside>
@@ -751,6 +786,14 @@ function DesignTarget({
 	)
 }
 
+// What the comment box needs to open the agent picker on @.
+interface DraftMention {
+	workspaceId: string
+	selfActorId: string | null
+	participantIds: string[]
+	onPickAgent: (agent: PickedAgent) => void
+}
+
 function DraftGroup({
 	drafts,
 	activeId,
@@ -760,6 +803,7 @@ function DraftGroup({
 	onUpdateDraftBody,
 	onRemoveDraft,
 	onPostDraft,
+	mention,
 }: {
 	drafts: FileCommentDraft[]
 	activeId: string | null
@@ -769,6 +813,7 @@ function DraftGroup({
 	onUpdateDraftBody: (tempId: string, body: string) => void
 	onRemoveDraft: (tempId: string) => void
 	onPostDraft: (draft: FileCommentDraft) => void
+	mention?: DraftMention
 }) {
 	return (
 		<div className="border-b bg-warning/5 last:border-b-0" data-viewer-state="draft-in-progress">
@@ -793,6 +838,7 @@ function DraftGroup({
 							onUpdateDraftBody={onUpdateDraftBody}
 							onRemoveDraft={onRemoveDraft}
 							onPostDraft={onPostDraft}
+							mention={mention}
 						/>
 					</li>
 				))}
@@ -842,6 +888,7 @@ function DraftCard({
 	onUpdateDraftBody,
 	onRemoveDraft,
 	onPostDraft,
+	mention,
 }: {
 	draft: FileCommentDraft
 	active: boolean
@@ -851,6 +898,7 @@ function DraftCard({
 	onUpdateDraftBody: (tempId: string, body: string) => void
 	onRemoveDraft: (tempId: string) => void
 	onPostDraft: (draft: FileCommentDraft) => void
+	mention?: DraftMention
 }) {
 	const [localBody, setLocalBody] = useState(draft.body)
 	const canWrite = useCanWrite()
@@ -933,15 +981,31 @@ function DraftCard({
 					onGo={() => onActivate?.(draft.tempId)}
 				/>
 			)}
-			<Textarea
-				value={localBody}
-				onChange={(e) => {
-					setLocalBody(e.target.value)
-					onUpdateDraftBody(draft.tempId, e.target.value)
-				}}
-				placeholder={textAnchor ? TEXT_DRAFT_PLACEHOLDER : 'What should the driver see?'}
-				className="min-h-[80px] text-xs"
-			/>
+			{mention ? (
+				<MentionTextarea
+					value={localBody}
+					onValueChange={(body) => {
+						setLocalBody(body)
+						onUpdateDraftBody(draft.tempId, body)
+					}}
+					workspaceId={mention.workspaceId}
+					selfActorId={mention.selfActorId}
+					conversationParticipantIds={mention.participantIds}
+					onPickAgent={mention.onPickAgent}
+					placeholder={textAnchor ? TEXT_DRAFT_PLACEHOLDER : 'What should the driver see?'}
+					className="min-h-[80px] text-xs"
+				/>
+			) : (
+				<Textarea
+					value={localBody}
+					onChange={(e) => {
+						setLocalBody(e.target.value)
+						onUpdateDraftBody(draft.tempId, e.target.value)
+					}}
+					placeholder={textAnchor ? TEXT_DRAFT_PLACEHOLDER : 'What should the driver see?'}
+					className="min-h-[80px] text-xs"
+				/>
+			)}
 			<div className="flex items-center gap-1">
 				<Button
 					type="button"
@@ -976,6 +1040,10 @@ function PanelFoot({
 	onSendRound,
 	onSelectTarget,
 	actorsById,
+	workspaceId,
+	toPick,
+	onPickTo,
+	participantIds,
 }: {
 	unsentCount: number
 	provenance: ProvenanceResolution
@@ -983,23 +1051,46 @@ function PanelFoot({
 	onSendRound: (targetObjectId: string) => void
 	onSelectTarget?: (targetId: string | null) => void
 	actorsById: Map<string, ActorListItem>
+	workspaceId: string
+	toPick: PickedAgent | null
+	onPickTo?: (agent: PickedAgent) => void
+	participantIds: string[]
 }) {
 	// The Send button's enabled/disabled rule follows the spec's provenance
 	// contract: 'enabled' fires immediately; 'picker-required' means the many-
 	// variant user hasn't picked a target yet; 'disabled' covers 0-attach,
 	// archived and orphaned.
 	const target = provenance.defaultTarget
-	const disabledReason = deriveDisabledReason(provenance, target, unsentCount)
+	// An agent picked in the To row always has somewhere to go, so a file with no bet, task, flow
+	// or chat is not a reason to refuse. Without a pick the file's own receivers decide, as before.
+	const plan = planRound(target, toPick)
+	const disabledReason = toPick
+		? unsentCount === 0
+			? 'Nothing to send yet'
+			: null
+		: deriveDisabledReason(provenance, target, unsentCount)
 	const isSending = sendState.phase === 'sending'
 	const isSent = sendState.phase === 'sent'
 	const canWrite = useCanWrite()
 	// The round goes to a person or agent, so the foot names them. The title is the fallback for an
 	// item with no driver.
-	const receiverLabel = target
-		? (target.receiverName ??
-			(target.driverId ? actorsById.get(target.driverId)?.name : undefined) ??
-			target.title)
-		: null
+	const receiverLabel = toPick
+		? toPick.name
+		: target
+			? (target.receiverName ??
+				(target.driverId ? actorsById.get(target.driverId)?.name : undefined) ??
+				target.title)
+			: null
+	// The To row's chip: the pick, else the receiver found from the file.
+	const toReceiver = (() => {
+		const found = receiverOf(target, toPick)
+		if (!found) return null
+		return {
+			id: found.id,
+			name: found.name ?? (found.id ? actorsById.get(found.id)?.name : undefined) ?? receiverLabel,
+		}
+	})()
+	const selfActorId = getStoredActor()?.id ?? null
 	const receivers = provenance.receivers ?? []
 
 	if (isSent) {
@@ -1040,6 +1131,16 @@ function PanelFoot({
 					? 'Add comments on the stage, then send the round.'
 					: `${unsentCount} comment${unsentCount === 1 ? '' : 's'} ready to send.`}
 			</div>
+			{onPickTo && (
+				<ToRow
+					workspaceId={workspaceId}
+					selfActorId={selfActorId}
+					receiver={toReceiver}
+					conversationParticipantIds={participantIds}
+					onPick={onPickTo}
+					disabled={!canWrite || isSending}
+				/>
+			)}
 			{receivers.length > 1 && onSelectTarget && (
 				<div className="flex items-center gap-2 text-xs text-muted-foreground">
 					<span className="shrink-0">Send to</span>
@@ -1064,7 +1165,7 @@ function PanelFoot({
 			)}
 			<div className="flex items-center gap-2">
 				<div className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-					{target ? (
+					{receiverLabel ? (
 						<>
 							Send round to <b className="font-semibold text-foreground">{receiverLabel}</b>
 						</>
@@ -1078,11 +1179,11 @@ function PanelFoot({
 						size="sm"
 						className="text-xs max-md:h-11"
 						disabled={
-							disabledReason !== null || unsentCount === 0 || !target || isSending || !canWrite
+							disabledReason !== null || unsentCount === 0 || !plan || isSending || !canWrite
 						}
-						onClick={() => target && onSendRound(target.id)}
+						onClick={() => plan && onSendRound(target?.id ?? plan.targetObjectId)}
 						title={disabledReason ?? undefined}
-						aria-label={target ? `Send round to ${receiverLabel}` : 'Send round'}
+						aria-label={receiverLabel ? `Send round to ${receiverLabel}` : 'Send round'}
 						data-testid="panel-send-round"
 					>
 						{isSending ? 'Sending…' : 'Send'}

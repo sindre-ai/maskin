@@ -7,6 +7,7 @@ import {
 	objects,
 	relationships,
 	sessions,
+	workspaceMembers,
 } from '@maskin/db/schema'
 import type { FileRoundReceiver } from '@maskin/shared'
 import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm'
@@ -145,6 +146,34 @@ export async function loadChatReceiver(
 		title: conversation?.title ?? 'Chat',
 		agentId: writer.id,
 	}
+}
+
+/**
+ * An agent the reviewer picked in the To row. Any agent of the workspace except the sender, so a
+ * round can reach someone even when the file has no bet, task, flow or chat. People and
+ * integration actors are not offered: the picker lists agents.
+ */
+export async function loadAgentReceiver(
+	db: Database,
+	file: FileRow,
+	callerId: string,
+	agentId: string,
+): Promise<{ id: string; name: string } | null> {
+	if (agentId === callerId) return null
+	const [row] = await db
+		.select({ id: actors.id, name: actors.name, type: actors.type })
+		.from(actors)
+		.innerJoin(
+			workspaceMembers,
+			and(
+				eq(workspaceMembers.actorId, actors.id),
+				eq(workspaceMembers.workspaceId, file.workspaceId),
+			),
+		)
+		.where(eq(actors.id, agentId))
+		.limit(1)
+	if (!row || row.type !== 'agent') return null
+	return { id: row.id, name: row.name }
 }
 
 /** The flow and chat receivers of a file, in send order (flows first, then the chat), with who gets each. */

@@ -4,6 +4,7 @@ import type { Database } from '@maskin/db'
 import {
 	events,
 	conversationParticipants,
+	conversations,
 	fileComments,
 	files,
 	messages,
@@ -11,7 +12,7 @@ import {
 	workspaceMembers,
 } from '@maskin/db/schema'
 import type { PgNotifyBridge } from '@maskin/realtime'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { vi } from 'vitest'
 import { createApiError, formatZodError } from '../../lib/errors'
 import { resetRoundLimiterForTests } from '../../lib/file-comment-round-limiter'
@@ -978,6 +979,7 @@ describe('File Comments Integration — flow and chat receivers', () => {
 		payload: {
 			targetObjectId: string
 			targetKind?: string
+			toActorId?: string
 			commentIds: string[]
 			roundId?: string
 		},
@@ -1141,5 +1143,116 @@ describe('File Comments Integration — flow and chat receivers', () => {
 			.from(events)
 			.where(and(eq(events.entityId, bet.id), eq(events.action, 'commented')))
 		expect(rollups).toHaveLength(1)
+	})
+	it("sends a round to a picked agent as one message in the sender's direct chat with it", async () => {
+		const agent = await newAgent()
+		const file = await insertFile(workspaceId, actorId)
+		const app = createApp(actorId)
+		const draft = await createDraft(app, file.id, { body: 'move the button left' })
+		const roundId = randomUUID()
+		const payload = {
+			roundId,
+			targetObjectId: agent.id,
+			targetKind: 'agent',
+			commentIds: [draft.id],
+		}
+
+		const res = await send(app, file.id, payload)
+
+		expect(res.status).toBe(200)
+		const [dm] = await db
+			.select()
+			.from(conversations)
+			.where(
+				and(eq(conversations.workspaceId, workspaceId), isNotNull(conversations.directPairKey)),
+			)
+		expect(dm).toBeDefined()
+		const posted = await db
+			.select()
+			.from(messages)
+			.where(eq(messages.conversationId, dm?.id ?? ''))
+		expect(posted).toHaveLength(1)
+		expect(posted[0]?.actorId).toBe(actorId)
+		expect(posted[0]?.metadata).toMatchObject({ mentions: [agent.id] })
+		expect(posted[0]?.content).toContain(`/files/${file.id}`)
+		expect(evaluateAndRespond).toHaveBeenCalledTimes(1)
+
+		// A retry of the same round posts nothing more and wakes nobody again.
+		expect((await send(app, file.id, payload)).status).toBe(200)
+		const again = await db
+			.select()
+			.from(messages)
+			.where(eq(messages.conversationId, dm?.id ?? ''))
+		expect(again).toHaveLength(1)
+		expect(evaluateAndRespond).toHaveBeenCalledTimes(1)
+	})
+
+	it('reuses the direct chat when a second round goes to the same agent', async () => {
+		const agent = await newAgent()
+		const file = await insertFile(workspaceId, actorId)
+		const app = createApp(actorId)
+		for (const body of ['first', 'second']) {
+			const draft = await createDraft(app, file.id, { body })
+			const res = await send(app, file.id, {
+				targetObjectId: agent.id,
+				targetKind: 'agent',
+				commentIds: [draft.id],
+			})
+			expect(res.status).toBe(200)
+		}
+		const dms = await db
+			.select()
+			.from(conversations)
+			.where(
+				and(eq(conversations.workspaceId, workspaceId), isNotNull(conversations.directPairKey)),
+			)
+		expect(dms).toHaveLength(1)
+		const posted = await db
+			.select()
+			.from(messages)
+			.where(eq(messages.conversationId, dms[0]?.id ?? ''))
+		expect(posted).toHaveLength(2)
+	})
+
+	it('refuses a picked actor that is not an agent of the workspace', async () => {
+		const file = await insertFile(workspaceId, actorId)
+		const app = createApp(actorId)
+		const outsider = await insertActor(db, { type: 'agent', email: null })
+		const human = await insertActor(db, { type: 'human' })
+		await ensureWorkspaceMember(db, workspaceId, human.id)
+		for (const targetObjectId of [outsider.id, human.id, actorId, randomUUID()]) {
+			const draft = await createDraft(app, file.id, { body: 'x' })
+			const res = await send(app, file.id, {
+				targetObjectId,
+				targetKind: 'agent',
+				commentIds: [draft.id],
+			})
+			expect(res.status).toBe(400)
+		}
+		const posted = await db.select().from(messages)
+		expect(posted.filter((m) => m.content.includes(file.id))).toHaveLength(0)
+	})
+
+	it('also mentions a picked agent on the round sent to an attached bet', async () => {
+		const agent = await newAgent()
+		const file = await insertFile(workspaceId, actorId)
+		const bet = await insertObject(db, workspaceId, actorId, { type: 'bet', driver: actorId })
+		await attachFileToObject(file.id, bet.id, actorId)
+		const app = createApp(actorId)
+		const draft = await createDraft(app, file.id, { body: 'note' })
+
+		const res = await send(app, file.id, {
+			targetObjectId: bet.id,
+			toActorId: agent.id,
+			commentIds: [draft.id],
+		})
+
+		expect(res.status).toBe(200)
+		const rollups = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, bet.id), eq(events.action, 'commented')))
+		expect(rollups).toHaveLength(1)
+		expect(JSON.stringify(rollups[0]?.data)).toContain(agent.id)
 	})
 })

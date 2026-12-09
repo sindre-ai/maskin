@@ -263,3 +263,50 @@ export function withReceivers(
 		targetDriverType: target?.driverType ?? null,
 	}
 }
+
+// An agent the reviewer chose in the To row, instead of the receiver found by default.
+export interface PickedAgent {
+	id: string
+	name: string
+	type: string
+}
+
+export interface RoundPlan {
+	kind: 'object' | 'flow' | 'chat' | 'agent'
+	targetObjectId: string
+	// An agent mentioned on a round that goes to a bet, task or flow, so it is woken too.
+	toActorId?: string
+}
+
+// Who gets the round, as the To row shows it: the one the reviewer picked, else the receiver found
+// from the file (the driver of the item or flow, the agent that wrote the file). Null when the file
+// has nothing and nobody was picked.
+export function receiverOf(
+	target: AttachingObject | null,
+	pick: PickedAgent | null,
+): { id: string | null; name: string | null } | null {
+	if (pick) return { id: pick.id, name: pick.name }
+	if (!target) return null
+	return { id: target.driverId, name: target.receiverName ?? null }
+}
+
+// What Send posts. With nobody picked it is the default receiver, as before. A pick that is already
+// the default receiver changes nothing. A pick on a file that goes to a bet, task or flow is
+// mentioned on that round. Anything else (no receiver at all, or a chat whose agent is somebody else)
+// is one message in the sender's direct chat with the picked agent, so Send never needs a bet,
+// task, flow or chat to work.
+export function planRound(
+	target: AttachingObject | null,
+	pick: PickedAgent | null,
+): RoundPlan | null {
+	const asTarget = (t: AttachingObject): RoundPlan => ({
+		kind: t.kind ?? 'object',
+		targetObjectId: t.id,
+	})
+	if (!pick) return target ? asTarget(target) : null
+	if (target && target.driverId === pick.id) return asTarget(target)
+	if (target && (target.kind ?? 'object') !== 'chat') {
+		return { ...asTarget(target), toActorId: pick.id }
+	}
+	return { kind: 'agent', targetObjectId: pick.id }
+}
