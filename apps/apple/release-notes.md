@@ -1,3 +1,13 @@
+# 1.4.0
+
+- Search works the same on your phone as on the web. Open the filters sheet to narrow by type, and type @ to pick a person, Flow or file as a pill.
+- Search the Chats, Items, Flows and Agents lists, and find files too.
+- Chats: an External pill shows your chats with us, so you can message us from inside Maskin.
+- Add tool card: choose which agent gets the access.
+- Integrations show one access level each: Read, Draft or Full access.
+- The + tab now reads New chat.
+- Free usage: the meter now says your usage is one-time and does not renew.
+
 # 1.3.3
 
 - iPad: the tab bar at the top is the only navigation. The left rail and the bottom bar are gone.
