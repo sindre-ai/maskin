@@ -121,12 +121,12 @@ EXPOSE 3000
 # Coolify's rolling update (Dockerfile build pack) keeps the old container
 # serving until this reports healthy. The container starts the migration before
 # the server listens, so /api/health does not answer until migrate, seed and
-# boot are done. start-period is how long failed checks are not counted while
-# that runs: 300s leaves room for a slow migration (0179, the Driver removal,
-# took about 2 minutes or more). Once a check passes, or the period ends, the
-# normal interval and retries apply. Keep this in step with the health check
-# start period in the Coolify app settings.
-HEALTHCHECK --interval=10s --timeout=5s --start-period=300s --retries=6 \
+# boot are done. Coolify's start period is a fixed sleep, so it is kept short
+# (20s) and the wait is made up by retries: 20s + 28 checks x 10s is about 300s,
+# and the deploy goes live on the first passing check. A slow migration (0179,
+# the Driver removal, took about 2 minutes or more) fits inside that. Keep these
+# numbers in step with the health check settings of the app in Coolify.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=28 \
 	CMD node -e "fetch('http://localhost:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 # `exec` so node replaces sh as PID 1 and receives SIGTERM directly; otherwise
 # the graceful shutdown in apps/dev/src/index.ts never runs and docker SIGKILLs
