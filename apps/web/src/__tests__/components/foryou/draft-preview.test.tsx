@@ -1,6 +1,7 @@
 import { DraftPreview } from '@/components/foryou/draft-preview'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
 import { clearDraftEdit, setDraftEdit } from '@/lib/draft-edits'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -61,7 +62,13 @@ describe('DraftPreview', () => {
 			body: 'The post.',
 			preview: { ...preview, maxLength: 12 },
 		}
-		render(<DraftPreview workspaceId="ws-1" draft={draft} />)
+		// The text box reads the object, so the card needs a query client; no object loads here.
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+		render(
+			<QueryClientProvider client={client}>
+				<DraftPreview workspaceId="ws-1" draft={draft} />
+			</QueryClientProvider>,
+		)
 		expect(screen.getByText('9 / 12')).toBeInTheDocument()
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 		act(() => setDraftEdit('obj-1', 'The post, a little longer.'))
