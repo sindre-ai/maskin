@@ -40,8 +40,8 @@ public struct ObjectPreview: Sendable, Equatable, Hashable, Codable {
 		}
 	}
 
-	/// One picture or video of a post, as a workspace file. Display only: the server leaves it out of
-	/// the content hash, so swapping a file does not withdraw an approval.
+	/// One picture or video of a post, as a workspace file. The server binds the list of file ids into
+	/// the content hash, so adding, removing, swapping or reordering a picture withdraws an approval.
 	public struct Media: Sendable, Equatable, Hashable, Codable, Identifiable {
 		public var fileId: String
 		public var name: String
@@ -122,15 +122,19 @@ public struct ObjectPreview: Sendable, Equatable, Hashable, Codable {
 	public var contentHash: String
 	public var delivery: Delivery?
 	/// The pictures and video of a post, in the order the network shows them. Nil for any other kind
-	/// (and for a server that does not send it yet). Not part of the content hash.
+	/// (and for a server that does not send it yet). Bound into the content hash by the server.
 	public var media: [Media]?
 	/// Who a post is shown as, when the draft names one. Nil otherwise.
 	public var author: Author?
+	/// The longest text the network takes, in characters (LinkedIn 3,000, Instagram 2,200, Facebook
+	/// 63,206). Nil when the kind has no limit.
+	public var maxLength: Int?
 
 	public init(
 		kind: String, label: String, recipients: [Recipient] = [], subject: String? = nil,
 		details: [Detail] = [], context: String? = nil, body: String, missing: [String] = [], warnings: [String] = [],
-		contentHash: String, delivery: Delivery? = nil, media: [Media]? = nil, author: Author? = nil
+		contentHash: String, delivery: Delivery? = nil, media: [Media]? = nil, author: Author? = nil,
+		maxLength: Int? = nil
 	) {
 		self.kind = kind
 		self.label = label
@@ -145,6 +149,7 @@ public struct ObjectPreview: Sendable, Equatable, Hashable, Codable {
 		self.delivery = delivery
 		self.media = media
 		self.author = author
+		self.maxLength = maxLength
 	}
 
 	/// The network when this draft is a social post, else nil.

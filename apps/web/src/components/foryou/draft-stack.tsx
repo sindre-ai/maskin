@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
+import { useDraftPostLimit } from '@/lib/post-limit'
 import { Check } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { DraftPreview } from './draft-preview'
@@ -110,15 +111,7 @@ export function DraftStack({ workspaceId, drafts, onAction, onAllDone }: DraftSt
 								<>
 									{/* Quiet on purpose: the card's own bar is the main action, this is
 									    for sending one reply on its own. */}
-									<Button
-										type="button"
-										size="sm"
-										variant="outline"
-										disabled={busy}
-										onClick={() => setConfirming(key)}
-									>
-										Send
-									</Button>
+									<StackSend draft={draft} busy={busy} onClick={() => setConfirming(key)} />
 									<Button
 										type="button"
 										size="sm"
@@ -140,5 +133,23 @@ export function DraftStack({ workspaceId, drafts, onAction, onAllDone }: DraftSt
 				)
 			})}
 		</div>
+	)
+}
+
+// A post over its network's limit cannot be sent, whether the person edited it here or not.
+function StackSend({
+	draft,
+	busy,
+	onClick,
+}: {
+	draft: LatestMentionDecisionDraft
+	busy: boolean
+	onClick: () => void
+}) {
+	const { over } = useDraftPostLimit(draft)
+	return (
+		<Button type="button" size="sm" variant="outline" disabled={busy || over > 0} onClick={onClick}>
+			Send
+		</Button>
 	)
 }

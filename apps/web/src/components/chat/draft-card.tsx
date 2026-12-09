@@ -258,6 +258,7 @@ export function DraftCard({
 			objectId={object.id}
 			fallback={shown}
 			bare
+			focusOnOpen={Boolean(postNetwork)}
 			canEdit={editing && canAct}
 			readOnly={(value) => (
 				<DraftReadOnlyBox
@@ -358,7 +359,32 @@ export function DraftCard({
 								) : null
 							}
 						>
-							{textEditor}
+							{/* Tap the text of a post to change it right where it stands: the card keeps its post
+							    look and the box is the text itself (no separate editor). */}
+							{canAct && !editing && !sending ? (
+								// biome-ignore lint/a11y/useSemanticElements: the text is the control; a button would restyle it
+								<div
+									role="button"
+									tabIndex={0}
+									aria-label="Edit the post text"
+									data-post-text-edit=""
+									className="cursor-text rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									onClick={() => {
+										// Selecting words to copy is not a tap to edit.
+										if (window.getSelection()?.toString()) return
+										onEdit()
+									}}
+									onKeyDown={(event) => {
+										if (event.key !== 'Enter' && event.key !== ' ') return
+										event.preventDefault()
+										onEdit()
+									}}
+								>
+									{textEditor}
+								</div>
+							) : (
+								textEditor
+							)}
 						</SocialPostCard>
 					) : (
 						textEditor

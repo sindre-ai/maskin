@@ -178,3 +178,57 @@ struct LinkedDraftEditTests {
 		#expect(DraftEdit(body: "Hi").blockedReason(isEmail: false) == nil)
 	}
 }
+
+@Suite("Post limit")
+struct PostLimitTests {
+	@Test("a post over its network's limit cannot be approved, and says by how much")
+	func overLimit() {
+		let within = DraftEdit(body: String(repeating: "a", count: 2200))
+		let over = DraftEdit(body: String(repeating: "a", count: 2203))
+		#expect(within.isApprovable(isEmail: false, limit: 2200))
+		#expect(within.blockedReason(isEmail: false, limit: 2200) == nil)
+		#expect(!over.isApprovable(isEmail: false, limit: 2200))
+		#expect(over.charactersOver(limit: 2200) == 3)
+		#expect(over.blockedReason(isEmail: false, limit: 2200) == "3 characters over the limit. Shorten it to approve.")
+	}
+
+	@Test("no limit is never over, and an empty text still asks for text")
+	func noLimit() {
+		#expect(DraftEdit(body: String(repeating: "a", count: 100_000)).isApprovable(isEmail: false))
+		#expect(DraftEdit(body: "  ").blockedReason(isEmail: false, limit: 10) == "Add some text to approve.")
+	}
+
+	@Test("the length is counted in UTF-16 units, as the server counts it")
+	func utf16() {
+		// An emoji is one character to a reader and two UTF-16 units to the server.
+		let edit = DraftEdit(body: "😀😀😀")
+		#expect(edit.charactersOver(limit: 4) == 2)
+	}
+
+	@Test("the chat card holds Send over the limit with the same words")
+	func channelLine() {
+		let post = ObjectPreview(kind: "instagram_post", label: "Instagram post", body: "x", contentHash: "h", maxLength: 2200)
+		let channel = DraftCardChannel(preview: post)
+		#expect(channel.blockedLine(body: "abcdef", subject: nil, limit: 4) == "2 characters over the limit. Shorten it to send.")
+		#expect(channel.blockedLine(body: "abcd", subject: nil, limit: 4) == nil)
+	}
+
+	@Test("a post draft in For You carries its limit, its preview and the network's name")
+	func reviewDraft() {
+		let preview = ObjectPreview(
+			kind: "facebook_post", label: "Facebook post", body: "Hello", contentHash: "h", maxLength: 5)
+		let card = ForYouCard(
+			id: "card-1", objectTitle: "Post", objectType: "task", latestEventId: 10,
+			mention: ForYouMention(
+				eventId: 5, actorId: "agent-1", content: "ask",
+				decision: DecisionPrompt(
+					title: "Post?", summary: "s", ask: "a", options: [DecisionOption(label: "Post", recommended: true)],
+					draft: DecisionDraft(label: "Post", body: "Hello", objectId: "o1", preview: preview))),
+			rank: 0)
+		let drafts = ReviewDraft.drafts(in: card, agentName: "Relay")
+		#expect(drafts.first?.maxLength == 5)
+		#expect(drafts.first?.isPost == true)
+		#expect(drafts.first?.postPreview?.postNetwork == .facebook)
+		#expect(drafts.first?.sentText == "Posted to Facebook.")
+	}
+}

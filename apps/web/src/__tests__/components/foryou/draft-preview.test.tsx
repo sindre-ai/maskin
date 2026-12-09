@@ -1,6 +1,7 @@
 import { DraftPreview } from '@/components/foryou/draft-preview'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
-import { render, screen } from '@testing-library/react'
+import { clearDraftEdit, setDraftEdit } from '@/lib/draft-edits'
+import { act, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/components/shared/file-preview', () => ({
@@ -51,6 +52,22 @@ describe('DraftPreview', () => {
 		expect(screen.getByText('The post.')).toBeInTheDocument()
 		expect(screen.queryByText('Posting as')).not.toBeInTheDocument()
 		expect(screen.queryByText('sebk_personal')).not.toBeInTheDocument()
+	})
+
+	it('counts the post against its limit as it is edited, and says when it is over', () => {
+		const draft: LatestMentionDecisionDraft = {
+			object_id: 'obj-1',
+			label: 'LinkedIn post',
+			body: 'The post.',
+			preview: { ...preview, maxLength: 12 },
+		}
+		render(<DraftPreview workspaceId="ws-1" draft={draft} />)
+		expect(screen.getByText('9 / 12')).toBeInTheDocument()
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+		act(() => setDraftEdit('obj-1', 'The post, a little longer.'))
+		expect(screen.getByText('26 / 12')).toBeInTheDocument()
+		expect(screen.getByRole('alert')).toHaveTextContent('14 characters over the limit')
+		act(() => clearDraftEdit('obj-1'))
 	})
 
 	it('shows nothing for a draft with no text and no file', () => {

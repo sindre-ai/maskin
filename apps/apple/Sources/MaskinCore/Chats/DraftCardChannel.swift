@@ -142,8 +142,11 @@ public struct DraftCardChannel: Equatable, Sendable {
 
 	/// Why Send is off for want of something in the draft itself; nil when nothing is missing. The
 	/// card does not edit the subject, so a missing one is for the agent to add.
-	public func blockedLine(body: String, subject: String?) -> String? {
+	public func blockedLine(body: String, subject: String?, limit: Int? = nil) -> String? {
 		if body.trimmed.isEmpty { return "Add some text to send." }
+		if let limit, body.utf16.count > limit {
+			return "\(body.utf16.count - limit) characters over the limit. Shorten it to send."
+		}
 		if kind == .email, (subject ?? "").trimmed.isEmpty {
 			return "Add a subject to send. Ask \(agentName ?? "the agent") in the chat."
 		}

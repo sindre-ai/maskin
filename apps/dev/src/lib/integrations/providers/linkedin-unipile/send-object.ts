@@ -2,6 +2,7 @@ import { files, objects } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { findCurrentApproval, withDeliveryState } from '../../../object-delivery'
 import { buildObjectPreview } from '../../../object-preview'
+import { buildApprovalPreview } from '../../../preview-media'
 import { type SendClosure, recordSendOutcome } from '../../../send-closure'
 import { recordAutoSent } from '../../../send-gate'
 import { loadApprovedAttachment, loadAttachment } from './attachment'
@@ -284,7 +285,7 @@ async function loadApprovedDraft(
 	if (!object) {
 		throw new LinkedInIntegrationError('INVALID_INPUT', 'That object does not exist here.')
 	}
-	const preview = buildObjectPreview(object)
+	const preview = await buildApprovalPreview(ctx.db, object)
 	if (preview?.kind !== want.kind) {
 		throw new LinkedInIntegrationError('INVALID_INPUT', want.notIt)
 	}

@@ -665,6 +665,7 @@ struct FeedPreviewDTO: Decodable {
 	var delivery: Delivery?
 	var media: [Media]?
 	var author: Author?
+	var maxLength: Int?
 
 	var model: ObjectPreview {
 		ObjectPreview(
@@ -674,7 +675,7 @@ struct FeedPreviewDTO: Decodable {
 			context: context, body: body, missing: missing ?? [], warnings: warnings ?? [], contentHash: content_hash,
 			delivery: delivery.flatMap { ObjectPreview.Delivery(rawValue: $0.state) },
 			media: media?.map { .init(fileId: $0.file_id, name: $0.name, mimeType: $0.mime_type) },
-			author: author.map { .init(name: $0.name, headline: $0.headline) })
+			author: author.map { .init(name: $0.name, headline: $0.headline) }, maxLength: maxLength)
 	}
 }
 

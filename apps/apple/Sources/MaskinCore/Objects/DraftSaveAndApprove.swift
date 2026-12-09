@@ -37,15 +37,24 @@ extension DraftEdit {
 
 	public func differs(from shown: DraftShown) -> Bool { self != shown.text }
 
-	/// There is text to send, and a subject too when it is an email.
-	public func isApprovable(isEmail: Bool) -> Bool {
-		!body.trimmed.isEmpty && (!isEmail || !(subject ?? "").trimmed.isEmpty)
+	/// The text is longer than the network takes. Counted in UTF-16 units, as the server counts it.
+	/// Nil limit (a kind with none) is never over.
+	public func charactersOver(limit: Int?) -> Int {
+		guard let limit else { return 0 }
+		return max(0, body.utf16.count - limit)
+	}
+
+	/// There is text to send, a subject too when it is an email, and a post is within its limit.
+	public func isApprovable(isEmail: Bool, limit: Int? = nil) -> Bool {
+		!body.trimmed.isEmpty && (!isEmail || !(subject ?? "").trimmed.isEmpty) && charactersOver(limit: limit) == 0
 	}
 
 	/// Why Approve is off, as one line for the card; nil when it is available. The same words as
 	/// the For you card.
-	public func blockedReason(isEmail: Bool) -> String? {
-		if isApprovable(isEmail: isEmail) { return nil }
+	public func blockedReason(isEmail: Bool, limit: Int? = nil) -> String? {
+		if isApprovable(isEmail: isEmail, limit: limit) { return nil }
+		let over = charactersOver(limit: limit)
+		if over > 0 { return "\(over) characters over the limit. Shorten it to approve." }
 		if isEmail, (subject ?? "").trimmed.isEmpty { return "Add a subject to approve." }
 		return "Add some text to approve."
 	}

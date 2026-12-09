@@ -34,6 +34,8 @@ struct LinkedDraftCard: View {
 	@State private var expanded: Bool
 	/// What the reader has typed over the draft; nil while the draft reads as the agent wrote it.
 	@State private var edit: DraftEdit?
+	/// Part of a post is still hidden behind Show all. Approve waits until the whole text is open.
+	@State private var unreadCut = false
 	/// Skip was pressed on this device; the button then reads Skipped.
 	@State private var skipped: Bool
 	/// A person skipped this draft on another device or before a reload (read from the chat).
@@ -68,6 +70,8 @@ struct LinkedDraftCard: View {
 	private var isSkipped: Bool { skipped || skippedInChat }
 
 	private var isEmail: Bool { preview.kind == "email" }
+	/// The network's own limit, for a post. Nil for every other kind.
+	private var limit: Int? { preview.postNetwork == nil ? nil : preview.maxLength }
 	private var original: DraftEdit { DraftEdit(preview: preview) }
 	private var current: DraftEdit { edit ?? original }
 	/// A draft not yet approved or sent is drawn as an editor (read-only while it is being approved).
@@ -145,6 +149,7 @@ struct LinkedDraftCard: View {
 			if canEdit && isEmail { subjectField }
 			if canEdit {
 				postFramed { cutIfLong(fade: MaskinSurface.fill) { bodyEditor } }
+				limitRow
 				editedRow
 			} else {
 				postFramed {
@@ -178,7 +183,20 @@ struct LinkedDraftCard: View {
 	/// The draft text cut at 12 lines with Show all.
 	@ViewBuilder
 	private func cutIfLong<Body: View>(fade: Color, @ViewBuilder _ body: () -> Body) -> some View {
-		DraftCut(fade: fade) { body() }
+		DraftCut(fade: fade, onUnread: { unreadCut = preview.postNetwork != nil && $0 }) { body() }
+	}
+
+	/// How much of the network's limit the text uses, as it is typed. Over it, Approve is off.
+	@ViewBuilder
+	private var limitRow: some View {
+		if let limit {
+			let used = current.body.utf16.count
+			Text("\(used) / \(limit)")
+				.monospacedDigit().maskinText(.caption)
+				.foregroundStyle(used > limit ? MaskinColor.danger : MaskinColor.ink4)
+				.frame(maxWidth: .infinity, alignment: .trailing)
+				.accessibilityLabel(used > limit ? "\(used - limit) characters over the limit of \(limit)" : "\(used) of \(limit) characters")
+		}
 	}
 
 	/// What the agent asked beside the draft, and why it suggests yes. Read only: the buttons below
@@ -234,7 +252,10 @@ struct LinkedDraftCard: View {
 				}),
 			isEnabled: !isApproving, accessibilityLabel: preview.kind == "linkedin_post" ? "Post text" : "Message text"
 		)
-		.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.tag2, style: .continuous))
+		// A post is typed right in the post card, which is the frame, so it gets no box of its own.
+		.background(
+			preview.postNetwork == nil ? MaskinSurface.fill : Color.clear,
+			in: RoundedRectangle(cornerRadius: MaskinRadius.tag2, style: .continuous))
 	}
 
 	/// "Edited" and the way back to the agent's text, once the reader has changed something.
@@ -302,7 +323,8 @@ struct LinkedDraftCard: View {
 	/// not explained here, as before.
 	private var blockedReason: String? {
 		guard canEdit, preview.canApprove, !isApproving else { return nil }
-		return current.blockedReason(isEmail: isEmail)
+		if let reason = current.blockedReason(isEmail: isEmail, limit: limit) { return reason }
+		return unreadCut ? "Show all of the post to approve." : nil
 	}
 
 	private func receipt(_ text: String, systemImage: String = "checkmark") -> some View {
@@ -334,7 +356,8 @@ struct LinkedDraftCard: View {
 
 	private var approveButton: some View {
 		let enabled =
-			preview.canApprove && current.isApprovable(isEmail: isEmail) && !isApproving && !isSkipped && store != nil
+			preview.canApprove && current.isApprovable(isEmail: isEmail, limit: limit) && !unreadCut && !isApproving
+			&& !isSkipped && store != nil
 		return Button(action: approve) {
 			HStack(spacing: MaskinSpace.s3) {
 				if isApproving { ProgressView().controlSize(.small).tint(MaskinSurface.onInverse) }
@@ -354,7 +377,7 @@ struct LinkedDraftCard: View {
 	}
 
 	private func approve() {
-		guard let store else { return }
+		guard let store, !unreadCut else { return }
 		let shown = preview
 		let text = current
 		Task {

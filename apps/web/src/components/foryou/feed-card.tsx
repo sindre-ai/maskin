@@ -40,6 +40,7 @@ import {
 } from '@/lib/foryou-card-kind'
 import { bylineName, heldNote, isObjectlessCard } from '@/lib/foryou-feed'
 import { markImpressed } from '@/lib/foryou-impressions'
+import { useDraftPostLimit } from '@/lib/post-limit'
 import { Link } from '@tanstack/react-router'
 import { Check, ChevronDown, ChevronUp, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
@@ -105,6 +106,8 @@ export function FeedCard({
 	const object = item.object
 	const cardKind: CardKind = classifyCardKind(item)
 	const decision = decisionOf(item)
+	// A post cannot be approved while it is over its network's limit, edited on this card or not.
+	const postLimit = useDraftPostLimit(decision?.draft ?? {})
 	// The ask leads, not the object. `cardHeadline` falls back through the
 	// comment's first line to the object title, so a card still reads sensibly
 	// for a mention with no decision and for an item with no mention payload.
@@ -479,6 +482,11 @@ export function FeedCard({
 								hideTagWhenAlone
 								defaultLine={defaultOnSilenceLine(decision)}
 								options={options}
+								disabledIds={
+									postLimit.over > 0
+										? options.filter((o) => isSendingOption(item, o.label)).map((o) => o.id)
+										: undefined
+								}
 								pendingId={pendingId}
 								onChoose={(option) => chooseOption(option)}
 							/>

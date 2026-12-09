@@ -961,6 +961,33 @@ describe('LinkedObjectCard as a draft card', () => {
 		expect(screen.queryByText('Edited')).not.toBeInTheDocument()
 	})
 
+	it('edits a post right on its card: tap the text, type, and the limit counts as you type', async () => {
+		draftCard({
+			kind: 'instagram_post',
+			label: 'Instagram post',
+			recipients: [],
+			maxLength: 40,
+		})
+		// The text is the control: no separate editor, and the post card stays around it.
+		const tap = screen.getByRole('button', { name: 'Edit the post text' })
+		expect(document.querySelector('[data-social-post="instagram"]')).not.toBeNull()
+		await userEvent.click(tap)
+		const box = await screen.findByRole('textbox', { name: 'Edit the text' })
+		expect(box).toHaveFocus()
+		expect(document.querySelector('[data-social-post="instagram"]')).not.toBeNull()
+		expect(screen.getByText('33 / 40')).toBeInTheDocument()
+		await userEvent.type(box, ' Mere tekst end der er plads til.')
+		expect(screen.getByText(/\/ 40$/)).toHaveClass('text-destructive')
+		// Over the network's limit the post cannot be approved, edited or not.
+		expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+		expect(screen.getByRole('alert')).toHaveTextContent(/characters over the limit/)
+	})
+
+	it('has no tap to edit on a draft that is not a post', () => {
+		draftCard()
+		expect(screen.queryByRole('button', { name: 'Edit the post text' })).not.toBeInTheDocument()
+	})
+
 	it('shows Slack as stored with To and As rows and the agent and workspace line under it', () => {
 		draftCard({
 			kind: 'slack_message',

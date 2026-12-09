@@ -7,8 +7,8 @@ import { checkApprovalOwner } from '../lib/approval-owner'
 import { approveDraftFromChat } from '../lib/chat-approval'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordObjectApproval, withDeliveryState } from '../lib/object-delivery'
-import { buildObjectPreview } from '../lib/object-preview'
 import { errorSchema } from '../lib/openapi-schemas'
+import { buildApprovalPreview } from '../lib/preview-media'
 import { isWorkspaceWriter } from '../lib/workspace-auth'
 import { approvedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
 import type { SessionManager } from '../services/session-manager'
@@ -112,7 +112,7 @@ app.openapi(approveRoute, async (c) => {
 		)
 	}
 
-	const preview = buildObjectPreview(object)
+	const preview = await buildApprovalPreview(db, object)
 	if (!preview) {
 		return c.json(
 			createApiError('BAD_REQUEST', 'This object is not a draft an integration can send.'),

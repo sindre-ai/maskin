@@ -1,14 +1,16 @@
+import { createHash } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import { files, objects, relationships } from '@maskin/db/schema'
 import type { ObjectPreview, PreviewMedia } from '@maskin/shared'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { readAttachmentIds } from './email-attachments'
-import { getDeliverableKind } from './object-preview'
+import { buildObjectPreview, getDeliverableKind } from './object-preview'
 
 /**
- * The pictures and video of a post, for the post card. Display only: read where a preview is
- * served (`withDeliveryState`), never part of `content_hash`, so swapping a file after an
- * approval does not withdraw it.
+ * The pictures and video of a post, for the post card. They are also part of what an approval
+ * is bound to: a post with pictures gets `content_hash` bound to the list of file ids, in order,
+ * so adding, removing, swapping or reordering a picture withdraws an approval given before.
+ * A post with no pictures hashes as it always did, so those approvals stay valid.
  *
  * Two sources, in this order:
  *  1. the ids in `metadata.attachment_file_ids`, in the order they are listed;
@@ -81,13 +83,43 @@ export async function loadPreviewMedia(
 	return media
 }
 
-/** Adds `media` to the preview of a post kind; every other kind is returned as it is. */
+/**
+ * Binds the pictures to the approval fingerprint. The same file ids in the same order give the
+ * same hash; a post with none keeps the hash of its text, so nothing approved before changes.
+ */
+export function mediaContentHash(textHash: string, media: PreviewMedia[]): string {
+	if (media.length === 0) return textHash
+	return createHash('sha256')
+		.update(JSON.stringify([textHash, 'media', media.map((m) => m.file_id)]))
+		.digest('hex')
+}
+
+/**
+ * Adds `media` to the preview of a post kind and binds it into `content_hash`; every other kind
+ * is returned as it is. A preview that already carries `media` is returned as it is, so calling
+ * this twice never hashes twice.
+ */
 export async function withPreviewMedia(
 	db: Database,
 	workspaceId: string,
 	objectId: string,
 	preview: ObjectPreview,
 ): Promise<ObjectPreview> {
+	if (preview.media) return preview
 	if (!getDeliverableKind(preview.kind)?.deliverable.showsMedia) return preview
-	return { ...preview, media: await loadPreviewMedia(db, workspaceId, objectId) }
+	const media = await loadPreviewMedia(db, workspaceId, objectId)
+	return { ...preview, media, content_hash: mediaContentHash(preview.content_hash, media) }
+}
+
+/**
+ * The preview an approval is checked against: the text preview with its pictures. Every place
+ * that records, checks or releases an approval of an object reads it through here, so they all
+ * agree on one hash. Null when the object is not a previewable draft.
+ */
+export async function buildApprovalPreview(
+	db: Database,
+	object: { id: string; workspaceId: string; content: string | null; metadata: unknown },
+): Promise<ObjectPreview | null> {
+	const preview = buildObjectPreview(object)
+	return preview ? withPreviewMedia(db, object.workspaceId, object.id, preview) : null
 }

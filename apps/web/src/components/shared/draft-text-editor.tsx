@@ -81,6 +81,14 @@ export function DraftReadOnlyBox({
 	)
 }
 
+/** Puts the caret at the end of the text once, when the box first appears. */
+function focusAtEnd(el: HTMLTextAreaElement | null) {
+	if (!el || el.dataset.focused) return
+	el.dataset.focused = 'true'
+	el.focus({ preventScroll: true })
+	el.setSelectionRange(el.value.length, el.value.length)
+}
+
 interface DraftTextEditorProps {
 	workspaceId: string
 	objectId: string
@@ -92,6 +100,8 @@ interface DraftTextEditorProps {
 	canEdit?: boolean
 	/** The text box drops its own border, fill and padding because the caller's frame is the box. */
 	bare?: boolean
+	/** The caret goes to the end of the text as the box appears (a tap on the text of a post card). */
+	focusOnOpen?: boolean
 }
 
 /**
@@ -108,6 +118,7 @@ export function DraftTextEditor({
 	readOnly,
 	canEdit = true,
 	bare = false,
+	focusOnOpen = false,
 }: DraftTextEditorProps) {
 	const { data: object } = useObject(objectId)
 	const edit = useDraftEdit(objectId)
@@ -136,6 +147,7 @@ export function DraftTextEditor({
 			<Textarea
 				autoResize
 				aria-label="Edit the text"
+				ref={focusOnOpen ? focusAtEnd : undefined}
 				value={edit ?? changedTo ?? shown}
 				onChange={(event) => {
 					const value = event.target.value

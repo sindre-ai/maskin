@@ -1,8 +1,14 @@
-import { files } from '@maskin/db/schema'
+import { files, relationships } from '@maskin/db/schema'
+import { and, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { withDeliveryState } from '../../lib/object-delivery'
+import { recordObjectApproval, withDeliveryState } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
-import { PREVIEW_MEDIA_MAX, loadPreviewMedia } from '../../lib/preview-media'
+import {
+	PREVIEW_MEDIA_MAX,
+	buildApprovalPreview,
+	loadPreviewMedia,
+	mediaContentHash,
+} from '../../lib/preview-media'
 import { buildFile, insertObject, insertRelationship, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
@@ -16,6 +22,10 @@ async function addFile(workspaceId: string, actorId: string, overrides: Record<s
 	const row = buildFile({ workspaceId, createdBy: actorId, ...overrides })
 	await db.insert(files).values(row as never)
 	return row.id as string
+}
+
+function mediaOf(preview: { media?: { name: string }[] } | null, i: number) {
+	return preview?.media?.[i]?.name
 }
 
 async function attach(actorId: string, objectId: string, fileId: string, createdAt: Date) {
@@ -115,18 +125,93 @@ describe('loadPreviewMedia', () => {
 })
 
 describe('withDeliveryState media', () => {
-	it('adds media to a post preview without changing its content hash', async () => {
+	it('adds media to a post preview and binds it into the content hash', async () => {
 		const { actorId, workspace, post } = await setup()
 		const image = await addFile(workspace.id, actorId, { name: 'cover.png', mimeType: 'image/png' })
 		const base = buildObjectPreview(post as never)
 		if (!base) throw new Error('no preview')
 		const before = await withDeliveryState(db, workspace.id, post.id, base)
 		expect(before.media).toEqual([])
+		// No pictures: the hash is the text's, so an approval given before stays valid.
+		expect(before.content_hash).toBe(base.content_hash)
 
 		await attach(actorId, post.id, image, new Date('2026-12-01T10:00:00Z'))
 		const after = await withDeliveryState(db, workspace.id, post.id, base)
 		expect(after.media?.map((m) => m.name)).toEqual(['cover.png'])
-		expect(after.content_hash).toBe(base.content_hash)
+		expect(after.content_hash).not.toBe(base.content_hash)
+	})
+
+	it('withdraws an approval when a picture is added, swapped, reordered or removed', async () => {
+		const { actorId, workspace, post } = await setup()
+		const one = await addFile(workspace.id, actorId, { name: 'one.png', mimeType: 'image/png' })
+		const two = await addFile(workspace.id, actorId, { name: 'two.png', mimeType: 'image/png' })
+		const three = await addFile(workspace.id, actorId, { name: 'three.png', mimeType: 'image/png' })
+		await attach(actorId, post.id, one, new Date('2026-12-01T10:00:00Z'))
+		await attach(actorId, post.id, two, new Date('2026-12-01T10:00:01Z'))
+
+		const stateNow = async () => {
+			const preview = await buildApprovalPreview(db, post as never)
+			if (!preview) throw new Error('no preview')
+			return { preview, shown: await withDeliveryState(db, workspace.id, post.id, preview) }
+		}
+
+		const approved = await stateNow()
+		expect(approved.shown.delivery?.state).toBe('draft')
+		await recordObjectApproval(db, {
+			workspaceId: workspace.id,
+			actorId,
+			objectId: post.id,
+			objectType: post.type,
+			preview: approved.preview,
+			via: 'approval',
+		})
+		expect((await stateNow()).shown.delivery?.state).toBe('approved')
+		// The same call twice never hashes twice.
+		const again = await withDeliveryState(db, workspace.id, post.id, approved.preview)
+		expect(again.content_hash).toBe(approved.preview.content_hash)
+
+		// Added: a third picture.
+		await attach(actorId, post.id, three, new Date('2026-12-01T10:00:02Z'))
+		expect((await stateNow()).shown.delivery?.state).toBe('draft')
+
+		// Removed again: back to the approved set, so the approval counts again.
+		await db
+			.delete(relationships)
+			.where(
+				and(
+					eq(relationships.sourceId, post.id),
+					eq(relationships.targetId, three),
+					eq(relationships.type, 'attached'),
+				),
+			)
+		expect((await stateNow()).shown.delivery?.state).toBe('approved')
+
+		// Removed: the second picture.
+		await db
+			.delete(relationships)
+			.where(
+				and(
+					eq(relationships.sourceId, post.id),
+					eq(relationships.targetId, two),
+					eq(relationships.type, 'attached'),
+				),
+			)
+		expect((await stateNow()).shown.delivery?.state).toBe('draft')
+	})
+
+	it('hashes the same pictures in a different order differently', async () => {
+		const { actorId, workspace, post } = await setup()
+		const one = await addFile(workspace.id, actorId, { name: 'one.png', mimeType: 'image/png' })
+		const two = await addFile(workspace.id, actorId, { name: 'two.png', mimeType: 'image/png' })
+		await attach(actorId, post.id, one, new Date('2026-12-01T10:00:00Z'))
+		await attach(actorId, post.id, two, new Date('2026-12-01T10:00:01Z'))
+		const inOrder = await buildApprovalPreview(db, post as never)
+		const [rowOne, rowTwo] = [mediaOf(inOrder, 0), mediaOf(inOrder, 1)]
+		expect([rowOne, rowTwo]).toEqual(['one.png', 'two.png'])
+		const base = buildObjectPreview(post as never)
+		if (!base || !inOrder) throw new Error('no preview')
+		const swapped = mediaContentHash(base.content_hash, [...(inOrder.media ?? [])].reverse())
+		expect(swapped).not.toBe(inOrder.content_hash)
 	})
 
 	it('leaves other kinds without a media key', async () => {

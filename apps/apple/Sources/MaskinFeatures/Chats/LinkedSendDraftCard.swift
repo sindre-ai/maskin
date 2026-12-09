@@ -80,6 +80,8 @@ struct LinkedSendDraftCard: View {
 	private var isOpenDraft: Bool { preview.delivery == nil || preview.delivery == .draft }
 
 	private var isEmail: Bool { preview.kind == "email" }
+	/// The network's own limit, for a post. Nil for every other kind.
+	private var limit: Int? { preview.postNetwork == nil ? nil : preview.maxLength }
 	private var original: DraftEdit { DraftEdit(preview: preview) }
 	private var current: DraftEdit { edit ?? original }
 	/// A draft not yet approved or sent can be edited (read only while it is being approved).
@@ -177,9 +179,20 @@ struct LinkedSendDraftCard: View {
 				ForEach(channel.rows) { row in frameRow(row) }
 				SocialPostCardView(preview: preview, network: network) {
 					VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-						if editing { bodyEditor } else { bodyText }
+						if editing {
+							bodyEditor
+						} else {
+							// Tap the text of a post to change it right where it stands: the card keeps its
+							// post look and the editor is the text itself.
+							bodyText
+								.contentShape(Rectangle())
+								.onTapGesture { if canEdit { startEditing() } }
+								.accessibilityAddTraits(canEdit ? .isButton : [])
+								.accessibilityHint(canEdit ? "Edits the post text" : "")
+						}
 					}
 				}
+				limitRow
 			}
 		} else {
 			textFrame
@@ -209,6 +222,25 @@ struct LinkedSendDraftCard: View {
 				.strokeBorder(editing ? MaskinColor.ink3 : MaskinSurface.line, lineWidth: editing ? 2 : 1)
 		)
 		.clipShape(RoundedRectangle(cornerRadius: MaskinRadius.input, style: .continuous))
+	}
+
+	/// How much of the network's limit the text uses, as it is typed. Over it, Send is off.
+	@ViewBuilder
+	private var limitRow: some View {
+		if let limit {
+			let used = current.body.utf16.count
+			Text("\(used) / \(limit)")
+				.monospacedDigit().maskinText(.caption)
+				.foregroundStyle(used > limit ? MaskinColor.danger : MaskinColor.ink4)
+				.frame(maxWidth: .infinity, alignment: .trailing)
+				.accessibilityLabel(used > limit ? "\(used - limit) characters over the limit of \(limit)" : "\(used) of \(limit) characters")
+		}
+	}
+
+	/// Opens the text for typing. Editing shows the whole text, so a cut post is read by editing it.
+	private func startEditing() {
+		readFull = true
+		editing = true
 	}
 
 	private func frameRow(_ row: DraftCardChannel.Row) -> some View {
@@ -389,7 +421,7 @@ struct LinkedSendDraftCard: View {
 	private var reasonLine: String? {
 		if channel.hasNoRecipient { return channel.noRecipientLine }
 		guard preview.canApprove else { return nil }
-		return channel.blockedLine(body: current.body, subject: current.subject)
+		return channel.blockedLine(body: current.body, subject: current.subject, limit: limit)
 	}
 
 	private func status(_ text: String, systemImage: String? = nil, progress: Bool = false) -> some View {
@@ -449,10 +481,7 @@ struct LinkedSendDraftCard: View {
 				secondary("Copy") { Clipboard.copy(current.body) }
 				if onSkipped != nil { dontSendButton }
 				if canEdit {
-					secondary("Edit") {
-						readFull = true
-						editing = true
-					}
+					secondary("Edit") { startEditing() }
 				}
 			}
 		}
@@ -494,7 +523,7 @@ struct LinkedSendDraftCard: View {
 			return false
 		}()
 		let enabled =
-			preview.canApprove && current.isApprovable(isEmail: isEmail) && !channel.hasNoRecipient && !isApproving
+			preview.canApprove && current.isApprovable(isEmail: isEmail, limit: limit) && !channel.hasNoRecipient && !isApproving
 			&& !isSkipped && store != nil
 		let reading = mustReadFirst && !failed && !isApproving
 		let label =

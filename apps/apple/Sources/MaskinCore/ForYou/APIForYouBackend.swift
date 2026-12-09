@@ -200,6 +200,7 @@ struct FeedDraftDTO: Decodable {
 		var delivery: Delivery?
 		var media: [Media]?
 		var author: Author?
+		var maxLength: Int?
 	}
 	struct File: Decodable {
 		var id: String
@@ -236,7 +237,7 @@ struct FeedDraftDTO: Decodable {
 				contentHash: p.content_hash,
 				delivery: p.delivery.flatMap { ObjectPreview.Delivery(rawValue: $0.state) },
 				media: p.media?.map { .init(fileId: $0.file_id, name: $0.name, mimeType: $0.mime_type) },
-				author: p.author.map { .init(name: $0.name, headline: $0.headline) })
+				author: p.author.map { .init(name: $0.name, headline: $0.headline) }, maxLength: p.maxLength)
 		}
 		return DecisionDraft(
 			id: id, label: label ?? objectPreview?.label ?? fallbackLabel, to: to, body: text,

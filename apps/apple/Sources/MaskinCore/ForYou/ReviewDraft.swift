@@ -29,6 +29,10 @@ public struct ReviewDraft: Identifiable, Equatable, Sendable {
 	public var missing: [String]
 	/// The message this draft answers, as the preview carried it. Read only, never sent.
 	public var context: String?
+	/// The longest text the network takes (a post only). Approve is off while the text is over it.
+	public var maxLength: Int?
+	/// The preview a social post is drawn from (author, pictures). Nil for every other kind.
+	public var postPreview: ObjectPreview?
 
 	public var id: String { objectId }
 
@@ -36,7 +40,8 @@ public struct ReviewDraft: Identifiable, Equatable, Sendable {
 		objectId: String, target: DecisionTarget, draftKey: String? = nil, kind: String,
 		kindLabel: String, agentName: String? = nil, label: String, to: String? = nil,
 		recipients: [ObjectPreview.Recipient] = [], subject: String? = nil, body: String,
-		contentHash: String, missing: [String] = [], context: String? = nil
+		contentHash: String, missing: [String] = [], context: String? = nil, maxLength: Int? = nil,
+		postPreview: ObjectPreview? = nil
 	) {
 		self.objectId = objectId
 		self.target = target
@@ -52,6 +57,8 @@ public struct ReviewDraft: Identifiable, Equatable, Sendable {
 		self.contentHash = contentHash
 		self.missing = missing
 		self.context = context
+		self.maxLength = maxLength
+		self.postPreview = postPreview
 	}
 
 	/// The original message, trimmed; nil when the draft answers nothing.
@@ -64,12 +71,15 @@ public struct ReviewDraft: Identifiable, Equatable, Sendable {
 	public var originalMessageLabel: String { ObjectPreview.originalMessageLabel(for: recipients) }
 
 	public var isEmail: Bool { kind == "email" }
-	public var isPost: Bool { kind == "linkedin_post" }
+	/// A post for one of the three networks. Only these carry a limit and are drawn as a post card.
+	public var isPost: Bool { ObjectPreview.PostNetwork(kind: kind) != nil }
+	/// The network the post goes to ("LinkedIn"); nil for anything else.
+	private var networkName: String? { ObjectPreview.PostNetwork(kind: kind)?.displayName }
 
 	/// The grey tag on the card: "EMAIL DRAFT", "LINKEDIN POST".
 	public var chip: String {
 		if isEmail { return "EMAIL DRAFT" }
-		if isPost { return "LINKEDIN POST" }
+		if isPost { return kindLabel.uppercased() }
 		return kindLabel.uppercased()
 	}
 
@@ -97,14 +107,14 @@ public struct ReviewDraft: Identifiable, Equatable, Sendable {
 
 	/// What the receipt says once it has gone: "Email sent to Mette Holm.", "Posted to LinkedIn."
 	public var sentText: String {
-		if isPost { return "Posted to LinkedIn." }
+		if let networkName { return "Posted to \(networkName)." }
 		let name = recipientName.map { " to \($0)" } ?? ""
 		return isEmail ? "Email sent\(name)." : "\(kindLabel) sent\(name)."
 	}
 
 	/// What the receipt says while the Undo window is open.
 	public var sendingText: String {
-		if isPost { return "Posting to LinkedIn…" }
+		if let networkName { return "Posting to \(networkName)…" }
 		return "Sending\(recipientName.map { " to \($0)" } ?? "")…"
 	}
 
@@ -136,7 +146,9 @@ public struct ReviewDraft: Identifiable, Equatable, Sendable {
 				objectId: objectId, target: DecisionTarget(card), draftKey: draft.id, kind: preview.kind,
 				kindLabel: preview.label, agentName: agentName, label: draft.label, to: draft.to,
 				recipients: preview.recipients, subject: preview.subject, body: preview.body,
-				contentHash: preview.contentHash, missing: preview.missing, context: preview.context)
+				contentHash: preview.contentHash, missing: preview.missing, context: preview.context,
+				maxLength: preview.postNetwork == nil ? nil : preview.maxLength,
+				postPreview: preview.postNetwork == nil ? nil : preview)
 		}
 	}
 }

@@ -7,6 +7,8 @@ import {
 	withoutMediaDetails,
 } from '@/components/shared/social-post-card'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { useDraftPostLimit } from '@/lib/post-limit'
 
 interface DraftPreviewProps {
 	workspaceId: string
@@ -24,6 +26,7 @@ interface DraftPreviewProps {
  * the same place: the reader decides on what the file looks like, not on its name.
  */
 export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
+	const postLimit = useDraftPostLimit(draft)
 	if (draft.file) {
 		return (
 			<FilePreview
@@ -78,6 +81,23 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 			) : (
 				textBox
 			)}
+			{postLimit.limit !== null ? (
+				// The network's own limit, counted as the person types. Over it, the card cannot be approved.
+				<div
+					data-post-limit=""
+					className={cn(
+						'text-right text-xs tabular-nums',
+						postLimit.over > 0 ? 'text-destructive' : 'text-muted-foreground',
+					)}
+				>
+					{postLimit.over > 0 ? (
+						<span role="alert" className="mr-2">
+							{`${postLimit.over} characters over the limit. Shorten it to approve.`}
+						</span>
+					) : null}
+					{`${postLimit.length} / ${postLimit.limit}`}
+				</div>
+			) : null}
 		</section>
 	)
 }
