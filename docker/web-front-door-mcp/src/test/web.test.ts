@@ -294,7 +294,9 @@ test('read returns clean text with url, fetched_on and kind', async () => {
 		site: undefined,
 		ok: true,
 		blocked: false,
+		reader: 'plain',
 	})
+	assert.equal(out.reader, 'plain')
 })
 
 test('read turns a PDF into text and says kind pdf', async () => {
@@ -331,8 +333,10 @@ test('a script-heavy page falls back to the browser reader when one is set', asy
 			}) as typeof fetch,
 		},
 	)
-	const { result } = await r.web.read({ url: 'https://spa.example/' })
+	const { result, outcome } = await r.web.read({ url: 'https://spa.example/' })
 	assert.equal(asResult(result).text, 'Rendered by the browser reader')
+	assert.equal(asResult(result).reader, 'browser')
+	assert.equal(outcome.reader, 'browser')
 	assert.deepEqual(calls, ['http://crawl4ai:11235/crawl'])
 })
 
@@ -396,6 +400,7 @@ test('a sign-in wall is blocked with its reason, the archive copy is labelled, a
 		site: 'linkedin',
 		ok: false,
 		blocked: true,
+		reader: 'plain',
 	})
 
 	// The next LinkedIn read, even for another person, never reaches LinkedIn.

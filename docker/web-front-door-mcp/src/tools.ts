@@ -84,7 +84,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 		},
 		{
 			name: 'web_read',
-			description: `Read a public page, PDF or public LinkedIn or Facebook profile. Returns clean text with url, fetched_on and kind (page, pdf, social, archive). Pass query (a question or a few keywords) on a long page to get back only the best matching passages, each with its start and end position in the page text, instead of the whole text. If nothing matches, excerpts is empty and a note says so. query is ignored for LinkedIn and Facebook. LinkedIn returns name, headline, location and first job only. Facebook returns Page name, likes and followers only. Public pages only: there is no login, and internal addresses are refused. ${SHAPE}`,
+			description: `Read a public page, PDF or public LinkedIn or Facebook profile. Returns clean text with url, fetched_on, kind (page, pdf, social, archive) and reader (plain, or browser when the page needed the browser reader). Pass query (a question or a few keywords) on a long page to get back only the best matching passages, each with its start and end position in the page text, instead of the whole text. If nothing matches, excerpts is empty and a note says so. query is ignored for LinkedIn and Facebook. LinkedIn returns name, headline, location and first job only. Facebook returns Page name, likes and followers only. Public pages only: there is no login, and internal addresses are refused. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
@@ -107,7 +107,7 @@ export function buildTools(web: WebFrontDoor, sink: EventSink): ToolDefinition[]
 		},
 		{
 			name: 'web_extract',
-			description: `Two ways to pull values from one public page, no model either way. (1) fields: name the values you want (for example name, title, phone, email, price) and each comes back as candidate snippets with source_url, fetched_on and where on the page, plus page data (structured data types, phone and email links, contact links). A field with nothing found is returned as missing. You pick the value. (2) schema: a page template written once from one sample page, as a CSS schema with baseSelector and fields (each with name, selector and type text, attribute, html, nested, list or nested_list). It is applied to the page and returns one record per match, each with source_url and fetched_on, so you can run the same schema over many pages at no extra cost. Give fields, schema or both. ${SHAPE}`,
+			description: `Two ways to pull values from one public page, no model either way. (1) fields: name the values you want (for example name, title, phone, email, price) and each comes back as candidate snippets with source_url, fetched_on and where on the page, plus page data (structured data types, phone and email links, contact links). A field with nothing found is returned as missing. reader says plain or browser, as for web_read. You pick the value. (2) schema: a page template written once from one sample page, as a CSS schema with baseSelector and fields (each with name, selector and type text, attribute, html, nested, list or nested_list). It is applied to the page and returns one record per match, each with source_url and fetched_on, so you can run the same schema over many pages at no extra cost. Give fields, schema or both. ${SHAPE}`,
 			inputSchema: {
 				type: 'object',
 				properties: {
