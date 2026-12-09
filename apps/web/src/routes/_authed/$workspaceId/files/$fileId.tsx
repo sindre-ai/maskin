@@ -329,9 +329,10 @@ function FileViewerPage() {
 	const setReview = useCallback(
 		(on: boolean) => {
 			setAnnotateMode(on)
-			if (on) setPanelOpen(true)
+			// Below lg the panel is a sheet over the mockup: opening it here would take the first tap.
+			if (on && panelLayout === 'inline') setPanelOpen(true)
 		},
-		[setAnnotateMode],
+		[setAnnotateMode, panelLayout],
 	)
 	const modeFileId = useRef<string | null>(null)
 	useEffect(() => {
