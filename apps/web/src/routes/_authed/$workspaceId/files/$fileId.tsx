@@ -3,6 +3,7 @@ import { FileActionsMenu } from '@/components/files/file-actions-menu'
 import { isHtml } from '@/components/files/file-body'
 import { FileLoadError, FileReadSkeleton, FileReadView } from '@/components/files/file-read-view'
 import { FileTagChips } from '@/components/files/file-tags'
+import { ModeHint } from '@/components/files/mode-hint'
 import { ProvenanceStrip } from '@/components/files/provenance-strip'
 import { type ReviewFilter, ReviewPanel } from '@/components/files/review-panel'
 import {
@@ -1188,14 +1189,7 @@ function TopBarActions({
 		<div className="flex items-center gap-1">
 			{showAnnotate && designLabel && !mobileMode && (
 				<>
-					{/* One line that says what the current mode does. From lg up, where the bar has room. */}
-					<span
-						aria-live="polite"
-						className="mr-1 hidden whitespace-nowrap text-xs text-muted-foreground lg:inline"
-						data-testid="mode-hint"
-					>
-						{annotateMode ? 'Hold Alt to click through' : 'Browse mode: use the mockup'}
-					</span>
+					<ModeHint review={annotateMode} />
 					<ModeControl review={annotateMode} disabled={!canWrite} onChange={onSetReview} />
 				</>
 			)}
