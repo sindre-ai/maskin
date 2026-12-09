@@ -430,7 +430,7 @@ struct LaunchStateTests {
 		#expect(pins.pinnedMessageID(conversationID: "c1") == 42)
 	}
 
-	@Test("share-agent memory of the wrong shape reads as empty and keeps only the last two")
+	@Test("share-agent memory of the wrong shape reads as empty and keeps only the most recent")
 	func shareAgentMemory() {
 		let defaults = scratchDefaults()
 		defaults.set(["ws-1": "not-an-array"], forKey: "maskin.share.recentAgents")
@@ -438,10 +438,10 @@ struct LaunchStateTests {
 
 		#expect(memory.recent(workspaceId: "ws-1").isEmpty)
 
-		memory.remember("a1", workspaceId: "ws-1")
-		memory.remember("a2", workspaceId: "ws-1")
-		memory.remember("a3", workspaceId: "ws-1")
-		#expect(memory.recent(workspaceId: "ws-1") == ["a3", "a2"])
+		let ids = ["a1", "a2", "a3", "a4", "a5", "a6"]
+		for id in ids { memory.remember(id, workspaceId: "ws-1") }
+		#expect(
+			memory.recent(workspaceId: "ws-1") == Array(ids.reversed().prefix(ShareAgentMemory.recentCount)))
 	}
 
 	@Test("cycle opt-ins of the wrong type read as none")

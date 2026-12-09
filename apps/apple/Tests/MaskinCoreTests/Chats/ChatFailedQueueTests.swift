@@ -113,10 +113,10 @@ struct ChatFailedQueueTests {
 		#expect(try overflowIDs(file) == (0..<60).map { "m\($0)" })
 		#expect(try windowIDs(file) == (60..<(total - 10)).map { "m\($0)" })
 
-		// Retrying frees room the same way.
+		// Retrying frees room the same way: the newest older row (m59) comes back.
 		q.retry("m100")
-		#expect(await eventually { q.failed.first?.id == "m50" })
-		#expect(try overflowIDs(file) == (0..<50).map { "m\($0)" })
+		#expect(await eventually { q.failed.first?.id == "m59" })
+		#expect(try overflowIDs(file) == (0..<59).map { "m\($0)" })
 	}
 
 	@Test("clearing every row brings the whole backlog back, then nothing is left on disk")
