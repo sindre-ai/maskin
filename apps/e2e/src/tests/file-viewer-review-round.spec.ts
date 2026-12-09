@@ -31,7 +31,7 @@ const DECK_HTML = `<!doctype html>
 `
 
 test.describe('File review viewer — happy path (Slice 4)', () => {
-	test('open → review pick → comment → send round → deep-link filter', async ({
+	test('open → review pin → comment → send round → deep-link filter', async ({
 		page,
 		account,
 	}) => {
@@ -73,20 +73,23 @@ test.describe('File review viewer — happy path (Slice 4)', () => {
 		const panel = page.locator('[data-review-panel][data-layout="inline"]')
 		await expect(panel).toBeVisible({ timeout: 10_000 })
 
-		// An HTML file opens in Browse. Switch to Review so a click picks an element instead of
-		// reaching the mockup (design mode: Browse and Review control in the top bar).
+		// An HTML file opens in Browse. Switch to Review with the Browse and Review control in the
+		// top bar: that is what turns on the stage's click-to-place-pin path. A deck is paged, so
+		// the element picker is not loaded for it and a click in Review places a pin.
 		await page.getByTestId('mode-review').click()
 
-		// Wait for the iframe/doc to settle before picking — `data-viewer-state="ready"` is the
-		// stage's own "ready" signal, wired in Slice 1.
+		// Wait for the iframe/doc to settle before placing a pin —
+		// `data-viewer-state="ready"` is the stage's own "ready-to-annotate"
+		// signal, wired in Slice 1.
 		await expect(page.locator('[data-viewer-state="ready"]')).toBeVisible({ timeout: 15_000 })
 
-		// Pick the first heading inside the mockup frame, then press Comment on the element toolbar.
-		// The pick carries the element path and its page, and the comment becomes a draft in the panel.
-		await page.frameLocator('iframe[title^="Preview of"]').locator('h1').first().click()
-		await page.getByTestId('design-toolbar').getByRole('button', { name: 'Comment' }).click()
+		// Click the stage viewport to place a pin. The absolute pixel doesn't
+		// matter — the point is that the click lands on the pin-placement
+		// surface and Slice 1's coord math translates it into doc space.
+		const stage = page.locator('[data-annotate-mode="true"]').first()
+		await stage.click({ position: { x: 400, y: 300 } })
 
-		// The element comment landed → the panel now shows a Drafts group + one draft
+		// The pin landed → the panel now shows a Drafts group + one draft
 		// card with a Textarea. `data-viewer-state="draft-in-progress"` is
 		// the Slice 4 marker on the DraftGroup.
 		await expect(panel.locator('[data-viewer-state="draft-in-progress"]')).toBeVisible()
