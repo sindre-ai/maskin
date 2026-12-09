@@ -22,6 +22,7 @@ export function readmeToolKind(
 
 const ACCESS_TEXT: Record<string, string> = {
 	read: 'Read: agents may look things up, not change anything.',
+	draft: 'Draft: agents may prepare changes, a person approves before anything goes out.',
 	read_write: 'Full: agents may read and act.',
 	none: 'None: agents have no access unless given it one by one.',
 }

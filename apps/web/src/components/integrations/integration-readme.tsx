@@ -1,5 +1,6 @@
 import { useIntegrationReadme } from '@/hooks/use-integrations'
 import { cn } from '@/lib/cn'
+import { AGENT_ACCESS_LABELS } from '@maskin/shared'
 import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 
@@ -44,11 +45,7 @@ export function IntegrationReadme({
 							<p>
 								Default agent access:{' '}
 								<span className="text-foreground">
-									{
-										{ read: 'Read', read_write: 'Read and write', none: 'None' }[
-											data.defaultAgentAccess
-										]
-									}
+									{AGENT_ACCESS_LABELS[data.defaultAgentAccess]}
 								</span>
 							</p>
 							{tools.length > 0 ? (
