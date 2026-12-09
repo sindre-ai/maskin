@@ -207,14 +207,15 @@ function PostMedia({
 			<ul
 				ref={track}
 				onScroll={onScroll}
-				className="m-0 flex list-none snap-x snap-mandatory overflow-x-auto p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+				// The ! keeps the chat message's list styles (they pad every li) off the slides.
+				className="m-0! flex list-none snap-x snap-mandatory overflow-x-auto p-0! [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 			>
 				{media.map((item, i) => (
 					<li
 						key={item.file_id}
 						aria-roledescription="slide"
 						aria-label={`${i + 1} of ${media.length}`}
-						className="w-full shrink-0 snap-center"
+						className="m-0! w-full shrink-0 snap-center p-0!"
 					>
 						<MediaItem workspaceId={workspaceId} media={item} frame={frame} />
 					</li>

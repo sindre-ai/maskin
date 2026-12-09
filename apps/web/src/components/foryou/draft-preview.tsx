@@ -43,11 +43,14 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 	const body = draft.body?.trim()
 	if (!body) return null
 
+	// A post's text sits inside the post card, which is the box, so the text box drops its own frame.
+	const isPost = isPostPreview(draft.preview)
 	const textBox = draft.object_id ? (
 		<DraftTextEditor
 			workspaceId={workspaceId}
 			objectId={draft.object_id}
 			fallback={body}
+			bare={isPost}
 			readOnly={(text) => <DraftText text={text} />}
 		/>
 	) : (
@@ -66,7 +69,7 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 				) : null}
 			</div>
 			{draft.preview ? <ObjectPreviewMeta preview={withoutMediaDetails(draft.preview)} /> : null}
-			{draft.preview && isPostPreview(draft.preview) ? (
+			{draft.preview && isPost ? (
 				// A social post shows as the network draws it, with its pictures. The text stays whole
 				// and unfolded, as for every draft here: the person reads all of it before approving.
 				<SocialPostCard preview={draft.preview} workspaceId={workspaceId}>
