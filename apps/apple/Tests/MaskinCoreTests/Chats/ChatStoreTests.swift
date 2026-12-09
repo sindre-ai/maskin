@@ -199,6 +199,7 @@ struct ChatStoreTests {
 		first.store.send("keep this")
 		#expect(await eventually { first.store.messages.last?.isFailed == true })
 		let second = ChatHarness(failedFile: failedFile)
+		await second.queue.waitForFailedLoad()
 		#expect(second.store.messages.last?.content == "keep this")
 		#expect(second.store.messages.last?.isFailed == true)
 		try? FileManager.default.removeItem(at: failedFile)

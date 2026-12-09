@@ -486,33 +486,36 @@ struct LaunchStateTests {
 
 	// MARK: The two file-backed queues read at startup
 
-	private func failedQueue(_ file: URL) -> ChatSendQueue {
-		ChatSendQueue(
+	/// The queue reads its file off the main thread, so wait for that before looking at it.
+	private func failedQueue(_ file: URL) async -> ChatSendQueue {
+		let queue = ChatSendQueue(
 			outbox: Outbox(
 				fileURL: temporaryOutboxFile(), executor: ScriptedExecutor(),
 				workspaceId: { "ws-1" }),
 			failedFileURL: file)
+		await queue.waitForFailedLoad()
+		return queue
 	}
 
 	@Test("a corrupt failed-send file is a miss; an older row still loads and a broken one is dropped")
-	func failedSends() throws {
+	func failedSends() async throws {
 		let file = FileManager.default.temporaryDirectory
 			.appendingPathComponent("launch-failed-\(UUID().uuidString).json")
 		defer { try? FileManager.default.removeItem(at: file) }
 
 		try corrupt.write(to: file)
-		#expect(failedQueue(file).failed.isEmpty)
+		#expect(await failedQueue(file).failed.isEmpty)
 
 		// Written before `thread` existed: the optional field is simply absent.
 		let older = json(
 			#"[{"payload":{"clientID":"m1","conversationID":"c1","content":"keep","createdAt":0},"reason":"Rejected."}]"#)
 		try older.write(to: file)
-		#expect(failedQueue(file).failed.first?.content == "keep")
+		#expect(await failedQueue(file).failed.first?.content == "keep")
 
 		// A row the current shape cannot read drops the list rather than half-loading it.
 		let broken = json(#"[{"payload":{"clientID":"m1"},"reason":"Rejected."}]"#)
 		try broken.write(to: file)
-		#expect(failedQueue(file).failed.isEmpty)
+		#expect(await failedQueue(file).failed.isEmpty)
 	}
 
 	@Test("a corrupt intents memory file reads as an empty memory")
