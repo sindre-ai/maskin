@@ -121,6 +121,9 @@ private struct PostReactionBar: View {
 					} else {
 						Label(item.label, systemImage: item.symbol)
 							.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold))
+							// Four LinkedIn labels at 375pt wrapped as "Comm / ent": one line, shrink a little before wrapping.
+							.lineLimit(1)
+							.minimumScaleFactor(0.7)
 							.frame(maxWidth: .infinity)
 					}
 				}
