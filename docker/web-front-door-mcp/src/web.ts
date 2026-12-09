@@ -9,11 +9,19 @@ import { buildCrawlRequest, parseCrawlResponse } from './crawl4ai.js'
 import type { Outcome } from './events.js'
 import { bestExcerpts } from './excerpts.js'
 import { type FieldResult, type PageData, extractFields, pageData } from './extract.js'
-import { type FetchDeps, guardedFetch } from './fetcher.js'
+import { type FetchDeps, type RetryPlan, guardedFetch } from './fetcher.js'
 import { RefusedError, assertPublicUrl } from './guard.js'
 import type { Site, SiteLimiter } from './limiter.js'
-import { blockedReason, engineReason } from './reasons.js'
-import { type Robots, allowAll, denyAll, parseRobots } from './robots.js'
+import {
+	CallBudget,
+	SearchGate,
+	SearchMemory,
+	type Sleep,
+	realSleep,
+	retryAfterMs,
+} from './pacing.js'
+import { ReasonError, blockedReason, engineReason, isRefusal } from './reasons.js'
+import { type Robots, allowAll, parseRobots } from './robots.js'
 import {
 	type SocialFields,
 	parseSocial,
@@ -33,6 +41,8 @@ export interface WebDeps {
 	now: () => Date
 	/** Used for the search backend and the optional browser reader, both trusted settings. */
 	http: typeof fetch
+	/** The pause before a retry. Tests pass one that does not wait. */
+	sleep?: Sleep
 }
 
 export interface Done<T> {
@@ -66,8 +76,15 @@ interface Blocked {
 }
 
 const ROBOTS_TTL_MS = 3_600_000
-const ROBOTS_RETRY_MS = 300_000
+/** A robots.txt that did not answer is tried again after this long, not at every read. */
+const ROBOTS_RETRY_MS = 60_000
 const ROBOTS_REASON = 'The site asks in its robots.txt not to be read at this address'
+
+/** One attempt on the search server waits this long, so there is time left for one retry. */
+const SEARCH_ATTEMPT_MS = 12_000
+/** A retry needs at least this much of the call's time left after its pause. */
+const MIN_RETRY_MS = 2_000
+const TOO_SLOW = 'The search took too long. Try again in a moment.'
 
 const DEFAULT_CHARS = 30_000
 const MAX_CHARS = 100_000
@@ -156,8 +173,23 @@ function snapshotIso(stamp: string): string | null {
 
 export class WebFrontDoor {
 	private readonly robots = new Map<string, { rules: Robots; until: number }>()
+	private readonly robotsRunning = new Map<string, Promise<Robots>>()
+	private readonly robotsFailed = new Map<string, number>()
+	private readonly gate: SearchGate
+	private readonly memory: SearchMemory<Done<unknown>>
+	private readonly searching = new Map<string, Promise<Done<unknown>>>()
+	private readonly sleep: Sleep
 
-	constructor(private readonly deps: WebDeps) {}
+	constructor(private readonly deps: WebDeps) {
+		const { config } = deps
+		this.gate = new SearchGate({
+			inFlight: config.searchInFlight,
+			gapMs: config.searchGapMs,
+			queueMax: config.searchQueueMax,
+		})
+		this.memory = new SearchMemory(config.searchMemoryMs, config.searchMemoryMax)
+		this.sleep = deps.sleep ?? realSleep
+	}
 
 	private iso(): string {
 		return this.deps.now().toISOString()
@@ -180,34 +212,134 @@ export class WebFrontDoor {
 		}
 		const language = args.language ?? (DANISH_QUERY.test(query) ? 'da-DK' : undefined)
 		if (!this.deps.config.searxngUrl) throw new Error(SEARCH_NOT_AVAILABLE)
+		const budget = new CallBudget(this.deps.config.callBudgetMs)
 		const params = new URLSearchParams({ q: siteQuery(query, sites), format: 'json' })
 		if (timeRange) params.set('time_range', timeRange)
 		if (language) params.set('language', language)
-		const url = `${this.deps.config.searxngUrl}/search?${params}`
-		let response: Response
+		const request: SearchRequest = {
+			url: `${this.deps.config.searxngUrl}/search?${params}`,
+			key: JSON.stringify([params.get('q')?.toLowerCase(), timeRange, language, limit]),
+			query,
+			limit,
+			timeRange,
+			sites,
+			language,
+			budget,
+		}
+
+		// A repeat of a recent search comes from memory, with the fetched-on date it had.
+		const remembered = this.memory.get(request.key, this.deps.now().getTime())
+		if (remembered) {
+			return {
+				result: { ...(structuredClone(remembered.result) as object), from_memory: true },
+				outcome: { ...remembered.outcome, cached: true },
+			}
+		}
+		// The same search already on its way is not sent twice: both callers get one answer.
+		let running = this.searching.get(request.key)
+		if (!running) {
+			running = this.runSearch(request)
+			const started = running
+			const clear = () => {
+				if (this.searching.get(request.key) === started) this.searching.delete(request.key)
+			}
+			started.then(clear, clear)
+			this.searching.set(request.key, started)
+		}
+		const done = await within(running, budget.remaining())
+		return { result: structuredClone(done.result), outcome: done.outcome }
+	}
+
+	/** Waits for a turn, asks the search server, and keeps a good answer for a while. */
+	private async runSearch(request: SearchRequest): Promise<Done<unknown>> {
+		const reserve = Math.floor(this.deps.config.callBudgetMs * 0.3)
+		const release = await this.gate.acquire(request.budget.remaining() - reserve)
 		try {
-			response = await this.deps.http(url, {
-				headers: { accept: 'application/json' },
-				signal: AbortSignal.timeout(20_000),
-			})
-		} catch {
-			throw new Error('The search backend did not answer')
+			const done = await this.askSearchServer(request)
+			if (isCacheable(done, request)) {
+				this.memory.set(request.key, structuredClone(done), this.deps.now().getTime())
+			}
+			return done
+		} finally {
+			release()
 		}
-		if (response.status === 403) {
-			throw new Error('The search backend refused JSON output. Switch json on in its settings.')
+	}
+
+	/** One pause and one more attempt, if this call has not used its retry and has the time. */
+	private async pauseForRetry(
+		budget: CallBudget,
+		used: boolean,
+		serverWaitMs?: number,
+	): Promise<boolean> {
+		const { retryWaitMs, retryMaxWaitMs } = this.deps.config
+		const wait = serverWaitMs ?? retryWaitMs
+		if (used || wait > retryMaxWaitMs || budget.remaining() < wait + MIN_RETRY_MS) return false
+		await this.sleep(wait)
+		return true
+	}
+
+	private async askSearchServer(request: SearchRequest): Promise<Done<unknown>> {
+		const { budget } = request
+		let retried = false
+		for (;;) {
+			const left = budget.remaining()
+			if (left < 500) throw new ReasonError(TOO_SLOW, 'timeout')
+			let response: Response
+			try {
+				response = await this.deps.http(request.url, {
+					headers: { accept: 'application/json' },
+					signal: AbortSignal.timeout(Math.min(left, SEARCH_ATTEMPT_MS)),
+				})
+			} catch (err) {
+				const slow =
+					err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+				if (slow && (await this.pauseForRetry(budget, retried))) {
+					retried = true
+					continue
+				}
+				throw slow
+					? new ReasonError('The search backend did not answer', 'timeout')
+					: new ReasonError('The search backend could not be reached', 'backend_down')
+			}
+			if (response.status === 403) {
+				throw new Error('The search backend refused JSON output. Switch json on in its settings.')
+			}
+			if (response.status === 429 || response.status === 503) {
+				const wait = retryAfterMs(response.headers.get('retry-after') ?? undefined)
+				if (await this.pauseForRetry(budget, retried, wait)) {
+					retried = true
+					continue
+				}
+				throw new ReasonError(
+					`The search backend answered ${response.status}`,
+					response.status === 429 ? 'rate_limit' : 'backend_down',
+				)
+			}
+			if (!response.ok) throw new Error(`The search backend answered ${response.status}`)
+			let data: SearchData
+			try {
+				data = (await response.json()) as SearchData
+			} catch {
+				throw new ReasonError(
+					'The search backend gave an answer that cannot be read',
+					'backend_down',
+				)
+			}
+			const answer = this.shapeSearch(request, data)
+			// Every engine ran out of time: that is a timeout, worth one more try if there is time.
+			if (answer.timedOut && (await this.pauseForRetry(budget, retried))) {
+				retried = true
+				continue
+			}
+			return answer.done
 		}
-		if (!response.ok) throw new Error(`The search backend answered ${response.status}`)
-		const data = (await response.json()) as {
-			results?: {
-				title?: string
-				url?: string
-				content?: string
-				engine?: string
-				engines?: string[]
-				publishedDate?: string | null
-			}[]
-			unresponsive_engines?: [string, string][]
-		}
+	}
+
+	private shapeSearch(
+		request: SearchRequest,
+		data: SearchData,
+	): { done: Done<unknown>; timedOut: boolean } {
+		const { sites, timeRange, language, limit, query } = request
 		const fetchedOn = this.iso()
 		const returned = data.results ?? []
 		const usable = returned.filter((r) => hasHost(r.url))
@@ -225,30 +357,49 @@ export class WebFrontDoor {
 				// Engines without time range support ignore it, so show the date they gave, if any.
 				...(timeRange && r.publishedDate ? { published_on: r.publishedDate } : {}),
 			}))
-		const unresponsive = (data.unresponsive_engines ?? []).map(([engine, reason]) => ({
-			engine,
-			reason,
+		const unresponsive = data.unresponsive_engines ?? []
+		const engines = unresponsive.map((e) => ({
+			engine: e[0],
+			reason: engineReason([e]),
+			detail: e[1],
 		}))
-		// Every engine failed: search is blocked from this server, which the bet watches for.
-		const blocked = results.length === 0 && unresponsive.length > 0
+		const why = unresponsive.length > 0 ? engineReason(unresponsive) : undefined
+		// Nothing came back and an engine said so: blocked only if one of them refused us.
+		const failed = results.length === 0 && why !== undefined
+		const blocked = failed && why !== undefined && isRefusal(why)
+		const note = !failed
+			? undefined
+			: blocked
+				? undefined
+				: why === 'timeout'
+					? 'No search engine answered in time. This is a timeout, not a block. Try again in a minute.'
+					: 'The search engines failed to answer. This is not a block. Try again in a minute.'
 		return {
-			result: {
-				query,
-				...(timeRange ? { time_range: timeRange } : {}),
-				...(sites.length > 0 ? { sites } : {}),
-				...(language ? { language } : {}),
-				...(dropped > 0 ? { dropped_broken_links: dropped } : {}),
-				fetched_on: fetchedOn,
-				count: results.length,
-				results,
-				...(blocked ? { blocked: true, unresponsive_engines: unresponsive } : {}),
-			},
-			outcome: {
-				call: 'search',
-				kind: 'search',
-				ok: !blocked,
-				blocked,
-				...(blocked ? { reason: engineReason(data.unresponsive_engines ?? []) } : {}),
+			timedOut: failed && !blocked && why === 'timeout',
+			done: {
+				result: {
+					query,
+					...(timeRange ? { time_range: timeRange } : {}),
+					...(sites.length > 0 ? { sites } : {}),
+					...(language ? { language } : {}),
+					...(dropped > 0 ? { dropped_broken_links: dropped } : {}),
+					fetched_on: fetchedOn,
+					count: results.length,
+					results,
+					...(blocked ? { blocked: true } : {}),
+					...(failed ? { reason: why, ...(note ? { failed: true, note } : {}) } : {}),
+					...(engines.length > 0
+						? { unresponsive_engines: engines, ...(failed ? {} : { partial: true }) }
+						: {}),
+				},
+				outcome: {
+					call: 'search',
+					kind: 'search',
+					ok: !failed,
+					blocked,
+					...(failed ? { reason: why } : {}),
+					...(why ? { enginesFailed: unresponsive.length, engineReason: why } : {}),
+				},
 			},
 		}
 	}
@@ -405,6 +556,7 @@ export class WebFrontDoor {
 
 	/** Reads one address. Refusals throw; blocks come back as data. */
 	private async load(rawUrl: string): Promise<Loaded | Blocked> {
+		const budget = new CallBudget(this.deps.config.callBudgetMs)
 		let parsed: URL
 		try {
 			parsed = new URL(rawUrl)
@@ -425,7 +577,7 @@ export class WebFrontDoor {
 			}
 		}
 
-		if (!site && !(await this.robotsAllow(parsed))) {
+		if (!site && !(await this.robotsAllow(parsed, budget))) {
 			return {
 				kind: 'none',
 				url: parsed.toString(),
@@ -453,7 +605,12 @@ export class WebFrontDoor {
 		}
 		let res: Awaited<ReturnType<typeof guardedFetch>>
 		try {
-			res = await guardedFetch(parsed.toString(), this.deps.fetchDeps, beforeHop)
+			res = await guardedFetch(
+				parsed.toString(),
+				this.deps.fetchDeps,
+				beforeHop,
+				this.retryPlan(budget),
+			)
 		} catch (err) {
 			if (err instanceof RedirectCapped) {
 				return this.fromArchive(parsed.toString(), err.site, err.reason)
@@ -496,7 +653,7 @@ export class WebFrontDoor {
 		if (
 			!finalSite &&
 			res.finalUrl.origin !== parsed.origin &&
-			!(await this.robotsAllow(res.finalUrl))
+			!(await this.robotsAllow(res.finalUrl, budget))
 		) {
 			return {
 				kind: 'none',
@@ -512,15 +669,14 @@ export class WebFrontDoor {
 		if (res.status >= 400) throw new Error(`The site answered ${res.status}`)
 
 		const loaded = await this.parseBody(res.body, contentType, url, fetchedOn)
-		const shortPage = loaded.text.length < 600
-		if (loaded.html && shortPage && looksLikeChallenge(loaded.html)) {
+		if (loaded.html && looksLikeChallenge(loaded.html, loaded.text)) {
 			return this.fromArchive(
 				parsed.toString(),
 				undefined,
 				'The site showed a captcha or challenge page',
 			)
 		}
-		if (loaded.kind === 'page' && shortPage && this.deps.config.crawl4aiUrl) {
+		if (loaded.kind === 'page' && loaded.text.length < 600 && this.deps.config.crawl4aiUrl) {
 			const rendered = await this.render(url)
 			if (rendered && rendered.markdown.length > loaded.text.length) {
 				loaded.text = rendered.markdown
@@ -644,34 +800,125 @@ export class WebFrontDoor {
 		}
 	}
 
-	/** robots.txt of the site, kept for an hour. A missing file allows, a server error does not. */
-	private async robotsAllow(url: URL): Promise<boolean> {
-		const rules = await this.robotsFor(url.origin)
+	/** The one retry a read may use. Social sites are never retried: their rules are their own. */
+	private retryPlan(budget: CallBudget): RetryPlan {
+		return {
+			budget,
+			sleep: this.sleep,
+			waitMs: this.deps.config.retryWaitMs,
+			maxWaitMs: this.deps.config.retryMaxWaitMs,
+			allow: (url) => socialSite(url) === null,
+		}
+	}
+
+	/** robots.txt of the site, kept for an hour. A missing file allows, a file that cannot be had fails the read. */
+	private async robotsAllow(url: URL, budget: CallBudget): Promise<boolean> {
+		const rules = await this.robotsFor(url.origin, budget)
 		return rules.allows(`${url.pathname}${url.search}`)
 	}
 
-	private async robotsFor(origin: string): Promise<Robots> {
+	private async robotsFor(origin: string, budget: CallBudget): Promise<Robots> {
 		const now = this.deps.now().getTime()
 		const cached = this.robots.get(origin)
 		if (cached && cached.until > now) return cached.rules
-		let rules: Robots
-		let ttl = ROBOTS_TTL_MS
+		if ((this.robotsFailed.get(origin) ?? 0) > now) throw robotsUnavailable()
+		// Reads of one site that start together share one robots.txt fetch.
+		const running = this.robotsRunning.get(origin)
+		if (running) return running
+		const fetching = this.fetchRobots(origin, budget)
+		this.robotsRunning.set(origin, fetching)
 		try {
-			const res = await guardedFetch(`${origin}/robots.txt`, this.deps.fetchDeps)
-			if (res.status >= 500) {
-				rules = denyAll
-				ttl = ROBOTS_RETRY_MS
-			} else if (res.status >= 400) rules = allowAll
-			else rules = parseRobots(decodeBody(res.body, res.headers['content-type'] ?? ''))
+			return await fetching
+		} finally {
+			this.robotsRunning.delete(origin)
+		}
+	}
+
+	/**
+	 * A robots.txt that cannot be had (the site is slow or erroring) is a timeout for the read,
+	 * not a site that asked us to stay away. The page is still not read without its rules.
+	 */
+	private async fetchRobots(origin: string, budget: CallBudget): Promise<Robots> {
+		const now = this.deps.now().getTime()
+		let rules: Robots
+		try {
+			const res = await guardedFetch(
+				`${origin}/robots.txt`,
+				this.deps.fetchDeps,
+				undefined,
+				this.retryPlan(budget),
+			)
+			if (res.status >= 500 || res.status === 429) throw robotsUnavailable()
+			rules =
+				res.status >= 400
+					? allowAll
+					: parseRobots(decodeBody(res.body, res.headers['content-type'] ?? ''))
 		} catch (err) {
 			// An address that is refused stays refused, with its own reason.
 			if (err instanceof RefusedError) throw err
-			rules = denyAll
-			ttl = ROBOTS_RETRY_MS
+			this.robotsFailed.set(origin, now + ROBOTS_RETRY_MS)
+			throw robotsUnavailable()
 		}
-		this.robots.set(origin, { rules, until: now + ttl })
+		this.robots.set(origin, { rules, until: now + ROBOTS_TTL_MS })
 		return rules
 	}
+}
+
+interface SearchData {
+	results?: {
+		title?: string
+		url?: string
+		content?: string
+		engine?: string
+		engines?: string[]
+		publishedDate?: string | null
+	}[]
+	unresponsive_engines?: [string, string][]
+}
+
+interface SearchRequest {
+	url: string
+	key: string
+	query: string
+	limit: number
+	timeRange: string | undefined
+	sites: string[]
+	language: string | undefined
+	budget: CallBudget
+}
+
+/**
+ * Only a good answer is remembered, and never one that holds a LinkedIn or Facebook address:
+ * the bet forbids keeping social pages, so a search that lists them is asked again each time.
+ */
+function isCacheable(done: Done<unknown>, request: SearchRequest): boolean {
+	if (!done.outcome.ok) return false
+	const out = done.result as { count: number; results: { link: string }[] }
+	if (out.count === 0) return false
+	const isSocial = (address: string) => {
+		try {
+			return socialSite(new URL(address)) !== null
+		} catch {
+			return false
+		}
+	}
+	return (
+		!request.sites.some((host) => isSocial(`https://${host}/`)) &&
+		!out.results.some((r) => isSocial(r.link))
+	)
+}
+
+/** The answer, or a timeout when the call's time is up first. The work itself is not stopped. */
+function within<T>(work: Promise<T>, ms: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined
+	const late = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new ReasonError(TOO_SLOW, 'timeout')), Math.max(ms, 0))
+	})
+	return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
+function robotsUnavailable(): ReasonError {
+	return new ReasonError('The site did not answer when its robots.txt was requested', 'timeout')
 }
 
 /** Stops a read when a redirect reaches a social site whose cap is used up. */

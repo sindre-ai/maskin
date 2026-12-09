@@ -15,6 +15,14 @@ export class RefusedError extends Error {
 	}
 }
 
+/** The host name has no address. Still a refusal to read, but its reason word is dns. */
+export class UnresolvedHostError extends RefusedError {
+	constructor() {
+		super('The host name could not be resolved')
+		this.name = 'UnresolvedHostError'
+	}
+}
+
 export interface ResolvedAddress {
 	address: string
 	family: 4 | 6
@@ -191,10 +199,10 @@ export async function assertPublicUrl(raw: string, options: GuardOptions): Promi
 	try {
 		addresses = await options.resolve(host)
 	} catch {
-		throw new RefusedError('The host name could not be resolved')
+		throw new UnresolvedHostError()
 	}
 	const first = addresses[0]
-	if (!first) throw new RefusedError('The host name could not be resolved')
+	if (!first) throw new UnresolvedHostError()
 	if (addresses.some((a) => isBlockedIp(a.address))) {
 		throw new RefusedError('Refused: the host name points at an internal or private address')
 	}

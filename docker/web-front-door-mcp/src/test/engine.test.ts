@@ -54,12 +54,10 @@ test('extract is stopped by robots.txt in the same way', async () => {
 	assert.deepEqual(asResult(result).fields, [])
 })
 
-test('robots.txt is fetched once an hour per site, a missing file allows and a server error blocks', async () => {
+test('robots.txt is fetched once an hour per site and a missing file allows', async () => {
 	const r = rig({
 		'https://one.example/a': html(ARTICLE),
 		'https://one.example/b': html(ARTICLE),
-		'https://down.example/robots.txt': { status: 503 },
-		'https://down.example/a': html(ARTICLE),
 	})
 	await r.web.read({ url: 'https://one.example/a' })
 	await r.web.read({ url: 'https://one.example/b' })
@@ -67,8 +65,6 @@ test('robots.txt is fetched once an hour per site, a missing file allows and a s
 	r.clock.now += 3_700_000
 	await r.web.read({ url: 'https://one.example/a' })
 	assert.equal(r.seen.filter((q) => q.url.pathname === '/robots.txt').length, 2)
-	const down = await r.web.read({ url: 'https://down.example/a' })
-	assert.equal(asResult(down.result).blocked, true)
 })
 
 test('a redirect to another site is checked against that site robots.txt', async () => {
