@@ -459,7 +459,7 @@ describe('LinkedObjectCard', () => {
 			}
 		})
 
-		it('shows only the post of a LinkedIn post that carries a header, and where it goes', async () => {
+		it('shows only the post of a LinkedIn post that carries a header, and no provider id', async () => {
 			useObject.mockReturnValue({
 				data: draft(
 					{
@@ -480,7 +480,7 @@ describe('LinkedObjectCard', () => {
 			expect(screen.getByText('LinkedIn post')).toBeInTheDocument()
 			await expandDraft()
 			expect(screen.getByText('Most agent demos fail on the handoff.')).toBeInTheDocument()
-			expect(screen.getByText('sebk_personal')).toBeInTheDocument()
+			expect(screen.queryByText('sebk_personal')).not.toBeInTheDocument()
 			expect(screen.queryByText(/--- POST ---/)).not.toBeInTheDocument()
 		})
 	})

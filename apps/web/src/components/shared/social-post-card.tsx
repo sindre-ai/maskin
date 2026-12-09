@@ -37,13 +37,17 @@ export function isPostPreview(preview: ObjectPreview | null | undefined): boolea
 	return Boolean(preview && postNetworkOf(preview.kind))
 }
 
+/** Detail lines the post card draws for itself: its pictures, and the account as the author row. */
+const CARD_DRAWN_DETAILS = new Set(['Images or video', 'Posting as'])
+
 /**
- * The detail lines the post card shows for itself: the pictures are drawn on the card, so the
- * line that lists their file ids would only repeat them as raw ids.
+ * The detail lines left over once the card has drawn its own: the pictures are drawn on the card,
+ * and the author row stands for the account, so the lines that would print their raw ids (file
+ * ids, a provider id such as sebk_personal) are dropped.
  */
 export function withoutMediaDetails(preview: ObjectPreview): ObjectPreview {
 	if (!isPostPreview(preview)) return preview
-	return { ...preview, details: preview.details.filter((d) => d.label !== 'Images or video') }
+	return { ...preview, details: preview.details.filter((d) => !CARD_DRAWN_DETAILS.has(d.label)) }
 }
 
 const NETWORK_NAME: Record<PostNetwork, string> = {
@@ -68,7 +72,7 @@ function Avatar({ name, className }: { name: string; className?: string }) {
 			aria-hidden
 			data-post-avatar=""
 			className={cn(
-				'flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] font-semibold text-secondary-foreground',
+				'flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-[13px] font-semibold text-secondary-foreground',
 				className,
 			)}
 		>
@@ -327,15 +331,28 @@ export function SocialPostCard({
 	const author = useAuthor(preview)
 	if (!network) return <>{children}</>
 	const media = preview.media ?? []
-	const text = (
-		<div data-post-text="" className="px-3 py-2 text-[14px]">
-			{network === 'instagram' ? (
-				<span className="mr-1.5 text-[14px] font-semibold text-foreground">{author.name}</span>
-			) : null}
-			{children}
-			{more}
-		</div>
-	)
+	const text =
+		network === 'instagram' ? (
+			// The name sits on the first line of the caption, as on Instagram. The caller's text box is a
+			// block, so the two share a row instead of the name stacking above it.
+			<div data-post-text="" className="flex items-baseline gap-1.5 px-3 py-2 text-[14px]">
+				<span
+					data-post-caption-name=""
+					className="shrink-0 text-[14px] font-semibold text-foreground"
+				>
+					{author.name}
+				</span>
+				<div className="min-w-0 flex-1">
+					{children}
+					{more}
+				</div>
+			</div>
+		) : (
+			<div data-post-text="" className="px-3 py-2 text-[14px]">
+				{children}
+				{more}
+			</div>
+		)
 	return (
 		<article
 			data-social-post={network}

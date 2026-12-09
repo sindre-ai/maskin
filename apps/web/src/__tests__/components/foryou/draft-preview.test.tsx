@@ -41,15 +41,16 @@ describe('DraftPreview', () => {
 		expect(screen.getByText('Hej Hans.')).toBeInTheDocument()
 	})
 
-	it('shows where a post is published, from its preview', () => {
+	it('draws the author row, not the provider id, for a post', () => {
 		render(
 			<DraftPreview
 				workspaceId="ws-1"
 				draft={{ label: 'LinkedIn post', body: 'The post.', preview }}
 			/>,
 		)
-		expect(screen.getByText('Posting as')).toBeInTheDocument()
-		expect(screen.getByText('sebk_personal')).toBeInTheDocument()
+		expect(screen.getByText('The post.')).toBeInTheDocument()
+		expect(screen.queryByText('Posting as')).not.toBeInTheDocument()
+		expect(screen.queryByText('sebk_personal')).not.toBeInTheDocument()
 	})
 
 	it('shows nothing for a draft with no text and no file', () => {

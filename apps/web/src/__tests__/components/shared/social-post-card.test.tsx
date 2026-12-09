@@ -51,14 +51,15 @@ describe('postNetworkOf', () => {
 		expect(isPostPreview(buildPreview({ kind: 'email' }))).toBe(false)
 	})
 
-	it('drops the line that lists file ids, and no other', () => {
+	it('drops the lines the card draws itself (file ids, the account id), and no other', () => {
 		const preview = buildPreview({
 			details: [
 				{ label: 'Posting as', value: 'a' },
 				{ label: 'Images or video', value: 'id-1, id-2' },
+				{ label: 'Scheduled', value: 'Mon' },
 			],
 		})
-		expect(withoutMediaDetails(preview).details).toEqual([{ label: 'Posting as', value: 'a' }])
+		expect(withoutMediaDetails(preview).details).toEqual([{ label: 'Scheduled', value: 'Mon' }])
 	})
 })
 
@@ -124,6 +125,25 @@ describe('SocialPostCard', () => {
 		const image = screen.getByAltText('slide-1.png')
 		const caption = screen.getByText('A caption.')
 		expect(image.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	})
+
+	it('puts the Instagram name on the same row as the caption, and gives the avatar a border', () => {
+		const { container } = render(
+			<SocialPostCard
+				workspaceId="ws"
+				preview={buildPreview({
+					kind: 'instagram_post',
+					author: { name: 'Maskin', headline: null },
+				})}
+			>
+				<p>A caption.</p>
+			</SocialPostCard>,
+		)
+		const row = container.querySelector('[data-post-text]') as HTMLElement
+		expect(row).toHaveClass('flex')
+		expect(row.querySelector('[data-post-caption-name]')).toHaveTextContent('Maskin')
+		expect(row).toContainElement(screen.getByText('A caption.'))
+		expect(container.querySelector('[data-post-avatar]')).toHaveClass('border')
 	})
 
 	it('shows a single image without a counter', () => {
