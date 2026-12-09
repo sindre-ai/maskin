@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 import { pushFaroError } from '@/lib/faro'
 import { captureException } from '@/lib/sentry'
+import { isChunkLoadError, reloadForChunkLoadError } from '@/lib/stale-build-reload'
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 
@@ -50,6 +51,10 @@ export function RouteError({
 	useEffect(() => {
 		if (capturedRef.current === error) return
 
+		// A page file missing after a deploy is fixed by loading the new release, so reload (once a
+		// minute at most) before reporting. If the guard says no, it falls through to the normal screen.
+		if (reloadForChunkLoadError(error)) return
+
 		if (compact) {
 			const timer = window.setTimeout(() => {
 				reportRouteError(error)
@@ -63,6 +68,11 @@ export function RouteError({
 	}, [error, compact])
 
 	const handleRetry = () => {
+		// Invalidating the router cannot fetch a file the server no longer has; only a reload can.
+		if (isChunkLoadError(error)) {
+			window.location.reload()
+			return
+		}
 		if (onRetry) {
 			onRetry()
 			return
