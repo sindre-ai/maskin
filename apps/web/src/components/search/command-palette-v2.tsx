@@ -896,7 +896,7 @@ function LauncherPanel({
 			<button
 				type="button"
 				aria-label="Close palette"
-				className="fixed inset-0 bg-foreground/45"
+				className="fixed inset-0 bg-black/45"
 				onClick={onClose}
 			/>
 			<div
