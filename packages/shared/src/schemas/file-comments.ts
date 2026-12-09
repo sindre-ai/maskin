@@ -100,13 +100,40 @@ export type UpdateFileCommentInput = z.infer<typeof updateFileCommentSchema>
 
 // POST /files/:id/comments/rounds — client generates `roundId` at draft time
 // so a retried Send from a wobbly client is a no-op after the first success.
+//
+// `targetObjectId` is the id of whatever receives the round, named by `targetKind`: a bet or task
+// the file is attached to (the default, as before), a flow it is pinned to, or the chat it was
+// made in. The name stays so a client that sends no kind keeps working.
+export const roundTargetKindSchema = z.enum(['object', 'flow', 'chat'])
+
+export type RoundTargetKind = z.infer<typeof roundTargetKindSchema>
+
 export const sendRoundSchema = z.object({
 	roundId: z.string().uuid(),
 	targetObjectId: z.string().uuid(),
+	targetKind: roundTargetKindSchema.optional(),
 	commentIds: z.array(z.string().uuid()).min(1).max(200),
 })
 
 export type SendRoundInput = z.infer<typeof sendRoundSchema>
+
+// GET /files/:id/comments/receivers — the flow and chat a round can go to besides the bet or task
+// the file is attached to. `receiver*` is who gets it: the flow's driver, or the agent that wrote
+// the file.
+export const fileRoundReceiverSchema = z.object({
+	kind: z.enum(['flow', 'chat']),
+	id: z.string().uuid(),
+	title: z.string(),
+	receiverId: z.string().uuid().nullable(),
+	receiverName: z.string().nullable(),
+	receiverType: z.enum(['human', 'agent']).nullable(),
+})
+
+export type FileRoundReceiver = z.infer<typeof fileRoundReceiverSchema>
+
+export const fileRoundReceiversResponseSchema = z.object({
+	receivers: z.array(fileRoundReceiverSchema),
+})
 
 export const fileCommentSchema = z.object({
 	id: z.string().uuid(),

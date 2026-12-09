@@ -5,6 +5,7 @@ import {
 	FILE_COMMENTS_ROUND_ERROR_CODES,
 	createFileCommentSchema,
 	fileCommentSchema,
+	fileRoundReceiversResponseSchema,
 	sendRoundResponseSchema,
 	sendRoundSchema,
 	updateFileCommentSchema,
@@ -16,15 +17,24 @@ import { designRoundCounts, designRoundList } from '../lib/design-round'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { reserveRoundSlot } from '../lib/file-comment-round-limiter'
 import { migrateLegacyAnnotationsIfNeeded } from '../lib/file-comments-migration'
+import {
+	listExtraReceivers,
+	loadChatReceiver,
+	loadFlowReceivers,
+} from '../lib/file-round-receivers'
 import { logger } from '../lib/logger'
 import { errorSchema } from '../lib/openapi-schemas'
 import { isWorkspaceMember, isWorkspaceWriter } from '../lib/workspace-auth'
+import { insertConversationMessage } from '../services/conversation-messages'
+import { evaluateAndRespond } from '../services/conversation-responder'
+import type { SessionManager } from '../services/session-manager'
 
 type Env = {
 	Variables: {
 		db: Database
 		actorId: string
 		actorType?: string
+		sessionManager: SessionManager
 	}
 }
 
@@ -340,6 +350,38 @@ app.openapi(patchFileCommentRoute, (async (c) => {
 	return c.json(toDto(updated), 200)
 }) as RouteHandler<typeof patchFileCommentRoute, Env>)
 
+// -- GET /:id/comments/receivers — where a round can go besides the attached items --------
+
+const getRoundReceiversRoute = createRoute({
+	method: 'get',
+	path: '/{id}/comments/receivers',
+	tags: ['Files'],
+	summary: 'The flow and chat a review round can go to, besides the items the file is attached to.',
+	request: { params: fileCommentParamSchema },
+	responses: {
+		200: {
+			content: { 'application/json': { schema: fileRoundReceiversResponseSchema } },
+			description:
+				'Flows the file is pinned to, then the chat it was made in (when the caller is in it)',
+		},
+		404: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'File not found',
+		},
+	},
+})
+
+app.openapi(getRoundReceiversRoute, (async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { id: fileId } = c.req.valid('param')
+	const [file] = await db.select().from(files).where(eq(files.id, fileId)).limit(1)
+	if (!file || !(await isWorkspaceMember(db, actorId, file.workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'File not found'), 404 as never)
+	}
+	return c.json({ receivers: await listExtraReceivers(db, file, actorId) }, 200)
+}) as RouteHandler<typeof getRoundReceiversRoute, Env>)
+
 // -- POST /:id/comments/rounds — transactional round-send --------------------
 
 const sendRoundRoute = createRoute({
@@ -347,7 +389,8 @@ const sendRoundRoute = createRoute({
 	path: '/{id}/comments/rounds',
 	'x-viewer-policy': 'writer',
 	tags: ['Files'],
-	summary: 'Send a batched review round to the attaching object driver.',
+	summary:
+		'Send a batched review round to the driver of an attached item or a pinned flow, or to the chat the file was made in.',
 	request: {
 		params: fileCommentParamSchema,
 		body: { content: { 'application/json': { schema: sendRoundSchema } } },
@@ -380,7 +423,7 @@ app.openapi(sendRoundRoute, (async (c) => {
 	const db = c.get('db')
 	const actorId = c.get('actorId')
 	const { id: fileId } = c.req.valid('param')
-	const { roundId, targetObjectId, commentIds } = c.req.valid('json')
+	const { roundId, targetObjectId, commentIds, targetKind = 'object' } = c.req.valid('json')
 
 	const [file] = await db.select().from(files).where(eq(files.id, fileId)).limit(1)
 	if (!file || !(await isWorkspaceWriter(db, actorId, file.workspaceId))) {
@@ -429,36 +472,48 @@ app.openapi(sendRoundRoute, (async (c) => {
 		return c.json(rateLimitedBody(slot.retryAfterMs) as never, 429)
 	}
 
-	// -- Attaching-object validation (spec §Attaching-object lookup rules).
-	// Filter to non-archived server-side so an "only-archived attacher" file
-	// behaves identically to a zero-attacher one — no round path forward.
-	const attachers = await db
-		.select({ id: objects.id, status: objects.status, driver: objects.driver })
-		.from(relationships)
-		.innerJoin(objects, eq(objects.id, relationships.sourceId))
-		.where(
-			and(
-				eq(relationships.targetId, fileId),
-				eq(relationships.type, 'attached'),
-				eq(relationships.sourceType, 'object'),
-				eq(objects.workspaceId, file.workspaceId),
-			),
-		)
+	// -- Receiver validation (spec §Who receives it). An attached bet or task, a flow the file is
+	// pinned to, or the chat it was made in. Archived items are filtered out, so a file whose only
+	// receivers are archived behaves like one with none.
+	// A bet, task or flow takes the round as one comment that mentions its driver.
+	let target: { id: string; driver: string | null } | null = null
+	let chatTarget: Awaited<ReturnType<typeof loadChatReceiver>> = null
+	if (targetKind === 'chat') {
+		chatTarget = await loadChatReceiver(db, file, actorId)
+		if (!chatTarget || chatTarget.id !== targetObjectId) {
+			return c.json(wrongTargetBody() as never, 400)
+		}
+	} else {
+		let candidates: { id: string; driver: string | null }[]
+		if (targetKind === 'flow') {
+			candidates = await loadFlowReceivers(db, file)
+		} else {
+			const attachers = await db
+				.select({ id: objects.id, status: objects.status, driver: objects.driver })
+				.from(relationships)
+				.innerJoin(objects, eq(objects.id, relationships.sourceId))
+				.where(
+					and(
+						eq(relationships.targetId, fileId),
+						eq(relationships.type, 'attached'),
+						eq(relationships.sourceType, 'object'),
+						eq(objects.workspaceId, file.workspaceId),
+					),
+				)
+			candidates = attachers.filter((a) => a.status !== 'archived')
+		}
+		if (candidates.length === 0) {
+			return c.json(noAttacherBody() as never, 400)
+		}
+		target = candidates.find((a) => a.id === targetObjectId) ?? null
+		if (!target) {
+			return c.json(wrongTargetBody() as never, 400)
+		}
+	}
 
-	const liveAttachers = attachers.filter((a) => a.status !== 'archived')
-	if (liveAttachers.length === 0) {
-		return c.json(noAttacherBody() as never, 400)
-	}
-	if (!liveAttachers.some((a) => a.id === targetObjectId)) {
-		return c.json(wrongTargetBody() as never, 400)
-	}
-
-	const target = liveAttachers.find((a) => a.id === targetObjectId)
-	if (!target) {
-		// Unreachable: the .some() check above already proved a match; the
-		// biome noNonNullAssertion rule wants an explicit branch anyway.
-		return c.json(wrongTargetBody() as never, 400)
-	}
+	// Constants, so the narrowing holds inside the transaction callback below.
+	const objectTarget = target
+	const chatReceiver = chatTarget
 
 	// Comments must all belong to this file, be unsent (roundId IS NULL), and
 	// exist. Anything else is a stale client — STALE_COMMENTS so the caller
@@ -490,24 +545,27 @@ app.openapi(sendRoundRoute, (async (c) => {
 	const markList = designRoundList(marks)
 	const rollupContent = `${commentIds.length} new comments on ${filename} — open review round${
 		markList ? `\n\n${markList}` : ''
-	}`
+	}${chatReceiver ? `\n\nFile id: ${fileId}` : ''}`
 
 	try {
 		const result = await db.transaction(async (tx) => {
 			// Re-check target archival inside the tx with a row lock so a
 			// concurrent archive between validate-above and write-here is
 			// caught. Spec: return 409 TARGET_ARCHIVED so the client renders
-			// the archived-strip UX.
-			const [targetLocked] = await tx
-				.select({ id: objects.id, status: objects.status, driver: objects.driver })
-				.from(objects)
-				.where(eq(objects.id, targetObjectId))
-				.for('update')
-				.limit(1)
-			if (!targetLocked || targetLocked.status === 'archived') {
-				throw new TargetArchivedError()
+			// the archived-strip UX. A chat has no archive state to race.
+			let driverId: string | null = null
+			if (objectTarget) {
+				const [targetLocked] = await tx
+					.select({ id: objects.id, status: objects.status, driver: objects.driver })
+					.from(objects)
+					.where(eq(objects.id, targetObjectId))
+					.for('update')
+					.limit(1)
+				if (!targetLocked || targetLocked.status === 'archived') {
+					throw new TargetArchivedError()
+				}
+				driverId = targetLocked.driver ?? objectTarget.driver
 			}
-			const driverId = targetLocked.driver ?? target.driver
 
 			// Conditional update: only touch rows still unsent. The idempotency
 			// short-circuit above catches a retry of an already-committed round,
@@ -534,6 +592,20 @@ app.openapi(sendRoundRoute, (async (c) => {
 				throw new RoundRaceError()
 			}
 
+			// A chat gets the round as one message that tags the agent that wrote the file.
+			if (chatReceiver) {
+				const message = await insertConversationMessage(tx, {
+					conversationId: chatReceiver.id,
+					workspaceId: file.workspaceId,
+					actorId,
+					content: rollupContent,
+					metadata: { mentions: [chatReceiver.agentId] },
+					sessionId: null,
+				})
+				if (!message) throw new Error('round message was not created')
+				return { rollupEventId: message.id, comments: updated, messageId: message.id }
+			}
+
 			// ONE rollup event on the target object — see spec §Comment→timeline
 			// write model, Option B. `postComment` handles the mentions +
 			// subscription semantics inside the same tx (nested savepoint).
@@ -558,8 +630,26 @@ app.openapi(sendRoundRoute, (async (c) => {
 				},
 			})
 
-			return { rollupEventId: comment.id, comments: updated }
+			return { rollupEventId: comment.id, comments: updated, messageId: null }
 		})
+
+		// The message is committed, so the agent it tags can be woken. Best effort: the round is sent.
+		if (chatReceiver && result.messageId !== null) {
+			evaluateAndRespond({
+				db,
+				sessionManager: c.get('sessionManager'),
+				workspaceId: file.workspaceId,
+				conversationId: chatReceiver.id,
+				messageId: result.messageId,
+			}).catch((err: unknown) =>
+				logger.error('file-comments round: waking the chat agent failed', {
+					fileId,
+					roundId,
+					conversationId: chatReceiver.id,
+					error: String(err),
+				}),
+			)
+		}
 
 		// design_round_sent: once, here, after the commit. A replayed retry returns at the
 		// short-circuit above and a lost race returns from the catch below, so neither gets here.

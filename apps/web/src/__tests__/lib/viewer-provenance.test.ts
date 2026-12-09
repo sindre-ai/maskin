@@ -1,4 +1,9 @@
-import { type AttachingObject, pickTarget, resolveProvenance } from '@/lib/viewer-provenance'
+import {
+	type AttachingObject,
+	pickTarget,
+	resolveProvenance,
+	withReceivers,
+} from '@/lib/viewer-provenance'
 import { describe, expect, it } from 'vitest'
 
 function makeAttacher(overrides: Partial<AttachingObject> = {}): AttachingObject {
@@ -152,5 +157,65 @@ describe('pickTarget — picker resolution', () => {
 		const r = resolveProvenance([makeAttacher({ id: 'a' })])
 		const picked = pickTarget(r, 'unknown')
 		expect(picked).toBe(r)
+	})
+})
+
+describe('withReceivers — flow and chat as places to send a round', () => {
+	const flow = makeAttacher({
+		id: 'flow-1',
+		title: 'Customer prospecting',
+		kind: 'flow',
+		type: 'loop',
+	})
+	const chat = makeAttacher({ id: 'chat-1', title: 'Mockup chat', kind: 'chat', type: 'session' })
+
+	it('changes nothing when the file has no flow or chat', () => {
+		const base = resolveProvenance([makeAttacher()])
+		expect(withReceivers(base, [], null)).toBe(base)
+	})
+
+	it('sends to the flow when nothing is attached, and lists flow then chat', () => {
+		const r = withReceivers(resolveProvenance([]), [flow, chat], null)
+		expect(r.send).toBe('enabled')
+		expect(r.defaultTarget).toBe(flow)
+		expect(r.receivers).toEqual([flow, chat])
+		// The strip is about what is attached, so it stays hidden.
+		expect(r.strip.kind).toBe('hidden')
+	})
+
+	it('sends to the chat when it is the only receiver', () => {
+		const r = withReceivers(resolveProvenance([]), [chat], null)
+		expect(r.send).toBe('enabled')
+		expect(r.defaultTarget).toBe(chat)
+		expect(r.receivers).toEqual([chat])
+	})
+
+	it('keeps the attached item as the default and lists it first', () => {
+		const bet = makeAttacher({ id: 'bet-1' })
+		const r = withReceivers(resolveProvenance([bet]), [flow, chat], null)
+		expect(r.defaultTarget).toBe(bet)
+		expect(r.receivers).toEqual([bet, flow, chat])
+	})
+
+	it('lets the reviewer pick the chat instead', () => {
+		const bet = makeAttacher({ id: 'bet-1' })
+		const r = withReceivers(resolveProvenance([bet]), [flow, chat], 'chat-1')
+		expect(r.defaultTarget).toBe(chat)
+		expect(r.targetDriverType).toBe('human')
+	})
+
+	it('still asks for a pick when many items are attached', () => {
+		const many = [makeAttacher({ id: 'a' }), makeAttacher({ id: 'b' }), makeAttacher({ id: 'c' })]
+		const r = withReceivers(resolveProvenance(many), [flow], null)
+		expect(r.send).toBe('picker-required')
+		expect(r.defaultTarget).toBeNull()
+		expect(r.receivers).toHaveLength(4)
+	})
+
+	it('sends to the flow when the only attached item is archived', () => {
+		const gone = makeAttacher({ id: 'old', targetArchived: true })
+		const r = withReceivers(resolveProvenance([gone]), [flow], null)
+		expect(r.send).toBe('enabled')
+		expect(r.defaultTarget).toBe(flow)
 	})
 })

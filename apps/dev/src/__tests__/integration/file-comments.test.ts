@@ -1,15 +1,36 @@
 import { randomUUID } from 'node:crypto'
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, fileComments, files, relationships, workspaceMembers } from '@maskin/db/schema'
+import {
+	events,
+	conversationParticipants,
+	fileComments,
+	files,
+	messages,
+	relationships,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import type { PgNotifyBridge } from '@maskin/realtime'
 import { and, eq } from 'drizzle-orm'
 import { vi } from 'vitest'
 import { createApiError, formatZodError } from '../../lib/errors'
 import { resetRoundLimiterForTests } from '../../lib/file-comment-round-limiter'
-import { insertActor, insertObject, insertWorkspace } from '../factories'
+import {
+	ensureWorkspaceMember,
+	insertActor,
+	insertConversation,
+	insertObject,
+	insertWorkspace,
+} from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
 import { db, getTestActorId } from './global-setup'
+
+// Waking the chat agent is the responder's job and has its own tests; here it is only observed.
+const evaluateAndRespond = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+vi.mock('../../services/conversation-responder', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../services/conversation-responder')>()),
+	evaluateAndRespond,
+}))
 
 const { default: fileCommentsRoutes } = await import('../../routes/file-comments')
 
@@ -901,5 +922,224 @@ describe('File Comments Integration — round target stays in the file workspace
 			.from(events)
 			.where(and(eq(events.entityId, foreignObject.id), eq(events.action, 'commented')))
 		expect(rollups).toHaveLength(0)
+	})
+})
+
+describe('File Comments Integration — flow and chat receivers', () => {
+	let actorId: string
+	let workspaceId: string
+
+	beforeEach(async () => {
+		resetRoundLimiterForTests()
+		evaluateAndRespond.mockClear()
+		actorId = getTestActorId()
+		const ws = await insertWorkspace(db, actorId)
+		workspaceId = ws.id
+	})
+
+	async function pinToFlow(fileId: string, driver: string | null, status = 'active') {
+		return insertObject(db, workspaceId, actorId, {
+			type: 'loop',
+			status,
+			driver,
+			metadata: { views: [{ name: 'Prospects', file_id: fileId }] },
+		})
+	}
+
+	async function madeInChat(
+		fileId: string,
+		agentId: string,
+		members: string[] = [actorId, agentId],
+	) {
+		const chat = await insertConversation(db, workspaceId, actorId, { title: 'Mockup chat' })
+		for (const id of members) {
+			await db.insert(conversationParticipants).values({ conversationId: chat.id, actorId: id })
+		}
+		await db.insert(relationships).values({
+			sourceType: 'conversation',
+			sourceId: chat.id,
+			targetType: 'file',
+			targetId: fileId,
+			type: 'has_file',
+			createdBy: agentId,
+		})
+		return chat
+	}
+
+	async function newAgent() {
+		const agent = await insertActor(db, { type: 'agent', email: null })
+		await ensureWorkspaceMember(db, workspaceId, agent.id)
+		return agent
+	}
+
+	function send(
+		app: ReturnType<typeof createApp>,
+		fileId: string,
+		payload: {
+			targetObjectId: string
+			targetKind?: string
+			commentIds: string[]
+			roundId?: string
+		},
+	) {
+		return app.request(
+			jsonRequest('POST', `/api/files/${fileId}/comments/rounds`, {
+				roundId: payload.roundId ?? randomUUID(),
+				...payload,
+			}),
+		)
+	}
+
+	it('lists the flow a file is pinned to, with its driver', async () => {
+		const file = await insertFile(workspaceId, actorId)
+		const flow = await pinToFlow(file.id, actorId)
+		const app = createApp(actorId)
+		const res = await app.request(jsonGet(`/api/files/${file.id}/comments/receivers`))
+		expect(res.status).toBe(200)
+		const body = (await res.json()) as {
+			receivers: { kind: string; id: string; receiverId: string | null }[]
+		}
+		expect(body.receivers).toMatchObject([{ kind: 'flow', id: flow.id, receiverId: actorId }])
+	})
+
+	it('lists no receivers for a file with no flow and no chat, and skips archived flows', async () => {
+		const file = await insertFile(workspaceId, actorId)
+		await pinToFlow(file.id, actorId, 'archived')
+		const app = createApp(actorId)
+		const res = await app.request(jsonGet(`/api/files/${file.id}/comments/receivers`))
+		expect(((await res.json()) as { receivers: unknown[] }).receivers).toEqual([])
+	})
+
+	it('sends a round to a pinned flow as one comment mentioning its driver', async () => {
+		const file = await insertFile(workspaceId, actorId)
+		const flow = await pinToFlow(file.id, actorId)
+		const app = createApp(actorId)
+		const draft = await createDraft(app, file.id, { body: 'tighten the header' })
+
+		const res = await send(app, file.id, {
+			targetObjectId: flow.id,
+			targetKind: 'flow',
+			commentIds: [draft.id],
+		})
+
+		expect(res.status).toBe(200)
+		const rollups = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, flow.id), eq(events.action, 'commented')))
+		expect(rollups).toHaveLength(1)
+		const [row] = await db.select().from(fileComments).where(eq(fileComments.id, draft.id))
+		expect(row?.roundId).not.toBeNull()
+	})
+
+	it('refuses a flow the file is not pinned to', async () => {
+		const file = await insertFile(workspaceId, actorId)
+		const other = await insertObject(db, workspaceId, actorId, { type: 'loop', driver: actorId })
+		const app = createApp(actorId)
+		const draft = await createDraft(app, file.id, { body: 'note' })
+
+		const none = await send(app, file.id, {
+			targetObjectId: other.id,
+			targetKind: 'flow',
+			commentIds: [draft.id],
+		})
+		expect(none.status).toBe(400)
+		expect(((await none.json()) as { code: string }).code).toBe('NO_ATTACHER')
+
+		await pinToFlow(file.id, actorId)
+		const wrong = await send(app, file.id, {
+			targetObjectId: other.id,
+			targetKind: 'flow',
+			commentIds: [draft.id],
+		})
+		expect(wrong.status).toBe(400)
+		expect(((await wrong.json()) as { code: string }).code).toBe('WRONG_TARGET')
+	})
+
+	it('lists the chat a file was made in with the agent that wrote it', async () => {
+		const agent = await newAgent()
+		const file = await insertFile(workspaceId, agent.id)
+		const chat = await madeInChat(file.id, agent.id)
+		const app = createApp(actorId)
+		const res = await app.request(jsonGet(`/api/files/${file.id}/comments/receivers`))
+		const body = (await res.json()) as {
+			receivers: { kind: string; id: string; receiverId: string | null; receiverType: string }[]
+		}
+		expect(body.receivers).toMatchObject([
+			{ kind: 'chat', id: chat.id, receiverId: agent.id, receiverType: 'agent' },
+		])
+	})
+
+	it('does not offer a chat the sender is not in', async () => {
+		const agent = await newAgent()
+		const file = await insertFile(workspaceId, agent.id)
+		await madeInChat(file.id, agent.id, [agent.id])
+		const app = createApp(actorId)
+		const res = await app.request(jsonGet(`/api/files/${file.id}/comments/receivers`))
+		expect(((await res.json()) as { receivers: unknown[] }).receivers).toEqual([])
+	})
+
+	it('sends a round to the chat as one message tagging the agent, and wakes it', async () => {
+		const agent = await newAgent()
+		const file = await insertFile(workspaceId, agent.id)
+		const chat = await madeInChat(file.id, agent.id)
+		const app = createApp(actorId)
+		const draft = await createDraft(app, file.id, { body: 'make the card taller' })
+
+		const res = await send(app, file.id, {
+			targetObjectId: chat.id,
+			targetKind: 'chat',
+			commentIds: [draft.id],
+		})
+
+		expect(res.status).toBe(200)
+		const posted = await db.select().from(messages).where(eq(messages.conversationId, chat.id))
+		expect(posted).toHaveLength(1)
+		expect(posted[0]?.actorId).toBe(actorId)
+		expect(posted[0]?.metadata).toMatchObject({ mentions: [agent.id] })
+		expect(posted[0]?.content).toContain(file.id)
+		expect(evaluateAndRespond).toHaveBeenCalledTimes(1)
+		const [row] = await db.select().from(fileComments).where(eq(fileComments.id, draft.id))
+		expect(row?.roundId).not.toBeNull()
+	})
+
+	it('posts the chat message once when the same round is sent twice', async () => {
+		const agent = await newAgent()
+		const file = await insertFile(workspaceId, agent.id)
+		const chat = await madeInChat(file.id, agent.id)
+		const app = createApp(actorId)
+		const draft = await createDraft(app, file.id, { body: 'again' })
+		const roundId = randomUUID()
+		const payload = {
+			roundId,
+			targetObjectId: chat.id,
+			targetKind: 'chat',
+			commentIds: [draft.id],
+		}
+
+		expect((await send(app, file.id, payload)).status).toBe(200)
+		expect((await send(app, file.id, payload)).status).toBe(200)
+
+		const posted = await db.select().from(messages).where(eq(messages.conversationId, chat.id))
+		expect(posted).toHaveLength(1)
+		expect(evaluateAndRespond).toHaveBeenCalledTimes(1)
+	})
+
+	it('still sends to an attached bet when the file also has a flow', async () => {
+		const file = await insertFile(workspaceId, actorId)
+		await pinToFlow(file.id, actorId)
+		const bet = await insertObject(db, workspaceId, actorId, { type: 'bet', driver: actorId })
+		await attachFileToObject(file.id, bet.id, actorId)
+		const app = createApp(actorId)
+		const draft = await createDraft(app, file.id, { body: 'note' })
+
+		const res = await send(app, file.id, { targetObjectId: bet.id, commentIds: [draft.id] })
+
+		expect(res.status).toBe(200)
+		const rollups = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, bet.id), eq(events.action, 'commented')))
+		expect(rollups).toHaveLength(1)
 	})
 })

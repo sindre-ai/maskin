@@ -38,6 +38,12 @@ export interface AttachingObject {
 	// Server returns true when the object was archived after the edge was
 	// created (i.e. archived mid-review). The 'orphaned' variant fires.
 	targetArchived: boolean
+	// What receives the round. Absent means a bet or task the file is attached to. A flow and a
+	// chat are receivers too, though nothing is attached to them: for those `id` is the flow's or
+	// chat's own id, `type` is only the nearest object type, and `kind` is the truth.
+	kind?: 'object' | 'flow' | 'chat'
+	// Who gets the round, by name: the driver of the item or flow, or the agent that wrote the file.
+	receiverName?: string | null
 	// Server marks archived-from-the-start attachers as archived: true and
 	// filters them by default. When the client asks for the full list (for
 	// the "Attached to (archived)" strip in variant #5) they come through with
@@ -89,6 +95,10 @@ export interface ProvenanceResolution {
 	// kind of driver would receive the round if fired right now?
 	// null on 'zero' / 'archived' / 'orphaned' / 'many' pre-pick.
 	targetDriverType: DriverType | null
+	// Every place the round can go, in send order: the attached items, then the flows the file is
+	// pinned to, then the chat it was made in. Set only by `withReceivers`, and only when the file
+	// has a flow or chat; the Send to choice reads it.
+	receivers?: AttachingObject[]
 }
 
 // Deterministic resolver. Input is the raw list from
@@ -222,5 +232,34 @@ export function pickTarget(resolved: ProvenanceResolution, targetId: string): Pr
 		send: 'enabled',
 		defaultTarget: target,
 		targetDriverType: target.driverType,
+	}
+}
+
+// Adds the flows and chat a round can go to. They never change the strip, which is about what the
+// file is attached to, only what Send does: with no attached item the first of them is the default,
+// with attached items the default is the one it already was, and every receiver is listed for the
+// Send to choice. A file with many attached items still needs a pick first. Send is greyed out
+// only when the file has no receiver of any kind.
+export function withReceivers(
+	resolved: ProvenanceResolution,
+	extras: AttachingObject[],
+	selectedId: string | null,
+): ProvenanceResolution {
+	if (extras.length === 0) return resolved
+	const attached =
+		resolved.pickerOptions.length > 0
+			? resolved.pickerOptions
+			: resolved.defaultTarget
+				? [resolved.defaultTarget]
+				: []
+	const receivers = [...attached, ...extras]
+	const picked = selectedId ? (receivers.find((r) => r.id === selectedId) ?? null) : null
+	const target = picked ?? resolved.defaultTarget ?? (attached.length === 0 ? extras[0] : null)
+	return {
+		...resolved,
+		receivers,
+		defaultTarget: target,
+		send: target ? 'enabled' : resolved.send,
+		targetDriverType: target?.driverType ?? null,
 	}
 }
