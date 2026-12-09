@@ -31,10 +31,7 @@ const DECK_HTML = `<!doctype html>
 `
 
 test.describe('File review viewer — happy path (Slice 4)', () => {
-	test('open → review pin → comment → send round → deep-link filter', async ({
-		page,
-		account,
-	}) => {
+	test('open → review pin → comment → send round → deep-link filter', async ({ page, account }) => {
 		// Desktop viewport — the composed flow is desktop-primary per the
 		// parent bet's No-gos section. Responsive coverage lives in the
 		// rendered tests (viewer-responsive.test.tsx).
