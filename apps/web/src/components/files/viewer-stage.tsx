@@ -656,6 +656,26 @@ function HtmlViewerStage({
 		return () => document.removeEventListener('keydown', onDocKeyDown)
 	}, [designOn, designMode])
 
+	// Esc lets go of the picked element first, then leaves Review. Select parent and Delete remove
+	// or replace the button that had focus, so focus can fall outside the stage, whose own handler
+	// then never hears the key and the page would leave Review at once. Listen on the document
+	// too, but leave text fields alone so Esc still means what it does there.
+	useEffect(() => {
+		if (!designOn || !selection) return
+		const onDocKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented || event.key !== 'Escape') return
+			const t = event.target as HTMLElement | null
+			if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
+			if (t?.isContentEditable) return
+			event.preventDefault()
+			event.stopPropagation()
+			setSelection(null)
+			postToFrame({ type: DESIGN_CLEAR_MESSAGE })
+		}
+		document.addEventListener('keydown', onDocKeyDown)
+		return () => document.removeEventListener('keydown', onDocKeyDown)
+	}, [designOn, selection, postToFrame])
+
 	// Track the viewport size so computeFitWidth re-derives k on window resize / a
 	// sidebar toggle that changes the stage width. ResizeObserver is the
 	// invariant-preserving choice — window resize alone misses layout shifts
@@ -1517,7 +1537,7 @@ function PinOverlay({
 								: undefined
 						}
 						className={cn(
-							'pointer-events-auto absolute flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[10px] font-medium shadow-md',
+							'pointer-events-auto absolute flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[10px] font-medium shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
 							pin.kind === 'draft'
 								? 'bg-warning text-warning-foreground'
 								: 'bg-primary text-primary-foreground',

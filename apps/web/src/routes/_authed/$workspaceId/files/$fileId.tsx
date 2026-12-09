@@ -940,6 +940,7 @@ function FileViewerPage() {
 							if (!annotateMode) setPanelOpen(true)
 						}}
 						onSetReview={setReview}
+						mobileMode={isMobile}
 						commentCount={
 							textMode
 								? comments.filter((c) => !c.resolvedAt).length +
@@ -952,6 +953,11 @@ function FileViewerPage() {
 			<ViewerShell panelOpen={panelOpen} strip={strip}>
 				<div className="flex min-h-0 flex-1 overflow-hidden">
 					<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+						{isMobile && designEnabled && !textMode && (
+							<div className="flex shrink-0 justify-center px-4 pb-2">
+								<ModeControl review={annotateMode} disabled={!canWrite} onChange={setReview} />
+							</div>
+						)}
 						{readMode ? (
 							<FileReadView
 								file={file}
@@ -1151,6 +1157,7 @@ function TopBarActions({
 	annotateMode,
 	onToggleAnnotate,
 	onSetReview,
+	mobileMode,
 	commentCount,
 }: {
 	file: FileDetail
@@ -1170,14 +1177,27 @@ function TopBarActions({
 	annotateMode: boolean
 	onToggleAnnotate: () => void
 	onSetReview: (on: boolean) => void
+	// Below md the Browse and Review control sits in its own row above the stage, not in this bar:
+	// two labelled buttons at tap size do not fit beside the file name and New chat.
+	mobileMode: boolean
 	// Only text-first markdown files know their comment count; for the rest it is null.
 	commentCount: number | null
 }) {
 	const canWrite = useCanWrite()
 	return (
 		<div className="flex items-center gap-1">
-			{showAnnotate && designLabel && (
-				<ModeControl review={annotateMode} disabled={!canWrite} onChange={onSetReview} />
+			{showAnnotate && designLabel && !mobileMode && (
+				<>
+					{/* One line that says what the current mode does. From lg up, where the bar has room. */}
+					<span
+						aria-live="polite"
+						className="mr-1 hidden whitespace-nowrap text-xs text-muted-foreground lg:inline"
+						data-testid="mode-hint"
+					>
+						{annotateMode ? 'Hold Alt to click through' : 'Browse mode: use the mockup'}
+					</span>
+					<ModeControl review={annotateMode} disabled={!canWrite} onChange={onSetReview} />
+				</>
 			)}
 			{showAnnotate && !designLabel && (
 				<ViewerTooltip>
