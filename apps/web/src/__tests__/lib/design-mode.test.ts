@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
 	DESIGN_FRAME_SCRIPT,
+	DESIGN_MODE_KEY_MESSAGE,
+	DESIGN_SET_MESSAGE,
 	readDesignChange,
+	readDesignKeys,
 	readDesignLocated,
+	readDesignModeKey,
 	readDesignPage,
 	readDesignScreens,
 	readDesignSelection,
@@ -116,5 +120,143 @@ describe('readDesignScreens', () => {
 	it('keeps the ids that are text and drops the rest', () => {
 		expect(readDesignScreens({ ids: ['list', 3, '', 'item'] })).toEqual(['list', 'item'])
 		expect(readDesignScreens({})).toEqual([])
+	})
+})
+
+describe('readDesignModeKey and readDesignKeys', () => {
+	it('knows only the two mode actions', () => {
+		expect(readDesignModeKey({ action: 'toggle-review' })).toBe('toggle-review')
+		expect(readDesignModeKey({ action: 'browse' })).toBe('browse')
+		expect(readDesignModeKey({ action: 'delete' })).toBeNull()
+		expect(readDesignModeKey({})).toBeNull()
+	})
+
+	it('reads held keys as strict booleans', () => {
+		expect(readDesignKeys({ alt: true, shift: false })).toEqual({ alt: true, shift: false })
+		expect(readDesignKeys({ alt: 'yes', shift: 1 })).toEqual({ alt: false, shift: false })
+	})
+})
+
+// The frame script runs inside the mockup. Run it here in a frame of its own, with a button that
+// stands for the mockup's own link, and read what it posts to the viewer. A frame per test keeps
+// one test's script from listening in the next.
+describe('the frame script: Browse, Review and the Alt hold', () => {
+	let posted: Array<Record<string, unknown>> = []
+	let pageClicks = 0
+	let frame: HTMLIFrameElement
+	let win: Window & typeof globalThis
+	let button: HTMLButtonElement
+
+	function load() {
+		posted = []
+		pageClicks = 0
+		frame = document.createElement('iframe')
+		document.body.appendChild(frame)
+		win = frame.contentWindow as Window & typeof globalThis
+		win.document.body.innerHTML = '<button id="tab">History</button>'
+		button = win.document.getElementById('tab') as HTMLButtonElement
+		button.addEventListener('click', () => {
+			pageClicks += 1
+		})
+		// The frame's parent is the test window: catch what it posts there.
+		vi.spyOn(window, 'postMessage').mockImplementation(((message: unknown) => {
+			posted.push(message as Record<string, unknown>)
+		}) as typeof window.postMessage)
+		win.eval(DESIGN_FRAME_SCRIPT.replace(/^<script>/, '').replace(/<\/script>$/, ''))
+	}
+	function setReview(on: boolean) {
+		win.dispatchEvent(new win.MessageEvent('message', { data: { type: DESIGN_SET_MESSAGE, on } }))
+	}
+	function click(init: MouseEventInit = {}) {
+		button.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, ...init }))
+	}
+	function key(type: 'keydown' | 'keyup', init: KeyboardEventInit) {
+		win.document.dispatchEvent(new win.KeyboardEvent(type, { bubbles: true, ...init }))
+	}
+	const selects = () => posted.filter((m) => m.type === 'maskin:design:select')
+	const modeKeys = () =>
+		posted.filter((m) => m.type === DESIGN_MODE_KEY_MESSAGE).map((m) => m.action)
+	const cursor = () =>
+		win.document.head.querySelector('style[data-maskin-design]')?.textContent ?? ''
+
+	afterEach(() => {
+		vi.restoreAllMocks()
+		frame?.remove()
+	})
+
+	it('leaves clicks to the mockup in Browse', () => {
+		load()
+		click()
+		expect(pageClicks).toBe(1)
+		expect(selects()).toHaveLength(0)
+	})
+
+	it('marks one element in Browse while Alt and Shift are held, and the mockup does not hear it', () => {
+		load()
+		click({ altKey: true, shiftKey: true })
+		expect(pageClicks).toBe(0)
+		expect(selects()).toHaveLength(1)
+	})
+
+	it('does not mark in Browse with Alt alone', () => {
+		load()
+		click({ altKey: true })
+		expect(pageClicks).toBe(1)
+		expect(selects()).toHaveLength(0)
+	})
+
+	it('marks on a click in Review and keeps it from the mockup', () => {
+		load()
+		setReview(true)
+		click()
+		expect(pageClicks).toBe(0)
+		expect(selects()).toHaveLength(1)
+	})
+
+	it('lets a click through in Review while Alt is held, and marks again after', () => {
+		load()
+		setReview(true)
+		click({ altKey: true })
+		expect(pageClicks).toBe(1)
+		expect(selects()).toHaveLength(0)
+		click()
+		expect(pageClicks).toBe(1)
+		expect(selects()).toHaveLength(1)
+	})
+
+	it('shows a crosshair where a click marks and a hand where it passes through', () => {
+		load()
+		expect(cursor()).toBe('')
+		setReview(true)
+		expect(cursor()).toContain('crosshair')
+		key('keydown', { key: 'Alt', altKey: true })
+		expect(cursor()).toContain('pointer')
+		key('keyup', { key: 'Alt' })
+		expect(cursor()).toContain('crosshair')
+		setReview(false)
+		expect(cursor()).toBe('')
+	})
+
+	it('asks for Review on R, and for Browse on B and on Esc once nothing is marked', () => {
+		load()
+		key('keydown', { key: 'r' })
+		expect(modeKeys()).toEqual(['toggle-review'])
+		// B and Esc mean nothing in Browse.
+		key('keydown', { key: 'b' })
+		key('keydown', { key: 'Escape' })
+		expect(modeKeys()).toEqual(['toggle-review'])
+		setReview(true)
+		key('keydown', { key: 'b' })
+		key('keydown', { key: 'Escape' })
+		expect(modeKeys()).toEqual(['toggle-review', 'browse', 'browse'])
+	})
+
+	it('lets go of a marked element on Esc before it leaves Review', () => {
+		load()
+		setReview(true)
+		click()
+		key('keydown', { key: 'Escape' })
+		expect(posted.some((m) => m.type === 'maskin:design:cleared')).toBe(true)
+		expect(modeKeys()).toEqual([])
 	})
 })

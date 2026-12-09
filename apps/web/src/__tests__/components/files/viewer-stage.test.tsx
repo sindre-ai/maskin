@@ -818,3 +818,64 @@ describe('ViewerStage — design mode undo key', () => {
 		expect(onDesignStepBack).not.toHaveBeenCalled()
 	})
 })
+
+describe('ViewerStage — Browse and Review', () => {
+	const edge = () => screen.queryByTestId('design-review-edge')
+
+	it('draws no Review edge in Browse', () => {
+		render(<ViewerStage file={buildHtmlFile()} designEnabled />)
+		expect(edge()).toBeNull()
+	})
+
+	it('draws the edge in Review, and greys it while Alt is held', () => {
+		render(<ViewerStage file={buildHtmlFile()} designEnabled designMode />)
+		expect(edge()).not.toBeNull()
+		expect(edge()?.hasAttribute('data-passthrough')).toBe(false)
+		fireEvent.keyDown(window, { key: 'Alt', altKey: true })
+		expect(edge()?.getAttribute('data-passthrough')).toBe('true')
+		fireEvent.keyUp(window, { key: 'Alt' })
+		expect(edge()?.hasAttribute('data-passthrough')).toBe(false)
+	})
+
+	it('hands R, B and Esc heard in the frame to the host', () => {
+		const onDesignModeKey = vi.fn()
+		render(<ViewerStage file={buildHtmlFile()} designEnabled onDesignModeKey={onDesignModeKey} />)
+		const frame = screen.getByTitle('Preview of mockup.html') as HTMLIFrameElement
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent('message', {
+					source: frame.contentWindow,
+					data: { type: 'maskin:design:mode-key', action: 'toggle-review' },
+				}),
+			)
+		})
+		expect(onDesignModeKey).toHaveBeenCalledWith('toggle-review')
+	})
+
+	it('opens a pin on click and on Enter', () => {
+		const onPinClick = vi.fn()
+		render(
+			<ViewerStage
+				file={buildHtmlFile()}
+				pins={[
+					{ id: 'p1', page: null, positionDoc: { x: 0.5, y: 0.5 }, kind: 'saved', label: '1' },
+				]}
+				onPinClick={onPinClick}
+			/>,
+		)
+		const frame = screen.getByTitle('Preview of mockup.html') as HTMLIFrameElement
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent('message', {
+					source: frame.contentWindow,
+					data: { type: VIEWER_DOC_SIZE_MESSAGE, w: 1000, h: 800 },
+				}),
+			)
+		})
+		const pin = screen.getByRole('button', { name: '1' })
+		fireEvent.click(pin)
+		fireEvent.keyDown(pin, { key: 'Enter' })
+		expect(onPinClick).toHaveBeenCalledTimes(2)
+		expect(onPinClick).toHaveBeenCalledWith('p1')
+	})
+})

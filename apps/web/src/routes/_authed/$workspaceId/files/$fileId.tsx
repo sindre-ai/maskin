@@ -1,3 +1,4 @@
+import { DesignModeControl } from '@/components/files/design-mode-control'
 import { useEditableMarkdown } from '@/components/files/editable-markdown-stage'
 import { FileActionsMenu } from '@/components/files/file-actions-menu'
 import { isHtml } from '@/components/files/file-body'
@@ -41,7 +42,7 @@ import { trackFileViewerPinPlaced } from '@/lib/analytics'
 import { ApiError, type FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { applyDesignChanges } from '@/lib/design-apply'
-import type { DesignLocated } from '@/lib/design-mode'
+import type { DesignLocated, DesignModeKey } from '@/lib/design-mode'
 import {
 	type FileCommentDraft,
 	FileCommentsProvider,
@@ -321,13 +322,56 @@ function FileViewerPage() {
 	const canWrite = useCanWrite()
 	const designEnabled = designFlag && !!file && isHtml(file.mimeType)
 	const [designPageId, setDesignPageId] = useState<string | null>(null)
-	// Design mode starts on for an HTML file the person can edit; the header button turns it off.
-	const designDefaulted = useRef<string | null>(null)
+	// Review is design mode on; Browse is it off. A file always opens in Browse, so the mockup
+	// works as built. The mode then stays as the person left it until they open another file.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: fileId is the trigger, not a value read
 	useEffect(() => {
-		if (!designEnabled || !canWrite || designDefaulted.current === fileId) return
-		designDefaulted.current = fileId
-		setAnnotateMode(true)
-	}, [designEnabled, canWrite, fileId, setAnnotateMode])
+		if (designEnabled) setAnnotateMode(false)
+	}, [designEnabled, fileId, setAnnotateMode])
+	const reviewMode = designEnabled && annotateMode
+	// One door for the control, the keys and the keys heard inside the mockup frame. Entering
+	// Review opens the panel beside the mockup. Below lg the panel is a sheet over it, which would
+	// hide what is being marked, so it stays closed there.
+	const setReviewMode = useCallback(
+		(review: boolean) => {
+			if (!canWrite && review) return
+			setAnnotateMode(review)
+			if (review && panelLayout === 'inline') setPanelOpen(true)
+		},
+		[canWrite, panelLayout, setAnnotateMode],
+	)
+	const handleDesignModeKey = useCallback(
+		(key: DesignModeKey) => {
+			if (key === 'toggle-review') setReviewMode(!annotateMode)
+			else setReviewMode(false)
+		},
+		[annotateMode, setReviewMode],
+	)
+	// R toggles Review and B goes back to Browse, wherever the focus is on this page. Keys heard
+	// inside the mockup frame come through handleDesignModeKey instead. Esc is the existing
+	// binding above: it leaves Review, after the stage has let go of a selected element.
+	useEffect(() => {
+		if (!designEnabled) return
+		function onKeyDown(event: KeyboardEvent) {
+			const target = event.target as HTMLElement | null
+			if (
+				target?.tagName === 'INPUT' ||
+				target?.tagName === 'TEXTAREA' ||
+				target?.isContentEditable
+			)
+				return
+			if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+			if (event.key === 'r' || event.key === 'R') {
+				event.preventDefault()
+				handleDesignModeKey('toggle-review')
+			} else if (event.key === 'b' || event.key === 'B') {
+				event.preventDefault()
+				handleDesignModeKey('browse')
+			}
+		}
+		window.addEventListener('keydown', onKeyDown)
+		return () => window.removeEventListener('keydown', onKeyDown)
+	}, [designEnabled, handleDesignModeKey])
 	const handleElementComment = useCallback(
 		(mark: ElementMark) => {
 			addDraft({
@@ -905,6 +949,7 @@ function FileViewerPage() {
 						showAnnotate={!textMode}
 						designLabel={designEnabled}
 						annotateMode={annotateMode}
+						onDesignModeChange={setReviewMode}
 						onToggleAnnotate={() => {
 							setAnnotateMode(!annotateMode)
 							if (!annotateMode) setPanelOpen(true)
@@ -941,7 +986,7 @@ function FileViewerPage() {
 									pins={stagePins}
 									onPinPlace={handlePinPlace}
 									designEnabled={designEnabled}
-									designMode={designEnabled && annotateMode}
+									designMode={reviewMode}
 									onElementComment={handleElementComment}
 									onDesignPage={(page) => setDesignPageId(page.id)}
 									onElementChange={handleElementChange}
@@ -950,6 +995,8 @@ function FileViewerPage() {
 									designApiRef={designApiRef}
 									onDesignScreens={setScreenIds}
 									onDesignLocated={handleDesignLocated}
+									onDesignModeKey={handleDesignModeKey}
+									onPinClick={handleHighlightClick}
 								/>
 							</TextCommentsProvider>
 						)}
@@ -1047,6 +1094,7 @@ function TopBarActions({
 	showAnnotate,
 	designLabel,
 	annotateMode,
+	onDesignModeChange,
 	onToggleAnnotate,
 	commentCount,
 }: {
@@ -1062,9 +1110,11 @@ function TopBarActions({
 	// Files that open in the stage (HTML, decks, images) keep the Annotate button. A text-first
 	// markdown file has none: people comment there by selecting text.
 	showAnnotate: boolean
-	// Design mode (flag design-mode) on an HTML file: the same button reads Design mode.
+	// Design mode (flag design-mode) on an HTML file: Browse and Review replace the Annotate button.
 	designLabel: boolean
 	annotateMode: boolean
+	// Design mode: Browse (false) or Review (true) from the segmented control.
+	onDesignModeChange: (review: boolean) => void
 	onToggleAnnotate: () => void
 	// Only text-first markdown files know their comment count; for the rest it is null.
 	commentCount: number | null
@@ -1072,7 +1122,14 @@ function TopBarActions({
 	const canWrite = useCanWrite()
 	return (
 		<div className="flex items-center gap-1">
-			{showAnnotate && (
+			{showAnnotate && designLabel && (
+				<DesignModeControl
+					review={annotateMode}
+					onChange={onDesignModeChange}
+					reviewDisabled={!canWrite}
+				/>
+			)}
+			{showAnnotate && !designLabel && (
 				<ViewerTooltip>
 					<Button
 						variant={annotateMode ? 'secondary' : 'ghost'}
@@ -1080,11 +1137,11 @@ function TopBarActions({
 						className="max-md:h-11"
 						onClick={onToggleAnnotate}
 						disabled={!canWrite}
-						aria-label={designLabel ? 'Toggle design mode' : 'Toggle annotate mode'}
+						aria-label="Toggle annotate mode"
 						aria-pressed={annotateMode}
 					>
 						<MapPin size={14} className="md:hidden" />
-						<span className="hidden lg:inline">{designLabel ? 'Design mode' : 'Annotate'}</span>
+						<span className="hidden lg:inline">Annotate</span>
 					</Button>
 				</ViewerTooltip>
 			)}

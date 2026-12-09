@@ -16,6 +16,11 @@ export const DESIGN_LOCATED_MESSAGE = 'maskin:design:located'
 // A change made in the frame (text edit, remove, duplicate), and a request to undo the last one.
 export const DESIGN_CHANGE_MESSAGE = 'maskin:design:change'
 export const DESIGN_UNDO_MESSAGE = 'maskin:design:undo'
+// Held Alt and Shift keys, both ways: the frame tells the viewer what it heard, and the viewer
+// passes on what it heard, so the cursor and the hint agree wherever the focus is.
+export const DESIGN_KEYS_MESSAGE = 'maskin:design:keys'
+// A mode key pressed inside the frame (R, B or Esc), for the viewer to act on.
+export const DESIGN_MODE_KEY_MESSAGE = 'maskin:design:mode-key'
 // Viewer to frame.
 export const DESIGN_SET_MESSAGE = 'maskin:design:set'
 export const DESIGN_PARENT_MESSAGE = 'maskin:design:parent'
@@ -26,6 +31,22 @@ export const DESIGN_DUPLICATE_MESSAGE = 'maskin:design:duplicate'
 export const DESIGN_REVERT_MESSAGE = 'maskin:design:revert'
 // Show the page an item was made on and outline its element.
 export const DESIGN_GOTO_MESSAGE = 'maskin:design:goto'
+
+export type DesignModeKey = 'toggle-review' | 'browse'
+
+export function readDesignModeKey(data: Record<string, unknown>): DesignModeKey | null {
+	return data.action === 'toggle-review' || data.action === 'browse' ? data.action : null
+}
+
+/** Held modifier keys that change what a click does. */
+export interface DesignKeys {
+	alt: boolean
+	shift: boolean
+}
+
+export function readDesignKeys(data: Record<string, unknown>): DesignKeys {
+	return { alt: data.alt === true, shift: data.shift === true }
+}
 
 export type DesignPageSource = 'hash' | 'data-screen' | 'heading'
 
@@ -161,7 +182,12 @@ export function readDesignChange(data: Record<string, unknown>): DesignChange | 
 // must not use anything from this module: only its own arguments and browser globals.
 function designFrameMain(names: Record<string, string>) {
 	const OUTLINE = '#6366f1'
-	let active = false
+	// Review mode is on. In Review a click marks an element unless Alt is held (it then passes
+	// through to the mockup). In Browse a click is the mockup's own unless Alt and Shift are held
+	// (one element is marked and the mode does not change).
+	let review = false
+	let altDown = false
+	let shiftDown = false
 	let selected: Element | null = null
 	let lastPage = ''
 	// True while the script clicks a link or tab of the mockup to show a page.
@@ -278,6 +304,32 @@ function designFrameMain(names: Record<string, string>) {
 		if (attr) return { id: attr, source: 'data-screen', name: name || attr }
 		if (name) return { id: name, source: 'heading', name }
 		return { id: null, source: null, name: null }
+	}
+
+	function capturing(): boolean {
+		return review ? !altDown : altDown && shiftDown
+	}
+
+	// The cursor tells the mode: a crosshair where a click marks, a hand where it passes through.
+	// Browse leaves the mockup's own cursors alone.
+	const cursorStyle = document.createElement('style')
+	cursorStyle.setAttribute('data-maskin-design', '')
+	function applyCursor() {
+		const cursor = capturing() ? 'crosshair' : review ? 'pointer' : ''
+		cursorStyle.textContent = cursor ? `html,html *{cursor:${cursor} !important}` : ''
+		if (!cursorStyle.parentNode)
+			(document.head || document.documentElement).appendChild(cursorStyle)
+	}
+
+	// Remember the held keys and tell the viewer when they change. `modifiers` reads them off an
+	// event too, so a key pressed while another window had the focus is still caught.
+	function setKeys(alt: boolean, shift: boolean) {
+		if (alt === altDown && shift === shiftDown) return
+		altDown = alt
+		shiftDown = shift
+		applyCursor()
+		if (!capturing()) place(hoverBox, null)
+		post(names.keys, { alt, shift })
 	}
 
 	function post(type: string, extra?: Record<string, unknown>) {
@@ -613,18 +665,20 @@ function designFrameMain(names: Record<string, string>) {
 	document.addEventListener(
 		'mousemove',
 		(e) => {
-			if (!active || editing) return
+			setKeys(e.altKey, e.shiftKey)
+			if (!capturing() || editing) return
 			const el = document.elementFromPoint(e.clientX, e.clientY)
 			place(hoverBox, el && !el.hasAttribute('data-maskin-design') ? el : null)
 		},
 		true,
 	)
-	// In design mode a click picks the element and never reaches the mockup, so links and
-	// buttons do not fire while you are marking.
+	// While a click marks, it picks the element and never reaches the mockup, so links and
+	// buttons do not fire. Otherwise it is the mockup's own click and we stay out of its way.
 	document.addEventListener(
 		'click',
 		(e) => {
-			if (!active || navigating) return
+			setKeys(e.altKey, e.shiftKey)
+			if (!capturing() || navigating) return
 			// A click inside the text being edited places the caret; it is not a new pick.
 			if (editing?.contains(e.target as Node)) return
 			e.preventDefault()
@@ -637,7 +691,8 @@ function designFrameMain(names: Record<string, string>) {
 	document.addEventListener(
 		'dblclick',
 		(e) => {
-			if (!active || editing) return
+			setKeys(e.altKey, e.shiftKey)
+			if (!capturing() || editing) return
 			e.preventDefault()
 			e.stopPropagation()
 			select(e.target as Element)
@@ -648,9 +703,26 @@ function designFrameMain(names: Record<string, string>) {
 	document.addEventListener(
 		'keydown',
 		(e) => {
-			if (!active || typing(e.target)) return
+			if (e.key === 'Alt' || e.key === 'Shift') setKeys(e.altKey, e.shiftKey)
+			if (typing(e.target)) return
+			// Mode keys work in either mode, so Review can be started from inside the mockup.
+			if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !editing) {
+				if (e.key === 'r' || e.key === 'R') {
+					e.preventDefault()
+					post(names.modeKey, { action: 'toggle-review' })
+					return
+				}
+				if ((e.key === 'b' || e.key === 'B') && review) {
+					e.preventDefault()
+					post(names.modeKey, { action: 'browse' })
+					return
+				}
+			}
+			if (!review && !selected) return
 			if (e.key === 'Escape') {
-				clear()
+				// Esc first lets go of the element, then leaves Review.
+				if (selected) clear()
+				else if (review) post(names.modeKey, { action: 'browse' })
 			} else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
 				// The viewer owns the list of changes, so it decides which one is last.
 				e.preventDefault()
@@ -671,16 +743,27 @@ function designFrameMain(names: Record<string, string>) {
 		},
 		true,
 	)
+	document.addEventListener('keyup', (e) => {
+		if (e.key === 'Alt' || e.key === 'Shift') setKeys(e.altKey, e.shiftKey)
+	})
+	// A key released while another window had the focus never reports; do not stay stuck on.
+	window.addEventListener('blur', () => setKeys(false, false))
 	window.addEventListener('message', (e) => {
 		const d = e.data
 		if (!d || typeof d !== 'object') return
 		if (d.type === names.set) {
-			active = !!d.on
-			if (!active) {
+			review = !!d.on
+			applyCursor()
+			if (!review) {
 				selected = null
 				place(selectBox, null)
 				place(hoverBox, null)
 			}
+		} else if (d.type === names.keys) {
+			altDown = d.alt === true
+			shiftDown = d.shift === true
+			applyCursor()
+			if (!capturing()) place(hoverBox, null)
 		} else if (d.type === names.parent) {
 			const up = selected?.parentElement
 			if (up && up !== document.documentElement) select(up)
@@ -744,6 +827,8 @@ const FRAME_NAMES = {
 	comment: DESIGN_COMMENT_MESSAGE,
 	cleared: DESIGN_CLEARED_MESSAGE,
 	set: DESIGN_SET_MESSAGE,
+	keys: DESIGN_KEYS_MESSAGE,
+	modeKey: DESIGN_MODE_KEY_MESSAGE,
 	parent: DESIGN_PARENT_MESSAGE,
 	clear: DESIGN_CLEAR_MESSAGE,
 	goto: DESIGN_GOTO_MESSAGE,
