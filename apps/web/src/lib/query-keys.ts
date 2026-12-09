@@ -81,6 +81,7 @@ export const queryKeys = {
 	triggers: {
 		all: (workspaceId: string) => ['triggers', workspaceId] as const,
 		detail: (id: string) => ['triggers', 'detail', id] as const,
+		models: (workspaceId: string) => ['triggers', workspaceId, 'models'] as const,
 	},
 	loops: {
 		all: (workspaceId: string) => ['loops', workspaceId] as const,
@@ -97,12 +98,6 @@ export const queryKeys = {
 		vatCheckNote: (workspaceId: string, from: string, to: string) =>
 			['dinero-review', workspaceId, 'vat-check-note', from, to] as const,
 		all: (workspaceId: string) => ['dinero-review', workspaceId] as const,
-	},
-	dineroBooking: {
-		all: (workspaceId: string) => ['dinero-booking', workspaceId] as const,
-	},
-	sendPermissions: {
-		all: (workspaceId: string) => ['send-permissions', workspaceId] as const,
 	},
 	integrations: {
 		all: (workspaceId: string) => ['integrations', workspaceId] as const,

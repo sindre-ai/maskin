@@ -11,7 +11,7 @@
 
 import {
 	ACCOUNTING_LOOP_ACTOR_BOOKKEEPER,
-	ACCOUNTING_LOOP_DESCRIPTION,
+	ACCOUNTING_LOOP_BODY,
 	ACCOUNTING_LOOP_NAME,
 	ACCOUNTING_LOOP_SLUG,
 	ACCOUNTING_LOOP_USE_CASE,
@@ -34,7 +34,7 @@ const ACCOUNTING_CHECKLIST: LoopChecklist = {
 		},
 		{
 			title: 'Run the first connection check',
-			body: 'Needed: the connection check from the skill accounting-connection-check run once with no receipt. It must read the right company and offer no tool that books, pays or sends, unless a person has switched booking on. If Dinero was added as a custom tool, it must also show only Dinero tools on the allowed list. Do it as soon as Dinero is connected. If it fails, say the line that fits the failure and what the owner must do.',
+			body: 'Needed: the connection check from the skill accounting-connection-check run once with no receipt. It must read the right company and offer no tool that books, pays or sends, unless a person has switched booking on. If Dinero was added as a custom tool, it must also show that only the 18 tools placed at read or draft are open to the Bookkeeper. Do it as soon as Dinero is connected. If it fails, say the line that fits the failure and what the owner must do.',
 		},
 		{
 			title: 'Say which Dinero plan you have',
@@ -72,7 +72,9 @@ export const ACCOUNTING_LOOP = {
 	version: ACCOUNTING_LOOP_VERSION,
 	useCase: ACCOUNTING_LOOP_USE_CASE,
 	settings: ACCOUNTING_LOOP_SETTINGS,
-	description: ACCOUNTING_LOOP_DESCRIPTION,
+	description:
+		'Turns receipts into draft vouchers in Dinero and flags anything that breaks Danish bookkeeping and VAT rules.',
+	body: ACCOUNTING_LOOP_BODY,
 } as const
 
 export const ACCOUNTING_LOOP_ACTOR_IDS = [ACCOUNTING_LOOP_ACTOR_BOOKKEEPER] as const

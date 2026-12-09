@@ -1,10 +1,10 @@
 /**
- * Dinero's own tool descriptions tell the agent to "book afterwards with BookVoucher". While the
- * owner's booking switch is off BookVoucher is not on the agent's list (./allowed-tools.ts), so
- * that sends it looking for a tool it will never have. This rewrites the sentence to say a person
- * books in Dinero. The upstream text is Danish; only the BookVoucher references are touched, and a
- * description with none is returned as it is. Not applied when the switch is on, because then
- * BookVoucher is on the list and the text is true.
+ * Dinero's own tool descriptions tell the agent to "book afterwards with BookVoucher". Below Full
+ * access BookVoucher is not a tool the agent may call (./tool-levels.ts), so that sends it looking
+ * for a tool it will never have. This rewrites the sentence to say a person books in Dinero. The
+ * upstream text is Danish; only the BookVoucher references are touched, and a description with
+ * none is returned as it is. Not applied at Full, because then BookVoucher is callable and the
+ * text is true.
  */
 const BOOKED_BY_PERSON = 'Kladden bogføres af en person i Dinero, ikke af dig.'
 

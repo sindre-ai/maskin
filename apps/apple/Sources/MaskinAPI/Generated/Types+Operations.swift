@@ -7901,6 +7901,8 @@ public enum Operations {
                     public var metadata: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Input.Body.jsonPayload.metadataPayload?
                     /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/driver`.
                     public var driver: Swift.String?
+                    /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/expected_updated_at`.
+                    public var expected_updated_at: Foundation.Date?
                     /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/chat`.
                     public struct chatPayload: Codable, Hashable, Sendable {
                         /// - Remark: Generated from `#/paths/api/objects/{id}/PATCH/requestBody/json/chat/conversation_id`.
@@ -7938,6 +7940,7 @@ public enum Operations {
                     ///   - status:
                     ///   - metadata:
                     ///   - driver:
+                    ///   - expected_updated_at:
                     ///   - chat:
                     ///   - expected_status:
                     public init(
@@ -7948,6 +7951,7 @@ public enum Operations {
                         status: Swift.String? = nil,
                         metadata: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Input.Body.jsonPayload.metadataPayload? = nil,
                         driver: Swift.String? = nil,
+                        expected_updated_at: Foundation.Date? = nil,
                         chat: Operations.patch_sol_api_sol_objects_sol__lcub_id_rcub_.Input.Body.jsonPayload.chatPayload? = nil,
                         expected_status: Swift.String? = nil
                     ) {
@@ -7958,6 +7962,7 @@ public enum Operations {
                         self.status = status
                         self.metadata = metadata
                         self.driver = driver
+                        self.expected_updated_at = expected_updated_at
                         self.chat = chat
                         self.expected_status = expected_status
                     }
@@ -7969,6 +7974,7 @@ public enum Operations {
                         case status
                         case metadata
                         case driver
+                        case expected_updated_at
                         case chat
                         case expected_status
                     }
@@ -9157,7 +9163,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// The object is no longer in expected_status
+            /// The object is no longer in expected_status, or changed since expected_updated_at
             ///
             /// - Remark: Generated from `#/paths//api/objects/{id}/patch/responses/409`.
             ///
@@ -33997,25 +34003,31 @@ public enum Operations {
                             public var scope: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case1Payload.configPayload.scopePayload?
                             /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case1/config/skip_when_idle`.
                             public var skip_when_idle: Swift.Bool?
+                            /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case1/config/skip_when_nothing_due`.
+                            public var skip_when_nothing_due: Swift.Bool?
                             /// Creates a new `configPayload`.
                             ///
                             /// - Parameters:
                             ///   - expression:
                             ///   - scope:
                             ///   - skip_when_idle:
+                            ///   - skip_when_nothing_due:
                             public init(
                                 expression: Swift.String,
                                 scope: Operations.post_sol_api_sol_triggers.Input.Body.jsonPayload.Case1Payload.configPayload.scopePayload? = nil,
-                                skip_when_idle: Swift.Bool? = nil
+                                skip_when_idle: Swift.Bool? = nil,
+                                skip_when_nothing_due: Swift.Bool? = nil
                             ) {
                                 self.expression = expression
                                 self.scope = scope
                                 self.skip_when_idle = skip_when_idle
+                                self.skip_when_nothing_due = skip_when_nothing_due
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case expression
                                 case scope
                                 case skip_when_idle
+                                case skip_when_nothing_due
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/triggers/POST/requestBody/json/case1/config`.
@@ -35485,25 +35497,31 @@ public enum Operations {
                             public var scope: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Input.Body.jsonPayload.configPayload.Value1Payload.scopePayload?
                             /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value1/skip_when_idle`.
                             public var skip_when_idle: Swift.Bool?
+                            /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value1/skip_when_nothing_due`.
+                            public var skip_when_nothing_due: Swift.Bool?
                             /// Creates a new `Value1Payload`.
                             ///
                             /// - Parameters:
                             ///   - expression:
                             ///   - scope:
                             ///   - skip_when_idle:
+                            ///   - skip_when_nothing_due:
                             public init(
                                 expression: Swift.String,
                                 scope: Operations.patch_sol_api_sol_triggers_sol__lcub_id_rcub_.Input.Body.jsonPayload.configPayload.Value1Payload.scopePayload? = nil,
-                                skip_when_idle: Swift.Bool? = nil
+                                skip_when_idle: Swift.Bool? = nil,
+                                skip_when_nothing_due: Swift.Bool? = nil
                             ) {
                                 self.expression = expression
                                 self.scope = scope
                                 self.skip_when_idle = skip_when_idle
+                                self.skip_when_nothing_due = skip_when_nothing_due
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case expression
                                 case scope
                                 case skip_when_idle
+                                case skip_when_nothing_due
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/triggers/{id}/PATCH/requestBody/json/config/value1`.
@@ -41346,11 +41364,38 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/defaultAgentAccess`.
                         @frozen public enum defaultAgentAccessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                             case none = "none"
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/defaultAgentAccess`.
                         public var defaultAgentAccess: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultAgentAccessPayload
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/defaultGroupLevels`.
+                        public struct defaultGroupLevelsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/defaultGroupLevels/additionalProperties`.
+                            @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case read = "read"
+                                case draft = "draft"
+                                case read_write = "read_write"
+                            }
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultGroupLevelsPayload.additionalPropertiesPayload]
+                            /// Creates a new `defaultGroupLevelsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultGroupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/defaultGroupLevels`.
+                        public var defaultGroupLevels: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultGroupLevelsPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload`.
                         public struct grantsPayloadPayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/actorId`.
@@ -41359,25 +41404,56 @@ public enum Operations {
                             @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case none = "none"
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/access`.
                             public var access: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/groupLevels`.
+                            public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/groupLevels/additionalProperties`.
+                                @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case read = "read"
+                                    case draft = "draft"
+                                    case read_write = "read_write"
+                                }
+                                /// A container of undocumented properties.
+                                public var additionalProperties: [String: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload]
+                                /// Creates a new `groupLevelsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - additionalProperties: A container of undocumented properties.
+                                public init(additionalProperties: [String: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                    self.additionalProperties = additionalProperties
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try encoder.encodeAdditionalProperties(additionalProperties)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grantsPayload/groupLevels`.
+                            public var groupLevels: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload?
                             /// Creates a new `grantsPayloadPayload`.
                             ///
                             /// - Parameters:
                             ///   - actorId:
                             ///   - access:
+                            ///   - groupLevels:
                             public init(
                                 actorId: Swift.String,
-                                access: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                                access: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload,
+                                groupLevels: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload? = nil
                             ) {
                                 self.actorId = actorId
                                 self.access = access
+                                self.groupLevels = groupLevels
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case actorId
                                 case access
+                                case groupLevels
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/GET/responses/200/content/json/grants`.
@@ -41390,22 +41466,26 @@ public enum Operations {
                         ///   - integrationId:
                         ///   - mode:
                         ///   - defaultAgentAccess:
+                        ///   - defaultGroupLevels:
                         ///   - grants:
                         public init(
                             integrationId: Swift.String,
                             mode: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.modePayload,
                             defaultAgentAccess: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultAgentAccessPayload,
+                            defaultGroupLevels: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.defaultGroupLevelsPayload? = nil,
                             grants: Operations.get_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayload
                         ) {
                             self.integrationId = integrationId
                             self.mode = mode
                             self.defaultAgentAccess = defaultAgentAccess
+                            self.defaultGroupLevels = defaultGroupLevels
                             self.grants = grants
                         }
                         public enum CodingKeys: String, CodingKey {
                             case integrationId
                             case mode
                             case defaultAgentAccess
+                            case defaultGroupLevels
                             case grants
                         }
                     }
@@ -41677,25 +41757,56 @@ public enum Operations {
                         @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case none = "none"
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grantsPayload/access`.
                         public var access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grantsPayload/groupLevels`.
+                        public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grantsPayload/groupLevels/additionalProperties`.
+                            @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case read = "read"
+                                case draft = "draft"
+                                case read_write = "read_write"
+                            }
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload]
+                            /// Creates a new `groupLevelsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grantsPayload/groupLevels`.
+                        public var groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload?
                         /// Creates a new `grantsPayloadPayload`.
                         ///
                         /// - Parameters:
                         ///   - actorId:
                         ///   - access:
+                        ///   - groupLevels:
                         public init(
                             actorId: Swift.String,
-                            access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                            access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.accessPayload,
+                            groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Input.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload? = nil
                         ) {
                             self.actorId = actorId
                             self.access = access
+                            self.groupLevels = groupLevels
                         }
                         public enum CodingKeys: String, CodingKey {
                             case actorId
                             case access
+                            case groupLevels
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/requestBody/json/grants`.
@@ -41757,25 +41868,56 @@ public enum Operations {
                             @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case none = "none"
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grantsPayload/access`.
                             public var access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grantsPayload/groupLevels`.
+                            public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grantsPayload/groupLevels/additionalProperties`.
+                                @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case read = "read"
+                                    case draft = "draft"
+                                    case read_write = "read_write"
+                                }
+                                /// A container of undocumented properties.
+                                public var additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload]
+                                /// Creates a new `groupLevelsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - additionalProperties: A container of undocumented properties.
+                                public init(additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                    self.additionalProperties = additionalProperties
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try encoder.encodeAdditionalProperties(additionalProperties)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grantsPayload/groupLevels`.
+                            public var groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload?
                             /// Creates a new `grantsPayloadPayload`.
                             ///
                             /// - Parameters:
                             ///   - actorId:
                             ///   - access:
+                            ///   - groupLevels:
                             public init(
                                 actorId: Swift.String,
-                                access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload
+                                access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.accessPayload,
+                                groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants.Output.Ok.Body.jsonPayload.grantsPayloadPayload.groupLevelsPayload? = nil
                             ) {
                                 self.actorId = actorId
                                 self.access = access
+                                self.groupLevels = groupLevels
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case actorId
                                 case access
+                                case groupLevels
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/PUT/responses/200/content/json/grants`.
@@ -42478,19 +42620,52 @@ public enum Operations {
                     @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                         case none = "none"
                         case read = "read"
+                        case draft = "draft"
                         case read_write = "read_write"
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/requestBody/json/access`.
                     public var access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.accessPayload
+                    /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/requestBody/json/groupLevels`.
+                    public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/requestBody/json/groupLevels/additionalProperties`.
+                        @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case read = "read"
+                            case draft = "draft"
+                            case read_write = "read_write"
+                        }
+                        /// A container of undocumented properties.
+                        public var additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.groupLevelsPayload.additionalPropertiesPayload]
+                        /// Creates a new `groupLevelsPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - additionalProperties: A container of undocumented properties.
+                        public init(additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                            self.additionalProperties = additionalProperties
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                        }
+                        public func encode(to encoder: any Swift.Encoder) throws {
+                            try encoder.encodeAdditionalProperties(additionalProperties)
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/requestBody/json/groupLevels`.
+                    public var groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.groupLevelsPayload?
                     /// Creates a new `jsonPayload`.
                     ///
                     /// - Parameters:
                     ///   - access:
-                    public init(access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.accessPayload) {
+                    ///   - groupLevels:
+                    public init(
+                        access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.accessPayload,
+                        groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.groupLevelsPayload? = nil
+                    ) {
                         self.access = access
+                        self.groupLevels = groupLevels
                     }
                     public enum CodingKeys: String, CodingKey {
                         case access
+                        case groupLevels
                     }
                     public init(from decoder: any Swift.Decoder) throws {
                         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -42498,8 +42673,13 @@ public enum Operations {
                             Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.accessPayload.self,
                             forKey: .access
                         )
+                        self.groupLevels = try container.decodeIfPresent(
+                            Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Input.Body.jsonPayload.groupLevelsPayload.self,
+                            forKey: .groupLevels
+                        )
                         try decoder.ensureNoAdditionalProperties(knownKeys: [
-                            "access"
+                            "access",
+                            "groupLevels"
                         ])
                     }
                 }
@@ -42535,25 +42715,56 @@ public enum Operations {
                         @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case none = "none"
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/json/access`.
                         public var access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.accessPayload
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/json/groupLevels`.
+                        public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/json/groupLevels/additionalProperties`.
+                            @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case read = "read"
+                                case draft = "draft"
+                                case read_write = "read_write"
+                            }
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.groupLevelsPayload.additionalPropertiesPayload]
+                            /// Creates a new `groupLevelsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/json/groupLevels`.
+                        public var groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.groupLevelsPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
                         ///   - actorId:
                         ///   - access:
+                        ///   - groupLevels:
                         public init(
                             actorId: Swift.String,
-                            access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.accessPayload
+                            access: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.accessPayload,
+                            groupLevels: Operations.put_sol_api_sol_integrations_sol__lcub_id_rcub__sol_grants_sol__lcub_actorId_rcub_.Output.Ok.Body.jsonPayload.groupLevelsPayload? = nil
                         ) {
                             self.actorId = actorId
                             self.access = access
+                            self.groupLevels = groupLevels
                         }
                         public enum CodingKeys: String, CodingKey {
                             case actorId
                             case access
+                            case groupLevels
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/grants/{actorId}/PUT/responses/200/content/application\/json`.
@@ -45447,6 +45658,7 @@ public enum Operations {
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/level`.
                     @frozen public enum levelPayload: String, Codable, Hashable, Sendable, CaseIterable {
                         case read = "read"
+                        case draft = "draft"
                         case read_write = "read_write"
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/level`.
@@ -45458,25 +45670,55 @@ public enum Operations {
                     }
                     /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/scope`.
                     public var scope: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.scopePayload?
+                    /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/groups`.
+                    public struct groupsPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/groups/additionalProperties`.
+                        @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case read = "read"
+                            case draft = "draft"
+                            case read_write = "read_write"
+                        }
+                        /// A container of undocumented properties.
+                        public var additionalProperties: [String: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.groupsPayload.additionalPropertiesPayload]
+                        /// Creates a new `groupsPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - additionalProperties: A container of undocumented properties.
+                        public init(additionalProperties: [String: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.groupsPayload.additionalPropertiesPayload] = .init()) {
+                            self.additionalProperties = additionalProperties
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                        }
+                        public func encode(to encoder: any Swift.Encoder) throws {
+                            try encoder.encodeAdditionalProperties(additionalProperties)
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/integrations/{id}/allow-access/POST/requestBody/json/groups`.
+                    public var groups: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.groupsPayload?
                     /// Creates a new `jsonPayload`.
                     ///
                     /// - Parameters:
                     ///   - sessionId:
                     ///   - level:
                     ///   - scope:
+                    ///   - groups:
                     public init(
                         sessionId: Swift.String,
                         level: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.levelPayload,
-                        scope: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.scopePayload? = nil
+                        scope: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.scopePayload? = nil,
+                        groups: Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.groupsPayload? = nil
                     ) {
                         self.sessionId = sessionId
                         self.level = level
                         self.scope = scope
+                        self.groups = groups
                     }
                     public enum CodingKeys: String, CodingKey {
                         case sessionId
                         case level
                         case scope
+                        case groups
                     }
                     public init(from decoder: any Swift.Decoder) throws {
                         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -45492,10 +45734,15 @@ public enum Operations {
                             Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.scopePayload.self,
                             forKey: .scope
                         )
+                        self.groups = try container.decodeIfPresent(
+                            Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.groupsPayload.self,
+                            forKey: .groups
+                        )
                         try decoder.ensureNoAdditionalProperties(knownKeys: [
                             "sessionId",
                             "level",
-                            "scope"
+                            "scope",
+                            "groups"
                         ])
                     }
                 }
@@ -46327,11 +46574,71 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/defaultAgentAccess`.
                         @frozen public enum defaultAgentAccessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                             case none = "none"
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/defaultAgentAccess`.
                         public var defaultAgentAccess: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultAgentAccessPayload?
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/defaultGroupLevels`.
+                        public struct defaultGroupLevelsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/defaultGroupLevels/additionalProperties`.
+                            @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case read = "read"
+                                case draft = "draft"
+                                case read_write = "read_write"
+                            }
+                            /// A container of undocumented properties.
+                            public var additionalProperties: [String: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultGroupLevelsPayload.additionalPropertiesPayload]
+                            /// Creates a new `defaultGroupLevelsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - additionalProperties: A container of undocumented properties.
+                            public init(additionalProperties: [String: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultGroupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                self.additionalProperties = additionalProperties
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try encoder.encodeAdditionalProperties(additionalProperties)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/defaultGroupLevels`.
+                        public var defaultGroupLevels: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultGroupLevelsPayload?
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroupsPayload`.
+                        public struct actionGroupsPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroupsPayload/key`.
+                            public var key: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroupsPayload/label`.
+                            public var label: Swift.String
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroupsPayload/draft`.
+                            public var draft: Swift.Bool
+                            /// Creates a new `actionGroupsPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - key:
+                            ///   - label:
+                            ///   - draft:
+                            public init(
+                                key: Swift.String,
+                                label: Swift.String,
+                                draft: Swift.Bool
+                            ) {
+                                self.key = key
+                                self.label = label
+                                self.draft = draft
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case key
+                                case label
+                                case draft
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroups`.
+                        public typealias actionGroupsPayload = [Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.actionGroupsPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/actionGroups`.
+                        public var actionGroups: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.actionGroupsPayload?
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload`.
                         public struct agentGrantsPayloadPayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/actorId`.
@@ -46340,25 +46647,56 @@ public enum Operations {
                             @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case none = "none"
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/access`.
                             public var access: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.accessPayload
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/groupLevels`.
+                            public struct groupLevelsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/groupLevels/additionalProperties`.
+                                @frozen public enum additionalPropertiesPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case read = "read"
+                                    case draft = "draft"
+                                    case read_write = "read_write"
+                                }
+                                /// A container of undocumented properties.
+                                public var additionalProperties: [String: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload]
+                                /// Creates a new `groupLevelsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - additionalProperties: A container of undocumented properties.
+                                public init(additionalProperties: [String: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.groupLevelsPayload.additionalPropertiesPayload] = .init()) {
+                                    self.additionalProperties = additionalProperties
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try encoder.encodeAdditionalProperties(additionalProperties)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrantsPayload/groupLevels`.
+                            public var groupLevels: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.groupLevelsPayload?
                             /// Creates a new `agentGrantsPayloadPayload`.
                             ///
                             /// - Parameters:
                             ///   - actorId:
                             ///   - access:
+                            ///   - groupLevels:
                             public init(
                                 actorId: Swift.String,
-                                access: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.accessPayload
+                                access: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.accessPayload,
+                                groupLevels: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayloadPayload.groupLevelsPayload? = nil
                             ) {
                                 self.actorId = actorId
                                 self.access = access
+                                self.groupLevels = groupLevels
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case actorId
                                 case access
+                                case groupLevels
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/integrations/GET/responses/200/content/jsonPayload/agentGrants`.
@@ -46426,6 +46764,8 @@ public enum Operations {
                         ///   - providerMode:
                         ///   - displayName:
                         ///   - defaultAgentAccess:
+                        ///   - defaultGroupLevels:
+                        ///   - actionGroups:
                         ///   - agentGrants:
                         ///   - chatGrants:
                         public init(
@@ -46448,6 +46788,8 @@ public enum Operations {
                             providerMode: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.providerModePayload? = nil,
                             displayName: Swift.String? = nil,
                             defaultAgentAccess: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultAgentAccessPayload? = nil,
+                            defaultGroupLevels: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.defaultGroupLevelsPayload? = nil,
+                            actionGroups: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.actionGroupsPayload? = nil,
                             agentGrants: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.agentGrantsPayload? = nil,
                             chatGrants: Operations.get_sol_api_sol_integrations.Output.Ok.Body.jsonPayloadPayload.chatGrantsPayload? = nil
                         ) {
@@ -46470,6 +46812,8 @@ public enum Operations {
                             self.providerMode = providerMode
                             self.displayName = displayName
                             self.defaultAgentAccess = defaultAgentAccess
+                            self.defaultGroupLevels = defaultGroupLevels
+                            self.actionGroups = actionGroups
                             self.agentGrants = agentGrants
                             self.chatGrants = chatGrants
                         }
@@ -46493,6 +46837,8 @@ public enum Operations {
                             case providerMode
                             case displayName
                             case defaultAgentAccess
+                            case defaultGroupLevels
+                            case actionGroups
                             case agentGrants
                             case chatGrants
                         }
@@ -47462,6 +47808,7 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/defaultAgentAccess`.
                         @frozen public enum defaultAgentAccessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                             case none = "none"
                         }
@@ -47475,6 +47822,7 @@ public enum Operations {
                             @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case none = "none"
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/github/select-installation/POST/responses/200/content/json/agentGrantsPayload/access`.
@@ -48806,6 +49154,7 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/defaultAgentAccess`.
                         @frozen public enum defaultAgentAccessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                             case read = "read"
+                            case draft = "draft"
                             case read_write = "read_write"
                             case none = "none"
                         }
@@ -48819,6 +49168,7 @@ public enum Operations {
                             @frozen public enum accessPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case none = "none"
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/integrations/{id}/PATCH/responses/200/content/json/agentGrantsPayload/access`.
@@ -55716,6 +56066,8 @@ public enum Operations {
                 public var limit: Swift.Int?
                 /// - Remark: Generated from `#/paths/api/conversations/GET/query/offset`.
                 public var offset: Swift.Int?
+                /// - Remark: Generated from `#/paths/api/conversations/GET/query/external`.
+                public var external: Swift.Bool?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
@@ -55732,6 +56084,7 @@ public enum Operations {
                 ///   - later:
                 ///   - limit:
                 ///   - offset:
+                ///   - external:
                 public init(
                     pinned: Swift.Bool? = nil,
                     archived: Swift.Bool? = nil,
@@ -55745,7 +56098,8 @@ public enum Operations {
                     hide_quiet: Swift.Bool? = nil,
                     later: Swift.Bool? = nil,
                     limit: Swift.Int? = nil,
-                    offset: Swift.Int? = nil
+                    offset: Swift.Int? = nil,
+                    external: Swift.Bool? = nil
                 ) {
                     self.pinned = pinned
                     self.archived = archived
@@ -55760,6 +56114,7 @@ public enum Operations {
                     self.later = later
                     self.limit = limit
                     self.offset = offset
+                    self.external = external
                 }
             }
             public var query: Operations.get_sol_api_sol_conversations.Input.Query
@@ -55924,6 +56279,13 @@ public enum Operations {
                             public var needs_you: Swift.Bool
                             /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/later`.
                             public var later: Swift.Bool
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/external`.
+                            @frozen public enum externalPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case customer = "customer"
+                                case team = "team"
+                            }
+                            /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/external`.
+                            public var external: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.externalPayload?
                             /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/error`.
                             public struct errorPayload: Codable, Hashable, Sendable {
                                 /// - Remark: Generated from `#/paths/api/conversations/GET/responses/200/content/json/conversationsPayload/error/reason`.
@@ -55982,6 +56344,7 @@ public enum Operations {
                             ///   - working:
                             ///   - needs_you:
                             ///   - later:
+                            ///   - external:
                             ///   - error:
                             public init(
                                 id: Swift.String,
@@ -56008,6 +56371,7 @@ public enum Operations {
                                 working: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.workingPayload,
                                 needs_you: Swift.Bool,
                                 later: Swift.Bool,
+                                external: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.externalPayload? = nil,
                                 error: Operations.get_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.conversationsPayloadPayload.errorPayload? = nil
                             ) {
                                 self.id = id
@@ -56034,6 +56398,7 @@ public enum Operations {
                                 self.working = working
                                 self.needs_you = needs_you
                                 self.later = later
+                                self.external = external
                                 self.error = error
                             }
                             public enum CodingKeys: String, CodingKey {
@@ -56061,6 +56426,7 @@ public enum Operations {
                                 case working
                                 case needs_you
                                 case later
+                                case external
                                 case error
                             }
                         }
@@ -56844,6 +57210,7 @@ public enum Operations {
                             /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/level`.
                             @frozen public enum levelPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/conversations/POST/requestBody/json/initial_message_metadata/integration_access_request/level`.
@@ -57633,6 +58000,13 @@ public enum Operations {
                         public var participants: Operations.post_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.participantsPayload
                         /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/json/last_read_message_id`.
                         public var last_read_message_id: Swift.Double?
+                        /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/json/external`.
+                        @frozen public enum externalPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case customer = "customer"
+                            case team = "team"
+                        }
+                        /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/json/external`.
+                        public var external: Operations.post_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.externalPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -57652,6 +58026,7 @@ public enum Operations {
                         ///   - unread_count:
                         ///   - participants:
                         ///   - last_read_message_id:
+                        ///   - external:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -57668,7 +58043,8 @@ public enum Operations {
                             archived: Swift.Bool,
                             unread_count: Swift.Double,
                             participants: Operations.post_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.participantsPayload,
-                            last_read_message_id: Swift.Double? = nil
+                            last_read_message_id: Swift.Double? = nil,
+                            external: Operations.post_sol_api_sol_conversations.Output.Ok.Body.jsonPayload.externalPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -57686,6 +58062,7 @@ public enum Operations {
                             self.unread_count = unread_count
                             self.participants = participants
                             self.last_read_message_id = last_read_message_id
+                            self.external = external
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -57704,6 +58081,7 @@ public enum Operations {
                             case unread_count
                             case participants
                             case last_read_message_id
+                            case external
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/conversations/POST/responses/200/content/application\/json`.
@@ -57839,6 +58217,13 @@ public enum Operations {
                         public var participants: Operations.post_sol_api_sol_conversations.Output.Created.Body.jsonPayload.participantsPayload
                         /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/json/last_read_message_id`.
                         public var last_read_message_id: Swift.Double?
+                        /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/json/external`.
+                        @frozen public enum externalPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case customer = "customer"
+                            case team = "team"
+                        }
+                        /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/json/external`.
+                        public var external: Operations.post_sol_api_sol_conversations.Output.Created.Body.jsonPayload.externalPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -57858,6 +58243,7 @@ public enum Operations {
                         ///   - unread_count:
                         ///   - participants:
                         ///   - last_read_message_id:
+                        ///   - external:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -57874,7 +58260,8 @@ public enum Operations {
                             archived: Swift.Bool,
                             unread_count: Swift.Double,
                             participants: Operations.post_sol_api_sol_conversations.Output.Created.Body.jsonPayload.participantsPayload,
-                            last_read_message_id: Swift.Double? = nil
+                            last_read_message_id: Swift.Double? = nil,
+                            external: Operations.post_sol_api_sol_conversations.Output.Created.Body.jsonPayload.externalPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -57892,6 +58279,7 @@ public enum Operations {
                             self.unread_count = unread_count
                             self.participants = participants
                             self.last_read_message_id = last_read_message_id
+                            self.external = external
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -57910,6 +58298,7 @@ public enum Operations {
                             case unread_count
                             case participants
                             case last_read_message_id
+                            case external
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/conversations/POST/responses/201/content/application\/json`.
@@ -59293,6 +59682,13 @@ public enum Operations {
                         public var participants: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.participantsPayload
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/json/last_read_message_id`.
                         public var last_read_message_id: Swift.Double?
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/json/external`.
+                        @frozen public enum externalPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case customer = "customer"
+                            case team = "team"
+                        }
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/json/external`.
+                        public var external: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.externalPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -59312,6 +59708,7 @@ public enum Operations {
                         ///   - unread_count:
                         ///   - participants:
                         ///   - last_read_message_id:
+                        ///   - external:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -59328,7 +59725,8 @@ public enum Operations {
                             archived: Swift.Bool,
                             unread_count: Swift.Double,
                             participants: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.participantsPayload,
-                            last_read_message_id: Swift.Double? = nil
+                            last_read_message_id: Swift.Double? = nil,
+                            external: Operations.get_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.externalPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -59346,6 +59744,7 @@ public enum Operations {
                             self.unread_count = unread_count
                             self.participants = participants
                             self.last_read_message_id = last_read_message_id
+                            self.external = external
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -59364,6 +59763,7 @@ public enum Operations {
                             case unread_count
                             case participants
                             case last_read_message_id
+                            case external
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/conversations/{id}/GET/responses/200/content/application\/json`.
@@ -59753,6 +60153,13 @@ public enum Operations {
                         public var participants: Operations.patch_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.participantsPayload
                         /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/json/last_read_message_id`.
                         public var last_read_message_id: Swift.Double?
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/json/external`.
+                        @frozen public enum externalPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case customer = "customer"
+                            case team = "team"
+                        }
+                        /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/json/external`.
+                        public var external: Operations.patch_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.externalPayload?
                         /// Creates a new `jsonPayload`.
                         ///
                         /// - Parameters:
@@ -59772,6 +60179,7 @@ public enum Operations {
                         ///   - unread_count:
                         ///   - participants:
                         ///   - last_read_message_id:
+                        ///   - external:
                         public init(
                             id: Swift.String,
                             workspaceId: Swift.String,
@@ -59788,7 +60196,8 @@ public enum Operations {
                             archived: Swift.Bool,
                             unread_count: Swift.Double,
                             participants: Operations.patch_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.participantsPayload,
-                            last_read_message_id: Swift.Double? = nil
+                            last_read_message_id: Swift.Double? = nil,
+                            external: Operations.patch_sol_api_sol_conversations_sol__lcub_id_rcub_.Output.Ok.Body.jsonPayload.externalPayload? = nil
                         ) {
                             self.id = id
                             self.workspaceId = workspaceId
@@ -59806,6 +60215,7 @@ public enum Operations {
                             self.unread_count = unread_count
                             self.participants = participants
                             self.last_read_message_id = last_read_message_id
+                            self.external = external
                         }
                         public enum CodingKeys: String, CodingKey {
                             case id
@@ -59824,6 +60234,7 @@ public enum Operations {
                             case unread_count
                             case participants
                             case last_read_message_id
+                            case external
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/conversations/{id}/PATCH/responses/200/content/application\/json`.
@@ -62414,6 +62825,7 @@ public enum Operations {
                             /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/level`.
                             @frozen public enum levelPayload: String, Codable, Hashable, Sendable, CaseIterable {
                                 case read = "read"
+                                case draft = "draft"
                                 case read_write = "read_write"
                             }
                             /// - Remark: Generated from `#/paths/api/conversations/{id}/messages/POST/requestBody/json/metadata/integration_access_request/level`.

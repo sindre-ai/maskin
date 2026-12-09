@@ -8,13 +8,7 @@ vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: vi.fn(async
 import { encrypt } from '../../lib/crypto'
 import { createApiError } from '../../lib/errors'
 import { NO_MAILBOX_DRAFT_WARNING } from '../../lib/mailbox-gap'
-import {
-	insertActor,
-	insertAgentGrant,
-	insertObject,
-	insertSendMode,
-	insertWorkspace,
-} from '../factories'
+import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { jsonRequest } from '../helpers'
 import { db, getTestActorId } from './global-setup'
 
@@ -25,7 +19,7 @@ const { default: objectsRoutes } = await import('../../routes/objects')
 /**
  * An agent that may send from its own address but has no mailbox is told so when it saves an
  * email draft, and its page says so, instead of the approved send failing hours later. Real
- * Postgres: the answer reads the agent's mailbox, its Resend access and its send setting.
+ * Postgres: the answer reads the agent's mailbox, its level for Resend's own address email.
  */
 
 type Env = {
@@ -60,7 +54,8 @@ async function setup(
 	opts: {
 		mailbox?: string | null
 		access?: 'read' | 'read_write' | null
-		sendMode?: 'always_allow' | 'ask_first' | 'deny'
+		/** The level for Resend's own address email: left out, the built-in Draft applies. */
+		ownAddressEmail?: 'read' | 'draft' | 'read_write'
 	} = {},
 ) {
 	const human = getTestActorId()
@@ -73,14 +68,6 @@ async function setup(
 	await db
 		.insert(workspaceMembers)
 		.values({ workspaceId: workspace.id, actorId: agent.id, role: 'member' })
-	if (opts.sendMode) {
-		await insertSendMode(db, {
-			workspaceId: workspace.id,
-			agentId: agent.id,
-			kind: 'agent_email',
-			mode: opts.sendMode,
-		})
-	}
 	const [resend] = await db
 		.insert(integrations)
 		.values({
@@ -100,6 +87,7 @@ async function setup(
 			integrationId: resend.id,
 			actorId: agent.id,
 			access,
+			...(opts.ownAddressEmail ? { groupLevels: { own_address_email: opts.ownAddressEmail } } : {}),
 		})
 	}
 	return { human, workspace, agent }
@@ -188,8 +176,8 @@ describe('no warning', () => {
 	it('for an agent that cannot send from its own address anyway', async () => {
 		const readOnly = await setup({ mailbox: null, access: 'read' })
 		expect((await createDraft(readOnly, 'agent', EMAIL_METADATA)).warnings).toBeUndefined()
-		const denied = await setup({ mailbox: null, sendMode: 'deny' })
-		expect((await createDraft(denied, 'agent', EMAIL_METADATA)).warnings).toBeUndefined()
+		const readGroup = await setup({ mailbox: null, ownAddressEmail: 'read' })
+		expect((await createDraft(readGroup, 'agent', EMAIL_METADATA)).warnings).toBeUndefined()
 	})
 })
 
@@ -212,9 +200,17 @@ describe('GET /api/actors/:id/access mailbox_missing', () => {
 		).toBe(false)
 	})
 
-	it('is false when the agent has no write access to Resend or its send setting is deny', async () => {
+	it('is true at Full too, and false when own address email is set to Read', async () => {
+		expect(
+			await mailboxMissing(await setup({ mailbox: null, ownAddressEmail: 'read_write' })),
+		).toBe(true)
+		expect(await mailboxMissing(await setup({ mailbox: null, ownAddressEmail: 'read' }))).toBe(
+			false,
+		)
+	})
+
+	it('is false when the agent has no write access to Resend', async () => {
 		expect(await mailboxMissing(await setup({ mailbox: null, access: null }))).toBe(false)
 		expect(await mailboxMissing(await setup({ mailbox: null, access: 'read' }))).toBe(false)
-		expect(await mailboxMissing(await setup({ mailbox: null, sendMode: 'deny' }))).toBe(false)
 	})
 })

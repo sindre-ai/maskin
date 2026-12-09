@@ -26,8 +26,10 @@ final class LiveMeetingSession {
 	@ObservationIgnored private var participantsAtStart: Set<String> = []
 	/// Where the call's sound goes ("iPhone Speaker", "AirPods"); empty until the call starts.
 	private(set) var routeName = ""
-	/// The dock folded down to a pill in its thread.
+	/// The call is folded from full screen to the call bar above the chat. A call starts full screen.
 	var isMinimized = false
+	/// The call has been up at least once, so a dropped connection reads "Reconnecting", not "Connecting".
+	private(set) var hasConnected = false
 	/// Show the agent's latest words under the header.
 	var showsCaptions = true
 	/// Loudspeaker (true) or earpiece.
@@ -149,6 +151,12 @@ final class LiveMeetingSession {
 		#endif
 		voice.begin(existing: chat.messages)
 		watch()
+	}
+
+	/// Remembers that the voice connection has come up. The full-screen call and the call centre's
+	/// one-second tick both call this, so a drop after the first connection is "Reconnecting".
+	func noteConnection() {
+		if voice.isConnected, !hasConnected { hasConnected = true }
 	}
 
 	func toggleSpeaker() {

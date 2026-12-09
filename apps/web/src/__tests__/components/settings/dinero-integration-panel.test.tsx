@@ -6,7 +6,6 @@ import { TestWrapper } from '../../setup'
 const mockWorkspace = { current: buildWorkspaceWithRole({ role: 'admin' }) }
 const mockActor = vi.fn()
 const mockLog = vi.fn()
-const mockBooking = vi.fn()
 
 vi.mock('@/lib/workspace-context', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@/lib/workspace-context')>()),
@@ -26,7 +25,6 @@ vi.mock('@/lib/api', async (importOriginal) => {
 		api: {
 			...actual.api,
 			actors: { ...actual.api.actors, list: vi.fn().mockResolvedValue([]) },
-			dineroBooking: { get: (...a: unknown[]) => mockBooking(...a), set: vi.fn() },
 			dineroReview: {
 				...actual.api.dineroReview,
 				log: (...a: unknown[]) => mockLog(...a),
@@ -64,12 +62,6 @@ describe('DineroIntegrationPanel', () => {
 			approval: null,
 			truncated: false,
 		})
-		mockBooking.mockResolvedValue({
-			enabled: false,
-			statement: 'Statement',
-			set_by: null,
-			set_at: null,
-		})
 		mockActor.mockReturnValue({ id: 'me', name: 'Me', type: 'human', email: null })
 		mockWorkspace.current = buildWorkspaceWithRole({ role: 'admin' })
 	})
@@ -85,6 +77,5 @@ describe('DineroIntegrationPanel', () => {
 		const { container } = renderPanel()
 		expect(container).toBeEmptyDOMElement()
 		expect(mockLog).not.toHaveBeenCalled()
-		expect(mockBooking).not.toHaveBeenCalled()
 	})
 })

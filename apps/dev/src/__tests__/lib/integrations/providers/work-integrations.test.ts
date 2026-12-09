@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FLAGS, isFlagEnabled, parseFeatureFlagConfig } from '../../../../lib/feature-flags'
 import { GATEWAY_PROVIDERS } from '../../../../lib/integrations/mcp-gateway'
 import { WORK_INTEGRATIONS_PROVIDERS } from '../../../../lib/integrations/providers/work-integrations'
 import { getProvider, listProviders } from '../../../../lib/integrations/registry'
@@ -353,19 +352,8 @@ describe.each(CASES)('$displayName provider config', (c) => {
 	})
 })
 
-describe('work-integrations flag', () => {
+describe('work-integrations providers', () => {
 	it('lists exactly the sixteen providers', () => {
 		expect([...WORK_INTEGRATIONS_PROVIDERS].sort()).toEqual(CASES.map((c) => c.name).sort())
-	})
-
-	it('is off unless the actor is a tester', () => {
-		const actor = '00000000-0000-4000-8000-000000000001'
-		const off = parseFeatureFlagConfig({})
-		const on = parseFeatureFlagConfig({
-			FF_TESTER_ACTOR_IDS: actor,
-			FF_TESTER_FEATURES: FLAGS.WORK_INTEGRATIONS,
-		})
-		expect(isFlagEnabled(actor, FLAGS.WORK_INTEGRATIONS, off)).toBe(false)
-		expect(isFlagEnabled(actor, FLAGS.WORK_INTEGRATIONS, on)).toBe(true)
 	})
 })

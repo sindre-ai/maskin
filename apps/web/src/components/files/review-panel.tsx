@@ -13,6 +13,7 @@ import type { FileCommentDraft } from '@/lib/file-comments-context'
 import { summarizeOpenComments } from '@/lib/file-review-summary'
 import { textCommentCardId } from '@/lib/text-comments-context'
 import type { AttachingObject, ProvenanceResolution } from '@/lib/viewer-provenance'
+import type { DesignMark } from '@maskin/shared'
 import { Check } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
@@ -47,7 +48,11 @@ export interface ReviewPanelProps {
 		// After a successful send the panel foot names the driver in the lock.
 		lockedDriverName: string | null
 		lockedDriverType: 'human' | 'agent' | null
+		// Set when a send failed before the round went out. The changes stay in the list.
+		error?: string | null
 	}
+	// Design mode: id of the mockup page on screen, so its group comes first. Absent otherwise.
+	currentDesignPageId?: string | null
 	// Callbacks
 	onSendRound: (targetObjectId: string) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
@@ -92,6 +97,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		onFilterChange,
 		provenance,
 		sendState,
+		currentDesignPageId,
 		onSendRound,
 		onUpdateDraftBody,
 		onRemoveDraft,
@@ -147,9 +153,9 @@ export function ReviewPanel(props: ReviewPanelProps) {
 	// pins that lost their page during migration) get their own "No page" bucket
 	// pinned at the end.
 	const groups = useMemo(() => {
-		const byPage = groupByPage(pinned)
+		const byPage = groupByPage(pinned, currentDesignPageId)
 		return textGroup ? [textGroup, ...byPage] : byPage
-	}, [pinned, textGroup])
+	}, [pinned, textGroup, currentDesignPageId])
 
 	const emptyCopy = emptyStateCopy(filter, roundComments.length, roundFilter !== null, textMode)
 
@@ -350,9 +356,24 @@ function splitTextComments(comments: FileCommentDto[]): {
 	}
 }
 
-function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
+function groupByPage(
+	comments: FileCommentDto[],
+	currentDesignPageId?: string | null,
+): PageGroupData[] {
 	const byPage = new Map<string, FileCommentDto[]>()
+	// Marks made in design mode group under the mockup page they were made on, headed by the
+	// page's own name. Their keys start with "design:" so they never mix with numeric pages.
+	const designNames = new Map<string, string>()
 	for (const c of comments) {
+		const mark = c.designMark
+		if (mark?.pageId) {
+			const key = `design:${mark.pageId}`
+			designNames.set(key, mark.pageName || mark.pageId)
+			const arr = byPage.get(key)
+			if (arr) arr.push(c)
+			else byPage.set(key, [c])
+			continue
+		}
 		const key = c.page === null ? '__nopage' : String(c.page)
 		const arr = byPage.get(key)
 		if (arr) arr.push(c)
@@ -361,7 +382,7 @@ function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
 	const groups: PageGroupData[] = []
 	// Numeric pages first, ascending, then the no-page bucket.
 	for (const [key, list] of byPage.entries()) {
-		if (key === '__nopage') continue
+		if (key === '__nopage' || key.startsWith('design:')) continue
 		groups.push({
 			key,
 			pageLabel: `Page ${Number(key) + 1}`,
@@ -369,6 +390,18 @@ function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
 		})
 	}
 	groups.sort((a, b) => Number(a.key) - Number(b.key))
+	// Mockup pages next, the page on screen first.
+	const design: PageGroupData[] = []
+	for (const [key, list] of byPage.entries()) {
+		if (!key.startsWith('design:')) continue
+		design.push({ key, pageLabel: designNames.get(key) ?? 'Page', comments: list })
+	}
+	design.sort(
+		(a, b) =>
+			Number(b.key === `design:${currentDesignPageId}`) -
+			Number(a.key === `design:${currentDesignPageId}`),
+	)
+	groups.unshift(...design)
 	if (byPage.has('__nopage')) {
 		groups.push({
 			key: '__nopage',
@@ -658,6 +691,38 @@ function DraftGroup({
 	)
 }
 
+const DESIGN_CHANGE_LABEL = {
+	edit: 'Text change',
+	remove: 'Delete',
+	duplicate: 'Duplicate',
+} as const
+
+function DesignChangeSummary({
+	mark,
+	selector,
+}: {
+	mark: DesignMark
+	selector: string | null
+}) {
+	return (
+		<div className="flex flex-col gap-0.5 text-xs">
+			{mark.kind === 'edit' ? (
+				<p className="break-words">
+					<span className="text-muted-foreground line-through">
+						{mark.oldText ?? mark.elementText}
+					</span>{' '}
+					<span className="font-medium text-foreground">{mark.newText}</span>
+				</p>
+			) : (
+				<p className="break-words text-foreground">{mark.elementText || selector}</p>
+			)}
+			{mark.kind === 'remove' && (
+				<p className="text-[11px] text-muted-foreground">Agent will also close the leftover gap.</p>
+			)}
+		</div>
+	)
+}
+
 function DraftCard({
 	draft,
 	active,
@@ -678,6 +743,37 @@ function DraftCard({
 	const [localBody, setLocalBody] = useState(draft.body)
 	const canWrite = useCanWrite()
 	const textAnchor = draft.textAnchor
+	const mark = draft.designMark
+	// A text edit, removal or duplicate made in the mockup: nothing to type, only to keep or drop.
+	if (mark && mark.kind !== 'comment') {
+		return (
+			<article
+				data-comment-draft
+				data-comment-id={draft.tempId}
+				data-design-change={mark.kind}
+				className="flex flex-col gap-1.5"
+			>
+				<header className="flex items-center gap-2 text-[11px] text-muted-foreground">
+					<span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[9px] font-medium uppercase text-warning">
+						{DESIGN_CHANGE_LABEL[mark.kind]}
+					</span>
+					<span className="min-w-0 truncate">{mark.pageName || mark.pageId || 'No page'}</span>
+				</header>
+				<DesignChangeSummary mark={mark} selector={draft.selector} />
+				<div className="flex items-center gap-1">
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						className="h-7 px-2 text-xs max-md:h-11"
+						onClick={() => onRemoveDraft(draft.tempId)}
+					>
+						Discard
+					</Button>
+				</div>
+			</article>
+		)
+	}
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: a click on the card supplements the quote button, which is the keyboard way to the same highlight
 		<article
@@ -699,7 +795,13 @@ function DraftCard({
 				<span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[9px] font-medium uppercase text-warning">
 					Draft
 				</span>
-				{!textAnchor && (
+				{!textAnchor && draft.designMark && (
+					<span className="min-w-0 truncate">
+						{draft.designMark.pageName || draft.designMark.pageId || 'No page'} ·{' '}
+						{draft.designMark.elementText || draft.selector}
+					</span>
+				)}
+				{!textAnchor && !draft.designMark && (
 					<span>
 						{draft.page !== null ? `Page ${draft.page + 1}` : 'Unpaged'} · pin (
 						{Math.round(draft.positionDoc.x * 100)}%, {Math.round(draft.positionDoc.y * 100)}%)
@@ -794,6 +896,15 @@ function PanelFoot({
 
 	return (
 		<div className="flex flex-col gap-2 border-t p-3">
+			{sendState.error && (
+				<p
+					role="alert"
+					className="rounded-sm bg-destructive/10 px-2 py-1 text-[11px] text-destructive"
+					data-testid="panel-foot-error"
+				>
+					{sendState.error}
+				</p>
+			)}
 			<div className="text-[11px] text-muted-foreground" data-testid="panel-foot-status">
 				{unsentCount === 0
 					? 'Add comments on the stage, then send the round.'

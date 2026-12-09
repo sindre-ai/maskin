@@ -1,16 +1,10 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, integrations, sendPermissions, workspaceMembers } from '@maskin/db/schema'
+import { events, integrations, workspaceMembers } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
-import {
-	insertActor,
-	insertAgentGrant,
-	insertObject,
-	insertSendMode,
-	insertWorkspace,
-} from '../factories'
+import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 const { default: gmailRoutes } = await import('../../routes/integrations-gmail')
@@ -93,20 +87,14 @@ const getObject = (actorId: string, workspaceId: string, objectId: string) =>
 		headers: { 'X-Workspace-Id': workspaceId },
 	})
 
-async function setup(access: 'read' | 'read_write' = 'read_write') {
+/** The agent is on Draft unless a test says otherwise: these tests are about approving a draft. */
+async function setup(access: 'read' | 'draft' | 'read_write' = 'draft') {
 	const human = getTestActorId()
 	const workspace = await insertWorkspace(db, human)
 	const agent = await insertActor(db, { type: 'agent' })
 	await db
 		.insert(workspaceMembers)
 		.values({ workspaceId: workspace.id, actorId: agent.id, role: 'member' })
-	// These tests are about approving a draft, so the agent is set to ask first for emails.
-	await insertSendMode(db, {
-		workspaceId: workspace.id,
-		agentId: agent.id,
-		kind: 'email',
-		mode: 'ask_first',
-	})
 	const [gmail] = await db
 		.insert(integrations)
 		.values({
@@ -152,7 +140,7 @@ describe('object email drafts', () => {
 	})
 
 	it('refuses an agent that tries to approve its own draft', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		const res = await approve(s.agent.id, s.workspace.id, s.draft.id)
 		expect(res.status).toBe(403)
 		const rows = await db.select().from(events).where(eq(events.action, 'approved'))
@@ -185,7 +173,7 @@ describe('object email drafts', () => {
 	})
 
 	it('does not send an unapproved draft, and sends it once a person approves it', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		const refused = await sendDraft(s.agent.id, s.workspace.id, s.draft.id)
 		expect(refused.status).toBe(403)
 		expect(fetchMock).not.toHaveBeenCalled()
@@ -210,7 +198,7 @@ describe('object email drafts', () => {
 	})
 
 	it('uses one approval for one send', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		await approve(s.human, s.workspace.id, s.draft.id)
 		fetchMock.mockResolvedValueOnce(gmailOk())
 		expect((await sendDraft(s.agent.id, s.workspace.id, s.draft.id)).status).toBe(200)
@@ -220,7 +208,7 @@ describe('object email drafts', () => {
 	})
 
 	it('withdraws the approval when the text is edited afterwards', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		await approve(s.human, s.workspace.id, s.draft.id)
 		await db.execute(
 			`update objects set content = 'Hi Ada, how about Friday?' where id = '${s.draft.id}'` as never,
@@ -232,30 +220,21 @@ describe('object email drafts', () => {
 	})
 
 	it('refuses to send an object that is not an email draft', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		const plain = await insertObject(db, s.workspace.id, s.agent.id, { type: 'task', content: 'x' })
 		expect((await sendDraft(s.agent.id, s.workspace.id, plain.id)).status).toBe(400)
 	})
 })
 
-describe('a draft sent on Always allow', () => {
-	async function alwaysAllow() {
-		const s = await setup('read_write')
-		await db
-			.update(sendPermissions)
-			.set({ mode: 'always_allow' })
-			.where(
-				and(eq(sendPermissions.workspaceId, s.workspace.id), eq(sendPermissions.kind, 'email')),
-			)
-		return s
-	}
+describe('a draft sent on Full', () => {
+	const alwaysAllow = () => setup('read_write')
 	const eventsOf = (objectId: string, action: string) =>
 		db
 			.select()
 			.from(events)
 			.where(and(eq(events.entityId, objectId), eq(events.action, action)))
 
-	it('writes one auto_sent with the kind, the hash and the setting, and the card says so', async () => {
+	it('writes one auto_sent with the kind, the hash and the level, and the card says so', async () => {
 		const s = await alwaysAllow()
 		const shown = await previewOf(s)
 		fetchMock.mockResolvedValueOnce(gmailOk('m1'))
@@ -270,7 +249,7 @@ describe('a draft sent on Always allow', () => {
 		expect(auto[0]?.data).toMatchObject({
 			kind: 'email',
 			content_hash: shown.content_hash,
-			setting: { mode: 'always_allow', source: 'agent' },
+			level: 'full',
 		})
 		const after = (await (await getObject(s.human, s.workspace.id, s.draft.id)).json()) as {
 			preview: Preview & { details: Array<{ label: string; value: string }> }
@@ -316,16 +295,12 @@ describe('a draft sent on Always allow', () => {
 		expect(after.preview.details.map((d) => d.label)).not.toContain('Sent')
 	})
 
-	it('writes none when the setting holds or refuses the send', async () => {
-		const asked = await setup('read_write')
+	it('writes none when the level holds or refuses the send', async () => {
+		const asked = await setup('draft')
 		expect((await sendDraft(asked.agent.id, asked.workspace.id, asked.draft.id)).status).toBe(403)
 		expect(await eventsOf(asked.draft.id, 'auto_sent')).toHaveLength(0)
 
-		const denied = await setup('read_write')
-		await db
-			.update(sendPermissions)
-			.set({ mode: 'deny' })
-			.where(eq(sendPermissions.workspaceId, denied.workspace.id))
+		const denied = await setup('read')
 		expect((await sendDraft(denied.agent.id, denied.workspace.id, denied.draft.id)).status).toBe(
 			403,
 		)
@@ -397,7 +372,7 @@ describe('approving by answering a decision card', () => {
 			.where(and(eq(events.entityId, objectId), eq(events.action, 'approved')))
 
 	it('approves the draft when the person chooses the send option, before the reply lands', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
 
 		const res = await reply(s, card, 'Send it')
@@ -417,14 +392,14 @@ describe('approving by answering a decision card', () => {
 	})
 
 	it('does not approve when the person picks another option', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
 		expect((await reply(s, card, 'Hold')).status).toBe(201)
 		expect(await approvals(s.draft.id)).toHaveLength(0)
 	})
 
 	it('does not approve for an agent, or for a reply that came through MCP', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
 		expect((await reply(s, card, 'Send it', { as: 'agent' })).status).toBe(201)
 		expect((await reply(s, card, 'Send it', { source: 'mcp' })).status).toBe(201)
@@ -433,7 +408,7 @@ describe('approving by answering a decision card', () => {
 	})
 
 	it('does not add a second approval when the Approve call already recorded one', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		const card = await postCard(s, { ...decisionBase, draft: { object_id: s.draft.id } })
 		const shown = await previewOf(s)
 		await approve(s.human, s.workspace.id, s.draft.id, shown.content_hash)
@@ -442,7 +417,7 @@ describe('approving by answering a decision card', () => {
 	})
 
 	it('posts the reply but approves nothing for a draft that is not complete', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		const bare = await insertObject(db, s.workspace.id, s.agent.id, {
 			type: 'task',
 			content: 'Hello',
@@ -454,7 +429,7 @@ describe('approving by answering a decision card', () => {
 	})
 
 	it('approves only the message of a stacked card the person sent', async () => {
-		const s = await setup('read_write')
+		const s = await setup('draft')
 		const second = await insertObject(db, s.workspace.id, s.agent.id, {
 			type: 'task',
 			content: 'Hi Dan',

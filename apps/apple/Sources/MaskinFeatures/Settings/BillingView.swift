@@ -94,7 +94,7 @@ extension BillingView {
 		if let percent = usage.percent, percent >= BillingUsage.warnPercent {
 			return "Work will wait at 100%. Choose a plan to keep going."
 		}
-		if usage.plan == "trial" { return "Resets when your trial ends." }
+		if usage.plan == "trial" { return "One-time usage. It does not renew." }
 		return usage.periodEndLabel(now: now).map { "Resets \($0)" }
 	}
 

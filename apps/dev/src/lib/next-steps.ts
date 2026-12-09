@@ -523,6 +523,13 @@ export async function scheduleNextStep(
 	const now = new Date()
 	const dueAt = new Date(input.due_at)
 
+	if (input.model && (owner.type !== 'agent' || ownerId !== ctx.actorId)) {
+		throw new NextStepError(
+			'BAD_REQUEST',
+			'model only applies when you wake yourself. Leave it out when the step goes to another owner.',
+		)
+	}
+
 	if (owner.type !== 'agent') {
 		const step = await setNextStep(tx, ctx, { ...base, owner_id: ownerId })
 		return {
@@ -618,7 +625,13 @@ export async function scheduleNextStep(
 			workspaceId: object.workspaceId,
 			name: wakeName(input.action),
 			type: 'reminder',
-			config: { scheduled_at: dueAt.toISOString(), object_id: object.id, step_id: step.id },
+			config: {
+				scheduled_at: dueAt.toISOString(),
+				object_id: object.id,
+				step_id: step.id,
+				// The model named for the wake-up session, handed to it when the reminder fires.
+				...(input.model ? { session_model: input.model } : {}),
+			},
 			actionPrompt: wakePrompt(input.action),
 			targetActorId: ownerId,
 			enabled: true,

@@ -1,15 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database, Transaction } from '@maskin/db'
-import { agentChatGrants, agentGrants, integrations, sessions } from '@maskin/db/schema'
+import {
+	type GroupLevels,
+	agentChatGrants,
+	agentGrants,
+	integrations,
+	sessions,
+} from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
+import { trackIntegrationOwnerSet } from '../lib/analytics/integration-events'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
-import { accessCovers, levelNotAllowed } from '../lib/integrations/access-level'
+import { accessCovers, levelForClient, levelNotAllowed } from '../lib/integrations/access-level'
 import {
 	actorsAreWorkspaceAgents,
 	isKeychainMode,
-	resolveAgentAccess,
+	resolveEffectiveLevel,
 } from '../lib/integrations/agent-access'
 import {
 	removeAgentGrant,
@@ -18,13 +25,20 @@ import {
 } from '../lib/integrations/agent-grants'
 import { chatLiftExpiry, isChatLiftable } from '../lib/integrations/chat-lift'
 import { insertCredentialAccessLog } from '../lib/integrations/credential-audit'
-import { isGatedRow } from '../lib/integrations/custom-mcp'
+import { hasDraftRow, isGatedRow } from '../lib/integrations/custom-mcp'
+import {
+	checkGroupLevels,
+	effectiveGroupLevels,
+	groupsOf,
+	shownGroupLevels,
+} from '../lib/integrations/tool-groups'
 import { logger } from '../lib/logger'
 import {
 	agentGrantAccessSchema,
 	agentGrantSchema,
 	defaultAgentAccessSchema,
 	errorSchema,
+	groupLevelsSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
 import { assertWorkspaceWriterRole, isWorkspaceHumanAdminOrOwner } from '../lib/workspace-auth'
@@ -59,6 +73,7 @@ const grantsResponseSchema = z.object({
 	// 'keychain': explicit-grant, on/off. 'standard': default plus overrides.
 	mode: z.enum(['keychain', 'standard']),
 	defaultAgentAccess: defaultAgentAccessSchema,
+	defaultGroupLevels: groupLevelsSchema.nullable().optional(),
 	grants: z.array(agentGrantSchema),
 })
 
@@ -86,8 +101,10 @@ app.openapi(getGrantsRoute, (async (c) => {
 
 	const [row] = await db
 		.select({
+			provider: integrations.provider,
 			providerMode: integrations.providerMode,
 			defaultAgentAccess: integrations.defaultAgentAccess,
+			defaultGroupLevels: integrations.defaultGroupLevels,
 		})
 		.from(integrations)
 		.where(and(eq(integrations.id, id), eq(integrations.workspaceId, workspaceId)))
@@ -95,16 +112,30 @@ app.openapi(getGrantsRoute, (async (c) => {
 	if (!row) return c.json(createApiError('NOT_FOUND', 'Integration not found'), 404)
 
 	const grants = await db
-		.select({ actorId: agentGrants.actorId, access: agentGrants.access })
+		.select({
+			actorId: agentGrants.actorId,
+			access: agentGrants.access,
+			groupLevels: agentGrants.groupLevels,
+		})
 		.from(agentGrants)
 		.where(eq(agentGrants.integrationId, id))
 
+	// An Apple build from before Draft is shown Draft as Read (see levelForClient).
+	const client = {
+		source: c.req.header('x-client-source'),
+		levels: c.req.header('x-client-levels'),
+	}
 	return c.json(
 		{
 			integrationId: id,
 			mode: isKeychainMode(row.providerMode) ? ('keychain' as const) : ('standard' as const),
-			defaultAgentAccess: row.defaultAgentAccess,
-			grants,
+			defaultAgentAccess: levelForClient(row.defaultAgentAccess, client),
+			defaultGroupLevels: shownGroupLevels(row.provider, row.defaultGroupLevels),
+			grants: grants.map((g) => ({
+				...g,
+				access: levelForClient(g.access, client),
+				groupLevels: shownGroupLevels(row.provider, g.groupLevels),
+			})),
 		},
 		200,
 	)
@@ -113,7 +144,14 @@ app.openapi(getGrantsRoute, (async (c) => {
 // ── shared: who may change grants, on what ───────────────────────────────
 
 type Editable =
-	| { ok: true; provider: string; providerMode: string; gated: boolean; before: unknown }
+	| {
+			ok: true
+			provider: string
+			providerMode: string
+			gated: boolean
+			drafts: boolean
+			before: unknown
+	  }
 	| { ok: false; reason: 'not_found' | 'forbidden' | 'not_editable' }
 
 /** Locks the row and checks the caller may change its grants. Humans only. */
@@ -148,6 +186,7 @@ async function loadEditable(
 		provider: row.provider,
 		providerMode: row.providerMode,
 		gated: isGatedRow(row.config),
+		drafts: hasDraftRow(row.config),
 		before: row.defaultAgentAccess,
 	}
 }
@@ -185,6 +224,14 @@ function failure(reason: string): {
 				),
 				status: 400,
 			}
+		case 'draft_unavailable':
+			return {
+				error: createApiError(
+					'BAD_REQUEST',
+					'Draft is not available for this integration, because none of its tools only prepare something a person checks: use read, read_write or none',
+				),
+				status: 400,
+			}
 		case 'keychain_access':
 			return {
 				error: createApiError(
@@ -210,11 +257,51 @@ function failure(reason: string): {
 				status: 400,
 			}
 		default:
+			if (reason.startsWith('group_draft_unavailable:')) {
+				const label = groupLabel(reason)
+				return {
+					error: createApiError(
+						'BAD_REQUEST',
+						`Draft is not available for ${label}, because nothing in it can be prepared for a person to check: use read or read_write`,
+					),
+					status: 400,
+				}
+			}
+			if (reason.startsWith('group_not_a_level:')) {
+				return {
+					error: createApiError(
+						'BAD_REQUEST',
+						`${groupLabel(reason)} can be set to read, draft or read_write`,
+					),
+					status: 400,
+				}
+			}
 			return {
 				error: createApiError('BAD_REQUEST', 'Not allowed for this integration'),
 				status: 400,
 			}
 	}
+}
+
+/** The label in a group rejection ("group_not_a_level:Posts" is "Posts"). */
+function groupLabel(reason: string): string {
+	return reason.slice(reason.indexOf(':') + 1)
+}
+
+/**
+ * Checks the group levels a person wants to save for a provider: unknown groups are dropped, Draft
+ * is refused where the group has no draft path. Undefined stays undefined (leave what is saved),
+ * and an empty result is null (clear). A rejection is a reason string for failure().
+ */
+function checkGroups(
+	provider: string,
+	input: GroupLevels | null | undefined,
+): { levels: GroupLevels | null | undefined } | string {
+	if (input === undefined) return { levels: undefined }
+	const checked = checkGroupLevels(provider, input)
+	if (checked.ok) return { levels: checked.levels }
+	const label = groupsOf(provider).find((g) => g.key === checked.group)?.label ?? checked.group
+	return `group_${checked.reason}:${label}`
 }
 
 const errorResponses = {
@@ -269,9 +356,17 @@ app.openapi(replaceGrantsRoute, (async (c) => {
 		const target = await loadEditable(db, tx, { id, workspaceId, callerId })
 		if (!target.ok) return target.reason
 		const keychain = isKeychainMode(target.providerMode as never)
+		const toSave: {
+			actorId: string
+			access: (typeof grants)[number]['access']
+			groupLevels?: GroupLevels | null
+		}[] = []
 		for (const g of grants) {
 			const bad = levelNotAllowed(target, g.access)
 			if (bad) return bad
+			const groups = checkGroups(target.provider, g.groupLevels)
+			if (typeof groups === 'string') return groups
+			toSave.push({ actorId: g.actorId, access: g.access, groupLevels: groups.levels })
 		}
 		if (
 			!(await actorsAreWorkspaceAgents(
@@ -285,7 +380,7 @@ app.openapi(replaceGrantsRoute, (async (c) => {
 		const { before, after } = await replaceAgentGrants(tx, {
 			workspaceId,
 			integrationId: id,
-			grants,
+			grants: toSave,
 			createdBy: callerId,
 		})
 		if (keychain) {
@@ -334,7 +429,15 @@ const putGrantRoute = createRoute({
 		params: grantParams,
 		body: {
 			content: {
-				'application/json': { schema: z.object({ access: agentGrantAccessSchema }).strict() },
+				'application/json': {
+					schema: z
+						.object({
+							access: agentGrantAccessSchema,
+							// Left out: the groups already saved stay. null clears them.
+							groupLevels: groupLevelsSchema.nullable().optional(),
+						})
+						.strict(),
+				},
 			},
 			required: true,
 		},
@@ -354,27 +457,46 @@ app.openapi(putGrantRoute, (async (c) => {
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
 	const { id, actorId } = c.req.valid('param')
-	const { access } = c.req.valid('json')
+	const { access, groupLevels: wantedGroups } = c.req.valid('json')
 
 	// Grants come from a person, never from a session.
 	if (c.get('actorType') !== 'human') {
 		return c.json(createApiError('FORBIDDEN', 'Only a person can change agent access'), 403)
 	}
 
+	let provider = ''
+	let savedGroups: GroupLevels | null = null
 	const outcome = await db.transaction(async (tx) => {
 		const target = await loadEditable(db, tx, { id, workspaceId, callerId })
 		if (!target.ok) return target.reason
+		provider = target.provider
 		const bad = levelNotAllowed(target, access)
 		if (bad) return bad
+		const groups = checkGroups(target.provider, wantedGroups)
+		if (typeof groups === 'string') return groups
 		if (!(await actorsAreWorkspaceAgents(tx, workspaceId, [actorId]))) return 'outside' as const
 
+		const [had] = await tx
+			.select({ groupLevels: agentGrants.groupLevels })
+			.from(agentGrants)
+			.where(and(eq(agentGrants.integrationId, id), eq(agentGrants.actorId, actorId)))
+			.limit(1)
 		const previous = await upsertAgentGrant(tx, {
 			workspaceId,
 			integrationId: id,
 			actorId,
 			access,
+			groupLevels: groups.levels,
 			createdBy: callerId,
 		})
+		// What was saved for the agent after the write: the groups sent, else its own, else (a new
+		// entry) the default's, as upsertAgentGrant decides.
+		const [now] = await tx
+			.select({ groupLevels: agentGrants.groupLevels })
+			.from(agentGrants)
+			.where(and(eq(agentGrants.integrationId, id), eq(agentGrants.actorId, actorId)))
+			.limit(1)
+		savedGroups = now?.groupLevels ?? null
 		if (isKeychainMode(target.providerMode as never)) {
 			await insertCredentialAccessLog(tx, {
 				workspaceId,
@@ -397,6 +519,8 @@ app.openapi(putGrantRoute, (async (c) => {
 				agent_id: actorId,
 				access_before: previous,
 				access_after: access,
+				group_levels_before: had?.groupLevels ?? null,
+				group_levels_after: savedGroups,
 			},
 		})
 		return 'saved' as const
@@ -406,8 +530,107 @@ app.openapi(putGrantRoute, (async (c) => {
 		const f = failure(outcome)
 		return c.json(f.error, f.status)
 	}
-	return c.json({ actorId, access }, 200)
+	return c.json({ actorId, access, groupLevels: shownGroupLevels(provider, savedGroups) }, 200)
 }) as RouteHandler<typeof putGrantRoute, Env>)
+
+// ── PUT /api/integrations/:id/owner ──────────────────────────────────────
+
+const putOwnerRoute = createRoute({
+	method: 'put',
+	path: '/{id}/owner',
+	'x-viewer-policy': 'writer',
+	tags: ['integrations'],
+	summary: 'Pick the one agent that owns an integration, or clear it (humans only)',
+	request: {
+		headers: workspaceIdHeader,
+		params: idParams,
+		body: {
+			content: {
+				'application/json': {
+					schema: z.object({ actorId: z.string().uuid().nullable() }).strict(),
+				},
+			},
+			required: true,
+		},
+	},
+	responses: {
+		200: {
+			description: 'Saved',
+			content: {
+				'application/json': {
+					schema: z.object({ ownerActorId: z.string().uuid().nullable() }),
+				},
+			},
+		},
+		...errorResponses,
+	},
+})
+
+app.openapi(putOwnerRoute, (async (c) => {
+	const db = c.get('db')
+	const callerId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	const { id } = c.req.valid('param')
+	const { actorId } = c.req.valid('json')
+
+	// The owner is picked by a person, never by an agent for itself.
+	if (c.get('actorType') !== 'human') {
+		return c.json(createApiError('FORBIDDEN', 'Only a person can pick an integration owner'), 403)
+	}
+
+	const outcome = await db.transaction(async (tx) => {
+		const target = await loadEditable(db, tx, { id, workspaceId, callerId })
+		if (!target.ok) return target.reason
+		if (actorId && !(await actorsAreWorkspaceAgents(tx, workspaceId, [actorId]))) {
+			return 'outside' as const
+		}
+		const [previous] = await tx
+			.select({ owner: integrations.ownerActorId })
+			.from(integrations)
+			.where(eq(integrations.id, id))
+			.limit(1)
+		await tx
+			.update(integrations)
+			.set({ ownerActorId: actorId, updatedAt: new Date() })
+			.where(and(eq(integrations.id, id), eq(integrations.workspaceId, workspaceId)))
+		await recordEvent(tx, {
+			workspaceId,
+			actorId: callerId,
+			action: 'updated',
+			entityType: 'integration',
+			entityId: id,
+			data: {
+				change: 'owner',
+				provider: target.provider,
+				owner_before: previous?.owner ?? null,
+				owner_after: actorId,
+			},
+		})
+		return { provider: target.provider }
+	})
+
+	if (typeof outcome === 'string') {
+		const f = failure(outcome)
+		return c.json(f.error, f.status)
+	}
+	if (actorId) {
+		// The level the new owner has now, read after the save. Never fails the save.
+		const level = await resolveEffectiveLevel(db, workspaceId, id, actorId, null).catch(() => null)
+		void trackIntegrationOwnerSet({
+			integrationId: id,
+			provider: outcome.provider,
+			workspaceId,
+			actorId: callerId,
+			ownerActorId: actorId,
+			accessLevel: level ?? 'none',
+			// Set by the daily check task, and the readme by its own task: neither exists yet.
+			dailyCheckTriggerId: null,
+			hasReadme: false,
+		})
+	}
+	return c.json({ ownerActorId: actorId }, 200)
+}) as RouteHandler<typeof putOwnerRoute, Env>)
 
 // ── DELETE /api/integrations/:id/grants/:actorId ─────────────────────────
 
@@ -585,7 +808,13 @@ const putDefaultRoute = createRoute({
 		body: {
 			content: {
 				'application/json': {
-					schema: z.object({ defaultAgentAccess: defaultAgentAccessSchema }).strict(),
+					schema: z
+						.object({
+							defaultAgentAccess: defaultAgentAccessSchema,
+							// Left out: the groups already saved stay. null clears them.
+							defaultGroupLevels: groupLevelsSchema.nullable().optional(),
+						})
+						.strict(),
 				},
 			},
 			required: true,
@@ -596,7 +825,10 @@ const putDefaultRoute = createRoute({
 			description: 'Saved. Applies to sessions started after this call',
 			content: {
 				'application/json': {
-					schema: z.object({ defaultAgentAccess: defaultAgentAccessSchema }),
+					schema: z.object({
+						defaultAgentAccess: defaultAgentAccessSchema,
+						defaultGroupLevels: groupLevelsSchema.nullable().optional(),
+					}),
 				},
 			},
 		},
@@ -610,23 +842,37 @@ app.openapi(putDefaultRoute, (async (c) => {
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
 	const { id } = c.req.valid('param')
-	const { defaultAgentAccess } = c.req.valid('json')
+	const { defaultAgentAccess, defaultGroupLevels: wantedGroups } = c.req.valid('json')
 
 	if (c.get('actorType') !== 'human') {
 		return c.json(createApiError('FORBIDDEN', 'Only a person can change agent access'), 403)
 	}
 
+	let provider = ''
+	let savedGroups: GroupLevels | null = null
 	const outcome = await db.transaction(async (tx) => {
 		const target = await loadEditable(db, tx, { id, workspaceId, callerId })
 		if (!target.ok) return target.reason
+		provider = target.provider
 		// A saved key's default is on ('read') or off ('none'). read_write would show as set but
 		// be off at the server (see effectiveAccess), so it is refused rather than stored.
 		if (isKeychainMode(target.providerMode as never) && defaultAgentAccess === 'read_write') {
 			return 'keychain_default' as const
 		}
+		// Draft is only for a provider with a draft tool, as for a single agent's grant.
+		const badDefault = levelNotAllowed(target, defaultAgentAccess)
+		if (badDefault === 'draft_unavailable') return badDefault
+		const groups = checkGroups(target.provider, wantedGroups)
+		if (typeof groups === 'string') return groups
+		const [had] = await tx
+			.select({ defaultGroupLevels: integrations.defaultGroupLevels })
+			.from(integrations)
+			.where(eq(integrations.id, id))
+			.limit(1)
+		savedGroups = groups.levels === undefined ? (had?.defaultGroupLevels ?? null) : groups.levels
 		await tx
 			.update(integrations)
-			.set({ defaultAgentAccess, updatedAt: new Date() })
+			.set({ defaultAgentAccess, defaultGroupLevels: savedGroups, updatedAt: new Date() })
 			.where(eq(integrations.id, id))
 		// A saved key's default decides which agents may read the secret, so it is audited
 		// the same way a per-agent change is.
@@ -651,6 +897,8 @@ app.openapi(putDefaultRoute, (async (c) => {
 				provider: target.provider,
 				access_before: target.before,
 				access_after: defaultAgentAccess,
+				group_levels_before: had?.defaultGroupLevels ?? null,
+				group_levels_after: savedGroups,
 			},
 		})
 		return 'saved' as const
@@ -660,7 +908,10 @@ app.openapi(putDefaultRoute, (async (c) => {
 		const f = failure(outcome)
 		return c.json(f.error, f.status)
 	}
-	return c.json({ defaultAgentAccess }, 200)
+	return c.json(
+		{ defaultAgentAccess, defaultGroupLevels: shownGroupLevels(provider, savedGroups) },
+		200,
+	)
 }) as RouteHandler<typeof putDefaultRoute, Env>)
 
 // ── POST /api/integrations/:id/allow-from-chat ───────────────────────────
@@ -920,10 +1171,16 @@ const allowAccessRoute = createRoute({
 					schema: z
 						.object({
 							sessionId: z.string().uuid(),
-							level: z.enum(['read', 'read_write']),
+							level: z.enum(['read', 'draft', 'read_write']),
 							// 'chat': read_write for 8 hours in the conversation that asked, for the
 							// providers in chat-lift.ts only. 'always': a standing level, as in Settings.
 							scope: z.enum(['chat', 'always']).default('always'),
+							// The groups of actions the agent asked for (posts, messages) and the level it needs
+							// in each. The level above is the lowest that does the rest of the job.
+							groups: groupLevelsSchema.optional(),
+							// A person's pick on the card: give it to this agent instead of the one that
+							// asked. Only for a standing level, and only a person can send the call at all.
+							agentId: z.string().uuid().optional(),
 						})
 						.strict(),
 				},
@@ -955,24 +1212,37 @@ app.openapi(allowAccessRoute, (async (c) => {
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
 	const { id } = c.req.valid('param')
-	const { sessionId, level, scope } = c.req.valid('json')
+	const { sessionId, level, scope, groups: askedGroups, agentId } = c.req.valid('json')
 
 	if (c.get('actorType') !== 'human') {
 		return c.json(createApiError('FORBIDDEN', 'Only a person can change agent access'), 403)
 	}
 
-	// The agent is the one whose session asked: the card cannot name anyone else.
+	// The agent is the one whose session asked, unless the person picked another one on the card.
 	const [session] = await db
 		.select({ actorId: sessions.actorId, conversationId: sessions.conversationId })
 		.from(sessions)
 		.where(and(eq(sessions.id, sessionId), eq(sessions.workspaceId, workspaceId)))
 		.limit(1)
 	if (!session) return c.json(createApiError('NOT_FOUND', 'Session not found'), 404)
+	if (scope === 'chat' && askedGroups && Object.keys(askedGroups).length > 0) {
+		return c.json(
+			createApiError('BAD_REQUEST', 'Allow in this chat does not cover action groups'),
+			400,
+		)
+	}
+	if (agentId && scope === 'chat') {
+		return c.json(
+			createApiError('BAD_REQUEST', 'Allow in this chat is for the agent that asked, not another'),
+			400,
+		)
+	}
+	const targetActorId = agentId ?? session.actorId
 	if (scope === 'chat' && (!session.conversationId || level !== 'read_write')) {
 		return c.json(
 			createApiError(
 				'BAD_REQUEST',
-				'Allow in this chat gives read and write for one chat, so it needs a chat session and the read_write level',
+				'Allow in this chat gives Full access for one chat, so it needs a chat session and the read_write level',
 			),
 			400,
 		)
@@ -987,12 +1257,47 @@ app.openapi(allowAccessRoute, (async (c) => {
 		if (bad) return bad
 		// The list is code, not config: any other provider is refused here, whatever the card said.
 		if (scope === 'chat' && !isChatLiftable(target.provider)) return 'not_liftable' as const
-		if (!(await actorsAreWorkspaceAgents(tx, workspaceId, [session.actorId]))) {
+		if (!(await actorsAreWorkspaceAgents(tx, workspaceId, [targetActorId]))) {
 			return 'outside' as const
 		}
+		const asked = checkGroups(target.provider, askedGroups)
+		if (typeof asked === 'string') return asked
 		// Never narrows: an agent that already has this much (a grant or the default) keeps it.
-		const current = await resolveAgentAccess(tx, workspaceId, id, session.actorId)
-		if (current && accessCovers(current, level)) return 'unchanged' as const
+		// The integration as a whole (no tool): what the agent already has, so a request never narrows it.
+		const current = await resolveEffectiveLevel(tx, workspaceId, id, targetActorId, null)
+		// The groups to raise: those where what the agent has now (its group level, else its level
+		// for the integration) is below what it asked for. A group already at or above stays as it is.
+		const [saved] = await tx
+			.select({
+				access: agentGrants.access,
+				groupLevels: agentGrants.groupLevels,
+			})
+			.from(agentGrants)
+			.where(and(eq(agentGrants.integrationId, id), eq(agentGrants.actorId, targetActorId)))
+			.limit(1)
+		const [integrationRow] = await tx
+			.select({
+				defaultAgentAccess: integrations.defaultAgentAccess,
+				defaultGroupLevels: integrations.defaultGroupLevels,
+			})
+			.from(integrations)
+			.where(eq(integrations.id, id))
+			.limit(1)
+		const savedAccess = saved?.access ?? integrationRow?.defaultAgentAccess ?? 'read'
+		const savedGroupLevels = effectiveGroupLevels(
+			target.provider,
+			saved ? saved.groupLevels : integrationRow?.defaultGroupLevels,
+		)
+		const raisedGroups: GroupLevels = { ...savedGroupLevels }
+		let groupsRaised = false
+		for (const [key, wanted] of Object.entries(asked.levels ?? {})) {
+			const has = savedGroupLevels[key] ?? savedAccess
+			if (!accessCovers(has, wanted)) {
+				raisedGroups[key] = wanted
+				groupsRaised = true
+			}
+		}
+		if (current && accessCovers(current, level) && !groupsRaised) return 'unchanged' as const
 		// One row per card, matched by session and conversation: the Allow rate is these over the shown rows.
 		const cardFields = {
 			session_id: sessionId,
@@ -1006,7 +1311,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 				.values({
 					workspaceId,
 					integrationId: id,
-					actorId: session.actorId,
+					actorId: targetActorId,
 					conversationId: session.conversationId,
 					createdBy: callerId,
 					expiresAt,
@@ -1028,7 +1333,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 				data: {
 					change: 'agent_grant',
 					provider: target.provider,
-					agent_id: session.actorId,
+					agent_id: targetActorId,
 					access_before: current,
 					access_after: level,
 					via: 'chat_card',
@@ -1039,11 +1344,14 @@ app.openapi(allowAccessRoute, (async (c) => {
 			})
 			return 'saved' as const
 		}
+		// The level only ever rises; a group the agent asked for rises on its own.
+		const access = accessCovers(savedAccess, level) ? savedAccess : level
 		const previous = await upsertAgentGrant(tx, {
 			workspaceId,
 			integrationId: id,
-			actorId: session.actorId,
-			access: level,
+			actorId: targetActorId,
+			access,
+			groupLevels: groupsRaised ? raisedGroups : undefined,
 			createdBy: callerId,
 		})
 		await recordEvent(tx, {
@@ -1055,9 +1363,12 @@ app.openapi(allowAccessRoute, (async (c) => {
 			data: {
 				change: 'agent_grant',
 				provider: target.provider,
-				agent_id: session.actorId,
+				agent_id: targetActorId,
 				access_before: previous,
-				access_after: level,
+				access_after: access,
+				...(groupsRaised
+					? { group_levels_before: saved?.groupLevels ?? null, group_levels_after: raisedGroups }
+					: {}),
 				via: 'chat_card',
 				scope: 'always',
 				...cardFields,
@@ -1089,14 +1400,18 @@ app.openapi(allowAccessRoute, (async (c) => {
 		outcome: 'done',
 	})
 	if (outcome === 'unchanged') {
-		return c.json({ actorId: session.actorId, changed: false, relaunch: 'stopped' as const }, 200)
+		return c.json({ actorId: targetActorId, changed: false, relaunch: 'stopped' as const }, 200)
 	}
 
 	// The running session was told its old access at launch: stop it, and the next message
 	// starts a fresh one that knows. Never fails the grant, which already committed.
 	const relaunch = await relaunchChatSession(
 		{ db, sessionManager: c.get('sessionManager') },
-		{ workspaceId, originSessionId: sessionId },
+		{
+			workspaceId,
+			originSessionId: sessionId,
+			...(targetActorId !== session.actorId ? { agentId: targetActorId } : {}),
+		},
 	).catch((err: unknown) => {
 		logger.error('Relaunch after an integration access grant threw', {
 			workspaceId,
@@ -1105,7 +1420,7 @@ app.openapi(allowAccessRoute, (async (c) => {
 		})
 		return 'failed' as const
 	})
-	return c.json({ actorId: session.actorId, changed: true, relaunch }, 200)
+	return c.json({ actorId: targetActorId, changed: true, relaunch }, 200)
 }) as RouteHandler<typeof allowAccessRoute, Env>)
 
 export default app

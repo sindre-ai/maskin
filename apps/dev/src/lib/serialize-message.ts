@@ -1,4 +1,4 @@
-import { messagePlanSchema, messageProposedEditSchema } from '@maskin/shared'
+import { messagePlanSchema, messageProposedEditSchema, messageRelaySchema } from '@maskin/shared'
 import { serialize } from './serialize'
 
 /**
@@ -11,12 +11,17 @@ export function serializeMessage<T extends Record<string, unknown>>(record: T) {
 	const base = serialize(record)
 	const metadata = record.metadata
 	if (!metadata || typeof metadata !== 'object') return base
-	const { plan, proposed_edit: proposedEdit } = metadata as Record<string, unknown>
+	const { plan, proposed_edit: proposedEdit, relay } = metadata as Record<string, unknown>
+	// A message the support-chat relay copied from the other side shows its real sender's name, set
+	// by the server at copy time (metadata.relay is stripped from everything a client sends).
+	const relayName = messageRelaySchema.safeParse(relay)
+	const shownAs = relayName.success ? { actorName: relayName.data.sender_name } : {}
 	const parsedPlan = plan === undefined ? null : messagePlanSchema.safeParse(plan)
 	const parsedEdit =
 		proposedEdit === undefined ? null : messageProposedEditSchema.safeParse(proposedEdit)
 	return {
 		...base,
+		...shownAs,
 		...(parsedPlan?.success ? { plan: parsedPlan.data } : {}),
 		...(parsedEdit?.success ? { proposed_edit: parsedEdit.data } : {}),
 	}

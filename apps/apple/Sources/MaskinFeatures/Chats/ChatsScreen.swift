@@ -52,8 +52,8 @@ private struct ChatsContainer: View {
 	@State private var store: ConversationsStore
 	@State private var chatSearch: ChatListSearchModel
 	@State private var showDisplay = false
-	/// The new chat list (flag chat-list-v2). Starts at the last answer and is read again on appear.
-	@State private var chatListV2 = ChatListFlagCache.lastKnown
+	/// The new chat list.
+	private var chatListV2: Bool { true }
 	@State private var selection: String?
 	@State private var search = ""
 	@State private var searchPresented = false
@@ -62,6 +62,8 @@ private struct ChatsContainer: View {
 	/// iPad: which columns show. Regular width keeps the list beside the chat.
 	@State private var columnVisibility: NavigationSplitViewVisibility = .automatic
 	@State private var isPortrait = false
+	/// iPad: the panel button hid the list. Kept across chats and relaunch.
+	@AppStorage("chats.padListHidden") private var listHidden = false
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@Environment(\.liveMeeting) private var liveMeeting
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -85,7 +87,7 @@ private struct ChatsContainer: View {
 				source: APIChatSearch(
 					baseURL: environment.baseURL, clientSource: environment.clientSource,
 					credentials: environment.auth.credentialsProvider,
-					operators: { ChatListFlagCache.lastKnown })))
+					operators: { true })))
 		let store = ConversationsStore(
 			api: APIChatsSource(
 				client: environment.client, workspaceID: workspaceID,
@@ -94,8 +96,8 @@ private struct ChatsContainer: View {
 					credentials: environment.auth.credentialsProvider)),
 			events: environment.events, cache: environment.snapshotCache,
 			preferences: TeamPreferences(actorID: environment.auth.session?.actorId, workspaceID: workspaceID))
-		// The new list reads the attention fields from the first page when the flag was on last time.
-		store.readsAttention = ChatListFlagCache.lastKnown
+		// The new list reads the attention fields from the first page.
+		store.readsAttention = true
 		_store = State(initialValue: store)
 	}
 
@@ -135,10 +137,19 @@ private struct ChatsContainer: View {
 						message: "Chat with your team and your agents.")
 				}
 			}
-			// The list stays beside the chat, so no panel button: the system's one goes too at regular
-			// width. A narrow window keeps its own back button.
+			// The panel button sits at the top left (ChatsListToggle) in place of the system's one, at
+			// regular width. A narrow window keeps its own back button.
 			.toolbar(
 				removing: ShellIdiom.isPad && horizontalSizeClass == .regular ? ToolbarDefaultItemKind.sidebarToggle : nil)
+			#if os(iOS)
+				.toolbar {
+					if ShellIdiom.isPad && horizontalSizeClass == .regular {
+						ToolbarItem(placement: .topBarLeading) {
+							ChatsListToggle(isShown: !listHidden) { listHidden.toggle() }
+						}
+					}
+				}
+			#endif
 		}
 		// Portrait pushes the thread aside for the list instead of drawing the list over it.
 		.modifier(PadSplitStyle())
@@ -152,27 +163,23 @@ private struct ChatsContainer: View {
 		.onChange(of: isPortrait, initial: true) {
 			guard ShellIdiom.isPad else { return }
 			columnVisibility = ChatsPadLayout.visibility(
-				portrait: isPortrait, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular)
+				portrait: isPortrait, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular,
+				listHidden: listHidden)
+		}
+		.onChange(of: listHidden, initial: true) {
+			guard ShellIdiom.isPad else { return }
+			columnVisibility = ChatsPadLayout.visibility(
+				portrait: isPortrait, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular,
+				listHidden: listHidden)
 		}
 		.onChange(of: selection) {
 			// Landscape keeps whatever the person chose. In portrait the list stays beside the chat at
 			// regular width; a narrow window gives an open chat the whole width.
 			guard ShellIdiom.isPad, isPortrait else { return }
 			columnVisibility = ChatsPadLayout.visibility(
-				portrait: true, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular)
+				portrait: true, hasSelection: selection != nil, regularWidth: horizontalSizeClass == .regular,
+				listHidden: listHidden)
 		}
-		// The bottom bar under the list: it knows when a chat is open beside the list and leaves when a
-		// sheet of ours is up. Leaving Chats from that bar closes the chat.
-		.onChange(of: barBesideList, initial: true) { runtime?.chatOpenBesideList = barBesideList }
-		.onChange(of: runtime?.selectedTab) {
-			// Only where the bottom bar replaces the rail. Slide Over and a one-third split are portrait
-			// at compact width, keep the rail, and keep their open chat when the tab changes.
-			guard ShellIdiom.isPad, horizontalSizeClass == .regular, isPortrait,
-				runtime?.selectedTab != .chats
-			else { return }
-			selection = nil
-		}
-		.hidesPadBar(newChat != nil || showDisplay || showThreads)
 		.onChange(of: requestedConversationId, initial: true) {
 			ChatsScreen.consume(request: &requestedConversationId, into: &selection)
 		}
@@ -203,15 +210,6 @@ private struct ChatsContainer: View {
 			Task { await startWithChiefOfStaff(text: draft.text) }
 		}
 		.task { await store.start() }
-		.task {
-			let on = await ChatListFlag.isOn(APIFeatureFlags(client: environment.client))
-			ChatListFlagCache.lastKnown = on
-			chatListV2 = on
-			guard store.readsAttention != on else { return }
-			store.readsAttention = on
-			await store.refresh()
-			await store.refreshLater()
-		}
 		.onChange(of: selection != nil, initial: true) { _, open in runtime?.chatIsOpen = open }
 		.onChange(of: selection != nil || showThreads, initial: true) { _, covered in
 			runtime?.teamPill.isCovered = covered
@@ -220,7 +218,6 @@ private struct ChatsContainer: View {
 		.onDisappear {
 			store.stop()
 			runtime?.teamPill.detach(store)
-			runtime?.chatOpenBesideList = false
 		}
 		.sheet(isPresented: $showThreads) {
 			ThreadsSheet(environment: environment, conversations: store)
@@ -253,13 +250,7 @@ private struct ChatsContainer: View {
 				.safeAreaInset(edge: .top, spacing: 0) {
 					ChatsListHeader(
 						search: $search, displayActive: displayActive,
-						onDisplay: { showDisplay = true }, onNew: { newChat = NewChatRequest() },
-						onAccount: showsAccountAvatar ? { runtime?.showProfile = true } : nil,
-						accountName: session?.name ?? "", accountActorID: session?.actorId)
-				}
-				// The compact bar floats over the foot of this column: leave it room.
-				.safeAreaInset(edge: .bottom, spacing: 0) {
-					if barBesideList { Color.clear.frame(height: PadBarLayout.reserve) }
+						onDisplay: { showDisplay = true }, onNew: { newChat = NewChatRequest() })
 				}
 				#if os(iOS)
 					.toolbar(.hidden, for: .navigationBar)
@@ -286,24 +277,9 @@ private struct ChatsContainer: View {
 		}
 	}
 
-	/// The bottom bar's layout has no sidebar or rail to hold the account, so the list header carries the avatar.
-	private var showsAccountAvatar: Bool {
-		runtime != nil && session != nil
-			&& ShellIdiom.barShowsAvatar(
-				hasRail: ShellIdiom.hasRail,
-				bottomBar: PadBarLayout.usesBottomBar(portrait: isPortrait, regularWidth: horizontalSizeClass == .regular))
-	}
-
 	/// The Display options differ from the defaults.
 	private var displayActive: Bool {
 		chatListV2 ? store.listGroupBy != .date : !store.displayOptions.isDefault
-	}
-
-	/// A chat is open beside the list in portrait, where the bottom bar shrinks to icons under the list.
-	private var barBesideList: Bool {
-		ShellIdiom.hasRail
-			&& PadBarLayout.usesBottomBar(portrait: isPortrait, regularWidth: horizontalSizeClass == .regular)
-			&& selection != nil
 	}
 
 	/// A flow row's selection key is `flow:<id>`; everything else is a conversation id.

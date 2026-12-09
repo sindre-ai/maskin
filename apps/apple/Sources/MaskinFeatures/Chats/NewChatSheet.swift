@@ -32,7 +32,7 @@ struct NewChatSheet: View {
 	@State private var isCreating = false
 	@State private var error: String?
 	@State private var composer: ChatComposerModel
-	/// The first message waits out its Undo window here (flag chat-undo-send): no chat exists until it ends.
+	/// The first message waits out its Undo window here (undo send): no chat exists until it ends.
 	@State private var undoSend = UndoSendHold()
 	@State private var presence = Presence()
 	@FocusState private var toFocused: Bool
@@ -171,7 +171,7 @@ struct NewChatSheet: View {
 		let message = taken?.text
 		guard live || message != nil else { return }
 		error = nil
-		guard !live, runtime?.featureFlags.isEnabled(FeatureFlagID.chatUndoSend) == true else {
+		guard !live else {
 			await create(people: people, live: live, message: message, metadata: taken?.metadata)
 			return
 		}

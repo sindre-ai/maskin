@@ -40,7 +40,6 @@ const readSteps: MessageTurnActivity['steps'] = [
 ]
 
 afterEach(() => {
-	localStorage.removeItem('ff:chat-activity-v2')
 	vi.clearAllMocks()
 })
 
@@ -251,17 +250,9 @@ describe('ActivityCard', () => {
 	})
 })
 
-describe('MessageActivity flag', () => {
-	const live = buildTurn({ inProgress: true, steps: readSteps })
-
-	it('keeps the old row with the flag off', () => {
-		render(<MessageActivity workspaceId="ws-1" turn={live} />, { wrapper: TestWrapper })
-		expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: 'Show steps' })).toBeInTheDocument()
-	})
-
-	it('draws the card with the flag on', () => {
-		localStorage.setItem('ff:chat-activity-v2', 'on')
+describe('MessageActivity', () => {
+	it('draws the card', () => {
+		const live = buildTurn({ inProgress: true, steps: readSteps })
 		render(<MessageActivity workspaceId="ws-1" turn={live} />, { wrapper: TestWrapper })
 		expect(screen.getByRole('button', { name: 'Stop Workspace Coach' })).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Show steps' })).not.toBeInTheDocument()

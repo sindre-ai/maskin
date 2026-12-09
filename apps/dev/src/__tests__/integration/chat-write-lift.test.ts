@@ -12,7 +12,7 @@ import {
 import { and, eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import { createApiError, formatZodError } from '../../lib/errors'
-import { listAgentAccess, resolveAgentAccess } from '../../lib/integrations/agent-access'
+import { listAgentAccess, resolveEffectiveLevel } from '../../lib/integrations/agent-access'
 import { CHAT_LIFT_MS, resolveCallerChat } from '../../lib/integrations/chat-lift'
 import { insertActor, insertSession, insertWorkspace } from '../factories'
 import { jsonRequest } from '../helpers'
@@ -177,7 +177,7 @@ describe('the card for Calendar, Meet, Gmail and Linear', () => {
 	})
 
 	it.each([
-		['gmail', 'create drafts and change labels, and move mail to trash or spam, for 8 hours'],
+		['gmail', 'create email drafts for 8 hours in this chat'],
 		['linear', 'create, edit and delete Linear issues and comments for 8 hours in this chat'],
 	])('offers Allow in this chat on %s with its own fixed text', async (provider, text) => {
 		const s = await setup()
@@ -301,7 +301,7 @@ describe('POST /integrations/:id/allow-access with scope chat', () => {
 		await allow(s, calendar.id)
 		const elsewhere = await s.chat()
 		const get = (conversationId?: string) =>
-			resolveAgentAccess(db, s.ws.id, calendar.id, s.agent.id, { conversationId })
+			resolveEffectiveLevel(db, s.ws.id, calendar.id, s.agent.id, null, { conversationId })
 
 		expect(await get(s.conversation.id)).toBe('read_write')
 		expect(await get(elsewhere.conversation.id)).toBe('read')
@@ -314,12 +314,44 @@ describe('POST /integrations/:id/allow-access with scope chat', () => {
 		expect(await listed(elsewhere.conversation.id)).toMatchObject({ access: 'read' })
 	})
 
+	it('lifts Gmail to Draft, never to Full, when a call is judged', async () => {
+		const s = await setup()
+		const gmail = await s.integration('gmail')
+		await allow(s, gmail.id)
+		const get = (conversationId?: string) =>
+			resolveEffectiveLevel(db, s.ws.id, gmail.id, s.agent.id, null, { conversationId })
+
+		expect(await get(s.conversation.id)).toBe('draft')
+		expect(await get()).toBe('read')
+		// An agent already on Full keeps it: a lift never lowers.
+		await db.insert(agentGrants).values({
+			workspaceId: s.ws.id,
+			integrationId: gmail.id,
+			actorId: s.agent.id,
+			access: 'read_write',
+		})
+		expect(await get(s.conversation.id)).toBe('read_write')
+	})
+
+	it('lifts Gmail to Draft, never to Full, when access is listed', async () => {
+		const s = await setup()
+		const gmail = await s.integration('gmail')
+		await allow(s, gmail.id)
+		const listed = async (conversationId?: string) =>
+			(await listAgentAccess(db, s.ws.id, s.agent.id, { conversationId })).find(
+				(r) => r.integrationId === gmail.id,
+			)
+
+		expect(await listed(s.conversation.id)).toMatchObject({ access: 'draft', source: 'chat' })
+		expect(await listed()).toMatchObject({ access: 'read', source: 'default' })
+	})
+
 	it('stops counting once it has expired, and a grant with no expiry never counts', async () => {
 		const s = await setup()
 		const calendar = await s.integration('google-calendar')
 		await allow(s, calendar.id)
 		const get = () =>
-			resolveAgentAccess(db, s.ws.id, calendar.id, s.agent.id, {
+			resolveEffectiveLevel(db, s.ws.id, calendar.id, s.agent.id, null, {
 				conversationId: s.conversation.id,
 			})
 		expect(await get()).toBe('read_write')
@@ -357,8 +389,9 @@ describe('POST /integrations/:id/allow-access with scope chat', () => {
 			expect((grant?.expiresAt?.getTime() ?? 0) - Date.now()).toBeGreaterThan(CHAT_LIFT_MS - 60_000)
 			const elsewhere = await s.chat()
 			const get = (conversationId?: string) =>
-				resolveAgentAccess(db, s.ws.id, row.id, s.agent.id, { conversationId })
-			expect(await get(s.conversation.id)).toBe('read_write')
+				resolveEffectiveLevel(db, s.ws.id, row.id, s.agent.id, null, { conversationId })
+			// A lift goes to Draft where the provider has Draft (Gmail), else to Full.
+			expect(await get(s.conversation.id)).toBe(provider === 'gmail' ? 'draft' : 'read_write')
 			expect(await get(elsewhere.conversation.id)).toBe('read')
 			expect(await get()).toBe('read')
 			const allowed = (await eventsOf(row.id)).filter((e) => dataOf(e).outcome === 'allowed')

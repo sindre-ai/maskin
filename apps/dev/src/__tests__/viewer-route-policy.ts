@@ -192,6 +192,11 @@ export const OPEN_ROUTES: OpenRoute[] = [
 		"Group E, personal state: the caller's own pin, archive and read marker",
 	],
 	[
+		'POST',
+		'/api/conversations/:id/archive',
+		"Group E, personal state: the caller's own archive flag, set by an agent that judged the chat done",
+	],
+	[
 		'PUT',
 		'/api/conversations/:id/messages/:messageId/thread/read',
 		"Group E, personal state: the caller's own thread read marker",
@@ -274,11 +279,6 @@ export const HAND_GATED_ROUTES: OpenRoute[] = [
 	['POST', '/api/integrations/microsoft/mcp', 'MCP endpoint, tools read as the workspace'],
 	['POST', '/api/integrations/slack/mcp', 'MCP endpoint, tools post as the workspace bot'],
 	['POST', '/api/integrations/youtube/mcp', 'MCP endpoint, tools read as the workspace'],
-	[
-		'PUT',
-		'/api/send-permissions',
-		'human admin or owner only, checked in the handler (a viewer gets 403)',
-	],
 	[
 		'POST',
 		'/api/integrations/:provider/gateway',

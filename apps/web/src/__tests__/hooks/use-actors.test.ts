@@ -262,6 +262,22 @@ describe('useUpdateActor', () => {
 		expect(api.actors.update).toHaveBeenCalledWith('actor-1', { name: 'Updated' }, workspaceId)
 	})
 
+	it('refreshes what the agent page shows about access when a mailbox is saved', async () => {
+		vi.mocked(api.actors.update).mockResolvedValue(buildActorResponse({ id: 'actor-1' }))
+		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+		const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+		const wrapper = ({ children }: { children: ReactNode }) =>
+			createElement(QueryClientProvider, { client: queryClient }, children)
+
+		const { result } = renderHook(() => useUpdateActor(workspaceId), { wrapper })
+
+		result.current.mutate({ id: 'actor-1', data: { mailbox: 'rune@maskin.io' } })
+		await waitFor(() => expect(result.current.isSuccess).toBe(true))
+		expect(invalidate).toHaveBeenCalledWith({
+			queryKey: queryKeys.integrations.agentAccess(workspaceId, 'actor-1'),
+		})
+	})
+
 	it('exposes error when update fails', async () => {
 		vi.mocked(api.actors.update).mockRejectedValue(new Error('Not found'))
 

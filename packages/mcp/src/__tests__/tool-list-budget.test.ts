@@ -29,13 +29,26 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // trimming their wording.
 // Raised 1 Dec 2026 for loop_ids (flow membership) in trigger conditions: 206,024 characters
 // after trimming the create_trigger and update_trigger wording, about 600 fewer than the first draft.
+// Raised 2 Dec 2026 for four list_objects filters (empty, not empty, older than N days, number
+// compare), the same filters a cron scope takes: 207,728 characters after trimming their wording.
 // Raised 3 Dec 2026 for expected_updated_at on update_objects (stale-save guard): 207,235 characters
 // after trimming the wording, about 190 fewer than the first draft.
 // Raised 4 Dec 2026 for full_reply, events_limit, events_since and since (lean thread reads):
 // 207,915 characters after trimming the wording to a few words each.
-// Raised 6 Dec 2026 for the get_integration_readme tool (agents read an integration's readme):
-// 208,766 characters after trimming its wording, about 220 fewer than the first draft.
-const TOOL_LIST_BUDGET = 209_200
+// Raised 5 Dec 2026 when the filter bet branch met main: both sets of additions together, estimated
+// at 209,619 characters from the two measured raises (not measured by running the test).
+// Raised 6 Dec 2026 for the archive_chat tool: 209,854 characters (measured) after trimming its
+// wording, about 240 fewer than the first draft (210,094).
+// Raised 6 Dec 2026 when the model bet branch met main: the model input on create_trigger,
+// update_trigger, create_sub_chat, create_chat and schedule_next_step on top of main's measured size.
+// Estimated at 211,401 characters (main's measured size plus the model bet's measured 1,547), not measured by running the test.
+// Raised 7 Dec 2026 for the bulk_update_objects tool and metadata_fields on list_objects:
+// 214,076 characters measured by CI on the PR branch, so 2,675 more than the 211,401 before it.
+// The budget leaves about 400 for the query_data filter lists now being separate schemas (no $ref).
+// Raised 8 Dec 2026 when the access levels bet branch met main: the Read, Draft and Full wording,
+// the action groups and the request_integration_owner tool (about 2,500 characters, measured on the bet
+// branch as 209,038 against a 206,5xx base), on top of main's 214,076. Estimated, not measured by running the test.
+const TOOL_LIST_BUDGET = 217_000
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

@@ -301,6 +301,34 @@ describe('the upload client', () => {
 		expect((init.headers as Record<string, string>)['X-Upload-Content-Length']).toBe('1000')
 	})
 
+	const googleError = (status: number) =>
+		new Response(
+			JSON.stringify({
+				error: {
+					message: 'The caller does not have permission',
+					errors: [{ reason: 'forbidden' }],
+				},
+			}),
+			{ status },
+		)
+
+	it("keeps Google's reason and message when the session cannot be opened", async () => {
+		fetchMock.mockResolvedValue(googleError(403))
+		expect(
+			await startUploadSession({
+				accessToken: 't',
+				body: buildInsertBody(payload),
+				sizeBytes: 1_000,
+				mimeType: 'video/mp4',
+			}),
+		).toEqual({
+			ok: false,
+			code: 'http_403',
+			retryable: false,
+			detail: 'forbidden: The caller does not have permission',
+		})
+	})
+
 	/** A file of `size` bytes read as a stream, one 1 MiB piece at a time, so it is never whole in memory. */
 	const stream = (size: number) => {
 		let sent = 0
@@ -406,6 +434,15 @@ describe('the upload client', () => {
 		})
 	})
 
+	it("keeps Google's reason and message on an upload that fails for good", async () => {
+		fetchMock.mockResolvedValueOnce(status(0)).mockResolvedValueOnce(googleError(403))
+		expect(await uploadFile({ ...base, onProgress: async () => undefined })).toEqual({
+			state: 'failed',
+			code: 'http_403',
+			detail: 'forbidden: The caller does not have permission',
+		})
+	})
+
 	describe('publishVideo', () => {
 		const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
@@ -487,6 +524,18 @@ describe('the upload client', () => {
 					payload: { videoId: 'abcDEF12345', privacyStatus: 'public' },
 				}),
 			).toEqual({ ok: false, code: 'http_403' })
+			fetchMock.mockResolvedValueOnce(json({ items: [{ status: { privacyStatus: 'private' } }] }))
+			fetchMock.mockResolvedValueOnce(googleError(403))
+			expect(
+				await publishVideo({
+					accessToken: 't',
+					payload: { videoId: 'abcDEF12345', privacyStatus: 'public' },
+				}),
+			).toEqual({
+				ok: false,
+				code: 'http_403',
+				detail: 'forbidden: The caller does not have permission',
+			})
 		})
 	})
 })

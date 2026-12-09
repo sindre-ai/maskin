@@ -22,8 +22,10 @@ import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
 import { Sentry, resolveClientSourceTag } from './lib/sentry'
 import {
+	FlowCapExceededError,
 	OwnershipCapExceededError,
 	SeatCapExceededError,
+	flowCapErrorBody,
 	ownershipCapErrorBody,
 	seatCapErrorBody,
 } from './lib/workspace-capacity'
@@ -31,6 +33,7 @@ import { dbLoadShed, isExempt as isLoadSheddingExempt } from './middleware/db-lo
 import { createIdempotencyMiddleware } from './middleware/idempotency'
 import { inFlightCap } from './middleware/in-flight-cap'
 import { listReadCache } from './middleware/list-read-cache'
+import { supportChatScope } from './middleware/support-chat-scope'
 import accountRoutes from './routes/account'
 import actorAvatarRoutes from './routes/actor-avatar'
 import actorsRoutes from './routes/actors'
@@ -51,7 +54,6 @@ import dataQueryRoutes from './routes/data-query'
 import desktopRoutes from './routes/desktop'
 import deviceAuthRoutes from './routes/device-auth'
 import devicesRoutes from './routes/devices'
-import dineroBookingRoutes from './routes/dinero-booking'
 import dineroReviewRoutes from './routes/dinero-review'
 import emailPickRoutes from './routes/email-pick'
 import emailStopRoutes from './routes/email-stop'
@@ -118,7 +120,6 @@ import receiptIntakeRoutes, { receiptUploadApp, receiptWebhookApp } from './rout
 import relationshipsRoutes from './routes/relationships'
 import savedViewsRoutes from './routes/saved-views'
 import searchRoutes from './routes/search'
-import sendPermissionsRoutes from './routes/send-permissions'
 import sessionsRoutes from './routes/sessions'
 import stripeWebhookRoutes from './routes/stripe-webhook'
 import subscriptionsRoutes from './routes/subscriptions'
@@ -137,6 +138,7 @@ import workspacesRoutes from './routes/workspaces'
 import youtubeActionsRoutes from './routes/youtube-actions'
 import type { AgentStorageManager } from './services/agent-storage'
 import type { SessionManager } from './services/session-manager'
+import { supportChatSide } from './services/support-relay'
 
 export type Env = {
 	Variables: {
@@ -206,6 +208,8 @@ export interface CreateAppOptions {
 
 const STATIC_FILE_PATH_RE =
 	/^\/(assets|fonts)\/|\.(js|mjs|css|map|json|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|txt|xml|webmanifest)$/i
+
+const INDEX_HTML_CACHE_CONTROL = 'no-cache'
 
 /** Sets Cache-Control on a 200 that has none. A 404 for a missing file stays no-store. */
 function cacheWhenFound(value: string): MiddlewareHandler {
@@ -281,6 +285,15 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 				cap: err.cap,
 			})
 			return c.json(seatCapErrorBody(err), 403)
+		}
+		if (err instanceof FlowCapExceededError) {
+			logger.warn('Workspace flow cap exceeded', {
+				workspaceId: err.workspaceId,
+				plan: err.plan,
+				used: err.used,
+				cap: err.cap,
+			})
+			return c.json(flowCapErrorBody(err), 403)
 		}
 		if (err instanceof OwnershipCapExceededError) {
 			logger.warn('Workspace ownership cap exceeded', {
@@ -586,6 +599,15 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		await next()
 	})
 
+	// A session started from a support chat on our side reads only that chat. Before the read cache
+	// so a cached chat list is never served to it.
+	app.use(
+		'/api/*',
+		supportChatScope(db, async (database, { conversationId }) => {
+			return (await supportChatSide(database, conversationId)) === 'internal'
+		}),
+	)
+
 	app.use('/api/*', createIdempotencyMiddleware(db))
 
 	// After auth, so the cache is only read for a proven member. Per-person, a few seconds long.
@@ -652,7 +674,6 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// youtube MCP surface — same ordering constraint as google-meet's above.
 	app.route('/api/integrations/youtube/mcp', integrationsYoutubeMcpRoutes)
 	app.route('/api/custom-mcp-servers', customMcpServersRoutes)
-	app.route('/api/dinero-booking', dineroBookingRoutes)
 	app.route('/api/dinero-review', dineroReviewRoutes)
 	app.route('/api/integrations', integrationsKeychainRoutes)
 	app.route('/api/integrations', integrationsOAuthAppRoutes)
@@ -669,7 +690,6 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/integrations', integrationsRoutes)
 	app.route('/api/integrations/slack/mcp', integrationsSlackMcpRoutes)
 	// Who may send what without a person approving it; human admins and owners write.
-	app.route('/api/send-permissions', sendPermissionsRoutes)
 	// Pilot flows hold outbound steps: the MCP server and the GitHub relay ask here before one runs.
 	app.route('/api/pilot-gate', pilotGateRoutes)
 	app.route('/api/guardrails', guardrailsRoutes)
@@ -803,6 +823,10 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		// files keep their names and get a day.
 		app.use('/assets/*', cacheWhenFound('public, max-age=31536000, immutable'))
 		app.use('/fonts/*', cacheWhenFound('public, max-age=86400'))
+		// The page file names the current hashed bundle, so a copy kept by a browser or the CDN
+		// keeps showing an old build. no-cache lets it store the file but ask every load.
+		app.use('/', cacheWhenFound(INDEX_HTML_CACHE_CONTROL))
+		app.use('/index.html', cacheWhenFound(INDEX_HTML_CACHE_CONTROL))
 		app.use(
 			'*',
 			serveStatic({
@@ -821,6 +845,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 			}
 			try {
 				const html = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf-8')
+				c.header('Cache-Control', INDEX_HTML_CACHE_CONTROL)
 				return c.html(html)
 			} catch {
 				return c.json(createApiError('NOT_FOUND', 'Page not found'), 404)

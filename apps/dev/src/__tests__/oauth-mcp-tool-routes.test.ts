@@ -43,6 +43,7 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'PATCH /api/workspaces/x', // update_workspace: workspace settings
 	'POST /api/actors', // create_actor: returns a new API key
 	'POST /api/conversations', // newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/conversations/x/archive', // archive_chat: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/conversations/x/participants', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/files/tags/merge', // merge_file_tags: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/files/tags/rename', // rename_file_tag: newer MCP tool, route not yet checked for the token's workspace pin
@@ -55,6 +56,7 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'POST /api/integrations/resend/send', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/integrations/x/connect', // connect_integration: third-party credentials
 	'POST /api/invites', // newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/objects/bulk-update', // bulk_update_objects: writes up to 200 records at once, route not yet checked for the token's workspace pin
 	'POST /api/objects/x/approval', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/objects/x/chat-approval', // approve_draft_from_chat: an approval gate, never through a person's own AI tool
 	'POST /api/objects/x/done-when/skip', // skip_done_when: newer MCP tool, route not yet checked for the token's workspace pin
@@ -68,6 +70,7 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'POST /api/sessions/x/continue', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/input', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/integration-access-card', // newer MCP tool, route not yet checked for the token's workspace pin
+	'POST /api/sessions/x/integration-owner-card', // request_integration_owner: a person picks the owner, never through their own AI tool
 	'POST /api/sessions/x/keychain-access-card', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/keychain-card', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/mcp-server-card', // newer MCP tool, route not yet checked for the token's workspace pin

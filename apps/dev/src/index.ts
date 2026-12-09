@@ -32,7 +32,6 @@ import { YoutubeActionsSweepJob } from './jobs/youtube-actions-sweep'
 import { agentBaseWarmupSkipReason } from './lib/agent-base-warmup'
 import { emitInstallCompleted } from './lib/analytics/install-telemetry'
 import { configurePosthogPrivacy, warnIfPosthogKeyUnset } from './lib/analytics/posthog'
-import { verifyVolumeBonusThresholds } from './lib/credit-billing'
 import { STALLED_QUERY_AFTER_MS, resolveDbPoolConfig } from './lib/db-pool-config'
 import {
 	isDbWatchdogEnabled,
@@ -48,6 +47,7 @@ import {
 } from './lib/dev-bootstrap'
 import { runDraftApprovalSkillBackfillOnBoot } from './lib/draft-approval-skill-boot'
 import { migrateAgentToolServers } from './lib/integrations/migrate-agent-tool-servers'
+import { migrateCustomServerToolLists } from './lib/integrations/migrate-custom-server-tool-lists'
 import { repopulateLinkedInMcpRegistryOnBoot } from './lib/integrations/providers/linkedin-unipile/boot-repopulation'
 import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
@@ -55,7 +55,6 @@ import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
 import { withRunTiming } from './lib/run-timing'
 import { runSeededSkillSyncOnBoot } from './lib/seeded-skill-boot'
-import { getStripeClient } from './lib/stripe'
 import { isWorkspaceMember } from './lib/workspace-auth'
 import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
 import { fetchServerHealth } from './services/agent-server-client'
@@ -97,6 +96,7 @@ import { SessionManager } from './services/session-manager'
 import { SessionRetryScheduler } from './services/session-retry-scheduler'
 import { SessionSelfHealJob } from './services/session-self-heal-job'
 import { StageTaskCreator } from './services/stage-tasks'
+import { SupportChatEmailScheduler } from './services/support-chat-email-scheduler'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
 import {
 	VoiceSessionTimeoutSweeper,
@@ -237,24 +237,6 @@ try {
 			error: err instanceof Error ? err.message : String(err),
 		},
 	)
-}
-
-// VAT bet Task 1 (Delta 1b): log a warning when the live Stripe
-// maskin_credits_growth / maskin_credits_scale Price amounts drift from the
-// USD-minor thresholds pinned in credit-billing.ts. Fire-and-forget so a
-// Stripe outage or a deployment without STRIPE_SECRET_KEY at boot does not
-// take the API down over an application-level bonus classification.
-try {
-	const stripe = getStripeClient()
-	verifyVolumeBonusThresholds(stripe).catch((err) => {
-		logger.warn('verifyVolumeBonusThresholds failed', {
-			error: err instanceof Error ? err.message : String(err),
-		})
-	})
-} catch (err) {
-	logger.info('Skipping volume-bonus threshold verification — Stripe not configured', {
-		error: err instanceof Error ? err.message : String(err),
-	})
 }
 
 const agentStorage = new AgentStorageManager(storageProvider, db)
@@ -428,6 +410,10 @@ lifecyclePushScheduler.start()
 // FEATURE_BRIEFING_EMAIL: in production only =1 sends, elsewhere =0 stops; the push is left alone.
 const briefingEmailScheduler = new BriefingEmailScheduler(db)
 briefingEmailScheduler.start()
+// Support chat email: one mail to a customer person when a message from the Maskin team has sat
+// unread for 15 minutes, at most one per person per chat per hour. Killswitch FEATURE_SUPPORT_CHAT_EMAIL=0.
+const supportChatEmailScheduler = new SupportChatEmailScheduler(db)
+supportChatEmailScheduler.start()
 // Daily budget 1a: one summary event per workspace per day, no model call.
 const dailyBudgetSummaryScheduler = new DailyBudgetSummaryScheduler(db)
 dailyBudgetSummaryScheduler.start()
@@ -564,6 +550,12 @@ migrateAgentToolServers(db)
 		if (servers > 0) logger.info('Moved agent tool servers to the workspace', { servers, agents })
 	})
 	.catch((err) => logger.error('Agent tool server migration failed', { error: String(err) }))
+	// Then a server's old list of allowed tools becomes tool levels (also for the ones just moved).
+	.then(() => migrateCustomServerToolLists(db))
+	.then(({ servers }) => {
+		if (servers > 0) logger.info('Moved tool server lists to tool levels', { servers })
+	})
+	.catch((err) => logger.error('Tool server list migration failed', { error: String(err) }))
 
 // One-off: gives every existing agent its default Heartbeat. Does nothing unless
 // RUN_HEARTBEAT_BACKFILL=1, runs once per database, and never blocks or fails startup.

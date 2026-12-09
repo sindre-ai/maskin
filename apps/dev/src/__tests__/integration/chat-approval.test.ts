@@ -18,7 +18,6 @@ import {
 	insertAgentGrant,
 	insertConversation,
 	insertObject,
-	insertSendMode,
 	insertWorkspace,
 } from '../factories'
 import { db, getTestActorId } from './global-setup'
@@ -78,13 +77,6 @@ async function setup(opts: { agentInChat?: boolean } = {}) {
 	await db
 		.insert(workspaceMembers)
 		.values({ workspaceId: workspace.id, actorId: agent.id, role: 'member' })
-	// A yes in the chat matters for an agent that asks first, so that is how this agent is set.
-	await insertSendMode(db, {
-		workspaceId: workspace.id,
-		agentId: agent.id,
-		kind: 'email',
-		mode: 'ask_first',
-	})
 	const [resend] = await db
 		.insert(integrations)
 		.values({
@@ -101,7 +93,8 @@ async function setup(opts: { agentInChat?: boolean } = {}) {
 		workspaceId: workspace.id,
 		integrationId: resend.id,
 		actorId: agent.id,
-		access: 'read_write',
+		// A yes in the chat matters for an agent on Draft, so that is the level this agent has.
+		access: 'draft',
 	})
 	const conversation = await insertConversation(db, workspace.id, human)
 	if (!conversation) throw new Error('conversation was not inserted')

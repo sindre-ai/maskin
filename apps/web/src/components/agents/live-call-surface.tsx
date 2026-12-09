@@ -1,7 +1,7 @@
 /**
  * The live call, drawn where the page has room: a right-hand panel while it is
- * expanded, a dock above the composer on narrow screens, and a bar once it is
- * minimised. Exactly one of them at a time. They all read the view the
+ * expanded, full screen on narrow screens, and a bar once it is minimised.
+ * Exactly one of them at a time. They all read the view the
  * call's owner (VoiceCallDialog) publishes; none of them owns the call.
  */
 
@@ -122,76 +122,6 @@ function LiveCapsuleInner({ view, className }: { view: VoiceCallView; className?
 	)
 }
 
-function Controls({ view }: { view: VoiceCallView }) {
-	const muted = view.state === 'live-muted'
-	const items: {
-		label: string
-		node: ReactNode
-		onClick: () => void
-		pressed?: boolean
-		danger?: boolean
-	}[] = [
-		{
-			label: muted ? 'Unmute' : 'Mute',
-			node: muted ? <MicOff size={18} /> : <Mic size={18} />,
-			onClick: view.toggleMute,
-			pressed: muted,
-		},
-		{
-			label: view.speakerOn ? 'Speaker off' : 'Speaker on',
-			node: view.speakerOn ? <Volume2 size={18} /> : <VolumeX size={18} />,
-			onClick: view.toggleSpeaker,
-			pressed: !view.speakerOn,
-		},
-		{
-			label: view.captionsOn ? 'Hide captions' : 'Show captions',
-			node: <Captions size={18} />,
-			onClick: view.toggleCaptions,
-			pressed: false,
-		},
-		{ label: 'Pull up', node: <Search size={18} />, onClick: view.pullUp },
-		{ label: 'End call', node: <PhoneOff size={18} />, onClick: view.end, danger: true },
-	]
-	const visible: Record<string, string> = {
-		Mute: 'Mic',
-		Unmute: 'Mic',
-		'Speaker off': 'Speaker',
-		'Speaker on': 'Speaker',
-		'Hide captions': 'Captions',
-		'Show captions': 'Captions',
-		'Pull up': 'Pull up',
-		'End call': 'End',
-	}
-	return (
-		<div className="flex items-start justify-between gap-1 px-3 pb-3 pt-2">
-			{items.map((item) => (
-				<div key={visible[item.label]} className="flex min-w-0 flex-1 flex-col items-center gap-1">
-					<RoundButton
-						label={item.label}
-						onClick={item.onClick}
-						pressed={item.pressed}
-						danger={item.danger}
-					>
-						{item.node}
-					</RoundButton>
-					<span aria-hidden="true" className="text-[11px] text-muted-foreground">
-						{visible[item.label]}
-					</span>
-				</div>
-			))}
-		</div>
-	)
-}
-
-function Caption({ view }: { view: VoiceCallView }) {
-	if (!view.captionsOn) return null
-	return (
-		<p className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
-			{view.caption ?? `Captions appear here when ${view.agent.name} speaks.`}
-		</p>
-	)
-}
-
 /** What the status line alone does not explain: a dropped connection, a muted mic. */
 function Notice({ view }: { view: VoiceCallView }) {
 	const text =
@@ -215,11 +145,28 @@ function Notice({ view }: { view: VoiceCallView }) {
 	)
 }
 
-/** The expanded call: a right-hand column (`panel`) or a card above the composer (`dock`). */
-function LiveCallPanel({ view, layout }: { view: VoiceCallView; layout: 'panel' | 'dock' }) {
+/** What the status line says. Nothing while the agent is simply talking or listening. */
+function callStatusLine(state: VoiceCallView['state']): string {
+	switch (state) {
+		case 'live-muted':
+			return 'Muted'
+		case 'connecting':
+			return 'Connecting'
+		case 'reconnecting':
+			return 'Reconnecting'
+		default:
+			return ''
+	}
+}
+
+/**
+ * The expanded call: a right-hand column (`panel`) or the whole screen (`full`).
+ * Same content in both: the agent's picture, name and clock, a status line, the
+ * captions and the controls.
+ */
+function LiveCallPanel({ view, layout }: { view: VoiceCallView; layout: 'panel' | 'full' }) {
 	const elapsed = useElapsed(view.liveSince)
-	const speaking = view.state === 'live-agent-speaking'
-	const status = voiceCallStatus(view.state)
+	const muted = view.state === 'live-muted'
 	const collapse = (
 		<button
 			type="button"
@@ -233,61 +180,25 @@ function LiveCallPanel({ view, layout }: { view: VoiceCallView; layout: 'panel' 
 			<ChevronDown size={18} />
 		</button>
 	)
-
-	if (layout === 'dock') {
-		return (
-			<section
-				aria-label={`Call with ${view.agent.name}`}
-				data-voice-call-surface="dock"
-				className="flex flex-col gap-2 rounded-3xl border border-border bg-card pt-3 shadow-md max-[479px]:rounded-2xl"
-			>
-				<div className="flex items-center gap-3 px-3.5">
-					<AgentAvatar agent={view.agent} state={view.state} sizeClass="size-12 text-lg" />
-					<div className="min-w-0 flex-1">
-						<p className="truncate text-[17px] font-bold text-foreground">{view.agent.name}</p>
-						<p aria-live="polite" className="truncate text-sm text-muted-foreground">
-							{status}
-						</p>
-					</div>
-					<Bars active={speaking} />
-					<span className="font-mono text-sm font-semibold text-foreground">
-						{formatCallClock(elapsed)}
-					</span>
-					{collapse}
-				</div>
-				<div className="flex flex-col gap-2 px-3.5">
-					<Notice view={view} />
-					<Caption view={view} />
-				</div>
-				<Controls view={view} />
-			</section>
-		)
-	}
-
-	return (
-		// `dark` re-resolves the semantic tokens inside the panel: the call is the
-		// one surface drawn on a dark stage in both themes (v3 live call).
-		<aside
-			aria-label={`Call with ${view.agent.name}`}
-			data-voice-call-surface="panel"
-			className="dark relative flex w-[300px] shrink-0 flex-col border-l border-border bg-background text-foreground lg:w-[340px]"
-		>
+	const content = (
+		<>
 			<div className="absolute right-3 top-3">{collapse}</div>
 			<div className="flex flex-col items-center gap-0.5 px-12 pt-8 text-center">
 				<p className="truncate text-base font-bold">{view.agent.name}</p>
 				<span className="font-mono text-xs text-muted-foreground">{formatCallClock(elapsed)}</span>
 			</div>
 			<div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-4 py-6">
-				<Orb speaking={speaking} thinking={view.state === 'live-agent-thinking'} />
-				<p aria-live="polite" className="flex items-center gap-2 text-sm text-muted-foreground">
-					<Bars active={speaking} />
-					{status}
+				<div className={cn('transition-opacity', muted && 'opacity-50')}>
+					<AgentAvatar agent={view.agent} state={view.state} sizeClass="size-40 text-5xl" />
+				</div>
+				<p aria-live="polite" className="min-h-5 text-sm text-muted-foreground">
+					{callStatusLine(view.state)}
 				</p>
-				<div className="flex w-full flex-col gap-2">
+				<div className="flex w-full max-w-sm flex-col gap-2">
 					<Notice view={view} />
 				</div>
 			</div>
-			<div className="flex flex-col items-center gap-4 px-4 pb-6">
+			<div className="flex flex-col items-center gap-4 px-4 pb-8">
 				{view.captionsOn && (
 					<p
 						className={cn(
@@ -302,27 +213,31 @@ function LiveCallPanel({ view, layout }: { view: VoiceCallView; layout: 'panel' 
 				)}
 				<PanelControls view={view} />
 			</div>
-		</aside>
+		</>
 	)
-}
 
-/** The call's orb: a glowing sphere, with two pulsing rings while the agent speaks. */
-function Orb({ speaking, thinking }: { speaking: boolean; thinking: boolean }) {
+	// `dark` re-resolves the semantic tokens inside the call: it is the one
+	// surface drawn on a dark stage in both themes (v3 live call).
+	if (layout === 'full') {
+		return (
+			<section
+				aria-label={`Call with ${view.agent.name}`}
+				data-voice-call-surface="full"
+				className="dark fixed inset-0 z-50 flex flex-col bg-background text-foreground"
+			>
+				{content}
+			</section>
+		)
+	}
+
 	return (
-		<div className="relative flex size-40 items-center justify-center" aria-hidden="true">
-			{speaking && (
-				<>
-					<span className="absolute inset-0 rounded-full border border-brand/50 motion-safe:animate-ping" />
-					<span className="absolute inset-0 rounded-full border border-brand/30 motion-safe:animate-ping [animation-delay:1.2s]" />
-				</>
-			)}
-			<span
-				className={cn(
-					'size-40 rounded-full bg-[radial-gradient(circle_at_30%_28%,color-mix(in_oklab,var(--brand)_35%,white),var(--brand)_62%)] shadow-[0_0_80px_color-mix(in_oklab,var(--brand)_45%,transparent)]',
-					thinking && 'motion-safe:animate-pulse',
-				)}
-			/>
-		</div>
+		<aside
+			aria-label={`Call with ${view.agent.name}`}
+			data-voice-call-surface="panel"
+			className="dark relative flex w-[300px] shrink-0 flex-col border-l border-border bg-background text-foreground lg:w-[340px]"
+		>
+			{content}
+		</aside>
 	)
 }
 
@@ -342,7 +257,7 @@ function PanelControls({ view }: { view: VoiceCallView }) {
 			onClick: view.toggleCaptions,
 			pressed: false,
 		},
-		{ label: 'Pull up', node: <Search size={16} />, onClick: view.pullUp, pressed: undefined },
+		{ label: 'Search', node: <Search size={16} />, onClick: view.pullUp, pressed: undefined },
 	]
 	return (
 		<div className="flex flex-col items-center gap-3">
@@ -441,8 +356,8 @@ function LiveCallBar({ view, floating }: { view: VoiceCallView; floating: boolea
 }
 
 /**
- * The marker above a thread's composer. The dock and the bar render into it so
- * they sit between the messages and the input, and take the chat's width.
+ * The marker above a thread's composer. The bar renders into it so it sits
+ * between the messages and the input, and takes the chat's width.
  */
 export function LiveCallComposerSlot() {
 	return <div ref={setVoiceCallComposerSlot} className="empty:hidden" />
@@ -469,18 +384,5 @@ export function LiveCallSurface() {
 		)
 	}
 
-	if (wide) return <LiveCallPanel view={view} layout="panel" />
-	// Narrow, outside a thread: the same dock, pinned to the bottom of the screen.
-	return slot ? (
-		createPortal(
-			<div className="px-[var(--chat-gut)] pb-2">
-				<LiveCallPanel view={view} layout="dock" />
-			</div>,
-			slot,
-		)
-	) : (
-		<div className="fixed inset-x-2 bottom-2 z-50">
-			<LiveCallPanel view={view} layout="dock" />
-		</div>
-	)
+	return <LiveCallPanel view={view} layout={wide ? 'panel' : 'full'} />
 }

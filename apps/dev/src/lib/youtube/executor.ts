@@ -12,6 +12,7 @@ import {
 } from '../integrations/providers/youtube/quota'
 import { getProvider } from '../integrations/registry'
 import { logger } from '../logger'
+import { Sentry } from '../sentry'
 import {
 	YOUTUBE_CLAIM_STALE_MS,
 	YOUTUBE_PROVIDER,
@@ -221,13 +222,30 @@ async function claim(db: Database, actionId: string): Promise<YoutubeActionRow |
 	return claimed
 }
 
+/** Google's reason is one word such as forbidden; a message with no reason in front of it is not sent. */
+function googleReason(detail?: string): string | undefined {
+	const head = detail?.split(': ')[0]
+	return head && /^[A-Za-z_]+$/.test(head) ? head : undefined
+}
+
+/** A failed action reaches Sentry with the kind, code and Google's reason. Never the payload or the message text. */
+function reportFailure(row: YoutubeActionRow, code: string, detail?: string) {
+	Sentry.captureMessage('YouTube action failed', {
+		level: 'warning',
+		tags: { youtube_kind: row.kind, youtube_code: code },
+		extra: { actionId: row.id, reason: googleReason(detail) },
+	})
+}
+
 async function finish(
 	db: Database,
 	row: YoutubeActionRow,
 	status: 'executed' | 'failed',
 	resultCode: string,
+	resultDetail?: string,
 ): Promise<ExecutionOutcome> {
-	await endYoutubeAction(db, row, { status, resultCode })
+	await endYoutubeAction(db, row, { status, resultCode, ...(resultDetail ? { resultDetail } : {}) })
+	if (status === 'failed') reportFailure(row, resultCode, resultDetail)
 	await writeYoutubeAudit(db, row, { decision: status, actorId: null, resultCode })
 	return { ran: true, status, resultCode }
 }
@@ -311,7 +329,7 @@ async function runClaimed(
 			...(image ? { image } : {}),
 			...(caption ? { caption } : {}),
 		})
-		return finish(db, row, result.ok ? 'executed' : 'failed', result.code)
+		return finish(db, row, result.ok ? 'executed' : 'failed', result.code, result.detail)
 	} catch (err) {
 		logger.warn('YouTube action: request failed', { actionId, error: String(err) })
 		return finish(db, row, 'failed', 'request_failed')
@@ -341,7 +359,13 @@ async function runPublish(
 	}
 	try {
 		const result = await up.publishVideo({ accessToken, payload })
-		return finish(db, row, result.ok ? 'executed' : 'failed', result.ok ? 'ok' : result.code)
+		return finish(
+			db,
+			row,
+			result.ok ? 'executed' : 'failed',
+			result.ok ? 'ok' : result.code,
+			result.ok ? undefined : result.detail,
+		)
 	} catch (err) {
 		logger.warn('YouTube action: publish failed', { actionId: row.id, error: String(err) })
 		return finish(db, row, 'failed', 'request_failed')
@@ -401,7 +425,7 @@ async function runUpload(
 		if (!started.ok) {
 			return started.retryable && row.uploadAttempts < YOUTUBE_UPLOAD_MAX_RUNS
 				? { ran: true, status: 'interrupted', resultCode: started.code }
-				: finish(db, row, 'failed', started.code)
+				: finish(db, row, 'failed', started.code, started.detail)
 		}
 		sessionUri = started.sessionUri
 		await db
@@ -443,7 +467,7 @@ async function runUpload(
 			.where(eq(youtubePendingActions.id, row.id))
 		return finish(db, row, 'executed', 'ok')
 	}
-	if (result.state === 'failed') return finish(db, row, 'failed', result.code)
+	if (result.state === 'failed') return finish(db, row, 'failed', result.code, result.detail)
 	if (row.uploadAttempts >= YOUTUBE_UPLOAD_MAX_RUNS) {
 		return finish(db, row, 'failed', 'upload_failed')
 	}
