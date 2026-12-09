@@ -157,19 +157,21 @@ public enum PlainActivity {
 
 	// MARK: - Finished, failed, stopped
 
-	/// "Worked 41s · 7 steps" (one step: "Worked 41s · 1 step"). A turn with no known duration reads
-	/// "Worked · 6 steps".
-	public static func finishedLine(stepCount: Int, duration: TimeInterval? = nil) -> String {
-		let steps = "\(stepCount) \(stepCount == 1 ? "step" : "steps")"
-		guard let duration, duration >= 1 else { return "Worked · \(steps)" }
-		return "Worked \(ActivityTurn.format(duration)) · \(steps)"
+	/// The finished turn in one quiet line: what the agent did in plain words, then the time. "Looked up
+	/// 2 things · 41s". A turn with no known duration shows the summary alone.
+	public static func finishedLine(steps: [ActivityStep], duration: TimeInterval? = nil) -> String {
+		let summary = summary(for: steps)
+		guard let duration, duration >= 1 else { return summary }
+		return "\(summary) · \(ActivityTurn.format(duration))"
 	}
 
-	/// What a screen reader says for the collapsed toggle: "Worked 41 seconds, 7 steps, collapsed".
-	public static func finishedSpoken(stepCount: Int, duration: TimeInterval? = nil, expanded: Bool) -> String {
-		let steps = "\(stepCount) \(stepCount == 1 ? "step" : "steps")"
+	/// What a screen reader says for the collapsed line: "Looked up 2 things, 41 seconds, collapsed".
+	public static func finishedSpoken(
+		steps: [ActivityStep], duration: TimeInterval? = nil, expanded: Bool
+	) -> String {
 		let state = expanded ? "expanded" : "collapsed"
-		guard let duration, duration >= 1 else { return "Worked, \(steps), \(state)" }
+		let summary = summary(for: steps)
+		guard let duration, duration >= 1 else { return "\(summary), \(state)" }
 		let seconds = Int(duration.rounded())
 		let time: String
 		if seconds < 60 {
@@ -178,7 +180,79 @@ public enum PlainActivity {
 			let m = seconds / 60, r = seconds % 60
 			time = "\(m) \(m == 1 ? "minute" : "minutes")" + (r > 0 ? " \(r) \(r == 1 ? "second" : "seconds")" : "")
 		}
-		return "Worked \(time), \(steps), \(state)"
+		return "\(summary), \(time), \(state)"
+	}
+
+	/// What the tool steps of a turn add up to, in plain words, counted from the tools that really ran
+	/// and worded like the web line: "Looked up 2 things", "Looked something up, read a file". Kinds come
+	/// in a fixed order (lookups first) and join with a comma. Three or more kinds read "Used 7
+	/// tools". A turn that only thought or wrote reads "Worked".
+	public static func summary(for steps: [ActivityStep]) -> String {
+		var counts: [SummaryKind: Int] = [:]
+		for step in steps where step.kind == .toolUse {
+			guard let kind = summaryKind(of: step) else { continue }
+			counts[kind, default: 0] += 1
+		}
+		let parts = SummaryKind.allCases.compactMap { kind -> String? in
+			guard let n = counts[kind], n > 0 else { return nil }
+			switch kind {
+			case .lookup: return n == 1 ? "looked something up" : "looked up \(n) things"
+			case .read: return n == 1 ? "read a file" : "read \(n) files"
+			case .edit: return n == 1 ? "edited a file" : "edited \(n) files"
+			case .save: return n == 1 ? "saved a change" : "saved \(n) changes"
+			case .web: return "searched the web"
+			case .run: return n == 1 ? "ran a command" : "ran \(n) commands"
+			case .other: return n == 1 ? "used a tool" : "used \(n) tools"
+			}
+		}
+		switch parts.count {
+		case 0: return "Worked"
+		case 1: return parts[0].capitalizedFirst
+		case 2: return "\(parts[0].capitalizedFirst), \(parts[1])"
+		default:
+			let total = counts.values.reduce(0, +)
+			return "Used \(total) tools"
+		}
+	}
+
+	/// The small icon at the head of the finished line: the one the first counted step draws in the
+	/// list, or a quiet bubble when the turn only thought or wrote.
+	public static func summarySymbol(for steps: [ActivityStep]) -> String {
+		guard let first = steps.first(where: { $0.kind == .toolUse && summaryKind(of: $0) != nil }) else {
+			return "ellipsis.bubble"
+		}
+		return symbol(for: first)
+	}
+
+	/// The order the kinds are named in, the same as on the web line.
+	private enum SummaryKind: CaseIterable { case lookup, read, edit, save, web, run, other }
+
+	/// Replies and questions are not counted: they are the answer, not work behind it.
+	private static func summaryKind(of step: ActivityStep) -> SummaryKind? {
+		guard let tool = step.tool else {
+			switch step.category {
+			case .read: return .read
+			case .edit: return .edit
+			case .run: return .run
+			case .search: return .lookup
+			case .web: return .web
+			case .create: return .save
+			case .reply: return nil
+			case .delegate, .other, .none: return .other
+			}
+		}
+		switch tool {
+		case "post_conversation_message", "ask_user_question": return nil
+		case "Read", "LS": return .read
+		case "Edit", "MultiEdit", "Write", "NotebookEdit": return .edit
+		case "Bash", "BashOutput": return .run
+		case "WebSearch", "WebFetch": return .web
+		case "Glob", "Grep", "ToolSearch": return .lookup
+		default:
+			if tool.hasPrefix("get_") || tool.hasPrefix("list_") || tool.hasPrefix("search_") { return .lookup }
+			if tool.hasPrefix("create_") || tool.hasPrefix("update_") { return .save }
+			return .other
+		}
 	}
 
 	/// The Steps toggle on a failed card: "Steps · 3".
@@ -194,4 +268,8 @@ public enum PlainActivity {
 	}
 
 	public static func stoppedLine(agent: String) -> String { "You stopped \(agent)." }
+}
+
+extension String {
+	fileprivate var capitalizedFirst: String { prefix(1).uppercased() + String(dropFirst()) }
 }
