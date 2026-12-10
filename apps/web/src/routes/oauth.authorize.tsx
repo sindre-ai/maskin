@@ -493,7 +493,7 @@ function ConsentView({
 		return (
 			<OutsiderVerifyView
 				clientName={client.client_name}
-				email={actor?.email}
+				email={actor?.email ?? undefined}
 				params={params}
 				busy={busy !== null}
 				failed={failed === 'deny'}
