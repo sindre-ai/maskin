@@ -16,7 +16,7 @@ import {
 import { and, count, desc, eq, gt, inArray, max, ne, or, sql } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { findFinishedDraftCards } from '../lib/for-you-visibility'
-import { withDeliveryState } from '../lib/object-delivery'
+import { withDeliveryStates } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
 import { errorSchema, objectResponseSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { serialize } from '../lib/serialize'
@@ -295,12 +295,18 @@ export async function fillDraftBodies(
 			(d) => d.preview && d.object_id,
 		),
 	)
-	await Promise.all(
-		previewed.map(async (d) => {
-			if (!d.preview || !d.object_id) return
-			d.preview = await withDeliveryState(db, workspaceId, d.object_id, d.preview)
-		}),
+	// One read of the events log for every draft on the page, not one per draft.
+	const withState = await withDeliveryStates(
+		db,
+		workspaceId,
+		previewed.flatMap((d) =>
+			d.preview && d.object_id ? [{ objectId: d.object_id, preview: d.preview }] : [],
+		),
 	)
+	let next = 0
+	for (const d of previewed) {
+		if (d.preview && d.object_id) d.preview = withState[next++]
+	}
 }
 
 const unreadResponseSchema = z.object({
