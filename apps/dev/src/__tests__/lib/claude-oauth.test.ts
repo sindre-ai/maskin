@@ -622,6 +622,51 @@ describe('refresh failure record', () => {
 		expect(recorded()[0]?.extra).toMatchObject({ httpStatus: null, errorType: 'network' })
 	})
 
+	it('stores the last error on the workspace row without token values or response text', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockResolvedValue({
+				ok: false,
+				status: 400,
+				text: () =>
+					Promise.resolve(JSON.stringify({ error: 'invalid_grant', detail: REFRESH_TOKEN })),
+			}),
+		)
+		const { db } = createMockDb({ id: 'ws-1', settings: { claude_oauth: expired } })
+
+		await expect(getValidOAuthToken(db, 'ws-1', 10 * 60 * 1000, 'keys_status')).rejects.toThrow()
+
+		// The write is fire and forget, so wait for it.
+		await vi.waitFor(() => expect(db.update).toHaveBeenCalled())
+		const patch = vi.mocked(db.update).mock.results[0]?.value.set.mock.calls[0]?.[0]
+		const stored = patch.settings.claude_oauth.refresh_errors.primary
+		expect(stored).toMatchObject({
+			status: 400,
+			error_type: 'invalid_grant',
+			caller: 'keys_status',
+		})
+		expect(typeof stored.at).toBe('number')
+		expect(JSON.stringify(stored)).not.toContain(REFRESH_TOKEN)
+	})
+
+	it('takes the database lock for the slot before it refreshes', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockResolvedValue({
+				ok: true,
+				json: () => Promise.resolve({ access_token: 'new-access', expires_in: 3600 }),
+			}),
+		)
+		const { db } = createMockDb({ id: 'ws-1', settings: { claude_oauth: expired } })
+
+		await getValidOAuthToken(db, 'ws-1', 10 * 60 * 1000)
+
+		const statements = vi
+			.mocked(db.execute)
+			.mock.calls.map((call) => JSON.stringify((call[0] as { queryChunks: unknown }).queryChunks))
+		expect(statements.some((text) => text.includes('pg_advisory_xact_lock'))).toBe(true)
+	})
+
 	it('records nothing when the refresh succeeds', async () => {
 		const fetchImpl = vi.fn().mockResolvedValue({
 			ok: true,

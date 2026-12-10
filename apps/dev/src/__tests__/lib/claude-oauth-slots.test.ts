@@ -7,6 +7,7 @@ import {
 	readSlots,
 	resolveActiveSlot,
 	writeFailoverState,
+	writeRefreshError,
 	writeSlot,
 } from '../../lib/claude-oauth-slots'
 
@@ -207,5 +208,46 @@ describe('clearSlot', () => {
 
 	it('clears a legacy row when the only slot is cleared', () => {
 		expect(clearSlot(slot('legacy'), 'primary')).toBeUndefined()
+	})
+})
+
+describe('refresh errors', () => {
+	const error = {
+		at: 1_700_000_000_000,
+		status: 400,
+		error_type: 'invalid_grant',
+		caller: 'session_start',
+	}
+
+	it('records an error for one slot and keeps the slots and the other records', () => {
+		const storage: OAuthSlotStorage = { primary: slot('p'), backup: slot('b') }
+
+		const once = writeRefreshError(storage, 'primary', error)
+		const twice = writeRefreshError(once, 'backup', {
+			...error,
+			status: null,
+			error_type: 'timeout',
+		})
+
+		expect(twice.primary).toEqual(slot('p'))
+		expect(twice.refresh_errors?.primary).toEqual(error)
+		expect(twice.refresh_errors?.backup).toMatchObject({ status: null, error_type: 'timeout' })
+	})
+
+	it('survives a token write and a failover state write', () => {
+		const storage = writeRefreshError({ primary: slot('p') }, 'primary', error)
+
+		const refreshed = writeSlot(storage, 'primary', slot('p2'))
+		const failedOver = writeFailoverState(refreshed, { active_slot: 'primary' })
+
+		expect(failedOver.refresh_errors?.primary).toEqual(error)
+	})
+
+	it('is dropped with the slot it belongs to', () => {
+		const storage = writeRefreshError({ primary: slot('p'), backup: slot('b') }, 'backup', error)
+
+		const cleared = clearSlot(storage, 'backup')
+
+		expect(cleared?.refresh_errors).toBeUndefined()
 	})
 })
