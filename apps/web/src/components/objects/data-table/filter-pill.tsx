@@ -125,7 +125,7 @@ export function FilterPill({ pill, shared }: { pill: FilterPillModel; shared: Fi
 				}
 			/>
 			{pill.tag && (
-				<span className="inline-flex h-8 shrink-0 items-center px-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+				<span className="inline-flex h-8 shrink-0 items-center px-2 text-[11px] font-semibold text-muted-foreground">
 					{pill.tag}
 				</span>
 			)}

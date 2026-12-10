@@ -219,6 +219,8 @@ export function FilterMenu({
 			<ResponsivePopoverContent
 				align={align}
 				accessibleTitle="Filter"
+				// The sheet has its own Done, so the corner close would sit on top of it.
+				hideCloseButton
 				// biome-ignore lint/a11y/useSemanticElements: the popover content is the dialog
 				role="dialog"
 				aria-label="Filter"

@@ -30,3 +30,8 @@ patterns do not do the job. Reuse a pattern before adding one (see `.claude/rule
   replacements, and a plain diff viewer has no accept, edit or reject per change. The blocks
   around a change and the "N unchanged block(s)" rows are built from the current file text, not
   from stored context.
+
+## Items filter bar
+
+- **FilterMenu** (`apps/web/src/components/objects/data-table/filter-menu.tsx`, see `patterns/filter-menu.md`): a searchable, keyboard-driven menu that lists fields and drills into their values with counts and Pin. The Display panel's filter rows are one collapsed row per field, which cannot hold nine or more fields or be driven by keyboard.
+- **FilterPill** (`apps/web/src/components/objects/data-table/filter-pill.tsx`, see `patterns/segmented-filter-pill.md`): an active filter as an editable sentence: field, operator, value, remove. `FilterChip` is one segment, so it cannot change its value in place or show "is not".
