@@ -231,14 +231,17 @@ export const VIEWER_WHEEL_MESSAGE = 'maskin:viewer:wheel'
 // before trusting either payload.
 //
 // Two responsibilities:
-//   1. Report the natural document size on load + resize so the stage can
-//      compute fit-to-screen against the frame's real dimensions.
+//   1. Report the natural document size on load, on resize and whenever the
+//      content grows or shrinks, so the stage can compute fit-to-screen against
+//      the frame's real dimensions. A page that draws after load (a view that
+//      renders data, an edited element) would otherwise leave the frame at its
+//      first height, and the wheel forwarding below would have nowhere to scroll.
 //   2. Forward every wheel event to the parent, always calling
 //      preventDefault: the iframe has no scroll room of its own (it's sized
 //      to its content), so the default action either does nothing or falls
 //      back to browser page zoom — both wrong. The parent's message handler
 //      translates the payload into a stage zoom or a viewport scroll.
-const VIEWER_REPORTER = `<script>(function(){function s(){try{var d=document.documentElement;parent.postMessage({type:'${VIEWER_DOC_SIZE_MESSAGE}',w:d.scrollWidth,h:d.scrollHeight},'*')}catch(e){}}if(document.readyState==='complete')s();else window.addEventListener('load',s);window.addEventListener('resize',s);window.addEventListener('wheel',function(e){try{parent.postMessage({type:'${VIEWER_WHEEL_MESSAGE}',deltaX:e.deltaX,deltaY:e.deltaY,ctrlKey:e.ctrlKey,docX:e.clientX,docY:e.clientY},'*');e.preventDefault()}catch(err){}},{passive:false})})();</script>`
+const VIEWER_REPORTER = `<script>(function(){function s(){try{var d=document.documentElement;parent.postMessage({type:'${VIEWER_DOC_SIZE_MESSAGE}',w:d.scrollWidth,h:d.scrollHeight},'*')}catch(e){}}if(document.readyState==='complete')s();else window.addEventListener('load',s);window.addEventListener('resize',s);if(window.ResizeObserver){var ro=new ResizeObserver(s);ro.observe(document.documentElement);if(document.body)ro.observe(document.body)}window.addEventListener('wheel',function(e){try{parent.postMessage({type:'${VIEWER_WHEEL_MESSAGE}',deltaX:e.deltaX,deltaY:e.deltaY,ctrlKey:e.ctrlKey,docX:e.clientX,docY:e.clientY},'*');e.preventDefault()}catch(err){}},{passive:false})})();</script>`
 
 // postMessage type the paging controller posts back to the stage on load and
 // after every page change. Payload: `{ index, total, w, h }` where `w`/`h` are
