@@ -34,10 +34,20 @@ describe('startSession background default', () => {
 		expect(configOfLastCreate()).toMatchObject({ runtime: 'codex', interactive: true })
 	})
 
-	it('leaves a session that belongs to a chat as given', async () => {
+	it('leaves a session that belongs to a chat as given, apart from the start reason', async () => {
 		const config = { conversation: { conversation_id: 'c-1' } }
 		await startSession({ ...base, config, initiatedFromObjectId: null })
-		expect(configOfLastCreate()).toEqual(config)
+		expect(configOfLastCreate()).toEqual({ ...config, start_reason: 'person' })
+	})
+
+	it('labels a chat turn started with a conversation id as person', async () => {
+		await startSession({
+			...base,
+			callerKind: 'chat',
+			conversationId: 'c-2',
+			initiatedFromObjectId: null,
+		})
+		expect(configOfLastCreate()).toMatchObject({ start_reason: 'person' })
 	})
 
 	it('makes a session interactive even when the caller asked for one-shot', async () => {
