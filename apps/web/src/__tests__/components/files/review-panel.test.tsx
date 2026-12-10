@@ -501,14 +501,22 @@ describe('ReviewPanel — comments on selected text', () => {
 		expect(screen.getByText('A comment on text')).toBeInTheDocument()
 	})
 
-	it('shows a text draft under Drafts with its quote and the compose line as its placeholder', () => {
+	it('shows a text draft under Drafts with its quote and its text in the comment box', () => {
 		renderPanel({ comments: [], drafts: [textDraft] })
 		const drafts = screen.getByText('Drafts').closest('div.sticky')?.parentElement as HTMLElement
 		expect(within(drafts).getByRole('button', { name: 'Go to commented text' })).toHaveTextContent(
 			'the quoted passage',
 		)
-		expect(within(drafts).getByText('Add a comment…')).toBeInTheDocument()
+		expect(within(drafts).getByRole('textbox', { name: 'Comment' })).toHaveTextContent(
+			'Draft on text',
+		)
 		expect(within(drafts).queryByText(/pin \(/)).toBeNull()
+	})
+
+	it('gives an empty text draft the compose line as its placeholder', () => {
+		renderPanel({ comments: [], drafts: [{ ...textDraft, body: '' }] })
+		const drafts = screen.getByText('Drafts').closest('div.sticky')?.parentElement as HTMLElement
+		expect(within(drafts).getByText('Add a comment…')).toBeInTheDocument()
 	})
 
 	it('shows an orphaned text draft with the quote struck through and no quote button', () => {

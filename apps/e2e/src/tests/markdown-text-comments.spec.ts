@@ -71,7 +71,7 @@ async function addDraft(page: Page, text: string, comment: string, nth = 0) {
 
 /** Post the draft in the panel, so it is a saved comment that survives a reload. */
 async function postDraft(page: Page) {
-	await page.locator('[data-comment-draft]').getByRole('button', { name: 'Save draft' }).click()
+	await page.locator('[data-comment-draft]').getByRole('button', { name: 'Add comment' }).click()
 	await expect(page.locator('[data-comment-draft]')).toHaveCount(0)
 }
 
