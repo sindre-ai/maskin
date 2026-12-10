@@ -25,6 +25,9 @@ export interface ObjectsFilterModel {
 	status?: string
 	driver?: string
 	metadata: Record<string, string>
+	/** Negated field filters ("is not"): field name to a comma list of values. Sent as
+	 *  `not.metadata.<field>`; URL only, never persisted in display settings. */
+	metadataNot: Record<string, string>
 	ids?: string
 	groupBy?: string
 	sort: string
@@ -48,6 +51,7 @@ export interface ObjectsFilterModelInput {
 	ids?: string
 	includeArchived?: boolean
 	metadata?: Record<string, string>
+	metadataNot?: Record<string, string>
 	columnVisibility?: VisibilityState
 }
 
@@ -78,6 +82,7 @@ export function urlIsInDefaultShape(
 		updated?: string
 	},
 	metadataFilters: Record<string, string>,
+	metadataNotFilters: Record<string, string> = {},
 ): boolean {
 	return (
 		(!search.sort || search.sort === DEFAULT_SORT) &&
@@ -98,12 +103,19 @@ export function urlIsInDefaultShape(
 		!search.fresh &&
 		!search.starred &&
 		!search.updated &&
-		Object.keys(metadataFilters).length === 0
+		Object.keys(metadataFilters).length === 0 &&
+		Object.keys(metadataNotFilters).length === 0
 	)
 }
 
 export function defaultObjectsFilterModel(): ObjectsFilterModel {
-	return { sort: DEFAULT_SORT, order: DEFAULT_ORDER, metadata: {}, includeArchived: false }
+	return {
+		sort: DEFAULT_SORT,
+		order: DEFAULT_ORDER,
+		metadata: {},
+		metadataNot: {},
+		includeArchived: false,
+	}
 }
 
 export function fromUrlSearch(search: ObjectsFilterModelInput): ObjectsFilterModel {
@@ -118,6 +130,7 @@ export function fromUrlSearch(search: ObjectsFilterModelInput): ObjectsFilterMod
 		order: search.order ?? DEFAULT_ORDER,
 		includeArchived: search.includeArchived ?? false,
 		metadata: { ...(search.metadata ?? {}) },
+		metadataNot: { ...(search.metadataNot ?? {}) },
 		columnVisibility: search.columnVisibility,
 	}
 }
@@ -141,6 +154,9 @@ export function toListParams(
 	if (model.ids) params.ids = model.ids
 	for (const [field, value] of Object.entries(model.metadata)) {
 		params[`metadata.${field}`] = value
+	}
+	for (const [field, value] of Object.entries(model.metadataNot)) {
+		params[`not.metadata.${field}`] = value
 	}
 	params.sort = model.sort
 	params.order = model.order

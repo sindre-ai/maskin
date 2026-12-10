@@ -109,6 +109,9 @@ export interface DisplayPanelProps {
 	// Overrides the count on the trigger and the "has active filters" state, for
 	// callers whose filters live only in `filterSections`.
 	activeFilterCount?: number
+	// The filters live in the page's own Filter button and pill row, so the panel keeps only
+	// View, Ordering, Grouping, Properties and Reset. The trigger badge stops counting them.
+	hideFilters?: boolean
 }
 
 // Section marker: 11px bold uppercase sans in a 32px row (design: ORDERING,
@@ -218,6 +221,7 @@ export function DisplayPanel({
 	resetFiltersLabel = 'Reset',
 	resetLabel = 'Reset all',
 	activeFilterCount: activeFilterCountOverride,
+	hideFilters = false,
 }: DisplayPanelProps) {
 	// Switching View closes the panel — on mobile it renders as a full-width
 	// bottom Sheet that would otherwise sit on top of the just-switched-to
@@ -251,12 +255,15 @@ export function DisplayPanel({
 	const activeMetadataFilterCount = Object.values(metadataFilters ?? {}).filter(
 		(value) => value !== '',
 	).length
-	const activeFilterCount =
-		activeFilterCountOverride ??
-		(activeStatuses.length > 0 ? 1 : 0) +
-			(activeDrivers.length > 0 ? 1 : 0) +
-			activeMetadataFilterCount +
-			(includeArchived ? 1 : 0)
+	const activeFilterCount = hideFilters
+		? includeArchived
+			? 1
+			: 0
+		: (activeFilterCountOverride ??
+			(activeStatuses.length > 0 ? 1 : 0) +
+				(activeDrivers.length > 0 ? 1 : 0) +
+				activeMetadataFilterCount +
+				(includeArchived ? 1 : 0))
 	const hasActiveFilters = activeFilterCount > 0
 	const pinnedTokenSet = useMemo(() => new Set(pinnedFilters ?? []), [pinnedFilters])
 	const showShow = !!onIncludeArchivedChange
@@ -480,167 +487,168 @@ export function DisplayPanel({
 					 * its values with counts and a Pin control. Pinning is what lets this
 					 * panel stay closed: the filters an operator actually reaches for
 					 * graduate to the toolbar's chip row. */}
-					{((filterSections?.length ?? 0) > 0 ||
-						showMetadataFilters ||
-						activeMetadataFilterCount > 0 ||
-						// Legacy consumers drive status/driver straight off these callbacks.
-						(!filterSections?.length && (!!onStatusFilterChange || !!onDriverFilterChange))) && (
-						<>
-							<div>
-								<div className="flex items-center justify-between pr-2.5">
-									<SectionHeader>{filtersLabel}</SectionHeader>
-									{hasActiveFilters && onResetFilters && (
-										<button
-											type="button"
-											className="text-xs text-muted-foreground transition-colors hover:text-foreground"
-											onClick={onResetFilters}
-										>
-											{resetFiltersLabel}
-										</button>
-									)}
-								</div>
-								{/* Legacy value pickers, for consumers that have not moved to
+					{!hideFilters &&
+						((filterSections?.length ?? 0) > 0 ||
+							showMetadataFilters ||
+							activeMetadataFilterCount > 0 ||
+							// Legacy consumers drive status/driver straight off these callbacks.
+							(!filterSections?.length && (!!onStatusFilterChange || !!onDriverFilterChange))) && (
+							<>
+								<div>
+									<div className="flex items-center justify-between pr-2.5">
+										<SectionHeader>{filtersLabel}</SectionHeader>
+										{hasActiveFilters && onResetFilters && (
+											<button
+												type="button"
+												className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+												onClick={onResetFilters}
+											>
+												{resetFiltersLabel}
+											</button>
+										)}
+									</div>
+									{/* Legacy value pickers, for consumers that have not moved to
 								    `filterSections` yet. Rendered only in their absence so the
 								    two never stack. */}
-								{!filterSections?.length && onStatusFilterChange && (
-									<div className="flex items-center">
-										<DropdownMenu>
-											<DropdownMenuTrigger asChild disabled={!hasStatuses}>
-												<ValueRow
-													label="Status"
-													value={
-														activeStatuses.length === 0 ? 'Any' : (statusTriggerLabel ?? 'Any')
-													}
-													caret={hasStatuses ? undefined : <span />}
-												/>
-											</DropdownMenuTrigger>
-											<DropdownMenuContent align="end" className={DROPDOWN_CLS}>
-												{typeEntries.map(([type, statuses], i) => (
-													<div key={type}>
-														{i > 0 && <DropdownMenuSeparator />}
-														<DropdownMenuLabel className="capitalize text-xs font-medium text-muted-foreground py-1">
-															{type}
-														</DropdownMenuLabel>
-														{statuses.map((status) => (
-															<DropdownMenuCheckboxItem
-																key={status}
-																checked={activeStatuses.includes(status)}
-																onCheckedChange={() => toggleStatus(status)}
-																className="capitalize"
-															>
-																{status.replace(/_/g, ' ')}
-															</DropdownMenuCheckboxItem>
-														))}
-													</div>
-												))}
-											</DropdownMenuContent>
-										</DropdownMenu>
-										{activeStatuses.length > 0 && (
-											<button
-												type="button"
-												aria-label="Clear Status filter"
-												title="Clear Status filter"
-												onClick={() => onStatusFilterChange?.(undefined)}
-												className="shrink-0 px-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
-											>
-												Clear
-											</button>
-										)}
-									</div>
-								)}
-								{!filterSections?.length && onDriverFilterChange && (
-									<div className="flex items-center">
-										<DropdownMenu>
-											<DropdownMenuTrigger asChild disabled={!hasOwners}>
-												<ValueRow
-													label="Driver"
-													value={activeDrivers.length === 0 ? 'Any' : driverTriggerLabel}
-													caret={hasOwners ? undefined : <span />}
-												/>
-											</DropdownMenuTrigger>
-											<DropdownMenuContent align="end" className={DROPDOWN_CLS}>
-												{driverOptions.map((actor) => (
-													<DropdownMenuCheckboxItem
-														key={actor.id}
-														checked={activeDrivers.includes(actor.id)}
-														onCheckedChange={() => toggleDriver(actor.id)}
-													>
-														{actor.name}
-													</DropdownMenuCheckboxItem>
-												))}
-											</DropdownMenuContent>
-										</DropdownMenu>
-										{activeDrivers.length > 0 && (
-											<button
-												type="button"
-												aria-label="Clear Driver filter"
-												title="Clear Driver filter"
-												onClick={() => onDriverFilterChange?.(undefined)}
-												className="shrink-0 px-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
-											>
-												Clear
-											</button>
-										)}
-									</div>
-								)}
-								{(filterSections ?? []).map((section) => (
-									<DisplayFilterSection
-										key={section.id}
-										section={section}
-										pinnedTokens={pinnedTokenSet}
-										onTogglePin={onTogglePinnedFilter}
-									/>
-								))}
-								{/* Custom-field filters — one row per workspace-defined field of
+									{!filterSections?.length && onStatusFilterChange && (
+										<div className="flex items-center">
+											<DropdownMenu>
+												<DropdownMenuTrigger asChild disabled={!hasStatuses}>
+													<ValueRow
+														label="Status"
+														value={
+															activeStatuses.length === 0 ? 'Any' : (statusTriggerLabel ?? 'Any')
+														}
+														caret={hasStatuses ? undefined : <span />}
+													/>
+												</DropdownMenuTrigger>
+												<DropdownMenuContent align="end" className={DROPDOWN_CLS}>
+													{typeEntries.map(([type, statuses], i) => (
+														<div key={type}>
+															{i > 0 && <DropdownMenuSeparator />}
+															<DropdownMenuLabel className="capitalize text-xs font-medium text-muted-foreground py-1">
+																{type}
+															</DropdownMenuLabel>
+															{statuses.map((status) => (
+																<DropdownMenuCheckboxItem
+																	key={status}
+																	checked={activeStatuses.includes(status)}
+																	onCheckedChange={() => toggleStatus(status)}
+																	className="capitalize"
+																>
+																	{status.replace(/_/g, ' ')}
+																</DropdownMenuCheckboxItem>
+															))}
+														</div>
+													))}
+												</DropdownMenuContent>
+											</DropdownMenu>
+											{activeStatuses.length > 0 && (
+												<button
+													type="button"
+													aria-label="Clear Status filter"
+													title="Clear Status filter"
+													onClick={() => onStatusFilterChange?.(undefined)}
+													className="shrink-0 px-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
+												>
+													Clear
+												</button>
+											)}
+										</div>
+									)}
+									{!filterSections?.length && onDriverFilterChange && (
+										<div className="flex items-center">
+											<DropdownMenu>
+												<DropdownMenuTrigger asChild disabled={!hasOwners}>
+													<ValueRow
+														label="Driver"
+														value={activeDrivers.length === 0 ? 'Any' : driverTriggerLabel}
+														caret={hasOwners ? undefined : <span />}
+													/>
+												</DropdownMenuTrigger>
+												<DropdownMenuContent align="end" className={DROPDOWN_CLS}>
+													{driverOptions.map((actor) => (
+														<DropdownMenuCheckboxItem
+															key={actor.id}
+															checked={activeDrivers.includes(actor.id)}
+															onCheckedChange={() => toggleDriver(actor.id)}
+														>
+															{actor.name}
+														</DropdownMenuCheckboxItem>
+													))}
+												</DropdownMenuContent>
+											</DropdownMenu>
+											{activeDrivers.length > 0 && (
+												<button
+													type="button"
+													aria-label="Clear Driver filter"
+													title="Clear Driver filter"
+													onClick={() => onDriverFilterChange?.(undefined)}
+													className="shrink-0 px-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
+												>
+													Clear
+												</button>
+											)}
+										</div>
+									)}
+									{(filterSections ?? []).map((section) => (
+										<DisplayFilterSection
+											key={section.id}
+											section={section}
+											pinnedTokens={pinnedTokenSet}
+											onTogglePin={onTogglePinnedFilter}
+										/>
+									))}
+									{/* Custom-field filters — one row per workspace-defined field of
 								    the active type. A free-text or date field has no enumerable
 								    set of options to list, count, or pin, so these keep the
 								    value-input shape rather than the option lists above. */}
-								{showMetadataFilters &&
-									filterableMetadataFields.map((field) => {
-										const current = metadataFilters?.[field.name] ?? ''
-										return (
-											<div key={field.name} className="flex items-center gap-2 px-2.5 py-1">
-												<span
-													className="w-16 shrink-0 truncate text-sm font-medium capitalize text-foreground"
-													title={field.name}
-												>
-													{field.name.replace(/_/g, ' ')}
-												</span>
-												<FieldValueInput
-													type={field.type}
-													fieldDef={field}
-													value={current}
-													onChange={(value) =>
-														onMetadataFilterChange?.(field.name, value || undefined)
-													}
-													placeholder="Any"
-													className="flex-1"
-												/>
-												{current !== '' && (
-													<button
-														type="button"
-														aria-label={`Clear ${field.name} filter`}
-														title={`Clear ${field.name} filter`}
-														onClick={() => onMetadataFilterChange?.(field.name, undefined)}
-														className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+									{showMetadataFilters &&
+										filterableMetadataFields.map((field) => {
+											const current = metadataFilters?.[field.name] ?? ''
+											return (
+												<div key={field.name} className="flex items-center gap-2 px-2.5 py-1">
+													<span
+														className="w-16 shrink-0 truncate text-sm font-medium capitalize text-foreground"
+														title={field.name}
 													>
-														Clear
-													</button>
-												)}
-											</div>
-										)
-									})}
-								{unfilterableFieldCount > 0 && (
-									<p className="px-2.5 pb-1 text-xs text-muted-foreground">
-										{unfilterableFieldCount} field{unfilterableFieldCount === 1 ? '' : 's'} can't be
-										filtered — field names must start with a letter and contain only letters,
-										numbers, and underscores.
-									</p>
-								)}
-							</div>
-							<Separator className="my-1" />
-						</>
-					)}
+														{field.name.replace(/_/g, ' ')}
+													</span>
+													<FieldValueInput
+														type={field.type}
+														fieldDef={field}
+														value={current}
+														onChange={(value) =>
+															onMetadataFilterChange?.(field.name, value || undefined)
+														}
+														placeholder="Any"
+														className="flex-1"
+													/>
+													{current !== '' && (
+														<button
+															type="button"
+															aria-label={`Clear ${field.name} filter`}
+															title={`Clear ${field.name} filter`}
+															onClick={() => onMetadataFilterChange?.(field.name, undefined)}
+															className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+														>
+															Clear
+														</button>
+													)}
+												</div>
+											)
+										})}
+									{unfilterableFieldCount > 0 && (
+										<p className="px-2.5 pb-1 text-xs text-muted-foreground">
+											{unfilterableFieldCount} field{unfilterableFieldCount === 1 ? '' : 's'} can't
+											be filtered — field names must start with a letter and contain only letters,
+											numbers, and underscores.
+										</p>
+									)}
+								</div>
+								<Separator className="my-1" />
+							</>
+						)}
 
 					{/* PROPERTIES — one toggle chip per hideable column, wrapping across
 					 * the row, with Select all / Deselect all beside the heading. */}
