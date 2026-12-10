@@ -12,6 +12,7 @@ import {
 	triggers,
 	workspaceMembers,
 	workspaceSuppressions,
+	workspaces,
 } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import {
@@ -232,6 +233,22 @@ const RETRY_AT_MAX_MS = QUEUE_RETENTION_MS
  */
 const PLAN_CAP_FALLBACK_SUPPRESSION_MS = 60 * 60_000
 
+/** Why a workspace is paused while it waits for a card; the pause is lifted by `trial_started`. */
+const TRIAL_NOT_STARTED_REASON = 'trial not started (waiting for a card)'
+
+/**
+ * Pause for a workspace that signed up through the card step and has no card yet. It has no
+ * natural expiry: saving the card (or a promo code) records a `trial_started` workspace event that
+ * lifts it and replays what was held. The length is the queue's own retention, so a held event
+ * never waits past the 7 days the queue keeps it, and a lost event still frees the workspace.
+ */
+function trialNotStartedSuppression(now: Date): WorkspaceSuppression {
+	return {
+		until: new Date(now.getTime() + QUEUE_RETENTION_MS),
+		reason: TRIAL_NOT_STARTED_REASON,
+	}
+}
+
 /**
  * Pause for "this workspace has a credential, but it was rejected". It may come
  * back by itself (a refresh, a recovered subscription), so we re-check hourly,
@@ -295,6 +312,8 @@ const SUPPRESSION_CLEARING_ACTIONS = new Set([
 	'workspace_credit_topup',
 	// lib/claude-oauth-recovery.ts — primary subscription probed healthy again.
 	'claude_subscription_recovered',
+	// routes/billing.ts — the card was saved (or a promo code used) and the trial has started.
+	'trial_started',
 ])
 
 /**
@@ -627,6 +646,12 @@ export class TriggerRunner {
 		// The refusal is already logged and written as a session_admission event.
 		if (err instanceof SessionNotAdmittedError) return
 
+		// No card yet is not a cap. Pause until the trial starts; the held events replay then.
+		if (err instanceof TrialNotStartedError) {
+			await this.suppressWorkspace(workspaceId, trialNotStartedSuppression(now), triggerName)
+			return
+		}
+
 		if (err instanceof PlanCapExceededError) {
 			// `periodEnd` is Unix MILLISECONDS. Stripe writes `current_period_end`
 			// in seconds, but checkPlanCap converts it before constructing this
@@ -639,13 +664,7 @@ export class TriggerRunner {
 					: new Date(now.getTime() + PLAN_CAP_FALLBACK_SUPPRESSION_MS)
 			await this.suppressWorkspace(
 				workspaceId,
-				{
-					until,
-					reason:
-						err instanceof TrialNotStartedError
-							? 'trial not started (waiting for a card)'
-							: `${err.plan} plan used up`,
-				},
+				{ until, reason: `${err.plan} plan used up` },
 				triggerName,
 			)
 			return
@@ -713,6 +732,53 @@ export class TriggerRunner {
 				error: String(err),
 			}),
 		)
+	}
+
+	/** True while the workspace signed up through the card step and has not started its trial. */
+	private async isAwaitingCard(workspaceId: string): Promise<boolean> {
+		const [row] = await this.db
+			.select({ settings: workspaces.settings })
+			.from(workspaces)
+			.where(eq(workspaces.id, workspaceId))
+			.limit(1)
+		const billing = (
+			row?.settings as { billing?: { plan?: string; trial_state?: string } } | null | undefined
+		)?.billing
+		return (billing?.plan ?? 'trial') === 'trial' && billing?.trial_state === 'awaiting_card'
+	}
+
+	/**
+	 * A trigger's session was refused because the workspace has no trial yet (it signed up through
+	 * the card step and has not saved a card). Pauses the workspace, hands the dispatch claim back
+	 * and parks the event, so it fires once when `trial_started` lifts the pause instead of being
+	 * used up on the refusal. The replay goes through the full matcher, which claims the dispatch
+	 * again, so each held run starts exactly once.
+	 */
+	private async holdRefusedForTrial(
+		event: PgEvent,
+		triggerId: string,
+		triggerName: string,
+	): Promise<void> {
+		const suppression = trialNotStartedSuppression(new Date())
+		await this.suppressWorkspace(event.workspace_id, suppression, triggerName)
+		await this.db
+			.delete(triggerDispatches)
+			.where(
+				and(
+					eq(triggerDispatches.triggerId, triggerId),
+					eq(triggerDispatches.eventId, Number(event.event_id)),
+				),
+			)
+		await this.holdDroppedEvent(event, {
+			reason: 'workspace_suppression',
+			triggerId: null,
+			replayAfter: suppression.until,
+		})
+		// The card may have been saved while the session was being refused, after its event had
+		// gone by. Then nothing else would lift the pause.
+		if (!(await this.isAwaitingCard(event.workspace_id))) {
+			await this.clearWorkspaceSuppression(event.workspace_id)
+		}
 	}
 
 	/**
@@ -909,7 +975,13 @@ export class TriggerRunner {
 		// constant for why neither `entity_type === 'workspace'` alone nor
 		// `action === 'updated'` alone is correct.
 		if (event.entity_type === 'workspace' && SUPPRESSION_CLEARING_ACTIONS.has(event.action)) {
-			await this.clearWorkspaceSuppression(event.workspace_id)
+			// An unrelated settings change must not lift the wait for a card: the replay would only
+			// hold every event again and start its 7 days over.
+			const waitingForCard =
+				event.action !== 'trial_started' &&
+				this.workspaceSuppressions.get(event.workspace_id)?.reason === TRIAL_NOT_STARTED_REASON &&
+				(await this.isAwaitingCard(event.workspace_id))
+			if (!waitingForCard) await this.clearWorkspaceSuppression(event.workspace_id)
 		}
 
 		if (this.isWorkspaceSuppressed(event.workspace_id)) {
@@ -1297,16 +1369,19 @@ export class TriggerRunner {
 							)
 					}
 				})
-				.catch((err) =>
-					this.handleSessionCreateFailure(event.workspace_id, err, trigger.name).catch(
-						(persistErr) =>
-							logger.error('handleSessionCreateFailure persistence failed', {
-								workspaceId: event.workspace_id,
-								trigger: trigger.name,
-								error: String(persistErr),
-							}),
-					),
-				)
+				.catch((err) => {
+					const handled =
+						err instanceof TrialNotStartedError
+							? this.holdRefusedForTrial(event, trigger.id, trigger.name)
+							: this.handleSessionCreateFailure(event.workspace_id, err, trigger.name)
+					return handled.catch((persistErr) =>
+						logger.error('handleSessionCreateFailure persistence failed', {
+							workspaceId: event.workspace_id,
+							trigger: trigger.name,
+							error: String(persistErr),
+						}),
+					)
+				})
 		}
 	}
 

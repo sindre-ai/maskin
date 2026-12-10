@@ -262,7 +262,14 @@ export async function drainQueue(
 				if (handlers.isHeld(row.workspaceId)) {
 					return { done: true, count }
 				}
-				if (isPgEventSnapshot(row.eventSnapshot)) {
+				if (row.enqueuedAt.getTime() < Date.now() - QUEUE_RETENTION_MS) {
+					// Past the 7 days the queue keeps an event: dropped, not replayed. The retention sweep
+					// would delete it anyway; this stops a drain that runs first from firing it late.
+					logger.info('Trigger event queue row is past retention, dropping without replay', {
+						queueId: row.id,
+						eventId: row.eventId,
+					})
+				} else if (isPgEventSnapshot(row.eventSnapshot)) {
 					try {
 						await handlers.replay(row.eventSnapshot)
 					} catch (err) {

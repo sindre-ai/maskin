@@ -51,6 +51,7 @@ export function newQueueRunner() {
 	const runner = new TriggerRunner(db, bridge, sessionManager)
 	return {
 		bridge,
+		createSession,
 		dispatches,
 		runner,
 		internals: runner as unknown as RunnerInternals,

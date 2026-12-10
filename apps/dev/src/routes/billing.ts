@@ -931,7 +931,21 @@ app.openapi(trialStartRoute, async (c) => {
 		}
 	}
 	try {
-		const onStarted = () => startWelcomeAfterTrial(db, workspaceId, c.get('actorId'))
+		const onStarted = async () => {
+			// Lifts the pause on the triggers a workspace waiting for its card could not fire, and
+			// replays the events held meanwhile. Recorded before the welcome so it runs first.
+			await recordEvent(db, {
+				workspaceId,
+				actorId: c.get('actorId'),
+				action: 'trial_started',
+				entityType: 'workspace',
+				entityId: workspaceId,
+				data: {},
+			}).catch((err) =>
+				logger.error('Trial started, but its event could not be recorded', { workspaceId, err }),
+			)
+			await startWelcomeAfterTrial(db, workspaceId, c.get('actorId'))
+		}
 		const { trialEndsAt } = promo_code
 			? await startTrialWithPromo({
 					db,
