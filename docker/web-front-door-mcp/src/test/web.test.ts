@@ -216,7 +216,7 @@ test('search asks for Danish when the query is Danish, or when language is given
 	await r.web.search({ query: 'CVR virksomheder i Århus' })
 	await r.web.search({ query: 'acme', language: 'sv' })
 	await r.web.search({ query: 'acme' })
-	assert.equal(new URL(seenUrls[0] ?? '').searchParams.get('language'), 'da-DK')
+	assert.equal(new URL(seenUrls[0] ?? '').searchParams.get('language'), 'da')
 	assert.equal(new URL(seenUrls[1] ?? '').searchParams.get('language'), 'sv')
 	assert.equal(new URL(seenUrls[2] ?? '').searchParams.has('language'), false)
 	await assert.rejects(() => r.web.search({ query: 'x', language: 'da&x=1' }), /language must be/)
