@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { COMMENT_MAX_ATTACHMENTS } from './events'
 
 // { x, y } in [0, 1] of the natural document dimensions — NOT viewport
 // fractions. Legacy pins ported from files.annotations preserve their pre-
@@ -68,6 +69,42 @@ export const designMarkSchema = z
 
 export type DesignMark = z.infer<typeof designMarkSchema>
 
+// Files and items a reviewer attached to a comment (the composer's plus button, paste and drop).
+// The files are already uploaded to the workspace. The comment stores their ids only (the input
+// shape); a read adds each file's name, type and size and each item's title and type from the
+// workspace (the output shape), and leaves out anything that has since been deleted. Capped so
+// the jsonb column stays small on every comments read.
+export const MAX_FILE_COMMENT_REFS = 20
+
+export const fileCommentAttachmentsInputSchema = z
+	.object({
+		files: z.array(z.object({ fileId: z.string().uuid() }).strict()).max(COMMENT_MAX_ATTACHMENTS),
+		refs: z.array(z.object({ id: z.string().uuid() }).strict()).max(MAX_FILE_COMMENT_REFS),
+	})
+	.strict()
+
+export type FileCommentAttachmentsInput = z.infer<typeof fileCommentAttachmentsInputSchema>
+
+export const fileCommentFileSchema = z.object({
+	fileId: z.string().uuid(),
+	name: z.string(),
+	mimeType: z.string().nullable().optional(),
+	sizeBytes: z.number().int().nonnegative().optional(),
+})
+
+export const fileCommentRefSchema = z.object({
+	id: z.string().uuid(),
+	title: z.string(),
+	type: z.string(),
+})
+
+export const fileCommentAttachmentsSchema = z.object({
+	files: z.array(fileCommentFileSchema),
+	refs: z.array(fileCommentRefSchema),
+})
+
+export type FileCommentAttachments = z.infer<typeof fileCommentAttachmentsSchema>
+
 export const createFileCommentSchema = z.object({
 	body: z.string().min(1).max(MAX_FILE_COMMENT_BODY),
 	page: z.number().int().nonnegative().nullable().optional(),
@@ -75,6 +112,7 @@ export const createFileCommentSchema = z.object({
 	selector: z.string().max(1000).nullable().optional(),
 	textAnchor: textAnchorSchema.nullable().optional(),
 	designMark: designMarkSchema.nullable().optional(),
+	attachments: fileCommentAttachmentsInputSchema.nullable().optional(),
 	parentId: z.string().uuid().nullable().optional(),
 })
 
@@ -151,6 +189,8 @@ export const fileCommentSchema = z.object({
 	textAnchor: textAnchorSchema.nullable().optional(),
 	// Always present in API responses (null unless made in design mode).
 	designMark: designMarkSchema.nullable().optional(),
+	// Always present in API responses (null when nothing was attached).
+	attachments: fileCommentAttachmentsSchema.nullable().optional(),
 	authorId: z.string().uuid(),
 	body: z.string(),
 	parentId: z.string().uuid().nullable(),

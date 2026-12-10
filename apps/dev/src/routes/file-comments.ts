@@ -10,7 +10,10 @@ import {
 	workspaceMembers,
 } from '@maskin/db/schema'
 import {
+	COMMENT_MAX_ATTACHMENTS,
 	FILE_COMMENTS_ROUND_ERROR_CODES,
+	type FileCommentAttachments,
+	MESSAGE_MAX_ATTACHMENTS,
 	createFileCommentSchema,
 	fileCommentSchema,
 	fileRoundReceiversResponseSchema,
@@ -23,6 +26,7 @@ import { trackDesignRoundSent } from '../lib/analytics/file-events'
 import { postComment } from '../lib/comments'
 import { designRoundCounts, designRoundList } from '../lib/design-round'
 import { createApiError, validationFailureHook } from '../lib/errors'
+import { hydrateAttachments } from '../lib/file-comment-attachments'
 import { reserveRoundSlot } from '../lib/file-comment-round-limiter'
 import { migrateLegacyAnnotationsIfNeeded } from '../lib/file-comments-migration'
 import {
@@ -62,7 +66,10 @@ const fileCommentIdParamsSchema = z.object({
 })
 
 // Server-shape response — Drizzle returns Date instances; we serialize below.
-function toDto(row: typeof fileComments.$inferSelect): z.infer<typeof fileCommentSchema> {
+function toDto(
+	row: typeof fileComments.$inferSelect,
+	attachments: FileCommentAttachments | null,
+): z.infer<typeof fileCommentSchema> {
 	return {
 		id: row.id,
 		fileId: row.fileId,
@@ -71,6 +78,7 @@ function toDto(row: typeof fileComments.$inferSelect): z.infer<typeof fileCommen
 		selector: row.selector,
 		textAnchor: row.textAnchor ?? null,
 		designMark: row.designMark ?? null,
+		attachments,
 		authorId: row.authorId,
 		body: row.body,
 		parentId: row.parentId,
@@ -79,6 +87,33 @@ function toDto(row: typeof fileComments.$inferSelect): z.infer<typeof fileCommen
 		resolvedBy: row.resolvedBy,
 		createdAt: row.createdAt.toISOString(),
 		updatedAt: row.updatedAt.toISOString(),
+	}
+}
+
+/** The rows as the API returns them, each with its attachments filled in from the workspace. */
+async function toDtos(
+	db: Database,
+	workspaceId: string,
+	rows: (typeof fileComments.$inferSelect)[],
+) {
+	const attachments = await hydrateAttachments(
+		db,
+		workspaceId,
+		rows.map((r) => r.attachments),
+	)
+	return rows.map((row, i) => toDto(row, attachments[i] ?? null))
+}
+
+// The round's files as a chat message lists its attachments.
+function messageAttachments(roundFiles: FileCommentAttachments['files']) {
+	if (roundFiles.length === 0) return {}
+	return {
+		attachments: roundFiles.slice(0, MESSAGE_MAX_ATTACHMENTS).map((f) => ({
+			file_id: f.fileId,
+			name: f.name,
+			...(f.mimeType ? { mime_type: f.mimeType } : {}),
+			...(f.sizeBytes !== undefined ? { size_bytes: f.sizeBytes } : {}),
+		})),
 	}
 }
 
@@ -185,7 +220,7 @@ app.openapi(getFileCommentsRoute, (async (c) => {
 		.where(and(...conditions))
 		.orderBy(asc(fileComments.page), asc(fileComments.createdAt))
 
-	return c.json(rows.map(toDto), 200)
+	return c.json(await toDtos(db, file.workspaceId, rows), 200)
 }) as RouteHandler<typeof getFileCommentsRoute, Env>)
 
 // -- POST /:id/comments — create draft ---------------------------------------
@@ -227,6 +262,19 @@ app.openapi(createFileCommentRoute, (async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'File not found'), 404 as never)
 	}
 
+	// Every attached file must be a file of this workspace: an id from another workspace would let
+	// the round hand a stranger's file to the agent.
+	const attachedFileIds = body.attachments?.files.map((f) => f.fileId) ?? []
+	if (attachedFileIds.length > 0) {
+		const found = await db
+			.select({ id: files.id })
+			.from(files)
+			.where(and(eq(files.workspaceId, file.workspaceId), inArray(files.id, attachedFileIds)))
+		if (new Set(found.map((f) => f.id)).size !== new Set(attachedFileIds).size) {
+			return c.json(createApiError('BAD_REQUEST', 'attachments reference an unknown file'), 400)
+		}
+	}
+
 	// If parentId is set, verify the parent lives on this same file — the
 	// panel's threading UI can't render a reply anchored to a different file.
 	if (body.parentId) {
@@ -252,6 +300,10 @@ app.openapi(createFileCommentRoute, (async (c) => {
 			selector: body.selector ?? null,
 			textAnchor: body.textAnchor ?? null,
 			designMark: body.designMark ?? null,
+			attachments:
+				body.attachments && (body.attachments.files.length > 0 || body.attachments.refs.length > 0)
+					? body.attachments
+					: null,
 			authorId: actorId,
 			body: body.body,
 			parentId: body.parentId ?? null,
@@ -262,7 +314,8 @@ app.openapi(createFileCommentRoute, (async (c) => {
 		return c.json(createApiError('INTERNAL_ERROR', 'Failed to create comment'), 500 as never)
 	}
 
-	return c.json(toDto(created), 201)
+	const [dto] = await toDtos(db, file.workspaceId, [created])
+	return c.json(dto as z.infer<typeof fileCommentSchema>, 201)
 }) as RouteHandler<typeof createFileCommentRoute, Env>)
 
 // -- PATCH /:id/comments/:cid — update body / resolve / reopen ---------------
@@ -363,7 +416,8 @@ app.openapi(patchFileCommentRoute, (async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Comment not found'), 404 as never)
 	}
 
-	return c.json(toDto(updated), 200)
+	const [dto] = await toDtos(db, file.workspaceId, [updated])
+	return c.json(dto as z.infer<typeof fileCommentSchema>, 200)
 }) as RouteHandler<typeof patchFileCommentRoute, Env>)
 
 // -- GET /:id/comments/receivers — where a round can go besides the attached items --------
@@ -477,7 +531,7 @@ app.openapi(sendRoundRoute, (async (c) => {
 			roundId,
 			count: committed.length,
 			rollupEventId: rollupEvent?.id ?? 0,
-			comments: committed.map(toDto),
+			comments: await toDtos(db, file.workspaceId, committed),
 		}
 	}
 
@@ -592,10 +646,17 @@ app.openapi(sendRoundRoute, (async (c) => {
 	const attention = commentIds.length >= 3 ? 4 : 3
 	// Marks made in design mode are listed under their page, so the agent can tell which screen
 	// each one is about. A round with none keeps the one-line comment.
-	const marks = targetComments.map((c) => ({
+	// What was attached is read from the workspace now: a file deleted since is skipped.
+	const attached = await hydrateAttachments(
+		db,
+		file.workspaceId,
+		targetComments.map((c) => c.attachments),
+	)
+	const marks = targetComments.map((c, i) => ({
 		body: c.body,
 		selector: c.selector,
 		designMark: c.designMark ?? null,
+		attachments: attached[i] ?? null,
 	}))
 	const markList = designRoundList(marks)
 	// A message carries the file id, so the agent can open it. In a direct chat it is also a link.
@@ -607,8 +668,21 @@ app.openapi(sendRoundRoute, (async (c) => {
 			// No public address configured: the file id below still names it.
 		}
 	}
+	// The files reviewers attached to the round's comments, once each, in comment order. The
+	// round carries as many as a comment or a message can hold; the per-item list above names
+	// them all with their ids, and the line below says how many did not fit.
+	const roundFiles = [
+		...new Map(
+			attached.flatMap((a) => (a?.files ?? []).map((f) => [f.fileId, f] as const)),
+		).values(),
+	]
+	const leftOutFiles = Math.max(0, roundFiles.length - COMMENT_MAX_ATTACHMENTS)
 	const rollupContent = `${commentIds.length} new comments on ${filename} — open review round${
 		markList ? `\n\n${markList}` : ''
+	}${
+		leftOutFiles > 0
+			? `\n\n${leftOutFiles} more attached file${leftOutFiles === 1 ? '' : 's'} not carried here: open the file to see them.`
+			: ''
 	}${fileLink ? `\n\nFile: [${filename}](${fileLink})` : ''}${
 		chatReceiver || directReceiver ? `\n\nFile id: ${fileId}` : ''
 	}`
@@ -665,7 +739,7 @@ app.openapi(sendRoundRoute, (async (c) => {
 					workspaceId: file.workspaceId,
 					actorId,
 					content: rollupContent,
-					metadata: { mentions: [chatReceiver.agentId] },
+					metadata: { mentions: [chatReceiver.agentId], ...messageAttachments(roundFiles) },
 					sessionId: null,
 				})
 				if (!message) throw new Error('round message was not created')
@@ -692,7 +766,7 @@ app.openapi(sendRoundRoute, (async (c) => {
 					workspaceId: file.workspaceId,
 					actorId,
 					content: rollupContent,
-					metadata: { mentions: [directReceiver.id] },
+					metadata: { mentions: [directReceiver.id], ...messageAttachments(roundFiles) },
 					sessionId: null,
 				})
 				if (!message) throw new Error('round message was not created')
@@ -719,6 +793,7 @@ app.openapi(sendRoundRoute, (async (c) => {
 				content: rollupContent,
 				mentions,
 				attention,
+				attachmentFileIds: roundFiles.slice(0, COMMENT_MAX_ATTACHMENTS).map((f) => f.fileId),
 				metadata: {
 					file_comments_round: {
 						fileId,
@@ -771,7 +846,7 @@ app.openapi(sendRoundRoute, (async (c) => {
 				roundId,
 				count: commentIds.length,
 				rollupEventId: result.rollupEventId,
-				comments: result.comments.map(toDto),
+				comments: await toDtos(db, file.workspaceId, result.comments),
 			},
 			200,
 		)
