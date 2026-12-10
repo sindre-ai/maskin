@@ -1584,7 +1584,10 @@ function ObjectsRoute() {
 		for (const name of names.sort()) {
 			const negate = !!metadataNotFilters[name]
 			const model = byId.get(`metadata.${name}`)
-			const def = typeFieldDefinitions?.find((candidate) => candidate.name === name)
+			// On the All tab no type is open, so read the definition from whichever type has the field.
+			const def = (typeFieldDefinitions ?? Object.values(fieldDefinitions ?? {}).flat()).find(
+				(candidate) => candidate.name === name,
+			)
 			const isInput = !!model && model.kind === 'input'
 			const raw = negate ? metadataNotFilters[name] : metadataFilters[name]
 			const values = isInput ? [raw ?? ''] : splitValues(raw)
@@ -1627,6 +1630,7 @@ function ObjectsRoute() {
 		metadataFilters,
 		metadataNotFilters,
 		typeFieldDefinitions,
+		fieldDefinitions,
 		typeFilter,
 		setMetadataValues,
 		updateSearch,
@@ -1659,7 +1663,8 @@ function ObjectsRoute() {
 			operator: negate ? 'is_not' : 'any_of',
 			value_count: valueCount,
 			pinned: [...pinnedFilters].some((token) => token.startsWith(`${fieldId}:`)) ? 'yes' : 'no',
-			surface,
+			// Not "surface": the PostHog before-send hook sets that to web on every web event.
+			placement: surface,
 		})
 	}
 	const filterMenuShared = useMemo<FilterMenuShared>(
