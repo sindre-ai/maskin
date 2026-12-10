@@ -1,3 +1,5 @@
+import { isOutsiderAccessEnabled } from './outsider-access'
+
 /**
  * Which REST routes a mat_ (Claude connector) access token may reach.
  *
@@ -8,7 +10,7 @@
  * an encoded segment or a different case cannot step around the check.
  *
  * Adding a route to the app fails the route-table test in apps/dev until the route is
- * added to ONE of the two lists below. That is the point: someone has to decide.
+ * added to ONE of the lists below (allowed, switched or refused). That is the point: someone has to decide.
  * Move a route from REFUSED to ALLOWED only after checking that it scopes every
  * workspace_members query to the token's pinned workspace (see oauth-pin.ts).
  *
@@ -361,8 +363,6 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/extensions/:id/grants',
 	'GET /api/extensions/recipes',
 	'GET /api/files/:id/proposals',
-	// find_firms and get_firm spend a lookup from the workspace balance, for agents already in a workspace only.
-	'GET /api/firm-lookups/firms/:cvr',
 	'GET /api/for-you',
 	'GET /api/for-you/recap',
 	'GET /api/guardrails',
@@ -427,7 +427,6 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/files/tags/rename',
 	'POST /api/files/uploads',
 	'POST /api/files/uploads/:id/complete',
-	'POST /api/firm-lookups/find', // find_firms: see GET /api/firm-lookups/firms/:cvr
 	'POST /api/for-you/dismissals',
 	'POST /api/for-you/dismissals/undo',
 	'POST /api/for-you/withdrawals',
@@ -505,27 +504,49 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'PUT /api/send-permissions',
 ]
 
+/**
+ * Routes a mat_ token reaches only while the outsider switch is on (isOutsiderAccessEnabled).
+ * With it off they answer 403 like any refused route. They are the two firm lookups: each spends
+ * one lookup from the workspace's allowance, and passing register data to customers waits on the
+ * register terms ruling. Both scope everything to the token's pinned workspace through
+ * X-Workspace-Id, which the connector branch fills in.
+ */
+export const OAUTH_SWITCHED_ROUTES: readonly string[] = [
+	'GET /api/firm-lookups/firms/:cvr', // get_firm
+	'POST /api/firm-lookups/find', // find_firms
+]
+
 const allowed = new Set(OAUTH_ALLOWED_ROUTES)
 const refused = new Set(OAUTH_REFUSED_ROUTES)
+const switched = new Set(OAUTH_SWITCHED_ROUTES)
 
-export type OAuthRouteClass = 'allowed' | 'refused' | 'unclassified'
+export type OAuthRouteClass = 'allowed' | 'switched' | 'refused' | 'unclassified'
 
 /** Classifies one registered route, e.g. classifyOAuthRoute('GET', '/api/objects/:id'). */
 export function classifyOAuthRoute(method: string, routePattern: string): OAuthRouteClass {
 	const key = `${method.toUpperCase()} ${routePattern}`
 	if (allowed.has(key)) return 'allowed'
+	if (switched.has(key)) return 'switched'
 	if (refused.has(key)) return 'refused'
 	return 'unclassified'
 }
 
 /**
  * Whether a request may proceed, given every non-wildcard route pattern Hono matched for
- * it. All of them must be allowed: if a request could land on an allowed route or a
- * refused one, it is refused. No matching route at all is also refused.
+ * it. All of them must be allowed (a switched route counts only while the switch is on): if a
+ * request could land on an allowed route or a refused one, it is refused. No matching route at all is also refused.
  */
-export function isOAuthRequestAllowed(matched: ReadonlyArray<{ method: string; path: string }>) {
+export function isOAuthRequestAllowed(
+	matched: ReadonlyArray<{ method: string; path: string }>,
+	options: { outsiderAccess?: boolean } = {},
+) {
+	const outsiderAccess = options.outsiderAccess ?? isOutsiderAccessEnabled()
 	const handlers = matched.filter((r) => !r.path.includes('*'))
 	return (
-		handlers.length > 0 && handlers.every((r) => classifyOAuthRoute(r.method, r.path) === 'allowed')
+		handlers.length > 0 &&
+		handlers.every((r) => {
+			const cls = classifyOAuthRoute(r.method, r.path)
+			return cls === 'allowed' || (cls === 'switched' && outsiderAccess)
+		})
 	)
 }

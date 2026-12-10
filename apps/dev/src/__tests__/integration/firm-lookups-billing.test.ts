@@ -1,4 +1,5 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
+import { runWithOAuthPin } from '@maskin/auth'
 import { lookupCalls, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,7 +9,7 @@ vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: vi.fn(async
 
 import { LOOKUP_PRICE_USD_CENTS } from '../../lib/lookup-billing'
 import { createFirmLookupRoutes } from '../../routes/firm-lookups'
-import { insertWorkspace } from '../factories'
+import { insertActor, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 // The firm lookup routes with the real per-call debit and the sample register.
@@ -30,13 +31,21 @@ describe('firm lookups are debited per call (Integration)', () => {
 		return ws.id
 	}
 
-	function appFor(workspaceId: string) {
+	/**
+	 * `connector` makes the request look like one from a connected Claude or ChatGPT client: the
+	 * OAuth pin is in scope and the caller is `callerId`, the person behind the token.
+	 */
+	function appFor(workspaceId: string, opts: { connector?: boolean; callerId?: string } = {}) {
 		const app = new OpenAPIHono()
 		app.use('*', async (c, next) => {
 			c.set('db' as never, db as never)
 			c.set('workspaceRole' as never, 'member' as never)
-			c.set('actorId' as never, actorId as never)
-			await next()
+			c.set('actorId' as never, (opts.callerId ?? actorId) as never)
+			if (!opts.connector) return next()
+			await runWithOAuthPin(
+				{ workspaceId, grantId: 'grant-test', clientId: 'https://claude.ai/client' },
+				() => next(),
+			)
 		})
 		app.route('/api/firm-lookups', createFirmLookupRoutes() as never)
 		const headers = { 'X-Workspace-Id': workspaceId, 'content-type': 'application/json' }
@@ -115,5 +124,59 @@ describe('firm lookups are debited per call (Integration)', () => {
 		expect(JSON.stringify(await res.json())).toContain(`/${ws}/settings/billing`)
 		expect(await rowsFor(ws)).toHaveLength(0)
 		expect(await balanceOf(ws)).toBe(0)
+	})
+
+	describe('through a connected Claude or ChatGPT client', () => {
+		async function person(email: string) {
+			const row = await insertActor(db, { type: 'human', email })
+			if (!row) throw new Error('actor insert failed')
+			return row.id as string
+		}
+		const uniqueEmail = (tag: string) => `${tag}.${Date.now()}.${++seq}@example.test`
+
+		it('draws the person two free searches, then answers 402 with one link and no charge', async () => {
+			const ws = await seedWorkspace({ credit_balance_cents: 0 })
+			const callerId = await person(uniqueEmail('free'))
+			const app = appFor(ws, { connector: true, callerId })
+
+			expect((await app.find({ industry_code: '62' })).status).toBe(200)
+			expect((await app.get('99000001')).status).toBe(200)
+			const third = await app.find({ industry_code: '62' })
+			expect(third.status).toBe(402)
+			expect(JSON.stringify(await third.json())).toContain(`/${ws}/settings/billing`)
+
+			const rows = await rowsFor(ws)
+			expect(rows).toHaveLength(2)
+			expect(rows.every((r) => r.source === 'free' && r.priceChargedCents === 0)).toBe(true)
+			expect(await balanceOf(ws)).toBe(0)
+		})
+
+		it('counts the same person once across two workspaces', async () => {
+			const callerId = await person(uniqueEmail('twice'))
+			const first = await seedWorkspace({ credit_balance_cents: 0 })
+			const second = await seedWorkspace({ credit_balance_cents: 0 })
+
+			const a = appFor(first, { connector: true, callerId })
+			expect((await a.find({})).status).toBe(200)
+			expect((await a.find({})).status).toBe(200)
+			expect((await appFor(second, { connector: true, callerId }).find({})).status).toBe(402)
+		})
+
+		it('retries of one call id use one free search', async () => {
+			const ws = await seedWorkspace({ credit_balance_cents: 0 })
+			const app = appFor(ws, { connector: true, callerId: await person(uniqueEmail('retry')) })
+			const id = `retry-${Date.now()}-${++seq}`
+			expect((await app.find({ call_id: id })).status).toBe(200)
+			expect((await app.find({ call_id: id })).status).toBe(200)
+			expect(await rowsFor(ws)).toHaveLength(1)
+		})
+
+		it('gives an agent inside a workspace no free search', async () => {
+			const ws = await seedWorkspace({ credit_balance_cents: 0 })
+			const callerId = await person(uniqueEmail('agent'))
+			const res = await appFor(ws, { callerId }).find({})
+			expect(res.status).toBe(402)
+			expect(await rowsFor(ws)).toHaveLength(0)
+		})
 	})
 })
