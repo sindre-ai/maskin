@@ -2,7 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi'
 import { runWithOAuthPin } from '@maskin/auth'
 import { lookupCalls, workspaceCreditLedger, workspaces } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The analytics call is fire and forget; keep it away from the network.
 vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: vi.fn(async () => 'sent') }))
@@ -15,11 +15,18 @@ import { db, getTestActorId } from './global-setup'
 // The firm lookup routes with the real per-call debit and the sample register.
 
 describe('firm lookups are debited per call (Integration)', () => {
+	const originalSecret = process.env.LOOKUP_FREE_KEY_SECRET
 	let actorId: string
 	let seq = 0
 
+	// The free allowance is keyed with this secret; without it the free draw refuses.
 	beforeEach(() => {
+		process.env.LOOKUP_FREE_KEY_SECRET = 's'.repeat(40)
 		actorId = getTestActorId()
+	})
+	afterEach(() => {
+		if (originalSecret === undefined) process.env.LOOKUP_FREE_KEY_SECRET = undefined
+		else process.env.LOOKUP_FREE_KEY_SECRET = originalSecret
 	})
 
 	async function seedWorkspace(billing: Record<string, unknown>) {
