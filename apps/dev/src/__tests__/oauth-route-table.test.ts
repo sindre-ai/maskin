@@ -1,4 +1,9 @@
-import { OAUTH_ALLOWED_ROUTES, OAUTH_REFUSED_ROUTES, classifyOAuthRoute } from '@maskin/auth'
+import {
+	OAUTH_ALLOWED_ROUTES,
+	OAUTH_REFUSED_ROUTES,
+	OAUTH_SWITCHED_ROUTES,
+	classifyOAuthRoute,
+} from '@maskin/auth'
 import type { Database } from '@maskin/db'
 import type { PgNotifyBridge } from '@maskin/realtime'
 import type { StorageProvider } from '@maskin/storage'
@@ -67,9 +72,11 @@ describe('mat_ route allowlist vs the registered route table', () => {
 	it('has no stale entries: every listed route is still registered', () => {
 		// A leftover allowlist entry would silently allow a future route that reuses the pattern.
 		const registered = new Set(apiRoutes(buildApp().routes))
-		const stale = [...OAUTH_ALLOWED_ROUTES, ...OAUTH_REFUSED_ROUTES].filter(
-			(key) => !registered.has(key),
-		)
+		const stale = [
+			...OAUTH_ALLOWED_ROUTES,
+			...OAUTH_SWITCHED_ROUTES,
+			...OAUTH_REFUSED_ROUTES,
+		].filter((key) => !registered.has(key))
 		expect(stale).toEqual([])
 	})
 

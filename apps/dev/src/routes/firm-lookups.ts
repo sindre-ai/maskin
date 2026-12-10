@@ -1,5 +1,8 @@
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
+import { getOAuthPin } from '@maskin/auth'
 import type { Database } from '@maskin/db'
+import { actors } from '@maskin/db/schema'
+import { eq } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { type LookupDebit, createLookupDebit } from '../lib/firm-lookup/debit'
 import { trackFirmLookupCompleted } from '../lib/firm-lookup/events'
@@ -92,6 +95,19 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 	const serviceFor = (c: { get: (k: 'db') => Database }) =>
 		createFirmLookupService({ adapter, debit: deps.debit ?? createLookupDebit(c.get('db')) })
 
+	// A person who reached a lookup through a connected Claude or ChatGPT client (a mat_ token, so
+	// the OAuth pin is set) draws the free allowance first, keyed on their email. An agent inside a
+	// workspace never does. Resolved here, once per call, so the debit stays a plain seam.
+	async function freeEmail(c: { get: (k: 'db' | 'actorId') => never }): Promise<string | null> {
+		if (!getOAuthPin()) return null
+		const [row] = await (c.get('db') as Database)
+			.select({ email: actors.email })
+			.from(actors)
+			.where(eq(actors.id, c.get('actorId') as string))
+			.limit(1)
+		return row?.email ?? null
+	}
+
 	function caller(c: {
 		get: (k: 'workspaceRole' | 'actorId' | 'maskinSessionId') => string | undefined
 		req: { header: (n: string) => string | undefined }
@@ -161,6 +177,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 			)
 		}
 		const { call_id: callId, ...search } = c.req.valid('json')
+		const freeAllowanceEmail = await freeEmail(c as never)
 		try {
 			const result = await run('find_firms', who, () =>
 				serviceFor(c as never).findFirms(search, {
@@ -168,6 +185,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 					actorId: who.actorId,
 					sessionId: who.sessionId,
 					callId,
+					freeAllowanceEmail,
 				}),
 			)
 			return c.json(result as Record<string, unknown>, 200)
@@ -221,6 +239,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 		}
 		const { cvr } = c.req.valid('param')
 		const { call_id: callId } = c.req.valid('query')
+		const freeAllowanceEmail = await freeEmail(c as never)
 		try {
 			const result = await run('get_firm', who, () =>
 				serviceFor(c as never).getFirm(cvr, {
@@ -228,6 +247,7 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 					actorId: who.actorId,
 					sessionId: who.sessionId,
 					callId,
+					freeAllowanceEmail,
 				}),
 			)
 			if (!result) return c.json(createApiError('NOT_FOUND', 'No firm with that number'), 404)

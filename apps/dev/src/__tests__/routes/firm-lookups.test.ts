@@ -1,4 +1,5 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
+import { runWithOAuthPin } from '@maskin/auth'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { capture } = vi.hoisted(() => ({ capture: vi.fn(async () => 'sent') }))
@@ -218,5 +219,60 @@ describe('the per-minute limit', () => {
 				)
 			).status,
 		).toBe(200)
+	})
+})
+
+describe('the free allowance key', () => {
+	const PIN = { workspaceId: WS, grantId: 'grant-1', clientId: 'https://claude.ai/client' }
+	const dbWithEmail = (email: string | null) => ({
+		select: () => ({
+			from: () => ({ where: () => ({ limit: async () => (email === null ? [] : [{ email }]) }) }),
+		}),
+	})
+
+	/** The same app, with a database that answers the email lookup and, optionally, the OAuth pin. */
+	function connectorApp(opts: { pinned: boolean; email: string | null }) {
+		const app = new OpenAPIHono()
+		app.use('*', async (c, next) => {
+			c.set('db' as never, dbWithEmail(opts.email) as never)
+			await (opts.pinned ? runWithOAuthPin(PIN, () => next()) : next())
+		})
+		app.route('/', appWith({ debit: { charge } }) as never)
+		return app
+	}
+
+	it('passes the caller email to the debit for a connected Claude or ChatGPT client', async () => {
+		const res = await connectorApp({ pinned: true, email: 'builder@example.test' }).request(
+			jsonRequest('POST', '/api/firm-lookups/find', { industry_code: '62' }, headers),
+		)
+		expect(res.status).toBe(200)
+		expect(charge).toHaveBeenCalledWith(
+			expect.objectContaining({ call: 'find_firms', freeAllowanceEmail: 'builder@example.test' }),
+		)
+	})
+
+	it('passes it for a firm read too', async () => {
+		await connectorApp({ pinned: true, email: 'builder@example.test' }).request(
+			jsonGet('/api/firm-lookups/firms/99000001', headers),
+		)
+		expect(charge).toHaveBeenCalledWith(
+			expect.objectContaining({ call: 'get_firm', freeAllowanceEmail: 'builder@example.test' }),
+		)
+	})
+
+	it('passes no email for an agent inside a workspace, so no free allowance is drawn', async () => {
+		await connectorApp({ pinned: false, email: 'builder@example.test' }).request(
+			jsonRequest('POST', '/api/firm-lookups/find', { industry_code: '62' }, headers),
+		)
+		expect(charge).toHaveBeenCalledWith(
+			expect.not.objectContaining({ freeAllowanceEmail: 'builder@example.test' }),
+		)
+	})
+
+	it('passes null when a connected caller has no email on file', async () => {
+		await connectorApp({ pinned: true, email: null }).request(
+			jsonRequest('POST', '/api/firm-lookups/find', { industry_code: '62' }, headers),
+		)
+		expect(charge).toHaveBeenCalledWith(expect.objectContaining({ freeAllowanceEmail: null }))
 	})
 })

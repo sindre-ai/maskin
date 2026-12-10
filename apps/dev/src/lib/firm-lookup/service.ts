@@ -52,6 +52,8 @@ export interface LookupContext {
 	actorId: string
 	sessionId?: string | null
 	callId?: string
+	/** See LookupCharge.freeAllowanceEmail. */
+	freeAllowanceEmail?: string | null
 }
 
 export function createFirmLookupService(deps: { adapter: RegisterAdapter; debit: LookupDebit }) {
@@ -62,6 +64,7 @@ export function createFirmLookupService(deps: { adapter: RegisterAdapter; debit:
 			sessionId: ctx.sessionId,
 			call,
 			callId: ctx.callId ?? randomUUID(),
+			freeAllowanceEmail: ctx.freeAllowanceEmail,
 		})
 		if (!result.ok) throw new LookupRefused(result.message)
 		return run()
