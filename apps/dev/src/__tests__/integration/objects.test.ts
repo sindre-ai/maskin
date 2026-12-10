@@ -938,6 +938,134 @@ describe('Objects Integration', () => {
 		})
 	})
 
+	describe('metadata.<field> filters: several values and is-not', () => {
+		async function seedBusinessTypes() {
+			const actorId = getTestActorId()
+			const make = (title: string, metadata: Record<string, unknown>) =>
+				insertObject(db, workspaceId, actorId, { type: 'task', status: 'todo', title, metadata })
+			return {
+				a: await make('a', { business_type: 'a', segment: 'x' }),
+				b: await make('b', { business_type: 'b', segment: 'y' }),
+				c: await make('c', { business_type: 'c', segment: 'x' }),
+				none: await make('none', { segment: 'x' }),
+			}
+		}
+		const headers = () => ({ 'x-workspace-id': workspaceId })
+		const listIds = async (query: string) => {
+			const res = await createApp().request(jsonGet(`/api/objects?type=task&${query}`, headers()))
+			expect(res.status).toBe(200)
+			return ((await res.json()) as Array<{ id: string }>).map((row) => row.id).sort()
+		}
+
+		it('matches any of several comma-separated values', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds('metadata.business_type=a,b')).toEqual([rows.a.id, rows.b.id].sort())
+		})
+
+		it('keeps one value behaving as before', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds('metadata.business_type=a')).toEqual([rows.a.id])
+		})
+
+		it('returns the rest, including items with no value, for is-not with one value', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds('not.metadata.business_type=a')).toEqual(
+				[rows.b.id, rows.c.id, rows.none.id].sort(),
+			)
+		})
+
+		it('returns the rest, including items with no value, for is-not with several values', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds('not.metadata.business_type=a,b')).toEqual(
+				[rows.c.id, rows.none.id].sort(),
+			)
+		})
+
+		it('combines a positive and a negated filter on different fields', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds('metadata.segment=x&not.metadata.business_type=a')).toEqual(
+				[rows.c.id, rows.none.id].sort(),
+			)
+		})
+
+		it('rejects an unsafe field name in a negated filter with 400', async () => {
+			const res = await createApp().request(
+				jsonGet('/api/objects?not.metadata.bad-field=x', headers()),
+			)
+			expect(res.status).toBe(400)
+		})
+
+		it('does not treat a quote in a value as SQL', async () => {
+			const rows = await seedBusinessTypes()
+			expect(await listIds("not.metadata.business_type=a',b")).toEqual(
+				[rows.a.id, rows.b.id, rows.c.id, rows.none.id].sort(),
+			)
+		})
+
+		it('applies the same filters to the board', async () => {
+			const rows = await seedBusinessTypes()
+			const res = await createApp().request(
+				jsonGet('/api/objects/board?type=task&not.metadata.business_type=a,b', headers()),
+			)
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			const todo = body.columns.find((column: { value: string }) => column.value === 'todo')
+			expect(todo.total).toBe(2)
+			expect(todo.objects.map((obj: { id: string }) => obj.id).sort()).toEqual(
+				[rows.c.id, rows.none.id].sort(),
+			)
+		})
+
+		describe('GET /api/objects/facets', () => {
+			const groups = async (query: string) => {
+				const res = await createApp().request(
+					jsonGet(
+						`/api/objects/facets?type=task&group_by=metadata.business_type&${query}`,
+						headers(),
+					),
+				)
+				expect(res.status).toBe(200)
+				const body = (await res.json()) as {
+					total: number
+					groups: Array<{ value: string; total: number }>
+				}
+				return {
+					total: body.total,
+					groups: Object.fromEntries(body.groups.map((g) => [g.value, g.total])),
+				}
+			}
+
+			it('counts every value of the grouped field when that field has a filter', async () => {
+				await seedBusinessTypes()
+				const positive = await groups('metadata.business_type=a')
+				expect(positive.groups).toEqual({ a: 1, b: 1, c: 1, '': 1 })
+				expect(positive.total).toBe(1)
+				const negated = await groups('not.metadata.business_type=a,b')
+				expect(negated.groups).toEqual({ a: 1, b: 1, c: 1, '': 1 })
+				expect(negated.total).toBe(2)
+			})
+
+			it('still applies the other filters to the counts', async () => {
+				await seedBusinessTypes()
+				const result = await groups('metadata.business_type=a&metadata.segment=x')
+				expect(result.groups).toEqual({ a: 1, c: 1, '': 1 })
+				expect(result.total).toBe(1)
+			})
+
+			it('keeps the filter on counts for a different grouped axis', async () => {
+				await seedBusinessTypes()
+				const res = await createApp().request(
+					jsonGet(
+						'/api/objects/facets?type=task&group_by=status&metadata.business_type=a,b',
+						headers(),
+					),
+				)
+				const body = (await res.json()) as { total: number }
+				expect(body.total).toBe(2)
+			})
+		})
+	})
+
 	describe('updated_before / updated_after filters', () => {
 		// Three rows, each updated 60s apart, so a ±1s boundary is unambiguous.
 		const T = new Date('2026-06-20T12:00:00.000Z')
