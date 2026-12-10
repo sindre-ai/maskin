@@ -266,7 +266,7 @@ export async function startSession(
 		actorId: input.actorId,
 		actionPrompt: input.actionPrompt ?? '',
 		config: {
-			...withStartReason(withBackgroundDefaults(input), admission.reason, belongsToChat(input)),
+			...withStartReason(withBackgroundDefaults(input), admission.reason),
 			// Set on the row when it is made, so a held session never counts against the workspace
 			// start limit, not even for the moment before it is parked.
 			...(admission.hold ? { held: admission.hold } : {}),
@@ -410,15 +410,11 @@ function belongsToChat(input: StartSessionInput): boolean {
 }
 
 /**
- * Stamps why the session started. A session that belongs to a chat keeps its config as given: it is
- * person-started by definition, and the chat responder owns that config.
+ * Stamps why the session started, on every session. A session that belongs to a chat keeps the
+ * rest of its config as given (the chat responder owns it); only the label is added, so a chat
+ * turn counts as person-started in spend by kind.
  */
-function withStartReason(
-	config: SessionConfig | undefined,
-	reason: string,
-	hasChat: boolean,
-): SessionConfig | undefined {
-	if (hasChat) return config
+function withStartReason(config: SessionConfig | undefined, reason: string): SessionConfig {
 	return { ...config, start_reason: reason }
 }
 
