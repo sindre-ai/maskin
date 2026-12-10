@@ -119,6 +119,9 @@ function SignupPage() {
 				email: email.trim(),
 				password,
 				card_step: true,
+				// From the Claude consent page: the server then makes no workspace until the email is
+				// verified, when the outsider sign-in setting is on. With it off this changes nothing.
+				...(redirect?.startsWith('/oauth/authorize') ? { oauth_signup: true } : {}),
 			})
 			const actorId = result?.id
 			const workspaceId = result?.workspace_id

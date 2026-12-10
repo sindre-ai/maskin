@@ -81,6 +81,7 @@ import {
 	idParamSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { outsiderSigninAvailable } from '../lib/outsider-signin'
 import { resolveClientSourceTag } from '../lib/sentry'
 import { serialize, serializeArray } from '../lib/serialize'
 import {
@@ -532,7 +533,13 @@ app.openapi(createActorRoute, async (c) => {
 	}
 
 	// Auto-create personal workspace (default true for humans, false for agents)
-	const shouldCreateWorkspace = body.auto_create_workspace ?? body.type === 'human'
+	// A sign-up from the Claude or ChatGPT consent page makes no workspace until the email is
+	// verified (routes/oauth.ts, outsider verify). Only when the instance setting is on: off, the
+	// field does nothing and sign-up is exactly as before.
+	const outsiderSignup =
+		body.type === 'human' && body.oauth_signup === true && outsiderSigninAvailable()
+	const shouldCreateWorkspace =
+		!outsiderSignup && (body.auto_create_workspace ?? body.type === 'human')
 	let workspaceId: string | undefined = memberWorkspaceId
 	let workspaceProvisioningFailed = false
 

@@ -91,6 +91,8 @@ describe('mat_ route allowlist vs the registered route table', () => {
 			'GET /api/oauth/authorize/preview',
 			'POST /api/oauth/authorize/approve',
 			'POST /api/oauth/authorize/deny',
+			'POST /api/oauth/outsider/link',
+			'POST /api/oauth/outsider/verify',
 			'GET /api/oauth/grants',
 			'DELETE /api/oauth/grants/:id',
 		]

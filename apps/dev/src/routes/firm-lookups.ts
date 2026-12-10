@@ -6,6 +6,7 @@ import { trackFirmLookupCompleted } from '../lib/firm-lookup/events'
 import { getRegisterAdapter } from '../lib/firm-lookup/register-adapter'
 import { LookupRefused, MAX_PAGE_SIZE, createFirmLookupService } from '../lib/firm-lookup/service'
 import { EMPLOYEE_BANDS, type RegisterAdapter } from '../lib/firm-lookup/types'
+import { createWindowLimiter } from '../lib/fixed-window-limiter'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 
@@ -62,9 +63,14 @@ const getQuery = z.object({ call_id: callId })
 
 const anyJson = z.record(z.string(), z.any())
 
+/** Lookups a workspace may start in one minute, before any allowance is spent. */
+export const FIRM_LOOKUPS_PER_MINUTE = 30
+
 export interface FirmLookupDeps {
 	adapter?: RegisterAdapter
 	debit?: LookupDebit
+	/** Tests pass their own, so a run never shares a window with another. */
+	limiter?: ReturnType<typeof createWindowLimiter>
 }
 
 /**
@@ -75,6 +81,13 @@ export interface FirmLookupDeps {
 export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 	const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 	const adapter = deps.adapter ?? getRegisterAdapter()
+	const limiter =
+		deps.limiter ?? createWindowLimiter({ limit: FIRM_LOOKUPS_PER_MINUTE, windowMs: 60_000 })
+	/** A per-minute brake per workspace, checked before the debit so a refused call costs nothing. */
+	const overLimit = (workspaceId: string) => {
+		const { allowed, retryAfterMs } = limiter.hit(workspaceId)
+		return allowed ? null : Math.max(1, Math.ceil(retryAfterMs / 1000))
+	}
 	// The real debit needs the request's database, so the service is made per call. Tests pass a debit.
 	const serviceFor = (c: { get: (k: 'db') => Database }) =>
 		createFirmLookupService({ adapter, debit: deps.debit ?? createLookupDebit(c.get('db')) })
@@ -129,12 +142,24 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 				description: 'Out of allowance',
 				content: { 'application/json': { schema: errorSchema } },
 			},
+			429: {
+				description: 'Too many lookups this minute',
+				content: { 'application/json': { schema: errorSchema } },
+			},
 		},
 	})
 
 	app.openapi(findRoute, (async (c) => {
 		const who = caller(c as never)
 		if (!who) return c.json(createApiError('BAD_REQUEST', 'X-Workspace-Id header is required'), 400)
+		const waitS = overLimit(who.workspaceId)
+		if (waitS !== null) {
+			c.header('Retry-After', String(waitS))
+			return c.json(
+				createApiError('RATE_LIMITED', 'Too many lookups this minute, try again shortly'),
+				429,
+			)
+		}
 		const { call_id: callId, ...search } = c.req.valid('json')
 		try {
 			const result = await run('find_firms', who, () =>
@@ -172,6 +197,10 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 				description: 'Out of allowance',
 				content: { 'application/json': { schema: errorSchema } },
 			},
+			429: {
+				description: 'Too many lookups this minute',
+				content: { 'application/json': { schema: errorSchema } },
+			},
 			404: {
 				description: 'No such firm',
 				content: { 'application/json': { schema: errorSchema } },
@@ -182,6 +211,14 @@ export function createFirmLookupRoutes(deps: FirmLookupDeps = {}) {
 	app.openapi(getRoute, (async (c) => {
 		const who = caller(c as never)
 		if (!who) return c.json(createApiError('BAD_REQUEST', 'X-Workspace-Id header is required'), 400)
+		const waitS = overLimit(who.workspaceId)
+		if (waitS !== null) {
+			c.header('Retry-After', String(waitS))
+			return c.json(
+				createApiError('RATE_LIMITED', 'Too many lookups this minute, try again shortly'),
+				429,
+			)
+		}
 		const { cvr } = c.req.valid('param')
 		const { call_id: callId } = c.req.valid('query')
 		try {

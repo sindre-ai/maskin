@@ -200,3 +200,41 @@ export async function sendPasswordResetEmail(
 	].join('\n')
 	return sendEmail({ to: params.to, subject: 'Reset your Maskin password', text, html })
 }
+
+export interface SendOutsiderVerifyEmailParams {
+	to: string
+	/** The link that opens the consent page again and makes the workspace. */
+	verifyUrl: string
+}
+
+/** The link the Claude or ChatGPT consent page emails a new person to prove the address is theirs. */
+export async function sendOutsiderVerifyEmail(
+	params: SendOutsiderVerifyEmailParams,
+): Promise<boolean> {
+	const safeUrl = escapeHtml(params.verifyUrl)
+	const text = [
+		'Hi,',
+		'',
+		'Confirm this email address to finish connecting to Maskin and get your workspace:',
+		params.verifyUrl,
+		'',
+		"This link expires in 1 hour. If you didn't ask for it, you can ignore this email and",
+		'nothing will be created.',
+		'',
+		'— The Maskin team',
+	].join('\n')
+	const html = [
+		'<!doctype html>',
+		'<html>',
+		'<body style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; color: #111; max-width: 560px; margin: 0 auto; padding: 24px;">',
+		'<p>Hi,</p>',
+		'<p>Confirm this email address to finish connecting to Maskin and get your workspace.</p>',
+		`<p><a href="${safeUrl}" style="display: inline-block; background: #111; color: #fff; padding: 12px 20px; border-radius: 6px; text-decoration: none;">Confirm my email</a></p>`,
+		`<p style="color: #666; font-size: 13px;">Or paste this URL into your browser:<br><a href="${safeUrl}">${safeUrl}</a></p>`,
+		'<p style="color: #666; font-size: 13px;">This link expires in 1 hour. If you didn\'t ask for it, you can ignore this email and nothing will be created.</p>',
+		'<p style="color: #666; font-size: 13px;">— The Maskin team</p>',
+		'</body>',
+		'</html>',
+	].join('\n')
+	return sendEmail({ to: params.to, subject: 'Confirm your email to connect Maskin', text, html })
+}

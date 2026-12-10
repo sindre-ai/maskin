@@ -172,3 +172,51 @@ describe('GET /api/firm-lookups/firms/:cvr', () => {
 		expect(bad.status).toBe(400)
 	})
 })
+
+describe('the per-minute limit', () => {
+	it('answers 429 with Retry-After once a workspace passes its minute, and debits nothing for the refused call', async () => {
+		const { createWindowLimiter } = await import('../../lib/fixed-window-limiter')
+		const app = appWith({
+			debit: { charge },
+			limiter: createWindowLimiter({ limit: 2, windowMs: 60_000 }),
+		})
+		const find = () => app.request(jsonRequest('POST', '/api/firm-lookups/find', {}, headers))
+
+		expect((await find()).status).toBe(200)
+		expect((await find()).status).toBe(200)
+		charge.mockClear()
+		const refused = await find()
+
+		expect(refused.status).toBe(429)
+		expect(Number(refused.headers.get('Retry-After'))).toBeGreaterThan(0)
+		expect(charge).not.toHaveBeenCalled()
+	})
+
+	it('counts get_firm in the same minute and keeps workspaces apart', async () => {
+		const { createWindowLimiter } = await import('../../lib/fixed-window-limiter')
+		const app = appWith({
+			debit: { charge },
+			limiter: createWindowLimiter({ limit: 1, windowMs: 60_000 }),
+		})
+		const other = '00000000-0000-4000-8000-000000000002'
+
+		expect(
+			(await app.request(jsonRequest('POST', '/api/firm-lookups/find', {}, headers))).status,
+		).toBe(200)
+		expect((await app.request(jsonGet('/api/firm-lookups/firms/99000001', headers))).status).toBe(
+			429,
+		)
+		expect(
+			(
+				await app.request(
+					jsonRequest(
+						'POST',
+						'/api/firm-lookups/find',
+						{},
+						{ ...headers, 'X-Workspace-Id': other },
+					),
+				)
+			).status,
+		).toBe(200)
+	})
+})

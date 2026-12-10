@@ -1326,3 +1326,70 @@ describe('Actors Integration — GET voice_enabled projection', () => {
 		expect(rowFor('Off')?.voice_enabled).toBe(false)
 	})
 })
+
+describe('Actors Integration — signup from the consent page (oauth_signup)', () => {
+	// A sign-up from the Claude or ChatGPT consent page makes no workspace until the email is
+	// confirmed, but only while the outsider setting is on and its link secret is set. Otherwise
+	// the field does nothing and sign-up makes a workspace as always.
+	const SECRET = 'outsider-signup-secret-0123456789abcdef-01'
+
+	beforeEach(() => {
+		vi.stubEnv('MASKIN_MCP_OAUTH_ENABLED', 'true')
+		vi.stubEnv('MASKIN_OAUTH_ISSUER', 'https://maskin.test')
+	})
+
+	afterEach(() => {
+		vi.unstubAllEnvs()
+	})
+
+	async function signUp(label: string) {
+		const res = await createApp().request(
+			jsonRequest('POST', '/api/actors', {
+				type: 'human',
+				name: `Consent ${label}`,
+				email: `consent-${label}-${randomUUID()}@example.com`,
+				password: 'correct-horse-battery',
+				oauth_signup: true,
+			}),
+		)
+		expect(res.status).toBe(201)
+		const body = await res.json()
+		const memberships = await db
+			.select()
+			.from(workspaceMembers)
+			.where(eq(workspaceMembers.actorId, body.id))
+		return { body, memberships }
+	}
+
+	it('makes the account and no workspace while the setting is on', async () => {
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
+		vi.stubEnv('EMAIL_STOP_LINK_SECRET', SECRET)
+
+		const { body, memberships } = await signUp('on')
+
+		expect(body.id).toBeTruthy()
+		expect(body.workspace_id).toBeUndefined()
+		expect(memberships).toHaveLength(0)
+	})
+
+	it('makes a workspace as before while the setting is off', async () => {
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'false')
+		vi.stubEnv('EMAIL_STOP_LINK_SECRET', SECRET)
+
+		const { body, memberships } = await signUp('off')
+
+		expect(body.workspace_id).toBeTruthy()
+		expect(memberships).toHaveLength(1)
+		expect(memberships[0].workspaceId).toBe(body.workspace_id)
+	})
+
+	it('makes a workspace when the link secret is not set, even with the setting on', async () => {
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
+		vi.stubEnv('EMAIL_STOP_LINK_SECRET', '')
+
+		const { body, memberships } = await signUp('nosecret')
+
+		expect(body.workspace_id).toBeTruthy()
+		expect(memberships).toHaveLength(1)
+	})
+})
