@@ -1426,6 +1426,15 @@ export const api = {
 			request<{ redirect_url: string }>('/oauth/authorize/approve', { method: 'POST', body }),
 		deny: (body: OauthAuthorizeParams & { workspace_id?: string }) =>
 			request<{ redirect_url: string }>('/oauth/authorize/deny', { method: 'POST', body }),
+		/** Emails a new person the link that confirms their address and makes their workspace. */
+		outsiderLink: (body: OauthAuthorizeParams) =>
+			request<{ sent: true }>('/oauth/outsider/link', { method: 'POST', body }),
+		/** Spends the emailed link's token: makes the workspace once and returns its id. */
+		outsiderVerify: (token: string) =>
+			request<{ workspace_id: string }>('/oauth/outsider/verify', {
+				method: 'POST',
+				body: { token },
+			}),
 		listGrants: () => request<OauthGrantRow[]>('/oauth/grants'),
 		revokeGrant: (id: string) =>
 			request<{ revoked: true }>(`/oauth/grants/${id}`, { method: 'DELETE' }),
@@ -2721,6 +2730,9 @@ export interface CreateActorInput {
 	workspace_id?: string
 	// Humans only: this client shows the card step after sign-up.
 	card_step?: boolean
+	// Humans only: signed up from the Claude consent page. No workspace is made until the email
+	// is verified, when the server's outsider sign-in setting is on.
+	oauth_signup?: boolean
 }
 
 export interface UpdateActorInput {

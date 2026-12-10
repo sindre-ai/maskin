@@ -861,6 +861,14 @@ function emailDomain(email: string | null | undefined): string | undefined {
 	return domain || undefined
 }
 
+/** provisionWorkspace was asked for onlyIfNoMembership and the owner already has a workspace. */
+export class AlreadyMemberError extends Error {
+	constructor() {
+		super('The owner already belongs to a workspace')
+		this.name = 'AlreadyMemberError'
+	}
+}
+
 /**
  * The single, canonical "make a fully-provisioned workspace" path.
  *
@@ -908,6 +916,12 @@ export async function provisionWorkspace(params: {
 	 * of Staff welcome is held back until the trial starts (`startChiefOfStaffWelcome`).
 	 */
 	awaitingCard?: boolean
+	/**
+	 * Make the workspace only if the owner has none yet, decided inside the transaction that
+	 * holds the owner's lock, so two parallel calls make one. When the owner already belongs to a
+	 * workspace nothing is written and AlreadyMemberError is thrown. Used by the outsider sign-in.
+	 */
+	onlyIfNoMembership?: boolean
 }): Promise<typeof workspaces.$inferSelect | null> {
 	const { db, agentStorage, storageProvider, sessionManager, name, ownerActorId, awaitingCard } =
 		params
@@ -941,6 +955,15 @@ export async function provisionWorkspace(params: {
 		// workspace creation / transfer-ownership acceptance racing the same
 		// actor's cap. See lockActorForOwnershipClaim's docstring.
 		await lockActorForOwnershipClaim(tx, ownerActorId)
+
+		if (params.onlyIfNoMembership) {
+			const [already] = await tx
+				.select({ workspaceId: workspaceMembers.workspaceId })
+				.from(workspaceMembers)
+				.where(eq(workspaceMembers.actorId, ownerActorId))
+				.limit(1)
+			if (already) throw new AlreadyMemberError()
+		}
 
 		const ownedPlans = await ownedWorkspacePlans(tx, ownerActorId)
 		const effectiveTier = computeEffectiveTier(ownedPlans, candidatePlan)

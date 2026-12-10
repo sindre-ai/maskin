@@ -12,6 +12,7 @@ The MCP server at `/mcp` accepts API keys (`ank_`) and, when the switch below is
 ## Environment variables
 
 - `MASKIN_MCP_OAUTH_ENABLED` — the kill switch. Unset or anything other than `true` / `1` means off. Both variables are passed through `turbo.json` (`globalPassThroughEnv`) and listed on the `apps/dev` service in `docker-compose.yml` and `docker-compose.prod.yml`.
+- `MASKIN_OUTSIDER_SIGNIN_ENABLED` — the second switch, off by default (`true` / `1` turns it on). It only does anything when `MASKIN_MCP_OAUTH_ENABLED` is on as well. Off means nothing changes for anyone: sign-up makes a workspace as before and the two outsider routes answer 404. See "Outsider sign-in" below. Passed through `turbo.json` and listed on the `apps/dev` service in `docker-compose.yml` and `docker-compose.prod.yml`.
 - `MASKIN_OAUTH_ISSUER` — optional origin override, no trailing slash needed. Defaults to the web app origin (`WEB_APP_URL`, then `FRONTEND_URL`, then `https://maskin.io`). Set it in local dev, for example `http://localhost:3000`. The issuer and the `/mcp` resource in every document below follow it, per request.
 
 What the switch covers:
@@ -64,6 +65,21 @@ All under `/api/oauth`, behind `authMiddleware` with the person's own `ank_` key
 Preview, approve and deny answer 404 when the switch is off and 403 `access_denied` when the caller is not a person. They are limited to 30 calls a minute per person.
 
 Errors from preview, approve and deny are `{ error, error_description, redirect_url? }` with one of seven codes. `client_not_allowlisted` and `bad_redirect_uri` are identity codes and never carry a link. `pkce_missing`, `invalid_request`, `unsupported_response_type`, `invalid_scope` and `invalid_target` carry `redirect_url`: built from the pinned redirect address, never from the request's, with the matching OAuth error (`pkce_missing` goes back as `invalid_request`) and `state` only if it is 8 to 512 printable characters, always as an encoded query parameter. The field is absent, not empty, when there is no verified link.
+
+## Outsider sign-in
+
+With `MASKIN_OUTSIDER_SIGNIN_ENABLED` on, a person with no workspace can connect Claude or ChatGPT and get one. No workspace exists before their email is verified.
+
+1. Sign-up from the consent page sends `oauth_signup: true` (the web sign-up page does this when its return path is `/oauth/authorize`). The server then makes the account but no workspace. With the setting off the field does nothing.
+2. Preview returns `outsider: { needs_workspace: true }` for a person with no workspace. The page offers "Email me a link".
+3. `POST /api/oauth/outsider/link` (body: the authorize parameters, checked like approve) emails the account address a link back to `/oauth/authorize` with the checked request and a `verify` token. 3 emails per person every 10 minutes. 409 when the person already has a workspace.
+4. The token is `<account id>.<expiry>.<signature>`: an HMAC over the purpose, account id, expiry and current email, keyed by `EMAIL_STOP_LINK_SECRET` (no new secret). It lasts one hour, is stateless, and stops working if the account address changes.
+5. The page spends it with `POST /api/oauth/outsider/verify`. The token must name the signed-in person. The workspace is made inside `provisionWorkspace` with `onlyIfNoMembership`, which runs under the same per-person lock as the ownership cap, so a double submit or two parallel connects give one workspace; a repeat returns the same workspace id. It follows the same card rule as any new workspace (`newWorkspaceNeedsCard`). One PostHog event, `mcp_oauth_outsider_workspace_created`, carries only the client label.
+6. The page then re-checks the request, and consent opens on that workspace. Everything after this is the member path: approve refuses a non-member, a token is pinned to its workspace.
+
+Both routes sit behind the usual switch, person check and rate limit, and a connector token (`mat_`) is refused on them like on every `/api/oauth` route.
+
+Firm lookups (`/api/firm-lookups`) are limited to 30 a minute per workspace, checked before the debit.
 
 ## The ChatGPT domain proof
 

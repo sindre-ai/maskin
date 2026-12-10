@@ -28,10 +28,28 @@ export function useDisconnectGrant(appName = 'Claude') {
  * The consent page's check of the authorize request. Every call counts in the funnel, so it
  * never retries or refetches on its own: "Try again" is the person's own refetch.
  */
-export function useOauthPreview(params: OauthAuthorizeParams) {
+export function useOauthPreview(params: OauthAuthorizeParams, enabled = true) {
 	return useQuery({
 		queryKey: ['oauthPreview', params],
 		queryFn: () => api.oauth.preview(params),
+		enabled,
+		retry: false,
+		refetchOnWindowFocus: false,
+		refetchOnReconnect: false,
+		staleTime: Number.POSITIVE_INFINITY,
+		gcTime: 0,
+	})
+}
+
+/**
+ * Spends the emailed link's token once, when the page opens with one. Never retries: the token
+ * is the person's proof, and a repeat only returns the workspace that already exists.
+ */
+export function useOutsiderVerify(token: string | null) {
+	return useQuery({
+		queryKey: ['oauthOutsiderVerify', token],
+		queryFn: () => api.oauth.outsiderVerify(token as string),
+		enabled: token !== null,
 		retry: false,
 		refetchOnWindowFocus: false,
 		refetchOnReconnect: false,

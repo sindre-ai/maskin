@@ -3,11 +3,13 @@ import { evictOAuthTokens, mintToken } from '@maskin/auth'
 import { isMcpOAuthEnabled } from '@maskin/auth/mcp'
 import type { Database } from '@maskin/db'
 import {
+	actors,
 	oauthAuthorizationCodes,
 	oauthGrants,
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
+import { sendOutsiderVerifyEmail } from '@maskin/email'
 import {
 	OAUTH_CODE_TTL_S,
 	OAUTH_SCOPE,
@@ -16,9 +18,13 @@ import {
 	oauthDenyBodySchema,
 	oauthErrorBodySchema,
 	oauthGrantListSchema,
+	oauthOutsiderLinkBodySchema,
+	oauthOutsiderVerifyBodySchema,
+	oauthOutsiderVerifyResponseSchema,
 	oauthPreviewResponseSchema,
 	oauthRedirectResponseSchema,
 } from '@maskin/shared'
+import type { StorageProvider } from '@maskin/storage'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
@@ -27,6 +33,7 @@ import {
 	captureAuthorizeStarted,
 	captureConsentApproved,
 	captureConsentDenied,
+	captureOutsiderWorkspaceCreated,
 	capturePreviewRejected,
 } from '../lib/oauth-server/analytics'
 import {
@@ -39,6 +46,17 @@ import {
 import { listGrantsForActor, revokeGrant } from '../lib/oauth-server/grants'
 import { createRateLimiter } from '../lib/oauth-server/rate-limit'
 import { errorSchema, idParamSchema } from '../lib/openapi-schemas'
+import {
+	buildOutsiderVerifyUrl,
+	isOutsiderVerifyConfigured,
+	outsiderSigninAvailable,
+	signOutsiderVerifyToken,
+	verifyOutsiderToken,
+} from '../lib/outsider-signin'
+import { newWorkspaceNeedsCard } from '../lib/trial-card'
+import type { AgentStorageManager } from '../services/agent-storage'
+import type { SessionManager } from '../services/session-manager'
+import { AlreadyMemberError, provisionWorkspace } from '../services/workspace-bootstrap'
 
 // The server half of the Claude connector consent page (docs/reference/mcp-oauth.md). The page
 // itself is a web route; it calls these with the person's own API key.
@@ -49,7 +67,16 @@ import { errorSchema, idParamSchema } from '../lib/openapi-schemas'
 // token (mat_) never gets here: authMiddleware refuses every /api/oauth route for it, because an
 // OAuth client must not approve its own access.
 
-type Env = { Variables: { db: Database; actorId: string; actorType: string } }
+type Env = {
+	Variables: {
+		db: Database
+		actorId: string
+		actorType: string
+		agentStorage: AgentStorageManager
+		sessionManager: SessionManager
+		storageProvider?: StorageProvider
+	}
+}
 
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 
@@ -174,6 +201,10 @@ app.openapi(previewRoute, (async (c) => {
 			},
 			workspaces: memberWorkspaces,
 			scope: OAUTH_SCOPE,
+			// A person with no workspace can get one, but only when the instance setting is on.
+			...(memberWorkspaces.length === 0 && outsiderSigninAvailable()
+				? { outsider: { needs_workspace: true as const } }
+				: {}),
 		},
 		200,
 	)
@@ -366,6 +397,183 @@ app.openapi(denyRoute, (async (c) => {
 	captureConsentDenied({ actorId, clientId: checked.request.client.client_id, workspaceId })
 	return c.json({ redirect_url: buildDenyRedirect(checked.request) }, 200)
 }) as RouteHandler<typeof denyRoute, Env>)
+
+// ── POST /api/oauth/outsider/link and /outsider/verify ───────────────
+//
+// A person with no workspace proves their email before one is made. link emails a signed link that
+// returns to the consent page; verify, called by the page with that link's token, makes the
+// workspace once. Both sit behind MASKIN_OUTSIDER_SIGNIN_ENABLED (404 when off) on top of the
+// preview/approve/deny checks. Nothing here creates anything before the token is checked.
+
+/** 3 emails per person every 10 minutes: the link is a way to send mail, so it is held tighter than preview. */
+const allowOutsiderLink = createRateLimiter(3, 10 * 60_000)
+
+const outsiderErrorResponses = {
+	...authorizeErrorResponses,
+	409: { description: 'The person already has a workspace', content: jsonContent(errorSchema) },
+	503: { description: 'The email link cannot be sent here', content: jsonContent(errorSchema) },
+}
+
+/** The shared gate plus the outsider setting: when it is off these routes do not exist. */
+function gateOutsider(caller: { actorId: string; actorType: string }): Gate | null {
+	if (!outsiderSigninAvailable()) {
+		return { status: 404, body: createApiError('NOT_FOUND', 'Not found') }
+	}
+	return gateAuthorize(caller)
+}
+
+const outsiderLinkRoute = createRoute({
+	method: 'post',
+	path: '/outsider/link',
+	tags: ['oauth'],
+	summary: 'Email a new person a link that confirms their address and makes their workspace',
+	request: { body: { content: jsonContent(oauthOutsiderLinkBodySchema) } },
+	responses: {
+		200: {
+			description: 'The link was sent',
+			content: jsonContent(z.object({ sent: z.literal(true) })),
+		},
+		...outsiderErrorResponses,
+	},
+})
+
+app.openapi(outsiderLinkRoute, (async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const body = c.req.valid('json')
+	c.header('Cache-Control', 'no-store')
+
+	const gate = gateOutsider({ actorId, actorType: c.get('actorType') })
+	if (gate) return c.json(gate.body, gate.status)
+
+	const checked = validateAuthorizeRequest(body)
+	if (!checked.ok) return c.json(failureBody(checked.failure), 400)
+	const { request } = checked
+
+	const [member] = await db
+		.select({ actorId: workspaceMembers.actorId })
+		.from(workspaceMembers)
+		.where(eq(workspaceMembers.actorId, actorId))
+		.limit(1)
+	if (member) {
+		return c.json(createApiError('CONFLICT', 'You already have a workspace'), 409)
+	}
+	if (!allowOutsiderLink(actorId)) {
+		c.header('Retry-After', '600')
+		return c.json(createApiError('RATE_LIMITED', 'Too many tries'), 429)
+	}
+
+	const [actor] = await db
+		.select({ email: actors.email })
+		.from(actors)
+		.where(eq(actors.id, actorId))
+		.limit(1)
+	if (!actor?.email || !isOutsiderVerifyConfigured()) {
+		return c.json(createApiError('INTERNAL_ERROR', 'The email link is not available'), 503)
+	}
+	const url = buildOutsiderVerifyUrl(
+		{
+			clientId: request.client.client_id,
+			redirectUri: request.redirectUri,
+			codeChallenge: request.codeChallenge,
+			state: request.state,
+			resource: request.resource,
+		},
+		signOutsiderVerifyToken(actorId, actor.email),
+	)
+	if (!url) {
+		logger.error('Outsider link not sent: APP_URL is unset while RESEND_API_KEY is set')
+		return c.json(createApiError('INTERNAL_ERROR', 'The email link is not available'), 503)
+	}
+	try {
+		if (!(await sendOutsiderVerifyEmail({ to: actor.email, verifyUrl: url }))) {
+			return c.json(createApiError('INTERNAL_ERROR', 'The email link is not available'), 503)
+		}
+	} catch (err) {
+		logger.error('Outsider link email failed', {
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+		return c.json(createApiError('INTERNAL_ERROR', 'The email link is not available'), 503)
+	}
+	return c.json({ sent: true as const }, 200)
+}) as RouteHandler<typeof outsiderLinkRoute, Env>)
+
+const outsiderVerifyRoute = createRoute({
+	method: 'post',
+	path: '/outsider/verify',
+	tags: ['oauth'],
+	summary: 'Confirm the emailed link and make the person one workspace, once',
+	request: { body: { content: jsonContent(oauthOutsiderVerifyBodySchema) } },
+	responses: {
+		200: {
+			description: 'The workspace to connect to (the same one on every repeat)',
+			content: jsonContent(oauthOutsiderVerifyResponseSchema),
+		},
+		...outsiderErrorResponses,
+	},
+})
+
+app.openapi(outsiderVerifyRoute, (async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const body = c.req.valid('json')
+	c.header('Cache-Control', 'no-store')
+
+	const gate = gateOutsider({ actorId, actorType: c.get('actorType') })
+	if (gate) return c.json(gate.body, gate.status)
+
+	const [actor] = await db
+		.select({ email: actors.email })
+		.from(actors)
+		.where(eq(actors.id, actorId))
+		.limit(1)
+	const verdict = actor?.email ? verifyOutsiderToken(body.token, actor.email) : null
+	// The token must name the person who is signed in: a link forwarded to someone else is refused.
+	if (!verdict?.ok || verdict.actorId !== actorId) {
+		return c.json(
+			{
+				error: 'invalid_request' as const,
+				error_description: 'This link is invalid or has expired',
+			},
+			400,
+		)
+	}
+
+	let workspaceId: string
+	let created = false
+	try {
+		const workspace = await provisionWorkspace({
+			db,
+			agentStorage: c.get('agentStorage'),
+			storageProvider: c.get('storageProvider'),
+			sessionManager: c.get('sessionManager'),
+			name: 'My workspace',
+			ownerActorId: actorId,
+			// Same card rule as every other new workspace, so this is no way round it.
+			awaitingCard: await newWorkspaceNeedsCard(db, actorId, 'human'),
+			onlyIfNoMembership: true,
+		})
+		if (!workspace)
+			return c.json(createApiError('INTERNAL_ERROR', 'Failed to create workspace'), 500)
+		workspaceId = workspace.id
+		created = true
+	} catch (err) {
+		if (!(err instanceof AlreadyMemberError)) throw err
+		// A repeat of the same link, or a parallel one that won: hand back the workspace that exists.
+		const [existing] = await db
+			.select({ id: workspaceMembers.workspaceId })
+			.from(workspaceMembers)
+			.innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+			.where(eq(workspaceMembers.actorId, actorId))
+			.orderBy(asc(workspaces.createdAt))
+			.limit(1)
+		if (!existing) return c.json(createApiError('CONFLICT', 'Try again'), 409)
+		workspaceId = existing.id
+	}
+
+	if (created) captureOutsiderWorkspaceCreated({ actorId })
+	return c.json({ workspace_id: workspaceId }, 200)
+}) as RouteHandler<typeof outsiderVerifyRoute, Env>)
 
 // ── GET /api/oauth/grants ────────────────────────────────────────────
 
