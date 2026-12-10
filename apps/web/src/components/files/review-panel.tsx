@@ -26,7 +26,7 @@ import { summarizeOpenComments } from '@/lib/file-review-summary'
 import { textCommentCardId } from '@/lib/text-comments-context'
 import type { AttachingObject, ProvenanceResolution } from '@/lib/viewer-provenance'
 import type { DesignMark } from '@maskin/shared'
-import { Check } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 // The review panel — 344px fixed-width right rail, per spec §Solution sketch.
@@ -101,6 +101,8 @@ export interface ReviewPanelProps {
 	activeCommentId?: string | null
 	orphanedIds?: ReadonlySet<string>
 	onActivateComment?: (id: string, options?: { focus?: boolean }) => void
+	// Shows a close button in the header. The route owns whether the panel is open.
+	onClose?: () => void
 }
 
 const FILTER_LABELS: Record<ReviewFilter, string> = {
@@ -138,6 +140,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		activeCommentId = null,
 		orphanedIds,
 		onActivateComment,
+		onClose,
 	} = props
 
 	const { data: actors } = useActors(workspaceId, { enabled: true })
@@ -246,6 +249,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 				summary={summarizeOpenComments(comments)}
 				roundFilter={roundFilter}
 				onClearRoundFilter={onClearRoundFilter}
+				onClose={onClose}
 			/>
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{filtered.length === 0 && draftsForFile.length === 0 ? (
@@ -313,6 +317,7 @@ function PanelHeader({
 	summary,
 	roundFilter,
 	onClearRoundFilter,
+	onClose,
 }: {
 	filter: ReviewFilter
 	onFilterChange: (next: ReviewFilter) => void
@@ -322,15 +327,31 @@ function PanelHeader({
 	summary: string
 	roundFilter: string | null
 	onClearRoundFilter: () => void
+	onClose?: () => void
 }) {
 	const counts: Record<ReviewFilter, number> = { open, resolved, all: total }
 	return (
 		<div className="flex flex-col gap-2 border-b p-3">
-			<div className="flex flex-col gap-0.5">
-				<span className="eyebrow">Review</span>
-				<span className="text-sm font-semibold text-foreground" data-testid="panel-summary">
-					{summary}
-				</span>
+			<div className="flex items-start justify-between gap-2">
+				<div className="flex flex-col gap-0.5">
+					<span className="eyebrow">Review</span>
+					<span className="text-sm font-semibold text-foreground" data-testid="panel-summary">
+						{summary}
+					</span>
+				</div>
+				{onClose && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						className="-mr-1 -mt-1 h-8 w-8 shrink-0 max-md:h-11 max-md:w-11"
+						aria-label="Close review panel"
+						data-testid="review-panel-close"
+						onClick={onClose}
+					>
+						<X className="h-4 w-4" aria-hidden="true" />
+					</Button>
+				)}
 			</div>
 			<div className="flex items-center gap-1" role="tablist" aria-label="Review filter">
 				{(Object.keys(FILTER_LABELS) as ReviewFilter[]).map((key) => (
