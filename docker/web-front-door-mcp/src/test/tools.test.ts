@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type CallerIds, type Outcome, eventProperties, posthogSink } from '../events.js'
+import { REASONS } from '../reasons.js'
 import { buildTools } from '../tools.js'
 import { LINKEDIN_PAGE, html, rig } from './helpers.js'
 
@@ -189,4 +190,31 @@ test('web_search takes time_range and sites, and its schema lists both', async (
 		() => byName.web_search?.handler({ query: 'tax', sites: 'gov.uk' }) as Promise<unknown>,
 		/sites must be a list/,
 	)
+})
+
+test('a failed or blocked call carries one word from the fixed list, never the message or the address', async () => {
+	const { events, byName } = tools({
+		'https://shop.example/item': { status: 429 },
+	})
+	await byName.web_read?.handler({ url: 'https://shop.example/item' })
+	await assert.rejects(
+		() => byName.web_read?.handler({ url: 'http://169.254.169.254/' }) as Promise<unknown>,
+	)
+	await assert.rejects(
+		() => byName.web_search?.handler({ query: 'my private query' }) as Promise<unknown>,
+	)
+	assert.deepEqual(
+		events.map((e) => [e.outcome.blocked, e.outcome.reason]),
+		[
+			[true, 'rate_limit'],
+			[false, 'refused'],
+			[false, 'not_available'],
+		],
+	)
+	for (const e of events) {
+		assert.ok((REASONS as readonly string[]).includes(e.outcome.reason ?? ''))
+		const sent = JSON.stringify(eventProperties(e.outcome, e.ids))
+		assert.doesNotMatch(sent, /shop\.example|169\.254|private query|Search is not available/)
+	}
+	assert.equal(eventProperties(events[0]?.outcome as Outcome, {}).reason, 'rate_limit')
 })
