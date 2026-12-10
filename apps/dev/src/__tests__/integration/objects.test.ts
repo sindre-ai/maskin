@@ -997,8 +997,9 @@ describe('Objects Integration', () => {
 
 		it('does not treat a quote in a value as SQL', async () => {
 			const rows = await seedBusinessTypes()
+			// The comma splits the values into "a'" and "b": only b is excluded.
 			expect(await listIds("not.metadata.business_type=a',b")).toEqual(
-				[rows.a.id, rows.b.id, rows.c.id, rows.none.id].sort(),
+				[rows.a.id, rows.c.id, rows.none.id].sort(),
 			)
 		})
 
