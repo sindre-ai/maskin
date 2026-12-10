@@ -90,14 +90,14 @@ test.describe('File review viewer — happy path (Slice 4)', () => {
 		// card with a Textarea. `data-viewer-state="draft-in-progress"` is
 		// the Slice 4 marker on the DraftGroup.
 		await expect(panel.locator('[data-viewer-state="draft-in-progress"]')).toBeVisible()
-		const draftTextarea = panel.getByPlaceholder(/what should the driver see/i)
+		const draftTextarea = panel.getByRole('textbox', { name: 'Comment' })
 		await expect(draftTextarea).toBeVisible()
 		await draftTextarea.fill('Move the CTA above the fold.')
 
-		// Save the draft. The panel's "Save draft" button posts the draft as
+		// Add the comment. The box's "Add comment" button posts the draft as
 		// a real file_comment row (still without a roundId — the send below
 		// stamps the roundId transactionally on all pending drafts).
-		await panel.getByRole('button', { name: /save draft/i }).click()
+		await panel.getByRole('button', { name: 'Add comment' }).click()
 
 		// Send the round. The panel foot's button reads "Send round · <bet
 		// title>" once a target has resolved (variant #1, one attacher).

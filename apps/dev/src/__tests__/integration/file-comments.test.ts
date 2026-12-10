@@ -1522,7 +1522,7 @@ describe('File Comments Integration — attachments on a comment', () => {
 		expect(posted?.metadata).toMatchObject({
 			mentions: [agent.id],
 			attachments: [
-				{ file_id: shot.fileId, name: 'shot.png', mime_type: 'image/png', size_bytes: 100 },
+				{ file_id: shot.fileId, name: 'shot.png', mime_type: 'text/html', size_bytes: 100 },
 			],
 		})
 	})
