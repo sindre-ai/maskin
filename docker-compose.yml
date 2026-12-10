@@ -38,6 +38,8 @@ services:
       S3_BUCKET: agent-files
       S3_ACCESS_KEY: admin
       S3_SECRET_KEY: admin
+      # The image runs in production mode, where file links need FRONTEND_URL. This stack serves the UI on the same port as the API.
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       # Claude sign-in for the MCP server (off unless set to true). See docs/reference/mcp-oauth.md.
       MASKIN_MCP_OAUTH_ENABLED: ${MASKIN_MCP_OAUTH_ENABLED:-}
       MASKIN_OAUTH_ISSUER: ${MASKIN_OAUTH_ISSUER:-}
