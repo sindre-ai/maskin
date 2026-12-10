@@ -317,6 +317,16 @@ describe('prepareViewerHtml', () => {
 		)
 	})
 
+	it('doc-size reporter also reports when the content changes size after load', () => {
+		const html = '<!DOCTYPE html><html><body></body></html>'
+		const result = prepareViewerHtml(html)
+		// Without this a page that grows after load keeps its first height, and the
+		// forwarded wheel finds no scroll room in the stage (dead trackpad scroll).
+		expect(result).toContain('new ResizeObserver(s)')
+		expect(result).toContain('ro.observe(document.documentElement)')
+		expect(result).toContain('ro.observe(document.body)')
+	})
+
 	it('wheel-forwarding reporter posts every wheel to the parent with delta + ctrl + doc-space cursor', () => {
 		const html = '<!DOCTYPE html><html><body></body></html>'
 		const result = prepareViewerHtml(html)
