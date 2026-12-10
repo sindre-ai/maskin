@@ -119,6 +119,14 @@ function parseSites(value: string[] | undefined): string[] {
 }
 
 const LANGUAGE = /^[a-z]{2}(?:-[A-Za-z]{2})?$/
+
+/**
+ * Bing and Yahoo return nothing at all for a language with a region such as da-DK, while da
+ * works. So only the bare language goes to the search server.
+ */
+function bareLanguage(value: string | undefined): string | undefined {
+	return value?.slice(0, 2).toLowerCase()
+}
 /** Danish letters or the register's own name are a safe sign the query is Danish. */
 const DANISH_QUERY = /[æøåÆØÅ]|\b(?:cvr|virksomhed(?:er)?|selskab(?:er)?|ejer|kommune)\b/i
 
@@ -210,7 +218,7 @@ export class WebFrontDoor {
 		if (args.language !== undefined && !LANGUAGE.test(args.language)) {
 			throw new Error('language must be a code like da or da-DK')
 		}
-		const language = args.language ?? (DANISH_QUERY.test(query) ? 'da-DK' : undefined)
+		const language = bareLanguage(args.language ?? (DANISH_QUERY.test(query) ? 'da' : undefined))
 		if (!this.deps.config.searxngUrl) throw new Error(SEARCH_NOT_AVAILABLE)
 		const budget = new CallBudget(this.deps.config.callBudgetMs)
 		const params = new URLSearchParams({ q: siteQuery(query, sites), format: 'json' })
