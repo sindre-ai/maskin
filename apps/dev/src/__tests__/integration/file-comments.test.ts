@@ -1317,3 +1317,213 @@ describe('File Comments Integration — flow and chat receivers', () => {
 		expect((rollup?.data as { mentions?: string[] }).mentions).toEqual([driver.id])
 	})
 })
+
+describe('File Comments Integration — attachments on a comment', () => {
+	let actorId: string
+	let workspaceId: string
+	let fileId: string
+	let targetObjectId: string
+
+	const mark = {
+		kind: 'comment',
+		pageId: null,
+		pageSource: null,
+		elementText: 'Title',
+		bounds: { x: 0, y: 0, w: 1, h: 0.1 },
+	}
+
+	beforeEach(async () => {
+		resetRoundLimiterForTests()
+		actorId = getTestActorId()
+		const ws = await insertWorkspace(db, actorId)
+		workspaceId = ws.id
+		fileId = (await insertFile(workspaceId, actorId, { name: 'mockup.html' })).id
+		targetObjectId = (
+			await insertObject(db, workspaceId, actorId, { type: 'bet', driver: actorId })
+		).id
+		await attachFileToObject(fileId, targetObjectId, actorId)
+	})
+
+	async function uploaded(name: string, inWorkspace = workspaceId) {
+		const f = await insertFile(inWorkspace, actorId, { name })
+		return { fileId: f.id, name }
+	}
+
+	function post(app: ReturnType<typeof createApp>, body: unknown) {
+		return app.request(jsonRequest('POST', `/api/files/${fileId}/comments`, body))
+	}
+
+	it('stores only ids, and reads names and titles from the workspace', async () => {
+		const app = createApp(actorId)
+		const shot = await uploaded('shot.png')
+		const item = await insertObject(db, workspaceId, actorId, {
+			type: 'task',
+			title: 'Header spec',
+		})
+		const res = await post(app, {
+			body: 'Make it wider',
+			positionDoc: { x: 0.5, y: 0.5 },
+			attachments: { files: [{ fileId: shot.fileId }], refs: [{ id: item.id }] },
+		})
+		expect(res.status).toBe(201)
+		const created = (await res.json()) as { id: string; attachments: unknown }
+		const expected = {
+			files: [{ fileId: shot.fileId, name: 'shot.png', mimeType: 'text/html', sizeBytes: 100 }],
+			refs: [{ id: item.id, title: 'Header spec', type: 'task' }],
+		}
+		expect(created.attachments).toEqual(expected)
+
+		const [row] = await db.select().from(fileComments).where(eq(fileComments.id, created.id))
+		expect(row?.attachments).toEqual({
+			files: [{ fileId: shot.fileId }],
+			refs: [{ id: item.id }],
+		})
+
+		const list = (await (
+			await app.request(jsonGet(`/api/files/${fileId}/comments`))
+		).json()) as Array<{
+			id: string
+			attachments: unknown
+		}>
+		expect(list.find((c) => c.id === created.id)?.attachments).toEqual(expected)
+	})
+
+	it('leaves out a file that was deleted after it was attached', async () => {
+		const app = createApp(actorId)
+		const shot = await uploaded('shot.png')
+		const res = await post(app, {
+			body: 'x',
+			positionDoc: { x: 0.5, y: 0.5 },
+			attachments: { files: [{ fileId: shot.fileId }], refs: [] },
+		})
+		const created = (await res.json()) as { id: string }
+		await db.delete(files).where(eq(files.id, shot.fileId))
+		const list = (await (
+			await app.request(jsonGet(`/api/files/${fileId}/comments`))
+		).json()) as Array<{
+			id: string
+			attachments: unknown
+		}>
+		expect(list.find((c) => c.id === created.id)?.attachments).toBeNull()
+	})
+
+	it('refuses a file that is not in the workspace', async () => {
+		const other = await insertWorkspace(db, actorId)
+		const stranger = await uploaded('stranger.png', other.id)
+		const res = await post(createApp(actorId), {
+			body: 'x',
+			positionDoc: { x: 0.5, y: 0.5 },
+			attachments: { files: [{ fileId: stranger.fileId }], refs: [] },
+		})
+		expect(res.status).toBe(400)
+	})
+
+	it('carries the files on the round comment and names them next to their element', async () => {
+		const app = createApp(actorId)
+		const shot = await uploaded('shot.png')
+		const created = (await (
+			await post(app, {
+				body: 'Make it wider',
+				positionDoc: { x: 0.5, y: 0.5 },
+				selector: 'body > h1',
+				designMark: mark,
+				attachments: { files: [{ fileId: shot.fileId }], refs: [] },
+			})
+		).json()) as { id: string }
+
+		const res = await app.request(
+			jsonRequest('POST', `/api/files/${fileId}/comments/rounds`, {
+				roundId: randomUUID(),
+				targetObjectId,
+				commentIds: [created.id],
+			}),
+		)
+		expect(res.status).toBe(200)
+
+		const [rollup] = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, targetObjectId), eq(events.action, 'commented')))
+		// biome-ignore lint/suspicious/noExplicitAny: event data is jsonb
+		const data = rollup?.data as any
+		expect(data.attachmentFileIds).toEqual([shot.fileId])
+		expect(data.content).toContain(`shot.png (file id ${shot.fileId})`)
+	})
+
+	it('carries as many files as a comment holds and says how many were left out', async () => {
+		const app = createApp(actorId)
+		const many = await Promise.all(Array.from({ length: 12 }, (_, i) => uploaded(`s${i}.png`)))
+		const first = (await (
+			await post(app, {
+				body: 'a',
+				positionDoc: { x: 0.5, y: 0.5 },
+				attachments: { files: many.slice(0, 6).map((f) => ({ fileId: f.fileId })), refs: [] },
+			})
+		).json()) as { id: string }
+		const second = (await (
+			await post(app, {
+				body: 'b',
+				positionDoc: { x: 0.5, y: 0.5 },
+				attachments: { files: many.slice(6).map((f) => ({ fileId: f.fileId })), refs: [] },
+			})
+		).json()) as { id: string }
+
+		const res = await app.request(
+			jsonRequest('POST', `/api/files/${fileId}/comments/rounds`, {
+				roundId: randomUUID(),
+				targetObjectId,
+				commentIds: [first.id, second.id],
+			}),
+		)
+		expect(res.status).toBe(200)
+		const [rollup] = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, targetObjectId), eq(events.action, 'commented')))
+		// biome-ignore lint/suspicious/noExplicitAny: event data is jsonb
+		const data = rollup?.data as any
+		expect(data.attachmentFileIds).toEqual(many.slice(0, 10).map((f) => f.fileId))
+		expect(data.content).toContain('2 more attached files not carried here')
+	})
+
+	it('carries the files on the message when the round goes to a picked agent', async () => {
+		const agent = await insertActor(db, { type: 'agent', email: null })
+		await ensureWorkspaceMember(db, workspaceId, agent.id)
+		const app = createApp(actorId)
+		const file = await insertFile(workspaceId, actorId)
+		const shot = await uploaded('shot.png')
+		const created = (await (
+			await app.request(
+				jsonRequest('POST', `/api/files/${file.id}/comments`, {
+					body: 'Make it wider',
+					positionDoc: { x: 0.5, y: 0.5 },
+					attachments: { files: [{ fileId: shot.fileId }], refs: [] },
+				}),
+			)
+		).json()) as { id: string }
+
+		const res = await app.request(
+			jsonRequest('POST', `/api/files/${file.id}/comments/rounds`, {
+				roundId: randomUUID(),
+				targetObjectId: agent.id,
+				targetKind: 'agent',
+				commentIds: [created.id],
+			}),
+		)
+		expect(res.status).toBe(200)
+		const [dm] = await db
+			.select()
+			.from(conversations)
+			.where(eq(conversations.directPairKey, directPairKey(actorId, agent.id)))
+		const [posted] = await db
+			.select()
+			.from(messages)
+			.where(eq(messages.conversationId, dm?.id ?? ''))
+		expect(posted?.metadata).toMatchObject({
+			mentions: [agent.id],
+			attachments: [
+				{ file_id: shot.fileId, name: 'shot.png', mime_type: 'image/png', size_bytes: 100 },
+			],
+		})
+	})
+})

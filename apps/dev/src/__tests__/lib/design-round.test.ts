@@ -15,6 +15,25 @@ function mark(over: Partial<DesignMark> = {}): DesignMark {
 }
 
 describe('designRoundList', () => {
+	it('names the files and items a reviewer attached next to their element', () => {
+		const out = designRoundList([
+			{
+				body: 'Make it wider',
+				selector: 'body > h1',
+				designMark: mark(),
+				attachments: {
+					files: [{ fileId: 'f-1', name: 'shot.png', mimeType: 'image/png', sizeBytes: 10 }],
+					refs: [{ id: 'o-1', title: 'Header spec', type: 'task' }],
+				},
+			},
+			{ body: 'Plain one', selector: 'body > p', designMark: mark() },
+		])
+		expect(out).toContain('  Files: shot.png (file id f-1)')
+		expect(out).toContain('  Items: Header spec (task o-1)')
+		// Only the first item has any.
+		expect(out.match(/Files:/g)).toHaveLength(1)
+	})
+
 	it('is empty when no comment was made in design mode', () => {
 		expect(designRoundList([{ body: 'pin', selector: 'div', designMark: null }])).toBe('')
 	})
