@@ -68,6 +68,8 @@ let mockDraftFiles: {
 	sizeBytes: number
 	status: string
 	progress: number
+	fileId?: string
+	mimeType?: string
 }[] = []
 vi.mock('@/lib/pending-comments-context', () => ({
 	useDraft: () => ({
@@ -585,6 +587,92 @@ describe('CommentInput', () => {
 		it('focuses the box on mount with autoFocus', () => {
 			renderInput({ autoFocus: true })
 			expect(box()).toHaveFocus()
+		})
+	})
+
+	describe('collect mode', () => {
+		it('names the arrow Add comment and keeps it off for an empty box', () => {
+			renderInput({ onAdd: vi.fn(), submitLabel: 'Add comment' })
+			expect(screen.getByRole('button', { name: 'Add comment' })).toBeDisabled()
+			expect(screen.queryByRole('button', { name: 'Send comment' })).not.toBeInTheDocument()
+		})
+
+		it('hands the text, the uploaded files and the references to onAdd and posts nothing', async () => {
+			mockDraftFiles = [
+				{
+					tempId: 'f-1',
+					name: 'shot.png',
+					sizeBytes: 2048,
+					status: 'uploaded',
+					progress: 1,
+					fileId: 'file-9',
+					mimeType: 'image/png',
+				},
+			]
+			const onAdd = vi.fn()
+			const user = userEvent.setup()
+			renderInput({ onAdd, submitLabel: 'Add comment' })
+
+			await user.click(screen.getByRole('button', { name: 'Add a file, item, or mention' }))
+			await user.click(await screen.findByText('Reference an item'))
+			await user.click(await screen.findByRole('button', { name: 'pick-object' }))
+			typeText('Make this card wider')
+			await user.click(screen.getByRole('button', { name: 'Add comment' }))
+
+			expect(onAdd).toHaveBeenCalledWith({
+				text: 'Make this card wider',
+				mentionIds: [],
+				files: [{ fileId: 'file-9', name: 'shot.png', mimeType: 'image/png', sizeBytes: 2048 }],
+				refs: [{ id: 'obj-9', title: 'Retry window', type: 'bet' }],
+			})
+			expect(mockMutate).not.toHaveBeenCalled()
+			expect(mockDraftSubmit).not.toHaveBeenCalled()
+		})
+
+		it('waits for a file that is still uploading, then adds the comment', () => {
+			mockDraftFiles = [
+				{ tempId: 'f-1', name: 'shot.png', sizeBytes: 2048, status: 'uploading', progress: 0.4 },
+			]
+			const onAdd = vi.fn()
+			const { rerender } = renderInput({ onAdd, submitLabel: 'Add comment' })
+			typeText('Wider please')
+			fireEvent.click(screen.getByRole('button', { name: 'Add comment' }))
+			expect(onAdd).not.toHaveBeenCalled()
+
+			mockDraftFiles = [
+				{
+					tempId: 'f-1',
+					name: 'shot.png',
+					sizeBytes: 2048,
+					status: 'uploaded',
+					progress: 1,
+					fileId: 'file-9',
+				},
+			]
+			rerender(
+				<CommentInput
+					workspaceId="ws-1"
+					objectId="obj-1"
+					onAdd={onAdd}
+					submitLabel="Add comment"
+				/>,
+			)
+			expect(onAdd).toHaveBeenCalledTimes(1)
+			expect(onAdd.mock.calls[0][0].files).toEqual([
+				{ fileId: 'file-9', name: 'shot.png', mimeType: undefined, sizeBytes: 2048 },
+			])
+		})
+
+		it('does not add while an upload has failed', () => {
+			mockDraftFiles = [
+				{ tempId: 'f-1', name: 'shot.png', sizeBytes: 2048, status: 'failed', progress: 0 },
+			]
+			const onAdd = vi.fn()
+			renderInput({ onAdd, submitLabel: 'Add comment' })
+			typeText('Wider please')
+			expect(screen.getByRole('button', { name: 'Add comment' })).toBeDisabled()
+			fireEvent.keyDown(box(), { key: 'Enter' })
+			expect(onAdd).not.toHaveBeenCalled()
 		})
 	})
 })

@@ -1,4 +1,9 @@
-import type { DesignMark, PositionDoc, TextAnchor } from '@maskin/shared'
+import type {
+	DesignMark,
+	FileCommentAttachmentsInput,
+	PositionDoc,
+	TextAnchor,
+} from '@maskin/shared'
 import {
 	type ReactNode,
 	createContext,
@@ -45,6 +50,8 @@ export interface FileCommentDraft {
 	designMark: DesignMark | null
 	parentId: string | null
 	body: string
+	// What the reviewer attached when adding the comment. Set only on the draft handed to onPostDraft.
+	attachments?: FileCommentAttachmentsInput | null
 	roundId: string
 	createdAt: number
 }

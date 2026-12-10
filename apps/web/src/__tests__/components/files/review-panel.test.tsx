@@ -14,6 +14,12 @@ vi.mock('@/lib/auth', async () => ({
 	getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }),
 }))
 
+// The comment box inside a draft card is the stock composer, which reads these two.
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
+vi.mock('@/hooks/use-conversations', () => ({
+	useConversationsInfinite: () => ({ data: undefined }),
+}))
+
 // use-actors provides the author name lookup. Mock it to return a small
 // actor map that covers every author in the fixtures.
 vi.mock('@/hooks/use-actors', () => ({
@@ -118,6 +124,8 @@ interface Overrides {
 	orphanedIds?: string[]
 	onActivateComment?: (id: string, options?: { focus?: boolean }) => void
 	onClose?: () => void
+	onRemoveDraft?: (tempId: string) => void
+	onPostDraft?: (draft: FileCommentDraft) => void
 	currentDesignPageId?: string | null
 	missingDesignPageIds?: string[]
 	missingDesignElementIds?: string[]
@@ -146,8 +154,8 @@ function renderPanel(overrides: Overrides = {}) {
 				}}
 				onSendRound={overrides.onSendRound ?? (() => {})}
 				onUpdateDraftBody={() => {}}
-				onRemoveDraft={() => {}}
-				onPostDraft={() => {}}
+				onRemoveDraft={overrides.onRemoveDraft ?? (() => {})}
+				onPostDraft={overrides.onPostDraft ?? (() => {})}
 				onResolveComment={overrides.onResolveComment ?? (() => {})}
 				onReopenComment={() => {}}
 				roundFilter={overrides.roundFilter ?? null}
@@ -499,7 +507,7 @@ describe('ReviewPanel — comments on selected text', () => {
 		expect(within(drafts).getByRole('button', { name: 'Go to commented text' })).toHaveTextContent(
 			'the quoted passage',
 		)
-		expect(within(drafts).getByPlaceholderText('Add a comment…')).toBeInTheDocument()
+		expect(within(drafts).getByText('Add a comment…')).toBeInTheDocument()
 		expect(within(drafts).queryByText(/pin \(/)).toBeNull()
 	})
 
@@ -622,5 +630,85 @@ describe('ReviewPanel — design mode pages', () => {
 		})
 		fireEvent.click(screen.getByRole('button', { name: 'Show in mockup' }))
 		expect(onActivateComment).toHaveBeenCalledWith('dd1')
+	})
+})
+
+describe('ReviewPanel draft comment box', () => {
+	const elementDraft: FileCommentDraft = {
+		...draft,
+		tempId: 'dd2',
+		page: null,
+		body: '',
+		selector: 'body > h1',
+		designMark: {
+			kind: 'comment',
+			pageId: 'item',
+			pageSource: 'data-screen',
+			pageName: 'One item',
+			elementText: 'Title',
+			bounds: { x: 0, y: 0, w: 1, h: 0.1 },
+		},
+	}
+
+	function typeInto(box: HTMLElement, text: string) {
+		const node = document.createTextNode(text)
+		box.appendChild(node)
+		const range = document.createRange()
+		range.setStart(node, text.length)
+		range.collapse(true)
+		document.getSelection()?.removeAllRanges()
+		document.getSelection()?.addRange(range)
+		fireEvent.input(box)
+	}
+
+	it('is the normal comment box, with the review wording and no Save draft button', () => {
+		renderPanel({ comments: [], drafts: [elementDraft] })
+		expect(
+			screen.getByText('What should change here? Use @ to mention an agent'),
+		).toBeInTheDocument()
+		expect(screen.getByText('Enter to add · + to attach')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Add comment' })).toBeDisabled()
+		expect(screen.getByRole('button', { name: 'Add a file, item, or mention' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull()
+		expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument()
+	})
+
+	it('adds the typed comment with Enter, and nothing is sent', () => {
+		const onPostDraft = vi.fn()
+		renderPanel({ comments: [], drafts: [elementDraft], onPostDraft })
+		const box = screen.getByRole('textbox', { name: 'Comment' })
+		typeInto(box, 'Make it bigger')
+		fireEvent.keyDown(box, { key: 'Enter' })
+		expect(onPostDraft).toHaveBeenCalledTimes(1)
+		expect(onPostDraft.mock.calls[0][0]).toMatchObject({
+			tempId: 'dd2',
+			body: 'Make it bigger',
+			attachments: null,
+		})
+	})
+
+	it('drops the draft on Esc and on Discard', () => {
+		const onRemoveDraft = vi.fn()
+		renderPanel({ comments: [], drafts: [elementDraft], onRemoveDraft })
+		fireEvent.keyDown(screen.getByRole('textbox', { name: 'Comment' }), { key: 'Escape' })
+		expect(onRemoveDraft).toHaveBeenCalledWith('dd2')
+		fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+		expect(onRemoveDraft).toHaveBeenCalledTimes(2)
+	})
+
+	it('shows the items a saved comment points at', () => {
+		renderPanel({
+			comments: [
+				{
+					...freshComment,
+					id: 'with-items',
+					attachments: {
+						files: [],
+						refs: [{ id: 'obj-5', title: 'Header spec', type: 'task' }],
+					},
+				},
+			],
+		})
+		expect(screen.getByTestId('comment-attachments')).toHaveTextContent('Header spec')
 	})
 })
