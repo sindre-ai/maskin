@@ -268,15 +268,24 @@ function designFrameMain(names: Record<string, string>) {
 		return !!(h.offsetWidth || h.offsetHeight || el.getClientRects().length)
 	}
 
+	// The first shown heading, preferring one that belongs to the screen. A heading in the page's
+	// own header, nav or sidebar (an app title that stays put while screens change) would give
+	// every screen the same name, so it is used only when the page has no other heading.
 	function heading(scope: ParentNode): string {
 		const list = scope.querySelectorAll('h1,h2')
+		let chrome = ''
 		for (const h of Array.from(list)) {
-			if (shown(h)) {
-				const t = (h.textContent || '').replace(/\s+/g, ' ').trim()
-				if (t) return t.slice(0, 200)
+			if (!shown(h)) continue
+			const t = (h.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200)
+			if (!t) continue
+			const bar = h.closest('header,nav,aside,[role="banner"]')
+			if (bar && !bar.closest('main,section,article,[data-screen]')) {
+				if (!chrome) chrome = t
+				continue
 			}
+			return t
 		}
-		return ''
+		return chrome
 	}
 
 	// Page identity, simplest stable source first: a hash in the mockup's address, then a

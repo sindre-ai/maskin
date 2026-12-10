@@ -141,6 +141,39 @@ describe('the frame script modes', () => {
 		return { window, settle, setReview, ofType }
 	}
 
+	// jsdom does no layout, so every element reads as hidden unless it is given a size.
+	async function reportedPage(body: string) {
+		const { JSDOM } = await import('jsdom')
+		const dom = new JSDOM(
+			`<!doctype html><html><head></head><body>${body}${DESIGN_FRAME_SCRIPT}</body></html>`,
+			{
+				runScripts: 'dangerously',
+				pretendToBeVisual: true,
+				beforeParse(window) {
+					Object.defineProperty(window.HTMLElement.prototype, 'offsetWidth', { get: () => 100 })
+				},
+			},
+		)
+		const pages: Array<Record<string, unknown>> = []
+		dom.window.addEventListener('message', (e: MessageEvent) => {
+			if (e.data?.type === 'maskin:design:page') pages.push(e.data.page)
+		})
+		await new Promise((resolve) => setTimeout(resolve, 50))
+		return pages.at(-1)
+	}
+
+	it('names the screen by its own heading, not the page header that stays put', async () => {
+		const page = await reportedPage(
+			'<header><h1>For you</h1></header><main><h1>New interview</h1></main>',
+		)
+		expect(page).toMatchObject({ id: 'New interview', source: 'heading' })
+	})
+
+	it('falls back to the page header heading when the page has no other', async () => {
+		const page = await reportedPage('<header><h1>For you</h1></header><main><p>Hi</p></main>')
+		expect(page).toMatchObject({ id: 'For you', source: 'heading' })
+	})
+
 	it('lets every click through in Browse', async () => {
 		const frame = await openFrame('<a id="go" href="#two">Go</a>')
 		const seen: boolean[] = []
