@@ -1,10 +1,7 @@
-import {
-	type ReceiverAgent,
-	RoundCommentBox,
-	RoundToRow,
-	chatReceiverId,
-} from '@/components/files/round-receiver'
+import { CommentInput } from '@/components/activity/comment-input'
+import { type ReceiverAgent, RoundToRow, chatReceiverId } from '@/components/files/round-receiver'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
+import { AttachedFileCard } from '@/components/shared/attached-file-card'
 import { EmptyState } from '@/components/shared/empty-state'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
@@ -18,6 +15,7 @@ import {
 } from '@/components/ui/select'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useIsMobile } from '@/hooks/use-mobile'
 import type { ActorListItem, FileCommentDto } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -25,9 +23,9 @@ import type { FileCommentDraft } from '@/lib/file-comments-context'
 import { summarizeOpenComments } from '@/lib/file-review-summary'
 import { textCommentCardId } from '@/lib/text-comments-context'
 import type { AttachingObject, ProvenanceResolution } from '@/lib/viewer-provenance'
-import type { DesignMark } from '@maskin/shared'
+import type { DesignMark, FileCommentAttachments } from '@maskin/shared'
 import { Check, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
 // The review panel — 344px fixed-width right rail, per spec §Solution sketch.
 // Owns:
@@ -260,6 +258,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 					<>
 						{groups.map((group) => (
 							<PageGroup
+								workspaceId={workspaceId}
 								key={group.key}
 								group={group}
 								actorsById={actorsById}
@@ -500,6 +499,7 @@ function groupByPage(
 }
 
 function PageGroup({
+	workspaceId,
 	group,
 	actorsById,
 	onResolve,
@@ -509,6 +509,7 @@ function PageGroup({
 	missingElementIds,
 	onActivate,
 }: {
+	workspaceId: string
 	group: PageGroupData
 	actorsById: Map<string, ActorListItem>
 	onResolve: (c: FileCommentDto) => void
@@ -550,6 +551,7 @@ function PageGroup({
 				{roots.map((root) => (
 					<li key={root.id} className="border-b last:border-b-0">
 						<CommentCard
+							workspaceId={workspaceId}
 							comment={root}
 							actorsById={actorsById}
 							onResolve={onResolve}
@@ -562,6 +564,7 @@ function PageGroup({
 						{(repliesByParent.get(root.id) ?? []).map((reply) => (
 							<div key={reply.id} className="pl-8">
 								<CommentCard
+									workspaceId={workspaceId}
 									comment={reply}
 									actorsById={actorsById}
 									isReply
@@ -578,6 +581,7 @@ function PageGroup({
 }
 
 function CommentCard({
+	workspaceId,
 	comment,
 	actorsById,
 	isReply,
@@ -588,6 +592,7 @@ function CommentCard({
 	elementMissing,
 	onActivate,
 }: {
+	workspaceId: string
 	comment: FileCommentDto
 	actorsById: Map<string, ActorListItem>
 	isReply?: boolean
@@ -670,6 +675,7 @@ function CommentCard({
 				/>
 			)}
 			<p className="whitespace-pre-wrap text-foreground/90">{comment.body}</p>
+			<CommentAttachments workspaceId={workspaceId} attachments={comment.attachments ?? null} />
 			<footer className="flex items-center gap-2">
 				{isResolved ? (
 					<>
@@ -705,6 +711,46 @@ function CommentCard({
 				)}
 			</footer>
 		</article>
+	)
+}
+
+// The screenshots and files a reviewer attached to a comment, drawn as the rest of the app draws
+// them, and the items it points at as chips.
+function CommentAttachments({
+	workspaceId,
+	attachments,
+}: {
+	workspaceId: string
+	attachments: FileCommentAttachments | null
+}) {
+	if (!attachments || (attachments.files.length === 0 && attachments.refs.length === 0)) return null
+	return (
+		<div className="flex flex-col gap-1.5" data-testid="comment-attachments">
+			{attachments.files.map((f) => (
+				<AttachedFileCard
+					key={f.fileId}
+					workspaceId={workspaceId}
+					file={{
+						id: f.fileId,
+						name: f.name,
+						sizeBytes: f.sizeBytes ?? 0,
+						mimeType: f.mimeType ?? undefined,
+					}}
+				/>
+			))}
+			{attachments.refs.length > 0 && (
+				<ul className="flex flex-wrap gap-1.5">
+					{attachments.refs.map((r) => (
+						<li
+							key={r.id}
+							className="max-w-full truncate rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground"
+						>
+							{r.title}
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
 	)
 }
 
@@ -905,8 +951,10 @@ function DraftCard({
 	onRemoveDraft: (tempId: string) => void
 	onPostDraft: (draft: FileCommentDraft) => void
 }) {
-	const [localBody, setLocalBody] = useState(draft.body)
-	const canWrite = useCanWrite()
+	const isMobile = useIsMobile()
+	const { data: actors } = useActors(workspaceId, { enabled: true })
+	// The agents already seen in the box, so only a newly picked one moves the To row.
+	const seenMentions = useRef<string[]>([])
 	const textAnchor = draft.textAnchor
 	const mark = draft.designMark
 	// A text edit, removal or duplicate made in the mockup: nothing to type, only to keep or drop.
@@ -986,17 +1034,49 @@ function DraftCard({
 					onGo={() => onActivate?.(draft.tempId)}
 				/>
 			)}
-			<RoundCommentBox
+			{/* The normal comment box. Adding puts the comment in the list below; nothing leaves the
+			    file until Send round. Esc drops the draft. */}
+			<CommentInput
 				workspaceId={workspaceId}
-				chatId={chatId}
-				value={localBody}
-				onChange={(next) => {
-					setLocalBody(next)
-					onUpdateDraftBody(draft.tempId, next)
+				objectId={draft.fileId}
+				variant="stacked"
+				autoFocus
+				placeholder={
+					textAnchor
+						? TEXT_DRAFT_PLACEHOLDER
+						: isMobile
+							? 'What should change here?'
+							: 'What should change here? Use @ to mention an agent'
+				}
+				hint={isMobile ? 'Tap ↑ to add' : 'Enter to add · + to attach'}
+				submitLabel="Add comment"
+				touchTargets
+				initialText={draft.body}
+				onTextChange={(text) => onUpdateDraftBody(draft.tempId, text)}
+				onMentionIds={(ids) => {
+					// Picking an agent in the box also sets the To row, like the Change picker does.
+					const added = ids.filter((id) => !seenMentions.current.includes(id))
+					seenMentions.current = ids
+					const picked = added
+						.map((id) => actors?.find((a) => a.id === id && a.type === 'agent'))
+						.filter((a): a is NonNullable<typeof a> => !!a)
+						.at(-1)
+					if (picked) onPickReceiver?.({ id: picked.id, name: picked.name, type: picked.type })
 				}}
-				onPickAgent={(agent) => onPickReceiver?.(agent)}
-				placeholder={textAnchor ? TEXT_DRAFT_PLACEHOLDER : 'What should the driver see?'}
-				className="min-h-[80px] text-xs"
+				onCancel={() => onRemoveDraft(draft.tempId)}
+				onAdd={(added) =>
+					onPostDraft({
+						...draft,
+						body: added.text,
+						attachments:
+							added.files.length > 0 || added.refs.length > 0
+								? {
+										files: added.files.map((f) => ({ fileId: f.fileId })),
+										refs: added.refs.map((r) => ({ id: r.id })),
+									}
+								: null,
+					})
+				}
 			/>
 			<div className="flex items-center gap-1">
 				<Button
@@ -1008,18 +1088,6 @@ function DraftCard({
 				>
 					Discard
 				</Button>
-				<ViewerTooltip className="ml-auto inline-flex">
-					<Button
-						type="button"
-						variant="secondary"
-						size="sm"
-						className="ml-auto h-7 px-2 text-xs max-md:h-11"
-						disabled={localBody.trim().length === 0 || !canWrite}
-						onClick={() => onPostDraft({ ...draft, body: localBody })}
-					>
-						Save draft
-					</Button>
-				</ViewerTooltip>
 			</div>
 		</article>
 	)
