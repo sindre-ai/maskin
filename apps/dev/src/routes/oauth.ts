@@ -402,7 +402,7 @@ app.openapi(denyRoute, (async (c) => {
 //
 // A person with no workspace proves their email before one is made. link emails a signed link that
 // returns to the consent page; verify, called by the page with that link's token, makes the
-// workspace once. Both sit behind MASKIN_OUTSIDER_SIGNIN_ENABLED (404 when off) on top of the
+// workspace once. Both sit behind MASKIN_OUTSIDER_ACCESS_ENABLED (404 when off) on top of the
 // preview/approve/deny checks. Nothing here creates anything before the token is checked.
 
 /** 3 emails per person every 10 minutes: the link is a way to send mail, so it is held tighter than preview. */

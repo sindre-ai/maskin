@@ -12,7 +12,7 @@ The MCP server at `/mcp` accepts API keys (`ank_`) and, when the switch below is
 ## Environment variables
 
 - `MASKIN_MCP_OAUTH_ENABLED` — the kill switch. Unset or anything other than `true` / `1` means off. Both variables are passed through `turbo.json` (`globalPassThroughEnv`) and listed on the `apps/dev` service in `docker-compose.yml` and `docker-compose.prod.yml`.
-- `MASKIN_OUTSIDER_SIGNIN_ENABLED` — the second switch, off by default (`true` / `1` turns it on). It only does anything when `MASKIN_MCP_OAUTH_ENABLED` is on as well. Off means nothing changes for anyone: sign-up makes a workspace as before and the two outsider routes answer 404. See "Outsider sign-in" below. Passed through `turbo.json` and listed on the `apps/dev` service in `docker-compose.yml` and `docker-compose.prod.yml`.
+- `MASKIN_OUTSIDER_ACCESS_ENABLED` — the second switch, off by default (`true` / `1` turns it on). It only does anything when `MASKIN_MCP_OAUTH_ENABLED` is on as well. Off means nothing changes for anyone: sign-up makes a workspace as before and the two outsider routes answer 404. It is also the switch for firm lookups through a connected client. See "Outsider sign-in" below. Passed through `turbo.json` and listed on the `apps/dev` service in `docker-compose.yml` and `docker-compose.prod.yml`.
 - `MASKIN_OAUTH_ISSUER` — optional origin override, no trailing slash needed. Defaults to the web app origin (`WEB_APP_URL`, then `FRONTEND_URL`, then `https://maskin.io`). Set it in local dev, for example `http://localhost:3000`. The issuer and the `/mcp` resource in every document below follow it, per request.
 
 What the switch covers:
@@ -68,7 +68,7 @@ Errors from preview, approve and deny are `{ error, error_description, redirect_
 
 ## Outsider sign-in
 
-With `MASKIN_OUTSIDER_SIGNIN_ENABLED` on, a person with no workspace can connect Claude or ChatGPT and get one. No workspace exists before their email is verified.
+With `MASKIN_OUTSIDER_ACCESS_ENABLED` on, a person with no workspace can connect Claude or ChatGPT and get one. No workspace exists before their email is verified.
 
 1. Sign-up from the consent page sends `oauth_signup: true` (the web sign-up page does this when its return path is `/oauth/authorize`). The server then makes the account but no workspace. With the setting off the field does nothing.
 2. Preview returns `outsider: { needs_workspace: true }` for a person with no workspace. The page offers "Email me a link".

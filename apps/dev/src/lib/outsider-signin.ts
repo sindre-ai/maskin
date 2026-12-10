@@ -7,7 +7,7 @@ import { isMcpOAuthEnabled } from '@maskin/auth/mcp'
 
 /** The one switch. Unset or anything other than true or 1 means off. */
 export function isOutsiderSigninEnabled(
-	raw: string | undefined = process.env.MASKIN_OUTSIDER_SIGNIN_ENABLED,
+	raw: string | undefined = process.env.MASKIN_OUTSIDER_ACCESS_ENABLED,
 ): boolean {
 	const value = raw?.trim().toLowerCase()
 	return value === 'true' || value === '1'

@@ -401,7 +401,7 @@ describe('GET /api/oauth/authorize/preview for a person with no workspace', () =
 	})
 
 	it('offers a workspace by email when the setting is on', async () => {
-		vi.stubEnv('MASKIN_OUTSIDER_SIGNIN_ENABLED', 'true')
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
 		const { app, mockResults } = setup()
 		mockResults.select = []
 
@@ -411,7 +411,7 @@ describe('GET /api/oauth/authorize/preview for a person with no workspace', () =
 	})
 
 	it('does not offer it to a person who already has a workspace', async () => {
-		vi.stubEnv('MASKIN_OUTSIDER_SIGNIN_ENABLED', 'true')
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
 		const { app, mockResults } = setup()
 		mockResults.select = [{ id: randomUUID(), name: 'Acme', role: 'owner' }]
 

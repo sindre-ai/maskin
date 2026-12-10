@@ -110,7 +110,7 @@ async function stranger() {
 beforeEach(() => {
 	vi.stubEnv('MASKIN_MCP_OAUTH_ENABLED', 'true')
 	vi.stubEnv('MASKIN_OAUTH_ISSUER', 'https://maskin.test')
-	vi.stubEnv('MASKIN_OUTSIDER_SIGNIN_ENABLED', 'true')
+	vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
 	vi.stubEnv('EMAIL_STOP_LINK_SECRET', SECRET)
 	vi.stubEnv('APP_URL', 'https://maskin.test')
 	capturePosthogEvent.mockClear()
@@ -202,7 +202,7 @@ describe('POST /api/oauth/outsider/verify', () => {
 		const app = appFor()
 		const person = await stranger()
 		const token = signOutsiderVerifyToken(person.id, person.email as string)
-		vi.stubEnv('MASKIN_OUTSIDER_SIGNIN_ENABLED', '')
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', '')
 
 		const res = await post(app, person.id, '/outsider/verify', { token })
 
@@ -248,7 +248,7 @@ describe('POST /api/oauth/outsider/link', () => {
 	it('answers 404 and sends nothing while the setting is off', async () => {
 		const app = appFor()
 		const person = await stranger()
-		vi.stubEnv('MASKIN_OUTSIDER_SIGNIN_ENABLED', '')
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', '')
 
 		const res = await post(app, person.id, '/outsider/link', authorizeBody())
 

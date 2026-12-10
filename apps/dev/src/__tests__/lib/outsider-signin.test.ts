@@ -37,9 +37,9 @@ describe('isOutsiderSigninEnabled', () => {
 describe('outsiderSigninAvailable', () => {
 	it('needs both the Claude sign-in switch and this setting', () => {
 		vi.stubEnv('MASKIN_MCP_OAUTH_ENABLED', 'true')
-		vi.stubEnv('MASKIN_OUTSIDER_SIGNIN_ENABLED', '')
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', '')
 		expect(outsiderSigninAvailable()).toBe(false)
-		vi.stubEnv('MASKIN_OUTSIDER_SIGNIN_ENABLED', 'true')
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
 		expect(outsiderSigninAvailable()).toBe(true)
 		vi.stubEnv('MASKIN_MCP_OAUTH_ENABLED', '')
 		expect(outsiderSigninAvailable()).toBe(false)
