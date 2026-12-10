@@ -628,6 +628,10 @@ export class TriggerRunner {
 		if (err instanceof SessionNotAdmittedError) return
 
 		if (err instanceof PlanCapExceededError) {
+			// A TrialNotStartedError drops the event that hit it on purpose: its dispatch claim stays
+			// (so a replay is skipped) and the queue marks the row replayed. Held events from before
+			// the card are not worth firing days later, so the first-run work starts from the card
+			// step's start hook instead (startWelcomeAfterTrial in routes/billing.ts).
 			// `periodEnd` is Unix MILLISECONDS. Stripe writes `current_period_end`
 			// in seconds, but checkPlanCap converts it before constructing this
 			// error (llm-routing.ts `effectivePeriodEnd` takes and returns ms) —

@@ -1,6 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, actors, marketplaceLoops, objects } from '@maskin/db/schema'
+import { events, actors, installedLoops, marketplaceLoops, objects } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +11,7 @@ import { AgentStorageManager } from '../../services/agent-storage'
 import {
 	buildChecklistStartPrompt,
 	provisionLoopChecklist,
+	startHeldLoopChecklists,
 	startLoopChecklistSession,
 } from '../../services/loop-checklist-provisioning'
 import {
@@ -217,6 +218,31 @@ describe('Marketplace install — checklist driver starts right away', () => {
 
 		it('starts nothing while the workspace waits for its card', async () => {
 			await installForNewWorkspace({ startChecklist: false })
+			expect(startSession).not.toHaveBeenCalled()
+		})
+
+		it('starts each held driver once the card is saved, keyed on its install', async () => {
+			const ws = await installForNewWorkspace({ startChecklist: false })
+			expect(startSession).not.toHaveBeenCalled()
+
+			const started = await startHeldLoopChecklists(db, ws.id, getTestActorId())
+			// Knowledge Wiki and Workspace improvements both ship a checklist.
+			expect(started).toBe(2)
+			expect(startSession).toHaveBeenCalledTimes(2)
+
+			const installs = await db.select({ id: installedLoops.id }).from(installedLoops)
+			const calls = startSession.mock.calls as unknown as Array<[Record<string, unknown>]>
+			for (const call of calls) expect(call[0].workspaceId).toBe(ws.id)
+			expect(
+				calls.map((c) => (c[0].config as { idempotencyKey: string }).idempotencyKey).sort(),
+			).toEqual(installs.map((i) => `loop-checklist-start:${i.id}`).sort())
+		})
+
+		it('starts nothing for a workspace with no checklist', async () => {
+			const actorId = getTestActorId()
+			const ws = await insertWorkspace(db, actorId)
+			if (!ws) throw new Error('workspace insert returned no row')
+			expect(await startHeldLoopChecklists(db, ws.id, actorId)).toBe(0)
 			expect(startSession).not.toHaveBeenCalled()
 		})
 	})
