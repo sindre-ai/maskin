@@ -117,6 +117,7 @@ interface Overrides {
 	activeCommentId?: string | null
 	orphanedIds?: string[]
 	onActivateComment?: (id: string, options?: { focus?: boolean }) => void
+	onClose?: () => void
 	currentDesignPageId?: string | null
 	missingDesignPageIds?: string[]
 	missingDesignElementIds?: string[]
@@ -156,6 +157,7 @@ function renderPanel(overrides: Overrides = {}) {
 				activeCommentId={overrides.activeCommentId}
 				orphanedIds={overrides.orphanedIds ? new Set(overrides.orphanedIds) : undefined}
 				onActivateComment={overrides.onActivateComment}
+				onClose={overrides.onClose}
 				currentDesignPageId={overrides.currentDesignPageId}
 				missingDesignPageIds={
 					overrides.missingDesignPageIds ? new Set(overrides.missingDesignPageIds) : undefined
@@ -239,6 +241,18 @@ describe('ReviewPanel — legacy display, filter, resolve, post-send lock', () =
 		renderPanel({ filter: 'all' })
 		expect(screen.getByText('Review')).toBeInTheDocument()
 		expect(screen.getByTestId('panel-summary')).toHaveTextContent(/^\d+ comments?/)
+	})
+
+	it('closes with a visible close button when the route passes onClose', () => {
+		const onClose = vi.fn()
+		renderPanel({ onClose })
+		fireEvent.click(screen.getByRole('button', { name: 'Close review panel' }))
+		expect(onClose).toHaveBeenCalledTimes(1)
+	})
+
+	it('shows no close button when onClose is not passed', () => {
+		renderPanel()
+		expect(screen.queryByRole('button', { name: 'Close review panel' })).not.toBeInTheDocument()
 	})
 
 	it('names the target item above the Send button', () => {
