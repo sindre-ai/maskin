@@ -25,7 +25,7 @@ import { textCommentCardId } from '@/lib/text-comments-context'
 import type { AttachingObject, ProvenanceResolution } from '@/lib/viewer-provenance'
 import type { DesignMark, FileCommentAttachments } from '@maskin/shared'
 import { Check, X } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 // The review panel — 344px fixed-width right rail, per spec §Solution sketch.
 // Owns:
@@ -952,6 +952,11 @@ function DraftCard({
 	onPostDraft: (draft: FileCommentDraft) => void
 }) {
 	const isMobile = useIsMobile()
+	const cardRef = useRef<HTMLElement | null>(null)
+	// A new draft opens at the end of a list that can be long: bring it into view.
+	useEffect(() => {
+		cardRef.current?.scrollIntoView?.({ block: 'nearest' })
+	}, [])
 	const { data: actors } = useActors(workspaceId, { enabled: true })
 	// The agents already seen in the box, so only a newly picked one moves the To row.
 	const seenMentions = useRef<string[]>([])
@@ -990,6 +995,7 @@ function DraftCard({
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: a click on the card supplements the quote button, which is the keyboard way to the same highlight
 		<article
+			ref={cardRef}
 			id={textCommentCardId(draft.tempId)}
 			data-comment-draft
 			data-comment-id={draft.tempId}

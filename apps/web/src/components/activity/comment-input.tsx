@@ -666,7 +666,9 @@ function CommentInputForm({
 									(isMobile ? 'Write a comment...' : 'Write a comment... Use @ to mention an agent')
 								}
 								className={cn(
-									'min-h-7 max-h-[50vh] px-2 py-1 text-base',
+									// Collect mode sits in a narrow panel where the longer placeholder wraps to two lines.
+									onAdd && !isMobile ? 'min-h-12' : 'min-h-7',
+									'max-h-[50vh] px-2 py-1 text-base',
 									// The placeholder stays on one line, ends in an ellipsis when the bar is narrow and
 									// centres on the bar's middle line, level with the chip.
 									isBar &&
