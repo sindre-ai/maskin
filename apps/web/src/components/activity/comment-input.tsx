@@ -71,6 +71,29 @@ interface CommentInputProps {
 	// inline reply box closes). The tag input swallows the Esc that closes its
 	// own picker, so this only sees an Esc meant for the box.
 	onCancel?: () => void
+	// Collect mode: the composer gathers a comment for a caller that saves it somewhere else (a
+	// file review draft) instead of posting an object comment. It hands over the text, the picked
+	// mentions, the uploaded files and the referenced items, then clears itself. A comment added
+	// while a file is still uploading waits for the upload and is then handed over. `objectId` is
+	// only the key the uploads are filed under, nothing is posted to it.
+	onAdd?: (comment: CollectedComment) => void
+	// The ids of the agents picked through the field's @ picker, as they change. Collect mode.
+	onMentionIds?: (ids: string[]) => void
+	// The text as it changes, and the text the field starts with. Collect mode, so a caller that
+	// closes and reopens the box keeps what was typed.
+	onTextChange?: (text: string) => void
+	initialText?: string
+	// Names the arrow button. Default: Send comment.
+	submitLabel?: string
+	// 44px plus, mic and arrow buttons below 768px, and the plus menu opening upward.
+	touchTargets?: boolean
+}
+
+export interface CollectedComment {
+	text: string
+	mentionIds: string[]
+	files: Array<{ fileId: string; name: string; mimeType?: string; sizeBytes: number }>
+	refs: Array<{ id: string; title: string; type: string }>
 }
 
 function randomDraftId(): string {
@@ -117,6 +140,12 @@ function CommentInputForm({
 	placeholder,
 	autoFocus,
 	onCancel,
+	onAdd,
+	onMentionIds,
+	onTextChange,
+	initialText,
+	submitLabel,
+	touchTargets,
 }: CommentInputProps) {
 	const isBar = variant === 'bar'
 	const actor = getStoredActor()
@@ -125,7 +154,7 @@ function CommentInputForm({
 
 	// What the tag input holds: the text (a tag reads "@Name") and the ids of the tags that went
 	// through the picker. Only those ids are sent, so a typed "@name" notifies nobody.
-	const [value, setValue] = useState<TagValue>({ text: '', ids: [] })
+	const [value, setValue] = useState<TagValue>({ text: initialText ?? '', ids: [] })
 	const content = value.text
 	const mentions = value.ids
 	const [isDraggingFile, setIsDraggingFile] = useState(false)
@@ -209,11 +238,41 @@ function CommentInputForm({
 	const overLimit = content.length > COMMENT_MAX_LENGTH
 	const showCounter = content.length >= COMMENT_MAX_LENGTH * COUNTER_VISIBILITY_THRESHOLD
 
+	// Collect mode only. A comment added while a file is still uploading waits here for the upload.
+	const [addWhenUploaded, setAddWhenUploaded] = useState(false)
+	const hasFailedUpload = attachments.some((f) => f.status === 'failed')
+
+	const mentionKey = mentions.join(',')
+	const onMentionIdsRef = useRef(onMentionIds)
+	onMentionIdsRef.current = onMentionIds
+	// biome-ignore lint/correctness/useExhaustiveDependencies: mentionKey is the stable form of mentions
+	useEffect(() => {
+		onMentionIdsRef.current?.(mentions)
+	}, [mentionKey])
+
 	const resetComposer = useCallback(() => {
 		tagRef.current?.clear()
 		setReferences([])
 		draftIdRef.current = randomDraftId()
 	}, [])
+
+	// Hands a collected comment to the caller, then clears the box and its uploads.
+	const finishAdd = useCallback(() => {
+		if (!onAdd) return
+		onAdd({
+			text: content.trim(),
+			mentionIds: mentions,
+			files: attachments.flatMap((f) =>
+				f.status === 'uploaded' && f.fileId
+					? [{ fileId: f.fileId, name: f.name, mimeType: f.mimeType, sizeBytes: f.sizeBytes }]
+					: [],
+			),
+			refs: references,
+		})
+		setAddWhenUploaded(false)
+		draft.discard()
+		resetComposer()
+	}, [onAdd, content, mentions, attachments, references, draft, resetComposer])
 
 	const handleSubmit = useCallback(() => {
 		const trimmed = content.trim()
@@ -222,6 +281,13 @@ function CommentInputForm({
 		// with an empty body is a guaranteed 400.
 		if (!trimmed) return
 		if (content.length > COMMENT_MAX_LENGTH) return
+		if (onAdd) {
+			// A failed upload stays on screen until it is removed, so nothing is added without it.
+			if (hasFailedUpload || addWhenUploaded) return
+			if (isUploadingAny) setAddWhenUploaded(true)
+			else finishAdd()
+			return
+		}
 		// The Send button is already disabled while a POST is in flight; Enter has
 		// to obey the same rule. The composer deliberately keeps its text until
 		// the POST succeeds (so a rejected one is not lost), which means a slow
@@ -284,6 +350,11 @@ function CommentInputForm({
 
 		postDirectly()
 	}, [
+		onAdd,
+		hasFailedUpload,
+		addWhenUploaded,
+		isUploadingAny,
+		finishAdd,
 		content,
 		mentions,
 		objectId,
@@ -296,6 +367,12 @@ function CommentInputForm({
 		buildMetadata,
 		resetComposer,
 	])
+
+	useEffect(() => {
+		if (!addWhenUploaded) return
+		if (hasFailedUpload) setAddWhenUploaded(false)
+		else if (!isUploadingAny) finishAdd()
+	}, [addWhenUploaded, hasFailedUpload, isUploadingAny, finishAdd])
 
 	const handleFilesPicked = useCallback(
 		(files: FileList | File[] | null) => {
@@ -372,7 +449,10 @@ function CommentInputForm({
 						type="button"
 						size="icon"
 						variant="outline"
-						className="h-7 w-7 shrink-0 rounded-full text-muted-foreground"
+						className={cn(
+							'h-7 w-7 shrink-0 rounded-full text-muted-foreground',
+							touchTargets && 'max-md:h-11 max-md:w-11',
+						)}
 						aria-label="Add a file, item, or mention"
 					>
 						<Plus size={15} aria-hidden />
@@ -380,6 +460,8 @@ function CommentInputForm({
 				</DropdownMenuTrigger>
 				<DropdownMenuContent
 					align="start"
+					side={touchTargets && isMobile ? 'top' : 'bottom'}
+					collisionPadding={8}
 					className="w-[250px]"
 					onCloseAutoFocus={(e) => {
 						if (!startTagAfterMenu.current) return
@@ -422,6 +504,7 @@ function CommentInputForm({
 					variant={dictation.recording ? 'destructive' : 'outline'}
 					className={cn(
 						'h-7 w-7 shrink-0 rounded-full',
+						touchTargets && 'max-md:h-11 max-md:w-11',
 						dictation.recording ? 'animate-pulse' : 'text-muted-foreground',
 					)}
 					onClick={dictation.toggle}
@@ -442,10 +525,16 @@ function CommentInputForm({
 			<Button
 				size="icon"
 				variant="ghost"
-				className="h-7 w-7 shrink-0 rounded-full"
-				disabled={!content.trim() || createComment.isPending || overLimit}
-				title={isUploadingAny ? 'Send (uploads continue in background)' : 'Send'}
-				aria-label="Send comment"
+				className={cn('h-7 w-7 shrink-0 rounded-full', touchTargets && 'max-md:h-11 max-md:w-11')}
+				disabled={
+					!content.trim() ||
+					createComment.isPending ||
+					overLimit ||
+					addWhenUploaded ||
+					(!!onAdd && hasFailedUpload)
+				}
+				title={submitLabel ?? (isUploadingAny ? 'Send (uploads continue in background)' : 'Send')}
+				aria-label={submitLabel ?? 'Send comment'}
 				onClick={handleSubmit}
 			>
 				<ArrowUp size={14} />
@@ -569,7 +658,7 @@ function CommentInputForm({
 							<TagInput
 								workspaceId={workspaceId}
 								selfActorId={actor.id}
-								initialSegments={[]}
+								initialSegments={initialText ? [{ kind: 'text', text: initialText }] : []}
 								handleRef={setTagHandle}
 								ariaLabel="Comment"
 								placeholder={
@@ -577,7 +666,9 @@ function CommentInputForm({
 									(isMobile ? 'Write a comment...' : 'Write a comment... Use @ to mention an agent')
 								}
 								className={cn(
-									'min-h-7 max-h-[50vh] px-2 py-1 text-base',
+									// Collect mode sits in a narrow panel where the longer placeholder wraps to two lines.
+									onAdd && !isMobile ? 'min-h-12' : 'min-h-7',
+									'max-h-[50vh] px-2 py-1 text-base',
 									// The placeholder stays on one line, ends in an ellipsis when the bar is narrow and
 									// centres on the bar's middle line, level with the chip.
 									isBar &&
@@ -587,7 +678,10 @@ function CommentInputForm({
 								placeholderClassName={isBar ? 'truncate' : undefined}
 								invalid={overLimit}
 								autoFocus={autoFocus}
-								onChange={setValue}
+								onChange={(next) => {
+									setValue(next)
+									onTextChange?.(next.text)
+								}}
 								onKeyDown={handleKeyDown}
 							/>
 							{isBar && leading && controlsLeft}

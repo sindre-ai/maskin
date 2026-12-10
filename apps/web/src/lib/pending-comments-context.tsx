@@ -21,6 +21,7 @@ export interface PendingFile {
 	tempId: string
 	name: string
 	sizeBytes: number
+	mimeType?: string
 	status: 'uploading' | 'uploaded' | 'failed'
 	progress: number
 	fileId?: string
@@ -213,6 +214,7 @@ export function PendingCommentsProvider({ workspaceId, children }: ProviderProps
 				tempId: fileTempId,
 				name: file.name,
 				sizeBytes: file.size,
+				mimeType: file.type || undefined,
 				status: 'uploading',
 				progress: 0,
 			}

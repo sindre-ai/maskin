@@ -69,7 +69,13 @@ vi.mock('@/components/files/provenance-strip', () => ({ ProvenanceStrip: () => n
 vi.mock('@/components/files/viewer-stage', () => ({ ViewerStage: () => null }))
 vi.mock('@/components/objects/linked-objects', () => ({ LinkedObjectsForFile: () => null }))
 vi.mock('@/components/files/review-panel', () => ({
-	ReviewPanel: () => <div data-testid="review-panel" />,
+	ReviewPanel: ({ onClose }: { onClose?: () => void }) => (
+		<div data-testid="review-panel">
+			<button type="button" onClick={onClose}>
+				Close review panel
+			</button>
+		</div>
+	),
 }))
 
 import { Route } from '@/routes/_authed/$workspaceId/files/$fileId'
@@ -112,5 +118,33 @@ describe('files/$fileId Browse and Review control', () => {
 		expect(screen.getByTestId('mode-hint').textContent).toBe('Hold Alt to click through')
 		press({ key: 'b' })
 		expect(screen.getByTestId('mode-hint').textContent).toBe('Browse mode: use the mockup')
+	})
+})
+
+describe('files/$fileId closing the Review panel', () => {
+	beforeEach(() => {
+		document.body.innerHTML = ''
+	})
+
+	it('closes with the close button and opens again with R', () => {
+		renderRoute()
+		press({ key: 'r' })
+		expect(screen.getByTestId('review-panel')).toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Close review panel' }))
+		expect(screen.queryByTestId('review-panel')).not.toBeInTheDocument()
+		press({ key: 'b' })
+		press({ key: 'r' })
+		expect(screen.getByTestId('review-panel')).toBeInTheDocument()
+	})
+
+	it('closes with Esc once Review is left', () => {
+		renderRoute()
+		press({ key: 'r' })
+		press({ key: 'Escape' })
+		// The first Esc leaves Review and keeps the panel.
+		expect(screen.getByTestId('mode-hint').textContent).toBe('Browse mode: use the mockup')
+		expect(screen.getByTestId('review-panel')).toBeInTheDocument()
+		press({ key: 'Escape' })
+		expect(screen.queryByTestId('review-panel')).not.toBeInTheDocument()
 	})
 })

@@ -204,6 +204,16 @@ function FileViewerPage() {
 				if (annotateMode) {
 					event.preventDefault()
 					exitAnnotateMode()
+				} else if (
+					panelOpen &&
+					panelLayout === 'inline' &&
+					!event.defaultPrevented &&
+					!isEditable
+				) {
+					// Not in Review: Esc closes the side panel and the preview takes the width back. The
+					// sheet closes itself on Esc. A key a popover or the stage already used is left alone.
+					event.preventDefault()
+					setPanelOpen(false)
 				}
 				return
 			}
@@ -219,7 +229,7 @@ function FileViewerPage() {
 		}
 		window.addEventListener('keydown', onKeyDown)
 		return () => window.removeEventListener('keydown', onKeyDown)
-	}, [annotateMode, exitAnnotateMode])
+	}, [annotateMode, exitAnnotateMode, panelOpen, panelLayout])
 
 	// The properties drawer. Closed on every visit and local to this page: the item page keeps its
 	// own saved open state and this one must not follow it. A phone opens it as a sheet.
@@ -308,6 +318,7 @@ function FileViewerPage() {
 					selector: draft.selector,
 					textAnchor: draft.textAnchor,
 					designMark: draft.designMark,
+					attachments: draft.attachments ?? null,
 					parentId: draft.parentId,
 				},
 				{
@@ -923,6 +934,7 @@ function FileViewerPage() {
 		activeCommentId,
 		orphanedIds,
 		onActivateComment: handleActivateComment,
+		onClose: () => setPanelOpen(false),
 		roundFilter: search.round ?? null,
 		onClearRoundFilter: () =>
 			navigate({

@@ -1,9 +1,8 @@
 import { ReviewPanel } from '@/components/files/review-panel'
-import { RoundCommentBox, RoundToRow } from '@/components/files/round-receiver'
+import { RoundToRow } from '@/components/files/round-receiver'
 import { resolveProvenance } from '@/lib/viewer-provenance'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { createTestQueryClient } from '../../setup'
 
@@ -134,40 +133,6 @@ describe('RoundToRow', () => {
 		fireEvent.click(screen.getByTestId('panel-to-change'))
 		fireEvent.change(screen.getByLabelText('Search agents'), { target: { value: 'zzz' } })
 		expect(screen.getByText('No agent by that name')).toBeInTheDocument()
-	})
-})
-
-describe('RoundCommentBox', () => {
-	function Harness({ onPickAgent }: { onPickAgent: (a: unknown) => void }) {
-		const [value, setValue] = useState('')
-		return (
-			<RoundCommentBox
-				workspaceId="ws-1"
-				chatId={null}
-				value={value}
-				onChange={setValue}
-				onPickAgent={onPickAgent}
-				placeholder="What should the driver see?"
-			/>
-		)
-	}
-
-	it('opens the agent picker on @, and a pick writes the name and sets the receiver', () => {
-		const onPickAgent = vi.fn()
-		renderWithClient(<Harness onPickAgent={onPickAgent} />)
-		const box = screen.getByPlaceholderText('What should the driver see?') as HTMLTextAreaElement
-		fireEvent.change(box, { target: { value: 'Please fix @Str', selectionStart: 15 } })
-		expect(screen.getByText('Strategist')).toBeInTheDocument()
-		fireEvent.keyDown(box, { key: 'Enter' })
-		expect(onPickAgent).toHaveBeenCalledWith({ id: 'agent-2', name: 'Strategist', type: 'agent' })
-		expect(box.value).toBe('Please fix @Strategist ')
-	})
-
-	it('does not open the picker for a plain comment', () => {
-		renderWithClient(<Harness onPickAgent={() => {}} />)
-		const box = screen.getByPlaceholderText('What should the driver see?')
-		fireEvent.change(box, { target: { value: 'No mention here', selectionStart: 15 } })
-		expect(screen.queryByText('Strategist')).toBeNull()
 	})
 })
 

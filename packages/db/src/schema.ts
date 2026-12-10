@@ -3,6 +3,7 @@ import type {
 	DesignMark,
 	WebhookConfig as ExtensionWebhookConfig,
 	FileAnnotation,
+	FileCommentAttachmentsInput,
 	McpConfig,
 	SessionResult,
 	ToolGrants,
@@ -3115,6 +3116,10 @@ export const fileComments = pgTable(
 		// Design mode: a comment on a whole element. Page of the mockup, element text, bounds
 		// and kind (shape: designMarkSchema in packages/shared). Null for pins and old rows.
 		designMark: jsonb('design_mark').$type<DesignMark>(),
+		// Files and items the reviewer attached to the comment: ids only (shape:
+		// fileCommentAttachmentsInputSchema in packages/shared). Names and titles are read from the
+		// workspace when the comment is read. Null when none.
+		attachments: jsonb('attachments').$type<FileCommentAttachmentsInput>(),
 		authorId: uuid('author_id')
 			.notNull()
 			.references(() => actors.id),
