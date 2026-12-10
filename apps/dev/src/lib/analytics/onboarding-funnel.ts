@@ -1,7 +1,13 @@
 import type { Database } from '@maskin/db'
 import { sessions } from '@maskin/db/schema'
-import { actors, messages } from '@maskin/db/schema'
-import type { FlowErrorCategory, FlowStepDetail, FlowStepName } from '@maskin/shared'
+import { actors, messages, workspaces } from '@maskin/db/schema'
+import {
+	type FlowErrorCategory,
+	type FlowStepDetail,
+	type FlowStepName,
+	type FlowTrialState,
+	workspaceSettingsSchema,
+} from '@maskin/shared'
 import { and, asc, count, eq, isNotNull, lt, ne, sql } from 'drizzle-orm'
 import { logger } from '../logger'
 import { startedByPerson } from '../session-access'
@@ -30,6 +36,30 @@ export function trackOnboardingStep(p: {
 		flowId: p.humanId,
 		detail: p.detail,
 	})
+}
+
+/**
+ * The workspace's card trial state for the first-result steps: awaiting_card, started, or none
+ * (a paid plan, or a workspace made before the card step). Undefined when it cannot be read, so
+ * the step is still sent without it. Never throws.
+ */
+export async function readTrialState(
+	db: Database,
+	workspaceId: string,
+): Promise<FlowTrialState | undefined> {
+	try {
+		const [workspace] = await db
+			.select({ settings: workspaces.settings })
+			.from(workspaces)
+			.where(eq(workspaces.id, workspaceId))
+			.limit(1)
+		if (!workspace) return undefined
+		const parsed = workspaceSettingsSchema.partial().safeParse(workspace.settings ?? {})
+		return parsed.success ? (parsed.data.billing?.trial_state ?? 'none') : undefined
+	} catch (err) {
+		logger.warn('Failed to read trial state', { workspaceId, error: String(err) })
+		return undefined
+	}
 }
 
 /**
@@ -162,12 +192,15 @@ async function humanOfFirstChatRun(db: Database, session: SessionFacts): Promise
 export async function trackFirstRunStarted(db: Database, session: SessionFacts): Promise<void> {
 	try {
 		const humanId = await humanOfFirstChatRun(db, session)
-		if (humanId)
+		if (humanId) {
+			const trialState = await readTrialState(db, session.workspaceId)
 			await trackOnboardingStep({
 				workspaceId: session.workspaceId,
 				humanId,
 				step: 'first_run_started',
+				detail: trialState ? { trial_state: trialState } : undefined,
 			})
+		}
 	} catch (err) {
 		logger.warn('Failed to emit first_run_started', { sessionId: session.id, error: String(err) })
 	}
@@ -209,11 +242,13 @@ export async function trackFirstRunSettled(
 		if (!session) return
 		const humanId = await humanOfFirstChatRun(db, session)
 		if (!humanId) return
+		const trialState = await readTrialState(db, session.workspaceId)
 		if (outcome === 'completed') {
 			await trackOnboardingStep({
 				workspaceId: session.workspaceId,
 				humanId,
 				step: 'first_run_completed',
+				detail: trialState ? { trial_state: trialState } : undefined,
 			})
 			return
 		}
@@ -224,6 +259,7 @@ export async function trackFirstRunSettled(
 			step: 'first_run_completed',
 			flowId: humanId,
 			errorCategory: firstRunErrorCategory({ reasonCode, outcome }),
+			trialState,
 		})
 	} catch (err) {
 		logger.warn('Failed to emit first run result', { sessionId, error: String(err) })
@@ -265,6 +301,7 @@ export async function trackFirstRunRefused(
 			)
 			.limit(1)
 		if (earlier) return
+		const trialState = await readTrialState(db, p.workspaceId)
 		await trackFlowError({
 			workspaceId: p.workspaceId,
 			actorId: p.humanId,
@@ -272,6 +309,7 @@ export async function trackFirstRunRefused(
 			step: 'first_run_started',
 			flowId: p.humanId,
 			errorCategory: startRefusalCategory(p.err),
+			trialState,
 		})
 	} catch (err) {
 		logger.warn('Failed to emit first_run_started error', {
