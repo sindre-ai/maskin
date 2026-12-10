@@ -198,6 +198,18 @@ describe('POST /api/oauth/outsider/verify', () => {
 		expect(await membershipsOf(person.id)).toHaveLength(0)
 	})
 
+	it('answers 404 and creates nothing when the link secret is not set', async () => {
+		const app = appFor()
+		const person = await stranger()
+		const token = signOutsiderVerifyToken(person.id, person.email as string)
+		vi.stubEnv('EMAIL_STOP_LINK_SECRET', '')
+
+		const res = await post(app, person.id, '/outsider/verify', { token })
+
+		expect(res.status).toBe(404)
+		expect(await membershipsOf(person.id)).toHaveLength(0)
+	})
+
 	it('answers 404 and creates nothing while the setting is off', async () => {
 		const app = appFor()
 		const person = await stranger()
@@ -267,5 +279,43 @@ describe('POST /api/oauth/outsider/link', () => {
 
 		expect(res.status).toBe(400)
 		expect(sendOutsiderVerifyEmail).not.toHaveBeenCalled()
+	})
+
+	it('sends one link a minute per address and answers 429 to a second', async () => {
+		const app = appFor()
+		const person = await stranger()
+
+		const first = await post(app, person.id, '/outsider/link', authorizeBody())
+		const second = await post(app, person.id, '/outsider/link', authorizeBody())
+
+		expect(first.status).toBe(200)
+		expect(second.status).toBe(429)
+		expect(second.headers.get('retry-after')).toBe('60')
+		expect(sendOutsiderVerifyEmail).toHaveBeenCalledTimes(1)
+	})
+
+	it('answers 404 and sends nothing when the link secret is not set', async () => {
+		const app = appFor()
+		const person = await stranger()
+		vi.stubEnv('EMAIL_STOP_LINK_SECRET', '')
+
+		const res = await post(app, person.id, '/outsider/link', authorizeBody())
+
+		// With no secret the setting acts as off, so the route does not exist.
+		expect(res.status).toBe(404)
+		expect(sendOutsiderVerifyEmail).not.toHaveBeenCalled()
+	})
+
+	// Keep this last in the file: it uses up the per-caller-address window for every test after it.
+	it('answers 429 once one caller address has asked ten times in ten minutes', async () => {
+		const app = appFor()
+		const statuses: number[] = []
+		for (let i = 0; i < 11; i++) {
+			const person = await stranger()
+			statuses.push((await post(app, person.id, '/outsider/link', authorizeBody())).status)
+		}
+
+		expect(statuses.at(-1)).toBe(429)
+		expect(statuses.filter((s) => s === 200).length).toBeLessThan(11)
 	})
 })

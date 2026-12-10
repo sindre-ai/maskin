@@ -13,9 +13,12 @@ export function isOutsiderSigninEnabled(
 	return value === 'true' || value === '1'
 }
 
-/** Outsiders are let in only when the Claude sign-in itself is on as well as this setting. */
+/**
+ * Outsiders are let in only when the Claude sign-in itself is on as well as this setting, and the
+ * link secret is set. Without the secret the setting acts as off: there is no unsigned fallback.
+ */
 export function outsiderSigninAvailable(): boolean {
-	return isMcpOAuthEnabled() && isOutsiderSigninEnabled()
+	return isMcpOAuthEnabled() && isOutsiderSigninEnabled() && isOutsiderVerifyConfigured()
 }
 
 /** How long the emailed link works. */

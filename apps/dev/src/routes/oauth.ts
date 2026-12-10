@@ -43,6 +43,7 @@ import {
 	redirectHost,
 	validateAuthorizeRequest,
 } from '../lib/oauth-server/authorize'
+import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { listGrantsForActor, revokeGrant } from '../lib/oauth-server/grants'
 import { createRateLimiter } from '../lib/oauth-server/rate-limit'
 import { errorSchema, idParamSchema } from '../lib/openapi-schemas'
@@ -405,8 +406,11 @@ app.openapi(denyRoute, (async (c) => {
 // workspace once. Both sit behind MASKIN_OUTSIDER_ACCESS_ENABLED (404 when off) on top of the
 // preview/approve/deny checks. Nothing here creates anything before the token is checked.
 
-/** 3 emails per person every 10 minutes: the link is a way to send mail, so it is held tighter than preview. */
+// The link is a way to send mail, so it is held tighter than preview, three ways: per person, per
+// email address (one a minute, so "Send it again" cannot be hammered) and per caller address.
 const allowOutsiderLink = createRateLimiter(3, 10 * 60_000)
+const allowOutsiderLinkToAddress = createRateLimiter(1, 60_000)
+const allowOutsiderLinkFromIp = createRateLimiter(10, 10 * 60_000)
 
 const outsiderErrorResponses = {
 	...authorizeErrorResponses,
@@ -458,7 +462,7 @@ app.openapi(outsiderLinkRoute, (async (c) => {
 	if (member) {
 		return c.json(createApiError('CONFLICT', 'You already have a workspace'), 409)
 	}
-	if (!allowOutsiderLink(actorId)) {
+	if (!allowOutsiderLink(actorId) || !allowOutsiderLinkFromIp(requestClientIp(c))) {
 		c.header('Retry-After', '600')
 		return c.json(createApiError('RATE_LIMITED', 'Too many tries'), 429)
 	}
@@ -470,6 +474,10 @@ app.openapi(outsiderLinkRoute, (async (c) => {
 		.limit(1)
 	if (!actor?.email || !isOutsiderVerifyConfigured()) {
 		return c.json(createApiError('INTERNAL_ERROR', 'The email link is not available'), 503)
+	}
+	if (!allowOutsiderLinkToAddress(actor.email.trim().toLowerCase())) {
+		c.header('Retry-After', '60')
+		return c.json(createApiError('RATE_LIMITED', 'Too many tries'), 429)
 	}
 	const url = buildOutsiderVerifyUrl(
 		{

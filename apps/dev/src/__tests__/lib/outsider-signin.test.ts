@@ -44,6 +44,16 @@ describe('outsiderSigninAvailable', () => {
 		vi.stubEnv('MASKIN_MCP_OAUTH_ENABLED', '')
 		expect(outsiderSigninAvailable()).toBe(false)
 	})
+
+	it('acts as off when the link secret is not set, with no unsigned fallback', () => {
+		vi.stubEnv('MASKIN_MCP_OAUTH_ENABLED', 'true')
+		vi.stubEnv('MASKIN_OUTSIDER_ACCESS_ENABLED', 'true')
+		expect(outsiderSigninAvailable()).toBe(true)
+		vi.stubEnv('EMAIL_STOP_LINK_SECRET', '')
+		expect(outsiderSigninAvailable()).toBe(false)
+		vi.stubEnv('EMAIL_STOP_LINK_SECRET', 'too-short')
+		expect(outsiderSigninAvailable()).toBe(false)
+	})
 })
 
 describe('verify token', () => {
@@ -76,6 +86,20 @@ describe('verify token', () => {
 	it('refuses a stop-email token, which signs a different purpose', async () => {
 		const { signEmailStopToken } = await import('../../lib/email-stop-token')
 		expect(verifyOutsiderToken(signEmailStopToken(ACTOR), EMAIL).ok).toBe(false)
+	})
+
+	it('is refused by the stop-email and pick-dismiss checks', async () => {
+		const { verifyEmailStopToken } = await import('../../lib/email-stop-token')
+		const { verifyEmailPickToken } = await import('../../lib/email-pick-token')
+		const token = signOutsiderVerifyToken(ACTOR, EMAIL)
+		expect(verifyEmailStopToken(token).ok).toBe(false)
+		expect(verifyEmailPickToken(token).ok).toBe(false)
+		expect(verifyEmailStopToken(`${token}.x`).ok).toBe(false)
+	})
+
+	it('refuses a pick-dismiss token', async () => {
+		const { signEmailPickToken } = await import('../../lib/email-pick-token')
+		expect(verifyOutsiderToken(signEmailPickToken(ACTOR, OTHER), EMAIL).ok).toBe(false)
 	})
 
 	it.each(['', 'abc', 'a.b', `${ACTOR}.999999999999.`, `${ACTOR}.notnumber.sig`])(

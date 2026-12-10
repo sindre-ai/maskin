@@ -42,14 +42,15 @@ export function useOauthPreview(params: OauthAuthorizeParams, enabled = true) {
 }
 
 /**
- * Spends the emailed link's token once, when the page opens with one. Never retries: the token
- * is the person's proof, and a repeat only returns the workspace that already exists.
+ * Spends the emailed link's token once, after the person confirms on the page. Opening the link
+ * alone makes nothing, because mail scanners open links. Never retries: the token is the person's
+ * proof, and a repeat only returns the workspace that already exists.
  */
-export function useOutsiderVerify(token: string | null) {
+export function useOutsiderVerify(token: string | null, confirmed: boolean) {
 	return useQuery({
 		queryKey: ['oauthOutsiderVerify', token],
 		queryFn: () => api.oauth.outsiderVerify(token as string),
-		enabled: token !== null,
+		enabled: token !== null && confirmed,
 		retry: false,
 		refetchOnWindowFocus: false,
 		refetchOnReconnect: false,

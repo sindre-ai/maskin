@@ -735,8 +735,10 @@ function withoutVerify(address: string): string {
 function AuthorizePage() {
 	const params = useMemo(readParams, [])
 	const [token] = useState(readVerifyToken)
-	const verify = useOutsiderVerify(token)
-	// With a link in the address, the workspace is made first; the check of the request follows.
+	const [confirmed, setConfirmed] = useState(false)
+	const verify = useOutsiderVerify(token, confirmed)
+	// With a link in the address, the person confirms first, then the workspace is made, then the
+	// request is checked. Opening the link makes nothing: mail scanners open links.
 	const preview = useOauthPreview(params, token === null || verify.isSuccess)
 
 	// The token has done its job once spent: take it out of the address so a refresh does not repeat it.
@@ -747,6 +749,24 @@ function AuthorizePage() {
 		window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
 	}, [token, verify.isSuccess])
 
+	if (token !== null && !confirmed) {
+		return (
+			<StatusScreen
+				screen="verify_confirm"
+				tone="green"
+				icon={<Mail size={20} />}
+				title="Confirm your email"
+				action={
+					<Button type="button" className="w-full" onClick={() => setConfirmed(true)}>
+						Confirm and create my workspace
+					</Button>
+				}
+			>
+				Press the button to confirm your address and get a workspace to connect to. Nothing is
+				created until you do.
+			</StatusScreen>
+		)
+	}
 	if (token !== null && verify.isPending) return <CheckingScreen />
 	if (token !== null && verify.isError) {
 		return (
