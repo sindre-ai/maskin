@@ -1,7 +1,7 @@
 import type { Database, Transaction } from '@maskin/db'
 import { events, actors } from '@maskin/db/schema'
 import type { ObjectPreview } from '@maskin/shared'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { withAttachmentNames } from './email-attachments'
 import { recordEventReturning } from './events/record-event'
 
@@ -93,25 +93,26 @@ function formatSentDate(at: Date | null): string {
 	return `, ${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`
 }
 
-/** Adds `delivery` to a preview: draft, approved, or sent. */
-export async function withDeliveryState(
-	db: Database,
-	workspaceId: string,
-	objectId: string,
-	basePreview: ObjectPreview,
-): Promise<ObjectPreview> {
-	// File names for display; the hash was computed from the ids and stays as it is.
-	const preview = await withAttachmentNames(db, workspaceId, basePreview)
+type LatestEvent = NonNullable<Awaited<ReturnType<typeof latestEvent>>>
+
+/** The newest delivered, auto_sent and human-approved event of one object, when there is one. */
+interface DeliveryEvents {
+	delivered: LatestEvent | null
+	auto: LatestEvent | null
+	approved: LatestEvent | null
+}
+
+/** Adds `delivery` to a preview from the events already read: draft, approved, or sent. */
+function applyDeliveryState(preview: ObjectPreview, found: DeliveryEvents): ObjectPreview {
 	// Any delivery on the object counts, whatever its hash. The hash covers the detail lines
 	// read from metadata (a post's "Scheduled" date is dropped when it goes live), so it can
 	// change after a send without anyone editing the text. A sent object stays sent, which is
 	// also what hasDelivered and assertSendable already enforce.
-	const delivered = await latestEvent(db, workspaceId, objectId, DELIVERED_ACTION, false)
+	const { delivered, auto, approved } = found
 	if (delivered) {
 		// An agent on Always allow sent this text with no person in between: say so on the card.
 		// It is a detail line added after the hash was computed, so it never changes an approval
 		// and every client that draws details (web, chat, For You, iOS) shows it.
-		const auto = await latestEvent(db, workspaceId, objectId, AUTO_SENT_ACTION, false)
 		const details =
 			auto && auto.contentHash === delivered.contentHash
 				? [
@@ -128,13 +129,100 @@ export async function withDeliveryState(
 			delivery: { state: 'sent', at: delivered.createdAt?.toISOString() ?? null },
 		}
 	}
-	const approval = await findCurrentApproval(db, workspaceId, objectId, preview.content_hash)
+	const current = approved && approved.contentHash === preview.content_hash ? approved : null
 	return {
 		...preview,
-		delivery: approval
-			? { state: 'approved', at: approval.createdAt?.toISOString() ?? null }
+		delivery: current
+			? { state: 'approved', at: current.createdAt?.toISOString() ?? null }
 			: { state: 'draft', at: null },
 	}
+}
+
+/** Adds `delivery` to a preview: draft, approved, or sent. */
+export async function withDeliveryState(
+	db: Database,
+	workspaceId: string,
+	objectId: string,
+	basePreview: ObjectPreview,
+): Promise<ObjectPreview> {
+	// File names for display; the hash was computed from the ids and stays as it is.
+	const preview = await withAttachmentNames(db, workspaceId, basePreview)
+	const delivered = await latestEvent(db, workspaceId, objectId, DELIVERED_ACTION, false)
+	if (delivered) {
+		const auto = await latestEvent(db, workspaceId, objectId, AUTO_SENT_ACTION, false)
+		return applyDeliveryState(preview, { delivered, auto, approved: null })
+	}
+	const approved = await latestEvent(db, workspaceId, objectId, APPROVED_ACTION, true)
+	return applyDeliveryState(preview, { delivered: null, auto: null, approved })
+}
+
+/**
+ * `withDeliveryState` for many objects at once, in one read of the events log instead of two or
+ * three reads per object. The feeds (For You and the unread list) draw a preview for every draft
+ * on every card, and one read each, all sent together, filled the connection pool: the unread list
+ * ran about 300 queries per request. Answers are the same as calling `withDeliveryState` for each.
+ */
+export async function withDeliveryStates(
+	db: Database,
+	workspaceId: string,
+	items: Array<{ objectId: string; preview: ObjectPreview }>,
+): Promise<ObjectPreview[]> {
+	if (items.length === 0) return []
+	const objectIds = [...new Set(items.map((i) => i.objectId))]
+	const rows = await db
+		.select({
+			id: events.id,
+			entityId: events.entityId,
+			action: events.action,
+			actorId: events.actorId,
+			actorType: actors.type,
+			createdAt: events.createdAt,
+			data: events.data,
+		})
+		.from(events)
+		.innerJoin(actors, eq(actors.id, events.actorId))
+		.where(
+			and(
+				eq(events.workspaceId, workspaceId),
+				inArray(events.entityId, objectIds),
+				// Written out, not bound, so the planner can use events_approval_lookup_idx.
+				sql`${events.action} in ('approved', 'delivered', 'auto_sent')`,
+			),
+		)
+		.orderBy(desc(events.id))
+
+	// Newest first, so the first row seen per object and action is the one latestEvent returns.
+	const byObject = new Map<string, DeliveryEvents>()
+	for (const row of rows) {
+		const found = byObject.get(row.entityId) ?? { delivered: null, auto: null, approved: null }
+		byObject.set(row.entityId, found)
+		const key =
+			row.action === DELIVERED_ACTION
+				? 'delivered'
+				: row.action === AUTO_SENT_ACTION
+					? 'auto'
+					: row.actorType === 'human'
+						? 'approved'
+						: null
+		if (!key || found[key]) continue
+		const data = (row.data ?? {}) as { content_hash?: unknown }
+		found[key] = {
+			id: Number(row.id),
+			actorId: row.actorId,
+			createdAt: row.createdAt,
+			contentHash: typeof data.content_hash === 'string' ? data.content_hash : null,
+		}
+	}
+
+	return Promise.all(
+		items.map(async ({ objectId, preview }) =>
+			applyDeliveryState(
+				// File names for display; the hash was computed from the ids and stays as it is.
+				await withAttachmentNames(db, workspaceId, preview),
+				byObject.get(objectId) ?? { delivered: null, auto: null, approved: null },
+			),
+		),
+	)
 }
 
 /**
