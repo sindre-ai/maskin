@@ -80,6 +80,20 @@ describe('buildFlowStepProps', () => {
 		expect(buildFlowStepProps(base)).not.toHaveProperty('via')
 	})
 
+	it('adds trial_state only when the detail has it', () => {
+		const base = {
+			flow: 'signup_to_first_result',
+			step: 'first_run_started',
+			flowId: 'p-1',
+			surface: 'backend' as const,
+			durationMs: null,
+		}
+		expect(buildFlowStepProps({ ...base, detail: { trial_state: 'awaiting_card' } })).toMatchObject(
+			{ trial_state: 'awaiting_card' },
+		)
+		expect(buildFlowStepProps(base)).not.toHaveProperty('trial_state')
+	})
+
 	it('returns exactly flow, step, flow_id, surface and duration_ms', () => {
 		expect(
 			buildFlowStepProps({
@@ -152,6 +166,16 @@ describe('buildFlowErrorProps', () => {
 		})
 		expect(props?.error_category).toBe('unknown')
 		expect(FLOW_ERROR_CATEGORIES).toContain('unknown')
+	})
+
+	it('adds trial_state only when given', () => {
+		const first = { ...base, flow: 'signup_to_first_result', step: 'first_run_completed' }
+		expect(
+			buildFlowErrorProps({ ...first, errorCategory: 'timeout', trialState: 'started' }),
+		).toMatchObject({ trial_state: 'started' })
+		expect(buildFlowErrorProps({ ...first, errorCategory: 'timeout' })).not.toHaveProperty(
+			'trial_state',
+		)
 	})
 
 	it('drops an unknown step', () => {

@@ -3,6 +3,7 @@ import {
 	type FlowName,
 	type FlowStepDetail,
 	type FlowStepName,
+	type FlowTrialState,
 	buildFlowErrorProps,
 	buildFlowStepProps,
 	createFlowClock,
@@ -54,7 +55,7 @@ export async function trackFlowStep<F extends FlowName>(
 
 /** One `flow_error`, with a category from the fixed list and never the error text. Best-effort: never throws. */
 export async function trackFlowError<F extends FlowName>(
-	p: FlowEventBase<F> & { errorCategory: FlowErrorCategory },
+	p: FlowEventBase<F> & { errorCategory: FlowErrorCategory; trialState?: FlowTrialState },
 ): Promise<void> {
 	const props = buildFlowErrorProps({
 		flow: p.flow,
@@ -63,6 +64,7 @@ export async function trackFlowError<F extends FlowName>(
 		surface: 'backend',
 		errorCategory: p.errorCategory,
 		provider: p.provider,
+		trialState: p.trialState,
 	})
 	if (!props) return
 	try {
