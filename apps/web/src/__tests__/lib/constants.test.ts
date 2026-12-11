@@ -95,9 +95,20 @@ describe('statusStage', () => {
 		expect(statusStage('')).toBe('unknown')
 	})
 
-	it('keeps flow statuses on the plain ring', () => {
-		expect(statusStage('supervised')).toBe('unknown')
-		expect(statusStage('pilot')).toBe('unknown')
+	it.each([
+		['pilot', 'define'],
+		['supervised', 'progress'],
+		['draft', 'todo'],
+		['live', 'review'],
+		['paused', 'blocked'],
+		['archived', 'archived'],
+	] as const)('draws the flow status %s as %s', (status, stage) => {
+		expect(statusStage(status)).toBe(stage)
+	})
+
+	it('keeps fully_autonomous and learning on the plain ring', () => {
+		expect(statusStage('fully_autonomous')).toBe('unknown')
+		expect(statusStage('learning')).toBe('unknown')
 	})
 })
 
