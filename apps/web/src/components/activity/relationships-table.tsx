@@ -20,7 +20,6 @@ interface RelationshipsTableProps {
 interface RelationshipRow {
 	rel: RelationshipResponse
 	linked: ObjectResponse | null
-	linkedId: string
 	direction: 'outbound' | 'inbound'
 }
 
@@ -48,7 +47,7 @@ export function RelationshipsTable({
 			const linkedId = direction === 'outbound' ? rel.targetId : rel.sourceId
 			const linked = objectsById.get(linkedId) ?? null
 			const rows = byType.get(rel.type) ?? []
-			rows.push({ rel, linked, linkedId, direction })
+			rows.push({ rel, linked, direction })
 			byType.set(rel.type, rows)
 		}
 		// Stable display order: known types first, then the rest alphabetically.
@@ -71,7 +70,7 @@ export function RelationshipsTable({
 						<span className="ml-1 text-muted-foreground/70 normal-case">({rows.length})</span>
 					</h4>
 					<div className="rounded border border-border divide-y divide-border">
-						{rows.map(({ rel, linked, linkedId, direction }) => (
+						{rows.map(({ rel, linked, direction }) => (
 							<div key={rel.id} className="group flex items-center gap-2 px-2 py-1.5 text-sm">
 								<span className="text-[10px] uppercase tracking-wider text-muted-foreground w-12 shrink-0">
 									{direction === 'outbound' ? '→' : '←'}
@@ -87,7 +86,7 @@ export function RelationshipsTable({
 								) : (
 									<span className="text-muted-foreground line-through truncate flex-1 min-w-0">
 										{(direction === 'outbound' ? rel.targetTitle : rel.sourceTitle) ??
-											`Unknown (${linkedId.slice(0, 8)})`}
+											'Item removed'}
 									</span>
 								)}
 								{linked && <TypeBadge type={linked.type} />}
