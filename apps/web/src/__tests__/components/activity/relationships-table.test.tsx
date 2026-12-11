@@ -101,6 +101,31 @@ describe('RelationshipsTable', () => {
 		expect(screen.queryByText('My own bet title')).not.toBeInTheDocument()
 	})
 
+	it('reads "Item removed" with no id text when a missing link has no title', async () => {
+		const user = userEvent.setup()
+		const onDelete = vi.fn()
+		const rel = buildRelationshipResponse({
+			id: 'r-missing-notitle',
+			type: 'informs',
+			sourceId: 'deleted-insight-id-12345',
+			targetId: 'bet-1',
+		})
+		render(
+			<RelationshipsTable
+				objectId="bet-1"
+				relationships={[rel]}
+				objectsById={new Map()}
+				workspaceId="ws-1"
+				onDelete={onDelete}
+			/>,
+		)
+		const label = screen.getByText('Item removed')
+		expect(label).toHaveClass('line-through')
+		expect(screen.queryByText(/deleted-/)).not.toBeInTheDocument()
+		await user.click(screen.getByRole('button', { name: /remove link/i }))
+		expect(onDelete).toHaveBeenCalledWith('r-missing-notitle')
+	})
+
 	it('calls onDelete with the relationship id when remove button is clicked', async () => {
 		const user = userEvent.setup()
 		const onDelete = vi.fn()
