@@ -140,15 +140,17 @@ export type StatusStage =
 	| 'done'
 	| 'cancelled'
 	| 'blocked'
+	| 'archived'
 	| 'unknown'
 
 const STAGE_STATUSES: Record<Exclude<StatusStage, 'unknown'>, readonly string[]> = {
 	done: ['done', 'completed', 'complete', 'validated', 'succeeded', 'closed', 'shipped', 'merged'],
 	review: ['in_review', 'review', 'reviewing', 'ready_for_review', 'live', 'scored'],
-	progress: ['in_progress', 'active', 'processing', 'running', 'working', 'testing'],
+	progress: ['in_progress', 'active', 'processing', 'running', 'working', 'testing', 'supervised'],
 	cancelled: ['cancelled', 'canceled', 'discarded', 'failed', 'rejected', 'abandoned'],
 	blocked: ['blocked', 'paused', 'parked', 'on_hold', 'at_risk', 'stalled'],
-	define: ['define'],
+	archived: ['archived'],
+	define: ['define', 'pilot'],
 	todo: [
 		'backlog',
 		'todo',
@@ -169,8 +171,8 @@ const STAGE_STATUSES: Record<Exclude<StatusStage, 'unknown'>, readonly string[]>
 
 // The v3 status ring has a stage per kind of status: a dashed ring (not
 // started), a quarter filled (define), half filled (in progress), three quarters filled (in review), a
-// solid tick (done), a cross (cancelled) and a pause mark in the warning colour
-// (blocked). Workspace statuses are free text, so anything unrecognised is
+// solid tick (done), a cross (cancelled), a pause mark in the warning colour
+// (blocked) and a muted ring with a short dash (archived). Workspace statuses are free text, so anything unrecognised is
 // `unknown` — its row shows the word beside a neutral ring rather than passing
 // itself off as "not started".
 export function statusStage(status: string): StatusStage {
