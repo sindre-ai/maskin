@@ -72,6 +72,7 @@ describe('NeededTools', () => {
 		providers = [
 			provider('linear', 'Linear'),
 			provider('gmail', 'Gmail'),
+			provider('microsoft', 'Microsoft'),
 			provider('slack', 'Slack', true),
 		]
 		integrations = []
@@ -97,11 +98,35 @@ describe('NeededTools', () => {
 
 		expect(screen.getAllByTestId('connect-card').map((el) => el.textContent)).toEqual([
 			'gmail',
+			'microsoft',
 			'linear',
-			'slack',
 		])
 		expect(screen.getByRole('heading', { name: 'Tools for this job' })).toBeInTheDocument()
 		expect(screen.getByText('1 more tool needs setup')).toBeInTheDocument()
+	})
+
+	it('offers Outlook beside Gmail so a person on Outlook can connect their own mail', () => {
+		renderTools([{ provider: 'gmail' }])
+		expect(screen.getAllByTestId('connect-card').map((el) => el.textContent)).toEqual([
+			'gmail',
+			'microsoft',
+		])
+	})
+
+	it('does not add a second Outlook row when the writer already named Microsoft', () => {
+		renderTools([{ provider: 'gmail' }, { provider: 'microsoft' }])
+		expect(screen.getAllByTestId('connect-card')).toHaveLength(2)
+	})
+
+	it('stops asking for Gmail once Outlook is connected and ready', () => {
+		integrations = [active('microsoft')]
+		agentTools = {
+			mcpServers: { microsoft: { type: 'http', url: 'https://microsoft.example/mcp' } },
+		}
+		renderTools([{ provider: 'gmail' }])
+
+		expect(screen.getByText('Connected: Microsoft')).toBeInTheDocument()
+		expect(screen.queryByTestId('connect-card')).not.toBeInTheDocument()
 	})
 
 	it('skips a provider that is unknown', () => {

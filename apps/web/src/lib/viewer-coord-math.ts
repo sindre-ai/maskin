@@ -28,6 +28,14 @@ export function computeFit(doc: Size, viewport: Size): number {
 	return clampZoom(Math.min(viewport.w / doc.w, viewport.h / doc.h))
 }
 
+// Fit-to-width: scale the natural document D so its width equals the viewport
+// width, `k = Vw/Dw`, clamped to [ZOOM_MIN, ZOOM_MAX]. A document taller than
+// the viewport scrolls down; there is never a sideways scroll at this zoom.
+export function computeFitWidth(doc: Size, viewport: Size): number {
+	if (doc.w <= 0 || viewport.w <= 0) return ZOOM_MIN
+	return clampZoom(viewport.w / doc.w)
+}
+
 // A re-fit that moves k by less than this fraction is noise, not a new size.
 export const FIT_TOLERANCE = 0.01
 

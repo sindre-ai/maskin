@@ -136,6 +136,7 @@ import {
 	attachesServer,
 	effectiveAccess,
 	listAgentAccess,
+	savedIntegrationLevel,
 } from '../lib/integrations/agent-access'
 import {
 	CUSTOM_MCP_PROVIDER,
@@ -154,6 +155,7 @@ import {
 	buildExtensionMcpServers,
 	createExtensionMcpKeyReader,
 } from '../lib/integrations/extensions-db'
+import { integrationSkillsFor } from '../lib/integrations/integration-skills'
 import { byoApiKeyEnvName, redactLaunchEnv } from '../lib/integrations/keychain-env'
 import {
 	findUnresolvedKeychainReferences,
@@ -243,7 +245,6 @@ import {
 } from '../lib/mcp-session-header'
 import { READABLE_PROMPT_ENV, isReadablePromptEnabled } from '../lib/readable-prompt'
 import { withRunTiming } from '../lib/run-timing'
-import { resolveAgentSendModes } from '../lib/send-permissions'
 import { forgetSessionContextSize, recordSessionContextSize } from '../lib/session-context-size'
 import { sessionLogRedactor } from '../lib/session-log-redactor'
 import { sessionMadeChange } from '../lib/session-made-change'
@@ -1441,7 +1442,7 @@ export class SessionManager extends EventEmitter {
 				session.actorId,
 				session.workspaceId,
 				tempDir,
-				{ sessionId },
+				{ sessionId, extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()] },
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
 
@@ -2603,7 +2604,11 @@ export class SessionManager extends EventEmitter {
 				session.actorId,
 				session.workspaceId,
 				tempDir,
-				{ overwrite: true, sessionId },
+				{
+					overwrite: true,
+					sessionId,
+					extraSkillNames: [...(await this.loadIntegrationSkills(session)).values()],
+				},
 			)
 			await this.reportSkillPullFailures(sessionId, pullResult)
 
@@ -3098,8 +3103,11 @@ export class SessionManager extends EventEmitter {
 			(sessionConfig.stop_on_result === true &&
 				(typeof sessionConfig.ask_conversation_id === 'string' ||
 					typeof sessionConfig.origin_conversation_id === 'string'))
-		const sendModes = await this.loadAgentSendModes(session)
-		const accessPreamble = buildAccessPreamble(accessRows, { personReachable, sendModes })
+		const integrationSkills = await this.loadIntegrationSkills(session, accessRows)
+		const accessPreamble = buildAccessPreamble(accessRows, {
+			personReachable,
+			integrationSkills,
+		})
 		const missingToolBlock = personReachable ? MISSING_TOOL_BLOCK : ''
 		const handoffBlock = sessionConfig.conversation ? HANDOFF_PROOF_BLOCK : ''
 		// Last in the prompt on purpose: an agent's own persona often says to ask "one follow-up"
@@ -3165,6 +3173,7 @@ ${accessPreamble}${missingToolBlock}${handoffBlock}${HUMAN_MESSAGE_STYLE}${askWi
 			skillsManifest = await this.agentStorage.resolveWorkspaceSkillManifest(
 				session.actorId,
 				session.workspaceId,
+				[...integrationSkills.values()],
 			)
 		} catch (err) {
 			// Degraded-start: a manifest resolution failure (S3 listing or DB
@@ -3538,12 +3547,15 @@ ${cont.continues_prompt}
 		// whoever grants it should not also have to open each agent and add the server.
 		const accessFor = (integration: typeof integrations.$inferSelect) =>
 			accessByIntegration.get(integration.id) ??
-			effectiveAccess(
-				{
-					providerMode: 'registered',
-					defaultAgentAccess: integration.defaultAgentAccess ?? 'read',
-				},
-				null,
+			savedIntegrationLevel(
+				integration.provider,
+				effectiveAccess(
+					{
+						providerMode: 'registered',
+						defaultAgentAccess: integration.defaultAgentAccess ?? 'read',
+					},
+					null,
+				),
 			)
 		// A workspace can connect several accounts of one gateway provider (two Gmail inboxes). The
 		// ones this agent gets tools for, oldest first; the oldest of all is the one the plain
@@ -3954,6 +3966,16 @@ ${cont.continues_prompt}
 		const primaryGithubIntegrationId = resolvedGithubInstalls[0]?.integrationId
 		if (primaryGithubIntegrationId) {
 			envVars.GITHUB_INTEGRATION_ID = primaryGithubIntegrationId
+			// Owner (lowercase login) -> integration id for every install, so the helper can
+			// pick the install that owns the repo being pushed to. GITHUB_INTEGRATION_ID above
+			// stays the first install: it is the fallback when the owner has no entry here.
+			envVars.GITHUB_INTEGRATION_IDS = JSON.stringify(
+				Object.fromEntries(
+					[...resolvedGithubInstalls]
+						.reverse()
+						.map((r) => [r.ownerLogin.toLowerCase(), r.integrationId]),
+				),
+			)
 			// GITHUB_REPO lets the credential helper append ?repo=owner/name to the
 			// token-mint request; the API side (integrations.ts githubTokenRoute)
 			// uses it to re-discover the current installation id when the App is
@@ -4014,6 +4036,7 @@ ${cont.continues_prompt}
 		}
 		if (primaryGithubIntegrationId) {
 			RESERVED_ENV_KEYS.add('GITHUB_INTEGRATION_ID')
+			RESERVED_ENV_KEYS.add('GITHUB_INTEGRATION_IDS')
 			RESERVED_ENV_KEYS.add('GITHUB_REPO')
 		}
 		const userEnvVars = (sessionConfig.env_vars as Record<string, string>) ?? {}
@@ -4343,22 +4366,6 @@ ${cont.continues_prompt}
 	 * already took (oldest wins), each with a warning that carries no value.
 	 */
 	/** The agent's access per integration. Best effort: a failed lookup falls back to each integration's default. */
-	/** The agent's send setting per kind, for the prompt. Best effort: a failed lookup leaves it out. */
-	private async loadAgentSendModes(session: typeof sessions.$inferSelect) {
-		try {
-			return await resolveAgentSendModes(this.db, {
-				workspaceId: session.workspaceId,
-				agentId: session.actorId,
-			})
-		} catch (err) {
-			logger.warn('Could not load the agent send settings', {
-				sessionId: session.id,
-				error: err instanceof Error ? err.name : 'unknown',
-			})
-			return undefined
-		}
-	}
-
 	private async loadAgentAccess(
 		session: typeof sessions.$inferSelect,
 	): Promise<ActorIntegrationAccess[]> {
@@ -4373,6 +4380,31 @@ ${cont.continues_prompt}
 				error: err instanceof Error ? err.name : 'unknown',
 			})
 			return []
+		}
+	}
+
+	/**
+	 * The skills of the integrations this agent may use, by provider key, limited to the ones the
+	 * workspace really has. Staged into the session next to the attached skills, and named in the
+	 * Integration access block. Best effort: a failed lookup means no extra skills.
+	 */
+	private async loadIntegrationSkills(
+		session: typeof sessions.$inferSelect,
+		accessRows?: ActorIntegrationAccess[],
+	): Promise<Map<string, string>> {
+		try {
+			const wanted = integrationSkillsFor(accessRows ?? (await this.loadAgentAccess(session)))
+			if (wanted.size === 0) return wanted
+			const present = await this.agentStorage.existingSkillNames(session.workspaceId, [
+				...wanted.values(),
+			])
+			return new Map([...wanted].filter(([, name]) => present.has(name)))
+		} catch (err) {
+			logger.warn('Could not resolve the integration skills', {
+				sessionId: session.id,
+				error: err instanceof Error ? err.name : 'unknown',
+			})
+			return new Map()
 		}
 	}
 
@@ -5252,6 +5284,7 @@ ${cont.continues_prompt}
 				sessionId,
 				workspaceId: session.workspaceId,
 				config: session.config as Record<string, unknown> | null,
+				startedAt: session.startedAt,
 			})
 		}
 
@@ -6181,6 +6214,7 @@ ${cont.continues_prompt}
 			reportClaudeSessionAuthDeath({
 				sessionId: session.id,
 				workspaceId: session.workspaceId,
+				startedAt: session.startedAt,
 				config: session.config as Record<string, unknown> | null,
 			})
 		}
@@ -6754,10 +6788,12 @@ ${cont.continues_prompt}
 
 		await runStep('waiting-bound', async () => {
 			// 8. Waiting-bound — rows sitting in session_state='waiting_for_machine'
-			// for >24h are stuck behind a permanent capacity shortfall. This section
-			// does NOT settle them (a waiting row is not a failure — the retry
-			// scheduler in Commit 7 owns re-triggering); it emits a PostHog signal
-			// so on-call sees the accumulation.
+			// for >24h are stuck behind a permanent capacity shortfall. Every stuck
+			// state emits a PostHog signal once, with a reason, so on-call sees the
+			// accumulation. A row is also settled as failed (dispatch_failure) when
+			// nothing can still start it: it is not held at the daily limit and has
+			// no pending dispatch-queue row. Held rows and rows with a live queue
+			// row (due, leased or backing off) are waiting for real and stay.
 			const waitingStuck = await this.db
 				.select()
 				.from(sessions)
@@ -6768,23 +6804,146 @@ ${cont.continues_prompt}
 					),
 				)
 			for (const session of waitingStuck) {
-				logger.warn(`Session waiting for machine >24h: ${session.id}`, {
-					workspaceId: session.workspaceId,
-					stateEnteredAt: session.stateEnteredAt,
-				})
-				await capturePosthogEvent('session_waiting_stuck', session.id, {
-					workspace_id: session.workspaceId,
-					actor_id: session.actorId,
-					state_entered_at: session.stateEnteredAt?.toISOString() ?? null,
-					waited_hours: session.stateEnteredAt
+				// Once per stuck state. The state is named by state_entered_at: the reaper
+				// remembers the one it reported in config.waiting_stuck_emitted_for, so the
+				// next pass over the same state stays quiet and a new state reports again.
+				// The write is the claim, so two replicas cannot both report it.
+				const stateKey = session.stateEnteredAt?.toISOString() ?? 'unknown'
+				const [claimed] = await this.db
+					.update(sessions)
+					.set({
+						config: sql`coalesce(${sessions.config}, '{}'::jsonb) || ${JSON.stringify({ waiting_stuck_emitted_for: stateKey })}::jsonb`,
+					})
+					.where(
+						and(
+							eq(sessions.id, session.id),
+							eq(sessions.sessionState, 'waiting_for_machine'),
+							sql`${sessions.config}->>'waiting_stuck_emitted_for' is distinct from ${stateKey}`,
+						),
+					)
+					.returning({ id: sessions.id })
+				// The settle check below runs whether or not this pass reported the state,
+				// so a row that was reported on an earlier pass is still settled.
+				if (claimed) {
+					// Why it waits: held at the daily limit, a queue row that has not run yet, or no
+					// queue row at all (nothing will ever start it).
+					const [queueRow] = await this.db
+						.select({
+							attempt: sessionDispatchAttempts.attempt,
+							maxAttempts: sessionDispatchAttempts.maxAttempts,
+							status: sessionDispatchAttempts.status,
+							nextAttemptAt: sessionDispatchAttempts.nextAttemptAt,
+						})
+						.from(sessionDispatchAttempts)
+						.where(eq(sessionDispatchAttempts.sessionId, session.id))
+						.limit(1)
+					const held = (session.config as { held?: { released_at?: string } } | null)?.held
+					const reason =
+						held && !held.released_at
+							? 'held_at_daily_limit'
+							: queueRow
+								? 'queue_row_exists'
+								: 'no_queue_row'
+					const waitedHours = session.stateEnteredAt
 						? Math.round((Date.now() - session.stateEnteredAt.getTime()) / (60 * 60 * 1000))
-						: null,
-				}).catch((err) =>
-					logger.warn('Failed to emit session_waiting_stuck PostHog event', {
+						: null
+
+					logger.warn(`Session waiting for machine >24h: ${session.id}`, {
+						workspaceId: session.workspaceId,
+						stateEnteredAt: session.stateEnteredAt,
+						reason,
+					})
+					await capturePosthogEvent('session_waiting_stuck', session.id, {
+						workspace_id: session.workspaceId,
+						actor_id: session.actorId,
+						state_entered_at: session.stateEnteredAt?.toISOString() ?? null,
+						waited_hours: waitedHours,
+						reason,
+						...(queueRow
+							? {
+									queue_attempts: queueRow.attempt,
+									queue_max_attempts: queueRow.maxAttempts,
+									queue_status: queueRow.status,
+									queue_next_attempt_at: queueRow.nextAttemptAt.toISOString(),
+								}
+							: {}),
+					}).catch((err) =>
+						logger.warn('Failed to emit session_waiting_stuck PostHog event', {
+							sessionId: session.id,
+							error: String(err),
+						}),
+					)
+				}
+
+				// Re-read with the full condition so a row that moved on, was held or got a
+				// queue row since the select above is left alone.
+				const [orphan] = await this.db
+					.select({ id: sessions.id })
+					.from(sessions)
+					.where(
+						and(
+							eq(sessions.id, session.id),
+							eq(sessions.sessionState, 'waiting_for_machine'),
+							lt(sessions.stateEnteredAt, waitingBoundCutoff),
+							notInArray(sessions.status, [...TERMINAL_STATUSES, 'running']),
+							sql`NOT ${heldNotReleased}`,
+							sql`NOT EXISTS (
+								SELECT 1 FROM ${sessionDispatchAttempts}
+								WHERE ${sessionDispatchAttempts.sessionId} = ${sessions.id}
+									AND ${sessionDispatchAttempts.status} = 'pending'
+							)`,
+						),
+					)
+					.limit(1)
+				if (!orphan) continue
+
+				const waitedHours = session.stateEnteredAt
+					? Math.round((Date.now() - session.stateEnteredAt.getTime()) / (60 * 60 * 1000))
+					: null
+				const waitingFailureReason: SessionResultFailureReason = {
+					provider: 'maskin',
+					reason_code: 'dispatch_failed',
+					human_message:
+						'This session never started — it waited more than 24 hours for a machine and nothing was queued to start it. It was closed out automatically. Nothing was executed. Start a new session to try again.',
+					http_status: null,
+					reset_at: null,
+					verbatim_output: `Sat in waiting_for_machine for ${waitedHours ?? 'over 24'}h with no pending dispatch-queue row and no daily-limit hold.`,
+				}
+				logger.warn(`Failing session stuck waiting for a machine: ${session.id}`, {
+					workspaceId: session.workspaceId,
+					waitedHours,
+				})
+				// The stop is not skipped: the dispatcher may have reached an agent server
+				// before the state stopped moving. It is by session id and idempotent.
+				const settled = await settleSession(
+					session.id,
+					{
+						kind: 'fail',
+						classification: 'dispatch_failure',
+						source: 'reaper',
+						reason: 'Session stuck waiting for a machine with no queued dispatch',
+						exitCode: 0,
+						failureReason: waitingFailureReason,
+					},
+					this.buildSettleDeps({ skipPush: true }),
+				)
+				await this.insertSystemLog(session.id, waitingFailureReason.human_message).catch((err) =>
+					logger.warn('Failed to append waiting-stuck log line', {
 						sessionId: session.id,
 						error: String(err),
 					}),
 				)
+				if (!settled.alreadySettled) {
+					this.telemetry.recordSessionEnded({
+						sessionId: session.id,
+						endReason: 'failed',
+						durationMs: elapsedMs(session.startedAt, session.createdAt),
+						agentServerUrl: LOCAL_RUNTIME_BUCKET,
+						contextObjectId: session.initiatedFromObjectId,
+					})
+				}
+				await this.clearActiveSession(session.id)
+				await this.cleanupSession(session.id)
 			}
 		})
 
@@ -7817,6 +7976,7 @@ ${cont.continues_prompt}
 				sessionId,
 				workspaceId: updated.workspaceId,
 				config: updated.config as Record<string, unknown> | null,
+				startedAt: updated.startedAt,
 			})
 		}
 

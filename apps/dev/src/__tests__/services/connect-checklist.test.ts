@@ -67,7 +67,7 @@ describe('startConnectChecklistSession', () => {
 		})
 		expect(arg.actionPrompt).toContain('Ada')
 		expect(arg.actionPrompt).toContain('PostHog')
-		expect(arg.actionPrompt).toContain('read and write')
+		expect(arg.actionPrompt).toContain('full access')
 		expect(arg.actionPrompt).toContain(CONNECT_CHECKLIST_SKILL)
 	})
 
@@ -128,10 +128,10 @@ describe('buildConnectChecklistPrompt', () => {
 	})
 
 	it('words each access level', () => {
-		const p = (access: 'read' | 'read_write' | 'none') =>
+		const p = (access: 'read' | 'draft' | 'read_write' | 'none') =>
 			buildConnectChecklistPrompt({ person: 'Ada', tool: 'Notion', access })
 		expect(p('read')).toContain('Agent access to it: read.')
-		expect(p('read_write')).toContain('read and write')
+		expect(p('read_write')).toContain('full access')
 		expect(p('none')).toContain('none yet')
 	})
 })

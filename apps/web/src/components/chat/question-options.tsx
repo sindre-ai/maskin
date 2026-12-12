@@ -1,4 +1,5 @@
 import { AnsweredQuestionRow } from '@/components/chat/answered-question-row'
+import { LinkedText } from '@/components/chat/linked-text'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -203,7 +204,9 @@ export function QuestionOptions({
 					// biome-ignore lint/suspicious/noArrayIndexKey: headers are not unique
 					<fieldset key={index} className="flex flex-col gap-1.5 border-0 p-0">
 						<legend className="eyebrow">{q.header}</legend>
-						<p className="text-[13.5px] leading-[1.5] text-foreground">{text.lead}</p>
+						<p className="text-[13.5px] leading-[1.5] text-foreground break-words">
+							<LinkedText text={text.lead} />
+						</p>
 						{text.detail ? <CutText text={text.detail} lines={QUESTION_DETAIL_LINES} /> : null}
 						<ViewerTooltip className="block">
 							{/* Options that come with a reason are full-width rows (label, then the reason),
@@ -372,32 +375,34 @@ export function CutText({
 	const [expanded, setExpanded] = useState(false)
 	const [isCut, setIsCut] = useState(false)
 	const ref = useRef<HTMLParagraphElement>(null)
+	// A link must never sit behind Show all, so text carrying one is shown in full.
+	const hasLink = /https?:\/\//.test(text)
 
 	// Only measured while clamped, so once opened the button stays for Show less.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new text needs measuring again
 	useLayoutEffect(() => {
 		const el = ref.current
-		if (expanded || !el) return
+		if (expanded || hasLink || !el) return
 		const measure = () => setIsCut(el.scrollHeight > el.clientHeight + 1)
 		measure()
 		if (typeof ResizeObserver === 'undefined') return
 		const observer = new ResizeObserver(measure)
 		observer.observe(el)
 		return () => observer.disconnect()
-	}, [expanded, text])
+	}, [expanded, hasLink, text])
 
 	return (
 		<div className="flex flex-col items-start">
 			<p
 				ref={ref}
 				data-question-detail=""
-				data-cut={!expanded}
+				data-cut={!expanded && !hasLink}
 				className={cn(
 					'w-full whitespace-pre-wrap break-words text-[13px] leading-[1.5] text-foreground',
 					className,
 				)}
 				style={
-					expanded
+					expanded || hasLink
 						? undefined
 						: {
 								display: '-webkit-box',
@@ -407,9 +412,9 @@ export function CutText({
 							}
 				}
 			>
-				{text}
+				<LinkedText text={text} />
 			</p>
-			{isCut ? (
+			{isCut && !hasLink ? (
 				<Button
 					type="button"
 					variant="link"

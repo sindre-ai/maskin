@@ -7,8 +7,6 @@ vi.mock('@tanstack/react-router', async () => {
 	return mockTanStackRouter()
 })
 
-vi.mock('@/hooks/use-feature-flag', () => ({ useFeatureFlag: () => false }))
-
 vi.mock('@/lib/auth', () => ({ getStoredActor: () => ({ id: 'me', name: 'Me', type: 'human' }) }))
 
 vi.mock('@/lib/api', () => ({

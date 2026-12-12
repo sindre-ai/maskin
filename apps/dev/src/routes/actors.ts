@@ -102,6 +102,7 @@ import { createEmailOnPreferences } from '../services/email-preferences'
 import { stopSessionsForActors } from '../services/session-cleanup'
 import { startSession } from '../services/session-lifecycle'
 import type { SessionManager } from '../services/session-manager'
+import { syncSupportChatMembersQuietly } from '../services/support-relay'
 import { SeedAgentError, provisionWorkspace } from '../services/workspace-bootstrap'
 import {
 	createWorkspaceDesktopService,
@@ -469,6 +470,8 @@ app.openapi(createActorRoute, async (c) => {
 				}
 				return inserted
 			})
+			// A new person (or Customer Success) in a workspace with a support chat joins its copy.
+			if (actor) await syncSupportChatMembersQuietly(db, memberWorkspaceId)
 		} else {
 			actor = await db.transaction((tx) => insertActorWithKey(tx))
 		}
@@ -1210,11 +1213,22 @@ const actorAccessRoute = createRoute({
 								integration_id: z.string().uuid(),
 								provider: z.string(),
 								name: z.string(),
-								access: z.enum(['none', 'read', 'read_write']),
+								access: z.enum(['none', 'read', 'draft', 'read_write']),
 								source: z.enum(['grant', 'default']),
-								default_access: z.enum(['read', 'read_write', 'none']),
+								default_access: z.enum(['read', 'draft', 'read_write', 'none']),
 								server_attached: z.boolean(),
 								created_by: z.string().uuid(),
+								// The named groups of actions this integration has, each with the agent's level
+								// for it. Empty when the integration has none.
+								groups: z.array(
+									z.object({
+										key: z.string(),
+										label: z.string(),
+										draft: z.boolean(),
+										level: z.enum(['none', 'read', 'draft', 'read_write']),
+										source: z.enum(['group', 'integration']),
+									}),
+								),
 							}),
 						),
 						credentials: z.array(
@@ -1258,8 +1272,7 @@ app.openapi(actorAccessRoute, (async (c) => {
 		.where(eq(actors.id, id))
 		.limit(1)
 	const mailboxMissing =
-		target?.type === 'agent' &&
-		(await agentLacksMailbox(db, { workspaceId, actorId: id, rows: view.integrations }))
+		target?.type === 'agent' && (await agentLacksMailbox(db, { workspaceId, actorId: id }))
 	return c.json({ ...view, mailbox_missing: mailboxMissing }, 200)
 }) as RouteHandler<typeof actorAccessRoute, Env>)
 

@@ -40,8 +40,13 @@ const MAX_LIST_PAGES = 20
 
 interface ListedTool {
 	name: string
+	description?: string
 	inputSchema?: unknown
+	annotations?: { readOnlyHint?: boolean }
 }
+
+/** Gets every tool a server listed, with its description. Only the integration readme asks. */
+export type OnListed = (tools: ListedTool[]) => void
 
 async function listAllTools(client: Client, timeout?: number): Promise<ListedTool[]> {
 	const listed: ListedTool[] = []
@@ -75,13 +80,18 @@ export function probeBuiltin(): ProbeResult {
 }
 
 /** Class B: ask an in-process MCP server for tools/list over a linked in-memory pair. */
-async function listInMemory(server: McpServer): Promise<Record<string, string>> {
+async function listInMemory(
+	server: McpServer,
+	onListed?: OnListed,
+): Promise<Record<string, string>> {
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
 	const client = new Client({ name: 'capability-scan', version: '1.0.0' }, { capabilities: {} })
 	await server.connect(serverTransport)
 	try {
 		await client.connect(clientTransport)
-		return hashListed(await listAllTools(client))
+		const listed = await listAllTools(client)
+		onListed?.(listed)
+		return hashListed(listed)
 	} finally {
 		await client.close().catch(() => undefined)
 		await server.close().catch(() => undefined)
@@ -92,6 +102,7 @@ async function probeInProcess(
 	db: Database,
 	workspaceId: string,
 	source: CapabilitySource,
+	onListed?: OnListed,
 ): Promise<ProbeResult> {
 	let server: McpServer
 	switch (source.provider) {
@@ -119,7 +130,7 @@ async function probeInProcess(
 		default:
 			throw new Error(`No in-process probe for provider ${source.provider}`)
 	}
-	return { tools: await listInMemory(server), specHash: null }
+	return { tools: await listInMemory(server, onListed), specHash: null }
 }
 
 /** Class C, hosted HTTP: one authenticated tools/list with the customer's own token. */
@@ -127,6 +138,7 @@ async function probeHosted(
 	db: Database,
 	workspaceId: string,
 	source: CapabilitySource,
+	onListed?: OnListed,
 ): Promise<ProbeResult> {
 	if (!source.provider || !source.integrationId)
 		throw new Error('Hosted source without integration')
@@ -166,7 +178,9 @@ async function probeHosted(
 				}),
 				{ timeout: HOSTED_TIMEOUT_MS },
 			)
-			return { tools: hashListed(await listAllTools(client, HOSTED_TIMEOUT_MS)), specHash: null }
+			const listed = await listAllTools(client, HOSTED_TIMEOUT_MS)
+			onListed?.(listed)
+			return { tools: hashListed(listed), specHash: null }
 		} catch (err) {
 			if (isAuthRevokedError(err)) throw err
 			lastError = err
@@ -186,14 +200,19 @@ function probeStdioSpec(): ProbeResult {
 	return { tools: {}, specHash: hashServerSpec(GITHUB_MCP_SERVER_SPEC) }
 }
 
-export const probeSource: ProbeFn = async (db, workspaceId, source) => {
+export const probeSource = async (
+	db: Database,
+	workspaceId: string,
+	source: CapabilitySource,
+	onListed?: OnListed,
+): Promise<ProbeResult> => {
 	switch (source.probe) {
 		case 'builtin':
 			return probeBuiltin()
 		case 'in_process':
-			return probeInProcess(db, workspaceId, source)
+			return probeInProcess(db, workspaceId, source, onListed)
 		case 'hosted_http':
-			return probeHosted(db, workspaceId, source)
+			return probeHosted(db, workspaceId, source, onListed)
 		case 'stdio_spec':
 			return probeStdioSpec()
 	}

@@ -1,5 +1,10 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { EmptyState } from '@/components/shared/empty-state'
+import {
+	ListEmptyState,
+	ListSearchError,
+	SearchEverythingRow,
+} from '@/components/shared/list-search/list-search-parts'
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { Button } from '@/components/ui/button'
@@ -28,6 +33,17 @@ interface ConversationSearchResultsProps {
 	onOpen: (position: number) => void
 	/** Replaces the empty result's wording (the new chat list's own copy). */
 	emptyTitle?: string
+	/**
+	 * The new list's search states: the words alone are marked (the query also holds operators),
+	 * an empty or failed search says so in the list-search wording, and the last row hands the
+	 * words and filters to the Search page.
+	 */
+	listSearch?: {
+		words: string
+		hasFilters: boolean
+		onClearFilters: () => void
+		onSearchEverything: () => void
+	}
 }
 
 /**
@@ -43,8 +59,14 @@ export function ConversationSearchResults({
 	loaded,
 	onOpen,
 	emptyTitle,
+	listSearch,
 }: ConversationSearchResultsProps) {
 	const rows = search.data?.results ?? []
+	// Marked and matched on the words alone when the query also holds operators.
+	const marked = listSearch ? listSearch.words : query
+	if (search.isError && !search.data && listSearch) {
+		return <ListSearchError onRetry={() => search.refetch()} />
+	}
 	if (search.isError && !search.data) {
 		return (
 			<EmptyState
@@ -59,7 +81,18 @@ export function ConversationSearchResults({
 			/>
 		)
 	}
-	if (!search.data) return <ListSkeleton rows={6} />
+	if (!search.data) return <ListSkeleton rows={listSearch ? 5 : 6} />
+	if (rows.length === 0 && listSearch) {
+		return (
+			<ListEmptyState
+				noun={{ singular: 'chat', plural: 'chats' }}
+				words={listSearch.words}
+				hasPills={listSearch.hasFilters}
+				onClearFilters={listSearch.onClearFilters}
+				onSearchEverything={listSearch.onSearchEverything}
+			/>
+		)
+	}
 	if (rows.length === 0) {
 		return (
 			<EmptyState
@@ -85,12 +118,15 @@ export function ConversationSearchResults({
 					key={row.id}
 					workspaceId={workspaceId}
 					row={row}
-					query={query}
+					query={marked}
 					conversation={known.get(row.id)}
 					archived={isArchivedHit(row, loaded)}
 					onOpen={() => onOpen(index + 1)}
 				/>
 			))}
+			{listSearch ? (
+				<SearchEverythingRow words={listSearch.words} onClick={listSearch.onSearchEverything} />
+			) : null}
 			{search.data.capped ? (
 				<p className="px-2 pt-3 pb-2 text-center text-[11px] text-muted-foreground">
 					Showing the first {rows.length} of {search.data.total} chats. Type more to narrow it.

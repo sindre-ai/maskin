@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { integrations } from '@maskin/db/schema'
+import { events, integrations } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { vi } from 'vitest'
 import type { ResolvedProvider } from '../../lib/integrations/types'
@@ -74,6 +74,37 @@ describe('POST /api/integrations/:provider/connect — api_key providers', () =>
 		expect(rows).toHaveLength(1)
 		expect(rows[0].status).toBe('active')
 		expect(rows[0].externalId).toBe(`${providerName}-personal`)
+	})
+
+	it('logs one integration connected event per connect, reconnect true on the second', async () => {
+		const actorId = getTestActorId()
+		const ws = await insertWorkspace(db, actorId)
+		const providerName = `test-api-key-provider-${randomBytes(4).toString('hex')}`
+		vi.mocked(getProvider).mockReturnValue(buildApiKeyProvider(providerName))
+		const app = buildApp()
+
+		expect((await app.request(connectRequest(providerName, ws.id, { api_key: 'k1' }))).status).toBe(
+			200,
+		)
+		expect((await app.request(connectRequest(providerName, ws.id, { api_key: 'k2' }))).status).toBe(
+			200,
+		)
+
+		const connected = await db
+			.select()
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, ws.id),
+					eq(events.entityType, 'integration'),
+					eq(events.action, 'connected'),
+				),
+			)
+			.orderBy(events.createdAt)
+		expect(connected.map((e) => e.data)).toEqual([
+			{ provider: providerName, reconnect: false },
+			{ provider: providerName, reconnect: true },
+		])
 	})
 
 	it('returns 400 when the api_key is missing from the request body', async () => {

@@ -81,7 +81,7 @@ describe('Agent access in the launch system prompt (Integration)', () => {
 
 		expect(readerPrompt).toContain('## Integration access')
 		expect(readerPrompt).toContain('- Slack: Read (read tools only')
-		expect(writerPrompt).toMatch(/- Slack: Read & write/)
+		expect(writerPrompt).toMatch(/- Slack: Full access/)
 		// The agent's own prompt and the access block both survive.
 		expect(readerPrompt).toContain('Reader agent')
 		expect(readerPrompt.indexOf('Reader agent')).toBeLessThan(
@@ -97,7 +97,7 @@ describe('Agent access in the launch system prompt (Integration)', () => {
 			.where(eq(integrations.id, s.slack.id))
 		expect(await promptFor(s, s.reader.id)).toMatch(/- Slack: No access/)
 		// The explicit grant still wins over a restricted default.
-		expect(await promptFor(s, s.writer.id)).toMatch(/- Slack: Read & write/)
+		expect(await promptFor(s, s.writer.id)).toMatch(/- Slack: Full access/)
 	})
 
 	it('tells a chat session and a helper started from a chat what to do when a tool is missing', async () => {

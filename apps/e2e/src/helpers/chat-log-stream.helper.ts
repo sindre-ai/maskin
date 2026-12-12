@@ -272,7 +272,7 @@ export async function readPersistedCursor(page: Page, sessionId: string): Promis
  * carrying an id, and the poll never touches it — so a non-null cursor is
  * proof the stream delivered at least one row.
  *
- * Each name must be distinct: the transcript renders one step per `tool_use`,
+ * Each name must be distinct: the transcript renders one step row per `tool_use`,
  * and the specs assert each renders exactly once.
  */
 export async function warmUpStream(

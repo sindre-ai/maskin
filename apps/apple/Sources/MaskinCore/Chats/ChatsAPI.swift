@@ -42,6 +42,9 @@ public protocol ConversationsAPI: Sendable {
 	func setLater(conversationID: String, later: Bool) async throws
 	/// The caller's Later chats. The default list leaves them out, so the Later pill asks for them.
 	func listLater(limit: Int, offset: Int) async throws -> ConversationPage
+	/// The support chats (`external=true`): the customer's copy for a customer, our copy of each
+	/// customer's chat for us. The External pill shows these. A source that cannot read them has none.
+	func listExternal(limit: Int, offset: Int) async throws -> ConversationPage
 	/// The list with the attention fields (`needs_you`, `working`, `later`, `error`) filled in. A
 	/// source that cannot read them returns the plain list, so every chat reads as quiet.
 	func listWithAttention(
@@ -75,6 +78,9 @@ extension ConversationsAPI {
 		throw ChatsError("Later isn't available here.")
 	}
 	public func listLater(limit: Int, offset: Int) async throws -> ConversationPage {
+		ConversationPage(conversations: [], hasMore: false)
+	}
+	public func listExternal(limit: Int, offset: Int) async throws -> ConversationPage {
 		ConversationPage(conversations: [], hasMore: false)
 	}
 	public func listWithAttention(

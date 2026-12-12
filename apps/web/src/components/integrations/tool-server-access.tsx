@@ -40,7 +40,7 @@ export function summarizeToolServerAccess(
 
 /**
  * Which agents get a custom tool server. One Maskin can sit in front of (an HTTP server at a
- * public address) has the same Read / Read & write / No access as a built-in integration. One that
+ * public address) has the same Read / Full access / No access as a built-in integration. One that
  * runs inside the agent's container is on or off, because Maskin cannot see its tool calls.
  * "All agents" is the default for agents without their own entry, so a new agent gets it too.
  */
@@ -51,7 +51,7 @@ export function ToolServerAccess({
 	integration: IntegrationResponse
 	workspaceId: string
 }) {
-	// Maskin sits in front of it: the same Read / Read & write / No access as a built-in integration.
+	// Maskin sits in front of it: the same Read / Full access / No access as a built-in integration.
 	const gated = (integration.config as { custom_mcp?: { gated?: boolean } }).custom_mcp?.gated
 	if (gated) return <AgentAccess integration={integration} workspaceId={workspaceId} />
 	return <ToolServerSwitches integration={integration} workspaceId={workspaceId} />

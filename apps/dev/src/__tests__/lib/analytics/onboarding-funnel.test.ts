@@ -13,6 +13,7 @@ vi.mock('../../../lib/session-access', () => ({ startedByPerson: startedByPerson
 
 import {
 	firstRunErrorCategory,
+	readTrialState,
 	startRefusalCategory,
 	trackFirstRunRefused,
 	trackFirstRunSettled,
@@ -83,6 +84,69 @@ describe('trackFirstRunStarted', () => {
 	it('sends nothing for a run with no chat, such as the welcome session', async () => {
 		await trackFirstRunStarted(dbWith([]), { ...session, conversationId: null })
 		expect(trackFlowStepMock).not.toHaveBeenCalled()
+	})
+})
+
+describe('readTrialState', () => {
+	it('reads awaiting_card and started from the workspace billing settings', async () => {
+		const waiting = { settings: { billing: { plan: 'trial', trial_state: 'awaiting_card' } } }
+		const started = { settings: { billing: { plan: 'trial', trial_state: 'started' } } }
+		expect(await readTrialState(dbWith([waiting]), 'ws-1')).toBe('awaiting_card')
+		expect(await readTrialState(dbWith([started]), 'ws-1')).toBe('started')
+	})
+
+	it('reads none when the workspace has no trial state', async () => {
+		expect(await readTrialState(dbWith([{ settings: {} }]), 'ws-1')).toBe('none')
+		expect(await readTrialState(dbWith([{ settings: { billing: { plan: 'pro' } } }]), 'ws-1')).toBe(
+			'none',
+		)
+	})
+
+	it('reads nothing when the workspace is missing or the read fails', async () => {
+		expect(await readTrialState(dbWith([]), 'ws-1')).toBeUndefined()
+		const broken = {
+			select: () => {
+				throw new Error('db down')
+			},
+		} as never
+		expect(await readTrialState(broken, 'ws-1')).toBeUndefined()
+	})
+})
+
+describe('trial state on the first-run steps', () => {
+	const waiting = { settings: { billing: { plan: 'trial', trial_state: 'awaiting_card' } } }
+
+	it('adds trial_state to first_run_started', async () => {
+		await trackFirstRunStarted(dbWith([], [waiting]), session)
+		expect(trackFlowStepMock).toHaveBeenCalledWith(
+			expect.objectContaining({
+				step: 'first_run_started',
+				detail: { trial_state: 'awaiting_card' },
+			}),
+		)
+	})
+
+	it('adds trial_state to first_run_completed', async () => {
+		await trackFirstRunSettled(dbWith([session], [], [waiting]), 'sess-1', 'completed', undefined)
+		expect(trackFlowStepMock).toHaveBeenCalledWith(
+			expect.objectContaining({
+				step: 'first_run_completed',
+				detail: { trial_state: 'awaiting_card' },
+			}),
+		)
+	})
+
+	it('adds trial_state to a failed first run and a refused one', async () => {
+		await trackFirstRunSettled(dbWith([session], [], [waiting]), 'sess-1', 'failed', undefined)
+		await trackFirstRunRefused(dbWith([], [waiting]), {
+			workspaceId: 'ws-1',
+			humanId: 'human-1',
+			err: Object.assign(new Error('x'), { name: 'TrialNotStartedError' }),
+		})
+		expect(trackFlowErrorMock).toHaveBeenCalledTimes(2)
+		for (const call of trackFlowErrorMock.mock.calls) {
+			expect(call[0]).toMatchObject({ trialState: 'awaiting_card' })
+		}
 	})
 })
 

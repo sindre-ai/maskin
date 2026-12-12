@@ -23,7 +23,7 @@ import {
 	stripAgentCsp,
 	stripMetaRefresh,
 } from '@/lib/mini-app'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // Extracts the data-slot bootstrap <script> body from a prepared document so
 // the getter can be evaluated against a live jsdom document (jsdom does not
@@ -491,6 +491,103 @@ describe('prepareBridgedViewHtml', () => {
 		expect(prepared).toContain('e.source!==parent.parent')
 		expect(prepared).toContain(`parent.parent.postMessage({type:'${BRIDGE_QUERY_MESSAGE}'`)
 		expect(prepared).toContain(`parent.parent.postMessage({type:'${VIEWER_DOC_SIZE_MESSAGE}'`)
+	})
+})
+
+describe('link opener', () => {
+	const doc = '<html><head></head><body><h1>x</h1></body></html>'
+	const MARK = 'window.open(u.href'
+
+	it('rides the frames that allow popups and stays out of the bridged and isolation frames', () => {
+		expect(prepareMiniAppHtml(doc)).toContain(MARK)
+		expect(prepareStoryHtml(doc)).toContain(MARK)
+		expect(prepareViewerHtml(doc)).toContain(MARK)
+		// Those frames have no allow-popups on purpose.
+		expect(prepareBridgedViewHtml(doc)).not.toContain(MARK)
+		expect(prepareIsolatedViewHtml(doc)).not.toContain(MARK)
+	})
+
+	describe('in the page', () => {
+		// Each run adds listeners to the shared document; take them off again so runs do not stack.
+		const added: [string, EventListenerOrEventListenerObject][] = []
+		afterEach(() => {
+			for (const [type, fn] of added.splice(0)) document.removeEventListener(type, fn)
+			vi.unstubAllGlobals()
+		})
+		const run = () => {
+			const script = /<script>(\(function\(\)\{function open\(e\)[\s\S]*?)<\/script>/.exec(
+				prepareMiniAppHtml(doc),
+			)?.[1]
+			if (!script) throw new Error('link opener not found')
+			const open = vi.fn()
+			vi.stubGlobal('open', open)
+			document.body.innerHTML =
+				'<a id="plain" href="https://app.example/objects/1"><span id="inner">plain</span></a>' +
+				'<a id="rel" href="/objects/2">rel</a>' +
+				'<a id="blank" target="_blank" href="https://app.example/objects/3">blank</a>' +
+				'<a id="hash" href="#top">hash</a>' +
+				'<a id="mail" href="mailto:a@b.example">mail</a>' +
+				'<a id="own" href="https://app.example/objects/4">own</a>'
+			const realAdd = document.addEventListener.bind(document)
+			vi.spyOn(document, 'addEventListener').mockImplementation((type, fn, opts) => {
+				added.push([type, fn])
+				realAdd(type, fn, opts)
+			})
+			// Runs the injected script as the frame would.
+			new Function(script)()
+			vi.restoreAllMocks()
+			return open
+		}
+		const click = (id: string, init: MouseEventInit = {}) => {
+			const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init })
+			document.getElementById(id)?.dispatchEvent(ev)
+			return ev
+		}
+
+		it('opens a plain link in a new tab instead of navigating the frame', () => {
+			const open = run()
+			const ev = click('plain')
+			expect(ev.defaultPrevented).toBe(true)
+			expect(open).toHaveBeenCalledWith('https://app.example/objects/1', '_blank', 'noopener')
+		})
+
+		it('finds the link from a click on an element inside it', () => {
+			const open = run()
+			click('inner')
+			expect(open).toHaveBeenCalledTimes(1)
+		})
+
+		it('resolves a relative link against the document', () => {
+			const open = run()
+			click('rel')
+			expect(open).toHaveBeenCalledTimes(1)
+			expect(open.mock.calls[0][0]).toMatch(/^https?:\/\/.+\/objects\/2$/)
+		})
+
+		it('leaves a plain target=_blank click to the browser', () => {
+			const open = run()
+			const ev = click('blank')
+			expect(ev.defaultPrevented).toBe(false)
+			expect(open).not.toHaveBeenCalled()
+		})
+
+		it('takes a ctrl click and a middle click, which would open a tab that keeps the sandbox', () => {
+			const open = run()
+			click('blank', { ctrlKey: true })
+			document
+				.getElementById('plain')
+				?.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
+			expect(open).toHaveBeenCalledTimes(2)
+		})
+
+		it('keeps same-document and mail links, and a click the page already handled', () => {
+			const open = run()
+			expect(click('hash').defaultPrevented).toBe(false)
+			expect(click('mail').defaultPrevented).toBe(false)
+			document.getElementById('own')?.addEventListener('click', (e) => e.preventDefault())
+			click('own')
+			expect(open).not.toHaveBeenCalled()
+		})
 	})
 })
 

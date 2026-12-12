@@ -300,6 +300,12 @@ vi.mock('@maskin/db/schema', () => {
 		events: {
 			_: { name: 'events' },
 		},
+		// chat-notifications reads actors.metadata when it loads (the support relay marker), so the
+		// stub needs the column even though this queue never touches the actors table.
+		actors: {
+			_: { name: 'actors' },
+			metadata: col('metadata'),
+		},
 	}
 })
 

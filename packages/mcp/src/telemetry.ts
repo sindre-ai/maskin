@@ -528,6 +528,7 @@ export const MUTATION_TOOL_KINDS: Record<string, string> = {
 	create_objects: 'create',
 	update_objects: 'update',
 	delete_object: 'delete',
+	bulk_update_objects: 'bulk_update',
 	set_next_step: 'next_step_set',
 	schedule_next_step: 'next_step_schedule',
 	update_next_step: 'next_step_update',

@@ -20,6 +20,7 @@ vi.mock('@tanstack/react-router', async () => {
 vi.mock('@/lib/workspace-context', () => ({
 	useWorkspace: () => ({ workspaceId: 'ws-1', workspace: { settings: {} } }),
 }))
+vi.mock('@/hooks/use-can-write', () => ({ useCanWrite: () => true }))
 vi.mock('@/hooks/use-mobile', () => ({
 	useIsMobile: () => false,
 	useIsDesktopViewport: () => true,
@@ -37,12 +38,14 @@ vi.mock('@/hooks/use-files', () => ({
 		isLoading: false,
 		error: null,
 	}),
+	useUpdateFile: () => ({ mutateAsync: vi.fn() }),
 }))
 vi.mock('@/hooks/use-document-title', () => ({ useDocumentTitle: () => {} }))
 vi.mock('@/hooks/use-attaching-objects', () => ({ useAttachingObjects: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-actors', () => ({ useActors: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-file-comments', () => ({
 	useFileComments: () => ({ data: [] }),
+	useFileRoundReceivers: () => ({ data: [] }),
 	useCreateFileComment: () => ({ mutate: vi.fn(), mutateAsync: vi.fn() }),
 	useUpdateFileComment: () => ({ mutate: vi.fn(), mutateAsync: vi.fn() }),
 	useSendFileCommentsRound: () => ({ mutate: vi.fn(), mutateAsync: vi.fn() }),

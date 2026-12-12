@@ -121,6 +121,10 @@ public struct ConversationSummary: Identifiable, Hashable, Sendable, Codable {
 	public var retryMessageID: Int?
 	/// Tags on the chat, for Group by Tag.
 	public var tags: [String]
+	/// Set when this chat is one half of a support chat between a customer workspace and ours:
+	/// `.customer` for the copy in the customer's workspace, `.team` for ours. Nil on every other
+	/// chat, and on a server that does not know the field.
+	public var external: ExternalChatSide?
 
 	public init(
 		id: String, title: String, lastMessageAt: Date? = nil, createdAt: Date? = nil,
@@ -128,8 +132,10 @@ public struct ConversationSummary: Identifiable, Hashable, Sendable, Codable {
 		snippetActorName: String? = nil, snippetActorID: String? = nil, directPairKey: String? = nil,
 		participants: [ChatParticipant] = [], lastReadMessageID: Int? = nil, needsYou: Bool = false,
 		working: [ChatWorkingAgent] = [], later: Bool = false, stopReason: ChatStopReason? = nil,
-		retryMessageID: Int? = nil, retryAgentID: String? = nil, tags: [String] = []
+		retryMessageID: Int? = nil, retryAgentID: String? = nil, tags: [String] = [],
+		external: ExternalChatSide? = nil
 	) {
+		self.external = external
 		self.needsYou = needsYou
 		self.working = working
 		self.later = later

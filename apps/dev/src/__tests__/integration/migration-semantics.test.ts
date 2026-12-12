@@ -656,3 +656,59 @@ describe('0066 — retiring the qualified bet status and the commitment type', (
 		)
 	})
 })
+
+// 0183 adds the plain company status `advertising_protected` to every stored company list, so
+// update_objects and PATCH /api/objects/:id accept it on workspaces created before the default
+// changed.
+describe('0183 — company status advertising_protected', () => {
+	async function seedWorkspace(name: string, statuses: Record<string, string[]>) {
+		const [ws] = await sql<{ id: string }[]>`
+			INSERT INTO workspaces (name, settings, created_by)
+			VALUES (${name}, ${sql.json({ statuses })}, ${getTestActorId()})
+			RETURNING id
+		`
+		return ws.id
+	}
+
+	async function companyStatuses(wsId: string) {
+		const [row] = await sql<{ settings: { statuses: Record<string, string[]> } }[]>`
+			SELECT settings FROM workspaces WHERE id = ${wsId}
+		`
+		return row.settings.statuses.company
+	}
+
+	it('appends the status once, leaves other types alone and is safe to rerun', async () => {
+		const wsId = await seedWorkspace('company-status-0183', {
+			company: ['prospect', 'icp_match', 'engaged', 'customer', 'churned', 'not_a_fit'],
+			contact: ['new_lead', 'converted'],
+		})
+
+		await replayMigration('0183_company_status_advertising_protected.sql')
+		await replayMigration('0183_company_status_advertising_protected.sql')
+
+		expect(await companyStatuses(wsId)).toEqual([
+			'prospect',
+			'icp_match',
+			'engaged',
+			'customer',
+			'churned',
+			'not_a_fit',
+			'advertising_protected',
+		])
+		const [row] = await sql<{ settings: { statuses: Record<string, string[]> } }[]>`
+			SELECT settings FROM workspaces WHERE id = ${wsId}
+		`
+		expect(row.settings.statuses.contact, 'other types must be untouched').toEqual([
+			'new_lead',
+			'converted',
+		])
+	})
+
+	it('skips a workspace with no stored company list', async () => {
+		const wsId = await seedWorkspace('no-company-list-0183', { contact: ['new_lead'] })
+
+		await replayMigration('0183_company_status_advertising_protected.sql')
+
+		expect(await companyStatuses(wsId)).toBeUndefined()
+	})
+})

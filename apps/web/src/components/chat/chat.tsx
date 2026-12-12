@@ -733,15 +733,25 @@ export function Composer({
 			if (fillRequest.append) setValue((prev) => withStarterPrompt(prev, text))
 			else setValue(text)
 		}
-		requestAnimationFrame(() => {
-			if (richText) return richRef.current?.focus()
+		let tries = 0
+		const focusBox = () => {
+			if (richText) {
+				// The formatting box loads on demand, so on a fresh page its handle can arrive a few
+				// frames after the request, and its handle can exist before the editor inside it does,
+				// so focus() may do nothing. Check that focus landed and try again for about a second.
+				richRef.current?.focus()
+				const landed = tagWrapRef.current?.contains(document.activeElement) ?? false
+				if (!landed && tries++ < 60) requestAnimationFrame(focusBox)
+				return
+			}
 			if (inlineTags) return tagRef.current?.focus()
 			const el = textareaRef.current
 			if (!el) return
 			el.focus()
 			const end = el.value.length
 			el.setSelectionRange(end, end)
-		})
+		}
+		requestAnimationFrame(focusBox)
 	}, [fillRequest, setValue, inlineTags, richText])
 	const abortControllersRef = useRef<Map<string, AbortController>>(new Map())
 	const uploadFile = useUploadFile(workspaceId)
@@ -1534,6 +1544,7 @@ export function Composer({
 									setLinkBar({ href, autoClose: true })
 									setLinkNote(`Linked to ${href}. Press Control Z to undo.`)
 								}}
+								onAttachFile={() => fileInputRef.current?.click()}
 							/>
 						</div>
 					) : inlineTags ? (

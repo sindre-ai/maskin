@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createKeychainMasker, redactTokenShapes } from '../log-redaction'
+import { LOG_REDACTION_CASES } from './log-redaction-cases'
 
 // Fake values only. None of these is, or was ever, a real secret.
 const FAKE_KEY = 'fake-key-0123456789-abcdefghij'
@@ -77,5 +78,39 @@ describe('redactTokenShapes', () => {
 	it('does not touch key-name assignments such as token counts', () => {
 		const line = '{"usage":{"input_tokens":123,"output_tokens":45}}'
 		expect(redactTokenShapes(line)).toBe(line)
+	})
+})
+
+describe('real-looking log lines', () => {
+	it.each(LOG_REDACTION_CASES)('$name', (c) => {
+		const mask = c.keychain ? createKeychainMasker(c.keychain) : null
+		const out = redactTokenShapes(mask ? mask(c.input) : c.input)
+		expect(out).toBe(c.expected)
+		for (const secret of c.secrets) expect(out).not.toContain(secret)
+		for (const id of c.keeps ?? []) expect(out).toContain(id)
+		if (c.json) {
+			expect(() => JSON.parse(c.input)).not.toThrow()
+			expect(() => JSON.parse(out)).not.toThrow()
+		}
+	})
+
+	it('masks a line that is already masked to the same text', () => {
+		for (const c of LOG_REDACTION_CASES) expect(redactTokenShapes(c.expected)).toBe(c.expected)
+	})
+
+	it('has cases that can fail: every secret is in its input and not in its expected text', () => {
+		for (const c of LOG_REDACTION_CASES) {
+			for (const secret of c.secrets) {
+				expect(c.input, c.name).toContain(secret)
+				expect(c.expected, c.name).not.toContain(secret)
+			}
+		}
+	})
+
+	it('covers each kind of secret the session log must mask', () => {
+		const names = LOG_REDACTION_CASES.map((c) => c.name.toLowerCase()).join('\n')
+		for (const kind of ['token', 'jwt', 'git url', 'postgres url', 'cookie', 'authorization']) {
+			expect(names, kind).toContain(kind)
+		}
 	})
 })

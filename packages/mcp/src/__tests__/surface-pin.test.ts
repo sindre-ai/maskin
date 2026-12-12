@@ -82,6 +82,7 @@ const READS_OUTSIDE_READ_TOOL_NAMES = [
 	'gmail_read_thread',
 	'google_calendar_list_calendars',
 	'google_calendar_list_events',
+	'get_integration_readme',
 ]
 
 // Tools in READ_TOOL_NAMES that are not read-only. None today: install_loop split off list_marketplace.
@@ -364,6 +365,7 @@ describe('MCP surface pin', () => {
 				'create_chat',
 				'list_integrations',
 				'list_integration_providers',
+				'get_integration_readme',
 				'connect_integration',
 				'disconnect_integration',
 				'approve_draft_from_chat',

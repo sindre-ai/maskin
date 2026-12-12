@@ -59,7 +59,6 @@ test.describe('Chat, up arrow edits the last message', () => {
 	}
 
 	test('the up arrow also works in the formatting box', async ({ page, account }) => {
-		await page.addInitScript(() => localStorage.setItem('ff:chat-formatting', 'on'))
 		const ws = account.workspaceId
 		const agent = await account.api.createAgentActor(`Upagent ${Date.now()}`)
 		const conv = await account.api.createConversation(ws, {

@@ -1,10 +1,19 @@
 import { useEditableMarkdown } from '@/components/files/editable-markdown-stage'
 import { FileActionsMenu } from '@/components/files/file-actions-menu'
+import { isHtml } from '@/components/files/file-body'
 import { FileLoadError, FileReadSkeleton, FileReadView } from '@/components/files/file-read-view'
 import { FileTagChips } from '@/components/files/file-tags'
+import { ModeHint } from '@/components/files/mode-hint'
 import { ProvenanceStrip } from '@/components/files/provenance-strip'
 import { type ReviewFilter, ReviewPanel } from '@/components/files/review-panel'
-import { type StagePin, ViewerStage } from '@/components/files/viewer-stage'
+import type { ReceiverAgent } from '@/components/files/round-receiver'
+import {
+	type DesignFrameApi,
+	type ElementChange,
+	type ElementMark,
+	type StagePin,
+	ViewerStage,
+} from '@/components/files/viewer-stage'
 import { PageHeader } from '@/components/layout/page-header'
 import { LinkedObjectsForFile } from '@/components/objects/linked-objects'
 import { FilePropertiesSidebar } from '@/components/objects/object-properties-sidebar'
@@ -16,6 +25,7 @@ import { RouteError } from '@/components/shared/route-error'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useActors } from '@/hooks/use-actors'
 import { useAttachingObjects } from '@/hooks/use-attaching-objects'
 import { useCanWrite } from '@/hooks/use-can-write'
@@ -23,15 +33,18 @@ import { useDocumentTitle } from '@/hooks/use-document-title'
 import {
 	useCreateFileComment,
 	useFileComments,
+	useFileRoundReceivers,
 	useSendFileCommentsRound,
 	useUpdateFileComment,
 } from '@/hooks/use-file-comments'
-import { useFile } from '@/hooks/use-files'
+import { useFile, useUpdateFile } from '@/hooks/use-files'
 import { useIsDesktopViewport, useIsMobile } from '@/hooks/use-mobile'
 import { useViewerPreferences } from '@/hooks/use-viewer-preferences'
 import { trackFileViewerPinPlaced } from '@/lib/analytics'
 import { ApiError, type FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { applyDesignChanges } from '@/lib/design-apply'
+import type { DesignLocated } from '@/lib/design-mode'
 import {
 	type FileCommentDraft,
 	FileCommentsProvider,
@@ -49,11 +62,11 @@ import {
 	type ViewerVariantOverride,
 	resolveViewerVariant,
 } from '@/lib/viewer-detect'
-import { pickTarget, resolveProvenance } from '@/lib/viewer-provenance'
+import { pickTarget, resolveProvenance, withReceivers } from '@/lib/viewer-provenance'
 import { useWorkspace } from '@/lib/workspace-context'
 import type { TextCommentHighlight } from '@maskin/markdown/react/editor'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { MapPin, MoreHorizontal } from 'lucide-react'
+import { Crosshair, MapPin, MoreHorizontal, MousePointer2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 // URL search params for the deep-link contract (spec §Solution sketch):
@@ -99,10 +112,12 @@ function FileViewerPage() {
 	const { data: file, isLoading, error, refetch } = useFile(workspaceId, fileId)
 	useDocumentTitle(file?.name)
 	const { data: attachers = [] } = useAttachingObjects(workspaceId, fileId)
+	const { data: extraReceivers = [] } = useFileRoundReceivers(workspaceId, fileId)
 	const { data: comments = [] } = useFileComments(workspaceId, fileId)
 	const createComment = useCreateFileComment(workspaceId, fileId)
 	const updateComment = useUpdateFileComment(workspaceId, fileId)
 	const sendRound = useSendFileCommentsRound(workspaceId, fileId)
+	const updateFile = useUpdateFile(workspaceId)
 	const { data: actors } = useActors(workspaceId, { enabled: true })
 	const driverNames = useMemo(
 		() => new Map((actors ?? []).map((actor) => [actor.id, actor.name])),
@@ -132,6 +147,10 @@ function FileViewerPage() {
 	const [linkedOpen, setLinkedOpen] = useState(false)
 	const [filter, setFilter] = useState<ReviewFilter>('open')
 	const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null)
+	// The agent picked in the To row or with @ in a comment. Null leaves the default receiver.
+	const [receiver, setReceiver] = useState<ReceiverAgent | null>(null)
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a different file starts with its own default receiver.
+	useEffect(() => setReceiver(null), [fileId])
 
 	// Comments on selected text. The document editor draws the highlights; this
 	// page owns which card is open, which quotes no longer match, and the
@@ -162,13 +181,15 @@ function FileViewerPage() {
 
 	// Post-send lock (spec §Solution sketch, §No-gos: send is final).
 	const [sendPhase, setSendPhase] = useState<'idle' | 'sending' | 'sent'>('idle')
+	const [sendError, setSendError] = useState<string | null>(null)
 	const [lockedDriverName, setLockedDriverName] = useState<string | null>(null)
 	const [lockedDriverType, setLockedDriverType] = useState<'human' | 'agent' | null>(null)
 
 	const resolvedProvenance = useMemo(() => {
 		const base = resolveProvenance(attachers)
-		return selectedTargetId ? pickTarget(base, selectedTargetId) : base
-	}, [attachers, selectedTargetId])
+		const picked = selectedTargetId ? pickTarget(base, selectedTargetId) : base
+		return withReceivers(picked, extraReceivers, selectedTargetId)
+	}, [attachers, extraReceivers, selectedTargetId])
 
 	// Panel toggle: `C` when focus isn't in a text input. `Esc` exits
 	// annotate mode. Both keys check for editable focus so we don't hijack
@@ -183,6 +204,16 @@ function FileViewerPage() {
 				if (annotateMode) {
 					event.preventDefault()
 					exitAnnotateMode()
+				} else if (
+					panelOpen &&
+					panelLayout === 'inline' &&
+					!event.defaultPrevented &&
+					!isEditable
+				) {
+					// Not in Review: Esc closes the side panel and the preview takes the width back. The
+					// sheet closes itself on Esc. A key a popover or the stage already used is left alone.
+					event.preventDefault()
+					setPanelOpen(false)
 				}
 				return
 			}
@@ -198,7 +229,7 @@ function FileViewerPage() {
 		}
 		window.addEventListener('keydown', onKeyDown)
 		return () => window.removeEventListener('keydown', onKeyDown)
-	}, [annotateMode, exitAnnotateMode])
+	}, [annotateMode, exitAnnotateMode, panelOpen, panelLayout])
 
 	// The properties drawer. Closed on every visit and local to this page: the item page keeps its
 	// own saved open state and this one must not follow it. A phone opens it as a sheet.
@@ -286,17 +317,272 @@ function FileViewerPage() {
 					positionDoc: draft.positionDoc,
 					selector: draft.selector,
 					textAnchor: draft.textAnchor,
+					designMark: draft.designMark,
 					parentId: draft.parentId,
 				},
 				{
 					onSuccess: () => {
 						removeDraft(draft.tempId)
+						// Below lg the panel is a modal sheet: left open, it covers the mockup and
+						// takes the next tap. Closing it hands the mockup back for the next mark.
+						if (panelLayout === 'sheet' && draft.designMark) setPanelOpen(false)
 					},
 				},
 			)
 		},
-		[createComment, removeDraft],
+		[createComment, removeDraft, panelLayout],
 	)
+
+	// Design mode: a whole-element comment on an HTML mockup. Picking an element
+	// and pressing Comment adds a draft that carries the element path, its text, where it sits and
+	// the mockup page it was made on. The existing panel lists it and the existing Send posts it.
+	const canWrite = useCanWrite()
+	const designEnabled = !!file && isHtml(file.mimeType)
+	const [designPageId, setDesignPageId] = useState<string | null>(null)
+	// A file opens in Browse: the mockup works as built. Review is entered with the control or R,
+	// and left with B or Esc. The mode is kept while the viewer stays on a file, never carried to
+	// the next one.
+	const designReview = designEnabled && annotateMode
+	const setReview = useCallback(
+		(on: boolean) => {
+			setAnnotateMode(on)
+			// Below lg the panel is a sheet over the mockup: opening it here would take the first tap.
+			if (on && panelLayout === 'inline') setPanelOpen(true)
+		},
+		[setAnnotateMode, panelLayout],
+	)
+	const modeFileId = useRef<string | null>(null)
+	useEffect(() => {
+		if (modeFileId.current !== null && modeFileId.current !== fileId) setAnnotateMode(false)
+		modeFileId.current = fileId
+	}, [fileId, setAnnotateMode])
+	// R toggles Review, B returns to Browse. Keys pressed inside the mockup frame come in as a
+	// message instead (see onDesignMode below).
+	useEffect(() => {
+		if (!designEnabled || !canWrite) return
+		function onKeyDown(event: KeyboardEvent) {
+			if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return
+			const target = event.target as HTMLElement | null
+			if (
+				target?.tagName === 'INPUT' ||
+				target?.tagName === 'TEXTAREA' ||
+				target?.isContentEditable
+			)
+				return
+			if (event.key === 'r' || event.key === 'R') setReview(!annotateMode)
+			else if (event.key === 'b' || event.key === 'B') setReview(false)
+		}
+		window.addEventListener('keydown', onKeyDown)
+		return () => window.removeEventListener('keydown', onKeyDown)
+	}, [designEnabled, canWrite, annotateMode, setReview])
+	const handleElementComment = useCallback(
+		(mark: ElementMark) => {
+			addDraft({
+				fileId,
+				page: null,
+				positionDoc: mark.positionDoc,
+				selector: mark.path,
+				designMark: {
+					kind: 'comment',
+					pageId: mark.page.id,
+					pageSource: mark.page.source,
+					pageName: mark.page.name,
+					elementText: mark.text,
+					bounds: mark.bounds,
+				},
+				body: '',
+			})
+			setPanelOpen(true)
+		},
+		[addDraft, fileId],
+	)
+
+	// Edits, deletes and duplicates made in the mockup. The frame shows each one at once and names
+	// it by an id; the draft carries it into the panel. Both maps tie the two together so Discard,
+	// the toast and Ctrl or Cmd Z can put a change back in the frame as well as drop it from the list.
+	const designApiRef = useRef<DesignFrameApi | null>(null)
+	const draftByChange = useRef(new Map<string, string>())
+	const changeByDraft = useRef(new Map<string, string>())
+	const draftsRef = useRef(drafts)
+	draftsRef.current = drafts
+	const commentsRef = useRef(comments)
+	commentsRef.current = comments
+
+	// Items on a page of the mockup that is no longer there, and items whose element is gone from
+	// their page. The frame reports the screens it has (data-screen) and answers every request to
+	// show an item, so both are learned from it: a screen missing from the list is known at once,
+	// any other page when an item is pressed and nothing leads to it.
+	const [screenIds, setScreenIds] = useState<string[] | null>(null)
+	const [failedPageIds, setFailedPageIds] = useState<ReadonlySet<string>>(() => new Set())
+	const [missingElementIds, setMissingElementIds] = useState<ReadonlySet<string>>(() => new Set())
+	const missingPageIds = useMemo(() => {
+		const ids = new Set(failedPageIds)
+		// A mockup that reports no screens is not one that marks them: leave those pages alone.
+		if (screenIds && screenIds.length > 0) {
+			const marks = [...comments.map((c) => c.designMark), ...drafts.map((d) => d.designMark)]
+			for (const mark of marks) {
+				if (mark?.pageId && mark.pageSource === 'data-screen' && !screenIds.includes(mark.pageId))
+					ids.add(mark.pageId)
+			}
+		}
+		return ids
+	}, [failedPageIds, screenIds, comments, drafts])
+	const handleDesignLocated = useCallback((result: DesignLocated) => {
+		const item =
+			commentsRef.current.find((c) => c.id === result.key) ??
+			draftsRef.current.find((d) => d.tempId === result.key)
+		const pageId = item?.designMark?.pageId
+		const toggle = (prev: ReadonlySet<string>, id: string, on: boolean) => {
+			if (prev.has(id) === on) return prev
+			const next = new Set(prev)
+			if (on) next.add(id)
+			else next.delete(id)
+			return next
+		}
+		if (pageId) setFailedPageIds((prev) => toggle(prev, pageId, !result.pageFound))
+		setMissingElementIds((prev) =>
+			toggle(prev, result.key, result.pageFound && !result.elementFound),
+		)
+	}, [])
+	// The file hash from the moment the first change in the list was made. Send checks against it,
+	// so a file revised in the meantime gives the "file changed" message and not a write onto the
+	// wrong element.
+	const fileRef = useRef(file)
+	fileRef.current = file
+	const baseHashRef = useRef<string | null>(null)
+	const handleElementChange = useCallback(
+		(change: ElementChange) => {
+			const hasChanges = draftsRef.current.some((d) => changeByDraft.current.has(d.tempId))
+			if (!hasChanges) baseHashRef.current = fileRef.current?.contentHash ?? null
+			const clip = (text: string, n: number) =>
+				text.length > n ? `${text.slice(0, n - 1)}…` : text
+			const body =
+				change.kind === 'edit'
+					? `Text changed from "${clip(change.oldText, 200)}" to "${clip(change.newText, 200)}"`
+					: change.kind === 'remove'
+						? 'Removed this element'
+						: 'Duplicated this element'
+			const draft = addDraft({
+				fileId,
+				page: null,
+				positionDoc: change.positionDoc,
+				selector: change.path,
+				designMark: {
+					kind: change.kind,
+					pageId: change.page.id,
+					pageSource: change.page.source,
+					pageName: change.page.name,
+					elementText: change.text,
+					...(change.kind === 'edit' ? { oldText: change.oldText, newText: change.newText } : {}),
+					bounds: change.bounds,
+				},
+				body,
+			})
+			draftByChange.current.set(change.id, draft.tempId)
+			changeByDraft.current.set(draft.tempId, change.id)
+			setPanelOpen(true)
+		},
+		[addDraft, fileId],
+	)
+	// Put one change back: in the frame, and out of the list.
+	const handleRevertChange = useCallback(
+		(changeId: string) => {
+			designApiRef.current?.revert(changeId)
+			const tempId = draftByChange.current.get(changeId)
+			draftByChange.current.delete(changeId)
+			if (tempId) {
+				changeByDraft.current.delete(tempId)
+				removeDraft(tempId)
+			}
+		},
+		[removeDraft],
+	)
+	// Ctrl or Cmd Z: the latest change that is still in the list.
+	const handleStepBackLastChange = useCallback(() => {
+		const last = [...draftsRef.current].reverse().find((d) => changeByDraft.current.has(d.tempId))
+		const changeId = last ? changeByDraft.current.get(last.tempId) : undefined
+		if (changeId) handleRevertChange(changeId)
+	}, [handleRevertChange])
+	// Discard in the panel: a design change also goes back in the frame.
+	const handleDiscardDraft = useCallback(
+		(tempId: string) => {
+			const changeId = changeByDraft.current.get(tempId)
+			if (changeId) handleRevertChange(changeId)
+			else removeDraft(tempId)
+		},
+		[handleRevertChange, removeDraft],
+	)
+
+	// Saves the round's edits, deletes and duplicates as one new version of the file. Returns an
+	// error line, or null when it saved (or there was nothing to save). The round id marks a save
+	// that already happened, so a retry after a failed round does not apply the changes twice.
+	// `selectors` is where each design draft's element sits in the saved file (null: it was removed).
+	// Paths are picked in the live frame before the changes, so a delete or a copy earlier on the
+	// page would leave every later comment pointing one element off; send reads these instead.
+	const savedForRound = useRef<string | null>(null)
+	const savedSelectors = useRef(new Map<string, string | null>())
+	const saveDesignChanges = useCallback(async (): Promise<{
+		error: string | null
+		selectors: Map<string, string | null>
+	}> => {
+		const none = new Map<string, string | null>()
+		const changes = draftsRef.current.flatMap((d) =>
+			d.designMark && d.designMark.kind !== 'comment' && d.selector
+				? [{ draft: d, kind: d.designMark.kind, path: d.selector, newText: d.designMark.newText }]
+				: [],
+		)
+		if (changes.length === 0) return { error: null, selectors: none }
+		if (savedForRound.current === roundId) return { error: null, selectors: savedSelectors.current }
+		if (!file || file.contentOmitted)
+			return { error: 'This file cannot be changed here. Your changes are kept.', selectors: none }
+		const source = file.encoding === 'utf8' ? file.content : decodeBase64Utf8(file.content)
+		// Unsent drafts, and comments already saved with Save draft but not yet in a round.
+		const marked = [
+			...draftsRef.current.flatMap((d) =>
+				d.designMark && d.selector ? [{ key: d.tempId, selector: d.selector }] : [],
+			),
+			...commentsRef.current.flatMap((c) =>
+				c.designMark && c.selector && c.roundId === null && !c.textAnchor
+					? [{ key: c.id, selector: c.selector }]
+					: [],
+			),
+		]
+		const applied = applyDesignChanges(
+			source,
+			changes.map(({ kind, path, newText }) => ({ kind, path, newText })),
+			marked.map((m) => m.selector),
+		)
+		if (!applied.ok) {
+			return {
+				error: `${applied.missing.length} change${applied.missing.length === 1 ? '' : 's'} could not be found in the file, so nothing was saved. Discard ${applied.missing.length === 1 ? 'it' : 'them'} or send them as comments instead.`,
+				selectors: none,
+			}
+		}
+		try {
+			await updateFile.mutateAsync({
+				id: fileId,
+				data: {
+					content: applied.html,
+					encoding: 'utf8',
+					if_match: baseHashRef.current ?? file.contentHash ?? undefined,
+				},
+			})
+		} catch (err) {
+			return {
+				error:
+					err instanceof ApiError && err.status === 409
+						? 'The file changed since you opened it. Reload it, then make your changes again.'
+						: 'Could not save your changes to the file. They are kept. Try again.',
+				selectors: none,
+			}
+		}
+		const selectors = new Map<string, string | null>()
+		marked.forEach((m, i) => selectors.set(m.key, applied.paths[i] ?? null))
+		savedForRound.current = roundId
+		savedSelectors.current = selectors
+		baseHashRef.current = null
+		return { error: null, selectors }
+	}, [file, fileId, roundId, updateFile])
 
 	const handleSendRound = useCallback(
 		(targetObjectId: string) => {
@@ -310,6 +596,26 @@ function FileViewerPage() {
 			// commentId under the same roundId. If a draft is empty we skip it.
 			const workflow = async () => {
 				setSendPhase('sending')
+				setSendError(null)
+				const saved = await saveDesignChanges()
+				if (saved.error) {
+					setSendError(saved.error)
+					setSendPhase('idle')
+					return
+				}
+				// Comments saved earlier with Save draft still hold the path from before the edits.
+				for (const row of comments) {
+					if (row.roundId !== null || !saved.selectors.has(row.id)) continue
+					const next = saved.selectors.get(row.id) ?? null
+					if (next === row.selector) continue
+					try {
+						await updateComment.mutateAsync({ commentId: row.id, data: { selector: next } })
+					} catch {
+						setSendError('Could not update a saved comment. Nothing was sent. Try again.')
+						setSendPhase('idle')
+						return
+					}
+				}
 				const commentIds: string[] = []
 				const postedTempIds: string[] = []
 				for (const draft of drafts) {
@@ -321,8 +627,11 @@ function FileViewerPage() {
 							body: draft.body,
 							page: draft.page,
 							positionDoc: draft.positionDoc,
-							selector: draft.selector,
+							selector: saved.selectors.has(draft.tempId)
+								? saved.selectors.get(draft.tempId)
+								: draft.selector,
 							textAnchor: draft.textAnchor,
+							designMark: draft.designMark,
 							parentId: draft.parentId,
 						})
 						commentIds.push(posted.id)
@@ -343,23 +652,32 @@ function FileViewerPage() {
 					setSendPhase('idle')
 					return
 				}
-				const target = attachers.find((a) => a.id === targetObjectId)
+				const target = [...attachers, ...extraReceivers].find((a) => a.id === targetObjectId)
+				// A picked agent that is already who the item or chat would wake changes nothing.
+				const picked = receiver && receiver.id !== target?.driverId ? receiver : null
+				// With nothing to land on (or a chat, which only its own agent can hear) the round goes
+				// to the sender's direct chat with the picked agent.
+				const viaDirectChat = picked !== null && (!target || target.kind === 'chat')
 				try {
 					await sendRound.mutateAsync({
 						roundId,
-						targetObjectId,
+						targetObjectId: viaDirectChat ? picked.id : targetObjectId,
+						targetKind: viaDirectChat ? 'agent' : (target?.kind ?? 'object'),
+						...(picked && !viaDirectChat ? { mentionAgentId: picked.id } : {}),
 						commentIds,
-						driverId: target?.driverId ?? null,
+						driverId: picked?.id ?? target?.driverId ?? null,
 					})
-					const driver =
-						target?.driverId && actors ? actors.find((a) => a.id === target.driverId) : null
+					const driverId = picked?.id ?? target?.driverId
+					const driver = driverId && actors ? actors.find((a) => a.id === driverId) : null
 					setLockedDriverName(driver?.name ?? 'driver')
 					setLockedDriverType(
-						target?.driverType === 'agent'
+						picked
 							? 'agent'
-							: target?.driverType === 'human'
-								? 'human'
-								: null,
+							: target?.driverType === 'agent'
+								? 'agent'
+								: target?.driverType === 'human'
+									? 'human'
+									: null,
 					)
 					setSendPhase('sent')
 					completeRound(postedTempIds)
@@ -373,9 +691,13 @@ function FileViewerPage() {
 			drafts,
 			comments,
 			createComment,
+			updateComment,
+			saveDesignChanges,
 			sendRound,
 			roundId,
 			attachers,
+			extraReceivers,
+			receiver,
 			actors,
 			completeRound,
 			removeDraft,
@@ -398,11 +720,30 @@ function FileViewerPage() {
 
 	const scrollNonce = useRef(0)
 	// A card was clicked (or its quote): mark it and ask the editor for its highlight.
-	const handleActivateComment = useCallback((id: string, options?: { focus?: boolean }) => {
-		setActiveCommentId(id)
-		scrollNonce.current += 1
-		setScrollRequest({ id, focus: options?.focus ?? false, nonce: scrollNonce.current })
-	}, [])
+	const handleActivateComment = useCallback(
+		(id: string, options?: { focus?: boolean }) => {
+			setActiveCommentId(id)
+			// An item made in design mode: show its page in the mockup and outline its element.
+			const item =
+				commentsRef.current.find((c) => c.id === id) ??
+				draftsRef.current.find((d) => d.tempId === id)
+			const mark = item?.designMark
+			if (designEnabled && mark && item?.selector) {
+				designApiRef.current?.goTo({
+					key: id,
+					pageId: mark.pageId,
+					pageSource: mark.pageSource,
+					path: item.selector,
+				})
+				// Below lg the panel is a sheet over the mockup; close it so the page can be seen.
+				if (panelLayout === 'sheet') setPanelOpen(false)
+				return
+			}
+			scrollNonce.current += 1
+			setScrollRequest({ id, focus: options?.focus ?? false, nonce: scrollNonce.current })
+		},
+		[designEnabled, panelLayout],
+	)
 	// A highlight was clicked: mark its card, open the panel and bring the card into view.
 	const handleHighlightClick = useCallback((id: string | null) => {
 		setActiveCommentId(id)
@@ -459,18 +800,27 @@ function FileViewerPage() {
 	// every unsent draft as a draft pin. Pins render only for the file
 	// currently on screen; filtering by page happens inside the overlay.
 	const stagePins = useMemo<StagePin[]>(() => {
-		const fromComments: StagePin[] = comments.map((c, idx) => ({
-			id: c.id,
-			page: c.page,
-			positionDoc: c.positionDoc,
-			kind: 'saved',
-			label: String(idx + 1),
-		}))
+		// A text edit, delete or duplicate is already visible in the mockup, so it gets no pin.
+		const isChange = (mark: { kind: string } | null | undefined) =>
+			!!mark && mark.kind !== 'comment'
+		const fromComments: StagePin[] = comments
+			.map((c, idx) => ({
+				id: c.id,
+				page: c.page,
+				pageId: c.designMark?.pageId,
+				positionDoc: c.positionDoc,
+				kind: 'saved' as const,
+				label: String(idx + 1),
+				change: isChange(c.designMark),
+			}))
+			.filter((p) => !p.change)
+			.map(({ change: _change, ...pin }) => pin)
 		const fromDrafts: StagePin[] = drafts
-			.filter((d) => d.fileId === fileId)
+			.filter((d) => d.fileId === fileId && !isChange(d.designMark))
 			.map((d) => ({
 				id: d.tempId,
 				page: d.page,
+				pageId: d.designMark?.pageId,
 				positionDoc: d.positionDoc,
 				kind: 'draft',
 			}))
@@ -563,10 +913,17 @@ function FileViewerPage() {
 			phase: sendPhase,
 			lockedDriverName,
 			lockedDriverType,
+			error: sendError,
 		},
+		currentDesignPageId: designEnabled ? designPageId : undefined,
+		missingDesignPageIds: designEnabled ? missingPageIds : undefined,
+		missingDesignElementIds: designEnabled ? missingElementIds : undefined,
 		onSendRound: handleSendRound,
+		onSelectTarget: setSelectedTargetId,
+		receiver,
+		onReceiverChange: setReceiver,
 		onUpdateDraftBody: updateDraftBody,
-		onRemoveDraft: removeDraft,
+		onRemoveDraft: handleDiscardDraft,
 		onPostDraft: handlePostDraft,
 		onResolveComment: (c: (typeof comments)[number]) =>
 			updateComment.mutate({ commentId: c.id, data: { resolved: true } }),
@@ -576,6 +933,7 @@ function FileViewerPage() {
 		activeCommentId,
 		orphanedIds,
 		onActivateComment: handleActivateComment,
+		onClose: () => setPanelOpen(false),
 		roundFilter: search.round ?? null,
 		onClearRoundFilter: () =>
 			navigate({
@@ -607,11 +965,14 @@ function FileViewerPage() {
 						onOpenProperties={toggleProperties}
 						onOpenLinked={() => setLinkedOpen(true)}
 						showAnnotate={!textMode}
+						designLabel={designEnabled}
 						annotateMode={annotateMode}
 						onToggleAnnotate={() => {
 							setAnnotateMode(!annotateMode)
 							if (!annotateMode) setPanelOpen(true)
 						}}
+						onSetReview={setReview}
+						mobileMode={isMobile}
 						commentCount={
 							textMode
 								? comments.filter((c) => !c.resolvedAt).length +
@@ -624,6 +985,11 @@ function FileViewerPage() {
 			<ViewerShell panelOpen={panelOpen} strip={strip}>
 				<div className="flex min-h-0 flex-1 overflow-hidden">
 					<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+						{isMobile && designEnabled && !textMode && (
+							<div className="flex shrink-0 justify-center px-4 pb-2">
+								<ModeControl review={annotateMode} disabled={!canWrite} onChange={setReview} />
+							</div>
+						)}
 						{readMode ? (
 							<FileReadView
 								file={file}
@@ -643,6 +1009,18 @@ function FileViewerPage() {
 									annotateMode={annotateMode}
 									pins={stagePins}
 									onPinPlace={handlePinPlace}
+									designEnabled={designEnabled}
+									designMode={designReview}
+									onDesignMode={(mode) => setReview(mode === 'review')}
+									onPinOpen={handleHighlightClick}
+									onElementComment={handleElementComment}
+									onDesignPage={(page) => setDesignPageId(page.id)}
+									onElementChange={handleElementChange}
+									onDesignStepBack={handleStepBackLastChange}
+									onDesignRevert={handleRevertChange}
+									designApiRef={designApiRef}
+									onDesignScreens={setScreenIds}
+									onDesignLocated={handleDesignLocated}
 								/>
 							</TextCommentsProvider>
 						)}
@@ -727,6 +1105,75 @@ function ViewerShell({
 	)
 }
 
+// Browse and Review, side by side. The current mode is always in view, with its label at every
+// width. Browse is the mockup as built; Review is for marking it.
+function ModeControl({
+	review,
+	disabled,
+	onChange,
+}: {
+	review: boolean
+	disabled: boolean
+	onChange: (review: boolean) => void
+}) {
+	const modes = [
+		{
+			id: 'browse',
+			label: 'Browse',
+			hint: 'Browse mode: use the mockup',
+			key: 'B',
+			Icon: MousePointer2,
+			active: !review,
+			position: 'rounded-r-none',
+		},
+		{
+			id: 'review',
+			label: 'Review',
+			hint: 'Review mode: click an element to mark it',
+			key: 'R',
+			Icon: Crosshair,
+			active: review,
+			position: 'rounded-l-none border-l-0',
+		},
+	] as const
+	return (
+		<ViewerTooltip>
+			<TooltipProvider delayDuration={300}>
+				<fieldset aria-label="Mode" className="m-0 flex min-w-0 items-center border-0 p-0">
+					{modes.map(({ id, label, hint, key, Icon, active, position }) => (
+						<Tooltip key={id}>
+							<TooltipTrigger asChild>
+								<Button
+									variant="outline"
+									size="sm"
+									className={cn(
+										'h-8 gap-1.5 max-md:h-11 max-md:min-w-11',
+										position,
+										active && 'bg-brand-subtle text-brand-subtle-foreground hover:bg-brand-subtle',
+									)}
+									onClick={() => onChange(id === 'review')}
+									disabled={disabled}
+									aria-pressed={active}
+									data-testid={`mode-${id}`}
+								>
+									<Icon size={14} aria-hidden="true" />
+									{label}
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent className="flex items-center gap-2 whitespace-nowrap">
+								{hint}
+								<kbd className="rounded border border-border bg-secondary px-1 font-mono text-[10px]">
+									{key}
+								</kbd>
+							</TooltipContent>
+						</Tooltip>
+					))}
+				</fieldset>
+			</TooltipProvider>
+		</ViewerTooltip>
+	)
+}
+
 function TopBarActions({
 	file,
 	menuButtonRef,
@@ -738,8 +1185,11 @@ function TopBarActions({
 	onOpenProperties,
 	onOpenLinked,
 	showAnnotate,
+	designLabel,
 	annotateMode,
 	onToggleAnnotate,
+	onSetReview,
+	mobileMode,
 	commentCount,
 }: {
 	file: FileDetail
@@ -754,15 +1204,27 @@ function TopBarActions({
 	// Files that open in the stage (HTML, decks, images) keep the Annotate button. A text-first
 	// markdown file has none: people comment there by selecting text.
 	showAnnotate: boolean
+	// An HTML file has design mode: the Annotate button becomes Browse and Review.
+	designLabel: boolean
 	annotateMode: boolean
 	onToggleAnnotate: () => void
+	onSetReview: (on: boolean) => void
+	// Below md the Browse and Review control sits in its own row above the stage, not in this bar:
+	// two labelled buttons at tap size do not fit beside the file name and New chat.
+	mobileMode: boolean
 	// Only text-first markdown files know their comment count; for the rest it is null.
 	commentCount: number | null
 }) {
 	const canWrite = useCanWrite()
 	return (
 		<div className="flex items-center gap-1">
-			{showAnnotate && (
+			{showAnnotate && designLabel && !mobileMode && (
+				<>
+					<ModeHint review={annotateMode} />
+					<ModeControl review={annotateMode} disabled={!canWrite} onChange={onSetReview} />
+				</>
+			)}
+			{showAnnotate && !designLabel && (
 				<ViewerTooltip>
 					<Button
 						variant={annotateMode ? 'secondary' : 'ghost'}

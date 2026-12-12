@@ -28,13 +28,21 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
-	 * Gates how the Agents page learns who is working: with it on, the roster paints from the agent
-	 * list at once, shows a neutral status until one small request for the active sessions
-	 * (GET /sessions/active) answers, and then takes working agents from that answer. Frontend only:
-	 * the agents route reads it once. Off means the page waits for the recent-sessions list as it does
-	 * today. The endpoint behind it is additive and read-only. Retire once it is on for everyone.
+	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
+	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
+	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and
+	 * read-only. Retire once the readme is on for everyone.
 	 */
-	AGENT_STATUS_LIVE: 'agent-status-live',
+	INTEGRATION_README: 'integration-readme',
+	/**
+	 * Gates the owner and access card in chat (an agent posts it after an integration is connected,
+	 * the person picks the owner agent and each agent's access) and the owner row on an integration
+	 * in Settings. Actor-scoped, frontend only: the message bubble and the integration row read it
+	 * with useFeatureFlag. Off means the card shows as its plain text and Settings looks as it does
+	 * today. The owner column and routes behind it are additive and inert until someone picks an
+	 * owner. Retire once the card is on for everyone.
+	 */
+	INTEGRATION_OWNER_CARD: 'integration-owner-card',
 	/**
 	 * Gates the Daily budget setting in Settings, Billing (bet [A daily token budget,
 	 * spent on the right work first](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0f3ae096-7efc-4412-aba0-7a21a91ba040),
@@ -44,13 +52,6 @@ export const FLAGS = {
 	 * once the daily budget is on for everyone.
 	 */
 	DAILY_BUDGET: 'daily-budget',
-	/**
-	 * Gates formatting in chat messages you write: bold, lists, quotes, code and tables in your
-	 * own sent messages draw formatted, as other people's already do. Frontend only: read once,
-	 * in `MessageBubble`. Off means your own message is drawn exactly as before. The chat typing
-	 * box formatting reads the same id. Retire once it is on for everyone.
-	 */
-	CHAT_FORMATTING: 'chat-formatting',
 	/**
 	 * Gates the 0 to 10 recommend question (bet
 	 * [Product analytics for web and iPhone](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c190a11a-ca7f-4927-8a39-4dc066b0f4f7)).
@@ -97,14 +98,6 @@ export const FLAGS = {
 	 */
 	DECISION_DEFAULT: 'decision-default',
 	/**
-	 * Gates undo send in chat: a sent message is held in the client for a few seconds
-	 * behind an Undo bar, and nothing is posted until the window ends. Frontend only: web reads
-	 * it once, in `useUndoSend`, and iOS reads it from `GET /api/feature-flags` (`FeatureFlagID`).
-	 * Off means a send posts at once, as before. The API is untouched. Retire once undo send is
-	 * on for everyone.
-	 */
-	CHAT_UNDO_SEND: 'chat-undo-send',
-	/**
 	 * Gates the mail to the billing owner when a workspace uses up its plan (task [Email when a
 	 * workspace uses up its plan](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/456ff70b-5c4a-4e2a-80c6-fded357ea84a)).
 	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in
@@ -115,36 +108,12 @@ export const FLAGS = {
 	 */
 	PLAN_LIMIT_EMAIL: 'plan-limit-email',
 	/**
-	 * Gates the new chat list on web (bet [Chat list: date groups, attention markers, filter
-	 * search](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/57d0ac81-c1c3-4e5f-9a70-b0bcb941945e)).
-	 * UI only, actor-scoped: the Chats route layout reads it once and swaps the list column. Off
-	 * means the list looks as it does today. The server's new list fields are additive and safe for
-	 * everyone without it. Retire once the new list is on for everyone.
-	 */
-	CHAT_LIST_V2: 'chat-list-v2',
-	/**
-	 * Gates the Send permissions screen under Settings, where a human admin or owner sets
-	 * Always allow, Ask first or Deny per agent and draft kind. Frontend only: read with
-	 * useFeatureFlag in the settings layout (the nav entry) and the route. The send gate and
-	 * the settings API are not flagged, they read the saved settings. Retire once the screen
-	 * is on for everyone.
-	 */
-	SEND_PERMISSIONS_SCREEN: 'send-permissions-screen',
-	/**
 	 * Gates the agents in the top row of the iOS share sheet (task [Agents show as people in the iOS share sheet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e7484a53-3495-4654-b7c3-bded62fb9348)).
 	 * iOS app only, actor-scoped: read by AppRuntime before the app donates an agent to iOS. Off
 	 * means nothing new is donated and the row shows what it shows today. Retire once the row is
 	 * on for everyone.
 	 */
 	IOS_SHARE_SUGGESTIONS: 'ios-share-suggestions',
-	/**
-	 * Gates the ChatGPT tab in Settings, MCP (task
-	 * [Add ChatGPT tab to MCP settings](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/ed2ca427-6de9-46fe-8054-d42941bdab1e)).
-	 * Frontend only: read once in McpConnectionSection with useFeatureFlag. Off means Settings looks
-	 * as it does today. The sign-in behind it is merged and not gated. Retire once the tab is on for
-	 * everyone.
-	 */
-	CHATGPT_MCP_TAB: 'chatgpt-mcp-tab',
 	/**
 	 * Gates the Model field in the trigger form (bet Choose the model per trigger and session,
 	 * task Let a trigger carry a model). Frontend only: the form reads it once. Off means the form
@@ -162,6 +131,16 @@ export const FLAGS = {
 	 * just also keep a restorable copy. Retire once the Trash view is on for everyone.
 	 */
 	TRASH_RESTORE: 'trash-restore',
+	/**
+	 * Gates the startup checklist for a newly created agent (bet [Onboarding checklist on
+	 * install](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/f5e28544-4ef2-4810-8748-0d9295f69400)):
+	 * after the hello, one parent task and six child tasks are made with the new agent as driver
+	 * and the agent is started on them, and its own opener replaces the scanned steps message.
+	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in
+	 * services/agent-intro.ts. Off means the hello and the scan follow-up work as they do today.
+	 * Retire once it is on for everyone.
+	 */
+	AGENT_STARTUP_CHECKLIST: 'agent-startup-checklist',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

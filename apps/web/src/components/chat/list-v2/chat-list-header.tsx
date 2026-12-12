@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { ChatListGroupBy } from '@/lib/analytics'
 import { CHAT_GROUP_BY } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
+import type { ListSection } from '@/lib/list-search'
 import { focusField, usePageSearchShortcut } from '@/lib/page-search-shortcut'
 import { Link } from '@tanstack/react-router'
 import { ListFilter, Plus } from 'lucide-react'
@@ -102,6 +103,7 @@ export function ChatListHeader({
 	titled,
 	pageTitle = true,
 	onSelect,
+	showSection,
 }: {
 	filter: ChatsFilter
 	onFilterChange: (next: ChatsFilter) => void
@@ -116,6 +118,8 @@ export function ChatListHeader({
 	pageTitle?: boolean
 	/** Starts select-several mode; the menu then lists Select chats. */
 	onSelect?: () => void
+	/** The Show filter for the search's @ menu. */
+	showSection?: ListSection
 }) {
 	const searchRef = useRef<HTMLInputElement>(null)
 	const [focused, setFocused] = useState(false)
@@ -140,6 +144,7 @@ export function ChatListHeader({
 					value={query}
 					onChange={onQueryChange}
 					inputRef={searchRef}
+					showSection={showSection}
 					className="flex h-[34px] w-full min-w-0 items-center gap-2 rounded-full bg-secondary px-3 text-muted-foreground max-md:min-h-11 pointer-coarse:min-h-11"
 					inputClassName="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
 				/>
@@ -168,6 +173,7 @@ export function ChatListHeader({
 				onChange={onQueryChange}
 				onFocusChange={setFocused}
 				inputRef={searchRef}
+				showSection={showSection}
 				wrapperClassName={expanded ? 'flex-1' : 'w-8 flex-none'}
 				className={cn(
 					'flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-full bg-background px-[9px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]',

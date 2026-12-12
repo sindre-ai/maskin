@@ -20,6 +20,13 @@ import {
 	ACCOUNTING_LOOP_TRIGGER_IDS,
 } from './marketplace-loops/accounting-loop'
 import {
+	CONTENT_MARKETING_ACTOR_IDS,
+	CONTENT_MARKETING_LOOP,
+	CONTENT_MARKETING_SKILL_IDS,
+	CONTENT_MARKETING_TRIGGER_IDS,
+	CONTENT_MARKETING_VIEW_IDS,
+} from './marketplace-loops/content-marketing-loop'
+import {
 	CUSTOMER_VOICE_ACTOR_IDS,
 	CUSTOMER_VOICE_LOOP,
 	CUSTOMER_VOICE_SKILL_IDS,
@@ -159,6 +166,13 @@ const MARKETPLACE_SEED_CONFIGS: readonly MarketplaceLoopSeedConfig[] = [
 		viewIds: CUSTOMER_VOICE_VIEW_IDS,
 	},
 	{
+		loop: CONTENT_MARKETING_LOOP,
+		actorIds: CONTENT_MARKETING_ACTOR_IDS,
+		triggerIds: CONTENT_MARKETING_TRIGGER_IDS,
+		skillIds: CONTENT_MARKETING_SKILL_IDS,
+		viewIds: CONTENT_MARKETING_VIEW_IDS,
+	},
+	{
 		loop: KNOWLEDGE_WIKI_LOOP,
 		actorIds: KNOWLEDGE_WIKI_ACTOR_IDS,
 		triggerIds: KNOWLEDGE_WIKI_TRIGGER_IDS,
@@ -272,9 +286,10 @@ export async function seedMarketplaceLoops(db: Database): Promise<MarketplaceSyn
 			}
 
 			// A bad settings seed fails here, not on a customer's install.
-			const loopSettings = config.loop.settings
-				? loopSettingsSchema.parse(config.loop.settings)
-				: null
+			const loopSettings =
+				config.loop.settings || config.loop.body
+					? loopSettingsSchema.parse({ ...config.loop.settings, body: config.loop.body })
+					: null
 
 			let loopId: string
 			if (existing) {

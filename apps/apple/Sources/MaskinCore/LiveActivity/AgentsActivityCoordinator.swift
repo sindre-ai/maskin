@@ -7,7 +7,7 @@ import Observation
 public protocol AgentsActivityHosting: AnyObject {
 	/// The identity of the activity already on this device, if any (a push-to-start may have made
 	/// one while the app was not running).
-	func activeIdentity() -> AgentsActivityIdentity?
+	func activeIdentity() async -> AgentsActivityIdentity?
 	func start(_ identity: AgentsActivityIdentity, state: AgentsActivityState) async
 	func update(_ identity: AgentsActivityIdentity, state: AgentsActivityState) async
 	/// `dismissAfter` is how long the finished card lingers on the Lock Screen.
@@ -15,13 +15,13 @@ public protocol AgentsActivityHosting: AnyObject {
 	/// Ends every activity at once, with no lingering card (sign-out, workspace switch).
 	func endAll() async
 	/// Every activity of ours on the device, active or stale (for the sweep).
-	func cards() -> [AgentsActivityCard]
+	func cards() async -> [AgentsActivityCard]
 	/// Ends one activity with no lingering.
 	func endNow(cardID: String) async
 }
 
 extension AgentsActivityHosting {
-	public func cards() -> [AgentsActivityCard] { [] }
+	public func cards() async -> [AgentsActivityCard] { [] }
 	public func endNow(cardID: String) async {}
 }
 
@@ -152,15 +152,15 @@ public final class AgentsActivityCoordinator {
 	public func sweep() async {
 		// No automatic card any more: whatever an earlier build left on the Lock Screen goes.
 		guard startsAutomatically else {
-			for card in host.cards() { await host.endNow(cardID: card.id) }
+			for card in await host.cards() { await host.endNow(cardID: card.id) }
 			return
 		}
 		let plan = AgentsActivitySweep.plan(
-			cards: host.cards(), workspaceId: identity?.workspaceId, feedLoaded: feedLoaded,
+			cards: await host.cards(), workspaceId: identity?.workspaceId, feedLoaded: feedLoaded,
 			hasWorkingAgents: !state().isEmpty)
 		guard !plan.ends.isEmpty else { return }
 		for end in plan.ends { await host.endNow(cardID: end.cardID) }
-		if plan.ends.contains(where: { $0.reason != .duplicate }), host.cards().isEmpty {
+		if plan.ends.contains(where: { $0.reason != .duplicate }), await host.cards().isEmpty {
 			pendingUpdate?.cancel()
 			pendingUpdate = nil
 			shown = nil
@@ -215,7 +215,12 @@ public final class AgentsActivityCoordinator {
 		// v3: the automatic card is replaced by the opt-in follow activity.
 		guard startsAutomatically else { return }
 		let next = state()
-		let onDevice = shown != nil || host.activeIdentity() == identity
+		let onDevice: Bool
+		if shown != nil {
+			onDevice = true
+		} else {
+			onDevice = await host.activeIdentity() == identity
+		}
 
 		if next.isEmpty {
 			guard onDevice else { return }

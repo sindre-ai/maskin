@@ -40,6 +40,14 @@ struct ObjectsListView: View {
 	var files: FilesListStore?
 	/// Opens a file from the Files tab.
 	var onOpenFile: (String) -> Void = { _ in }
+	/// "Search everything" on the last row and in the empty block: words and the type pill go to the Search tab.
+	var onSearchEverything: (String) -> Void = { _ in }
+
+	/// Words or a type, status or driver pill narrow the list.
+	private var searching: Bool {
+		!store.searchText.trimmingCharacters(in: .whitespaces).isEmpty || store.typeFilter != nil
+			|| store.statusFilter != nil || store.driverFilter != nil
+	}
 
 	@Environment(\.horizontalSizeClass) private var sizeClass
 	@State private var undoOffer: UndoOffer?
@@ -345,7 +353,18 @@ struct ObjectsListView: View {
 				symbol: "star", title: "No favourites yet",
 				message: "Tap the star on any object to keep it here, on every device.")
 		default:
-			if store.isFiltered || store.display.needsYouOnly || !store.quickFilters.isEmpty {
+			if searching {
+				ListSearchEmpty(
+					kind: .items, words: store.searchText, hasPills: store.typeFilter != nil || store.statusFilter != nil || store.driverFilter != nil,
+					onClear: {
+						Task {
+							await store.setStatus(nil)
+							await store.setDriver(nil)
+							await store.setScope(.all)
+						}
+					},
+					onSearchEverything: { onSearchEverything(store.searchText) })
+			} else if store.isFiltered || store.display.needsYouOnly || !store.quickFilters.isEmpty {
 				EmptyState(
 					symbol: "magnifyingglass",
 					title: store.searchText.isEmpty ? "Nothing in this status" : "Nothing matches \u{201C}\(store.searchText.trimmingCharacters(in: .whitespaces))\u{201D}",
@@ -396,8 +415,20 @@ struct ObjectsListView: View {
 					.listRowBackground(Color.clear)
 					.listRowSeparator(.hidden)
 			}
+			if searching {
+				ListSearchCountLine(
+					kind: .items, shown: store.visibleObjects.count,
+					total: max(store.inventory.count, store.visibleObjects.count), narrowed: true
+				)
+				.listRowBackground(Color.clear)
+				.listRowSeparator(.hidden)
+			}
 			ForEach(store.groups) { group in
 				groupSection(group)
+			}
+			if searching {
+				ListSearchHandoffRow(words: store.searchText) { onSearchEverything(store.searchText) }
+					.listRowBackground(Color.clear)
 			}
 			if store.hasMore {
 				HStack {

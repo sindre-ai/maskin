@@ -42,7 +42,11 @@ export const triggerActionKindSchema = z.enum(['session', 'handler', 'handler_th
 // The fixed list of handlers. A handler is code in apps/dev/src/services/trigger-handlers, added
 // by pull request only: there is no user-written script and no way to name a handler that is not
 // in this list. A new handler needs a name here, a settings schema below, and its code.
-export const TRIGGER_HANDLER_NAMES = ['link_flow_pool'] as const
+export const TRIGGER_HANDLER_NAMES = [
+	'link_flow_pool',
+	'posthog_signup_sync',
+	'publish_due_posts',
+] as const
 export const triggerHandlerNameSchema = z.enum(TRIGGER_HANDLER_NAMES)
 export type TriggerHandlerName = z.infer<typeof triggerHandlerNameSchema>
 
@@ -62,8 +66,55 @@ export const linkFlowPoolSettingsSchema = z.object({
 })
 export type LinkFlowPoolSettings = z.infer<typeof linkFlowPoolSettingsSchema>
 
+// posthog_signup_sync: sync PostHog sign-ups into contact fields and status, as the model session
+// of the same name did. Code updates what always goes the same way; the session gets only what
+// needs judgment (a sign-up with no contact, a stalled trial).
+export const signupSyncSettingsSchema = z.object({
+	workspaceId: z.string().uuid(),
+	/** The agent that holds the Keychain grant for the PostHog key and that the writes are made as. */
+	actorId: z.string().uuid(),
+	/** Display name of the PostHog read key in the Keychain (a bring-your-own API key). */
+	keyName: z.string().min(1).default('PostHog'),
+	projectId: z.string().regex(/^\d+$/),
+	host: z.string().url().default('https://eu.i.posthog.com'),
+	/** Every contact the handler touches is linked into this flow. */
+	activationLoopId: z.string().uuid(),
+	/** When several contacts share an email, the one in this flow wins. */
+	salesLoopId: z.string().uuid(),
+	/** Contact owner names (metadata.owner is sebk, magnus, ...) to the actor to mention. */
+	ownerActors: z.record(z.string().uuid()).default({}),
+	/** Emails at these domains are ours and are ignored. */
+	internalEmailDomains: z.array(z.string().min(1)).default([]),
+	windowHours: z.number().int().min(1).max(168).default(36),
+})
+export type SignupSyncSettings = z.infer<typeof signupSyncSettingsSchema>
+
+export const PUBLISH_DUE_POSTS_DEFAULT_LIMIT = 30
+
+// publish_due_posts: post the approved LinkedIn posts that are due, after a hold check on comments.
+// Fails closed: a check that cannot run skips the post and hands it to the session. Instagram,
+// Facebook, YouTube, posts with media, posts on hold and failed posts stay with the model.
+export const publishSettingsSchema = z.object({
+	workspaceId: z.string().uuid(),
+	/** The agent the post is made as: its send setting decides, and its writes are logged. */
+	actorId: z.string().uuid(),
+	/** Posts are linked into this flow. */
+	loopId: z.string().uuid(),
+	/** content.account to the person whose hold comment counts. */
+	accountOwners: z.record(z.string().uuid()),
+	/** content.account to the full LinkedIn instance name (linkedin-{account}-{identity}) of the connected profile or page. */
+	linkedinIdentities: z.record(z.string().min(1)),
+	/** Mentioned when a post fails twice. */
+	contentLeadActorId: z.string().uuid().optional(),
+	timeZone: z.string().default('Europe/Copenhagen'),
+	limit: z.number().int().min(1).max(100).default(PUBLISH_DUE_POSTS_DEFAULT_LIMIT),
+})
+export type PublishSettings = z.infer<typeof publishSettingsSchema>
+
 export const triggerHandlerSettingsSchemas = {
 	link_flow_pool: linkFlowPoolSettingsSchema,
+	posthog_signup_sync: signupSyncSettingsSchema,
+	publish_due_posts: publishSettingsSchema,
 } satisfies Record<TriggerHandlerName, z.ZodTypeAny>
 
 export const cronConfigSchema = z

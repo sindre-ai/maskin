@@ -1,4 +1,4 @@
-import type { PositionDoc, TextAnchor } from '@maskin/shared'
+import type { DesignMark, PositionDoc, TextAnchor } from '@maskin/shared'
 import {
 	type ReactNode,
 	createContext,
@@ -41,6 +41,8 @@ export interface FileCommentDraft {
 	// Set on a comment on selected text: the quoted passage and its context.
 	// Null for a pin. The legacy selector stays null for text comments.
 	textAnchor: TextAnchor | null
+	// Set on a comment on a whole element (design mode). Null for a pin or a text comment.
+	designMark: DesignMark | null
 	parentId: string | null
 	body: string
 	roundId: string
@@ -59,6 +61,7 @@ interface ContextValue {
 		positionDoc: PositionDoc
 		selector?: string | null
 		textAnchor?: TextAnchor | null
+		designMark?: DesignMark | null
 		parentId?: string | null
 		body?: string
 	}) => FileCommentDraft
@@ -114,6 +117,7 @@ export function FileCommentsProvider({ children, makeId = randomId }: ProviderPr
 				positionDoc: input.positionDoc,
 				selector: input.selector ?? null,
 				textAnchor: input.textAnchor ?? null,
+				designMark: input.designMark ?? null,
 				parentId: input.parentId ?? null,
 				body: input.body ?? '',
 				roundId,

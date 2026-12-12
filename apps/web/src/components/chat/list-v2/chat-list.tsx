@@ -1,5 +1,6 @@
 import { ConversationSearchResults } from '@/components/chat/conversation-search-results'
 import { EmptyState } from '@/components/shared/empty-state'
+import { ListCountLine } from '@/components/shared/list-search/list-search-parts'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -54,7 +55,7 @@ export const EMPTY_COPY: Record<ChatPill, string> = {
 export const EMPTY_SEARCH_COPY = 'No chats match. Try fewer words or remove an operator.'
 export const LOAD_ERROR_COPY = 'Chats did not load.'
 
-const SKELETON_KEYS = ['a', 'b', 'c', 'd', 'e', 'f']
+const SKELETON_KEYS = ['a', 'b', 'c', 'd', 'e']
 /** How long the search box holds still before the search counts as used. */
 const SEARCH_SETTLE_MS = 1000
 
@@ -71,6 +72,13 @@ interface ChatListV2Props {
 	/** Select-several mode: rows carry a checkbox and a bar offers the actions. */
 	selecting?: boolean
 	onSelectingChange?: (next: boolean) => void
+	/** What the list's search needs besides the query: the words alone and the ways out. */
+	listSearch?: {
+		words: string
+		hasFilters: boolean
+		onClearFilters: () => void
+		onSearchEverything: () => void
+	}
 }
 
 /** Keeps fetching pages until the query holds everything, and stands down after a failed page. */
@@ -97,6 +105,7 @@ export function ChatListV2({
 	hideStartLink,
 	selecting = false,
 	onSelectingChange,
+	listSearch,
 }: ChatListV2Props) {
 	const viewerId = getStoredActor()?.id
 	const actions = useChatRowActions(workspaceId)
@@ -364,6 +373,15 @@ export function ChatListV2({
 				onChange={onPillChange}
 				counts={isLoading || isError ? null : counts}
 			/>
+			{!isLoading && !isError && (!searching || search.data) ? (
+				<ListCountLine
+					noun={{ singular: 'chat', plural: 'chats' }}
+					shown={searching ? (search.data?.results.length ?? 0) : rows.length}
+					total={counts.all}
+					narrowed={searching || pill !== 'all'}
+					className="px-4 pb-2 lg:pl-7"
+				/>
+			) : null}
 			<div
 				ref={scrollRef}
 				onKeyDown={onKeyDown}
@@ -378,6 +396,7 @@ export function ChatListV2({
 						loaded={loaded}
 						onOpen={trackSearchOpened}
 						emptyTitle={EMPTY_SEARCH_COPY}
+						listSearch={listSearch}
 					/>
 				) : isLoading ? (
 					<div aria-busy="true" aria-label="Loading chats">

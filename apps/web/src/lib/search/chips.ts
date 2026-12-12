@@ -34,7 +34,10 @@ const SOURCE_TYPE_KEY: Record<string, string> = {
 	agents: 'agent',
 	people: 'person',
 	automations: 'automation',
+	files: 'file',
 }
+
+const FILE_KIND_PREFIX = /^file_/
 
 /** The type chips whose counts are missing because their source failed. */
 export function failedTypeKeys(partial: readonly string[], allKeys: readonly string[]): string[] {
@@ -63,6 +66,8 @@ export function buildTypeChips(input: {
 	const all: TypeOption[] = [...options]
 	// A selected pill, or a count for a type missing from the list, still gets a chip.
 	for (const key of [...selected, ...Object.keys(counts ?? {})]) {
+		// A kind of file (file_image) gets a chip only once its pill is picked: the Files chip counts them all.
+		if (FILE_KIND_PREFIX.test(key) && !selected.includes(key)) continue
 		if (!known.has(key)) {
 			known.add(key)
 			all.push({ key, label: fallbackLabel(key) })

@@ -61,11 +61,12 @@ describe('McpConnectionSection', () => {
 		location.restore()
 	})
 
-	it('renders the Claude tab first, then one tab per app, in order', () => {
+	it('renders the Claude tab first, then ChatGPT, then one tab per app, in order', () => {
 		render(<McpConnectionSection workspaceId="ws-1" />)
 		const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
 		expect(tabs).toEqual([
 			'ClaudeSign in',
+			'ChatGPTSign in',
 			'Claude Code',
 			'Cursor',
 			'VS Code',

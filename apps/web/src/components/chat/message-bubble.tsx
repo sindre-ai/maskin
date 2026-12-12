@@ -77,6 +77,7 @@ import { HandedOffStrip } from './handed-off-strip'
 import { HandoffCard } from './handoff-card'
 import { IntegrationAccessRequestCard } from './integration-access-request-card'
 import { IntegrationConnectCard } from './integration-connect-card'
+import { IntegrationOwnerRequestCard } from './integration-owner-request-card'
 import { KeychainAccessRequestCard } from './keychain-access-request-card'
 import { KeychainRequestCard } from './keychain-request-card'
 import { McpServerRequestCard } from './mcp-server-request-card'
@@ -195,7 +196,7 @@ function MessageBubbleBody({
 	const actor = getStoredActor()
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
-	const chatFormatting = useFeatureFlag('chat-formatting')
+	const ownerCardEnabled = useFeatureFlag('integration-owner-card')
 	// Present only under the chat route, which owns the Threads pane. Without
 	// it the handoff falls back to the strip, whose rows link out instead.
 	const threadsPane = useThreadsPane()
@@ -346,8 +347,7 @@ function MessageBubbleBody({
 
 	// Formatting you typed (bold, a list, a table) is drawn by the same renderer as everyone else's
 	// messages, so it is a block of its own and not a line of words to fit the bubble to.
-	const formatted =
-		chatFormatting && isOwn && !editing && !cardOnly && hasMarkdownSyntax(shownContent)
+	const formatted = isOwn && !editing && !cardOnly && hasMarkdownSyntax(shownContent)
 	// Your own words with a bubble: its column shrinks to the widest line of text, and lifted
 	// attachments take the same width. Editing, a message with no text and a message with a card
 	// (which has its own width) keep the full layout.
@@ -841,6 +841,16 @@ function MessageBubbleBody({
 						messageId={message.id}
 						askingAgentId={message.actorId}
 						request={message.metadata.integration_access_request}
+					/>
+				) : null}
+				{/* An agent's request_integration_owner call: pick the owner agent and set each agent's access.
+				    Behind the integration-owner-card flag; off, the message text above stands alone. */}
+				{message.metadata?.integration_owner_request && ownerCardEnabled ? (
+					<IntegrationOwnerRequestCard
+						workspaceId={workspaceId}
+						conversationId={message.conversationId}
+						messageId={message.id}
+						request={message.metadata.integration_owner_request}
 					/>
 				) : null}
 				{/* An agent's add_mcp_server call: the server's details ready to Add, with an input for

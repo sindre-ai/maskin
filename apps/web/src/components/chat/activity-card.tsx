@@ -349,13 +349,13 @@ function TryAgain({
 	const canWrite = useCanWrite()
 	const retryMessage = useRetryMessage(retry.conversationId, workspaceId)
 	return (
-		<ViewerTooltip className="inline-flex max-w-full">
+		<ViewerTooltip className="inline-flex min-w-0 max-w-full">
 			<Button
 				type="button"
 				variant="outline"
 				size="sm"
 				aria-label={`Try ${name} again`}
-				className="min-h-11 max-w-full whitespace-normal md:min-h-8"
+				className="min-h-11 min-w-0 max-w-full whitespace-normal md:min-h-8"
 				disabled={retryMessage.isPending || !canWrite}
 				onClick={() =>
 					retryMessage.mutate(
@@ -365,7 +365,7 @@ function TryAgain({
 				}
 			>
 				<RotateCcw aria-hidden />
-				Try again
+				<span className="min-w-0 truncate">Try again</span>
 			</Button>
 		</ViewerTooltip>
 	)

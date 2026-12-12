@@ -56,7 +56,7 @@ export async function loadEmailAttachments(
 		ids: string[]
 		approvedAt: Date | null
 		/**
-		 * True when no person approved the email (an agent set to always allow sends it): the files
+		 * True when no person approved the email (an agent on Full sends it): the files
 		 * are read as they are now, with the same count, size and type checks.
 		 */
 		unapproved?: boolean

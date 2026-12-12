@@ -152,8 +152,9 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 			expect(requests.counts.sse).toBeGreaterThan(sseBeforeDrop)
 			expect(requests.lastStreamCursor()).toBe(cursor)
 
-			// Duplicate guard: every tool_use in the canonical transcript
-			// renders exactly once, and the warmed-up step is still single.
+			// Gap and duplicate guard: every tool_use in the canonical transcript renders as exactly one
+			// step row, so the missed line arrives and nothing the warm-up posted shows twice. The card
+			// draws a plain sentence per step, never the tool name, so the rows are counted.
 			const canonical = await canonicalToolNames(account, live.sessionId)
 			const distinct = [...new Set(canonical)]
 			expect(distinct).toEqual(
@@ -164,6 +165,9 @@ test.describe('Chats — SSE log stream reconnect recovery', () => {
 				const label = name.replace(/^mcp__maskin__/, '')
 				await expect(activitySteps.getByText(label, { exact: true })).toHaveCount(1)
 			}
+			await expect(activitySteps.getByRole('listitem')).toHaveCount(canonical.length, {
+				timeout: 30_000,
+			})
 
 			await page.screenshot({ path: `/tmp/e2e-shots/reconnect-${vp.width}.png` })
 		})

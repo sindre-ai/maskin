@@ -286,6 +286,8 @@ const RISKY_TOOLS: ReadonlySet<string> = new Set([
 	'create_loop',
 	'update_loop',
 	'create_sub_chat',
+	// Writes up to 200 records in one call
+	'bulk_update_objects',
 	// Runs a command, changes access or credentials, creates or edits actors
 	'desktop_run',
 	'connect_integration',
@@ -293,6 +295,7 @@ const RISKY_TOOLS: ReadonlySet<string> = new Set([
 	'update_integration_access',
 	'request_keychain_access',
 	'request_integration_access',
+	'request_integration_owner',
 	'add_mcp_server',
 	'request_keychain_credential',
 	'create_actor',

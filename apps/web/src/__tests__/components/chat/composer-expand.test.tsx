@@ -122,6 +122,8 @@ describe('Composer full-screen view', () => {
 		screen.getByRole('textbox').focus()
 		await userEvent.keyboard('{Control>}{Shift>}e{/Shift}{/Control}')
 		expect(screen.getByRole('dialog')).toBeInTheDocument()
+		// Focus moves into the view on the next frame; the second chord is read from there.
+		await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus())
 		await userEvent.keyboard('{Control>}{Shift>}e{/Shift}{/Control}')
 		expect(screen.queryByRole('dialog')).toBeNull()
 	})

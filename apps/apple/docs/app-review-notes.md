@@ -41,6 +41,7 @@ Maskin is a shared workspace where small teams and their AI agents work together
 ## 4. External services
 - Maskin backend (https://maskin.io) — API, accounts, data.
 - Anthropic Claude — runs the workspace's AI agents (server side; the app sends no model keys).
+- OpenAI Realtime API — runs the live voice call (server side; the app holds no vendor keys).
 - Apple Push Notification service — notifications.
 - Apple Speech framework — optional dictation in chat (on device where supported).
 - Workspace integrations the owner connects on the website (Slack, GitHub, LinkedIn and others) — configured on the web, not inside the app.

@@ -1,3 +1,4 @@
+import { LinkedText } from '@/components/chat/linked-text'
 import { useActor } from '@/hooks/use-actors'
 import type { MessageQuestion } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
@@ -115,7 +116,15 @@ export function AnsweredQuestionRow({
 						return (
 							// biome-ignore lint/suspicious/noArrayIndexKey: headers are not unique
 							<div key={index} className="flex flex-col gap-1">
-								<p className="line-clamp-3 text-foreground">{q.question}</p>
+								{/* Text carrying a link is shown in full, so the link is never cut off. */}
+								<p
+									className={cn(
+										'whitespace-pre-wrap break-words text-foreground',
+										!/https?:\/\//.test(q.question) && 'line-clamp-3',
+									)}
+								>
+									<LinkedText text={q.question} />
+								</p>
 								<ul className="flex list-none flex-col gap-0.5 p-0">
 									{q.options.map((option) => {
 										const isChosen = chosen.includes(option.label)

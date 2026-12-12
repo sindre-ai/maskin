@@ -81,6 +81,35 @@ public final class ConversationsStore {
 	/// The caller's Later chats. The default list leaves them out; the Later pill shows these.
 	public private(set) var laterConversations: [ConversationSummary] = []
 
+	/// The support chats with people outside the workspace (the External pill): the customer's copy
+	/// for a customer, our copy of each customer's chat for us. Our copy is left out by the server
+	/// until it holds a message.
+	public private(set) var externalConversations: [ConversationSummary] = []
+	/// The External pill is selected: the list shows `externalConversations` instead of the chats.
+	public var showsExternal = false
+	/// The pill is there only when the person has a support chat (or while it is selected).
+	public var showsExternalPill: Bool {
+		ExternalChatRules.showsPill(rows: externalConversations, selected: showsExternal)
+	}
+	/// A dot on the pill when a support chat is unread. Never a count.
+	public var externalHasUnread: Bool { ExternalChatRules.hasUnread(externalConversations) }
+
+	/// Reload the support chats. Its own read, so the pill is whole whatever the main list leaves
+	/// out. A failure keeps what is shown.
+	public func refreshExternal() async {
+		guard scope == .active else { return }
+		var rows: [ConversationSummary] = []
+		var offset = 0
+		// Support chats are few; a handful of pages is more than any workspace has.
+		for _ in 0..<5 {
+			guard let page = try? await api.listExternal(limit: pageSize, offset: offset) else { return }
+			rows += page.conversations
+			offset += page.conversations.count
+			if !page.hasMore || page.conversations.isEmpty { break }
+		}
+		externalConversations = ExternalChatRules.rows(from: rows).filter { !locallyDeleted.contains($0.id) }
+	}
+
 	/// The list as the chat list draws it: the pill's chats in the Group by groups.
 	public func chatListGroups(currentActorID: String?, now: Date = Date()) -> [ChatListGroup] {
 		let source = listFilter == .later ? laterConversations : conversations
@@ -319,7 +348,7 @@ public final class ConversationsStore {
 
 	public func conversation(id: String) -> ConversationSummary? {
 		conversations.first { $0.id == id } ?? archivedConversations.first { $0.id == id }
-			?? laterConversations.first { $0.id == id }
+			?? laterConversations.first { $0.id == id } ?? externalConversations.first { $0.id == id }
 	}
 
 	// MARK: - Loading
@@ -338,6 +367,7 @@ public final class ConversationsStore {
 						await self.chatRefetch.runIfStale {
 							await self.refresh()
 							await self.refreshLater()
+							await self.refreshExternal()
 							await self.refreshArchived()
 							await self.refreshThreads()
 						}
@@ -359,10 +389,11 @@ public final class ConversationsStore {
 		async let main: Void = refresh()
 		async let archived: Void = refreshArchived()
 		async let later: Void = refreshLater()
+		async let external: Void = refreshExternal()
 		async let flows: Void = refreshFlowRooms()
 		async let people: Void = refreshActors()
 		async let threadRows: Void = refreshThreads()
-		_ = await (main, archived, later, flows, people, threadRows)
+		_ = await (main, archived, later, external, flows, people, threadRows)
 	}
 
 	public func stop() {
@@ -374,6 +405,13 @@ public final class ConversationsStore {
 		peopleRefetch.cancel()
 	}
 
+	/// `deinit` may run on any thread, so it only touches the (thread-safe) task handle. A screen
+	/// that goes away without calling `stop()` must not leave its event subscription in the hub for
+	/// the life of the process.
+	deinit {
+		listener?.cancel()
+	}
+
 	/// A burst of chat events becomes one reload of the chat list and the threads list, at most
 	/// once per `refetchInterval`.
 	private func scheduleChatRefetch() {
@@ -381,6 +419,7 @@ public final class ConversationsStore {
 		chatRefetch.schedule { [weak self] in
 			await self?.refresh()
 			await self?.refreshLater()
+			await self?.refreshExternal()
 			await self?.refreshThreads()
 		}
 	}
@@ -866,6 +905,10 @@ public final class ConversationsStore {
 			change(&archivedConversations[index])
 		} else if let index = laterConversations.firstIndex(where: { $0.id == id }) {
 			change(&laterConversations[index])
+		}
+		// The customer's copy is in the main list and under External: both read the same change.
+		if let index = externalConversations.firstIndex(where: { $0.id == id }) {
+			change(&externalConversations[index])
 		}
 	}
 

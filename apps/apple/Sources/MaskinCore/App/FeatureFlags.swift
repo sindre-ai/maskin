@@ -5,8 +5,6 @@ import OpenAPIRuntime
 
 /// Flag ids the app reads. Same ids as `FLAGS` in `apps/dev/src/lib/feature-flags.ts`.
 public enum FeatureFlagID {
-	/// Undo send in chat: a sent message is held for a few seconds behind an Undo bar.
-	public static let chatUndoSend = "chat-undo-send"
 	/// Agents in the top row of the iOS share sheet.
 	public static let iosShareSuggestions = "ios-share-suggestions"
 	/// A draft in chat as one card: framed preview, Edit in place, one Send button. On web and iPhone.

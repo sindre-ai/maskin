@@ -10,6 +10,7 @@ import { Check } from 'lucide-react'
 import { useContext } from 'react'
 
 const MAX_ROWS = 3
+const MAIL_PROVIDERS = ['gmail', 'microsoft']
 
 interface NeededToolsProps {
 	workspaceId: string
@@ -69,7 +70,14 @@ export function NeededTools({
 	const agentMcpServers = (agent?.tools as { mcpServers?: Record<string, unknown> } | undefined)
 		?.mcpServers
 
-	const rows = tools.flatMap(({ provider }) => {
+	// The model names one mail provider, and it guesses Gmail. A person on Outlook must be able to
+	// connect their own, so Gmail always comes with Microsoft beside it (Outlook mail and drafts).
+	const wanted = tools.flatMap((tool) =>
+		tool.provider === 'gmail' && !tools.some((t) => t.provider === 'microsoft')
+			? [tool, { provider: 'microsoft' }]
+			: [tool],
+	)
+	const allRows = wanted.flatMap(({ provider }) => {
 		const info = providers.find((p) => p.name === provider)
 		if (!info) return []
 		return [
@@ -79,6 +87,13 @@ export function NeededTools({
 			},
 		]
 	})
+	// Either mailbox does the job: once one is ready, the other is not asked for.
+	const mailReady = allRows.filter(
+		(row) => MAIL_PROVIDERS.includes(row.info.name) && row.state === 'ready',
+	).length
+	const rows = allRows.filter(
+		(row) => !(mailReady === 1 && MAIL_PROVIDERS.includes(row.info.name) && row.state !== 'ready'),
+	)
 	if (rows.length === 0) return null
 
 	const ready = rows.filter((row) => row.state === 'ready')

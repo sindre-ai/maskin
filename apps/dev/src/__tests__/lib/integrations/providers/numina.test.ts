@@ -45,12 +45,14 @@ describe('Numina through the gateway', () => {
 		expect(GATEWAY_PROVIDERS.has('numina')).toBe(true)
 	})
 
-	it('treats a tool as a write unless Numina marks it read-only', () => {
+	it('treats a tool as a write unless it is on our list of reads, whatever its hints say', () => {
 		expect(classifyTool('numina', 'create_draft')).toBe('write')
 		expect(classifyTool('numina', 'propose_booked_change', { readOnlyHint: false })).toBe('write')
-		expect(classifyTool('numina', 'get_trial_balance', { readOnlyHint: true })).toBe('read')
+		expect(classifyTool('numina', 'get_trial_balance')).toBe('read')
+		// Numina is curated by exact name: a hint can neither make an unlisted tool a read nor a listed read a write.
+		expect(classifyTool('numina', 'some_new_tool', { readOnlyHint: true })).toBe('write')
 		expect(
 			classifyTool('numina', 'list_invoices', { readOnlyHint: true, destructiveHint: true }),
-		).toBe('write')
+		).toBe('read')
 	})
 })

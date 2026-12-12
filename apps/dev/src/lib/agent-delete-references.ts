@@ -35,6 +35,11 @@ export const AGENT_DELETE_HANDLED_REFERENCES = [
 	'sessions.created_by',
 	'star_state.actor_id',
 	'subscriptions.actor_id',
+	// A support-chat relay actor is a human-type actor that is no workspace member, so the delete
+	// route can never reach it (it needs an agent that is a member). Only the workspace purge
+	// removes it, together with its pair row (services/support-relay.ts).
+	'support_relay_pairs.customer_relay_actor_id',
+	'support_relay_pairs.internal_relay_actor_id',
 	'triggers.created_by',
 	'triggers.escalates_to_actor_id',
 	'triggers.hands_off_to_actor_id',

@@ -34,7 +34,10 @@ import {
 } from '../lib/analytics/comment-responder-events'
 import { trackDriverWoken } from '../lib/analytics/driver-woken-events'
 import { trackTriggerDispatchDeduped } from '../lib/analytics/trigger-dispatch-events'
-import { trackTriggerMatchFailed } from '../lib/analytics/trigger-matcher-events'
+import {
+	shouldReportMatchMiss,
+	trackTriggerMatchFailed,
+} from '../lib/analytics/trigger-matcher-events'
 import {
 	type TriggerQueueDrainSource,
 	trackTriggerCronTickDropped,
@@ -625,6 +628,10 @@ export class TriggerRunner {
 		if (err instanceof SessionNotAdmittedError) return
 
 		if (err instanceof PlanCapExceededError) {
+			// A TrialNotStartedError drops the event that hit it on purpose: its dispatch claim stays
+			// (so a replay is skipped) and the queue marks the row replayed. Held events from before
+			// the card are not worth firing days later, so the first-run work starts from the card
+			// step's start hook instead (startWelcomeAfterTrial in routes/billing.ts).
 			// `periodEnd` is Unix MILLISECONDS. Stripe writes `current_period_end`
 			// in seconds, but checkPlanCap converts it before constructing this
 			// error (llm-routing.ts `effectivePeriodEnd` takes and returns ms) —
@@ -1087,8 +1094,9 @@ export class TriggerRunner {
 			// `actorId`, and the target object's `__target_type` (tech spec §5.4 fold 6).
 			//
 			// Matcher v2 (tech spec §2.1): array-valued entries take any-of semantics
-			// and every miss emits `trigger_match_failed` so the bet #8 dashboard
-			// can watch dead triggers reactivate.
+			// and a miss that can mean a dead trigger emits `trigger_match_failed` so
+			// the bet #8 dashboard can watch dead triggers reactivate. A plain scalar
+			// mismatch is a normal "not for me" and emits nothing.
 			if (config.filter) {
 				const data = await getEventData()
 				if (!data) continue
@@ -1096,12 +1104,14 @@ export class TriggerRunner {
 				const filter = config.filter as Record<string, unknown>
 				const result = evaluateFilterV2(filter, filterRoot)
 				if (!result.matches) {
-					void trackTriggerMatchFailed({
-						workspaceId: event.workspace_id,
-						triggerId: trigger.id,
-						eventId: event.event_id,
-						filterShape: result.missShape,
-					})
+					if (shouldReportMatchMiss(result.missShape)) {
+						void trackTriggerMatchFailed({
+							workspaceId: event.workspace_id,
+							triggerId: trigger.id,
+							eventId: event.event_id,
+							filterShape: result.missShape,
+						})
+					}
 					continue
 				}
 			}
@@ -1725,8 +1735,11 @@ export class TriggerRunner {
 		logger.info(`Cron trigger '${trigger.name}' running handler '${action.handler.name}'`)
 		const run = await runHandler({ db: this.db, trigger }, action)
 		const matches = run.result?.matches ?? []
+		const sessionPrompt = run.result?.sessionPrompt
 		const startsSession =
-			action.kind === 'handler_then_session' && run.status === 'ok' && matches.length > 0
+			action.kind === 'handler_then_session' &&
+			run.status === 'ok' &&
+			(matches.length > 0 || !!sessionPrompt)
 
 		await this.recordHandlerRun(trigger, run, {
 			handler: action.handler.name,
@@ -1761,7 +1774,9 @@ export class TriggerRunner {
 			workspaceId: trigger.workspaceId,
 			actorId: trigger.targetActorId,
 			callerKind: 'trigger',
-			actionPrompt: `${trigger.actionPrompt}\n\nHandler matches: ${JSON.stringify(matches)}`,
+			actionPrompt: sessionPrompt
+				? `${trigger.actionPrompt}\n\n${sessionPrompt}`
+				: `${trigger.actionPrompt}\n\nHandler matches: ${JSON.stringify(matches)}`,
 			triggerId: trigger.id,
 			triggerType: trigger.type,
 			createdBy: trigger.createdBy,

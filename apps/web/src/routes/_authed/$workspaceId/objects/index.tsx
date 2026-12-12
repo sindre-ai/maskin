@@ -23,6 +23,7 @@ import { ItemsMoreMenu } from '@/components/objects/items-more-menu'
 import { ListView, type ListViewHandle } from '@/components/objects/list/list-view'
 import { CreatePicker, isCreateShortcut } from '@/components/shared/create-picker'
 import { type FilterTabItem, FilterTabs } from '@/components/shared/filter-tabs'
+import { ListCountLine } from '@/components/shared/list-search/list-search-parts'
 import { PageSearchInput } from '@/components/shared/page-search-input'
 import { RouteError } from '@/components/shared/route-error'
 import { Badge } from '@/components/ui/badge'
@@ -42,6 +43,7 @@ import {
 	useGroupedObjects,
 	useObjectFacets,
 } from '@/hooks/use-objects'
+import { useSearchEverything } from '@/hooks/use-search-everything'
 import {
 	useUpdateUserDisplaySettings,
 	useUserDisplaySettings,
@@ -60,6 +62,7 @@ import { type BetStatusResult, buildBetStatuses } from '@/lib/bet-status'
 import { MAX_CHAT_OBJECT_REFERENCES } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
 import { getStatusColor } from '@/lib/constants'
+import { type ListActor, type ListSection, sectionsFromDisplay } from '@/lib/list-search'
 import {
 	DEFAULT_ORDER,
 	DEFAULT_SORT,
@@ -1813,6 +1816,58 @@ function ObjectsRoute() {
 	// The type chips lead the chip row under the title (mockup 2290), with the
 	// pinned quick filters after them; Display sits in the title row. Pill
 	// variant: counts on every chip, scrolls sideways inside the row on mobile.
+	// The @ menu: Type, Status and Driver, the filters the chips and Display already have. Selected
+	// options are read from that same state, so a pill and a chip are one filter. Status options
+	// come from the statuses the workspace set up for the types that are switched on.
+	const searchSections = useMemo<ListSection[]>(() => {
+		const actorMap = new Map<string, ListActor>(
+			(actors ?? []).map((a) => [
+				a.id,
+				{ id: a.id, name: a.name, type: a.type === 'agent' ? 'agent' : 'human' },
+			]),
+		)
+		const typeOptions = tabs
+			.filter((t) => t.value)
+			.map((t) => ({ id: t.value as string, label: t.label }))
+		const type: ListSection = {
+			id: 'type',
+			heading: 'Type',
+			options: typeOptions,
+			selected: typeFilter && !filesTab ? [typeFilter] : [],
+			onSelect: (id) => handleTypeFilterChange(id),
+			onRemove: () => handleTypeFilterChange(undefined),
+		}
+		return [
+			...(typeOptions.length > 0 ? [type] : []),
+			...sectionsFromDisplay(filterSections, [
+				{ id: 'status', capitalize: true },
+				{ id: 'driver', actors: actorMap },
+			]),
+		]
+	}, [actors, tabs, typeFilter, filesTab, filterSections, handleTypeFilterChange])
+	const searchEverything = useSearchEverything(workspaceId)
+	const searchNarrowed = hasAnyActiveFilter || (!!typeFilter && !filesTab)
+	const searchEverythingFromItems = useCallback(
+		() =>
+			searchEverything((q ?? '').trim(), { types: typeFilter && !filesTab ? [typeFilter] : [] }),
+		[searchEverything, q, typeFilter, filesTab],
+	)
+
+	// "2 of 6 items": what matches now, out of every item. The total comes from one more facets
+	// call with no filters, asked only while the list is narrowed.
+	const everythingFacetParams = useMemo(
+		() => ({
+			tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+			day_start: startOfLocalDay().toISOString(),
+		}),
+		[],
+	)
+	const everythingFacets = useObjectFacets(workspaceId, everythingFacetParams, {
+		enabled: searchNarrowed && !filesTab,
+	})
+	const matchingCount = facets?.total
+	const everythingCount = everythingFacets.data?.total
+
 	const typeTabs = (
 		<FilterTabs
 			variant="chip"
@@ -1944,6 +1999,7 @@ function ObjectsRoute() {
 							onChange={(next) => updateSearch({ q: next.trim() ? next : undefined })}
 							label="Search items"
 							debounceMs={250}
+							sections={searchSections}
 						/>
 						{!filesTab && <DisplayPanel {...displayPanelProps} />}
 						{!filesTab && <ItemsMoreMenu filters={filterModel} />}
@@ -1994,6 +2050,15 @@ function ObjectsRoute() {
 				</div>
 			) : (
 				<DataTableToolbar {...toolbarProps} leading={typeTabs} hideDisplay />
+			)}
+			{!filesTab && !activeView && effectiveView !== 'board' && matchingCount !== undefined && (
+				<ListCountLine
+					noun={{ singular: 'item', plural: 'items' }}
+					shown={matchingCount}
+					total={searchNarrowed ? (everythingCount ?? matchingCount) : matchingCount}
+					narrowed={searchNarrowed}
+					className="mb-2 flex-none"
+				/>
 			)}
 
 			<CreatePicker
@@ -2082,6 +2147,11 @@ function ObjectsRoute() {
 					hasActiveFilters={hasAnyActiveFilter}
 					onClearFilters={clearAllFilters}
 					objectTypeLabel={objectTypeLabel}
+					search={{
+						words: q ?? '',
+						onSearchEverything: searchEverythingFromItems,
+						onRetry: () => (grouped ? facetsQuery.refetch() : infiniteQuery.refetch()),
+					}}
 				/>
 			)}
 			<BulkActionBar

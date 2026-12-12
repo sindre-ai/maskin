@@ -63,6 +63,7 @@ import { extractClientIp } from '../lib/trusted-proxy'
 import type { WorkspaceSettings } from '../lib/types'
 import { assertWorkspaceWriterRole, isWorkspaceHumanAdminOrOwner } from '../lib/workspace-auth'
 import { countHumanMembers } from '../lib/workspace-capacity'
+import { startHeldLoopChecklists } from '../services/loop-checklist-provisioning'
 import { startChiefOfStaffWelcome } from '../services/workspace-bootstrap'
 
 /**
@@ -975,6 +976,9 @@ async function startWelcomeAfterTrial(db: Database, workspaceId: string, ownerAc
 	const chiefOfStaffId = (row?.settings as { default_agent_id?: string | null } | undefined)
 		?.default_agent_id
 	if (chiefOfStaffId) await startChiefOfStaffWelcome(db, workspaceId, ownerActorId, chiefOfStaffId)
+	// The flow onboarding checklists were set up at sign-up but their drivers were held back with
+	// the welcome, so the workspace starts the same first-run work a plain sign-up gets.
+	await startHeldLoopChecklists(db, workspaceId, ownerActorId)
 }
 
 // Top-ups are bought in whole kroner. The minimum is enforced here, on the server,

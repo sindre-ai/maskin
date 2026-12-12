@@ -781,7 +781,6 @@ describe('v1 taxonomy helpers', () => {
 			flow_id: null,
 			session_id: 's-1',
 			seconds_running: 42,
-			chat_activity_card: true,
 			feature_area: 'chats',
 		})
 	})
@@ -797,7 +796,6 @@ describe('v1 taxonomy helpers', () => {
 			source: 'web',
 			flow_id: null,
 			seconds_since_previous: 20,
-			chat_activity_card: true,
 			feature_area: 'chats',
 		})
 	})

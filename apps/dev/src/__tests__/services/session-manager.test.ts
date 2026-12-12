@@ -110,18 +110,6 @@ vi.mock('../../lib/integrations/agent-access', async (importOriginal) => ({
 	listAgentAccess: vi.fn(async () => []),
 }))
 
-// The launch also reads the agent's send settings with a query of its own, which would take a
-// queued select result below. Stubbed to always allow; covered in send-permissions tests.
-vi.mock('../../lib/send-permissions', async (importOriginal) => {
-	const { SEND_PERMISSION_KINDS } = await import('@maskin/shared')
-	return {
-		...(await importOriginal<typeof import('../../lib/send-permissions')>()),
-		resolveAgentSendModes: vi.fn(async () =>
-			Object.fromEntries(SEND_PERMISSION_KINDS.map((kind) => [kind, 'always_allow'])),
-		),
-	}
-})
-
 vi.mock('../../lib/integrations/registry', () => ({
 	getProvider: vi.fn().mockReturnValue(null),
 }))
@@ -274,6 +262,9 @@ describe('SessionManager', () => {
 		// select responses don't need to add a row for this internal DB read,
 		// mirroring the same-file spy on `pullWorkspaceSkillsForAgent`.
 		vi.spyOn(AgentStorageManager.prototype, 'resolveWorkspaceSkillManifest').mockResolvedValue([])
+		// The integration skills lookup is one more DB read for an agent with integration access.
+		// Empty by default for the same reason: queued select results are not for it.
+		vi.spyOn(AgentStorageManager.prototype, 'existingSkillNames').mockResolvedValue(new Set())
 		// Default: pretend GitHub is healthy so preflight in buildLaunchSpec does
 		// not touch the real network. Individual tests override this for the
 		// broken-identity path.
@@ -2377,6 +2368,11 @@ describe('SessionManager', () => {
 			// GITHUB_INTEGRATION_ID lets the container's credential helper mint fresh
 			// tokens mid-session; it's also aliased from the first installation
 			expect(createArgs.env.GITHUB_INTEGRATION_ID).toBe(integrationA.id)
+			// the helper picks the install by the owner of the repo being pushed to
+			expect(JSON.parse(createArgs.env.GITHUB_INTEGRATION_IDS as string)).toEqual({
+				'sindre-ai': integrationA.id,
+				'vaerksted-ai': integrationB.id,
+			})
 			// each installation gets its own auto-injected MCP server entry
 			const mcpKeys = createArgs.env.MCP_SERVERS_JSON
 				? Object.keys(
@@ -3033,13 +3029,18 @@ describe('SessionManager', () => {
 					gated: false,
 					accountLabel: integration.externalId,
 				})
-				vi.mocked(listAgentAccess).mockResolvedValueOnce([
+				// Read twice by a launch: to stage the integration skills, then for the launch itself.
+				vi.mocked(listAgentAccess).mockResolvedValue([
 					row(first, accessFirst),
 					row(second, accessSecond),
 				] as never)
 
 				setupLaunchMocks(fixtures)
-				await manager.startSession(fixtures.session.id)
+				try {
+					await manager.startSession(fixtures.session.id)
+				} finally {
+					vi.mocked(listAgentAccess).mockResolvedValue([])
+				}
 
 				const env = (
 					mockContainerManager.create.mock.calls[0]?.[0] as { env: Record<string, string> }
@@ -5108,6 +5109,7 @@ describe('SessionManager', () => {
 				[], // 4. maskinPlanRunning
 				[], // 5. expiredPaused
 				[], // 6. queuedRescueCandidates
+				[], // 6b. one more select ahead of waitingStuck in the real pass
 				[], // 7. waitingStuck
 				[stuckSession], // 8. stuckStarting
 				[stuckSession], // 8b. settleSession's own SELECT for the stuck row

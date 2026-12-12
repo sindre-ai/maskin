@@ -106,10 +106,10 @@ describe('ToolsSection', () => {
 		expect(screen.getByRole('button', { name: /Import from Claude/ })).toBeEnabled()
 	})
 
-	it('always shows Maskin as read & write and always on, with nothing to change', () => {
+	it('always shows Maskin as Full access and always on, with nothing to change', () => {
 		render(<ToolsSection workspaceId="ws-1" />)
 		expect(screen.getByText('Maskin')).toBeInTheDocument()
-		expect(screen.getByText(/Read & write · always on/)).toBeInTheDocument()
+		expect(screen.getByText(/Full access · always on/)).toBeInTheDocument()
 		expect(screen.queryByRole('switch')).not.toBeInTheDocument()
 	})
 
@@ -126,6 +126,20 @@ describe('ToolsSection', () => {
 		await userEvent.click(screen.getByRole('button', { name: /Docs search/ }))
 		expect(screen.getByText('HTTP · https://tools.example.com/mcp')).toBeInTheDocument()
 		expect(screen.queryByText('slack')).not.toBeInTheDocument()
+	})
+
+	it('shows only Vaerksted servers, plus Maskin, under the Vaerksted pill', () => {
+		integrations = [
+			server({ id: 'dr', displayName: 'Deep Research' }),
+			server({ id: 'other', displayName: 'Docs search' }),
+			server({ id: 'near', displayName: 'Deep Research secret' }),
+		]
+		render(<ToolsSection workspaceId="ws-1" vendor="Vaerksted" />)
+		expect(screen.getByText('Maskin')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /Deep Research/ })).toBeInTheDocument()
+		expect(screen.queryByText('Docs search')).not.toBeInTheDocument()
+		expect(screen.queryByText('Deep Research secret')).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /Add your own MCP server/ })).toBeNull()
 	})
 
 	it('ignores a removed server', () => {
@@ -330,7 +344,7 @@ describe('ToolServerAccess', () => {
 		expect(screen.queryByText('Magnus')).not.toBeInTheDocument()
 	})
 
-	it('turns an agent on with a read & write grant', async () => {
+	it('turns an agent on with a Full access grant', async () => {
 		const user = await renderOpen()
 		await user.click(screen.getByRole('switch', { name: 'Docs search for Code Reviewer' }))
 		expect(setGrant).toHaveBeenCalledWith({ actorId: 'agent-2', access: 'read_write' })
@@ -364,7 +378,7 @@ describe('ToolServerAccess', () => {
 })
 
 describe('ToolServerAccess for a server Maskin sits in front of', () => {
-	it('has the Read / Read & write / No access controls of a built-in integration', async () => {
+	it('has the Read / Full access / No access controls of a built-in integration', async () => {
 		const user = userEvent.setup()
 		render(
 			<ToolServerAccess

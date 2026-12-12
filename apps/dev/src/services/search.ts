@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import {
 	type ChatSearchIsValue,
 	DIRECT_MESSAGE_ROW_TYPE,
+	FILE_KIND_ROW_TYPES,
 	SEARCH_SOURCE_GROUPS,
 	START_CHAT_ROW_TYPE,
 	STATUS_GROUP_KEYS,
@@ -230,6 +231,16 @@ export interface SearchSource {
 	 * instead of `title`, which is still the text shown.
 	 */
 	rankTitle?: boolean
+	/**
+	 * Optional. A type key that stands for every type of the source ('file' for the file kinds): a type
+	 * filter holding it matches all of them, and its facet count is their sum. The source's own types
+	 * are the bundle key, an underscore and a kind.
+	 */
+	bundleType?: string
+	/** Optional. The `sub` line is only a label to show (never searched), so a word never matches it. */
+	subNotSearched?: boolean
+	/** Optional. The rows show no snippet, whatever the body holds (files are found by name and tags). */
+	noSnippet?: boolean
 }
 
 /** The objects source rows (loops have their own source), optionally cut to the rows holding every word. */
@@ -396,6 +407,60 @@ export const SEARCH_SOURCES: SearchSource[] = [
 			FROM triggers t
 			WHERE t.workspace_id = ${workspaceId}`,
 	},
+	{
+		key: 'files',
+		fixedTypes: [...FILE_KIND_ROW_TYPES],
+		bundleType: 'file',
+		statusless: true,
+		subNotSearched: true,
+		noSnippet: true,
+		// A file has no status: any status filter hides files and they stay out of the status counts.
+		statusPairs: () => sql`
+			SELECT v.type AS type, 'file'::text AS status
+			FROM (VALUES ${sql.join(
+				FILE_KIND_ROW_TYPES.map((type) => sql`(${type}::text)`),
+				sql`, `,
+			)}) AS v(type)`,
+		// Found by name or tag, never by what is inside. The sub line is the label the row shows (kind
+		// and size) and the body carries the tags for the generic match. The same workspace rule as the
+		// Files list: every file of the workspace.
+		candidates: ({ workspaceId }) => sql`
+			SELECT f.id AS id,
+				(CASE
+					WHEN f.mime_type LIKE 'image/%' THEN 'file_image'
+					WHEN f.mime_type IN ('text/html', 'application/xhtml+xml') THEN 'file_html'
+					WHEN f.mime_type IN (
+						'application/pdf', 'text/markdown', 'text/plain', 'application/rtf', 'text/rtf',
+						'application/msword',
+						'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+						'application/vnd.oasis.opendocument.text'
+					) THEN 'file_document'
+					ELSE 'file_other'
+				END) AS type,
+				f.name AS title,
+				((CASE
+					WHEN f.mime_type LIKE 'image/%' THEN 'Image'
+					WHEN f.mime_type IN ('text/html', 'application/xhtml+xml') THEN 'HTML page'
+					WHEN f.mime_type = 'application/pdf' THEN 'PDF'
+					WHEN f.mime_type = 'text/markdown' THEN 'Markdown'
+					WHEN f.mime_type IN (
+						'application/msword',
+						'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+					) THEN 'Word'
+					WHEN f.mime_type = 'text/plain' THEN 'Text'
+					ELSE 'File'
+				END) || ', ' || (CASE
+					WHEN f.size_bytes < 1024 THEN f.size_bytes::text || ' B'
+					WHEN f.size_bytes < 1048576 THEN round(f.size_bytes / 1024.0)::bigint::text || ' KB'
+					WHEN f.size_bytes < 1073741824 THEN round(f.size_bytes / 1048576.0, 1)::text || ' MB'
+					ELSE round(f.size_bytes / 1073741824.0, 1)::text || ' GB'
+				END)) AS sub,
+				array_to_string(f.tags, ' ') AS body,
+				'file'::text AS status,
+				f.updated_at AS updated_at
+			FROM files f
+			WHERE f.workspace_id = ${workspaceId}`,
+	},
 ]
 
 /** Lower-cased distinct words, at most MAX_TOKENS. No stopwords and no minimum length. */
@@ -432,7 +497,8 @@ function matchCondition(tokens: string[], source: SearchSource, hasDeep: boolean
 	const perToken = tokens.map((token) => {
 		const pattern = tokenIlikePattern(token)
 		const deep = hasDeep ? sql` or ${deepHitExpr(source, pattern)}` : sql``
-		return sql`(${titleExpr(source)} ilike ${pattern} or s.sub ilike ${pattern} or s.body ilike ${pattern}${deep})`
+		const sub = source.subNotSearched ? sql`` : sql` or s.sub ilike ${pattern}`
+		return sql`(${titleExpr(source)} ilike ${pattern}${sub} or s.body ilike ${pattern}${deep})`
 	})
 	return sql.join(perToken, sql` and `)
 }
@@ -674,10 +740,16 @@ function filterRules(query: SearchQuery, source: SearchSource) {
 	const statusFilter = new Set<StatusGroupKey>(query.statuses ?? [])
 	const cutoff = query.updated_after ? new Date(query.updated_after).toISOString() : null
 	const archivedVisible = statusFilter.has('archived')
+	const { bundleType } = source
 	return {
 		cutoff,
 		archivedHidden: (status: string) => status === ARCHIVED && !archivedVisible,
-		typeOk: (type: string) => typeFilter.size === 0 || typeFilter.has(type),
+		bundleOf: (type: string) =>
+			bundleType && type.startsWith(`${bundleType}_`) ? bundleType : null,
+		typeOk: (type: string) =>
+			typeFilter.size === 0 ||
+			typeFilter.has(type) ||
+			Boolean(bundleType && type.startsWith(`${bundleType}_`) && typeFilter.has(bundleType)),
 		statusOk: (group: StatusGroupKey) =>
 			statusFilter.size === 0 || (!source.statusless && statusFilter.has(group)),
 		statusless: source.statusless === true,
@@ -700,7 +772,7 @@ function tally(
 	rules: FilterRules,
 	row: { type: string; status: string; in_window: boolean; p_ok: boolean; n: number },
 ) {
-	const { archivedHidden, typeOk, statusOk, cutoff, statusless } = rules
+	const { archivedHidden, typeOk, statusOk, cutoff, statusless, bundleOf } = rules
 	const group = getStatusGroup(row.type, row.status)
 	const hidden = archivedHidden(row.status)
 
@@ -708,7 +780,12 @@ function tally(
 	if (row.status !== ARCHIVED) result.withoutFilters += row.n
 	if (!row.p_ok) return
 
-	if (!hidden) result.typeCounts.set(row.type, (result.typeCounts.get(row.type) ?? 0) + row.n)
+	if (!hidden) {
+		result.typeCounts.set(row.type, (result.typeCounts.get(row.type) ?? 0) + row.n)
+		// The bundle key counts every type of its source ('file' holds all the file kinds).
+		const bundle = bundleOf(row.type)
+		if (bundle) result.typeCounts.set(bundle, (result.typeCounts.get(bundle) ?? 0) + row.n)
+	}
 	if (typeOk(row.type) && !statusless) result.statusCounts[group] += row.n
 	if (row.status !== ARCHIVED && typeOk(row.type)) result.withoutStatuses += row.n
 	if (!hidden && typeOk(row.type) && statusOk(group) && (!cutoff || row.in_window)) {
@@ -731,6 +808,7 @@ async function runSource(
 	// count everything and pick the rows to return.
 	const pairs = await rowsOf<PairRow>(executor, source.statusPairs(ctx))
 	const knownTypes = [...source.fixedTypes]
+	if (source.bundleType) knownTypes.push(source.bundleType)
 	const passingPairs: PairRow[] = []
 	for (const pair of pairs) {
 		if (!knownTypes.includes(pair.type)) knownTypes.push(pair.type)
@@ -831,7 +909,7 @@ async function runSource(
 		type: row.type,
 		title: row.title,
 		sub: row.sub,
-		snippet: row.snippet ? row.snippet : null,
+		snippet: row.snippet && !source.noSnippet ? row.snippet : null,
 		status: row.status,
 		statusGroup: getStatusGroup(row.type, row.status),
 		updatedAt: row.updated_iso,
@@ -1017,7 +1095,7 @@ async function runTypoPass(
 				type: raw.type,
 				title: raw.title,
 				sub: raw.sub,
-				snippet: raw.snippet ? raw.snippet : null,
+				snippet: raw.snippet && !source.noSnippet ? raw.snippet : null,
 				status: raw.status,
 				statusGroup: group,
 				updatedAt: raw.updated_iso,
@@ -1212,7 +1290,7 @@ function capPerGroup(rows: SearchResultRow[], perGroup: number, limit: number): 
 }
 
 /**
- * Runs the six sources in parallel and folds them into one response. A source
+ * Runs the seven sources in parallel and folds them into one response. A source
  * that throws or times out is left out of every count and listed in `partial`. A
  * source that hit its scan cap keeps its counts and is listed in `partial` too.
  * `sources` is a parameter so a test can swap in a failing one.
