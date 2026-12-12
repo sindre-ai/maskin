@@ -8,6 +8,12 @@ import type { ReactNode } from 'react'
 import type { ColumnInfo } from './data-table-controls'
 import type { DisplayFilterSectionModel } from './display-filter-section'
 import { DisplayPanel, type DisplayPanelView } from './display-panel'
+import {
+	AddFilterButton,
+	type FilterMenuShared,
+	FilterPill,
+	type FilterPillModel,
+} from './filter-pill'
 
 /** A filter the user pinned out of the Display panel — a one-click toggle in
  *  the control row (mockup 659–662). */
@@ -26,7 +32,16 @@ export interface ToolbarFilterPill {
 	onRemove: () => void
 }
 
+/** The Filter button's pill row, under the tab row. Set only while the Items filter bar is on. */
+export interface ToolbarFilterBar {
+	shared: FilterMenuShared
+	/** Editable pills for field filters (Status, Driver, Updated, custom fields). */
+	fieldPills: FilterPillModel[]
+}
+
 export interface DataTableToolbarProps {
+	// Replaces the one-segment pills in the tab row with a pill row of its own.
+	filterBar?: ToolbarFilterBar
 	// Rendered first in the row — the type chips, so the type tabs and the pinned
 	// quick filters (Starred, New last 7 days) read as one chip row (mockup 2290).
 	leading?: ReactNode
@@ -77,6 +92,7 @@ export interface DataTableToolbarProps {
 }
 
 export function DataTableToolbar({
+	filterBar,
 	leading,
 	hideDisplay,
 	columns,
@@ -115,8 +131,9 @@ export function DataTableToolbar({
 	// "Clear all" only earns its place once more than one pill is active —
 	// with a single pill its own × already does the job (mockup 920).
 	const showClearAll = !!onClearAllFilters && filterPills.length > 1
+	const pillCount = filterPills.length + (filterBar?.fieldPills.length ?? 0)
 
-	return (
+	const tabRow = (
 		// One control row: pinned chips, then a pill per active filter, then the
 		// Display panel pushed to the right edge (mockup 658–673). Wraps rather
 		// than scrolls — a chip that scrolled out of view would read as absent,
@@ -141,17 +158,18 @@ export function DataTableToolbar({
 				</button>
 			))}
 
-			{filterPills.map((pill) => (
-				<FilterChip
-					key={pill.id}
-					label={pill.label}
-					value={pill.value}
-					onRemove={pill.onRemove}
-					className="shrink-0"
-				/>
-			))}
+			{!filterBar &&
+				filterPills.map((pill) => (
+					<FilterChip
+						key={pill.id}
+						label={pill.label}
+						value={pill.value}
+						onRemove={pill.onRemove}
+						className="shrink-0"
+					/>
+				))}
 
-			{showClearAll && (
+			{!filterBar && showClearAll && (
 				<Button
 					variant="ghost"
 					size="sm"
@@ -199,5 +217,40 @@ export function DataTableToolbar({
 				/>
 			)}
 		</div>
+	)
+
+	if (!filterBar) return tabRow
+	return (
+		<>
+			{tabRow}
+			{pillCount > 0 && (
+				<div className="flex min-h-8 flex-none flex-nowrap items-center gap-2 overflow-x-auto pb-3">
+					{filterBar.fieldPills.map((pill) => (
+						<FilterPill key={pill.field.id} pill={pill} shared={filterBar.shared} />
+					))}
+					{filterPills.map((pill) => (
+						<FilterChip
+							key={pill.id}
+							label={pill.label}
+							value={pill.value}
+							onRemove={pill.onRemove}
+							className="shrink-0"
+						/>
+					))}
+					<AddFilterButton shared={filterBar.shared} />
+					{onClearAllFilters && (
+						<Button
+							variant="ghost"
+							size="sm"
+							title="Clear all filters"
+							className="h-8 shrink-0 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+							onClick={onClearAllFilters}
+						>
+							Clear all
+						</Button>
+					)}
+				</div>
+			)}
+		</>
 	)
 }

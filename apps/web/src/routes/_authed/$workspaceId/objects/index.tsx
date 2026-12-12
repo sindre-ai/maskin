@@ -18,6 +18,12 @@ import {
 } from '@/components/objects/data-table/display-filter-section'
 import { DisplayPanel, type DisplayPanelView } from '@/components/objects/data-table/display-panel'
 import { getDynamicColumns } from '@/components/objects/data-table/dynamic-columns'
+import type { FilterMenuField } from '@/components/objects/data-table/filter-menu'
+import {
+	FilterButton,
+	type FilterMenuShared,
+	type FilterPillModel,
+} from '@/components/objects/data-table/filter-pill'
 import type { FieldDefinition } from '@/components/objects/field-value-input'
 import { ItemsMoreMenu } from '@/components/objects/items-more-menu'
 import { ListView, type ListViewHandle } from '@/components/objects/list/list-view'
@@ -33,6 +39,7 @@ import { useCustomExtensions } from '@/hooks/use-custom-extensions'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useEnabledModules } from '@/hooks/use-enabled-modules'
 import { useExistingViews } from '@/hooks/use-existing-views'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useItemsListViews } from '@/hooks/use-items-list-views'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications, useRespondNotification } from '@/hooks/use-notifications'
@@ -62,6 +69,18 @@ import { type BetStatusResult, buildBetStatuses } from '@/lib/bet-status'
 import { MAX_CHAT_OBJECT_REFERENCES } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
 import { getStatusColor } from '@/lib/constants'
+import {
+	type FilterOperator,
+	booleanValueLabel,
+	fieldLabel,
+	joinValues,
+	operatorFor,
+	pillValueLabel,
+	pluralNoun,
+	splitValues,
+	toggleValue,
+	valueText,
+} from '@/lib/items-filter-bar'
 import { type ListActor, type ListSection, sectionsFromDisplay } from '@/lib/list-search'
 import {
 	DEFAULT_ORDER,
@@ -124,6 +143,15 @@ export const Route = createFileRoute('/_authed/$workspaceId/objects/')({
 				metadataFilters[key] = String(value)
 			}
 		}
+		// Negated field filters ("is not") ride in `not.metadata.<field>`, same field-name rule.
+		for (const [key, value] of Object.entries(search)) {
+			if (!key.startsWith('not.metadata.')) continue
+			if (!SAFE_METADATA_FIELD_NAME_RE.test(key.slice('not.metadata.'.length))) continue
+			if (typeof value === 'string') metadataFilters[key] = value
+			else if (typeof value === 'number' || typeof value === 'boolean') {
+				metadataFilters[key] = String(value)
+			}
+		}
 		// Include-archived is URL-only per T5. Present as `1` when on; omitted
 		// otherwise so the default excludes archived rows via T3's API gate.
 		// Deep-links, back/forward, and hard-refresh preserve the choice —
@@ -173,6 +201,14 @@ export const Route = createFileRoute('/_authed/$workspaceId/objects/')({
 	},
 })
 
+// The words a custom field's values read as: enum "manufacturing_industrial" becomes
+// "Manufacturing industrial", boolean becomes Yes and No, text stays as typed.
+function valueLabelFor(def?: FieldDefinition): (raw: string) => string {
+	if (def?.type === 'enum') return valueText
+	if (def?.type === 'boolean') return booleanValueLabel
+	return (raw) => raw
+}
+
 const PAGE_SIZE = 50
 const BOARD_PAGE_SIZE = 20
 const BOARD_MANUAL_SORT = 'boardOrder'
@@ -190,6 +226,8 @@ const DEFAULT_PINNED_FILTERS = ['quick:waiting', 'quick:starred', 'quick:fresh']
 function ObjectsRoute() {
 	// Below md the Display control is its icon, so the title keeps its room.
 	const isMobile = useIsMobile()
+	// The one read of the Items filter bar flag: Filter button, pill row and slimmer Display.
+	const filterBarOn = useFeatureFlag('items-filter-bar')
 	useDocumentTitle('Items')
 	const { workspaceId, workspace } = useWorkspace()
 	const navigate = useNavigate()
@@ -448,6 +486,26 @@ function ObjectsRoute() {
 		return m
 	}, [metadataFiltersKey])
 
+	// Negated field filters, keyed by field name (URL key `not.metadata.<field>`).
+	const metadataNotKey = useMemo(() => {
+		return Object.entries(searchParams)
+			.filter(
+				([key, value]) => key.startsWith('not.metadata.') && typeof value === 'string' && value,
+			)
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([key, value]) => `${key}=${encodeURIComponent(value as string)}`)
+			.join('&')
+	}, [searchParams])
+	const metadataNotFilters = useMemo(() => {
+		const m: Record<string, string> = {}
+		if (!metadataNotKey) return m
+		for (const pair of metadataNotKey.split('&')) {
+			const eqIdx = pair.indexOf('=')
+			m[pair.slice('not.metadata.'.length, eqIdx)] = decodeURIComponent(pair.slice(eqIdx + 1))
+		}
+		return m
+	}, [metadataNotKey])
+
 	// The single shared filter model. Every view consumer — List params, Board
 	// params, grouping, persistence — derives from this one object, so the two
 	// views cannot drift apart: a filter set once reaches both by construction.
@@ -464,6 +522,7 @@ function ObjectsRoute() {
 				ids: idsFilter,
 				includeArchived,
 				metadata: metadataFilters,
+				metadataNot: metadataNotFilters,
 				columnVisibility,
 			}),
 		[
@@ -477,6 +536,7 @@ function ObjectsRoute() {
 			idsFilter,
 			includeArchived,
 			metadataFilters,
+			metadataNotFilters,
 			columnVisibility,
 		],
 	)
@@ -893,7 +953,7 @@ function ObjectsRoute() {
 			includeArchived: undefined,
 		}
 		for (const key of Object.keys(searchParams)) {
-			if (key.startsWith('metadata.')) cleared[key] = undefined
+			if (key.startsWith('metadata.') || key.startsWith('not.metadata.')) cleared[key] = undefined
 		}
 		updateSearch(cleared)
 		setColumnVisibility({ createdBy: false })
@@ -958,8 +1018,8 @@ function ObjectsRoute() {
 	const pendingViewRef = useRef<{ key: string; view: DisplayPanelView } | null>(null)
 
 	const urlIsInDefaultShape = useMemo(
-		() => isUrlInDefaultShape(searchParams, metadataFilters),
-		[searchParams, metadataFilters],
+		() => isUrlInDefaultShape(searchParams, metadataFilters, metadataNotFilters),
+		[searchParams, metadataFilters, metadataNotFilters],
 	)
 
 	useEffect(() => {
@@ -1187,15 +1247,29 @@ function ObjectsRoute() {
 
 	// Single-select toggles: picking the active value again clears the axis, so
 	// a chip is always its own off-switch (mockup `on ? null : key`).
+	// With the Filter button a status or driver takes several values; without it the
+	// toggles stay single-select as they were.
 	const toggleStatus = useCallback(
 		(status: string) =>
-			updateSearch({ status: activeStatuses.join(',') === status ? undefined : status }),
-		[activeStatuses, updateSearch],
+			updateSearch({
+				status: filterBarOn
+					? toggleValue(statusFilter, status)
+					: activeStatuses.join(',') === status
+						? undefined
+						: status,
+			}),
+		[activeStatuses, filterBarOn, statusFilter, updateSearch],
 	)
 	const toggleDriver = useCallback(
 		(driverId: string) =>
-			updateSearch({ driver: activeDrivers.join(',') === driverId ? undefined : driverId }),
-		[activeDrivers, updateSearch],
+			updateSearch({
+				driver: filterBarOn
+					? toggleValue(driverFilter, driverId)
+					: activeDrivers.join(',') === driverId
+						? undefined
+						: driverId,
+			}),
+		[activeDrivers, driverFilter, filterBarOn, updateSearch],
 	)
 	const toggleAttention = useCallback(
 		(value: 'waiting' | 'working') =>
@@ -1309,13 +1383,331 @@ function ObjectsRoute() {
 		toggleAttention,
 	])
 
+	// ---- Items filter bar (flag items-filter-bar) -------------------------------------------
+	// The Filter button, its menu and the editable pills share one list of fields, built here
+	// from the same models that drive the pinned chips.
+	const [filterOpen, setFilterOpen] = useState(false)
+	// The field whose values are on screen: its per-value counts are asked for while it is.
+	const [countsFieldId, setCountsFieldId] = useState<string | null>(null)
+	const countsFieldName = countsFieldId?.startsWith('metadata.')
+		? countsFieldId.slice('metadata.'.length)
+		: undefined
+	const fieldCountParams = useMemo(() => {
+		if (!countsFieldName) return {}
+		const { sort: _sort, order: _order, ...rest } = listParams
+		return {
+			...rest,
+			group_by: `metadata.${countsFieldName}`,
+			tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+			day_start: startOfLocalDay().toISOString(),
+		}
+	}, [listParams, countsFieldName])
+	const fieldCountsQuery = useObjectFacets(workspaceId, fieldCountParams, {
+		enabled: filterBarOn && !!countsFieldName && !filesTab,
+	})
+	const fieldCounts = useMemo(
+		() => new Map((fieldCountsQuery.data?.groups ?? []).map((g) => [g.value, g.total])),
+		[fieldCountsQuery.data],
+	)
+
+	// One field filter lives in either `metadata.<f>` or `not.metadata.<f>`, never both.
+	const setMetadataValues = useCallback(
+		(name: string, values: string[], negate: boolean) => {
+			updateSearch({
+				[`metadata.${name}`]: negate ? undefined : joinValues(values),
+				[`not.metadata.${name}`]: negate ? joinValues(values) : undefined,
+			})
+		},
+		[updateSearch],
+	)
+
+	const itemFieldModels = useMemo<FilterMenuField[]>(() => {
+		if (!filterBarOn) return []
+		const clears: Record<string, () => void> = {
+			status: () => updateSearch({ status: undefined }),
+			driver: () => updateSearch({ driver: undefined }),
+			updated: () => updateSearch({ updated: undefined }),
+			quick: () => updateSearch({ fresh: undefined, starred: undefined, attention: undefined }),
+		}
+		const models: FilterMenuField[] = []
+		for (const id of ['status', 'driver', 'updated', 'quick']) {
+			const section = filterSections.find((candidate) => candidate.id === id)
+			if (!section) continue
+			const active = section.options.some((option) => option.active)
+			models.push({
+				id,
+				label: section.label,
+				group: 'item',
+				kind: 'options',
+				summary: active ? section.summary : '',
+				options: section.options,
+				singleChoice: id === 'updated',
+				pinnable: section.pinnable,
+				active,
+				onClear: clears[id] ?? (() => {}),
+			})
+		}
+		return models
+	}, [filterBarOn, filterSections, updateSearch])
+
+	const metadataFieldModels = useMemo<FilterMenuField[]>(() => {
+		if (!filterBarOn || !typeFilter) return []
+		const models: FilterMenuField[] = []
+		for (const def of typeFieldDefinitions ?? []) {
+			if (!SAFE_METADATA_FIELD_NAME_RE.test(def.name)) continue
+			const name = def.name
+			const id = `metadata.${name}`
+			const negate = !!metadataNotFilters[name]
+			const labelOf = valueLabelFor(def)
+			const base = {
+				id,
+				label: fieldLabel(name),
+				group: 'company' as const,
+				onClear: () => setMetadataValues(name, [], false),
+			}
+			if (def.type === 'enum' || def.type === 'boolean') {
+				const selected = splitValues(negate ? metadataNotFilters[name] : metadataFilters[name])
+				const raw = def.type === 'boolean' ? ['true', 'false'] : (def.values ?? [])
+				const showing = countsFieldId === id
+				models.push({
+					...base,
+					kind: 'options',
+					active: selected.length > 0,
+					summary:
+						selected.length > 0
+							? `${negate ? 'not ' : ''}${pillValueLabel(selected, labelOf)}`
+							: '',
+					options: raw.map((value) => ({
+						id: value,
+						label: labelOf(value),
+						count: showing && fieldCountsQuery.data ? (fieldCounts.get(value) ?? 0) : undefined,
+						active: selected.includes(value),
+						onToggle: () =>
+							setMetadataValues(
+								name,
+								splitValues(toggleValue(joinValues(selected), value)),
+								negate,
+							),
+					})),
+					countsLoading: showing && !fieldCountsQuery.data && fieldCountsQuery.isFetching,
+					loadError: showing && fieldCountsQuery.isError,
+					onRetry: () => fieldCountsQuery.refetch(),
+				})
+			} else {
+				const current = metadataFilters[name] ?? ''
+				models.push({
+					...base,
+					kind: 'input',
+					active: current !== '',
+					summary: current,
+					options: [],
+					fieldDef: def,
+					inputValue: current,
+					onInputChange: (value) =>
+						updateSearch({ [`metadata.${name}`]: value, [`not.metadata.${name}`]: undefined }),
+				})
+			}
+		}
+		return models
+	}, [
+		filterBarOn,
+		typeFilter,
+		typeFieldDefinitions,
+		metadataFilters,
+		metadataNotFilters,
+		countsFieldId,
+		fieldCounts,
+		fieldCountsQuery,
+		setMetadataValues,
+		updateSearch,
+	])
+	const filterBarFields = useMemo(
+		() => [...itemFieldModels, ...metadataFieldModels],
+		[itemFieldModels, metadataFieldModels],
+	)
+	const pinnedTokens = useMemo(() => new Set(pinnedFilters), [pinnedFilters])
+
+	// A pinned custom-field value becomes a chip in the tab row like a pinned status does.
+	const quickChipSections = useMemo<DisplayFilterSectionModel[]>(
+		() => [
+			...filterSections,
+			...metadataFieldModels
+				.filter((field) => field.kind === 'options')
+				.map((field) => ({
+					id: field.id,
+					label: field.label,
+					summary: field.summary,
+					options: field.options,
+				})),
+		],
+		[filterSections, metadataFieldModels],
+	)
+
+	const fieldPillModels = useMemo<FilterPillModel[]>(() => {
+		if (!filterBarOn) return []
+		const byId = new Map(filterBarFields.map((field) => [field.id, field]))
+		const allPinned = (sectionId: string, values: string[]) =>
+			values.every((value) => pinnedTokens.has(`${sectionId}:${value}`))
+		const pills: FilterPillModel[] = []
+		const staticPill = (
+			id: string,
+			values: string[],
+			labelOf: (raw: string) => string,
+			onRemove: () => void,
+		) => {
+			const field = byId.get(id)
+			if (!field || values.length === 0 || allPinned(id, values)) return
+			pills.push({
+				field,
+				operator: operatorFor(values.length, false),
+				valueLabel: pillValueLabel(values, labelOf),
+				supportsNegate: false,
+				onRemove,
+			})
+		}
+		staticPill('status', activeStatuses, valueText, () => updateSearch({ status: undefined }))
+		staticPill(
+			'driver',
+			activeDrivers,
+			(id) => actors?.find((actor) => actor.id === id)?.name ?? id,
+			() => updateSearch({ driver: undefined }),
+		)
+		staticPill(
+			'updated',
+			updated ? [updated] : [],
+			(bucket) => UPDATED_BUCKET_LABELS[bucket as UpdatedBucket],
+			() => updateSearch({ updated: undefined }),
+		)
+		const names = [
+			...new Set([...Object.keys(metadataFilters), ...Object.keys(metadataNotFilters)]),
+		]
+		for (const name of names.sort()) {
+			const negate = !!metadataNotFilters[name]
+			const model = byId.get(`metadata.${name}`)
+			// On the All tab no type is open, so read the definition from whichever type has the field.
+			const def = (typeFieldDefinitions ?? Object.values(fieldDefinitions ?? {}).flat()).find(
+				(candidate) => candidate.name === name,
+			)
+			const isInput = !!model && model.kind === 'input'
+			const raw = negate ? metadataNotFilters[name] : metadataFilters[name]
+			const values = isInput ? [raw ?? ''] : splitValues(raw)
+			if (values.length === 0) continue
+			if (!negate && model && allPinned(model.id, values)) continue
+			const multi = !!model && model.kind === 'options'
+			pills.push({
+				field: model ?? {
+					id: `metadata.${name}`,
+					label: fieldLabel(name),
+					group: 'company',
+					kind: 'options',
+					summary: '',
+					options: [],
+					active: true,
+					onClear: () => setMetadataValues(name, [], false),
+				},
+				operator: operatorFor(values.length, negate),
+				valueLabel: pillValueLabel(values, valueLabelFor(def)),
+				supportsNegate: multi,
+				tag: typeFilter ? undefined : 'Companies',
+				onOperatorChange: multi
+					? (operator: FilterOperator) => {
+							if (operator === 'is_not') setMetadataValues(name, values, true)
+							else setMetadataValues(name, operator === 'is' ? values.slice(0, 1) : values, false)
+						}
+					: undefined,
+				onRemove: () => setMetadataValues(name, [], false),
+			})
+		}
+		return pills
+	}, [
+		filterBarOn,
+		filterBarFields,
+		pinnedTokens,
+		activeStatuses,
+		activeDrivers,
+		actors,
+		updated,
+		metadataFilters,
+		metadataNotFilters,
+		typeFieldDefinitions,
+		fieldDefinitions,
+		typeFilter,
+		setMetadataValues,
+		updateSearch,
+	])
+
+	// The badge on the Filter button counts filters, pinned or not.
+	const filterBadgeCount =
+		(activeStatuses.length > 0 ? 1 : 0) +
+		(activeDrivers.length > 0 ? 1 : 0) +
+		(updated ? 1 : 0) +
+		new Set([...Object.keys(metadataFilters), ...Object.keys(metadataNotFilters)]).size +
+		(attention ? 1 : 0) +
+		(fresh ? 1 : 0) +
+		(starred ? 1 : 0)
+
+	// Fires when the menu closes after a custom field's values were changed, so one
+	// choice is one event however many boxes were ticked. Field name only, never its values.
+	const appliedHandlerRef = useRef<(fieldId: string, surface: 'filter_menu' | 'pill') => void>(
+		() => {},
+	)
+	appliedHandlerRef.current = (fieldId, surface) => {
+		if (!fieldId.startsWith('metadata.')) return
+		const name = fieldId.slice('metadata.'.length)
+		const negate = !!metadataNotFilters[name]
+		const valueCount = splitValues(negate ? metadataNotFilters[name] : metadataFilters[name]).length
+		if (valueCount === 0) return
+		trackEvent('items_field_filter_applied', {
+			objectType: typeFilter ?? null,
+			field: name,
+			operator: negate ? 'is_not' : 'any_of',
+			value_count: valueCount,
+			pinned: [...pinnedFilters].some((token) => token.startsWith(`${fieldId}:`)) ? 'yes' : 'no',
+			// Not "surface": the PostHog before-send hook sets that to web on every web event.
+			placement: surface,
+		})
+	}
+	const filterMenuShared = useMemo<FilterMenuShared>(
+		() => ({
+			fields: filterBarFields,
+			pinnedTokens,
+			onTogglePin: handleTogglePinnedFilter,
+			onFieldView: setCountsFieldId,
+			onApplied: (fieldId, surface) => appliedHandlerRef.current(fieldId, surface),
+			footerHint: typeFilter ? undefined : 'More fields on Companies and People',
+			companyGroupLabel: typeFilter ? `${objectTypeLabel(typeFilter)} fields` : undefined,
+		}),
+		[filterBarFields, pinnedTokens, handleTogglePinnedFilter, typeFilter, objectTypeLabel],
+	)
+
+	// F opens Filter, except while typing in a field or inside an open menu.
+	useEffect(() => {
+		if (!filterBarOn || filesTab) return
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key.toLowerCase() !== 'f') return
+			if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+			const target = event.target as HTMLElement | null
+			if (
+				target?.isContentEditable ||
+				['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')
+			)
+				return
+			if (target?.closest('[role="dialog"], [role="menu"]')) return
+			event.preventDefault()
+			setFilterOpen(true)
+		}
+		window.addEventListener('keydown', onKeyDown)
+		return () => window.removeEventListener('keydown', onKeyDown)
+	}, [filterBarOn, filesTab])
+	// ---------------------------------------------------------------------------------------
+
 	// Pinned options, resolved back to live toggles in pin order. A token whose
 	// option no longer exists (a status removed from the workspace, a driver who
 	// left) is skipped rather than rendered dead — the pin stays stored so the
 	// chip returns if the value does.
 	const quickChips = useMemo<ToolbarQuickChip[]>(() => {
 		const byToken = new Map<string, ToolbarQuickChip>()
-		for (const section of filterSections) {
+		for (const section of quickChipSections) {
 			for (const option of section.options) {
 				byToken.set(pinToken(section.id, option.id), {
 					id: pinToken(section.id, option.id),
@@ -1335,7 +1727,7 @@ function ObjectsRoute() {
 		return pinnedFilters
 			.map((token) => byToken.get(token))
 			.filter((c): c is ToolbarQuickChip => !!c)
-	}, [filterSections, pinnedFilters])
+	}, [quickChipSections, pinnedFilters])
 
 	const clearAllFilters = useCallback(() => {
 		const cleared: Record<string, string | number | undefined> = {
@@ -1349,7 +1741,7 @@ function ObjectsRoute() {
 			q: undefined,
 		}
 		for (const key of Object.keys(searchParamsRef.current)) {
-			if (key.startsWith('metadata.')) cleared[key] = undefined
+			if (key.startsWith('metadata.') || key.startsWith('not.metadata.')) cleared[key] = undefined
 		}
 		updateSearch(cleared)
 	}, [updateSearch])
@@ -1361,7 +1753,11 @@ function ObjectsRoute() {
 	const pinnedSet = useMemo(() => new Set(pinnedFilters), [pinnedFilters])
 	const filterPills = useMemo(() => {
 		const pills: Array<{ id: string; label: string; value: string; onRemove: () => void }> = []
-		if (activeStatuses.length > 0 && !activeStatuses.every((v) => pinnedSet.has(`status:${v}`))) {
+		if (
+			!filterBarOn &&
+			activeStatuses.length > 0 &&
+			!activeStatuses.every((v) => pinnedSet.has(`status:${v}`))
+		) {
 			pills.push({
 				id: 'status',
 				label: 'Status',
@@ -1369,7 +1765,11 @@ function ObjectsRoute() {
 				onRemove: () => updateSearch({ status: undefined }),
 			})
 		}
-		if (activeDrivers.length > 0 && !activeDrivers.every((v) => pinnedSet.has(`driver:${v}`))) {
+		if (
+			!filterBarOn &&
+			activeDrivers.length > 0 &&
+			!activeDrivers.every((v) => pinnedSet.has(`driver:${v}`))
+		) {
 			pills.push({
 				id: 'driver',
 				label: 'Driver',
@@ -1401,7 +1801,7 @@ function ObjectsRoute() {
 				onRemove: () => updateSearch({ starred: undefined }),
 			})
 		}
-		if (updated && !pinnedSet.has(`updated:${updated}`)) {
+		if (!filterBarOn && updated && !pinnedSet.has(`updated:${updated}`)) {
 			pills.push({
 				id: 'updated',
 				label: 'Updated',
@@ -1410,7 +1810,7 @@ function ObjectsRoute() {
 			})
 		}
 		for (const [field, value] of Object.entries(metadataFilters)) {
-			if (!value) continue
+			if (!value || filterBarOn) continue
 			pills.push({
 				id: `metadata.${field}`,
 				label: field.replace(/_/g, ' '),
@@ -1443,6 +1843,7 @@ function ObjectsRoute() {
 		starred,
 		updated,
 		metadataFilters,
+		filterBarOn,
 		archivedChipActive,
 		q,
 		statusChipValue,
@@ -1464,12 +1865,17 @@ function ObjectsRoute() {
 		!!updated ||
 		!!q ||
 		archivedChipActive ||
-		Object.values(metadataFilters).some(Boolean)
+		Object.values(metadataFilters).some(Boolean) ||
+		Object.values(metadataNotFilters).some(Boolean)
 
 	// Filtered-empty sentence, built from what is actually applied (mockup 1021).
 	const filteredEmptyTitle = useMemo(() => {
 		if (!hasAnyActiveFilter) return 'No items yet'
-		const noun = typeFilter ? `${typeFilter}s` : 'objects'
+		const noun = typeFilter
+			? filterBarOn
+				? pluralNoun(objectTypeLabel(typeFilter).toLowerCase())
+				: `${typeFilter}s`
+			: 'objects'
 		const clauses: string[] = []
 		if (attention === 'waiting') clauses.push('waiting on you')
 		if (attention === 'working') clauses.push('with an agent working')
@@ -1494,6 +1900,8 @@ function ObjectsRoute() {
 		statusChipValue,
 		driverChipValue,
 		q,
+		filterBarOn,
+		objectTypeLabel,
 	])
 
 	// Archived rows only exist in the totals while the toggle is on, so the count
@@ -1867,6 +2275,14 @@ function ObjectsRoute() {
 	})
 	const matchingCount = facets?.total
 	const everythingCount = everythingFacets.data?.total
+	// Caption with the filter bar: "304 of 542 companies" on a type, "items" on All. The total
+	// is that type's own count, not every item in the workspace.
+	const captionNoun = useMemo(() => {
+		if (!filterBarOn || !typeFilter) return { singular: 'item', plural: 'items' }
+		const singular = objectTypeLabel(typeFilter).toLowerCase()
+		return { singular, plural: pluralNoun(singular) }
+	}, [filterBarOn, typeFilter, objectTypeLabel])
+	const typeTotal = typeFilter ? everythingFacets.data?.by_type?.[typeFilter] : everythingCount
 
 	const typeTabs = (
 		<FilterTabs
@@ -1909,7 +2325,7 @@ function ObjectsRoute() {
 				updated: undefined,
 			}
 			for (const key of Object.keys(searchParams)) {
-				if (key.startsWith('metadata.')) cleared[key] = undefined
+				if (key.startsWith('metadata.') || key.startsWith('not.metadata.')) cleared[key] = undefined
 			}
 			updateSearch(cleared)
 		},
@@ -2001,7 +2417,21 @@ function ObjectsRoute() {
 							debounceMs={250}
 							sections={searchSections}
 						/>
-						{!filesTab && <DisplayPanel {...displayPanelProps} />}
+						{!filesTab && filterBarOn && (
+							<FilterButton
+								shared={filterMenuShared}
+								open={filterOpen}
+								onOpenChange={setFilterOpen}
+								activeCount={filterBadgeCount}
+							/>
+						)}
+						{!filesTab && (
+							<DisplayPanel
+								{...displayPanelProps}
+								hideFilters={filterBarOn}
+								resetLabel={filterBarOn ? 'Reset display' : undefined}
+							/>
+						)}
 						{!filesTab && <ItemsMoreMenu filters={filterModel} />}
 					</>
 				}
@@ -2049,17 +2479,40 @@ function ObjectsRoute() {
 					{typeTabs}
 				</div>
 			) : (
-				<DataTableToolbar {...toolbarProps} leading={typeTabs} hideDisplay />
+				<DataTableToolbar
+					{...toolbarProps}
+					leading={typeTabs}
+					hideDisplay
+					filterBar={
+						filterBarOn ? { shared: filterMenuShared, fieldPills: fieldPillModels } : undefined
+					}
+				/>
 			)}
 			{!filesTab && !activeView && effectiveView !== 'board' && matchingCount !== undefined && (
 				<ListCountLine
-					noun={{ singular: 'item', plural: 'items' }}
+					noun={captionNoun}
 					shown={matchingCount}
-					total={searchNarrowed ? (everythingCount ?? matchingCount) : matchingCount}
-					narrowed={searchNarrowed}
+					total={
+						filterBarOn
+							? (typeTotal ?? matchingCount)
+							: searchNarrowed
+								? (everythingCount ?? matchingCount)
+								: matchingCount
+					}
+					narrowed={filterBarOn ? hasAnyActiveFilter : searchNarrowed}
 					className="mb-2 flex-none"
 				/>
 			)}
+			{filterBarOn &&
+				!filesTab &&
+				!activeView &&
+				effectiveView !== 'board' &&
+				matchingCount === undefined &&
+				facetsQuery.isLoading && (
+					<p aria-live="polite" className="mb-2 flex-none text-[12.5px] text-muted-foreground">
+						Loading {captionNoun.plural}…
+					</p>
+				)}
 
 			<CreatePicker
 				open={createPickerOpen}

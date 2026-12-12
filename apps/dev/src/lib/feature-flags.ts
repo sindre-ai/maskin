@@ -141,6 +141,13 @@ export const FLAGS = {
 	 * Retire once it is on for everyone.
 	 */
 	AGENT_STARTUP_CHECKLIST: 'agent-startup-checklist',
+	/**
+	 * Gates the Filter button and editable filter pills on the Items page, and the slimmer Display
+	 * panel that goes with them (bet: Items filter bar). Actor-scoped, frontend only: the Items
+	 * route reads it once. Off means Items looks as it does today, with filters inside Display.
+	 * Retire once it is on for everyone.
+	 */
+	ITEMS_FILTER_BAR: 'items-filter-bar',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]
