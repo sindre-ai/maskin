@@ -3,11 +3,12 @@ import { actors, objects } from '@maskin/db/schema'
 import { type CommentDecision, MANDATE_TIER_LABELS, isSendPermissionKind } from '@maskin/shared'
 import { and, eq, inArray } from 'drizzle-orm'
 import { deriveAudience } from './mandates/audience'
-import { pickRow } from './mandates/decide'
+import { decideAction } from './mandates/decide'
 import { detectFloor } from './mandates/floors'
 import { loadMandateRows } from './mandates/rows'
-import { emailAudienceFacts } from './mandates/send-rules'
+import { emailAudienceFacts, levelForMode } from './mandates/send-rules'
 import type { ActionDescription } from './mandates/types'
+import { resolveSendMode } from './send-permissions'
 
 /**
  * The settle order for an ask (bet "Mandates, autonomy and trace for every actor", spec section 7).
@@ -98,8 +99,22 @@ export const lookUpSettlingRule: SettleLookup = async (db, question) => {
 	}
 	if (description.floor) return null
 
-	const row = pickRow(await loadMandateRows(db, question.workspaceId), description)
-	if (!row || row.tier === 'ask') return null
+	// The agent's send setting is read now and counts first: a row can only tighten it, so a Deny
+	// never settles, an Ask first setting is settled only by a Check then do row (the owner's
+	// standing approval), and a Do and tell row settles only on Always allow. This is the same
+	// decision the send routes use, so a card and a direct send cannot disagree.
+	const { mode } = await resolveSendMode(db, {
+		workspaceId: question.workspaceId,
+		agentId: question.askerId,
+		kind,
+	})
+	if (mode === 'deny') return null
+	const rows = await loadMandateRows(db, question.workspaceId)
+	const decision = decideAction(description, rows, levelForMode(mode))
+	if (decision.cause.source !== 'row') return null
+	if (decision.outcome !== 'allow' && decision.outcome !== 'check') return null
+	const row = rows.find((r) => r.id === decision.inputs.rowId)
+	if (!row) return null
 	// A limit on the row (an amount, a volume per day) cannot be measured from a card: a person decides.
 	if (row.maxAmount != null || row.maxPerDay != null) return null
 	return {

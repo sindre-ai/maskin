@@ -1,7 +1,7 @@
 import { mandates, workspaceMembers } from '@maskin/db/schema'
 import { lookUpSettlingRule } from '../../lib/ask-settlement'
 import { decideSendByRules, emailAudienceFacts } from '../../lib/mandates/send-rules'
-import { insertActor, insertObject, insertWorkspace } from '../factories'
+import { insertActor, insertObject, insertSendMode, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 async function insertAgent(workspaceId: string) {
@@ -103,7 +103,12 @@ describe('emailAudienceFacts', () => {
 })
 
 describe('lookUpSettlingRule', () => {
-	async function setup(rowTier: 'ask' | 'do_and_tell' | null, content: string, to: string) {
+	async function setup(
+		rowTier: 'ask' | 'do_and_tell' | 'check_then_do' | null,
+		content: string,
+		to: string,
+		sendMode: 'always_allow' | 'ask_first' | 'deny' = 'always_allow',
+	) {
 		const ws = await insertWorkspace(db, getTestActorId())
 		const agent = await insertAgent(ws.id)
 		await insertObject(db, ws.id, getTestActorId(), {
@@ -119,6 +124,12 @@ describe('lookUpSettlingRule', () => {
 				source: 'person',
 			})
 		}
+		await insertSendMode(db, {
+			workspaceId: ws.id,
+			agentId: agent.id,
+			kind: 'email',
+			mode: sendMode,
+		})
 		const draft = await insertObject(db, ws.id, getTestActorId(), {
 			type: 'task',
 			content,
@@ -150,6 +161,30 @@ describe('lookUpSettlingRule', () => {
 			const { question } = await setup(tier, content, to)
 			expect(await lookUpSettlingRule(db, question)).toBeNull()
 		}
+	})
+
+	it('respects the send setting: a Do and tell row does not settle on Ask first or Deny', async () => {
+		for (const mode of ['ask_first', 'deny'] as const) {
+			const { question } = await setup(
+				'do_and_tell',
+				'Here is the agenda.',
+				'mette@northwind.dk',
+				mode,
+			)
+			expect(await lookUpSettlingRule(db, question)).toBeNull()
+		}
+	})
+
+	it('settles a Check then do row on Ask first (the standing approval), never on Deny', async () => {
+		const asked = await setup(
+			'check_then_do',
+			'Here is the agenda.',
+			'mette@northwind.dk',
+			'ask_first',
+		)
+		expect(await lookUpSettlingRule(db, asked.question)).toMatchObject({ settledBy: 'rule' })
+		const denied = await setup('check_then_do', 'Here is the agenda.', 'mette@northwind.dk', 'deny')
+		expect(await lookUpSettlingRule(db, denied.question)).toBeNull()
 	})
 
 	it('does not settle a card with no saved draft', async () => {
