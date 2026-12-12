@@ -94,10 +94,21 @@ export type FlowStepProps = {
 } & FlowStepDetail
 
 /**
+ * Where the workspace stands on the card trial when a first-result step is sent: waiting for a
+ * card, started, or neither (a paid plan, or a workspace made before the card step). A fixed
+ * list, never plan names or card details.
+ */
+export const FLOW_TRIAL_STATES = ['awaiting_card', 'started', 'none'] as const
+export type FlowTrialState = (typeof FLOW_TRIAL_STATES)[number]
+
+/**
  * Optional extras for a step whose meaning depends on how the person got there: a category
- * and a position, never text. Today only `intro_clicked` sends them.
+ * and a position, never text. `via` and `step_index` are sent by `intro_clicked`; `trial_state`
+ * by the first-result steps (`intro_shown`, `first_run_started`, `first_run_completed`).
  */
 export type FlowStepDetail = {
+	/** The workspace's card trial state when the step was sent. */
+	trial_state?: FlowTrialState
 	/** An intro step tapped as a button, or the person typed their own reply. */
 	via?: 'button' | 'typed'
 	/** Position of the tapped intro step in the list, from 0. */
@@ -112,6 +123,8 @@ export type FlowErrorProps = {
 	error_category: FlowErrorCategory
 	/** Only on flows about one provider (the integration ones): a catalog key, never free text. */
 	provider?: string
+	/** The workspace's card trial state, on the first-result steps. */
+	trial_state?: FlowTrialState
 }
 
 export function isFlowStep(flow: string, step: string): boolean {
@@ -155,6 +168,7 @@ export function buildFlowStepProps(p: {
 		...(p.from ? { from: p.from } : {}),
 		...(p.detail?.via !== undefined ? { via: p.detail.via } : {}),
 		...(p.detail?.step_index !== undefined ? { step_index: p.detail.step_index } : {}),
+		...(p.detail?.trial_state !== undefined ? { trial_state: p.detail.trial_state } : {}),
 	}
 }
 
@@ -166,6 +180,7 @@ export function buildFlowErrorProps(p: {
 	surface: FlowSurface
 	errorCategory: string
 	provider?: string
+	trialState?: FlowTrialState
 }): FlowErrorProps | null {
 	if (!p.flowId || !isFlowStep(p.flow, p.step)) return null
 	return {
@@ -175,6 +190,7 @@ export function buildFlowErrorProps(p: {
 		surface: p.surface,
 		error_category: toErrorCategory(p.errorCategory),
 		...(p.provider ? { provider: p.provider } : {}),
+		...(p.trialState ? { trial_state: p.trialState } : {}),
 	}
 }
 

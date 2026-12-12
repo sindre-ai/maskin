@@ -2,7 +2,7 @@ import type { Database } from '@maskin/db'
 import { actors, messages, workspaceMembers, workspaces } from '@maskin/db/schema'
 import type { FirstStep, MessageMetadata } from '@maskin/shared'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
-import { trackOnboardingStep } from '../lib/analytics/onboarding-funnel'
+import { readTrialState, trackOnboardingStep } from '../lib/analytics/onboarding-funnel'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { isEnterprise } from '../lib/enterprise'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
@@ -160,11 +160,14 @@ export async function introduceAgentToRecipient(args: IntroduceArgs): Promise<vo
 			hints_dropped: neededTools.dropped,
 			scan_pending: scanPending,
 		})
-		void trackOnboardingStep({
-			workspaceId: args.workspaceId,
-			humanId: recipient.humanId,
-			step: 'intro_shown',
-		})
+		void readTrialState(args.db, args.workspaceId).then((trialState) =>
+			trackOnboardingStep({
+				workspaceId: args.workspaceId,
+				humanId: recipient.humanId,
+				step: 'intro_shown',
+				detail: trialState ? { trial_state: trialState } : undefined,
+			}),
+		)
 
 		// With the startup checklist on, the agent works its own checklist and its opener is the
 		// second message, so the scan follow-up is skipped: one hello, one opener, never three.
