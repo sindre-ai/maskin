@@ -111,6 +111,21 @@ describe('StatusBadge ring', () => {
 		expect(container.querySelector('svg')?.getAttribute('class')).toContain('text-warning')
 	})
 
+	it('draws a quarter ring for pilot and a half ring for supervised flows', () => {
+		const { container, rerender } = render(<StatusBadge status="pilot" variant="ring" />)
+		expect(container.querySelector('circle[stroke-dasharray="4.71 18.85"]')).not.toBeNull()
+		rerender(<StatusBadge status="supervised" variant="ring" />)
+		expect(container.querySelector('circle[stroke-dasharray="9.42 18.85"]')).not.toBeNull()
+	})
+
+	it('draws a muted ring with a short dash for archived', () => {
+		const { container } = render(<StatusBadge status="archived" variant="ring" />)
+		expect(screen.getByRole('img', { name: 'Status archived' })).toBeTruthy()
+		expect(container.querySelector('path[d="M6.5 9h5"]')).not.toBeNull()
+		expect(container.querySelector('circle[stroke-dasharray]')).toBeNull()
+		expect(container.querySelector('svg')?.getAttribute('class')).toContain('text-muted-foreground')
+	})
+
 	it('keeps the dashed ring for work that has not started only', () => {
 		const { container, rerender } = render(<StatusBadge status="todo" variant="ring" />)
 		expect(container.querySelector('circle[stroke-dasharray="2.2 2.2"]')).not.toBeNull()
