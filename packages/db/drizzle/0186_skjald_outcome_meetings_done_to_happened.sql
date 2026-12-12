@@ -28,9 +28,9 @@ BEGIN
 	SELECT coalesce(array_agg(id ORDER BY id), '{}'::uuid[]) INTO moved_ids FROM updated;
 
 	moved_count := coalesce(array_length(moved_ids, 1), 0);
-	RAISE NOTICE 'migration 0185: moved % Skjald outcome meeting(s) from done to happened', moved_count;
+	RAISE NOTICE 'migration 0186: moved % Skjald outcome meeting(s) from done to happened', moved_count;
 	IF moved_count > 0 THEN
-		RAISE NOTICE 'migration 0185: sample ids (up to 20) — %',
+		RAISE NOTICE 'migration 0186: sample ids (up to 20) — %',
 			moved_ids[1:least(moved_count, 20)];
 	END IF;
 END $$;

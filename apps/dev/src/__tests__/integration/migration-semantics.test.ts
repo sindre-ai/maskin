@@ -713,10 +713,10 @@ describe('0183 — company status advertising_protected', () => {
 	})
 })
 
-// 0185 moves Skjald outcome meetings saved as the invalid `done` to `happened`.
+// 0186 moves Skjald outcome meetings saved as the invalid `done` to `happened`.
 // Only outcome saves write `started_at`, so that key is what separates them from
 // the transcription.completed meetings, which still write `done`.
-describe('0185 — Skjald outcome meetings done to happened', () => {
+describe('0186 — Skjald outcome meetings done to happened', () => {
 	async function seedMeeting(
 		workspaceName: string,
 		status: string,
@@ -747,7 +747,7 @@ describe('0185 — Skjald outcome meetings done to happened', () => {
 			started_at: '2026-10-07T09:00:00Z',
 		})
 
-		await replayMigration('0185_skjald_outcome_meetings_done_to_happened.sql')
+		await replayMigration('0186_skjald_outcome_meetings_done_to_happened.sql')
 
 		expect(await statusOf(id)).toBe('happened')
 	})
@@ -765,7 +765,7 @@ describe('0185 — Skjald outcome meetings done to happened', () => {
 			started_at: '2026-10-07T09:00:00Z',
 		})
 
-		await replayMigration('0185_skjald_outcome_meetings_done_to_happened.sql')
+		await replayMigration('0186_skjald_outcome_meetings_done_to_happened.sql')
 
 		expect(await statusOf(v1), 'v1 meeting has no started_at and stays done').toBe('done')
 		expect(await statusOf(otherSource), 'non-Skjald meeting stays done').toBe('done')
@@ -779,13 +779,13 @@ describe('0185 — Skjald outcome meetings done to happened', () => {
 			started_at: '2026-10-07T09:00:00Z',
 		})
 
-		await replayMigration('0185_skjald_outcome_meetings_done_to_happened.sql')
+		await replayMigration('0186_skjald_outcome_meetings_done_to_happened.sql')
 		const [first] = await sql<{ status: string; updated_at: Date }[]>`
 			SELECT status, updated_at FROM objects WHERE id = ${id}
 		`
 		expect(first.status).toBe('happened')
 
-		await replayMigration('0185_skjald_outcome_meetings_done_to_happened.sql')
+		await replayMigration('0186_skjald_outcome_meetings_done_to_happened.sql')
 		const [second] = await sql<{ status: string; updated_at: Date }[]>`
 			SELECT status, updated_at FROM objects WHERE id = ${id}
 		`
