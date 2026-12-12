@@ -3,7 +3,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import type { ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { MarkdownContent } from '../shared/markdown-content'
 import { SocialPostCard, isPostPreview } from '../shared/social-post-card'
 import { getDocumentFold, getEvidence } from './object-detail-fixtures'
@@ -30,6 +30,23 @@ export function ObjectDetailBody({
 }) {
 	const fold = getDocumentFold(object)
 	const evidence = getEvidence(object)
+	const showsPostCard = Boolean(object.preview && isPostPreview(object.preview))
+	const body = (
+		<MarkdownContent
+			content={object.content ?? ''}
+			size="doc"
+			// Trailing ! so the cap beats the editor prose class, which sets max-w-none.
+			className="max-w-[75ch]!"
+			editable={Boolean(onContentChange)}
+			onChange={onContentChange}
+			editorLabel="Description"
+			preserveSource
+			surface="description"
+			objectId={object.id}
+			// Links draw as chips here too; in the live editor the one the cursor touches stays plain text.
+			linkedCards={outsideChatLinkedCards(workspaceId, 'chips')}
+		/>
+	)
 
 	return (
 		// The mockup runs the body at the document scale and holds it to a 75ch
@@ -42,22 +59,14 @@ export function ObjectDetailBody({
 			) : null}
 			{/* Editable when the host wires a commit handler — an empty body still
 			    renders the editor so a new item can be written into, which a
-			    truthy-content guard alone would make impossible. */}
+			    truthy-content guard alone would make impossible. When the post card shows,
+			    the card is the one place the post reads, so the body folds under Item notes. */}
 			{object.content || onContentChange ? (
-				<MarkdownContent
-					content={object.content ?? ''}
-					size="doc"
-					// Trailing ! so the cap beats the editor prose class, which sets max-w-none.
-					className="max-w-[75ch]!"
-					editable={Boolean(onContentChange)}
-					onChange={onContentChange}
-					editorLabel="Description"
-					preserveSource
-					surface="description"
-					objectId={object.id}
-					// Links draw as chips here too; in the live editor the one the cursor touches stays plain text.
-					linkedCards={outsideChatLinkedCards(workspaceId, 'chips')}
-				/>
+				showsPostCard ? (
+					<FoldPill title="Item notes">{body}</FoldPill>
+				) : (
+					body
+				)
 			) : null}
 
 			{fold && <DocumentFold fold={fold} workspaceId={workspaceId} />}
@@ -97,13 +106,25 @@ function DocumentFold({
 	fold: { title: string; markdown: string }
 	workspaceId: string
 }) {
+	return (
+		<FoldPill title={fold.title}>
+			<MarkdownContent
+				content={fold.markdown}
+				linkedCards={outsideChatLinkedCards(workspaceId, 'chips')}
+			/>
+		</FoldPill>
+	)
+}
+
+/** A collapsed row: the pill is the only thing showing until it is opened. */
+function FoldPill({ title, children }: { title: string; children: ReactNode }) {
 	const [open, setOpen] = useState(false)
 
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
 			{/* Rounded pill trigger, mockup 1124–1126. */}
 			<CollapsibleTrigger className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-[11.5px] font-semibold text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground">
-				{fold.title}
+				{title}
 				<ChevronRight
 					size={12}
 					aria-hidden="true"
@@ -111,12 +132,7 @@ function DocumentFold({
 				/>
 			</CollapsibleTrigger>
 			<CollapsibleContent>
-				<div className="mt-3">
-					<MarkdownContent
-						content={fold.markdown}
-						linkedCards={outsideChatLinkedCards(workspaceId, 'chips')}
-					/>
-				</div>
+				<div className="mt-3">{children}</div>
 			</CollapsibleContent>
 		</Collapsible>
 	)

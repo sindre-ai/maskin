@@ -8,6 +8,31 @@ vi.mock('@/components/shared/markdown-content', () => ({
 	MarkdownContent: ({ content }: { content: string }) => <div>{content}</div>,
 }))
 
+// The card itself is covered by its own tests; here it only has to show its text.
+vi.mock('@/components/shared/social-post-card', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/components/shared/social-post-card')>()),
+	SocialPostCard: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}))
+
+const POST_TEXT = 'The post text.'
+const POST_BODY = `--- POST ---\n${POST_TEXT}`
+
+function buildPostPreview(kind: string) {
+	return {
+		kind,
+		label: 'Post',
+		provider: 'p',
+		recipients: [],
+		subject: null,
+		details: [],
+		body: POST_TEXT,
+		maxLength: 3000,
+		missing: [],
+		warnings: [],
+		content_hash: 'h',
+	}
+}
+
 describe('ObjectDetailBody', () => {
 	it('renders object content markdown', () => {
 		const object = buildObjectResponse({ content: '## Heading\n\nSome paragraph' })
@@ -50,5 +75,41 @@ describe('ObjectDetailBody', () => {
 
 		expect(screen.getByText(/A source quote/)).toBeInTheDocument()
 		expect(screen.getByText('Slack #general')).toBeInTheDocument()
+	})
+
+	describe.each(['linkedin_post', 'instagram_post', 'facebook_post'])('a %s item', (kind) => {
+		it('shows the post once and keeps the body collapsed under Item notes', async () => {
+			const user = userEvent.setup()
+			const object = buildObjectResponse({
+				content: POST_BODY,
+				preview: buildPostPreview(kind),
+			})
+			render(<ObjectDetailBody object={object} workspaceId="ws-1" />)
+
+			expect(screen.getAllByText(POST_TEXT)).toHaveLength(1)
+			expect(screen.queryByText(/--- POST ---/)).not.toBeInTheDocument()
+
+			await user.click(screen.getByText('Item notes'))
+			expect(screen.getByText(/--- POST ---/)).toBeInTheDocument()
+		})
+	})
+
+	it('shows the body as before when the item is not a post', () => {
+		const object = buildObjectResponse({
+			content: 'Plain body',
+			preview: { ...buildPostPreview('email'), body: 'Plain body' },
+		})
+		render(<ObjectDetailBody object={object} workspaceId="ws-1" />)
+
+		expect(screen.getByText('Plain body')).toBeInTheDocument()
+		expect(screen.queryByText('Item notes')).not.toBeInTheDocument()
+	})
+
+	it('shows the body as before when a post item has no preview', () => {
+		const object = buildObjectResponse({ content: POST_BODY, preview: null })
+		render(<ObjectDetailBody object={object} workspaceId="ws-1" />)
+
+		expect(screen.getByText(/--- POST ---/)).toBeInTheDocument()
+		expect(screen.queryByText('Item notes')).not.toBeInTheDocument()
 	})
 })
