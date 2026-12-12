@@ -1,12 +1,12 @@
 import {
 	REQUEST_CARD_LINK,
+	RequestCardActions,
 	RequestCardHeader,
 	RequestCardReadOnly,
 	RequestCardSummary,
 } from '@/components/chat/request-card-parts'
 import {
 	REQUEST_CARD,
-	REQUEST_CARD_ACTIONS,
 	REQUEST_CARD_DECLINE,
 	REQUEST_CARD_PRIMARY,
 } from '@/components/chat/request-card-styles'
@@ -271,7 +271,7 @@ export function IntegrationOwnerRequestCard({
 				</output>
 			) : null}
 			<FormError error={error ?? undefined} />
-			<div className={REQUEST_CARD_ACTIONS}>
+			<RequestCardActions>
 				<Button
 					type="button"
 					className={REQUEST_CARD_PRIMARY}
@@ -289,7 +289,7 @@ export function IntegrationOwnerRequestCard({
 				>
 					Not now
 				</Button>
-			</div>
+			</RequestCardActions>
 		</fieldset>
 	)
 }
