@@ -318,6 +318,7 @@ function FileViewerPage() {
 					selector: draft.selector,
 					textAnchor: draft.textAnchor,
 					designMark: draft.designMark,
+					attachments: draft.attachments ?? null,
 					parentId: draft.parentId,
 				},
 				{

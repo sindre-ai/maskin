@@ -1,4 +1,4 @@
-import type { DesignMark } from '@maskin/shared'
+import type { DesignMark, FileCommentAttachments } from '@maskin/shared'
 
 // Round-send helpers for design mode: the per-page list in the round comment, and the counts
 // the design_round_sent event carries. Pure, so the route stays readable and tests are cheap.
@@ -11,11 +11,31 @@ export interface RoundComment {
 	body: string
 	selector: string | null
 	designMark: DesignMark | null
+	attachments?: FileCommentAttachments | null
 }
 
 function clip(text: string, max: number): string {
 	const one = text.replace(/\s+/g, ' ').trim()
 	return one.length > max ? `${one.slice(0, max - 1)}…` : one
+}
+
+/**
+ * What a reviewer attached to a comment: each file with its id, so the agent can open the
+ * screenshot that belongs to this element, and each referenced item. Empty when nothing was.
+ */
+function attachmentLines(c: RoundComment): string[] {
+	const files = c.attachments?.files ?? []
+	const refs = c.attachments?.refs ?? []
+	const lines: string[] = []
+	if (files.length > 0) {
+		lines.push(
+			`  Files: ${files.map((f) => `${clip(f.name, 80)} (file id ${f.fileId})`).join(', ')}`,
+		)
+	}
+	if (refs.length > 0) {
+		lines.push(`  Items: ${refs.map((r) => `${clip(r.title, 80)} (${r.type} ${r.id})`).join(', ')}`)
+	}
+	return lines
 }
 
 function itemLine(c: RoundComment, mark: DesignMark): string {
@@ -41,6 +61,7 @@ function itemLine(c: RoundComment, mark: DesignMark): string {
 	const lines = [`- ${clip(c.body, 200)}`]
 	if (mark.elementText) lines.push(`  Text: "${clip(mark.elementText, 120)}"`)
 	if (c.selector) lines.push(`  Element: ${clip(c.selector, 200)}`)
+	lines.push(...attachmentLines(c))
 	return lines.join('\n')
 }
 
