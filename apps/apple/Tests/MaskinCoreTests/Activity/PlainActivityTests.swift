@@ -111,15 +111,45 @@ struct PlainActivityTests {
 		#expect(PlainActivity.sentence(for: bare) == "Used a tool")
 	}
 
-	@Test("the finished line counts steps and shows the time when known")
+	@Test("the finished line says what was done in plain words, then the time")
 	func finished() {
-		#expect(PlainActivity.finishedLine(stepCount: 6) == "Worked · 6 steps")
-		#expect(PlainActivity.finishedLine(stepCount: 1) == "Worked · 1 step")
-		#expect(PlainActivity.finishedLine(stepCount: 7, duration: 41) == "Worked 41s · 7 steps")
-		#expect(PlainActivity.finishedLine(stepCount: 1, duration: 65) == "Worked 1m 5s · 1 step")
-		#expect(PlainActivity.finishedSpoken(stepCount: 7, duration: 41, expanded: false) == "Worked 41 seconds, 7 steps, collapsed")
-		#expect(PlainActivity.finishedSpoken(stepCount: 2, expanded: true) == "Worked, 2 steps, expanded")
+		let twoThings = [thinking(), tool("list_objects"), tool("search_objects"), tool("post_conversation_message")]
+		#expect(PlainActivity.summary(for: twoThings) == "Looked up 2 things")
+		#expect(PlainActivity.finishedLine(steps: twoThings, duration: 41) == "Looked up 2 things · 41s")
+		#expect(PlainActivity.finishedLine(steps: twoThings) == "Looked up 2 things")
+		#expect(PlainActivity.finishedLine(steps: [tool("list_objects")], duration: 65) == "Looked something up · 1m 5s")
+		#expect(PlainActivity.finishedLine(steps: twoThings, duration: 0.4) == "Looked up 2 things")
+		#expect(
+			PlainActivity.finishedSpoken(steps: twoThings, duration: 41, expanded: false)
+				== "Looked up 2 things, 41 seconds, collapsed")
+		#expect(PlainActivity.finishedSpoken(steps: twoThings, expanded: true) == "Looked up 2 things, expanded")
 		#expect(PlainActivity.stepsLabel(stepCount: 3) == "Steps · 3")
+	}
+
+	@Test("lookups are things, and two kinds read like the web line, lookups first")
+	func summaryKinds() {
+		#expect(PlainActivity.summary(for: [tool("get_objects"), tool("list_objects")]) == "Looked up 2 things")
+		#expect(PlainActivity.summary(for: [tool("Read"), tool("list_objects")]) == "Looked something up, read a file")
+		#expect(PlainActivity.summary(for: [tool("Read"), tool("Read"), tool("Edit")]) == "Read 2 files, edited a file")
+		#expect(PlainActivity.summary(for: [tool("WebSearch"), tool("WebFetch")]) == "Searched the web")
+		#expect(PlainActivity.summary(for: [tool("create_objects")]) == "Saved a change")
+		#expect(PlainActivity.summary(for: [tool("Bash")]) == "Ran a command")
+		#expect(PlainActivity.summary(for: [tool("desktop_click"), tool("desktop_type")]) == "Used 2 tools")
+	}
+
+	@Test("three kinds of work read as one count, and a turn that only thought reads Worked")
+	func summaryCaps() {
+		let many = [tool("list_objects"), tool("Read"), tool("Edit"), tool("Bash"), tool("list_actors")]
+		#expect(PlainActivity.summary(for: many) == "Used 5 tools")
+		#expect(PlainActivity.summary(for: [thinking()]) == "Worked")
+		#expect(PlainActivity.summary(for: [tool("ask_user_question")]) == "Worked")
+		#expect(PlainActivity.finishedLine(steps: [thinking()], duration: 12) == "Worked · 12s")
+	}
+
+	@Test("the line's icon follows the first counted step, and a quiet bubble when none counts")
+	func summarySymbol() {
+		#expect(PlainActivity.summarySymbol(for: [thinking(), tool("list_objects")]) == "magnifyingglass")
+		#expect(PlainActivity.summarySymbol(for: [thinking()]) == "ellipsis.bubble")
 	}
 
 	@Test("a failed turn gives its record's first line, else the fixed sentence")
