@@ -3,8 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { splitStatements } from '@maskin/db/migrate-utils'
 import { afterEach, describe, expect, it } from 'vitest'
-import { insertWorkspace } from '../factories'
-import { db, getTestActorId, sql } from './global-setup'
+import { getTestActorId, sql } from './global-setup'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const drizzleDir = join(here, '..', '..', '..', '..', '..', 'packages', 'db', 'drizzle')
@@ -26,15 +25,20 @@ const rowsOf = (workspaceId: string) =>
 	sql<{ kind: string; tier: string; source: string; agent_id: string | null }[]>`
 		SELECT kind, tier, source, agent_id FROM mandates WHERE workspace_id = ${workspaceId} ORDER BY kind`
 
+// A bare workspace row, with no member row, so deleting it needs no other cleanup.
+const addOurWorkspace = () =>
+	sql`INSERT INTO workspaces (id, name) VALUES (${OUR_WORKSPACE}, 'starting-rows-ours')`
+
 afterEach(async () => {
 	// Rows go with the workspace (on delete cascade).
-	await sql`DELETE FROM workspaces WHERE id = ${OUR_WORKSPACE}`
+	await sql`DELETE FROM workspaces WHERE id = ${OUR_WORKSPACE} OR name = 'starting-rows-other'`
 })
 
 describe('migration 0185_mandate_starting_rows (Integration)', () => {
 	it('seeds an Ask row for every send kind and for calendar writes in our workspace, and nothing else', async () => {
-		await insertWorkspace(db, getTestActorId(), { id: OUR_WORKSPACE })
-		const other = await insertWorkspace(db, getTestActorId())
+		await addOurWorkspace()
+		const [other] = await sql<{ id: string }[]>`
+			INSERT INTO workspaces (name) VALUES ('starting-rows-other') RETURNING id`
 
 		await runSqlFile(UP)
 
@@ -58,7 +62,6 @@ describe('migration 0185_mandate_starting_rows (Integration)', () => {
 		expect(rows.every((r) => r.tier === 'ask' && r.source === 'starting' && !r.agent_id)).toBe(true)
 		// Every other workspace stays row-less, which keeps today's level.
 		expect(await rowsOf(other.id)).toEqual([])
-		await sql`DELETE FROM workspaces WHERE id = ${other.id}`
 	})
 
 	it('does nothing in a database that has no such workspace', async () => {
@@ -69,7 +72,7 @@ describe('migration 0185_mandate_starting_rows (Integration)', () => {
 	})
 
 	it('is safe to run twice and never replaces a row a person already set', async () => {
-		await insertWorkspace(db, getTestActorId(), { id: OUR_WORKSPACE })
+		await addOurWorkspace()
 		await sql`
 			INSERT INTO mandates (workspace_id, kind, tier, source, set_by)
 			VALUES (${OUR_WORKSPACE}, 'email', 'check_then_do', 'person', ${getTestActorId()})`
@@ -86,7 +89,7 @@ describe('migration 0185_mandate_starting_rows (Integration)', () => {
 	})
 
 	it('the down file removes only the untouched starting rows', async () => {
-		await insertWorkspace(db, getTestActorId(), { id: OUR_WORKSPACE })
+		await addOurWorkspace()
 		await runSqlFile(UP)
 		await sql`
 			UPDATE mandates SET source = 'person', set_by = ${getTestActorId()}
