@@ -628,6 +628,20 @@ describe('Objects Routes', () => {
 			expect(body.error.details?.[0]?.field).toBe('metadata.bad-field')
 		})
 
+		it('returns 400 when a negated not.metadata.<field> filter has an unsafe field name', async () => {
+			const { app } = createTestApp(objectsRoutes, '/api/objects')
+
+			const res = await app.request(
+				jsonGet('/api/objects/search?q=bug&not.metadata.bad-field=auto', {
+					'x-workspace-id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(400)
+			const body = await res.json()
+			expect(body.error.details?.[0]?.field).toBe('metadata.bad-field')
+		})
+
 		it('accepts a valid metadata.<field> filter and returns results', async () => {
 			const obj = buildObject({ workspaceId: wsId, type: 'bet' })
 			const { app, mockResults } = createTestApp(objectsRoutes, '/api/objects')

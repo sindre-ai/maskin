@@ -245,28 +245,48 @@ function seekBound(column: Column, iso: string): SQL {
 	return sql`${iso}::timestamptz`
 }
 
+/** One custom-field filter: items whose value is any of `values`, or (negate) is none of them. */
+type MetadataFilter = { field: string; values: string[]; negate: boolean }
+
 /**
- * Parses `metadata.<fieldName>=<value>` query keys into filter conditions
- * `metadata->>'<fieldName>' = '<value>'` (plain text equality). Field names
- * are workspace-defined custom properties (see `create_workspace_field`) so
- * they can't be enumerated ahead of time — validated per-key against
- * `SAFE_METADATA_FIELD_NAME_RE` instead, since they're inlined via `sql.raw`.
+ * Parses `metadata.<fieldName>=<a>,<b>` query keys into filters on
+ * `metadata->>'<fieldName>'`. A comma splits several values (any of them
+ * matches), like `status`. `not.metadata.<fieldName>=<a>,<b>` negates the
+ * filter: items whose value is none of those, including items with no value
+ * in that field. Field names are workspace-defined custom properties (see
+ * `create_workspace_field`) so they can't be enumerated ahead of time —
+ * validated per-key against `SAFE_METADATA_FIELD_NAME_RE` instead, since they're
+ * inlined via `sql.raw`.
  *
  * Returns the first invalid field name found (caller should 400), or the
  * parsed list of filters otherwise.
  */
 function extractMetadataFilters(
 	rawQuery: Record<string, string | string[] | undefined>,
-): { ok: true; filters: { field: string; value: string }[] } | { ok: false; invalidField: string } {
-	const filters: { field: string; value: string }[] = []
+): { ok: true; filters: MetadataFilter[] } | { ok: false; invalidField: string } {
+	const filters: MetadataFilter[] = []
 	for (const [key, rawValue] of Object.entries(rawQuery)) {
-		if (!key.startsWith('metadata.')) continue
-		const field = key.slice('metadata.'.length)
-		const value = Array.isArray(rawValue) ? rawValue[0] : rawValue
+		const negate = key.startsWith('not.metadata.')
+		if (!negate && !key.startsWith('metadata.')) continue
+		const field = key.slice(negate ? 'not.metadata.'.length : 'metadata.'.length)
 		if (!SAFE_METADATA_FIELD_NAME_RE.test(field)) return { ok: false, invalidField: field }
-		if (typeof value === 'string' && value.length > 0) filters.push({ field, value })
+		const values = (Array.isArray(rawValue) ? rawValue : [rawValue])
+			.flatMap((value) => (typeof value === 'string' ? value.split(',') : []))
+			.filter((value) => value.length > 0)
+		if (values.length > 0) filters.push({ field, values: [...new Set(values)], negate })
 	}
 	return { ok: true, filters }
+}
+
+/** The condition for one field filter. Values are parameter-bound; the field name was validated. */
+function metadataFilterCondition({ field, values, negate }: MetadataFilter): SQL {
+	const expr = sql`${objects.metadata}->>'${sql.raw(field)}'`
+	const list = sql.join(
+		values.map((value) => sql`${value}`),
+		sql`, `,
+	)
+	// Items with no value in the field are "not a", so a negated filter keeps them.
+	return negate ? sql`(${expr} is null or ${expr} not in (${list}))` : sql`${expr} in (${list})`
 }
 
 function invalidMetadataFieldError(fieldName: string) {
@@ -540,7 +560,7 @@ export function buildObjectListConditions(
 		metadata_older_than_days?: string
 		metadata_compare?: string
 	},
-	metadataFilters: { field: string; value: string }[] = [],
+	metadataFilters: MetadataFilter[] = [],
 	context: { actorId?: string } = {},
 ): { conditions: SQL[]; searchRankExpr: SQL | null } {
 	const conditions: SQL[] = []
@@ -608,9 +628,7 @@ export function buildObjectListConditions(
 		conditions.push(ne(objects.status, 'archived'))
 	}
 	// Field name pre-validated by extractMetadataFilters; value is parameter-bound.
-	for (const { field, value } of metadataFilters) {
-		conditions.push(sql`${objects.metadata}->>'${sql.raw(field)}' = ${value}`)
-	}
+	for (const filter of metadataFilters) conditions.push(metadataFilterCondition(filter))
 	// Empty / not empty, older than N days, number compare: the same filters a cron scope takes.
 	// The query schema has already refused a malformed value.
 	conditions.push(...buildObjectFieldFilterConditions(objectFieldFiltersFromQuery(query)))
@@ -1097,7 +1115,7 @@ const facetsObjectsRoute = createRoute({
 	tags: ['Objects'],
 	summary: 'Counts for the Objects page',
 	description:
-		'Totals under the same filters as GET /objects. Each facet ignores its own axis (type counts ignore `type`, status counts ignore `status`, ...) so every option shows what picking it would give. `groups` is the total per `group_by` value, in display order.',
+		'Totals under the same filters as GET /objects. Each facet ignores its own axis (type counts ignore `type`, status counts ignore `status`, ...) so every option shows what picking it would give. `groups` is the total per `group_by` value, in display order, and ignores the filter on the grouped `metadata.<field>` itself. A custom field filter takes several comma-separated values (`metadata.<field>=a,b`, any of them) and `not.metadata.<field>=a,b` negates it (items with no value in the field are kept).',
 	request: {
 		headers: workspaceIdHeader,
 		query: objectFacetsQuerySchema,
@@ -1130,16 +1148,24 @@ app.openapi(facetsObjectsRoute, async (c) => {
 
 	// Conditions under every filter except the named axes. `group_*` never applies
 	// here: the group totals are the point.
-	const conditionsWithout = (omit: Partial<Record<keyof typeof query, true>>) => {
+	const conditionsWithout = (
+		omit: Partial<Record<keyof typeof query, true>>,
+		ownField?: string,
+	) => {
 		const q = { ...query, group_by: undefined, group_value: undefined } as Record<string, unknown>
 		for (const key of Object.keys(omit)) {
 			q[key] = key === 'starred' || key === 'working' ? false : undefined
 		}
+		// `ownField`: the field being counted ignores its own filter, like every other axis.
+		const filters = parsedMetadataFilters.filters.filter((filter) => filter.field !== ownField)
 		return [
 			eq(objects.workspaceId, workspaceId),
-			...buildObjectListConditions(q, parsedMetadataFilters.filters, { actorId }).conditions,
+			...buildObjectListConditions(q, filters, { actorId }).conditions,
 		]
 	}
+	const groupField = query.group_by?.startsWith('metadata.')
+		? query.group_by.slice('metadata.'.length)
+		: undefined
 	const grouped = async (expr: SQL, where: SQL[]) => {
 		const rows = (await db
 			.select({ value: expr, total: count() })
@@ -1216,7 +1242,7 @@ app.openapi(facetsObjectsRoute, async (c) => {
 		[workspace],
 	] = (await runLimited<unknown>(FACET_CONCURRENCY, [
 		() => countWhere(conditionsWithout({})),
-		() => grouped(groupExpr, conditionsWithout({})),
+		() => grouped(groupExpr, conditionsWithout({}, groupField)),
 		() => grouped(sql`${objects.type}`, conditionsWithout({ type: true })),
 		() => grouped(sql`${objects.status}`, conditionsWithout({ status: true })),
 		() => grouped(sql`coalesce(${objects.driver}::text, '')`, conditionsWithout({ driver: true })),
