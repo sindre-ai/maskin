@@ -1,3 +1,8 @@
+# 1.4.1
+
+- Fixes a case where the app could close a few seconds after opening.
+- Dictation can use the microphone in Bluetooth headphones.
+
 # 1.4.0
 
 - Search works the same on your phone as on the web. Open the filters sheet to narrow by type, and type @ to pick a person, Flow or file as a pill.
