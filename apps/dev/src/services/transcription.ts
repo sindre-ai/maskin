@@ -36,7 +36,13 @@ export type TranscribeResult =
 			/** Seconds of audio OpenRouter measured (`usage.seconds`); null when it did not say. */
 			audioSeconds: number | null
 	  }
-	| { ok: false; reason: 'not_configured' | 'upstream_error' | 'exception'; status?: number }
+	| {
+			ok: false
+			reason: 'not_configured' | 'upstream_error' | 'exception'
+			status?: number
+			/** The provider's own error text (first 500 characters), for logs only; never shown to a person. */
+			providerMessage?: string
+	  }
 
 function readSegments(value: unknown): TranscriptSegment[] {
 	if (!Array.isArray(value)) return []
@@ -123,12 +129,13 @@ export async function transcribeAudio(input: {
 			signal: AbortSignal.timeout(TIMEOUT_MS),
 		})
 		if (!response.ok) {
+			const providerMessage = (await response.text().catch(() => '')).slice(0, 500)
 			logger.warn('transcription: upstream error', {
 				status: response.status,
 				model,
-				body: (await response.text().catch(() => '')).slice(0, 500),
+				body: providerMessage,
 			})
-			return { ok: false, reason: 'upstream_error', status: response.status }
+			return { ok: false, reason: 'upstream_error', status: response.status, providerMessage }
 		}
 		const data = (await response.json()) as {
 			text?: unknown
