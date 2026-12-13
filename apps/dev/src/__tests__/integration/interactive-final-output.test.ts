@@ -1309,6 +1309,11 @@ ${surviving}
 			)
 			await instance.settlePendingRetries()
 			expect(resumed).toEqual([conversationId])
+			const after = await messagesFor(conversationId)
+			expect(after).toHaveLength(2)
+			expect(after[1]?.content).toContain('was not acted on')
+			expect(after[1]?.content).toContain('Send your message again')
+			expect(after[1]?.content).not.toContain("I'm starting a fresh session")
 		})
 
 		it('keeps the session running for a 403 block page that also opens with Failed to authenticate', async () => {
