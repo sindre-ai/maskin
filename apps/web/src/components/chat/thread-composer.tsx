@@ -44,6 +44,8 @@ interface ThreadComposerProps {
 	 * called with that message's id. Without it, or in a reply box, the arrow does nothing special.
 	 */
 	onEditLast?: (messageId: number) => void
+	/** Escape in the box, when nothing in it used the key: the thread pane closes with it. */
+	onEscape?: () => void
 	/**
 	 * Makes this a reply under a top-level message: sends carry `thread_root_id` and
 	 * `also_in_channel`, the recipient (when there is one) is seeded as a mention, and
@@ -76,6 +78,7 @@ export function ThreadComposer({
 	fillRequest: parentFill,
 	fileDrop,
 	onEditLast,
+	onEscape,
 	reply,
 }: ThreadComposerProps) {
 	const [selection, dispatch] = useReducer(chatSelectionReducer, EMPTY_CHAT_SELECTION)
@@ -330,6 +333,7 @@ export function ThreadComposer({
 				fillRequest={fillRequest}
 				fileDrop={fileDrop}
 				onEditLast={handleEditLast}
+				onEscape={onEscape}
 				inlineTags
 				richText
 				// The full-screen view for long text, here and in thread replies. It is named for who the

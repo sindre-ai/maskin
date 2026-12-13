@@ -467,6 +467,9 @@ export function createComposerExtensions(handlers: { current: Handlers }) {
 								// The emoji list is open: its own plugin takes the key, Enter picks instead of sends.
 								const open = handlers.current.editor
 								if (open && isEmojiMenuOpen(open)) return false
+								// The slash menu is open: Escape closes it, not the box's host.
+								const slash = open?.storage.suggestion as { active?: boolean } | undefined
+								if (event.key === 'Escape' && slash?.active === true) return false
 								const enter = event.key === 'Enter' && !event.shiftKey
 								const withMod = event.metaKey || event.ctrlKey
 								if (enter && !withMod && !triggerOpen && inListOrCode(view.state)) return false

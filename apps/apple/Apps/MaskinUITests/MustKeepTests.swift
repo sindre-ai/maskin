@@ -152,6 +152,9 @@ final class MustKeepTests: XCTestCase {
 		let approve = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Approve'")).firstMatch
 		if !approve.waitForExistence(timeout: 15) { dumpScreen("mk05-frozen") }
 		XCTAssertTrue(approve.exists, "the opened card shows Approve, so the screen did not freeze")
+		// The card shows the first lines of the draft; Show full draft makes it the long card this row is about.
+		let showFull = app.buttons["Show full draft"].firstMatch
+		if showFull.waitForExistence(timeout: 5) { showFull.tap() }
 		for _ in 0..<3 { app.swipeDown() }
 		let jump = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Jump to latest'")).firstMatch
 		XCTAssertTrue(jump.waitForExistence(timeout: 10), "scrolled up, the chat offers Jump to latest")

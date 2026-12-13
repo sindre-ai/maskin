@@ -253,6 +253,12 @@ export interface ComposerProps {
 	 */
 	onEditLast?: () => void
 	/**
+	 * Called when Escape is pressed in the box and nothing in it used the key (a picker, the
+	 * full-screen view). The reply box in a thread pane closes the pane with it. The rich box
+	 * marks every Escape as handled, so the pane cannot tell from the event alone.
+	 */
+	onEscape?: () => void
+	/**
 	 * Adds a quiet expand control to the bar once the text is long. It opens the same box, with the
 	 * same draft, chips and send path, over the content area (the whole window on a phone) so the
 	 * text can be read and edited at length. `title` names the view ("Message Sindre"). Off by
@@ -385,6 +391,7 @@ export function Composer({
 	inlineTags: inlineTagsProp = false,
 	richText = false,
 	onEditLast,
+	onEscape,
 	expandable,
 }: ComposerProps) {
 	const inlineTags = inlineTagsProp || richText
@@ -1008,6 +1015,11 @@ export function Composer({
 					return
 				}
 			}
+			if (e.key === 'Escape' && onEscape && !expandedRef.current) {
+				e.preventDefault()
+				onEscape()
+				return
+			}
 			if (
 				e.key === 'ArrowUp' &&
 				onEditLast &&
@@ -1055,6 +1067,7 @@ export function Composer({
 			mentionHighlightIndex,
 			commitMention,
 			onEditLast,
+			onEscape,
 			isExpandable,
 			toggleExpanded,
 		],

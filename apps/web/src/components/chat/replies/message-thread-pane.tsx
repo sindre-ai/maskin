@@ -336,6 +336,7 @@ export function MessageThreadPane({
 							workspaceId={workspaceId}
 							conversationId={conversationId}
 							reply={reply}
+							onEscape={onClose}
 						/>
 					</FloatingFooter>
 				</>
