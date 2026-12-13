@@ -176,7 +176,7 @@ describe('the gateway asks the rules for a write', () => {
 	it('leaves a refused access level to the access refusal, with no rule lookup', async () => {
 		const out = await callTool(appFor({ levels: flatLevels('read', 'stripe') }), 'stripe_api_write')
 		expect(out.result.isError).toBe(true)
-		expect(out.result.content[0].text).toContain('needs write access to Stripe')
+		expect(out.result.content[0].text).toContain('needs Full access to Stripe')
 		expect(loadMandateRows).not.toHaveBeenCalled()
 	})
 

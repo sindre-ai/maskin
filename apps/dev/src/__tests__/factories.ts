@@ -751,6 +751,9 @@ export async function insertResendSendAccess(
 		integrationId,
 		actorId: params.actorId,
 		access: params.access,
+		// Full on the integration alone sends from the own address only after approval: sending
+		// directly takes a saved Full on the group, so Full here saves it and any other level clears it.
+		groupLevels: params.access === 'read_write' ? { own_address_email: 'read_write' } : {},
 		createdBy: params.createdBy,
 	})
 	return integrationId

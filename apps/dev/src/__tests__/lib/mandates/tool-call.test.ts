@@ -23,10 +23,26 @@ describe('levelOfTool', () => {
 		expect(levelOfTool('acme', 'create_issue', 'none')).toBeNull()
 	})
 
-	it('keeps Draft as Draft, so a tool at Draft asks and never falls through to Full', () => {
+	it('keeps Draft as Draft, so a tool that needs more than Draft asks and never falls through to Full', () => {
 		expect(levelOfTool('acme', 'create_issue', 'draft')).toBe('draft')
 		expect(
 			decideToolCallByRules({ ...base, toolName: 'create_issue', access: 'draft' }).outcome,
+		).toBe('ask')
+	})
+
+	it('does not ask a Draft agent again for a tool that needs only Draft, and rows still tighten it', () => {
+		const draftTool = {
+			...base,
+			provider: 'gmail',
+			toolName: 'create_draft',
+			access: 'draft',
+		} as const
+		expect(decideToolCallByRules(draftTool).outcome).toBe('allow')
+		expect(
+			decideToolCallByRules({
+				...draftTool,
+				rows: [row({ kind: toolRowKind('gmail'), tier: 'ask' })],
+			}).outcome,
 		).toBe('ask')
 	})
 

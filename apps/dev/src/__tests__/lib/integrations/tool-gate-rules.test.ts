@@ -149,11 +149,40 @@ describe('gateMcpServer: rules and the hold outside a flow', () => {
 		expect(checkPilotHold).toHaveBeenCalledOnce()
 	})
 
+	it('lets a Draft agent save a draft in a session with no rule rows, with no card and no hold', async () => {
+		const server = new McpServer({ name: 'test', version: '0.0.0' })
+		gateMcpServer(server, {
+			db: {} as Database,
+			workspaceId: 'ws-1',
+			actorId: 'agent-1',
+			integrationId: 'int-1',
+			provider: 'gmail',
+			providerLabel: 'Gmail',
+			levels: flatLevels('draft', 'gmail'),
+			sessionId: 'session-1',
+		})
+		const saves = vi.fn(async () => ({ content: [{ type: 'text' as const, text: 'saved' }] }))
+		server.registerTool(
+			'create_draft',
+			{ description: 'Save a draft.', inputSchema: { subject: z.string() } },
+			saves,
+		)
+		const client = new Client({ name: 'c', version: '0.0.0' })
+		const [a, b] = InMemoryTransport.createLinkedPair()
+		await Promise.all([server.connect(a), client.connect(b)])
+
+		const res = await client.callTool({ name: 'create_draft', arguments: { subject: 'Hello' } })
+
+		expect(res.isError).toBeFalsy()
+		expect(saves).toHaveBeenCalledOnce()
+		expect(holdOutsideFlow).not.toHaveBeenCalled()
+	})
+
 	it('leaves a read-only agent to the access refusal, with no rule lookup', async () => {
 		const { client, writes } = await connect('read')
 		const res = await write(client)
 		expect(res.isError).toBe(true)
-		expect(JSON.stringify(res.content)).toContain('needs write access to Linear')
+		expect(JSON.stringify(res.content)).toContain('needs Full access to Linear')
 		expect(writes).not.toHaveBeenCalled()
 		expect(loadMandateRows).not.toHaveBeenCalled()
 	})

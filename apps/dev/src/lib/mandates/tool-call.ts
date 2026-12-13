@@ -1,5 +1,5 @@
 import type { AgentAccess } from '../integrations/agent-access'
-import { classifyTool } from '../integrations/tool-kinds'
+import { classifyLevel, classifyTool } from '../integrations/tool-kinds'
 import { decideAction } from './decide'
 import { detectFloor } from './floors'
 import { classifyUnplacedTool } from './tool-verb'
@@ -65,11 +65,19 @@ export const toolRowKind = (provider: string): string => `tool:${provider}`
  * the tool's own name through detectFloor.
  */
 export function decideToolCallByRules(f: ToolCallFacts): GateDecision {
-	const level = levelOfTool(f.provider, f.toolName, f.access, f.groups)
+	const placed = levelOfTool(f.provider, f.toolName, f.access, f.groups)
+	// A tool that only needs Draft (saving a Gmail draft, a send tool that sends only an approved
+	// draft) is covered by an agent at Draft: that is the step Draft exists for, so it is not asked
+	// a second time. Rows and floors still tighten it. Any other tool at Draft asks.
+	const level =
+		placed === 'draft' &&
+		classifyLevel(f.provider, f.toolName, f.annotations ?? undefined) === 'draft'
+			? 'full'
+			: placed
 	const placedWrite = classifyTool(f.provider, f.toolName, f.annotations ?? undefined) === 'write'
 	// A tool in no group is read by its first word as well, and the stricter reading wins.
 	const write =
-		level === 'unplaced'
+		placed === 'unplaced'
 			? placedWrite || classifyUnplacedTool(f.toolName, f.annotations).write
 			: placedWrite
 	const floor = detectFloor({
