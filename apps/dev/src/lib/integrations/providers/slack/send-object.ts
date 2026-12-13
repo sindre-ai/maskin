@@ -35,6 +35,12 @@ export async function loadApprovedSlackMessage(
 		actorId: string
 		objectId: string
 		requireApproval?: boolean
+		/**
+		 * Asked when the draft would go out with no person's approval on it (an agent set to always
+		 * allow), before that release is logged. It throws to stop the send: the mandate rules and the
+		 * hard floors apply on top of the send setting there.
+		 */
+		beforeAutoRelease?: (draft: { objectId: string; text: string }) => Promise<void>
 	},
 ) {
 	const [object] = await db
@@ -79,8 +85,9 @@ export async function loadApprovedSlackMessage(
 	if (!channel) {
 		throw new SlackSendRefusal('The draft has no channel. Nothing was posted.')
 	}
-	// Released on Always allow with no approval: log it on the draft.
+	// Released on Always allow with no approval: the rules answer first, then it is logged on the draft.
 	if (!approval) {
+		await params.beforeAutoRelease?.({ objectId: object.id, text: preview.body })
 		await recordAutoSent(db, {
 			workspaceId: params.workspaceId,
 			agentId: params.actorId,

@@ -1272,6 +1272,13 @@ export interface LinkedInOperationContext {
 	 * send a file (the REST routes).
 	 */
 	storage?: StorageProvider
+	/**
+	 * Set by the MCP tools. Asked when a saved draft would go out with no person's approval on it (an
+	 * agent set to always allow), before that release is logged. It throws to stop the send: the
+	 * mandate rules and the hard floors apply on top of the send setting there. Absent for the REST
+	 * routes, which never release without an approval.
+	 */
+	beforeAutoRelease?: (draft: { objectId: string; kind: string; text: string }) => Promise<void>
 }
 
 /**
