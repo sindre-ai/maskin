@@ -223,7 +223,7 @@ describe('AgentsIndexView', () => {
 			expect(screen.getByText('Brian')).toBeInTheDocument()
 			expect(screen.queryByText('Ada')).not.toBeInTheDocument()
 			await user.type(title.getByRole('searchbox', { name: 'Search agents' }), ' zzz')
-			expect(screen.getByText('No agents match.')).toBeInTheDocument()
+			expect(screen.getByText('No agents match “architect zzz”')).toBeInTheDocument()
 		})
 
 		it('lists a name match above a description match, and A to Z again once cleared', async () => {
@@ -765,7 +765,7 @@ describe('AgentsIndexView', () => {
 			}
 			mount([agentAda(), agentBrian()], [brianRunningSession()], undefined, undefined, 'api')
 			await flushHydrateAndWriteThrough()
-			expect(screen.getByText('No agents in that state right now.')).toBeInTheDocument()
+			expect(screen.getByText('No agents match these filters')).toBeInTheDocument()
 			expect(screen.queryByRole('link', { name: /Ada/ })).not.toBeInTheDocument()
 		}, 10_000)
 

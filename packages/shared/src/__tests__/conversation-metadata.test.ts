@@ -274,11 +274,11 @@ describe('sessionIntegrationAccessCardSchema', () => {
 
 	it('says what is asked for and where else it can be set, for readers that are not the chat UI', () => {
 		const text = formatIntegrationAccessRequestAsMarkdown('Slack', 'read_write', 'To post.')
-		expect(text).toContain('read and write access')
+		expect(text).toContain('Full access')
 		expect(text).toContain('**Slack**')
 		expect(text).toContain('To post.')
 		expect(text).toContain('Settings → Integrations')
-		expect(formatIntegrationAccessRequestAsMarkdown('Slack', 'read')).toContain('read access')
+		expect(formatIntegrationAccessRequestAsMarkdown('Slack', 'read')).toContain('Read access')
 	})
 })
 
@@ -296,6 +296,7 @@ const BACKEND_OWNED_KEYS = [
 	'integration_access_request',
 	'mcp_server_request',
 	'computer_request',
+	'integration_owner_request',
 	'helper_return',
 	'delivery',
 	'suggested_steps',
@@ -311,6 +312,7 @@ const AGENT_WRITTEN_KEYS = ['plan', 'proposed_edit']
 const CLIENT_SUPPLIED_KEYS = [
 	'attachments',
 	'mentions',
+	'model',
 	'context_objects',
 	'context_notifications',
 	'question_answer',

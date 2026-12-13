@@ -35,8 +35,8 @@ describe('Accounting loop definition', () => {
 		expect(ACCOUNTING_LOOP.slug).toBe('accounting-loop')
 		expect(ACCOUNTING_LOOP.name).toBe('Accounting')
 		expect(ACCOUNTING_LOOP.useCase).toBe('Finance')
-		expect(ACCOUNTING_LOOP.version).toBe('1.10.0')
-		expect(ACCOUNTING_LOOP.description.length).toBeGreaterThan(0)
+		expect(ACCOUNTING_LOOP.version).toBe('1.11.0')
+		expect(ACCOUNTING_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships entry condition, close condition and tags, with no targets', () => {
@@ -50,7 +50,7 @@ describe('Accounting loop definition', () => {
 	it('names no adviser or accountant gate anywhere in the shipped text', () => {
 		const settings = loopSettingsSchema.parse(ACCOUNTING_LOOP.settings)
 		const all = [
-			ACCOUNTING_LOOP.description,
+			ACCOUNTING_LOOP.body,
 			settings.entryCondition,
 			settings.closeCondition,
 			...checklistTexts(),
@@ -179,7 +179,7 @@ describe('Accounting loop definition', () => {
 		]) {
 			expect(prompt).toContain(part)
 		}
-		expect(ACCOUNTING_LOOP.description).toMatch(/Every Monday it also posts a short money briefing/)
+		expect(ACCOUNTING_LOOP.body).toMatch(/Every Monday it also posts a short money briefing/)
 	})
 
 	it('tells the Bookkeeper about its checklist and the three-question limit', () => {
@@ -226,11 +226,11 @@ describe('Accounting loop definition', () => {
 		expect(check).toMatch(/sign in to Dinero again with your own Dinero user/)
 		expect(check).toMatch(/older custom tool route, the token has run out/)
 		expect(check).toMatch(/On the older route the sign-in token runs out after about an hour/)
-		expect(ACCOUNTING_LOOP.description).toMatch(/runs out after about an hour/)
+		expect(ACCOUNTING_LOOP.body).toMatch(/runs out after about an hour/)
 		expect(actorTexts().join('\n')).toMatch(/do not try to sign in yourself/i)
 	})
 
-	// A connected install gets more than the 18 names from Maskin's own limit (36 tools on 25 Nov
+	// A connected install gets more than the 18 tools of the older route (36 tools on 25 Nov
 	// 2026), so the first run must not stop on them. The custom tool route keeps the strict check.
 	it('accepts the tool set a signed-in connection offers and keeps the booking rule', () => {
 		const check =
@@ -238,7 +238,7 @@ describe('Accounting loop definition', () => {
 		expect(check).toMatch(
 			/the connection itself limits the Dinero tools to reading and saving drafts/,
 		)
-		expect(check).toMatch(/Accept that set: do not stop because a tool is not on the 18-name list/)
+		expect(check).toMatch(/Accept that set: do not stop because a tool is not one of those 18/)
 		// A tool that books, pays or sends still stops the check, and is never called, except the
 		// booking tools that appear only after a person has switched booking on.
 		expect(check).toMatch(
@@ -247,10 +247,10 @@ describe('Accounting loop definition', () => {
 		expect(check).toMatch(/say so and stop\. Never call such a tool/)
 		expect(check).not.toMatch(/steps 1 to 4/)
 		expect(check).toMatch(/finished the install steps \(1 and 2, or 3 on the older route\)/)
-		expect(ACCOUNTING_LOOP.description).not.toMatch(/early version/)
+		expect(ACCOUNTING_LOOP.body).not.toMatch(/early version/)
 	})
 
-	it('keeps the token rule and the allowed-list stop for the custom tool route only', () => {
+	it('keeps the token rule and the tool-levels stop for the custom tool route only', () => {
 		const prompt = actorTexts().join('\n')
 		expect(prompt).toMatch(
 			/When Dinero is connected under Integrations, the connection limits the tools/,
@@ -264,9 +264,9 @@ describe('Accounting loop definition', () => {
 		expect(prompt).not.toMatch(/- Dinero's sign-in token runs out after about an hour/)
 	})
 
-	// The allowed list has no field in the Custom tools form, so the text is the only way an owner
+	// The tool levels have no field in the Custom tools form, so the text is the only way an owner
 	// learns the call and the names. Names are Dinero's own, read from its live tool list.
-	it('names the call and the allowed Dinero tools in the install text', () => {
+	it('names the call and the placed Dinero tools in the install text', () => {
 		const allowed = [
 			'CreatePurchaseVoucher',
 			'upload_file',
@@ -291,23 +291,27 @@ describe('Accounting loop definition', () => {
 			skillTexts().find((t) => t.startsWith('---\nname: accounting-connection-check')) ?? ''
 		const prompt = actorTexts().join('\n')
 		expect(check).toMatch(/PUT \/api\/custom-mcp-servers\/\{id\}/)
-		expect(check).toMatch(/add allowed_tools to the server/)
-		expect(check).toMatch(/exactly these 18 names/)
-		expect(ACCOUNTING_LOOP.description).toMatch(/exactly these 18 names/)
+		expect(check).toMatch(/add tool_levels to the server/)
+		expect(check).toMatch(/places exactly 18 tools by name/)
+		expect(check).toMatch(/CreatePurchaseVoucher and upload_file at draft, and these 16 at read/)
+		expect(check).toMatch(/set the Bookkeeper to Draft/)
+		expect(ACCOUNTING_LOOP.body).toMatch(/exactly these 18 tools are placed/)
 		expect(prompt).not.toMatch(/\b16\b/)
 		for (const name of allowed) {
 			expect(check).toContain(name)
 			expect(prompt).toContain(name)
-			expect(ACCOUNTING_LOOP.description).toContain(name)
+			expect(ACCOUNTING_LOOP.body).toContain(name)
 		}
 		// None of the tools that book, change, delete, pay or send is on the list the text gives.
 		for (const name of ['CreateFinanceVoucher', 'BookVoucher', 'book_finance_voucher']) {
-			expect(ACCOUNTING_LOOP.description).not.toContain(name)
+			expect(ACCOUNTING_LOOP.body).not.toContain(name)
 			expect(prompt).not.toContain(name)
 		}
-		// The check still stops on a tool that books, and on any Dinero tool off the list.
-		expect(check).toMatch(/every Dinero tool you have is on the list/)
-		expect(check).toMatch(/a tool that books, changes or deletes is offered, or a Dinero tool/)
+		// The check still stops on a tool that books, and on any Dinero tool that is not one of the 18.
+		expect(check).toMatch(/every Dinero tool you can use is one of the 18 placed at read or draft/)
+		expect(check).toMatch(
+			/the Bookkeeper can use a tool that books, changes or deletes, or a Dinero tool that is not one of the 18/,
+		)
 		// get_vat_report is the gateway's own read, not a Dinero tool, so the check must not count it.
 		expect(check).toMatch(/get_vat_report is not a Dinero tool and does not count here/)
 	})
@@ -325,7 +329,7 @@ describe('Accounting loop definition', () => {
 		for (const name of ['BookVoucher', 'add_purchase_payment', 'add_invoice_payment']) {
 			expect(method).toContain(name)
 			expect(prompt).not.toContain(name)
-			expect(ACCOUNTING_LOOP.description).not.toContain(name)
+			expect(ACCOUNTING_LOOP.body).not.toContain(name)
 		}
 		expect(method).toMatch(/Never book without a timestamp/)
 		expect(method).toMatch(/leave it to Dinero/)
@@ -340,11 +344,11 @@ describe('Accounting loop definition', () => {
 		expect(prompt).toMatch(/Draft only unless booking is switched on/)
 		expect(check).toMatch(/Booking is off until a person switches it on/)
 		expect(check).toMatch(/must be a super-user in Dinero/)
-		expect(check).toMatch(/never add a booking tool to it/)
-		expect(ACCOUNTING_LOOP.description).toMatch(/must be a super-user in Dinero/)
+		expect(check).toMatch(/never place a booking tool at read or draft/)
+		expect(ACCOUNTING_LOOP.body).toMatch(/must be a super-user in Dinero/)
 	})
 
-	// A signed-in connection offers more than the 18 names, and with booking on it also offers the
+	// A signed-in connection offers more than the 18 placed tools, and with booking on it also offers the
 	// booking and email tools, so the check must say which may be called, or it would stop the
 	// Bookkeeper on them. The prompt points to the check instead of naming them.
 	it('names the booking and email tools of the connection in the connection check', () => {
@@ -371,23 +375,39 @@ describe('Accounting loop definition', () => {
 		expect(prompt).toMatch(/accounting-connection-check says which of them you may call and when/)
 	})
 
-	it('leaves the allowed list for a custom server and the draft path as they were', () => {
+	it('keeps the tool levels of a custom server and the draft path', () => {
 		const check =
 			skillTexts().find((t) => t.startsWith('---\nname: accounting-connection-check')) ?? ''
-		expect(check).toMatch(/keep its allowed list exactly as in step 3/)
-		expect(check).toMatch(/with exactly these 18 names/)
-		expect(ACCOUNTING_LOOP.description).toMatch(/exactly these 18 names/)
+		expect(check).toMatch(/keep its tool levels exactly as in step 3/)
+		expect(check).toMatch(/places exactly 18 tools by name/)
+		expect(ACCOUNTING_LOOP.body).toMatch(/exactly these 18 tools are placed/)
 		expect(ACCOUNTING_LOOP.settings.closeCondition).toMatch(/With booking off, nothing is booked/)
 	})
 
+	// After tool levels replaced the allowed-tools list, no shipped text may tell an owner to set it:
+	// the call is refused with an error.
+	it('never names the allowed-tools list for Dinero', () => {
+		const settings = loopSettingsSchema.parse(ACCOUNTING_LOOP.settings)
+		const all = [
+			ACCOUNTING_LOOP.body,
+			settings.entryCondition,
+			settings.closeCondition,
+			...checklistTexts(),
+			...actorTexts(),
+			...triggerTexts(),
+			...skillTexts(),
+		].join('\n')
+		expect(all).not.toMatch(/allowed_tools|allowed list|allowed tools|list of allowed/i)
+	})
+
 	it('never says reconcile: a payment is registered and a line is matched', () => {
-		const all = [ACCOUNTING_LOOP.description, ...actorTexts(), ...skillTexts()].join('\n')
+		const all = [ACCOUNTING_LOOP.body, ...actorTexts(), ...skillTexts()].join('\n')
 		expect(all).not.toMatch(/reconcil/i)
 		expect(all).toMatch(/payment registered/)
 	})
 
 	it('has no key-based install step left', () => {
-		const all = [ACCOUNTING_LOOP.description, ...actorTexts(), ...skillTexts()].join('\n')
+		const all = [ACCOUNTING_LOOP.body, ...actorTexts(), ...skillTexts()].join('\n')
 		expect(all).not.toMatch(/client ID|client secret|Connect Dinero form|no browser sign-in/i)
 	})
 
@@ -409,7 +429,7 @@ describe('Accounting loop definition', () => {
 
 	it('keeps the published text free of workspace-specific references and credentials', () => {
 		const texts = [
-			ACCOUNTING_LOOP.description,
+			ACCOUNTING_LOOP.body,
 			ACCOUNTING_LOOP.settings.entryCondition,
 			ACCOUNTING_LOOP.settings.closeCondition,
 			ACCOUNTING_LOOP.settings.checklist?.title,
@@ -492,7 +512,7 @@ describe('Accounting loop definition', () => {
 			expect(method).toMatch(
 				/Never save a second draft, or change the first, to make an entry pass/,
 			)
-			expect(ACCOUNTING_LOOP.description).toMatch(/clear or flagged with the rule it broke/)
+			expect(ACCOUNTING_LOOP.body).toMatch(/clear or flagged with the rule it broke/)
 		})
 	})
 
@@ -624,14 +644,12 @@ describe('Accounting loop definition', () => {
 				/Name email or command only if the owner has told you those routes are switched on/,
 			)
 			expect(text).not.toMatch(/in the chat, by email or by command/)
-			expect(ACCOUNTING_LOOP.description).toMatch(
-				/email or command where those routes are switched on/,
-			)
+			expect(ACCOUNTING_LOOP.body).toMatch(/email or command where those routes are switched on/)
 		})
 
 		it('is named in the Bookkeeper prompt and in the listing text', () => {
 			expect(actorTexts().join('\n')).toMatch(/skill accounting-daily-receipt-check/)
-			expect(ACCOUNTING_LOOP.description).toMatch(/Every day it also drafts the receipt files/)
+			expect(ACCOUNTING_LOOP.body).toMatch(/Every day it also drafts the receipt files/)
 		})
 
 		it('has the draft method mark each handled file', () => {
@@ -761,7 +779,7 @@ describe('Accounting loop definition', () => {
 			expect(actorTexts().join('\n')).toMatch(
 				/# Monthly close\nOn the 3rd of each month, load the skill accounting-monthly-close/,
 			)
-			expect(ACCOUNTING_LOOP.description).toMatch(/On the 3rd of each month it also closes/)
+			expect(ACCOUNTING_LOOP.body).toMatch(/On the 3rd of each month it also closes/)
 		})
 	})
 
@@ -916,7 +934,7 @@ describe('Accounting loop definition', () => {
 			expect(yearEndTrigger()?.actionPrompt).toMatch(/the owner signs and files themselves/)
 			expect(actorTexts().join('\n')).toMatch(/owner signs and files themselves/)
 			expect(text).not.toMatch(/adviser reviews/i)
-			expect(ACCOUNTING_LOOP.description).toMatch(/the flow never signs or files/)
+			expect(ACCOUNTING_LOOP.body).toMatch(/the flow never signs or files/)
 		})
 
 		it('never says anything was booked, signed, filed or approved', () => {
@@ -1104,13 +1122,13 @@ describe('Accounting loop definition', () => {
 			expect(actorTexts().join('\n')).toMatch(
 				/# Deadline watch\nEvery Monday, load the skill accounting-deadline-watch/,
 			)
-			expect(ACCOUNTING_LOOP.description).toMatch(/Every Monday it also confirms your next VAT/)
+			expect(ACCOUNTING_LOOP.body).toMatch(/Every Monday it also confirms your next VAT/)
 		})
 	})
 
 	it('says flow, not loop, in the text a person reads', () => {
 		const texts = [
-			ACCOUNTING_LOOP.description,
+			ACCOUNTING_LOOP.body,
 			...(ACCOUNTING_LOOP.settings.checklist?.items ?? []).map((i) => `${i.title} ${i.body}`),
 			...actorTexts(),
 			...triggerTexts(),

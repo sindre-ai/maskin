@@ -9,7 +9,7 @@
 
 import {
 	SIGNAL_INTAKE_ACTOR_LISTENER,
-	SIGNAL_INTAKE_LOOP_DESCRIPTION,
+	SIGNAL_INTAKE_LOOP_BODY,
 	SIGNAL_INTAKE_LOOP_NAME,
 	SIGNAL_INTAKE_LOOP_SLUG,
 	SIGNAL_INTAKE_LOOP_USE_CASE,
@@ -35,7 +35,9 @@ export const SIGNAL_INTAKE_LOOP = {
 	version: SIGNAL_INTAKE_LOOP_VERSION,
 	useCase: SIGNAL_INTAKE_LOOP_USE_CASE,
 	settings: SIGNAL_INTAKE_SETTINGS,
-	description: SIGNAL_INTAKE_LOOP_DESCRIPTION,
+	description:
+		'Listens to public discussions, people and open-source projects you name, and files one sourced note per notable idea.',
+	body: SIGNAL_INTAKE_LOOP_BODY,
 } as const
 
 export const SIGNAL_INTAKE_ACTOR_IDS = [SIGNAL_INTAKE_ACTOR_LISTENER] as const

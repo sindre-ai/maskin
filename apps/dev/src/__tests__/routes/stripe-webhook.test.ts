@@ -1178,7 +1178,7 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(eventInsert?.workspaceId).toBe(workspaceId)
 	})
 
-	it('credits normalized USD minor + volume bonus on a DKK direct-fulfil top-up (CTO pre-merge fix #4)', async () => {
+	it('credits normalized USD minor on a DKK direct-fulfil top-up (CTO pre-merge fix #4)', async () => {
 		// `session.metadata.amount_usd_cents` is minor units in
 		// `session.currency` (a legacy field name — see the currency-contract
 		// comment in stripe-webhook.ts). A DKK 349 payment must credit ~5000 USD
@@ -1232,7 +1232,7 @@ describe('POST /api/webhooks/stripe', () => {
 		const res = await postWebhook(app, {})
 		expect(res.status).toBe(200)
 
-		// 5000 (normalized USD cents) + 0 bonus (below Growth); balance 1000 → 6000.
+		// 5000 (normalized USD cents) , no bonus; balance 1000 → 6000.
 		const update = findWorkspaceUpdate(calls.updates)
 		expect(update.settings.billing).toMatchObject({ credit_balance_cents: 6_000 })
 
@@ -1291,9 +1291,9 @@ describe('POST /api/webhooks/stripe', () => {
 		})
 	})
 
-	it('applies the 10% Growth bonus on a USD $250 direct-fulfil top-up (Won criterion e)', async () => {
-		// Regression floor for the USD-only slice of Won (e): a $250 top-up
-		// must credit 27500 USD cents (25000 + 10% bonus), not 25000.
+	it('credits exactly the amount paid on a USD $250 direct-fulfil top-up, no bonus', async () => {
+		// The volume bonus was dropped (4 Dec 2026): a $250 top-up credits
+		// 25000 USD cents, not 27500.
 		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
 		const workspaceId = randomUUID()
 		mockResults.insertQueue = [
@@ -1335,7 +1335,7 @@ describe('POST /api/webhooks/stripe', () => {
 		expect(res.status).toBe(200)
 
 		const update = findWorkspaceUpdate(calls.updates)
-		expect(update.settings.billing).toMatchObject({ credit_balance_cents: 27_500 })
+		expect(update.settings.billing).toMatchObject({ credit_balance_cents: 25_000 })
 	})
 
 	it('does not re-credit the balance when the same credit_topup checkout is redelivered', async () => {

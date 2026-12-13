@@ -215,9 +215,7 @@ final class Dictation {
 	/// Builds the engine and the first recognition task. Called again when the engine itself has to go
 	/// (a route change, an interruption); a recogniser that merely ended only gets `startTask`.
 	private func launch(_ recognizer: SFSpeechRecognizer) throws {
-		let session = AVAudioSession.sharedInstance()
-		try session.setCategory(.record, mode: .measurement, options: .duckOthers)
-		try session.setActive(true, options: .notifyOthersOnDeactivation)
+		try DictationAudioSession.activate()
 		let engine = AVAudioEngine()
 		let feed = AudioFeed()
 		self.engine = engine

@@ -15,6 +15,7 @@ import {
 } from '@/hooks/use-integrations'
 import { ApiError, type CustomMcpServerSpec, type IntegrationResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
+import { type IntegrationVendor, vendorForToolServer } from '@/lib/integration-catalog'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
 import { AGENT_ACCESS_LABELS } from '@maskin/shared'
@@ -34,15 +35,20 @@ function describeServer(row: IntegrationResponse): string {
 	return `${summary.transport === 'http' ? 'HTTP' : 'stdio'} · ${summary.target ?? ''}`
 }
 
-/** Active custom MCP servers whose name matches the page search (all of them when it is empty). */
+/**
+ * Active custom MCP servers whose name matches the page search (all of them when it is empty).
+ * With a vendor, only the servers that belong to that vendor's group.
+ */
 export function matchingToolServers(
 	integrations: IntegrationResponse[] | undefined,
 	needle: string,
+	vendor?: IntegrationVendor,
 ): IntegrationResponse[] {
 	return (integrations ?? []).filter(
 		(i) =>
 			i.provider === 'custom-mcp' &&
 			i.status === 'active' &&
+			(!vendor || vendorForToolServer(i.displayName) === vendor) &&
 			(!needle || (i.displayName ?? 'Tool server').toLowerCase().includes(needle)),
 	)
 }
@@ -61,6 +67,7 @@ export function ToolsSection({
 	workspaceId,
 	query = '',
 	showServers = true,
+	vendor,
 	adding: addingProp,
 	onAddingChange,
 }: {
@@ -69,6 +76,8 @@ export function ToolsSection({
 	query?: string
 	/** False when a category chip other than All or Custom is picked. */
 	showServers?: boolean
+	/** A vendor pill is picked: only that vendor's servers, and no add card. */
+	vendor?: IntegrationVendor
 	/** Lets the page open the add form from its header button. Left out, the section owns it. */
 	adding?: boolean
 	onAddingChange?: (adding: boolean) => void
@@ -96,7 +105,7 @@ export function ToolsSection({
 	}, [focusReturn, adding])
 
 	const needle = query.trim().toLowerCase()
-	const servers = matchingToolServers(integrations, needle)
+	const servers = matchingToolServers(integrations, needle, vendor)
 	const me = getStoredActor()
 	const isHuman = me?.type === 'human'
 
@@ -181,7 +190,7 @@ export function ToolsSection({
 				/>
 			)}
 
-			{isHuman && !adding && !needle && (
+			{isHuman && !adding && !needle && !vendor && (
 				<div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-[18px]">
 					<ViewerTooltip className="min-w-0 flex-1 basis-60">
 						<button

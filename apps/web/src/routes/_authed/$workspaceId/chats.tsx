@@ -1,11 +1,10 @@
 import type { ChatsFilter } from '@/components/chat/chats-filter-menu'
-import { ConversationList, ConversationListHeader } from '@/components/chat/conversation-list'
+import { ExternalChatList, ExternalPill } from '@/components/chat/external-chats'
 import { ChatListColumn } from '@/components/chat/list-v2/chat-list-column'
 import { PageHeader } from '@/components/layout/page-header'
 import { useChatUnreadCount } from '@/hooks/use-chat-unread'
 import { useConversationsInfinite } from '@/hooks/use-conversations'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
@@ -17,8 +16,10 @@ import { useCallback, useState } from 'react'
 
 interface ChatsSearch {
 	filter?: ChatsFilter
-	/** The new chat list's pill (flag chat-list-v2). Undefined is All, so it never shows in the URL. */
+	/** The chat list's pill. Undefined is All, so it never shows in the URL. */
 	pill?: ChatPill
+	/** The External pill is selected: the list shows the support chats with people outside the workspace. */
+	external?: boolean
 	/** Desktop focus mode — hides the list pane. */
 	wide?: boolean
 	/** S2 · Produced pane state (bet 34706e2f, task 5). Persisted in the URL
@@ -41,6 +42,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/chats')({
 		return {
 			filter: filter && filter !== 'all' ? filter : undefined,
 			pill: pill && pill !== 'all' ? pill : undefined,
+			external: search.external === true || search.external === 'true' ? true : undefined,
 			wide: search.wide === true || search.wide === 'true' ? true : undefined,
 			produced: search.produced === true || search.produced === 'true' ? true : undefined,
 		}
@@ -79,8 +81,7 @@ function ChatsLayout() {
 	const navigate = useNavigate()
 	const [query, setQuery] = useState('')
 	const matches = useMatches()
-	const { filter = 'all', pill = 'all', wide } = Route.useSearch()
-	const chatListV2 = useFeatureFlag('chat-list-v2')
+	const { filter = 'all', pill = 'all', wide, external } = Route.useSearch()
 	const leafMatch = matches[matches.length - 1]
 	const hasThread = !!leafMatch && THREAD_ROUTE_IDS.has(leafMatch.routeId)
 	const isDraft = leafMatch?.routeId === '/_authed/$workspaceId/chats/new'
@@ -109,6 +110,17 @@ function ChatsLayout() {
 		},
 		[navigate],
 	)
+
+	const toggleExternal = useCallback(() => {
+		navigate({
+			to: '.',
+			search: (prev: ChatsSearch) => ({ ...prev, external: prev.external ? undefined : true }),
+		})
+	}, [navigate])
+	const externalPill = (
+		<ExternalPill workspaceId={workspaceId} active={!!external} onToggle={toggleExternal} />
+	)
+	const externalList = external ? <ExternalChatList workspaceId={workspaceId} /> : null
 
 	// A pill replaces the legacy filter, so the two never disagree in the URL.
 	const handlePillChange = useCallback(
@@ -147,7 +159,7 @@ function ChatsLayout() {
 			hideBar={listTitleInColumn || (!isMobile && isDraft)}
 		/>
 	)
-	const listColumn = chatListV2 ? (
+	const listColumn = (
 		<ChatListColumn
 			workspaceId={workspaceId}
 			titled={!isMobile}
@@ -159,25 +171,9 @@ function ChatsLayout() {
 			query={query}
 			onQueryChange={setQuery}
 			hideStartLink={isDraft}
+			belowHeader={externalPill}
+			listOverride={externalList}
 		/>
-	) : (
-		<>
-			<ConversationListHeader
-				workspaceId={workspaceId}
-				titled={!isMobile}
-				pageTitle={!isDraft}
-				filter={filter}
-				onFilterChange={handleFilterChange}
-				query={query}
-				onQueryChange={setQuery}
-			/>
-			<ConversationList
-				workspaceId={workspaceId}
-				filter={filter}
-				query={query}
-				hideStartLink={isDraft}
-			/>
-		</>
 	)
 
 	// Full-bleed: reclaim the workspace shell's page padding so the split pane gets

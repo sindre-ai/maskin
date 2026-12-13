@@ -88,6 +88,7 @@ describe('notifyChatReply', () => {
 		const { db, calls } = ctx([
 			[{ name: 'Ada', type: 'agent' }],
 			[{ actorId: human1 }, { actorId: human2 }],
+			[],
 			[{ targetActorId: human1 }],
 		])
 

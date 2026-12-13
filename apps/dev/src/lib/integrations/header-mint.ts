@@ -18,7 +18,7 @@ export function clearHeaderMintAdapters(): void {
 }
 
 // A stored value is either a bare secret or a JSON blob carrying accessToken.
-function secretOf(value: string): string {
+export function secretOf(value: string): string {
 	try {
 		const parsed: unknown = JSON.parse(value)
 		if (parsed && typeof parsed === 'object' && 'accessToken' in parsed) {

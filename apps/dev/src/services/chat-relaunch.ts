@@ -27,6 +27,11 @@ export interface RelaunchTarget {
 	workspaceId: string
 	/** The session the key was vaulted from; names the conversation and the agent. */
 	originSessionId: string
+	/**
+	 * The agent to restart when it is not the one that asked (a tool server given to another
+	 * agent). Its idle session in the same chat is stopped instead; none running means nothing to do.
+	 */
+	agentId?: string
 }
 
 const terminal: ReadonlySet<string> = new Set(TERMINAL_STATUSES)
@@ -82,6 +87,8 @@ interface Origin {
 	conversationId: string | null
 	/** The thread the origin session answers in; null = the main chat. */
 	threadRootId: number | null
+	/** True when actorId is another agent than the origin session's: the origin itself is never the holder. */
+	otherAgent: boolean
 }
 
 async function loadOrigin(db: Database, target: RelaunchTarget): Promise<Origin | null> {
@@ -98,7 +105,11 @@ async function loadOrigin(db: Database, target: RelaunchTarget): Promise<Origin 
 			and(eq(sessions.id, target.originSessionId), eq(sessions.workspaceId, target.workspaceId)),
 		)
 		.limit(1)
-	return row ?? null
+	if (!row) return null
+	if (target.agentId && target.agentId !== row.actorId) {
+		return { ...row, actorId: target.agentId, threadRootId: null, otherAgent: true }
+	}
+	return { ...row, otherAgent: false }
 }
 
 function lockKey(origin: Origin): string {
@@ -170,6 +181,8 @@ async function findHolder(
 		)
 		return active ? { id: active.id, status: active.status } : null
 	}
+	// A helper has no chat to look in: another agent has no session of its own to stop here.
+	if (origin.otherAgent) return null
 	return terminal.has(origin.status) ? null : { id: origin.sessionId, status: origin.status }
 }
 

@@ -14,6 +14,7 @@ import {
 	buildPublishPayload,
 	buildUploadPayload,
 } from '../../../youtube/upload'
+import { assertYoutubeWriteScope } from '../../../youtube/write-scopes'
 import type { YoutubeClientContext } from './client'
 import { YoutubeError } from './errors'
 import { getYoutubeIntegrationId } from './token'
@@ -100,6 +101,7 @@ async function hold(
 		throw invalid('This workspace has no person who can approve a YouTube change.')
 	}
 	const integrationId = await getYoutubeIntegrationId(db, workspaceId, actorId, ctx.integrationId)
+	await assertYoutubeWriteScope(db, { workspaceId, integrationId, actorId, kind: params.kind })
 	try {
 		const held = await createPendingAction(db, {
 			workspaceId,

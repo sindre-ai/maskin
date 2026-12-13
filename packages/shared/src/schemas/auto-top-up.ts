@@ -13,10 +13,8 @@ import { z } from 'zod'
 export const AUTO_TOP_UP_MIN_THRESHOLD_CENTS = 500
 export const AUTO_TOP_UP_MIN_AMOUNT_CENTS = 2_500
 /**
- * Largest single auto charge, one cent under the $250 volume-bonus tier
- * (GROWTH_THRESHOLD_USD_MINOR in apps/dev/src/lib/credit-billing.ts), so an
- * unattended charge never earns a bonus tier. Customers who want the bonus
- * buy a bigger pack by hand.
+ * Largest single auto charge, one cent under $250. The volume bonus this cap
+ * once kept clear of was dropped on 4 Dec 2026; the cap itself is unchanged.
  */
 export const AUTO_TOP_UP_MAX_AMOUNT_CENTS = 24_900
 

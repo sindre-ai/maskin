@@ -76,7 +76,7 @@ const GROUP_STATUSES_BY_TYPE: Record<string, Partial<Record<StatusGroupKey, read
 	},
 	company: {
 		new: ['prospect'],
-		in_progress: ['icp_match', 'engaged', 'customer'],
+		in_progress: ['icp_match', 'engaged', 'customer', 'advertising_protected'],
 		archived: ['churned', 'not_a_fit'],
 	},
 	contact: {

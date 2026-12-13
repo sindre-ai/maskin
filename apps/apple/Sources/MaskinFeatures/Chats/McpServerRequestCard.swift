@@ -5,12 +5,13 @@ import SwiftUI
 
 /// An agent's ask to add a tool (MCP) server (the web's `McpServerRequestCard`). It shows exactly
 /// what would run or be reached, and a field for each secret the server needs. Add saves the server,
-/// gives it to the agent that asked, stops that agent's idle session and posts a hidden reply that
-/// starts a fresh one with the server attached. The secrets are typed here and go straight into the
-/// server's settings: they never pass through the agent or the message.
+/// gives it to the agent the person picked (the one that asked, unless they pick another), stops that
+/// agent's idle session and posts a hidden reply to the asker (which starts a fresh session with the
+/// server attached when the asker is the one it was given to). The secrets are typed here and go
+/// straight into the server's settings: they never pass through the agent or the message.
 struct McpServerRequestCard: View {
 	let request: McpServerRequest
-	/// The agent that asked: the one the server is given to.
+	/// The agent that asked: the one the server is given to, unless the person picks another.
 	let agentID: String
 	/// Who asked, for the title and the settled line. Nil reads "this agent".
 	var agentName: String?
@@ -24,6 +25,9 @@ struct McpServerRequestCard: View {
 
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@State private var name: String
+	/// The agent the person picked on the card; nil is the one that asked.
+	@State private var pickedAgentID: String?
+	@State private var agents: [AutomationActor] = []
 	@State private var secretEnv: [String: String] = [:]
 	@State private var secretHeaders: [String: String] = [:]
 	@State private var busy = false
@@ -73,7 +77,8 @@ struct McpServerRequestCard: View {
 		.accessibilityElement(children: .contain)
 		.task(id: request.sessionID) {
 			guard let source = source() else { return }
-			earlier = await source.addedServer(for: request, agentID: agentID, after: messageCreatedAt)
+			agents = await source.agents()
+			earlier = await source.addedServer(for: request, after: messageCreatedAt)
 		}
 	}
 
@@ -86,6 +91,23 @@ struct McpServerRequestCard: View {
 		return trimmed.isEmpty ? "this agent" : trimmed
 	}
 
+	/// Who gets the server: the pick, else the agent that asked.
+	private var targetAgentID: String { pickedAgentID ?? agentID }
+
+	private func nameOfAgent(_ id: String) -> String {
+		if id == agentID { return who }
+		return agents.first { $0.id == id }?.name ?? "the chosen agent"
+	}
+
+	/// The agents to choose from, A to Z; the asker is always there, even before the list has loaded.
+	private var agentChoices: [AutomationActor] {
+		var all = agents
+		if !all.contains(where: { $0.id == agentID }) {
+			all.append(AutomationActor(id: agentID, name: who, isAgent: true))
+		}
+		return all.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+	}
+
 	private var declined: Bool { declinedNow || answered == .declined }
 
 	/// Saved but not given to the agent: only the grant is left, so no secrets are asked for again.
@@ -93,10 +115,10 @@ struct McpServerRequestCard: View {
 
 	/// What to say once the card has been answered; nil while it asks.
 	private var settledLine: String? {
-		if let addedName { return "\(addedName) allowed for \(who)." }
+		if let addedName { return "\(addedName) allowed for \(nameOfAgent(targetAgentID))." }
 		// Only "given" counts as done: a server saved whose grant failed offers to give it instead.
-		if let earlier, earlier.givenToAgent { return "\(earlier.name) allowed for \(who)." }
-		if answered == .done { return "\(request.name) allowed for \(who)." }
+		if let earlier, let givenTo = earlier.givenTo { return "\(earlier.name) allowed for \(nameOfAgent(givenTo))." }
+		if answered == .done { return "\(request.name) allowed for \(nameOfAgent(targetAgentID))." }
 		if declined { return "\(request.name) declined for \(who)." }
 		return nil
 	}
@@ -118,10 +140,19 @@ struct McpServerRequestCard: View {
 			ForEach(request.givenValues, id: \.self) { line in
 				RequestCardRow(label: "Given", value: line, monospaced: true)
 			}
-			RequestCardRow(label: "Access", value: "Read and write, this agent only")
+			RequestCardRow(label: "Access", value: "Full access")
+		}
+		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
+			Text("Give to").maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)
+			Spacer(minLength: MaskinSpace.s3)
+			Picker("Give to agent", selection: Binding(get: { targetAgentID }, set: { pickedAgentID = $0 })) {
+				ForEach(agentChoices) { Text($0.name).tag($0.id) }
+			}
+			.pickerStyle(.menu)
+			.disabled(busy)
 		}
 		if savedServerID != nil {
-			Text("The server is added. Give it to this agent to finish; nothing more to type.")
+			Text("The server is added. Give it to the agent you picked to finish; nothing more to type.")
 				.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 		} else {
 			field("Name") {
@@ -146,7 +177,7 @@ struct McpServerRequestCard: View {
 			Text(error).maskinText(.caption).foregroundStyle(MaskinColor.ink3)
 		}
 		VStack(spacing: MaskinSpace.s4) {
-			choice(busy ? "Adding…" : (savedServerID != nil ? "Give to this agent" : "Add"), primary: true, enabled: canAdd) {
+			choice(busy ? "Adding…" : (savedServerID != nil ? "Give access" : "Add"), primary: true, enabled: canAdd) {
 				await add()
 			}
 			choice("Not now", primary: false, enabled: !busy) { await decline() }
@@ -229,23 +260,31 @@ struct McpServerRequestCard: View {
 				secretEnv = [:]
 				secretHeaders = [:]
 			}
-			let relaunched = try await source.allow(serverID: id, for: request)
+			let target = targetAgentID
+			let relaunched = try await source.allow(serverID: id, for: request, agentID: target, askingAgentID: agentID)
 			addedName = displayName
 			guard relaunched else {
 				// The idle session could not be stopped, so it still lacks the server.
 				stillRunning = true
 				return
 			}
-			let reply = request.addedReply(name: displayName)
+			// Given to someone else: the asker was not restarted, so it is told who has it and carries on.
+			let givenElsewhere = target != agentID
+			let reply = request.addedReply(name: displayName, givenTo: givenElsewhere ? nameOfAgent(target) : nil)
+			let card = messageID.map { ChatCardAnswer(messageID: $0, outcome: .done) }
 			if request.replyToSession {
 				do {
-					try await helper()?.continueSession(sessionID: request.sessionID, content: reply)
+					if givenElsewhere {
+						guard let card, let helper = helper() else { throw KeychainAccessError("") }
+						try await helper.sendInput(sessionID: request.sessionID, content: reply, cardAnswer: card)
+					} else {
+						try await helper()?.continueSession(sessionID: request.sessionID, content: reply)
+					}
 				} catch {
 					// The server is added and given; only the agent's restart failed.
 					stillRunning = true
 				}
 			} else {
-				let card = messageID.map { ChatCardAnswer(messageID: $0, outcome: .done) }
 				onReply(reply, ChatSendMetadata(hiddenFromChat: true, cardAnswer: card))
 			}
 		} catch let failure as KeychainAccessError {

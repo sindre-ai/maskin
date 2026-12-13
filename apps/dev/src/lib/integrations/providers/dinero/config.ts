@@ -19,10 +19,10 @@ const MCP_URL = DINERO_MCP_URL
  * no person involved.
  *
  * Dinero's tools that book, change or delete sit on the same server as the one that saves a
- * purchase voucher as a draft. The gateway therefore limits every agent to a fixed list of tool
- * names (./allowed-tools.ts): reads and the draft tool, plus BookVoucher only when the owner's
- * booking switch is on. A tool not on the list is refused and left out of tools/list, whatever the
- * agent's access, so a Read & write agent cannot book, change or delete either.
+ * purchase voucher as a draft. The gateway therefore sorts every tool by the access level it
+ * needs (./tool-levels.ts): Read looks, Draft saves something a person checks in Dinero, and Full
+ * books, pays, sends and deletes. A tool nobody has placed needs Full, so one Dinero adds later is
+ * refused to Read and Draft agents until someone lists it.
  */
 export const config: ProviderConfig = {
 	name: DINERO_PROVIDER,

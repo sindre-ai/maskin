@@ -183,10 +183,12 @@ describe('ObjectDocumentView', () => {
 			expect(screen.getByText('Alice')).toBeInTheDocument()
 		})
 
-		it('shows "Unknown" fallback when owner is set but not in members', () => {
+		it('shows "Owner removed" fallback when owner is set but not in members', () => {
 			const object = buildObjectResponse({ driver: 'actor-removed-12345678-abcd' })
 			render(<ObjectDocumentView {...baseProps} object={object} members={members} />)
-			expect(screen.getByText(/Unknown \(actor-re\)/)).toBeInTheDocument()
+			expect(screen.getByText(/Owner removed/)).toBeInTheDocument()
+			expect(screen.queryByText(/Unknown/)).not.toBeInTheDocument()
+			expect(screen.queryByText(/actor-re/)).not.toBeInTheDocument()
 		})
 
 		it('calls onUpdateDriver with actor id when selecting a member', async () => {

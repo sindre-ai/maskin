@@ -31,6 +31,8 @@ export interface ConversationListFilters {
 	hide_quiet?: boolean
 	/** Only the chats the caller put on Later. The other lists leave them out. */
 	later?: boolean
+	/** Only the support chats with an outside workspace (the External pill). */
+	external?: boolean
 }
 
 export function useConversationsInfinite(
@@ -65,6 +67,7 @@ export function useConversationsInfinite(
 			if (filters?.unread_only) params.unread_only = 'true'
 			if (filters?.hide_quiet) params.hide_quiet = 'true'
 			if (filters?.later) params.later = 'true'
+			if (filters?.external) params.external = 'true'
 			return api.conversations.list(workspaceId, params)
 		},
 		initialPageParam: 0,

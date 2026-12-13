@@ -105,10 +105,10 @@ describe('ChatListV2', () => {
 		expect(screen.getByRole('heading', { name: 'Today' }).textContent).toBe('Today')
 	})
 
-	it('shows the six skeleton rows and pills without counts while loading', () => {
+	it('shows the five skeleton rows and pills without counts while loading', () => {
 		vi.mocked(api.conversations.list).mockReturnValue(new Promise(() => {}))
 		renderList()
-		expect(screen.getByLabelText('Loading chats').children).toHaveLength(6)
+		expect(screen.getByLabelText('Loading chats').children).toHaveLength(5)
 		expect(screen.getByRole('button', { name: 'Unread' }).textContent).toBe('Unread')
 		expect(screen.queryByRole('button', { name: /Needs you/ })).not.toBeInTheDocument()
 	})

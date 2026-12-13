@@ -72,6 +72,8 @@ docker-compose up --build
 
 This starts PostgreSQL, SeaweedFS and the Maskin server from [`docker-compose.yml`](docker-compose.yml). The server image builds the web app too, runs migrations on startup, and serves the UI and API at `http://localhost:3000`. Create an account in the browser to get going.
 
+The compose file sets `FRONTEND_URL` to `http://localhost:3000` so file links work. If you reach the app at another address, set `FRONTEND_URL` to it before you start, for example `FRONTEND_URL=https://maskin.example.com docker-compose up --build`.
+
 Two things to know before you rely on it:
 
 - The compose file uses default local credentials (`postgres`/`postgres`, `admin`/`admin`) and does not mount the Docker socket, so it cannot start container-based agent sessions. For sessions, use [Run from source](#run-from-source), or the production file below.

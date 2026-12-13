@@ -288,14 +288,30 @@ export const traverseGraphResponseSchema = z.object({
 	truncated_reason: z.enum(['max_nodes', 'max_depth']).nullable(),
 })
 
-export const agentGrantAccessSchema = z.enum(['none', 'read', 'read_write'])
+export const agentGrantAccessSchema = z.enum(['none', 'read', 'draft', 'read_write'])
 
 /** What an agent with no grant row of its own gets. */
-export const defaultAgentAccessSchema = z.enum(['read', 'read_write', 'none'])
+export const defaultAgentAccessSchema = z.enum(['read', 'draft', 'read_write', 'none'])
+
+/** The level of one named group of actions (LinkedIn posts, Slack deletes): never none. */
+export const agentGroupLevelSchema = z.enum(['read', 'draft', 'read_write'])
+
+/** Group key to level. A group left out follows the level of the row. */
+export const groupLevelsSchema = z.record(z.string(), agentGroupLevelSchema)
+
+/** One named group of actions a provider offers, so a screen can list it without its own copy. */
+export const actionGroupSchema = z.object({
+	key: z.string(),
+	label: z.string(),
+	/** Draft is a choice here. Without it the group takes Read or Full only. */
+	draft: z.boolean(),
+})
 
 export const agentGrantSchema = z.object({
 	actorId: z.string().uuid(),
 	access: agentGrantAccessSchema,
+	/** Levels set for action groups. Left out on a write: the groups already saved stay. null clears them. */
+	groupLevels: groupLevelsSchema.nullable().optional(),
 })
 
 export const integrationResponseSchema = z.object({
@@ -346,7 +362,13 @@ export const integrationResponseSchema = z.object({
 	// Agent grants. defaultAgentAccess is what an agent with no row of its own gets;
 	// agentGrants are the explicit rows. Keychain credentials are explicit-only.
 	defaultAgentAccess: defaultAgentAccessSchema.optional(),
+	/** Group levels for agents with no entry of their own. */
+	defaultGroupLevels: groupLevelsSchema.nullable().optional(),
+	/** The action groups this provider has (LinkedIn posts, Slack deletes). Empty when it has none. */
+	actionGroups: z.array(actionGroupSchema).optional(),
 	agentGrants: z.array(agentGrantSchema).optional(),
+	// The one agent a person picked to own the integration; null until then.
+	ownerActorId: z.string().uuid().nullable().optional(),
 	// Saved credentials shared with an agent for one chat only ("Allow in this chat").
 	chatGrants: z
 		.array(
@@ -471,6 +493,10 @@ export const conversationListItemResponseSchema = z.object({
 	// True while the caller has the chat on Later: set by the caller, ended by the next message.
 	// Only the caller's own mark is ever read.
 	later: z.boolean(),
+	// Set when the chat is one half of a support chat between a customer workspace and ours:
+	// 'customer' for the copy in the customer's workspace, 'team' for ours. Both show under the
+	// External pill at the top of the chat list. Null for every other chat.
+	external: z.enum(['customer', 'team']).nullable(),
 	// Set when the chat's last turn failed: why, and the caller's last message in the chat, so
 	// Retry can run the retry route on it (null when the caller never wrote one).
 	error: z
@@ -493,9 +519,13 @@ export const conversationDetailResponseSchema = conversationListItemResponseSche
 		later: true,
 		error: true,
 		directPairKey: true,
+		external: true,
 	})
 	.extend({
 		last_read_message_id: z.number().nullable(),
+		// Same meaning as on the list item. Read by the chat page for the notice line. Left out of
+		// the replies of the create and update routes, so a client treats a missing value as null.
+		external: z.enum(['customer', 'team']).nullable().optional(),
 	})
 
 export const conversationParticipantStateResponseSchema = z.object({

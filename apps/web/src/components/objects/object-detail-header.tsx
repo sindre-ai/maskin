@@ -1,7 +1,10 @@
+import { SessionDetailPanel } from '@/components/agents/session-detail-panel'
 import { EditableTitle } from '@/components/shared/editable-title'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useCreateViewWithAgent } from '@/hooks/use-create-view-with-agent'
+import { useDuration } from '@/hooks/use-duration'
+import { useSession } from '@/hooks/use-sessions'
 import type { MemberResponse, ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { getStatusColor, getTypeColor, statusLabel, typeIcons, typeLabel } from '@/lib/constants'
@@ -138,14 +141,85 @@ export function PausedNoCreditsChip({ workspaceId }: { workspaceId: string }) {
 	)
 }
 
+/** "Running · 2m": whole minutes, seconds only in the first minute. */
+function formatRunningTime(ms: number): string {
+	const minutes = Math.floor(ms / 60000)
+	if (minutes < 1) return `${Math.max(0, Math.floor(ms / 1000))}s`
+	if (minutes < 60) return `${minutes}m`
+	return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+}
+
+const CHIP_BASE =
+	'inline-flex items-center gap-1.5 rounded-[7px] border px-2 py-[3px] font-semibold'
+const RUNNING_CHIP =
+	'border-transparent bg-status-in_progress-bg text-status-in_progress-text transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
+
+/**
+ * The Running chip. Until the session has loaded it links to the session page, as before. Once it
+ * has, it reads "Running · 2m" and opens the Watch panel. The chip itself is drawn from the item
+ * and never waits on the session: if the session does not load, the link stays.
+ */
+function RunningChip({ sessionId, workspaceId }: { sessionId: string; workspaceId: string }) {
+	const { data: session } = useSession(sessionId, workspaceId)
+	const time = useDuration(session?.startedAt, formatRunningTime)
+	// The panel (and its log fetches) is only mounted once someone has opened it.
+	const [panelMounted, setPanelMounted] = useState(false)
+	const [panelOpen, setPanelOpen] = useState(false)
+
+	if (!session) {
+		return (
+			<Link
+				to="/$workspaceId/sessions/$sessionId"
+				params={{ workspaceId, sessionId }}
+				title="Open the live session"
+				className={cn(CHIP_BASE, RUNNING_CHIP)}
+			>
+				<Spinner aria-hidden="true" className="size-3 shrink-0 motion-reduce:animate-none" />
+				<span className="sr-only">Status: </span>
+				Running
+			</Link>
+		)
+	}
+
+	return (
+		<>
+			<button
+				type="button"
+				title="Watch the live session"
+				aria-haspopup="dialog"
+				onClick={() => {
+					setPanelMounted(true)
+					setPanelOpen(true)
+				}}
+				className={cn(CHIP_BASE, RUNNING_CHIP)}
+			>
+				<Spinner aria-hidden="true" className="size-3 shrink-0 motion-reduce:animate-none" />
+				<span className="sr-only">Status: </span>
+				Running
+				{/* The time changes every 30 seconds. Hidden from assistive tech so the polite live region
+				    announces the state, not a new time every minute. */}
+				{time && <span aria-hidden="true">· {time}</span>}
+			</button>
+			{panelMounted && (
+				<SessionDetailPanel
+					session={session}
+					workspaceId={workspaceId}
+					open={panelOpen}
+					onOpenChange={setPanelOpen}
+				/>
+			)}
+		</>
+	)
+}
+
 /**
  * The working badge on the meta line: Running (solid plate, spinning glyph) or Queued (dashed
- * plate, clock), drawn only while the object has an active session. Running links to the live
- * session; Queued has nothing to open yet. It reads the session state already in the object
- * payload, so it adds no query and cannot fail on its own: it never unmounts mid-session.
- * Glyph, motion and solid-versus-dashed carry the state, not colour alone. The words "Status: "
- * are visually hidden text in the chip, not an aria-label, because a label on a span with no role
- * is ignored by many screen readers.
+ * plate, clock), drawn only while the object has an active session. Running opens the Watch panel
+ * (or links to the live session until the session has loaded); Queued has nothing to open yet.
+ * It is drawn from the session state already in the object payload, so it cannot fail on its own:
+ * it never unmounts mid-session. Glyph, motion and solid-versus-dashed carry the state, not colour
+ * alone. The words "Status: " are visually hidden text in the chip, not an aria-label, because a
+ * label on a span with no role is ignored by many screen readers.
  */
 export function SessionStateChip({
 	object,
@@ -156,14 +230,15 @@ export function SessionStateChip({
 }) {
 	const badge = deriveObjectSessionBadge(object)
 
-	const base = 'inline-flex items-center gap-1.5 rounded-[7px] border px-2 py-[3px] font-semibold'
-
 	let chip: ReactNode = null
 	if (badge?.display === 'Queued') {
 		chip = (
 			<span
 				title="Waiting for a free runner"
-				className={cn(base, 'border-dashed border-border bg-status-todo-bg text-status-todo-text')}
+				className={cn(
+					CHIP_BASE,
+					'border-dashed border-border bg-status-todo-bg text-status-todo-text',
+				)}
 			>
 				<Clock aria-hidden="true" className="size-3 shrink-0" />
 				<span className="sr-only">Status: </span>
@@ -171,21 +246,7 @@ export function SessionStateChip({
 			</span>
 		)
 	} else if (badge) {
-		chip = (
-			<Link
-				to="/$workspaceId/sessions/$sessionId"
-				params={{ workspaceId, sessionId: badge.sessionId }}
-				title="Open the live session"
-				className={cn(
-					base,
-					'border-transparent bg-status-in_progress-bg text-status-in_progress-text transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-				)}
-			>
-				<Spinner aria-hidden="true" className="size-3 shrink-0 motion-reduce:animate-none" />
-				<span className="sr-only">Status: </span>
-				Running
-			</Link>
-		)
+		chip = <RunningChip sessionId={badge.sessionId} workspaceId={workspaceId} />
 	}
 
 	// The polite region stays mounted while the chip comes and goes, so a screen reader hears the

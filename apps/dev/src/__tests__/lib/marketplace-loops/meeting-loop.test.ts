@@ -17,8 +17,8 @@ describe('Meeting insights flow definition', () => {
 		expect(MEETING_LOOP.slug).toBe('meeting-loop')
 		expect(MEETING_LOOP.name).toBe('Meeting insights')
 		expect(MEETING_LOOP.useCase).toBe('Operations')
-		expect(MEETING_LOOP.version).toBe('1.2.0')
-		expect(MEETING_LOOP.description.length).toBeGreaterThan(0)
+		expect(MEETING_LOOP.version).toBe('1.2.1')
+		expect(MEETING_LOOP.body.length).toBeGreaterThan(0)
 	})
 
 	it('ships entry condition, close condition and tags, with no targets', () => {
@@ -162,7 +162,7 @@ describe('Meeting insights flow definition', () => {
 
 	it('says flow, not loop, in the text a person reads', () => {
 		const texts = [
-			MEETING_LOOP.description,
+			MEETING_LOOP.body,
 			...MEETING_LOOP_ACTOR_IDS.map((id) => {
 				const a = getActorData(id)
 				return `${a.name} ${a.description} ${a.systemPrompt}`

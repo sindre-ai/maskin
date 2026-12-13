@@ -35,7 +35,7 @@ struct SettingsPagesLogicTests {
 		var usage = BillingUsage(
 			plan: "trial", status: .active, usedCents: 10, capCents: 100, creditBalanceCents: 0,
 			resetsInMs: 3 * 86_400_000)
-		#expect(BillingView.percentCaption(usage) == "Resets when your trial ends.")
+		#expect(BillingView.percentCaption(usage) == "One-time usage. It does not renew.")
 		usage.usedCents = 86
 		#expect(BillingView.percentCaption(usage) == "Work will wait at 100%. Choose a plan to keep going.")
 		usage.plan = "pro"

@@ -68,6 +68,20 @@ const claudeOAuthSlotFailureSchema = z
 	})
 	.strict()
 
+// Last token refresh failure per slot, so a failure can be read from the row
+// without container logs. Never holds token values or response text.
+const claudeOAuthRefreshErrorSchema = z
+	.object({
+		at: z.number(),
+		// HTTP status of the token endpoint, null for a timeout or network error.
+		status: z.number().nullable(),
+		// OAuth error code (invalid_grant, ...) or timeout / network / unknown.
+		error_type: z.string(),
+		// Which code path asked for the refresh.
+		caller: z.string(),
+	})
+	.strict()
+
 const claudeOAuthFailoverStateSchema = z
 	.object({
 		// A slot id, no longer only the first two — a workspace can hold up to
@@ -97,6 +111,14 @@ const claudeOAuthSlotStorageSchema = z
 		// existing rows need no migration and an older build still finds them.
 		extras: z.record(claudeOAuthExtraSlotIdSchema, claudeOAuthLegacySlotSchema).optional(),
 		failover: claudeOAuthFailoverStateSchema.optional(),
+		// Keyed by slot id. Only ever written next to a slot, so the refine below
+		// does not count it.
+		refresh_errors: z
+			.record(
+				z.string().regex(/^(?:primary|backup|slot_(?:[3-9]|10))$/),
+				claudeOAuthRefreshErrorSchema,
+			)
+			.optional(),
 	})
 	.strict()
 	.refine(

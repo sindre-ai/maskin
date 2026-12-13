@@ -1,12 +1,15 @@
 import type { Database } from '@maskin/db'
-import { listAgentAccess } from './integrations/agent-access'
+import {
+	type ActorIntegrationAccess,
+	effectiveLevel,
+	listAgentAccess,
+} from './integrations/agent-access'
 import { readAgentMailbox } from './integrations/providers/resend/mailbox'
 import { buildObjectPreview } from './object-preview'
-import { resolveSendMode } from './send-permissions'
 
 /**
- * An agent that may send email from its own address (Resend write access, and a send setting
- * that is not deny) but has no mailbox recorded cannot send: the send route refuses it with
+ * An agent that may send email from its own address (its level for Resend's own address email is
+ * Draft or Full) but has no mailbox recorded cannot send: the send route refuses it with
  * "No mailbox is recorded for you". Saying so only then is too late (a person has already
  * approved the text), so the agent page and the agent's own draft save say it up front.
  *
@@ -16,34 +19,42 @@ import { resolveSendMode } from './send-permissions'
 export const NO_MAILBOX_DRAFT_WARNING =
 	'You have no mailbox, so this email cannot be sent from your address. Ask a workspace admin to set one before you ask for approval.'
 
-/** Resend access as the agent-access rows report it. */
-export function hasResendWriteAccess(
-	rows: ReadonlyArray<{ provider: string; access: string }>,
-): boolean {
-	return rows.some((r) => r.provider === 'resend' && r.access === 'read_write')
-}
+/** The tool that sends an email from the agent's own address, judged at the level for that group. */
+const OWN_ADDRESS_EMAIL_TOOL = 'resend_send_email'
 
 /**
- * True when this agent could send from its own address but has no valid mailbox. Pass `rows`
- * when the caller already has the agent's access rows, to skip reading them again.
+ * Whether the agent's level for Resend's own address email is Draft or Full: below that it cannot
+ * send from its own address at all, so a missing mailbox is no gap.
  */
+export function canEmailFromOwnAddress(
+	rows: ReadonlyArray<Pick<ActorIntegrationAccess, 'provider' | 'access' | 'groups'>>,
+): boolean {
+	return rows
+		.filter((r) => r.provider === 'resend')
+		.some((r) => {
+			const level = effectiveLevel(
+				{
+					provider: r.provider,
+					keychain: false,
+					saved: r.access,
+					groups: r.groups,
+					chatAllowed: false,
+					inPilot: false,
+				},
+				OWN_ADDRESS_EMAIL_TOOL,
+			)
+			return level === 'draft' || level === 'read_write'
+		})
+}
+
+/** True when this agent could send from its own address but has no valid mailbox. */
 export async function agentLacksMailbox(
 	db: Database,
-	params: {
-		workspaceId: string
-		actorId: string
-		rows?: ReadonlyArray<{ provider: string; access: string }>
-	},
+	params: { workspaceId: string; actorId: string },
 ): Promise<boolean> {
 	if (await readAgentMailbox(db, params.actorId)) return false
-	const rows = params.rows ?? (await listAgentAccess(db, params.workspaceId, params.actorId))
-	if (!hasResendWriteAccess(rows)) return false
-	const { mode } = await resolveSendMode(db, {
-		workspaceId: params.workspaceId,
-		agentId: params.actorId,
-		kind: 'agent_email',
-	})
-	return mode !== 'deny'
+	const rows = await listAgentAccess(db, params.workspaceId, params.actorId)
+	return canEmailFromOwnAddress(rows)
 }
 
 /**

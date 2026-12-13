@@ -8,9 +8,9 @@ import type { GateDecision, GroupLevel, MandateRowInput } from './types'
 /**
  * The mandate decision for one call of an integration tool (not a send: sends pass the send gate).
  *
- * Today a tool has no group: an agent's access to an integration is None, Read or Read and write,
- * and Read and write lets every write through. The groups come with the access levels bet, so
- * until then every provider is "ungrouped" here and a tool keeps today's level. The seam is
+ * The access passed in is the agent's level for this one tool: the level of the tool's action group
+ * where a person set one, else the level on the integration (see integrations/agent-access.ts).
+ * The group map below stays empty, so a Full tool keeps today's level. The seam is
  * TOOL_GROUP_LEVELS: the day a provider gets an entry, a write tool of that provider that is not
  * in it is unplaced and asks, and a placed tool takes the level it is listed at. A workspace that
  * has no rows and a provider with no entry gets exactly today's answer, which is what keeps this
@@ -19,7 +19,7 @@ import type { GateDecision, GroupLevel, MandateRowInput } from './types'
 
 export type PlacedLevel = 'draft' | 'full'
 
-/** provider -> tool name -> level. Empty until the access levels bet lands its group map. */
+/** provider -> tool name -> level. Empty: the per-tool level above already carries the groups. */
 export type ToolGroupLevels = Readonly<Record<string, Readonly<Record<string, PlacedLevel>>>>
 
 export const TOOL_GROUP_LEVELS: ToolGroupLevels = {}
@@ -33,6 +33,9 @@ export function levelOfTool(
 ): GroupLevel {
 	if (access === 'none') return null
 	if (access === 'read') return 'read'
+	// The access given here is already the level for this tool (its group's level where a person
+	// set one), so Draft stays Draft: it asks, it never falls through to Full.
+	if (access === 'draft') return 'draft'
 	const providerGroups = groups[provider]
 	// No group map for this provider yet: Read and write is today's Full.
 	if (!providerGroups) return 'full'

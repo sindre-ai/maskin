@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	useActiveWorkspaceSessions,
 	useWorkspaceSessionStats,
@@ -41,13 +40,12 @@ function AgentsRoute() {
 	// Live status comes from the 100-newest list the sidebar uses (one request,
 	// coalesced refetches). Counts and cost come from one grouped server query, so
 	// neither grows with the size of the session history.
-	const { data: sessions, isLoading: recentLoading } = useWorkspaceSessions(workspaceId)
+	const { data: sessions } = useWorkspaceSessions(workspaceId)
 	const { data: stats } = useWorkspaceSessionStats(workspaceId)
-	// The one read of agent-status-live. On: the roster paints from the agents alone and takes
-	// who is working from one small request for the active sessions. Off: it waits for the list.
-	const statusLive = useFeatureFlag('agent-status-live')
-	const active = useActiveWorkspaceSessions(workspaceId, statusLive)
-	const statusPending = statusLive && active.isPending
+	// The roster paints from the agents alone and takes who is working from one small request
+	// for the active sessions.
+	const active = useActiveWorkspaceSessions(workspaceId)
+	const statusPending = active.isPending
 	const [createPickerOpen, setCreatePickerOpen] = useState(false)
 	const canWrite = useCanWrite()
 	const [query, setQuery] = useState('')
@@ -67,7 +65,7 @@ function AgentsRoute() {
 	// Once per visit: the roster is on screen and every status is settled.
 	const enteredAt = useRef(performance.now())
 	const rosterReported = useRef(false)
-	const statusSettled = statusLive ? !active.isPending : !recentLoading
+	const statusSettled = !active.isPending
 	useEffect(() => {
 		if (rosterReported.current || isLoading || !actors || !statusSettled) return
 		rosterReported.current = true
@@ -80,11 +78,10 @@ function AgentsRoute() {
 			workspace_id: workspaceId,
 			agent_count: agents.length,
 			active_count: [...workingIds].filter((id) => agentIds.has(id)).length,
-			agent_status_live: statusLive,
 		})
-	}, [isLoading, actors, statusSettled, agents, active.data, sessions, workspaceId, statusLive])
+	}, [isLoading, actors, statusSettled, agents, active.data, sessions, workspaceId])
 
-	if (isLoading || (!statusLive && recentLoading)) {
+	if (isLoading) {
 		return (
 			<div>
 				<PageHeader title="Agents" />
@@ -137,7 +134,7 @@ function AgentsRoute() {
 					agents={agents}
 					sessions={sessions ?? []}
 					stats={stats}
-					activeSessions={statusLive ? active.data : undefined}
+					activeSessions={active.data}
 					statusPending={statusPending}
 					query={query}
 					onQueryChange={setQuery}

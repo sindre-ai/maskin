@@ -31,7 +31,7 @@ const DECK_HTML = `<!doctype html>
 `
 
 test.describe('File review viewer — happy path (Slice 4)', () => {
-	test('open → pin → comment → send round → deep-link filter', async ({ page, account }) => {
+	test('open → review pin → comment → send round → deep-link filter', async ({ page, account }) => {
 		// Desktop viewport — the composed flow is desktop-primary per the
 		// parent bet's No-gos section. Responsive coverage lives in the
 		// rendered tests (viewer-responsive.test.tsx).
@@ -70,11 +70,10 @@ test.describe('File review viewer — happy path (Slice 4)', () => {
 		const panel = page.locator('[data-review-panel][data-layout="inline"]')
 		await expect(panel).toBeVisible({ timeout: 10_000 })
 
-		// Enter annotate mode. The stage's click-to-place-pin path is gated
-		// on annotate mode (see viewer-stage.tsx onClick handler); this is
-		// the same affordance mobile uses via long-press but exposed as a
-		// button in the top bar for desktop.
-		await page.getByRole('button', { name: /toggle annotate mode/i }).click()
+		// An HTML file opens in Browse. Switch to Review with the Browse and Review control in the
+		// top bar: that is what turns on the stage's click-to-place-pin path. A deck is paged, so
+		// the element picker is not loaded for it and a click in Review places a pin.
+		await page.getByTestId('mode-review').click()
 
 		// Wait for the iframe/doc to settle before placing a pin —
 		// `data-viewer-state="ready"` is the stage's own "ready-to-annotate"
@@ -91,14 +90,14 @@ test.describe('File review viewer — happy path (Slice 4)', () => {
 		// card with a Textarea. `data-viewer-state="draft-in-progress"` is
 		// the Slice 4 marker on the DraftGroup.
 		await expect(panel.locator('[data-viewer-state="draft-in-progress"]')).toBeVisible()
-		const draftTextarea = panel.getByPlaceholder(/what should the driver see/i)
+		const draftTextarea = panel.getByRole('textbox', { name: 'Comment' })
 		await expect(draftTextarea).toBeVisible()
 		await draftTextarea.fill('Move the CTA above the fold.')
 
-		// Save the draft. The panel's "Save draft" button posts the draft as
+		// Add the comment. The box's "Add comment" button posts the draft as
 		// a real file_comment row (still without a roundId — the send below
 		// stamps the roundId transactionally on all pending drafts).
-		await panel.getByRole('button', { name: /save draft/i }).click()
+		await panel.getByRole('button', { name: 'Add comment' }).click()
 
 		// Send the round. The panel foot's button reads "Send round · <bet
 		// title>" once a target has resolved (variant #1, one attacher).

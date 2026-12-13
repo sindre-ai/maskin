@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FLAGS, isFlagEnabled, parseFeatureFlagConfig } from '../../../../lib/feature-flags'
 import {
 	GATEWAY_PROVIDERS,
 	buildUpstreamHeaders,
@@ -59,17 +58,6 @@ describe('Zoom provider config', () => {
 					'meeting:read:search meeting:read:assets cloud_recording:read:content cloud_recording:read:list_user_recordings',
 			}),
 		).toEqual({ missing: [], needsReconnect: false })
-	})
-
-	it('is behind a flag that is off unless the actor is a tester', () => {
-		const actor = '00000000-0000-4000-8000-000000000001'
-		const off = parseFeatureFlagConfig({})
-		const on = parseFeatureFlagConfig({
-			FF_TESTER_ACTOR_IDS: actor,
-			FF_TESTER_FEATURES: FLAGS.ZOOM,
-		})
-		expect(isFlagEnabled(actor, FLAGS.ZOOM, off)).toBe(false)
-		expect(isFlagEnabled(actor, FLAGS.ZOOM, on)).toBe(true)
 	})
 })
 

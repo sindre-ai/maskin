@@ -2,7 +2,12 @@ import { objects } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { recordEvent } from '../../lib/events/record-event'
-import { DELIVERED_ACTION, withDeliveryState } from '../../lib/object-delivery'
+import {
+	APPROVED_ACTION,
+	DELIVERED_ACTION,
+	withDeliveryState,
+	withDeliveryStates,
+} from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
 import { insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
@@ -65,5 +70,51 @@ describe('withDeliveryState', () => {
 		const { workspace, post } = await setup()
 		const shown = await withDeliveryState(db, workspace.id, post.id, await previewOf(post.id))
 		expect(shown.delivery).toEqual({ state: 'draft', at: null })
+	})
+
+	it('reads many drafts in one go and gives each the answer the single call gives', async () => {
+		const { actorId, workspace, post } = await setup()
+		const mk = () =>
+			insertObject(db, workspace.id, actorId, {
+				type: 'content',
+				content: 'Another post.',
+				metadata: { content_type: 'linkedin_post', account: 'sebk_personal' },
+			})
+		const [approved, sent, plain] = [await mk(), await mk(), post]
+		const previews = new Map<string, Awaited<ReturnType<typeof previewOf>>>()
+		for (const o of [approved, sent, plain]) previews.set(o.id, await previewOf(o.id))
+		await recordEvent(db, {
+			workspaceId: workspace.id,
+			actorId,
+			action: APPROVED_ACTION,
+			entityType: 'content',
+			entityId: approved.id,
+			data: { content_hash: previews.get(approved.id)?.content_hash },
+		})
+		await recordEvent(db, {
+			workspaceId: workspace.id,
+			actorId,
+			action: DELIVERED_ACTION,
+			entityType: 'content',
+			entityId: sent.id,
+			data: { content_hash: previews.get(sent.id)?.content_hash },
+		})
+
+		const ids = [approved.id, sent.id, plain.id]
+		const batch = await withDeliveryStates(
+			db,
+			workspace.id,
+			ids.map((objectId) => ({ objectId, preview: previews.get(objectId) as never })),
+		)
+		const single = await Promise.all(
+			ids.map((id) => withDeliveryState(db, workspace.id, id, previews.get(id) as never)),
+		)
+		expect(batch).toEqual(single)
+		expect(batch.map((b) => b.delivery?.state)).toEqual(['approved', 'sent', 'draft'])
+	})
+
+	it('answers an empty list without reading anything', async () => {
+		const { workspace } = await setup()
+		expect(await withDeliveryStates(db, workspace.id, [])).toEqual([])
 	})
 })

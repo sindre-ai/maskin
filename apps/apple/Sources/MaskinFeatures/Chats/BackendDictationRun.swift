@@ -71,9 +71,7 @@ final class BackendDictationRun {
 
 	/// Opens the microphone. Throws when there is no input or the engine won't start.
 	func start() throws {
-		let session = AVAudioSession.sharedInstance()
-		try session.setCategory(.record, mode: .measurement, options: .duckOthers)
-		try session.setActive(true, options: .notifyOthersOnDeactivation)
+		try DictationAudioSession.activate()
 		let engine = AVAudioEngine()
 		self.engine = engine
 		let input = engine.inputNode

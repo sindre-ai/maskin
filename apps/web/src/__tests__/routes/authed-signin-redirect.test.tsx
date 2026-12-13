@@ -46,6 +46,21 @@ describe('_authed sign-in redirect', () => {
 		})
 	})
 
+	// The exact paths our emails link to (apps/dev briefing-email-text, briefing-email-scheduler and
+	// flow-activity). A signed-out click must land on login with the page kept, never on sign-up.
+	it.each([
+		['summary button', '/ws-1?surface=email&block=summary'],
+		['waiting item', '/ws-1/objects/abc?surface=email&block=waiting'],
+		['flow update', '/ws-1/loops/flow-1?surface=email'],
+	])(
+		'sends a signed-out click on the %s email link to login with the page kept',
+		async (_name, href) => {
+			await expect(beforeLoad({ location: { href } })).rejects.toEqual({
+				redirect: { to: '/login', search: { redirect: href } },
+			})
+		},
+	)
+
 	it('sends them to plain login when they only asked for the front page', async () => {
 		await expect(beforeLoad({ location: { href: '/' } })).rejects.toEqual({
 			redirect: { to: '/login', search: {} },

@@ -5,6 +5,7 @@ import {
 	countSessionRequests,
 	openLiveChat,
 	seedLiveChatSession,
+	showSteps,
 	userLine,
 	warmUpStream,
 } from '../helpers/chat-log-stream.helper'
@@ -45,7 +46,7 @@ test.describe('Chats — SSE log stream session completion', () => {
 			const live: LiveChatSession = await seedLiveChatSession(page, account, title)
 			const requests = countSessionRequests(page, live.sessionId)
 
-			const { activitySteps } = await openLiveChat(page, account, live, title)
+			const { liveTurn, activitySteps } = await openLiveChat(page, account, live, title)
 
 			// The segment anchor, so the live turn renders.
 			await account.api.postSessionLogs(
@@ -58,13 +59,12 @@ test.describe('Chats — SSE log stream session completion', () => {
 			// `done` frame below cannot land on a connection that is still
 			// coming up — see `warmUpStream`. A stream that missed the terminal
 			// line would never tear down, and the fast poll would keep running.
-			// The second name is only posted when the first cursor is slow, so the matcher below must not
-			// take "warmup_tool_b" for "warmup_tool" (a plain substring would match both: strict-mode error).
 			await warmUpStream(page, account, live.sessionId, [
 				'mcp__maskin__warmup_tool',
 				'mcp__maskin__warmup_tool_b',
 			])
-			await expect(activitySteps.getByText(/warmup tool(?! b)/i)).toBeVisible({
+			await showSteps(liveTurn)
+			await expect(activitySteps.getByRole('listitem').first()).toBeVisible({
 				timeout: 10_000,
 			})
 

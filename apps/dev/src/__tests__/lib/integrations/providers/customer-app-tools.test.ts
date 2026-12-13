@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FLAGS } from '../../../../lib/feature-flags'
 import { GATEWAY_PROVIDERS } from '../../../../lib/integrations/mcp-gateway'
 import { config as box } from '../../../../lib/integrations/providers/box/config'
 import { config as lattice } from '../../../../lib/integrations/providers/lattice/config'
@@ -74,9 +73,5 @@ describe('Box and Lattice wiring', () => {
 		expect(getProvider('lattice').config).toBe(lattice)
 		expect(GATEWAY_PROVIDERS.has('box')).toBe(true)
 		expect(GATEWAY_PROVIDERS.has('lattice')).toBe(true)
-	})
-
-	it('sit behind their own flag', () => {
-		expect(FLAGS.CUSTOMER_APP_TOOLS).toBe('customer-app-tools')
 	})
 })

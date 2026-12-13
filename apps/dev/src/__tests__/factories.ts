@@ -2,14 +2,15 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import {
 	type AgentGrantAccess,
+	type GroupLevels,
 	actors,
 	agentGrants,
 	apiKeys,
 	conversations,
+	integrations,
 	notifications,
 	objects,
 	relationships,
-	sendPermissions,
 	sessionLogs,
 	sessions,
 	triggers,
@@ -695,6 +696,8 @@ export async function insertAgentGrant(
 		integrationId: string
 		actorId: string
 		access?: AgentGrantAccess
+		/** A level per action group (posts, messages). Left out, the row's groups are not changed. */
+		groupLevels?: GroupLevels
 		createdBy?: string
 	},
 ) {
@@ -703,47 +706,54 @@ export async function insertAgentGrant(
 		.values({ access: 'read_write', ...grant })
 		.onConflictDoUpdate({
 			target: [agentGrants.integrationId, agentGrants.actorId],
-			set: { access: grant.access ?? 'read_write' },
+			set: {
+				access: grant.access ?? 'read_write',
+				...(grant.groupLevels ? { groupLevels: grant.groupLevels } : {}),
+			},
 		})
 		.returning()
 	return rows[0]
 }
 
 /**
- * Sets one agent's send setting for one draft kind (always_allow, ask_first or deny). Without a
- * row a workspace starts with every kind sending directly, so a test that needs the approval
- * path sets ask_first first.
+ * Gives an agent a level on a Resend integration of the workspace and returns the integration id,
+ * for a test that sends through the send gate (tool resend_send_email). Call again with another
+ * level to change it.
  */
-export async function insertSendMode(
+export async function insertResendSendAccess(
 	db: Database,
-	setting: {
+	params: {
 		workspaceId: string
-		agentId: string
-		kind: string
-		mode: 'always_allow' | 'ask_first' | 'deny'
+		actorId: string
+		access: AgentGrantAccess
+		createdBy: string
+		integrationId?: string
 	},
-) {
-	const rows = await db.insert(sendPermissions).values(setting).returning()
-	return rows[0]
-}
-
-/** The LinkedIn draft kinds that have a send tool. */
-export const LINKEDIN_SEND_KINDS = [
-	'linkedin_message',
-	'linkedin_connection_request',
-	'linkedin_inmail',
-	'linkedin_post',
-	'linkedin_comment',
-	'linkedin_comment_reply',
-	'linkedin_post_edit',
-] as const
-
-/** Sets one send mode for an agent on every LinkedIn send kind, in one insert. */
-export async function insertLinkedinSendModes(
-	db: Database,
-	setting: { workspaceId: string; agentId: string; mode: 'always_allow' | 'ask_first' | 'deny' },
-) {
-	await db.insert(sendPermissions).values(LINKEDIN_SEND_KINDS.map((kind) => ({ ...setting, kind })))
+): Promise<string> {
+	let integrationId = params.integrationId
+	if (!integrationId) {
+		const [integration] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: params.workspaceId,
+				provider: 'resend',
+				status: 'active',
+				credentials: 'x',
+				defaultAgentAccess: 'read',
+				createdBy: params.createdBy,
+			})
+			.returning()
+		if (!integration) throw new Error('integration was not inserted')
+		integrationId = integration.id
+	}
+	await insertAgentGrant(db, {
+		workspaceId: params.workspaceId,
+		integrationId,
+		actorId: params.actorId,
+		access: params.access,
+		createdBy: params.createdBy,
+	})
+	return integrationId
 }
 
 /** The actor ids holding a grant on an integration, sorted. */

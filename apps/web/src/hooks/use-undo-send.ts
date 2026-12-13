@@ -1,7 +1,5 @@
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-export const UNDO_SEND_FLAG = 'chat-undo-send'
 export const UNDO_SEND_WINDOW_MS = 5000
 
 export interface HeldSend {
@@ -22,14 +20,12 @@ export interface HeldSend {
  * Undo send. `hold` keeps a message in the client for `UNDO_SEND_WINDOW_MS` and posts nothing
  * until the window ends, so an undone message is never delivered, saved or seen by an agent.
  * Sending again, leaving the chat, closing the tab or sending the app to the background posts
- * the held message at once: it is never dropped and never reordered. With the flag off `hold` just runs `send`, and its
- * rejection reaches the caller as before.
+ * the held message at once: it is never dropped and never reordered.
  *
  * `scopeKey` is whatever the held message belongs to (the conversation): when it changes the
  * held message is posted first, while the old send function is still the live one.
  */
 export function useUndoSend(scopeKey?: string) {
-	const enabled = useFeatureFlag(UNDO_SEND_FLAG)
 	const heldRef = useRef<HeldSend | null>(null)
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const chainRef = useRef<Promise<void>>(Promise.resolve())
@@ -69,16 +65,12 @@ export function useUndoSend(scopeKey?: string) {
 
 	const hold = useCallback(
 		async (next: HeldSend) => {
-			if (!enabled) {
-				await next.send()
-				return
-			}
 			flush()
 			heldRef.current = next
 			setIsHeld(true)
 			timerRef.current = setTimeout(flush, UNDO_SEND_WINDOW_MS)
 		},
-		[enabled, flush],
+		[flush],
 	)
 
 	const undo = useCallback(() => {

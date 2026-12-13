@@ -117,7 +117,7 @@ function PlanPercentSummary({ workspaceId }: { workspaceId: string }) {
 				{state.warn
 					? 'Work will wait at 100%. Buy a top-up or choose a plan to keep going.'
 					: isTrial
-						? 'Resets when your trial ends.'
+						? 'One-time usage. It does not renew.'
 						: resets
 							? `Resets ${resets}`
 							: null}

@@ -24,6 +24,7 @@ export const COMPANY_STATUSES = [
 	'customer',
 	'churned',
 	'not_a_fit',
+	'advertising_protected',
 ]
 
 export const CRM_RELATIONSHIP_TYPES = ['relates_to', 'works_at', 'decision_maker_at']

@@ -143,7 +143,11 @@ describe('GET /api/integrations/google-meet/callback', () => {
 		const rows = await meetRows(ws.id)
 		expect(rows).toHaveLength(1)
 		expect(rows[0].status).toBe('pending')
-		expect(rows[0].config).toEqual({})
+		// The failure is kept on the row (connect_error) and nothing else is written,
+		// so there is still no meet config on the pending row.
+		expect(rows[0].config).toEqual({
+			connect_error: expect.objectContaining({ stage: 'people_id_fetch' }),
+		})
 		expect(calls.some((u) => u.includes('workspaceevents.googleapis.com'))).toBe(false)
 	})
 

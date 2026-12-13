@@ -64,9 +64,10 @@ const KEPT: Record<string, string> = {
 		'set_by is the person who set a rule (ON DELETE SET NULL); the rule stays when the person leaves, and the agent column cascades with the agent',
 	held_sends:
 		'cancelled_by and put_back_by are who tapped (ON DELETE SET NULL); the row holds ids and a content hash, no message text, and stays so what was held and how it ended can still be read',
-	send_permissions: 'updated_by on a workspace setting; the setting stays when the person leaves',
 	saved_views:
 		'created_by on a shared workspace view (ON DELETE SET NULL); the view stays when its author leaves',
+	support_relay_pairs:
+		'names the hidden relay actors of a support chat, which are never a person\u2019s account; the pair goes with the workspace purge',
 	workspace_skills: 'created_by on workspace content',
 	workspace_ai_usage:
 		'plan-spend ledger of a kept workspace (actor_id is ON DELETE SET NULL); the cost stays billed',

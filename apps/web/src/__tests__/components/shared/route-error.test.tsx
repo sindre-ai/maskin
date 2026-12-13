@@ -3,7 +3,7 @@ import * as faroLib from '@/lib/faro'
 import * as sentryLib from '@/lib/sentry'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockInvalidate = vi.fn()
 const mockInvalidateQueries = vi.fn()
@@ -26,7 +26,16 @@ vi.mock('@/lib/faro', () => ({
 const mockCaptureException = vi.mocked(sentryLib.captureException)
 const mockPushFaroError = vi.mocked(faroLib.pushFaroError)
 
+const mockReload = vi.fn()
+
+beforeEach(() => {
+	sessionStorage.clear()
+	mockReload.mockClear()
+	vi.stubGlobal('location', { ...window.location, reload: mockReload })
+})
+
 afterEach(() => {
+	vi.unstubAllGlobals()
 	mockCaptureException.mockClear()
 	mockPushFaroError.mockClear()
 	mockInvalidate.mockClear()
@@ -207,5 +216,40 @@ describe('RouteError', () => {
 				vi.useRealTimers()
 			}
 		})
+	})
+})
+
+describe('RouteError for a missing page file', () => {
+	const chunkError = () => new TypeError('Importing a module script failed.')
+
+	it('reloads the page once instead of reporting', () => {
+		render(<RouteError error={chunkError()} />)
+		expect(mockReload).toHaveBeenCalledOnce()
+		expect(mockCaptureException).not.toHaveBeenCalled()
+	})
+
+	it('shows the normal error screen and reports when a reload just happened', () => {
+		sessionStorage.setItem('maskin-stale-build-reload-at', String(Date.now()))
+		render(<RouteError error={chunkError()} />)
+		expect(mockReload).not.toHaveBeenCalled()
+		expect(screen.getByText('This page could not load')).toBeInTheDocument()
+		expect(mockCaptureException).toHaveBeenCalledOnce()
+	})
+
+	it('makes Try again a full reload, not a router invalidate', async () => {
+		sessionStorage.setItem('maskin-stale-build-reload-at', String(Date.now()))
+		const user = userEvent.setup()
+		const reset = vi.fn()
+		render(<RouteError error={chunkError()} reset={reset} />)
+
+		await user.click(screen.getByRole('button', { name: /try again/i }))
+		expect(mockReload).toHaveBeenCalledOnce()
+		expect(mockInvalidate).not.toHaveBeenCalled()
+		expect(reset).not.toHaveBeenCalled()
+	})
+
+	it('does not reload for an ordinary error', () => {
+		render(<RouteError error={new Error('oops')} />)
+		expect(mockReload).not.toHaveBeenCalled()
 	})
 })

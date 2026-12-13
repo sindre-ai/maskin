@@ -19,6 +19,7 @@ import {
 	trackGroupChatMessageRouted,
 } from '../lib/analytics/group-chat-routing-events'
 import { trackFirstRunRefused } from '../lib/analytics/onboarding-funnel'
+import { requestedModelConfig } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
 	DEFAULT_AGENT_TIMEZONE,
@@ -969,6 +970,8 @@ async function spawnOrJoinConversationSession(params: {
 	// A chat whose last session was closed for being too big starts from its handoff note.
 	const rotated = await loadRotationHandoff(db, { conversationId, agentId, threadRootId })
 
+	const requestedModel = await loadMessageModel(db, messageId)
+
 	try {
 		await startSession({
 			workspaceId,
@@ -997,6 +1000,8 @@ async function spawnOrJoinConversationSession(params: {
 					message_id: messageId,
 					...(threadRootId !== null ? { thread_root_id: threadRootId } : {}),
 				},
+				// The model named on the message that starts this session, if any.
+				...requestedModelConfig(requestedModel, 'session'),
 			},
 			createdBy: message.actorId,
 			// Chat-only spawn: the conversation_id column on the session row
@@ -1141,6 +1146,17 @@ async function spawnOrJoinConversationSession(params: {
  * Never throws: a buffering failure degrades to the pre-buffer behaviour
  * (the turn is covered by the next spawn's seed history).
  */
+/** The model named on a message (metadata.model), for the session that message starts. */
+async function loadMessageModel(db: Database, messageId: number): Promise<string | null> {
+	const [row] = await db
+		.select({ model: sql<string | null>`${messages.metadata}->>'model'` })
+		.from(messages)
+		.where(eq(messages.id, messageId))
+		.limit(1)
+	const model = row?.model?.trim()
+	return model ? model : null
+}
+
 async function bufferPendingTurn(
 	db: Database,
 	params: {

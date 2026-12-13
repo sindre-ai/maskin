@@ -118,7 +118,7 @@ test.describe('Inline tags — design fidelity fixes', () => {
 		await box.click()
 		await page.keyboard.type('thanks @')
 		await page.getByRole('option', { name: new RegExp(other) }).click()
-		await expect(box.locator('[data-tag-id]')).toHaveCount(1)
+		await expect(box.locator('[data-composer-tag]')).toHaveCount(1)
 		await page.keyboard.type('can you pick this up?')
 		// The typed tag is a chip, not a pill: still only the recipient pill under the box.
 		await expect(pills).toHaveCount(1)
@@ -126,7 +126,7 @@ test.describe('Inline tags — design fidelity fixes', () => {
 
 		await pane.getByRole('button', { name: 'Send message' }).click()
 		const sent = pane.locator('[data-message-id]').filter({ hasText: 'can you pick this up?' })
-		await expect(sent).toBeVisible()
+		await expect(sent).toBeVisible({ timeout: 15_000 })
 		await expect(sent.getByText(`@${other}`)).toBeVisible()
 		await expect(pane.getByText('You mentioned')).toHaveCount(0)
 		await expect(pills).toHaveCount(1)

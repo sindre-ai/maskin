@@ -17,7 +17,7 @@ import type { HeldSendRow } from './hold'
  *  1. Claim due rows (held to claimed). One conditional update with SKIP LOCKED, so two servers
  *     never take the same row and a row a cancel is touching is left to the cancel.
  *  2. Re-check the rule on the claimed row (recheck). A changed text, a rule that moved up to Ask
- *     or went away, a setting that changed, a hold flag or a pilot flow, a check that no longer
+ *     or went away, a level that changed, a hold flag or a pilot flow, a check that no longer
  *     holds: the send goes back to Ask and nothing leaves.
  *  3. Send through the sender registered for the kind. A kind with no sender goes back to Ask,
  *     so a hold can never turn into a send nothing knows how to make.
@@ -36,14 +36,31 @@ export type SendResult =
 /** Sends one held send. Registered per kind by the integration that knows how. */
 export type HeldSendSender = (db: Database, held: HeldSendRow) => Promise<SendResult>
 
-const senders = new Map<string, HeldSendSender>()
+/**
+ * The integration and tool a held send goes out through, so the send gate can read the agent's
+ * level for that tool at release. Registered with the sender by the integration that knows both.
+ */
+export type HeldSendTarget = (
+	db: Database,
+	held: HeldSendRow,
+) => Promise<{ integrationId: string; tool: string } | null>
 
-export function registerHeldSendSender(kind: string, sender: HeldSendSender): void {
+const senders = new Map<string, HeldSendSender>()
+const targets = new Map<string, HeldSendTarget>()
+
+export function registerHeldSendSender(
+	kind: string,
+	sender: HeldSendSender,
+	target?: HeldSendTarget,
+): void {
 	senders.set(kind, sender)
+	if (target) targets.set(kind, target)
+	else targets.delete(kind)
 }
 
 export function unregisterHeldSendSender(kind: string): void {
 	senders.delete(kind)
+	targets.delete(kind)
 }
 
 export const HELD_SEND_RELEASED_ACTION = 'send_released'
@@ -80,12 +97,18 @@ export async function recheckHeldSend(db: Database, held: HeldSendRow): Promise<
 		return { ok: false, cause: 'already_sent' }
 	}
 
-	// The send gate, asked again: a changed setting, a pilot flow, and for a Check then do row the
-	// check on exactly this text. A decision other than send_now is Ask.
+	// The send gate, asked again: a changed level, a pilot flow, and for a Check then do row the
+	// check on exactly this text. A decision other than send_now is Ask. A kind with no sender
+	// goes back to Ask in the sweep, so it needs no level here. A sender with no target cannot be
+	// judged, so it never sends (the stricter outcome).
+	if (!senders.has(held.kind)) return { ok: true }
+	const target = await targets.get(held.kind)?.(db, held)
+	if (!target) return { ok: false, cause: 'setting_changed' }
 	const decision = await decideSendWithCause(db, {
 		workspaceId: held.workspaceId,
 		agentId: held.agentId,
-		kind: held.kind,
+		integrationId: target.integrationId,
+		tool: target.tool,
 		sessionId: held.sessionId,
 		...(row.tier === 'check_then_do'
 			? {

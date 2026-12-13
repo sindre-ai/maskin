@@ -23,6 +23,13 @@ describe('levelOfTool', () => {
 		expect(levelOfTool('acme', 'create_issue', 'none')).toBeNull()
 	})
 
+	it('keeps Draft as Draft, so a tool at Draft asks and never falls through to Full', () => {
+		expect(levelOfTool('acme', 'create_issue', 'draft')).toBe('draft')
+		expect(
+			decideToolCallByRules({ ...base, toolName: 'create_issue', access: 'draft' }).outcome,
+		).toBe('ask')
+	})
+
 	it('ships with no group map, so no provider has an unplaced tool yet', () => {
 		expect(TOOL_GROUP_LEVELS).toEqual({})
 	})

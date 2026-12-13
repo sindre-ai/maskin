@@ -22,13 +22,6 @@ vi.mock('../../lib/integrations/registry', async () => {
 	}
 })
 
-// Delegates to the real flag check; the own-app tests below turn it on for one flag.
-vi.mock('../../lib/feature-flags', async () => {
-	const actual =
-		await vi.importActual<typeof import('../../lib/feature-flags')>('../../lib/feature-flags')
-	return { ...actual, isFlagEnabled: vi.fn(actual.isFlagEnabled) }
-})
-
 // Stub fetchInstallationAccount so the github callback path doesn't make a
 // live api.github.com call during unit tests. Keep `githubAuth` as-is so the
 // registry's customAuth handler still works.
@@ -47,7 +40,6 @@ vi.mock('../../lib/integrations/providers/github/auth', async () => {
 })
 
 const { getProvider } = await import('../../lib/integrations/registry')
-const { FLAGS, isFlagEnabled } = await import('../../lib/feature-flags')
 const { default: integrationsRoutes, webhookApp } = await import('../../routes/integrations')
 const { fetchInstallationAccount } = await import('../../lib/integrations/providers/github/auth')
 
@@ -180,37 +172,85 @@ describe('Integrations Routes', () => {
 			).toEqual([
 				'airtable',
 				'amplitude',
+				'apollo',
 				'atlassian',
 				'attio',
+				'azure-devops',
+				'box',
+				'brevo',
+				'brex',
 				'business-central',
+				'calendly',
 				'canva',
+				'clay',
 				'clickup',
+				'cloudflare',
+				'coda',
+				'datadog',
+				'deel',
 				'deepdots',
 				'dinero',
+				'drata',
+				'fathom',
+				'fireflies',
+				'framer',
+				'freshbooks',
 				'github',
 				'gmail',
+				'gong',
 				'google-calendar',
 				'google-drive',
 				'google-meet',
 				'google-search-console',
+				'granola',
+				'greenhouse',
+				'gusto',
+				'hex',
+				'klaviyo',
+				'lattice',
 				'linear',
 				'linkedin-unipile',
+				'looker',
+				'mailchimp',
+				'make',
+				'mercury',
 				'microsoft',
 				'miro',
 				'mixpanel',
+				'monday',
+				'mural',
+				'neon',
+				'netlify',
+				'new-relic',
 				'notion',
 				'numina',
+				'otter',
+				'outreach',
+				'pagerduty',
+				'planetscale',
 				'posthog',
+				'power-bi',
 				'resend',
+				'retool',
+				'salesforce',
 				'sentry',
 				'slack',
 				'stripe',
+				'supabase',
+				'trello',
 				'ubersuggest',
 				'uniconta',
+				'vanta',
 				'vercel',
 				'webflow',
+				'wix',
+				'woocommerce',
+				'wordpress-self-hosted',
 				'youtube',
 				'zapier',
+				'zendesk',
+				'zoom',
+				'zoominfo',
 			])
 
 			// Two multi-identity exemptions omit a single `server` spec:
@@ -227,10 +267,7 @@ describe('Integrations Routes', () => {
 			).toEqual(['github', 'linkedin-unipile'])
 		})
 
-		describe('own-app providers (flag and app id)', () => {
-			const actual = vi.mocked(isFlagEnabled).getMockImplementation()
-			const flagOnlyFor = (flag: string | null) =>
-				vi.mocked(isFlagEnabled).mockImplementation((_actor, id) => id === flag)
+		describe('own-app providers (app id)', () => {
 			const namesOf = async (): Promise<string[]> => {
 				const { app } = createTestApp(integrationsRoutes, '/api/integrations')
 				const res = await app.request(jsonGet('/api/integrations/providers'))
@@ -238,18 +275,10 @@ describe('Integrations Routes', () => {
 			}
 
 			afterEach(() => {
-				if (actual) vi.mocked(isFlagEnabled).mockImplementation(actual)
 				vi.unstubAllEnvs()
 			})
 
-			it('hides them when the flag is off, even with the app id set', async () => {
-				vi.stubEnv('XERO_CLIENT_ID', 'id')
-				flagOnlyFor(null)
-				expect(await namesOf()).not.toContain('xero')
-			})
-
 			it('hides one whose app id is not set, and lists one whose app id is', async () => {
-				flagOnlyFor(FLAGS.OWN_APP_INTEGRATIONS)
 				vi.stubEnv('XERO_CLIENT_ID', 'id')
 				vi.stubEnv('RAMP_CLIENT_ID', '')
 				const names = await namesOf()
@@ -258,7 +287,6 @@ describe('Integrations Routes', () => {
 			})
 
 			it('refuses to connect one whose app id is not set', async () => {
-				flagOnlyFor(FLAGS.OWN_APP_INTEGRATIONS)
 				vi.stubEnv('FIGMA_CLIENT_ID', '')
 				const { app } = createTestApp(integrationsRoutes, '/api/integrations')
 				const res = await app.request(
@@ -270,7 +298,6 @@ describe('Integrations Routes', () => {
 			})
 
 			it('connects one whose app id is set', async () => {
-				flagOnlyFor(FLAGS.OWN_APP_INTEGRATIONS)
 				vi.stubEnv('XERO_CLIENT_ID', 'xero-test-id')
 				const { app } = createTestApp(integrationsRoutes, '/api/integrations')
 				const res = await app.request(
@@ -785,7 +812,12 @@ describe('Integrations Routes', () => {
 		it('refreshes an existing active api_key integration instead of inserting a duplicate', async () => {
 			try {
 				const { app, mockResults, calls } = createTestApp(integrationsRoutes, '/api/integrations')
-				mockResults.selectQueue = [[{ id: 'existing-integration-id' }]]
+				// First select: the prior-row lookup (makes this a reconnect). Second: the
+				// fallback lookup after the upsert returns no id.
+				mockResults.selectQueue = [
+					[{ id: 'existing-integration-id' }],
+					[{ id: 'existing-integration-id' }],
+				]
 
 				const res = await app.request(
 					jsonRequest(
@@ -800,6 +832,15 @@ describe('Integrations Routes', () => {
 
 				expect(res.status).toBe(200)
 				expect(calls.inserts.length).toBeGreaterThanOrEqual(1)
+				expect(
+					calls.inserts.find(
+						(entry: Record<string, unknown>) =>
+							entry.action === 'connected' && entry.entityType === 'integration',
+					),
+				).toMatchObject({
+					entityId: 'existing-integration-id',
+					data: { provider: 'posthog', reconnect: true },
+				})
 				expect(
 					calls.inserts.find(
 						(entry: Record<string, unknown>) =>

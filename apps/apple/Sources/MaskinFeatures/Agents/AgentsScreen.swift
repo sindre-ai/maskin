@@ -58,6 +58,7 @@ private struct AgentsContainer: View {
 	@State private var showDisplay = false
 	@Namespace private var zoom
 	@Environment(\.isPushedInHostStack) private var pushed
+	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 
 	init(environment: AppEnvironment, workspaceID: String) {
 		self.environment = environment
@@ -84,7 +85,7 @@ private struct AgentsContainer: View {
 		AgentListView(
 			store: store, selection: $selection, search: $search, display: $display,
 			isLive: environment.events.connection != .failed, zoomNamespace: zoom,
-			onDisplay: displayAction, rank: rank
+			onDisplay: displayAction, rank: rank, onSearchEverything: searchEverything
 		)
 		.shellToolbar(environment: environment, title: "Agents", actions: ShellActions())
 		.navigationDestination(item: $selection) { id in
@@ -98,6 +99,10 @@ private struct AgentsContainer: View {
 		.onDisappear { store.stop() }
 	}
 
+	private func searchEverything(_ words: String, _ scopes: Set<SearchScope>) {
+		runtime?.searchEverything(AppRuntime.PendingSearch(words: words, scopes: scopes))
+	}
+
 	private var displayAction: (() -> Void)? { { showDisplay = true } }
 
 	private var splitBody: some View {
@@ -105,7 +110,7 @@ private struct AgentsContainer: View {
 			AgentListView(
 				store: store, selection: $selection, search: $search, display: $display,
 				isLive: environment.events.connection != .failed, zoomNamespace: zoom,
-				onDisplay: displayAction, showsChevron: false, rank: rank
+				onDisplay: displayAction, showsChevron: false, rank: rank, onSearchEverything: searchEverything
 			)
 			.shellToolbar(environment: environment, title: "Agents", actions: ShellActions())
 			.navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 440)

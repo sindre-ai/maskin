@@ -72,7 +72,7 @@ export function useVoiceCallLive(): boolean {
 	)
 }
 
-/** The element above a thread's composer, where the dock and the bar sit. */
+/** The element above a thread's composer, where the minimised bar sits. */
 export function setVoiceCallComposerSlot(el: HTMLElement | null): void {
 	composerSlot = el
 	emit()
@@ -86,7 +86,7 @@ export function useVoiceCallComposerSlot(): HTMLElement | null {
 	)
 }
 
-/** Labels for the status line, shared by the panel, dock and bar. */
+/** Labels for the status line, shared by the bar. */
 export function voiceCallStatus(state: VoiceCallState): string {
 	switch (state) {
 		case 'live-user-speaking':

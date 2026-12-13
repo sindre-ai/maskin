@@ -7,9 +7,6 @@ vi.mock('@/lib/auth', () => ({ getApiKey: () => 'ank_test123' }))
 vi.mock('@/lib/analytics', () => ({ trackEvent: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
 
-const flag = { on: true }
-vi.mock('@/hooks/use-feature-flag', () => ({ useFeatureFlag: () => flag.on }))
-
 let mockGrants: {
 	data?: unknown[]
 	isPending: boolean
@@ -51,7 +48,6 @@ function setGrants(data: unknown[]) {
 describe('ChatGPT tab in Settings, MCP', () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
-		flag.on = true
 		setGrants([])
 		Object.defineProperty(window, 'location', {
 			configurable: true,
@@ -59,15 +55,7 @@ describe('ChatGPT tab in Settings, MCP', () => {
 		})
 	})
 
-	it('adds no tab with the flag off, and the Claude tab still lists every connection', () => {
-		flag.on = false
-		setGrants([CHATGPT])
-		render(<McpConnectionSection workspaceId="ws-1" />)
-		expect(screen.queryByRole('tab', { name: /ChatGPT/ })).not.toBeInTheDocument()
-		expect(screen.getByText('Workspace: ChatGPT Workspace')).toBeInTheDocument()
-	})
-
-	it('puts the ChatGPT tab right after Claude with the flag on', () => {
+	it('puts the ChatGPT tab right after Claude', () => {
 		render(<McpConnectionSection workspaceId="ws-1" />)
 		const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
 		expect(tabs.slice(0, 3)).toEqual(['ClaudeSign in', 'ChatGPTSign in', 'Claude Code'])

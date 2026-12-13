@@ -27,9 +27,9 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 		const tools = page.getByRole('region', { name: 'Tool servers' })
 		await expect(tools).toBeVisible({ timeout: 15_000 })
 
-		// Maskin: on for every agent, read & write, nothing to switch.
+		// Maskin: on for every agent, Full access, nothing to switch.
 		await expect(tools.getByText('Maskin', { exact: true })).toBeVisible()
-		await expect(tools.getByText(/Read & write · always on/)).toBeVisible()
+		await expect(tools.getByText(/Full access · always on/)).toBeVisible()
 
 		// The server we added, with where it points and no secrets.
 		await expect(tools.getByText('Docs search', { exact: true })).toBeVisible()
@@ -83,7 +83,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 	})
 }
 
-test('an HTTP server has Read, Read & write and No access like a built-in integration', async ({
+test('an HTTP server has Read, Full access and No access like a built-in integration', async ({
 	page,
 	account,
 }) => {
@@ -100,8 +100,8 @@ test('an HTTP server has Read, Read & write and No access like a built-in integr
 	// A server nobody has yet starts an added agent at Read.
 	await expect(level).toContainText('Read')
 	await level.click()
-	await page.getByRole('option', { name: 'Read & write' }).click()
-	await expect(level).toContainText('Read & write')
+	await page.getByRole('option', { name: 'Full access' }).click()
+	await expect(level).toContainText('Full access')
 	await level.click()
 	await page.getByRole('option', { name: 'Read', exact: true }).click()
 	await expect(level).toContainText('Read')
@@ -111,7 +111,7 @@ test('an HTTP server has Read, Read & write and No access like a built-in integr
 	const row = page.getByRole('combobox', { name: 'Access to Docs API' })
 	await expect(row).toContainText('Read', { timeout: 15_000 })
 	await row.click()
-	await expect(page.getByRole('option', { name: 'Read & write' })).toBeVisible()
+	await expect(page.getByRole('option', { name: 'Full access' })).toBeVisible()
 	await expect(page.getByRole('option', { name: 'No access', exact: true })).toBeVisible()
 })
 

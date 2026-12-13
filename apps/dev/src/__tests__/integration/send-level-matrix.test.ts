@@ -1,5 +1,10 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
-import { INTEGRATION_STATUS_ACTIVE, integrations, workspaceMembers } from '@maskin/db/schema'
+import {
+	type GroupLevels,
+	INTEGRATION_STATUS_ACTIVE,
+	integrations,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import type { LinkedInMcpInstanceConfig } from '@maskin/mcp/linkedin'
 import { toolName } from '@maskin/mcp/linkedin'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -10,6 +15,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { encrypt } from '../../lib/crypto'
 import { createApiError } from '../../lib/errors'
 import type { AgentAccess } from '../../lib/integrations/agent-access'
+import { flatLevels } from '../../lib/integrations/agent-access'
 import { registerLinkedInMcpInstance } from '../../lib/integrations/providers/linkedin-unipile/mcp-server'
 import { __setLinkedInClientForTests } from '../../lib/integrations/providers/linkedin-unipile/operations'
 import type { LinkedInClient } from '../../lib/integrations/providers/linkedin-unipile/unipile-client'
@@ -20,14 +26,7 @@ import { buildObjectPreview } from '../../lib/object-preview'
 import integrationsGatewayRoutes, {
 	clearGatewayAnnotationCache,
 } from '../../routes/integrations-gateway'
-import {
-	insertActor,
-	insertAgentGrant,
-	insertLinkedinSendModes,
-	insertObject,
-	insertSendMode,
-	insertWorkspace,
-} from '../factories'
+import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 vi.mock('../../lib/analytics/posthog', () => ({
@@ -37,20 +36,19 @@ vi.mock('../../lib/analytics/posthog', () => ({
 const gmailRoutes = (await import('../../routes/integrations-gmail')).default
 
 /**
- * The same three questions for every provider that sends in a person's or the company's name,
- * against real Postgres (the access level is a join over agent_grants, the send setting a row
- * in send_permissions, an approval an event bound to a content hash):
+ * The same questions for every provider that sends in a person's or the company's name, against
+ * real Postgres (the level is a join over agent_grants, an approval an event bound to a content
+ * hash). The level is the only thing that decides:
  *
- *   Read                       refused, whatever the send setting says
- *   Read & write, ask first    needs a draft and a person's approval (a tap, or a yes in the chat)
- *   Read & write, always allow sends the call as given, with no draft and no card
+ *   Read    refused, even an approved draft
+ *   Draft   needs a draft and a person's approval (a tap, or a yes in the chat)
+ *   Full    sends the call as given, with no draft and no card
  *
- * Plus deny, which refuses everything. The provider itself is stubbed (a fetch, a client), so
+ * The provider itself is stubbed (a fetch, a client), so
  * this proves our rules, not what Slack, LinkedIn, Resend or Gmail do with the call.
  */
 
-type Mode = 'always_allow' | 'ask_first' | 'deny'
-type Level = 'read' | 'read_write'
+type Level = 'read' | 'draft' | 'read_write'
 
 async function agentInWorkspace() {
 	const human = getTestActorId()
@@ -67,6 +65,7 @@ async function connectIntegration(
 	provider: string,
 	credentials: Record<string, unknown>,
 	level: Level,
+	groupLevels?: GroupLevels,
 ) {
 	const [integration] = await db
 		.insert(integrations)
@@ -87,6 +86,7 @@ async function connectIntegration(
 		integrationId: integration.id,
 		actorId: s.agent.id,
 		access: level,
+		groupLevels,
 	})
 	return integration
 }
@@ -108,10 +108,7 @@ async function approve(
 	})
 }
 
-const CASES: Array<{ name: string; level: Level; mode: Mode }> = [
-	{ name: 'Read, always allow', level: 'read', mode: 'always_allow' },
-	{ name: 'Read, ask first', level: 'read', mode: 'ask_first' },
-]
+const CASES: Array<{ name: string; level: Level }> = [{ name: 'Read', level: 'read' }]
 
 // ── Slack ───────────────────────────────────────────────────────────────────────
 
@@ -126,15 +123,9 @@ describe('send level matrix: Slack', () => {
 	})
 	afterEach(() => vi.unstubAllGlobals())
 
-	async function slack(level: Level, mode: Mode) {
+	async function slack(level: Level) {
 		const s = await agentInWorkspace()
 		const integration = await connectIntegration(s, 'slack', { accessToken: 'xoxb-test' }, level)
-		await insertSendMode(db, {
-			workspaceId: s.ws.id,
-			agentId: s.agent.id,
-			kind: 'slack_message',
-			mode,
-		})
 		const access: AgentAccess = level
 		const server = createSlackMcpServer(
 			{
@@ -153,7 +144,7 @@ describe('send level matrix: Slack', () => {
 					integrationId: integration.id,
 					provider: 'slack',
 					providerLabel: 'Slack',
-					access,
+					levels: flatLevels(access),
 				}),
 		)
 		const tool = (
@@ -171,15 +162,15 @@ describe('send level matrix: Slack', () => {
 
 	for (const c of CASES) {
 		it(`refuses a post at ${c.name}`, async () => {
-			const { send } = await slack(c.level, c.mode)
+			const { send } = await slack(c.level)
 			const result = await send({ channel: 'C0123456789', text: 'hello' })
 			expect(result.isError).toBe(true)
 			expect(fetchMock).not.toHaveBeenCalled()
 		})
 	}
 
-	it('Read & write, ask first: refuses the call, then posts the draft once a person approved it', async () => {
-		const { s, send } = await slack('read_write', 'ask_first')
+	it('Draft: refuses the call, then posts the draft once a person approved it', async () => {
+		const { s, send } = await slack('draft')
 		const draft = await insertObject(db, s.ws.id, s.human, {
 			type: 'task',
 			content: 'Release 4.2 is out.',
@@ -197,15 +188,15 @@ describe('send level matrix: Slack', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('Read & write, always allow: posts the call as given', async () => {
-		const { send } = await slack('read_write', 'always_allow')
+	it('Full: posts the call as given', async () => {
+		const { send } = await slack('read_write')
 		const result = await send({ channel: 'C0123456789', text: 'hello' })
 		expect(result.isError).toBeUndefined()
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('Read & write, deny: refuses everything', async () => {
-		const { s, send } = await slack('read_write', 'deny')
+	it('Read: refuses even an approved draft', async () => {
+		const { s, send } = await slack('read')
 		const draft = await insertObject(db, s.ws.id, s.human, {
 			type: 'task',
 			content: 'Release 4.2 is out.',
@@ -248,7 +239,7 @@ describe('send level matrix: LinkedIn', () => {
 		return { sendMessage, publishPost }
 	}
 
-	async function linkedin(level: Level, mode: Mode) {
+	async function linkedin(level: Level) {
 		const s = await agentInWorkspace()
 		const integration = await connectIntegration(
 			s,
@@ -256,7 +247,6 @@ describe('send level matrix: LinkedIn', () => {
 			{ account_id: 'acc-1', account_status: 'OK' },
 			level,
 		)
-		await insertLinkedinSendModes(db, { workspaceId: s.ws.id, agentId: s.agent.id, mode })
 		const cfg: LinkedInMcpInstanceConfig = {
 			unipileAccSlug: 'test-acc',
 			identityType: 'personal',
@@ -278,7 +268,7 @@ describe('send level matrix: LinkedIn', () => {
 			integrationId: integration.id,
 			provider: 'linkedin-unipile',
 			providerLabel: 'LinkedIn',
-			access: level,
+			levels: flatLevels(level),
 		})
 		registerLinkedInMcpInstance(server, cfg, { db, actorId: s.agent.id, workspaceId: s.ws.id })
 		const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
@@ -295,7 +285,7 @@ describe('send level matrix: LinkedIn', () => {
 	for (const c of CASES) {
 		it(`refuses a message and a post at ${c.name}`, async () => {
 			const stubs = stubClient()
-			const { call } = await linkedin(c.level, c.mode)
+			const { call } = await linkedin(c.level)
 			expect((await call('send_message', DIRECT_MESSAGE)).isError).toBe(true)
 			expect((await call('publish_post', { text: 'Hello' })).isError).toBe(true)
 			expect(stubs.sendMessage).not.toHaveBeenCalled()
@@ -303,9 +293,9 @@ describe('send level matrix: LinkedIn', () => {
 		})
 	}
 
-	it('Read & write, ask first: refuses the call, then sends the draft once a person approved it', async () => {
+	it('Draft: refuses the call, then sends the draft once a person approved it', async () => {
 		const stubs = stubClient()
-		const { s, call } = await linkedin('read_write', 'ask_first')
+		const { s, call } = await linkedin('draft')
 		const draft = await insertObject(db, s.ws.id, s.human, {
 			type: 'task',
 			content: 'Hej Liz (matrix)',
@@ -325,9 +315,9 @@ describe('send level matrix: LinkedIn', () => {
 		expect(stubs.publishPost).not.toHaveBeenCalled()
 	})
 
-	it('Read & write, always allow: sends a message and publishes a post as given', async () => {
+	it('Full: sends a message and publishes a post as given', async () => {
 		const stubs = stubClient()
-		const { call } = await linkedin('read_write', 'always_allow')
+		const { call } = await linkedin('read_write')
 
 		const message = await call('send_message', DIRECT_MESSAGE)
 		const post = await call('publish_post', { text: 'Hello from the matrix' })
@@ -338,9 +328,9 @@ describe('send level matrix: LinkedIn', () => {
 		expect(stubs.publishPost).toHaveBeenCalledTimes(1)
 	})
 
-	it('Read & write, always allow: still sends a draft nobody approved, once', async () => {
+	it('Full: still sends a draft nobody approved, once', async () => {
 		const stubs = stubClient()
-		const { s, call } = await linkedin('read_write', 'always_allow')
+		const { s, call } = await linkedin('read_write')
 		const draft = await insertObject(db, s.ws.id, s.human, {
 			type: 'task',
 			content: 'Hej Liz (matrix, draft)',
@@ -352,12 +342,12 @@ describe('send level matrix: LinkedIn', () => {
 		expect(stubs.sendMessage).toHaveBeenCalledTimes(1)
 	})
 
-	it('Read & write, deny: refuses everything, even an approved draft', async () => {
+	it('Read: refuses everything, even an approved draft', async () => {
 		const stubs = stubClient()
-		const { s, call } = await linkedin('read_write', 'deny')
+		const { s, call } = await linkedin('read')
 		const draft = await insertObject(db, s.ws.id, s.human, {
 			type: 'task',
-			content: 'Hej Liz (matrix, deny)',
+			content: 'Hej Liz (matrix, read)',
 			metadata: { kind: 'linkedin_message', to: 'Liz', recipient_provider_id: 'ACoAAA1' },
 		})
 		await approve(s.ws.id, s.human, draft)
@@ -401,15 +391,9 @@ describe('send level matrix: Resend send tools through the gateway', () => {
 		return app
 	}
 
-	async function callResend(level: Level, mode: Mode, tool = 'send-email') {
+	async function callResend(level: Level, tool = 'send-email', groups?: GroupLevels) {
 		const s = await agentInWorkspace()
-		await connectIntegration(s, 'resend', { accessToken: 're_live_key' }, level)
-		await insertSendMode(db, {
-			workspaceId: s.ws.id,
-			agentId: s.agent.id,
-			kind: 'agent_email',
-			mode,
-		})
+		await connectIntegration(s, 'resend', { accessToken: 're_live_key' }, level, groups)
 		const res = await appFor(s.agent.id).request('/api/integrations/resend/gateway', {
 			method: 'POST',
 			headers: {
@@ -434,13 +418,13 @@ describe('send level matrix: Resend send tools through the gateway', () => {
 
 	for (const c of CASES) {
 		it(`refuses send-email at ${c.name}`, async () => {
-			const out = await callResend(c.level, c.mode)
+			const out = await callResend(c.level)
 			expect(out.result?.isError).toBe(true)
 			expect(fetchMock).not.toHaveBeenCalled()
 		})
 	}
 
-	it('Read & write, ask first: refuses every send tool and points at resend_send_email', async () => {
+	it('Draft: refuses every send tool and points at resend_send_email', async () => {
 		for (const tool of [
 			'send-email',
 			'send-batch-emails',
@@ -450,28 +434,31 @@ describe('send level matrix: Resend send tools through the gateway', () => {
 			'reply-to-inbox-thread-email',
 			'forward-inbox-thread-email',
 		]) {
-			const out = await callResend('read_write', 'ask_first', tool)
+			const out = await callResend('draft', tool)
 			expect(out.result?.isError).toBe(true)
 			expect(textOf(out)).toContain('resend_send_email')
 		}
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
-	it('Read & write, always allow: lets the send tools through to Resend', async () => {
-		const out = await callResend('read_write', 'always_allow')
+	it('Full with a saved Full on own address email: lets the send tools through to Resend', async () => {
+		const out = await callResend('read_write', 'send-email', { own_address_email: 'read_write' })
 		expect(out.result?.isError).toBeFalsy()
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('Read & write, deny: refuses the send tools', async () => {
-		const out = await callResend('read_write', 'deny')
-		expect(out.result?.isError).toBe(true)
-		expect(textOf(out)).toContain('turned off')
+	it('Full with no saved group: the send tools wait, the rest of Resend stays Full', async () => {
+		const sent = await callResend('read_write')
+		expect(sent.result?.isError).toBe(true)
+		expect(textOf(sent)).toContain('resend_send_email')
 		expect(fetchMock).not.toHaveBeenCalled()
+		const other = await callResend('read_write', 'create-contact')
+		expect(other.result?.isError).toBeFalsy()
+		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('Read & write, ask first: leaves the reading tools alone', async () => {
-		const out = await callResend('read_write', 'ask_first', 'list-emails')
+	it('Draft: leaves the reading tools alone', async () => {
+		const out = await callResend('draft', 'list-emails')
 		expect(out.result?.isError).toBeFalsy()
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
@@ -508,7 +495,7 @@ describe('send level matrix: Gmail', () => {
 		})
 	}
 
-	async function gmail(level: Level, mode: Mode) {
+	async function gmail(level: Level) {
 		const s = await agentInWorkspace()
 		await connectIntegration(
 			s,
@@ -516,7 +503,6 @@ describe('send level matrix: Gmail', () => {
 			{ accessToken: 'live-token', expiresAt: Date.now() + 60 * 60 * 1000 },
 			level,
 		)
-		await insertSendMode(db, { workspaceId: s.ws.id, agentId: s.agent.id, kind: 'email', mode })
 		return s
 	}
 
@@ -524,14 +510,14 @@ describe('send level matrix: Gmail', () => {
 
 	for (const c of CASES) {
 		it(`refuses an email at ${c.name}`, async () => {
-			const s = await gmail(c.level, c.mode)
+			const s = await gmail(c.level)
 			expect((await post(s.agent.id, s.ws.id, DIRECT)).status).toBe(403)
 			expect(fetchMock).not.toHaveBeenCalled()
 		})
 	}
 
-	it('Read & write, ask first: refuses the call, then sends the draft once a person approved it', async () => {
-		const s = await gmail('read_write', 'ask_first')
+	it('Draft: refuses the call, then sends the draft once a person approved it', async () => {
+		const s = await gmail('draft')
 		const draft = await insertObject(db, s.ws.id, s.human, {
 			type: 'task',
 			content: 'Hi Ada (matrix)',
@@ -548,19 +534,19 @@ describe('send level matrix: Gmail', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('Read & write, always allow: sends the email as given', async () => {
-		const s = await gmail('read_write', 'always_allow')
+	it('Full: sends the email as given', async () => {
+		const s = await gmail('read_write')
 		const res = await post(s.agent.id, s.ws.id, DIRECT)
 		expect(res.status).toBe(200)
 		expect(await res.json()).toMatchObject({ mode: 'direct' })
 		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 
-	it('Read & write, deny: refuses everything, even an approved draft', async () => {
-		const s = await gmail('read_write', 'deny')
+	it('Read: refuses everything, even an approved draft', async () => {
+		const s = await gmail('read')
 		const draft = await insertObject(db, s.ws.id, s.human, {
 			type: 'task',
-			content: 'Hi Ada (matrix, deny)',
+			content: 'Hi Ada (matrix, read)',
 			metadata: { kind: 'email', to: 'ada@example.com', subject: 'Intro' },
 		})
 		await approve(s.ws.id, s.human, draft)

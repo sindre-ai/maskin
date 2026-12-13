@@ -22,6 +22,7 @@ const recordEvent = vi.hoisted(() => vi.fn(async () => undefined))
 vi.mock('../../../../../lib/events/record-event', () => ({ recordEvent }))
 
 import type { AgentAccess } from '../../../../../lib/integrations/agent-access'
+import { flatLevels } from '../../../../../lib/integrations/agent-access'
 import { createGoogleDriveMcpServer } from '../../../../../lib/integrations/providers/google-drive/mcp-server'
 import { gateMcpServer } from '../../../../../lib/integrations/tool-gate'
 
@@ -49,7 +50,7 @@ async function connect(access: AgentAccess) {
 				integrationId: 'drive-int-1',
 				provider: 'google-drive',
 				providerLabel: 'Google Drive',
-				access,
+				levels: flatLevels(access),
 			}),
 	)
 	const [clientT, serverT] = InMemoryTransport.createLinkedPair()
@@ -111,7 +112,7 @@ describe('google-drive MCP server: per-agent tool gate', () => {
 			getToken.mockClear()
 			const res = await client.callTool({ name, arguments: args })
 			expect(res.isError, name).toBe(true)
-			expect(textOf(res), name).toContain(`${name} needs write access to Google Drive`)
+			expect(textOf(res), name).toContain(`${name} needs Full access to Google Drive`)
 			expect(textOf(res), name).toContain('"Read"')
 			expect(getToken, name).not.toHaveBeenCalled()
 		}

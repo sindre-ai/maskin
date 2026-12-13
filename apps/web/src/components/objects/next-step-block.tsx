@@ -5,6 +5,7 @@ import type { NextStep } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { COPENHAGEN_TIME_ZONE } from '@/lib/cron'
 import { Link } from '@tanstack/react-router'
+import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 /** True when an open step is past its due time. A blocked step waits on something named. */
@@ -25,9 +26,10 @@ function formatDue(iso: string): string {
 }
 
 /**
- * `<NextStepBlock>` — what happens next on this object, who does it and when. Renders NOTHING
- * when the object has no open or blocked step. Placed at the top of the Overview tab, between
- * the Origin block and the ask banner. An overdue date shows in the warning colour.
+ * `<NextStepBlock>` — the Now card: what happens next on this object, who does it and when.
+ * Renders NOTHING when the object has no open or blocked step. It sits under the open question
+ * and above the Done when row. An overdue date shows in the warning colour; a blocked step
+ * carries a warning icon and says what it waits on.
  */
 export function NextStepBlock({
 	step,
@@ -47,7 +49,7 @@ export function NextStepBlock({
 			aria-label="Next step"
 			data-next-step
 			data-overdue={overdue ? 'true' : undefined}
-			className="mt-3.5 rounded-[11px] border border-border-subtle bg-surface-sunken px-[11px] py-[9px]"
+			className="mt-3 rounded-xl border border-border-subtle bg-surface-sunken px-3 py-2.5"
 		>
 			<p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
 				Next step
@@ -104,9 +106,12 @@ function BlockedOn({ step, workspaceId }: { step: NextStep; workspaceId: string 
 	}
 
 	return (
-		<p className="mt-1.5 text-[11.5px] leading-[1.45] text-muted-foreground">
-			Blocked, waiting on {waitingOn}
-			{step.blocked_reason ? `: ${step.blocked_reason}` : ''}
+		<p className="mt-1.5 flex items-start gap-1.5 text-[11.5px] leading-[1.45] text-muted-foreground">
+			<TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0 text-warning" />
+			<span className="min-w-0">
+				Blocked, waiting on {waitingOn}
+				{step.blocked_reason ? `: ${step.blocked_reason}` : ''}
+			</span>
 		</p>
 	)
 }

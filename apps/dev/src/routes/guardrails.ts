@@ -1,20 +1,17 @@
 import { OpenAPIHono, createRoute } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { workspaces } from '@maskin/db/schema'
+import { actors, workspaceMembers, workspaces } from '@maskin/db/schema'
 import {
 	type Guardrails,
-	SEND_PERMISSION_KINDS,
-	type SendPermissionKind,
 	guardrailsSchema,
 	storedDailyBudgetSchema,
 	toPercentBudget,
 } from '@maskin/shared'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { resolveWorkspaceCapCents } from '../lib/daily-budget'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { describeAgentAccess } from '../lib/integrations/agent-access-view'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
-import { type EffectiveSendSetting, loadSendSettings } from '../lib/send-permissions'
 
 // Autonomy and guardrails, first slice: one read of the limits that exist today. It stores
 // nothing and checks nothing; each value comes from where it already lives and is read the way
@@ -30,16 +27,13 @@ type Env = {
 
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 
-const sendList = (settings: Record<SendPermissionKind, EffectiveSendSetting>) =>
-	SEND_PERMISSION_KINDS.map((kind) => ({ kind, ...settings[kind] }))
-
 const route = createRoute({
 	method: 'get',
 	path: '/',
 	tags: ['Agents'],
 	summary: 'What each agent may do without asking',
 	description:
-		'The workspace’s send defaults and daily target, and for each agent its send mode per kind of draft and how many integrations it has at each access level. Any member can read it. Read only: change a send mode with PUT /api/send-permissions and access on the Integrations page.',
+		'The workspace’s daily target, and for each agent how many integrations it has at each access level (Read, Draft, Full). The access level also decides whether the agent may send. Any member can read it. Read only: change access on the Integrations page.',
 	request: { headers: workspaceIdHeader },
 	responses: {
 		200: {
@@ -54,7 +48,7 @@ app.openapi(route, async (c) => {
 	const db = c.get('db')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 
-	const [[workspace], send] = await Promise.all([
+	const [[workspace], agentRows] = await Promise.all([
 		db
 			.select({
 				settings: workspaces.settings,
@@ -64,7 +58,12 @@ app.openapi(route, async (c) => {
 			.from(workspaces)
 			.where(eq(workspaces.id, workspaceId))
 			.limit(1),
-		loadSendSettings(db, workspaceId),
+		db
+			.select({ id: actors.id, name: actors.name })
+			.from(workspaceMembers)
+			.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
+			.where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(actors.type, 'agent')))
+			.orderBy(actors.name),
 	])
 	if (!workspace) return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
 
@@ -78,16 +77,16 @@ app.openapi(route, async (c) => {
 		: null
 
 	const agents = await Promise.all(
-		send.agents.map(async (agent) => {
-			const view = await describeAgentAccess(db, workspaceId, agent.agentId)
-			const count = (level: 'read_write' | 'read' | 'none') =>
+		agentRows.map(async (agent) => {
+			const view = await describeAgentAccess(db, workspaceId, agent.id)
+			const count = (level: 'read_write' | 'draft' | 'read' | 'none') =>
 				view.integrations.filter((i) => i.access === level).length
 			return {
-				agent_id: agent.agentId,
+				agent_id: agent.id,
 				name: agent.name,
-				send: sendList(agent.settings),
 				access: {
 					read_write: count('read_write'),
+					draft: count('draft'),
 					read: count('read'),
 					none: count('none'),
 					credentials: view.credentials.filter((cred) => cred.has_access).length,
@@ -108,7 +107,6 @@ app.openapi(route, async (c) => {
 				: null,
 			// dailyBudgetSchema says it too: nothing reads stop_share, the target only reports.
 			daily_budget_enforced: false,
-			send_defaults: sendList(send.defaults),
 		},
 		agents,
 	}
