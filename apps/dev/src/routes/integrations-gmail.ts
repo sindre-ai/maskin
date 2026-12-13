@@ -52,6 +52,7 @@ import { readContextFor } from '../lib/integrations/read-context'
 import { getProvider } from '../lib/integrations/registry'
 import { accessDeniedMessage } from '../lib/integrations/tool-gate'
 import { logger } from '../lib/logger'
+import { decideSendByRules, emailAudienceFacts } from '../lib/mandates/send-rules'
 import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
@@ -787,6 +788,30 @@ app.openapi(sendRoute, async (c) => {
 
 	const hash = contentHash(email.to, email.cc ?? [], email.subject, email.body)
 	if (mode === 'direct') {
+		// No person has read this exact text. The mandate rules and the hard floors (first contact,
+		// price) apply on top of the agent's send setting, and can only tighten it.
+		const ruled = await decideSendByRules(db, {
+			workspaceId,
+			agentId: actorId,
+			sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+			kind: 'email',
+			mode: 'always_allow',
+			facts: await emailAudienceFacts(db, workspaceId, [
+				...email.to.map((r) => r.address),
+				...(email.cc ?? []).map((r) => r.address),
+			]),
+			text: `${email.subject}\n${email.body}`,
+			viaDraft: objectDraft !== null,
+			objectId: objectDraft?.id ?? null,
+		})
+		if (ruled.decision === 'denied') {
+			const f = fail(403, 'FORBIDDEN', `Not sent. ${ruled.message}`)
+			return c.json(f.body, f.status)
+		}
+		if (ruled.decision === 'needs_approval') {
+			const f = fail(403, 'FORBIDDEN', `Not sent. ${ruled.message}`, SEND_APPROVAL_HOWTO)
+			return c.json(f.body, f.status)
+		}
 		// A draft that already went is not sent again, and neither is the same text within a day:
 		// an agent that retries after a timeout must not send the same email twice.
 		if (objectDraft && (await hasDelivered(db, workspaceId, objectDraft.id))) {
