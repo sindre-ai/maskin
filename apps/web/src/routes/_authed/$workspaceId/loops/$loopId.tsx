@@ -1,3 +1,4 @@
+import { ActivityItem } from '@/components/activity/activity-item'
 import { PageHeader } from '@/components/layout/page-header'
 import { AskBanner } from '@/components/loops/ask-banner'
 import { ForkDialog } from '@/components/loops/fork-dialog'
@@ -95,7 +96,7 @@ import {
 	Play,
 	Trash2,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 /** Relationship type marking loop membership — mirrors
@@ -127,15 +128,21 @@ interface ProposedEdit {
 
 const LOOP_STAGES = ['pilot', 'supervised', 'live'] as const satisfies readonly LoopStatus[]
 
-function SetupBlock({ label, text }: { label: string; text: string | null }) {
+function SetupBlock({
+	label,
+	text,
+	children,
+}: { label: string; text?: string | null; children?: ReactNode }) {
 	return (
 		<section className="flex flex-col gap-2">
 			<span className="font-mono text-[10px] font-bold uppercase tracking-[0.11em] text-muted-foreground">
 				{label}
 			</span>
-			<p className="text-[14px] leading-[1.55] text-foreground">
-				{text?.trim() ? text : 'Not set yet.'}
-			</p>
+			{children ?? (
+				<p className="text-[14px] leading-[1.55] text-foreground">
+					{text?.trim() ? text : 'Not set yet.'}
+				</p>
+			)}
 		</section>
 	)
 }
@@ -1008,6 +1015,23 @@ function LoopDetailRoute() {
 						)}
 
 						<TargetsAndOwners loop={loop} actors={actors} />
+
+						<SetupBlock label="Ends when" text={loop.closeCondition} />
+
+						<SetupBlock label="Latest activity">
+							{activityFailed ? (
+								<LoopBlockError
+									message={`Couldn't load the latest activity. ${SLOW_LOAD_MESSAGE}`}
+									onRetry={() => activityQuery.refetch?.()}
+								/>
+							) : activityQuery.isLoading ? (
+								<Skeleton className="h-6 w-full" />
+							) : activityEvents?.[0] ? (
+								<ActivityItem event={activityEvents[0]} compact />
+							) : (
+								<p className="text-[14px] leading-[1.55] text-foreground">No activity yet.</p>
+							)}
+						</SetupBlock>
 
 						{isInstalledFromMarketplace && (
 							<ReceiptRoutesPanel workspaceId={workspaceId} loopId={loopId} />

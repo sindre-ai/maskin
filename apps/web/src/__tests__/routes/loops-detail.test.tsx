@@ -53,6 +53,7 @@ vi.mock('@/hooks/use-loops', () => ({
 const mockUseActors = vi.fn()
 vi.mock('@/hooks/use-actors', () => ({
 	useActors: () => mockUseActors(),
+	useActor: () => ({ data: undefined }),
 }))
 
 const mockUseInstalledLoops = vi.fn()
@@ -473,6 +474,78 @@ describe('LoopDetailRoute — installed marketplace flow', () => {
 			to: '/$workspaceId/loops',
 			params: { workspaceId: 'ws-1' },
 		})
+	})
+})
+
+describe('LoopDetailRoute — Overview shows Ends when and the latest activity', () => {
+	beforeEach(() => {
+		mockUseObject.mockReturnValue({ data: { id: 'loop-1', metadata: {} } })
+	})
+
+	it('shows the Ends when text and the newest activity line without opening another tab', () => {
+		mockUseLoops.mockReturnValue({
+			data: [
+				buildLoopSummary({
+					id: 'loop-1',
+					name: 'Deal pipeline',
+					closeCondition: 'Every open deal has a next step.',
+				}),
+			],
+		})
+		mockUseLoopActivity.mockReturnValue({
+			data: [
+				{
+					id: 2,
+					workspaceId: 'ws-1',
+					actorId: 'actor-1',
+					action: 'session_completed',
+					entityType: 'session',
+					entityId: 'session-2',
+					data: null,
+					createdAt: '2026-12-12T10:00:00.000Z',
+				},
+				{
+					id: 1,
+					workspaceId: 'ws-1',
+					actorId: 'actor-1',
+					action: 'trigger_fired',
+					entityType: 'trigger',
+					entityId: 'trigger-1',
+					data: null,
+					createdAt: '2026-12-11T10:00:00.000Z',
+				},
+			],
+		})
+		render(<LoopDetailRoute />)
+
+		expect(screen.getByText('Ends when')).toBeInTheDocument()
+		expect(screen.getByText('Every open deal has a next step.')).toBeInTheDocument()
+		expect(screen.getByText('Latest activity')).toBeInTheDocument()
+		expect(screen.getByText('completed session')).toBeInTheDocument()
+		expect(screen.queryByText('fired trigger')).not.toBeInTheDocument()
+	})
+
+	it('shows plain empty states when nothing is written and nothing has happened', () => {
+		mockUseLoops.mockReturnValue({
+			data: [buildLoopSummary({ id: 'loop-1', name: 'Deal pipeline', closeCondition: null })],
+		})
+		render(<LoopDetailRoute />)
+
+		expect(screen.getByText('Not set yet.')).toBeInTheDocument()
+		expect(screen.getByText('No activity yet.')).toBeInTheDocument()
+	})
+
+	it('says so when the activity call fails, and the Ends when text stays', () => {
+		mockUseLoops.mockReturnValue({
+			data: [
+				buildLoopSummary({ id: 'loop-1', name: 'Deal pipeline', closeCondition: 'All done.' }),
+			],
+		})
+		mockUseLoopActivity.mockReturnValue({ data: undefined, isError: true, refetch: vi.fn() })
+		render(<LoopDetailRoute />)
+
+		expect(screen.getByText(/Couldn't load the latest activity/)).toBeInTheDocument()
+		expect(screen.getByText('All done.')).toBeInTheDocument()
 	})
 })
 
