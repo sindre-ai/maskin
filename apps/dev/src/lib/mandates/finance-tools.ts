@@ -1,9 +1,9 @@
 import type { FloorId } from '@maskin/shared'
-import { DINERO_DRAFT_ONLY_TOOLS } from '../integrations/providers/dinero/allowed-tools'
 import {
 	DINERO_BRIDGE_BOOKING_TOOL_NAMES,
 	DINERO_BRIDGE_DRAFT_TOOL_NAMES,
 } from '../integrations/providers/dinero/bridge'
+import { DINERO_APP_TOOL_NAMES } from '../integrations/providers/dinero/vat-check-tool'
 
 /**
  * Finance providers: every write is a hard floor unless the tool is on that provider's named
@@ -55,9 +55,58 @@ export const NUMINA_DRAFT_ONLY_TOOLS: readonly string[] = [
 	'upload_attached_file',
 ]
 
+/**
+ * The Dinero tools that are not a floor: they read, or make, edit or remove a draft, and none
+ * books, pays or sends. This is the list that lived in dinero/allowed-tools.ts until the access
+ * levels bet removed that file (levels now live in dinero/tool-levels.ts, which has no list of
+ * what is a draft in this sense: create_invoice and the contact writes are Full there but are
+ * still drafts here). Kept as it was, so the floors read the same as before the merge. The two
+ * argument-checked tools in it (CreateFinanceVoucher, create_invoice, create_sales_credit_note)
+ * still need the check below.
+ */
+const DINERO_DRAFT_ONLY_TOOLS: readonly string[] = [
+	'CreatePurchaseVoucher',
+	'list_organizations',
+	'list_accounting_years',
+	'get_chart_of_accounts',
+	'list_purchase_accounts',
+	'list_vat_types',
+	'list_contacts',
+	'get_contact',
+	'GetContactByName',
+	'list_vouchers',
+	'get_purchase_voucher',
+	'list_files',
+	'list_voucher_file_cards',
+	'get_purchase_drafts_for_file',
+	'SearchBankTransactions',
+	'upload_file',
+	'CreateFinanceVoucher',
+	'get_report',
+	'attach_file_to_voucher_card',
+	'GetInboxEmailAddresses',
+	'create_invoice',
+	'create_sales_credit_note',
+	'get_invoice',
+	'get_invoice_pdf',
+	'get_sales_credit_note_pdf',
+	'create_contact',
+	'update_contact',
+	'create_product',
+	'list_products',
+	'get_state_of_account',
+	'get_state_of_account_pdf',
+	'delete_invoice_draft',
+	'delete_sales_credit_note_draft',
+	'delete_purchase_voucher_draft',
+	'delete_purchase_credit_note_draft',
+	...DINERO_BRIDGE_DRAFT_TOOL_NAMES,
+	...DINERO_APP_TOOL_NAMES,
+]
+
 /** Stripe and Business Central have no draft-only writes: every write is a floor. */
 const DRAFT_ONLY: Record<string, ReadonlySet<string>> = {
-	dinero: new Set([...DINERO_DRAFT_ONLY_TOOLS, ...DINERO_BRIDGE_DRAFT_TOOL_NAMES]),
+	dinero: new Set(DINERO_DRAFT_ONLY_TOOLS),
 	numina: new Set(NUMINA_DRAFT_ONLY_TOOLS),
 	stripe: new Set(),
 	'business-central': new Set(),
