@@ -185,6 +185,60 @@ describe('the gateway asks the rules for a write', () => {
 	})
 })
 
+describe('calendar writes pass the rules like any other write', () => {
+	const calendar = { provider: 'google-calendar', label: 'Google Calendar' }
+	const event = { summary: 'Coffee', attendees: [{ email: 'camilla@example.com' }] }
+
+	it('holds a calendar write that a row asks about, naming the exact call, and never reaches Google', async () => {
+		loadMandateRows.mockResolvedValue([
+			row({ kind: toolRowKind('google-calendar'), tier: 'ask', source: 'starting' }),
+		])
+		const out = await callTool(appFor(calendar), 'create_event', event)
+		expect(out.result.isError).toBe(true)
+		expect(out.result.content[0].text).toContain(HOLD_MESSAGE)
+		expect(reachedUpstream()).toBe(false)
+		expect(holdOutsideFlow).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				tool: 'google-calendar__create_event',
+				args: event,
+				sessionId: SESSION,
+			}),
+		)
+	})
+
+	it('holds an update and a delete the same way', async () => {
+		loadMandateRows.mockResolvedValue([row({ kind: toolRowKind('google-calendar'), tier: 'ask' })])
+		for (const name of ['update_event', 'delete_event']) {
+			const out = await callTool(appFor(calendar), name, { event_id: 'evt-1' })
+			expect(out.result.isError).toBe(true)
+		}
+		expect(reachedUpstream()).toBe(false)
+	})
+
+	it('runs the write once a person has approved that call', async () => {
+		loadMandateRows.mockResolvedValue([row({ kind: toolRowKind('google-calendar'), tier: 'ask' })])
+		holdOutsideFlow.mockResolvedValue({ held: false })
+		const out = await callTool(appFor(calendar), 'create_event', event)
+		expect(out.result.isError).toBeUndefined()
+		expect(reachedUpstream()).toBe(true)
+	})
+
+	it('changes nothing for a workspace with no rows: the write goes through, as today', async () => {
+		const out = await callTool(appFor(calendar), 'create_event', event)
+		expect(out.result.isError).toBeUndefined()
+		expect(reachedUpstream()).toBe(true)
+		expect(holdOutsideFlow).not.toHaveBeenCalled()
+	})
+
+	it('does not hold a calendar read even with an Ask row', async () => {
+		loadMandateRows.mockResolvedValue([row({ kind: toolRowKind('google-calendar'), tier: 'ask' })])
+		const out = await callTool(appFor(calendar), 'list_events')
+		expect(out.result.isError).toBeUndefined()
+		expect(loadMandateRows).not.toHaveBeenCalled()
+	})
+})
+
 describe('the proxy for an added public server asks the rules for a write', () => {
 	const custom = {
 		provider: CUSTOM_MCP_PROVIDER,
