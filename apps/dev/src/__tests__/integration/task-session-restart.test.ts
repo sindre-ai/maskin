@@ -9,6 +9,7 @@ import {
 	DEVELOPER_NAME,
 	MAX_TASK_RESTARTS,
 	RESTART_DELAY_MS,
+	TASK_RESTART_EVENT_SOURCE,
 	TASK_RESTART_KILLSWITCH_ENV_VAR,
 	TaskSessionRestarter,
 } from '../../services/task-session-restart'
@@ -201,7 +202,7 @@ describe('TaskSessionRestarter', () => {
 		expect(startSessionMock).not.toHaveBeenCalled()
 	})
 
-	it('restarts at most twice, then comments once and mentions the CTO', async () => {
+	it('restarts at most twice, then blocks the task, comments once and mentions the CTO', async () => {
 		const task = await makeTask('in_progress')
 		await endedSession(task.id)
 
@@ -238,5 +239,32 @@ describe('TaskSessionRestarter', () => {
 			)
 		expect(comments).toHaveLength(1)
 		expect((comments[0].data as { mentions?: string[] }).mentions).toEqual([ctoId])
+
+		const [after] = await db.select().from(objects).where(eq(objects.id, task.id))
+		expect(after.status).toBe('blocked')
+		const statusEvents = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.action, 'status_changed'), eq(events.entityId, task.id)))
+		expect(statusEvents).toHaveLength(1)
+		expect(statusEvents[0].data).toMatchObject({
+			source: TASK_RESTART_EVENT_SOURCE,
+			changes: [{ field: 'status', old: 'in_progress', new: 'blocked' }],
+		})
+	})
+
+	it('leaves a task below the restart limit in progress', async () => {
+		const task = await makeTask('in_progress')
+		await endedSession(task.id)
+
+		await sweep()
+
+		const [after] = await db.select().from(objects).where(eq(objects.id, task.id))
+		expect(after.status).toBe('in_progress')
+		const statusEvents = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.action, 'status_changed'), eq(events.entityId, task.id)))
+		expect(statusEvents).toHaveLength(0)
 	})
 })
