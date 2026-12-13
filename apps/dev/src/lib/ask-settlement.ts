@@ -1,11 +1,12 @@
 import type { Database } from '@maskin/db'
 import { actors, objects } from '@maskin/db/schema'
-import { type CommentDecision, MANDATE_TIER_LABELS, isSendPermissionKind } from '@maskin/shared'
+import { type CommentDecision, MANDATE_TIER_LABELS } from '@maskin/shared'
 import { and, eq, inArray } from 'drizzle-orm'
 import { deriveAudience } from './mandates/audience'
 import { pickRow } from './mandates/decide'
 import { detectFloor } from './mandates/floors'
 import { loadMandateRows } from './mandates/rows'
+import { isSendKind } from './mandates/send-kinds'
 import { emailAudienceFacts } from './mandates/send-rules'
 import type { ActionDescription } from './mandates/types'
 
@@ -72,7 +73,7 @@ export const lookUpSettlingRule: SettleLookup = async (db, question) => {
 	if (!draft) return null
 	const metadata = (draft.metadata ?? {}) as Record<string, unknown>
 	const kind = asString(metadata.kind)
-	if (!isSendPermissionKind(kind)) return null
+	if (!isSendKind(kind)) return null
 
 	const recipients = asString(metadata.to)
 		.split(',')
