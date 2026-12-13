@@ -793,3 +793,56 @@ describe('0186 — Skjald outcome meetings done to happened', () => {
 		expect(second.updated_at.getTime()).toBe(first.updated_at.getTime())
 	})
 })
+
+// 0187 adds the partial index GET /api/for-you reads through. The route's filter must be one the
+// index predicate covers, or the planner ignores the index and the migration does nothing.
+describe('0187 — notifications For You partial index', () => {
+	it('is built, valid and keyed on the actor and workspace', async () => {
+		await replayMigration('0187_notifications_for_you_idx.sql')
+
+		const [row] = await sql<{ indisvalid: boolean }[]>`
+			SELECT i.indisvalid FROM pg_index i
+			JOIN pg_class c ON c.oid = i.indexrelid
+			WHERE c.relname = 'notifications_for_you_idx'
+		`
+		expect(row?.indisvalid).toBe(true)
+		expect(await getIndexColumns('notifications_for_you_idx')).toEqual([
+			'target_actor_id',
+			'workspace_id',
+		])
+	})
+
+	it('is idempotent: a second run succeeds', async () => {
+		await replayMigration('0187_notifications_for_you_idx.sql')
+		await expect(replayMigration('0187_notifications_for_you_idx.sql')).resolves.toBeUndefined()
+	})
+
+	it('is the index the For You read plans with', async () => {
+		await replayMigration('0187_notifications_for_you_idx.sql')
+		const actorId = getTestActorId()
+		const wsId = '33333333-3333-3333-3333-333333333333'
+
+		// The same filter loadVisibleForYou sends, with the older actor index out of the way inside
+		// a transaction that is rolled back, so the plan can only differ by the new index.
+		const plan = await sql
+			.begin(async (tx) => {
+				await tx.unsafe('DROP INDEX notifications_target_actor_idx')
+				await tx.unsafe('SET LOCAL enable_seqscan = off')
+				const rows = await tx.unsafe(
+					`EXPLAIN SELECT * FROM notifications
+					 WHERE workspace_id = $1 AND target_actor_id = $2 AND type = $3
+					   AND status IN ($4, $5) AND metadata->>'kind' = $6`,
+					[wsId, actorId, 'needs_input', 'pending', 'seen', 'for_you'],
+				)
+				throw Object.assign(new Error('rollback'), {
+					plan: rows.map((r) => r['QUERY PLAN']).join('\n'),
+				})
+			})
+			.catch((e: Error & { plan?: string }) => {
+				if (e.plan === undefined) throw e
+				return e.plan
+			})
+
+		expect(plan).toContain('notifications_for_you_idx')
+	})
+})
