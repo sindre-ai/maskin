@@ -148,6 +148,13 @@ export const FLAGS = {
 	 * Retire once it is on for everyone.
 	 */
 	ITEMS_FILTER_BAR: 'items-filter-bar',
+	/**
+	 * Gates the description length warning in the skill editor and the token count on each row of
+	 * Settings, Skills (task Cap skill description length and show cost). Actor-scoped, frontend
+	 * only: the skills page reads it once. Off means the page looks as it does today. Nothing is
+	 * blocked and no stored skill changes. Retire once it is on for everyone.
+	 */
+	SKILL_DESCRIPTION_COST: 'skill-description-cost',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]
