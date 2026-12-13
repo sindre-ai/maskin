@@ -97,6 +97,7 @@ import { configureSessionLifecycle } from './services/session-lifecycle'
 import { SessionManager } from './services/session-manager'
 import { SessionRetryScheduler } from './services/session-retry-scheduler'
 import { SessionSelfHealJob } from './services/session-self-heal-job'
+import { ShadowJudgeScheduler } from './services/shadow-judge-scheduler'
 import { StageTaskCreator } from './services/stage-tasks'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
 import {
@@ -394,6 +395,10 @@ logger.info('Blocked tool calls cleaner started')
 const briefCacheCleaner = new BriefCacheCleaner(storageProvider)
 briefCacheCleaner.start()
 logger.info('Brief cache cleaner started')
+
+const shadowJudgeScheduler = new ShadowJudgeScheduler(db)
+shadowJudgeScheduler.start()
+logger.info('Shadow judge scheduler started')
 
 const openRouterBalanceMonitor = new OpenRouterBalanceMonitor(db)
 openRouterBalanceMonitor.start()

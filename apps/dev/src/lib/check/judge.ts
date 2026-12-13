@@ -1,9 +1,15 @@
 import type { Database } from '@maskin/db'
 import { checkEvalCases } from '@maskin/db/schema'
-import { and, asc, eq, isNull } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import type { OutcomeChecker } from '../outcome-checker'
 import { CHECK_REGISTRY, type CheckId, type CheckLine } from './check-lines'
-import { fillShadowVerdict, judgeInput, remainingChecks } from './shadow'
+import {
+	fillShadowVerdict,
+	judgeInput,
+	remainingChecks,
+	storeUnknownVerdict,
+	unjudgedCase,
+} from './shadow'
 
 /**
  * The judgment leg of the checker for the shadow check and the replay set: one model call per
@@ -54,10 +60,11 @@ export async function judgeText(
 }
 
 /**
- * Judges cases that have no verdict yet, oldest first, up to what is left of today's cap for
- * each kind. A case past the cap is left unjudged and picked up tomorrow, so a quiet day
- * catches up; the cap bounds cost, and a capped verdict is only written when the cap is hit
- * inside `fillShadowVerdict`. Returns how many were judged.
+ * Judges the cases the checker has not looked at, oldest first: those with no verdict, and
+ * those stored as unknown with reason no_checker (a checker may exist now). Every case ends
+ * with a verdict. Past the daily cap for its kind it is stored as unknown with reason
+ * daily_cap and no model call is made; a case with no text is stored as unknown with reason
+ * no_text. Returns how many were judged and how many were stored as capped.
  */
 export async function judgePendingCases(
 	db: Database,
@@ -66,25 +73,34 @@ export async function judgePendingCases(
 	const pending = await db
 		.select()
 		.from(checkEvalCases)
-		.where(
-			and(
-				eq(checkEvalCases.workspaceId, params.workspaceId),
-				isNull(checkEvalCases.checkerVerdict),
-			),
-		)
+		.where(and(eq(checkEvalCases.workspaceId, params.workspaceId), unjudgedCase))
 		.orderBy(asc(checkEvalCases.createdAt))
 		.limit(params.limit ?? 200)
 	let judged = 0
 	let skippedForCap = 0
 	for (const c of pending) {
 		const input = judgeInput({ kind: c.kind, proposedText: c.proposedText })
-		if (!input.text) continue
+		if (!input.text) {
+			await storeUnknownVerdict(db, {
+				caseId: c.id,
+				workspaceId: params.workspaceId,
+				reason: 'no_text',
+			})
+			continue
+		}
 		const left = await remainingChecks(db, {
 			workspaceId: params.workspaceId,
 			kind: c.kind,
 			cap: params.cap,
 		})
 		if (left === 0) {
+			await fillShadowVerdict(db, {
+				caseId: c.id,
+				workspaceId: params.workspaceId,
+				kind: c.kind,
+				lines: [],
+				cap: params.cap,
+			})
 			skippedForCap++
 			continue
 		}

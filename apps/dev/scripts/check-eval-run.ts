@@ -42,7 +42,7 @@ if (process.env.JUDGE === '1') {
 		checker: callCheckerModel(db),
 		cap,
 	})
-	console.log(`Judged ${judged} cases; ${skippedForCap} waiting for tomorrow's cap.`)
+	console.log(`Judged ${judged} cases; ${skippedForCap} stored as over the daily cap.`)
 }
 
 const rows = await db
