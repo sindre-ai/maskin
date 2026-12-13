@@ -5,6 +5,7 @@ import {
 	agentChatGrants,
 	conversations,
 	integrations,
+	mandates,
 	objects,
 	triggers,
 	workspaceMembers,
@@ -1461,5 +1462,79 @@ describe('gmail_send_email: a flow in pilot, called with a session key and no he
 
 		expect(res.status).toBe(200)
 		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('gmail_send_email: the mandate rules on the route', () => {
+	const addRow = (s: Setup, tier: 'ask' | 'do_and_tell' | 'check_then_do', kind = 'email') =>
+		db.insert(mandates).values({ workspaceId: s.workspace.id, kind, tier, source: 'person' })
+
+	it('keeps today for a workspace with no rows: a first contact still goes out', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		fetchMock.mockResolvedValueOnce(gmailOk())
+
+		const res = await post(s.agent.id, s.workspace.id, DIRECT)
+
+		expect(res.status).toBe(200)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('holds a first contact from the first row on, and sends nothing', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await addRow(s, 'ask', 'slack_message')
+
+		const res = await post(s.agent.id, s.workspace.id, DIRECT)
+
+		expect(res.status).toBe(403)
+		expect(JSON.stringify(await res.json())).toContain('First contact')
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('holds a price to a known contact once rows exist', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'ask', 'slack_message')
+
+		const res = await post(s.agent.id, s.workspace.id, {
+			...DIRECT,
+			body: 'The price is 500 EUR.',
+		})
+
+		expect(res.status).toBe(403)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('sends a plain text to a known contact once rows exist', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'ask', 'slack_message')
+		fetchMock.mockResolvedValueOnce(gmailOk())
+
+		const res = await post(s.agent.id, s.workspace.id, DIRECT)
+
+		expect(res.status).toBe(200)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('holds when the row for email is Ask, even for a known contact', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'ask')
+
+		const res = await post(s.agent.id, s.workspace.id, DIRECT)
+
+		expect(res.status).toBe(403)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('refuses a direct call with text on a Do and tell row, because only a saved draft can be held', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'do_and_tell')
+
+		const res = await post(s.agent.id, s.workspace.id, DIRECT)
+
+		expect(res.status).toBe(403)
+		expect(fetchMock).not.toHaveBeenCalled()
 	})
 })
