@@ -1,0 +1,147 @@
+import { events, integrations, mandates, objects } from '@maskin/db/schema'
+import { and, eq } from 'drizzle-orm'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createSlackMcpServer } from '../../lib/integrations/providers/slack/mcp-server'
+import { AUTO_SENT_ACTION, DELIVERED_ACTION, recordObjectApproval } from '../../lib/object-delivery'
+import { buildObjectPreview } from '../../lib/object-preview'
+import { insertAgentGrant, insertObject, insertWorkspace } from '../factories'
+import { db, getTestActorId } from './global-setup'
+
+vi.mock('../../lib/analytics/posthog', () => ({
+	capturePosthogEvent: vi.fn().mockResolvedValue(undefined),
+}))
+
+/**
+ * The mandate rules on the Slack send and edit tools. The rules apply only to a send that goes out
+ * with no person's yes on the exact text, and only once the workspace has a row. A workspace with
+ * no rows keeps today's behaviour (before and after test per workspace). Slack itself is a stubbed
+ * fetch here.
+ */
+
+const CHANNEL_ID = 'C0123456789'
+
+let fetchMock: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+	fetchMock = vi.fn().mockResolvedValue({
+		ok: true,
+		json: async () => ({ ok: true, ts: '1717000000.000100', channel: CHANNEL_ID }),
+	} as Response)
+	vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+	vi.unstubAllGlobals()
+})
+
+type Handler = (args: unknown, extra: unknown) => Promise<unknown>
+type Result = { isError?: boolean; content: Array<{ text: string }> }
+
+async function setup(withRow: boolean) {
+	const actorId = getTestActorId()
+	const ws = await insertWorkspace(db, actorId)
+	// The agent has Full on Slack, so a direct post goes out as given and only the rules can hold it.
+	const [integration] = await db
+		.insert(integrations)
+		.values({
+			workspaceId: ws.id,
+			provider: 'slack',
+			status: 'active',
+			externalId: 'T0123',
+			credentials: 'unused',
+			createdBy: actorId,
+		})
+		.returning()
+	if (!integration) throw new Error('slack integration was not inserted')
+	await insertAgentGrant(db, {
+		workspaceId: ws.id,
+		integrationId: integration.id,
+		actorId,
+		access: 'read_write',
+	})
+	if (withRow) {
+		await db
+			.insert(mandates)
+			.values({ workspaceId: ws.id, kind: 'slack_message', tier: 'ask', source: 'person' })
+	}
+	const object = await insertObject(db, ws.id, actorId, {
+		type: 'task',
+		content: 'Release 4.2 is out.',
+		metadata: { kind: 'slack_message', channel: CHANNEL_ID },
+	})
+	const server = createSlackMcpServer({
+		botToken: 'xoxb-test-token',
+		integrationId: integration.id,
+		agentLabel: 'Test agent · in test-workspace',
+		workspaceId: ws.id,
+		actorId,
+		db,
+	})
+	const tools = (server as unknown as { _registeredTools: Record<string, { handler: Handler }> })
+		._registeredTools
+	const call = (name: string, args: Record<string, unknown>) =>
+		tools[name]?.handler(args, {}) as Promise<Result>
+	return { actorId, ws, object, call }
+}
+
+describe('Slack sends with the mandate rules', () => {
+	it('posts a direct call as today when the workspace has no rows', async () => {
+		const { call } = await setup(false)
+		const result = await call('slack_send_message', { channel: CHANNEL_ID, text: 'main is red' })
+		expect(result.isError).toBeUndefined()
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('holds a direct call from the first row on, and names the cause', async () => {
+		const { call } = await setup(true)
+		const result = await call('slack_send_message', { channel: CHANNEL_ID, text: 'main is red' })
+		expect(result.isError).toBe(true)
+		expect(result.content[0]?.text).toContain('Not sent.')
+		expect(result.content[0]?.text).toContain('First contact')
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('holds an unapproved draft from the first row on, and does not log it as sent', async () => {
+		const { call, object, ws } = await setup(true)
+		const result = await call('slack_send_message', { object_id: object.id })
+		expect(result.isError).toBe(true)
+		expect(result.content[0]?.text).toContain('Not sent.')
+		expect(fetchMock).not.toHaveBeenCalled()
+		const logged = await db
+			.select()
+			.from(events)
+			.where(and(eq(events.entityId, object.id), eq(events.workspaceId, ws.id)))
+		expect(logged.some((e) => e.action === DELIVERED_ACTION)).toBe(false)
+		expect(logged.some((e) => e.action === AUTO_SENT_ACTION)).toBe(false)
+	})
+
+	it('posts a draft a person approved, whatever the rows say', async () => {
+		const { call, object, ws, actorId } = await setup(true)
+		const [row] = await db.select().from(objects).where(eq(objects.id, object.id))
+		const preview = buildObjectPreview(row as typeof objects.$inferSelect)
+		if (!preview) throw new Error('not a draft')
+		await recordObjectApproval(db, {
+			workspaceId: ws.id,
+			actorId,
+			objectId: object.id,
+			objectType: 'task',
+			preview,
+			via: 'approval',
+		})
+		const result = await call('slack_send_message', { object_id: object.id })
+		expect(result.isError).toBeUndefined()
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('holds a direct edit from the first row on', async () => {
+		const { call } = await setup(true)
+		const result = await call('slack_update_message', {
+			channel: CHANNEL_ID,
+			ts: '1717000000.000100',
+			text: 'fixed',
+		})
+		expect(result.isError).toBe(true)
+		expect(result.content[0]?.text).toContain('Not sent.')
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+})

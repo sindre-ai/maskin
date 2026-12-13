@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { capturePosthogEvent } from '../../../analytics/posthog'
 import { trackSendExecuted } from '../../../analytics/send-events'
 import { logger } from '../../../logger'
+import { refusalFromRules } from '../../../mandates/release-rules'
 import { decideSend, deniedMessage, pilotIsReason, withPilotReason } from '../../../send-gate'
 import {
 	type SlackConversation,
@@ -342,6 +343,29 @@ async function slackHeldText(ctx: SlackPostContext, tool: string, text: string):
 	)
 }
 
+/**
+ * The mandate rules for a Slack send that goes out with no person's yes on the exact text: a direct
+ * call with text, or a draft with no approval on an agent set to always allow. Throws the refusal
+ * when a row or a hard floor holds it. A Slack channel is never established as internal from
+ * records, so the audience is first contact until something can show otherwise.
+ */
+async function applySlackRules(
+	ctx: SlackPostContext,
+	send: { text: string; objectId?: string | null; viaDraft: boolean },
+): Promise<void> {
+	if (!ctx.db) return
+	const refusal = await refusalFromRules(ctx.db, {
+		workspaceId: ctx.workspaceId,
+		agentId: ctx.actorId,
+		sessionId: ctx.sessionId,
+		kind: SLACK_MESSAGE_KIND,
+		text: send.text,
+		viaDraft: send.viaDraft,
+		objectId: send.objectId ?? null,
+	})
+	if (refusal) throw new SlackSendRefusal(refusal.text)
+}
+
 const ASK_FIRST_SLACK_EDIT =
 	'This agent has Draft access to Slack, so its edits wait for a person. Nothing was changed. Save the new text as a task whose content is only the exact text, with metadata.kind slack_message and metadata.channel (the channel the message is in). Show it to the person (link it in the chat or put it on a decision card whose draft.object_id is that task). They can edit the text before approving, or just say yes in the chat (then call approve_draft_from_chat). Once it is approved, call this tool again with object_id set to that task and ts set to the message to edit. Do not retry with channel and text.'
 
@@ -481,6 +505,8 @@ export function createSlackMcpServer(
 						actorId: ctx.actorId,
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
+						beforeAutoRelease: (draft) =>
+							applySlackRules(ctx, { text: draft.text, objectId: draft.objectId, viaDraft: true }),
 					})
 					channel = await resolveChannelId(ctx, approved.channel)
 					text = approved.preview.body
@@ -492,6 +518,7 @@ export function createSlackMcpServer(
 					if (!args.channel || !args.text) {
 						throw new SlackSendRefusal('Give channel and text (or object_id for a draft).')
 					}
+					await applySlackRules(ctx, { text: args.text, viaDraft: false })
 					channel = await resolveChannelId(ctx, args.channel)
 					text = args.text
 				}
@@ -987,6 +1014,8 @@ export function createSlackMcpServer(
 						actorId: ctx.actorId,
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
+						beforeAutoRelease: (draft) =>
+							applySlackRules(ctx, { text: draft.text, objectId: draft.objectId, viaDraft: true }),
 					})
 					channelId = await resolveChannelId(ctx, approved.channel)
 					text = approved.preview.body
@@ -999,6 +1028,7 @@ export function createSlackMcpServer(
 					if (!args.channel || !args.text) {
 						throw new SlackSendRefusal('Give channel and text (or object_id for a draft).')
 					}
+					await applySlackRules(ctx, { text: args.text, viaDraft: false })
 					channelId = await resolveChannelId(ctx, args.channel)
 					text = args.text
 				}

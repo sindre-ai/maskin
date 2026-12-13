@@ -155,8 +155,9 @@ export async function sendApprovedLinkedInObject(
 		)
 	}
 
-	// Released on Full with no approval: log it on the draft.
+	// Released on Full with no approval: the rules answer first, then it is logged on the draft.
 	if (!approval) {
+		await ctx.beforeAutoRelease?.({ objectId: object.id, kind: preview.kind, text: preview.body })
 		await recordAutoSent(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
@@ -311,8 +312,9 @@ async function loadApprovedDraft(
 	if (!approval && requireApproval) {
 		throw new LinkedInIntegrationError('INVALID_INPUT', NOT_APPROVED_MESSAGE)
 	}
-	// Released on Full with no approval: log it on the draft.
+	// Released on Full with no approval: the rules answer first, then it is logged on the draft.
 	if (!approval) {
+		await ctx.beforeAutoRelease?.({ objectId: object.id, kind: preview.kind, text: preview.body })
 		await recordAutoSent(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
