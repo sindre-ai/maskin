@@ -140,8 +140,10 @@ describe('GET /api/conversations query count', () => {
 		// Was about 3 + one per row + one per running chat session; now a fixed handful.
 		// One more than before for the lookup that makes sure people have their direct messages, and one
 		// more for the open question and card check (it reads questions, picks and replies only for
-		// chats that have a question, so a chat with none adds nothing).
-		expect(largeRun.queries).toBeLessThanOrEqual(9)
+		// chats that have a question, so a chat with none adds nothing). Main (support chat
+		// sides) and the chat redesign (unread thread replies) each added one query for the whole page,
+		// so the count still does not grow with the number of chats.
+		expect(largeRun.queries).toBeLessThanOrEqual(10)
 
 		expect(largeRun.rows).toHaveLength(12)
 		for (const chat of [...small, ...more]) {

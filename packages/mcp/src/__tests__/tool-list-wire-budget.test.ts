@@ -32,7 +32,10 @@ import { createMcpServer } from '../server'
 // now being separate schemas (no $ref).
 // Raised 8 Dec 2026 when the access levels bet branch met main: the same additions as the character
 // budget (about 2,600 bytes) on top of main's 233,617. Estimated, not measured by running the test.
-const WIRE_TOOL_LIST_BUDGET = 236_800
+// Raised 13 Dec 2026 when the chat redesign bet branch met main: the same chat redesign
+// schema additions as the character budget. 237,191 bytes measured by running the test on the merged bet
+// branch, so about 1,100 of room on top.
+const WIRE_TOOL_LIST_BUDGET = 238_300
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {
