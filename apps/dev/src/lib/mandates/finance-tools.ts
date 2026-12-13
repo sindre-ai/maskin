@@ -3,7 +3,6 @@ import {
 	DINERO_BRIDGE_BOOKING_TOOL_NAMES,
 	DINERO_BRIDGE_DRAFT_TOOL_NAMES,
 } from '../integrations/providers/dinero/bridge'
-import { DINERO_APP_TOOL_NAMES } from '../integrations/providers/dinero/vat-check-tool'
 
 /**
  * Finance providers: every write is a hard floor unless the tool is on that provider's named
@@ -101,7 +100,9 @@ const DINERO_DRAFT_ONLY_TOOLS: readonly string[] = [
 	'delete_purchase_voucher_draft',
 	'delete_purchase_credit_note_draft',
 	...DINERO_BRIDGE_DRAFT_TOOL_NAMES,
-	...DINERO_APP_TOOL_NAMES,
+	// Answered from our own review log, never sent to Dinero: it only reads. Named here, not imported
+	// from vat-check-tool.ts, because that file reaches the gateway and so loops back to this one.
+	'get_vat_report',
 ]
 
 /** Stripe and Business Central have no draft-only writes: every write is a floor. */
