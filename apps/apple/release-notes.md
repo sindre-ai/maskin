@@ -11,4 +11,4 @@
 - The + tab now reads New chat.
 - Free usage: the meter now says your usage is one-time and does not renew.
 - Dictation can use the microphone in Bluetooth headphones.
-- iPad: Maskin no longer waits on Live Activities on the main thread while it opens.
+- iPad: Maskin no longer waits on Live Activities while it opens.
