@@ -28,6 +28,7 @@ import { readContextFor } from '../lib/integrations/read-context'
 import { getProvider } from '../lib/integrations/registry'
 import { accessDeniedMessage, refusedGroupOf } from '../lib/integrations/tool-gate'
 import { logger } from '../lib/logger'
+import { decideSendByRules, emailAudienceFacts } from '../lib/mandates/send-rules'
 import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
@@ -318,6 +319,37 @@ app.openapi(sendRoute, async (c) => {
 			),
 		)
 		return c.json(f.body, f.status)
+	}
+	// No person has read this exact text (Always allow, nothing to claim). The mandate rules and the
+	// hard floors (first contact, price) apply on top of the agent's send setting, and can only
+	// tighten it.
+	if (!loaded.approvalEventId) {
+		const ruled = await decideSendByRules(db, {
+			workspaceId,
+			agentId: actorId,
+			sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+			kind: 'agent_email',
+			mode: 'always_allow',
+			facts: await emailAudienceFacts(db, workspaceId, [
+				...loaded.email.to,
+				...(loaded.email.cc ?? []),
+			]),
+			text: `${loaded.email.subject}\n${loaded.email.body}`,
+			viaDraft: true,
+			objectId,
+		})
+		if (ruled.decision !== 'send_now') {
+			const f = fail(
+				403,
+				'FORBIDDEN',
+				`Not sent. ${ruled.message}${
+					ruled.decision === 'needs_approval'
+						? ' Save the exact text as an object, ask a person to approve it, then call this tool again with the same object_id.'
+						: ''
+				}`,
+			)
+			return c.json(f.body, f.status)
+		}
 	}
 	// With no approval to claim, the draft itself is what is sent once: a draft that already went
 	// is refused, and the idempotency key is the content, so a retry of an unclear failure cannot

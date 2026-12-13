@@ -1,7 +1,13 @@
 import type { Database } from '@maskin/db'
-import { actors } from '@maskin/db/schema'
-import type { CommentDecision } from '@maskin/shared'
+import { actors, objects } from '@maskin/db/schema'
+import { type CommentDecision, MANDATE_TIER_LABELS, isSendPermissionKind } from '@maskin/shared'
 import { and, eq, inArray } from 'drizzle-orm'
+import { deriveAudience } from './mandates/audience'
+import { pickRow } from './mandates/decide'
+import { detectFloor } from './mandates/floors'
+import { loadMandateRows } from './mandates/rows'
+import { emailAudienceFacts } from './mandates/send-rules'
+import type { ActionDescription } from './mandates/types'
 
 /**
  * The settle order for an ask (bet "Mandates, autonomy and trace for every actor", spec section 7).
@@ -16,9 +22,10 @@ import { and, eq, inArray } from 'drizzle-orm'
  *  - a card that asks to send, which the checker can never settle. Its verdict is only recorded
  *    (spec section 5b.1), so a checker answer is dropped for such a card and a person is still asked.
  *
- * The rules table is task 1 of the bet ("Put rules in the send gate"). Until it lands the lookup
- * below finds nothing, so no card is refused and nothing tightens. Task 1 replaces
- * `lookUpSettlingRule` with a read of its table and keeps the rest of this file as it is.
+ * The lookup below reads the mandates table. It settles only what it can establish from records:
+ * a card whose draft is a saved object of a send kind, on a row that is Do and tell or Check then
+ * do, with no hard floor on the text and the audience, and no limit on the row it cannot measure.
+ * Anything it cannot establish is not settled, so a person is still asked.
  */
 
 export type SettledBy = 'rule' | 'checker' | 'owner_agent'
@@ -40,8 +47,66 @@ export interface SettleQuestion {
 
 export type SettleLookup = (db: Database, question: SettleQuestion) => Promise<SettlingRule | null>
 
-/** Task 1 fills this in. Until its table exists no rule settles anything. */
-export const lookUpSettlingRule: SettleLookup = async () => null
+/** The draft object a card carries, when it carries exactly one saved object. */
+function draftObjectId(decision: CommentDecision): string | null {
+	if (decision.draft?.object_id && !decision.drafts?.length) return decision.draft.object_id
+	if (!decision.draft && decision.drafts?.length === 1) return decision.drafts[0]?.object_id ?? null
+	return null
+}
+
+const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+/**
+ * The row that settles this card, or null. Read now on every card, never cached. The audience is
+ * computed from records (an email goes to members or known contacts, else first contact), never
+ * from the card's words. A hard floor (first contact, price, an unreadable text) is never settled.
+ */
+export const lookUpSettlingRule: SettleLookup = async (db, question) => {
+	const objectId = draftObjectId(question.decision)
+	if (!objectId) return null
+	const [draft] = await db
+		.select({ content: objects.content, metadata: objects.metadata })
+		.from(objects)
+		.where(and(eq(objects.id, objectId), eq(objects.workspaceId, question.workspaceId)))
+		.limit(1)
+	if (!draft) return null
+	const metadata = (draft.metadata ?? {}) as Record<string, unknown>
+	const kind = asString(metadata.kind)
+	if (!isSendPermissionKind(kind)) return null
+
+	const recipients = asString(metadata.to)
+		.split(',')
+		.map((part) => part.match(/<([^<>]+)>/)?.[1] ?? part)
+		.map((part) => part.trim())
+		.filter(Boolean)
+	const audience = deriveAudience(
+		kind === 'email' || kind === 'agent_email'
+			? await emailAudienceFacts(db, question.workspaceId, recipients)
+			: undefined,
+	)
+	const text = `${asString(metadata.subject)}\n${draft.content ?? ''}`
+	const description: ActionDescription = {
+		agentId: question.askerId,
+		kind,
+		write: true,
+		audience,
+		initiator: 'unknown',
+		ownWork: false,
+		floor: detectFloor({ write: true, kind, audience, isSend: true, text }),
+		viaDraft: true,
+		approvalPath: true,
+	}
+	if (description.floor) return null
+
+	const row = pickRow(await loadMandateRows(db, question.workspaceId), description)
+	if (!row || row.tier === 'ask') return null
+	// A limit on the row (an amount, a volume per day) cannot be measured from a card: a person decides.
+	if (row.maxAmount != null || row.maxPerDay != null) return null
+	return {
+		settledBy: 'rule',
+		summary: `the ${MANDATE_TIER_LABELS[row.tier]} rule for this kind of send`,
+	}
+}
 
 /** True when a card asks a person to send something, so only a person (or a rule row) may say yes. */
 export function asksToSend(decision: CommentDecision): boolean {
