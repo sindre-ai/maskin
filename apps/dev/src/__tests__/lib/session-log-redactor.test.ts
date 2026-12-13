@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { LOG_REDACTION_CASES } from '../../../../../packages/shared/src/__tests__/log-redaction-cases'
 import { SessionLogRedactor } from '../../lib/session-log-redactor'
 
 // Fake values only.
@@ -49,5 +50,17 @@ describe('SessionLogRedactor', () => {
 		redactor.register('s1', { [NAME]: FAKE_KEY })
 		redactor.register('s1', {})
 		expect(redactor.redact('s1', FAKE_KEY)).toBe(FAKE_KEY)
+	})
+})
+
+describe('SessionLogRedactor on real-looking log lines', () => {
+	it.each(LOG_REDACTION_CASES)('$name', (c) => {
+		const redactor = new SessionLogRedactor()
+		redactor.register('s1', c.keychain ?? {})
+		const out = redactor.redact('s1', c.input)
+		expect(out).toBe(c.expected)
+		for (const secret of c.secrets) expect(out).not.toContain(secret)
+		for (const id of c.keeps ?? []) expect(out).toContain(id)
+		if (c.json) expect(() => JSON.parse(out)).not.toThrow()
 	})
 })

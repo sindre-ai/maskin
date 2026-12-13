@@ -103,6 +103,9 @@ export function StatusBadge({
 						strokeLinecap="round"
 					/>
 				)}
+				{stage === 'archived' && (
+					<path d="M6.5 9h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+				)}
 				{stage === 'blocked' && (
 					<path
 						d="M7.4 6.4v5.2M10.6 6.4v5.2"

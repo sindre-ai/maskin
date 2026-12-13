@@ -264,6 +264,76 @@ describe('QuestionOptions', () => {
 		expect(screen.queryByRole('button', { name: 'Send answer' })).not.toBeInTheDocument()
 	})
 
+	describe('a question that carries a link', () => {
+		const url = 'https://public-api.wordpress.com/oauth2/authorize?client_id=1&state=abc'
+		const WITH_LINK: MessageQuestion = {
+			...QUESTION,
+			questions: [
+				{
+					...QUESTION.questions[0],
+					question: `How should I proceed? To test: open this link and sign in, then tell me what you see: ${url}.`,
+				},
+			],
+		}
+
+		afterEach(() => {
+			vi.restoreAllMocks()
+		})
+
+		it('draws the link as a real link before the question is answered', () => {
+			renderOptions(WITH_LINK)
+
+			const link = screen.getByRole('link', { name: url })
+			expect(link).toHaveAttribute('href', url)
+			expect(link).toHaveAttribute('target', '_blank')
+			expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+			// The full stop that ends the sentence is not part of the link.
+			expect(link.textContent).toBe(url)
+		})
+
+		it('never hides the link behind Show all', () => {
+			// jsdom has no layout: say the text is taller than its box.
+			vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(300)
+			vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(120)
+			renderOptions(WITH_LINK)
+
+			expect(screen.getByRole('link', { name: url })).toBeVisible()
+			expect(document.querySelector('[data-question-detail]')).toHaveAttribute('data-cut', 'false')
+			expect(screen.queryByRole('button', { name: /Show all/ })).not.toBeInTheDocument()
+		})
+
+		it('keeps the link one tap away once the question is answered', async () => {
+			const user = userEvent.setup()
+			render(
+				<QuestionOptions
+					conversationId="conv-1"
+					workspaceId="ws-1"
+					questionMessageId={7}
+					question={WITH_LINK}
+					answered
+					answer={{
+						picks: [{ header: WITH_LINK.questions[0].header, selected: ['API token'] }],
+						text: null,
+						actorName: 'Sebastian',
+						createdAt: '2026-12-02T21:19:00Z',
+					}}
+				/>,
+				{ wrapper: TestWrapper },
+			)
+
+			await user.click(screen.getByRole('button', { name: /Show details/ }))
+
+			const link = screen.getByRole('link', { name: url })
+			expect(link).toHaveAttribute('href', url)
+			expect(link).toHaveAttribute('target', '_blank')
+			expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+			expect(screen.getByText('API token')).toBeInTheDocument()
+
+			await user.click(screen.getByRole('button', { name: /Hide details/ }))
+			expect(screen.queryByRole('link', { name: url })).not.toBeInTheDocument()
+		})
+	})
+
 	it('turns "or type your reply" into a text box that sends a free-text answer', async () => {
 		sendMutate.mockClear()
 		const user = userEvent.setup()

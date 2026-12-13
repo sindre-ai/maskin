@@ -19,6 +19,7 @@ import {
 	DEFAULT_WORKSPACE_KNOWLEDGE,
 	DEFAULT_WORKSPACE_LOOPS,
 	DEFAULT_WORKSPACE_TRIGGERS,
+	INTEGRATION_SKILLS,
 	KNOWLEDGE_WIKI_LOOP_SLUG,
 	type SeedSkill,
 	WORKSPACE_COACH_DEFAULT,
@@ -53,6 +54,7 @@ import { installLoopInTransaction } from './loop-install'
 import { startSession } from './session-lifecycle'
 import type { SessionManager } from './session-manager'
 import { autoSubscribe } from './subscriptions'
+import { ensureSupportChatPairQuietly } from './support-relay'
 
 export const DEFAULT_AGENT_IDS = [
 	'workspace_coach',
@@ -320,6 +322,47 @@ export async function attachSkill(
 	actorId: string,
 	skill: SeedSkill,
 ): Promise<void> {
+	const skillId = await ensureWorkspaceSkill(db, agentStorage, workspaceId, createdBy, skill)
+	if (!skillId) return
+	try {
+		await db
+			.insert(agentSkills)
+			.values({ actorId, workspaceSkillId: skillId })
+			.onConflictDoNothing()
+	} catch (err) {
+		logger.error('Failed to create/attach skill during workspace bootstrap', {
+			workspaceId,
+			skill: skill.name,
+			err,
+		})
+	}
+}
+
+/**
+ * Creates the integration skills in a new workspace without attaching them to any agent: a
+ * session stages them for agents that have access to the integration (see
+ * lib/integrations/integration-skills.ts). Idempotent, and a skill the workspace already has
+ * by that name is left as it is.
+ */
+export async function seedIntegrationSkills(
+	db: Database,
+	agentStorage: AgentStorageManager,
+	workspaceId: string,
+	createdBy: string,
+): Promise<void> {
+	for (const skill of INTEGRATION_SKILLS) {
+		await ensureWorkspaceSkill(db, agentStorage, workspaceId, createdBy, skill)
+	}
+}
+
+/** Returns the id of the workspace skill with this name, creating it from the seed if missing. */
+async function ensureWorkspaceSkill(
+	db: Database,
+	agentStorage: AgentStorageManager,
+	workspaceId: string,
+	createdBy: string,
+	skill: SeedSkill,
+): Promise<string | undefined> {
 	try {
 		let parsed: ReturnType<typeof parseSkillMd> | null = null
 		try {
@@ -371,18 +414,14 @@ export async function attachSkill(
 			skillId = createdSkill?.id ?? existingSkill?.id
 		}
 
-		if (skillId) {
-			await db
-				.insert(agentSkills)
-				.values({ actorId, workspaceSkillId: skillId })
-				.onConflictDoNothing()
-		}
+		return skillId
 	} catch (err) {
 		logger.error('Failed to create/attach skill during workspace bootstrap', {
 			workspaceId,
 			skill: skill.name,
 			err,
 		})
+		return undefined
 	}
 }
 
@@ -505,6 +544,9 @@ export async function bootstrapDefaultAgents(
 			await attachSkill(db, agentStorage, workspaceId, createdBy, actorId, skill)
 		}
 	}
+
+	// Skills that belong to an integration: no agent carries them, sessions stage them on access.
+	await seedIntegrationSkills(db, agentStorage, workspaceId, createdBy)
 
 	// Create triggers for all seeded agents. Track each trigger's id by name so
 	// the default loops below (whose steps reference triggers by name) can wire
@@ -1072,6 +1114,10 @@ export async function provisionWorkspace(params: {
 			workspaceId: workspace.id,
 		})
 	}
+
+	// The workspace's pair of support chats (its copy and ours). Quiet: never fails provisioning, and
+	// nothing happens when the relay is not configured. Our copy stays out of the list until written to.
+	await ensureSupportChatPairQuietly(db, workspace.id)
 
 	// Skills, triggers and the default loops are in place: the workspace is ready to use.
 	void trackOnboardingStep({

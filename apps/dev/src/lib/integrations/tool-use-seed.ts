@@ -10,7 +10,7 @@ import {
 	workspaces,
 } from '@maskin/db/schema'
 import { and, eq, gt, inArray, sql } from 'drizzle-orm'
-import { attachesServer, effectiveAccess } from './agent-access'
+import { attachesServer, effectiveAccess, savedIntegrationLevel } from './agent-access'
 import { CUSTOM_MCP_PROVIDER, customServerKey } from './custom-mcp'
 
 /**
@@ -264,12 +264,15 @@ export async function seedToolGrants(
 			const accessOf = (r: IntegrationRow, withDefault: boolean) => {
 				const g =
 					own.get(r.id)?.access ?? added.find((x) => x.id === r.id)?.defaultAgentAccess ?? null
-				return effectiveAccess(
-					{
-						providerMode: 'registered',
-						defaultAgentAccess: withDefault ? r.defaultAgentAccess : 'none',
-					},
-					g,
+				return savedIntegrationLevel(
+					r.provider,
+					effectiveAccess(
+						{
+							providerMode: 'registered',
+							defaultAgentAccess: withDefault ? r.defaultAgentAccess : 'none',
+						},
+						g,
+					),
 				)
 			}
 			const attached = (withDefault: boolean) =>

@@ -161,6 +161,14 @@ describe('read-surface routes', () => {
 		expect(call?.path).toBe('/v2/acc_1/chats/chat-1/messages?limit=5')
 	})
 
+	it('looks up the chat with one person at /users/:user_id/chat', async () => {
+		const res = await client().getUserChat({ account_id, user_id: 'ACoAAAxxxxxB' })
+		expect(res.status).toBe(200)
+		const call = mock.inbox().at(-1)
+		expect(call?.method).toBe('GET')
+		expect(call?.path).toBe('/v2/acc_1/users/ACoAAAxxxxxB/chat')
+	})
+
 	// The collision that makes the wrong path silently succeed on the live API.
 	it('reads connections from /users/me/relations, NOT /users/relations', async () => {
 		await client().listRelations({ account_id, limit: 2 })

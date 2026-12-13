@@ -9,7 +9,8 @@
  *      semantics tests; nothing in shipped code may use it.)
  *   2. findIntegrationRow (the row resolver that reads no value) is called only
  *      from lookup.ts, the LinkedIn preamble (which follows it with getCredential),
- *      the Drive MCP route (which only needs the row id for the tool gate) and the
+ *      the Drive MCP route (which only needs the row id for the tool gate), the ask
+ *      settle lookup (row id only, for the send level) and the
  *      vat-notifications Slack DM (an accepted gap, see the allowlist).
  *   3. The two provider directories do not decrypt a stored credential
  *      themselves.
@@ -47,6 +48,9 @@ const FIND_ROW_ALLOWLIST = new Set([
 	// System caller, no actor, same class as vat-notifications.ts; approved by the CTO 22 Nov 2026.
 	// Reads one Slack row for a platform-wide alert. This read writes no audit row.
 	'services/openrouter-balance-monitor.ts',
+	// Resolves the row id only, to read the agent's level for the send tool. No credential is read.
+	// Approved by the CTO 13 Dec 2026.
+	'lib/ask-settlement.ts',
 ])
 
 /** Accepted gap: LinkedIn webhook (account.reconnect) decrypts account_id; it is a system caller with no actor. */

@@ -102,4 +102,27 @@ struct McpServerRequestTests {
 		#expect(request.replyToSession)
 		#expect(request.addedReply(name: "Linear") == "I've added the Linear tool server for you. Carry on with the work.")
 	}
+
+	@Test func tellsTheAskerWhoGotTheServerWhenItWentElsewhere() throws {
+		let request = try #require(McpServerRequest(message: message(stdio)))
+		// No restart and no "reply to confirm": the asker carries on, and knows who has it.
+		#expect(
+			request.addedReply(name: "Linear", givenTo: "Code Reviewer")
+				== "I've added the Linear tool server and given it to Code Reviewer. Carry on with the work.")
+	}
+
+	@Test func leavesTheAskerOutOfTheGrantBodyAndNamesAnotherAgent() throws {
+		let request = try #require(McpServerRequest(message: message(stdio)))
+		#expect(
+			request.allowBody(agentID: "asker", askingAgentID: "asker")
+				== .object(["sessionId": .string("s"), "level": .string("read_write")]))
+		#expect(
+			request.allowBody(agentID: "other", askingAgentID: "asker")
+				== .object(["sessionId": .string("s"), "level": .string("read_write"), "agentId": .string("other")]))
+	}
+
+	@Test func anAddedServerCountsAsGivenOnlyWhenSomeAgentHasIt() {
+		#expect(AddedMcpServer(id: "i", name: "Linear", givenTo: "a").givenToAgent)
+		#expect(AddedMcpServer(id: "i", name: "Linear", givenTo: nil).givenToAgent == false)
+	}
 }

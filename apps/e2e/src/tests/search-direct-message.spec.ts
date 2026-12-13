@@ -43,10 +43,8 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 			const first = palette.getByRole('option').first()
 			await expect(first).toContainText(`${word} Teammate`, { timeout: 20_000 })
 			await expect(first).toContainText('You: Booked the room for ten')
-			// The kind column is the full word from 640px, DM below it.
-			await expect(
-				first.getByText(vp.width < 640 ? 'DM' : 'DIRECT MESSAGE', { exact: true }),
-			).toBeVisible()
+			// The meta line names the kind, in full at every width.
+			await expect(first.getByText(/^Direct message/)).toBeVisible()
 			expect((await first.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(
 				vp.width < 1024 ? 44 : 0,
 			)

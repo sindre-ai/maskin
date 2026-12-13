@@ -49,6 +49,9 @@ export const shippedExtensionSchema = z.object({
 export type ShippedExtension = z.infer<typeof shippedExtensionSchema>
 
 export const loopSettingsSchema = z.object({
+	// The long text the installed flow object carries as its body (the agents read it). The marketplace
+	// description column holds one short sentence instead. Without it the description is used as the body.
+	body: z.string().min(1).optional(),
 	entryCondition: z.string().min(1).optional(),
 	closeCondition: z.string().min(1).optional(),
 	tags: z.array(z.string().min(1)).optional(),

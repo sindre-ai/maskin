@@ -14,6 +14,11 @@ import { DisplayPanel } from '@/components/objects/data-table/display-panel'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { FilterChip } from '@/components/shared/filter-chip'
 import { FilterTabs } from '@/components/shared/filter-tabs'
+import {
+	ListCountLine,
+	ListEmptyState,
+	SearchEverythingRow,
+} from '@/components/shared/list-search/list-search-parts'
 import { PageSearchInput } from '@/components/shared/page-search-input'
 import { Button } from '@/components/ui/button'
 import {
@@ -26,6 +31,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { sortByRank, usePageSearchRank } from '@/hooks/use-page-search-rank'
+import { useSearchEverything } from '@/hooks/use-search-everything'
 import {
 	useUpdateUserDisplaySettings,
 	useUserDisplaySettings,
@@ -50,6 +56,8 @@ import {
 } from '@/lib/agents-index-filters'
 import type { ActorListItem, DisplaySettingsBody, SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { type ListSection, sectionsFromDisplay } from '@/lib/list-search'
+import { highlightText } from '@/lib/search-highlight'
 import type { SessionActiveRow, SessionStatsRow } from '@maskin/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Ellipsis } from 'lucide-react'
@@ -486,6 +494,15 @@ export function AgentsIndexView({
 		[teamChips],
 	)
 
+	// The @ menu: one section for each filter the page has. Selected options come from the same
+	// state as the chips, so a pill and a chip are one filter.
+	const searchSections = useMemo<ListSection[]>(
+		() => sectionsFromDisplay(filterSections, [{ id: 'status' }, { id: 'team' }]),
+		[filterSections],
+	)
+	const searchEverything = useSearchEverything(workspaceId)
+	const narrowed = words.length > 0 || statusOnlyFilters.length > 0 || teamFilter !== undefined
+
 	const pills = buildAgentFilterPills({
 		statuses: statusOnlyFilters,
 		team: teamFilter,
@@ -503,7 +520,12 @@ export function AgentsIndexView({
 				title="Agents"
 				actions={
 					<>
-						<PageSearchInput value={query} onChange={onQueryChange} label="Search agents" />
+						<PageSearchInput
+							value={query}
+							onChange={onQueryChange}
+							label="Search agents"
+							sections={searchSections}
+						/>
 						<DisplayPanel
 							// The current DisplayPanel derives both the Ordering and Grouping
 							// pickers from `columns`, so every property is offered as a sort and
@@ -561,6 +583,13 @@ export function AgentsIndexView({
 					/>
 				)}
 			</div>
+			<ListCountLine
+				noun={{ singular: 'agent', plural: 'agents' }}
+				shown={sortedRows.length}
+				total={rows.length}
+				narrowed={narrowed}
+				className="mt-3"
+			/>
 			{pills.length > 0 && (
 				<div className="mt-2 flex flex-wrap items-center gap-2">
 					{pills.map((pill) => (
@@ -589,11 +618,21 @@ export function AgentsIndexView({
 			)}
 
 			{sortedRows.length === 0 ? (
-				// A centred line, not a bordered empty-state card — the list this
-				// replaces has no frame of its own to sit inside (mockup 2313).
-				<p className="py-9 text-center text-[12.5px] text-muted-foreground">
-					{words.length > 0 ? 'No agents match.' : 'No agents in that state right now.'}
-				</p>
+				narrowed ? (
+					<ListEmptyState
+						noun={{ singular: 'agent', plural: 'agents' }}
+						words={query}
+						hasPills={statusOnlyFilters.length > 0 || teamFilter !== undefined}
+						onClearFilters={clearFilters}
+						onSearchEverything={() => searchEverything(query.trim())}
+					/>
+				) : (
+					// A centred line, not a bordered empty-state card: the list this
+					// replaces has no frame of its own to sit inside (mockup 2313).
+					<p className="py-9 text-center text-[12.5px] text-muted-foreground">
+						No agents in that state right now.
+					</p>
+				)
 			) : (
 				// Groups are separated by the header's own top padding, not a gap —
 				// the hairlines have to run unbroken down the list (mockup 2315–2341).
@@ -611,8 +650,12 @@ export function AgentsIndexView({
 							showTeam={showTeam}
 							showActivity={showActivity}
 							showSessions={showSessions}
+							query={query}
 						/>
 					))}
+					{narrowed && (
+						<SearchEverythingRow words={query} onClick={() => searchEverything(query.trim())} />
+					)}
 				</div>
 			)}
 		</TooltipProvider>
@@ -656,14 +699,16 @@ function AgentGroupSection({
 	showTeam,
 	showActivity,
 	showSessions,
+	query,
 }: {
 	workspaceId: string
 	group: { id: string; label?: string; note?: string; rows: AgentRow[] }
 	showTeam: boolean
 	showActivity: boolean
 	showSessions: boolean
+	query: string
 }) {
-	const rowProps = { workspaceId, showTeam, showActivity, showSessions }
+	const rowProps = { workspaceId, showTeam, showActivity, showSessions, query }
 	if (group.label === undefined) {
 		return (
 			<ul>
@@ -706,12 +751,14 @@ function AgentRowItem({
 	showTeam,
 	showActivity,
 	showSessions,
+	query,
 }: {
 	workspaceId: string
 	row: AgentRow
 	showTeam: boolean
 	showActivity: boolean
 	showSessions: boolean
+	query: string
 }) {
 	const { agent, portrait, latestSession } = row
 	const navigate = useNavigate()
@@ -736,10 +783,14 @@ function AgentRowItem({
 					className="size-8 shrink-0"
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-					<span className="truncate text-[15px] font-semibold text-foreground">{agent.name}</span>
+					<span className="truncate text-[15px] font-semibold text-foreground">
+						{highlightText(agent.name, query)}
+					</span>
 					<Tooltip>
 						<TooltipTrigger asChild>
-							<span className="truncate text-[13px] text-muted-foreground">{outcome}</span>
+							<span className="truncate text-[13px] text-muted-foreground">
+								{highlightText(outcome, query)}
+							</span>
 						</TooltipTrigger>
 						<TooltipContent className="max-w-xs">{outcome}</TooltipContent>
 					</Tooltip>

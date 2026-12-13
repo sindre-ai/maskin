@@ -339,6 +339,21 @@ public final class Analytics {
 		track("chat_session_started", props)
 	}
 
+	/// A result was opened from the Search tab. Kinds, counts and the opened row's id only: never the
+	/// words typed. `position` is 1-based in the order shown (0 when the row is not in the list, as
+	/// when it came from Recent). The server adds `surface: iphone`.
+	public func searchResultOpened(
+		entityId: String, entityType: String, resultGroup: String, position: Int, resultCount: Int, hasQuery: Bool
+	) {
+		track(
+			"search_result_opened",
+			[
+				"entity_id": .string(entityId), "entity_type": .string(entityType),
+				"result_group": .string(resultGroup), "position": .int(position),
+				"result_count": .int(resultCount), "has_query": .bool(hasQuery),
+			])
+	}
+
 	/// An object was created and the server confirmed it. `type` is the object's own type (bet,
 	/// insight, task...), sent as `object_subtype` like the web.
 	public func objectCreated(id: String, type: String) {

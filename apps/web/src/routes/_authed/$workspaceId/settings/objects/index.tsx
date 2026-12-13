@@ -214,6 +214,11 @@ function ObjectsPage() {
 								Add type
 							</Button>
 						</ViewerTooltip>
+						{canWrite && !isAdmin && (
+							<p className="mt-2 text-xs text-muted-foreground">
+								{ADD_TYPE_ADMIN_ONLY}. Ask an owner or admin to add one, or to change your role.
+							</p>
+						)}
 					</div>
 				</>
 			)}

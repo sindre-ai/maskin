@@ -18,6 +18,22 @@ export interface Config {
 	internalHosts: string[]
 	socialLimits: Record<Site, SiteLimit>
 	lockoutMs: number
+	/** Searches sent to the search server at the same time. */
+	searchInFlight: number
+	/** Least time between the starts of two searches, in milliseconds. 0 turns pacing off. */
+	searchGapMs: number
+	/** Searches allowed to wait their turn. A longer line is answered busy at once. */
+	searchQueueMax: number
+	/** How long a finished search is remembered, in milliseconds. 0 turns the memory off. */
+	searchMemoryMs: number
+	/** Most searches kept in memory. The oldest goes first. */
+	searchMemoryMax: number
+	/** The most time one call may take from start to answer, queue wait and retry included. */
+	callBudgetMs: number
+	/** Wait before the one retry when the site gives no Retry-After. */
+	retryWaitMs: number
+	/** The longest Retry-After we will wait for. A longer one is not retried. */
+	retryMaxWaitMs: number
 	posthogKey: string
 	posthogHost: string
 }
@@ -56,6 +72,14 @@ export function loadConfig(env: Env = process.env): Config {
 			},
 		},
 		lockoutMs: intSetting(env, 'SOCIAL_LOCKOUT_HOURS', 24, 1, 24 * 30) * 3_600_000,
+		searchInFlight: intSetting(env, 'SEARCH_IN_FLIGHT', 1, 1, 50),
+		searchGapMs: intSetting(env, 'SEARCH_GAP_MS', 2000, 0, 60_000),
+		searchQueueMax: intSetting(env, 'SEARCH_QUEUE_MAX', 6, 0, 500),
+		searchMemoryMs: intSetting(env, 'SEARCH_MEMORY_MINUTES', 15, 0, 24 * 60) * 60_000,
+		searchMemoryMax: intSetting(env, 'SEARCH_MEMORY_MAX', 200, 1, 5000),
+		callBudgetMs: intSetting(env, 'CALL_BUDGET_MS', 20_000, 1000, 120_000),
+		retryWaitMs: intSetting(env, 'RETRY_WAIT_MS', 1000, 0, 30_000),
+		retryMaxWaitMs: intSetting(env, 'RETRY_MAX_WAIT_MS', 5000, 0, 30_000),
 		posthogKey: env.POSTHOG_API_KEY?.trim() ?? '',
 		posthogHost: (env.POSTHOG_HOST?.trim() || 'https://eu.i.posthog.com').replace(/\/+$/, ''),
 	}

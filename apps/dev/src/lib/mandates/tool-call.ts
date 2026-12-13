@@ -1,5 +1,5 @@
 import type { AgentAccess } from '../integrations/agent-access'
-import { classifyTool } from '../integrations/tool-kinds'
+import { classifyLevel, classifyTool } from '../integrations/tool-kinds'
 import { decideAction } from './decide'
 import { detectFloor } from './floors'
 import { classifyUnplacedTool } from './tool-verb'
@@ -8,9 +8,9 @@ import type { GateDecision, GroupLevel, MandateRowInput } from './types'
 /**
  * The mandate decision for one call of an integration tool (not a send: sends pass the send gate).
  *
- * Today a tool has no group: an agent's access to an integration is None, Read or Read and write,
- * and Read and write lets every write through. The groups come with the access levels bet, so
- * until then every provider is "ungrouped" here and a tool keeps today's level. The seam is
+ * The access passed in is the agent's level for this one tool: the level of the tool's action group
+ * where a person set one, else the level on the integration (see integrations/agent-access.ts).
+ * The group map below stays empty, so a Full tool keeps today's level. The seam is
  * TOOL_GROUP_LEVELS: the day a provider gets an entry, a write tool of that provider that is not
  * in it is unplaced and asks, and a placed tool takes the level it is listed at. A workspace that
  * has no rows and a provider with no entry gets exactly today's answer, which is what keeps this
@@ -19,7 +19,7 @@ import type { GateDecision, GroupLevel, MandateRowInput } from './types'
 
 export type PlacedLevel = 'draft' | 'full'
 
-/** provider -> tool name -> level. Empty until the access levels bet lands its group map. */
+/** provider -> tool name -> level. Empty: the per-tool level above already carries the groups. */
 export type ToolGroupLevels = Readonly<Record<string, Readonly<Record<string, PlacedLevel>>>>
 
 export const TOOL_GROUP_LEVELS: ToolGroupLevels = {}
@@ -33,6 +33,9 @@ export function levelOfTool(
 ): GroupLevel {
 	if (access === 'none') return null
 	if (access === 'read') return 'read'
+	// The access given here is already the level for this tool (its group's level where a person
+	// set one), so Draft stays Draft: it asks, it never falls through to Full.
+	if (access === 'draft') return 'draft'
 	const providerGroups = groups[provider]
 	// No group map for this provider yet: Read and write is today's Full.
 	if (!providerGroups) return 'full'
@@ -62,11 +65,19 @@ export const toolRowKind = (provider: string): string => `tool:${provider}`
  * the tool's own name through detectFloor.
  */
 export function decideToolCallByRules(f: ToolCallFacts): GateDecision {
-	const level = levelOfTool(f.provider, f.toolName, f.access, f.groups)
+	const placed = levelOfTool(f.provider, f.toolName, f.access, f.groups)
+	// A tool that only needs Draft (saving a Gmail draft, a send tool that sends only an approved
+	// draft) is covered by an agent at Draft: that is the step Draft exists for, so it is not asked
+	// a second time. Rows and floors still tighten it. Any other tool at Draft asks.
+	const level =
+		placed === 'draft' &&
+		classifyLevel(f.provider, f.toolName, f.annotations ?? undefined) === 'draft'
+			? 'full'
+			: placed
 	const placedWrite = classifyTool(f.provider, f.toolName, f.annotations ?? undefined) === 'write'
 	// A tool in no group is read by its first word as well, and the stricter reading wins.
 	const write =
-		level === 'unplaced'
+		placed === 'unplaced'
 			? placedWrite || classifyUnplacedTool(f.toolName, f.annotations).write
 			: placedWrite
 	const floor = detectFloor({

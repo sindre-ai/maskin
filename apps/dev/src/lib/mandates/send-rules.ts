@@ -1,7 +1,6 @@
 import type { Database } from '@maskin/db'
 import { actors, objects, workspaceMembers } from '@maskin/db/schema'
-import type { MandateAudience, SendPermissionMode } from '@maskin/shared'
-import { SEND_PERMISSION_KIND_LABELS, isSendPermissionKind } from '@maskin/shared'
+import type { MandateAudience } from '@maskin/shared'
 import { and, eq, inArray, notInArray, sql } from 'drizzle-orm'
 import { logger } from '../logger'
 import { type AudienceFacts, deriveAudience } from './audience'
@@ -10,6 +9,7 @@ import { detectFloor } from './floors'
 import { resolveInitiator } from './initiator'
 import { recordGateDecision } from './record'
 import { loadMandateRows } from './rows'
+import { SEND_KIND_LABELS, type SendMode, isSendKind } from './send-kinds'
 import type { ActionDescription, GateDecision, GroupLevel, MandateRowInput } from './types'
 
 /**
@@ -42,7 +42,7 @@ export function sendWordFor(outcome: GateDecision['outcome']): SendDecisionWord 
 }
 
 /** The level of the send setting, as the decision reads it. Deny never reaches here. */
-export function levelForMode(mode: SendPermissionMode): GroupLevel {
+export function levelForMode(mode: SendMode): GroupLevel {
 	if (mode === 'always_allow') return 'full'
 	if (mode === 'ask_first') return 'draft'
 	return 'read'
@@ -52,7 +52,7 @@ export interface SendRuleInput {
 	agentId: string
 	/** The send kind the rows are keyed on (email, agent_email, slack_message, ...). */
 	kind: string
-	mode: SendPermissionMode
+	mode: SendMode
 	audience: MandateAudience
 	/** The subject and text of what goes out. Empty or missing counts as unknown, which is price. */
 	text: string | null
@@ -143,7 +143,7 @@ export interface SendRuleCall {
 	agentId: string
 	sessionId?: string | null
 	kind: string
-	mode: SendPermissionMode
+	mode: SendMode
 	facts: AudienceFacts
 	text: string | null
 	viaDraft: boolean
@@ -189,9 +189,7 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 			rows,
 			initiator,
 		)
-		const kindLabel = isSendPermissionKind(call.kind)
-			? SEND_PERMISSION_KIND_LABELS[call.kind]
-			: 'this kind of send'
+		const kindLabel = isSendKind(call.kind) ? SEND_KIND_LABELS[call.kind] : 'this kind of send'
 		const recorded = await recordGateDecision(db, {
 			workspaceId: call.workspaceId,
 			agentId: call.agentId,

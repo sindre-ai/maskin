@@ -80,10 +80,14 @@ describe('Dinero through the gateway', () => {
 		})
 	})
 
-	it('treats a tool as a write unless the server marks it read-only', () => {
+	it('treats a tool as a write unless it is named as a read, whatever the server marks', () => {
 		for (const tool of ['CreatePurchaseVoucher', 'a_tool_added_later']) {
 			expect(classifyTool(DINERO_PROVIDER, tool), tool).toBe('write')
 		}
-		expect(classifyTool(DINERO_PROVIDER, 'GetOrganizations', { readOnlyHint: true })).toBe('read')
+		// Dinero is fully curated by exact name: an annotation cannot make an unplaced tool a read.
+		expect(classifyTool(DINERO_PROVIDER, 'a_tool_added_later', { readOnlyHint: true })).toBe(
+			'write',
+		)
+		expect(classifyTool(DINERO_PROVIDER, 'get_report')).toBe('read')
 	})
 })

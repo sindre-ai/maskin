@@ -27,6 +27,7 @@ vi.mock('../../../lib/send-gate', () => ({
 	pilotIsReason: vi.fn(async () => false),
 }))
 
+import { flatLevels } from '../../../lib/integrations/agent-access'
 import { CUSTOM_MCP_PROVIDER } from '../../../lib/integrations/custom-mcp'
 import { toolRowKind } from '../../../lib/mandates/tool-call'
 import { type ProxyContext, proxyMcp } from '../../../routes/integrations-gateway'
@@ -50,7 +51,7 @@ function appFor(over: Partial<ProxyContext>, sessionId: string | null = SESSION)
 			provider: 'stripe',
 			label: 'Stripe',
 			integrationId: 'int-1',
-			access: 'read_write',
+			levels: flatLevels('read_write', 'stripe'),
 			cacheKey: 'ws-1:int-1',
 			upstreamUrl: 'https://upstream.example/mcp',
 			upstreamHeaders: async () => ({ authorization: 'Bearer provider-token' }),
@@ -173,9 +174,9 @@ describe('the gateway asks the rules for a write', () => {
 	})
 
 	it('leaves a refused access level to the access refusal, with no rule lookup', async () => {
-		const out = await callTool(appFor({ access: 'read' }), 'stripe_api_write')
+		const out = await callTool(appFor({ levels: flatLevels('read', 'stripe') }), 'stripe_api_write')
 		expect(out.result.isError).toBe(true)
-		expect(out.result.content[0].text).toContain('needs write access to Stripe')
+		expect(out.result.content[0].text).toContain('needs Full access to Stripe')
 		expect(loadMandateRows).not.toHaveBeenCalled()
 	})
 

@@ -2,11 +2,10 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, jobGoAheads, messages, sendPermissions } from '@maskin/db/schema'
+import { events, agentGrants, jobGoAheads, messages } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { createApiError, formatZodError } from '../../lib/errors'
-import { resolveSendMode } from '../../lib/send-permissions'
 import { buildGoAheadBlock } from '../../services/go-ahead-block'
 import {
 	ensureWorkspaceMember,
@@ -361,24 +360,17 @@ describe('what a session is shown', () => {
 })
 
 describe('a go-ahead never covers sending, spending or deleting', () => {
-	it('leaves the send setting for the agent as it was', async () => {
+	it('leaves the access level for the agent as it was', async () => {
 		const { person, agent, job, chat, workspace } = await setup()
-		const before = await resolveSendMode(db, {
-			workspaceId: workspace.id,
-			agentId: agent.id,
-			kind: 'email',
-		})
+		const levels = async () =>
+			db
+				.select({ actorId: agentGrants.actorId, access: agentGrants.access })
+				.from(agentGrants)
+				.where(eq(agentGrants.workspaceId, workspace.id))
+		const before = await levels()
 		const id = await say(chat.id, person, 'yes, keep going')
 		await record({ id: agent.id, type: 'agent' }, job.id, { via: 'chat', message_id: id })
-		const after = await resolveSendMode(db, {
-			workspaceId: workspace.id,
-			agentId: agent.id,
-			kind: 'email',
-		})
-		expect(after).toEqual(before)
-		expect(
-			await db.select().from(sendPermissions).where(eq(sendPermissions.workspaceId, workspace.id)),
-		).toHaveLength(0)
+		expect(await levels()).toEqual(before)
 	})
 
 	it('leaves the person’s approval in place for an agent deleting an agent', async () => {

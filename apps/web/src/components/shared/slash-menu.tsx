@@ -22,6 +22,7 @@ import {
 	ListOrdered,
 	type LucideIcon,
 	Minus,
+	Paperclip,
 	Quote,
 } from 'lucide-react'
 import { useMemo } from 'react'
@@ -45,6 +46,7 @@ const ITEM_ICONS: Record<string, LucideIcon> = {
 	quote: Quote,
 	'code-block': Code,
 	divider: Minus,
+	'attach-file': Paperclip,
 }
 
 function IconTile({ icon: Icon }: { icon: LucideIcon }) {

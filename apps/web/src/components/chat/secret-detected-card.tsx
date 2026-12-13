@@ -292,7 +292,14 @@ export function VaultedCard({
 						</Link>
 					</Button>
 					{undoAvailable ? (
-						<Button type="button" variant="outline" size="sm" disabled={undoing} onClick={onUndo}>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={undoing}
+							onClick={onUndo}
+							data-testid="vaulted-undo"
+						>
 							{undoing ? 'Undoing…' : 'Undo'}
 						</Button>
 					) : null}

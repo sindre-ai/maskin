@@ -11,7 +11,7 @@ struct ShellTabTests {
 	}
 
 	@Test func titlesUseTeamAndFlows() {
-		#expect(ShellTab.allCases.map(\.title) == ["For you", "Chats", "Flows", "Items", "Search", "New"])
+		#expect(ShellTab.allCases.map(\.title) == ["For you", "Chats", "Flows", "Items", "Search", "New chat"])
 	}
 
 	@Test func theNewTabKeepsTheLongAccessibilityLabel() {

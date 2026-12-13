@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button'
 import type { GoAhead } from '@/lib/api'
 import { api } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { queryKeys } from '@/lib/query-keys'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -10,18 +11,20 @@ function formatDate(iso: string): string {
 }
 
 /**
- * `<GoAheadLine>` — one line next to the next-step block: "Go-ahead from [name], [date]. Take
- * back". It is a person's yes to keep going on this job without asking for each step, stored on
- * the job. Renders NOTHING when the job has none. Any workspace writer can take it back.
+ * `<GoAheadLine>` — "Go-ahead from [name], [date]. Take back". It sits on the Done when row. It
+ * is a person's yes to keep going on this job without asking for each step, stored on the job.
+ * Renders NOTHING when the job has none. Any workspace writer can take it back.
  */
 export function GoAheadLine({
 	goAhead,
 	objectId,
 	workspaceId,
+	className,
 }: {
 	goAhead: GoAhead | null | undefined
 	objectId: string
 	workspaceId: string
+	className?: string
 }) {
 	const queryClient = useQueryClient()
 	const takeBack = useMutation({
@@ -41,7 +44,10 @@ export function GoAheadLine({
 	return (
 		<p
 			data-go-ahead
-			className="mt-2 flex flex-wrap items-center gap-x-1.5 text-[11.5px] leading-[1.45] text-muted-foreground"
+			className={cn(
+				'flex flex-wrap items-center gap-x-1.5 text-[11.5px] leading-[1.45] text-muted-foreground',
+				className,
+			)}
 		>
 			<span>
 				Go-ahead from <span className="font-medium text-foreground">{goAhead.granted_by_name}</span>

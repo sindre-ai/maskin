@@ -10,7 +10,7 @@ import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
 import { QUESTION_DETAIL_LINES, splitQuestionText } from '@/lib/question-text-split'
 import { Check, ChevronDown, X } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 interface QuestionOptionsProps {
 	conversationId: string
@@ -183,7 +183,9 @@ export function QuestionOptions({
 					// biome-ignore lint/suspicious/noArrayIndexKey: headers are not unique
 					<fieldset key={index} className="flex flex-col gap-1.5 border-0 p-0">
 						<legend className="eyebrow">{q.header}</legend>
-						<p className="text-[13.5px] leading-[1.5] text-foreground">{text.lead}</p>
+						<p className="text-[13.5px] leading-[1.5] text-foreground break-words">
+							<LinkedText text={text.lead} />
+						</p>
 						{text.detail ? <CutText text={text.detail} lines={QUESTION_DETAIL_LINES} /> : null}
 						<ViewerTooltip className="block">
 							{/* Options that come with a reason are full-width rows (label, then the reason),
@@ -352,13 +354,7 @@ function AnsweredSummary({
 		<div className="mt-1 flex flex-col gap-0.5 text-[12.5px] text-muted-foreground">
 			{rows.map(({ q, reply }, index) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: headers are not unique
-				<p key={index} className="flex items-baseline gap-1.5">
-					<Check size={12} aria-hidden className="shrink-0 translate-y-[1px]" />
-					<span className="min-w-0 break-words">
-						{splitQuestionText(q.question).lead}{' '}
-						<span className="font-semibold text-foreground">{reply}</span>
-					</span>
-				</p>
+				<AnsweredRow key={index} question={q.question} reply={reply} />
 			))}
 			<p className="flex items-center gap-1 pl-[18px] text-[10.5px]">
 				{answer.actorName ? <span>{answer.actorName}</span> : null}
@@ -366,6 +362,108 @@ function AnsweredSummary({
 				<RelativeTime date={answer.createdAt} format="clock" />
 			</p>
 		</div>
+	)
+}
+
+/**
+ * One answered question: the question's first line and the pick. The text the question carried
+ * (a sign-in link, a draft) stays one tap away behind Show details, closed by default, so
+ * answering never makes it unreachable.
+ */
+function AnsweredRow({ question, reply }: { question: string; reply: string }) {
+	const [open, setOpen] = useState(false)
+	const detailId = useId()
+	const text = splitQuestionText(question)
+	return (
+		<>
+			<p className="flex items-baseline gap-1.5">
+				<Check size={12} aria-hidden className="shrink-0 translate-y-[1px]" />
+				<span className="min-w-0 break-words">
+					<LinkedText text={text.lead} />{' '}
+					<span className="font-semibold text-foreground">{reply}</span>
+				</span>
+			</p>
+			{text.detail ? (
+				<div className="flex flex-col items-start pl-[18px]">
+					<Button
+						type="button"
+						variant="link"
+						size="sm"
+						className="h-auto gap-1 px-0 py-0.5 text-xs"
+						aria-expanded={open}
+						aria-controls={detailId}
+						onClick={() => setOpen((v) => !v)}
+					>
+						{open ? 'Hide details' : 'Show details'}
+						<ChevronDown
+							size={12}
+							aria-hidden
+							className={cn('transition-transform', open && 'rotate-180')}
+						/>
+					</Button>
+					{open ? (
+						<p
+							id={detailId}
+							data-question-detail=""
+							className="w-full whitespace-pre-wrap break-words text-[12.5px] leading-[1.5] text-foreground"
+						>
+							<LinkedText text={text.detail} />
+						</p>
+					) : null}
+				</div>
+			) : null}
+		</>
+	)
+}
+
+const URL_PATTERN = /https?:\/\/[^\s<>"]+/g
+
+/** Splits a trailing run of sentence punctuation (and an unmatched closing bracket) off a found URL. */
+function trimUrl(raw: string): { url: string; rest: string } {
+	let url = raw
+	while (url.length > 0) {
+		const last = url[url.length - 1] as string
+		const unmatchedBracket =
+			(last === ')' && !url.includes('(')) ||
+			(last === ']' && !url.includes('[')) ||
+			(last === '}' && !url.includes('{'))
+		if (!'.,;:!?\'"'.includes(last) && !unmatchedBracket) break
+		url = url.slice(0, -1)
+	}
+	return { url, rest: raw.slice(url.length) }
+}
+
+/** Plain text with every http(s) address drawn as a link that opens in a new tab. */
+function LinkedText({ text }: { text: string }) {
+	const parts: React.ReactNode[] = []
+	let last = 0
+	for (const match of text.matchAll(URL_PATTERN)) {
+		const { url, rest } = trimUrl(match[0])
+		if (!url) continue
+		const start = match.index ?? 0
+		if (start > last) parts.push(text.slice(last, start))
+		parts.push(
+			<a
+				key={start}
+				href={url}
+				target="_blank"
+				rel="noopener noreferrer"
+				className="break-all text-primary underline underline-offset-2 hover:opacity-80"
+			>
+				{url}
+			</a>,
+		)
+		if (rest) parts.push(rest)
+		last = start + match[0].length
+	}
+	if (last < text.length) parts.push(text.slice(last))
+	return (
+		<>
+			{parts.map((part, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: a fixed split of one string
+				<Fragment key={i}>{part}</Fragment>
+			))}
+		</>
 	)
 }
 
@@ -378,29 +476,31 @@ function CutText({ text, lines }: { text: string; lines: number }) {
 	const [expanded, setExpanded] = useState(false)
 	const [isCut, setIsCut] = useState(false)
 	const ref = useRef<HTMLParagraphElement>(null)
+	// A link must never sit behind Show all, so text carrying one is shown in full.
+	const hasLink = /https?:\/\//.test(text)
 
 	// Only measured while clamped, so once opened the button stays for Show less.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new text needs measuring again
 	useLayoutEffect(() => {
 		const el = ref.current
-		if (expanded || !el) return
+		if (expanded || hasLink || !el) return
 		const measure = () => setIsCut(el.scrollHeight > el.clientHeight + 1)
 		measure()
 		if (typeof ResizeObserver === 'undefined') return
 		const observer = new ResizeObserver(measure)
 		observer.observe(el)
 		return () => observer.disconnect()
-	}, [expanded, text])
+	}, [expanded, hasLink, text])
 
 	return (
 		<div className="flex flex-col items-start">
 			<p
 				ref={ref}
 				data-question-detail=""
-				data-cut={!expanded}
+				data-cut={!expanded && !hasLink}
 				className="w-full whitespace-pre-wrap break-words text-[13px] leading-[1.5] text-foreground"
 				style={
-					expanded
+					expanded || hasLink
 						? undefined
 						: {
 								display: '-webkit-box',
@@ -410,9 +510,9 @@ function CutText({ text, lines }: { text: string; lines: number }) {
 							}
 				}
 			>
-				{text}
+				<LinkedText text={text} />
 			</p>
-			{isCut ? (
+			{isCut && !hasLink ? (
 				<Button
 					type="button"
 					variant="link"

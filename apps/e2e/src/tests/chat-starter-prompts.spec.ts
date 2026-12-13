@@ -40,21 +40,23 @@ test.describe('Chat — agent starter prompts', () => {
 
 				const input = page.getByLabel('First message')
 				await first.click()
-				await expect(input).toHaveValue(FIRST)
+				await expect(input).toHaveText(FIRST)
 				await expect(input).toBeFocused()
 				await expect(page).toHaveURL(/\/chats\/new/)
 				// Picking another goes after the text, it never erases it.
 				await second.click()
-				await expect(input).toHaveValue(`${FIRST} ${SECOND}`)
+				await expect(input).toHaveText(`${FIRST} ${SECOND}`)
 				// What the person typed first is kept too.
 				await input.fill('Quick one:')
 				await first.click()
-				await expect(input).toHaveValue(`Quick one: ${FIRST}`)
+				await expect(input).toHaveText(`Quick one: ${FIRST}`)
 
 				// The person sends it, and it arrives as written.
 				await page.getByRole('button', { name: 'Send message' }).click()
 				await expect(page).toHaveURL(/\/chats\/[0-9a-f-]{36}$/, { timeout: 15_000 })
-				await expect(page.getByText(`Quick one: ${FIRST}`).first()).toBeVisible({
+				await expect(
+					page.getByTestId('thread-messages').getByText(`Quick one: ${FIRST}`),
+				).toBeVisible({
 					timeout: 15_000,
 				})
 

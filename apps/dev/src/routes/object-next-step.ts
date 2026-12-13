@@ -18,6 +18,7 @@ import {
 	updateNextStep,
 } from '../lib/next-steps'
 import { errorSchema, idParamSchema } from '../lib/openapi-schemas'
+import { assertSessionModelAllowed } from '../lib/session-model'
 import { isWorkspaceWriter } from '../lib/workspace-auth'
 import { assertScheduledWorkWithinCap } from '../services/self-start-limits'
 
@@ -220,6 +221,16 @@ app.openapi(scheduleRoute, async (c) => {
 				sessionId: c.get('maskinSessionId'),
 			})
 		: { createdFromStartReason: null }
+
+	// A model named for the wake-up is checked now, so a model this workspace cannot run is refused
+	// here and no step or wake-up is saved. A model on a step that goes elsewhere is refused below.
+	if (body.model && wakesItself) {
+		await assertSessionModelAllowed(db, {
+			workspaceId: object.workspaceId,
+			agentId: actorId,
+			model: body.model,
+		})
+	}
 
 	try {
 		const result = await db.transaction((tx) =>

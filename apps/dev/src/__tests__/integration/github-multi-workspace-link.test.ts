@@ -188,8 +188,45 @@ describe('GitHub App installation shared across workspaces', () => {
 			.select()
 			.from(events)
 			.where(and(eq(events.entityType, 'integration'), eq(events.entityId, linked.id)))
-		expect(audit).toHaveLength(1)
-		expect(audit[0].action).toBe('created')
+		const created = audit.filter((e) => e.action === 'created')
+		expect(created).toHaveLength(1)
+		const connected = audit.filter((e) => e.action === 'connected')
+		expect(connected).toHaveLength(1)
+		expect(connected[0].data).toEqual({ provider: 'github', reconnect: false })
+	})
+
+	it('logs integration connected with reconnect true when the installation is already bound', async () => {
+		const actorId = getTestActorId()
+		const installationId = newInstallationId()
+		const wsA = await insertWorkspace(db, actorId)
+		const wsB = await insertWorkspace(db, actorId)
+		await seedInstallation(wsA.id, actorId, installationId, { ownerLogin: 'acme-org' })
+
+		const app = await buildApp()
+		expect((await app.request(linkRequest(wsB.id, installationId))).status).toBe(200)
+		expect((await app.request(linkRequest(wsB.id, installationId))).status).toBe(200)
+
+		const [row] = await db
+			.select()
+			.from(integrations)
+			.where(and(eq(integrations.workspaceId, wsB.id), eq(integrations.externalId, installationId)))
+		const connected = await db
+			.select()
+			.from(events)
+			.where(
+				and(
+					eq(events.entityType, 'integration'),
+					eq(events.entityId, row.id),
+					eq(events.action, 'connected'),
+				),
+			)
+		expect(connected.map((e) => e.data)).toEqual(
+			expect.arrayContaining([
+				{ provider: 'github', reconnect: false },
+				{ provider: 'github', reconnect: true },
+			]),
+		)
+		expect(connected).toHaveLength(2)
 	})
 
 	it('carries the account type over from the source row, and leaves it unset for an older source', async () => {

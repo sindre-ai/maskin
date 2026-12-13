@@ -13,7 +13,7 @@ public protocol FollowActivityHosting: AnyObject {
 	/// Ends the card for one session. `dismissAfter` 0 removes it at once; the finished card lingers.
 	func end(sessionId: String, state: FollowActivityState?, dismissAfter: TimeInterval) async
 	/// Sessions that already have a card on this device (the app was relaunched with one up).
-	func activeSessionIds() -> Set<String>
+	func activeSessionIds() async -> Set<String>
 	func endAll() async
 }
 
@@ -78,7 +78,10 @@ public final class FollowActivityController {
 			shown = [:]
 			await host.endAll()
 		}
-		if id != nil { followedSessionIds.formUnion(host.activeSessionIds()) }
+		if id != nil {
+			let adopted = await host.activeSessionIds()
+			followedSessionIds.formUnion(adopted)
+		}
 	}
 
 	/// The merged list of working agents changed. Followed sessions that are still in it get their

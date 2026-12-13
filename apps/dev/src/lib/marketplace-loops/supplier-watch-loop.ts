@@ -10,7 +10,7 @@
 
 import {
 	SUPPLIER_WATCH_LOOP_ACTOR_SUPPLIER_MANAGER,
-	SUPPLIER_WATCH_LOOP_DESCRIPTION,
+	SUPPLIER_WATCH_LOOP_BODY,
 	SUPPLIER_WATCH_LOOP_NAME,
 	SUPPLIER_WATCH_LOOP_SLUG,
 	SUPPLIER_WATCH_LOOP_USE_CASE,
@@ -106,7 +106,9 @@ export const SUPPLIER_WATCH_LOOP = {
 	version: SUPPLIER_WATCH_LOOP_VERSION,
 	useCase: SUPPLIER_WATCH_LOOP_USE_CASE,
 	settings: SUPPLIER_WATCH_LOOP_SETTINGS,
-	description: SUPPLIER_WATCH_LOOP_DESCRIPTION,
+	description:
+		'Keeps what you know about suppliers and their products current, and tells you when a supplier change touches yours.',
+	body: SUPPLIER_WATCH_LOOP_BODY,
 } as const
 
 export const SUPPLIER_WATCH_ACTOR_IDS = [SUPPLIER_WATCH_LOOP_ACTOR_SUPPLIER_MANAGER] as const
