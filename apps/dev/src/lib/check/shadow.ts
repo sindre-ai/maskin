@@ -110,9 +110,15 @@ export async function remainingChecks(
 }
 
 /**
+ * A case the checker has not judged: no verdict yet, or one stored as unknown only because no
+ * checker existed when the person answered. Every other stored verdict is final.
+ */
+export const unjudgedCase = sql`(${checkEvalCases.checkerVerdict} IS NULL OR (${checkEvalCases.checkerVerdict} = 'unknown' AND ${checkEvalCases.unknownReason} = 'no_checker'))`
+
+/**
  * Stores the checker's verdict on a case. Over the daily cap the verdict is stored as
- * unknown with reason daily_cap, whatever the lines said. Only a case with no verdict yet is
- * filled, so a stored verdict is never overwritten.
+ * unknown with reason daily_cap, whatever the lines said. Only an unjudged case is filled
+ * (see `unjudgedCase`), so a stored verdict is never overwritten.
  */
 export async function fillShadowVerdict(
 	db: Database,
@@ -140,10 +146,32 @@ export async function fillShadowVerdict(
 			and(
 				eq(checkEvalCases.id, params.caseId),
 				eq(checkEvalCases.workspaceId, params.workspaceId),
-				sql`${checkEvalCases.checkerVerdict} IS NULL`,
+				unjudgedCase,
 			),
 		)
 	return { verdict, capped }
+}
+
+/** Stores unknown with a reason for a case the checker cannot read, so it is not picked up again. */
+export async function storeUnknownVerdict(
+	db: Database,
+	params: { caseId: string; workspaceId: string; reason: string; now?: Date },
+): Promise<void> {
+	await db
+		.update(checkEvalCases)
+		.set({
+			checkerVerdict: 'unknown',
+			checks: null,
+			unknownReason: params.reason,
+			judgedAt: params.now ?? new Date(),
+		})
+		.where(
+			and(
+				eq(checkEvalCases.id, params.caseId),
+				eq(checkEvalCases.workspaceId, params.workspaceId),
+				unjudgedCase,
+			),
+		)
 }
 
 /**

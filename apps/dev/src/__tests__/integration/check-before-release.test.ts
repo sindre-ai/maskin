@@ -5,10 +5,13 @@ import { events, checkEvalCases, checkResults, objects, workspaceMembers } from 
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { buildPastDraftCases } from '../../lib/check/draft-history'
+import { judgePendingCases } from '../../lib/check/judge'
 import { fillShadowVerdict, recordShadowForApproval } from '../../lib/check/shadow'
 import { recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
+import type { OutcomeChecker } from '../../lib/outcome-checker'
 import { decideSend, decideSendWithCause } from '../../lib/send-gate'
+import { ShadowJudgeScheduler } from '../../services/shadow-judge-scheduler'
 import { insertActor, insertObject, insertResendSendAccess, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
@@ -460,5 +463,105 @@ describe('the replay set', () => {
 				),
 			)
 		expect(kept?.checkerVerdict).toBe('pass')
+	})
+})
+
+describe('judging the shadow cases on a schedule', () => {
+	const yesForAll: OutcomeChecker = async ({ lines }) => ({
+		model: 'test',
+		verdicts: new Map(lines.map((l) => [l.id, { mark: 'yes' as const, reason: 'ok' }])),
+	})
+
+	async function caseRow(
+		s: Setup,
+		n: number,
+		extra: Partial<typeof checkEvalCases.$inferInsert> = {},
+	) {
+		const [row] = await db
+			.insert(checkEvalCases)
+			.values({
+				workspaceId: s.workspace.id,
+				kind: 'email',
+				objectId: crypto.randomUUID(),
+				source: 'ask_card',
+				proposedText: `text ${n}`,
+				personVerdict: 'as_is',
+				...extra,
+			})
+			.returning()
+		if (!row) throw new Error('no row')
+		return row
+	}
+
+	const reload = async (id: string) => {
+		const [row] = await db.select().from(checkEvalCases).where(eq(checkEvalCases.id, id))
+		return row
+	}
+
+	it('ends a case over the daily cap as unknown with the reason, and spends no model call', async () => {
+		const s = await setup()
+		const [a, b, c] = [await caseRow(s, 1), await caseRow(s, 2), await caseRow(s, 3)]
+		let calls = 0
+		const counting: OutcomeChecker = (input) => {
+			calls++
+			return yesForAll(input)
+		}
+		const result = await judgePendingCases(db, {
+			workspaceId: s.workspace.id,
+			checker: counting,
+			cap: 1,
+		})
+		expect(result).toEqual({ judged: 1, skippedForCap: 2 })
+		expect(calls).toBe(1)
+		expect((await reload(a.id))?.checkerVerdict).toBe('pass')
+		for (const id of [b.id, c.id]) {
+			const row = await reload(id)
+			expect(row?.checkerVerdict).toBe('unknown')
+			expect(row?.unknownReason).toBe('daily_cap')
+		}
+	})
+
+	it('judges a case stored as no_checker once a checker exists, and leaves other unknowns alone', async () => {
+		const s = await setup()
+		const waiting = await caseRow(s, 1, { checkerVerdict: 'unknown', unknownReason: 'no_checker' })
+		const capped = await caseRow(s, 2, { checkerVerdict: 'unknown', unknownReason: 'daily_cap' })
+		await judgePendingCases(db, { workspaceId: s.workspace.id, checker: yesForAll })
+		const judged = await reload(waiting.id)
+		expect(judged?.checkerVerdict).toBe('pass')
+		expect(judged?.unknownReason).toBeNull()
+		const untouched = await reload(capped.id)
+		expect(untouched?.checkerVerdict).toBe('unknown')
+		expect(untouched?.unknownReason).toBe('daily_cap')
+	})
+
+	it('stores a case with no text as unknown instead of picking it up again', async () => {
+		const s = await setup()
+		const empty = await caseRow(s, 1, { proposedText: null })
+		await judgePendingCases(db, { workspaceId: s.workspace.id, checker: yesForAll })
+		const row = await reload(empty.id)
+		expect(row?.checkerVerdict).toBe('unknown')
+		expect(row?.unknownReason).toBe('no_text')
+	})
+
+	it('the scheduler judges only workspaces that have a checker', async () => {
+		const withChecker = await setup()
+		const human = getTestActorId()
+		const noCheckerWs = await insertWorkspace(db, human)
+		const mine = await caseRow(withChecker, 1)
+		const [theirs] = await db
+			.insert(checkEvalCases)
+			.values({
+				workspaceId: noCheckerWs.id,
+				kind: 'email',
+				objectId: crypto.randomUUID(),
+				source: 'ask_card',
+				proposedText: 'no checker here',
+				personVerdict: 'as_is',
+			})
+			.returning()
+		await new ShadowJudgeScheduler(db, () => yesForAll).tick()
+		expect((await reload(mine.id))?.checkerVerdict).toBe('pass')
+		if (!theirs) throw new Error('no row')
+		expect((await reload(theirs.id))?.checkerVerdict).toBeNull()
 	})
 })
