@@ -20,7 +20,7 @@ vi.mock('../../../lib/pilot-hold', () => ({
 	checkPilotHold: (...a: unknown[]) => checkPilotHold(...a),
 }))
 
-import type { AgentAccess } from '../../../lib/integrations/agent-access'
+import { type AgentAccess, flatLevels } from '../../../lib/integrations/agent-access'
 import { gateMcpServer } from '../../../lib/integrations/tool-gate'
 import { toolRowKind } from '../../../lib/mandates/tool-call'
 
@@ -37,7 +37,7 @@ describe('gateMcpServer: rules and the hold outside a flow', () => {
 			integrationId: 'int-1',
 			provider: 'linear',
 			providerLabel: 'Linear',
-			access,
+			levels: flatLevels(access, 'linear'),
 			sessionId: sessionId ?? undefined,
 		})
 		const reads = vi.fn(async () => ({ content: [{ type: 'text' as const, text: 'issues' }] }))
