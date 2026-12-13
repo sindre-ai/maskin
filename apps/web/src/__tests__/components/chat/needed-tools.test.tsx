@@ -102,7 +102,7 @@ describe('NeededTools', () => {
 			'linear',
 		])
 		expect(screen.getByRole('heading', { name: 'Tools for this job' })).toBeInTheDocument()
-		expect(screen.getByText('1 more tool needs setup')).toBeInTheDocument()
+		expect(screen.getByText('2 more tools need setup')).toBeInTheDocument()
 	})
 
 	it('offers Outlook beside Gmail so a person on Outlook can connect their own mail', () => {
@@ -125,7 +125,7 @@ describe('NeededTools', () => {
 		}
 		renderTools([{ provider: 'gmail' }])
 
-		expect(screen.getByText('Connected: Microsoft')).toBeInTheDocument()
+		expect(screen.getByText('Ready for Scout: Microsoft')).toBeInTheDocument()
 		expect(screen.queryByTestId('connect-card')).not.toBeInTheDocument()
 	})
 
