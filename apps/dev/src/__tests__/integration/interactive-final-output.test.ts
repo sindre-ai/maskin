@@ -1259,12 +1259,56 @@ ${surviving}
 
 			expect(stopped).toEqual([{ sessionId: session.id, reason: 'login_expired' }])
 			const rows = await messagesFor(conversationId)
-			// The body is the plain line; the provider's own text stays on the message.
-			expect(rows[0]?.content).toBe('Maskin could not run this. Nothing was created.')
+			// The body says the login was lost and the message was not acted on; the provider's own
+			// text stays on the message.
+			expect(rows[0]?.content).toContain('lost its sign-in')
+			expect(rows[0]?.content).toContain('was not acted on')
+			expect(rows[0]?.content).toContain('Send your message again')
+			expect(rows[0]?.content).not.toContain('OAuth session expired')
 			expect(
 				(rows[0]?.metadata as { final_output?: { error_detail?: string } })?.final_output
 					?.error_detail,
 			).toContain('OAuth session expired')
+		})
+
+		it('stops a session whose login was rejected and restarts the chat on a fresh one, once', async () => {
+			const stopped: string[] = []
+			const resumed: string[] = []
+			const instance = new InteractiveTurnFinalizer(db, {
+				delay: async () => {},
+				onSubscriptionLimit: async () => null,
+				onStopSession: async (sessionId) => {
+					stopped.push(sessionId)
+				},
+				onResumeAfterMove: async ({ conversationId: id }) => {
+					resumed.push(id)
+				},
+			})
+			const session = await seedSession()
+			if (!session) throw new Error('no session')
+
+			await feedInstance(
+				instance,
+				session.id,
+				`${resultLine({ is_error: true, result: 'Invalid API key · Please run /login' })}
+`,
+			)
+			await instance.settlePendingRetries()
+
+			expect(stopped).toEqual([session.id])
+			expect(resumed).toEqual([conversationId])
+			const rows = await messagesFor(conversationId)
+			expect(rows[0]?.content).toContain("I'm starting a fresh session")
+
+			// The fresh session dies the same way: no second restart, the message tells the person.
+			await feedInstance(
+				instance,
+				session.id,
+				`${resultLine({ is_error: true, result: 'Invalid API key · Please run /login 2' })}
+`,
+			)
+			await instance.settlePendingRetries()
+			expect(resumed).toEqual([conversationId])
 		})
 
 		it('keeps the session running for a 403 block page that also opens with Failed to authenticate', async () => {
