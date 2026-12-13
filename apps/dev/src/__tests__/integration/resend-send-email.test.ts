@@ -1,6 +1,13 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, actors, integrations, objects, workspaceMembers } from '@maskin/db/schema'
+import {
+	events,
+	actors,
+	integrations,
+	mandates,
+	objects,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
@@ -555,5 +562,93 @@ describe('resend_send_email: when Resend does not confirm', () => {
 
 		expect(res.status).toBe(409)
 		expect(JSON.stringify(await res.json())).toContain('not verified')
+	})
+})
+
+describe('resend_send_email: the mandate rules on the route', () => {
+	const addRow = (s: Setup, tier: 'ask' | 'do_and_tell' | 'check_then_do', kind = 'agent_email') =>
+		db.insert(mandates).values({ workspaceId: s.workspace.id, kind, tier, source: 'person' })
+	/** The recipients of insertEmail (to and cc) as live contacts, so they count as known. */
+	const knowRecipients = async (s: Setup) => {
+		for (const email of ['ada@example.com', 'dan@example.com']) {
+			await insertObject(db, s.workspace.id, s.human, {
+				type: 'contact',
+				status: 'new_lead',
+				metadata: { email },
+			})
+		}
+	}
+
+	it('keeps today for a workspace with no rows: an unapproved draft to a first contact goes out', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		const email = await insertEmail(s, { approve: false })
+		fetchMock.mockResolvedValueOnce(resendOk('em_today'))
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(200)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('holds a first contact from the first row on, and sends nothing', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await addRow(s, 'ask', 'slack_message')
+		const email = await insertEmail(s, { approve: false })
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(403)
+		expect(JSON.stringify(await res.json())).toContain('First contact')
+		expect(fetchMock).not.toHaveBeenCalled()
+		expect(await eventsOn(s.workspace.id, email.id, 'delivered')).toHaveLength(0)
+	})
+
+	it('holds a price to a known contact once rows exist', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await knowRecipients(s)
+		await addRow(s, 'ask', 'slack_message')
+		const email = await insertEmail(s, { approve: false, content: 'The price is 500 EUR.' })
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(403)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('sends a plain text to known contacts once rows exist', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await knowRecipients(s)
+		await addRow(s, 'ask', 'slack_message')
+		const email = await insertEmail(s, { approve: false })
+		fetchMock.mockResolvedValueOnce(resendOk('em_known'))
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(200)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('holds when the row for agent email is Ask, even for a known contact', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await knowRecipients(s)
+		await addRow(s, 'ask')
+		const email = await insertEmail(s, { approve: false })
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(403)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('does not touch a draft a person approved, even to a first contact with rows in place', async () => {
+		const s = await setup()
+		await addRow(s, 'ask')
+		const email = await insertEmail(s)
+		fetchMock.mockResolvedValueOnce(resendOk('em_approved'))
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id })
+
+		expect(res.status).toBe(200)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
 	})
 })
