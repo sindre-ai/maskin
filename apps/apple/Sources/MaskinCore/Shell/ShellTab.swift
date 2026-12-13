@@ -20,11 +20,11 @@ public enum ShellTab: String, CaseIterable, Hashable, Identifiable, Sendable {
 		case .loops: "Flows"
 		case .objects: "Items"
 		case .search: "Search"
-		case .newChat: "New"
+		case .newChat: "New chat"
 		}
 	}
 
-	/// What VoiceOver says for the round "+" tab, whose visible title is only "New".
+	/// What VoiceOver says for the round "+" tab, whose visible title is only "New chat".
 	public static let newChatAccessibilityLabel = "New chat with Chief of Staff"
 
 	/// What the floating bar at the top of this tab's root screen holds, left to right. Search has

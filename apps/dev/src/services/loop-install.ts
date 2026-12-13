@@ -378,7 +378,7 @@ export async function installLoopInTransaction(
 				workspaceId,
 				type: 'loop',
 				title: loop.name,
-				content: loop.description,
+				content: shippedSettings?.body ?? loop.description,
 				// Marketplace templates are pre-vetted, but the loop is still new to
 				// this workspace's data — start it at `pilot` rather than
 				// `live` so its first runs get a look before it's fully

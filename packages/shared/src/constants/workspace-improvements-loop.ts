@@ -14,7 +14,8 @@ export const WORKSPACE_IMPROVEMENTS_ROLE_CHIEF_OF_STAFF = 'role:chief-of-staff'
 
 export const WORKSPACE_IMPROVEMENTS_LOOP_SLUG = 'workspace-improvements-loop'
 export const WORKSPACE_IMPROVEMENTS_LOOP_NAME = 'Workspace improvements'
-export const WORKSPACE_IMPROVEMENTS_LOOP_VERSION = '1.0.0'
+// 1.0.1: the marketplace description is one sentence; the long text moved to the flow body (WORKSPACE_IMPROVEMENTS_LOOP_BODY).
+export const WORKSPACE_IMPROVEMENTS_LOOP_VERSION = '1.0.1'
 export const WORKSPACE_IMPROVEMENTS_LOOP_USE_CASE = 'Operations'
-export const WORKSPACE_IMPROVEMENTS_LOOP_DESCRIPTION =
+export const WORKSPACE_IMPROVEMENTS_LOOP_BODY =
 	"Turns the Workspace Coach's findings into clear recommendations. Three times a week the Coach sweeps your agents, flows, triggers and feedback, files improvement insights and clusters them by theme into one recommendation with a concrete fix. It then records what was applied or rejected, so later coaching learns from it. Every day the Chief of Staff checks the flow against its two targets, chases what is stuck, and every Monday refreshes a Results tab that brings forward only what deserves a person. Runs on the Workspace Coach and Chief of Staff your workspace already has."

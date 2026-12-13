@@ -55,12 +55,11 @@ export function RelationshipNode({
 }: RelationshipNodeProps) {
 	const canWrite = useCanWrite()
 	const verb = relationshipVerb(rel.type, direction)
-	const linkedId = direction === 'outbound' ? rel.targetId : rel.sourceId
-	// Prefer the denormalized title for whichever side `linkedId` actually
-	// refers to — falling back to the *other* side's title would show the
+	// Prefer the denormalized title for whichever side the link
+	// points at — falling back to the *other* side's title would show the
 	// currently-viewed object's own title instead of the missing link's.
 	const linkedTitle = direction === 'outbound' ? rel.targetTitle : rel.sourceTitle
-	const title = linked?.title ?? linkedTitle ?? `Unknown (${linkedId.slice(0, 8)})`
+	const title = linked?.title ?? linkedTitle ?? 'Item removed'
 	const isMissing = !linked
 
 	return (

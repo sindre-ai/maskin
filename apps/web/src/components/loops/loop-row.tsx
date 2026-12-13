@@ -4,6 +4,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import type { ActorListItem, LoopSummary } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatFigure } from '@/lib/format-number'
+import { highlightText } from '@/lib/search-highlight'
 import { Link } from '@tanstack/react-router'
 import { UPGRADE_PILL, isLiveLoopPill, loopPillStyle } from './loop-pill'
 import { paceVerdict } from './target-card'
@@ -63,7 +64,10 @@ export function LoopRow({
 	busyAgentCount = 0,
 	showNoCreditsPill = false,
 	onNoCreditsClick,
+	query = '',
 }: {
+	/** The words typed in the list's search, marked in the name and the line under it. */
+	query?: string
 	loop: LoopSummary
 	actors: ActorListItem[] | undefined
 	/** How many of this loop's agents have a live session right now — drives the
@@ -106,10 +110,12 @@ export function LoopRow({
 			/>
 			<div className="min-w-0 flex-1 leading-[1.35]">
 				<p className="truncate text-[15px] font-bold tracking-[-0.01em] text-foreground">
-					{loop.name ?? 'Untitled flow'}
+					{loop.name ? highlightText(loop.name, query) : 'Untitled flow'}
 				</p>
 				{loop.content && (
-					<p className="mt-0.5 truncate text-[13px] text-muted-foreground">{loop.content}</p>
+					<p className="mt-0.5 truncate text-[13px] text-muted-foreground">
+						{highlightText(loop.content, query)}
+					</p>
 				)}
 				{progress && (
 					<div className="mt-1.5 flex min-w-0 items-center gap-2 text-[11.5px] text-muted-foreground">

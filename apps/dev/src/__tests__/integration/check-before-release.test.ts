@@ -1,14 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import {
-	events,
-	checkEvalCases,
-	checkResults,
-	objects,
-	sendPermissions,
-	workspaceMembers,
-} from '@maskin/db/schema'
+import { events, checkEvalCases, checkResults, objects, workspaceMembers } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { buildPastDraftCases } from '../../lib/check/draft-history'
@@ -19,8 +12,11 @@ import { buildObjectPreview } from '../../lib/object-preview'
 import type { OutcomeChecker } from '../../lib/outcome-checker'
 import { decideSend, decideSendWithCause } from '../../lib/send-gate'
 import { ShadowJudgeScheduler } from '../../services/shadow-judge-scheduler'
-import { insertActor, insertObject, insertSendMode, insertWorkspace } from '../factories'
+import { insertActor, insertObject, insertResendSendAccess, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
+
+/** The send tool the tests judge: Resend's own address email. */
+const SEND_TOOL = 'resend_send_email'
 
 const { default: checkRoutes } = await import('../../routes/object-check-results')
 const { default: roleRoutes } = await import('../../routes/actor-checker-role')
@@ -61,13 +57,13 @@ async function setup() {
 		metadata: { kind: 'email', to: 'Ada Lovelace <ada@example.com>', subject: 'Thursday' },
 	})
 	if (!draft) throw new Error('draft was not inserted')
-	await insertSendMode(db, {
+	const integrationId = await insertResendSendAccess(db, {
 		workspaceId: workspace.id,
-		agentId: author.id,
-		kind: 'email',
-		mode: 'always_allow',
+		actorId: author.id,
+		access: 'read_write',
+		createdBy: human,
 	})
-	return { human, workspace, author, checker, draft }
+	return { human, workspace, author, checker, draft, integrationId }
 }
 type Setup = Awaited<ReturnType<typeof setup>>
 
@@ -95,7 +91,9 @@ const gate = (s: Setup, hash: string, author: string | null = s.author.id) =>
 	decideSend(db, {
 		workspaceId: s.workspace.id,
 		agentId: s.author.id,
-		kind: 'email',
+		integrationId: s.integrationId,
+		tool: SEND_TOOL,
+		conversationId: null,
 		check: { objectId: s.draft.id, contentHash: hash, authorActorId: author },
 	})
 
@@ -197,7 +195,9 @@ describe('the gate and a check result', () => {
 		const detail = await decideSendWithCause(db, {
 			workspaceId: s.workspace.id,
 			agentId: s.author.id,
-			kind: 'email',
+			integrationId: s.integrationId,
+			tool: SEND_TOOL,
+			conversationId: null,
 			check: { objectId: s.draft.id, contentHash: hashOf(edited), authorActorId: s.author.id },
 		})
 		expect(detail).toEqual({ decision: 'needs_approval', checkHold: 'stale' })
@@ -216,32 +216,36 @@ describe('the gate and a check result', () => {
 		expect(await gate(s, hash)).toBe('needs_approval')
 	})
 
-	it('does not count a result whose checker is the author, and never loosens a setting', async () => {
+	it('does not count a result whose checker is the author, and never loosens a level', async () => {
 		const s = await setup()
 		const hash = hashOf(s.draft)
 		await submit(s, s.checker.id, { content_hash: hash, checks: goodLines })
 		expect(await gate(s, hash, s.checker.id)).toBe('needs_approval')
 
-		const setMode = (mode: 'ask_first' | 'deny') =>
-			db
-				.update(sendPermissions)
-				.set({ mode })
-				.where(
-					and(
-						eq(sendPermissions.workspaceId, s.workspace.id),
-						eq(sendPermissions.agentId, s.author.id),
-					),
-				)
-		await setMode('ask_first')
+		const setAccess = (access: 'draft' | 'read') =>
+			insertResendSendAccess(db, {
+				workspaceId: s.workspace.id,
+				actorId: s.author.id,
+				access,
+				createdBy: s.human,
+				integrationId: s.integrationId,
+			})
+		await setAccess('draft')
 		expect(await gate(s, hash)).toBe('needs_approval')
-		await setMode('deny')
+		await setAccess('read')
 		expect(await gate(s, hash)).toBe('denied')
 	})
 
 	it('decides as before for a caller that asks for no check', async () => {
 		const s = await setup()
 		expect(
-			await decideSend(db, { workspaceId: s.workspace.id, agentId: s.author.id, kind: 'email' }),
+			await decideSend(db, {
+				workspaceId: s.workspace.id,
+				agentId: s.author.id,
+				integrationId: s.integrationId,
+				tool: SEND_TOOL,
+				conversationId: null,
+			}),
 		).toBe('send_now')
 	})
 

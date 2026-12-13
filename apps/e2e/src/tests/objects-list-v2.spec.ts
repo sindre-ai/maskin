@@ -25,10 +25,10 @@ test.describe('Objects list — v2 control row', () => {
 			// Land on the bet tab with a status filter that matches nothing.
 			await page.goto(`/${account.workspaceId}/objects?type=bet&status=done`)
 
-			const empty = page.getByText(/No bets .* right now\.|No bets match these filters\./)
+			const empty = page.getByText('No items match these filters')
 			await expect(empty).toBeVisible({ timeout: 15000 })
 
-			const clear = page.getByRole('button', { name: 'Clear all filters' })
+			const clear = page.getByRole('button', { name: 'Clear filters', exact: true })
 			await expect(clear).toBeVisible()
 			await clear.click()
 

@@ -41,11 +41,10 @@ private struct StubSearch: SearchRemote {
 				subtitle: "in progress", snippet: "Before we launch we need push notifications, TestFlight and a privacy review.",
 				detail: "task", updatedAt: Date(timeIntervalSinceNow: -3600)),
 			SearchResult(kind: .object, entityId: "o2", title: "Launch retro", subtitle: "done", detail: "insight"),
+			SearchResult(
+				kind: .file, entityId: "f1", title: "launch-plan.md", subtitle: "Markdown, 2 KB", detail: "file_document",
+				updatedAt: Date(timeIntervalSinceNow: -7200)),
 		])
-	}
-	func searchFiles(query: String, limit: Int) async throws -> [SearchResult] {
-		if fail { throw SearchError("You're offline.", isOffline: true) }
-		return [SearchResult(kind: .file, entityId: "f1", title: "launch-plan.md", subtitle: "Markdown", snippet: "The plan for launch week", detail: "text/markdown")]
 	}
 	func people() async throws -> [SearchPerson] {
 		[

@@ -7,8 +7,10 @@ extension View {
 	/// pulled down past the top and let go, then a field pinned above the content that filters this
 	/// page only. Cancel (or an empty close) clears the filter. Pulling down is search here, so these
 	/// pages have no pull-to-refresh: their data arrives live over the event stream.
-	func pageSearch(text: Binding<String>, isPresented: Binding<Bool>, prompt: String) -> some View {
-		modifier(PageSearchModifier(text: text, isPresented: isPresented, prompt: prompt))
+	func pageSearch(
+		text: Binding<String>, isPresented: Binding<Bool>, prompt: String, filters: ListSearchFilters? = nil
+	) -> some View {
+		modifier(PageSearchModifier(text: text, isPresented: isPresented, prompt: prompt, filters: filters))
 	}
 }
 
@@ -16,6 +18,8 @@ private struct PageSearchModifier: ViewModifier {
 	@Binding var text: String
 	@Binding var isPresented: Bool
 	let prompt: String
+	/// The pills and the @ menu of this list; nil keeps the plain field.
+	let filters: ListSearchFilters?
 	@FocusState private var focused: Bool
 
 	/// How far past the top the list must be pulled before letting go opens search.
@@ -40,6 +44,11 @@ private struct PageSearchModifier: ViewModifier {
 							Image(systemName: "magnifyingglass")
 								.foregroundStyle(MaskinColor.ink4)
 								.accessibilityHidden(true)
+							if let filters {
+								ForEach(filters.pills) { pill in
+									ListSearchPillView(pill: pill) { filters.remove(pill) }
+								}
+							}
 							TextField(prompt, text: $text)
 								.focused($focused)
 								.font(MaskinTypeface.sans(MaskinFontSize.t17, relativeTo: .body))
@@ -48,14 +57,18 @@ private struct PageSearchModifier: ViewModifier {
 								#if os(iOS)
 									.textInputAutocapitalization(.never)
 								#endif
-							if !text.isEmpty {
+							if !text.isEmpty || !(filters?.pills.isEmpty ?? true) {
 								Button {
 									text = ""
+									filters?.clearAll()
+									focused = true
 								} label: {
 									Image(systemName: "xmark.circle.fill").foregroundStyle(MaskinColor.ink5)
+										.frame(minWidth: MaskinSpace.touchMin, minHeight: MaskinSpace.touchMin)
+										.contentShape(Rectangle())
 								}
 								.buttonStyle(.plain)
-								.accessibilityLabel("Clear")
+								.accessibilityLabel("Clear search")
 							}
 						}
 						.padding(.horizontal, MaskinSpace.s9)
@@ -73,12 +86,24 @@ private struct PageSearchModifier: ViewModifier {
 								.contentShape(Circle())
 						}
 						.buttonStyle(.plain)
-						.accessibilityLabel("Cancel")
+						.accessibilityLabel("Close search")
 					}
 					.padding(.horizontal, MaskinSpace.s9)
 					.padding(.vertical, MaskinSpace.s3)
 					.transition(.move(edge: .top).combined(with: .opacity))
 					.onAppear { focused = true }
+				}
+			}
+			.overlay(alignment: .top) {
+				// The @ menu sits under the field while an "@word" is being typed.
+				if isPresented, let filters, let menu = filters.menu(for: text) {
+					ListSearchMenuView(sections: menu) { option in
+						MaskinHaptics.play(.selection)
+						text = ListSearchMenu.textAfterPicking(text)
+						filters.pick(option)
+					}
+					.padding(.top, Self.fieldHeight + MaskinSpace.s6)
+					.padding(.horizontal, MaskinSpace.s9)
 				}
 			}
 			.animation(MaskinMotion.quick, value: isPresented)

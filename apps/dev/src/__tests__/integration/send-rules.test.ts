@@ -1,7 +1,7 @@
-import { mandates, workspaceMembers } from '@maskin/db/schema'
+import { integrations, mandates, workspaceMembers } from '@maskin/db/schema'
 import { lookUpSettlingRule } from '../../lib/ask-settlement'
 import { decideSendByRules, emailAudienceFacts } from '../../lib/mandates/send-rules'
-import { insertActor, insertObject, insertSendMode, insertWorkspace } from '../factories'
+import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 async function insertAgent(workspaceId: string) {
@@ -124,11 +124,28 @@ describe('lookUpSettlingRule', () => {
 				source: 'person',
 			})
 		}
-		await insertSendMode(db, {
+		// The agent's level on Gmail stands in for the send setting: Full is always_allow, Draft is
+		// ask_first, Read is deny.
+		const [gmail] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: ws.id,
+				provider: 'gmail',
+				status: 'active',
+				credentials: 'x',
+				defaultAgentAccess: 'read',
+				createdBy: getTestActorId(),
+			})
+			.returning()
+		if (!gmail) throw new Error('integration was not inserted')
+		await insertAgentGrant(db, {
 			workspaceId: ws.id,
-			agentId: agent.id,
-			kind: 'email',
-			mode: sendMode,
+			integrationId: gmail.id,
+			actorId: agent.id,
+			access: { always_allow: 'read_write', ask_first: 'draft', deny: 'read' }[sendMode] as
+				| 'read_write'
+				| 'draft'
+				| 'read',
 		})
 		const draft = await insertObject(db, ws.id, getTestActorId(), {
 			type: 'task',
@@ -163,7 +180,7 @@ describe('lookUpSettlingRule', () => {
 		}
 	})
 
-	it('respects the send setting: a Do and tell row does not settle on Ask first or Deny', async () => {
+	it('respects the level on Gmail: a Do and tell row does not settle on Ask first or Deny', async () => {
 		for (const mode of ['ask_first', 'deny'] as const) {
 			const { question } = await setup(
 				'do_and_tell',

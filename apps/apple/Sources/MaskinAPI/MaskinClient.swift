@@ -41,6 +41,9 @@ struct MaskinAuthMiddleware: ClientMiddleware {
 	) async throws -> (HTTPResponse, HTTPBody?) {
 		var request = request
 		request.headerFields[.xClientSource] = clientSource
+		// Says this build reads the Draft access level, so the API sends it as it is. A build that
+		// does not send this is shown Draft as Read.
+		request.headerFields[.xClientLevels] = "draft"
 		if let clientBuild { request.headerFields[.xClientBuild] = clientBuild }
 		if let clientVersion { request.headerFields[.xClientVersion] = clientVersion }
 		var sentKey: String?
@@ -60,6 +63,7 @@ struct MaskinAuthMiddleware: ClientMiddleware {
 
 extension HTTPField.Name {
 	static let xClientSource = HTTPField.Name("X-Client-Source")!
+	static let xClientLevels = HTTPField.Name("X-Client-Levels")!
 	static let xClientBuild = HTTPField.Name(ClientBuild.headerName)!
 	static let xClientVersion = HTTPField.Name(ClientVersion.headerName)!
 	static let xWorkspaceId = HTTPField.Name("X-Workspace-Id")!

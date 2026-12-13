@@ -142,7 +142,7 @@ function withParticipantFilter() {
 	] as never)
 }
 
-const menu = () => screen.queryByRole('listbox', { name: 'People and agents' })
+const menu = () => screen.queryByRole('listbox', { name: 'Search in, and people and agents' })
 const lastParams = () => vi.mocked(api.search.query).mock.calls.at(-1)?.[1]
 
 describe('SearchPageV2 @ menu', () => {
@@ -191,15 +191,30 @@ describe('SearchPageV2 @ menu', () => {
 		)
 	})
 
-	it('keeps an @ that matches nobody as plain words', async () => {
+	it('keeps an @ that matches nothing as plain words, with one muted line per section', async () => {
 		withParticipantFilter()
 		const user = userEvent.setup()
 		renderPage()
 		await user.type(field(), '@zzz')
 		await waitFor(() => expect(lastParams()).toEqual({ q: '@zzz' }))
-		expect(menu()).not.toBeInTheDocument()
+		expect(menu()).toBeInTheDocument()
+		expect(screen.getByText('No type starts with “@zzz”.')).toBeInTheDocument()
+		expect(screen.getByText('Nobody named “zzz”.')).toBeInTheDocument()
 		await user.keyboard('{Enter}')
 		expect(screen.queryByRole('button', { name: /Remove filter/ })).not.toBeInTheDocument()
+	})
+
+	it('offers the types in a Search in section, and picking one adds a type pill that filters', async () => {
+		withParticipantFilter()
+		const user = userEvent.setup()
+		renderPage()
+		await user.type(field(), '@ch')
+		expect(await screen.findByText('Search in')).toBeInTheDocument()
+		await user.click(await screen.findByRole('option', { name: /Chats/ }))
+		expect(await screen.findByRole('button', { name: 'Remove filter: Chats' })).toBeInTheDocument()
+		expect(screen.getByText('Type: Chats')).toBeInTheDocument()
+		expect(field()).toHaveValue('')
+		await waitFor(() => expect(lastParams()).toEqual({ types: 'chat' }))
 	})
 
 	it('Esc closes the menu and keeps the typed text', async () => {
@@ -259,7 +274,7 @@ describe('SearchPageV2 results', () => {
 		expect(screen.getByRole('group', { name: 'Flows' })).toBeInTheDocument()
 	})
 
-	it('shows the chat snippet but no snippet on other rows', async () => {
+	it('shows a readable snippet, the kind and status, and a short age on every row', async () => {
 		searchState.current = { q: 'hans' }
 		vi.mocked(api.search.query).mockResolvedValue(
 			response({
@@ -270,18 +285,55 @@ describe('SearchPageV2 results', () => {
 						type: 'loop',
 						title: 'Hans follow-up flow',
 						sub: null,
-						snippet: 'a flow body that must not show',
+						snippet: '> **In one line:** a flow body',
 						status: 'live',
 						statusGroup: 'in_progress',
-						updatedAt: null,
+						updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+					},
+					{
+						id: ROW_IDS.company,
+						group: 'people',
+						type: 'person',
+						title: 'Hans Person',
+						sub: null,
+						snippet: null,
+						status: 'member',
+						statusGroup: 'in_progress',
+						updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
 					},
 				],
-				total: 1,
+				total: 2,
 			}),
 		)
 		renderPage()
-		await screen.findByRole('option', { name: /Hans follow-up flow/ })
-		expect(screen.queryByText(/a flow body that must not show/)).not.toBeInTheDocument()
+		const flow = await screen.findByRole('option', { name: /Hans follow-up flow/ })
+		expect(flow).toHaveTextContent('In one line: a flow body')
+		expect(flow).not.toHaveTextContent('**')
+		expect(flow).toHaveTextContent('Flow')
+		expect(flow).toHaveTextContent('live')
+		expect(flow).toHaveTextContent(/3h$/)
+		// A person's update time is a profile edit, so it shows no age.
+		const person = screen.getByRole('option', { name: /Hans Person/ })
+		expect(person).not.toHaveTextContent(/\d+h$/)
+	})
+
+	it('puts the count line before the filters', async () => {
+		searchState.current = { q: 'hans' }
+		renderPage()
+		await screen.findByRole('option', { name: /Hans on pricing/ })
+		const count = screen.getByText(/2 results/, { selector: 'p' })
+		const types = screen.getByRole('region', { name: 'Type' })
+		expect(count.compareDocumentPosition(types) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	})
+
+	it('offers Ask Chief of Staff when nothing matches', async () => {
+		searchState.current = { q: 'zzzz' }
+		vi.mocked(api.search.query).mockResolvedValueOnce(empty())
+		vi.mocked(api.actors.list).mockResolvedValue([
+			{ id: 'cos-1', type: 'agent', name: 'Chief of Staff' },
+		] as never)
+		renderPage()
+		expect(await screen.findByRole('button', { name: 'Ask Chief of Staff' })).toBeInTheDocument()
 	})
 
 	it('shows skeletons while the first answer is on its way', async () => {
@@ -531,6 +583,56 @@ describe('SearchPageV2 chips', () => {
 		})
 		// The words stay.
 		expect(field()).toHaveValue('hans')
+	})
+})
+
+describe('SearchPageV2 Files group', () => {
+	const FILE_ID = '00000000-0000-4000-8000-0000000000f1'
+	const withFile = () =>
+		response({
+			results: [
+				...response().results,
+				{
+					id: FILE_ID,
+					group: 'files',
+					type: 'file_html',
+					title: 'Hans pricing page',
+					sub: 'HTML page, 48 KB',
+					snippet: null,
+					// The server stamps a file with the status word 'file', which falls in In progress.
+					status: 'file',
+					statusGroup: 'in_progress',
+					updatedAt: null,
+				},
+			],
+			total: 3,
+			facets: {
+				types: { chat: 1, loop: 1, file: 1 },
+				statuses: { needs_you: 0, in_progress: 1, new: 1, done: 0, archived: 0 },
+			},
+		})
+
+	it('Show only files makes Files the one Type filter, and the link goes away', async () => {
+		const user = userEvent.setup()
+		vi.mocked(api.search.query).mockResolvedValue(withFile())
+		searchState.current = { q: 'hans', types: 'loop' }
+		renderPage()
+		await screen.findByRole('option', { name: /Hans pricing page/ })
+		expect(screen.getByRole('button', { name: 'Remove filter: Flows' })).toBeInTheDocument()
+
+		await user.click(screen.getByRole('button', { name: 'Show only files' }))
+
+		expect(screen.queryByRole('button', { name: 'Remove filter: Flows' })).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /Remove filter: File/ })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Show only files' })).not.toBeInTheDocument()
+	})
+
+	it('draws no link on the other groups', async () => {
+		vi.mocked(api.search.query).mockResolvedValue(withFile())
+		searchState.current = { q: 'hans' }
+		renderPage()
+		await screen.findByRole('option', { name: /Hans pricing page/ })
+		expect(screen.getAllByRole('button', { name: /^Show only/ })).toHaveLength(1)
 	})
 })
 

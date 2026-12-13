@@ -10,7 +10,7 @@
 // Snapshot helpers live in ./loop-snapshot; snapshot data in ./loop-data.
 
 import {
-	WORKSPACE_IMPROVEMENTS_LOOP_DESCRIPTION,
+	WORKSPACE_IMPROVEMENTS_LOOP_BODY,
 	WORKSPACE_IMPROVEMENTS_LOOP_NAME,
 	WORKSPACE_IMPROVEMENTS_LOOP_SLUG,
 	WORKSPACE_IMPROVEMENTS_LOOP_USE_CASE,
@@ -102,7 +102,9 @@ export const WORKSPACE_IMPROVEMENTS_LOOP = {
 	version: WORKSPACE_IMPROVEMENTS_LOOP_VERSION,
 	useCase: WORKSPACE_IMPROVEMENTS_LOOP_USE_CASE,
 	settings: WORKSPACE_IMPROVEMENTS_SETTINGS,
-	description: WORKSPACE_IMPROVEMENTS_LOOP_DESCRIPTION,
+	description:
+		"Turns the Workspace Coach's findings into clear recommendations with a concrete fix, and records what was applied.",
+	body: WORKSPACE_IMPROVEMENTS_LOOP_BODY,
 } as const
 
 /** The bundle ships no agents of its own. */

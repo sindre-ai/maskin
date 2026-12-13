@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FLAGS, isFlagEnabled, parseFeatureFlagConfig } from '../../../../lib/feature-flags'
 import { GATEWAY_PROVIDERS } from '../../../../lib/integrations/mcp-gateway'
 import { config as cloudflare } from '../../../../lib/integrations/providers/cloudflare/config'
 import { config as datadog } from '../../../../lib/integrations/providers/datadog/config'
@@ -163,19 +162,8 @@ describe.each(CASES)('$config.displayName provider config', (c) => {
 	})
 })
 
-describe('developer-data flag', () => {
+describe('developer-data providers', () => {
 	it('lists exactly the ten providers', () => {
 		expect([...DEVELOPER_DATA_PROVIDERS].sort()).toEqual(CASES.map((c) => c.config.name).sort())
-	})
-
-	it('is off unless the actor is a tester', () => {
-		const actor = '00000000-0000-4000-8000-000000000001'
-		const off = parseFeatureFlagConfig({})
-		const on = parseFeatureFlagConfig({
-			FF_TESTER_ACTOR_IDS: actor,
-			FF_TESTER_FEATURES: FLAGS.DEVELOPER_DATA_INTEGRATIONS,
-		})
-		expect(isFlagEnabled(actor, FLAGS.DEVELOPER_DATA_INTEGRATIONS, off)).toBe(false)
-		expect(isFlagEnabled(actor, FLAGS.DEVELOPER_DATA_INTEGRATIONS, on)).toBe(true)
 	})
 })

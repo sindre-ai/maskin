@@ -14,7 +14,7 @@ import { registerLinkedInMcpInstance } from '../../lib/integrations/providers/li
 import { __setLinkedInClientForTests } from '../../lib/integrations/providers/linkedin-unipile/operations'
 import type { LinkedInClient } from '../../lib/integrations/providers/linkedin-unipile/unipile-client'
 import { AUTO_SENT_ACTION } from '../../lib/object-delivery'
-import { insertLinkedinSendModes, insertObject, insertWorkspace } from '../factories'
+import { insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 /**
@@ -91,12 +91,9 @@ function stubClient() {
 	}
 }
 
-/** `mode` null saves no setting at all, the way a fresh workspace starts. */
 async function connect(withRows: boolean) {
-	const mode = 'always_allow' as const
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
-	await insertLinkedinSendModes(db, { workspaceId: ws.id, agentId: actorId, mode })
 	if (withRows) {
 		await db.insert(mandates).values(
 			[
@@ -126,6 +123,13 @@ async function connect(withRows: boolean) {
 		})
 		.returning()
 	if (!integration) throw new Error('integration was not inserted')
+	// The agent has Full on LinkedIn, so a send goes out as given and only the rules can hold it.
+	await insertAgentGrant(db, {
+		workspaceId: ws.id,
+		integrationId: integration.id,
+		actorId,
+		access: 'read_write',
+	})
 	const cfg: LinkedInMcpInstanceConfig = {
 		unipileAccSlug: 'test-acc',
 		identityType: 'personal',

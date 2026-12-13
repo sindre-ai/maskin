@@ -168,7 +168,9 @@ describe('PUT /api/integrations/:id/grants on a saved key (Integration)', () => 
 		const res = await putGrants(appFor(s.human), s.ws.id, s.integrationId, on(s.agentA.id))
 		expect(res.status).toBe(200)
 		const body = await res.json()
-		expect(body).toEqual(on(s.agentA.id))
+		expect(body).toEqual({
+			grants: on(s.agentA.id).grants.map((g) => ({ ...g, groupLevels: null })),
+		})
 		expect(await grantedIds(s.integrationId)).toEqual([s.agentA.id])
 
 		const rows = await scopeRows(s)

@@ -108,6 +108,8 @@ const LEAN_FIELDS = [
 	'needsReconnect',
 	'missingScopes',
 	'defaultAgentAccess',
+	'defaultGroupLevels',
+	'actionGroups',
 	'agentGrants',
 	'chatGrants',
 ] as const

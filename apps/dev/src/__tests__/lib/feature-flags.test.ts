@@ -101,17 +101,3 @@ describe('resolveFlags', () => {
 		expect(resolveFlags('   ', c, REGISTRY)[FLAG]).toBe(false)
 	})
 })
-
-describe('agent-status-live', () => {
-	it('is registered and off for everyone when the env is empty', () => {
-		expect(FLAGS.AGENT_STATUS_LIVE).toBe('agent-status-live')
-		expect(resolveFlags(TESTER, config({}))[FLAGS.AGENT_STATUS_LIVE]).toBe(false)
-		expect(resolveFlags(NON_TESTER, config({}))[FLAGS.AGENT_STATUS_LIVE]).toBe(false)
-	})
-
-	it('is on for a tester and off for a non-tester when listed', () => {
-		const c = config({ FF_TESTER_FEATURES: FLAGS.AGENT_STATUS_LIVE, FF_TESTER_ACTOR_IDS: TESTER })
-		expect(resolveFlags(TESTER, c)[FLAGS.AGENT_STATUS_LIVE]).toBe(true)
-		expect(resolveFlags(NON_TESTER, c)[FLAGS.AGENT_STATUS_LIVE]).toBe(false)
-	})
-})

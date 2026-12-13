@@ -1,8 +1,8 @@
 import type { Database } from '@maskin/db'
 import { events, objects, relationships } from '@maskin/db/schema'
-import { listLinkedInMcpInstances } from '@maskin/mcp/linkedin'
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
-import { z } from 'zod'
+import { type LinkedInMcpInstanceConfig, listLinkedInMcpInstances } from '@maskin/mcp/linkedin'
+import { type PublishSettings, publishSettingsSchema } from '@maskin/shared'
+import { and, asc, desc, eq, gte, sql } from 'drizzle-orm'
 import { postComment } from '../lib/comments'
 import {
 	LinkedInActionRefusal,
@@ -11,7 +11,7 @@ import {
 import { publishLinkedInPost } from '../lib/integrations/providers/linkedin-unipile/operations'
 import { logger } from '../lib/logger'
 import { applyObjectUpdate } from '../lib/object-update'
-import { decideSend } from '../lib/send-gate'
+import { type SendDecision, decideSend } from '../lib/send-gate'
 import { PILOT_FLOW_STATUSES } from '../lib/session-flow'
 import type { HandlerResult } from './types'
 
@@ -27,7 +27,7 @@ import type { HandlerResult } from './types'
  *  - it is a content object with metadata.flow social_post, status approved, scheduled_date today
  *    or earlier, and nothing in needs_owner_yes;
  *  - the account owner wrote no hold, stop, wait or not yet in a comment since it was approved;
- *  - the agent's send setting for a LinkedIn post is Always allow (and not held by a pilot flow);
+ *  - the agent's level for LinkedIn posts is Full (and not held by a pilot flow);
  *  - post_time, when set and later today, has been reached;
  *  - no attempt was started in the last 60 minutes. The attempt is stamped before anything is sent,
  *    so a second run cannot post the same thing twice.
@@ -35,31 +35,15 @@ import type { HandlerResult } from './types'
  * edited. The LinkedIn call itself is the same operation the LinkedIn tool runs and is logged in
  * the same action log.
  *
- * It fails closed. If the hold check or the send setting check cannot run (an error, or no owner
+ * It fails closed. If the hold check or the level check cannot run (an error, or no owner
  * set for the account), the post is skipped, the reason is logged, and the post goes on the model
  * list. Code never sends on a guess.
  */
 
-const DEFAULT_LIMIT = 30
 const ATTEMPT_GUARD_MS = 60 * 60 * 1000
 const HOLD_RE = /\b(hold|stop|wait|not yet)\b/i
 
-export const publishSettingsSchema = z.object({
-	workspaceId: z.string().uuid(),
-	/** The agent the post is made as: its send setting decides, and its writes are logged. */
-	actorId: z.string().uuid(),
-	/** Posts are linked into this flow. */
-	loopId: z.string().uuid(),
-	/** content.account to the person whose hold comment counts. */
-	accountOwners: z.record(z.string().uuid()),
-	/** content.account to the LinkedIn identity slug of the connected profile or page. */
-	linkedinIdentities: z.record(z.string().min(1)),
-	/** Mentioned when a post fails twice. */
-	contentLeadActorId: z.string().uuid().optional(),
-	timeZone: z.string().default('Europe/Copenhagen'),
-	limit: z.number().int().min(1).max(100).default(DEFAULT_LIMIT),
-})
-export type PublishSettings = z.infer<typeof publishSettingsSchema>
+export { publishSettingsSchema, type PublishSettings }
 
 export interface DuePost {
 	id: string
@@ -85,6 +69,12 @@ export interface PublishStore {
 	commentsSince(postId: string, since: Date | null): Promise<PostComment[]>
 	/** Stamps ship_attempt_at when no attempt is younger than the guard. False when another run holds it. */
 	claimAttempt(postId: string, now: Date, guardMs: number): Promise<boolean>
+	/**
+	 * Stamps ship_posted_at the moment LinkedIn took the post, before anything else is saved. A post
+	 * with this stamp is never sent again, however long ago the attempt was, so a failed save of the
+	 * status cannot turn into a second post once the 60 minute attempt guard has run out.
+	 */
+	markPosted(postId: string, args: { postUrl: string | null; now: Date }): Promise<void>
 	markPublished(postId: string, args: { postUrl: string | null; now: Date }): Promise<void>
 	/** Counts a failed attempt and returns how many there have been. */
 	recordFailure(postId: string, message: string): Promise<number>
@@ -161,7 +151,15 @@ export async function runPublishDuePosts(
 	const now = deps.now()
 	const local = localParts(now, settings.timeZone)
 	const due = await store.listDue({ today: local.date, limit: settings.limit })
-	const counts = { due: due.length, published: 0, held: 0, not_yet: 0, guarded: 0, to_model: 0 }
+	const counts = {
+		due: due.length,
+		published: 0,
+		held: 0,
+		not_yet: 0,
+		guarded: 0,
+		save_failed: 0,
+		to_model: 0,
+	}
 	if (due.length === 0) {
 		return { status: 'done', summary: 'Nothing was due.', counts, session: null }
 	}
@@ -175,7 +173,7 @@ export async function runPublishDuePosts(
 		mayPost = await deps.mayPostNow()
 	} catch (err) {
 		sendCheckError = err instanceof Error ? err.message : String(err)
-		logger.warn('Publish due posts: send setting check failed, nothing posted by code', {
+		logger.warn('Publish due posts: level check failed, nothing posted by code', {
 			error: sendCheckError,
 		})
 	}
@@ -188,6 +186,16 @@ export async function runPublishDuePosts(
 		if (platform !== 'linkedin') {
 			toModel.push({
 				reason: `${platform || 'unknown platform'}: posted through a login or approval a person gives`,
+				post,
+			})
+			continue
+		}
+		if (typeof meta.ship_posted_at === 'string') {
+			// LinkedIn already took this post. Only saving its status went wrong. Never send it again.
+			toModel.push({
+				reason: `already posted to LinkedIn at ${meta.ship_posted_at}${
+					typeof meta.post_url === 'string' ? ` (${meta.post_url})` : ''
+				}, only saving the status failed: set it to published, then live with the link, and never post it again`,
 				post,
 			})
 			continue
@@ -271,8 +279,24 @@ export async function runPublishDuePosts(
 		}
 		const outcome = await deps.linkedin({ id: post.id, account, text })
 		if (outcome.ok) {
-			await store.markPublished(post.id, { postUrl: outcome.postUrl, now })
-			counts.published++
+			// It is on LinkedIn now. Stamp that first, then save the status. A save that fails must
+			// not stop the other posts or leave the post free to go out again on the next run.
+			try {
+				await store.markPosted(post.id, { postUrl: outcome.postUrl, now })
+				await store.markPublished(post.id, { postUrl: outcome.postUrl, now })
+				counts.published++
+			} catch (err) {
+				const message = err instanceof Error ? err.message : String(err)
+				logger.error('Publish due posts: posted, but saving the result failed', {
+					postId: post.id,
+					error: message,
+				})
+				counts.save_failed++
+				toModel.push({
+					reason: `posted to LinkedIn${outcome.postUrl ? ` (${outcome.postUrl})` : ''} but saving the result failed (${message.slice(0, 120)}): set it to published, then live with the link, and never post it again`,
+					post,
+				})
+			}
 			continue
 		}
 		const failures = await store.recordFailure(post.id, outcome.message)
@@ -366,7 +390,7 @@ export function createPublishStore(db: Database, settings: PublishSettings): Pub
 						eq(events.workspaceId, workspaceId),
 						eq(events.entityId, postId),
 						eq(events.action, 'commented'),
-						...(since ? [sql`${events.createdAt} >= ${since}`] : []),
+						...(since ? [gte(events.createdAt, since)] : []),
 					),
 				)
 				.orderBy(asc(events.id))
@@ -394,6 +418,21 @@ export function createPublishStore(db: Database, settings: PublishSettings): Pub
 				)
 				.returning({ id: objects.id })
 			return rows.length === 1
+		},
+		async markPosted(postId, { postUrl, now }) {
+			const stamp = {
+				ship_posted_at: now.toISOString(),
+				...(postUrl ? { post_url: postUrl } : {}),
+			}
+			const rows = await db
+				.update(objects)
+				.set({
+					updatedAt: new Date(),
+					metadata: sql`coalesce(${objects.metadata}, '{}'::jsonb) || ${JSON.stringify(stamp)}::jsonb`,
+				})
+				.where(and(eq(objects.id, postId), eq(objects.workspaceId, workspaceId)))
+				.returning({ id: objects.id })
+			if (rows.length !== 1) throw new Error('the post to stamp as posted was not found')
 		},
 		async markPublished(postId, { postUrl, now }) {
 			// published, then live once the platform handed back the link: the post is on LinkedIn.
@@ -456,6 +495,37 @@ export function createPublishStore(db: Database, settings: PublishSettings): Pub
 	}
 }
 
+/**
+ * The connected LinkedIn identity a setting names. The setting is the full instance name
+ * (linkedin-{account}-{identity}), which is unique. A bare identity slug is accepted only when
+ * exactly one identity in the workspace has it: every personal profile is called "personal", so
+ * a bare "personal" with two profiles connected is refused and never guessed, or a post could go
+ * out as the wrong person.
+ */
+export function findLinkedInIdentity(
+	workspaceId: string,
+	slug: string | undefined,
+): { ok: true; config: LinkedInMcpInstanceConfig } | { ok: false; message: string } {
+	if (!slug) return { ok: false, message: 'No LinkedIn identity is set for this account.' }
+	const inWorkspace = [...listLinkedInMcpInstances().entries()].filter(
+		([, c]) => c.workspaceId === workspaceId,
+	)
+	const exact = inWorkspace.find(([name]) => name === slug)
+	if (exact) return { ok: true, config: exact[1] }
+	const bare = inWorkspace.filter(([, c]) => c.identitySlug === slug)
+	if (bare.length === 1 && bare[0]) return { ok: true, config: bare[0][1] }
+	if (bare.length > 1) {
+		return {
+			ok: false,
+			message: `${bare.length} connected LinkedIn identities are called ${slug}. Use the full name, one of: ${bare.map(([name]) => name).join(', ')}.`,
+		}
+	}
+	return {
+		ok: false,
+		message: `No connected LinkedIn identity ${slug} is registered for this workspace.`,
+	}
+}
+
 /** Posts through the same LinkedIn operation and action log the LinkedIn tool uses. */
 export function createLinkedInPublisher(
 	db: Database,
@@ -463,21 +533,13 @@ export function createLinkedInPublisher(
 ): PublishDeps['linkedin'] {
 	return async ({ id, account, text }) => {
 		const slug = settings.linkedinIdentities[account]
-		const cfg = [...listLinkedInMcpInstances().values()].find(
-			(c) => c.workspaceId === settings.workspaceId && c.identitySlug === slug,
-		)
-		if (!cfg) {
-			return {
-				ok: false,
-				reason: 'not_connected',
-				message: `No connected LinkedIn identity ${slug} is registered for this workspace.`,
-			}
-		}
+		const cfg = findLinkedInIdentity(settings.workspaceId, slug)
+		if (!cfg.ok) return { ok: false, reason: 'not_connected', message: cfg.message }
 		const opCtx = {
 			db,
 			actorId: settings.actorId,
 			workspaceId: settings.workspaceId,
-			identity: cfg,
+			identity: cfg.config,
 		}
 		try {
 			const published = await withActionLog(
@@ -485,8 +547,8 @@ export function createLinkedInPublisher(
 					db,
 					workspaceId: settings.workspaceId,
 					actorId: settings.actorId,
-					integrationId: cfg.integrationId,
-					identityType: cfg.identityType,
+					integrationId: cfg.config.integrationId,
+					identityType: cfg.config.identityType,
 				},
 				{ tool: 'publish_post', kind: 'write' },
 				async (rec) => {
@@ -510,7 +572,34 @@ export function createLinkedInPublisher(
 }
 
 /**
- * Whether code may post now. The agent's send setting must be Always allow, and the flow the posts
+ * The agent's level for LinkedIn posts, on every connected identity the posts go out through: code
+ * posts only when each of them is Full (send_now). An identity that is not connected is left out
+ * here, since its post fails as not connected anyway; with no identity at all nothing is posted.
+ */
+export async function linkedInPostDecision(
+	db: Database,
+	settings: PublishSettings,
+): Promise<SendDecision> {
+	const integrationIds = new Set<string>()
+	for (const slug of Object.values(settings.linkedinIdentities)) {
+		const cfg = findLinkedInIdentity(settings.workspaceId, slug)
+		if (cfg.ok) integrationIds.add(cfg.config.integrationId)
+	}
+	if (integrationIds.size === 0) return 'denied'
+	for (const integrationId of integrationIds) {
+		const decision = await decideSend(db, {
+			workspaceId: settings.workspaceId,
+			agentId: settings.actorId,
+			integrationId,
+			tool: 'publish_post',
+		})
+		if (decision !== 'send_now') return decision
+	}
+	return 'send_now'
+}
+
+/**
+ * Whether code may post now. The agent's level for LinkedIn posts must be Full, and the flow the posts
  * sit in must not be in pilot (the send gate only checks pilot for a call that has a session, and
  * this handler has none). Fails closed: a flow that cannot be found or read throws, which the
  * caller turns into "nothing posted by code, posts handed to the model".
@@ -537,12 +626,7 @@ export async function runPublishDuePostsHandler(
 			store: createPublishStore(db, settings),
 			mayPostNow: () =>
 				mayPostWithoutAsking({
-					sendDecision: () =>
-						decideSend(db, {
-							workspaceId: settings.workspaceId,
-							agentId: settings.actorId,
-							kind: 'linkedin_post',
-						}),
+					sendDecision: () => linkedInPostDecision(db, settings),
 					flowStatus: async () => {
 						const [flow] = await db
 							.select({ status: objects.status })

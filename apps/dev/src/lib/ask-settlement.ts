@@ -1,14 +1,16 @@
 import type { Database } from '@maskin/db'
 import { actors, objects } from '@maskin/db/schema'
-import { type CommentDecision, MANDATE_TIER_LABELS, isSendPermissionKind } from '@maskin/shared'
+import { type CommentDecision, MANDATE_TIER_LABELS } from '@maskin/shared'
 import { and, eq, inArray } from 'drizzle-orm'
+import { resolveEffectiveLevel } from './integrations/agent-access'
+import { findIntegrationRow } from './integrations/lookup'
 import { deriveAudience } from './mandates/audience'
 import { decideAction } from './mandates/decide'
 import { detectFloor } from './mandates/floors'
 import { loadMandateRows } from './mandates/rows'
+import { type SendKind, type SendMode, isSendKind } from './mandates/send-kinds'
 import { emailAudienceFacts, levelForMode } from './mandates/send-rules'
 import type { ActionDescription } from './mandates/types'
-import { resolveSendMode } from './send-permissions'
 
 /**
  * The settle order for an ask (bet "Mandates, autonomy and trace for every actor", spec section 7).
@@ -48,6 +50,39 @@ export interface SettleQuestion {
 
 export type SettleLookup = (db: Database, question: SettleQuestion) => Promise<SettlingRule | null>
 
+/**
+ * The integration and send tool each send kind goes out through, so the agent's level for that tool
+ * can be read. A kind with no entry has no level this lookup can establish, so it is not settled.
+ */
+const SEND_TARGETS: Partial<Record<SendKind, { provider: string; tool: string }>> = {
+	email: { provider: 'gmail', tool: 'gmail_send_email' },
+	agent_email: { provider: 'resend', tool: 'resend_send_email' },
+	slack_message: { provider: 'slack', tool: 'slack_send_message' },
+}
+
+/**
+ * What the agent's level for the send tool says, in the three words the rules read: Full is
+ * always_allow, Draft is ask_first, Read or No access is deny. Null when the kind has no known
+ * tool or the agent has no integration for it, so nothing is settled on a level that cannot be read.
+ */
+async function sendModeFor(
+	db: Database,
+	workspaceId: string,
+	agentId: string,
+	kind: SendKind,
+): Promise<SendMode | null> {
+	const target = SEND_TARGETS[kind]
+	if (!target) return null
+	const integration = await findIntegrationRow(db, workspaceId, target.provider, agentId, {
+		fallbackToAnyActor: true,
+	})
+	if (!integration) return null
+	const level = await resolveEffectiveLevel(db, workspaceId, integration.id, agentId, target.tool)
+	if (level === 'read_write') return 'always_allow'
+	if (level === 'draft') return 'ask_first'
+	return 'deny'
+}
+
 /** The draft object a card carries, when it carries exactly one saved object. */
 function draftObjectId(decision: CommentDecision): string | null {
 	if (decision.draft?.object_id && !decision.drafts?.length) return decision.draft.object_id
@@ -73,7 +108,7 @@ export const lookUpSettlingRule: SettleLookup = async (db, question) => {
 	if (!draft) return null
 	const metadata = (draft.metadata ?? {}) as Record<string, unknown>
 	const kind = asString(metadata.kind)
-	if (!isSendPermissionKind(kind)) return null
+	if (!isSendKind(kind)) return null
 
 	const recipients = asString(metadata.to)
 		.split(',')
@@ -99,16 +134,12 @@ export const lookUpSettlingRule: SettleLookup = async (db, question) => {
 	}
 	if (description.floor) return null
 
-	// The agent's send setting is read now and counts first: a row can only tighten it, so a Deny
-	// never settles, an Ask first setting is settled only by a Check then do row (the owner's
-	// standing approval), and a Do and tell row settles only on Always allow. This is the same
-	// decision the send routes use, so a card and a direct send cannot disagree.
-	const { mode } = await resolveSendMode(db, {
-		workspaceId: question.workspaceId,
-		agentId: question.askerId,
-		kind,
-	})
-	if (mode === 'deny') return null
+	// The agent's level for the send tool is read now and counts first: a row can only tighten it,
+	// so Read never settles, Draft is settled only by a Check then do row (the owner's standing
+	// approval), and a Do and tell row settles only on Full. This is the same level the send
+	// routes use, so a card and a direct send cannot disagree.
+	const mode = await sendModeFor(db, question.workspaceId, question.askerId, kind)
+	if (!mode || mode === 'deny') return null
 	const rows = await loadMandateRows(db, question.workspaceId)
 	const decision = decideAction(description, rows, levelForMode(mode))
 	if (decision.cause.source !== 'row') return null

@@ -148,4 +148,15 @@ describe('ChatRow', () => {
 		expect(screen.queryByText('Direct message')).not.toBeInTheDocument()
 		expect(screen.queryByText('Some old topic')).not.toBeInTheDocument()
 	})
+
+	it('shows a # tile for a team channel and the avatar for other chats', () => {
+		const { unmount } = render(
+			<ChatRow workspaceId="ws-1" conversation={chat({ tags: ['Growth'] })} actions={actions()} />,
+			{ wrapper: TestWrapper },
+		)
+		expect(screen.getByTestId('chat-row-team-tile')).toBeInTheDocument()
+		unmount()
+		renderRow(chat())
+		expect(screen.queryByTestId('chat-row-team-tile')).not.toBeInTheDocument()
+	})
 })

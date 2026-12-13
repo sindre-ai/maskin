@@ -6,6 +6,9 @@ import { insertActor, insertWorkspace } from '../factories'
 import { jsonRequest } from '../helpers'
 import { db } from './global-setup'
 
+import { SUPPLIER_WATCH_PRODUCTS_EXTENSION } from '../../lib/marketplace-loops/supplier-watch-loop'
+import { planShippedExtensions } from '../../services/loop-extensions'
+
 const { default: workspacesRoutes } = await import('../../routes/workspaces')
 
 function createApp() {
@@ -101,11 +104,41 @@ describe('POST /api/workspaces/:id/item-types', () => {
 		).toHaveLength(1)
 	})
 
+	it('says what a Products type from the Supplier watch install clashes with', async () => {
+		const [row] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+		const stored = (row?.settings ?? {}) as Record<string, unknown>
+		const plan = planShippedExtensions(stored, [SUPPLIER_WATCH_PRODUCTS_EXTENSION])
+		expect(plan?.added).toEqual(['products'])
+		await db
+			.update(workspaces)
+			.set({ settings: { ...stored, ...plan?.patch } })
+			.where(eq(workspaces.id, workspaceId))
+
+		const res = await post(ownerKey, { name: 'Products' })
+		expect(res.status).toBe(409)
+		const { error } = (await res.json()) as { error: { message: string } }
+		expect(error.message).toContain('An item type called Products already exists.')
+		expect(error.message).toContain('the Products extension')
+		expect(error.message).toContain('choose another name')
+	})
+
+	it('has a Supplier watch install skip its Products type when Products was added by hand', async () => {
+		expect((await post(ownerKey, { name: 'Products' })).status).toBe(201)
+		const [row] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+		const plan = planShippedExtensions((row?.settings ?? {}) as Record<string, unknown>, [
+			SUPPLIER_WATCH_PRODUCTS_EXTENSION,
+		])
+		expect(plan).toBeNull()
+	})
+
 	it('turns away a viewer, a member and an agent, and writes nothing', async () => {
 		const before = await settingsNow()
 		for (const key of [viewerKey, memberKey, agentKey]) {
 			const res = await post(key, { name: 'Products' })
 			expect(res.status).toBe(403)
+			const { error } = (await res.json()) as { error: { message: string } }
+			expect(error.message).toContain('owner or admin')
+			expect(error.message).toContain('Ask an owner or admin')
 		}
 		expect(await settingsNow()).toEqual(before)
 	})

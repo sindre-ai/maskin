@@ -14,8 +14,10 @@ import { and, eq } from 'drizzle-orm'
 import { vi } from 'vitest'
 import { postComment } from '../../lib/comments'
 import { createApiError, formatZodError } from '../../lib/errors'
+import { insertConversationMessage } from '../../services/conversation-messages'
 import { configureSessionLifecycle } from '../../services/session-lifecycle'
 import type { SessionManager } from '../../services/session-manager'
+import { ensureRelayActor } from '../../services/support-relay'
 import { insertActor, insertObject, insertWorkspace } from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
 import { db, getTestActorId } from './global-setup'
@@ -250,7 +252,36 @@ describe('Conversation subjects', () => {
 					),
 				)
 
-		it('turns a message in an object chat into a comment on the object', async () => {
+		// A chat on the object with only agents in it, the one case that is still copied.
+		const agentOnlyChat = async () => {
+			const agent = await insertActor(db, { type: 'agent' })
+			const [chat] = await db
+				.insert(conversations)
+				.values({
+					workspaceId,
+					title: 'Agents only',
+					createdBy: agent.id,
+					subjectType: 'object',
+					subjectId: objectId,
+				})
+				.returning()
+			const chatId = chat?.id as string
+			await db
+				.insert(conversationParticipants)
+				.values({ conversationId: chatId, actorId: agent.id, addedBy: agent.id })
+			return { chatId, agentId: agent.id }
+		}
+		const agentSays = (chatId: string, agentId: string, content: string, mentions?: string[]) =>
+			insertConversationMessage(db, {
+				conversationId: chatId,
+				workspaceId,
+				actorId: agentId,
+				content,
+				metadata: mentions ? { mentions } : null,
+				sessionId: null,
+			})
+
+		it('does not turn a message in a chat with a person into a comment on the object', async () => {
 			const created = await open(ownerId, {
 				title: 'Tom',
 				participant_actor_ids: [otherId],
@@ -267,6 +298,27 @@ describe('Conversation subjects', () => {
 			)
 			expect(res.status).toBe(201)
 
+			// The message is in the chat and nowhere else.
+			expect((await db.select().from(messages).where(eq(messages.conversationId, id))).length).toBe(
+				1,
+			)
+			expect(await commentsOn(objectId)).toHaveLength(0)
+		})
+
+		it('does not copy the first message of a new object chat that has a person in it', async () => {
+			await open(ownerId, {
+				title: 'Tom',
+				participant_actor_ids: [],
+				initial_message: 'Kicking this off',
+				subject: { type: 'object', id: objectId },
+			})
+			expect(await commentsOn(objectId)).toHaveLength(0)
+		})
+
+		it('still turns a message in an agent-only object chat into a comment on the object', async () => {
+			const { chatId, agentId } = await agentOnlyChat()
+			await agentSays(chatId, agentId, 'Ready for review', [otherId])
+
 			const [comment] = await commentsOn(objectId)
 			const data = comment?.data as {
 				content: string
@@ -277,7 +329,7 @@ describe('Conversation subjects', () => {
 			expect(data.mentions).toEqual([otherId])
 			// The chat wakes agents itself; the comment dispatcher must stay out.
 			expect(data.metadata.suppress_auto_dispatch).toBe(true)
-			expect(data.metadata.via_chat.conversation_id).toBe(id)
+			expect(data.metadata.via_chat.conversation_id).toBe(chatId)
 
 			const subs = await db
 				.select()
@@ -286,17 +338,40 @@ describe('Conversation subjects', () => {
 			expect(subs.map((r) => r.source)).toEqual(['mentioned'])
 		})
 
-		it('also mirrors the first message of a new object chat', async () => {
-			await open(ownerId, {
-				title: 'Tom',
-				participant_actor_ids: [],
-				initial_message: 'Kicking this off',
-				subject: { type: 'object', id: objectId },
-			})
-			const comments = await commentsOn(objectId)
-			expect(comments.map((c) => (c.data as { content: string }).content)).toEqual([
-				'Kicking this off',
-			])
+		it('stops copying once a person joins an agent-only chat, and copies again when they leave', async () => {
+			const { chatId, agentId } = await agentOnlyChat()
+			await agentSays(chatId, agentId, 'Before')
+			expect(await commentsOn(objectId)).toHaveLength(1)
+
+			await db
+				.insert(conversationParticipants)
+				.values({ conversationId: chatId, actorId: otherId, addedBy: agentId })
+			await agentSays(chatId, agentId, 'While a person is here')
+			expect(await commentsOn(objectId)).toHaveLength(1)
+
+			await db
+				.update(conversationParticipants)
+				.set({ leftAt: new Date() })
+				.where(
+					and(
+						eq(conversationParticipants.conversationId, chatId),
+						eq(conversationParticipants.actorId, otherId),
+					),
+				)
+			await agentSays(chatId, agentId, 'After they left')
+			expect(
+				(await commentsOn(objectId)).map((c) => (c.data as { content: string }).content),
+			).toEqual(['Before', 'After they left'])
+		})
+
+		it('does not count a support relay actor as a person', async () => {
+			const { chatId, agentId } = await agentOnlyChat()
+			const relayId = await ensureRelayActor(db, workspaceId, 'Maskin team')
+			await db
+				.insert(conversationParticipants)
+				.values({ conversationId: chatId, actorId: relayId, addedBy: agentId })
+			await agentSays(chatId, agentId, 'Only a relay is here')
+			expect(await commentsOn(objectId)).toHaveLength(1)
 		})
 
 		it('does not comment on anything for an ordinary chat', async () => {
@@ -389,11 +464,12 @@ describe('Conversation subjects', () => {
 				'From the old comment box',
 				'From the chat',
 			])
+			// The chat has a person in it, so its message is not copied: only the old comment remains.
 			const comments = await db
 				.select()
 				.from(events)
 				.where(and(eq(events.entityId, objectId), eq(events.action, 'commented')))
-			expect(comments).toHaveLength(2)
+			expect(comments).toHaveLength(1)
 		})
 
 		it('does not copy the same comment into the chat twice', async () => {

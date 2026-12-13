@@ -144,3 +144,58 @@ export function StatusRows({
 		</>
 	)
 }
+
+/** One radio-style row per option: the Updated window in the rail and the sheet. */
+export function OptionRows<T extends string>({
+	options,
+	value,
+	onChange,
+}: {
+	options: Array<{ value: T; label: string }>
+	value: T
+	onChange: (value: T) => void
+}) {
+	return (
+		<>
+			{options.map((option) => (
+				<ChoiceRow
+					key={option.value || 'any'}
+					label={option.label}
+					selected={option.value === value}
+					onClick={() => onChange(option.value)}
+				/>
+			))}
+		</>
+	)
+}
+
+/** Type chips with counts in one scrolling row, for widths below the rail. */
+export function TypeChipRow({
+	chips,
+	onToggle,
+}: {
+	chips: TypeChip[]
+	onToggle: (key: string) => void
+}) {
+	return (
+		<div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+			{chips.map((chip) => (
+				<button
+					key={chip.key}
+					type="button"
+					aria-pressed={chip.selected}
+					onClick={() => onToggle(chip.key)}
+					className={cn(
+						'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-border px-3.5 text-sm transition-colors hover:bg-secondary',
+						chip.selected
+							? 'bg-brand-subtle font-semibold text-foreground'
+							: 'text-muted-foreground',
+					)}
+				>
+					{chip.label}
+					<span className="tabular-nums">{chip.count === null ? '–' : chip.count}</span>
+				</button>
+			))}
+		</div>
+	)
+}

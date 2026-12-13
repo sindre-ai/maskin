@@ -43,19 +43,51 @@ public struct ComputerRequest: Equatable, Sendable {
 /// (`metadata.integration_access_request`, from `request_integration_access`).
 public struct IntegrationAccessRequest: Equatable, Sendable {
 	public enum Level: String, Sendable {
-		case read, readWrite = "read_write"
+		case read, draft, readWrite = "read_write"
 
-		/// "none" < "read" < "read_write", for comparing what an agent has with what it asked for.
-		var rank: Int { self == .read ? 1 : 2 }
-		public var words: String { self == .readWrite ? "read and write access" : "read access" }
-		/// The short name the access picker shows.
-		public var label: String { self == .readWrite ? "Read and write" : "Read" }
+		/// "none" < "read" < "draft" < "read_write", for comparing what an agent has with what it asked for.
+		var rank: Int {
+			switch self {
+			case .read: 1
+			case .draft: 2
+			case .readWrite: 3
+			}
+		}
+		public var words: String {
+			switch self {
+			case .read: "read access"
+			case .draft: "draft access"
+			case .readWrite: "full access"
+			}
+		}
+		/// The short name the access picker shows (the server's `AGENT_ACCESS_LABELS`).
+		public var label: String { access.label }
+		/// The same level as the Settings screens name it.
+		public var access: AgentAccess {
+			switch self {
+			case .read: .read
+			case .draft: .draft
+			case .readWrite: .readWrite
+			}
+		}
+	}
+
+	/// One action group the agent asked for (LinkedIn posts) and the level it needs there.
+	public struct AskedGroup: Equatable, Sendable, Identifiable {
+		public var key: String
+		public var label: String
+		public var level: Level
+		public var id: String { key }
 	}
 
 	public var sessionID: String
 	public var integrationID: String
 	public var displayName: String
+	/// The provider's id ("gmail"), which decides whether Draft is offered on the card.
+	public var provider: String?
 	public var level: Level
+	/// The action groups the agent asked for. `level` is then the lowest level for the rest.
+	public var groups: [AskedGroup] = []
 	public var reason: String?
 	/// A helper another agent started: answered through its own session, not the chat.
 	public var replyToSession: Bool
@@ -71,19 +103,27 @@ public struct IntegrationAccessRequest: Equatable, Sendable {
 	}
 
 	/// The chat offer, only for a write ask: only the full level can be lifted.
-	public var lift: ChatLift? { level == .readWrite ? chatLift : nil }
+	public var lift: ChatLift? { level == .readWrite && groups.isEmpty ? chatLift : nil }
 
 	public init?(message: ChatMessage) {
 		guard let raw = message.metadata?["integration_access_request"],
 			let sessionID = raw["session_id"]?.stringValue,
 			let integrationID = raw["integration_id"]?.stringValue,
 			let name = raw["display_name"]?.stringValue, !name.isEmpty,
-			let level = raw["level"]?.stringValue.flatMap(Level.init(rawValue:))
+			// `asked_level` is the real ask: `level` shows Read for a Draft ask, to builds that cannot read it.
+			let level = (raw["asked_level"]?.stringValue ?? raw["level"]?.stringValue).flatMap(Level.init(rawValue:))
 		else { return nil }
 		self.sessionID = sessionID
 		self.integrationID = integrationID
 		self.displayName = name
+		self.provider = raw["provider"]?.stringValue
 		self.level = level
+		self.groups = (raw["groups"]?.arrayValue ?? []).compactMap { item in
+			guard let key = item["key"]?.stringValue, let label = item["label"]?.stringValue,
+				let asked = item["level"]?.stringValue.flatMap(Level.init(rawValue:))
+			else { return nil }
+			return AskedGroup(key: key, label: label, level: asked)
+		}
 		self.reason = raw["reason"]?.stringValue
 		self.replyToSession = raw["reply_to_session"]?.boolValue == true
 		if let lift = raw["chat_lift"], let hours = lift["hours"]?.intValue, hours > 0,
@@ -98,7 +138,10 @@ public struct IntegrationAccessRequest: Equatable, Sendable {
 
 	/// The levels the person may grant: what was asked for or less (the card lets them lower it
 	/// before Allow, never raise it).
-	public var choosableLevels: [Level] { level == .readWrite ? [.read, .readWrite] : [.read] }
+	public var choosableLevels: [Level] {
+		let offered: [Level] = AgentAccess.offersDraft(provider: provider) ? [.read, .draft, .readWrite] : [.read, .readWrite]
+		return offered.filter { $0.rank <= level.rank }
+	}
 
 	/// The same ask at another level, for the Allow press.
 	public func with(level: Level) -> IntegrationAccessRequest {
@@ -141,7 +184,7 @@ public struct IntegrationAccessRequest: Equatable, Sendable {
 	/// What the person says back after "Allow in this chat", worded as the web does.
 	public func chatAllowedReply() -> String {
 		let head =
-			"I've allowed you read and write access to \(displayName) for the next \(chatLift?.hours ?? 0) hours, in this chat only. Carry on with the work."
+			"I've allowed you more access to \(displayName) for the next \(chatLift?.hours ?? 0) hours, in this chat only. Carry on with the work."
 		return replyToSession ? head : head + " Reply with one short line to say you have it."
 	}
 
@@ -173,7 +216,7 @@ public let integrationDeclineTimeout: Duration = .seconds(3)
 public enum IntegrationAccessScope: Sendable {
 	/// A standing level, as in Settings.
 	case always
-	/// Read and write in the chat that asked, for a few hours.
+	/// A higher level in the chat that asked, for a few hours.
 	case chat
 }
 
@@ -203,11 +246,21 @@ public struct APIIntegrationAccessSource: IntegrationAccessing {
 		guard let row = rows.first(where: { $0.id == request.integrationID }), row.status == "active" else {
 			return .gone
 		}
-		// An agent's own entry wins over the default for agents without one.
-		let own = row.agentGrants?.first { $0.actorId == agentID }?.access.rawValue
-		let current = own ?? row.defaultAgentAccess?.rawValue ?? "none"
-		let rank = ["none": 0, "read": 1, "read_write": 2][current] ?? 0
-		return rank >= request.level.rank ? .allowed : .ask
+		// An agent's own entry wins over the default for agents without one, and so do its groups.
+		let grant = row.agentGrants?.first { $0.actorId == agentID }
+		let current = grant?.access.rawValue ?? row.defaultAgentAccess?.rawValue ?? "none"
+		let ranks = ["none": 0, "read": 1, "draft": 2, "read_write": 3]
+		let rank = ranks[current] ?? 0
+		// The two sources are different generated types, so each is read as plain level names.
+		let have: [String: String]? =
+			grant != nil
+			? grant?.groupLevels?.additionalProperties.mapValues(\.rawValue)
+			: row.defaultGroupLevels?.additionalProperties.mapValues(\.rawValue)
+		// A group the agent asked for is covered when its own level for it, else its level above, is enough.
+		let groupsCovered = request.groups.allSatisfy { group in
+			(ranks[have?[group.key] ?? current] ?? 0) >= group.level.rank
+		}
+		return rank >= request.level.rank && groupsCovered ? .allowed : .ask
 	}
 
 	public func allow(_ request: IntegrationAccessRequest, scope: IntegrationAccessScope) async throws -> IntegrationAccessResult {
@@ -217,8 +270,8 @@ public struct APIIntegrationAccessSource: IntegrationAccessing {
 				headers: .init(x_hyphen_workspace_hyphen_id: workspaceID),
 				body: .json(
 					.init(
-						sessionId: request.sessionID, level: request.level == .read ? .read : .read_write,
-						scope: scope == .chat ? .chat : .always))))
+						sessionId: request.sessionID, level: Self.wireLevel(request.level),
+						scope: scope == .chat ? .chat : .always, groups: Self.wireGroups(request.groups)))))
 		switch output {
 		case .ok(let ok):
 			let body = try ok.body.json
@@ -253,6 +306,38 @@ public struct APIIntegrationAccessSource: IntegrationAccessing {
 			// Whichever finishes first: the call, or the timer.
 			await group.next()
 			group.cancelAll()
+		}
+	}
+
+	private typealias AllowBody =
+		Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload
+
+	/// The groups the agent asked for, as the allow call takes them. Nil when it asked for none, so the
+	/// call is the one an older server knows.
+	private static func wireGroups(_ groups: [IntegrationAccessRequest.AskedGroup]) -> AllowBody.groupsPayload? {
+		guard !groups.isEmpty else { return nil }
+		var levels: [String: AllowBody.groupsPayload.additionalPropertiesPayload] = [:]
+		for group in groups {
+			let level: AllowBody.groupsPayload.additionalPropertiesPayload =
+				switch group.level {
+				case .read: .read
+				case .draft: .draft
+				case .readWrite: .read_write
+				}
+			levels[group.key] = level
+		}
+		return AllowBody.groupsPayload(additionalProperties: levels)
+	}
+
+	/// The level as the allow-access route names it. `.draft` exists once the generated client is
+	/// regenerated from the OpenAPI snapshot that lists Draft.
+	private static func wireLevel(_ level: IntegrationAccessRequest.Level)
+		-> Operations.post_sol_api_sol_integrations_sol__lcub_id_rcub__sol_allow_hyphen_access.Input.Body.jsonPayload.levelPayload
+	{
+		switch level {
+		case .read: .read
+		case .draft: .draft
+		case .readWrite: .read_write
 		}
 	}
 

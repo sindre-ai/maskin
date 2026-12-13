@@ -5,9 +5,9 @@ import {
 	checkEvalCases,
 	checkResults,
 	heldSends,
+	integrations,
 	mandates,
 	objects,
-	sendPermissions,
 	workspaceMembers,
 } from '@maskin/db/schema'
 import { and, eq, sql } from 'drizzle-orm'
@@ -28,13 +28,14 @@ import { buildAutoActionDigest } from '../../lib/held-sends/digest'
 import { holdSend } from '../../lib/held-sends/hold'
 import {
 	type HeldSendSender,
+	type HeldSendTarget,
 	registerHeldSendSender,
 	releaseDueSends,
 	unregisterHeldSendSender,
 } from '../../lib/held-sends/release'
 import { setMandateRow } from '../../lib/mandates/rows'
 import { buildObjectPreview } from '../../lib/object-preview'
-import { insertActor, insertObject, insertSendMode, insertWorkspace } from '../factories'
+import { insertActor, insertObject, insertResendSendAccess, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 const { default: heldSendsRoutes, objectHeldSendsRoutes } = await import('../../routes/held-sends')
@@ -66,11 +67,11 @@ async function setup(tier: 'check_then_do' | 'do_and_tell' = 'do_and_tell') {
 		metadata: { kind: 'email', to: 'Ada Lovelace <ada@example.com>', subject: 'Thursday' },
 	})
 	if (!draft) throw new Error('draft was not inserted')
-	await insertSendMode(db, {
+	const integrationId = await insertResendSendAccess(db, {
 		workspaceId: workspace.id,
-		agentId: author.id,
-		kind: 'email',
-		mode: 'always_allow',
+		actorId: author.id,
+		access: 'read_write',
+		createdBy: human,
 	})
 	const rowId = await setMandateRow(db, {
 		workspaceId: workspace.id,
@@ -83,7 +84,17 @@ async function setup(tier: 'check_then_do' | 'do_and_tell' = 'do_and_tell') {
 	})
 	const preview = buildObjectPreview(draft)
 	if (!preview) throw new Error('no preview')
-	return { human, workspace, author, checker, draft, rowId, hash: preview.content_hash, tier }
+	return {
+		human,
+		workspace,
+		author,
+		checker,
+		draft,
+		rowId,
+		integrationId,
+		hash: preview.content_hash,
+		tier,
+	}
 }
 type Setup = Awaited<ReturnType<typeof setup>>
 
@@ -116,9 +127,19 @@ const statusOf = async (id: string) =>
 const tierOf = async (rowId: string) =>
 	(await db.select().from(mandates).where(eq(mandates.id, rowId)))[0]?.tier
 
+/** The integration and tool an email goes out through: the workspace's Resend, own address email. */
+const resendTarget: HeldSendTarget = async (d, held) => {
+	const [integration] = await d
+		.select({ id: integrations.id })
+		.from(integrations)
+		.where(and(eq(integrations.workspaceId, held.workspaceId), eq(integrations.provider, 'resend')))
+		.limit(1)
+	return integration ? { integrationId: integration.id, tool: 'resend_send_email' } : null
+}
+
 function useSender(result: Awaited<ReturnType<HeldSendSender>> = { outcome: 'sent' }) {
 	const sender = vi.fn<HeldSendSender>(async () => result)
-	registerHeldSendSender('email', sender)
+	registerHeldSendSender('email', sender, resendTarget)
 	return sender
 }
 
@@ -424,18 +445,24 @@ describe('release re-checks the rule', () => {
 		expect(sender).not.toHaveBeenCalled()
 	})
 
-	it('goes back to Ask when the send setting changed', async () => {
+	it('goes back to Ask when the level for the send tool dropped', async () => {
 		const s = await setup()
 		const sender = useSender()
-		await db
-			.update(sendPermissions)
-			.set({ mode: 'ask_first' })
-			.where(
-				and(
-					eq(sendPermissions.workspaceId, s.workspace.id),
-					eq(sendPermissions.agentId, s.author.id),
-				),
-			)
+		await insertResendSendAccess(db, {
+			workspaceId: s.workspace.id,
+			actorId: s.author.id,
+			access: 'draft',
+			createdBy: s.human,
+			integrationId: s.integrationId,
+		})
+		expect(await dueAndSweep(s)).toMatchObject({ status: 'asked', askCause: 'setting_changed' })
+		expect(sender).not.toHaveBeenCalled()
+	})
+
+	it('never sends a kind whose sender names no integration and tool to judge it by', async () => {
+		const s = await setup()
+		const sender = vi.fn<HeldSendSender>(async () => ({ outcome: 'sent' }))
+		registerHeldSendSender('email', sender)
 		expect(await dueAndSweep(s)).toMatchObject({ status: 'asked', askCause: 'setting_changed' })
 		expect(sender).not.toHaveBeenCalled()
 	})
@@ -487,7 +514,7 @@ describe('release re-checks the rule', () => {
 		const sender = vi.fn<HeldSendSender>(async () => {
 			throw new Error('socket closed')
 		})
-		registerHeldSendSender('email', sender)
+		registerHeldSendSender('email', sender, resendTarget)
 		expect(await dueAndSweep(s)).toMatchObject({ status: 'failed' })
 		await releaseDueSends(db)
 		expect(sender).toHaveBeenCalledTimes(1)

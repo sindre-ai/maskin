@@ -26,6 +26,7 @@
 // host answers (only after a click, only contract fields).
 
 import { type DataQuerySpec, dataQuerySpecSchema } from '@maskin/shared'
+import { DESIGN_FRAME_SCRIPT } from './design-mode'
 import {
 	LIST_REFUSED_MESSAGE,
 	type ListSourceEntry,
@@ -55,6 +56,17 @@ const CSP_META = `<meta http-equiv="Content-Security-Policy" content="${MINI_APP
 // future dynamic bridge reuses: v2 swaps this getter's population source
 // without touching the app-facing global. Missing/invalid data yields null.
 const DATA_SLOT_BOOTSTRAP = `<script>Object.defineProperty(window,'${APP_DATA_GLOBAL}',{configurable:true,get:function(){var n=document.getElementById('${DATA_SLOT_ID}');if(!n)return null;try{return JSON.parse(n.textContent||'{}')}catch(e){return null}}});</script>`
+
+// Opens a plain link in a new tab. The frames that run this have no origin and no same-origin
+// access, so a link without target=_blank navigates the frame itself and the page it loads
+// (the app, a customer site) runs without storage and shows blank. A new tab escapes the sandbox
+// (allow-popups-to-escape-sandbox) and loads as a normal page. It reads the click in the bubble
+// phase, so a deck that handles its own click first (and calls preventDefault) is left alone, and
+// it takes the middle click too, since a modifier or middle click opens a tab that keeps the
+// sandbox. Same-document links (#id) and other schemes (mailto, tel) keep their default. A link
+// that already has target=_blank is left to the browser. Not injected into the isolation frame,
+// which has no allow-popups on purpose (see the isolation frame below).
+const LINK_OPENER = `<script>(function(){function open(e){if(e.defaultPrevented||e.button>1)return;var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.getAttribute('href')||'';if(h.charAt(0)==='#')return;var u;try{u=new URL(h,document.baseURI)}catch(x){return}if(u.protocol!=='http:'&&u.protocol!=='https:')return;if((a.getAttribute('target')||'').toLowerCase()==='_blank'&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.button===0)return;e.preventDefault();window.open(u.href,'_blank','noopener')}document.addEventListener('click',open);document.addEventListener('auxclick',open)})();</script>`
 
 // Advances past the tag that starts at `start` (which points at `<`), returning
 // the index just past its closing `>`. A `>` inside a quoted attribute value is
@@ -194,7 +206,7 @@ export function stripDnsPrefetchControl(html: string): string {
 // metas, then the platform footer is placed by the byte-preserving scan.
 export function prepareMiniAppHtml(html: string): string {
 	const scrubbed = stripMetaRefresh(stripAgentCsp(html))
-	return injectIntoHtml(scrubbed, CSP_META + DATA_SLOT_BOOTSTRAP)
+	return injectIntoHtml(scrubbed, CSP_META + DATA_SLOT_BOOTSTRAP + LINK_OPENER)
 }
 
 // postMessage type the viewer stage listens for to learn the natural document
@@ -219,14 +231,17 @@ export const VIEWER_WHEEL_MESSAGE = 'maskin:viewer:wheel'
 // before trusting either payload.
 //
 // Two responsibilities:
-//   1. Report the natural document size on load + resize so the stage can
-//      compute fit-to-screen against the frame's real dimensions.
+//   1. Report the natural document size on load, on resize and whenever the
+//      content grows or shrinks, so the stage can compute fit-to-screen against
+//      the frame's real dimensions. A page that draws after load (a view that
+//      renders data, an edited element) would otherwise leave the frame at its
+//      first height, and the wheel forwarding below would have nowhere to scroll.
 //   2. Forward every wheel event to the parent, always calling
 //      preventDefault: the iframe has no scroll room of its own (it's sized
 //      to its content), so the default action either does nothing or falls
 //      back to browser page zoom — both wrong. The parent's message handler
 //      translates the payload into a stage zoom or a viewport scroll.
-const VIEWER_REPORTER = `<script>(function(){function s(){try{var d=document.documentElement;parent.postMessage({type:'${VIEWER_DOC_SIZE_MESSAGE}',w:d.scrollWidth,h:d.scrollHeight},'*')}catch(e){}}if(document.readyState==='complete')s();else window.addEventListener('load',s);window.addEventListener('resize',s);window.addEventListener('wheel',function(e){try{parent.postMessage({type:'${VIEWER_WHEEL_MESSAGE}',deltaX:e.deltaX,deltaY:e.deltaY,ctrlKey:e.ctrlKey,docX:e.clientX,docY:e.clientY},'*');e.preventDefault()}catch(err){}},{passive:false})})();</script>`
+const VIEWER_REPORTER = `<script>(function(){function s(){try{var d=document.documentElement;parent.postMessage({type:'${VIEWER_DOC_SIZE_MESSAGE}',w:d.scrollWidth,h:d.scrollHeight},'*')}catch(e){}}if(document.readyState==='complete')s();else window.addEventListener('load',s);window.addEventListener('resize',s);if(window.ResizeObserver){var ro=new ResizeObserver(s);ro.observe(document.documentElement);if(document.body)ro.observe(document.body)}window.addEventListener('wheel',function(e){try{parent.postMessage({type:'${VIEWER_WHEEL_MESSAGE}',deltaX:e.deltaX,deltaY:e.deltaY,ctrlKey:e.ctrlKey,docX:e.clientX,docY:e.clientY},'*');e.preventDefault()}catch(err){}},{passive:false})})();</script>`
 
 // postMessage type the paging controller posts back to the stage on load and
 // after every page change. Payload: `{ index, total, w, h }` where `w`/`h` are
@@ -320,7 +335,7 @@ export function prepareStoryHtml(html: string, start = 0): string {
 	const scrubbed = stripMetaRefresh(stripAgentCsp(html))
 	return injectIntoHtml(
 		scrubbed,
-		CSP_META + DATA_SLOT_BOOTSTRAP + pagingController({ takeover: true, start }),
+		CSP_META + DATA_SLOT_BOOTSTRAP + LINK_OPENER + pagingController({ takeover: true, start }),
 	)
 }
 
@@ -331,10 +346,18 @@ export function prepareStoryHtml(html: string, start = 0): string {
 // deck render mode to additionally inject the paging controller. Both scripts
 // ride the same fragment, so this stays a single `injectIntoHtml` call — see
 // the header comment on `injectIntoHtml` above.
-export function prepareViewerHtml(html: string, options?: { paged?: boolean }): string {
+export function prepareViewerHtml(
+	html: string,
+	options?: { paged?: boolean; design?: boolean },
+): string {
 	const scrubbed = stripMetaRefresh(stripAgentCsp(html))
 	const paging = options?.paged ? VIEWER_PAGING_CONTROLLER : ''
-	return injectIntoHtml(scrubbed, CSP_META + DATA_SLOT_BOOTSTRAP + VIEWER_REPORTER + paging)
+	// Design mode: the element picker and page reporter ride the same fragment.
+	const design = options?.design ? DESIGN_FRAME_SCRIPT : ''
+	return injectIntoHtml(
+		scrubbed,
+		CSP_META + DATA_SLOT_BOOTSTRAP + LINK_OPENER + VIEWER_REPORTER + paging + design,
+	)
 }
 
 // ---------------------------------------------------------------------------

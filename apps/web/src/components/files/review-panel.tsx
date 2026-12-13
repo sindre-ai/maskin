@@ -1,11 +1,21 @@
+import { CommentInput } from '@/components/activity/comment-input'
+import { type ReceiverAgent, RoundToRow, chatReceiverId } from '@/components/files/round-receiver'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
+import { AttachedFileCard } from '@/components/shared/attached-file-card'
 import { EmptyState } from '@/components/shared/empty-state'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useIsMobile } from '@/hooks/use-mobile'
 import type { ActorListItem, FileCommentDto } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -13,8 +23,9 @@ import type { FileCommentDraft } from '@/lib/file-comments-context'
 import { summarizeOpenComments } from '@/lib/file-review-summary'
 import { textCommentCardId } from '@/lib/text-comments-context'
 import type { AttachingObject, ProvenanceResolution } from '@/lib/viewer-provenance'
-import { Check } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import type { DesignMark, FileCommentAttachments } from '@maskin/shared'
+import { Check, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 // The review panel — 344px fixed-width right rail, per spec §Solution sketch.
 // Owns:
@@ -47,9 +58,23 @@ export interface ReviewPanelProps {
 		// After a successful send the panel foot names the driver in the lock.
 		lockedDriverName: string | null
 		lockedDriverType: 'human' | 'agent' | null
+		// Set when a send failed before the round went out. The changes stay in the list.
+		error?: string | null
 	}
+	// Design mode: id of the mockup page on screen, so its group comes first. Absent otherwise.
+	currentDesignPageId?: string | null
+	// Design mode: ids of mockup pages that no longer exist (their items group under "Page not
+	// found"), and ids of items whose element is gone from the page they were made on.
+	missingDesignPageIds?: ReadonlySet<string>
+	missingDesignElementIds?: ReadonlySet<string>
 	// Callbacks
 	onSendRound: (targetObjectId: string) => void
+	// Picks where the round goes when the file has more than one place for it.
+	onSelectTarget?: (targetId: string | null) => void
+	// The agent the reviewer chose in the To row (or with @ in a comment). Null leaves the default
+	// receiver in place.
+	receiver?: ReceiverAgent | null
+	onReceiverChange?: (agent: ReceiverAgent | null) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
 	onRemoveDraft: (tempId: string) => void
 	onPostDraft: (draft: FileCommentDraft) => void
@@ -74,6 +99,8 @@ export interface ReviewPanelProps {
 	activeCommentId?: string | null
 	orphanedIds?: ReadonlySet<string>
 	onActivateComment?: (id: string, options?: { focus?: boolean }) => void
+	// Shows a close button in the header. The route owns whether the panel is open.
+	onClose?: () => void
 }
 
 const FILTER_LABELS: Record<ReviewFilter, string> = {
@@ -92,7 +119,13 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		onFilterChange,
 		provenance,
 		sendState,
+		currentDesignPageId,
+		missingDesignPageIds,
+		missingDesignElementIds,
 		onSendRound,
+		onSelectTarget,
+		receiver = null,
+		onReceiverChange,
 		onUpdateDraftBody,
 		onRemoveDraft,
 		onPostDraft,
@@ -105,6 +138,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 		activeCommentId = null,
 		orphanedIds,
 		onActivateComment,
+		onClose,
 	} = props
 
 	const { data: actors } = useActors(workspaceId, { enabled: true })
@@ -147,9 +181,9 @@ export function ReviewPanel(props: ReviewPanelProps) {
 	// pins that lost their page during migration) get their own "No page" bucket
 	// pinned at the end.
 	const groups = useMemo(() => {
-		const byPage = groupByPage(pinned)
+		const byPage = groupByPage(pinned, currentDesignPageId, missingDesignPageIds)
 		return textGroup ? [textGroup, ...byPage] : byPage
-	}, [pinned, textGroup])
+	}, [pinned, textGroup, currentDesignPageId, missingDesignPageIds])
 
 	const emptyCopy = emptyStateCopy(filter, roundComments.length, roundFilter !== null, textMode)
 
@@ -200,7 +234,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 			//   at ≤600).
 			className={cn(
 				'flex h-full flex-col bg-card',
-				layout === 'inline' ? 'w-[344px] flex-shrink-0 border-l' : 'w-full',
+				layout === 'inline' ? 'w-[344px] flex-shrink-0 border-l' : 'min-h-0 w-full',
 			)}
 			aria-label="Review panel"
 		>
@@ -213,6 +247,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 				summary={summarizeOpenComments(comments)}
 				roundFilter={roundFilter}
 				onClearRoundFilter={onClearRoundFilter}
+				onClose={onClose}
 			/>
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{filtered.length === 0 && draftsForFile.length === 0 ? (
@@ -223,6 +258,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 					<>
 						{groups.map((group) => (
 							<PageGroup
+								workspaceId={workspaceId}
 								key={group.key}
 								group={group}
 								actorsById={actorsById}
@@ -230,14 +266,19 @@ export function ReviewPanel(props: ReviewPanelProps) {
 								onReopen={onReopenComment}
 								activeId={activeCommentId}
 								orphanedIds={orphanedIds}
+								missingElementIds={missingDesignElementIds}
 								onActivate={onActivateComment}
 							/>
 						))}
 						{draftsForFile.length > 0 && (
 							<DraftGroup
+								workspaceId={workspaceId}
+								chatId={chatReceiverId(provenance.receivers)}
+								onPickReceiver={onReceiverChange}
 								drafts={draftsForFile}
 								activeId={activeCommentId}
 								orphanedIds={orphanedIds}
+								missingElementIds={missingDesignElementIds}
 								onActivate={onActivateComment}
 								onUpdateDraftBody={onUpdateDraftBody}
 								onRemoveDraft={onRemoveDraft}
@@ -251,10 +292,15 @@ export function ReviewPanel(props: ReviewPanelProps) {
 			    editor has no Send round foot (its Sent state would imply they are). */}
 			{!textMode && (
 				<PanelFoot
+					workspaceId={workspaceId}
+					receiver={receiver}
+					onReceiverChange={onReceiverChange}
 					unsentCount={draftsForFile.length + comments.filter((c) => c.roundId === null).length}
 					provenance={provenance}
 					sendState={sendState}
 					onSendRound={onSendRound}
+					onSelectTarget={onSelectTarget}
+					actorsById={actorsById}
 				/>
 			)}
 		</aside>
@@ -270,6 +316,7 @@ function PanelHeader({
 	summary,
 	roundFilter,
 	onClearRoundFilter,
+	onClose,
 }: {
 	filter: ReviewFilter
 	onFilterChange: (next: ReviewFilter) => void
@@ -279,15 +326,31 @@ function PanelHeader({
 	summary: string
 	roundFilter: string | null
 	onClearRoundFilter: () => void
+	onClose?: () => void
 }) {
 	const counts: Record<ReviewFilter, number> = { open, resolved, all: total }
 	return (
 		<div className="flex flex-col gap-2 border-b p-3">
-			<div className="flex flex-col gap-0.5">
-				<span className="eyebrow">Review</span>
-				<span className="text-sm font-semibold text-foreground" data-testid="panel-summary">
-					{summary}
-				</span>
+			<div className="flex items-start justify-between gap-2">
+				<div className="flex flex-col gap-0.5">
+					<span className="eyebrow">Review</span>
+					<span className="text-sm font-semibold text-foreground" data-testid="panel-summary">
+						{summary}
+					</span>
+				</div>
+				{onClose && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						className="-mr-1 -mt-1 h-8 w-8 shrink-0 max-md:h-11 max-md:w-11"
+						aria-label="Close review panel"
+						data-testid="review-panel-close"
+						onClick={onClose}
+					>
+						<X className="h-4 w-4" aria-hidden="true" />
+					</Button>
+				)}
 			</div>
 			<div className="flex items-center gap-1" role="tablist" aria-label="Review filter">
 				{(Object.keys(FILTER_LABELS) as ReviewFilter[]).map((key) => (
@@ -330,6 +393,8 @@ interface PageGroupData {
 	key: string
 	pageLabel: string
 	comments: FileCommentDto[]
+	// The mockup page on screen.
+	current?: boolean
 }
 
 // The text group is the one group that is not a page: comments anchored to a
@@ -350,9 +415,38 @@ function splitTextComments(comments: FileCommentDto[]): {
 	}
 }
 
-function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
+// Items whose mockup page was renamed or removed stay visible in one group of their own.
+const PAGE_MISSING_KEY = '__pagemissing'
+
+function groupByPage(
+	comments: FileCommentDto[],
+	currentDesignPageId?: string | null,
+	missingDesignPageIds?: ReadonlySet<string>,
+): PageGroupData[] {
 	const byPage = new Map<string, FileCommentDto[]>()
+	// Marks made in design mode group under the mockup page they were made on, headed by the
+	// page's own name. Their keys start with "design:" so they never mix with numeric pages.
+	const designNames = new Map<string, string>()
 	for (const c of comments) {
+		const mark = c.designMark
+		if (
+			mark?.pageId &&
+			missingDesignPageIds?.has(mark.pageId) &&
+			mark.pageId !== currentDesignPageId
+		) {
+			const arr = byPage.get(PAGE_MISSING_KEY)
+			if (arr) arr.push(c)
+			else byPage.set(PAGE_MISSING_KEY, [c])
+			continue
+		}
+		if (mark?.pageId) {
+			const key = `design:${mark.pageId}`
+			designNames.set(key, mark.pageName || mark.pageId)
+			const arr = byPage.get(key)
+			if (arr) arr.push(c)
+			else byPage.set(key, [c])
+			continue
+		}
 		const key = c.page === null ? '__nopage' : String(c.page)
 		const arr = byPage.get(key)
 		if (arr) arr.push(c)
@@ -361,7 +455,7 @@ function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
 	const groups: PageGroupData[] = []
 	// Numeric pages first, ascending, then the no-page bucket.
 	for (const [key, list] of byPage.entries()) {
-		if (key === '__nopage') continue
+		if (key === '__nopage' || key === PAGE_MISSING_KEY || key.startsWith('design:')) continue
 		groups.push({
 			key,
 			pageLabel: `Page ${Number(key) + 1}`,
@@ -369,6 +463,30 @@ function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
 		})
 	}
 	groups.sort((a, b) => Number(a.key) - Number(b.key))
+	// Mockup pages next, the page on screen first.
+	const design: PageGroupData[] = []
+	for (const [key, list] of byPage.entries()) {
+		if (!key.startsWith('design:')) continue
+		design.push({
+			key,
+			pageLabel: designNames.get(key) ?? 'Page',
+			comments: list,
+			current: currentDesignPageId != null && key === `design:${currentDesignPageId}`,
+		})
+	}
+	design.sort(
+		(a, b) =>
+			Number(b.key === `design:${currentDesignPageId}`) -
+			Number(a.key === `design:${currentDesignPageId}`),
+	)
+	groups.unshift(...design)
+	const missing = byPage.get(PAGE_MISSING_KEY)
+	if (missing)
+		groups.splice(design.length, 0, {
+			key: PAGE_MISSING_KEY,
+			pageLabel: 'Page not found',
+			comments: missing,
+		})
 	if (byPage.has('__nopage')) {
 		groups.push({
 			key: '__nopage',
@@ -381,20 +499,24 @@ function groupByPage(comments: FileCommentDto[]): PageGroupData[] {
 }
 
 function PageGroup({
+	workspaceId,
 	group,
 	actorsById,
 	onResolve,
 	onReopen,
 	activeId,
 	orphanedIds,
+	missingElementIds,
 	onActivate,
 }: {
+	workspaceId: string
 	group: PageGroupData
 	actorsById: Map<string, ActorListItem>
 	onResolve: (c: FileCommentDto) => void
 	onReopen: (c: FileCommentDto) => void
 	activeId: string | null
 	orphanedIds?: ReadonlySet<string>
+	missingElementIds?: ReadonlySet<string>
 	onActivate?: (id: string, options?: { focus?: boolean }) => void
 }) {
 	// Thread rendering: any comment with `parentId === null` is a root; its
@@ -412,24 +534,37 @@ function PageGroup({
 	return (
 		<div className="border-b last:border-b-0">
 			<div className="sticky top-0 z-10 flex items-center justify-between border-b bg-card px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-				<span>{group.pageLabel}</span>
+				<div className="flex min-w-0 items-center gap-2">
+					<span className="truncate">{group.pageLabel}</span>
+					{group.current && (
+						<span
+							className="rounded-sm bg-secondary px-1.5 py-0.5 text-[9px] font-medium text-secondary-foreground"
+							data-testid="current-page-label"
+						>
+							Current page
+						</span>
+					)}
+				</div>
 				<span className="tabular-nums">{group.comments.length}</span>
 			</div>
 			<ul className="flex flex-col gap-0">
 				{roots.map((root) => (
 					<li key={root.id} className="border-b last:border-b-0">
 						<CommentCard
+							workspaceId={workspaceId}
 							comment={root}
 							actorsById={actorsById}
 							onResolve={onResolve}
 							onReopen={onReopen}
 							active={activeId === root.id}
 							orphaned={orphanedIds?.has(root.id) ?? false}
+							elementMissing={missingElementIds?.has(root.id) ?? false}
 							onActivate={onActivate}
 						/>
 						{(repliesByParent.get(root.id) ?? []).map((reply) => (
 							<div key={reply.id} className="pl-8">
 								<CommentCard
+									workspaceId={workspaceId}
 									comment={reply}
 									actorsById={actorsById}
 									isReply
@@ -446,6 +581,7 @@ function PageGroup({
 }
 
 function CommentCard({
+	workspaceId,
 	comment,
 	actorsById,
 	isReply,
@@ -453,8 +589,10 @@ function CommentCard({
 	onReopen,
 	active,
 	orphaned,
+	elementMissing,
 	onActivate,
 }: {
+	workspaceId: string
 	comment: FileCommentDto
 	actorsById: Map<string, ActorListItem>
 	isReply?: boolean
@@ -462,6 +600,7 @@ function CommentCard({
 	onReopen: (c: FileCommentDto) => void
 	active?: boolean
 	orphaned?: boolean
+	elementMissing?: boolean
 	onActivate?: (id: string, options?: { focus?: boolean }) => void
 }) {
 	const author = actorsById.get(comment.authorId)
@@ -470,6 +609,9 @@ function CommentCard({
 	const canWrite = useCanWrite()
 
 	const textAnchor = comment.textAnchor ?? null
+	// A mark made in design mode: its card is the way back to the page and element it was made on.
+	const designMark =
+		!textAnchor && !isReply && comment.selector ? (comment.designMark ?? null) : null
 
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: a click on the card supplements the quote button, which is the keyboard way to the same highlight
@@ -487,7 +629,7 @@ function CommentCard({
 				active && 'bg-brand-subtle',
 			)}
 			onClick={
-				textAnchor && !orphaned && onActivate
+				((textAnchor && !orphaned) || designMark) && onActivate
 					? (event) => {
 							if ((event.target as HTMLElement).closest('button, a')) return
 							onActivate(comment.id)
@@ -525,7 +667,15 @@ function CommentCard({
 					onGo={() => onActivate?.(comment.id, { focus: true })}
 				/>
 			)}
+			{designMark && (
+				<DesignTarget
+					label={designMark.elementText || comment.selector || 'Element'}
+					missing={elementMissing ?? false}
+					onGo={() => onActivate?.(comment.id)}
+				/>
+			)}
 			<p className="whitespace-pre-wrap text-foreground/90">{comment.body}</p>
+			<CommentAttachments workspaceId={workspaceId} attachments={comment.attachments ?? null} />
 			<footer className="flex items-center gap-2">
 				{isResolved ? (
 					<>
@@ -561,6 +711,46 @@ function CommentCard({
 				)}
 			</footer>
 		</article>
+	)
+}
+
+// The screenshots and files a reviewer attached to a comment, drawn as the rest of the app draws
+// them, and the items it points at as chips.
+function CommentAttachments({
+	workspaceId,
+	attachments,
+}: {
+	workspaceId: string
+	attachments: FileCommentAttachments | null
+}) {
+	if (!attachments || (attachments.files.length === 0 && attachments.refs.length === 0)) return null
+	return (
+		<div className="flex flex-col gap-1.5" data-testid="comment-attachments">
+			{attachments.files.map((f) => (
+				<AttachedFileCard
+					key={f.fileId}
+					workspaceId={workspaceId}
+					file={{
+						id: f.fileId,
+						name: f.name,
+						sizeBytes: f.sizeBytes ?? 0,
+						mimeType: f.mimeType ?? undefined,
+					}}
+				/>
+			))}
+			{attachments.refs.length > 0 && (
+				<ul className="flex flex-wrap gap-1.5">
+					{attachments.refs.map((r) => (
+						<li
+							key={r.id}
+							className="max-w-full truncate rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground"
+						>
+							{r.title}
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
 	)
 }
 
@@ -611,18 +801,60 @@ function CommentQuote({
 	)
 }
 
+// The element an item was made on. Pressing it shows that page in the mockup and outlines the
+// element; when the element is no longer there the card says so and stays.
+function DesignTarget({
+	label,
+	missing,
+	onGo,
+}: {
+	label: string
+	missing: boolean
+	onGo: () => void
+}) {
+	return (
+		<>
+			<button
+				type="button"
+				aria-label="Show in mockup"
+				title={label}
+				onClick={onGo}
+				className={cn(
+					QUOTE_CLASS,
+					'transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11',
+				)}
+			>
+				{label}
+			</button>
+			{missing && (
+				<p className="text-[11px] text-warning" data-testid="element-not-found">
+					Element not found on this page
+				</p>
+			)}
+		</>
+	)
+}
+
 function DraftGroup({
+	workspaceId,
+	chatId,
+	onPickReceiver,
 	drafts,
 	activeId,
 	orphanedIds,
+	missingElementIds,
 	onActivate,
 	onUpdateDraftBody,
 	onRemoveDraft,
 	onPostDraft,
 }: {
+	workspaceId: string
+	chatId: string | null
+	onPickReceiver?: (agent: ReceiverAgent) => void
 	drafts: FileCommentDraft[]
 	activeId: string | null
 	orphanedIds?: ReadonlySet<string>
+	missingElementIds?: ReadonlySet<string>
 	onActivate?: (id: string, options?: { focus?: boolean }) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
 	onRemoveDraft: (tempId: string) => void
@@ -643,9 +875,13 @@ function DraftGroup({
 				{drafts.map((draft) => (
 					<li key={draft.tempId} className="border-b last:border-b-0 px-3 py-2">
 						<DraftCard
+							workspaceId={workspaceId}
+							chatId={chatId}
+							onPickReceiver={onPickReceiver}
 							draft={draft}
 							active={activeId === draft.tempId}
 							orphaned={orphanedIds?.has(draft.tempId) ?? false}
+							elementMissing={missingElementIds?.has(draft.tempId) ?? false}
 							onActivate={onActivate}
 							onUpdateDraftBody={onUpdateDraftBody}
 							onRemoveDraft={onRemoveDraft}
@@ -658,29 +894,108 @@ function DraftGroup({
 	)
 }
 
+const DESIGN_CHANGE_LABEL = {
+	edit: 'Text change',
+	remove: 'Delete',
+	duplicate: 'Duplicate',
+} as const
+
+function DesignChangeSummary({
+	mark,
+	selector,
+}: {
+	mark: DesignMark
+	selector: string | null
+}) {
+	return (
+		<div className="flex flex-col gap-0.5 text-xs">
+			{mark.kind === 'edit' ? (
+				<p className="break-words">
+					<span className="text-muted-foreground line-through">
+						{mark.oldText ?? mark.elementText}
+					</span>{' '}
+					<span className="font-medium text-foreground">{mark.newText}</span>
+				</p>
+			) : (
+				<p className="break-words text-foreground">{mark.elementText || selector}</p>
+			)}
+			{mark.kind === 'remove' && (
+				<p className="text-[11px] text-muted-foreground">Agent will also close the leftover gap.</p>
+			)}
+		</div>
+	)
+}
+
 function DraftCard({
+	workspaceId,
+	chatId,
+	onPickReceiver,
 	draft,
 	active,
 	orphaned,
+	elementMissing,
 	onActivate,
 	onUpdateDraftBody,
 	onRemoveDraft,
 	onPostDraft,
 }: {
+	workspaceId: string
+	chatId: string | null
+	onPickReceiver?: (agent: ReceiverAgent) => void
 	draft: FileCommentDraft
 	active: boolean
 	orphaned: boolean
+	elementMissing: boolean
 	onActivate?: (id: string, options?: { focus?: boolean }) => void
 	onUpdateDraftBody: (tempId: string, body: string) => void
 	onRemoveDraft: (tempId: string) => void
 	onPostDraft: (draft: FileCommentDraft) => void
 }) {
-	const [localBody, setLocalBody] = useState(draft.body)
-	const canWrite = useCanWrite()
+	const isMobile = useIsMobile()
+	const cardRef = useRef<HTMLElement | null>(null)
+	// A new draft opens at the end of a list that can be long: bring it into view.
+	useEffect(() => {
+		cardRef.current?.scrollIntoView?.({ block: 'nearest' })
+	}, [])
+	const { data: actors } = useActors(workspaceId, { enabled: true })
+	// The agents already seen in the box, so only a newly picked one moves the To row.
+	const seenMentions = useRef<string[]>([])
 	const textAnchor = draft.textAnchor
+	const mark = draft.designMark
+	// A text edit, removal or duplicate made in the mockup: nothing to type, only to keep or drop.
+	if (mark && mark.kind !== 'comment') {
+		return (
+			<article
+				data-comment-draft
+				data-comment-id={draft.tempId}
+				data-design-change={mark.kind}
+				className="flex flex-col gap-1.5"
+			>
+				<header className="flex items-center gap-2 text-[11px] text-muted-foreground">
+					<span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[9px] font-medium uppercase text-warning">
+						{DESIGN_CHANGE_LABEL[mark.kind]}
+					</span>
+					<span className="min-w-0 truncate">{mark.pageName || mark.pageId || 'No page'}</span>
+				</header>
+				<DesignChangeSummary mark={mark} selector={draft.selector} />
+				<div className="flex items-center gap-1">
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						className="h-7 px-2 text-xs max-md:h-11"
+						onClick={() => onRemoveDraft(draft.tempId)}
+					>
+						Discard
+					</Button>
+				</div>
+			</article>
+		)
+	}
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: a click on the card supplements the quote button, which is the keyboard way to the same highlight
 		<article
+			ref={cardRef}
 			id={textCommentCardId(draft.tempId)}
 			data-comment-draft
 			data-comment-id={draft.tempId}
@@ -699,7 +1014,12 @@ function DraftCard({
 				<span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[9px] font-medium uppercase text-warning">
 					Draft
 				</span>
-				{!textAnchor && (
+				{!textAnchor && draft.designMark && (
+					<span className="min-w-0 truncate">
+						{draft.designMark.pageName || draft.designMark.pageId || 'No page'}
+					</span>
+				)}
+				{!textAnchor && !draft.designMark && (
 					<span>
 						{draft.page !== null ? `Page ${draft.page + 1}` : 'Unpaged'} · pin (
 						{Math.round(draft.positionDoc.x * 100)}%, {Math.round(draft.positionDoc.y * 100)}%)
@@ -713,14 +1033,56 @@ function DraftCard({
 					onGo={() => onActivate?.(draft.tempId, { focus: true })}
 				/>
 			)}
-			<Textarea
-				value={localBody}
-				onChange={(e) => {
-					setLocalBody(e.target.value)
-					onUpdateDraftBody(draft.tempId, e.target.value)
+			{!textAnchor && draft.designMark && draft.selector && (
+				<DesignTarget
+					label={draft.designMark.elementText || draft.selector}
+					missing={elementMissing}
+					onGo={() => onActivate?.(draft.tempId)}
+				/>
+			)}
+			{/* The normal comment box. Adding puts the comment in the list below; nothing leaves the
+			    file until Send round. Esc drops the draft. */}
+			<CommentInput
+				workspaceId={workspaceId}
+				objectId={draft.fileId}
+				variant="stacked"
+				autoFocus
+				placeholder={
+					textAnchor
+						? TEXT_DRAFT_PLACEHOLDER
+						: isMobile
+							? 'What should change here?'
+							: 'What should change here? Use @ to mention an agent'
+				}
+				hint={isMobile ? 'Tap ↑ to add' : 'Enter to add · + to attach'}
+				submitLabel="Add comment"
+				touchTargets
+				initialText={draft.body}
+				onTextChange={(text) => onUpdateDraftBody(draft.tempId, text)}
+				onMentionIds={(ids) => {
+					// Picking an agent in the box also sets the To row, like the Change picker does.
+					const added = ids.filter((id) => !seenMentions.current.includes(id))
+					seenMentions.current = ids
+					const picked = added
+						.map((id) => actors?.find((a) => a.id === id && a.type === 'agent'))
+						.filter((a): a is NonNullable<typeof a> => !!a)
+						.at(-1)
+					if (picked) onPickReceiver?.({ id: picked.id, name: picked.name, type: picked.type })
 				}}
-				placeholder={textAnchor ? TEXT_DRAFT_PLACEHOLDER : 'What should the driver see?'}
-				className="min-h-[80px] text-xs"
+				onCancel={() => onRemoveDraft(draft.tempId)}
+				onAdd={(added) =>
+					onPostDraft({
+						...draft,
+						body: added.text,
+						attachments:
+							added.files.length > 0 || added.refs.length > 0
+								? {
+										files: added.files.map((f) => ({ fileId: f.fileId })),
+										refs: added.refs.map((r) => ({ id: r.id })),
+									}
+								: null,
+					})
+				}
 			/>
 			<div className="flex items-center gap-1">
 				<Button
@@ -732,33 +1094,31 @@ function DraftCard({
 				>
 					Discard
 				</Button>
-				<ViewerTooltip className="ml-auto inline-flex">
-					<Button
-						type="button"
-						variant="secondary"
-						size="sm"
-						className="ml-auto h-7 px-2 text-xs max-md:h-11"
-						disabled={localBody.trim().length === 0 || !canWrite}
-						onClick={() => onPostDraft({ ...draft, body: localBody })}
-					>
-						Save draft
-					</Button>
-				</ViewerTooltip>
 			</div>
 		</article>
 	)
 }
 
 function PanelFoot({
+	workspaceId,
+	receiver,
+	onReceiverChange,
 	unsentCount,
 	provenance,
 	sendState,
 	onSendRound,
+	onSelectTarget,
+	actorsById,
 }: {
+	workspaceId: string
+	receiver: ReceiverAgent | null
+	onReceiverChange?: (agent: ReceiverAgent | null) => void
 	unsentCount: number
 	provenance: ProvenanceResolution
 	sendState: ReviewPanelProps['sendState']
 	onSendRound: (targetObjectId: string) => void
+	onSelectTarget?: (targetId: string | null) => void
+	actorsById: Map<string, ActorListItem>
 }) {
 	// The Send button's enabled/disabled rule follows the spec's provenance
 	// contract: 'enabled' fires immediately; 'picker-required' means the many-
@@ -769,6 +1129,17 @@ function PanelFoot({
 	const isSending = sendState.phase === 'sending'
 	const isSent = sendState.phase === 'sent'
 	const canWrite = useCanWrite()
+	// The round goes to a person or agent, so the foot names them. The title is the fallback for an
+	// item with no driver.
+	const defaultReceiverName = target
+		? (target.receiverName ??
+			(target.driverId ? actorsById.get(target.driverId)?.name : undefined) ??
+			target.title)
+		: null
+	// An agent picked in the To row is the receiver, and needs no bet, task, flow or chat behind it.
+	const receiverLabel = receiver?.name ?? defaultReceiverName
+	const hasReceiver = receiver !== null || target !== null
+	const receivers = provenance.receivers ?? []
 
 	if (isSent) {
 		return (
@@ -794,16 +1165,66 @@ function PanelFoot({
 
 	return (
 		<div className="flex flex-col gap-2 border-t p-3">
+			{sendState.error && (
+				<p
+					role="alert"
+					className="rounded-sm bg-destructive/10 px-2 py-1 text-[11px] text-destructive"
+					data-testid="panel-foot-error"
+				>
+					{sendState.error}
+				</p>
+			)}
 			<div className="text-[11px] text-muted-foreground" data-testid="panel-foot-status">
 				{unsentCount === 0
 					? 'Add comments on the stage, then send the round.'
 					: `${unsentCount} comment${unsentCount === 1 ? '' : 's'} ready to send.`}
 			</div>
+			{receivers.length > 1 && onSelectTarget && (
+				<div className="flex items-center gap-2 text-xs text-muted-foreground">
+					<span className="shrink-0">Send to</span>
+					<Select value={target?.id ?? ''} onValueChange={(id) => onSelectTarget(id)}>
+						<SelectTrigger
+							className="min-w-0 flex-1 max-md:h-11"
+							aria-label="Where to send the round"
+							data-testid="panel-send-to"
+						>
+							<SelectValue placeholder="Pick where to send it" />
+						</SelectTrigger>
+						<SelectContent>
+							{receivers.map((r) => (
+								<SelectItem key={r.id} value={r.id}>
+									{r.title}
+									{r.kind === 'flow' ? ' · Flow' : r.kind === 'chat' ? ' · Chat' : ''}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+			)}
+			{onReceiverChange && (
+				<RoundToRow
+					workspaceId={workspaceId}
+					defaultReceiver={
+						target
+							? {
+									id: target.driverId,
+									name: defaultReceiverName,
+									type: target.driverType,
+								}
+							: null
+					}
+					defaultReceiverName={defaultReceiverName}
+					chatId={chatReceiverId(provenance.receivers)}
+					picked={receiver}
+					onPick={onReceiverChange}
+					disabled={isSending || !canWrite}
+				/>
+			)}
 			<div className="flex items-center gap-2">
 				<div className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-					{target ? (
+					{hasReceiver ? (
 						<>
-							Send round to <b className="font-semibold text-foreground">{target.title}</b>
+							Send round to <b className="font-semibold text-foreground">{receiverLabel}</b>
 						</>
 					) : (
 						'Send round'
@@ -815,11 +1236,17 @@ function PanelFoot({
 						size="sm"
 						className="text-xs max-md:h-11"
 						disabled={
-							disabledReason !== null || unsentCount === 0 || !target || isSending || !canWrite
+							(receiver === null && (disabledReason !== null || !target)) ||
+							unsentCount === 0 ||
+							isSending ||
+							!canWrite
 						}
-						onClick={() => target && onSendRound(target.id)}
-						title={disabledReason ?? undefined}
-						aria-label={target ? `Send round to ${target.title}` : 'Send round'}
+						onClick={() => {
+							const id = target?.id ?? receiver?.id
+							if (id) onSendRound(id)
+						}}
+						title={receiver ? undefined : (disabledReason ?? undefined)}
+						aria-label={hasReceiver ? `Send round to ${receiverLabel}` : 'Send round'}
 						data-testid="panel-send-round"
 					>
 						{isSending ? 'Sending…' : 'Send'}
@@ -894,9 +1321,13 @@ function deriveDisabledReason(
 	target: AttachingObject | null,
 	unsentCount: number,
 ): string | null {
-	if (provenance.variant === 'zero') return "This file isn't attached to any item"
-	if (provenance.variant === 'archived') return 'The attached item is archived'
-	if (provenance.variant === 'orphaned') return 'The attached item was archived mid-review'
+	// A flow or chat can make a file with no attached item sendable, so the variant only explains
+	// a refusal when Send really is off.
+	if (provenance.send === 'disabled') {
+		if (provenance.variant === 'zero') return "This file isn't linked to a bet, task, flow or chat"
+		if (provenance.variant === 'archived') return 'The attached item is archived'
+		if (provenance.variant === 'orphaned') return 'The attached item was archived mid-review'
+	}
 	if (provenance.send === 'picker-required') return 'Pick a target item first'
 	if (unsentCount === 0) return 'Nothing to send yet'
 	if (!target) return 'No target item'

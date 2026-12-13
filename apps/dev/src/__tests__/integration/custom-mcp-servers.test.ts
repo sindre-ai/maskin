@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { OpenAPIHono } from '@hono/zod-openapi'
 import {
 	events,
@@ -23,6 +24,7 @@ import { createApiError } from '../../lib/errors'
 import { describeAgentAccess } from '../../lib/integrations/agent-access-view'
 import { MASKED_VALUE, isPublicHost, readCustomServer } from '../../lib/integrations/custom-mcp'
 import { migrateAgentToolServers } from '../../lib/integrations/migrate-agent-tool-servers'
+import { migrateCustomServerToolLists } from '../../lib/integrations/migrate-custom-server-tool-lists'
 import customMcpServersRoutes from '../../routes/custom-mcp-servers'
 import { clearGatewayAnnotationCache } from '../../routes/integrations-gateway'
 import integrationsGrantsRoutes from '../../routes/integrations-grants'
@@ -481,63 +483,76 @@ describe('Custom server gateway (Integration)', () => {
 		)
 	})
 
-	describe('with a list of allowed tools', () => {
-		const LIMITED = {
+	describe('with tool levels', () => {
+		const LEVELED = {
 			...LINEAR_LIKE,
-			allowed_tools: ['list_vouchers', 'create_voucher_draft'],
+			tool_levels: { list_vouchers: 'read', create_voucher_draft: 'draft' },
 		}
 
-		async function limitedServer(s: Setup, access: 'read' | 'read_write') {
-			const { body } = await addServer(s, 'Books', LIMITED)
-			await call(s, 'PUT', `/api/integrations/${body.id}/grants/${s.agentA.id}`, { access })
+		async function leveledServer(s: Setup, access: 'read' | 'draft' | 'read_write') {
+			const { body } = await addServer(s, 'Books', LEVELED)
+			const res = await call(s, 'PUT', `/api/integrations/${body.id}/grants/${s.agentA.id}`, {
+				access,
+			})
+			expect(res.status).toBe(200)
 			return body.id
 		}
 
-		it('refuses a tool off the list for a Read & write agent, and never sends it upstream', async () => {
+		const isRefused = async (res: Response) =>
+			((await res.json()) as { result: { isError?: boolean } }).result.isError === true
+
+		it('lets a Draft agent read and save a draft, and refuses the rest without sending it upstream', async () => {
 			const s = await setup()
-			const id = await limitedServer(s, 'read_write')
-			for (const tool of ['book_voucher', 'update_voucher', 'delete_voucher']) {
+			const id = await leveledServer(s, 'draft')
+			expect(await isRefused(await gatewayCall(s, id, s.agentA.id, 'list_vouchers'))).toBe(false)
+			expect(await isRefused(await gatewayCall(s, id, s.agentA.id, 'create_voucher_draft'))).toBe(
+				false,
+			)
+			expect(fetchMock).toHaveBeenCalledTimes(2)
+			fetchMock.mockClear()
+			// book_voucher is not placed, so it is Full. list_docs reads by name but is not placed
+			// either: a server that places its tools never opens one it was not asked about.
+			for (const tool of ['book_voucher', 'delete_voucher', 'list_docs']) {
 				const res = await gatewayCall(s, id, s.agentA.id, tool)
 				const json = (await res.json()) as {
-					result: { isError: boolean; content: Array<{ text: string }> }
+					result: { isError: boolean; content: [{ text: string }] }
 				}
-				expect(json.result.isError).toBe(true)
-				expect(json.result.content[0]?.text).toContain(`${tool} is not one of the tools`)
+				expect(json.result.isError, tool).toBe(true)
+				expect(json.result.content[0].text, tool).toContain('needs Full access')
 			}
 			expect(fetchMock).not.toHaveBeenCalled()
 		})
 
-		it('lets a Read & write agent save a draft and read, and sends those upstream', async () => {
+		it('keeps the draft tool from a Read agent: a level never widens access', async () => {
 			const s = await setup()
-			const id = await limitedServer(s, 'read_write')
-			expect((await gatewayCall(s, id, s.agentA.id, 'create_voucher_draft')).status).toBe(200)
-			expect((await gatewayCall(s, id, s.agentA.id, 'list_vouchers')).status).toBe(200)
+			const id = await leveledServer(s, 'read')
+			expect(await isRefused(await gatewayCall(s, id, s.agentA.id, 'create_voucher_draft'))).toBe(
+				true,
+			)
+			expect(await isRefused(await gatewayCall(s, id, s.agentA.id, 'list_vouchers'))).toBe(false)
+			expect(fetchMock).toHaveBeenCalledOnce()
+		})
+
+		it('opens a tool nobody placed only to a Full agent', async () => {
+			const s = await setup()
+			const id = await leveledServer(s, 'read_write')
+			expect(await isRefused(await gatewayCall(s, id, s.agentA.id, 'book_voucher'))).toBe(false)
+			expect(await isRefused(await gatewayCall(s, id, s.agentA.id, 'list_docs'))).toBe(false)
 			expect(fetchMock).toHaveBeenCalledTimes(2)
 		})
 
-		it('still refuses the draft tool to a Read agent: the list narrows access, it never widens it', async () => {
+		it('shows every tool in tools/list, marks the ones a Draft agent cannot use, and tells read from write', async () => {
 			const s = await setup()
-			const id = await limitedServer(s, 'read')
-			const res = await gatewayCall(s, id, s.agentA.id, 'create_voucher_draft')
-			expect(((await res.json()) as { result: { isError: boolean } }).result.isError).toBe(true)
-			expect(fetchMock).not.toHaveBeenCalled()
-		})
-
-		it('leaves the tools off the list out of tools/list', async () => {
-			const s = await setup()
-			const id = await limitedServer(s, 'read_write')
+			const id = await leveledServer(s, 'draft')
 			fetchMock.mockResolvedValueOnce(
 				new Response(
 					JSON.stringify({
 						jsonrpc: '2.0',
 						id: 1,
 						result: {
-							tools: [
-								'list_vouchers',
-								'create_voucher_draft',
-								'book_voucher',
-								'delete_voucher',
-							].map((name) => ({ name, description: name })),
+							tools: ['list_vouchers', 'create_voucher_draft', 'book_voucher', 'list_docs'].map(
+								(name) => ({ name, description: name }),
+							),
 						},
 					}),
 					{ status: 200, headers: { 'content-type': 'application/json' } },
@@ -555,37 +570,220 @@ describe('Custom server gateway (Integration)', () => {
 					body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
 				},
 			)
-			const json = (await res.json()) as { result: { tools: Array<{ name: string }> } }
-			expect(json.result.tools.map((t) => t.name)).toEqual([
+			const json = (await res.json()) as {
+				result: {
+					tools: Array<{
+						name: string
+						description: string
+						annotations: { readOnlyHint: boolean }
+					}>
+				}
+			}
+			const byName = Object.fromEntries(json.result.tools.map((t) => [t.name, t]))
+			expect(Object.keys(byName)).toHaveLength(4)
+			expect(byName.list_vouchers.description).not.toContain('Unavailable')
+			expect(byName.create_voucher_draft.description).not.toContain('Unavailable')
+			expect(byName.book_voucher.description).toContain('Unavailable')
+			expect(byName.list_docs.description).toContain('Unavailable')
+			expect(byName.list_vouchers.annotations.readOnlyHint).toBe(true)
+			expect(byName.create_voucher_draft.annotations.readOnlyHint).toBe(false)
+		})
+
+		it('keeps the levels when the server is read back and saved again', async () => {
+			const s = await setup()
+			const id = await leveledServer(s, 'draft')
+			const read = await call(s, 'GET', `/api/custom-mcp-servers/${id}`)
+			const { server } = (await read.json()) as { server: { tool_levels?: object } }
+			expect(server.tool_levels).toEqual(LEVELED.tool_levels)
+			const put = await call(s, 'PUT', `/api/custom-mcp-servers/${id}`, { name: 'Books', server })
+			expect(put.status).toBe(200)
+			expect(await isRefused(await gatewayCall(s, id, s.agentA.id, 'book_voucher'))).toBe(true)
+		})
+
+		it('offers Draft only on a server that has a draft tool', async () => {
+			const s = await setup()
+			const plain = (await addServer(s, 'Plain')).body.id
+			const refused = await call(s, 'PUT', `/api/integrations/${plain}/grants/${s.agentA.id}`, {
+				access: 'draft',
+			})
+			expect(refused.status).toBe(400)
+			const readOnly = (
+				await addServer(s, 'Reads only', {
+					...LINEAR_LIKE,
+					tool_levels: { list_vouchers: 'read' },
+				})
+			).body.id
+			const alsoRefused = await call(
+				s,
+				'PUT',
+				`/api/integrations/${readOnly}/grants/${s.agentA.id}`,
+				{ access: 'draft' },
+			)
+			expect(alsoRefused.status).toBe(400)
+			const withDraft = await leveledServer(s, 'draft')
+			const [row] = await db.select().from(integrations).where(eq(integrations.id, withDraft))
+			expect((row.config as { custom_mcp: { drafts: boolean } }).custom_mcp.drafts).toBe(true)
+		})
+
+		it('refuses levels on a server it cannot sit in front of, an unknown level, and the old list', async () => {
+			const s = await setup()
+			for (const server of [
+				{ type: 'stdio', command: 'npx', tool_levels: { list_vouchers: 'read' } },
+				{
+					type: 'http',
+					url: 'http://localhost:9000/mcp',
+					tool_levels: { list_vouchers: 'read' },
+				},
+				{ ...LINEAR_LIKE, tool_levels: {} },
+				{ ...LINEAR_LIKE, tool_levels: { list_vouchers: 'admin' } },
+				{ ...LINEAR_LIKE, allowed_tools: ['list_vouchers'] },
+			]) {
+				const res = await call(s, 'POST', '/api/custom-mcp-servers', { name: 'Bad', server })
+				expect(res.status, JSON.stringify(server)).toBe(400)
+			}
+		})
+	})
+
+	describe('moving an old list of allowed tools to tool levels', () => {
+		const LISTED = ['list_vouchers', 'create_voucher_draft']
+
+		/** A server saved before tool levels: the list is in the stored definition, as the API once wrote it. */
+		async function legacyServer(s: Setup, name = 'Books') {
+			const server = { ...LINEAR_LIKE, allowed_tools: LISTED }
+			const id = randomUUID()
+			await db.insert(integrations).values({
+				id,
+				externalId: id,
+				workspaceId: s.ws.id,
+				provider: 'custom-mcp',
+				status: 'active',
+				credentials: encrypt(JSON.stringify({ server })),
+				config: { custom_mcp: { transport: 'http', target: LINEAR_LIKE.url, gated: true } },
+				displayName: name,
+				defaultAgentAccess: 'none',
+				createdBy: s.human,
+			})
+			await db.insert(agentGrants).values([
+				{
+					workspaceId: s.ws.id,
+					integrationId: id,
+					actorId: s.agentA.id,
+					access: 'read_write',
+					createdBy: s.human,
+				},
+				{
+					workspaceId: s.ws.id,
+					integrationId: id,
+					actorId: s.agentB.id,
+					access: 'read',
+					createdBy: s.human,
+				},
+			])
+			return id
+		}
+
+		/** Which tools reach the server for this agent: the usable tool list, found by calling each. */
+		async function usableTools(s: Setup, id: string, agent: string) {
+			const usable: string[] = []
+			for (const tool of ['list_vouchers', 'create_voucher_draft', 'book_voucher', 'list_docs']) {
+				fetchMock.mockClear()
+				const res = await gatewayCall(s, id, agent, tool)
+				const refused =
+					((await res.json()) as { result: { isError?: boolean } }).result.isError === true
+				if (!refused && fetchMock.mock.calls.length === 1) usable.push(tool)
+			}
+			return usable
+		}
+
+		it('places the listed tools, leaves the rest Full, and moves Read and write grants to Draft', async () => {
+			const s = await setup()
+			const id = await legacyServer(s)
+			const unlisted = await legacyServer(s, 'No list').then(async (other) => {
+				// A server with no list at all must not change.
+				const server = { ...LINEAR_LIKE }
+				await db
+					.update(integrations)
+					.set({ credentials: encrypt(JSON.stringify({ server })) })
+					.where(eq(integrations.id, other))
+				return other
+			})
+
+			const result = await migrateCustomServerToolLists(db)
+			expect(result.servers).toBeGreaterThanOrEqual(1)
+
+			const [row] = await db.select().from(integrations).where(eq(integrations.id, id))
+			const server = readCustomServer(row)
+			expect(server?.allowed_tools).toBeUndefined()
+			expect(server?.tool_levels).toEqual({ list_vouchers: 'read', create_voucher_draft: 'draft' })
+			expect((row.config as { custom_mcp: { drafts: boolean } }).custom_mcp.drafts).toBe(true)
+			const grants = await db.select().from(agentGrants).where(eq(agentGrants.integrationId, id))
+			expect(Object.fromEntries(grants.map((g) => [g.actorId, g.access]))).toEqual({
+				[s.agentA.id]: 'draft',
+				[s.agentB.id]: 'read',
+			})
+
+			const [other] = await db.select().from(integrations).where(eq(integrations.id, unlisted))
+			expect(readCustomServer(other)?.tool_levels).toBeUndefined()
+			const otherGrants = await db
+				.select()
+				.from(agentGrants)
+				.where(eq(agentGrants.integrationId, unlisted))
+			expect(otherGrants.find((g) => g.actorId === s.agentA.id)?.access).toBe('read_write')
+
+			// Idempotent: a second run finds nothing to move.
+			const [before] = await db.select().from(integrations).where(eq(integrations.id, id))
+			await migrateCustomServerToolLists(db)
+			const [after] = await db.select().from(integrations).where(eq(integrations.id, id))
+			expect(after.credentials).toBe(before.credentials)
+		})
+
+		it('leaves every agent the same usable tools, and opens the rest only when a person sets Full', async () => {
+			const s = await setup()
+			const id = await legacyServer(s)
+			const beforeA = await usableTools(s, id, s.agentA.id)
+			const beforeB = await usableTools(s, id, s.agentB.id)
+			expect(beforeA).toEqual(['list_vouchers', 'create_voucher_draft'])
+			expect(beforeB).toEqual(['list_vouchers'])
+
+			await migrateCustomServerToolLists(db)
+			expect(await usableTools(s, id, s.agentA.id)).toEqual(beforeA)
+			expect(await usableTools(s, id, s.agentB.id)).toEqual(beforeB)
+
+			const full = await call(s, 'PUT', `/api/integrations/${id}/grants/${s.agentA.id}`, {
+				access: 'read_write',
+			})
+			expect(full.status).toBe(200)
+			expect(await usableTools(s, id, s.agentA.id)).toEqual([
 				'list_vouchers',
 				'create_voucher_draft',
+				'book_voucher',
+				'list_docs',
 			])
 		})
 
-		it('keeps the list when the server is read back and saved again', async () => {
+		it('also moves the default for agents with no grant, so none of them ends up Full', async () => {
 			const s = await setup()
-			const id = await limitedServer(s, 'read_write')
-			const read = await call(s, 'GET', `/api/custom-mcp-servers/${id}`)
-			const { server } = (await read.json()) as {
-				server: { allowed_tools?: string[] }
-			}
-			expect(server.allowed_tools).toEqual(LIMITED.allowed_tools)
-			const put = await call(s, 'PUT', `/api/custom-mcp-servers/${id}`, { name: 'Books', server })
-			expect(put.status).toBe(200)
-			const res = await gatewayCall(s, id, s.agentA.id, 'book_voucher')
-			expect(((await res.json()) as { result: { isError: boolean } }).result.isError).toBe(true)
+			const id = await legacyServer(s)
+			await db
+				.update(integrations)
+				.set({ defaultAgentAccess: 'read_write' })
+				.where(eq(integrations.id, id))
+			await migrateCustomServerToolLists(db)
+			const [row] = await db.select().from(integrations).where(eq(integrations.id, id))
+			expect(row.defaultAgentAccess).toBe('draft')
 		})
 
-		it('refuses a list on a server it cannot sit in front of, so no list reads as a limit and is none', async () => {
+		it('refuses to save over a list that has not been moved yet', async () => {
 			const s = await setup()
-			for (const server of [
-				{ type: 'stdio', command: 'npx', allowed_tools: ['list_vouchers'] },
-				{ type: 'http', url: 'http://localhost:9000/mcp', allowed_tools: ['list_vouchers'] },
-				{ ...LINEAR_LIKE, allowed_tools: [] },
-			]) {
-				const res = await call(s, 'POST', '/api/custom-mcp-servers', { name: 'Bad', server })
-				expect(res.status).toBe(400)
-			}
+			const id = await legacyServer(s)
+			const res = await call(s, 'PUT', `/api/custom-mcp-servers/${id}`, {
+				name: 'Books',
+				server: LINEAR_LIKE,
+			})
+			expect(res.status).toBe(409)
+			// The list still holds: nothing was dropped.
+			const [row] = await db.select().from(integrations).where(eq(integrations.id, id))
+			expect(readCustomServer(row)?.allowed_tools).toEqual(LISTED)
 		})
 	})
 

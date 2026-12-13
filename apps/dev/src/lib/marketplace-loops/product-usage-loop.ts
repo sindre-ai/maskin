@@ -14,7 +14,7 @@
 
 import {
 	PRODUCT_USAGE_ACTOR_ANALYST,
-	PRODUCT_USAGE_LOOP_DESCRIPTION,
+	PRODUCT_USAGE_LOOP_BODY,
 	PRODUCT_USAGE_LOOP_NAME,
 	PRODUCT_USAGE_LOOP_SLUG,
 	PRODUCT_USAGE_LOOP_USE_CASE,
@@ -108,7 +108,9 @@ export const PRODUCT_USAGE_LOOP = {
 	version: PRODUCT_USAGE_LOOP_VERSION,
 	useCase: PRODUCT_USAGE_LOOP_USE_CASE,
 	settings: PRODUCT_USAGE_SETTINGS,
-	description: PRODUCT_USAGE_LOOP_DESCRIPTION,
+	description:
+		'Reads how real people use your product and files sourced insights with a recommended action.',
+	body: PRODUCT_USAGE_LOOP_BODY,
 } as const
 
 export const PRODUCT_USAGE_ACTOR_IDS = [PRODUCT_USAGE_ACTOR_ANALYST] as const

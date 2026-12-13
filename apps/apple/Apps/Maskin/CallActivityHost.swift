@@ -48,8 +48,11 @@
 		func endAll() async {
 			watchers.forEach { $0.cancel() }
 			watchers = []
-			for activity in Activity<LiveCallActivityAttributes>.activities {
-				await activity.end(nil, dismissalPolicy: .immediate)
+			// Runs at launch (`endStaleCards`): read ActivityKit off the main thread.
+			await offMainThread {
+				for activity in Activity<LiveCallActivityAttributes>.activities {
+					await activity.end(nil, dismissalPolicy: .immediate)
+				}
 			}
 		}
 	}

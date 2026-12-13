@@ -53,14 +53,20 @@ const DISCOVERY_SETTINGS: LoopSettings = {
 	],
 }
 
+// What the installed flow's page holds, and what its agents read. The marketplace shows the one-sentence description instead.
+const DISCOVERY_LOOP_BODY =
+	'Turns a steady stream of customer, prospect and market feedback into a short, ranked list of opportunities backed by evidence. New feedback is triaged as it arrives and clustered into candidate bets that state the problem, who has it, the evidence for and against, and the riskiest unknown. Weak candidates are paused on a rolling schedule, two living pages (what we understand about customers, and what it means for each bet) are kept current and graded each week, a plain-words weekly briefing says what was learned and what is worth a look, a ranked shortlist of up to seven opportunities is refreshed with it, and people decide which opportunities move on to shaping. Works with whatever sources you connect, such as product analytics, meeting transcripts or team chat.'
+
 export const DISCOVERY_LOOP = {
 	slug: 'product-discovery-loop',
 	name: 'Product Discovery Flow',
-	version: '1.7.0',
+	// 1.7.1: the marketplace description is one sentence; the long text moved to the flow body.
+	version: '1.7.1',
 	useCase: 'Discovery',
 	settings: DISCOVERY_SETTINGS,
 	description:
-		'Turns a steady stream of customer, prospect and market feedback into a short, ranked list of opportunities backed by evidence. New feedback is triaged as it arrives and clustered into candidate bets that state the problem, who has it, the evidence for and against, and the riskiest unknown. Weak candidates are paused on a rolling schedule, two living pages (what we understand about customers, and what it means for each bet) are kept current and graded each week, a plain-words weekly briefing says what was learned and what is worth a look, a ranked shortlist of up to seven opportunities is refreshed with it, and people decide which opportunities move on to shaping. Works with whatever sources you connect, such as product analytics, meeting transcripts or team chat.',
+		'Turns customer, prospect and market feedback into a short, ranked list of opportunities backed by evidence.',
+	body: DISCOVERY_LOOP_BODY,
 } as const
 
 export const DISCOVERY_ACTOR_IDS = [

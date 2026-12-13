@@ -6,6 +6,8 @@ const APPS = ['Claude Code', 'Cursor', 'VS Code', 'Claude Desktop', 'Other'] as 
 
 // The Claude tab carries a status badge: "Sign in" until a connection exists, then "Connected".
 const CLAUDE_TAB = /^Claude\s*(Sign in|Connected)$/i
+// The ChatGPT tab sits right after Claude and carries the same badge.
+const CHATGPT_TAB = /^ChatGPT\s*(Sign in|Connected)$/i
 
 async function gotoMcp(page: Page, workspaceId: string) {
 	await page.goto(`/${workspaceId}/settings/mcp`)
@@ -25,7 +27,7 @@ test.describe('Settings — MCP — one tab per app', () => {
 			await gotoMcp(page, account.workspaceId)
 
 			const tabs = page.getByRole('tab')
-			await expect(tabs).toHaveText([CLAUDE_TAB, ...APPS])
+			await expect(tabs).toHaveText([CLAUDE_TAB, CHATGPT_TAB, ...APPS])
 			await expect(page.getByRole('tab', { name: CLAUDE_TAB })).toHaveAttribute(
 				'aria-selected',
 				'true',

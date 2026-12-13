@@ -150,6 +150,38 @@ describe('TriggerRunner', () => {
 			expect(sessionManager.createSession).toHaveBeenCalled()
 		})
 
+		it("hands the trigger's model to the session it starts, and nothing when it names none", async () => {
+			const withModel = buildTrigger({
+				workspaceId: 'ws-1',
+				type: 'event',
+				config: { entity_type: 'task', action: 'created', model: 'claude-haiku-4-5-20251001' },
+			})
+			mockResults.select = [withModel]
+			mockResults.insert = [{ triggerId: 't1' }]
+			bridge.emit('event', baseEvent)
+			await vi.advanceTimersByTimeAsync(0)
+
+			const create = sessionManager.createSession as ReturnType<typeof vi.fn>
+			expect(create).toHaveBeenCalledOnce()
+			expect(create.mock.calls[0][1].config.requested_model).toEqual({
+				model: 'claude-haiku-4-5-20251001',
+				source: 'trigger',
+			})
+
+			create.mockClear()
+			const without = buildTrigger({
+				workspaceId: 'ws-1',
+				type: 'event',
+				config: { entity_type: 'task', action: 'created' },
+			})
+			mockResults.select = [without]
+			bridge.emit('event', { ...baseEvent, event_id: 'evt-2' })
+			await vi.advanceTimersByTimeAsync(0)
+
+			expect(create).toHaveBeenCalledOnce()
+			expect(create.mock.calls[0][1].config?.requested_model).toBeUndefined()
+		})
+
 		it('passes event.data through to the action prompt', async () => {
 			const trigger = buildTrigger({
 				workspaceId: 'ws-1',
@@ -896,6 +928,25 @@ describe('TriggerRunner', () => {
 			expect(sessionManager.createSession).toHaveBeenCalled()
 		})
 
+		it("hands the trigger's model to the cron session", async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = buildTrigger({
+				type: 'cron',
+				config: { expression: '*/5 * * * *', model: 'claude-haiku-4-5-20251001' },
+			})
+			mockResults.selectQueue = [[trigger], []]
+			mockResults.insert = [{ triggerId: 't1' }]
+			await runner.start()
+
+			await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+
+			const [, opts] = (sessionManager.createSession as ReturnType<typeof vi.fn>).mock.calls[0]
+			expect(opts.config.requested_model).toEqual({
+				model: 'claude-haiku-4-5-20251001',
+				source: 'trigger',
+			})
+		})
+
 		it('fires daily cron at the correct time', async () => {
 			vi.setSystemTime(new Date('2026-01-01T08:59:00Z'))
 			const trigger = buildTrigger({
@@ -1118,6 +1169,25 @@ describe('TriggerRunner', () => {
 			await vi.advanceTimersByTimeAsync(10_000)
 
 			expect(sessionManager.createSession).toHaveBeenCalled()
+		})
+
+		it("hands the trigger's model to the reminder session", async () => {
+			const scheduledAt = new Date(Date.now() + 10_000).toISOString()
+			const trigger = buildTrigger({
+				type: 'reminder',
+				config: { scheduled_at: scheduledAt, model: 'claude-haiku-4-5-20251001' },
+			})
+			mockResults.selectQueue = [[], [trigger], [], [], [trigger]]
+			mockResults.insert = [{ triggerId: 't1' }]
+			await runner.start()
+
+			await vi.advanceTimersByTimeAsync(10_000)
+
+			const [, opts] = (sessionManager.createSession as ReturnType<typeof vi.fn>).mock.calls[0]
+			expect(opts.config.requested_model).toEqual({
+				model: 'claude-haiku-4-5-20251001',
+				source: 'trigger',
+			})
 		})
 
 		it('does not fire a reminder set more than 24.8 days out until its real time', async () => {

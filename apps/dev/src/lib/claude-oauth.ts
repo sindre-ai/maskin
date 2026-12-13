@@ -2,7 +2,13 @@ import type { Database } from '@maskin/db'
 import { workspaces } from '@maskin/db/schema'
 import { CLAUDE_OAUTH_CLIENT_ID, CLAUDE_TOKEN_URL } from '@maskin/shared'
 import { eq, sql } from 'drizzle-orm'
-import { type OAuthSlotKind, readSlots, resolveActiveSlot, writeSlot } from './claude-oauth-slots'
+import {
+	type OAuthSlotKind,
+	readSlots,
+	resolveActiveSlot,
+	writeRefreshError,
+	writeSlot,
+} from './claude-oauth-slots'
 import { decrypt, encrypt } from './crypto'
 import { logger } from './logger'
 import { Sentry } from './sentry'
@@ -151,9 +157,12 @@ export function reportClaudeRefreshFailure(params: {
 	slot: string
 	caller: ClaudeRefreshCaller
 	error: unknown
+	/** When given, the failure is also stored on the workspace row (see recordClaudeRefreshError). */
+	db?: Database
 }): void {
-	const { workspaceId, slot, caller, error } = params
+	const { workspaceId, slot, caller, error, db } = params
 	if (!(error instanceof ClaudeTokenRefreshError)) return
+	if (db) void recordClaudeRefreshError(db, { workspaceId, slot, caller, error })
 	try {
 		const status = error.status === null ? 'none' : String(error.status)
 		Sentry.captureMessage('Claude OAuth token refresh failed', {
@@ -179,6 +188,63 @@ export function reportClaudeRefreshFailure(params: {
 		})
 	} catch (sentryErr) {
 		console.error('[sentry] captureMessage failed', sentryErr)
+	}
+}
+
+type RecordRefreshErrorParams = {
+	workspaceId: string
+	slot: string
+	caller: ClaudeRefreshCaller
+	error: ClaudeTokenRefreshError
+}
+
+/**
+ * Keep the last refresh failure of a slot on the workspace row
+ * (settings.claude_oauth.refresh_errors.<slot>), so it can be read with a query
+ * when the container logs are gone. Only the status, the OAuth error code, the
+ * caller and the time are stored, never token values or response text.
+ *
+ * Best effort: never throws and never changes what the caller does next.
+ */
+export async function recordClaudeRefreshError(
+	db: Database,
+	params: RecordRefreshErrorParams,
+): Promise<void> {
+	const { workspaceId, slot, caller, error } = params
+	try {
+		await db.transaction(async (tx) => {
+			await applyWorkspaceRowTimeouts(tx)
+			const [latest] = await tx
+				.select()
+				.from(workspaces)
+				.where(eq(workspaces.id, workspaceId))
+				.for('update')
+				.limit(1)
+			if (!latest) return
+			const latestSettings = (latest.settings as Record<string, unknown>) ?? {}
+			// Only a slot that still exists gets a record: a disconnect that raced
+			// this write must not leave an orphan behind.
+			if (!readSlots(latestSettings.claude_oauth)[slot]) return
+			const nextOAuth = writeRefreshError(latestSettings.claude_oauth, slot, {
+				at: Date.now(),
+				status: error.status,
+				error_type: error.errorType,
+				caller,
+			})
+			await tx
+				.update(workspaces)
+				.set({
+					settings: { ...latestSettings, claude_oauth: nextOAuth },
+					updatedAt: new Date(),
+				})
+				.where(eq(workspaces.id, workspaceId))
+		})
+	} catch (err) {
+		logger.warn('Failed to store the last Claude OAuth refresh error', {
+			workspaceId,
+			slot,
+			error: err instanceof Error ? err.message : String(err),
+		})
 	}
 }
 
@@ -353,31 +419,42 @@ export async function persistRefreshedSlot(
 	slot: OAuthSlotKind,
 	encrypted: EncryptedOAuthData,
 ): Promise<void> {
-	await db.transaction(async (tx) => {
-		await applyWorkspaceRowTimeouts(tx)
-		const [latest] = await tx
-			.select()
-			.from(workspaces)
-			.where(eq(workspaces.id, workspaceId))
-			.for('update')
-			.limit(1)
-		if (!latest) return
-		const latestSettings = (latest.settings as Record<string, unknown>) ?? {}
-		// Second line of defence for the nickname: this function only ever
-		// persists refreshed TOKENS, so it must never be the thing that clears
-		// a label. A rename racing a refresh would otherwise be lost, since
-		// `encrypted` was built from a snapshot taken before the lock.
-		const stored = readSlots(latestSettings.claude_oauth)[slot]
-		const merged = preserveSlotLabels(encrypted, stored)
-		const nextOAuth = writeSlot(latestSettings.claude_oauth, slot, merged)
-		await tx
-			.update(workspaces)
-			.set({
-				settings: { ...latestSettings, claude_oauth: nextOAuth },
-				updatedAt: new Date(),
-			})
-			.where(eq(workspaces.id, workspaceId))
-	})
+	await db.transaction((tx) => writeRefreshedSlot(tx, workspaceId, slot, encrypted))
+}
+
+/**
+ * The body of persistRefreshedSlot, for a caller that already holds a
+ * transaction (refreshSlotSingleFlight keeps one open across the whole refresh).
+ */
+async function writeRefreshedSlot(
+	tx: Pick<Database, 'select' | 'update' | 'execute'>,
+	workspaceId: string,
+	slot: OAuthSlotKind,
+	encrypted: EncryptedOAuthData,
+): Promise<void> {
+	await applyWorkspaceRowTimeouts(tx)
+	const [latest] = await tx
+		.select()
+		.from(workspaces)
+		.where(eq(workspaces.id, workspaceId))
+		.for('update')
+		.limit(1)
+	if (!latest) return
+	const latestSettings = (latest.settings as Record<string, unknown>) ?? {}
+	// Second line of defence for the nickname: this function only ever
+	// persists refreshed TOKENS, so it must never be the thing that clears
+	// a label. A rename racing a refresh would otherwise be lost, since
+	// `encrypted` was built from a snapshot taken before the lock.
+	const stored = readSlots(latestSettings.claude_oauth)[slot]
+	const merged = preserveSlotLabels(encrypted, stored)
+	const nextOAuth = writeSlot(latestSettings.claude_oauth, slot, merged)
+	await tx
+		.update(workspaces)
+		.set({
+			settings: { ...latestSettings, claude_oauth: nextOAuth },
+			updatedAt: new Date(),
+		})
+		.where(eq(workspaces.id, workspaceId))
 }
 
 const slotRefreshTails = new Map<string, Promise<unknown>>()
@@ -418,9 +495,42 @@ async function withSlotRefreshLock<T>(key: string, fn: () => Promise<T>): Promis
 	return run
 }
 
+function isLockNotAvailable(err: unknown): boolean {
+	for (let e: unknown = err, depth = 0; e && depth < 3; depth++) {
+		// SQLSTATE 55P03 = lock_not_available, raised when lock_timeout expires.
+		if (typeof e === 'object' && (e as { code?: unknown }).code === '55P03') return true
+		e = e instanceof Error ? e.cause : undefined
+	}
+	return false
+}
+
+/**
+ * Take the database lock for one workspace+slot refresh, held until the
+ * surrounding transaction ends. Waiting is bounded by the same ceiling as the
+ * in-process queue and fails with the same error, which carries no HTTP status,
+ * so the failover classifier reads it as a transient failure. Callers then
+ * set the shorter row-lock ceilings (applyWorkspaceRowTimeouts) for their writes.
+ */
+async function lockSlotRefresh(tx: Pick<Database, 'execute'>, key: string): Promise<void> {
+	await tx.execute(
+		sql`SELECT set_config('lock_timeout', ${`${CLAUDE_CREDENTIAL_TIMEOUT_MS}ms`}, true)`,
+	)
+	try {
+		await tx.execute(
+			sql`SELECT pg_advisory_xact_lock(hashtextextended(${`claude_refresh:${key}`}::text, 0))`,
+		)
+	} catch (err) {
+		if (isLockNotAvailable(err)) {
+			throw new Error('Timed out waiting for a concurrent Claude token refresh', { cause: err })
+		}
+		throw err
+	}
+}
+
 /**
  * Single-flight refresh of one slot: the only path that may spend a slot's
- * refresh token. Callers inside the expiry buffer queue per workspace+slot; the
+ * refresh token. Callers inside the expiry buffer queue per workspace+slot, in
+ * this process and, through a database advisory lock, across processes; the
  * lock spans re-read, refresh and persist, and each waiter re-reads the slot so
  * it skips the refresh when the caller ahead of it already wrote fresh tokens.
  * The lock is never held across the subscription probe.
@@ -440,31 +550,50 @@ export async function refreshSlotSingleFlight(
 	if (!needsRefresh(key, stored.expiresAt, bufferMs)) {
 		return { tokens: decryptOAuthData(stored), refreshed: false }
 	}
-	return withSlotRefreshLock(key, async () => {
-		const readStored = async () => {
-			const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
-			const settings = (ws?.settings as Record<string, unknown>) ?? {}
-			return readSlots(settings.claude_oauth)[slot]
-		}
-		const tokens = decryptOAuthData((await readStored()) ?? stored)
-		try {
-			if (!needsRefresh(key, tokens.expiresAt, bufferMs)) return { tokens, refreshed: false }
-			logger.info('Claude OAuth token expiring soon, refreshing...')
-			const refreshedTokens = await refreshClaudeToken(tokens)
-			// Lower bound on the real lifetime (expires_in minus the call's own
-			// latency), so the half-life guard errs on the safe side.
-			const lifetimeMs = refreshedTokens.expiresAt - Date.now()
-			if (Number.isFinite(lifetimeMs) && lifetimeMs > 0) slotLifetimesMs.set(key, lifetimeMs)
-			await persistRefreshedSlot(db, workspaceId, slot, encryptOAuthTokens(refreshedTokens))
-			return { tokens: refreshedTokens, refreshed: true }
-		} catch (err) {
-			const latest = await readStored().catch(() => undefined)
-			if (latest && decrypt(latest.encryptedRefreshToken) !== tokens.refreshToken) {
-				return { tokens: decryptOAuthData(latest), refreshed: false }
+	return withSlotRefreshLock(key, () =>
+		// One transaction spans lock, re-read, refresh and persist, so the database
+		// lock holds for the whole refresh and is released only after the new
+		// tokens are committed. The in-process queue above only covers one
+		// process; the app can run more than one.
+		db.transaction(async (tx) => {
+			await lockSlotRefresh(tx, key)
+			const readStored = async () => {
+				const [ws] = await tx
+					.select()
+					.from(workspaces)
+					.where(eq(workspaces.id, workspaceId))
+					.limit(1)
+				const settings = (ws?.settings as Record<string, unknown>) ?? {}
+				return readSlots(settings.claude_oauth)[slot]
 			}
-			throw err
-		}
-	})
+			const tokens = decryptOAuthData((await readStored()) ?? stored)
+			try {
+				if (!needsRefresh(key, tokens.expiresAt, bufferMs)) return { tokens, refreshed: false }
+				logger.info('Claude OAuth token expiring soon, refreshing...')
+				const refreshedTokens = await refreshClaudeToken(tokens)
+				// Lower bound on the real lifetime (expires_in minus the call's own
+				// latency), so the half-life guard errs on the safe side.
+				const lifetimeMs = refreshedTokens.expiresAt - Date.now()
+				if (Number.isFinite(lifetimeMs) && lifetimeMs > 0) slotLifetimesMs.set(key, lifetimeMs)
+				await writeRefreshedSlot(tx, workspaceId, slot, encryptOAuthTokens(refreshedTokens))
+				return { tokens: refreshedTokens, refreshed: true }
+			} catch (err) {
+				const latest = await readStored().catch(() => undefined)
+				if (latest && decrypt(latest.encryptedRefreshToken) !== tokens.refreshToken) {
+					// Another process spent the refresh token first. The advisory lock
+					// should make this rare, so a repeat means something outside this
+					// path (a container's own refresh, say) is rotating the token.
+					logger.warn('Claude OAuth refresh lost a race, using the stored tokens', {
+						workspaceId,
+						slot,
+						error: err instanceof ClaudeTokenRefreshError ? err.errorType : 'other',
+					})
+					return { tokens: decryptOAuthData(latest), refreshed: false }
+				}
+				throw err
+			}
+		}),
+	)
 }
 
 /**
@@ -487,7 +616,7 @@ export async function getValidOAuthToken(
 	try {
 		result = await refreshSlotSingleFlight(db, workspaceId, active.slot, active.data, bufferMs)
 	} catch (error) {
-		reportClaudeRefreshFailure({ workspaceId, slot: active.slot, caller, error })
+		reportClaudeRefreshFailure({ workspaceId, slot: active.slot, caller, error, db })
 		throw error
 	}
 	const { tokens: fresh, refreshed } = result

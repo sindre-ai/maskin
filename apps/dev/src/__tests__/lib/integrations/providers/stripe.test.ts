@@ -10,6 +10,7 @@ vi.mock('../../../../lib/events/record-event', () => ({
 }))
 
 import type { AgentAccess } from '../../../../lib/integrations/agent-access'
+import { flatLevels } from '../../../../lib/integrations/agent-access'
 import { GATEWAY_PROVIDERS } from '../../../../lib/integrations/mcp-gateway'
 import { config } from '../../../../lib/integrations/providers/stripe/config'
 import { getProvider } from '../../../../lib/integrations/registry'
@@ -98,7 +99,7 @@ describe('a Read agent on Stripe (through a real MCP client)', () => {
 			integrationId: 'int-1',
 			provider: 'stripe',
 			providerLabel: 'Stripe',
-			access,
+			levels: flatLevels(access),
 		})
 		const handlers = new Map<string, ReturnType<typeof vi.fn>>()
 		for (const name of [...READ_TOOLS, ...WRITE_TOOLS]) {

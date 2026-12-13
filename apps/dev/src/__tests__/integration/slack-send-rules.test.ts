@@ -1,10 +1,10 @@
-import { events, mandates, objects } from '@maskin/db/schema'
+import { events, integrations, mandates, objects } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSlackMcpServer } from '../../lib/integrations/providers/slack/mcp-server'
 import { AUTO_SENT_ACTION, DELIVERED_ACTION, recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
-import { insertObject, insertSendMode, insertWorkspace } from '../factories'
+import { insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 vi.mock('../../lib/analytics/posthog', () => ({
@@ -40,11 +40,24 @@ type Result = { isError?: boolean; content: Array<{ text: string }> }
 async function setup(withRow: boolean) {
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
-	await insertSendMode(db, {
+	// The agent has Full on Slack, so a direct post goes out as given and only the rules can hold it.
+	const [integration] = await db
+		.insert(integrations)
+		.values({
+			workspaceId: ws.id,
+			provider: 'slack',
+			status: 'active',
+			externalId: 'T0123',
+			credentials: 'unused',
+			createdBy: actorId,
+		})
+		.returning()
+	if (!integration) throw new Error('slack integration was not inserted')
+	await insertAgentGrant(db, {
 		workspaceId: ws.id,
-		agentId: actorId,
-		kind: 'slack_message',
-		mode: 'always_allow',
+		integrationId: integration.id,
+		actorId,
+		access: 'read_write',
 	})
 	if (withRow) {
 		await db
@@ -58,7 +71,7 @@ async function setup(withRow: boolean) {
 	})
 	const server = createSlackMcpServer({
 		botToken: 'xoxb-test-token',
-		integrationId: 'int-1',
+		integrationId: integration.id,
 		agentLabel: 'Test agent · in test-workspace',
 		workspaceId: ws.id,
 		actorId,

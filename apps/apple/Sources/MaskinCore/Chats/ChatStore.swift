@@ -215,6 +215,8 @@ public final class ChatStore {
 			others: participants.filter { $0.id != currentActorID }, actors: workspaceActors)
 	}
 	public var title: String { detail?.title ?? "Chat" }
+	/// Which half of a support chat this is, nil for every other chat.
+	public var external: ExternalChatSide? { detail?.external }
 	public var lastServerID: Int? { confirmed.last?.serverID }
 
 	/// The main timeline: server rows then unconfirmed sends, without thread replies (those live

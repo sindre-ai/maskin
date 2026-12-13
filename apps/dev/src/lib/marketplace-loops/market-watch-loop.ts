@@ -12,7 +12,7 @@ import {
 	MARKET_WATCH_ACTOR_OWNER,
 	MARKET_WATCH_ACTOR_RESEARCHER,
 	MARKET_WATCH_ACTOR_STRATEGIST,
-	MARKET_WATCH_LOOP_DESCRIPTION,
+	MARKET_WATCH_LOOP_BODY,
 	MARKET_WATCH_LOOP_NAME,
 	MARKET_WATCH_LOOP_SLUG,
 	MARKET_WATCH_LOOP_USE_CASE,
@@ -85,7 +85,9 @@ export const MARKET_WATCH_LOOP = {
 	version: MARKET_WATCH_LOOP_VERSION,
 	useCase: MARKET_WATCH_LOOP_USE_CASE,
 	settings: MARKET_WATCH_SETTINGS,
-	description: MARKET_WATCH_LOOP_DESCRIPTION,
+	description:
+		'Keeps a weekly picture of what your competitors and category are doing, with sourced insights and one briefing page.',
+	body: MARKET_WATCH_LOOP_BODY,
 } as const
 
 export const MARKET_WATCH_ACTOR_IDS = [

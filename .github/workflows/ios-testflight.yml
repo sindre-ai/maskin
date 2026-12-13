@@ -173,7 +173,7 @@ jobs:
     needs: plan
     if: always() && ((github.event_name == 'push' && needs.plan.outputs.upload == 'true') || (github.event_name == 'workflow_dispatch' && inputs.testflight_only))
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 240
     outputs:
       build_number: ${{ steps.archive.outputs.build_number }}
     env:

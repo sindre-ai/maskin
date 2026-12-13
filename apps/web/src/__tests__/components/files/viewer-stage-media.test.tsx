@@ -45,4 +45,20 @@ describe('ViewerStage — media', () => {
 		expect(video?.hasAttribute('controls')).toBe(true)
 		expect(video?.className).toContain('md:w-auto')
 	})
+
+	// An image opens fitted to the pane width: capped at the width, never stretched past its
+	// real size, and a tall one scrolls down instead of shrinking to fit the height.
+	it('fits an image to the pane width without enlarging it or capping its height', () => {
+		const { container } = render(
+			<ViewerStage
+				file={buildMediaFile({ name: 'shot.png', mimeType: 'image/png', content: 'aGk=' })}
+			/>,
+		)
+		const img = container.querySelector('img')
+		expect(img).not.toBeNull()
+		expect(img?.className).toContain('max-w-full')
+		expect(img?.className).not.toContain('max-h-full')
+		expect(img?.className).not.toMatch(/(^|\s)w-full/)
+		expect(img?.parentElement?.className).toContain('overflow-y-auto')
+	})
 })

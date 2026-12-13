@@ -110,18 +110,6 @@ vi.mock('../../lib/integrations/agent-access', async (importOriginal) => ({
 	listAgentAccess: vi.fn(async () => []),
 }))
 
-// The launch also reads the agent's send settings with a query of its own, which would take a
-// queued select result below. Stubbed to always allow; covered in send-permissions tests.
-vi.mock('../../lib/send-permissions', async (importOriginal) => {
-	const { SEND_PERMISSION_KINDS } = await import('@maskin/shared')
-	return {
-		...(await importOriginal<typeof import('../../lib/send-permissions')>()),
-		resolveAgentSendModes: vi.fn(async () =>
-			Object.fromEntries(SEND_PERMISSION_KINDS.map((kind) => [kind, 'always_allow'])),
-		),
-	}
-})
-
 vi.mock('../../lib/integrations/registry', () => ({
 	getProvider: vi.fn().mockReturnValue(null),
 }))
@@ -274,6 +262,9 @@ describe('SessionManager', () => {
 		// select responses don't need to add a row for this internal DB read,
 		// mirroring the same-file spy on `pullWorkspaceSkillsForAgent`.
 		vi.spyOn(AgentStorageManager.prototype, 'resolveWorkspaceSkillManifest').mockResolvedValue([])
+		// The integration skills lookup is one more DB read for an agent with integration access.
+		// Empty by default for the same reason: queued select results are not for it.
+		vi.spyOn(AgentStorageManager.prototype, 'existingSkillNames').mockResolvedValue(new Set())
 		// Default: pretend GitHub is healthy so preflight in buildLaunchSpec does
 		// not touch the real network. Individual tests override this for the
 		// broken-identity path.
@@ -1783,6 +1774,62 @@ describe('SessionManager', () => {
 			expect(routeUpdate?.config?.llm_model_source).toBe('tier')
 		})
 
+		it("stamps the trigger's model and source on a session's first launch", async () => {
+			const session = buildSession({
+				status: 'pending',
+				interactive: false,
+				config: { requested_model: { model: 'claude-haiku-4-5-20251001', source: 'trigger' } },
+			})
+			const agent = testAgent(session.actorId)
+			const workspace = {
+				id: session.workspaceId,
+				enterpriseGranted: true,
+				billingOwnerId: null,
+				settings: { llm_keys: { anthropic: 'sk-ant-test-ws' } },
+			}
+			mockResults.selectQueue = [[agent], [workspace], [workspace], []]
+
+			await manager.buildLaunchSpec(
+				session as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+			)
+
+			const routeUpdate = calls.updates.find(
+				(u): u is { config?: { llm_model_source?: string }; modelName?: string } =>
+					typeof u === 'object' &&
+					u !== null &&
+					'config' in u &&
+					typeof (u as { config?: { llm_route?: unknown } }).config?.llm_route === 'string',
+			)
+			expect(routeUpdate?.modelName).toBe('claude-haiku-4-5-20251001')
+			expect(routeUpdate?.config?.llm_model_source).toBe('trigger')
+		})
+
+		it('keeps a resumed session on its first model, whatever the trigger asks for now', async () => {
+			const session = buildSession({
+				status: 'pending',
+				interactive: false,
+				config: {
+					llm_route: 'maskin_plan',
+					llm_model_source: 'trigger',
+					requested_model: { model: 'claude-opus-5-5', source: 'trigger' },
+				},
+				modelName: 'deepseek/deepseek-v4-flash',
+			})
+			const workspace = {
+				id: session.workspaceId,
+				enterpriseGranted: false,
+				billingOwnerId: null,
+				settings: { billing: { plan: 'pro', hard_cap_usd_cents: 1000, period_start: 0 } },
+			}
+			mockResults.selectQueue = [[testAgent(session.actorId)], [workspace], [], []]
+
+			const spec = await manager.buildLaunchSpec(
+				session as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+			)
+
+			expect(spec.env.ANTHROPIC_MODEL).toBe('deepseek/deepseek-v4-flash[1m]')
+		})
+
 		it('keeps a resumed session on the model it started on, whatever the agent says now', async () => {
 			// First launch stamped the funded default; the agent has since been set to
 			// another funded-route model. The resume must not switch.
@@ -2320,6 +2367,11 @@ describe('SessionManager', () => {
 			// GITHUB_INTEGRATION_ID lets the container's credential helper mint fresh
 			// tokens mid-session; it's also aliased from the first installation
 			expect(createArgs.env.GITHUB_INTEGRATION_ID).toBe(integrationA.id)
+			// the helper picks the install by the owner of the repo being pushed to
+			expect(JSON.parse(createArgs.env.GITHUB_INTEGRATION_IDS as string)).toEqual({
+				'sindre-ai': integrationA.id,
+				'vaerksted-ai': integrationB.id,
+			})
 			// each installation gets its own auto-injected MCP server entry
 			const mcpKeys = createArgs.env.MCP_SERVERS_JSON
 				? Object.keys(
@@ -2976,13 +3028,18 @@ describe('SessionManager', () => {
 					gated: false,
 					accountLabel: integration.externalId,
 				})
-				vi.mocked(listAgentAccess).mockResolvedValueOnce([
+				// Read twice by a launch: to stage the integration skills, then for the launch itself.
+				vi.mocked(listAgentAccess).mockResolvedValue([
 					row(first, accessFirst),
 					row(second, accessSecond),
 				] as never)
 
 				setupLaunchMocks(fixtures)
-				await manager.startSession(fixtures.session.id)
+				try {
+					await manager.startSession(fixtures.session.id)
+				} finally {
+					vi.mocked(listAgentAccess).mockResolvedValue([])
+				}
 
 				const env = (
 					mockContainerManager.create.mock.calls[0]?.[0] as { env: Record<string, string> }
@@ -5051,6 +5108,7 @@ describe('SessionManager', () => {
 				[], // 4. maskinPlanRunning
 				[], // 5. expiredPaused
 				[], // 6. queuedRescueCandidates
+				[], // 6b. one more select ahead of waitingStuck in the real pass
 				[], // 7. waitingStuck
 				[stuckSession], // 8. stuckStarting
 				[stuckSession], // 8b. settleSession's own SELECT for the stuck row

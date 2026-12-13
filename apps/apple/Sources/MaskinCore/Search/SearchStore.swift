@@ -1,9 +1,9 @@
 import Foundation
 import Observation
 
-/// Debounced, cancellable workspace search. Chats, flows, agents and items come from the server
-/// search (`GET /api/search`) in the server's own order, the same as the web; files are searched by
-/// name apart and listed last. Nothing is filtered or re-ranked on the phone.
+/// Debounced, cancellable workspace search. Every group, files included, comes from the server
+/// search (`GET /api/search`) in the server's own order, the same as the web. Nothing is filtered
+/// or re-ranked on the phone.
 @MainActor
 @Observable
 public final class SearchStore {
@@ -18,15 +18,32 @@ public final class SearchStore {
 
 	/// Rows asked of the server search, its own default and cap.
 	public static let resultLimit = 150
-	/// Rows asked of the files search.
-	public static let fileLimit = 25
 
 	public private(set) var query = ""
-	public var scope: SearchScope = .all {
-		didSet { if scope != oldValue { objectType = nil } }
+	/// The groups chosen with the chips; empty means every group. Several can be on at once.
+	public var scopes: Set<SearchScope> = [] {
+		didSet {
+			guard scopes != oldValue else { return }
+			if scopes != [.objects] { objectType = nil }
+			if scopes != [.files] { fileKind = nil }
+		}
+	}
+	/// The single chosen group, or `.all` when none or several are on.
+	public var scope: SearchScope {
+		get { scopes.count == 1 ? (scopes.first ?? .all) : .all }
+		set { scopes = newValue == .all ? [] : [newValue] }
 	}
 	/// The type sub-chip under Objects; nil means every type.
 	public var objectType: String?
+	/// The kind of file picked with @image, @html or @pdf; nil means every kind.
+	public var fileKind: SearchFileKind?
+	/// The Filters sheet's Status, Updated and Sort. They go to the server search, so changing one
+	/// searches again.
+	public var filters = SearchFilters() {
+		didSet { if filters != oldValue { restart() } }
+	}
+	/// How many rows each status holds for the words, from the server; empty until it answers.
+	public private(set) var statusCounts: [SearchStatus: Int] = [:]
 	public private(set) var phase: Phase = .idle
 	public private(set) var allResults: [SearchResult] = []
 	public private(set) var recents: [String] = []
@@ -75,7 +92,7 @@ public final class SearchStore {
 	/// Results in the chosen scope, grouped in display order. Inside a group the server's order is kept.
 	public var sections: [SearchSection] {
 		SearchGroup.displayOrder.compactMap { group in
-			let rows = allResults.filter { $0.group == group && scope.includes($0, objectType: objectType) }
+			let rows = allResults.filter { $0.group == group && inScope($0) }
 			return rows.isEmpty ? nil : SearchSection(group: group, results: rows)
 		}
 	}
@@ -85,16 +102,55 @@ public final class SearchStore {
 
 	/// The results in the chosen scope, in the server's order across groups (files last).
 	public var rows: [SearchResult] {
-		allResults.filter { scope.includes($0, objectType: objectType) }
+		allResults.filter(inScope)
 	}
 
 	public var visibleCount: Int { rows.count }
+
+	/// The filters shown as pills in the search field: groups, one item type or file kind, then people.
+	public var tokens: [SearchToken] {
+		let groups: [SearchToken] = SearchScope.chips.filter { scopes.contains($0) }.map { (scope: SearchScope) -> SearchToken in
+			if scope == .objects, let type = objectType { return .itemType(type) }
+			if scope == .files, let kind = fileKind { return .fileKind(kind) }
+			return .scope(scope)
+		}
+		return groups + participants.map(SearchToken.person)
+	}
+
+	/// What the Filters button counts: groups, statuses, the time window and the order.
+	public var activeFilterCount: Int { scopes.count + filters.activeCount }
+
+	/// Anything narrowing the results: a group, a status, a time window, an order or a person.
+	public var hasActiveFilters: Bool { activeFilterCount > 0 || !participants.isEmpty }
+
+	/// The @ menu for the text typed so far: types and people. Nil when no "@word" is being typed.
+	public var atMenu: SearchAtMenu? {
+		let others = people.filter { $0.id != currentActorId() }
+		return SearchAtMenu.make(
+			for: query, people: others, excluding: participants, scopes: scopes, objectType: objectType,
+			fileKind: fileKind)
+	}
 
 	/// The people the @ menu offers for the text typed so far. Empty when the "@" matches nobody,
 	/// in which case it is searched as plain text.
 	public var mentionSuggestions: [SearchPerson] {
 		let others = people.filter { $0.id != currentActorId() }
 		return SearchMention.suggestions(for: query, in: others, excluding: participants)
+	}
+
+	private func inScope(_ result: SearchResult) -> Bool {
+		scopes.isEmpty || scopes.contains { $0.includes(result, objectType: objectType, fileKind: fileKind) }
+	}
+
+	/// A chip was tapped: All clears the choice; a group is added or taken off.
+	public func toggle(_ scope: SearchScope) {
+		if scope == .all {
+			scopes = []
+		} else if scopes.contains(scope) {
+			scopes.remove(scope)
+		} else {
+			scopes.insert(scope)
+		}
 	}
 
 	public func count(in scope: SearchScope) -> Int {
@@ -123,6 +179,59 @@ public final class SearchStore {
 		restart()
 	}
 
+	/// An @ type was tapped: it becomes a pill and its "@word" leaves the text. One item type or file
+	/// kind at a time; picking one narrows to Items or Files.
+	public func pick(_ option: SearchAtOption) {
+		query = SearchMention.removingFragment(from: query)
+		switch option.pick {
+		case .scope(let scope): scopes.insert(scope)
+		case .itemType(let type):
+			scopes = [.objects]
+			objectType = type
+		case .fileKind(let kind):
+			scopes = [.files]
+			fileKind = kind
+		}
+		restart()
+	}
+
+	/// A pill was removed (its x, or Backspace in an empty field).
+	public func remove(_ token: SearchToken) {
+		switch token {
+		case .scope(let scope): scopes.remove(scope)
+		case .itemType:
+			scopes.remove(.objects)
+			objectType = nil
+		case .fileKind:
+			scopes.remove(.files)
+			fileKind = nil
+		case .person(let person): removeParticipant(person)
+		}
+		restart()
+	}
+
+	/// The field's pills changed: take away whichever are gone. A pill is never added from here.
+	public func setTokens(_ new: [SearchToken]) {
+		let kept = Set(new.map(\.id))
+		for token in tokens where !kept.contains(token.id) { remove(token) }
+	}
+
+	/// The sheet's Reset: group, status, time window and order back to their defaults. People and
+	/// words stay.
+	public func resetFilters() {
+		scopes = []
+		objectType = nil
+		fileKind = nil
+		filters = SearchFilters()
+	}
+
+	/// Clear filters: everything above, and the people too.
+	public func clearFilters() {
+		participants = []
+		resetFilters()
+		restart()
+	}
+
 	public func removeParticipant(_ person: SearchPerson) {
 		guard participants.contains(where: { $0.id == person.id }) else { return }
 		participants.removeAll { $0.id == person.id }
@@ -134,8 +243,9 @@ public final class SearchStore {
 	private func restart() {
 		generation += 1
 		task?.cancel()
-		guard !query.isEmpty || !participants.isEmpty else {
+		guard !query.isEmpty || !participants.isEmpty || !scopes.isEmpty else {
 			allResults = []
+			statusCounts = [:]
 			isPartial = false
 			phase = .idle
 			task = nil
@@ -184,13 +294,18 @@ public final class SearchStore {
 	/// A result was opened: its query is worth remembering.
 	public func didOpen(_ result: SearchResult) {
 		remember(query)
+		let shown = rows
+		Analytics.shared.searchResultOpened(
+			entityId: result.entityId, entityType: result.kind.rawValue, resultGroup: result.group.analyticsKey,
+			position: (shown.firstIndex { $0.id == result.id }).map { $0 + 1 } ?? 0, resultCount: shown.count,
+			hasQuery: !query.isEmpty)
 		// Only a result of a typed search counts, never a tap from the recents screen.
 		guard !query.isEmpty, let opens else { return }
 		Task { await opens.recordOpen(entityId: result.entityId) }
 	}
 
 	public func retry() async {
-		guard !query.isEmpty || !participants.isEmpty else { return }
+		guard !query.isEmpty || !participants.isEmpty || !scopes.isEmpty else { return }
 		generation += 1
 		task?.cancel()
 		phase = .searching
@@ -258,21 +373,16 @@ public final class SearchStore {
 	private func run(_ text: String, generation mine: Int) async {
 		let remote = self.remote
 		let limit = Self.resultLimit
-		let fileLimit = Self.fileLimit
 		expireStaleDirectories()
 		let startWorkspace = workspaceId()
 		let picked = participants.map(\.id)
-		// With people picked only chats can match, so files are not asked.
-		let chatsOnly = !picked.isEmpty
+		let filters = self.filters
 
-		async let server = Self.attempt { () async throws -> SearchAnswer in
-			try await remote.search(query: text, participants: picked, limit: limit)
+		// With people picked the server answers only chats, and a status choice hides files: both are
+		// the server's rule, the phone only sends them along.
+		let answer = await Self.attempt { () async throws -> SearchAnswer in
+			try await remote.search(query: text, participants: picked, filters: filters, limit: limit)
 		}
-		async let files = Self.attempt { () async throws -> [SearchResult] in
-			if chatsOnly { return [] }
-			return try await remote.searchFiles(query: text, limit: fileLimit)
-		}
-		let (s, f) = await (server, files)
 		// A newer query (or a cancel) started while this one was in flight.
 		guard mine == generation, !Task.isCancelled else { return }
 		// The workspace changed while this was in flight: these rows belong to the old one.
@@ -282,24 +392,19 @@ public final class SearchStore {
 			return
 		}
 
-		let errors = [s.failureValue, chatsOnly ? nil : f.failureValue].compactMap { $0 }
-		if case .failure(let first) = s, chatsOnly || f.failureValue != nil {
+		switch answer {
+		case .failure(let error):
 			allResults = []
-			isOffline = first.isOffline
+			isOffline = error.isOffline
 			isPartial = false
-			phase = .failed(first.message)
-			return
+			phase = .failed(error.message)
+		case .success(let answer):
+			isOffline = false
+			isPartial = answer.isPartial
+			statusCounts = answer.statusCounts ?? [:]
+			allResults = answer.results
+			phase = .results
 		}
-		isOffline = false
-		isPartial = !errors.isEmpty
-		var merged: [SearchResult] = []
-		if case .success(let answer) = s {
-			merged += answer.results
-			if answer.isPartial { isPartial = true }
-		}
-		if !chatsOnly, case .success(let list) = f { merged += list }
-		allResults = merged
-		phase = .results
 	}
 
 	private nonisolated static func attempt<T: Sendable>(
@@ -308,12 +413,5 @@ public final class SearchStore {
 		do { return .success(try await work()) } catch {
 			return .failure((error as? SearchError) ?? RemoteFailure.searchError(error))
 		}
-	}
-}
-
-private extension Result {
-	var failureValue: Failure? {
-		if case .failure(let error) = self { return error }
-		return nil
 	}
 }

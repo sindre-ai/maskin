@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FLAGS, isFlagEnabled, parseFeatureFlagConfig } from '../../../../lib/feature-flags'
 import {
 	GATEWAY_PROVIDERS,
 	buildUpstreamHeaders,
@@ -58,17 +57,6 @@ describe('Azure DevOps provider config', () => {
 		expect(getProvider('azure-devops').config).toBe(config)
 		expect(getProvider('azure-devops').parseTokenResponse).toBe(parseTokenResponse)
 		expect(listProviders().map((p) => p.config.name)).toContain('azure-devops')
-	})
-
-	it('is behind a flag that is off unless the actor is a tester', () => {
-		const actor = '00000000-0000-4000-8000-000000000001'
-		const off = parseFeatureFlagConfig({})
-		const on = parseFeatureFlagConfig({
-			FF_TESTER_ACTOR_IDS: actor,
-			FF_TESTER_FEATURES: FLAGS.AZURE_DEVOPS,
-		})
-		expect(isFlagEnabled(actor, FLAGS.AZURE_DEVOPS, off)).toBe(false)
-		expect(isFlagEnabled(actor, FLAGS.AZURE_DEVOPS, on)).toBe(true)
 	})
 })
 

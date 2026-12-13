@@ -1,7 +1,12 @@
 import { workspaces } from '@maskin/db/schema'
+import { workspaceSettingsSchema } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import type { EncryptedOAuthData } from '../../lib/claude-oauth'
-import { persistRefreshedSlot } from '../../lib/claude-oauth'
+import {
+	ClaudeTokenRefreshError,
+	persistRefreshedSlot,
+	recordClaudeRefreshError,
+} from '../../lib/claude-oauth'
 import { insertActor, insertWorkspace } from '../factories'
 import { db } from './global-setup'
 
@@ -157,5 +162,74 @@ describe('Claude OAuth refresh — slot-safe under concurrency', () => {
 		const [stored] = await db.select().from(workspaces).where(eq(workspaces.id, ws.id)).limit(1)
 		const settings = stored.settings as Record<string, unknown>
 		expect(settings.claude_oauth).toEqual({ primary: freshPrimary })
+	})
+
+	it('stores the last refresh error per slot and keeps the row parseable by the settings schema', async () => {
+		const actor = await insertActor(db)
+		const ws = await insertWorkspace(db, actor.id, {
+			settings: {
+				enabled_modules: ['work'],
+				claude_oauth: {
+					primary: seedPrimary,
+					backup: seedBackup,
+					failover: { active_slot: 'primary' },
+				},
+			},
+		})
+
+		await recordClaudeRefreshError(db, {
+			workspaceId: ws.id,
+			slot: 'primary',
+			caller: 'session_start',
+			error: new ClaudeTokenRefreshError(
+				'Token refresh failed (400): secret body',
+				400,
+				'invalid_grant',
+			),
+		})
+		await recordClaudeRefreshError(db, {
+			workspaceId: ws.id,
+			slot: 'backup',
+			caller: 'keys_status',
+			error: new ClaudeTokenRefreshError('timed out', null, 'timeout'),
+		})
+
+		const [stored] = await db.select().from(workspaces).where(eq(workspaces.id, ws.id)).limit(1)
+		const oauth = (stored.settings as Record<string, unknown>).claude_oauth as {
+			primary: unknown
+			backup: unknown
+			refresh_errors: Record<string, Record<string, unknown>>
+		}
+		expect(oauth.primary).toEqual(seedPrimary)
+		expect(oauth.backup).toEqual(seedBackup)
+		expect(oauth.refresh_errors.primary).toMatchObject({
+			status: 400,
+			error_type: 'invalid_grant',
+			caller: 'session_start',
+		})
+		expect(oauth.refresh_errors.backup).toMatchObject({ status: null, error_type: 'timeout' })
+		expect(JSON.stringify(oauth.refresh_errors)).not.toContain('secret body')
+		expect(workspaceSettingsSchema.partial().safeParse(stored.settings).success).toBe(true)
+	})
+
+	it('does not leave a record behind for a slot that no longer exists', async () => {
+		const actor = await insertActor(db)
+		const ws = await insertWorkspace(db, actor.id, {
+			settings: { enabled_modules: ['work'], claude_oauth: { primary: seedPrimary } },
+		})
+
+		await recordClaudeRefreshError(db, {
+			workspaceId: ws.id,
+			slot: 'backup',
+			caller: 'session_start',
+			error: new ClaudeTokenRefreshError('x', 400, 'invalid_grant'),
+		})
+
+		const [stored] = await db.select().from(workspaces).where(eq(workspaces.id, ws.id)).limit(1)
+		const oauth = (stored.settings as Record<string, unknown>).claude_oauth as Record<
+			string,
+			unknown
+		>
+		expect(oauth.refresh_errors).toBeUndefined()
 	})
 })

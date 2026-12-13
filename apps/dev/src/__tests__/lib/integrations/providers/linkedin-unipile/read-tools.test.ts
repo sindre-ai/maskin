@@ -127,6 +127,7 @@ function stubClient(response: unknown, status = 200) {
 			listRelations: record('listRelations'),
 			searchPeople: record('searchPeople'),
 			getProfile: record('getProfile'),
+			getUserChat: record('getUserChat'),
 		} as never
 	})
 	return calls
@@ -163,6 +164,117 @@ describe('listLinkedInConversations', () => {
 		const calls = stubClient({ data: [], cursor: null })
 		await listLinkedInConversations(ctx, {})
 		expect(calls[0].query.limit).toBeUndefined()
+	})
+})
+
+/** From the Unipile v2 reference for GET /v2/{acc}/users/{user_id}/chat. */
+const CHAT_LOOKUP = {
+	object: 'ChatLookup',
+	data: [{ chat_id: 'CLASSIC_2-MDE0OWM0', inbox_id: 'CLASSIC_PRIMARY', has_history: true }],
+}
+
+/** A stub that answers each client method with its own body. */
+function stubByMethod(bodies: Record<string, unknown>) {
+	const calls: Recorded[] = []
+	__setLinkedInClientForTests(() => {
+		const record = (name: string) => async (query: Record<string, unknown>) => {
+			calls.push({ name, query })
+			return { status: 200, body: bodies[name], headers: {} }
+		}
+		return {
+			listConversations: record('listConversations'),
+			getProfile: record('getProfile'),
+			searchPeople: record('searchPeople'),
+			getUserChat: record('getUserChat'),
+		} as never
+	})
+	return calls
+}
+
+describe('listLinkedInConversations with person', () => {
+	it('resolves a profile link to the provider id and returns the thread', async () => {
+		const calls = stubByMethod({ getProfile: LIVE_PROFILE, getUserChat: CHAT_LOOKUP })
+		const res = (await listLinkedInConversations(ctx, {
+			person: 'https://www.linkedin.com/in/AlexRivera/?utm=x',
+		})) as Record<string, unknown>
+		expect(calls.map((c) => c.name)).toEqual(['getProfile', 'getUserChat'])
+		expect(calls[0].query.identifier).toBe('alexrivera')
+		expect(calls[1].query.user_id).toBe(LIVE_PROFILE.id)
+		expect(res.conversations).toEqual([
+			{ thread_id: 'CLASSIC_2-MDE0OWM0', inbox_id: 'CLASSIC_PRIMARY', has_history: true },
+		])
+		expect(res.person).toMatchObject({ name: 'Alex Rivera', recipient_urn: LIVE_PROFILE.id })
+	})
+
+	it('uses a provider id as given, with no profile read', async () => {
+		const calls = stubByMethod({ getUserChat: CHAT_LOOKUP })
+		await listLinkedInConversations(ctx, { person: LIVE_PROFILE.id })
+		expect(calls.map((c) => c.name)).toEqual(['getUserChat'])
+		expect(calls[0].query.user_id).toBe(LIVE_PROFILE.id)
+	})
+
+	it('never pages the chat list when person is given', async () => {
+		const calls = stubByMethod({ getProfile: LIVE_PROFILE, getUserChat: CHAT_LOOKUP })
+		await listLinkedInConversations(ctx, { person: 'alexrivera', limit: 5, cursor: 'c' })
+		expect(calls.some((c) => c.name === 'listConversations')).toBe(false)
+	})
+
+	it('looks up a full name that matches exactly one person', async () => {
+		const calls = stubByMethod({ searchPeople: LIVE_SEARCH, getUserChat: CHAT_LOOKUP })
+		const res = (await listLinkedInConversations(ctx, { person: 'Grace Hopper' })) as Record<
+			string,
+			unknown
+		>
+		expect(calls.map((c) => c.name)).toEqual(['searchPeople', 'getUserChat'])
+		expect(calls[1].query.user_id).toBe(LIVE_SEARCH.data[0].id)
+		expect(res.person).toMatchObject({ name: 'Grace Hopper' })
+	})
+
+	it('returns candidates and looks nothing up when a name matches several people', async () => {
+		const two = { data: [LIVE_SEARCH.data[0], { ...LIVE_SEARCH.data[0], id: 'ACoAAAxxxxxBy9' }] }
+		const calls = stubByMethod({ searchPeople: two })
+		const res = (await listLinkedInConversations(ctx, { person: 'Grace Hopper' })) as {
+			conversations: unknown[]
+			candidates?: unknown[]
+			empty_reason?: string
+		}
+		expect(calls.map((c) => c.name)).toEqual(['searchPeople'])
+		expect(res.conversations).toEqual([])
+		expect(res.candidates).toHaveLength(2)
+		expect(res.empty_reason).toBe('several_people_found')
+	})
+
+	it('says so when the name matches nobody', async () => {
+		stubByMethod({ searchPeople: { data: [] } })
+		const res = (await listLinkedInConversations(ctx, { person: 'Nobody Atall' })) as {
+			empty_reason?: string
+		}
+		expect(res.empty_reason).toBe('no_person_found')
+	})
+
+	it('says so when the person has no chat, instead of returning a bare empty list', async () => {
+		stubByMethod({ getProfile: LIVE_PROFILE, getUserChat: { object: 'ChatLookup', data: [] } })
+		const res = (await listLinkedInConversations(ctx, { person: 'alexrivera' })) as {
+			conversations: unknown[]
+			empty_reason?: string
+		}
+		expect(res.conversations).toEqual([])
+		expect(res.empty_reason).toBe('no_chat_with_person')
+	})
+
+	it('rejects a linkedin.com link that is not a profile link', async () => {
+		const calls = stubByMethod({})
+		await expect(
+			listLinkedInConversations(ctx, { person: 'https://www.linkedin.com/company/acme' }),
+		).rejects.toBeInstanceOf(LinkedInIntegrationError)
+		expect(calls).toHaveLength(0)
+	})
+
+	it('throws rather than returning empty when the lookup shape is unrecognised', async () => {
+		stubByMethod({ getProfile: LIVE_PROFILE, getUserChat: { nope: true } })
+		await expect(listLinkedInConversations(ctx, { person: 'alexrivera' })).rejects.toBeInstanceOf(
+			LinkedInIntegrationError,
+		)
 	})
 })
 

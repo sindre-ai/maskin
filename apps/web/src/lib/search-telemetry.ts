@@ -133,7 +133,14 @@ export function useTrackSettledSearchV2(input: SettledSearchV2Input): void {
 	])
 }
 
-export type SearchGroup = 'chats' | 'loops' | 'agents' | 'people' | 'objects' | 'automations'
+export type SearchGroup =
+	| 'chats'
+	| 'loops'
+	| 'agents'
+	| 'people'
+	| 'objects'
+	| 'automations'
+	| 'files'
 
 const ENTITY_TYPE_BY_GROUP: Record<Exclude<SearchGroup, 'objects'>, TaxonomyEntityType> = {
 	chats: 'conversation',
@@ -141,6 +148,7 @@ const ENTITY_TYPE_BY_GROUP: Record<Exclude<SearchGroup, 'objects'>, TaxonomyEnti
 	agents: 'agent',
 	people: 'actor',
 	automations: 'trigger',
+	files: 'file',
 }
 
 /** The taxonomy entity type of a v2 result row: the object's own type for objects, else by group. */

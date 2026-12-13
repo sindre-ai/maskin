@@ -35,6 +35,8 @@ public struct SettingsHTTP: Sendable {
 		request.httpMethod = method
 		request.setValue("application/json", forHTTPHeaderField: "Accept")
 		request.setValue(clientSource, forHTTPHeaderField: "X-Client-Source")
+		// This build reads the Draft access level; without it the API shows Draft as Read.
+		request.setValue("draft", forHTTPHeaderField: "X-Client-Levels")
 		if let workspaceID { request.setValue(workspaceID, forHTTPHeaderField: "X-Workspace-Id") }
 		if let creds = await credentials() {
 			request.setValue("Bearer \(creds.apiKey)", forHTTPHeaderField: "Authorization")

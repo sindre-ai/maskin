@@ -228,6 +228,11 @@ export interface ComposerProps {
 	 */
 	fillRequest?: { text?: string; append?: boolean; nonce: number } | null
 	/**
+	 * Files dropped somewhere else on the chat window: attach them like a drop on the box. One
+	 * request per nonce, and one already there when the composer mounted never fires.
+	 */
+	fileDrop?: { files: File[]; nonce: number } | null
+	/**
 	 * Writes in the shared tag input instead of a textarea: an `@` tag stays in the sentence as
 	 * a chip and the tagged ids reach the selection (`add_agent` / `remove_agent`) from the chips
 	 * alone, so a typed `@name` that never went through the picker sends no id. The selection's
@@ -374,6 +379,7 @@ export function Composer({
 	leading,
 	attachAtEnd = false,
 	fillRequest,
+	fileDrop,
 	inlineTags: inlineTagsProp = false,
 	richText = false,
 	onEditLast,
@@ -719,15 +725,25 @@ export function Composer({
 			if (fillRequest.append) setValue((prev) => withStarterPrompt(prev, text))
 			else setValue(text)
 		}
-		requestAnimationFrame(() => {
-			if (richText) return richRef.current?.focus()
+		let tries = 0
+		const focusBox = () => {
+			if (richText) {
+				// The formatting box loads on demand, so on a fresh page its handle can arrive a few
+				// frames after the request, and its handle can exist before the editor inside it does,
+				// so focus() may do nothing. Check that focus landed and try again for about a second.
+				richRef.current?.focus()
+				const landed = tagWrapRef.current?.contains(document.activeElement) ?? false
+				if (!landed && tries++ < 60) requestAnimationFrame(focusBox)
+				return
+			}
 			if (inlineTags) return tagRef.current?.focus()
 			const el = textareaRef.current
 			if (!el) return
 			el.focus()
 			const end = el.value.length
 			el.setSelectionRange(end, end)
-		})
+		}
+		requestAnimationFrame(focusBox)
 	}, [fillRequest, setValue, inlineTags, richText])
 	const abortControllersRef = useRef<Map<string, AbortController>>(new Map())
 	const uploadFile = useUploadFile(workspaceId)
@@ -1198,6 +1214,13 @@ export function Composer({
 		[uploadPickedFile, canWrite],
 	)
 
+	const handledDropNonceRef = useRef(fileDrop?.nonce)
+	useEffect(() => {
+		if (!fileDrop || fileDrop.nonce === handledDropNonceRef.current) return
+		handledDropNonceRef.current = fileDrop.nonce
+		attachFiles(fileDrop.files)
+	}, [fileDrop, attachFiles])
+
 	const handleFileSelection = useCallback(
 		(event: ChangeEvent<HTMLInputElement>) => {
 			const input = event.target
@@ -1456,6 +1479,7 @@ export function Composer({
 								}
 								onKeyDown={handleRichKeyDown}
 								onActiveFormatsChange={setActiveFormats}
+								onAttachFile={() => fileInputRef.current?.click()}
 							/>
 						</div>
 					) : inlineTags ? (

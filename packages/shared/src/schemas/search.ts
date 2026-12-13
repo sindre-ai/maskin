@@ -11,7 +11,7 @@ export const SEARCH_MAX_PARTICIPANTS = 5
 
 export const SEARCH_SORTS = ['rel', 'recent', 'az'] as const
 
-/** The six places search reads from. Also the order of groups under Relevance sort. */
+/** The seven places search reads from. Also the order of groups under Relevance sort. */
 export const SEARCH_SOURCE_GROUPS = [
 	'chats',
 	'loops',
@@ -19,6 +19,20 @@ export const SEARCH_SOURCE_GROUPS = [
 	'people',
 	'objects',
 	'automations',
+	'files',
+] as const
+
+/**
+ * Row types of the files source: one per kind of file (see FILE_KIND_OF in the search service).
+ * The key 'file' stands for all of them: as a type filter it matches every file kind, and its
+ * facet count is their sum.
+ */
+export const FILE_ROW_TYPE = 'file'
+export const FILE_KIND_ROW_TYPES = [
+	'file_image',
+	'file_html',
+	'file_document',
+	'file_other',
 ] as const
 
 export const statusGroupKeySchema = z.enum(STATUS_GROUP_KEYS)
@@ -38,7 +52,7 @@ const csvParam = <T extends z.ZodTypeAny>(item: T, max: number) =>
 
 /**
  * GET /api/search query string. Types are any object type key plus chat, agent,
- * person and automation; an unknown key is accepted and matches nothing. Statuses are
+ * person, automation and file (or one kind of file, file_image and so on); an unknown key is accepted and matches nothing. Statuses are
  * the five group keys, and an unknown group is a 400. There is no owner filter.
  * Participants are actor ids (people or agents): only chats the caller is in AND
  * every listed actor is in can match, so the other four sources return nothing.
@@ -87,7 +101,7 @@ export const searchResultRowSchema = z.object({
 	id: z.string().uuid(),
 	group: z.enum(SEARCH_SOURCE_GROUPS),
 	/**
-	 * chat, agent, person, automation, or the object type key (loop included). The launcher's
+	 * chat, agent, person, automation, a file kind (file_image, file_html, file_document, file_other), or the object type key (loop included). The launcher's
 	 * per_group answer adds two (DIRECT_MESSAGE_ROW_TYPE, START_CHAT_ROW_TYPE): direct_message (group chats, the caller's direct message with a
 	 * teammate whose name matched) and start_chat (group people, a matched teammate with no direct
 	 * message yet).

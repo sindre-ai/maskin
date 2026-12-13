@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi'
 import { MASKED_VALUE, maskActorTools } from '../actor-tools-redaction'
 import { decrypt } from '../crypto'
+import { type ToolLevel, classifyTool } from './tool-kinds'
 
 /** `integrations.provider` for a custom MCP server. See providers/custom-mcp/config.ts. */
 export const CUSTOM_MCP_PROVIDER = 'custom-mcp'
@@ -33,38 +34,75 @@ const urlSchema = z
 		}
 	}, 'Enter an http(s) URL')
 
+const TOOL_LEVELS = ['read', 'draft', 'full'] as const satisfies readonly ToolLevel[]
+
+/** The most tools one server can place by name, as the old list could hold. */
+const MAX_PLACED_TOOLS = 200
+
+const serverFields = {
+	type: z.enum(['stdio', 'http']).optional(),
+	command: z.string().trim().min(1).max(512).optional(),
+	args: z.array(z.string().max(2048)).max(100).optional(),
+	env: envSchema.optional(),
+	url: urlSchema.optional(),
+	headers: headersSchema.optional(),
+	/**
+	 * The level each named tool needs, by the name the server gives it: read, draft or full. Once a
+	 * server has this, only the tools named here are placed and every other tool is Full, so a tool
+	 * a person never looked at (or one the vendor adds later) is never open to a Read or Draft agent.
+	 * Without it the name and hint sorter places reads, as for any hosted server. Enforced by the
+	 * gateway on tools/call and tools/list, so it needs a server the gateway can sit in front of.
+	 */
+	tool_levels: z.record(z.string().trim().min(1).max(200), z.enum(TOOL_LEVELS)).optional(),
+}
+
+function checkServer(
+	v: {
+		type?: 'stdio' | 'http'
+		command?: string
+		url?: string
+		tool_levels?: Record<string, ToolLevel>
+	},
+	ctx: z.RefinementCtx,
+) {
+	const http = v.type === 'http' || (v.type === undefined && v.url !== undefined)
+	if (http && !v.url) ctx.addIssue({ code: 'custom', path: ['url'], message: 'A URL is required' })
+	if (!http && !v.command) {
+		ctx.addIssue({ code: 'custom', path: ['command'], message: 'A command is required' })
+	}
+	const placed = Object.keys(v.tool_levels ?? {}).length
+	if (v.tool_levels && (placed === 0 || placed > MAX_PLACED_TOOLS)) {
+		ctx.addIssue({
+			code: 'custom',
+			path: ['tool_levels'],
+			message: `Place 1 to ${MAX_PLACED_TOOLS} tools, or leave tool_levels out`,
+		})
+	}
+	// A level nobody can enforce would read as a limit and be none.
+	if (v.tool_levels && !isGatewayable(v)) {
+		ctx.addIssue({
+			code: 'custom',
+			path: ['tool_levels'],
+			message: 'Tool levels need an HTTP server at a public address, so Maskin can enforce them',
+		})
+	}
+}
+
+/** What a person or agent may send: a server as it is defined today. */
+export const customMcpServerWriteSchema = z.object(serverFields).strict().superRefine(checkServer)
+
+/**
+ * A stored server. The same as a write plus the old list of allowed tools, which a row saved
+ * before tool levels may still carry until migrateCustomServerToolLists has moved it. Until then
+ * the gateway keeps refusing every tool off that list. Nothing can write it any more.
+ */
 export const customMcpServerSchema = z
 	.object({
-		type: z.enum(['stdio', 'http']).optional(),
-		command: z.string().trim().min(1).max(512).optional(),
-		args: z.array(z.string().max(2048)).max(100).optional(),
-		env: envSchema.optional(),
-		url: urlSchema.optional(),
-		headers: headersSchema.optional(),
-		/**
-		 * The only tools an agent may call on this server, by the name the server gives them. Without
-		 * it every tool the agent's access allows is open. Enforced by the gateway on tools/call and
-		 * tools/list, so it needs a server the gateway can sit in front of.
-		 */
+		...serverFields,
 		allowed_tools: z.array(z.string().trim().min(1).max(200)).min(1).max(200).optional(),
 	})
 	.strict()
-	.superRefine((v, ctx) => {
-		const http = v.type === 'http' || (v.type === undefined && v.url !== undefined)
-		if (http && !v.url)
-			ctx.addIssue({ code: 'custom', path: ['url'], message: 'A URL is required' })
-		if (!http && !v.command) {
-			ctx.addIssue({ code: 'custom', path: ['command'], message: 'A command is required' })
-		}
-		// A list nobody can enforce would read as a limit and be none.
-		if (v.allowed_tools && !isGatewayable(v)) {
-			ctx.addIssue({
-				code: 'custom',
-				path: ['allowed_tools'],
-				message: 'A tool list needs an HTTP server at a public address, so Maskin can enforce it',
-			})
-		}
-	})
+	.superRefine(checkServer)
 
 export type CustomMcpServer = z.infer<typeof customMcpServerSchema>
 
@@ -72,15 +110,23 @@ export type CustomMcpServer = z.infer<typeof customMcpServerSchema>
 export function summarizeServer(server: CustomMcpServer): {
 	transport: 'stdio' | 'http'
 	target: string
-	/** Served through the gateway, so it has Read / Read & write / No access. */
+	/** Served through the gateway, so it has Read / Draft / Full access. */
 	gated: boolean
+	/** Has a tool placed at Draft, so Draft means something here. Said by the summary so no screen needs the secret blob. */
+	drafts: boolean
 } {
 	const gated = isGatewayable(server)
+	const drafts = Object.values(server.tool_levels ?? {}).includes('draft')
 	const http = server.type === 'http' || (server.type === undefined && !!server.url)
-	if (http) return { transport: 'http', target: server.url ?? '', gated }
+	if (http) return { transport: 'http', target: server.url ?? '', gated, drafts }
 	// Args can carry a credential; the summary is visible to every member.
 	const masked = maskServer(server)
-	return { transport: 'stdio', target: [masked.command, ...(masked.args ?? [])].join(' '), gated }
+	return {
+		transport: 'stdio',
+		target: [masked.command, ...(masked.args ?? [])].join(' '),
+		gated,
+		drafts,
+	}
 }
 
 function asRecord(server: CustomMcpServer): Record<string, unknown> {
@@ -136,6 +182,34 @@ export function readCustomServer(row: { credentials: string | null }): CustomMcp
 	} catch {
 		return null
 	}
+}
+
+// ── Tool levels ────────────────────────────────────────────────────────────
+
+/**
+ * Places the tools of an old allowed-tools list: a tool the sorter reads is Read, any other listed
+ * tool is Draft (it needed Read and write before and a migrated Read and write grant is Draft).
+ * Every tool off the list is left unplaced, which is Full, so it stays closed to a Draft agent.
+ */
+export function toolLevelsFromAllowedList(allowed: readonly string[]): Record<string, ToolLevel> {
+	const levels: Record<string, ToolLevel> = {}
+	for (const name of allowed) {
+		levels[name] = classifyTool(CUSTOM_MCP_PROVIDER, name) === 'read' ? 'read' : 'draft'
+	}
+	return levels
+}
+
+/**
+ * The level a tool on a custom server needs when the server places its tools, or null when it
+ * does not and the sorter decides (a read by name or hint, otherwise Full). A server that has
+ * tool_levels places only the tools it names: any other tool is Full.
+ */
+export function placedToolLevel(
+	toolLevels: Readonly<Record<string, ToolLevel>> | undefined,
+	toolName: string,
+): ToolLevel | null {
+	if (!toolLevels) return null
+	return Object.hasOwn(toolLevels, toolName) ? (toolLevels[toolName] as ToolLevel) : 'full'
 }
 
 // ── Gateway ────────────────────────────────────────────────────────────────
@@ -205,4 +279,9 @@ export function customGatewayServerSpec(id: string): Record<string, unknown> {
 /** Whether a stored row's server is served through the gateway (from its non-secret summary). */
 export function isGatedRow(config: unknown): boolean {
 	return (config as { custom_mcp?: { gated?: boolean } } | null)?.custom_mcp?.gated === true
+}
+
+/** Whether a stored row's server has a tool placed at Draft (from its non-secret summary). */
+export function hasDraftRow(config: unknown): boolean {
+	return (config as { custom_mcp?: { drafts?: boolean } } | null)?.custom_mcp?.drafts === true
 }
