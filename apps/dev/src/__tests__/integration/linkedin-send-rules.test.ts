@@ -98,23 +98,21 @@ async function connect(withRows: boolean) {
 	const ws = await insertWorkspace(db, actorId)
 	await insertLinkedinSendModes(db, { workspaceId: ws.id, agentId: actorId, mode })
 	if (withRows) {
-		await db
-			.insert(mandates)
-			.values(
-				[
-					'linkedin_message',
-					'linkedin_connection_request',
-					'linkedin_post',
-					'linkedin_comment',
-					'linkedin_comment_reply',
-					'linkedin_post_edit',
-				].map((kind) => ({
-					workspaceId: ws.id,
-					kind,
-					tier: 'ask' as const,
-					source: 'person' as const,
-				})),
-			)
+		await db.insert(mandates).values(
+			[
+				'linkedin_message',
+				'linkedin_connection_request',
+				'linkedin_post',
+				'linkedin_comment',
+				'linkedin_comment_reply',
+				'linkedin_post_edit',
+			].map((kind) => ({
+				workspaceId: ws.id,
+				kind,
+				tier: 'ask' as const,
+				source: 'person' as const,
+			})),
+		)
 	}
 	const [integration] = await db
 		.insert(integrations)
