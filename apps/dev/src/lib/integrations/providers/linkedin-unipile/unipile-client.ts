@@ -209,10 +209,13 @@ export function normalizeProfileIdentifier(identifier: string): string {
  * `GET /v2/{account_id}/linkedin/company/pages` — pages the connected LinkedIn
  * member admins, per spec §1.4 step 2. This is a v2 LinkedIn-specific route
  * (not the generic Unipile `pages` route) and returns one entry per admined
- * page with the URN, the public identifier used as the fan-out slug, the
- * page's own mailbox id, and whether that mailbox accepts inbound messages.
- * The R11-A connect-callback path calls it right after `getProfile('me')`
- * and hands each entry to `registerLinkedInMcpInstance(cfg)` (see spec §2 +
+ * page. The live v2 body carries `object`, `id`, `name`, `mailbox_id` and
+ * `messaging_enabled` only (verified against api.unipile.com on 2026-12-14);
+ * the older v1 shape carried `object_urn` and `public_identifier` instead of
+ * `id`, which is why the type below accepts both and the fan-out reader
+ * derives the organization URN from `id` when `object_urn` is absent. The
+ * R11-A connect-callback path calls it right after `getProfile('me')` and
+ * hands each entry to `registerLinkedInMcpInstance(cfg)` (see spec §2 +
  * §1.4).
  */
 export type LinkedInListManagedPagesQuery = {
@@ -222,20 +225,25 @@ export type LinkedInListManagedPagesQuery = {
 }
 
 /**
- * One admined page as R11 needs it. `object_urn` is the LinkedIn
- * `urn:li:organization:{id}` used as `poster_urn`/`commenter_urn` on the wire;
- * `public_identifier` is the human-readable slug (e.g. `maskinio`) that becomes
- * the identity half of the instance slug per spec §1.3. `messaging_enabled`
- * gates the §2 messaging suite: pages that are publish-only never get
- * `__send_message`/`__reply` registered on their instance.
+ * One admined page, in either the v2 shape or the older v1 shape. `id` is the
+ * numeric company id the v2 list sends and the source of the organization URN
+ * (`urn:li:organization:{id}`). `object_urn` and `public_identifier` are the
+ * v1 fields; v2 returns `public_identifier` only from the single-company
+ * profile call, so the reader falls back to `id` for the identity slug when
+ * the list omits it. `messaging_enabled` gates the §2 messaging suite: pages
+ * that are publish-only never get `__send_message`/`__reply` registered on
+ * their instance.
  */
 export type LinkedInManagedPage = {
-	object: 'ManagedCompanyPage'
-	object_urn: string
-	public_identifier: string
-	name: string
-	mailbox_id: string | null
-	messaging_enabled: boolean
+	object?: 'CompanyPage' | 'ManagedCompanyPage'
+	id?: string
+	object_urn?: string
+	public_identifier?: string
+	/** v1 alias for `id`. */
+	provider_id?: string
+	name?: string
+	mailbox_id?: string | null
+	messaging_enabled?: boolean
 }
 
 export type LinkedInListManagedPagesResponse = {

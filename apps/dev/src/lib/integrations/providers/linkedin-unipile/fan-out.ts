@@ -127,24 +127,29 @@ export function readPersonalIdentity(
 
 /**
  * Extract a page identity from one element of a
- * `getManagedCompanyPages({ account_id })` response.
+ * `getManagedCompanyPages({ account_id })` response, in either wire shape.
  *
- * `public_identifier` is required — it is the identity-slug half of the
- * MCP instance slug. A page without one is silently dropped (would
- * yield `linkedin-{acc}-` which is not a valid instance name); this
- * matches R11-A's §2 filter shape.
+ * The live v2 list sends `id`, `name`, `mailbox_id` and `messaging_enabled`
+ * only; the older v1 shape sent `provider_id`, `object_urn` and
+ * `public_identifier`. The organization URN comes from `object_urn` when it is
+ * present and is derived from the id otherwise. The identity slug comes from
+ * `public_identifier`, and falls back to the id when the list omits it —
+ * v2 returns the slug only from the single-company profile call, so without
+ * the fallback every v2 page would be dropped and no page identity could ever
+ * register.
  */
 export function readPageIdentity(
 	page: LinkedInManagedPage & Record<string, unknown>,
 ): Extract<EnumeratedIdentity, { type: 'company_page' }> | null {
-	const providerId = readProviderId(page)
-	const publicId = readString(page, 'public_identifier')
-	if (!providerId || !publicId) return null
+	const objectUrn = readString(page, 'object_urn')
+	const providerId = readProviderId(page) ?? objectUrn?.replace(/^urn:li:organization:/, '') ?? null
+	if (!providerId) return null
+	const publicId = readString(page, 'public_identifier') ?? providerId
 	const messagingEnabled = page.messaging_enabled === true
 	const mailboxId = messagingEnabled ? (page.mailbox_id ?? null) : null
 	return {
 		type: 'company_page',
-		identityUrn: `urn:li:organization:${providerId}`,
+		identityUrn: objectUrn ?? `urn:li:organization:${providerId}`,
 		identitySlug: publicId,
 		displayName: readString(page, 'name') ?? publicId,
 		mailboxId,
