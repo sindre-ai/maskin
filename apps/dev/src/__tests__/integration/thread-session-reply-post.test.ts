@@ -52,6 +52,7 @@ type Reported = {
 	latencyMs: number | null
 	path: string
 	source: string
+	contentLength: number
 }
 
 /**
@@ -145,6 +146,8 @@ describe('A thread session posting into the chat (Integration)', () => {
 			originMessageId: replyId,
 			path: 'session',
 			source: 'post',
+			// post() sends the content 'on it'.
+			contentLength: 5,
 		})
 		expect(lastReported().latencyMs).toBeGreaterThanOrEqual(0)
 	})
