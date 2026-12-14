@@ -32,6 +32,7 @@ import { decideSendByRules, emailAudienceFacts } from '../lib/mandates/send-rule
 import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+import { RehearsalCapped, RehearsalUnavailable, rehearseSend } from '../lib/rehearsal/capture'
 import { recordSendOutcome } from '../lib/send-closure'
 import {
 	decideSend,
@@ -320,6 +321,36 @@ app.openapi(sendRoute, async (c) => {
 		)
 		return c.json(f.body, f.status)
 	}
+	// A flow set to rehearse captures this send instead of executing it, before the approval is
+	// claimed, so a rehearsal never spends a person's approval. Fail closed on either error.
+	try {
+		const rehearsal = await rehearseSend(db, {
+			workspaceId,
+			agentId: actorId,
+			sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+			kind: 'agent_email',
+			tool: TOOL_NAME,
+			mode: decision === 'send_now' ? 'always_allow' : 'ask_first',
+			facts: await emailAudienceFacts(db, workspaceId, [
+				...loaded.email.to,
+				...(loaded.email.cc ?? []),
+			]),
+			text: `${loaded.email.subject}\n${loaded.email.body}`,
+			viaDraft: true,
+			objectId,
+			kindLabel: 'Email from your own address',
+		})
+		if (rehearsal.recorded) {
+			return c.json({ recorded: true, message: rehearsal.message }, 200)
+		}
+	} catch (err) {
+		if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
+			const f = fail(403, 'FORBIDDEN', err.message)
+			return c.json(f.body, f.status)
+		}
+		throw err
+	}
+
 	// No person has read this exact text (Always allow, nothing to claim). The mandate rules and the
 	// hard floors (first contact, price) apply on top of the agent's send setting, and can only
 	// tighten it.

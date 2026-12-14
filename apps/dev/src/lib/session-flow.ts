@@ -89,6 +89,15 @@ export async function loadFlowLookup(
 	}
 }
 
+/** The flow's rehearsal setting: one switch a person turns on, default off. */
+export function rehearsalOn(metadata: unknown): boolean {
+	return (
+		!!metadata &&
+		typeof metadata === 'object' &&
+		(metadata as Record<string, unknown>).rehearsal === true
+	)
+}
+
 /** The stored statuses of a flow in pilot: agents run, but nothing leaves the company unasked. */
 export const PILOT_FLOW_STATUSES: readonly string[] = ['pilot']
 
@@ -107,7 +116,7 @@ export function callingSessionId(
 /** How far up the helper chain a session inherits its flow from. */
 const MAX_SPAWN_HOPS = 5
 
-export type SessionFlow = { id: string; status: string }
+export type SessionFlow = { id: string; status: string; rehearsal: boolean }
 
 /**
  * The flows one running session belongs to, read now. The same rules as `loadFlowLookup`
@@ -146,7 +155,7 @@ export async function flowsOfSession(
 
 		const byTrigger = session.triggerId
 			? await db
-					.select({ id: objects.id, status: objects.status })
+					.select({ id: objects.id, status: objects.status, metadata: objects.metadata })
 					.from(objects)
 					.where(
 						and(
@@ -163,7 +172,7 @@ export async function flowsOfSession(
 			byTrigger.length > 0 || !session.triggerId || !session.initiatedFromObjectId
 				? byTrigger
 				: await db
-						.select({ id: objects.id, status: objects.status })
+						.select({ id: objects.id, status: objects.status, metadata: objects.metadata })
 						.from(relationships)
 						.innerJoin(objects, eq(objects.id, relationships.sourceId))
 						.where(
@@ -178,7 +187,7 @@ export async function flowsOfSession(
 		const own =
 			flows.length === 0 && session.initiatedFromObjectId
 				? await db
-						.select({ id: objects.id, status: objects.status })
+						.select({ id: objects.id, status: objects.status, metadata: objects.metadata })
 						.from(objects)
 						.where(
 							and(
@@ -188,7 +197,14 @@ export async function flowsOfSession(
 							),
 						)
 				: []
-		for (const flow of [...flows, ...own]) found.set(flow.id, flow)
+		for (const flow of [...flows, ...own]) {
+			found.set(flow.id, {
+				id: flow.id,
+				status: flow.status,
+				// The flow's own rehearsal switch: a person turns it on, the gate reads it per call.
+				rehearsal: rehearsalOn(flow.metadata),
+			})
+		}
 		currentId = session.spawnedBySessionId
 	}
 	return [...found.values()]

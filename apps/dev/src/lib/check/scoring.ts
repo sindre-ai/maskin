@@ -11,7 +11,7 @@ export const MIN_HARD_CASES = 30
 /** ASSUMED: the share of misses the checker may pass. The owner sets the real number. */
 export const FALSE_PASS_BAR = 0.02
 
-export type PersonVerdict = 'as_is' | 'edited' | 'rejected'
+export type PersonVerdict = 'as_is' | 'edited' | 'rejected' | 'pending'
 export type CheckerVerdict = 'pass' | 'fail' | 'unknown'
 
 export interface EvalCase {
@@ -42,6 +42,8 @@ export function isMiss(c: Pick<EvalCase, 'personVerdict' | 'meaningChanged'>): b
 export interface KindScore {
 	kind: string
 	cases: number
+	/** Rehearsed cases the owner has not judged yet. They count toward nothing. */
+	pending: number
 	/** Cases the person edited or rejected. */
 	hardCases: number
 	/** Cases with a checker verdict of pass or fail (unknown and unjudged are left out). */
@@ -64,10 +66,16 @@ export function scoreKind(kind: string, cases: readonly EvalCase[]): KindScore {
 	let agreed = 0
 	let unknown = 0
 	let unjudged = 0
+	let pending = 0
 	let falsePasses = 0
 	let falseBlocks = 0
 	let missesJudged = 0
 	for (const c of cases) {
+		// A rehearsal nobody has judged is not truth yet: it cannot agree, miss or block.
+		if (c.personVerdict === 'pending') {
+			pending++
+			continue
+		}
 		if (c.checkerVerdict === null) {
 			unjudged++
 			continue
@@ -86,7 +94,8 @@ export function scoreKind(kind: string, cases: readonly EvalCase[]): KindScore {
 	const hardCases = cases.filter(isHardCase).length
 	return {
 		kind,
-		cases: cases.length,
+		cases: cases.length - pending,
+		pending,
 		hardCases,
 		judged,
 		unknown,
@@ -154,7 +163,7 @@ export function formatReport(scores: readonly KindScore[], bar = FALSE_PASS_BAR)
 		.map((s) => {
 			const d = barDecision(s, bar)
 			return [
-				`${s.kind}: ${s.cases} cases, ${s.hardCases} edited or rejected${s.scored ? '' : ' (not scored)'}`,
+				`${s.kind}: ${s.cases} cases, ${s.hardCases} edited or rejected${s.pending > 0 ? `, ${s.pending} waiting for a verdict` : ''}${s.scored ? '' : ' (not scored)'}`,
 				`  agreement ${formatPercent(s.agreement)}, false passes ${s.falsePasses}, false blocks ${s.falseBlocks}, unknown ${s.unknown}, not yet judged ${s.unjudged}`,
 				`  false pass rate ${formatPercent(s.falsePassRate)}: ${d.allowed ? 'ALLOWED' : 'BLOCKED'}. ${d.reason}`,
 			].join('\n')

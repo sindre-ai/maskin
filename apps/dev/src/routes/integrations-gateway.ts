@@ -26,6 +26,7 @@ import {
 	denialResult,
 	parseJsonRpc,
 	parseSseData,
+	recordedResult,
 	resendSendRefusal,
 	toSse,
 	toolsCallName,
@@ -63,6 +64,7 @@ import type { ToolAnnotationsLike, ToolLevel } from '../lib/integrations/tool-ki
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
 import { checkPilotHold } from '../lib/pilot-hold'
+import { RehearsalCapped, RehearsalUnavailable, rehearseTool } from '../lib/rehearsal/capture'
 import { decideSend, pilotIsReason } from '../lib/send-gate'
 import { callingSessionId } from '../lib/session-flow'
 import type { IntegrationConfig } from '../lib/types'
@@ -480,6 +482,38 @@ export async function proxyMcp(
 				})
 			}
 		}
+		// A flow set to rehearse captures this write instead of forwarding it. Every gate above has
+		// agreed it may go; the rehearsal makes sure nothing goes out. The exact output is the call.
+		if (decision.allowed && decision.kind === 'write' && sessionId) {
+			try {
+				const rehearsal = await rehearseTool(db, {
+					workspaceId,
+					agentId: actorId,
+					sessionId,
+					provider,
+					providerLabel: label,
+					toolName,
+					args: rpc?.params?.arguments,
+					access,
+					annotations: annotationCache.get(cacheKey)?.get(toolName),
+				})
+				if (rehearsal.recorded) {
+					return new Response(JSON.stringify(recordedResult(rpc?.id, rehearsal.message)), {
+						status: 200,
+						headers: { 'content-type': 'application/json' },
+					})
+				}
+			} catch (err) {
+				if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
+					return new Response(JSON.stringify(denialResult(rpc?.id, err.message)), {
+						status: 200,
+						headers: { 'content-type': 'application/json' },
+					})
+				}
+				throw err
+			}
+		}
+
 		if (!decision.allowed) {
 			// One usage event per refusal, whichever check refused: the code says which, never text.
 			void trackIntegrationToolCalled({

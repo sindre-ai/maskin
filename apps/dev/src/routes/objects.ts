@@ -2250,6 +2250,24 @@ app.openapi(updateObjectRoute, async (c) => {
 
 	await assertInWorkspace(db, existing.workspaceId, { actors: [body.driver] })
 
+	// Rehearsal is a person's switch. An agent may not put its own flow into rehearsal (or take it
+	// out) through a metadata write: only the rehearsal route, which refuses an agent, sets it.
+	if (c.get('actorType') === 'agent' && body.metadata !== undefined) {
+		const rehearsalOf = (metadata: unknown): boolean =>
+			!!metadata && typeof metadata === 'object'
+				? (metadata as Record<string, unknown>).rehearsal === true
+				: false
+		if (rehearsalOf(existing.metadata) !== rehearsalOf(body.metadata)) {
+			return c.json(
+				createApiError(
+					'FORBIDDEN',
+					'Rehearsal is a setting only a person changes. Nothing was written.',
+				),
+				403,
+			)
+		}
+	}
+
 	// If status is being updated, validate against workspace settings
 	if (body.status) {
 		const [workspace] = await db

@@ -176,6 +176,23 @@ test('a write that Maskin holds is refused with the pilot text and never reaches
 	})
 })
 
+test('a write a rehearsing flow captured reads recorded, not sent, and never reaches GitHub', async () => {
+	const message =
+		'Recorded, not sent. This flow is rehearsing, so the gate captured this write for the owner to judge instead of sending it. Nothing went out.'
+	await run(
+		{ answer: () => ({ status: 200, body: { held: false, recorded: true, message } }) },
+		async (h) => {
+			await h.list()
+			const response = await h.call('create_or_update_file', { path: 'index.html' })
+			// A recorded call is a normal result, not an error: the agent must carry on, not recover.
+			assert.notEqual(response.result.isError, true)
+			assert.equal(response.result.resultType, 'complete')
+			assert.equal(h.text(response), message)
+			assert.equal(h.check.calls.length, 1)
+		},
+	)
+})
+
 test('a write Maskin lets through reaches GitHub', async () => {
 	await run({}, async (h) => {
 		await h.list()

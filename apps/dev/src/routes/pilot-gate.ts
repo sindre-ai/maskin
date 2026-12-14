@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { createApiError } from '../lib/errors'
 import { classifyTool } from '../lib/integrations/tool-kinds'
 import { checkPilotHold } from '../lib/pilot-hold'
+import { RehearsalCapped, RehearsalUnavailable, rehearseTool } from '../lib/rehearsal/capture'
 
 type Env = {
 	Variables: {
@@ -52,8 +53,39 @@ app.post('/check', async (c) => {
 	if (c.get('actorType') !== 'agent' || !sessionId) return c.json({ held: false })
 
 	const { tool, provider } = parsed.data
-	if (provider && !isPilotHeldIntegrationTool(provider, classifyTool(provider, tool))) {
-		return c.json({ held: false })
+	if (provider) {
+		// The relay sends the prefixed name; the classification reads the tool's own name.
+		const bare = tool.startsWith(`${provider}__`) ? tool.slice(provider.length + 2) : tool
+		const kind = classifyTool(provider, bare)
+		// A flow set to rehearse captures this write instead of letting it out. The relay treats
+		// `recorded` as a pass-through answer and hands the agent "recorded, not sent".
+		if (kind === 'write') {
+			try {
+				const rehearsal = await rehearseTool(db, {
+					workspaceId,
+					agentId: c.get('actorId'),
+					sessionId,
+					provider,
+					providerLabel: provider,
+					toolName: bare,
+					args: parsed.data.arguments,
+					// The relay only asks about a call the agent may already make; the level check
+					// happens on the Maskin side. Rehearsal records it and executes nothing either way.
+					access: 'read_write',
+				})
+				if (rehearsal.recorded) {
+					return c.json({ held: false, recorded: true, message: rehearsal.message })
+				}
+			} catch (err) {
+				if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
+					return c.json({ held: true, message: err.message })
+				}
+				throw err
+			}
+		}
+		if (!isPilotHeldIntegrationTool(provider, kind)) {
+			return c.json({ held: false })
+		}
 	}
 	const result = await checkPilotHold(db, {
 		workspaceId,

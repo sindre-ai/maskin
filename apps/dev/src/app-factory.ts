@@ -121,6 +121,7 @@ import pilotGateRoutes from './routes/pilot-gate'
 import publicBetStrategistRoutes from './routes/public-bet-strategist'
 import publicLandingEventsRoutes from './routes/public-landing-events'
 import receiptIntakeRoutes, { receiptUploadApp, receiptWebhookApp } from './routes/receipt-intake'
+import rehearsalRoutes from './routes/rehearsal'
 import relationshipsRoutes from './routes/relationships'
 import savedViewsRoutes from './routes/saved-views'
 import searchRoutes from './routes/search'
@@ -700,6 +701,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// Who may send what without a person approving it; human admins and owners write.
 	// Pilot flows hold outbound steps: the MCP server and the GitHub relay ask here before one runs.
 	app.route('/api/pilot-gate', pilotGateRoutes)
+	app.route('/api/rehearsal', rehearsalRoutes)
 	// The records of every gate decision, the Why view and the Replay. Reads only.
 	app.route('/api/gate-records', gateRecordsRoutes)
 	app.route('/api/guardrails', guardrailsRoutes)

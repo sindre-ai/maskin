@@ -4264,7 +4264,13 @@ export const checkResults = pgTable(
 // checker would have said. The replay set and the shadow check share this one shape. The send
 // gate never reads it: a verdict stored here releases nothing. `source` says where the case
 // came from: ask_card (a person answered an Ask live, the shadow check), past_draft (built from
-// the event log) or rehearsal. Only the person's verdict is truth. Added in migration 0183.
+// the event log), rehearsal (a captured write, judged by the owner) or cancel. Only the
+// person's verdict is truth.
+//
+// A case is keyed by exactly one of two keys: `object_id` for a draft (the draft, shadow and
+// cancel cases), or `decision_event_id` for a rehearsal case, which has no draft object because
+// nothing was sent. A rehearsal case starts `pending` until the owner gives it a verdict.
+// Added in migration 0183; decision key, tool, flow and pending added in 0187.
 export const checkEvalCases = pgTable(
 	'check_eval_cases',
 	{
@@ -4273,13 +4279,20 @@ export const checkEvalCases = pgTable(
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		kind: text('kind').notNull(),
-		objectId: uuid('object_id').notNull(),
+		/** The draft the case is about. Null for a rehearsal case, which has no draft. */
+		objectId: uuid('object_id'),
+		/** The gate decision a rehearsal case belongs to. Null for every other source. */
+		decisionEventId: bigint('decision_event_id', { mode: 'number' }),
+		/** The flow whose rehearsal switch captured the write. Null outside rehearsal. */
+		flowId: uuid('flow_id'),
 		source: text('source').notNull(),
-		/** What the agent proposed (the draft before the person touched it). */
+		/** For a tool call: the provider's tool name, so the kind is never guessed from the text. */
+		tool: text('tool'),
+		/** What the agent proposed: the draft text, or the exact output of a rehearsed call. */
 		proposedText: text('proposed_text'),
 		/** What the person ended with: the edit, or the proposal when approved as is. Null when rejected. */
 		finalText: text('final_text'),
-		/** as_is | edited | rejected. */
+		/** as_is | edited | rejected | pending */
 		personVerdict: text('person_verdict').notNull(),
 		/** For an edit: whether it changed the meaning, not only the wording. Null when unjudged. */
 		meaningChanged: boolean('meaning_changed'),
@@ -4289,7 +4302,7 @@ export const checkEvalCases = pgTable(
 		/** Why the checker verdict is unknown, when it is (daily cap, no checker found). */
 		unknownReason: text('unknown_reason'),
 		answeredBy: uuid('answered_by').references(() => actors.id),
-		/** For a cancelled send: wrong or changed_mind. Null when the person gave no reason. */
+		/** For a cancelled send: wrong or changed_mind. For a rejected rehearsal: the reason. */
 		cancelReason: text('cancel_reason'),
 		/** When the checker's verdict was stored. The daily cap counts these, not creation. */
 		judgedAt: timestamp('judged_at', { withTimezone: true }),
@@ -4297,19 +4310,28 @@ export const checkEvalCases = pgTable(
 	},
 	(t) => [
 		// One case per draft, whatever its source: a live answer and the backfill must not count twice.
+		// Postgres keeps nulls distinct, so the rehearsal rows (object_id null) never collide here.
 		uniqueIndex('check_eval_cases_object_idx').on(t.workspaceId, t.objectId),
+		uniqueIndex('check_eval_cases_decision_idx')
+			.on(t.workspaceId, t.decisionEventId)
+			.where(sql`${t.decisionEventId} IS NOT NULL`),
 		index('check_eval_cases_kind_idx').on(t.workspaceId, t.kind, t.createdAt),
+		index('check_eval_cases_flow_idx').on(t.workspaceId, t.flowId, t.kind),
 		check(
 			'check_eval_cases_source_check',
 			sql`${t.source} IN ('ask_card','past_draft','rehearsal','cancel')`,
 		),
 		check(
 			'check_eval_cases_person_verdict_check',
-			sql`${t.personVerdict} IN ('as_is','edited','rejected')`,
+			sql`${t.personVerdict} IN ('as_is','edited','rejected','pending')`,
 		),
 		check(
 			'check_eval_cases_checker_verdict_check',
 			sql`${t.checkerVerdict} IS NULL OR ${t.checkerVerdict} IN ('pass','fail','unknown')`,
+		),
+		check(
+			'check_eval_cases_one_key_check',
+			sql`(${t.objectId} IS NOT NULL) <> (${t.decisionEventId} IS NOT NULL)`,
 		),
 	],
 )
