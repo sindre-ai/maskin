@@ -53,9 +53,9 @@ app.post('/check', async (c) => {
 	if (c.get('actorType') !== 'agent' || !sessionId) return c.json({ held: false })
 
 	const { tool, provider } = parsed.data
+	// The relay sends the prefixed name; classification and the card read the tool's own name.
+	const bare = provider && tool.startsWith(`${provider}__`) ? tool.slice(provider.length + 2) : tool
 	if (provider) {
-		// The relay sends the prefixed name; the classification reads the tool's own name.
-		const bare = tool.startsWith(`${provider}__`) ? tool.slice(provider.length + 2) : tool
 		const kind = classifyTool(provider, bare)
 		// A flow set to rehearse captures this write instead of letting it out. The relay treats
 		// `recorded` as a pass-through answer and hands the agent "recorded, not sent".
@@ -91,7 +91,7 @@ app.post('/check', async (c) => {
 		workspaceId,
 		agentId: c.get('actorId'),
 		sessionId,
-		tool: provider ? `${provider}__${tool}` : tool,
+		tool: provider ? `${provider}__${bare}` : tool,
 		args: parsed.data.arguments,
 	})
 	return c.json(result)
