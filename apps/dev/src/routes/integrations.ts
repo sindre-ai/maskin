@@ -2920,6 +2920,10 @@ const githubTokenRoute = createRoute({
 			description: 'Integration authorization revoked',
 			content: { 'application/json': { schema: errorSchema } },
 		},
+		403: {
+			description: 'The caller is an agent; only the Maskin server mints installation tokens',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 		404: {
 			description: 'GitHub integration not found',
 			content: { 'application/json': { schema: errorSchema } },
@@ -2933,6 +2937,21 @@ app.openapi(githubTokenRoute, (async (c) => {
 	const { id } = c.req.valid('param')
 	const { repo, reason } = c.req.valid('query')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+
+	// An agent's container holds an API key this route used to accept, so retiring
+	// the git credential helper and the MCP supervisor was not enough on its own:
+	// anything inside the box could still fetch a live installation token. Only the
+	// Maskin server mints, in process, for the proxy that fronts git and the GitHub
+	// MCP server. See the mandates spec, task 11.
+	if (c.get('actorType') === 'agent') {
+		return c.json(
+			createApiError(
+				'FORBIDDEN',
+				'GitHub tokens are minted by the Maskin server only; agents reach GitHub through the proxy',
+			),
+			403,
+		)
+	}
 
 	const [integration] = await db
 		.select()

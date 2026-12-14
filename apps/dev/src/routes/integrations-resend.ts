@@ -28,6 +28,7 @@ import { readContextFor } from '../lib/integrations/read-context'
 import { getProvider } from '../lib/integrations/registry'
 import { accessDeniedMessage, refusedGroupOf } from '../lib/integrations/tool-gate'
 import { logger } from '../lib/logger'
+import { checkReleaseAtDraft } from '../lib/mandates/release-rules'
 import { decideSendByRules, emailAudienceFacts } from '../lib/mandates/send-rules'
 import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
@@ -211,6 +212,7 @@ async function loadObjectEmail(
 			contentHash: preview.content_hash,
 			approvalEventId: approval?.id ?? null,
 			objectType: object.type,
+			authorActorId: object.createdBy,
 		}
 	} catch (err) {
 		// Gmail's parser is the one address reader both send routes share.
@@ -297,7 +299,7 @@ app.openapi(sendRoute, async (c) => {
 		const f = fail(403, 'FORBIDDEN', deniedMessage('emails from your own address'))
 		return c.json(f.body, f.status)
 	}
-	const loaded = await loadObjectEmail(
+	let loaded = await loadObjectEmail(
 		db,
 		c.get('storageProvider'),
 		workspaceId,
@@ -305,24 +307,60 @@ app.openapi(sendRoute, async (c) => {
 		decision === 'send_now',
 	)
 	if (loaded.failure) return c.json(loaded.failure.body, loaded.failure.status)
+	// True when the mandate rules were already asked for this send (a Draft send a Check then do
+	// row released), so the block below must not ask them again and write a second record.
+	let rulesCleared = false
 	if (!loaded.approvalEventId && decision === 'needs_approval') {
-		const pilot = await pilotIsReason(db, {
+		// Draft with no person's yes. A Check then do row is the owner's standing approval here, so
+		// ask the rules and the check before the Draft hold: a passing result releases it.
+		// checkReleaseAtDraft holds on its own when the session runs under a flow in pilot, so a
+		// pilot send always waits for a person, never a check (spec section 5).
+		const release = await checkReleaseAtDraft(db, {
 			workspaceId,
 			agentId: actorId,
-			integrationId,
-			tool: TOOL_NAME,
 			sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+			kind: 'agent_email',
+			facts: await emailAudienceFacts(db, workspaceId, [
+				...loaded.email.to,
+				...(loaded.email.cc ?? []),
+			]),
+			text: `${loaded.email.subject}\n${loaded.email.body}`,
+			viaDraft: true,
+			objectId,
+			check: {
+				objectId,
+				contentHash: loaded.contentHash,
+				authorActorId: loaded.authorActorId,
+			},
 		})
-		const askFirst = 'This agent has Draft access, so a person has to approve this email.'
-		const f = fail(
-			403,
-			'FORBIDDEN',
-			withPilotReason(
-				`Not sent. ${pilot ? 'A person has to approve this email.' : askFirst} The draft shows an Approve button in For You and in chat; they can edit the text there first. If the person has just said yes in a chat you are in, after you showed them this draft there, call approve_draft_from_chat with this object_id and the id of their message, then call this tool again. Otherwise end your turn; when they have approved it, call this tool again with the same object_id.`,
-				pilot,
-			),
-		)
-		return c.json(f.body, f.status)
+		if (release.refusal) {
+			const f = fail(403, 'FORBIDDEN', release.refusal)
+			return c.json(f.body, f.status)
+		}
+		if (!release.released) {
+			// Wording only: pilot is why a Full agent is capped at Draft here.
+			const pilot = await pilotIsReason(db, {
+				workspaceId,
+				agentId: actorId,
+				integrationId,
+				tool: TOOL_NAME,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+			})
+			const askFirst = 'This agent has Draft access, so a person has to approve this email.'
+			const f = fail(
+				403,
+				'FORBIDDEN',
+				withPilotReason(
+					`Not sent. ${pilot ? 'A person has to approve this email.' : askFirst} The draft shows an Approve button in For You and in chat; they can edit the text there first. If the person has just said yes in a chat you are in, after you showed them this draft there, call approve_draft_from_chat with this object_id and the id of their message, then call this tool again. Otherwise end your turn; when they have approved it, call this tool again with the same object_id.`,
+					pilot,
+				),
+			)
+			return c.json(f.body, f.status)
+		}
+		// A checker's pass released it: read the files as Full would, and send it directly.
+		loaded = await loadObjectEmail(db, c.get('storageProvider'), workspaceId, objectId, true)
+		if (loaded.failure) return c.json(loaded.failure.body, loaded.failure.status)
+		rulesCleared = true
 	}
 	// A flow set to rehearse captures this send instead of executing it, before the approval is
 	// claimed, so a rehearsal never spends a person's approval. Fail closed on either error.
@@ -356,8 +394,9 @@ app.openapi(sendRoute, async (c) => {
 
 	// No person has read this exact text (Always allow, nothing to claim). The mandate rules and the
 	// hard floors (first contact, price) apply on top of the agent's send setting, and can only
-	// tighten it.
-	if (!loaded.approvalEventId) {
+	// tighten it. Skipped when a Draft send was already released above, so one decision writes one
+	// record.
+	if (!loaded.approvalEventId && !rulesCleared) {
 		const ruled = await decideSendByRules(db, {
 			workspaceId,
 			agentId: actorId,
@@ -371,13 +410,20 @@ app.openapi(sendRoute, async (c) => {
 			text: `${loaded.email.subject}\n${loaded.email.body}`,
 			viaDraft: true,
 			objectId,
+			check: {
+				objectId,
+				contentHash: loaded.contentHash,
+				authorActorId: loaded.authorActorId,
+			},
 		})
 		if (ruled.decision !== 'send_now') {
 			const f = fail(
 				403,
 				'FORBIDDEN',
 				`Not sent. ${ruled.message}${
-					ruled.decision === 'needs_approval'
+					// A Check then do hold names its own way out; the ask-a-person next step would only
+					// mislead. Other holds ask a person, so the next step still applies.
+					ruled.decision === 'needs_approval' && ruled.gate?.outcome !== 'check'
 						? ' Save the exact text as an object, ask a person to approve it, then call this tool again with the same object_id.'
 						: ''
 				}`,

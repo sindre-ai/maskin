@@ -2087,6 +2087,37 @@ describe('Integrations Routes', () => {
 			process.env.GITHUB_APP_PRIVATE_KEY = originalKey
 		})
 
+		it('refuses an agent caller and never mints a token', async () => {
+			const { encrypt } = await import('../../lib/crypto')
+
+			const integration = buildIntegration({
+				workspaceId: wsId,
+				provider: 'github',
+				status: 'active',
+				credentials: encrypt(JSON.stringify({ installation_id: '42' })),
+			})
+			// 'agent' is the actor kind a container session holds; a person is 'human'.
+			const { app, mockResults } = createTestApp(
+				integrationsRoutes,
+				'/api/integrations',
+				'test-actor-id',
+				'agent',
+			)
+			mockResults.select = [integration]
+
+			const fetchSpy = vi.spyOn(globalThis, 'fetch')
+
+			const res = await app.request(
+				jsonGet(`/api/integrations/${integration.id}/github-token`, {
+					'x-workspace-id': wsId,
+				}),
+			)
+
+			expect(res.status).toBe(403)
+			expect(fetchSpy).not.toHaveBeenCalled()
+			fetchSpy.mockRestore()
+		})
+
 		it('returns a freshly minted token for an active GitHub integration', async () => {
 			const { encrypt } = await import('../../lib/crypto')
 
