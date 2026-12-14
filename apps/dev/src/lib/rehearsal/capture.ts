@@ -189,34 +189,46 @@ export async function rehearseSend(
 	if (!params.sessionId) return NOT_REHEARSED
 	const mode = await rehearsalModeOf(db, params)
 	if (!mode.on) return NOT_REHEARSED
-	const rows = await loadMandateRows(db, params.workspaceId)
-	const initiator = await resolveInitiator(db, params.sessionId)
-	const { description, decision } = evaluateSendRules(
-		{
+	try {
+		const rows = await loadMandateRows(db, params.workspaceId)
+		const initiator = await resolveInitiator(db, params.sessionId)
+		const { description, decision } = evaluateSendRules(
+			{
+				agentId: params.agentId,
+				kind: params.kind,
+				mode: params.mode,
+				audience: deriveAudience(params.facts),
+				text: params.text,
+				viaDraft: params.viaDraft,
+			},
+			rows,
+			initiator,
+		)
+		const captured = await captureRehearsalWrite(db, {
+			workspaceId: params.workspaceId,
+			agentId: params.agentId,
+			sessionId: params.sessionId,
+			flowId: mode.flowId,
+			kind: params.kind,
+			tool: params.tool,
+			proposedText: params.text ?? '',
+			description,
+			decision,
+			objectId: params.objectId ?? null,
+			kindLabel: params.kindLabel,
+		})
+		return { recorded: true, message: captured.message }
+	} catch (err) {
+		// Rehearsing, and the rehearsal cannot be built or written: nothing sends.
+		if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) throw err
+		logger.error('Could not build a rehearsed send, holding the call', {
+			workspaceId: params.workspaceId,
 			agentId: params.agentId,
 			kind: params.kind,
-			mode: params.mode,
-			audience: deriveAudience(params.facts),
-			text: params.text,
-			viaDraft: params.viaDraft,
-		},
-		rows,
-		initiator,
-	)
-	const captured = await captureRehearsalWrite(db, {
-		workspaceId: params.workspaceId,
-		agentId: params.agentId,
-		sessionId: params.sessionId,
-		flowId: mode.flowId,
-		kind: params.kind,
-		tool: params.tool,
-		proposedText: params.text ?? '',
-		description,
-		decision,
-		objectId: params.objectId ?? null,
-		kindLabel: params.kindLabel,
-	})
-	return { recorded: true, message: captured.message }
+			error: err instanceof Error ? err.message : String(err),
+		})
+		throw new RehearsalUnavailable()
+	}
 }
 
 /**
@@ -241,33 +253,44 @@ export async function rehearseTool(
 	if (!params.sessionId) return NOT_REHEARSED
 	const mode = await rehearsalModeOf(db, params)
 	if (!mode.on) return NOT_REHEARSED
-	const rows = await loadMandateRows(db, params.workspaceId)
-	const { description, level } = describeToolCall({
-		provider: params.provider,
-		toolName: params.toolName,
-		args: params.args,
-		annotations: params.annotations,
-		access: params.access,
-		agentId: params.agentId,
-		rows,
-		approvalPath: true,
-	})
-	// Only a write is rehearsed. A read that reaches here is left to the live path.
-	if (!description.write) return NOT_REHEARSED
-	const decision = decideAction(description, rows, level)
-	const captured = await captureRehearsalWrite(db, {
-		workspaceId: params.workspaceId,
-		agentId: params.agentId,
-		sessionId: params.sessionId,
-		flowId: mode.flowId,
-		kind: description.kind,
-		tool: params.toolName,
-		proposedText: callOutput(params.args),
-		description,
-		decision,
-		kindLabel: `${params.providerLabel} tools`,
-	})
-	return { recorded: true, message: captured.message }
+	try {
+		const rows = await loadMandateRows(db, params.workspaceId)
+		const { description, level } = describeToolCall({
+			provider: params.provider,
+			toolName: params.toolName,
+			args: params.args,
+			annotations: params.annotations,
+			access: params.access,
+			agentId: params.agentId,
+			rows,
+			approvalPath: true,
+		})
+		// Only a write is rehearsed. A read that reaches here is left to the live path.
+		if (!description.write) return NOT_REHEARSED
+		const decision = decideAction(description, rows, level)
+		const captured = await captureRehearsalWrite(db, {
+			workspaceId: params.workspaceId,
+			agentId: params.agentId,
+			sessionId: params.sessionId,
+			flowId: mode.flowId,
+			kind: description.kind,
+			tool: params.toolName,
+			proposedText: callOutput(params.args),
+			description,
+			decision,
+			kindLabel: `${params.providerLabel} tools`,
+		})
+		return { recorded: true, message: captured.message }
+	} catch (err) {
+		if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) throw err
+		logger.error('Could not build a rehearsed tool call, holding the call', {
+			workspaceId: params.workspaceId,
+			agentId: params.agentId,
+			tool: params.toolName,
+			error: err instanceof Error ? err.message : String(err),
+		})
+		throw new RehearsalUnavailable()
+	}
 }
 
 /** The call's arguments as the exact output. Key order is kept as the caller sent it. */

@@ -20,6 +20,15 @@ vi.mock('../../../lib/pilot-hold', () => ({
 	checkPilotHold: (...a: unknown[]) => checkPilotHold(...a),
 }))
 
+// Rehearsal is its own gate, covered by its own tests: here it is switched off, so these cases
+// pin the rule and pilot paths only.
+vi.mock('../../../lib/rehearsal/capture', () => ({
+	rehearseTool: async () => ({ recorded: false }),
+	rehearseSend: async () => ({ recorded: false }),
+	RehearsalCapped: class extends Error {},
+	RehearsalUnavailable: class extends Error {},
+}))
+
 import { type AgentAccess, flatLevels } from '../../../lib/integrations/agent-access'
 import { gateMcpServer } from '../../../lib/integrations/tool-gate'
 import { toolRowKind } from '../../../lib/mandates/tool-call'
