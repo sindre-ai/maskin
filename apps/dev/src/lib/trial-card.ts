@@ -3,6 +3,7 @@ import { trialCards, workspaces } from '@maskin/db/schema'
 import { workspaceSettingsSchema } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import type Stripe from 'stripe'
+import { trackOnboardingStep } from './analytics/onboarding-funnel'
 import { capturePosthogEvent } from './analytics/posthog'
 import { evictBillingUsage } from './billing-usage-cache'
 import { logger } from './logger'
@@ -86,8 +87,10 @@ export async function createTrialSetup(params: {
 	db: Database
 	stripe: Stripe
 	workspaceId: string
+	/** The person who asked for the card form, for the sign-up funnel step. */
+	actorId: string
 }): Promise<{ clientSecret: string }> {
-	const { db, stripe, workspaceId } = params
+	const { db, stripe, workspaceId, actorId } = params
 	const billing = await readBilling(db, workspaceId)
 	if (billing?.trial_state === 'started') {
 		throw new TrialCardError(409, 'CONFLICT', 'Your trial has already started')
@@ -134,6 +137,9 @@ export async function createTrialSetup(params: {
 	if (!setupIntent.client_secret) {
 		throw new TrialCardError(500, 'INTERNAL_ERROR', 'Stripe returned no card setup')
 	}
+	// card_shown: every setup that starts, so a reload counts the same person again rather than
+	// pretending the step never happens twice. Best-effort, fire and forget.
+	void trackOnboardingStep({ workspaceId, humanId: actorId, step: 'card_shown' })
 	return { clientSecret: setupIntent.client_secret }
 }
 
@@ -321,6 +327,14 @@ export async function startTrial(params: {
 		wallet_type: wallet,
 		promo: false,
 		livemode: setupIntent.livemode,
+	})
+	// card_saved: the card path's own step, beside trial_started. The promo path in
+	// trial-promo.ts never reaches this function, and an already-started trial returns above.
+	void trackOnboardingStep({
+		workspaceId,
+		humanId: actorId,
+		step: 'card_saved',
+		detail: { trial_state: 'started' },
 	})
 	if (params.onStarted) {
 		await params
