@@ -1,6 +1,6 @@
 import type { Database } from '@maskin/db'
 import { checkEvalCases } from '@maskin/db/schema'
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { type KindScore, scoreByKind } from '../check/scoring'
 
 /**
@@ -112,25 +112,4 @@ export async function rehearsalSummary(
 		})
 	}
 	return scoreByKind(cases)
-}
-
-/** Every flow's summary, keyed by flow id. Used when the page asks without a flow. */
-export async function rehearsalSummaryByFlow(
-	db: Database,
-	params: { workspaceId: string },
-): Promise<Array<{ flowId: string | null; kinds: KindScore[] }>> {
-	const flowIds = await db
-		.selectDistinct({ flowId: checkEvalCases.flowId })
-		.from(checkEvalCases)
-		.where(
-			and(eq(checkEvalCases.workspaceId, params.workspaceId), isNotNull(checkEvalCases.flowId)),
-		)
-	const flows: Array<{ flowId: string | null; kinds: KindScore[] }> = []
-	for (const { flowId } of flowIds) {
-		flows.push({
-			flowId,
-			kinds: await rehearsalSummary(db, { workspaceId: params.workspaceId, flowId }),
-		})
-	}
-	return flows
 }

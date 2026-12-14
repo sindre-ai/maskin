@@ -312,6 +312,16 @@ export const HAND_GATED_ROUTES: OpenRoute[] = [
 		'MCP endpoint, tools act as the identity',
 	],
 	['POST', '/api/admin/linkedin-unipile/refresh-identities', 'refreshes stored credentials'],
+	[
+		'POST',
+		'/api/rehearsal/switch',
+		'person-only switch, owner or admin, gated in the handler; an agent or viewer is refused',
+	],
+	[
+		'POST',
+		'/api/rehearsal/verdict',
+		'person-only verdict, owner or admin, gated in the handler; an agent or viewer is refused',
+	],
 ]
 
 export interface WriteRoute {

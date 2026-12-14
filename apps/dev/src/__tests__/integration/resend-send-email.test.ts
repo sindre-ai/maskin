@@ -3,9 +3,11 @@ import type { Database } from '@maskin/db'
 import {
 	events,
 	actors,
+	checkEvalCases,
 	integrations,
 	mandates,
 	objects,
+	triggers,
 	workspaceMembers,
 } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
@@ -13,7 +15,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
 import { recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
-import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
+import {
+	buildTrigger,
+	insertActor,
+	insertAgentGrant,
+	insertObject,
+	insertSession,
+	insertWorkspace,
+} from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 const { default: resendRoutes } = await import('../../routes/integrations-resend')
@@ -56,19 +65,27 @@ function lastCall() {
 	}
 }
 
-function appFor(actorId: string) {
-	const app = new OpenAPIHono<{ Variables: { db: Database; actorId: string } }>()
+function appFor(actorId: string, sessionId?: string) {
+	const app = new OpenAPIHono<{
+		Variables: { db: Database; actorId: string; maskinSessionId?: string }
+	}>()
 	app.use('*', async (c, next) => {
 		c.set('db', db)
 		c.set('actorId', actorId)
+		if (sessionId) c.set('maskinSessionId', sessionId)
 		await next()
 	})
 	app.route('/api/integrations/resend', resendRoutes as never)
 	return app
 }
 
-function post(actorId: string, workspaceId: string, body: Record<string, unknown>) {
-	return appFor(actorId).request('/api/integrations/resend/send', {
+function post(
+	actorId: string,
+	workspaceId: string,
+	body: Record<string, unknown>,
+	sessionId?: string,
+) {
+	return appFor(actorId, sessionId).request('/api/integrations/resend/send', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json', 'X-Workspace-Id': workspaceId },
 		body: JSON.stringify(body),
@@ -660,5 +677,47 @@ describe('resend_send_email: the mandate rules on the route', () => {
 
 		expect(res.status).toBe(200)
 		expect(fetchMock).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('resend_send_email: a flow set to rehearse', () => {
+	it('captures the send instead of forwarding it, records the exact output, and sends nothing', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		const email = await insertEmail(s, { approve: false })
+		const [trigger] = await db
+			.insert(triggers)
+			.values(
+				buildTrigger({
+					workspaceId: s.workspace.id,
+					targetActorId: s.agent.id,
+					createdBy: s.agent.id,
+				}),
+			)
+			.returning()
+		await insertObject(db, s.workspace.id, s.human, {
+			type: 'loop',
+			title: 'Outreach',
+			status: 'active',
+			metadata: { trigger_ids: [trigger.id], rehearsal: true },
+		})
+		const session = await insertSession(db, s.workspace.id, s.agent.id, s.agent.id, {
+			triggerId: trigger.id,
+			status: 'running',
+		})
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id }, session.id)
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toMatchObject({ recorded: true })
+		expect(fetchMock).not.toHaveBeenCalled()
+		const [caseRow] = await db
+			.select()
+			.from(checkEvalCases)
+			.where(
+				and(eq(checkEvalCases.workspaceId, s.workspace.id), eq(checkEvalCases.source, 'rehearsal')),
+			)
+		expect(caseRow?.tool).toBe('resend_send_email')
+		expect(caseRow?.proposedText).toContain('Thursday')
+		expect(caseRow?.personVerdict).toBe('pending')
 	})
 })

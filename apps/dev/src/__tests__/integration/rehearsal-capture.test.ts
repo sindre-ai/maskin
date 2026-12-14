@@ -26,7 +26,7 @@ import { db, getTestActorId } from './global-setup'
 
 const { default: rehearsalRoutes } = await import('../../routes/rehearsal')
 
-function appAs(actorId: string, actorType: string) {
+function appAs(actorId: string, actorType: string, workspaceRole = 'owner') {
 	const app = new OpenAPIHono<{ Variables: Record<string, unknown> }>({
 		defaultHook: (result, c) => {
 			if (!result.success) {
@@ -46,7 +46,7 @@ function appAs(actorId: string, actorType: string) {
 		c.set('db', db as Database)
 		c.set('actorId', actorId)
 		c.set('actorType', actorType)
-		c.set('workspaceRole', 'owner')
+		c.set('workspaceRole', workspaceRole)
 		c.set('notifyBridge', {})
 		await next()
 	})
@@ -347,5 +347,56 @@ describe('the rehearsal switch route', () => {
 			),
 		)
 		expect(res.status).toBe(403)
+	})
+})
+
+describe('the verdict role', () => {
+	for (const role of ['viewer', 'member'] as const) {
+		it(`refuses a ${role} who tries to judge a rehearsed run`, async () => {
+			const { ws } = await setupFlow(true)
+			const app = appAs(getTestActorId(), 'human', role)
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/rehearsal/verdict',
+					{ decision_event_id: 1, verdict: 'good' },
+					{
+						'X-Workspace-Id': ws.id,
+					},
+				),
+			)
+			expect(res.status).toBe(403)
+		})
+	}
+
+	it('lets an owner judge a pending rehearsal case', async () => {
+		const { ws, agent, session } = await setupFlow(true)
+		await rehearseSend(db, {
+			workspaceId: ws.id,
+			agentId: agent.id,
+			sessionId: session.id,
+			kind: 'email',
+			tool: 'gmail_send_email',
+			mode: 'always_allow',
+			facts: {},
+			text: 'Subject: Hello\nBody',
+			viaDraft: false,
+		})
+		const [caseRow] = await db
+			.select({ decisionEventId: checkEvalCases.decisionEventId })
+			.from(checkEvalCases)
+			.where(and(eq(checkEvalCases.workspaceId, ws.id), eq(checkEvalCases.source, 'rehearsal')))
+		const app = appAs(getTestActorId(), 'human', 'owner')
+		const res = await app.request(
+			jsonRequest(
+				'POST',
+				'/api/rehearsal/verdict',
+				{ decision_event_id: caseRow?.decisionEventId, verdict: 'good' },
+				{
+					'X-Workspace-Id': ws.id,
+				},
+			),
+		)
+		expect(res.status).toBe(200)
 	})
 })

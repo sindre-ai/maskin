@@ -33,7 +33,8 @@ const verdictSchema = z.object({
  *
  * The owner's one-tap verdict on a rehearsed output: good, edit or reject, with the edited text
  * and an optional reason. It lands in the eval set as a case of source rehearsal, beside the
- * checker's shadow verdict. Only a person gives it: an agent may not judge its own rehearsal.
+ * checker's shadow verdict. Only a person who is an owner or admin gives it: an agent may not
+ * judge its own rehearsal, and a viewer or plain member cannot judge one either.
  * A good verdict never releases a floor action; nothing here reaches the send gate.
  */
 app.post('/verdict', async (c) => {
@@ -44,6 +45,13 @@ app.post('/verdict', async (c) => {
 	}
 	if (c.get('actorType') === 'agent') {
 		return c.json(createApiError('FORBIDDEN', 'Only a person can judge a rehearsed run.'), 403)
+	}
+	const role = c.get('workspaceRole')
+	if (role !== 'owner' && role !== 'admin') {
+		return c.json(
+			createApiError('FORBIDDEN', 'Only an owner or admin judges a rehearsed run.'),
+			403,
+		)
 	}
 	const parsed = verdictSchema.safeParse(await c.req.json().catch(() => null))
 	if (!parsed.success) {

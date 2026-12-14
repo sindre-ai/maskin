@@ -90,7 +90,11 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Skips authMiddleware and authenticates itself with ank_ keys only (resolveBearerCaller), so create_actor fails under a mat_ token. It returns a new actor key.
 	'POST /api/actors',
 
-	// Not called by any MCP tool, so not offered to a mat_ token in v1.
+	// Not called by any MCP tool, so not offered to a mat_ token in v1. Rehearsal is a person's
+	// switch and verdict, and a delegated model credential must not read or judge its own run.
+	'GET /api/rehearsal/summary',
+	'POST /api/rehearsal/switch',
+	'POST /api/rehearsal/verdict',
 	'POST /api/dinero-review/approve',
 	'POST /api/dinero-review/filing-handoff',
 	'POST /api/dinero-review/reverse',

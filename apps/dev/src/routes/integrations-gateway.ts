@@ -378,6 +378,40 @@ export async function proxyMcp(
 		) {
 			decision = { ...decision, message: resendSendRefusal(toolName, 'needs_approval') }
 		}
+		const sessionId = callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId'))
+		// A flow set to rehearse captures this write instead of forwarding it, before the send
+		// gate, the Dinero checks, the ask or refuse branch and the pilot hold, the same order the
+		// hosted tool gate uses. A rehearsal must not ask a person to approve a write that will
+		// never run. The exact output is the call.
+		if (decision.allowed && decision.kind === 'write' && sessionId) {
+			try {
+				const rehearsal = await rehearseTool(db, {
+					workspaceId,
+					agentId: actorId,
+					sessionId,
+					provider,
+					providerLabel: label,
+					toolName,
+					args: rpc?.params?.arguments,
+					access,
+					annotations: annotationCache.get(cacheKey)?.get(toolName),
+				})
+				if (rehearsal.recorded) {
+					return new Response(JSON.stringify(recordedResult(rpc?.id, rehearsal.message)), {
+						status: 200,
+						headers: { 'content-type': 'application/json' },
+					})
+				}
+			} catch (err) {
+				if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
+					return new Response(JSON.stringify(denialResult(rpc?.id, err.message)), {
+						status: 200,
+						headers: { 'content-type': 'application/json' },
+					})
+				}
+				throw err
+			}
+		}
 		if (decision.allowed && provider === 'resend' && RESEND_SEND_TOOLS.has(toolName)) {
 			const send = await decideSend(db, {
 				workspaceId,
@@ -430,7 +464,6 @@ export async function proxyMcp(
 		// A write waits for a person while the calling session runs under a flow in pilot, unless the
 		// provider has a hold of its own (Gmail, Resend). Asked on every call, so a flow moved out of
 		// pilot applies to the next one. Not an access denial, so no denied-call event.
-		const sessionId = callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId'))
 		// The mandate rules, the same decision hosted tools use, for every write that gets this far:
 		// a gateway provider's and an added public server's. A finance write with no rule asks.
 		// Resend's send tools already passed the send gate above and Gmail's are refused, so a send
@@ -482,38 +515,6 @@ export async function proxyMcp(
 				})
 			}
 		}
-		// A flow set to rehearse captures this write instead of forwarding it. Every gate above has
-		// agreed it may go; the rehearsal makes sure nothing goes out. The exact output is the call.
-		if (decision.allowed && decision.kind === 'write' && sessionId) {
-			try {
-				const rehearsal = await rehearseTool(db, {
-					workspaceId,
-					agentId: actorId,
-					sessionId,
-					provider,
-					providerLabel: label,
-					toolName,
-					args: rpc?.params?.arguments,
-					access,
-					annotations: annotationCache.get(cacheKey)?.get(toolName),
-				})
-				if (rehearsal.recorded) {
-					return new Response(JSON.stringify(recordedResult(rpc?.id, rehearsal.message)), {
-						status: 200,
-						headers: { 'content-type': 'application/json' },
-					})
-				}
-			} catch (err) {
-				if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
-					return new Response(JSON.stringify(denialResult(rpc?.id, err.message)), {
-						status: 200,
-						headers: { 'content-type': 'application/json' },
-					})
-				}
-				throw err
-			}
-		}
-
 		if (!decision.allowed) {
 			// One usage event per refusal, whichever check refused: the code says which, never text.
 			void trackIntegrationToolCalled({
