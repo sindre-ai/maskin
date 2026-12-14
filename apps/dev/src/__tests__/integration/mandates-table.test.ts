@@ -4,6 +4,7 @@ import {
 	MandateWriteRefused,
 	loadMandateRows,
 	lowerMandateRow,
+	removeMandateRow,
 	setMandateRow,
 } from '../../lib/mandates/rows'
 import { insertActor, insertWorkspace } from '../factories'
@@ -126,5 +127,56 @@ describe('the mandates table', () => {
 		expect(await lowerMandateRow(db, { rowId: id, cause: 'again' })).toBe('unchanged')
 		const [stored] = await db.select().from(mandates).where(eq(mandates.id, id))
 		expect(stored?.cause).toBe('bounced')
+	})
+
+	it('marks a row earned when a person accepts the standing-rule offer', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const id = await setMandateRow(db, {
+			...base,
+			workspaceId: ws.id,
+			actorId: getTestActorId(),
+			tier: 'check_then_do',
+			source: 'earned',
+		})
+		const [stored] = await db.select().from(mandates).where(eq(mandates.id, id))
+		expect(stored?.source).toBe('earned')
+	})
+
+	it('lets an owner revoke a row, and refuses an agent', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const id = await setMandateRow(db, {
+			...base,
+			workspaceId: ws.id,
+			actorId: getTestActorId(),
+		})
+		expect(
+			await removeMandateRow(db, { workspaceId: ws.id, rowId: id, actorId: getTestActorId() }),
+		).toBe(true)
+		expect(await loadMandateRows(db, ws.id)).toEqual([])
+
+		const agent = await insertAgent(ws.id)
+		const second = await setMandateRow(db, {
+			...base,
+			workspaceId: ws.id,
+			actorId: getTestActorId(),
+		})
+		await expect(
+			removeMandateRow(db, { workspaceId: ws.id, rowId: second, actorId: agent.id }),
+		).rejects.toBeInstanceOf(MandateWriteRefused)
+		expect(await loadMandateRows(db, ws.id)).toHaveLength(1)
+	})
+
+	it('does not revoke a row of another workspace', async () => {
+		const mine = await insertWorkspace(db, getTestActorId())
+		const other = await insertWorkspace(db, getTestActorId())
+		const rowId = await setMandateRow(db, {
+			...base,
+			workspaceId: other.id,
+			actorId: getTestActorId(),
+		})
+		expect(
+			await removeMandateRow(db, { workspaceId: mine.id, rowId, actorId: getTestActorId() }),
+		).toBe(false)
+		expect(await loadMandateRows(db, other.id)).toHaveLength(1)
 	})
 })

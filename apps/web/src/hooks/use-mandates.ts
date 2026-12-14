@@ -1,0 +1,47 @@
+import { type MandateRowBody, api } from '@/lib/api'
+import { queryKeys } from '@/lib/query-keys'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+/** Everything the one autonomy page shows, read once. */
+export function useMandatesOverview(workspaceId: string) {
+	return useQuery({
+		queryKey: queryKeys.mandates.overview(workspaceId),
+		queryFn: () => api.mandates.overview(workspaceId),
+		enabled: Boolean(workspaceId),
+	})
+}
+
+/** Set or replace one exception row. */
+export function useSaveMandateRow(workspaceId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (body: MandateRowBody) => api.mandates.saveRow(workspaceId, body),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: queryKeys.mandates.overview(workspaceId) })
+		},
+	})
+}
+
+/** Revoke one exception row. */
+export function useRevokeMandateRow(workspaceId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (id: string) => api.mandates.revokeRow(workspaceId, id),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: queryKeys.mandates.overview(workspaceId) })
+		},
+	})
+}
+
+/**
+ * The read-only replay before an edit is saved: the last 30 decisions of the kind against the
+ * edited row. Runs only while `body` is non-null, which is the owner's edit.
+ */
+export function useMandatePreview(workspaceId: string, body: MandateRowBody | null) {
+	return useQuery({
+		queryKey: queryKeys.mandates.preview(workspaceId, body),
+		queryFn: () => api.mandates.replayPreview(workspaceId, body as MandateRowBody),
+		enabled: Boolean(workspaceId && body),
+		staleTime: 0,
+	})
+}

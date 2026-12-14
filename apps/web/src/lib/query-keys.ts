@@ -227,6 +227,11 @@ export const queryKeys = {
 		replay: (workspaceId: string, eventId: number) =>
 			['gate-records', workspaceId, 'replay', eventId] as const,
 	},
+	mandates: {
+		overview: (workspaceId: string) => ['mandates', workspaceId, 'overview'] as const,
+		preview: (workspaceId: string, body: unknown) =>
+			['mandates', workspaceId, 'preview', body] as const,
+	},
 	forYou: {
 		list: (workspaceId: string) => ['for-you', workspaceId] as const,
 	},

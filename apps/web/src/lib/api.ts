@@ -1557,6 +1557,25 @@ export const api = {
 			request<GateReplayResult>(`/gate-records/${eventId}/replay`, { workspaceId }),
 	},
 
+	// The one autonomy page: the ladder, exception rows and the read-only edit preview.
+	mandates: {
+		overview: (workspaceId: string) =>
+			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
+		saveRow: (workspaceId: string, body: MandateRowBody) =>
+			request<{ id: string }>('/mandates/rows', { method: 'POST', body, workspaceId }),
+		revokeRow: (workspaceId: string, id: string) =>
+			request<{ ok: true }>(`/mandates/rows/${encodeURIComponent(id)}`, {
+				method: 'DELETE',
+				workspaceId,
+			}),
+		replayPreview: (workspaceId: string, body: MandateRowBody) =>
+			request<MandateReplayPreview>('/mandates/replay-preview', {
+				method: 'POST',
+				body,
+				workspaceId,
+			}),
+	},
+
 	marketplaceLoops: {
 		list: (params?: { type?: string; use_case?: string; q?: string }) => {
 			const qs = params
@@ -4419,3 +4438,148 @@ export type GateReplayResult =
 			rows: GateReplayRow[]
 	  }
 	| { status: 'inputs_not_recorded'; message: string }
+
+/** The one autonomy page's shapes. The ladder answer is the strictest of level and row. */
+export type MandateRung = 'off' | 'read' | 'ask' | 'check' | 'do' | 'refuse' | 'unknown'
+
+export interface MandateLadderCell {
+	agentId: string
+	agentName: string
+	level: 'none' | 'read' | 'draft' | 'read_write'
+	rung: MandateRung
+	rungLabel: string
+	cause: 'level' | 'row' | 'read' | 'off' | 'refuse' | 'unknown'
+	causeLabel: string
+	rowId: string | null
+}
+
+export interface MandateLadderGroup {
+	key: string
+	label: string
+	draft: boolean
+	onlyReadOrFull: boolean
+	cells: MandateLadderCell[]
+}
+
+export interface MandateLadderIntegration {
+	integrationId: string
+	provider: string
+	name: string
+	wholeIntegration: boolean
+	groups: MandateLadderGroup[]
+}
+
+export interface MandateRowHistory {
+	at: string
+	kind: 'dropped' | 'restored'
+	from: string | null
+	to: string | null
+	cause: string | null
+	eventId: number
+}
+
+export interface MandateRowEffective {
+	agentId: string
+	agentName: string
+	rung: MandateRung
+	rungLabel: string
+	cause: string
+	causeLabel: string
+}
+
+export interface MandateRow {
+	id: string
+	agentId: string | null
+	agentName: string | null
+	kind: string
+	kindLabel: string
+	audience: MandateAudienceValue | null
+	initiator: MandateInitiatorValue | null
+	tier: MandateTierValue
+	tierLabel: string
+	source: string
+	maxAmount: number | null
+	maxPerDay: number | null
+	effective: MandateRowEffective[]
+	history: MandateRowHistory[]
+}
+
+export interface MandateCheckerStat {
+	kind: string
+	kindLabel: string
+	cases: number
+	agreement: number
+	falsePasses: number
+	falseBlocks: number
+	unknown: number
+}
+
+export interface MandateStandingRuleOffer {
+	key: string
+	agentId: string
+	agentName: string
+	kind: string
+	kindLabel: string
+	audience: MandateAudienceValue
+	clean: number
+	tier: MandateTierValue
+}
+
+export interface MandatePilotFlow {
+	id: string
+	title: string
+}
+
+export interface MandateOverviewGrant {
+	integrationId: string
+	agentId: string
+	access: 'none' | 'read' | 'draft' | 'read_write'
+	groupLevels: Record<string, 'read' | 'draft' | 'read_write'>
+}
+
+export interface MandatesOverviewResponse {
+	canEdit: boolean
+	agents: Array<{ id: string; name: string }>
+	ladder: MandateLadderIntegration[]
+	grants: MandateOverviewGrant[]
+	rows: MandateRow[]
+	floors: Array<{ id: string; label: string }>
+	checker: MandateCheckerStat[]
+	offers: MandateStandingRuleOffer[]
+	pilot: MandatePilotFlow[]
+	kindChoices: Array<{ kind: string; label: string }>
+	limits: string[]
+	notes: { off: string; groups: string; effective: string }
+}
+
+export type MandateTierValue = 'ask' | 'check_then_do' | 'do_and_tell'
+export type MandateAudienceValue =
+	| 'internal'
+	| 'existing_thread'
+	| 'warm_contact'
+	| 'first_contact'
+	| 'public'
+export type MandateInitiatorValue = 'person' | 'routine' | 'agent' | 'unknown'
+
+export interface MandateRowBody {
+	agent_id: string | null
+	kind: string
+	audience: MandateAudienceValue | null
+	initiator: MandateInitiatorValue | null
+	tier: MandateTierValue
+	max_amount: number | null
+	max_per_day: number | null
+	source?: 'person' | 'earned'
+}
+
+export interface MandateReplayPreview {
+	examined: number
+	changed: number
+	examples: Array<{
+		eventId: number
+		thenOutcome: GateOutcomeValue
+		nowOutcome: GateOutcomeValue
+		summary: string
+	}>
+	summary: string
+}

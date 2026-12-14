@@ -365,6 +365,18 @@ const digestRoute = createRoute({
 								blind: z.literal(true),
 							}),
 						),
+						offers: z.array(
+							z.object({
+								key: z.string(),
+								agentId: z.string().uuid(),
+								agentName: z.string(),
+								kind: z.string(),
+								kindLabel: z.string(),
+								audience: z.string(),
+								clean: z.number(),
+								tier: z.enum(['check_then_do', 'do_and_tell']),
+							}),
+						),
 						counts: z.record(z.string(), z.number()),
 					}),
 				},

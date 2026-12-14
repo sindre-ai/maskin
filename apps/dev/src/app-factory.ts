@@ -98,6 +98,7 @@ import integrationsYoutubeMcpRoutes from './routes/integrations-youtube-mcp'
 import keychainAdminRoutes from './routes/keychain-admin'
 import liveActivitiesRoutes from './routes/live-activities'
 import loopsRoutes from './routes/loops'
+import mandatesRoutes from './routes/mandates'
 import marketplaceLoopsRoutes from './routes/marketplace-loops'
 import mcpRoutes from './routes/mcp'
 import mcpGuardRoutes from './routes/mcp-guard'
@@ -704,6 +705,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/rehearsal', rehearsalRoutes)
 	// The records of every gate decision, the Why view and the Replay. Reads only.
 	app.route('/api/gate-records', gateRecordsRoutes)
+	// The one autonomy page: the ladder, the exception rows, floors, offers and the replay preview.
+	app.route('/api/mandates', mandatesRoutes)
 	app.route('/api/guardrails', guardrailsRoutes)
 	// Stripe webhook mounted at /api/webhooks/stripe BEFORE the integrations
 	// catchall (`/api/webhooks/:provider`) so the more-specific match wins.

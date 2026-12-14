@@ -21,6 +21,7 @@ interface SettingsNavItem {
 		| '/$workspaceId/settings/extensions'
 		| '/$workspaceId/settings/skills'
 		| '/$workspaceId/settings/mcp'
+		| '/$workspaceId/settings/autonomy'
 		| '/$workspaceId/settings/billing'
 		| '/$workspaceId/settings/notifications'
 		| '/$workspaceId/settings/keys'
@@ -43,6 +44,12 @@ const AGENTS_NAV: SettingsNavItem[] = [
 	{ label: 'Item types', to: '/$workspaceId/settings/objects' },
 ]
 const ACCESS_NAV: SettingsNavItem[] = [{ label: 'Keys and MCP', to: '/$workspaceId/settings/mcp' }]
+
+// The one autonomy page is listed only while its flag is on. The route reads the flag too.
+const autonomyNavItem: SettingsNavItem = {
+	label: 'Autonomy',
+	to: '/$workspaceId/settings/autonomy',
+}
 
 // Keys is listed only for workspaces holding the `byollm_allowed` ops grant —
 // for everyone else the page has no content to show. It stays a real route
@@ -67,6 +74,7 @@ function SettingsLayout() {
 	const { workspace, workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
 	const trashEnabled = useFeatureFlag('trash-restore')
+	const autonomyEnabled = useFeatureFlag('mandates-page')
 	const isGeneral = !!matchRoute({ to: '/$workspaceId/settings', params: { workspaceId } })
 	const groups: { label: string; items: SettingsNavItem[] }[] = [
 		{
@@ -76,7 +84,12 @@ function SettingsLayout() {
 		{ label: 'Agents', items: AGENTS_NAV },
 		{
 			label: 'Access',
-			items: [...ACCESS_NAV, keychainNavItem, ...(workspace?.enterprise ? [keysNavItem] : [])],
+			items: [
+				...(autonomyEnabled ? [autonomyNavItem] : []),
+				...ACCESS_NAV,
+				keychainNavItem,
+				...(workspace?.enterprise ? [keysNavItem] : []),
+			],
 		},
 	]
 	const isItemActive = (item: SettingsNavItem) =>

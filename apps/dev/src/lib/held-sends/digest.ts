@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { actors, heldSends, notificationPreferences } from '@maskin/db/schema'
 import { and, eq, gte, inArray, lt, or, sql } from 'drizzle-orm'
 import { isDigestMonday, pickMondaySample } from '../auto-action-sample'
+import { type StandingRuleOffer, listStandingRuleOffers } from '../mandates/overview'
 
 /**
  * The daily digest of auto-actions (spec section 8): what was done, checked, cancelled and sent
@@ -63,6 +64,8 @@ export interface AutoActionDigest {
 	row_drops: DigestLine[]
 	/** Five released actions of the last 7 days, on Mondays only. Empty otherwise. */
 	monday_sample: SampleLine[]
+	/** Standing rules the checker earned: ten clean approvals where it agreed. One tap writes one. */
+	offers: StandingRuleOffer[]
 	is_monday: boolean
 	counts: Record<'done' | 'checked' | 'cancelled' | 'back_to_ask' | 'row_drops', number>
 }
@@ -232,6 +235,7 @@ export async function buildAutoActionDigest(
 		back_to_ask: backToAsk,
 		row_drops: rowDrops,
 		monday_sample: sample,
+		offers,
 		is_monday: isMonday,
 		counts: {
 			done: done.length,
