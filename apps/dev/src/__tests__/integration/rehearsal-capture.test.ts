@@ -46,6 +46,7 @@ function appAs(actorId: string, actorType: string) {
 		c.set('db', db as Database)
 		c.set('actorId', actorId)
 		c.set('actorType', actorType)
+		c.set('workspaceRole', 'owner')
 		c.set('notifyBridge', {})
 		await next()
 	})

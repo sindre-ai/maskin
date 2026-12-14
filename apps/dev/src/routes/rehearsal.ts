@@ -105,6 +105,13 @@ app.post('/switch', async (c) => {
 			403,
 		)
 	}
+	const role = c.get('workspaceRole')
+	if (role !== 'owner' && role !== 'admin') {
+		return c.json(
+			createApiError('FORBIDDEN', 'Only an owner or admin turns a flow into rehearsal.'),
+			403,
+		)
+	}
 	const parsed = switchSchema.safeParse(await c.req.json().catch(() => null))
 	if (!parsed.success) {
 		return c.json(createApiError('BAD_REQUEST', 'Send a flow id and on: true or false.'), 400)
