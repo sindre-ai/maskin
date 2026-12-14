@@ -41,7 +41,7 @@ async function billingOf(workspaceId: string) {
 }
 
 describe('recordTrialStart', () => {
-	it('starts a 7 day trial and remembers a plain card', async () => {
+	it('starts a 14 day trial and remembers a plain card', async () => {
 		const { ws } = await waitingWorkspace()
 		const fp = fingerprint()
 
@@ -61,7 +61,7 @@ describe('recordTrialStart', () => {
 			trial_wallet: 'none',
 			stripe_customer_id: 'cus_1',
 			period_start: NOW,
-			period_end: NOW + 7 * 24 * 60 * 60,
+			period_end: NOW + TRIAL_LENGTH_SECONDS,
 		})
 		const stored = await db.select().from(trialCards).where(eq(trialCards.fingerprint, fp))
 		expect(stored).toHaveLength(1)

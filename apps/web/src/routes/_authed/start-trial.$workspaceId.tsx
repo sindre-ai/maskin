@@ -20,7 +20,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 
-// The card step of sign-up (bet "A card to start a 7-day trial"). A workspace made through it
+// The card step of sign-up (bet "A card to start a trial"). A workspace made through it
 // waits here until a card is saved with Stripe, with no charge.
 export const Route = createFileRoute('/_authed/start-trial/$workspaceId')({
 	component: StartTrialPage,
@@ -37,8 +37,8 @@ type Step =
 // code again and the server checks it again.
 type Promo = { kind: 'none' } | { kind: 'applied'; code: string; trialDays: number }
 
-// A card starts the 7 day trial; a promo code starts the length the server said it carries.
-const CARD_TRIAL_DAYS = 7
+// A card starts the 14 day trial; a promo code starts the length the server said it carries.
+const CARD_TRIAL_DAYS = 14
 const DAY_MS = 24 * 60 * 60 * 1000
 
 function StartTrialPage() {
@@ -426,7 +426,7 @@ function CardForm({
 			)}
 
 			<Button type="submit" disabled={!stripe || !elements || saving} className="w-full">
-				{saving ? 'Starting trial...' : 'Start 7-day trial'}
+				{saving ? 'Starting trial...' : 'Start 14-day trial'}
 			</Button>
 		</form>
 	)

@@ -4,7 +4,7 @@ import Foundation
 /// (`start-trial/<workspace>`); the phone sends the person there and shows the same notice the
 /// web does while the trial has not started. There is no card form in the app.
 public enum TrialCardStep {
-	public static let notStartedMessage = "Your trial has not started. Add a card to begin your 7 days."
+	public static let notStartedMessage = "Your trial has not started. Add a card to begin your 14 days."
 	public static let actionTitle = "Add card"
 
 	/// The web card step for this workspace; nil if the id cannot make a path.

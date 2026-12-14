@@ -41,6 +41,31 @@ async function mockUsage(
 }
 
 test.describe('Billing plans — Settings UI', () => {
+	test('the expired-trial banner waits until the credit balance is spent', async ({
+		page,
+		account,
+	}) => {
+		const endedTrial = {
+			plan: 'trial' as const,
+			status: 'active' as const,
+			usd_cents_used: 100,
+			hard_cap_usd_cents: 714,
+			period_resets_in_ms: 0,
+		}
+
+		// An ended trial that still holds paid credits is not expired: the balance keeps it running.
+		await mockUsage(page, { ...endedTrial, credit_balance_cents: 500 })
+		await page.goto(`/${account.workspaceId}/settings/billing`)
+		await expect(page.getByTestId('usage-banner').getByText('Free')).toBeVisible()
+		await expect(page.getByText(/trial has expired/i)).toHaveCount(0)
+
+		// Spent: the banner appears.
+		await page.unroute('**/api/billing/usage*')
+		await mockUsage(page, { ...endedTrial, credit_balance_cents: 0 })
+		await page.reload()
+		await expect(page.getByText(/trial has expired/i).first()).toBeVisible()
+	})
+
 	for (const vp of SHIP_GATE_VIEWPORTS) {
 		test(`renders usage banner and upgrade CTAs for a fresh trial account — ${vp.label}`, async ({
 			page,

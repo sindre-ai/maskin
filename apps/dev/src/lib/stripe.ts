@@ -4,6 +4,7 @@ import {
 	CREDIT_TOPUP_PRESETS_DKK,
 	PAID_PLANS,
 	type PaidPlan,
+	ULTRA_INCLUDED_USERS,
 } from '@maskin/shared'
 import Stripe from 'stripe'
 import {
@@ -143,9 +144,9 @@ export interface StripeEnv {
 	/**
 	 * The per-seat kroner prices checkout sells (tax exclusive). Starter and Pro
 	 * are one line at the seat price with quantity = seats; Ultra is a base
-	 * price (one user) plus an extra-user price for every user beyond the first.
-	 * Null when unset: checkout for that plan then fails with a clear message
-	 * and the webhook cannot recognise the price.
+	 * price (three users) plus an extra-user price for every user beyond the
+	 * third. Null when unset: checkout for that plan then fails with a clear
+	 * message and the webhook cannot recognise the price.
 	 */
 	priceSeat: {
 		starter: string | null
@@ -176,7 +177,7 @@ export interface StripeEnv {
 interface CheckoutInputs {
 	workspaceId: string
 	plan: SellablePlan
-	/** Total user seats to bill. Starter and Pro charge every seat; Ultra charges the base plus seats - 1. */
+	/** Total user seats to bill. Starter and Pro charge every seat; Ultra charges the base plus seats - 3. */
 	seatCount: number
 	successUrl: string
 	cancelUrl: string
@@ -275,9 +276,10 @@ export type SellablePlan = (typeof SELLABLE_PLANS)[number]
 
 /**
  * The line items for a per-seat checkout. Starter and Pro are one line at the
- * seat price with quantity = seats. Ultra is the base price for the first user
- * plus the extra-user price for every user beyond the first (omitted at one
- * seat). Throws when this environment has no id for a line it needs.
+ * seat price with quantity = seats. Ultra's base price covers `ULTRA_INCLUDED_USERS`
+ * users, plus the extra-user price for every user beyond them (the extra line is
+ * omitted at three or fewer). Throws when this environment has no id for a line
+ * it needs.
  */
 export function seatPriceLines(
 	plan: SellablePlan,
@@ -296,12 +298,13 @@ export function seatPriceLines(
 		throw new Error('STRIPE_PRICE_ULTRA_BASE_DKK is not configured')
 	}
 	const lines: Stripe.Checkout.SessionCreateParams.LineItem[] = [{ price: base, quantity: 1 }]
-	if (seatCount > 1) {
+	const extraUsers = Math.max(0, seatCount - ULTRA_INCLUDED_USERS)
+	if (extraUsers > 0) {
 		const extra = env.priceSeat.ultraSeat
 		if (!extra) {
 			throw new Error('STRIPE_PRICE_ULTRA_SEAT_DKK is not configured')
 		}
-		lines.push({ price: extra, quantity: seatCount - 1 })
+		lines.push({ price: extra, quantity: extraUsers })
 	}
 	return lines
 }
@@ -576,8 +579,9 @@ export function priceIdsFromSubscription(subscription: Stripe.Subscription): str
 
 /**
  * Total paid user seats on a per-seat subscription, read from its line items.
- * Starter and Pro are one line at the seat price; Ultra is a base line (one
- * user) plus an extra-user line. Returns null for a subscription on the old
+ * Starter and Pro are one line at the seat price; Ultra's base line covers
+ * `ULTRA_INCLUDED_USERS` users and its extra-user line adds one seat each, so
+ * the count stays a count of people. Returns null for a subscription on the old
  * USD or old DKK prices, so the webhook never writes seats for a legacy payer.
  */
 export function seatsForSubscription(
@@ -599,7 +603,7 @@ export function seatsForSubscription(
 	}
 	if (starter > 0) return starter
 	if (pro > 0) return pro
-	if (ultraBase > 0 || ultraSeat > 0) return ultraBase + ultraSeat
+	if (ultraBase > 0 || ultraSeat > 0) return ultraBase * ULTRA_INCLUDED_USERS + ultraSeat
 	return null
 }
 

@@ -55,6 +55,9 @@ export function TrialExpiredBanner({ workspaceId }: { workspaceId: string }) {
 			// is a false positive. Trial users always have status='active' locally, so
 			// we can't use status to distinguish trial expiry; check plan instead.
 			if (usage.plan !== 'trial' && usage.status === 'active') return
+			// An ended trial with paid credits keeps running on them, so it is not
+			// expired until the balance is spent (the same rule the session gate uses).
+			if (usage.plan === 'trial' && usage.credit_balance_cents > 0) return
 			setExpiredPlan(usage.plan)
 		} else {
 			// Period has a future reset — clear any stale banner so it dismisses
