@@ -750,6 +750,40 @@ app.openapi(sendRoute, async (c) => {
 		authorActorId: string | null
 		approvalEventId: number | null
 	} | null = null
+	/**
+	 * A flow set to rehearse captures this send instead of executing it. Asked before any approval
+	 * is claimed and before the check or the Draft hold, so a rehearsal never asks a person about a
+	 * send that will not run, and never spends a check or an approval on one. Fail closed on either
+	 * error. Returns the answer to send, or null to carry on.
+	 */
+	const rehearsalStop = async (): Promise<Response | null> => {
+		try {
+			const rehearsal = await rehearseSend(db, {
+				workspaceId,
+				agentId: actorId,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				kind: 'email',
+				tool: TOOL_NAME,
+				mode: decision === 'send_now' ? 'always_allow' : 'ask_first',
+				facts: await emailAudienceFacts(db, workspaceId, [
+					...email.to.map((r) => r.address),
+					...(email.cc ?? []).map((r) => r.address),
+				]),
+				text: `${email.subject}\n${email.body}`,
+				viaDraft: objectDraft !== null,
+				objectId: objectDraft?.id ?? null,
+				kindLabel: 'Email',
+			})
+			if (!rehearsal.recorded) return null
+			return c.json({ recorded: true, message: rehearsal.message }, 200)
+		} catch (err) {
+			if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
+				const f = fail(403, 'FORBIDDEN', err.message)
+				return c.json(f.body, f.status)
+			}
+			throw err
+		}
+	}
 	if (input.object_id) {
 		let loaded = await loadObjectEmail(
 			db,
@@ -767,6 +801,10 @@ app.openapi(sendRoute, async (c) => {
 			authorActorId: loaded.authorActorId,
 			approvalEventId: loaded.approvalEventId,
 		}
+		// Before the check, the Draft hold and any claim of an approval: a rehearsing flow records
+		// this draft instead of asking anyone about it.
+		const stop = await rehearsalStop()
+		if (stop) return stop
 		if (loaded.approvalEventId) {
 			mode = 'approved_draft'
 		} else if (mayUnapproved) {
@@ -887,35 +925,11 @@ app.openapi(sendRoute, async (c) => {
 
 	const hash = contentHash(email.to, email.cc ?? [], email.subject, email.body)
 
-	// A flow set to rehearse captures this send instead of executing it. Asked before the approval
-	// is claimed, so a rehearsal never spends a person's approval. Fail closed on either error.
-	const sessionId = callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId'))
-	try {
-		const rehearsal = await rehearseSend(db, {
-			workspaceId,
-			agentId: actorId,
-			sessionId,
-			kind: 'email',
-			tool: TOOL_NAME,
-			mode: decision === 'send_now' ? 'always_allow' : 'ask_first',
-			facts: await emailAudienceFacts(db, workspaceId, [
-				...email.to.map((r) => r.address),
-				...(email.cc ?? []).map((r) => r.address),
-			]),
-			text: `${email.subject}\n${email.body}`,
-			viaDraft: objectDraft !== null,
-			objectId: objectDraft?.id ?? null,
-			kindLabel: 'Email',
-		})
-		if (rehearsal.recorded) {
-			return c.json({ recorded: true, message: rehearsal.message }, 200)
-		}
-	} catch (err) {
-		if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
-			const f = fail(403, 'FORBIDDEN', err.message)
-			return c.json(f.body, f.status)
-		}
-		throw err
+	// An object draft captured above; every other path captures here, before the approval is
+	// claimed.
+	if (objectDraft === null) {
+		const stop = await rehearsalStop()
+		if (stop) return stop
 	}
 
 	if (mode === 'direct') {

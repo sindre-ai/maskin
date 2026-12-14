@@ -720,4 +720,44 @@ describe('resend_send_email: a flow set to rehearse', () => {
 		expect(caseRow?.proposedText).toContain('Thursday')
 		expect(caseRow?.personVerdict).toBe('pending')
 	})
+
+	it('captures a Draft agent’s unapproved draft instead of asking a person to approve it', async () => {
+		const s = await setup({ sendMode: 'ask_first' })
+		const email = await insertEmail(s, { approve: false })
+		const [trigger] = await db
+			.insert(triggers)
+			.values(
+				buildTrigger({
+					workspaceId: s.workspace.id,
+					targetActorId: s.agent.id,
+					createdBy: s.agent.id,
+				}),
+			)
+			.returning()
+		await insertObject(db, s.workspace.id, s.human, {
+			type: 'loop',
+			title: 'Outreach',
+			status: 'active',
+			metadata: { trigger_ids: [trigger.id], rehearsal: true },
+		})
+		const session = await insertSession(db, s.workspace.id, s.agent.id, s.agent.id, {
+			triggerId: trigger.id,
+			status: 'running',
+		})
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: email.id }, session.id)
+
+		// The live path would refuse and ask a person; a rehearsing flow records the draft instead.
+		expect(res.status).toBe(200)
+		expect(await res.json()).toMatchObject({ recorded: true })
+		expect(fetchMock).not.toHaveBeenCalled()
+		const [caseRow] = await db
+			.select()
+			.from(checkEvalCases)
+			.where(
+				and(eq(checkEvalCases.workspaceId, s.workspace.id), eq(checkEvalCases.source, 'rehearsal')),
+			)
+		expect(caseRow?.proposedText).toContain('Thursday')
+		expect(caseRow?.personVerdict).toBe('pending')
+	})
 })
