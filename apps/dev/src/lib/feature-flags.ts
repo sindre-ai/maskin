@@ -123,15 +123,6 @@ export const FLAGS = {
 	 */
 	TRIGGER_MODEL: 'trigger-model',
 	/**
-	 * Gates the Settings → Trash view, where a person restores a deleted object, flow,
-	 * file, trigger, link or workspace skill (task [Add undo for agent deletes]).
-	 * Frontend only: the settings layout reads it once and mounts the nav item and page.
-	 * Off means Settings looks as it does today. The delete handlers and the restore
-	 * route behind it are additive and safe with the flag off: deletes still delete, they
-	 * just also keep a restorable copy. Retire once the Trash view is on for everyone.
-	 */
-	TRASH_RESTORE: 'trash-restore',
-	/**
 	 * Gates the startup checklist for a newly created agent (bet [Onboarding checklist on
 	 * install](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/f5e28544-4ef2-4810-8748-0d9295f69400)):
 	 * after the hello, one parent task and six child tasks are made with the new agent as driver
