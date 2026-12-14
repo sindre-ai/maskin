@@ -852,6 +852,7 @@ app.openapi(trialSetupRoute, async (c) => {
 			db: c.get('db'),
 			stripe: getStripeClient(),
 			workspaceId,
+			actorId: c.get('actorId'),
 		})
 		return c.json({ client_secret: clientSecret, publishable_key: publishableKey }, 200)
 	} catch (err) {

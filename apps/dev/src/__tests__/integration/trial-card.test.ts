@@ -215,10 +215,10 @@ function succeeded(
 
 describe('createTrialSetup', () => {
 	it('makes one Stripe customer, remembers it, and returns the card form secret', async () => {
-		const { ws } = await waitingWorkspace()
+		const { ws, actor } = await waitingWorkspace()
 		const { stripe, mocks } = fakeStripe()
 
-		const result = await createTrialSetup({ db, stripe, workspaceId: ws.id })
+		const result = await createTrialSetup({ db, stripe, workspaceId: ws.id, actorId: actor.id })
 
 		expect(result).toEqual({ clientSecret: 'seti_1_secret' })
 		expect(mocks.customers.create).toHaveBeenCalledTimes(1)
@@ -227,19 +227,50 @@ describe('createTrialSetup', () => {
 		)
 		expect((await billingOf(ws.id)).stripe_customer_id).toBe('cus_new')
 
-		await createTrialSetup({ db, stripe, workspaceId: ws.id })
+		await createTrialSetup({ db, stripe, workspaceId: ws.id, actorId: actor.id })
 		expect(mocks.customers.create).toHaveBeenCalledTimes(1)
+	})
+
+	it('sends card_shown on the person id when a card setup starts', async () => {
+		const { ws, actor } = await waitingWorkspace()
+		const { stripe } = fakeStripe()
+		vi.mocked(capturePosthogEvent).mockClear()
+
+		await createTrialSetup({ db, stripe, workspaceId: ws.id, actorId: actor.id })
+
+		expect(capturePosthogEvent).toHaveBeenCalledWith(
+			'flow_step',
+			actor.id,
+			expect.objectContaining({
+				flow: 'signup_to_first_result',
+				step: 'card_shown',
+				flow_id: actor.id,
+				surface: 'backend',
+				workspace_id: ws.id,
+			}),
+		)
 	})
 
 	it('refuses a workspace that is not waiting for a card', async () => {
 		const actor = await insertActor(db)
 		const ws = await insertWorkspace(db, actor.id)
 		const { stripe } = fakeStripe()
-		await expect(createTrialSetup({ db, stripe, workspaceId: ws.id })).rejects.toMatchObject({
+		vi.mocked(capturePosthogEvent).mockClear()
+		await expect(
+			createTrialSetup({ db, stripe, workspaceId: ws.id, actorId: actor.id }),
+		).rejects.toMatchObject({
 			status: 409,
 		})
+		expect(flowStepsFor(actor.id)).toHaveLength(0)
 	})
 })
+
+/** The flow_step captures for one person, to assert a path sends the card step or nothing. */
+function flowStepsFor(actorId: string) {
+	return vi
+		.mocked(capturePosthogEvent)
+		.mock.calls.filter(([event, id]) => event === 'flow_step' && id === actorId)
+}
 
 describe('startTrial', () => {
 	it('starts the trial from a finished setup and runs the follow-up once', async () => {
@@ -293,6 +324,39 @@ describe('startTrial', () => {
 		},
 	)
 
+	it('sends card_saved once, and nothing on a second call or an already-started trial', async () => {
+		const { ws, actor } = await waitingWorkspace({ stripe_customer_id: 'cus_new' })
+		const { stripe, mocks, paymentMethod } = fakeStripe()
+		mocks.setupIntents.retrieve.mockResolvedValue(succeeded(ws.id, paymentMethod))
+		vi.mocked(capturePosthogEvent).mockClear()
+
+		await startTrial({
+			db,
+			stripe,
+			workspaceId: ws.id,
+			actorId: actor.id,
+			setupIntentId: 'seti_1',
+			nowSec: NOW,
+		})
+		// The trial has started now, so this second call answers from the stored state.
+		await startTrial({
+			db,
+			stripe,
+			workspaceId: ws.id,
+			actorId: actor.id,
+			setupIntentId: 'seti_1',
+			nowSec: NOW,
+		})
+
+		const saved = flowStepsFor(actor.id)
+		expect(saved).toHaveLength(1)
+		expect(saved[0]?.[2]).toMatchObject({
+			step: 'card_saved',
+			flow_id: actor.id,
+			trial_state: 'started',
+		})
+	})
+
 	it('refuses a used card, takes it off the customer, and leaves the workspace waiting', async () => {
 		const first = await waitingWorkspace({ stripe_customer_id: 'cus_new' })
 		const second = await waitingWorkspace({ stripe_customer_id: 'cus_new' })
@@ -309,6 +373,7 @@ describe('startTrial', () => {
 
 		const two = fakeStripe({ card: { fingerprint: fp } })
 		two.mocks.setupIntents.retrieve.mockResolvedValue(succeeded(second.ws.id, two.paymentMethod))
+		vi.mocked(capturePosthogEvent).mockClear()
 		const onStarted = vi.fn()
 		await expect(
 			startTrial({
@@ -325,6 +390,8 @@ describe('startTrial', () => {
 		expect(two.mocks.customers.update).not.toHaveBeenCalled()
 		expect(onStarted).not.toHaveBeenCalled()
 		expect((await billingOf(second.ws.id)).trial_state).toBe('awaiting_card')
+		// A refused card is not a saved card, so the funnel step is not sent for that person.
+		expect(flowStepsFor(second.actor.id)).toHaveLength(0)
 	})
 
 	it('records the wallet type for an Apple Pay card and lets it through', async () => {
