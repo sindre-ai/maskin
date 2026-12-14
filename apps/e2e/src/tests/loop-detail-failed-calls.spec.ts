@@ -33,8 +33,12 @@ test.describe('Loop detail page when its calls fail', () => {
 			await expect(page.getByRole('heading', { name: 'Slow loop' }).first()).toBeVisible({
 				timeout: 15_000,
 			})
-			// The overview does not wait on the activity call; the message sits on the Activity tab.
-			await expect(page.getByTestId('loop-block-error')).toHaveCount(0)
+			// The overview does not wait on the activity call. Its Latest activity block says the call
+			// failed, and the Activity tab carries its own message once opened.
+			await expect(page.getByText(/Couldn't load the latest activity/)).toBeVisible({
+				timeout: 15_000,
+			})
+			await expect(page.getByTestId('loop-block-error')).toHaveCount(1)
 			// On a narrow screen the strip may fold Activity under More.
 			const activityTab = page.getByRole('tab', { name: 'Activity' })
 			if (await activityTab.isVisible()) {
