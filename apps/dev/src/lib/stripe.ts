@@ -288,6 +288,112 @@ export function resetStripeClientForTests() {
 export const SELLABLE_PLANS = ['starter', 'standard', 'pro', 'ultra'] as const
 export type SellablePlan = (typeof SELLABLE_PLANS)[number]
 
+/** The env var behind each seat price, so a failed lookup key resolution names the setting to fix. */
+const SEAT_PRICE_ENV_VARS: Record<keyof StripeEnv['priceSeat'], string> = {
+	starter: 'STRIPE_PRICE_STARTER_SEAT_DKK',
+	standard: 'STRIPE_PRICE_STANDARD_SEAT_DKK',
+	pro: 'STRIPE_PRICE_PRO_SEAT_DKK',
+	ultraBase: 'STRIPE_PRICE_ULTRA_BASE_DKK',
+	ultraSeat: 'STRIPE_PRICE_ULTRA_SEAT_DKK',
+}
+
+/**
+ * Resolved lookup keys, keyed by the key itself. A lookup key is the same
+ * string in test and live mode; the client decides which mode's Price comes
+ * back, so the cache resolves once per process and is cleared only by tests.
+ */
+const resolvedSeatLookupKeys = new Map<string, Promise<string>>()
+
+/** Test seam — drop cached lookup-key resolutions so a fresh stubbed client is consulted. */
+export function resetStripeLookupKeyCacheForTests() {
+	resolvedSeatLookupKeys.clear()
+}
+
+function isStripePriceId(value: string): boolean {
+	return value.startsWith('price_')
+}
+
+/**
+ * A seat env value may be a Stripe price id or a lookup key. A price id is
+ * returned as is; a lookup key is resolved through Stripe once and cached, so
+ * the same value works in test and live mode without a per-checkout call.
+ * Throws with the env var name and the key when no Price carries the key, so a
+ * misconfigured environment fails loudly instead of at a buyer's click.
+ */
+async function resolveSeatPriceValue(
+	stripe: Stripe,
+	value: string,
+	envVarName: string,
+): Promise<string> {
+	if (isStripePriceId(value)) return value
+	let pending = resolvedSeatLookupKeys.get(value)
+	if (!pending) {
+		pending = stripe.prices.list({ lookup_keys: [value], limit: 1 }).then((prices) => {
+			const price = prices.data[0]
+			if (!price) {
+				throw new Error(
+					`${envVarName} holds the Stripe lookup key "${value}" but no price with that lookup key exists`,
+				)
+			}
+			return price.id
+		})
+		resolvedSeatLookupKeys.set(value, pending)
+		// Mark the rejection handled here so a cached failure does not surface as
+		// an unhandled rejection if the first caller awaits it a moment later.
+		void pending.catch(() => {})
+	}
+	return pending
+}
+
+function resolveSeatPriceOrNull(
+	stripe: Stripe,
+	value: string | null,
+	envVarName: string,
+): Promise<string | null> {
+	return value ? resolveSeatPriceValue(stripe, value, envVarName) : Promise.resolve(null)
+}
+
+/**
+ * Return the env with every configured seat value resolved to a price id.
+ * Price ids pass through untouched, so an environment that already holds the
+ * live ids (production today) makes no Stripe call. Call this from the async
+ * callers (checkout creation, the webhook) and pass the result to the sync,
+ * I/O-free `seatPriceLines`, `planForPriceId` and `seatsForSubscription`.
+ */
+export async function resolveSeatPriceIds(stripe: Stripe, env: StripeEnv): Promise<StripeEnv> {
+	const [starter, standard, pro, ultraBase, ultraSeat] = await Promise.all([
+		resolveSeatPriceOrNull(stripe, env.priceSeat.starter, SEAT_PRICE_ENV_VARS.starter),
+		resolveSeatPriceOrNull(stripe, env.priceSeat.standard, SEAT_PRICE_ENV_VARS.standard),
+		resolveSeatPriceOrNull(stripe, env.priceSeat.pro, SEAT_PRICE_ENV_VARS.pro),
+		resolveSeatPriceOrNull(stripe, env.priceSeat.ultraBase, SEAT_PRICE_ENV_VARS.ultraBase),
+		resolveSeatPriceOrNull(stripe, env.priceSeat.ultraSeat, SEAT_PRICE_ENV_VARS.ultraSeat),
+	])
+	return {
+		...env,
+		priceSeat: { starter, standard, pro, ultraBase, ultraSeat },
+	}
+}
+
+/**
+ * Start resolving configured seat lookup keys at boot without awaiting the
+ * Stripe call, so a bad key fails loudly at startup rather than only on the
+ * first buyer's checkout. An environment that holds price ids makes no call.
+ * No Stripe config (local dev without billing) is not an error here.
+ */
+export function warmStripeSeatPriceIds(): void {
+	let env: StripeEnv
+	try {
+		env = readStripeEnv()
+	} catch {
+		return
+	}
+	void resolveSeatPriceIds(getStripeClient(env), env).catch((err) => {
+		logger.error('Stripe seat price lookup key did not resolve', {
+			error: err instanceof Error ? err.message : String(err),
+		})
+	})
+}
+
 /**
  * The line items for a per-seat checkout. Starter, Standard and Pro are one
  * line at the seat price with quantity = seats. Ultra's base price covers `ULTRA_INCLUDED_USERS`
@@ -393,12 +499,15 @@ export async function createCheckoutSession(
 		plan: inputs.plan,
 		seats: String(inputs.seatCount),
 	}
+	// A seat env value may be a lookup key; resolve it here, in the async
+	// caller, so seatPriceLines and planForPriceId stay sync and I/O-free.
+	const resolvedEnv = await resolveSeatPriceIds(stripe, env)
 	const params: Stripe.Checkout.SessionCreateParams = {
 		mode: 'subscription',
 		client_reference_id: inputs.workspaceId,
 		success_url: inputs.successUrl,
 		cancel_url: inputs.cancelUrl,
-		line_items: seatPriceLines(inputs.plan, inputs.seatCount, env),
+		line_items: seatPriceLines(inputs.plan, inputs.seatCount, resolvedEnv),
 		metadata,
 		subscription_data: { metadata },
 		// Delta 1 (VAT bet). customer_update is conditional on there being a

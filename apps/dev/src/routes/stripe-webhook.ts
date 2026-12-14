@@ -74,6 +74,7 @@ import {
 	planFromSubscription,
 	priceIdsFromSubscription,
 	readStripeEnv,
+	resolveSeatPriceIds,
 	resolveWorkspaceIdFromEvent,
 	seatsForSubscription,
 	verifyStripeWebhook,
@@ -283,7 +284,7 @@ async function applyEvent(
 	db: Database,
 	workspaceId: string,
 	event: Stripe.Event,
-	stripeEnv: StripeEnv,
+	rawStripeEnv: StripeEnv,
 	stripe: Stripe,
 ): Promise<void> {
 	// VAT-correct-checkout bet (Delta 2 + 2a + Delta 5). Dispatched BEFORE
@@ -304,6 +305,12 @@ async function applyEvent(
 		await sendRefundEvent(db, workspaceId, event)
 		return
 	}
+
+	// A seat env value may be a lookup key. Stripe sends real price ids on the
+	// subscription and invoice, so the env must be resolved to ids before the
+	// sync, I/O-free matchers (planForPriceId, seatsForSubscription) compare
+	// them. An unresolved key throws here, loudly, before any workspace write.
+	const stripeEnv = await resolveSeatPriceIds(stripe, rawStripeEnv)
 
 	// Analytics events built while the delivery is applied, sent once it has committed. A delivery
 	// that rolls back (Stripe retries it) must not send them twice.
