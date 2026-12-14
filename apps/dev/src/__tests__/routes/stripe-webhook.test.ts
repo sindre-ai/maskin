@@ -1645,9 +1645,9 @@ describe('POST /api/webhooks/stripe', () => {
 
 	it.each([
 		['price_starter_dkk', 'starter', 529],
-		['price_pro_dkk', 'pro', 714],
+		['price_pro_dkk', 'pro', 5_886],
 		['price_team_dkk', 'team', 1_571],
-		['price_ultra_dkk', 'ultra', 4_286],
+		['price_ultra_dkk', 'ultra', 14_800],
 	])('maps the kroner price %s to %s with the new stored cap %i', async (priceId, plan, cap) => {
 		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
 		const workspaceId = randomUUID()
@@ -1744,7 +1744,7 @@ describe('POST /api/webhooks/stripe', () => {
 		const res = await postWebhook(app, {})
 		expect(res.status).toBe(200)
 		const update = findWorkspaceUpdate(calls.updates)
-		expect(update.settings.billing).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 714 })
+		expect(update.settings.billing).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 5_886 })
 	})
 
 	it('finds the plan item when it is the second item and the LinkedIn add-on comes first', async () => {
@@ -1768,7 +1768,7 @@ describe('POST /api/webhooks/stripe', () => {
 		// subscription id are all written, and the add-on id is not.
 		expect(billing).toMatchObject({
 			plan: 'ultra',
-			hard_cap_usd_cents: 4_286,
+			hard_cap_usd_cents: 14_800,
 			stripe_subscription_id: 'sub_dkk',
 		})
 		expect(billing.linkedin_addon_subscription_id).toBeUndefined()
@@ -1783,7 +1783,7 @@ describe('POST /api/webhooks/stripe', () => {
 			[
 				{
 					id: workspaceId,
-					settings: { billing: { plan: 'pro', status: 'active', hard_cap_usd_cents: 714 } },
+					settings: { billing: { plan: 'pro', status: 'active', hard_cap_usd_cents: 5_886 } },
 				},
 			],
 		]
@@ -1807,7 +1807,7 @@ describe('POST /api/webhooks/stripe', () => {
 				}),
 			)
 			const update = findWorkspaceUpdate(calls.updates)
-			expect(update.settings.billing).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 714 })
+			expect(update.settings.billing).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 5_886 })
 		} finally {
 			errorSpy.mockRestore()
 		}

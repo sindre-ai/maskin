@@ -34,7 +34,7 @@ import { createTestApp } from '../setup'
 const OWNER_CALLER = { role: 'owner', type: 'human' } as const
 
 // Sentinel Pro/Team cap env values (USD cents) that are intentionally NOT the
-// kroner caps (714 / 1_571). Paid plan caps come from code (plan-pricing.ts), so
+// kroner caps (5_886 / 1_571). Paid plan caps come from code (plan-pricing.ts), so
 // every test below must still see the code values with these set. A sentinel
 // leaking into a response means env is being read again. Pi / Euler digits keep
 // them memorable.
@@ -676,7 +676,7 @@ describe('GET /api/billing/usage', () => {
 		const res = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': workspaceId }))
 		expect(res.status).toBe(200)
 		const body = await res.json()
-		expect(body).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 714 })
+		expect(body).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 5_886 })
 	})
 
 	it('falls back to the code Team cap, not the env, when a Team workspace has no hard_cap_usd_cents', async () => {
@@ -703,7 +703,7 @@ describe('GET /api/billing/usage', () => {
 		['trial', 714],
 		['starter', 529],
 		['standard', 1_043],
-		['ultra', 4_286],
+		['ultra', 14_800],
 	])('falls back to the kroner cap for %s with no stored cap', async (plan, cap) => {
 		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
 		const workspaceId = randomUUID()
@@ -764,11 +764,11 @@ describe('GET /api/billing/usage', () => {
 		const zeroRes = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': zeroWs }))
 		expect(zeroRes.status).toBe(200)
 		// Pro env sentinel is set but ignored, so the fallback resolves to the
-		// code default (50 kr, 714 cents). Proves the route took the false branch of
+		// code default (412 kr, 5,886 cents). Proves the route took the false branch of
 		// the greater-than-zero check all the way to the code default.
 		expect(await zeroRes.json()).toMatchObject({
 			plan: 'pro',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 		})
 
 		const negRes = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': negWs }))
@@ -807,7 +807,7 @@ describe('GET /api/billing/usage', () => {
 
 		const proRes = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': proWs }))
 		expect(proRes.status).toBe(200)
-		expect(await proRes.json()).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 714 })
+		expect(await proRes.json()).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 5_886 })
 
 		const teamRes = await app.request(jsonGet('/api/billing/usage', { 'X-Workspace-Id': teamWs }))
 		expect(teamRes.status).toBe(200)

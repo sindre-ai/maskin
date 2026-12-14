@@ -163,13 +163,13 @@ describe('checkPlanCap / canUseCreditBalance — soft cap matrix (Integration)',
 
 	// The six plans in kroner: no stored hard_cap_usd_cents, so the cap is the
 	// plan's own included amount (Starter 37 kr = 529 cents, Standard 73 kr =
-	// 1,043 cents, Ultra 300 kr = 4,286 cents at 7 kr per dollar). Over that
+	// 1,043 cents, Ultra 1,036 kr = 14,800 cents at 7 kr per dollar). Over that
 	// limit a workspace keeps starting sessions only while it holds credit;
 	// nothing new can be bought, but a balance that exists is still spent.
 	describe.each([
 		{ plan: 'starter', capCents: 529, overCost: '6.00', underCost: '4.00' },
 		{ plan: 'standard', capCents: 1_043, overCost: '12.00', underCost: '10.00' },
-		{ plan: 'ultra', capCents: 4_286, overCost: '50.00', underCost: '40.00' },
+		{ plan: 'ultra', capCents: 14_800, overCost: '150.00', underCost: '140.00' },
 	] as const)('$plan plan over its kroner limit', ({ plan, capCents, overCost, underCost }) => {
 		async function seedUsage(totalCostUsd: string) {
 			await insertSession(db, workspaceId, actorId, actorId, {
@@ -618,7 +618,7 @@ describe('debitCreditForSession (Integration)', () => {
 	it.each([
 		['starter', 529, '6.00', 71],
 		['standard', 1_043, '12.00', 157],
-		['ultra', 4_286, '43.00', 14],
+		['ultra', 14_800, '150.00', 200],
 	])('debits a %s workspace for cost over its cap', async (plan, capCents, cost, over) => {
 		const ws = await insertWorkspace(db, actorId, {
 			enterpriseGranted: false,
