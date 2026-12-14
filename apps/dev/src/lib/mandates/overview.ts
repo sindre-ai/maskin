@@ -361,6 +361,10 @@ function buildLadder(
 					const viaDraft = !group.wholeIntegration && group.draft
 					const answer = ladderRung(level, tier, viaDraft)
 					const row = matching.find((r) => r.tier === tier) ?? null
+					const scope =
+						row && (row.audience || row.initiator)
+							? ` (only ${row.audience ?? 'any audience'}${row.initiator ? `, ${row.initiator}` : ''})`
+							: ''
 					return {
 						agentId: agent.id,
 						agentName: agent.name,
@@ -368,7 +372,10 @@ function buildLadder(
 						rung: answer.rung,
 						rungLabel: RUNG_LABELS[answer.rung],
 						cause: answer.cause,
-						causeLabel: CAUSE_LABELS[answer.cause] ?? answer.cause,
+						causeLabel:
+							answer.cause === 'row'
+								? `${CAUSE_LABELS.row}${scope}`
+								: (CAUSE_LABELS[answer.cause] ?? answer.cause),
 						rowId: answer.cause === 'row' ? (row?.id ?? null) : null,
 					}
 				})
