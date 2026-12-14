@@ -328,8 +328,8 @@ function kindsForGroup(provider: string, groupKey: string): string[] {
 
 /**
  * The ladder: for each integration and each of its groups, every agent's level and the answer
- * after the rows are applied. A row with an audience or an initiator is counted here as a
- * tightening, because it does tighten at least that case; the row list shows its exact scope.
+ * after the rows are applied. Only a row that covers the whole group changes the cell; a row
+ * scoped to one audience or initiator tightens that case alone and is listed below with its scope.
  */
 function buildLadder(
 	shapes: IntegrationShape[],
@@ -356,16 +356,16 @@ function buildLadder(
 								? own.access
 								: (own.groups[group.key] ?? own.access)
 					const matching = rows.filter(
-						(r) => kinds.includes(r.kind) && (r.agentId === null || r.agentId === agent.id),
+						(r) =>
+							kinds.includes(r.kind) &&
+							(r.agentId === null || r.agentId === agent.id) &&
+							r.audience === null &&
+							r.initiator === null,
 					)
 					const tier = strictestTier(matching.map((r) => r.tier))
 					const viaDraft = !shape.wholeIntegration && group.draft
 					const answer = ladderRung(level, tier, viaDraft)
 					const row = matching.find((r) => r.tier === tier) ?? null
-					const scope =
-						row && (row.audience || row.initiator)
-							? ` (only ${row.audience ?? 'any audience'}${row.initiator ? `, ${row.initiator}` : ''})`
-							: ''
 					return {
 						agentId: agent.id,
 						agentName: agent.name,
@@ -373,10 +373,7 @@ function buildLadder(
 						rung: answer.rung,
 						rungLabel: RUNG_LABELS[answer.rung],
 						cause: answer.cause,
-						causeLabel:
-							answer.cause === 'row'
-								? `${CAUSE_LABELS.row}${scope}`
-								: (CAUSE_LABELS[answer.cause] ?? answer.cause),
+						causeLabel: CAUSE_LABELS[answer.cause] ?? answer.cause,
 						rowId: answer.cause === 'row' ? (row?.id ?? null) : null,
 					}
 				})
@@ -709,7 +706,7 @@ export async function buildMandatesOverview(
 			groups:
 				'Groups marked Read or Full only have no draft to approve, so Ask and Check then do cannot exist there.',
 			effective:
-				'One answer per group: the strictest of the group level and the exception row. Read is never lifted.',
+				'One answer per group: the strictest of the group level and an exception row that covers the whole group. Read is never lifted. A row scoped to one audience or initiator is listed below and tightens only that case.',
 		},
 	}
 }
