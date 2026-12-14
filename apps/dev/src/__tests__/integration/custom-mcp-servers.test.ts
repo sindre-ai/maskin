@@ -891,6 +891,11 @@ describe('Moving agent tool servers to the workspace (Integration)', () => {
 			.select()
 			.from(integrations)
 			.where(and(eq(integrations.workspaceId, s.ws.id), eq(integrations.provider, 'custom-mcp')))
-		expect(rows.map((r) => r.displayName).sort()).toEqual(['docs', 'docs (Agent B)'])
+		// The migration reads agents in no fixed order, so which server keeps the bare name
+		// depends on row order. Assert the contract: two rows, one bare, one named by its agent.
+		const names = rows.map((r) => r.displayName).sort()
+		expect(names).toHaveLength(2)
+		expect(names[0]).toBe('docs')
+		expect(names[1]).toMatch(/^docs \(Agent [AB]\)$/)
 	})
 })
