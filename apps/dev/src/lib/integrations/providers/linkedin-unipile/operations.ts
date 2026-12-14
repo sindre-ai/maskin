@@ -1280,7 +1280,13 @@ export interface LinkedInOperationContext {
 	 * mandate rules and the hard floors apply on top of the send setting there. Absent for the REST
 	 * routes, which never release without an approval.
 	 */
-	beforeAutoRelease?: (draft: { objectId: string; kind: string; text: string }) => Promise<void>
+	beforeAutoRelease?: (draft: {
+		objectId: string
+		kind: string
+		text: string
+		contentHash: string
+		authorActorId: string | null
+	}) => Promise<void>
 }
 
 /**

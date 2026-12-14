@@ -2,7 +2,9 @@ import type { Database } from '@maskin/db'
 import { actors, objects, workspaceMembers } from '@maskin/db/schema'
 import type { MandateAudience } from '@maskin/shared'
 import { and, eq, inArray, notInArray, sql } from 'drizzle-orm'
+import { type CheckGateOutcome, checkGateOutcome, checkRefusalMessage } from '../check/results'
 import { logger } from '../logger'
+import type { SendCheckSubject } from '../send-gate'
 import { type AudienceFacts, deriveAudience } from './audience'
 import { decideAction } from './decide'
 import { detectFloor } from './floors'
@@ -20,6 +22,11 @@ import type { ActionDescription, GateDecision, GroupLevel, MandateRowInput } fro
  * (decide.ts). It only ever tightens: a caller takes the stricter of its own answer and this one
  * (see strictestSendDecision). It is asked only for a send that would go out with no person's yes
  * on the exact text, because a person's yes on the exact text satisfies every floor and every row.
+ *
+ * A Check then do row is the owner's standing approval, so it is satisfied by the checker's result
+ * for exactly the text being sent, never by the row alone. The caller passes the object, content
+ * hash and author of the draft it is about to send; no result for that text, a stale one, a fail,
+ * an unknown or a check by the author holds the send for a person.
  *
  * The audience is computed from records, never from what the agent says, and anything the records
  * cannot show is first contact (audience.ts).
@@ -149,6 +156,12 @@ export interface SendRuleCall {
 	viaDraft: boolean
 	objectId?: string | null
 	offerOrInvoiceLinked?: boolean
+	/**
+	 * The exact text this send would release, when the call carries a saved draft object. A Check
+	 * then do row is only satisfied by a passing result for this object, hash and author, so a row
+	 * set to Check can never release a text no checker read.
+	 */
+	check?: SendCheckSubject
 }
 
 export interface SendRuleResult {
@@ -189,6 +202,23 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 			rows,
 			initiator,
 		)
+		// A Check then do row replaces a person's tap with the checker's result, so the row alone
+		// releases nothing: the gate reads the result for exactly this object, hash and author. No
+		// result, a stale one, a fail, an unknown or a check by the author holds the send for a person,
+		// which is the stricter answer either way.
+		let checkHold: Exclude<CheckGateOutcome, { ok: true }>['reason'] | null = null
+		let checked: { result: 'passed' } | null = null
+		if (decision.outcome === 'check') {
+			if (!call.check) checkHold = 'no_result'
+			else {
+				const outcome = await checkGateOutcome(db, {
+					workspaceId: call.workspaceId,
+					...call.check,
+				})
+				if (outcome.ok) checked = { result: 'passed' }
+				else checkHold = outcome.reason
+			}
+		}
 		const kindLabel = isSendKind(call.kind) ? SEND_KIND_LABELS[call.kind] : 'this kind of send'
 		const recorded = await recordGateDecision(db, {
 			workspaceId: call.workspaceId,
@@ -198,9 +228,19 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 			decision,
 			kindLabel,
 			objectId: call.objectId ?? null,
+			check: checked,
 		})
+		if (checkHold) {
+			return {
+				decision: 'needs_approval',
+				gate: decision,
+				message: checkRefusalMessage(checkHold),
+			}
+		}
 		return {
-			decision: sendWordFor(decision.outcome),
+			// A check that passed releases the send: in the send gate's words a Check row is
+			// needs_approval only while its result is missing or does not hold.
+			decision: decision.outcome === 'check' ? 'send_now' : sendWordFor(decision.outcome),
 			gate: decision,
 			message: recorded.wording.text,
 		}

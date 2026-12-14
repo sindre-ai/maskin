@@ -590,6 +590,8 @@ async function loadObjectEmail(
 			contentHash: string
 			approvalEventId: number | null
 			objectType: string
+			/** The draft's author, so the check result on it can be proven to come from someone else. */
+			authorActorId: string | null
 	  }
 	| { failure: Fail }
 > {
@@ -656,6 +658,7 @@ async function loadObjectEmail(
 		contentHash: preview.content_hash,
 		approvalEventId: approval?.id ?? null,
 		objectType: object.type,
+		authorActorId: object.createdBy,
 	}
 }
 
@@ -736,6 +739,7 @@ app.openapi(sendRoute, async (c) => {
 		id: string
 		type: string
 		hash: string
+		authorActorId: string | null
 		approvalEventId: number | null
 	} | null = null
 	if (input.object_id) {
@@ -752,6 +756,7 @@ app.openapi(sendRoute, async (c) => {
 			id: input.object_id,
 			type: loaded.objectType,
 			hash: loaded.contentHash,
+			authorActorId: loaded.authorActorId,
 			approvalEventId: loaded.approvalEventId,
 		}
 		if (loaded.approvalEventId) {
@@ -835,6 +840,15 @@ app.openapi(sendRoute, async (c) => {
 			text: `${email.subject}\n${email.body}`,
 			viaDraft: objectDraft !== null,
 			objectId: objectDraft?.id ?? null,
+			...(objectDraft
+				? {
+						check: {
+							objectId: objectDraft.id,
+							contentHash: objectDraft.hash,
+							authorActorId: objectDraft.authorActorId,
+						},
+					}
+				: {}),
 		})
 		if (ruled.decision === 'denied') {
 			const f = fail(403, 'FORBIDDEN', `Not sent. ${ruled.message}`)

@@ -224,8 +224,19 @@ export function registerLinkedInMcpInstance(
 		workspaceId: ctx.workspaceId,
 		identity: cfg,
 		storage: ctx.storage,
-		beforeAutoRelease: (draft: { objectId: string; kind: string; text: string }) =>
-			applyRules(draft.kind, { text: draft.text, objectId: draft.objectId }),
+		beforeAutoRelease: (draft: {
+			objectId: string
+			kind: string
+			text: string
+			contentHash: string
+			authorActorId: string | null
+		}) =>
+			applyRules(draft.kind, {
+				text: draft.text,
+				objectId: draft.objectId,
+				contentHash: draft.contentHash,
+				authorActorId: draft.authorActorId,
+			}),
 	}
 	/**
 	 * What this agent's level on LinkedIn says for a send, read now: Full sends at once, Draft
@@ -262,7 +273,12 @@ export function registerLinkedInMcpInstance(
 	 */
 	const applyRules = async (
 		kind: string,
-		send: { text: string; objectId?: string | null },
+		send: {
+			text: string
+			objectId?: string | null
+			contentHash?: string
+			authorActorId?: string | null
+		},
 	): Promise<void> => {
 		const refusal = await refusalFromRules(ctx.db, {
 			workspaceId: ctx.workspaceId,
@@ -273,6 +289,15 @@ export function registerLinkedInMcpInstance(
 			viaDraft: Boolean(send.objectId),
 			objectId: send.objectId ?? null,
 			facts: linkedInAudienceFacts(kind),
+			...(send.objectId && send.contentHash
+				? {
+						check: {
+							objectId: send.objectId,
+							contentHash: send.contentHash,
+							authorActorId: send.authorActorId ?? null,
+						},
+					}
+				: {}),
 		})
 		if (refusal) {
 			throw new LinkedInActionRefusal('refused_rule', 'INVALID_INPUT', refusal.text)

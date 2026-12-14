@@ -356,7 +356,13 @@ async function slackHeldText(ctx: SlackPostContext, tool: string, text: string):
  */
 async function applySlackRules(
 	ctx: SlackPostContext,
-	send: { text: string; objectId?: string | null; viaDraft: boolean },
+	send: {
+		text: string
+		objectId?: string | null
+		viaDraft: boolean
+		contentHash?: string
+		authorActorId?: string | null
+	},
 ): Promise<void> {
 	if (!ctx.db) return
 	const refusal = await refusalFromRules(ctx.db, {
@@ -367,6 +373,15 @@ async function applySlackRules(
 		text: send.text,
 		viaDraft: send.viaDraft,
 		objectId: send.objectId ?? null,
+		...(send.viaDraft && send.objectId && send.contentHash
+			? {
+					check: {
+						objectId: send.objectId,
+						contentHash: send.contentHash,
+						authorActorId: send.authorActorId ?? null,
+					},
+				}
+			: {}),
 	})
 	if (refusal) throw new SlackSendRefusal(refusal.text)
 }
@@ -511,7 +526,13 @@ export function createSlackMcpServer(
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
 						beforeAutoRelease: (draft) =>
-							applySlackRules(ctx, { text: draft.text, objectId: draft.objectId, viaDraft: true }),
+							applySlackRules(ctx, {
+								text: draft.text,
+								objectId: draft.objectId,
+								viaDraft: true,
+								contentHash: draft.contentHash,
+								authorActorId: draft.authorActorId,
+							}),
 					})
 					channel = await resolveChannelId(ctx, approved.channel)
 					text = approved.preview.body
@@ -1020,7 +1041,13 @@ export function createSlackMcpServer(
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
 						beforeAutoRelease: (draft) =>
-							applySlackRules(ctx, { text: draft.text, objectId: draft.objectId, viaDraft: true }),
+							applySlackRules(ctx, {
+								text: draft.text,
+								objectId: draft.objectId,
+								viaDraft: true,
+								contentHash: draft.contentHash,
+								authorActorId: draft.authorActorId,
+							}),
 					})
 					channelId = await resolveChannelId(ctx, approved.channel)
 					text = approved.preview.body

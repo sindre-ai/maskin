@@ -207,6 +207,7 @@ async function loadObjectEmail(
 			contentHash: preview.content_hash,
 			approvalEventId: approval?.id ?? null,
 			objectType: object.type,
+			authorActorId: object.createdBy,
 		}
 	} catch (err) {
 		// Gmail's parser is the one address reader both send routes share.
@@ -337,6 +338,11 @@ app.openapi(sendRoute, async (c) => {
 			text: `${loaded.email.subject}\n${loaded.email.body}`,
 			viaDraft: true,
 			objectId,
+			check: {
+				objectId,
+				contentHash: loaded.contentHash,
+				authorActorId: loaded.authorActorId,
+			},
 		})
 		if (ruled.decision !== 'send_now') {
 			const f = fail(

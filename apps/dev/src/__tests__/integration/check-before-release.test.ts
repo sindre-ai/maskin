@@ -1,12 +1,20 @@
 import { readFileSync } from 'node:fs'
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { events, checkEvalCases, checkResults, objects, workspaceMembers } from '@maskin/db/schema'
+import {
+	events,
+	checkEvalCases,
+	checkResults,
+	mandates,
+	objects,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { buildPastDraftCases } from '../../lib/check/draft-history'
 import { judgePendingCases } from '../../lib/check/judge'
 import { fillShadowVerdict, recordShadowForApproval } from '../../lib/check/shadow'
+import { decideSendByRules } from '../../lib/mandates/send-rules'
 import { recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
 import type { OutcomeChecker } from '../../lib/outcome-checker'
@@ -254,6 +262,98 @@ describe('the gate and a check result', () => {
 		const sendGate = readFileSync(new URL('../../lib/send-gate.ts', import.meta.url), 'utf8')
 		expect(gateSource).not.toMatch(/checkEvalCases|check_eval_cases/)
 		expect(sendGate).not.toMatch(/checkEvalCases|check_eval_cases/)
+	})
+})
+
+describe('the rules rows and a check result', () => {
+	/** A Check then do row for email, the standing approval the owner gave the checker. */
+	const setCheckRow = (s: Setup) =>
+		db.insert(mandates).values({
+			workspaceId: s.workspace.id,
+			kind: 'email',
+			tier: 'check_then_do',
+			source: 'person',
+			setBy: s.human,
+		})
+
+	const byRules = (
+		s: Setup,
+		check?: { objectId: string; contentHash: string; authorActorId: string | null },
+	) =>
+		decideSendByRules(db, {
+			workspaceId: s.workspace.id,
+			agentId: s.author.id,
+			kind: 'email',
+			mode: 'always_allow',
+			facts: { inboundInThread: true },
+			text: 'Hi Ada, Thursday works.',
+			viaDraft: true,
+			objectId: s.draft.id,
+			...(check ? { check } : {}),
+		})
+
+	it('holds a Check then do row with no matching result and releases it with one', async () => {
+		const s = await setup()
+		await setCheckRow(s)
+		const subject = {
+			objectId: s.draft.id,
+			contentHash: hashOf(s.draft),
+			authorActorId: s.author.id,
+		}
+
+		const held = await byRules(s, subject)
+		expect(held.decision).toBe('needs_approval')
+		expect(held.gate?.outcome).toBe('check')
+		expect(held.message).toMatch(/No checker has read this text yet/)
+
+		await submit(s, s.checker.id, {
+			content_hash: hashOf(s.draft),
+			checks: goodLines,
+		})
+		expect((await byRules(s, subject)).decision).toBe('send_now')
+	})
+
+	it('holds a Check then do row when the caller passes no subject at all', async () => {
+		const s = await setup()
+		await setCheckRow(s)
+		const held = await byRules(s)
+		expect(held.decision).toBe('needs_approval')
+		expect(held.message).toMatch(/No checker has read this text yet/)
+	})
+
+	it('holds on a result for text that changed after the check', async () => {
+		const s = await setup()
+		await setCheckRow(s)
+		await submit(s, s.checker.id, { content_hash: hashOf(s.draft), checks: goodLines })
+		await db
+			.update(objects)
+			.set({ content: 'Hi Ada,\n\nFriday instead.' })
+			.where(eq(objects.id, s.draft.id))
+		const [edited] = await db.select().from(objects).where(eq(objects.id, s.draft.id))
+		if (!edited) throw new Error('missing')
+		const held = await byRules(s, {
+			objectId: s.draft.id,
+			contentHash: hashOf(edited),
+			authorActorId: s.author.id,
+		})
+		expect(held.decision).toBe('needs_approval')
+		expect(held.message).toMatch(/no longer counts/)
+	})
+
+	it('holds on a failed check', async () => {
+		const s = await setup()
+		await setCheckRow(s)
+		await submit(s, s.checker.id, {
+			content_hash: hashOf(s.draft),
+			checks: [{ ...pass('wording_rules', 'standard'), result: 'fail' }],
+		})
+		const held = await byRules(s, {
+			objectId: s.draft.id,
+			contentHash: hashOf(s.draft),
+			authorActorId: s.author.id,
+		})
+		expect(held.decision).toBe('needs_approval')
+		expect(held.message).toMatch(/found a problem/)
 	})
 })
 

@@ -40,7 +40,12 @@ export async function loadApprovedSlackMessage(
 		 * allow), before that release is logged. It throws to stop the send: the mandate rules and the
 		 * hard floors apply on top of the send setting there.
 		 */
-		beforeAutoRelease?: (draft: { objectId: string; text: string }) => Promise<void>
+		beforeAutoRelease?: (draft: {
+			objectId: string
+			text: string
+			contentHash: string
+			authorActorId: string | null
+		}) => Promise<void>
 	},
 ) {
 	const [object] = await db
@@ -87,7 +92,12 @@ export async function loadApprovedSlackMessage(
 	}
 	// Released on Full with no approval: the rules answer first, then it is logged on the draft.
 	if (!approval) {
-		await params.beforeAutoRelease?.({ objectId: object.id, text: preview.body })
+		await params.beforeAutoRelease?.({
+			objectId: object.id,
+			text: preview.body,
+			contentHash: preview.content_hash,
+			authorActorId: object.createdBy,
+		})
 		await recordAutoSent(db, {
 			workspaceId: params.workspaceId,
 			agentId: params.actorId,

@@ -157,7 +157,13 @@ export async function sendApprovedLinkedInObject(
 
 	// Released on Full with no approval: the rules answer first, then it is logged on the draft.
 	if (!approval) {
-		await ctx.beforeAutoRelease?.({ objectId: object.id, kind: preview.kind, text: preview.body })
+		await ctx.beforeAutoRelease?.({
+			objectId: object.id,
+			kind: preview.kind,
+			text: preview.body,
+			contentHash: preview.content_hash,
+			authorActorId: object.createdBy,
+		})
 		await recordAutoSent(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
@@ -314,7 +320,13 @@ async function loadApprovedDraft(
 	}
 	// Released on Full with no approval: the rules answer first, then it is logged on the draft.
 	if (!approval) {
-		await ctx.beforeAutoRelease?.({ objectId: object.id, kind: preview.kind, text: preview.body })
+		await ctx.beforeAutoRelease?.({
+			objectId: object.id,
+			kind: preview.kind,
+			text: preview.body,
+			contentHash: preview.content_hash,
+			authorActorId: object.createdBy,
+		})
 		await recordAutoSent(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
