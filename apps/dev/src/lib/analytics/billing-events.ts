@@ -9,7 +9,7 @@ import { type PosthogEventProps, capturePosthogEvent } from './posthog'
 //
 // Shared properties on every event below:
 //   workspace_id    plain property (the shared capture adds the workspace group from it)
-//   plan            starter, pro, team, ultra, trial or unknown
+//   plan            starter, standard, pro, team, ultra, trial or unknown
 //   interval        month, year, week, day, or null when the Stripe object does not say
 //   amount_minor    what Stripe charged or will charge, in minor units of `currency`
 //   currency        lower case ISO code as Stripe sends it (dkk, usd, eur). Never summed across currencies.

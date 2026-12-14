@@ -21,7 +21,7 @@ vi.mock('../../lib/stripe', async () => {
 
 import { capturePosthogEvent } from '../../lib/analytics/posthog'
 import { logger } from '../../lib/logger'
-import { verifyStripeWebhook } from '../../lib/stripe'
+import { MASKIN_ARCHIVED_STARTER_349_PRICE_ID, verifyStripeWebhook } from '../../lib/stripe'
 import stripeWebhookRoutes from '../../routes/stripe-webhook'
 import { createTestApp } from '../setup'
 
@@ -42,6 +42,7 @@ const VALID_ENV = {
 	STRIPE_PRICE_TEAM_DKK: 'price_team_dkk',
 	STRIPE_PRICE_ULTRA_DKK: 'price_ultra_dkk',
 	STRIPE_PRICE_STARTER_SEAT_DKK: 'price_starter_seat',
+	STRIPE_PRICE_STANDARD_SEAT_DKK: 'price_standard_seat',
 	STRIPE_PRICE_PRO_SEAT_DKK: 'price_pro_seat',
 	STRIPE_PRICE_ULTRA_BASE_DKK: 'price_ultra_base',
 	STRIPE_PRICE_ULTRA_SEAT_DKK: 'price_ultra_seat',
@@ -1623,7 +1624,7 @@ describe('POST /api/webhooks/stripe', () => {
 	function subscriptionEvent(
 		workspaceId: string,
 		type: 'customer.subscription.created' | 'customer.subscription.updated',
-		items: Array<{ id?: string; price: { id: string } }>,
+		items: Array<{ id?: string; quantity?: number; price: { id: string } }>,
 	) {
 		return {
 			id: `evt_${type}_${items.map((i) => i.price.id).join('_')}`,
@@ -1643,7 +1644,7 @@ describe('POST /api/webhooks/stripe', () => {
 	}
 
 	it.each([
-		['price_starter_dkk', 'starter', 286],
+		['price_starter_dkk', 'starter', 529],
 		['price_pro_dkk', 'pro', 714],
 		['price_team_dkk', 'team', 1_571],
 		['price_ultra_dkk', 'ultra', 4_286],
@@ -1666,6 +1667,32 @@ describe('POST /api/webhooks/stripe', () => {
 			status: 'active',
 			hard_cap_usd_cents: cap,
 			stripe_subscription_id: 'sub_dkk',
+		})
+	})
+
+	it('maps the archived Starter 349 price to Standard and writes its paid seats', async () => {
+		// The one live trial subscription still sits on the archived Starter 349
+		// price, with two seats plus the LinkedIn add-on. It must read as Standard
+		// (its invoices and seat cap) before the CCO moves it.
+		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
+		const workspaceId = randomUUID()
+		mockResults.insertQueue = [[{ id: 'claim-archived-standard' }]]
+		mockResults.select = STRIPE_SYSTEM_ACTOR
+		mockResults.selectQueue = [[{ id: workspaceId, settings: {} }]]
+
+		vi.mocked(verifyStripeWebhook).mockReturnValue(
+			subscriptionEvent(workspaceId, 'customer.subscription.updated', [
+				{ price: { id: MASKIN_ARCHIVED_STARTER_349_PRICE_ID }, quantity: 2 },
+			]),
+		)
+
+		const res = await postWebhook(app, {})
+		expect(res.status).toBe(200)
+		const update = findWorkspaceUpdate(calls.updates)
+		expect(update.settings.billing).toMatchObject({
+			plan: 'standard',
+			seats: 2,
+			hard_cap_usd_cents: 1_043,
 		})
 	})
 

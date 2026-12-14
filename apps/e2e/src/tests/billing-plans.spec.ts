@@ -15,7 +15,7 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
 async function mockUsage(
 	page: Page,
 	usage: {
-		plan: 'trial' | 'starter' | 'pro' | 'team' | 'ultra' | 'enterprise'
+		plan: 'trial' | 'starter' | 'standard' | 'pro' | 'team' | 'ultra' | 'enterprise'
 		status: 'active' | 'past_due' | 'canceled' | 'incomplete'
 		usd_cents_used: number
 		hard_cap_usd_cents: number | null

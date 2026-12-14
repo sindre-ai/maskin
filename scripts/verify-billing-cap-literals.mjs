@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Enforces the billing-cap literal contract for all five plans (trial, starter,
- * pro, team, ultra).
+ * Enforces the billing-cap literal contract for all six plans (trial, starter,
+ * standard, pro, team, ultra).
  *
  * The source of truth is packages/shared/src/plan-pricing.ts: the monthly price
  * and the included usage of each plan in whole kroner, plus the one fixed rate
@@ -34,8 +34,8 @@ const stripUnderscores = (s) => s.replace(/_/g, '')
 
 const read = (relPath) => readFileSync(resolve(repoRoot, relPath), 'utf8')
 
-const ALL_PLANS = ['trial', 'starter', 'pro', 'team', 'ultra']
-const PAID_PLANS = ['starter', 'pro', 'team', 'ultra']
+const ALL_PLANS = ['trial', 'starter', 'standard', 'pro', 'team', 'ultra']
+const PAID_PLANS = ['starter', 'standard', 'pro', 'team', 'ultra']
 
 const errors = []
 const observed = []

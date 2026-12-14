@@ -4,11 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 describe('PlanPicker', () => {
-	it('lists the three sellable plans in kroner and starts on Pro for a free workspace', () => {
+	it('lists the four sellable plans in kroner and starts on Pro for a free workspace', () => {
 		render(<PlanPicker current="trial" pending={false} onContinue={vi.fn()} />)
 
 		expect(screen.getByText('Prices are per month, excluding VAT.')).toBeInTheDocument()
-		expect(screen.getAllByRole('radio')).toHaveLength(3)
+		expect(screen.getAllByRole('radio')).toHaveLength(4)
+		expect(screen.getByText('179 kr')).toBeInTheDocument()
 		expect(screen.getByText('349 kr')).toBeInTheDocument()
 		expect(screen.getByText('995 kr')).toBeInTheDocument()
 		expect(screen.getByText('4.995 kr')).toBeInTheDocument()

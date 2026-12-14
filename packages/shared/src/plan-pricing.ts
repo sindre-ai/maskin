@@ -1,5 +1,5 @@
 /**
- * The five Maskin plans in kroner, and the one fixed rate that turns kroner into
+ * The Maskin plans in kroner, and the one fixed rate that turns kroner into
  * the dollars usage is metered in. Backend (`apps/dev/src/lib/billing-defaults.ts`,
  * the caps that stop spend) and frontend (plan cards, plan picker) both read this
  * file, so a price or an included amount can only change in one place.
@@ -14,14 +14,15 @@
 export const DKK_PER_USD = 7.0
 
 /**
- * Monthly price in whole kroner, excluding VAT. Starter and Pro are per user;
- * Ultra is a base price for three users (see `ULTRA_INCLUDED_USERS`). Team is
- * legacy: it is no longer sold and the value is kept only so an existing Team
- * workspace still renders its old price. The Free plan (stored as `trial`) and
- * Enterprise have no price.
+ * Monthly price in whole kroner, excluding VAT. Starter, Standard and Pro are
+ * per user; Ultra is a base price for three users (see `ULTRA_INCLUDED_USERS`).
+ * Team is legacy: it is no longer sold and the value is kept only so an
+ * existing Team workspace still renders its old price. The Free plan (stored as
+ * `trial`) and Enterprise have no price.
  */
 export const PLAN_PRICE_DKK = {
-	starter: 349,
+	starter: 179,
+	standard: 349,
 	pro: 995,
 	team: 549,
 	ultra: 4995,
@@ -34,13 +35,17 @@ export const ULTRA_INCLUDED_USERS = 3
 export const ULTRA_EXTRA_USER_DKK = 1295
 
 /**
- * Included usage per plan in whole kroner a month: a fifth of the plan price.
- * The Free plan (stored as `trial`) is different: 50 kroner ONCE, a budget that
- * never refills. Nothing resets it on the 1st; more usage is bought as a top-up.
+ * Included usage per plan in whole kroner a month: the cost-side budget that
+ * becomes the workspace's hard cap. Starter (5.6M tokens) and Standard (11M)
+ * are sized from the price list at about 6.6 kroner per million; Team is legacy
+ * and Pro and Ultra keep their existing values. The Free plan (stored as
+ * `trial`) is different: 50 kroner ONCE, a budget that never refills. Nothing
+ * resets it on the 1st; more usage is bought as a top-up.
  */
 export const INCLUDED_USAGE_DKK = {
 	trial: 50,
-	starter: 20,
+	starter: 37,
+	standard: 73,
 	pro: 50,
 	team: 110,
 	ultra: 300,

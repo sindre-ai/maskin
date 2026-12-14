@@ -18,6 +18,7 @@ vi.mock('../../lib/crypto', () => ({
 import { API_KEY_CREDIT_MARK_WINDOW_MS, fingerprintStoredKey } from '../../lib/api-key-credit-mark'
 import {
 	PRO_HARD_CAP_DEFAULT_USD_CENTS,
+	STANDARD_HARD_CAP_DEFAULT_USD_CENTS,
 	STARTER_HARD_CAP_DEFAULT_USD_CENTS,
 	TEAM_HARD_CAP_DEFAULT_USD_CENTS,
 	ULTRA_HARD_CAP_DEFAULT_USD_CENTS,
@@ -414,7 +415,7 @@ describe('resolveLlmRoute priority order', () => {
 			process.env.MASKIN_FALLBACK_MODEL = 'deepseek/deepseek-v4-flash'
 		})
 
-		it.each(['starter', 'pro', 'team', 'ultra', 'trial'] as const)(
+		it.each(['starter', 'standard', 'pro', 'team', 'ultra', 'trial'] as const)(
 			'%s plan routes through Maskin OR + Deepseek v4 Flash',
 			async (plan) => {
 				const settings = emptySettings()
@@ -883,6 +884,7 @@ describe('checkPlanCap', () => {
 	// plan's published default instead of to infinity.
 	it.each([
 		['starter', STARTER_HARD_CAP_DEFAULT_USD_CENTS],
+		['standard', STANDARD_HARD_CAP_DEFAULT_USD_CENTS],
 		['pro', PRO_HARD_CAP_DEFAULT_USD_CENTS],
 		['team', TEAM_HARD_CAP_DEFAULT_USD_CENTS],
 		['ultra', ULTRA_HARD_CAP_DEFAULT_USD_CENTS],
@@ -902,6 +904,7 @@ describe('checkPlanCap', () => {
 
 	it.each([
 		['starter', STARTER_HARD_CAP_DEFAULT_USD_CENTS],
+		['standard', STANDARD_HARD_CAP_DEFAULT_USD_CENTS],
 		['pro', PRO_HARD_CAP_DEFAULT_USD_CENTS],
 		['team', TEAM_HARD_CAP_DEFAULT_USD_CENTS],
 		['ultra', ULTRA_HARD_CAP_DEFAULT_USD_CENTS],
