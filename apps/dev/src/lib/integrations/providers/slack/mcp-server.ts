@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { capturePosthogEvent } from '../../../analytics/posthog'
 import { trackSendExecuted } from '../../../analytics/send-events'
 import { logger } from '../../../logger'
-import { refusalFromRules } from '../../../mandates/release-rules'
+import { checkReleaseAtDraft, refusalFromRules } from '../../../mandates/release-rules'
 import { decideSend, deniedMessage, pilotIsReason, withPilotReason } from '../../../send-gate'
 import {
 	type SlackConversation,
@@ -350,16 +350,25 @@ async function slackHeldText(ctx: SlackPostContext, tool: string, text: string):
 
 /**
  * The mandate rules for a Slack send that goes out with no person's yes on the exact text: a direct
- * call with text, or a draft with no approval on an agent set to always allow. Throws the refusal
- * when a row or a hard floor holds it. A Slack channel is never established as internal from
- * records, so the audience is first contact until something can show otherwise.
+ * call with text, or a draft with no approval. Throws the refusal when a row or a hard floor holds
+ * it. `mode` is the agent's send setting: at Draft (ask_first) a Check then do row is the owner's
+ * standing approval, so it returns true only when that row's result passed; at Full (always_allow)
+ * the rules can only tighten. A Slack channel is never established as internal from records, so the
+ * audience is first contact until something can show otherwise.
  */
 async function applySlackRules(
 	ctx: SlackPostContext,
-	send: { text: string; objectId?: string | null; viaDraft: boolean },
-): Promise<void> {
-	if (!ctx.db) return
-	const refusal = await refusalFromRules(ctx.db, {
+	send: {
+		text: string
+		objectId?: string | null
+		viaDraft: boolean
+		contentHash?: string
+		authorActorId?: string | null
+	},
+	mode: 'always_allow' | 'ask_first',
+): Promise<boolean> {
+	if (!ctx.db) return false
+	const call = {
 		workspaceId: ctx.workspaceId,
 		agentId: ctx.actorId,
 		sessionId: ctx.sessionId,
@@ -367,8 +376,24 @@ async function applySlackRules(
 		text: send.text,
 		viaDraft: send.viaDraft,
 		objectId: send.objectId ?? null,
-	})
+		...(send.viaDraft && send.objectId && send.contentHash
+			? {
+					check: {
+						objectId: send.objectId,
+						contentHash: send.contentHash,
+						authorActorId: send.authorActorId ?? null,
+					},
+				}
+			: {}),
+	}
+	if (mode === 'ask_first') {
+		const release = await checkReleaseAtDraft(ctx.db, call)
+		if (release.refusal) throw new SlackSendRefusal(release.refusal)
+		return release.released
+	}
+	const refusal = await refusalFromRules(ctx.db, call)
 	if (refusal) throw new SlackSendRefusal(refusal.text)
+	return true
 }
 
 const ASK_FIRST_SLACK_EDIT =
@@ -503,6 +528,7 @@ export function createSlackMcpServer(
 			try {
 				const decision = await slackSendDecision(ctx, 'slack_send_message')
 				if (decision === 'denied') throw new SlackSendRefusal(deniedMessage('Slack messages'))
+				const ruleMode = decision === 'needs_approval' ? 'ask_first' : 'always_allow'
 				if (args.object_id) {
 					if (!ctx.db) throw new SlackSendRefusal('Sending a draft is not available here.')
 					approved = await loadApprovedSlackMessage(ctx.db, {
@@ -510,8 +536,20 @@ export function createSlackMcpServer(
 						actorId: ctx.actorId,
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
+						// applySlackRules holds on its own when the session runs under a flow in pilot,
+						// so a pilot send waits for a person, never a check.
 						beforeAutoRelease: (draft) =>
-							applySlackRules(ctx, { text: draft.text, objectId: draft.objectId, viaDraft: true }),
+							applySlackRules(
+								ctx,
+								{
+									text: draft.text,
+									objectId: draft.objectId,
+									viaDraft: true,
+									contentHash: draft.contentHash,
+									authorActorId: draft.authorActorId,
+								},
+								ruleMode,
+							),
 					})
 					channel = await resolveChannelId(ctx, approved.channel)
 					text = approved.preview.body
@@ -523,7 +561,7 @@ export function createSlackMcpServer(
 					if (!args.channel || !args.text) {
 						throw new SlackSendRefusal('Give channel and text (or object_id for a draft).')
 					}
-					await applySlackRules(ctx, { text: args.text, viaDraft: false })
+					await applySlackRules(ctx, { text: args.text, viaDraft: false }, ruleMode)
 					channel = await resolveChannelId(ctx, args.channel)
 					text = args.text
 				}
@@ -1012,6 +1050,7 @@ export function createSlackMcpServer(
 			try {
 				const decision = await slackSendDecision(ctx, 'slack_update_message')
 				if (decision === 'denied') throw new SlackSendRefusal(deniedMessage('Slack messages'))
+				const ruleMode = decision === 'needs_approval' ? 'ask_first' : 'always_allow'
 				if (args.object_id) {
 					if (!ctx.db) throw new SlackSendRefusal('Editing with a draft is not available here.')
 					approved = await loadApprovedSlackMessage(ctx.db, {
@@ -1019,8 +1058,20 @@ export function createSlackMcpServer(
 						actorId: ctx.actorId,
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
+						// applySlackRules holds on its own when the session runs under a flow in pilot,
+						// so a pilot send waits for a person, never a check.
 						beforeAutoRelease: (draft) =>
-							applySlackRules(ctx, { text: draft.text, objectId: draft.objectId, viaDraft: true }),
+							applySlackRules(
+								ctx,
+								{
+									text: draft.text,
+									objectId: draft.objectId,
+									viaDraft: true,
+									contentHash: draft.contentHash,
+									authorActorId: draft.authorActorId,
+								},
+								ruleMode,
+							),
 					})
 					channelId = await resolveChannelId(ctx, approved.channel)
 					text = approved.preview.body
@@ -1033,7 +1084,7 @@ export function createSlackMcpServer(
 					if (!args.channel || !args.text) {
 						throw new SlackSendRefusal('Give channel and text (or object_id for a draft).')
 					}
-					await applySlackRules(ctx, { text: args.text, viaDraft: false })
+					await applySlackRules(ctx, { text: args.text, viaDraft: false }, ruleMode)
 					channelId = await resolveChannelId(ctx, args.channel)
 					text = args.text
 				}

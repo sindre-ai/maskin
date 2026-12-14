@@ -132,7 +132,12 @@ export async function checkGateOutcome(
 	return { ok: true, resultId: newest.id }
 }
 
-/** One fixed wording for the agent when the gate holds a send for want of a check. */
+/**
+ * One fixed wording for the agent when the gate holds a send for want of a check. The cause is
+ * the Check then do rule, so the way out is the checker's result, not a person's tap alone: name
+ * the tool that reports one and the chat approval that still works, so the agent never posts a
+ * card a rule already settles (see ask-settlement).
+ */
 export function checkRefusalMessage(
 	reason: Exclude<CheckGateOutcome, { ok: true }>['reason'],
 ): string {
@@ -143,5 +148,5 @@ export function checkRefusalMessage(
 		unknown: 'The checker could not establish every check on this text.',
 		author_checked: 'The check on this text came from its own author.',
 	}
-	return `${why[reason]} A person has to approve the exact text. Nothing was sent.`
+	return `${why[reason]} The rule for this kind of send is Check then do, so it needs a checker's passing result for this exact text before it goes: have a checker read it and call submit_check_result with this object's content hash and one line per check. A person saying yes in the chat (then call approve_draft_from_chat) also sends it. Nothing was sent.`
 }

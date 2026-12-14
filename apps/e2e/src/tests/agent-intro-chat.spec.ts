@@ -34,8 +34,15 @@ test.describe('Agent intro chat', () => {
 
 		await row.getByRole('link').click()
 		await expect(page.getByRole('heading', { name })).toBeVisible()
-		// The tag input draws its placeholder as text behind the box, not as an attribute.
-		await expect(page.getByText(`Reply to ${name}…`)).toBeVisible()
+		// The formatting box paints its placeholder from the empty paragraph's attribute, the way
+		// group-chat-composer-cue reads it. The counterpart's name comes from the conversation
+		// call, which can land after the heading.
+		const box = page.getByRole('textbox', { name: 'Message this conversation' })
+		await expect(box.locator('p.is-editor-empty')).toHaveAttribute(
+			'data-placeholder',
+			`Reply to ${name}…`,
+			{ timeout: 15_000 },
+		)
 		// The chat list's snippet repeats the same text beside the thread, so take the first match.
 		await expect(page.getByText(`I'm ${name}.`).first()).toBeVisible()
 		// The e2e workspace has no LLM credentials, so the intro says it cannot run yet instead of
