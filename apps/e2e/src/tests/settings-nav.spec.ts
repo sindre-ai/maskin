@@ -22,6 +22,7 @@ const SETTINGS_SECTIONS = [
 	'Integrations',
 	'Billing',
 	'Notifications',
+	'Trash',
 	'Skills',
 	'Item types',
 	'Keys and MCP',
