@@ -213,9 +213,9 @@ export async function syncMicrosoftIntegration(
 					externalId,
 					title: event.subject?.trim() || 'Untitled Teams meeting',
 					content,
-					// Unchanged from before saveMeeting took the status from its caller: Teams
-					// transcript sync is a transcription path, not an outcome path.
-					status: 'done',
+					// The sync stores a transcript and runs no analysis, so the meeting has
+					// happened; 'processed' is for meetings that were analysed.
+					status: 'happened',
 					metadata: (existing) => ({
 						...(existing ?? {}),
 						external_id: externalId,
