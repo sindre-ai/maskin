@@ -7,8 +7,6 @@ import OpenAPIRuntime
 public enum FeatureFlagID {
 	/// Agents in the top row of the iOS share sheet.
 	public static let iosShareSuggestions = "ios-share-suggestions"
-	/// A draft in chat as one card: framed preview, Edit in place, one Send button. On web and iPhone.
-	public static let chatDraftCard = "chat-draft-card"
 }
 
 /// Network seam for the resolved flags (`GET /api/feature-flags`).

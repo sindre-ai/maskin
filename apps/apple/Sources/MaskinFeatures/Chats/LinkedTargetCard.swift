@@ -22,19 +22,13 @@ struct LinkedTargetCard: View {
 	var editable = false
 	var chat: ObjectPatchChat?
 	@Environment(\.linkedItems) private var store
-	/// The flag chat-draft-card.
-	@Environment(\.chatDraftCard) private var draftCard
 
 	var body: some View {
 		switch store?.item(for: target) {
-		case .draft(let object, let preview)? where draftCard:
+		case .draft(let object, let preview)?:
 			LinkedSendDraftCard(
 				object: object, preview: preview, skippedInChat: skipped, askNote: askNote, agentName: agentName,
 				onApproved: onApproved, onSkipped: onSkipped)
-		case .draft(let object, let preview)?:
-			LinkedDraftCard(
-				object: object, preview: preview, defaultExpanded: defaultExpanded, skippedInChat: skipped,
-				askNote: askNote, onApproved: onApproved, onSkipped: onSkipped)
 		case .file(let file)?:
 			LinkedFileCard(file: file, defaultExpanded: defaultExpanded)
 		case .object(let object)?:

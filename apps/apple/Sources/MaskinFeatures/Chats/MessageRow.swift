@@ -195,8 +195,6 @@ struct MessageRow: View {
 	/// save that, so the card has no Remove preview button.
 	var onSetPreviewRemoved: (@MainActor (_ address: String, _ removed: Bool) async -> Bool)?
 	@Environment(\.linkedItems) private var linked
-	/// The flag chat-draft-card.
-	@Environment(\.chatDraftCard) private var draftCard
 	@Environment(\.markdownInternalLinkInfo) private var linkInfo
 	/// Present in the app; lets an agent's avatar and name open its page. Absent in previews and tests.
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
@@ -569,8 +567,8 @@ struct MessageRow: View {
 		// A question posted with an approvable draft that is only Send, Edit or Skip is asked inside the
 		// draft's card, not a second one. A question that offers more stays, with the card under it.
 		let askNote = draftCarriesTheYes(targets) ? DraftQuestionNote(questions: message.questions) : nil
-		// The flag chat-draft-card: a question that offers more than Send, Edit or Skip stays, above the card.
-		let questionAboveCard = draftCard && askNote == nil && hasApprovableDraft(targets) && !message.questions.isEmpty
+		// A question that offers more than Send, Edit or Skip stays, above the card.
+		let questionAboveCard = askNote == nil && hasApprovableDraft(targets) && !message.questions.isEmpty
 		// The same gap `StreamingReplyBubble` stacks its name and words with, from one constant.
 		return VStack(alignment: .leading, spacing: AgentNameLabel.gap) {
 			// v3: an agent's words are plain text; its name is shown only where more than one agent can
@@ -712,8 +710,8 @@ struct MessageRow: View {
 	/// question is always drawn: it is answered by a pick and nothing else.
 	private func draftCarriesTheYes(_ targets: [LinkedTarget]) -> Bool {
 		guard hasApprovableDraft(targets) else { return false }
-		// With the flag chat-draft-card on, a question that offers more than Send, Edit or Skip is kept.
-		return !draftCard || DraftQuestionRule.isOnlyApproval(message.questions)
+		// A question that offers more than Send, Edit or Skip is kept.
+		return DraftQuestionRule.isOnlyApproval(message.questions)
 	}
 
 	/// The chat's agents, with the one that asked always among them.

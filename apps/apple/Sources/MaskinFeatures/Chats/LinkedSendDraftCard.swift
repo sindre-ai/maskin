@@ -3,8 +3,22 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// The draft card behind the flag chat-draft-card: a draft an agent wants sent, as one card in the
-/// conversation. It asks once ("Send this email to Dana?"), says the rule in one sentence, shows a
+/// The question an agent posted with a draft: the card asks it in place of a second question card.
+struct DraftQuestionNote: Equatable {
+	var question: String
+	/// Why the agent suggests the answer, from its recommended option.
+	var reason: String?
+
+	/// The first question of the message, with the reason of the option the agent recommends.
+	init?(questions: [ChatQuestionItem]) {
+		guard let first = questions.first else { return nil }
+		question = first.question
+		let reason = first.options.first(where: \.recommended)?.detail?.trimmingCharacters(in: .whitespacesAndNewlines)
+		self.reason = reason?.isEmpty == false ? reason : nil
+	}
+}
+
+/// A draft an agent wants sent, as one card in the conversation. It asks once ("Send this email to Dana?"), says the rule in one sentence, shows a
 /// frame with where it goes and a short cut of the text as it will be sent (plain text for every
 /// channel), then Copy, Don't send, Edit and one Send button that names the action. Edit changes the
 /// text in place; the change is held until Send, which saves and approves it together (the preview's
