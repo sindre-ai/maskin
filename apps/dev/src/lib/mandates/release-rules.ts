@@ -39,7 +39,32 @@ export async function refusalFromRules(
 		decision: ruled.decision,
 		text:
 			ruled.decision === 'needs_approval'
-				? `Not sent. ${ruled.message}${NEXT_STEP}`
+				? // A Check then do hold already names the checker's tool and the chat approval in its
+					// own wording, so the save-a-draft next step does not apply and would only mislead.
+					ruled.gate?.outcome === 'check'
+					? `Not sent. ${ruled.message}`
+					: `Not sent. ${ruled.message}${NEXT_STEP}`
 				: `Not sent. ${ruled.message}`,
 	}
+}
+
+/**
+ * On a Draft send with a saved draft object, whether a Check then do row released it without a
+ * person's tap. The owner's standing approval at Draft is a Check then do row, so its passing
+ * result is the one answer that sends with no person's yes. A result that is missing, stale,
+ * failed or by the draft's own author holds it, and the caller shows `refusal`. When no Check row
+ * matches (or the workspace has no rows) both are empty, so the caller keeps its usual hold.
+ */
+export async function checkReleaseAtDraft(
+	db: Database,
+	call: ReleaseRuleCall,
+): Promise<{ released: boolean; refusal: string | null }> {
+	const ruled = await decideSendByRules(db, {
+		...call,
+		mode: 'ask_first',
+		facts: call.facts ?? {},
+	})
+	if (ruled.gate?.outcome !== 'check') return { released: false, refusal: null }
+	if (ruled.decision === 'send_now') return { released: true, refusal: null }
+	return { released: false, refusal: `Not sent. ${ruled.message}` }
 }

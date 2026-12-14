@@ -36,16 +36,17 @@ export async function loadApprovedSlackMessage(
 		objectId: string
 		requireApproval?: boolean
 		/**
-		 * Asked when the draft would go out with no person's approval on it (an agent set to always
-		 * allow), before that release is logged. It throws to stop the send: the mandate rules and the
-		 * hard floors apply on top of the send setting there.
+		 * Asked when the draft has no person's approval on it, before any release is logged. It throws
+		 * to stop the send (the mandate rules and hard floors hold it), and returns true only when a
+		 * Check then do row's passing result released it on Draft. On Full it returns true unless a
+		 * row or floor holds the send.
 		 */
 		beforeAutoRelease?: (draft: {
 			objectId: string
 			text: string
 			contentHash: string
 			authorActorId: string | null
-		}) => Promise<void>
+		}) => Promise<boolean>
 	},
 ) {
 	const [object] = await db
@@ -80,24 +81,26 @@ export async function loadApprovedSlackMessage(
 		object.id,
 		preview.content_hash,
 	)
-	if (!approval && params.requireApproval !== false) {
-		throw new SlackSendRefusal(
-			'No person has approved this text. Nothing was posted. Ask them to approve it from the card, or to say yes in the chat (an edit needs approving again), then call this again.',
-		)
-	}
 
 	const channel = preview.details.find((d) => d.label === 'Channel')?.value.trim()
 	if (!channel) {
 		throw new SlackSendRefusal('The draft has no channel. Nothing was posted.')
 	}
-	// Released on Full with no approval: the rules answer first, then it is logged on the draft.
+	// No person's yes: the rules answer first. On Draft a Check then do row is the owner's standing
+	// approval, so a passing result releases it without a person; the callback returns true then. On
+	// Full it lets the send through, and a row or floor that holds it throws.
 	if (!approval) {
-		await params.beforeAutoRelease?.({
+		const released = await params.beforeAutoRelease?.({
 			objectId: object.id,
 			text: preview.body,
 			contentHash: preview.content_hash,
 			authorActorId: object.createdBy,
 		})
+		if (params.requireApproval !== false && !released) {
+			throw new SlackSendRefusal(
+				'No person has approved this text. Nothing was posted. Ask them to approve it from the card, or to say yes in the chat (an edit needs approving again), then call this again.',
+			)
+		}
 		await recordAutoSent(db, {
 			workspaceId: params.workspaceId,
 			agentId: params.actorId,

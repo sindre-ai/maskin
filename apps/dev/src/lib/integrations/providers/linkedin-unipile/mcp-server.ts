@@ -7,7 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { logger } from '../../../logger'
 import type { AudienceFacts } from '../../../mandates/audience'
-import { refusalFromRules } from '../../../mandates/release-rules'
+import { checkReleaseAtDraft, refusalFromRules } from '../../../mandates/release-rules'
 import { decideSend, deniedMessage, pilotIsReason, withPilotReason } from '../../../send-gate'
 import {
 	type ActionFields,
@@ -218,25 +218,38 @@ export function registerLinkedInMcpInstance(
 	ctx: LinkedInMcpContext,
 ): void {
 	const allowed = new Set<LinkedInVerb>(toolsForIdentity(cfg))
+	// Set by sendDecision: whether pilot is why the send in hand waits. Read here so a pilot flow
+	// that caps a Full agent at Draft does not let a Check then do row release the send.
+	let pilotHeld = false
 	const opCtx = {
 		db: ctx.db,
 		actorId: ctx.actorId,
 		workspaceId: ctx.workspaceId,
 		identity: cfg,
 		storage: ctx.storage,
-		beforeAutoRelease: (draft: {
-			objectId: string
-			kind: string
-			text: string
-			contentHash: string
-			authorActorId: string | null
-		}) =>
-			applyRules(draft.kind, {
-				text: draft.text,
-				objectId: draft.objectId,
-				contentHash: draft.contentHash,
-				authorActorId: draft.authorActorId,
-			}),
+		beforeAutoRelease: (
+			draft: {
+				objectId: string
+				kind: string
+				text: string
+				contentHash: string
+				authorActorId: string | null
+			},
+			mode: 'always_allow' | 'ask_first',
+		) =>
+			// A pilot flow caps a Full agent at Draft, so there it waits for a person, not a check.
+			pilotHeld
+				? Promise.resolve(false)
+				: applyRules(
+						draft.kind,
+						{
+							text: draft.text,
+							objectId: draft.objectId,
+							contentHash: draft.contentHash,
+							authorActorId: draft.authorActorId,
+						},
+						mode,
+					),
 	}
 	/**
 	 * What this agent's level on LinkedIn says for a send, read now: Full sends at once, Draft
@@ -244,8 +257,6 @@ export function registerLinkedInMcpInstance(
 	 * refusal. `tool` is the tool's own name (its verb), so the group it is in (posts, messages) and
 	 * that group's level decide.
 	 */
-	// Set by sendDecision: whether pilot is why the send in hand waits, for the refusal's wording.
-	let pilotHeld = false
 	const sendDecision = async (
 		tool: string,
 		what: string,
@@ -266,10 +277,12 @@ export function registerLinkedInMcpInstance(
 	}
 	/**
 	 * The mandate rules for a send that goes out with no person's yes on the exact text: a direct call
-	 * with text, or a saved draft with no approval on an agent set to always allow. Throws the refusal
-	 * when a row or a hard floor holds it. A post or a comment is public, an invitation or an InMail is
-	 * a first contact whatever the records say, and a message is first contact until the records can
-	 * show the person wrote first.
+	 * with text, or a saved draft with no approval. Throws the refusal when a row or a hard floor holds
+	 * it. `mode` is the agent's send setting: at Draft (ask_first) a Check then do row is the owner's
+	 * standing approval, so it returns true only when that row's result passed; at Full (always_allow)
+	 * the rules can only tighten. A post or a comment is public, an invitation or an InMail is a first
+	 * contact whatever the records say, and a message is first contact until the records can show the
+	 * person wrote first.
 	 */
 	const applyRules = async (
 		kind: string,
@@ -279,8 +292,9 @@ export function registerLinkedInMcpInstance(
 			contentHash?: string
 			authorActorId?: string | null
 		},
-	): Promise<void> => {
-		const refusal = await refusalFromRules(ctx.db, {
+		mode: 'always_allow' | 'ask_first' = 'always_allow',
+	): Promise<boolean> => {
+		const call = {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
 			sessionId: ctx.sessionId,
@@ -298,10 +312,19 @@ export function registerLinkedInMcpInstance(
 						},
 					}
 				: {}),
-		})
+		}
+		if (mode === 'ask_first') {
+			const release = await checkReleaseAtDraft(ctx.db, call)
+			if (release.refusal) {
+				throw new LinkedInActionRefusal('refused_rule', 'INVALID_INPUT', release.refusal)
+			}
+			return release.released
+		}
+		const refusal = await refusalFromRules(ctx.db, call)
 		if (refusal) {
 			throw new LinkedInActionRefusal('refused_rule', 'INVALID_INPUT', refusal.text)
 		}
+		return true
 	}
 	const logCtx: ActionLogContext = {
 		db: ctx.db,

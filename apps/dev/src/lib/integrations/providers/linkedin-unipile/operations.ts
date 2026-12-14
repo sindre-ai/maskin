@@ -1275,18 +1275,22 @@ export interface LinkedInOperationContext {
 	 */
 	storage?: StorageProvider
 	/**
-	 * Set by the MCP tools. Asked when a saved draft would go out with no person's approval on it (an
-	 * agent set to always allow), before that release is logged. It throws to stop the send: the
-	 * mandate rules and the hard floors apply on top of the send setting there. Absent for the REST
+	 * Set by the MCP tools. Asked when a saved draft has no person's approval on it, before any
+	 * release is logged. `mode` is the agent's send setting: at Draft (ask_first) a Check then do row
+	 * is the owner's standing approval, so it returns true only when that row's result passed; at
+	 * Full (always_allow) the rules can only tighten. It throws to stop the send. Absent for the REST
 	 * routes, which never release without an approval.
 	 */
-	beforeAutoRelease?: (draft: {
-		objectId: string
-		kind: string
-		text: string
-		contentHash: string
-		authorActorId: string | null
-	}) => Promise<void>
+	beforeAutoRelease?: (
+		draft: {
+			objectId: string
+			kind: string
+			text: string
+			contentHash: string
+			authorActorId: string | null
+		},
+		mode: 'always_allow' | 'ask_first',
+	) => Promise<boolean>
 }
 
 /**

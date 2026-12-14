@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 import { buildPastDraftCases } from '../../lib/check/draft-history'
 import { judgePendingCases } from '../../lib/check/judge'
 import { fillShadowVerdict, recordShadowForApproval } from '../../lib/check/shadow'
+import { checkReleaseAtDraft } from '../../lib/mandates/release-rules'
 import { decideSendByRules } from '../../lib/mandates/send-rules'
 import { recordObjectApproval } from '../../lib/object-delivery'
 import { buildObjectPreview } from '../../lib/object-preview'
@@ -354,6 +355,79 @@ describe('the rules rows and a check result', () => {
 		})
 		expect(held.decision).toBe('needs_approval')
 		expect(held.message).toMatch(/found a problem/)
+	})
+})
+
+describe('a Check then do row on a Draft send', () => {
+	/** The same row the send paths ask through checkReleaseAtDraft on a Draft group. */
+	const setCheckRow = (s: Setup) =>
+		db.insert(mandates).values({
+			workspaceId: s.workspace.id,
+			kind: 'email',
+			tier: 'check_then_do',
+			source: 'person',
+			setBy: s.human,
+		})
+
+	const atDraft = (
+		s: Setup,
+		check?: { objectId: string; contentHash: string; authorActorId: string | null },
+	) =>
+		checkReleaseAtDraft(db, {
+			workspaceId: s.workspace.id,
+			agentId: s.author.id,
+			kind: 'email',
+			facts: { inboundInThread: true },
+			text: 'Hi Ada, Thursday works.',
+			viaDraft: true,
+			objectId: s.draft.id,
+			...(check ? { check } : {}),
+		})
+
+	const subjectOf = (s: Setup) => ({
+		objectId: s.draft.id,
+		contentHash: hashOf(s.draft),
+		authorActorId: s.author.id,
+	})
+
+	it('holds with no result, naming the checker tool, and releases with a passing result', async () => {
+		const s = await setup()
+		await setCheckRow(s)
+
+		const held = await atDraft(s, subjectOf(s))
+		expect(held.released).toBe(false)
+		// The way out is the checker's tool and the chat approval, never a card a rule settles.
+		expect(held.refusal).toMatch(/No checker has read this text yet/)
+		expect(held.refusal).toMatch(/submit_check_result/)
+		expect(held.refusal).toMatch(/approve_draft_from_chat/)
+
+		await submit(s, s.checker.id, { content_hash: hashOf(s.draft), checks: goodLines })
+		const released = await atDraft(s, subjectOf(s))
+		expect(released.released).toBe(true)
+		expect(released.refusal).toBeNull()
+	})
+
+	it('a newer fail withdraws the pass at Draft too', async () => {
+		const s = await setup()
+		await setCheckRow(s)
+		await submit(s, s.checker.id, { content_hash: hashOf(s.draft), checks: goodLines })
+		expect((await atDraft(s, subjectOf(s))).released).toBe(true)
+
+		await new Promise((r) => setTimeout(r, 5))
+		await submit(s, s.checker.id, {
+			content_hash: hashOf(s.draft),
+			checks: [{ ...pass('wording_rules', 'standard'), result: 'fail' }],
+		})
+		const held = await atDraft(s, subjectOf(s))
+		expect(held.released).toBe(false)
+		expect(held.refusal).toMatch(/found a problem/)
+	})
+
+	it('with no Check row keeps the person approval hold, and adds no check refusal', async () => {
+		const s = await setup()
+		const held = await atDraft(s, subjectOf(s))
+		expect(held.released).toBe(false)
+		expect(held.refusal).toBeNull()
 	})
 })
 
