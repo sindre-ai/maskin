@@ -307,42 +307,41 @@ app.openapi(sendRoute, async (c) => {
 	// row released), so the block below must not ask them again and write a second record.
 	let rulesCleared = false
 	if (!loaded.approvalEventId && decision === 'needs_approval') {
-		const pilot = await pilotIsReason(db, {
+		// Draft with no person's yes. A Check then do row is the owner's standing approval here, so
+		// ask the rules and the check before the Draft hold: a passing result releases it.
+		// checkReleaseAtDraft holds on its own when the session runs under a flow in pilot, so a
+		// pilot send always waits for a person, never a check (spec section 5).
+		const release = await checkReleaseAtDraft(db, {
 			workspaceId,
 			agentId: actorId,
-			integrationId,
-			tool: TOOL_NAME,
 			sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+			kind: 'agent_email',
+			facts: await emailAudienceFacts(db, workspaceId, [
+				...loaded.email.to,
+				...(loaded.email.cc ?? []),
+			]),
+			text: `${loaded.email.subject}\n${loaded.email.body}`,
+			viaDraft: true,
+			objectId,
+			check: {
+				objectId,
+				contentHash: loaded.contentHash,
+				authorActorId: loaded.authorActorId,
+			},
 		})
-		// Draft with no person's yes. A Check then do row is the owner's standing approval here, so
-		// ask the rules and the check before the Draft hold: a passing result releases it. A pilot
-		// flow caps a Full agent at Draft, so there it always waits for a person, never a check
-		// (spec section 5).
-		const release = pilot
-			? { released: false, refusal: null }
-			: await checkReleaseAtDraft(db, {
-					workspaceId,
-					agentId: actorId,
-					sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
-					kind: 'agent_email',
-					facts: await emailAudienceFacts(db, workspaceId, [
-						...loaded.email.to,
-						...(loaded.email.cc ?? []),
-					]),
-					text: `${loaded.email.subject}\n${loaded.email.body}`,
-					viaDraft: true,
-					objectId,
-					check: {
-						objectId,
-						contentHash: loaded.contentHash,
-						authorActorId: loaded.authorActorId,
-					},
-				})
 		if (release.refusal) {
 			const f = fail(403, 'FORBIDDEN', release.refusal)
 			return c.json(f.body, f.status)
 		}
 		if (!release.released) {
+			// Wording only: pilot is why a Full agent is capped at Draft here.
+			const pilot = await pilotIsReason(db, {
+				workspaceId,
+				agentId: actorId,
+				integrationId,
+				tool: TOOL_NAME,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+			})
 			const askFirst = 'This agent has Draft access, so a person has to approve this email.'
 			const f = fail(
 				403,

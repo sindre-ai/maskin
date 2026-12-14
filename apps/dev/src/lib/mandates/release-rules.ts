@@ -1,4 +1,5 @@
 import type { Database } from '@maskin/db'
+import { isSessionInPilot } from '../session-flow'
 import type { AudienceFacts } from './audience'
 import { type SendRuleCall, decideSendByRules } from './send-rules'
 
@@ -54,11 +55,26 @@ export async function refusalFromRules(
  * result is the one answer that sends with no person's yes. A result that is missing, stale,
  * failed or by the draft's own author holds it, and the caller shows `refusal`. When no Check row
  * matches (or the workspace has no rows) both are empty, so the caller keeps its usual hold.
+ *
+ * A session under a flow in pilot never releases here: the pilot cap holds a Full agent at Draft,
+ * and an agent already at Draft is held the same way, so the check cannot stand in for the person
+ * in either case. isSessionInPilot fails closed, so an unreadable flow holds too. With no session
+ * there is no flow to read, the same as the level cap.
  */
 export async function checkReleaseAtDraft(
 	db: Database,
 	call: ReleaseRuleCall,
 ): Promise<{ released: boolean; refusal: string | null }> {
+	if (
+		call.sessionId &&
+		(await isSessionInPilot(db, {
+			workspaceId: call.workspaceId,
+			agentId: call.agentId,
+			sessionId: call.sessionId,
+		}))
+	) {
+		return { released: false, refusal: null }
+	}
 	const ruled = await decideSendByRules(db, {
 		...call,
 		mode: 'ask_first',

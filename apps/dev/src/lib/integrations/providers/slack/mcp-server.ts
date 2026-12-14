@@ -529,16 +529,6 @@ export function createSlackMcpServer(
 				const decision = await slackSendDecision(ctx, 'slack_send_message')
 				if (decision === 'denied') throw new SlackSendRefusal(deniedMessage('Slack messages'))
 				const ruleMode = decision === 'needs_approval' ? 'ask_first' : 'always_allow'
-				// A pilot flow caps a Full agent at Draft, so there it waits for a person, not a check.
-				const pilotHeld =
-					decision === 'needs_approval' &&
-					(await pilotIsReason(ctx.db, {
-						workspaceId: ctx.workspaceId,
-						agentId: ctx.actorId,
-						integrationId: ctx.integrationId,
-						tool: 'slack_send_message',
-						sessionId: ctx.sessionId,
-					}))
 				if (args.object_id) {
 					if (!ctx.db) throw new SlackSendRefusal('Sending a draft is not available here.')
 					approved = await loadApprovedSlackMessage(ctx.db, {
@@ -546,20 +536,20 @@ export function createSlackMcpServer(
 						actorId: ctx.actorId,
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
+						// applySlackRules holds on its own when the session runs under a flow in pilot,
+						// so a pilot send waits for a person, never a check.
 						beforeAutoRelease: (draft) =>
-							pilotHeld
-								? Promise.resolve(false)
-								: applySlackRules(
-										ctx,
-										{
-											text: draft.text,
-											objectId: draft.objectId,
-											viaDraft: true,
-											contentHash: draft.contentHash,
-											authorActorId: draft.authorActorId,
-										},
-										ruleMode,
-									),
+							applySlackRules(
+								ctx,
+								{
+									text: draft.text,
+									objectId: draft.objectId,
+									viaDraft: true,
+									contentHash: draft.contentHash,
+									authorActorId: draft.authorActorId,
+								},
+								ruleMode,
+							),
 					})
 					channel = await resolveChannelId(ctx, approved.channel)
 					text = approved.preview.body
@@ -1061,16 +1051,6 @@ export function createSlackMcpServer(
 				const decision = await slackSendDecision(ctx, 'slack_update_message')
 				if (decision === 'denied') throw new SlackSendRefusal(deniedMessage('Slack messages'))
 				const ruleMode = decision === 'needs_approval' ? 'ask_first' : 'always_allow'
-				// A pilot flow caps a Full agent at Draft, so there it waits for a person, not a check.
-				const pilotHeld =
-					decision === 'needs_approval' &&
-					(await pilotIsReason(ctx.db, {
-						workspaceId: ctx.workspaceId,
-						agentId: ctx.actorId,
-						integrationId: ctx.integrationId,
-						tool: 'slack_update_message',
-						sessionId: ctx.sessionId,
-					}))
 				if (args.object_id) {
 					if (!ctx.db) throw new SlackSendRefusal('Editing with a draft is not available here.')
 					approved = await loadApprovedSlackMessage(ctx.db, {
@@ -1078,20 +1058,20 @@ export function createSlackMcpServer(
 						actorId: ctx.actorId,
 						objectId: args.object_id,
 						requireApproval: decision === 'needs_approval',
+						// applySlackRules holds on its own when the session runs under a flow in pilot,
+						// so a pilot send waits for a person, never a check.
 						beforeAutoRelease: (draft) =>
-							pilotHeld
-								? Promise.resolve(false)
-								: applySlackRules(
-										ctx,
-										{
-											text: draft.text,
-											objectId: draft.objectId,
-											viaDraft: true,
-											contentHash: draft.contentHash,
-											authorActorId: draft.authorActorId,
-										},
-										ruleMode,
-									),
+							applySlackRules(
+								ctx,
+								{
+									text: draft.text,
+									objectId: draft.objectId,
+									viaDraft: true,
+									contentHash: draft.contentHash,
+									authorActorId: draft.authorActorId,
+								},
+								ruleMode,
+							),
 					})
 					channelId = await resolveChannelId(ctx, approved.channel)
 					text = approved.preview.body

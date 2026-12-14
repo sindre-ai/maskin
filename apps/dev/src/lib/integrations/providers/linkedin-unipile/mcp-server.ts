@@ -218,8 +218,8 @@ export function registerLinkedInMcpInstance(
 	ctx: LinkedInMcpContext,
 ): void {
 	const allowed = new Set<LinkedInVerb>(toolsForIdentity(cfg))
-	// Set by sendDecision: whether pilot is why the send in hand waits. Read here so a pilot flow
-	// that caps a Full agent at Draft does not let a Check then do row release the send.
+	// Set by sendDecision: whether pilot is why the send in hand waits, read only to word a
+	// refusal. The check release holds on its own for a session under a flow in pilot.
 	let pilotHeld = false
 	const opCtx = {
 		db: ctx.db,
@@ -237,19 +237,18 @@ export function registerLinkedInMcpInstance(
 			},
 			mode: 'always_allow' | 'ask_first',
 		) =>
-			// A pilot flow caps a Full agent at Draft, so there it waits for a person, not a check.
-			pilotHeld
-				? Promise.resolve(false)
-				: applyRules(
-						draft.kind,
-						{
-							text: draft.text,
-							objectId: draft.objectId,
-							contentHash: draft.contentHash,
-							authorActorId: draft.authorActorId,
-						},
-						mode,
-					),
+			// applyRules holds on its own when the session runs under a flow in pilot, so a pilot
+			// send waits for a person, never a check.
+			applyRules(
+				draft.kind,
+				{
+					text: draft.text,
+					objectId: draft.objectId,
+					contentHash: draft.contentHash,
+					authorActorId: draft.authorActorId,
+				},
+				mode,
+			),
 	}
 	/**
 	 * What this agent's level on LinkedIn says for a send, read now: Full sends at once, Draft

@@ -21,7 +21,13 @@ import { buildObjectPreview } from '../../lib/object-preview'
 import type { OutcomeChecker } from '../../lib/outcome-checker'
 import { decideSend, decideSendWithCause } from '../../lib/send-gate'
 import { ShadowJudgeScheduler } from '../../services/shadow-judge-scheduler'
-import { insertActor, insertObject, insertResendSendAccess, insertWorkspace } from '../factories'
+import {
+	insertActor,
+	insertObject,
+	insertResendSendAccess,
+	insertSession,
+	insertWorkspace,
+} from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 /** The send tool the tests judge: Resend's own address email. */
@@ -372,6 +378,7 @@ describe('a Check then do row on a Draft send', () => {
 	const atDraft = (
 		s: Setup,
 		check?: { objectId: string; contentHash: string; authorActorId: string | null },
+		sessionId?: string,
 	) =>
 		checkReleaseAtDraft(db, {
 			workspaceId: s.workspace.id,
@@ -381,6 +388,7 @@ describe('a Check then do row on a Draft send', () => {
 			text: 'Hi Ada, Thursday works.',
 			viaDraft: true,
 			objectId: s.draft.id,
+			...(sessionId ? { sessionId } : {}),
 			...(check ? { check } : {}),
 		})
 
@@ -428,6 +436,33 @@ describe('a Check then do row on a Draft send', () => {
 		const held = await atDraft(s, subjectOf(s))
 		expect(held.released).toBe(false)
 		expect(held.refusal).toBeNull()
+	})
+
+	it('holds a passing result when the session runs under a flow in pilot, and releases outside it', async () => {
+		const s = await setup()
+		await setCheckRow(s)
+		await submit(s, s.checker.id, { content_hash: hashOf(s.draft), checks: goodLines })
+
+		const flow = await insertObject(db, s.workspace.id, s.human, {
+			type: 'loop',
+			status: 'pilot',
+			content: 'A flow in pilot',
+		})
+		if (!flow) throw new Error('flow was not inserted')
+		// A session woken on the flow itself belongs to that flow (see flowsOfSession).
+		const session = await insertSession(db, s.workspace.id, s.author.id, s.human, {
+			initiatedFromObjectId: flow.id,
+		})
+		if (!session) throw new Error('session was not inserted')
+
+		const heldInPilot = await atDraft(s, subjectOf(s), session.id)
+		expect(heldInPilot.released).toBe(false)
+		expect(heldInPilot.refusal).toBeNull()
+
+		await db.update(objects).set({ status: 'supervised' }).where(eq(objects.id, flow.id))
+		const releasedOutside = await atDraft(s, subjectOf(s), session.id)
+		expect(releasedOutside.released).toBe(true)
+		expect(releasedOutside.refusal).toBeNull()
 	})
 })
 
