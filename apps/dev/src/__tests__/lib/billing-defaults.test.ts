@@ -38,12 +38,12 @@ describe('resolvePlanCapCents', () => {
 			MASKIN_TEAM_HARD_CAP_USD_CENTS: '2000',
 			MASKIN_ULTRA_HARD_CAP_USD_CENTS: '2000',
 		}
-		// 37, 73, 50, 110 and 300 kroner at the fixed 7.0 kroner per dollar, in USD cents.
+		// 37, 73, 412, 110 and 1,036 kroner at the fixed 7.0 kroner per dollar, in USD cents.
 		expect(resolvePlanCapCents('starter', env)).toBe(529)
 		expect(resolvePlanCapCents('standard', env)).toBe(1_043)
-		expect(resolvePlanCapCents('pro', env)).toBe(714)
+		expect(resolvePlanCapCents('pro', env)).toBe(5_886)
 		expect(resolvePlanCapCents('team', env)).toBe(1_571)
-		expect(resolvePlanCapCents('ultra', env)).toBe(4_286)
+		expect(resolvePlanCapCents('ultra', env)).toBe(14_800)
 	})
 
 	it('derives each cap from the included kroner and the one rate', () => {

@@ -103,7 +103,7 @@ describe('readStripeEnv', () => {
 				MASKIN_PRO_HARD_CAP_USD_CENTS: stale,
 				MASKIN_TEAM_HARD_CAP_USD_CENTS: stale,
 			})
-			expect(hardCapForPrice('pro', 'price_pro_dkk', env)).toBe(714)
+			expect(hardCapForPrice('pro', 'price_pro_dkk', env)).toBe(5_886)
 		}
 	})
 })
@@ -171,9 +171,9 @@ describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 		expect(hardCapForPrice('starter', 'price_starter_dkk', env)).toBe(529)
 		expect(hardCapForPrice('standard', 'price_standard_seat', env)).toBe(1_043)
 		expect(hardCapForPrice('standard', MASKIN_ARCHIVED_STARTER_349_PRICE_ID, env)).toBe(1_043)
-		expect(hardCapForPrice('pro', 'price_pro_dkk', env)).toBe(714)
+		expect(hardCapForPrice('pro', 'price_pro_dkk', env)).toBe(5_886)
 		expect(hardCapForPrice('team', 'price_team_dkk', env)).toBe(1_571)
-		expect(hardCapForPrice('ultra', 'price_ultra_dkk', env)).toBe(4_286)
+		expect(hardCapForPrice('ultra', 'price_ultra_dkk', env)).toBe(14_800)
 	})
 
 	it('keeps the old dollar cap while a subscription is on an old dollar price', () => {

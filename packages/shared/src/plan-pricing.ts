@@ -36,19 +36,19 @@ export const ULTRA_EXTRA_USER_DKK = 1295
 
 /**
  * Included usage per plan in whole kroner a month: the cost-side budget that
- * becomes the workspace's hard cap. Starter (5.6M tokens) and Standard (11M)
- * are sized from the price list at about 6.6 kroner per million; Team is legacy
- * and Pro and Ultra keep their existing values. The Free plan (stored as
- * `trial`) is different: 50 kroner ONCE, a budget that never refills. Nothing
- * resets it on the 1st; more usage is bought as a top-up.
+ * becomes the workspace's hard cap. Starter (5.6M tokens), Standard (11M),
+ * Pro (62M) and Ultra (156M) are sized from the price list at about 6.6 kroner
+ * per million; Team is legacy. The Free plan (stored as `trial`) is different:
+ * 50 kroner ONCE, a budget that never refills. Nothing resets it on the 1st;
+ * more usage is bought as a top-up.
  */
 export const INCLUDED_USAGE_DKK = {
 	trial: 50,
 	starter: 37,
 	standard: 73,
-	pro: 50,
+	pro: 412,
 	team: 110,
-	ultra: 300,
+	ultra: 1036,
 } as const
 
 /** Kroner to dollar cents at the fixed rate, rounded to the nearest cent. */

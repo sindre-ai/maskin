@@ -139,7 +139,7 @@ describe('BillingSection', () => {
 		vi.mocked(api.billing.usage).mockResolvedValue({
 			...baseUsage,
 			plan: 'pro',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 		})
 
 		render(
@@ -159,7 +159,7 @@ describe('BillingSection', () => {
 			plan: 'pro',
 			status: 'active',
 			usd_cents_used: 250,
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			period_start: Date.now() - 7 * 24 * 60 * 60 * 1000,
 			period_resets_in_ms: 23 * 24 * 60 * 60 * 1000,
 			stripe_customer_id: 'cus_x',
@@ -173,7 +173,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Pro — 995 kr/user/mo')
-		expect(screen.getByText('35% of plan used')).toBeInTheDocument()
+		expect(screen.getByText('4% of plan used')).toBeInTheDocument()
 		expect(screen.getByText(/resets in 23d/)).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: /Manage in Stripe/ })).toBeInTheDocument()
 
@@ -268,7 +268,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'ultra',
 			status: 'active',
-			hard_cap_usd_cents: 4_286,
+			hard_cap_usd_cents: 14_800,
 			usd_cents_used: 100,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
@@ -281,7 +281,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Ultra — 4.995 kr/mo')
-		expect(screen.getByText('2% of plan used')).toBeInTheDocument()
+		expect(screen.getByText('1% of plan used')).toBeInTheDocument()
 		await user.click(screen.getByRole('button', { name: 'Compare plans' }))
 		expect(screen.queryByRole('button', { name: /Upgrade/ })).not.toBeInTheDocument()
 	})
@@ -384,7 +384,7 @@ describe('BillingSection', () => {
 		vi.mocked(api.billing.usage).mockResolvedValue({
 			...baseUsage,
 			plan: 'pro',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 		})
@@ -407,7 +407,7 @@ describe('BillingSection', () => {
 		vi.mocked(api.billing.usage).mockResolvedValue({
 			...baseUsage,
 			plan: 'pro',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 		})
@@ -434,7 +434,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 		})
@@ -476,7 +476,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			usd_cents_used: 6_000,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
@@ -502,7 +502,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 			credit_balance_cents: 4_000,
@@ -525,7 +525,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 			credit_balance_cents: 0,
@@ -549,7 +549,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 		})
@@ -572,7 +572,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			usd_cents_used: 6_000,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
@@ -597,7 +597,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 			credit_balance_cents: 0,
@@ -645,7 +645,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 		})
@@ -692,7 +692,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 			linkedin_identity_addon: {
@@ -718,7 +718,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 			linkedin_identity_addon: {

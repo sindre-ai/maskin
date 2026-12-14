@@ -121,7 +121,7 @@ test.describe('Billing plans — Settings UI', () => {
 			plan: 'pro',
 			status: 'past_due',
 			usd_cents_used: 300,
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			period_resets_in_ms: 5 * 24 * 60 * 60 * 1000,
 		})
 
@@ -156,7 +156,7 @@ test.describe('Billing plans — Settings UI', () => {
 				plan: 'pro',
 				status: 'active',
 				usd_cents_used: 200,
-				hard_cap_usd_cents: 714,
+				hard_cap_usd_cents: 5_886,
 				period_resets_in_ms: 20 * 24 * 60 * 60 * 1000,
 				credit_balance_cents: 0,
 				credit_topup_available: false,
@@ -179,7 +179,7 @@ test.describe('Billing plans — Settings UI', () => {
 				plan: 'pro',
 				status: 'active',
 				usd_cents_used: 200,
-				hard_cap_usd_cents: 714,
+				hard_cap_usd_cents: 5_886,
 				period_resets_in_ms: 20 * 24 * 60 * 60 * 1000,
 				credit_balance_cents: 0,
 			})
