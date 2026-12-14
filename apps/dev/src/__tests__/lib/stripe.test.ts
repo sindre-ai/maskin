@@ -53,6 +53,7 @@ describe('readStripeEnv', () => {
 		expect(env.priceCreditsCustom).toBe('price_credits_custom_test')
 		expect(env.priceDkk).toEqual({
 			starter: 'price_starter_dkk',
+			standard: null,
 			pro: 'price_pro_dkk',
 			team: 'price_team_dkk',
 			ultra: 'price_ultra_dkk',
