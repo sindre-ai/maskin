@@ -6,7 +6,7 @@ import { buildMandatesOverview, listStandingRuleOffers } from '../../lib/mandate
 import { previewRowEdit } from '../../lib/mandates/replay'
 import { setMandateRow } from '../../lib/mandates/rows'
 import type { ActionDescription } from '../../lib/mandates/types'
-import { ensureWorkspaceMember, insertActor, insertWorkspace } from '../factories'
+import { ensureWorkspaceMember, insertActor, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 async function setupWithAgent(access: 'draft' | 'read_write') {
@@ -255,5 +255,157 @@ describe('the ladder and scoped rows', () => {
 
 		const withWholeGroupRow = await buildMandatesOverview(db, ws.id, ownerId)
 		expect(cell(withWholeGroupRow)).toMatchObject({ rung: 'ask', cause: 'row' })
+	})
+
+	it('shows the most specific row, as the gate picks it, not the strictest anywhere', async () => {
+		const { ownerId, ws, agent } = await setupWithAgent('read_write')
+		// A row for everyone asks; a row for this one agent lets it go. The gate picks the agent row
+		// because it is more specific, so the ladder must not promise the tighter global answer.
+		await setMandateRow(db, {
+			workspaceId: ws.id,
+			actorId: ownerId,
+			agentId: null,
+			kind: 'email',
+			audience: null,
+			initiator: null,
+			tier: 'ask',
+		})
+		await setMandateRow(db, {
+			workspaceId: ws.id,
+			actorId: ownerId,
+			agentId: agent.id,
+			kind: 'email',
+			audience: null,
+			initiator: null,
+			tier: 'do_and_tell',
+		})
+
+		const overview = await buildMandatesOverview(db, ws.id, ownerId)
+		const cell = overview.ladder
+			.find((i) => i.provider === 'gmail')
+			?.groups.find((g) => g.key === 'send')
+			?.cells.find((c) => c.agentId === agent.id)
+		expect(cell).toMatchObject({ rung: 'do', cause: 'row' })
+	})
+
+	it('shows the built-in Draft cap on Resend own-address email for a Full agent', async () => {
+		const ownerId = getTestActorId()
+		const ws = await insertWorkspace(db, ownerId)
+		const agent = await insertActor(db, { type: 'agent' })
+		await ensureWorkspaceMember(db, ws.id, agent.id)
+		const [integration] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: ws.id,
+				provider: 'resend',
+				status: 'active',
+				credentials: 'x',
+				defaultAgentAccess: 'read',
+				createdBy: ownerId,
+			})
+			.returning()
+		if (!integration) throw new Error('integration was not inserted')
+		await db.insert(agentGrants).values({
+			workspaceId: ws.id,
+			integrationId: integration.id,
+			actorId: agent.id,
+			access: 'read_write',
+			createdBy: ownerId,
+		})
+
+		const overview = await buildMandatesOverview(db, ws.id, ownerId)
+		const cell = overview.ladder
+			.find((i) => i.provider === 'resend')
+			?.groups.find((g) => g.key === 'own_address_email')
+			?.cells.find((c) => c.agentId === agent.id)
+		expect(cell).toMatchObject({ level: 'draft', rung: 'ask', cause: 'default' })
+	})
+})
+
+describe('the fixed rehearsal bar on a row', () => {
+	it('shows where the kind stands, and the row carries the same bar', async () => {
+		const { ownerId, ws } = await setupWithAgent('draft')
+		await seedCase(ws.id, randomUUID(), { person: 'edited', checker: 'fail' })
+		await seedCase(ws.id, randomUUID(), { person: 'rejected', checker: 'fail' })
+		await setMandateRow(db, {
+			workspaceId: ws.id,
+			actorId: ownerId,
+			agentId: null,
+			kind: 'email',
+			audience: null,
+			initiator: null,
+			tier: 'ask',
+		})
+
+		const overview = await buildMandatesOverview(db, ws.id, ownerId)
+		const bar = overview.checker.find((s) => s.kind === 'email')?.bar
+		expect(bar).toMatchObject({
+			needed: 30,
+			hardCases: 2,
+			allowed: false,
+		})
+		expect(bar?.reason).toContain('2 cases')
+		expect(overview.rows[0]?.bar).toEqual(bar)
+	})
+})
+
+describe('rehearsals waiting for a verdict', () => {
+	it('lists a pending run with its kind, flow and exact text for an owner', async () => {
+		const { ownerId, ws, agent } = await setupWithAgent('draft')
+		const flow = await insertObject(db, ws.id, ownerId, { type: 'loop', title: 'Sales flow' })
+		const [decision] = await db
+			.insert(events)
+			.values({
+				workspaceId: ws.id,
+				actorId: agent.id,
+				action: GATE_DECISION_ACTION,
+				entityType: 'session',
+				entityId: randomUUID(),
+				data: {
+					agentId: agent.id,
+					description: sendDescription(agent.id),
+					inputs: {
+						rowId: null,
+						level: 'draft',
+						floorId: null,
+						ownWork: false,
+						initiator: 'person',
+					},
+					outcome: 'ask',
+					rehearsed: true,
+				} as never,
+			})
+			.returning()
+		if (!decision) throw new Error('decision was not inserted')
+		await db.insert(checkEvalCases).values({
+			workspaceId: ws.id,
+			kind: 'email',
+			objectId: null,
+			decisionEventId: decision.id,
+			flowId: flow.id,
+			source: 'rehearsal',
+			tool: 'gmail_send_email',
+			proposedText: 'Hi Ada, here is the answer you asked for.',
+			personVerdict: 'pending',
+		})
+
+		const overview = await buildMandatesOverview(db, ws.id, ownerId)
+		expect(overview.rehearsals).toHaveLength(1)
+		expect(overview.rehearsals[0]).toMatchObject({
+			decisionEventId: decision.id,
+			kind: 'email',
+			kindLabel: 'Email',
+			flowId: flow.id,
+			flowTitle: 'Sales flow',
+			agentId: agent.id,
+			agentName: agent.name,
+			proposedText: 'Hi Ada, here is the answer you asked for.',
+		})
+
+		const member = await insertActor(db, { type: 'human' })
+		await ensureWorkspaceMember(db, ws.id, member.id)
+		const asMember = await buildMandatesOverview(db, ws.id, member.id)
+		expect(asMember.canEdit).toBe(false)
+		expect(asMember.rehearsals).toEqual([])
 	})
 })

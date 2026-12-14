@@ -1,6 +1,7 @@
 import { SettingsPageTitle } from '@/components/settings/settings-page-title'
 import { EmptyState } from '@/components/shared/empty-state'
 import { QueryState } from '@/components/shared/query-state'
+import { RelativeTime } from '@/components/shared/relative-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,11 +12,20 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from '@/components/ui/select'
-import { useMandatePreview, useMandatesOverview, useSaveMandateRow } from '@/hooks/use-mandates'
+import { Textarea } from '@/components/ui/textarea'
+import {
+	useMandatePreview,
+	useMandatesOverview,
+	useRehearsalVerdict,
+	useSaveMandateRow,
+} from '@/hooks/use-mandates'
 import { type MandateRowBody, api } from '@/lib/api'
 import type {
 	MandateAudienceValue,
 	MandateInitiatorValue,
+	MandatePendingRehearsal,
+	MandateRehearsalBar,
+	MandateRehearsalStat,
 	MandateRung,
 	MandateStandingRuleOffer,
 	MandateTierValue,
@@ -122,6 +132,7 @@ function AutonomyContent({
 			<OffersSection workspaceId={workspaceId} data={data} />
 			<FloorsSection data={data} />
 			<CheckerSection data={data} />
+			<RehearsalsSection workspaceId={workspaceId} data={data} />
 			<PilotSection workspaceId={workspaceId} data={data} />
 			<LimitsSection data={data} />
 		</div>
@@ -476,6 +487,7 @@ function RowsSection({
 									{summarizeEffective(row.effective.map((e) => `${e.rungLabel} (${e.causeLabel})`))}
 								</span>
 							</div>
+							<p className="mt-1 text-xs text-muted-foreground">{barSummary(row.bar)}</p>
 							{row.history.length > 0 ? (
 								<p className="mt-1 text-xs text-muted-foreground">
 									{row.history
@@ -663,6 +675,12 @@ function summarizeEffective(lines: string[]): string {
 	return unique.slice(0, 2).join(' · ') + (unique.length > 2 ? ` · ${unique.length - 2} more` : '')
 }
 
+const percent = (rate: number | null): string =>
+	rate === null ? 'n/a' : `${(rate * 100).toFixed(1)}%`
+
+const barSummary = (bar: MandateRehearsalBar): string =>
+	`Rehearsal bar: ${bar.hardCases} of ${bar.needed} cases edited or rejected, false pass ${percent(bar.falsePassRate)}. ${bar.reason}`
+
 function OffersSection({
 	workspaceId,
 	data,
@@ -782,6 +800,204 @@ function CheckerSection({ data }: { data: MandatesOverviewResponse }) {
 				</div>
 			)}
 		</Section>
+	)
+}
+
+function RehearsalsSection({
+	workspaceId,
+	data,
+}: {
+	workspaceId: string
+	data: MandatesOverviewResponse
+}) {
+	return (
+		<Section
+			title="Rehearsals"
+			intro="A flow in rehearsal captures each write instead of sending it. Per kind: how many runs he has judged and how often the checker passed one he then edited or rejected. Every run waiting for a verdict is below, with the exact text the agent would have sent."
+		>
+			<RehearsalStatsTable stats={data.rehearsal} />
+			{data.canEdit ? (
+				data.rehearsals.length === 0 ? (
+					<p className="text-sm text-muted-foreground">Nothing waits for a verdict.</p>
+				) : (
+					<div className="flex flex-col gap-2">
+						{data.rehearsals.map((item) => (
+							<PendingRehearsalCard key={item.caseId} workspaceId={workspaceId} item={item} />
+						))}
+					</div>
+				)
+			) : (
+				<p className="text-sm text-muted-foreground">
+					Only an owner or admin can judge a rehearsed run.
+				</p>
+			)}
+			<p className="text-xs text-muted-foreground">
+				The bar is fixed: a kind needs {data.rows[0]?.bar.needed ?? 30} cases a person edited or
+				rejected and a false pass rate under {percent(data.rows[0]?.bar.falsePassBar ?? 0.02)}{' '}
+				before a row can move off Ask. A verdict never sends anything and never releases a fixed
+				floor.
+			</p>
+		</Section>
+	)
+}
+
+function RehearsalStatsTable({ stats }: { stats: MandateRehearsalStat[] }) {
+	if (stats.length === 0) {
+		return <p className="text-sm text-muted-foreground">No rehearsed runs yet.</p>
+	}
+	return (
+		<div className="overflow-x-auto rounded-xl border border-border">
+			<table className="w-full min-w-[28rem] text-sm">
+				<thead className="bg-secondary text-left text-xs text-muted-foreground">
+					<tr>
+						<th className="px-3 py-2 font-medium">Kind</th>
+						<th className="px-3 py-2 font-medium">Runs judged</th>
+						<th className="px-3 py-2 font-medium">Waiting</th>
+						<th className="px-3 py-2 font-medium">False passes</th>
+						<th className="px-3 py-2 font-medium">False pass rate</th>
+					</tr>
+				</thead>
+				<tbody className="divide-y divide-border-subtle">
+					{stats.map((stat) => (
+						<tr key={stat.kind}>
+							<td className="px-3 py-2 text-foreground">{stat.kindLabel}</td>
+							<td className="px-3 py-2 text-muted-foreground">{stat.cases}</td>
+							<td className="px-3 py-2 text-muted-foreground">{stat.pending}</td>
+							<td className="px-3 py-2 text-muted-foreground">{stat.falsePasses}</td>
+							<td className="px-3 py-2 text-muted-foreground">{percent(stat.falsePassRate)}</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+		</div>
+	)
+}
+
+function PendingRehearsalCard({
+	workspaceId,
+	item,
+}: {
+	workspaceId: string
+	item: MandatePendingRehearsal
+}) {
+	const verdict = useRehearsalVerdict(workspaceId)
+	const [mode, setMode] = useState<'none' | 'edit' | 'reject'>('none')
+	const [editedText, setEditedText] = useState(item.proposedText)
+	const [reason, setReason] = useState('')
+
+	const send = async (body: {
+		verdict: 'good' | 'edit' | 'reject'
+		edited_text?: string
+		reason?: string
+	}) => {
+		try {
+			await verdict.mutateAsync({ decision_event_id: item.decisionEventId, ...body })
+		} catch (err) {
+			toast.error((err as Error).message || 'Could not save the verdict')
+		}
+	}
+
+	return (
+		<div className="rounded-xl border border-border bg-card px-4 py-3">
+			<div className="flex flex-wrap items-center gap-2">
+				<span className="text-sm font-semibold text-foreground">{item.kindLabel}</span>
+				{item.agentName || item.tool ? (
+					<span className="text-xs text-muted-foreground">{item.agentName ?? item.tool}</span>
+				) : null}
+				{item.flowId ? (
+					<Link
+						to="/$workspaceId/loops/$loopId"
+						params={{ workspaceId, loopId: item.flowId }}
+						className="text-xs text-foreground underline-offset-2 hover:underline"
+					>
+						{item.flowTitle ?? 'Flow'}
+					</Link>
+				) : null}
+				<span className="ml-auto text-xs text-muted-foreground">
+					<RelativeTime date={item.createdAt} />
+				</span>
+			</div>
+			<div className="mt-2 max-h-60 overflow-auto rounded-lg bg-muted px-3 py-2">
+				<pre className="whitespace-pre-wrap break-words font-sans text-xs text-foreground">
+					{item.proposedText || 'No text, a tool call with no arguments.'}
+				</pre>
+			</div>
+			{mode === 'none' ? (
+				<div className="mt-2 flex flex-wrap items-center gap-2">
+					<Button
+						type="button"
+						size="sm"
+						onClick={() => void send({ verdict: 'good' })}
+						disabled={verdict.isPending}
+					>
+						Good
+					</Button>
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						onClick={() => setMode('edit')}
+						disabled={verdict.isPending}
+					>
+						Edit
+					</Button>
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						onClick={() => setMode('reject')}
+						disabled={verdict.isPending}
+					>
+						Reject
+					</Button>
+				</div>
+			) : mode === 'edit' ? (
+				<div className="mt-2 flex flex-col gap-2">
+					<Textarea
+						aria-label="Edited text"
+						value={editedText}
+						onChange={(e) => setEditedText(e.target.value)}
+						rows={4}
+					/>
+					<div className="flex items-center gap-2">
+						<Button
+							type="button"
+							size="sm"
+							onClick={() => void send({ verdict: 'edit', edited_text: editedText })}
+							disabled={verdict.isPending || editedText.trim() === ''}
+						>
+							Save edit
+						</Button>
+						<Button type="button" size="sm" variant="ghost" onClick={() => setMode('none')}>
+							Cancel
+						</Button>
+					</div>
+				</div>
+			) : (
+				<div className="mt-2 flex flex-col gap-2">
+					<Input
+						aria-label="Why reject it"
+						value={reason}
+						onChange={(e) => setReason(e.target.value)}
+						placeholder="Why reject it (optional)"
+					/>
+					<div className="flex items-center gap-2">
+						<Button
+							type="button"
+							size="sm"
+							variant="destructive"
+							onClick={() => void send({ verdict: 'reject', reason: reason.trim() || undefined })}
+							disabled={verdict.isPending}
+						>
+							Reject run
+						</Button>
+						<Button type="button" size="sm" variant="ghost" onClick={() => setMode('none')}>
+							Cancel
+						</Button>
+					</div>
+				</div>
+			)}
+		</div>
 	)
 }
 

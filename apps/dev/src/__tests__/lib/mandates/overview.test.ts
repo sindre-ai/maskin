@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ActorIntegrationAccess } from '../../../lib/integrations/agent-access'
+import { pickLadderRow } from '../../../lib/mandates/decide'
 import { kindLabel, ladderRung, levelForKind } from '../../../lib/mandates/overview'
+import type { MandateRowInput } from '../../../lib/mandates/types'
 
 const access = (over: Partial<ActorIntegrationAccess>): ActorIntegrationAccess => ({
 	integrationId: 'integration-1',
@@ -52,6 +54,47 @@ describe('levelForKind', () => {
 
 	it('returns null for a kind that names no known target', () => {
 		expect(levelForKind([access({})], 'not-a-kind')).toBe(null)
+	})
+
+	it('applies the built-in Draft cap on Resend own-address email', () => {
+		const resend = access({ provider: 'resend', access: 'read_write', groups: {} })
+		expect(levelForKind([resend], 'agent_email')).toBe('draft')
+		// A saved Full on the group is the one thing that lifts the cap.
+		expect(
+			levelForKind([{ ...resend, groups: { own_address_email: 'read_write' } }], 'agent_email'),
+		).toBe('read_write')
+	})
+})
+
+describe('pickLadderRow: the row the gate would pick', () => {
+	const row = (over: Partial<MandateRowInput>): MandateRowInput => ({
+		id: 'row-1',
+		agentId: null,
+		kind: 'email',
+		audience: null,
+		initiator: null,
+		tier: 'ask',
+		source: 'person',
+		...over,
+	})
+
+	it('lets a row scoped to one agent beat a stricter row that covers everyone', () => {
+		const globalAsk = row({ id: 'global', tier: 'ask' })
+		const agentDo = row({ id: 'agent', agentId: 'agent-1', tier: 'do_and_tell' })
+		expect(pickLadderRow([globalAsk, agentDo], ['email'], 'agent-1')?.id).toBe('agent')
+		// The other agent still gets the global row.
+		expect(pickLadderRow([globalAsk, agentDo], ['email'], 'agent-2')?.id).toBe('global')
+	})
+
+	it('takes the strictest of two rows at the same specificity', () => {
+		const agentCheck = row({ id: 'a', agentId: 'agent-1', tier: 'check_then_do' })
+		const agentAsk = row({ id: 'b', agentId: 'agent-1', tier: 'ask' })
+		expect(pickLadderRow([agentCheck, agentAsk], ['email'], 'agent-1')?.tier).toBe('ask')
+	})
+
+	it('ignores a row scoped to one audience or initiator', () => {
+		const scoped = row({ id: 'scoped', audience: 'warm_contact', tier: 'ask' })
+		expect(pickLadderRow([scoped], ['email'], 'agent-1')).toBe(null)
 	})
 })
 

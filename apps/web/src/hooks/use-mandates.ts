@@ -1,4 +1,4 @@
-import { type MandateRowBody, api } from '@/lib/api'
+import { type MandateRehearsalVerdictBody, type MandateRowBody, api } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -27,6 +27,18 @@ export function useRevokeMandateRow(workspaceId: string) {
 	const queryClient = useQueryClient()
 	return useMutation({
 		mutationFn: (id: string) => api.mandates.revokeRow(workspaceId, id),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: queryKeys.mandates.overview(workspaceId) })
+		},
+	})
+}
+
+/** The owner's one tap on a rehearsed run: good, edit or reject. Invalidates the page after. */
+export function useRehearsalVerdict(workspaceId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (body: MandateRehearsalVerdictBody) =>
+			api.mandates.rehearsalVerdict(workspaceId, body),
 		onSuccess: () => {
 			void queryClient.invalidateQueries({ queryKey: queryKeys.mandates.overview(workspaceId) })
 		},

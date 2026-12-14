@@ -1574,6 +1574,13 @@ export const api = {
 				body,
 				workspaceId,
 			}),
+		/** The owner's one tap on a rehearsed run. Owner or admin only; never sends anything. */
+		rehearsalVerdict: (workspaceId: string, body: MandateRehearsalVerdictBody) =>
+			request<{ case_id: string }>('/rehearsal/verdict', {
+				method: 'POST',
+				body,
+				workspaceId,
+			}),
 	},
 
 	marketplaceLoops: {
@@ -4448,7 +4455,7 @@ export interface MandateLadderCell {
 	level: 'none' | 'read' | 'draft' | 'read_write'
 	rung: MandateRung
 	rungLabel: string
-	cause: 'level' | 'row' | 'read' | 'off' | 'refuse' | 'unknown'
+	cause: 'level' | 'default' | 'row' | 'read' | 'off' | 'refuse' | 'unknown'
 	causeLabel: string
 	rowId: string | null
 }
@@ -4487,6 +4494,17 @@ export interface MandateRowEffective {
 	causeLabel: string
 }
 
+/** The fixed rehearsal bar for a kind: 30 cases a person edited or rejected, and a false pass rate under the bar. */
+export interface MandateRehearsalBar {
+	needed: number
+	falsePassBar: number
+	hardCases: number
+	judged: number
+	falsePassRate: number | null
+	allowed: boolean
+	reason: string
+}
+
 export interface MandateRow {
 	id: string
 	agentId: string | null
@@ -4502,6 +4520,8 @@ export interface MandateRow {
 	maxPerDay: number | null
 	effective: MandateRowEffective[]
 	history: MandateRowHistory[]
+	/** Where this row's kind stands against the fixed rehearsal bar. */
+	bar: MandateRehearsalBar
 }
 
 export interface MandateCheckerStat {
@@ -4512,6 +4532,37 @@ export interface MandateCheckerStat {
 	falsePasses: number
 	falseBlocks: number
 	unknown: number
+	hardCases: number
+	judged: number
+	falsePassRate: number | null
+	bar: MandateRehearsalBar
+}
+
+/** The rehearsal count and false pass rate per kind, from rehearsed runs only. */
+export interface MandateRehearsalStat {
+	kind: string
+	kindLabel: string
+	cases: number
+	pending: number
+	hardCases: number
+	judged: number
+	falsePasses: number
+	falsePassRate: number | null
+}
+
+/** One rehearsed run waiting for the owner's good, edit or reject tap. */
+export interface MandatePendingRehearsal {
+	caseId: string
+	decisionEventId: number
+	kind: string
+	kindLabel: string
+	tool: string | null
+	flowId: string | null
+	flowTitle: string | null
+	agentId: string | null
+	agentName: string | null
+	proposedText: string
+	createdAt: string
 }
 
 export interface MandateStandingRuleOffer {
@@ -4545,6 +4596,10 @@ export interface MandatesOverviewResponse {
 	rows: MandateRow[]
 	floors: Array<{ id: string; label: string }>
 	checker: MandateCheckerStat[]
+	/** Rehearsal count and false pass rate per kind, from rehearsed runs only. */
+	rehearsal: MandateRehearsalStat[]
+	/** Runs waiting for the owner's verdict. Empty unless the caller may judge them. */
+	rehearsals: MandatePendingRehearsal[]
 	offers: MandateStandingRuleOffer[]
 	pilot: MandatePilotFlow[]
 	kindChoices: Array<{ kind: string; label: string }>
@@ -4570,6 +4625,13 @@ export interface MandateRowBody {
 	max_amount: number | null
 	max_per_day: number | null
 	source?: 'person' | 'earned'
+}
+
+export interface MandateRehearsalVerdictBody {
+	decision_event_id: number
+	verdict: 'good' | 'edit' | 'reject'
+	edited_text?: string
+	reason?: string
 }
 
 export interface MandateReplayPreview {

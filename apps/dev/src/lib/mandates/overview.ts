@@ -12,11 +12,14 @@ import {
 	type MandateTier,
 } from '@maskin/shared'
 import { and, desc, eq, sql } from 'drizzle-orm'
+import { FALSE_PASS_BAR, type KindScore, MIN_HARD_CASES, barDecision } from '../check/scoring'
 import { providerLabel } from '../integrations/access-preamble'
 import type { ActorIntegrationAccess } from '../integrations/agent-access'
-import { listAgentAccess } from '../integrations/agent-access'
+import { effectiveLevel, isKeychainMode, listAgentAccess } from '../integrations/agent-access'
 import { groupsOf } from '../integrations/tool-groups'
+import { rehearsalSummary } from '../rehearsal/verdict'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
+import { pickLadderRow } from './decide'
 import { loadMandateRows } from './rows'
 import { SEND_KIND_LABELS, isSendKind } from './send-kinds'
 import type { MandateRowInput } from './types'
@@ -47,6 +50,7 @@ export const RUNG_LABELS: Record<RungKey, string> = {
 
 export const CAUSE_LABELS: Record<string, string> = {
 	level: 'Group level',
+	default: 'Draft by default',
 	row: 'Exception row',
 	read: 'Read, and nothing lifts it',
 	off: 'No access',
@@ -61,7 +65,7 @@ export interface LadderCell {
 	level: 'none' | 'read' | 'draft' | 'read_write'
 	rung: RungKey
 	rungLabel: string
-	cause: 'level' | 'row' | 'read' | 'off' | 'refuse' | 'unknown'
+	cause: 'level' | 'default' | 'row' | 'read' | 'off' | 'refuse' | 'unknown'
 	causeLabel: string
 	/** The row that produced the tightening, when cause is row. */
 	rowId: string | null
@@ -103,6 +107,19 @@ export interface RowEffective {
 	causeLabel: string
 }
 
+/** The fixed rehearsal bar for a kind: 30 cases a person edited or rejected, and a false pass rate under the bar. */
+export interface RehearsalBar {
+	/** MIN_HARD_CASES: the count a kind must reach. Fixed, never edited on the page. */
+	needed: number
+	/** FALSE_PASS_BAR: the highest false pass rate allowed. Fixed. */
+	falsePassBar: number
+	hardCases: number
+	judged: number
+	falsePassRate: number | null
+	allowed: boolean
+	reason: string
+}
+
 export interface OverviewRow {
 	id: string
 	agentId: string | null
@@ -118,6 +135,8 @@ export interface OverviewRow {
 	maxPerDay: number | null
 	effective: RowEffective[]
 	history: RowHistory[]
+	/** Where this row's kind stands against the fixed rehearsal bar. */
+	bar: RehearsalBar
 }
 
 export interface CheckerStat {
@@ -128,6 +147,40 @@ export interface CheckerStat {
 	falsePasses: number
 	falseBlocks: number
 	unknown: number
+	hardCases: number
+	judged: number
+	falsePassRate: number | null
+	bar: RehearsalBar
+}
+
+/** The rehearsal count and false pass rate per kind, from rehearsal cases only. */
+export interface RehearsalStat {
+	kind: string
+	kindLabel: string
+	/** Judged rehearsal cases: the ones that count. A pending case is counted apart. */
+	cases: number
+	pending: number
+	hardCases: number
+	judged: number
+	falsePasses: number
+	falsePassRate: number | null
+}
+
+/** One rehearsed run waiting for the owner's good, edit or reject tap. */
+export interface PendingRehearsal {
+	caseId: string
+	/** The decision record the case and the verdict route are keyed on. */
+	decisionEventId: number
+	kind: string
+	kindLabel: string
+	tool: string | null
+	flowId: string | null
+	flowTitle: string | null
+	agentId: string | null
+	agentName: string | null
+	/** The exact text the agent would have sent, or the call's arguments. */
+	proposedText: string
+	createdAt: string
 }
 
 export interface StandingRuleOffer {
@@ -163,6 +216,10 @@ export interface MandatesOverview {
 	rows: OverviewRow[]
 	floors: Array<{ id: string; label: string }>
 	checker: CheckerStat[]
+	/** Rehearsal count and false pass rate per kind, from rehearsed runs only. */
+	rehearsal: RehearsalStat[]
+	/** Runs waiting for the owner's verdict. Empty unless the caller may judge them. */
+	rehearsals: PendingRehearsal[]
 	offers: StandingRuleOffer[]
 	pilot: PilotFlow[]
 	/** The kinds a new row can be keyed on, with their labels. */
@@ -207,25 +264,43 @@ export const kindLabel = (kind: string): string => {
 	return kind
 }
 
-/** The agent's level that governs one row kind, or null when the kind names no known target. */
+/** The first tool of a group, so effectiveLevel reads the same group the gate would. */
+function groupTool(provider: string, groupKey: string): string | null {
+	const group = groupsOf(provider).find((g) => g.key === groupKey)
+	return group?.tools[0] ?? null
+}
+
+/**
+ * The agent's level that governs one row kind, or null when the kind names no known target.
+ * Reads effectiveLevel, the one function the gate uses, so a built-in cap (Resend's own-address
+ * email never rises above Draft without a saved group level) shows here too.
+ */
 export function levelForKind(
 	access: readonly ActorIntegrationAccess[],
 	kind: string,
 ): 'none' | 'read' | 'draft' | 'read_write' | null {
-	if (isSendKind(kind)) {
-		const target = SEND_KIND_GROUP[kind]
-		if (!target) return null
-		const matches = access.filter((a) => a.provider === target.provider)
-		if (matches.length === 0) return 'none'
-		return loosest(
-			matches.map((a) => (a.access === 'none' ? 'none' : (a.groups[target.group] ?? a.access))),
-		)
-	}
-	if (kind.startsWith('tool:')) {
-		const provider = kind.slice('tool:'.length)
+	if (isSendKind(kind) || kind.startsWith('tool:')) {
+		const target = isSendKind(kind) ? SEND_KIND_GROUP[kind] : null
+		if (isSendKind(kind) && !target) return null
+		const provider = target ? target.provider : kind.slice('tool:'.length)
+		const tool = target ? groupTool(provider, target.group) : null
 		const matches = access.filter((a) => a.provider === provider)
 		if (matches.length === 0) return 'none'
-		return loosest(matches.map((a) => a.access))
+		return loosest(
+			matches.map((a) =>
+				effectiveLevel(
+					{
+						provider: a.provider,
+						keychain: isKeychainMode(a.providerMode),
+						saved: a.access,
+						groups: a.groups,
+						chatAllowed: false,
+						inPilot: false,
+					},
+					tool,
+				),
+			),
+		)
 	}
 	return null
 }
@@ -252,13 +327,6 @@ export function ladderRung(
 	if (rowTier === 'ask') return { rung: 'ask', cause: 'row' }
 	if (!viaDraft) return { rung: 'refuse', cause: 'refuse' }
 	return { rung: rowTier === 'do_and_tell' ? 'do' : 'check', cause: 'row' }
-}
-
-const TIER_RANK: Record<MandateTier, number> = { ask: 0, check_then_do: 1, do_and_tell: 2 }
-
-const strictestTier = (tiers: MandateTier[]): MandateTier | null => {
-	if (tiers.length === 0) return null
-	return tiers.reduce((a, b) => (TIER_RANK[a] <= TIER_RANK[b] ? a : b))
 }
 
 interface AgentRow {
@@ -326,10 +394,25 @@ function kindsForGroup(provider: string, groupKey: string): string[] {
 	return [`tool:${provider}`]
 }
 
+/** How tight a rung is, for combining the answers of a group that holds more than one kind. */
+const RUNG_STRICTNESS: Record<RungKey, number> = {
+	do: 0,
+	check: 1,
+	ask: 2,
+	refuse: 3,
+	read: 0,
+	off: 0,
+	unknown: 0,
+}
+
 /**
  * The ladder: for each integration and each of its groups, every agent's level and the answer
- * after the rows are applied. Only a row that covers the whole group changes the cell; a row
- * scoped to one audience or initiator tightens that case alone and is listed below with its scope.
+ * after the rows are applied. The level comes from effectiveLevel, the one function the gate uses,
+ * so a built-in cap shows here. Per kind, the row is the one the gate would pick for a plain action
+ * (most specific first, then strictest), not the strictest row anywhere; a group with more than one
+ * kind shows the tightest of its kinds' answers. Only a row that covers the whole group changes the
+ * cell; a row scoped to one audience or initiator tightens that case alone and is listed below with
+ * its scope.
  */
 function buildLadder(
 	shapes: IntegrationShape[],
@@ -346,35 +429,55 @@ function buildLadder(
 			wholeIntegration: shape.wholeIntegration,
 			groups: shape.groups.map((group) => {
 				const kinds = kindsForGroup(shape.provider, group.key)
+				const tool = group.key === '' ? null : groupTool(shape.provider, group.key)
+				const viaDraft = !shape.wholeIntegration && group.draft
 				const cells: LadderCell[] = agents.map((agent) => {
 					const access = accessByAgent.get(agent.id) ?? []
 					const own = access.find((a) => a.integrationId === shape.integrationId)
-					const level =
+					const level = own
+						? effectiveLevel(
+								{
+									provider: own.provider,
+									keychain: isKeychainMode(own.providerMode),
+									saved: own.access,
+									groups: own.groups,
+									chatAllowed: false,
+									inPilot: false,
+								},
+								tool,
+							)
+						: 'none'
+					let picked: {
+						row: MandateRowInput | null
+						answer: ReturnType<typeof ladderRung>
+					} | null = null
+					for (const kind of kinds) {
+						const row = pickLadderRow(rows, [kind], agent.id)
+						const answer = ladderRung(level, row?.tier ?? null, viaDraft)
+						if (!picked || RUNG_STRICTNESS[answer.rung] > RUNG_STRICTNESS[picked.answer.rung]) {
+							picked = { row, answer }
+						}
+					}
+					const answer = picked?.answer ?? ladderRung(level, null, viaDraft)
+					const saved =
 						!own || own.access === 'none'
 							? 'none'
 							: group.key === ''
 								? own.access
 								: (own.groups[group.key] ?? own.access)
-					const matching = rows.filter(
-						(r) =>
-							kinds.includes(r.kind) &&
-							(r.agentId === null || r.agentId === agent.id) &&
-							r.audience === null &&
-							r.initiator === null,
-					)
-					const tier = strictestTier(matching.map((r) => r.tier))
-					const viaDraft = !shape.wholeIntegration && group.draft
-					const answer = ladderRung(level, tier, viaDraft)
-					const row = matching.find((r) => r.tier === tier) ?? null
+					// The built-in Draft on Resend's own-address email caps a saved Full when no group
+					// level is set. Say where that came from instead of calling it the group level.
+					const capped = answer.cause === 'level' && level === 'draft' && saved === 'read_write'
+					const cause = capped ? 'default' : answer.cause
 					return {
 						agentId: agent.id,
 						agentName: agent.name,
 						level,
 						rung: answer.rung,
 						rungLabel: RUNG_LABELS[answer.rung],
-						cause: answer.cause,
-						causeLabel: CAUSE_LABELS[answer.cause] ?? answer.cause,
-						rowId: answer.cause === 'row' ? (row?.id ?? null) : null,
+						cause,
+						causeLabel: CAUSE_LABELS[cause] ?? cause,
+						rowId: answer.cause === 'row' ? (picked?.row?.id ?? null) : null,
 					}
 				})
 				return { ...group, cells }
@@ -431,12 +534,48 @@ interface RawStatRow {
 	false_passes: number
 	false_blocks: number
 	unknown_count: number
+	hard_cases: number
+	judged: number
+	misses_judged: number
 }
 
+/** The fixed bar's answer for one kind's counts, from the scoring module's one rule. */
+function barOf(score: KindScore): RehearsalBar {
+	const answer = barDecision(score)
+	return {
+		needed: MIN_HARD_CASES,
+		falsePassBar: FALSE_PASS_BAR,
+		hardCases: score.hardCases,
+		judged: score.judged,
+		falsePassRate: score.falsePassRate,
+		allowed: answer.allowed,
+		reason: answer.reason,
+	}
+}
+
+const emptyScore = (kind: string): KindScore => ({
+	kind,
+	cases: 0,
+	pending: 0,
+	hardCases: 0,
+	judged: 0,
+	unknown: 0,
+	unjudged: 0,
+	agreement: null,
+	falsePasses: 0,
+	falseBlocks: 0,
+	falsePassRate: null,
+	scored: false,
+})
+
 async function loadCheckerStats(db: Database, workspaceId: string): Promise<CheckerStat[]> {
+	// A pending rehearsal is not judged yet, so it is left out of every count here. It counts
+	// toward nothing in the score, exactly as scoreKind treats it.
 	const rows = (await db.execute(sql`
 		select kind,
-		       count(*)::int as cases,
+		       count(*) filter (
+		         where person_verdict in ('as_is', 'edited', 'rejected')
+		       )::int as cases,
 		       count(*) filter (
 		         where (person_verdict = 'as_is' and checker_verdict = 'pass')
 		            or (person_verdict in ('edited', 'rejected') and checker_verdict = 'fail')
@@ -448,22 +587,60 @@ async function loadCheckerStats(db: Database, workspaceId: string): Promise<Chec
 		         where person_verdict = 'as_is' and checker_verdict = 'fail'
 		       )::int as false_blocks,
 		       count(*) filter (
-		         where checker_verdict is null or checker_verdict = 'unknown'
-		       )::int as unknown_count
+		         where person_verdict in ('as_is', 'edited', 'rejected')
+		           and (checker_verdict is null or checker_verdict = 'unknown')
+		       )::int as unknown_count,
+		       count(*) filter (
+		         where person_verdict in ('edited', 'rejected')
+		       )::int as hard_cases,
+		       count(*) filter (
+		         where person_verdict in ('as_is', 'edited', 'rejected')
+		           and checker_verdict in ('pass', 'fail')
+		       )::int as judged,
+		       count(*) filter (
+		         where person_verdict in ('edited', 'rejected')
+		           and checker_verdict in ('pass', 'fail')
+		       )::int as misses_judged
 		from check_eval_cases
 		where workspace_id = ${workspaceId}
 		group by kind
 		order by kind
 	`)) as unknown as RawStatRow[]
-	return rows.map((r) => ({
-		kind: r.kind,
-		kindLabel: kindLabel(r.kind),
-		cases: Number(r.cases),
-		agreement: Number(r.agreement),
-		falsePasses: Number(r.false_passes),
-		falseBlocks: Number(r.false_blocks),
-		unknown: Number(r.unknown_count),
-	}))
+	return rows.map((r) => {
+		const cases = Number(r.cases)
+		const falsePasses = Number(r.false_passes)
+		const judged = Number(r.judged)
+		const missesJudged = Number(r.misses_judged)
+		const hardCases = Number(r.hard_cases)
+		const falsePassRate = missesJudged > 0 ? falsePasses / missesJudged : null
+		const score: KindScore = {
+			kind: r.kind,
+			cases,
+			pending: 0,
+			hardCases,
+			judged,
+			unknown: Number(r.unknown_count),
+			unjudged: cases - judged - Number(r.unknown_count),
+			agreement: judged === 0 ? null : Number(r.agreement) / judged,
+			falsePasses,
+			falseBlocks: Number(r.false_blocks),
+			falsePassRate,
+			scored: hardCases >= MIN_HARD_CASES,
+		}
+		return {
+			kind: r.kind,
+			kindLabel: kindLabel(r.kind),
+			cases,
+			agreement: Number(r.agreement),
+			falsePasses,
+			falseBlocks: Number(r.false_blocks),
+			unknown: Number(r.unknown_count),
+			hardCases,
+			judged,
+			falsePassRate,
+			bar: barOf(score),
+		}
+	})
 }
 
 interface RawDecisionRow {
@@ -593,6 +770,76 @@ export async function listStandingRuleOffers(
 	return loadOffers(db, workspaceId, accessByAgent, rows, agents)
 }
 
+/** The rehearsal count and false pass rate per kind, from rehearsed runs only. */
+async function loadRehearsalStats(db: Database, workspaceId: string): Promise<RehearsalStat[]> {
+	const scores = await rehearsalSummary(db, { workspaceId })
+	return scores.map((s) => ({
+		kind: s.kind,
+		kindLabel: kindLabel(s.kind),
+		cases: s.cases,
+		pending: s.pending,
+		hardCases: s.hardCases,
+		judged: s.judged,
+		falsePasses: s.falsePasses,
+		falsePassRate: s.falsePassRate,
+	}))
+}
+
+interface RawPendingRow {
+	case_id: string
+	decision_event_id: string | number
+	kind: string
+	tool: string | null
+	flow_id: string | null
+	flow_title: string | null
+	agent_id: string | null
+	proposed_text: string | null
+	created_at: string
+}
+
+/**
+ * Every rehearsed run waiting for the owner's verdict, with the exact text the agent would have
+ * sent. Reads the eval set, keyed by the decision record; the verdict route is the only writer.
+ */
+async function loadPendingRehearsals(
+	db: Database,
+	workspaceId: string,
+	agentNames: Map<string, string>,
+): Promise<PendingRehearsal[]> {
+	const rows = (await db.execute(sql`
+		select c.id::text as case_id,
+		       c.decision_event_id as decision_event_id,
+		       c.kind,
+		       c.tool,
+		       c.flow_id::text as flow_id,
+		       o.title as flow_title,
+		       e.data->>'agentId' as agent_id,
+		       c.proposed_text,
+		       c.created_at
+		from check_eval_cases c
+		left join objects o on o.id = c.flow_id
+		left join events e on e.id = c.decision_event_id
+		where c.workspace_id = ${workspaceId}
+		  and c.source = 'rehearsal'
+		  and c.person_verdict = 'pending'
+		order by c.created_at desc
+		limit 100
+	`)) as unknown as RawPendingRow[]
+	return rows.map((r) => ({
+		caseId: r.case_id,
+		decisionEventId: Number(r.decision_event_id),
+		kind: r.kind,
+		kindLabel: kindLabel(r.kind),
+		tool: r.tool,
+		flowId: r.flow_id,
+		flowTitle: r.flow_title,
+		agentId: r.agent_id,
+		agentName: r.agent_id ? (agentNames.get(r.agent_id) ?? null) : null,
+		proposedText: r.proposed_text ?? '',
+		createdAt: new Date(r.created_at).toISOString(),
+	}))
+}
+
 async function loadPilotFlows(db: Database, workspaceId: string): Promise<PilotFlow[]> {
 	const rows = await db
 		.select({ id: objects.id, title: objects.title })
@@ -643,12 +890,18 @@ export async function buildMandatesOverview(
 			})
 		}
 	}
-	const [history, checker, pilot] = await Promise.all([
+	const [history, checker, pilot, rehearsal] = await Promise.all([
 		loadRowHistory(db, workspaceId),
 		loadCheckerStats(db, workspaceId),
 		loadPilotFlows(db, workspaceId),
+		loadRehearsalStats(db, workspaceId),
 	])
+	// A pending run holds the exact text, so only a caller who may judge it reads the list.
+	const rehearsals = canEdit
+		? await loadPendingRehearsals(db, workspaceId, new Map(agents.map((a) => [a.id, a.name])))
+		: []
 	const offers = await loadOffers(db, workspaceId, accessByAgent, mandateRows, agents)
+	const barByKind = new Map(checker.map((s) => [s.kind, s.bar]))
 	const kinds = new Set<string>([
 		...Object.keys(SEND_KIND_LABELS),
 		...[...new Set(shapes.map((s) => s.provider))].map((p) => `tool:${p}`),
@@ -686,6 +939,7 @@ export async function buildMandatesOverview(
 			maxPerDay: r.maxPerDay ?? null,
 			effective,
 			history: history.get(r.id) ?? [],
+			bar: barByKind.get(r.kind) ?? barOf(emptyScore(r.kind)),
 		}
 	})
 
@@ -697,6 +951,8 @@ export async function buildMandatesOverview(
 		rows,
 		floors: FLOOR_IDS.map((id) => ({ id, label: FLOOR_LABELS[id] })),
 		checker,
+		rehearsal,
+		rehearsals,
 		offers,
 		pilot,
 		kindChoices,
@@ -706,7 +962,7 @@ export async function buildMandatesOverview(
 			groups:
 				'Groups marked Read or Full only have no draft to approve, so Ask and Check then do cannot exist there.',
 			effective:
-				'One answer per group: the strictest of the group level and an exception row that covers the whole group. Read is never lifted. A row scoped to one audience or initiator is listed below and tightens only that case.',
+				'One answer per group: the strictest of the group level and an exception row that matches the action, with the most specific row picked first as the gate does. Read is never lifted. A row scoped to one audience or initiator is listed below and tightens only that case.',
 		},
 	}
 }
