@@ -117,9 +117,12 @@ describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 		expect(seatPriceLines('pro', 3, env)).toEqual([{ price: 'price_pro_seat', quantity: 3 }])
 	})
 
-	it('builds an Ultra base line plus extra-user lines, omitting the extra line at one seat', () => {
+	it('builds an Ultra base line for three included users, plus extra users beyond three', () => {
+		// Base covers three users, so 1 to 3 seats bill the base line only.
 		expect(seatPriceLines('ultra', 1, env)).toEqual([{ price: 'price_ultra_base', quantity: 1 }])
-		expect(seatPriceLines('ultra', 3, env)).toEqual([
+		expect(seatPriceLines('ultra', 3, env)).toEqual([{ price: 'price_ultra_base', quantity: 1 }])
+		// Five seats bill the base plus two extra users.
+		expect(seatPriceLines('ultra', 5, env)).toEqual([
 			{ price: 'price_ultra_base', quantity: 1 },
 			{ price: 'price_ultra_seat', quantity: 2 },
 		])
@@ -303,7 +306,8 @@ describe('seatsForSubscription', () => {
 		expect(seatsForSubscription(subWith({ id: 'price_pro_seat', quantity: 2 }), env)).toBe(2)
 	})
 
-	it('counts Ultra as base plus extra users, and ignores the add-on item', () => {
+	it('counts Ultra base as three users plus extra users, and ignores the add-on item', () => {
+		// Base line (quantity 1) covers three users; two extra-user units add two people.
 		expect(
 			seatsForSubscription(
 				subWith(
@@ -313,8 +317,8 @@ describe('seatsForSubscription', () => {
 				),
 				env,
 			),
-		).toBe(3)
-		expect(seatsForSubscription(subWith({ id: 'price_ultra_base', quantity: 1 }), env)).toBe(1)
+		).toBe(5)
+		expect(seatsForSubscription(subWith({ id: 'price_ultra_base', quantity: 1 }), env)).toBe(3)
 	})
 
 	it('returns null for a legacy USD or old DKK price, so no seats are written', () => {

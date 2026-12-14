@@ -1554,6 +1554,31 @@ describe('TriggerRunner', () => {
 			expect(sessionManager.createSession).toHaveBeenCalled()
 		})
 
+		// A 14 day trial whose clock has run out never resets on its own either, so it gets the
+		// same day-long pause even though it does carry a (past) period end.
+		it('keeps an ended trial with a past period end paused for a day', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			await startWithCron(
+				cronTrigger('ws-trial-ended'),
+				new PlanCapExceededError({
+					plan: 'trial',
+					used: 200,
+					cap: 714,
+					periodEnd: new Date('2025-12-31T00:00:00Z').getTime(),
+				}),
+			)
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockClear()
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockResolvedValue({
+				id: 'session-trial-ended',
+			})
+
+			await vi.advanceTimersByTimeAsync(23 * 60 * 60 * 1000)
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+
+			await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000)
+			expect(sessionManager.createSession).toHaveBeenCalled()
+		})
+
 		it('keeps an hour pause for a paid plan with no period end', async () => {
 			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
 			await startWithCron(

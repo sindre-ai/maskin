@@ -15,9 +15,10 @@ export const DKK_PER_USD = 7.0
 
 /**
  * Monthly price in whole kroner, excluding VAT. Starter and Pro are per user;
- * Ultra is a base price for one user. Team is legacy: it is no longer sold and
- * the value is kept only so an existing Team workspace still renders its old
- * price. The Free plan (stored as `trial`) and Enterprise have no price.
+ * Ultra is a base price for three users (see `ULTRA_INCLUDED_USERS`). Team is
+ * legacy: it is no longer sold and the value is kept only so an existing Team
+ * workspace still renders its old price. The Free plan (stored as `trial`) and
+ * Enterprise have no price.
  */
 export const PLAN_PRICE_DKK = {
 	starter: 349,
@@ -26,7 +27,10 @@ export const PLAN_PRICE_DKK = {
 	ultra: 4995,
 } as const
 
-/** Ultra's price per user beyond the first, in whole kroner, excluding VAT. */
+/** Users included in Ultra's base price. Each user beyond these is `ULTRA_EXTRA_USER_DKK`. */
+export const ULTRA_INCLUDED_USERS = 3
+
+/** Ultra's price per user beyond the three included, in whole kroner, excluding VAT. */
 export const ULTRA_EXTRA_USER_DKK = 1295
 
 /**

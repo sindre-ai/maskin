@@ -29,6 +29,7 @@ import {
 	type PaidPlan,
 	SEAT_CAPS,
 	ULTRA_EXTRA_USER_DKK,
+	ULTRA_INCLUDED_USERS,
 	formatKroner,
 	isPaidPlan,
 } from '@maskin/shared'
@@ -120,7 +121,7 @@ function paidPlanCard(
 ): PlanCardConfig {
 	const total =
 		plan === 'ultra'
-			? PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - 1)
+			? PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - ULTRA_INCLUDED_USERS)
 			: PLAN_PRICE_DKK[plan] * seats
 	return {
 		plan,
@@ -162,8 +163,11 @@ function planCardConfigs(seats: number): PlanCardConfig[] {
 		{
 			...paidPlanCard('ultra', 'ULTRA', '/mo', 'The most usage, for the busiest teams.', seats),
 			features: [
-				`Plus ${formatKroner(ULTRA_EXTRA_USER_DKK)} per extra user`,
-				seatSummary(seats, PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - 1)),
+				`${ULTRA_INCLUDED_USERS} users included, then ${formatKroner(ULTRA_EXTRA_USER_DKK)} per user`,
+				seatSummary(
+					seats,
+					PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - ULTRA_INCLUDED_USERS),
+				),
 				'Usage included each month',
 				'Hosted by Maskin — no API key needed',
 			],

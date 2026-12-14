@@ -139,14 +139,23 @@ describe('recordPromoTrialStart', () => {
 		expect(await redemptionsOf(row.id)).toBe(1)
 	})
 
-	it('keeps a 7 day trial for a code set to 7 days by hand, and a card trial is still 7', async () => {
+	it('keeps a code set to 7 days at 7 days, never shortened or raised by the card default', async () => {
 		const row = await insertCode({ trialDays: 7 })
 		const { ws } = await waitingWorkspace()
 
 		expect(
 			await recordPromoTrialStart({ db, workspaceId: ws.id, code: row.code, nowSec: NOW }),
+		).toEqual({ outcome: 'started', periodEnd: NOW + 7 * DAY_SECONDS })
+		expect(TRIAL_LENGTH_SECONDS).toBe(14 * DAY_SECONDS)
+	})
+
+	it('gives a code with no length the 14 day default', async () => {
+		const row = await insertCode()
+		const { ws } = await waitingWorkspace()
+
+		expect(
+			await recordPromoTrialStart({ db, workspaceId: ws.id, code: row.code, nowSec: NOW }),
 		).toEqual({ outcome: 'started', periodEnd: NOW + TRIAL_LENGTH_SECONDS })
-		expect(TRIAL_LENGTH_SECONDS).toBe(7 * DAY_SECONDS)
 	})
 
 	it('refuses a wrong code and leaves the workspace waiting', async () => {

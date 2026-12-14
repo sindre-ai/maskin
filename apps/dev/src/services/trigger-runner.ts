@@ -649,7 +649,10 @@ export class TriggerRunner {
 					? new Date(err.periodEnd)
 					: new Date(
 							now.getTime() +
-								(err.plan === 'trial' && err.periodEnd === null
+								// A trial with no future reset (no end date, or a 14 day clock that has
+								// already run out) never resets on its own, so it gets the day-long
+								// pause rather than retrying hourly; a paid plan keeps the hour.
+								(err.plan === 'trial'
 									? TRIAL_CAP_FALLBACK_SUPPRESSION_MS
 									: PLAN_CAP_FALLBACK_SUPPRESSION_MS),
 						)
