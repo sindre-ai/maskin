@@ -35,9 +35,10 @@ test.describe('Agent intro chat', () => {
 		await row.getByRole('link').click()
 		await expect(page.getByRole('heading', { name })).toBeVisible()
 		// The rich box keeps its placeholder in a data attribute and draws it with CSS, so it is not text.
+		// The counterpart's name comes from the conversation call, which can land after the heading.
 		await expect(
 			page.getByRole('textbox', { name: 'Message this conversation' }).locator('p.is-editor-empty'),
-		).toHaveAttribute('data-placeholder', `Reply to ${name}…`)
+		).toHaveAttribute('data-placeholder', `Reply to ${name}…`, { timeout: 15_000 })
 		// The chat list's snippet repeats the same text beside the thread, so take the first match.
 		await expect(page.getByText(`I'm ${name}.`).first()).toBeVisible()
 		// The e2e workspace has no LLM credentials, so the intro says it cannot run yet instead of

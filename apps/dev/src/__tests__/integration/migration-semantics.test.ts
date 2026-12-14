@@ -712,3 +712,137 @@ describe('0183 — company status advertising_protected', () => {
 		expect(await companyStatuses(wsId)).toBeUndefined()
 	})
 })
+
+// 0186 moves Skjald outcome meetings saved as the invalid `done` to `happened`.
+// Only outcome saves write `started_at`, so that key is what separates them from
+// the transcription.completed meetings, which still write `done`.
+describe('0186 — Skjald outcome meetings done to happened', () => {
+	async function seedMeeting(
+		workspaceName: string,
+		status: string,
+		metadata: Record<string, string>,
+	) {
+		const actorId = getTestActorId()
+		const [ws] = await sql<{ id: string }[]>`
+			INSERT INTO workspaces (name, created_by) VALUES (${workspaceName}, ${actorId})
+			RETURNING id
+		`
+		const [meeting] = await sql<{ id: string }[]>`
+			INSERT INTO objects (workspace_id, type, title, status, metadata, created_by)
+			VALUES (${ws.id}, 'meeting', 'Customer call', ${status}, ${sql.json(metadata)}, ${actorId})
+			RETURNING id
+		`
+		return meeting.id
+	}
+
+	async function statusOf(id: string) {
+		const [row] = await sql<{ status: string }[]>`SELECT status FROM objects WHERE id = ${id}`
+		return row.status
+	}
+
+	it('moves a Skjald outcome meeting saved as done to happened', async () => {
+		const id = await seedMeeting('skjald-outcome-done', 'done', {
+			source: 'skjald',
+			external_id: 'a',
+			started_at: '2026-10-07T09:00:00Z',
+		})
+
+		await replayMigration('0186_skjald_outcome_meetings_done_to_happened.sql')
+
+		expect(await statusOf(id)).toBe('happened')
+	})
+
+	it('leaves transcription.completed meetings, other sources and other statuses alone', async () => {
+		const v1 = await seedMeeting('skjald-v1-done', 'done', { source: 'skjald', external_id: 'b' })
+		const otherSource = await seedMeeting('other-source-done', 'done', {
+			source: 'fireflies',
+			external_id: 'c',
+			started_at: '2026-10-07T09:00:00Z',
+		})
+		const processed = await seedMeeting('skjald-processed', 'processed', {
+			source: 'skjald',
+			external_id: 'd',
+			started_at: '2026-10-07T09:00:00Z',
+		})
+
+		await replayMigration('0186_skjald_outcome_meetings_done_to_happened.sql')
+
+		expect(await statusOf(v1), 'v1 meeting has no started_at and stays done').toBe('done')
+		expect(await statusOf(otherSource), 'non-Skjald meeting stays done').toBe('done')
+		expect(await statusOf(processed), 'only done rows move').toBe('processed')
+	})
+
+	it('is idempotent: a second run flips nothing and leaves updated_at alone', async () => {
+		const id = await seedMeeting('skjald-outcome-idempotent', 'done', {
+			source: 'skjald',
+			external_id: 'e',
+			started_at: '2026-10-07T09:00:00Z',
+		})
+
+		await replayMigration('0186_skjald_outcome_meetings_done_to_happened.sql')
+		const [first] = await sql<{ status: string; updated_at: Date }[]>`
+			SELECT status, updated_at FROM objects WHERE id = ${id}
+		`
+		expect(first.status).toBe('happened')
+
+		await replayMigration('0186_skjald_outcome_meetings_done_to_happened.sql')
+		const [second] = await sql<{ status: string; updated_at: Date }[]>`
+			SELECT status, updated_at FROM objects WHERE id = ${id}
+		`
+		expect(second.status).toBe('happened')
+		expect(second.updated_at.getTime()).toBe(first.updated_at.getTime())
+	})
+})
+
+// 0187 adds the partial index GET /api/for-you reads through. The route's filter must be one the
+// index predicate covers, or the planner ignores the index and the migration does nothing.
+describe('0187 — notifications For You partial index', () => {
+	it('is built, valid and keyed on the actor and workspace', async () => {
+		await replayMigration('0187_notifications_for_you_idx.sql')
+
+		const [row] = await sql<{ indisvalid: boolean }[]>`
+			SELECT i.indisvalid FROM pg_index i
+			JOIN pg_class c ON c.oid = i.indexrelid
+			WHERE c.relname = 'notifications_for_you_idx'
+		`
+		expect(row?.indisvalid).toBe(true)
+		expect(await getIndexColumns('notifications_for_you_idx')).toEqual([
+			'target_actor_id',
+			'workspace_id',
+		])
+	})
+
+	it('is idempotent: a second run succeeds', async () => {
+		await replayMigration('0187_notifications_for_you_idx.sql')
+		await expect(replayMigration('0187_notifications_for_you_idx.sql')).resolves.toBeUndefined()
+	})
+
+	it('is the index the For You read plans with', async () => {
+		await replayMigration('0187_notifications_for_you_idx.sql')
+		const actorId = getTestActorId()
+		const wsId = '33333333-3333-3333-3333-333333333333'
+
+		// The same filter loadVisibleForYou sends, with the older actor index out of the way inside
+		// a transaction that is rolled back, so the plan can only differ by the new index.
+		const plan = await sql
+			.begin(async (tx) => {
+				await tx.unsafe('DROP INDEX notifications_target_actor_idx')
+				await tx.unsafe('SET LOCAL enable_seqscan = off')
+				const rows = await tx.unsafe(
+					`EXPLAIN SELECT * FROM notifications
+					 WHERE workspace_id = $1 AND target_actor_id = $2 AND type = $3
+					   AND status IN ($4, $5) AND metadata->>'kind' = $6`,
+					[wsId, actorId, 'needs_input', 'pending', 'seen', 'for_you'],
+				)
+				throw Object.assign(new Error('rollback'), {
+					plan: rows.map((r) => r['QUERY PLAN']).join('\n'),
+				})
+			})
+			.catch((e: Error & { plan?: string }) => {
+				if (e.plan === undefined) throw e
+				return e.plan
+			})
+
+		expect(plan).toContain('notifications_for_you_idx')
+	})
+})
