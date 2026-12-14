@@ -725,6 +725,11 @@ export async function checkPlanCap(params: {
 	 * lookup on the session-dispatch path and let the two disagree.
 	 */
 	enterprise: boolean
+	/**
+	 * True when a person started this (a chat turn, a manual run, a request they made). Only then
+	 * may the plan-used-up mail go out; a background run refused again every hour never mails.
+	 */
+	personStarted?: boolean
 }): Promise<void> {
 	const billing = params.wsSettings.billing
 	const plan = (billing?.plan ?? 'trial') as MaskinPlan | 'enterprise'
@@ -768,6 +773,7 @@ export async function checkPlanCap(params: {
 		workspaceId: params.workspaceId,
 		plan: maskinPlan,
 		periodEnd,
+		personStarted: params.personStarted === true,
 	})
 	throw new PlanCapExceededError({
 		plan: maskinPlan,
@@ -1046,6 +1052,8 @@ export async function resolveLlmRoute(params: {
 	agent: AgentLlmConfig
 	/** Workspace entitlement to BYO LLM credentials. Defaults false. */
 	enterprise: boolean
+	/** A person started the session; passed to checkPlanCap for the plan-used-up mail. */
+	personStarted?: boolean
 	/**
 	 * The model a resumed session started on. When it is still runnable on the
 	 * route that resolves, it wins over the agent's current setting, so editing
@@ -1318,7 +1326,13 @@ export async function resolveLlmRoute(params: {
 		requested,
 	})
 	if (maskinPlan) {
-		await checkPlanCap({ db, workspaceId, wsSettings, enterprise })
+		await checkPlanCap({
+			db,
+			workspaceId,
+			wsSettings,
+			enterprise,
+			personStarted: params.personStarted,
+		})
 		return {
 			route: LLM_ROUTE_MASKIN_PLAN,
 			envVars: maskinPlan.env,

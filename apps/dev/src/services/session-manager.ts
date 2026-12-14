@@ -1056,7 +1056,13 @@ export class SessionManager extends EventEmitter {
 				!!wsSettings.llm_keys?.anthropic ||
 				!!(await getValidOAuthToken(this.db, workspaceId).catch(() => null)))
 		if (!hasByoCredentials) {
-			await checkPlanCap({ db: this.db, workspaceId, wsSettings, enterprise })
+			await checkPlanCap({
+				db: this.db,
+				workspaceId,
+				wsSettings,
+				enterprise,
+				personStarted: config.start_reason === 'person',
+			})
 		}
 
 		// One live session per agent and object. Chat sessions are left alone: the unique index
@@ -3328,6 +3334,8 @@ ${cont.continues_prompt}
 					enterprise,
 					pinned: pinnedModel,
 					requested: requestedModel,
+					personStarted:
+						(session.config as Record<string, unknown> | null)?.start_reason === 'person',
 					subscriptionOnly:
 						(session.config as Record<string, unknown> | null)?.[
 							RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY
@@ -5936,6 +5944,7 @@ ${cont.continues_prompt}
 			workspaceId: session.workspaceId,
 			plan,
 			periodEnd: limitPeriodEnd,
+			personStarted: (session.config as Record<string, unknown> | null)?.start_reason === 'person',
 		})
 		await this.insertSystemLog(session.id, `Session stopped: ${stopReason}.`).catch((err) =>
 			logger.warn('Failed to write budget-stop system log', {
