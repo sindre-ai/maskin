@@ -2223,6 +2223,10 @@ const updateObjectRoute = createRoute({
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Invalid request',
 		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Not allowed, such as an agent changing the rehearsal switch',
+		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Object not found',

@@ -154,14 +154,17 @@ const sendRoute = createRoute({
 	},
 	responses: {
 		200: {
-			description: 'Sent',
+			description: 'Sent, or captured because the flow is rehearsing (recorded true, nothing sent)',
 			content: {
 				'application/json': {
-					schema: z.object({
-						message_id: z.string(),
-						thread_id: z.string().nullable(),
-						mode: z.enum(['approved_draft', 'direct']),
-					}),
+					schema: z.union([
+						z.object({
+							message_id: z.string(),
+							thread_id: z.string().nullable(),
+							mode: z.enum(['approved_draft', 'direct']),
+						}),
+						z.object({ recorded: z.boolean(), message: z.string() }),
+					]),
 				},
 			},
 		},

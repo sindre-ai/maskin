@@ -34,7 +34,8 @@ export async function rehearsalModeOf(
 		})
 		// Lowest id wins, like every other place that resolves several flows for one session.
 		const on = flows.filter((flow) => flow.rehearsal).sort((a, b) => a.id.localeCompare(b.id))
-		return on.length > 0 ? { on: true, flowId: on[0].id } : { on: false, flowId: null }
+		const first = on[0]
+		return first ? { on: true, flowId: first.id } : { on: false, flowId: null }
 	} catch (err) {
 		logger.error('Could not read the flow of a session, treating the call as rehearsing', {
 			workspaceId: params.workspaceId,
