@@ -184,7 +184,14 @@ export function MessageThreadPane({
 			className={cn('relative flex h-full min-h-0 w-full flex-col bg-surface-sunken', className)}
 		>
 			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-				<h2 className="text-sm font-semibold text-foreground">Thread</h2>
+				<div className="min-w-0">
+					<h2 className="text-sm font-semibold text-foreground">Thread</h2>
+					{conversation && root ? (
+						<p className="truncate text-xs text-muted-foreground">
+							{conversation.title} · {root.actorName}
+						</p>
+					) : null}
+				</div>
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<Button
@@ -317,8 +324,14 @@ export function MessageThreadPane({
 					<FloatingFooter
 						name="--reply-composer-h"
 						keepAtBottom
-						className="flex flex-col gap-2 px-4 pt-2 pb-3.5"
+						className="flex flex-col gap-2 bg-surface-sunken px-4 pt-2 pb-3.5"
 					>
+						<ThreadComposer
+							workspaceId={workspaceId}
+							conversationId={conversationId}
+							reply={reply}
+							onEscape={onClose}
+						/>
 						<div className="flex items-center gap-2">
 							<Checkbox
 								id={`also-in-channel-${rootId}`}
@@ -332,12 +345,6 @@ export function MessageThreadPane({
 								Also send to chat
 							</Label>
 						</div>
-						<ThreadComposer
-							workspaceId={workspaceId}
-							conversationId={conversationId}
-							reply={reply}
-							onEscape={onClose}
-						/>
 					</FloatingFooter>
 				</>
 			)}

@@ -32,7 +32,7 @@ export function MessageThreadPill({
 			onClick={onOpen}
 			aria-label={`${label}. Open thread`}
 			className={cn(
-				'gap-2 text-xs',
+				'gap-2 text-xs pointer-coarse:min-h-11',
 				own ? 'self-end' : 'ml-[39px] self-start',
 				unread ? 'font-semibold text-brand' : 'text-muted-foreground',
 				// The unread state is the brand pill, not only brand text.

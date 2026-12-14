@@ -38,7 +38,12 @@ interface OverviewPaneProps {
 	className?: string
 }
 
+/** Tighter than the default tab so Threads, Items, Background and Computers fit the 400px rail. */
+const TAB_CLASS = 'gap-1 px-2 text-[13px]'
+
 function CountPill({ n }: { n: number }) {
+	// A zero says nothing and costs the strip width it needs to fit the four tabs.
+	if (n <= 0) return null
 	return (
 		<span className="ml-1 inline-flex min-w-[16px] items-center justify-center rounded-full bg-muted px-1 text-[10px] font-bold text-muted-foreground">
 			{n}
@@ -80,7 +85,7 @@ export function OverviewPane({
 		producedFiles.filter((f) => !linkedKeys.has(`file:${f.fileId}`)).length
 
 	const itemsTab = (
-		<TabsTrigger value="produced" className="gap-1">
+		<TabsTrigger value="produced" className={TAB_CLASS}>
 			Items
 			<CountPill n={itemsCount} />
 		</TabsTrigger>
@@ -97,18 +102,18 @@ export function OverviewPane({
 					onValueChange={(v) => onTabChange(v as OverviewTab)}
 					className="min-w-0 overflow-x-auto"
 				>
-					<TabsList>
-						<TabsTrigger value="replies" className="gap-1">
+					<TabsList className="w-max">
+						<TabsTrigger value="replies" className={TAB_CLASS}>
 							<MessageSquare size={13} aria-hidden />
 							Threads
 							{unreadReplyThreads > 0 ? <CountPill n={unreadReplyThreads} /> : null}
 						</TabsTrigger>
 						{itemsTab}
-						<TabsTrigger value="threads" className="gap-1">
+						<TabsTrigger value="threads" className={TAB_CLASS}>
 							Background
 							<CountPill n={threadsCount} />
 						</TabsTrigger>
-						<TabsTrigger value="computers" className="gap-1">
+						<TabsTrigger value="computers" className={TAB_CLASS}>
 							Computers
 							<CountPill n={computersCount} />
 						</TabsTrigger>

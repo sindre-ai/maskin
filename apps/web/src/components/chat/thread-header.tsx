@@ -103,6 +103,9 @@ export function ThreadHeader({
 	const [isEditingTitle, setIsEditingTitle] = useState(false)
 	const [titleDraft, setTitleDraft] = useState('')
 	const renameButtonRef = useRef<HTMLButtonElement>(null)
+	// Set when the menu closes because Search in chat was picked: the menu would hand focus
+	// back to its button and the first typed words would go nowhere.
+	const searchPickedRef = useRef(false)
 	// Set by Enter and Esc only, so a blur-commit never pulls focus back.
 	const returnFocusToTitle = useRef(false)
 
@@ -205,7 +208,7 @@ export function ThreadHeader({
 	// A running agent is said once, on the working row in the thread: the line under the title
 	// shows people only, with no status word.
 	const iconButton =
-		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
+		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70 pointer-coarse:size-11'
 	const tip = (label: string, node: ReactNode) => (
 		<Tooltip>
 			<TooltipTrigger asChild>{node}</TooltipTrigger>
@@ -229,7 +232,7 @@ export function ThreadHeader({
 					type="button"
 					variant="ghost"
 					size="icon"
-					className="-ml-2 size-8 shrink-0 lg:hidden"
+					className="-ml-2 size-8 shrink-0 pointer-coarse:size-11 lg:hidden"
 					onClick={handleClose}
 					aria-label="Back to conversations"
 				>
@@ -302,6 +305,7 @@ export function ThreadHeader({
 					</h2>
 				)}
 				<div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+					{/* On touch the tap area is 44px tall; the negative margins keep the header row at its height. */}
 					<ParticipantsPopover
 						workspaceId={workspaceId}
 						conversationId={conversationId}
@@ -310,7 +314,7 @@ export function ThreadHeader({
 					>
 						<button
 							type="button"
-							className="inline-flex min-w-0 items-center gap-1 truncate rounded-md text-left underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+							className="inline-flex min-w-0 items-center gap-1 truncate rounded-md text-left underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:-mt-1.5 pointer-coarse:-mb-[22px] pointer-coarse:min-h-11"
 							aria-label={`${participants.length} participants — manage`}
 						>
 							<Users size={12} aria-hidden className="shrink-0" />
@@ -358,7 +362,14 @@ export function ThreadHeader({
 						</Button>
 					</DropdownMenuTrigger>,
 				)}
-				<DropdownMenuContent align="end">
+				<DropdownMenuContent
+					align="end"
+					onCloseAutoFocus={(e) => {
+						if (!searchPickedRef.current) return
+						searchPickedRef.current = false
+						e.preventDefault()
+					}}
+				>
 					<DropdownMenuItem onSelect={startEditingTitle}>
 						<Pencil size={14} />
 						<span>Rename conversation</span>
@@ -372,7 +383,12 @@ export function ThreadHeader({
 						<span>Copy link</span>
 					</DropdownMenuItem>
 					{onSearch ? (
-						<DropdownMenuItem onSelect={onSearch}>
+						<DropdownMenuItem
+							onSelect={() => {
+								searchPickedRef.current = true
+								onSearch()
+							}}
+						>
 							<Search size={14} />
 							<span>Search in chat</span>
 						</DropdownMenuItem>
