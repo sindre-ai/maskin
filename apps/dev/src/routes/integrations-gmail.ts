@@ -754,9 +754,11 @@ app.openapi(sendRoute, async (c) => {
 	 * A flow set to rehearse captures this send instead of executing it. Asked before any approval
 	 * is claimed and before the check or the Draft hold, so a rehearsal never asks a person about a
 	 * send that will not run, and never spends a check or an approval on one. Fail closed on either
-	 * error. Returns the answer to send, or null to carry on.
+	 * error. Returns the answer to give the agent, or null to carry on.
 	 */
-	const rehearsalStop = async (): Promise<Response | null> => {
+	const rehearsalStop = async (): Promise<
+		{ recorded: true; message: string } | { refused: string } | null
+	> => {
 		try {
 			const rehearsal = await rehearseSend(db, {
 				workspaceId,
@@ -775,11 +777,10 @@ app.openapi(sendRoute, async (c) => {
 				kindLabel: 'Email',
 			})
 			if (!rehearsal.recorded) return null
-			return c.json({ recorded: true, message: rehearsal.message }, 200)
+			return { recorded: true, message: rehearsal.message }
 		} catch (err) {
 			if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
-				const f = fail(403, 'FORBIDDEN', err.message)
-				return c.json(f.body, f.status)
+				return { refused: err.message }
 			}
 			throw err
 		}
@@ -804,7 +805,13 @@ app.openapi(sendRoute, async (c) => {
 		// Before the check, the Draft hold and any claim of an approval: a rehearsing flow records
 		// this draft instead of asking anyone about it.
 		const stop = await rehearsalStop()
-		if (stop) return stop
+		if (stop) {
+			if ('refused' in stop) {
+				const f = fail(403, 'FORBIDDEN', stop.refused)
+				return c.json(f.body, f.status)
+			}
+			return c.json({ recorded: true, message: stop.message }, 200)
+		}
 		if (loaded.approvalEventId) {
 			mode = 'approved_draft'
 		} else if (mayUnapproved) {
@@ -929,7 +936,13 @@ app.openapi(sendRoute, async (c) => {
 	// claimed.
 	if (objectDraft === null) {
 		const stop = await rehearsalStop()
-		if (stop) return stop
+		if (stop) {
+			if ('refused' in stop) {
+				const f = fail(403, 'FORBIDDEN', stop.refused)
+				return c.json(f.body, f.status)
+			}
+			return c.json({ recorded: true, message: stop.message }, 200)
+		}
 	}
 
 	if (mode === 'direct') {
