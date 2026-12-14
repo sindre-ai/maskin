@@ -44,10 +44,11 @@ export function seatCapForPlan(plan: BillingPlan): number | null {
 /**
  * Seat cap for a workspace, reading the seats it actually pays for.
  *
- * Starter, Pro and Ultra are per-seat: the webhook stores the total paid seats
- * in `settings.billing.seats`, and that number is the cap. A workspace still on
- * an old price has no `seats`, so it keeps the static cap for its plan (Starter
- * and Pro 5, Ultra 25) — the one legacy payer is not cut to one seat. Free
+ * Starter, Standard, Pro and Ultra are per-seat: the webhook stores the total
+ * paid seats in `settings.billing.seats`, and that number is the cap. A
+ * workspace still on an old price has no `seats`, so it keeps the static cap
+ * for its plan (Starter, Standard and Pro 5, Ultra 25) — the one legacy payer is
+ * not cut to one seat. Free
  * (`trial`) is always 3; Enterprise is unlimited. Returns the resolved plan
  * alongside the cap so callers can report it on a rejection.
  */
@@ -71,7 +72,7 @@ export function seatCapForWorkspace(settings: unknown): {
 		typeof rawPlan === 'string' && Object.hasOwn(SEAT_CAPS, rawPlan)
 			? (rawPlan as BillingPlan)
 			: 'trial'
-	if (plan === 'starter' || plan === 'pro' || plan === 'ultra') {
+	if (plan === 'starter' || plan === 'standard' || plan === 'pro' || plan === 'ultra') {
 		const seats = billing?.seats
 		if (typeof seats === 'number' && Number.isInteger(seats) && seats > 0) {
 			return { plan, cap: seats }

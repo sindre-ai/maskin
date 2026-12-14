@@ -33,19 +33,21 @@ describe('resolvePlanCapCents', () => {
 		// Regression: prod's MASKIN_PRO_HARD_CAP_USD_CENTS pinned Pro at $20.
 		const env = {
 			MASKIN_STARTER_HARD_CAP_USD_CENTS: '2000',
+			MASKIN_STANDARD_HARD_CAP_USD_CENTS: '2000',
 			MASKIN_PRO_HARD_CAP_USD_CENTS: '2000',
 			MASKIN_TEAM_HARD_CAP_USD_CENTS: '2000',
 			MASKIN_ULTRA_HARD_CAP_USD_CENTS: '2000',
 		}
-		// 20, 50, 110 and 300 kroner at the fixed 7.0 kroner per dollar, in USD cents.
-		expect(resolvePlanCapCents('starter', env)).toBe(286)
+		// 37, 73, 50, 110 and 300 kroner at the fixed 7.0 kroner per dollar, in USD cents.
+		expect(resolvePlanCapCents('starter', env)).toBe(529)
+		expect(resolvePlanCapCents('standard', env)).toBe(1_043)
 		expect(resolvePlanCapCents('pro', env)).toBe(714)
 		expect(resolvePlanCapCents('team', env)).toBe(1_571)
 		expect(resolvePlanCapCents('ultra', env)).toBe(4_286)
 	})
 
 	it('derives each cap from the included kroner and the one rate', () => {
-		for (const plan of ['starter', 'pro', 'team', 'ultra'] as const) {
+		for (const plan of ['starter', 'standard', 'pro', 'team', 'ultra'] as const) {
 			expect(resolvePlanCapCents(plan, {})).toBe(dkkToUsdCents(INCLUDED_USAGE_DKK[plan]))
 		}
 	})

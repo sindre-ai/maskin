@@ -90,6 +90,15 @@ export const MASKIN_FREE_TRIAL_PRICE_ID = 'price_1UB7AaK6EV92oY0mB37GrcOA'
 export const MASKIN_FREE_TRIAL_LOOKUP_KEY = 'maskin_free_trial'
 
 /**
+ * The archived live-mode Starter 349 price. One live trial subscription (two
+ * seats plus LinkedIn) still sits on it, so the webhook reads it as Standard
+ * until the CCO moves that subscription to the Standard 349 price. Remove this
+ * constant once the subscription has moved (the live-mode id means it never
+ * matches a test-mode price).
+ */
+export const MASKIN_ARCHIVED_STARTER_349_PRICE_ID = 'price_1UgJqwK6EV92oY0mI7PjdK0m'
+
+/**
  * Delta 1 Checkout Session params — added to EVERY stripe.checkout.sessions.create
  * call built by createCheckoutSession, createCreditCheckoutSession, and
  * createLinkedInAddonCheckoutSession.
@@ -142,14 +151,15 @@ export interface StripeEnv {
 	 */
 	priceDkk: Record<PaidMaskinPlan, string | null>
 	/**
-	 * The per-seat kroner prices checkout sells (tax exclusive). Starter and Pro
-	 * are one line at the seat price with quantity = seats; Ultra is a base
-	 * price (three users) plus an extra-user price for every user beyond the
-	 * third. Null when unset: checkout for that plan then fails with a clear
-	 * message and the webhook cannot recognise the price.
+	 * The per-seat kroner prices checkout sells (tax exclusive). Starter,
+	 * Standard and Pro are one line at the seat price with quantity = seats;
+	 * Ultra is a base price (three users) plus an extra-user price for every
+	 * user beyond the third. Null when unset: checkout for that plan then fails
+	 * with a clear message and the webhook cannot recognise the price.
 	 */
 	priceSeat: {
 		starter: string | null
+		standard: string | null
 		pro: string | null
 		ultraBase: string | null
 		ultraSeat: string | null
@@ -177,7 +187,7 @@ export interface StripeEnv {
 interface CheckoutInputs {
 	workspaceId: string
 	plan: SellablePlan
-	/** Total user seats to bill. Starter and Pro charge every seat; Ultra charges the base plus seats - 3. */
+	/** Total user seats to bill. Starter, Standard and Pro charge every seat; Ultra charges the base plus seats - 3. */
 	seatCount: number
 	successUrl: string
 	cancelUrl: string
@@ -226,12 +236,16 @@ export function readStripeEnv(env: NodeJS.ProcessEnv = process.env): StripeEnv {
 		priceTeam: env.STRIPE_PRICE_TEAM as string,
 		priceDkk: {
 			starter: env.STRIPE_PRICE_STARTER_DKK || null,
+			// No old kroner Standard price exists; the archived Starter 349 id is
+			// mapped to Standard by MASKIN_ARCHIVED_STARTER_349_PRICE_ID.
+			standard: null,
 			pro: env.STRIPE_PRICE_PRO_DKK || null,
 			team: env.STRIPE_PRICE_TEAM_DKK || null,
 			ultra: env.STRIPE_PRICE_ULTRA_DKK || null,
 		},
 		priceSeat: {
 			starter: env.STRIPE_PRICE_STARTER_SEAT_DKK || null,
+			standard: env.STRIPE_PRICE_STANDARD_SEAT_DKK || null,
 			pro: env.STRIPE_PRICE_PRO_SEAT_DKK || null,
 			ultraBase: env.STRIPE_PRICE_ULTRA_BASE_DKK || null,
 			ultraSeat: env.STRIPE_PRICE_ULTRA_SEAT_DKK || null,
@@ -271,12 +285,12 @@ export function resetStripeClientForTests() {
 }
 
 /** The plans checkout can sell. Team is legacy: it is no longer sold. */
-export const SELLABLE_PLANS = ['starter', 'pro', 'ultra'] as const
+export const SELLABLE_PLANS = ['starter', 'standard', 'pro', 'ultra'] as const
 export type SellablePlan = (typeof SELLABLE_PLANS)[number]
 
 /**
- * The line items for a per-seat checkout. Starter and Pro are one line at the
- * seat price with quantity = seats. Ultra's base price covers `ULTRA_INCLUDED_USERS`
+ * The line items for a per-seat checkout. Starter, Standard and Pro are one
+ * line at the seat price with quantity = seats. Ultra's base price covers `ULTRA_INCLUDED_USERS`
  * users, plus the extra-user price for every user beyond them (the extra line is
  * omitted at three or fewer). Throws when this environment has no id for a line
  * it needs.
@@ -286,7 +300,7 @@ export function seatPriceLines(
 	seatCount: number,
 	env: StripeEnv,
 ): Stripe.Checkout.SessionCreateParams.LineItem[] {
-	if (plan === 'starter' || plan === 'pro') {
+	if (plan === 'starter' || plan === 'standard' || plan === 'pro') {
 		const price = env.priceSeat[plan]
 		if (!price) {
 			throw new Error(`STRIPE_PRICE_${plan.toUpperCase()}_SEAT_DKK is not configured`)
@@ -324,13 +338,19 @@ export function isLinkedInAddonPrice(priceId: string | null, env: StripeEnv): bo
 
 /**
  * Which plan a Stripe price id stands for: the per-seat kroner prices checkout
- * sells (both Ultra lines map to ultra), the old kroner prices, plus the two old
- * dollar prices (Pro, Team) that exist until the paying customer is moved.
+ * sells (both Ultra lines map to ultra), the archived Starter 349 price the one
+ * live trial subscription still sits on (Standard), the old kroner prices, plus
+ * the two old dollar prices (Pro, Team) that exist until the paying customer is
+ * moved.
  */
 export function planForPriceId(priceId: string, env: StripeEnv): PaidMaskinPlan | null {
 	if (priceId === env.priceSeat.starter) return 'starter'
+	if (priceId === env.priceSeat.standard) return 'standard'
 	if (priceId === env.priceSeat.pro) return 'pro'
 	if (priceId === env.priceSeat.ultraBase || priceId === env.priceSeat.ultraSeat) return 'ultra'
+	// Checked before the old kroner prices: while STRIPE_PRICE_STARTER_DKK still
+	// holds the archived 349 id, the subscription must read as Standard, not Starter.
+	if (priceId === MASKIN_ARCHIVED_STARTER_349_PRICE_ID) return 'standard'
 	for (const plan of PAID_PLANS) {
 		if (env.priceDkk[plan] === priceId) return plan
 	}
@@ -579,9 +599,12 @@ export function priceIdsFromSubscription(subscription: Stripe.Subscription): str
 
 /**
  * Total paid user seats on a per-seat subscription, read from its line items.
- * Starter and Pro are one line at the seat price; Ultra's base line covers
- * `ULTRA_INCLUDED_USERS` users and its extra-user line adds one seat each, so
- * the count stays a count of people. Returns null for a subscription on the old
+ * Total paid user seats on a per-seat subscription, read from its line items.
+ * Starter, Standard and Pro are one line at the seat price; Ultra's base line
+ * covers `ULTRA_INCLUDED_USERS` users and its extra-user line adds one seat
+ * each, so the count stays a count of people. The archived Starter 349 price
+ * also counts as Standard seats, so the one live trial subscription keeps its
+ * paid seat cap before it is moved. Returns null for a subscription on the old
  * USD or old DKK prices, so the webhook never writes seats for a legacy payer.
  */
 export function seatsForSubscription(
@@ -589,6 +612,7 @@ export function seatsForSubscription(
 	env: StripeEnv,
 ): number | null {
 	let starter = 0
+	let standard = 0
 	let pro = 0
 	let ultraBase = 0
 	let ultraSeat = 0
@@ -597,11 +621,14 @@ export function seatsForSubscription(
 		if (!priceId) continue
 		const quantity = typeof item.quantity === 'number' ? item.quantity : 1
 		if (priceId === env.priceSeat.starter) starter += quantity
+		else if (priceId === env.priceSeat.standard || priceId === MASKIN_ARCHIVED_STARTER_349_PRICE_ID)
+			standard += quantity
 		else if (priceId === env.priceSeat.pro) pro += quantity
 		else if (priceId === env.priceSeat.ultraBase) ultraBase += quantity
 		else if (priceId === env.priceSeat.ultraSeat) ultraSeat += quantity
 	}
 	if (starter > 0) return starter
+	if (standard > 0) return standard
 	if (pro > 0) return pro
 	if (ultraBase > 0 || ultraSeat > 0) return ultraBase * ULTRA_INCLUDED_USERS + ultraSeat
 	return null

@@ -2283,11 +2283,11 @@ export interface ClaudeOAuthImportInput {
 	nickname?: string
 }
 
-export type BillingPlan = 'trial' | 'starter' | 'pro' | 'team' | 'ultra' | 'enterprise'
+export type BillingPlan = 'trial' | 'starter' | 'standard' | 'pro' | 'team' | 'ultra' | 'enterprise'
 export type BillingStatus = 'active' | 'past_due' | 'canceled' | 'incomplete'
 
 export interface BillingCheckoutInput {
-	plan: 'starter' | 'pro' | 'ultra'
+	plan: 'starter' | 'standard' | 'pro' | 'ultra'
 	/** Total user seats to bill. Omitted means the server uses the current human member count. */
 	seat_count?: number
 	success_url: string

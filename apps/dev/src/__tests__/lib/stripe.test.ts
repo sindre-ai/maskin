@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
 	CREDIT_TOPUP_BOUNDS_MINOR,
 	CREDIT_TOPUP_METADATA_KIND,
+	MASKIN_ARCHIVED_STARTER_349_PRICE_ID,
 	createCheckoutSession,
 	createCreditCheckoutSession,
 	hardCapForPrice,
@@ -30,6 +31,7 @@ const VALID_ENV = {
 	STRIPE_PRICE_TEAM_DKK: 'price_team_dkk',
 	STRIPE_PRICE_ULTRA_DKK: 'price_ultra_dkk',
 	STRIPE_PRICE_STARTER_SEAT_DKK: 'price_starter_seat',
+	STRIPE_PRICE_STANDARD_SEAT_DKK: 'price_standard_seat',
 	STRIPE_PRICE_PRO_SEAT_DKK: 'price_pro_seat',
 	STRIPE_PRICE_ULTRA_BASE_DKK: 'price_ultra_base',
 	STRIPE_PRICE_ULTRA_SEAT_DKK: 'price_ultra_seat',
@@ -57,6 +59,7 @@ describe('readStripeEnv', () => {
 		})
 		expect(env.priceSeat).toEqual({
 			starter: 'price_starter_seat',
+			standard: 'price_standard_seat',
 			pro: 'price_pro_seat',
 			ultraBase: 'price_ultra_base',
 			ultraSeat: 'price_ultra_seat',
@@ -107,12 +110,15 @@ describe('readStripeEnv', () => {
 describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 	const env = readStripeEnv(VALID_ENV)
 
-	it('builds one seat-price line for Starter and Pro', () => {
+	it('builds one seat-price line for Starter, Standard and Pro', () => {
 		expect(seatPriceLines('starter', 1, env)).toEqual([
 			{ price: 'price_starter_seat', quantity: 1 },
 		])
 		expect(seatPriceLines('starter', 3, env)).toEqual([
 			{ price: 'price_starter_seat', quantity: 3 },
+		])
+		expect(seatPriceLines('standard', 3, env)).toEqual([
+			{ price: 'price_standard_seat', quantity: 3 },
 		])
 		expect(seatPriceLines('pro', 3, env)).toEqual([{ price: 'price_pro_seat', quantity: 3 }])
 	})
@@ -141,6 +147,7 @@ describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 
 	it('maps the per-seat prices, the old kroner prices and the two old dollar prices to a plan', () => {
 		expect(planForPriceId('price_starter_seat', env)).toBe('starter')
+		expect(planForPriceId('price_standard_seat', env)).toBe('standard')
 		expect(planForPriceId('price_pro_seat', env)).toBe('pro')
 		expect(planForPriceId('price_ultra_base', env)).toBe('ultra')
 		expect(planForPriceId('price_ultra_seat', env)).toBe('ultra')
@@ -150,6 +157,9 @@ describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 		expect(planForPriceId('price_ultra_dkk', env)).toBe('ultra')
 		expect(planForPriceId('price_pro', env)).toBe('pro')
 		expect(planForPriceId('price_team', env)).toBe('team')
+		// The one live trial subscription still sits on the archived Starter 349
+		// price; it must read as Standard, not Starter.
+		expect(planForPriceId(MASKIN_ARCHIVED_STARTER_349_PRICE_ID, env)).toBe('standard')
 	})
 
 	it('returns null for an unknown price id', () => {
@@ -157,7 +167,9 @@ describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 	})
 
 	it('stores the kroner-derived cap for a kroner price', () => {
-		expect(hardCapForPrice('starter', 'price_starter_dkk', env)).toBe(286)
+		expect(hardCapForPrice('starter', 'price_starter_dkk', env)).toBe(529)
+		expect(hardCapForPrice('standard', 'price_standard_seat', env)).toBe(1_043)
+		expect(hardCapForPrice('standard', MASKIN_ARCHIVED_STARTER_349_PRICE_ID, env)).toBe(1_043)
 		expect(hardCapForPrice('pro', 'price_pro_dkk', env)).toBe(714)
 		expect(hardCapForPrice('team', 'price_team_dkk', env)).toBe(1_571)
 		expect(hardCapForPrice('ultra', 'price_ultra_dkk', env)).toBe(4_286)
@@ -301,8 +313,9 @@ describe('seatsForSubscription', () => {
 			items: { data: items.map(({ id, quantity }) => ({ price: { id }, quantity })) },
 		}) as unknown as Stripe.Subscription
 
-	it('reads Starter and Pro seat quantity from their one line', () => {
+	it('reads Starter, Standard and Pro seat quantity from their one line', () => {
 		expect(seatsForSubscription(subWith({ id: 'price_starter_seat', quantity: 4 }), env)).toBe(4)
+		expect(seatsForSubscription(subWith({ id: 'price_standard_seat', quantity: 2 }), env)).toBe(2)
 		expect(seatsForSubscription(subWith({ id: 'price_pro_seat', quantity: 2 }), env)).toBe(2)
 	})
 
@@ -319,6 +332,19 @@ describe('seatsForSubscription', () => {
 			),
 		).toBe(5)
 		expect(seatsForSubscription(subWith({ id: 'price_ultra_base', quantity: 1 }), env)).toBe(3)
+	})
+
+	it('counts the archived Starter 349 price as Standard seats', () => {
+		// The live trial subscription has two seats plus the LinkedIn add-on.
+		expect(
+			seatsForSubscription(
+				subWith(
+					{ id: 'price_linkedin', quantity: 1 },
+					{ id: MASKIN_ARCHIVED_STARTER_349_PRICE_ID, quantity: 2 },
+				),
+				env,
+			),
+		).toBe(2)
 	})
 
 	it('returns null for a legacy USD or old DKK price, so no seats are written', () => {
@@ -383,6 +409,7 @@ describe('createCheckoutSession', () => {
 	// the line items against the same kroner prices checkout sells.
 	const UNIT_DKK: Record<string, number> = {
 		price_starter_seat: PLAN_PRICE_DKK.starter,
+		price_standard_seat: PLAN_PRICE_DKK.standard,
 		price_pro_seat: PLAN_PRICE_DKK.pro,
 		price_ultra_base: PLAN_PRICE_DKK.ultra,
 		price_ultra_seat: ULTRA_EXTRA_USER_DKK,
@@ -391,8 +418,10 @@ describe('createCheckoutSession', () => {
 		lines.reduce((sum, line) => sum + (UNIT_DKK[String(line.price)] ?? 0) * (line.quantity ?? 1), 0)
 
 	it.each([
-		['starter', 1, 349],
-		['starter', 3, 1047],
+		['starter', 1, 179],
+		['starter', 3, 537],
+		['standard', 1, 349],
+		['standard', 3, 1047],
 		['pro', 1, 995],
 		['pro', 3, 2985],
 		['ultra', 1, 4995],

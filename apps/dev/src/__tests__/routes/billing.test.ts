@@ -51,6 +51,7 @@ const VALID_ENV = {
 	STRIPE_PRICE_TEAM_DKK: 'price_team_dkk',
 	STRIPE_PRICE_ULTRA_DKK: 'price_ultra_dkk',
 	STRIPE_PRICE_STARTER_SEAT_DKK: 'price_starter_seat',
+	STRIPE_PRICE_STANDARD_SEAT_DKK: 'price_standard_seat',
 	STRIPE_PRICE_PRO_SEAT_DKK: 'price_pro_seat',
 	STRIPE_PRICE_ULTRA_BASE_DKK: 'price_ultra_base',
 	STRIPE_PRICE_ULTRA_SEAT_DKK: 'price_ultra_seat',
@@ -188,6 +189,7 @@ describe('POST /api/billing/checkout', () => {
 
 	it.each([
 		['starter', 'price_starter_seat'],
+		['standard', 'price_standard_seat'],
 		['pro', 'price_pro_seat'],
 		['ultra', 'price_ultra_base'],
 	])('starts checkout for %s with the per-seat price ids from env', async (plan, priceId) => {
@@ -220,7 +222,8 @@ describe('POST /api/billing/checkout', () => {
 		// The route hands the env it read to createCheckoutSession, which picks the
 		// per-seat price for the plan: the id for this plan must be the one from env.
 		const seatEnv = vi.mocked(createCheckoutSession).mock.calls[0]?.[2]?.priceSeat
-		const got = plan === 'ultra' ? seatEnv?.ultraBase : seatEnv?.[plan as 'starter' | 'pro']
+		const got =
+			plan === 'ultra' ? seatEnv?.ultraBase : seatEnv?.[plan as 'starter' | 'standard' | 'pro']
 		expect(got).toBe(priceId)
 		expect(createCheckoutSession).toHaveBeenCalledWith(
 			expect.anything(),
@@ -698,7 +701,8 @@ describe('GET /api/billing/usage', () => {
 
 	it.each([
 		['trial', 714],
-		['starter', 286],
+		['starter', 529],
+		['standard', 1_043],
 		['ultra', 4_286],
 	])('falls back to the kroner cap for %s with no stored cap', async (plan, cap) => {
 		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
