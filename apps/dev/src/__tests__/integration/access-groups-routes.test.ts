@@ -308,7 +308,7 @@ describe('what an agent is shown for its groups (Integration)', () => {
 	})
 
 	it('has no groups on an integration that has none', async () => {
-		const s = await setup('github')
+		const s = await setup('dinero')
 
 		const view = await describeAgentAccess(db, s.ws.id, s.agent.id)
 
