@@ -344,7 +344,7 @@ describe('POST /api/webhooks/stripe', () => {
 					current_period_start: 1_700_000_000,
 					current_period_end: 1_702_592_000,
 					metadata: { workspace_id: workspaceId },
-					// Ultra is base (one user) + two extra users = 3 paid seats.
+					// Ultra base (three users) + two extra users = 5 paid seats.
 					items: {
 						data: [
 							{ price: { id: 'price_ultra_base' }, quantity: 1 },
@@ -358,7 +358,7 @@ describe('POST /api/webhooks/stripe', () => {
 		const res = await postWebhook(app, {})
 		expect(res.status).toBe(200)
 		const update = findWorkspaceUpdate(calls.updates)
-		expect(update.settings.billing).toMatchObject({ plan: 'ultra', seats: 3 })
+		expect(update.settings.billing).toMatchObject({ plan: 'ultra', seats: 5 })
 	})
 
 	it('writes the code Pro cap even when MASKIN_PRO_HARD_CAP_USD_CENTS holds an old value', async () => {

@@ -396,7 +396,8 @@ describe('createCheckoutSession', () => {
 		['pro', 1, 995],
 		['pro', 3, 2985],
 		['ultra', 1, 4995],
-		['ultra', 3, 7585],
+		['ultra', 3, 4995],
+		['ultra', 5, 7585],
 	] as const)('%s at %i seats bills %i kr', async (plan, seats, expected) => {
 		const create = vi.fn().mockResolvedValue({ id: 'cs_x', url: 'https://stripe.test/cs_x' })
 		const stripe = { checkout: { sessions: { create } } } as unknown as Stripe
