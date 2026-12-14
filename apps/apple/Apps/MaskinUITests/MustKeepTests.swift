@@ -155,8 +155,14 @@ final class MustKeepTests: XCTestCase {
 		// The card shows the first lines of the draft; Show full draft makes it the long card this row is about.
 		let showFull = app.buttons["Show full draft"].firstMatch
 		if showFull.waitForExistence(timeout: 5) { showFull.tap() }
-		for _ in 0..<3 { app.swipeDown() }
+		// Jump to latest shows once the chat is more than 420pt from the bottom. Three swipes land close to
+		// that line on this chat, so on a slow runner they sometimes stop short: swipe until it shows.
 		let jump = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Jump to latest'")).firstMatch
+		for _ in 0..<8 {
+			app.swipeDown()
+			if jump.waitForExistence(timeout: 2) { break }
+		}
+		if !jump.exists { dumpScreen("mk05-no-jump") }
 		XCTAssertTrue(jump.waitForExistence(timeout: 10), "scrolled up, the chat offers Jump to latest")
 		jump.tap()
 		XCTAssertTrue(jump.waitForNonExistence(timeout: 10), "Jump to latest takes the chat to the bottom, and the button goes away")
