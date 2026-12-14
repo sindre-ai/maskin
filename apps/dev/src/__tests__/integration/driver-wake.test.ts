@@ -228,6 +228,17 @@ describe('DriverWaker', () => {
 		})
 	})
 
+	it('wakes nobody when someone else moves an insight the driver owns through triage', async () => {
+		const insight = await makeObject('insight', 'new')
+
+		await moved(insight.id, 'insight', 'new', 'processing', otherAgentId)
+		await moved(insight.id, 'insight', 'processing', 'clustered', otherAgentId)
+		await flushAll(driverId, insight.id)
+
+		expect(startSessionMock).not.toHaveBeenCalled()
+		expect(wokenEvents()).toHaveLength(0)
+	})
+
 	it('wakes the task owner when someone else moves the task to todo', async () => {
 		const task = await makeObject('task', 'backlog')
 
