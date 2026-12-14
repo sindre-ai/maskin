@@ -15,6 +15,8 @@ import {
 	priceIdsFromSubscription,
 	readStripeEnv,
 	resetStripeClientForTests,
+	resetStripeLookupKeyCacheForTests,
+	resolveSeatPriceIds,
 	resolveWorkspaceIdFromEvent,
 	seatPriceLines,
 	seatsForSubscription,
@@ -40,6 +42,7 @@ const VALID_ENV = {
 
 beforeEach(() => {
 	resetStripeClientForTests()
+	resetStripeLookupKeyCacheForTests()
 })
 
 afterEach(() => {
@@ -179,6 +182,64 @@ describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 	it('keeps the old dollar cap while a subscription is on an old dollar price', () => {
 		expect(hardCapForPrice('pro', 'price_pro', env)).toBe(4_900)
 		expect(hardCapForPrice('team', 'price_team', env)).toBe(20_000)
+	})
+})
+
+describe('resolveSeatPriceIds (lookup keys)', () => {
+	const list = vi.fn()
+	const stripeWithPrices = { prices: { list } } as unknown as Stripe
+	const envWithLookupKey = readStripeEnv({
+		...VALID_ENV,
+		STRIPE_PRICE_PRO_SEAT_DKK: 'maskin_pro_995_user_monthly_dkk',
+	})
+
+	it('passes a price id through untouched without calling Stripe', async () => {
+		list.mockClear()
+		const env = readStripeEnv(VALID_ENV)
+		const resolved = await resolveSeatPriceIds(stripeWithPrices, env)
+		expect(resolved.priceSeat).toEqual(env.priceSeat)
+		expect(list).not.toHaveBeenCalled()
+	})
+
+	it('resolves a lookup key to the price id the client returns', async () => {
+		list.mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
+		const resolved = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)
+		expect(resolved.priceSeat.pro).toBe('price_resolved_pro')
+		expect(list).toHaveBeenCalledWith({
+			lookup_keys: ['maskin_pro_995_user_monthly_dkk'],
+			limit: 1,
+		})
+	})
+
+	it('caches the resolution across calls', async () => {
+		list.mockClear()
+		list.mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
+		const first = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)
+		const second = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)
+		expect(first.priceSeat.pro).toBe('price_resolved_pro')
+		expect(second.priceSeat.pro).toBe('price_resolved_pro')
+		expect(list).toHaveBeenCalledTimes(1)
+	})
+
+	it('fails loudly with the env var and key when a lookup key does not resolve', async () => {
+		list.mockResolvedValue({ data: [] })
+		await expect(resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)).rejects.toThrow(
+			/STRIPE_PRICE_PRO_SEAT_DKK.*maskin_pro_995_user_monthly_dkk/,
+		)
+	})
+
+	it('maps a subscription on a resolved lookup-key price to its plan and seats', async () => {
+		list.mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
+		const resolved = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)
+		expect(planForPriceId('price_resolved_pro', resolved)).toBe('pro')
+		const sub = {
+			items: { data: [{ price: { id: 'price_resolved_pro' }, quantity: 2 }] },
+		} as unknown as Stripe.Subscription
+		expect(planFromSubscription(sub, resolved)).toEqual({
+			plan: 'pro',
+			priceId: 'price_resolved_pro',
+		})
+		expect(seatsForSubscription(sub, resolved)).toBe(2)
 	})
 })
 
@@ -383,6 +444,38 @@ describe('createCheckoutSession', () => {
 		expect(params.metadata?.seats).toBe('1')
 		expect(params.subscription_data?.metadata?.seats).toBe('1')
 		expect(params.line_items).toEqual([{ price: 'price_pro_seat', quantity: 1 }])
+	})
+
+	it('resolves a lookup key in the seat env before building the line item', async () => {
+		const create = vi
+			.fn()
+			.mockResolvedValue({ id: 'cs_lookup', url: 'https://stripe.test/cs_lookup' })
+		const list = vi.fn().mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
+		const stripe = {
+			checkout: { sessions: { create } },
+			prices: { list },
+		} as unknown as Stripe
+		const lookupEnv = readStripeEnv({
+			...VALID_ENV,
+			STRIPE_PRICE_PRO_SEAT_DKK: 'maskin_pro_995_user_monthly_dkk',
+		})
+		await createCheckoutSession(
+			stripe,
+			{
+				workspaceId: 'ws-1',
+				plan: 'pro',
+				seatCount: 2,
+				successUrl: 'https://app.test/success',
+				cancelUrl: 'https://app.test/cancel',
+			},
+			lookupEnv,
+		)
+		expect(list).toHaveBeenCalledWith({
+			lookup_keys: ['maskin_pro_995_user_monthly_dkk'],
+			limit: 1,
+		})
+		const params = create.mock.calls[0][0] as Stripe.Checkout.SessionCreateParams
+		expect(params.line_items).toEqual([{ price: 'price_resolved_pro', quantity: 2 }])
 	})
 
 	it('reuses an existing Stripe customer when one is supplied', async () => {
