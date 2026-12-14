@@ -141,7 +141,7 @@ function PillGroup<T extends string | number>({
  * Settings, Billing: the one daily target for the workspace (slice 1a of the
  * daily budget bet), set as a percent of the plan. It only reports for now: the
  * stop-at share is stored and nothing is held or stopped. Mounted by the
- * Billing route behind the daily-budget flag.
+ * Billing route.
  */
 export function DailyBudgetSection({
 	workspaceId,
