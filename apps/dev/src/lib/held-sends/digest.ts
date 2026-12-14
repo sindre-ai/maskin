@@ -225,6 +225,8 @@ export async function buildAutoActionDigest(
 		}))
 	}
 
+	const offers = await listStandingRuleOffers(db, params.workspaceId)
+
 	return {
 		workspace_id: params.workspaceId,
 		since: since.toISOString(),

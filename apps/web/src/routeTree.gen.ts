@@ -285,16 +285,16 @@ const AuthedWorkspaceIdSettingsIntegrationsRoute =
     path: '/integrations',
     getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
   } as any)
-const AuthedWorkspaceIdSettingsAutonomyRoute =
-  AuthedWorkspaceIdSettingsAutonomyRouteImport.update({
-    id: '/autonomy',
-    path: '/autonomy',
-    getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
-  } as any)
 const AuthedWorkspaceIdSettingsBillingRoute =
   AuthedWorkspaceIdSettingsBillingRouteImport.update({
     id: '/billing',
     path: '/billing',
+    getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
+  } as any)
+const AuthedWorkspaceIdSettingsAutonomyRoute =
+  AuthedWorkspaceIdSettingsAutonomyRouteImport.update({
+    id: '/autonomy',
+    path: '/autonomy',
     getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
   } as any)
 const AuthedWorkspaceIdSessionsSessionIdRoute =
@@ -1054,18 +1054,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedWorkspaceIdSettingsIntegrationsRouteImport
       parentRoute: typeof AuthedWorkspaceIdSettingsRoute
     }
-    '/_authed/$workspaceId/settings/autonomy': {
-      id: '/_authed/$workspaceId/settings/autonomy'
-      path: '/autonomy'
-      fullPath: '/$workspaceId/settings/autonomy'
-      preLoaderRoute: typeof AuthedWorkspaceIdSettingsAutonomyRouteImport
-      parentRoute: typeof AuthedWorkspaceIdSettingsRoute
-    }
     '/_authed/$workspaceId/settings/billing': {
       id: '/_authed/$workspaceId/settings/billing'
       path: '/billing'
       fullPath: '/$workspaceId/settings/billing'
       preLoaderRoute: typeof AuthedWorkspaceIdSettingsBillingRouteImport
+      parentRoute: typeof AuthedWorkspaceIdSettingsRoute
+    }
+    '/_authed/$workspaceId/settings/autonomy': {
+      id: '/_authed/$workspaceId/settings/autonomy'
+      path: '/autonomy'
+      fullPath: '/$workspaceId/settings/autonomy'
+      preLoaderRoute: typeof AuthedWorkspaceIdSettingsAutonomyRouteImport
       parentRoute: typeof AuthedWorkspaceIdSettingsRoute
     }
     '/_authed/$workspaceId/sessions/$sessionId': {

@@ -123,6 +123,7 @@ const revokeRowRoute = createRoute({
 			description: 'Revoked',
 			content: { 'application/json': { schema: z.object({ ok: z.literal(true) }) } },
 		},
+		400: { description: 'Bad request', content: { 'application/json': { schema: errorSchema } } },
 		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
 		404: { description: 'No such rule', content: { 'application/json': { schema: errorSchema } } },
 	},

@@ -138,7 +138,8 @@ export interface StandingRuleOffer {
 	kindLabel: string
 	audience: MandateAudience
 	clean: number
-	tier: MandateTier
+	/** The offer always writes a Check then do row: it replaces the person's tap on a Draft group. */
+	tier: 'check_then_do'
 }
 
 export interface PilotFlow {
@@ -358,7 +359,7 @@ function buildLadder(
 						(r) => kinds.includes(r.kind) && (r.agentId === null || r.agentId === agent.id),
 					)
 					const tier = strictestTier(matching.map((r) => r.tier))
-					const viaDraft = !group.wholeIntegration && group.draft
+					const viaDraft = !shape.wholeIntegration && group.draft
 					const answer = ladderRung(level, tier, viaDraft)
 					const row = matching.find((r) => r.tier === tier) ?? null
 					const scope =
@@ -608,7 +609,7 @@ async function loadPilotFlows(db: Database, workspaceId: string): Promise<PilotF
 		)
 		.orderBy(desc(objects.updatedAt))
 		.limit(50)
-	return rows.map((r) => ({ id: r.id, title: r.title }))
+	return rows.map((r) => ({ id: r.id, title: r.title ?? 'Untitled flow' }))
 }
 
 const LIMITS = [
