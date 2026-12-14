@@ -504,7 +504,10 @@ async function loadOffers(
 		const agentId = d.data?.description?.agentId
 		const audience = d.data?.description?.audience
 		if (!agentId || !audience) continue
-		facts.set(d.entity_id, { agentId, audience, floorId: d.data?.inputs?.floorId ?? null })
+		// Newest first, so the first decision for one object is the one the case belongs to.
+		if (!facts.has(d.entity_id)) {
+			facts.set(d.entity_id, { agentId, audience, floorId: d.data?.inputs?.floorId ?? null })
+		}
 	}
 	const cases = (await db.execute(sql`
 		select object_id::text as object_id, kind, person_verdict, checker_verdict
