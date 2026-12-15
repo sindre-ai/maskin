@@ -53,6 +53,8 @@ export async function loadApprovedSlackMessage(
 			text: string
 			contentHash: string
 			authorActorId: string | null
+			/** The draft's Channel line, so the rules can read the channel's audience. */
+			channel: string
 		}) => Promise<boolean>
 	},
 ) {
@@ -102,6 +104,7 @@ export async function loadApprovedSlackMessage(
 			text: preview.body,
 			contentHash: preview.content_hash,
 			authorActorId: object.createdBy,
+			channel,
 		})
 		if (params.requireApproval !== false && !released) {
 			throw new SlackSendRefusal(

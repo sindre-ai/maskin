@@ -5,7 +5,9 @@ import { capturePosthogEvent } from '../../../analytics/posthog'
 import { trackSendExecuted } from '../../../analytics/send-events'
 import { HeldForWindowError, holdOrThrow } from '../../../held-sends/window'
 import { logger } from '../../../logger'
+import type { AudienceFacts } from '../../../mandates/audience'
 import { checkReleaseAtDraft, refusalFromRules } from '../../../mandates/release-rules'
+import { loadMandateRows } from '../../../mandates/rows'
 import { decideSend, deniedMessage, pilotIsReason, withPilotReason } from '../../../send-gate'
 import {
 	type SlackConversation,
@@ -406,12 +408,39 @@ async function slackHeldText(ctx: SlackPostContext, tool: string, text: string):
 }
 
 /**
+ * The audience of a Slack send, from the channel's own records. A regular channel of this
+ * workspace is internal, so a Do and tell or Check then do row can hold it. A channel shared
+ * across workspaces (Slack Connect) reaches outside, and a channel the lookup cannot resolve, stay
+ * first contact, which is a hard floor: unknown is first contact, as everywhere else in the gate.
+ */
+async function slackAudienceFacts(ctx: SlackPostContext, ref: string): Promise<AudienceFacts> {
+	try {
+		const channelId = await resolveChannelId(ctx, ref)
+		const json = await slackGet<ChannelInfoResponse>('conversations.info', ctx.botToken, {
+			channel: channelId,
+		})
+		const channel = json.channel
+		if (!channel || typeof channel.id !== 'string') return {}
+		const shared = Boolean(
+			channel.is_shared ||
+				channel.is_ext_shared ||
+				channel.is_org_shared ||
+				channel.is_pending_ext_shared,
+		)
+		return shared ? {} : { internal: true }
+	} catch {
+		// A channel that cannot be read is not established, so it stays first contact.
+		return {}
+	}
+}
+
+/**
  * The mandate rules for a Slack send that goes out with no person's yes on the exact text: a direct
  * call with text, or a draft with no approval. Throws the refusal when a row or a hard floor holds
  * it. `mode` is the agent's send setting: at Draft (ask_first) a Check then do row is the owner's
  * standing approval, so it returns true only when that row's result passed; at Full (always_allow)
- * the rules can only tighten. A Slack channel is never established as internal from records, so the
- * audience is first contact until something can show otherwise.
+ * the rules can only tighten. A channel of this workspace is internal; a shared or unresolvable
+ * channel is first contact, so only an internal channel can be held on a row.
  */
 async function applySlackRules(
 	ctx: SlackPostContext,
@@ -437,9 +466,21 @@ async function applySlackRules(
 		 * released edit would have nothing to update.
 		 */
 		target?: string | null
+		/** The channel the send is for, read for its audience facts. No channel means first contact. */
+		channel?: string | null
 	} = {},
 ): Promise<boolean> {
 	if (!ctx.db) return false
+	// Read the rows once here so a workspace with none keeps today's behaviour without a Slack
+	// lookup, the common case and what every no-row test pins.
+	let hasRows = true
+	try {
+		hasRows = (await loadMandateRows(ctx.db, ctx.workspaceId)).length > 0
+	} catch {
+		hasRows = true
+	}
+	if (!hasRows) return mode === 'always_allow'
+	const facts = options.channel ? await slackAudienceFacts(ctx, options.channel) : {}
 	const holdKind = options.holdKind ?? SLACK_MESSAGE_KIND
 	const call = {
 		workspaceId: ctx.workspaceId,
@@ -448,6 +489,7 @@ async function applySlackRules(
 		kind: SLACK_MESSAGE_KIND,
 		text: send.text,
 		viaDraft: send.viaDraft,
+		facts,
 		objectId: send.objectId ?? null,
 		...(send.viaDraft && send.objectId && send.contentHash
 			? {
@@ -536,6 +578,11 @@ interface ChannelInfoResponse {
 		is_private?: boolean
 		is_archived?: boolean
 		is_member?: boolean
+		/** Slack Connect and cross-workspace flags: a channel with any of these reaches outside. */
+		is_shared?: boolean
+		is_ext_shared?: boolean
+		is_org_shared?: boolean
+		is_pending_ext_shared?: boolean
 		num_members?: number
 		created?: number
 		topic?: { value?: string }
@@ -645,8 +692,9 @@ export function createSlackMcpServer(
 								},
 								ruleMode,
 								// A held reply keeps its thread: the parent ts is passed in the call,
-								// not written on the draft, so it rides the hold to release.
-								{ target: args.thread_ts ?? null },
+								// not written on the draft, so it rides the hold to release. The draft's
+								// channel decides the audience, so a shared channel stays first contact.
+								{ target: args.thread_ts ?? null, channel: draft.channel },
 							),
 					})
 					channel = await resolveChannelId(ctx, approved.channel)
@@ -659,7 +707,9 @@ export function createSlackMcpServer(
 					if (!args.channel || !args.text) {
 						throw new SlackSendRefusal('Give channel and text (or object_id for a draft).')
 					}
-					await applySlackRules(ctx, { text: args.text, viaDraft: false }, ruleMode)
+					await applySlackRules(ctx, { text: args.text, viaDraft: false }, ruleMode, {
+						channel: args.channel,
+					})
 					channel = await resolveChannelId(ctx, args.channel)
 					text = args.text
 				}
@@ -1176,7 +1226,7 @@ export function createSlackMcpServer(
 								ruleMode,
 								// An edit's target message id is passed in the call, not on the draft, so it
 								// rides the hold; the slack_edit sender replays chat.update at release.
-								{ holdKind: SLACK_EDIT_KIND, target: args.ts },
+								{ holdKind: SLACK_EDIT_KIND, target: args.ts, channel: draft.channel },
 							),
 					})
 					channelId = await resolveChannelId(ctx, approved.channel)
@@ -1190,7 +1240,9 @@ export function createSlackMcpServer(
 					if (!args.channel || !args.text) {
 						throw new SlackSendRefusal('Give channel and text (or object_id for a draft).')
 					}
-					await applySlackRules(ctx, { text: args.text, viaDraft: false }, ruleMode)
+					await applySlackRules(ctx, { text: args.text, viaDraft: false }, ruleMode, {
+						channel: args.channel,
+					})
 					channelId = await resolveChannelId(ctx, args.channel)
 					text = args.text
 				}

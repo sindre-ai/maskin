@@ -48,12 +48,34 @@ const KINDS = [
 let fetchMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
-	fetchMock = vi.fn().mockResolvedValue({
-		ok: true,
-		json: async () => ({ ok: true, ts: '1717000001.000200', channel: CHANNEL_ID }),
-	} as Response)
+	fetchMock = vi.fn(async (input: unknown) => {
+		const url = String(input)
+		// A regular channel of this workspace is internal, so a Do and tell row can hold it.
+		if (url.includes('/conversations.info')) {
+			return {
+				ok: true,
+				json: async () => ({
+					ok: true,
+					channel: {
+						id: CHANNEL_ID,
+						is_shared: false,
+						is_ext_shared: false,
+						is_org_shared: false,
+						is_pending_ext_shared: false,
+					},
+				}),
+			} as Response
+		}
+		return {
+			ok: true,
+			json: async () => ({ ok: true, ts: '1717000001.000200', channel: CHANNEL_ID }),
+		} as Response
+	})
 	vi.stubGlobal('fetch', fetchMock)
 })
+
+/** The calls that actually post or edit, so the channel-audience read is not counted as a send. */
+const chatCalls = () => fetchMock.mock.calls.filter(([input]) => String(input).includes('/chat.'))
 
 afterEach(() => {
 	vi.unstubAllGlobals()
@@ -141,7 +163,7 @@ describe('the Slack send tool with a Do and tell row', () => {
 		})
 		expect(result.isError).toBeUndefined()
 		expect(result.content[0]?.text).toContain('Held for 15 minutes')
-		expect(fetchMock).not.toHaveBeenCalled()
+		expect(chatCalls()).toHaveLength(0)
 
 		const rows = await heldRows(s)
 		expect(rows).toHaveLength(1)
@@ -168,8 +190,8 @@ describe('the Slack send tool with a Do and tell row', () => {
 		await windowPasses(held.id)
 		expect(await releaseDueSends(db)).toMatchObject({ released: 1 })
 
-		expect(fetchMock).toHaveBeenCalledTimes(1)
-		const [, init] = fetchMock.mock.calls[0] as [string, { body: string }]
+		expect(chatCalls()).toHaveLength(1)
+		const [, init] = chatCalls()[0] as [string, { body: string }]
 		expect(JSON.parse(init.body)).toMatchObject({
 			channel: CHANNEL_ID,
 			text: 'Release 4.2 is out.',
@@ -200,7 +222,7 @@ describe('the Slack edit tool with a Do and tell row', () => {
 		})
 		expect(result.isError).toBeUndefined()
 		expect(result.content[0]?.text).toContain('Held for 15 minutes')
-		expect(fetchMock).not.toHaveBeenCalled()
+		expect(chatCalls()).toHaveLength(0)
 
 		const rows = await heldRows(s)
 		expect(rows).toHaveLength(1)
@@ -227,8 +249,8 @@ describe('the Slack edit tool with a Do and tell row', () => {
 		await windowPasses(held.id)
 		expect(await releaseDueSends(db)).toMatchObject({ released: 1 })
 
-		expect(fetchMock).toHaveBeenCalledTimes(1)
-		const [url, init] = fetchMock.mock.calls[0] as [string, { body: string }]
+		expect(chatCalls()).toHaveLength(1)
+		const [url, init] = chatCalls()[0] as [string, { body: string }]
 		expect(url).toContain('/chat.update')
 		expect(JSON.parse(init.body)).toMatchObject({
 			channel: CHANNEL_ID,
