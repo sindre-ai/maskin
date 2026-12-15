@@ -1579,7 +1579,7 @@ describe('gmail_send_email: the mandate rules on the route', () => {
 
 		expect(await releaseDueSends(db)).toMatchObject({ released: 1 })
 		expect(fetchMock).toHaveBeenCalledTimes(1)
-		expect(sentMime()).toContain('Thursday works.')
+		expect(sentMime()).toContain(Buffer.from('Hi Ada, Thursday works.').toString('base64'))
 		expect(await gmailActions(s.workspace.id, s.gmail.id)).toContain('sent')
 		const [released] = await db
 			.select()
