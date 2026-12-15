@@ -24,7 +24,7 @@ import { db, getTestActorId } from './global-setup'
  * sweeper and the registered sender line up for every kind the gate can hold, not that a provider
  * accepts the call.
  */
-const KINDS = [
+const KINDS: string[] = [
 	'email',
 	'agent_email',
 	'slack_message',
@@ -35,7 +35,7 @@ const KINDS = [
 	'linkedin_comment',
 	'linkedin_comment_reply',
 	'linkedin_post_edit',
-] as const
+]
 
 afterEach(() => {
 	for (const kind of KINDS) unregisterHeldSendSender(kind)
