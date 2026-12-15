@@ -150,6 +150,16 @@ export const FLAGS = {
 	 */
 	WHY_PAGE: 'why-page',
 	/**
+	 * Gates the one autonomy page in Settings (bet [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
+	 * task [Build one page for the ladder](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/67df0b05-8ad6-4e19-8caf-9bf87d364287)):
+	 * the ladder per tool group, every exception row with its effective answer, the floors, the
+	 * checker's agreement per kind, the standing-rule offers and the pilot cap. Web, actor-scoped:
+	 * the route and the Settings nav read it once. Off means no page and no nav item. The routes
+	 * behind it are additive: a read, a row write, a revoke and a read-only preview. Retire once the
+	 * page is on for everyone.
+	 */
+	MANDATES_PAGE: 'mandates-page',
+	/**
 	 * Caps the pushes an agent causes at 5 a day for the person (bet Mandates, autonomy and trace
 	 * for every actor, task 5). Ask cards (needs_you) and a person's own messages are never
 	 * counted or held back. Backend only, actor-scoped on the person the push is for: read once per

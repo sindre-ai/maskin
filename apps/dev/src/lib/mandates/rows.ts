@@ -1,7 +1,7 @@
 import type { Database, Transaction } from '@maskin/db'
 import { mandates } from '@maskin/db/schema'
 import type { MandateSource, MandateTier } from '@maskin/shared'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
 import type { MandateRowInput } from './types'
 
@@ -40,6 +40,8 @@ export interface SetMandateParams {
 	tier: MandateRowInput['tier']
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	/** 'earned' is a person accepting the digest's standing-rule offer. Defaults to 'person'. */
+	source?: 'person' | 'earned'
 }
 
 export class MandateWriteRefused extends Error {}
@@ -62,7 +64,7 @@ export async function setMandateRow(db: Database, p: SetMandateParams): Promise<
 		tier: p.tier,
 		maxAmount: p.maxAmount == null ? null : String(p.maxAmount),
 		maxPerDay: p.maxPerDay ?? null,
-		source: 'person' as const,
+		source: p.source ?? ('person' as const),
 		setBy: p.actorId,
 		cause: null,
 	}
@@ -133,4 +135,23 @@ export async function lowerMandateRow(
 	params: { rowId: string; cause: string },
 ): Promise<'lowered' | 'unchanged'> {
 	return (await lowerMandateRowTraced(db, params)).result
+}
+
+/**
+ * Revokes one row. Only a human admin or owner, for the same reason a write is: an agent that
+ * could revoke a row could lift the rule that holds it. Returns false when no such row is in this
+ * workspace.
+ */
+export async function removeMandateRow(
+	db: Database,
+	p: { workspaceId: string; rowId: string; actorId: string },
+): Promise<boolean> {
+	if (!(await isWorkspaceHumanAdminOrOwner(db, p.actorId, p.workspaceId))) {
+		throw new MandateWriteRefused('Only a human admin or owner can change the mandate rules')
+	}
+	const removed = await db
+		.delete(mandates)
+		.where(and(eq(mandates.id, p.rowId), eq(mandates.workspaceId, p.workspaceId)))
+		.returning({ id: mandates.id })
+	return removed.length > 0
 }

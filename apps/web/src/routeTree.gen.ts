@@ -49,6 +49,7 @@ import { Route as AuthedWorkspaceIdSettingsKeysRouteImport } from './routes/_aut
 import { Route as AuthedWorkspaceIdSettingsKeychainRouteImport } from './routes/_authed/$workspaceId/settings/keychain'
 import { Route as AuthedWorkspaceIdSettingsIntegrationsRouteImport } from './routes/_authed/$workspaceId/settings/integrations'
 import { Route as AuthedWorkspaceIdSettingsBillingRouteImport } from './routes/_authed/$workspaceId/settings/billing'
+import { Route as AuthedWorkspaceIdSettingsAutonomyRouteImport } from './routes/_authed/$workspaceId/settings/autonomy'
 import { Route as AuthedWorkspaceIdSessionsSessionIdRouteImport } from './routes/_authed/$workspaceId/sessions/$sessionId'
 import { Route as AuthedWorkspaceIdPeopleActorIdRouteImport } from './routes/_authed/$workspaceId/people.$actorId'
 import { Route as AuthedWorkspaceIdObjectsObjectIdRouteImport } from './routes/_authed/$workspaceId/objects/$objectId'
@@ -290,6 +291,12 @@ const AuthedWorkspaceIdSettingsBillingRoute =
     path: '/billing',
     getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
   } as any)
+const AuthedWorkspaceIdSettingsAutonomyRoute =
+  AuthedWorkspaceIdSettingsAutonomyRouteImport.update({
+    id: '/autonomy',
+    path: '/autonomy',
+    getParentRoute: () => AuthedWorkspaceIdSettingsRoute,
+  } as any)
 const AuthedWorkspaceIdSessionsSessionIdRoute =
   AuthedWorkspaceIdSessionsSessionIdRouteImport.update({
     id: '/sessions/$sessionId',
@@ -429,6 +436,7 @@ export interface FileRoutesByFullPath {
   '/$workspaceId/objects/$objectId': typeof AuthedWorkspaceIdObjectsObjectIdRoute
   '/$workspaceId/people/$actorId': typeof AuthedWorkspaceIdPeopleActorIdRoute
   '/$workspaceId/sessions/$sessionId': typeof AuthedWorkspaceIdSessionsSessionIdRoute
+  '/$workspaceId/settings/autonomy': typeof AuthedWorkspaceIdSettingsAutonomyRoute
   '/$workspaceId/settings/billing': typeof AuthedWorkspaceIdSettingsBillingRoute
   '/$workspaceId/settings/integrations': typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   '/$workspaceId/settings/keychain': typeof AuthedWorkspaceIdSettingsKeychainRouteWithChildren
@@ -485,6 +493,7 @@ export interface FileRoutesByTo {
   '/$workspaceId/objects/$objectId': typeof AuthedWorkspaceIdObjectsObjectIdRoute
   '/$workspaceId/people/$actorId': typeof AuthedWorkspaceIdPeopleActorIdRoute
   '/$workspaceId/sessions/$sessionId': typeof AuthedWorkspaceIdSessionsSessionIdRoute
+  '/$workspaceId/settings/autonomy': typeof AuthedWorkspaceIdSettingsAutonomyRoute
   '/$workspaceId/settings/billing': typeof AuthedWorkspaceIdSettingsBillingRoute
   '/$workspaceId/settings/integrations': typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   '/$workspaceId/settings/keys': typeof AuthedWorkspaceIdSettingsKeysRoute
@@ -545,6 +554,7 @@ export interface FileRoutesById {
   '/_authed/$workspaceId/objects/$objectId': typeof AuthedWorkspaceIdObjectsObjectIdRoute
   '/_authed/$workspaceId/people/$actorId': typeof AuthedWorkspaceIdPeopleActorIdRoute
   '/_authed/$workspaceId/sessions/$sessionId': typeof AuthedWorkspaceIdSessionsSessionIdRoute
+  '/_authed/$workspaceId/settings/autonomy': typeof AuthedWorkspaceIdSettingsAutonomyRoute
   '/_authed/$workspaceId/settings/billing': typeof AuthedWorkspaceIdSettingsBillingRoute
   '/_authed/$workspaceId/settings/integrations': typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   '/_authed/$workspaceId/settings/keychain': typeof AuthedWorkspaceIdSettingsKeychainRouteWithChildren
@@ -606,6 +616,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/objects/$objectId'
     | '/$workspaceId/people/$actorId'
     | '/$workspaceId/sessions/$sessionId'
+    | '/$workspaceId/settings/autonomy'
     | '/$workspaceId/settings/billing'
     | '/$workspaceId/settings/integrations'
     | '/$workspaceId/settings/keychain'
@@ -662,6 +673,7 @@ export interface FileRouteTypes {
     | '/$workspaceId/objects/$objectId'
     | '/$workspaceId/people/$actorId'
     | '/$workspaceId/sessions/$sessionId'
+    | '/$workspaceId/settings/autonomy'
     | '/$workspaceId/settings/billing'
     | '/$workspaceId/settings/integrations'
     | '/$workspaceId/settings/keys'
@@ -721,6 +733,7 @@ export interface FileRouteTypes {
     | '/_authed/$workspaceId/objects/$objectId'
     | '/_authed/$workspaceId/people/$actorId'
     | '/_authed/$workspaceId/sessions/$sessionId'
+    | '/_authed/$workspaceId/settings/autonomy'
     | '/_authed/$workspaceId/settings/billing'
     | '/_authed/$workspaceId/settings/integrations'
     | '/_authed/$workspaceId/settings/keychain'
@@ -1048,6 +1061,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedWorkspaceIdSettingsBillingRouteImport
       parentRoute: typeof AuthedWorkspaceIdSettingsRoute
     }
+    '/_authed/$workspaceId/settings/autonomy': {
+      id: '/_authed/$workspaceId/settings/autonomy'
+      path: '/autonomy'
+      fullPath: '/$workspaceId/settings/autonomy'
+      preLoaderRoute: typeof AuthedWorkspaceIdSettingsAutonomyRouteImport
+      parentRoute: typeof AuthedWorkspaceIdSettingsRoute
+    }
     '/_authed/$workspaceId/sessions/$sessionId': {
       id: '/_authed/$workspaceId/sessions/$sessionId'
       path: '/sessions/$sessionId'
@@ -1215,6 +1235,7 @@ const AuthedWorkspaceIdSettingsKeychainRouteWithChildren =
   )
 
 interface AuthedWorkspaceIdSettingsRouteChildren {
+  AuthedWorkspaceIdSettingsAutonomyRoute: typeof AuthedWorkspaceIdSettingsAutonomyRoute
   AuthedWorkspaceIdSettingsBillingRoute: typeof AuthedWorkspaceIdSettingsBillingRoute
   AuthedWorkspaceIdSettingsIntegrationsRoute: typeof AuthedWorkspaceIdSettingsIntegrationsRoute
   AuthedWorkspaceIdSettingsKeychainRoute: typeof AuthedWorkspaceIdSettingsKeychainRouteWithChildren
@@ -1234,6 +1255,8 @@ interface AuthedWorkspaceIdSettingsRouteChildren {
 
 const AuthedWorkspaceIdSettingsRouteChildren: AuthedWorkspaceIdSettingsRouteChildren =
   {
+    AuthedWorkspaceIdSettingsAutonomyRoute:
+      AuthedWorkspaceIdSettingsAutonomyRoute,
     AuthedWorkspaceIdSettingsBillingRoute:
       AuthedWorkspaceIdSettingsBillingRoute,
     AuthedWorkspaceIdSettingsIntegrationsRoute:

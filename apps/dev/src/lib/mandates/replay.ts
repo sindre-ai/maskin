@@ -1,8 +1,8 @@
 import type { Database } from '@maskin/db'
 import { events } from '@maskin/db/schema'
 import { GATE_DECISION_ACTION, type GateOutcome, MANDATE_TIER_LABELS } from '@maskin/shared'
-import type { MandateTier, ReplayControl } from '@maskin/shared'
-import { and, eq } from 'drizzle-orm'
+import type { MandateAudience, MandateInitiator, MandateTier, ReplayControl } from '@maskin/shared'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { decideAction } from './decide'
 import type { GateDecisionData } from './record'
 import { loadMandateRows } from './rows'
@@ -205,4 +205,112 @@ export async function replayStoredDecision(
 		level: levelNow === undefined ? record.inputs.level : levelNow,
 		levelSource: levelNow === undefined ? 'as_then' : 'now',
 	})
+}
+
+/** The row an owner is about to save, before it has an id. */
+export interface PreviewRowInput {
+	agentId: string | null
+	kind: string
+	audience: MandateAudience | null
+	initiator: MandateInitiator | null
+	tier: MandateTier
+	maxAmount?: number | null
+	maxPerDay?: number | null
+}
+
+export interface PreviewExample {
+	eventId: number
+	thenOutcome: GateOutcome
+	nowOutcome: GateOutcome
+	summary: string
+}
+
+export interface RowEditPreview {
+	/** How many stored decisions of this kind had the inputs to replay. */
+	examined: number
+	/** How many of them would go another way under the edited row. */
+	changed: number
+	examples: PreviewExample[]
+	/** One plain sentence for the page. */
+	summary: string
+}
+
+/**
+ * The replay an owner sees before saving a row: the last 30 decisions of this kind, run against
+ * today's rows with the edited row in place of the one it would replace. Reads only: it writes no
+ * record, sends and releases nothing, and does not call the checker. A decision recorded without
+ * the inputs the replay needs is skipped and counted only in examined.
+ */
+export async function previewRowEdit(
+	db: Database,
+	p: { workspaceId: string; row: PreviewRowInput; limit?: number },
+): Promise<RowEditPreview> {
+	const limit = Math.min(Math.max(p.limit ?? 30, 1), 50)
+	const today = await loadMandateRows(db, p.workspaceId)
+	const draft: MandateRowInput = {
+		id: 'preview',
+		agentId: p.row.agentId,
+		kind: p.row.kind,
+		audience: p.row.audience,
+		initiator: p.row.initiator,
+		tier: p.row.tier,
+		maxAmount: p.row.maxAmount ?? null,
+		maxPerDay: p.row.maxPerDay ?? null,
+		source: 'person',
+	}
+	const rows = [
+		...today.filter(
+			(r) =>
+				!(
+					r.kind === draft.kind &&
+					r.agentId === draft.agentId &&
+					r.audience === draft.audience &&
+					r.initiator === draft.initiator
+				),
+		),
+		draft,
+	]
+	const decisions = await db
+		.select()
+		.from(events)
+		.where(
+			and(
+				eq(events.workspaceId, p.workspaceId),
+				eq(events.action, GATE_DECISION_ACTION),
+				sql`${events.data} -> 'description' ->> 'kind' = ${p.row.kind}`,
+			),
+		)
+		.orderBy(desc(events.id))
+		.limit(limit)
+
+	let examined = 0
+	let changed = 0
+	const examples: PreviewExample[] = []
+	for (const decision of decisions) {
+		const record = (decision.data ?? null) as Partial<GateDecisionData> | null
+		if (!record || !hasStoredInputs(record) || !record.inputs) continue
+		examined += 1
+		const result = replayRecord(record, {
+			rows,
+			level: record.inputs.level,
+			levelSource: 'as_then',
+		})
+		if (result.status !== 'ok' || !result.changed) continue
+		changed += 1
+		if (examples.length < 5) {
+			examples.push({
+				eventId: decision.id,
+				thenOutcome: result.thenOutcome,
+				nowOutcome: result.nowOutcome,
+				summary: result.summary,
+			})
+		}
+	}
+	const summary =
+		examined === 0
+			? 'No recent decisions of this kind can be replayed, so there is nothing to compare.'
+			: changed === 0
+				? `None of the last ${examined} decisions of this kind would go another way.`
+				: `${changed} of the last ${examined} decisions of this kind would go another way.`
+	return { examined, changed, examples, summary }
 }

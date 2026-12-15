@@ -1,0 +1,225 @@
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
+import type { Database } from '@maskin/db'
+import { MANDATE_AUDIENCES, MANDATE_INITIATORS, MANDATE_TIERS } from '@maskin/shared'
+import { createApiError, validationFailureHook } from '../lib/errors'
+import { buildMandatesOverview } from '../lib/mandates/overview'
+import { previewRowEdit } from '../lib/mandates/replay'
+import { MandateWriteRefused, removeMandateRow, setMandateRow } from '../lib/mandates/rows'
+import { errorSchema } from '../lib/openapi-schemas'
+import { isWorkspaceHumanAdminOrOwner, isWorkspaceMember } from '../lib/workspace-auth'
+
+type Env = {
+	Variables: {
+		db: Database
+		actorId: string
+	}
+}
+
+const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
+
+const rowSchema = z.object({
+	agent_id: z.string().uuid().nullable().optional(),
+	kind: z.string().min(1).max(120),
+	audience: z.enum(MANDATE_AUDIENCES).nullable().optional(),
+	initiator: z.enum(MANDATE_INITIATORS).nullable().optional(),
+	tier: z.enum(MANDATE_TIERS),
+	max_amount: z.number().positive().nullable().optional(),
+	max_per_day: z.number().int().positive().nullable().optional(),
+	source: z.enum(['person', 'earned']).optional(),
+})
+
+const previewSchema = z.object({
+	agent_id: z.string().uuid().nullable().optional(),
+	kind: z.string().min(1).max(120),
+	audience: z.enum(MANDATE_AUDIENCES).nullable().optional(),
+	initiator: z.enum(MANDATE_INITIATORS).nullable().optional(),
+	tier: z.enum(MANDATE_TIERS),
+	max_amount: z.number().positive().nullable().optional(),
+	max_per_day: z.number().int().positive().nullable().optional(),
+})
+
+/**
+ * GET /api/mandates/overview
+ *
+ * Everything the one autonomy page shows: the ladder per tool group and agent, every exception
+ * row with its effective answer and source, the floors, the checker's agreement per kind, the
+ * standing-rule offers, the pilot cap and the named limits. Reads only. Any member may read it;
+ * can_edit says whether this caller may change a row.
+ */
+app.get('/overview', async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const actorId = c.get('actorId')
+	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	return c.json(await buildMandatesOverview(db, workspaceId, actorId))
+})
+
+const setRowRoute = createRoute({
+	method: 'post',
+	path: '/rows',
+	'x-viewer-policy': 'writer',
+	tags: ['Mandates'],
+	summary: 'Set one exception row',
+	description:
+		'Sets one rule for an agent, kind, audience or initiator. Only a human admin or owner; a second write for the same scope replaces the first. source earned is the one tap on the standing-rule offer.',
+	request: { body: { content: { 'application/json': { schema: rowSchema } }, required: true } },
+	responses: {
+		201: {
+			description: 'Saved',
+			content: {
+				'application/json': { schema: z.object({ id: z.string().uuid() }) },
+			},
+		},
+		400: { description: 'Bad row', content: { 'application/json': { schema: errorSchema } } },
+		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
+	},
+})
+
+app.openapi(setRowRoute, async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const body = c.req.valid('json')
+	try {
+		const id = await setMandateRow(db, {
+			workspaceId,
+			actorId: c.get('actorId'),
+			agentId: body.agent_id ?? null,
+			kind: body.kind,
+			audience: body.audience ?? null,
+			initiator: body.initiator ?? null,
+			tier: body.tier,
+			maxAmount: body.max_amount ?? null,
+			maxPerDay: body.max_per_day ?? null,
+			source: body.source,
+		})
+		return c.json({ id }, 201)
+	} catch (err) {
+		if (err instanceof MandateWriteRefused) {
+			return c.json(createApiError('FORBIDDEN', err.message), 403)
+		}
+		throw err
+	}
+})
+
+const revokeRowRoute = createRoute({
+	method: 'delete',
+	path: '/rows/{id}',
+	'x-viewer-policy': 'writer',
+	tags: ['Mandates'],
+	summary: 'Revoke one exception row',
+	description:
+		'Removes the rule. A human admin or owner only. The next action runs with the group level alone, so this can only loosen what the row held.',
+	request: { params: z.object({ id: z.string().uuid() }) },
+	responses: {
+		200: {
+			description: 'Revoked',
+			content: { 'application/json': { schema: z.object({ ok: z.literal(true) }) } },
+		},
+		400: { description: 'Bad request', content: { 'application/json': { schema: errorSchema } } },
+		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
+		404: { description: 'No such rule', content: { 'application/json': { schema: errorSchema } } },
+	},
+})
+
+app.openapi(revokeRowRoute, async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const { id } = c.req.valid('param')
+	try {
+		const removed = await removeMandateRow(db, {
+			workspaceId,
+			rowId: id,
+			actorId: c.get('actorId'),
+		})
+		if (!removed) return c.json(createApiError('NOT_FOUND', 'No such rule.'), 404)
+		return c.json({ ok: true as const }, 200)
+	} catch (err) {
+		if (err instanceof MandateWriteRefused) {
+			return c.json(createApiError('FORBIDDEN', err.message), 403)
+		}
+		throw err
+	}
+})
+
+const previewRoute = createRoute({
+	method: 'post',
+	path: '/replay-preview',
+	'x-viewer-policy': 'writer',
+	tags: ['Mandates'],
+	summary: 'Replay an edited row against the last 30 decisions',
+	description:
+		'Reads only: the last 30 decisions of the kind, run against today’s rows with the edited row in place, and how many would go another way. Nothing is written, sent or released, and the checker is not called.',
+	request: {
+		body: { content: { 'application/json': { schema: previewSchema } }, required: true },
+	},
+	responses: {
+		200: {
+			description: 'The comparison',
+			content: {
+				'application/json': {
+					schema: z.object({
+						examined: z.number(),
+						changed: z.number(),
+						examples: z.array(
+							z.object({
+								eventId: z.number(),
+								thenOutcome: z.string(),
+								nowOutcome: z.string(),
+								summary: z.string(),
+							}),
+						),
+						summary: z.string(),
+					}),
+				},
+			},
+		},
+		400: { description: 'Bad row', content: { 'application/json': { schema: errorSchema } } },
+		403: { description: 'A person only', content: { 'application/json': { schema: errorSchema } } },
+		404: { description: 'Not found', content: { 'application/json': { schema: errorSchema } } },
+	},
+})
+
+app.openapi(previewRoute, async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const actorId = c.get('actorId')
+	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	if (!(await isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId))) {
+		return c.json(
+			createApiError('FORBIDDEN', 'Only a human admin or owner can preview a rule change.'),
+			403,
+		)
+	}
+	const body = c.req.valid('json')
+	const result = await previewRowEdit(db, {
+		workspaceId,
+		row: {
+			agentId: body.agent_id ?? null,
+			kind: body.kind,
+			audience: body.audience ?? null,
+			initiator: body.initiator ?? null,
+			tier: body.tier,
+			maxAmount: body.max_amount ?? null,
+			maxPerDay: body.max_per_day ?? null,
+		},
+	})
+	return c.json(result, 200)
+})
+
+export default app

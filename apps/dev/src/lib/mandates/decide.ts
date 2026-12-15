@@ -1,4 +1,4 @@
-import type { GateOutcome, MandateTier } from '@maskin/shared'
+import type { GateOutcome, MandateAudience, MandateInitiator, MandateTier } from '@maskin/shared'
 import type {
 	ActionDescription,
 	DecisionCause,
@@ -35,7 +35,15 @@ const TIER_OUTCOME: Record<MandateTier, GateOutcome> = {
 	ask: 'ask',
 }
 
-function rowMatches(row: MandateRowInput, d: ActionDescription): boolean {
+/** The fields of an action a row is matched on. */
+export type RowMatch = {
+	agentId: string
+	kind: string
+	audience: MandateAudience | null
+	initiator: MandateInitiator | null
+}
+
+function rowMatches(row: MandateRowInput, d: RowMatch): boolean {
 	if (row.kind !== d.kind) return false
 	if (row.agentId !== null && row.agentId !== d.agentId) return false
 	if (row.audience !== null && row.audience !== d.audience) return false
@@ -51,17 +59,10 @@ const specificity = (row: MandateRowInput): number =>
 	(row.audience !== null ? 1 : 0) +
 	(row.initiator !== null ? 1 : 0)
 
-/**
- * The row that applies: the most specific match, and among equals the strictest. Deterministic,
- * whatever order the rows come in.
- */
-export function pickRow(
-	rows: readonly MandateRowInput[],
-	d: ActionDescription,
-): MandateRowInput | null {
+/** The most specific of these rows, and among equals the strictest. Deterministic, whatever order. */
+function bestAmong(rows: readonly MandateRowInput[]): MandateRowInput | null {
 	let best: MandateRowInput | null = null
 	for (const row of rows) {
-		if (!rowMatches(row, d)) continue
 		if (!best) {
 			best = row
 			continue
@@ -76,6 +77,36 @@ export function pickRow(
 		}
 	}
 	return best
+}
+
+/**
+ * The row that applies: the most specific match, and among equals the strictest. Deterministic,
+ * whatever order the rows come in.
+ */
+export function pickRow(rows: readonly MandateRowInput[], d: RowMatch): MandateRowInput | null {
+	return bestAmong(rows.filter((row) => rowMatches(row, d)))
+}
+
+/**
+ * The row the gate applies to a plain action of a group for this agent, with no audience or
+ * initiator pinned: every whole-group row of the group's kinds is a candidate, the most specific
+ * wins, and among equals the strictest. The ladder reads the answer through this, so a row scoped
+ * to one agent can never be outvoted by a stricter row that covers everyone.
+ */
+export function pickLadderRow(
+	rows: readonly MandateRowInput[],
+	kinds: readonly string[],
+	agentId: string,
+): MandateRowInput | null {
+	return bestAmong(
+		rows.filter(
+			(r) =>
+				kinds.includes(r.kind) &&
+				(r.agentId === null || r.agentId === agentId) &&
+				r.audience === null &&
+				r.initiator === null,
+		),
+	)
 }
 
 function limitExceeded(row: MandateRowInput, d: ActionDescription): 'amount' | 'volume' | null {
