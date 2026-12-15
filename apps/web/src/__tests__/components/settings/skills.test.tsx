@@ -70,7 +70,9 @@ vi.mock('@/hooks/use-workspace-skills', () => ({
 // Route is imported after the mocks so the component picks up the mocked hooks.
 import {
 	Route,
+	SKILL_DESCRIPTION_SOFT_LIMIT,
 	deriveNameFromFileName,
+	estimateSkillIndexTokens,
 	formatSize,
 	sortSkills,
 	toSkillUpload,
@@ -796,6 +798,58 @@ describe('settings/skills helpers', () => {
 				sort: 'updatedAt',
 				order: 'desc',
 			})
+		})
+	})
+
+	describe('description cost (skill-description-cost flag)', () => {
+		const longDescription = 'x'.repeat(SKILL_DESCRIPTION_SOFT_LIMIT + 40)
+		const longContent = `---\nname: wordy\ndescription: ${longDescription}\n---\n\nBody`
+
+		it('estimates name plus description at four characters a token', () => {
+			expect(estimateSkillIndexTokens('abcd', 'a'.repeat(96))).toBe(25)
+			expect(estimateSkillIndexTokens('abc', '')).toBe(1)
+		})
+
+		it('shows no token count and no warning with the flag off', async () => {
+			searchState.skill = 'wordy'
+			mockUseWorkspaceSkills.mockReturnValue({
+				data: [buildSkill({ name: 'wordy', description: longDescription })],
+				isLoading: false,
+			})
+			mockUseWorkspaceSkill.mockReturnValue({
+				data: { ...buildSkill({ name: 'wordy' }), content: longContent },
+				isLoading: false,
+			})
+			renderPage()
+
+			expect(screen.queryByText(/tokens$/)).not.toBeInTheDocument()
+			await screen.findByLabelText('SKILL.md')
+			expect(screen.queryByRole('status')).not.toBeInTheDocument()
+		})
+
+		it('shows the token count on each row and a warning past the limit, and still saves', async () => {
+			localStorage.setItem('ff:skill-description-cost', 'on')
+			const user = userEvent.setup()
+			searchState.skill = 'wordy'
+			mockUseWorkspaceSkills.mockReturnValue({
+				data: [buildSkill({ name: 'wordy', description: longDescription })],
+				isLoading: false,
+			})
+			mockUseWorkspaceSkill.mockReturnValue({
+				data: { ...buildSkill({ name: 'wordy' }), content: longContent },
+				isLoading: false,
+			})
+			renderPage()
+
+			const expectedTokens = estimateSkillIndexTokens('wordy', longDescription)
+			expect(screen.getByText(`~${expectedTokens} tokens`)).toBeInTheDocument()
+
+			const warning = await screen.findByRole('status')
+			expect(warning).toHaveTextContent(`${longDescription.length} characters`)
+
+			await user.click(screen.getByRole('button', { name: 'Save' }))
+			expect(mockUpdateMutate).toHaveBeenCalledTimes(1)
+			localStorage.removeItem('ff:skill-description-cost')
 		})
 	})
 })

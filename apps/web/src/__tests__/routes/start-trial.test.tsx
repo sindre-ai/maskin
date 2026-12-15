@@ -92,23 +92,22 @@ describe('start-trial page promo code', () => {
 		expect(trial.start).not.toHaveBeenCalled()
 	})
 
-	it('says 7 days on the card form and 14 days once a valid code is applied, then 7 again', async () => {
+	it('says 14 days on the card form and with a valid code applied', async () => {
 		const user = userEvent.setup()
 		trial.checkPromo.mockResolvedValue({ valid: true, trial_days: 14 })
 		renderPage()
 		await screen.findByTestId('card-fields')
-		expect(screen.getByRole('heading', { name: 'Start your 7-day trial' })).toBeTruthy()
-		expect(screen.getByRole('button', { name: 'Start 7-day trial' })).toBeTruthy()
+		expect(screen.getByRole('heading', { name: 'Start your 14-day trial' })).toBeTruthy()
+		expect(screen.getByRole('button', { name: 'Start 14-day trial' })).toBeTruthy()
 
 		await apply(user, 'friends-2026')
 
 		expect(await screen.findByText('Your trial lasts 14 days.')).toBeTruthy()
 		expect(screen.getByRole('button', { name: 'Start 14-day trial' })).toBeTruthy()
-		expect(screen.queryByRole('button', { name: 'Start 7-day trial' })).toBeNull()
 
 		await user.click(screen.getByRole('button', { name: 'Remove' }))
 
-		expect(await screen.findByRole('button', { name: 'Start 7-day trial' })).toBeTruthy()
+		expect(await screen.findByRole('button', { name: 'Start 14-day trial' })).toBeTruthy()
 		expect(screen.queryByText('Your trial lasts 14 days.')).toBeNull()
 	})
 

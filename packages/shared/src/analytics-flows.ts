@@ -19,6 +19,11 @@ export const FLOW_STEPS = {
 		'welcome_replied',
 		'intro_shown',
 		'intro_clicked',
+		// The card step at sign-up, before the first run. card_shown on every card setup the server
+		// starts (a reload sends it again, so readers count distinct people); card_saved when the
+		// card starts the trial. The promo path sends trial_started with promo true instead.
+		'card_shown',
+		'card_saved',
 		'first_run_started',
 		'first_run_completed',
 		'result_opened',
@@ -104,7 +109,7 @@ export type FlowTrialState = (typeof FLOW_TRIAL_STATES)[number]
 /**
  * Optional extras for a step whose meaning depends on how the person got there: a category
  * and a position, never text. `via` and `step_index` are sent by `intro_clicked`; `trial_state`
- * by the first-result steps (`intro_shown`, `first_run_started`, `first_run_completed`).
+ * by the first-result steps (`intro_shown`, `card_saved`, `first_run_started`, `first_run_completed`).
  */
 export type FlowStepDetail = {
 	/** The workspace's card trial state when the step was sent. */

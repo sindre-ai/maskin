@@ -8,8 +8,10 @@
  *   1. `unipileClient.getProfile({ identifier: 'me' })` → the connected
  *      human's URN, `public_identifier` (→ `unipile_acc_slug`), display name.
  *   2. `unipileClient.getManagedCompanyPages(account_id)` → admined pages:
- *      URN, `public_identifier` (→ `identity_slug`), display name,
- *      `mailbox_id`, `messaging_enabled`.
+ *      the v2 list sends `id`, `name`, `mailbox_id` and `messaging_enabled`;
+ *      `readPageIdentity` derives the organization URN from the id and falls
+ *      back to the id for the identity slug when the list has no
+ *      `public_identifier` (the v1 shape sent that on the list, v2 does not).
  *   3. For each identity (personal + every admined page), call
  *      `registerLinkedInMcpInstance(cfg)`. Idempotent — re-registering the
  *      same `(acc_slug, identity_slug)` replaces the prior instance's
@@ -34,6 +36,7 @@ import {
 } from '@maskin/mcp/linkedin'
 import { logger } from '../../../logger'
 import { LinkedInIntegrationError, classifyLinkedInResponse } from './errors'
+import { buildInstanceConfig, readPageIdentity } from './fan-out'
 import type {
 	LinkedInClient,
 	LinkedInHttpResult,
@@ -177,26 +180,24 @@ export async function enumerateLinkedInIdentitiesAndRegister(
 	const instances: LinkedInMcpInstanceConfig[] = [personalCfg]
 
 	for (const page of pages) {
-		if (!page.object_urn || !page.public_identifier) {
-			logger.warn('linkedin-unipile enumeration: page missing urn/public_identifier, skipping', {
+		const identity = readPageIdentity(page as LinkedInManagedPage & Record<string, unknown>)
+		if (!identity) {
+			logger.warn('linkedin-unipile enumeration: page missing id, skipping', {
 				integrationId: params.integrationId,
-				pageName: page.name,
+				pageName: page.name ?? page.id,
 			})
 			continue
 		}
-		const pageCfg: LinkedInMcpInstanceConfig = {
-			workspaceId: params.workspaceId,
-			actorId: params.actorId,
-			integrationId: params.integrationId,
-			unipileAccountId: params.unipileAccountId,
-			unipileAccSlug: accSlug,
-			identityType: 'company_page',
-			identityUrn: page.object_urn,
-			identitySlug: page.public_identifier,
-			displayName: page.name || page.public_identifier,
-			mailboxId: page.mailbox_id ?? null,
-			messagingEnabled: Boolean(page.messaging_enabled),
-		}
+		const pageCfg = buildInstanceConfig(
+			{
+				workspaceId: params.workspaceId,
+				actorId: params.actorId,
+				integrationId: params.integrationId,
+				unipileAccountId: params.unipileAccountId,
+				unipileAccSlug: accSlug,
+			},
+			identity,
+		)
 		registerLinkedInMcpInstance(pageCfg)
 		instances.push(pageCfg)
 	}

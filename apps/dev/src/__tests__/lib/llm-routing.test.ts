@@ -18,6 +18,7 @@ vi.mock('../../lib/crypto', () => ({
 import { API_KEY_CREDIT_MARK_WINDOW_MS, fingerprintStoredKey } from '../../lib/api-key-credit-mark'
 import {
 	PRO_HARD_CAP_DEFAULT_USD_CENTS,
+	STANDARD_HARD_CAP_DEFAULT_USD_CENTS,
 	STARTER_HARD_CAP_DEFAULT_USD_CENTS,
 	TEAM_HARD_CAP_DEFAULT_USD_CENTS,
 	ULTRA_HARD_CAP_DEFAULT_USD_CENTS,
@@ -414,7 +415,7 @@ describe('resolveLlmRoute priority order', () => {
 			process.env.MASKIN_FALLBACK_MODEL = 'deepseek/deepseek-v4-flash'
 		})
 
-		it.each(['starter', 'pro', 'team', 'ultra', 'trial'] as const)(
+		it.each(['starter', 'standard', 'pro', 'team', 'ultra', 'trial'] as const)(
 			'%s plan routes through Maskin OR + Deepseek v4 Flash',
 			async (plan) => {
 				const settings = emptySettings()
@@ -799,10 +800,57 @@ describe('checkPlanCap', () => {
 		expect(err).toBeInstanceOf(TrialNotStartedError)
 		// A plan cap error too, so everything that already treats those quietly does the same.
 		expect(err).toBeInstanceOf(PlanCapExceededError)
-		expect(err.message).toBe('Your trial has not started. Add a card to begin your 7 days.')
+		expect(err.message).toBe('Your trial has not started. Add a card to begin your 14 days.')
 	})
 
 	it('lets a trial workspace run once its trial has started', async () => {
+		const settings = emptySettings()
+		settings.billing = { plan: 'trial', trial_state: 'started', period_start: 0 }
+		const db = dbWithSessionUsage([])
+		await expect(
+			checkPlanCap({ db, workspaceId: 'ws-1', wsSettings: settings, enterprise: false }),
+		).resolves.toBeUndefined()
+	})
+
+	it('stops a trial whose 14 day clock has run out, even under the 50 kr budget', async () => {
+		const nowSec = Math.floor(Date.now() / 1000)
+		const settings = emptySettings()
+		settings.billing = {
+			plan: 'trial',
+			trial_state: 'started',
+			period_start: nowSec - 15 * 24 * 60 * 60,
+			period_end: nowSec - 24 * 60 * 60,
+		}
+		const db = dbWithSessionUsage([])
+		const err = await checkPlanCap({
+			db,
+			workspaceId: 'ws-1',
+			wsSettings: settings,
+			enterprise: false,
+		}).catch((e) => e)
+		expect(err).toBeInstanceOf(PlanCapExceededError)
+		expect(err.plan).toBe('trial')
+		expect(err.periodEnd).toBe((nowSec - 24 * 60 * 60) * 1000)
+		expect(err.message).toContain('14-day trial has ended')
+	})
+
+	it('lets an ended trial keep running on a paid credit balance', async () => {
+		const nowSec = Math.floor(Date.now() / 1000)
+		const settings = emptySettings()
+		settings.billing = {
+			plan: 'trial',
+			trial_state: 'started',
+			period_start: nowSec - 15 * 24 * 60 * 60,
+			period_end: nowSec - 24 * 60 * 60,
+			credit_balance_cents: 500,
+		}
+		const db = dbWithSessionUsage([])
+		await expect(
+			checkPlanCap({ db, workspaceId: 'ws-1', wsSettings: settings, enterprise: false }),
+		).resolves.toBeUndefined()
+	})
+
+	it('does not start a clock on a trial with no period_end', async () => {
 		const settings = emptySettings()
 		settings.billing = { plan: 'trial', trial_state: 'started', period_start: 0 }
 		const db = dbWithSessionUsage([])
@@ -836,6 +884,7 @@ describe('checkPlanCap', () => {
 	// plan's published default instead of to infinity.
 	it.each([
 		['starter', STARTER_HARD_CAP_DEFAULT_USD_CENTS],
+		['standard', STANDARD_HARD_CAP_DEFAULT_USD_CENTS],
 		['pro', PRO_HARD_CAP_DEFAULT_USD_CENTS],
 		['team', TEAM_HARD_CAP_DEFAULT_USD_CENTS],
 		['ultra', ULTRA_HARD_CAP_DEFAULT_USD_CENTS],
@@ -855,6 +904,7 @@ describe('checkPlanCap', () => {
 
 	it.each([
 		['starter', STARTER_HARD_CAP_DEFAULT_USD_CENTS],
+		['standard', STANDARD_HARD_CAP_DEFAULT_USD_CENTS],
 		['pro', PRO_HARD_CAP_DEFAULT_USD_CENTS],
 		['team', TEAM_HARD_CAP_DEFAULT_USD_CENTS],
 		['ultra', ULTRA_HARD_CAP_DEFAULT_USD_CENTS],

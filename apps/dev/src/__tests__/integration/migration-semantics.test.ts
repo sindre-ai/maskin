@@ -794,6 +794,65 @@ describe('0186 — Skjald outcome meetings done to happened', () => {
 	})
 })
 
+// 0188 moves Teams transcript-sync meetings saved as the invalid `done` to `happened`.
+describe('0188 — Teams meetings done to happened', () => {
+	async function seedMeeting(workspaceName: string, status: string, source: string) {
+		const actorId = getTestActorId()
+		const [ws] = await sql<{ id: string }[]>`
+			INSERT INTO workspaces (name, created_by) VALUES (${workspaceName}, ${actorId})
+			RETURNING id
+		`
+		const [meeting] = await sql<{ id: string }[]>`
+			INSERT INTO objects (workspace_id, type, title, status, metadata, created_by)
+			VALUES (${ws.id}, 'meeting', 'Weekly sync', ${status}, ${sql.json({ source, external_id: workspaceName })}, ${actorId})
+			RETURNING id
+		`
+		return meeting.id
+	}
+
+	async function statusOf(id: string) {
+		const [row] = await sql<{ status: string }[]>`SELECT status FROM objects WHERE id = ${id}`
+		return row.status
+	}
+
+	it('moves a Teams meeting saved as done to happened', async () => {
+		const id = await seedMeeting('teams-done', 'done', 'microsoft-teams')
+
+		await replayMigration('0188_teams_meetings_done_to_happened.sql')
+
+		expect(await statusOf(id)).toBe('happened')
+	})
+
+	it('leaves other sources and other statuses alone', async () => {
+		const skjaldV1 = await seedMeeting('teams-other-skjald', 'done', 'skjald')
+		const fireflies = await seedMeeting('teams-other-fireflies', 'done', 'fireflies')
+		const processed = await seedMeeting('teams-processed', 'processed', 'microsoft-teams')
+
+		await replayMigration('0188_teams_meetings_done_to_happened.sql')
+
+		expect(await statusOf(skjaldV1), 'Skjald meeting stays done').toBe('done')
+		expect(await statusOf(fireflies), 'other source stays done').toBe('done')
+		expect(await statusOf(processed), 'only done rows move').toBe('processed')
+	})
+
+	it('is idempotent: a second run flips nothing and leaves updated_at alone', async () => {
+		const id = await seedMeeting('teams-idempotent', 'done', 'microsoft-teams')
+
+		await replayMigration('0188_teams_meetings_done_to_happened.sql')
+		const [first] = await sql<{ status: string; updated_at: Date }[]>`
+			SELECT status, updated_at FROM objects WHERE id = ${id}
+		`
+		expect(first.status).toBe('happened')
+
+		await replayMigration('0188_teams_meetings_done_to_happened.sql')
+		const [second] = await sql<{ status: string; updated_at: Date }[]>`
+			SELECT status, updated_at FROM objects WHERE id = ${id}
+		`
+		expect(second.status).toBe('happened')
+		expect(second.updated_at.getTime()).toBe(first.updated_at.getTime())
+	})
+})
+
 // 0187 adds the partial index GET /api/for-you reads through. The route's filter must be one the
 // index predicate covers, or the planner ignores the index and the migration does nothing.
 describe('0187 — notifications For You partial index', () => {

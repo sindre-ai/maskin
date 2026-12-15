@@ -246,6 +246,25 @@ describe('GET /api/integrations/gmail/search', () => {
 		expect(list?.url).toContain('q=no-such-thing')
 	})
 
+	it('passes a quoted name and an OR query to Gmail unchanged', async () => {
+		const calls = stubGmail()
+		const { search } = await setup(one('read'))
+
+		for (const q of [
+			'"Peter Holme Jensen"',
+			'"Martin Gade" OR bluelogistics OR from:anna@example.com',
+		]) {
+			calls.length = 0
+			const res = await search(`?q=${encodeURIComponent(q)}`)
+
+			expect(res.status).toBe(200)
+			const list = calls.find((c) => c.url.includes('/threads?'))
+			// What Gmail receives decodes to exactly the text the agent sent, so a name or an OR
+			// query is never dropped or widened into "newest threads".
+			expect(new URL(list?.url ?? '').searchParams.get('q')).toBe(q)
+		}
+	})
+
 	it('refuses an agent with no Gmail access and asks Gmail nothing', async () => {
 		const calls = stubGmail()
 		const { search } = await setup(one(null))

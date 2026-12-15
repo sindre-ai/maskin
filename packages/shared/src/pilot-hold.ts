@@ -8,14 +8,18 @@
  * website repo, a Drive write), so it falls under the integration rule below.
  */
 
-/** The Maskin tools that reach outside or cannot be undone. Normal writes inside Maskin are not here. */
+/**
+ * The Maskin tools that reach outside or cannot be undone. Normal writes inside Maskin are not here.
+ * create_notification is not held: it only puts a card in a person's For You list, nothing leaves
+ * the workspace and nothing is permanent, like create_comment with a decision block. Holding it
+ * added a second card that ranked above the item the flow was trying to raise.
+ */
 export const PILOT_HELD_MASKIN_TOOLS: ReadonlySet<string> = new Set([
 	'delete_object',
 	'delete_file',
 	'delete_loop',
 	'delete_trigger',
 	'fork_loop',
-	'create_notification',
 ])
 
 /**

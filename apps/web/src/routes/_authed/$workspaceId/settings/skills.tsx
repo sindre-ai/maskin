@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/responsive-dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	useCreateWorkspaceSkill,
 	useDeleteWorkspaceSkill,
@@ -108,6 +109,24 @@ Instructions for the agent...
 
 const MAX_UPLOAD_RETRIES = 5
 
+// Every attached skill adds its name and description to each session's skill index. The limit is
+// soft: a longer description saves, with a warning. 500 characters is about 125 tokens, picked from
+// a sample of the workspace's skills where about a third run longer.
+export const SKILL_DESCRIPTION_SOFT_LIMIT = 500
+
+// What one skill adds to a session's index: its name and description, at about 4 characters a token.
+export function estimateSkillIndexTokens(name: string, description: string): number {
+	return Math.ceil((name.length + description.length) / 4)
+}
+
+function descriptionOf(content: string): string {
+	try {
+		return parseSkillMd(content).description
+	} catch {
+		return ''
+	}
+}
+
 // The drop-zone, file picker, and Replace bundle picker all accept the same
 // set. Browsers vary on `.zip` MIME — Safari sends 'application/zip', Chrome
 // sometimes sends 'application/x-zip-compressed', so we list both extension
@@ -141,6 +160,7 @@ function SkillsPage() {
 		skill: linkedSkill,
 	} = useSearch({ from: '/_authed/$workspaceId/settings/skills' })
 	const { data: skills, isLoading } = useWorkspaceSkills(workspaceId)
+	const showCost = useFeatureFlag('skill-description-cost')
 	const [dialog, setDialog] = useState<DialogState>({ kind: 'closed' })
 	const createMutation = useCreateWorkspaceSkill(workspaceId)
 	const uploadMutation = useUploadWorkspaceSkill(workspaceId)
@@ -377,6 +397,7 @@ function SkillsPage() {
 							key={skill.id}
 							skill={skill}
 							workspaceId={workspaceId}
+							showCost={showCost}
 							onEdit={() => setDialog({ kind: 'edit', name: skill.name })}
 							onDelete={() => setDialog({ kind: 'delete', name: skill.name })}
 						/>
@@ -423,6 +444,7 @@ function SkillsPage() {
 				<SkillDialog
 					workspaceId={workspaceId}
 					editingName={dialog.kind === 'edit' ? dialog.name : null}
+					showCost={showCost}
 					onClose={() => setDialog({ kind: 'closed' })}
 				/>
 			)}
@@ -481,11 +503,13 @@ function ImportSkillButton({
 function SkillRow({
 	skill,
 	workspaceId,
+	showCost,
 	onEdit,
 	onDelete,
 }: {
 	skill: WorkspaceSkillListItem
 	workspaceId: string
+	showCost: boolean
 	onEdit: () => void
 	onDelete: () => void
 }) {
@@ -613,6 +637,14 @@ function SkillRow({
 							</span>
 						) : null}
 					</span>
+					{showCost && (
+						<span
+							className="shrink-0 text-xs text-muted-foreground"
+							title="About what this skill's name and description add to each session of an agent it is attached to"
+						>
+							~{estimateSkillIndexTokens(skill.name, skill.description ?? '')} tokens
+						</span>
+					)}
 					<RelativeTime date={skill.updatedAt} className="text-xs text-muted-foreground shrink-0" />
 				</button>
 				<DropdownMenu>
@@ -761,10 +793,12 @@ function FolderFileTree({
 function SkillDialog({
 	workspaceId,
 	editingName,
+	showCost,
 	onClose,
 }: {
 	workspaceId: string
 	editingName: string | null
+	showCost: boolean
 	onClose: () => void
 }) {
 	const isEdit = editingName !== null
@@ -785,6 +819,7 @@ function SkillDialog({
 	}, [existing.data])
 
 	const pending = createMutation.isPending || updateMutation.isPending
+	const descriptionLength = showCost ? descriptionOf(content).length : 0
 	const loadingExisting = isEdit && existing.isLoading
 	const canSave =
 		canWrite && !pending && !loadingExisting && name.trim().length > 0 && content.trim().length > 0
@@ -861,6 +896,13 @@ function SkillDialog({
 								disabled={loadingExisting}
 								readOnly={!canWrite}
 							/>
+							{descriptionLength > SKILL_DESCRIPTION_SOFT_LIMIT && (
+								<output className="mt-1 block text-xs text-warning">
+									The description is {descriptionLength} characters, over the{' '}
+									{SKILL_DESCRIPTION_SOFT_LIMIT} suggested. Every session of an agent with this
+									skill carries it. You can still save.
+								</output>
+							)}
 							{isEdit && (
 								<p className="mt-1 text-xs text-muted-foreground">
 									Only recognised frontmatter keys (name, description, and SKILL.md options) are

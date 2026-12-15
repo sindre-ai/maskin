@@ -15,6 +15,7 @@ describe('seatCapForPlan / ownershipCapForTier', () => {
 	it.each([
 		['trial', 3],
 		['starter', 5],
+		['standard', 5],
 		['pro', 5],
 		['team', 25],
 		['ultra', 25],
@@ -26,6 +27,7 @@ describe('seatCapForPlan / ownershipCapForTier', () => {
 	it.each([
 		['trial', 1],
 		['starter', 5],
+		['standard', 5],
 		['pro', 5],
 		['team', 25],
 		['ultra', 25],
@@ -44,8 +46,8 @@ describe('seatCapForWorkspace', () => {
 		})
 	})
 
-	it('follows the seats paid on starter, pro and ultra', () => {
-		for (const plan of ['starter', 'pro', 'ultra'] as const) {
+	it('follows the seats paid on starter, standard, pro and ultra', () => {
+		for (const plan of ['starter', 'standard', 'pro', 'ultra'] as const) {
 			expect(seatCapForWorkspace({ billing: { plan, seats: 7 } })).toEqual({
 				plan,
 				cap: 7,
@@ -56,6 +58,10 @@ describe('seatCapForWorkspace', () => {
 	it('falls back to the static cap when a paid workspace has no seats (legacy payer)', () => {
 		expect(seatCapForWorkspace({ billing: { plan: 'starter' } })).toEqual({
 			plan: 'starter',
+			cap: 5,
+		})
+		expect(seatCapForWorkspace({ billing: { plan: 'standard' } })).toEqual({
+			plan: 'standard',
 			cap: 5,
 		})
 		expect(seatCapForWorkspace({ billing: { plan: 'pro' } })).toEqual({ plan: 'pro', cap: 5 })
@@ -91,6 +97,7 @@ describe('resolvePlanTier', () => {
 		expect(resolvePlanTier({ billing: { plan: 'pro' } })).toBe('pro')
 		expect(resolvePlanTier({ billing: { plan: 'team' } })).toBe('team')
 		expect(resolvePlanTier({ billing: { plan: 'starter' } })).toBe('starter')
+		expect(resolvePlanTier({ billing: { plan: 'standard' } })).toBe('standard')
 		expect(resolvePlanTier({ billing: { plan: 'ultra' } })).toBe('ultra')
 		expect(resolvePlanTier({ billing: { plan: 'enterprise' } })).toBe('enterprise')
 	})
@@ -140,9 +147,12 @@ describe('flowLimitState', () => {
 		expect(flowLimitState('starter', 3)).toEqual({ cap: 3, blocked: true, warn: true })
 	})
 
-	it.each(['pro', 'team', 'ultra', 'enterprise'] as const)('never limits %s', (plan) => {
-		expect(flowLimitState(plan, 500)).toEqual({ cap: null, blocked: false, warn: false })
-	})
+	it.each(['standard', 'pro', 'team', 'ultra', 'enterprise'] as const)(
+		'never limits %s',
+		(plan) => {
+			expect(flowLimitState(plan, 500)).toEqual({ cap: null, blocked: false, warn: false })
+		},
+	)
 
 	it('never limits an enterprise-granted workspace', () => {
 		expect(flowLimitState('trial', 500, true).blocked).toBe(false)

@@ -101,6 +101,7 @@ export type MaskinCapPlan = keyof typeof INCLUDED_USAGE_DKK
  */
 export const TRIAL_HARD_CAP_DEFAULT_USD_CENTS = dkkToUsdCents(INCLUDED_USAGE_DKK.trial)
 export const STARTER_HARD_CAP_DEFAULT_USD_CENTS = dkkToUsdCents(INCLUDED_USAGE_DKK.starter)
+export const STANDARD_HARD_CAP_DEFAULT_USD_CENTS = dkkToUsdCents(INCLUDED_USAGE_DKK.standard)
 export const PRO_HARD_CAP_DEFAULT_USD_CENTS = dkkToUsdCents(INCLUDED_USAGE_DKK.pro)
 export const TEAM_HARD_CAP_DEFAULT_USD_CENTS = dkkToUsdCents(INCLUDED_USAGE_DKK.team)
 export const ULTRA_HARD_CAP_DEFAULT_USD_CENTS = dkkToUsdCents(INCLUDED_USAGE_DKK.ultra)
@@ -144,6 +145,8 @@ export function resolvePlanCapCents(
 	switch (plan) {
 		case 'starter':
 			return STARTER_HARD_CAP_DEFAULT_USD_CENTS
+		case 'standard':
+			return STANDARD_HARD_CAP_DEFAULT_USD_CENTS
 		case 'pro':
 			return PRO_HARD_CAP_DEFAULT_USD_CENTS
 		case 'team':

@@ -29,6 +29,7 @@ import {
 	type PaidPlan,
 	SEAT_CAPS,
 	ULTRA_EXTRA_USER_DKK,
+	ULTRA_INCLUDED_USERS,
 	formatKroner,
 	isPaidPlan,
 } from '@maskin/shared'
@@ -39,6 +40,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 const PLAN_LABEL: Record<BillingPlan, string> = {
 	trial: 'Free',
 	starter: `Starter — ${formatKroner(PLAN_PRICE_DKK.starter)}/user/mo`,
+	standard: `Standard — ${formatKroner(PLAN_PRICE_DKK.standard)}/user/mo`,
 	pro: `Pro — ${formatKroner(PLAN_PRICE_DKK.pro)}/user/mo`,
 	// Team is legacy: not sold, kept only so an existing Team workspace renders.
 	team: `Team — ${formatKroner(PLAN_PRICE_DKK.team)}/mo`,
@@ -120,7 +122,7 @@ function paidPlanCard(
 ): PlanCardConfig {
 	const total =
 		plan === 'ultra'
-			? PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - 1)
+			? PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - ULTRA_INCLUDED_USERS)
 			: PLAN_PRICE_DKK[plan] * seats
 	return {
 		plan,
@@ -158,12 +160,16 @@ function planCardConfigs(seats: number): PlanCardConfig[] {
 			'For trying real workflows on a small budget.',
 			seats,
 		),
+		paidPlanCard('standard', 'STANDARD', '/user/mo', 'For a very small company.', seats),
 		paidPlanCard('pro', 'PRO', '/user/mo', 'For teams running real workflows day to day.', seats),
 		{
 			...paidPlanCard('ultra', 'ULTRA', '/mo', 'The most usage, for the busiest teams.', seats),
 			features: [
-				`Plus ${formatKroner(ULTRA_EXTRA_USER_DKK)} per extra user`,
-				seatSummary(seats, PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - 1)),
+				`${ULTRA_INCLUDED_USERS} users included, then ${formatKroner(ULTRA_EXTRA_USER_DKK)} per user`,
+				seatSummary(
+					seats,
+					PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - ULTRA_INCLUDED_USERS),
+				),
 				'Usage included each month',
 				'Hosted by Maskin — no API key needed',
 			],
@@ -342,7 +348,7 @@ export function BillingSection({
 		const base = window.location.href.split('?')[0]
 		checkout.mutate(
 			{
-				plan: plan as 'starter' | 'pro' | 'ultra',
+				plan: plan as 'starter' | 'standard' | 'pro' | 'ultra',
 				// Let the server read the member count if the members query has
 				// not landed yet, so a quick click never bills too few seats.
 				seat_count: membersQuery.data ? seats : undefined,

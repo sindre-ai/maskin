@@ -16,6 +16,7 @@ import {
 	classifyBannerResult,
 	classifyClaudeAuthFailureText,
 	classifyCreditExhaustion,
+	isClaudeAuthDeathText,
 	isCreditBalanceLowText,
 } from '../lib/credit-classifier'
 import { LLM_ROUTE_API_KEY, LLM_ROUTE_MASKIN_PLAN } from '../lib/llm-routing'
@@ -268,6 +269,30 @@ const permanentErrorMessage = (ranTools: boolean): string =>
 	`Maskin could not run this. ${ranTools ? 'Some steps may already be done.' : 'Nothing was created.'}`
 
 /**
+ * The chat session's own Claude login is dead (expired, revoked or rejected), so every later turn
+ * on it fails the same way. Says so, and says the message was not acted on, because the generic
+ * line above gives a person nothing to go on. `resuming` is true only when a fresh session has
+ * been started for the message, so the text never promises a retry that is not happening.
+ */
+const loginLostMessage = (ranTools: boolean, resuming: boolean): string =>
+	`This chat's session lost its sign-in with Claude, so your message was not acted on${
+		ranTools ? ' (some steps may already be done)' : ''
+	}. ${
+		resuming
+			? "I'm starting a fresh session and picking your message back up."
+			: 'Send your message again and a fresh session will pick it up.'
+	}`
+
+/** True when a failed turn's text says the session's Claude login is dead. */
+const isLoginLostText = (detail: string): boolean =>
+	classifyClaudeAuthFailureText(detail) !== null ||
+	isClaudeAuthDeathText(detail) ||
+	/Not logged in|OAuth token has expired|authentication_error|Please run \/login/i.test(detail)
+
+/** One automatic restart per chat in this window, so a login that stays dead cannot loop. */
+const LOGIN_RESTART_WINDOW_MS = 10 * 60 * 1000
+
+/**
  * The workspace's active subscription has moved onto the next slot AND this
  * live session has been stopped, since it launched with the now-spent
  * credentials and can't be resumed in place. Sending a new message in the
@@ -454,6 +479,8 @@ export class InteractiveTurnFinalizer {
 	private readonly seen = new Set<string>()
 	/** `${sessionId}:${payloadHash}` -> replays already spent on that turn. */
 	private readonly retryCounts = new Map<string, number>()
+	/** conversationId -> when its session was last restarted after a lost login. */
+	private readonly loginRestarts = new Map<string, number>()
 	/** In-flight replays, so shutdown and tests can wait for them to settle. */
 	private readonly pendingRetries = new Set<Promise<void>>()
 	/** sessionId -> the replayed turn we are waiting on a result line for. */
@@ -1540,6 +1567,7 @@ export class InteractiveTurnFinalizer {
 			replyThreadRootId: threadRootId,
 			originMessageId: turnMessageId,
 			source: 'final_output',
+			contentLength: content.length,
 		})
 		shareReplyDigest(this.db, {
 			conversationId,
@@ -1706,6 +1734,17 @@ export class InteractiveTurnFinalizer {
 		}
 	}
 
+	/** True once per chat per window: the caller may restart its session after a lost login. */
+	private claimLoginRestart(conversationId: string): boolean {
+		const now = Date.now()
+		for (const [id, at] of this.loginRestarts) {
+			if (now - at >= LOGIN_RESTART_WINDOW_MS) this.loginRestarts.delete(id)
+		}
+		if (this.loginRestarts.has(conversationId)) return false
+		this.loginRestarts.set(conversationId, now)
+		return true
+	}
+
 	/**
 	 * A turn that closed with `is_error: true`: replay it if that stands a
 	 * chance of working, otherwise tell the human in words.
@@ -1751,13 +1790,26 @@ export class InteractiveTurnFinalizer {
 			const ranTools = movedTo
 				? false
 				: await this.turnRanTools(sessionId, logId, result.raw).catch(() => true)
+			const loginLost = !movedTo && isLoginLostText(detail)
+			// A restart re-answers the message from the top, so only a turn that ran nothing is safe
+			// to restart, and only once per chat per window.
+			const restartable =
+				loginLost &&
+				!ranTools &&
+				!!this.onStopSession &&
+				!!this.onResumeAfterMove &&
+				this.claimLoginRestart(conversationId)
 			await this.postTurnMessage(
 				sessionId,
 				gate,
 				conversationId,
 				result,
 				logId,
-				movedTo ? subscriptionMovedMessage(detail) : permanentErrorMessage(ranTools),
+				movedTo
+					? subscriptionMovedMessage(detail)
+					: loginLost
+						? loginLostMessage(ranTools, restartable)
+						: permanentErrorMessage(ranTools),
 				{
 					error_kind: 'permanent',
 					...(movedTo ? {} : { error_detail: detail.slice(0, ERROR_DETAIL_MAX_LENGTH) }),
@@ -1792,13 +1844,10 @@ export class InteractiveTurnFinalizer {
 			// as long as the session lives: the CLI keeps its own copy, so a token
 			// the human refreshes afterwards is never read, and every retry replays
 			// on the dead login. Stop it so the retry spawns a fresh session, whose
-			// start path refreshes the slot. Nothing is resumed here: the token is
-			// still dead, so the human refreshes it and retries.
-			if (
-				!movedTo &&
-				this.onStopSession &&
-				classifyClaudeAuthFailureText(detail)?.reason_code === 'oauth_expired'
-			) {
+			// start path refreshes the slot. A turn that ran nothing is restarted once
+			// per chat (claimLoginRestart); if that session cannot log in either, the
+			// message above says so and the human reconnects and retries.
+			if (loginLost && this.onStopSession) {
 				try {
 					await this.onStopSession(sessionId, 'login_expired')
 				} catch (err) {
@@ -1807,7 +1856,7 @@ export class InteractiveTurnFinalizer {
 					)
 				}
 			}
-			if (movedTo && this.onResumeAfterMove) {
+			if ((movedTo || restartable) && this.onResumeAfterMove) {
 				try {
 					await this.onResumeAfterMove({
 						sessionId,

@@ -24,6 +24,7 @@ const base: ChatReplyPostedProps = {
 	latencyMs: 1800,
 	path: 'session',
 	source: 'final_output',
+	contentLength: 1530,
 }
 
 beforeEach(() => {
@@ -45,7 +46,16 @@ describe('trackChatReplyPosted', () => {
 			origin_message_id: 42,
 			latency_ms: 1800,
 			path: 'session',
+			content_length: 1530,
 		})
+	})
+
+	it('sends the length of the reply and none of its text', async () => {
+		await trackChatReplyPosted(base)
+
+		const props = capturePosthogEventMock.mock.calls[0]?.[2] as Record<string, unknown>
+		expect(typeof props.content_length).toBe('number')
+		expect(Object.keys(props)).not.toContain('content')
 	})
 
 	it('never rejects when the capture throws', async () => {

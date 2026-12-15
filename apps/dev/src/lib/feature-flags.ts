@@ -44,15 +44,6 @@ export const FLAGS = {
 	 */
 	INTEGRATION_OWNER_CARD: 'integration-owner-card',
 	/**
-	 * Gates the Daily budget setting in Settings, Billing (bet [A daily token budget,
-	 * spent on the right work first](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0f3ae096-7efc-4412-aba0-7a21a91ba040),
-	 * slice 1a). UI only: the route layout reads it once and mounts the section
-	 * under the usage banner. Off means Billing looks as it does today. The
-	 * storage and API behind it are additive and safe with the flag off. Retire
-	 * once the daily budget is on for everyone.
-	 */
-	DAILY_BUDGET: 'daily-budget',
-	/**
 	 * Gates the 0 to 10 recommend question (bet
 	 * [Product analytics for web and iPhone](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c190a11a-ca7f-4927-8a39-4dc066b0f4f7)).
 	 * Frontend only: read once, in the workspace layout. Off means the browser never sends
@@ -123,15 +114,6 @@ export const FLAGS = {
 	 */
 	TRIGGER_MODEL: 'trigger-model',
 	/**
-	 * Gates the Settings → Trash view, where a person restores a deleted object, flow,
-	 * file, trigger, link or workspace skill (task [Add undo for agent deletes]).
-	 * Frontend only: the settings layout reads it once and mounts the nav item and page.
-	 * Off means Settings looks as it does today. The delete handlers and the restore
-	 * route behind it are additive and safe with the flag off: deletes still delete, they
-	 * just also keep a restorable copy. Retire once the Trash view is on for everyone.
-	 */
-	TRASH_RESTORE: 'trash-restore',
-	/**
 	 * Gates the startup checklist for a newly created agent (bet [Onboarding checklist on
 	 * install](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/f5e28544-4ef2-4810-8748-0d9295f69400)):
 	 * after the hello, one parent task and six child tasks are made with the new agent as driver
@@ -148,6 +130,13 @@ export const FLAGS = {
 	 * Retire once it is on for everyone.
 	 */
 	ITEMS_FILTER_BAR: 'items-filter-bar',
+	/**
+	 * Gates the description length warning in the skill editor and the token count on each row of
+	 * Settings, Skills (task Cap skill description length and show cost). Actor-scoped, frontend
+	 * only: the skills page reads it once. Off means the page looks as it does today. Nothing is
+	 * blocked and no stored skill changes. Retire once it is on for everyone.
+	 */
+	SKILL_DESCRIPTION_COST: 'skill-description-cost',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

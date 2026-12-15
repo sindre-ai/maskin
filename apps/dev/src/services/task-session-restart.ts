@@ -16,7 +16,8 @@
  *     counts, with or without a bet. Sessions by other agents are left alone;
  *   - a restart is one fresh session on the same task, marked in its config so the cap
  *     (MAX_TASK_RESTARTS) is counted from the task's own sessions and survives a server restart;
- *   - at the cap, one comment mentions the CTO and nothing more is started.
+ *   - at the cap, the task moves to `blocked` (the status event carries source TASK_RESTART_EVENT_SOURCE,
+ *     so history shows the platform did it), one comment mentions the CTO, and nothing more is started.
  *
  * Killswitch env FEATURE_TASK_SESSION_RESTART=0. Default ON.
  */
@@ -36,6 +37,7 @@ import type { Database } from '@maskin/db'
 import { events, actors, objects, sessions, workspaceMembers } from '@maskin/db/schema'
 
 import { postComment } from '../lib/comments'
+import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import { SessionNotAdmittedError } from './self-start-limits'
 import { TERMINAL_STATUSES, startSession } from './session-lifecycle'
@@ -46,6 +48,8 @@ export const MAX_TASK_RESTARTS = 2
 export const RESTART_DELAY_MS = 3 * 60_000
 /** Sessions that ended longer ago than this are left alone (an outage or deploy must not revive old tasks). */
 export const RESTART_WINDOW_MS = 60 * 60_000
+/** Marks the status event of the move to blocked at the cap; a person's or agent's own change carries no such key. */
+export const TASK_RESTART_EVENT_SOURCE = 'task-session-restart'
 export const CTO_NAME = 'CTO'
 export const DEVELOPER_NAME = 'Developer'
 const BATCH_LIMIT = 50
@@ -190,7 +194,7 @@ export class TaskSessionRestarter {
 		})
 	}
 
-	/** Posts the one "stopped restarting" comment per ended session, then leaves the task alone. */
+	/** Moves the task to blocked and posts the one "stopped restarting" comment per ended session. */
 	private async reportCap(
 		tx: Parameters<Parameters<Database['transaction']>[0]>[0],
 		candidate: Candidate,
@@ -218,6 +222,26 @@ export class TaskSessionRestarter {
 			data: { taskId: candidate.taskId, restarts },
 		})
 
+		// Only while it is still in progress, so a status the agent set after the end event wins.
+		const [blocked] = await tx
+			.update(objects)
+			.set({ status: 'blocked', updatedAt: new Date() })
+			.where(and(eq(objects.id, candidate.taskId), eq(objects.status, 'in_progress')))
+			.returning({ id: objects.id })
+		if (blocked) {
+			await recordEvent(tx, {
+				workspaceId: candidate.workspaceId,
+				actorId: candidate.actorId,
+				action: 'status_changed',
+				entityType: 'task',
+				entityId: candidate.taskId,
+				data: {
+					source: TASK_RESTART_EVENT_SOURCE,
+					changes: [{ field: 'status', old: 'in_progress', new: 'blocked' }],
+				},
+			})
+		}
+
 		const [cto] = await tx
 			.select({ actorId: workspaceMembers.actorId })
 			.from(workspaceMembers)
@@ -236,7 +260,7 @@ export class TaskSessionRestarter {
 			workspaceId: candidate.workspaceId,
 			actorId: candidate.actorId,
 			entityId: candidate.taskId,
-			content: `${cto ? '@CTO ' : ''}This task is still in progress with nobody on it. Its session ended early and the platform already restarted it ${restarts} times, so it will not restart again. Someone needs to pick it up or move it to blocked.`,
+			content: `${cto ? '@CTO ' : ''}The platform moved this task to blocked. Its session ended early and was restarted ${restarts} times, so it will not restart again. Someone needs to pick it up and move it back to in progress.`,
 			mentions: cto ? [cto.actorId] : undefined,
 			attention: 4,
 		})

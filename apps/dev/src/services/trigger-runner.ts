@@ -233,6 +233,13 @@ const RETRY_AT_MAX_MS = QUEUE_RETENTION_MS
 const PLAN_CAP_FALLBACK_SUPPRESSION_MS = 60 * 60_000
 
 /**
+ * Fallback pause for a free trial that used up its one-time budget and has no period end. Nothing
+ * resets it but the owner picking a plan, and a purchase logs a workspace event that clears the
+ * pause at once (`SUPPRESSION_CLEARING_ACTIONS`), so an hourly retry only adds refused starts.
+ */
+const TRIAL_CAP_FALLBACK_SUPPRESSION_MS = 24 * 60 * 60_000
+
+/**
  * Pause for "this workspace has a credential, but it was rejected". It may come
  * back by itself (a refresh, a recovered subscription), so we re-check hourly,
  * and clear the entry outright on an entitlement-improving workspace event (see
@@ -640,7 +647,15 @@ export class TriggerRunner {
 			const until =
 				err.periodEnd !== null && err.periodEnd > now.getTime()
 					? new Date(err.periodEnd)
-					: new Date(now.getTime() + PLAN_CAP_FALLBACK_SUPPRESSION_MS)
+					: new Date(
+							now.getTime() +
+								// A trial with no future reset (no end date, or a 14 day clock that has
+								// already run out) never resets on its own, so it gets the day-long
+								// pause rather than retrying hourly; a paid plan keeps the hour.
+								(err.plan === 'trial'
+									? TRIAL_CAP_FALLBACK_SUPPRESSION_MS
+									: PLAN_CAP_FALLBACK_SUPPRESSION_MS),
+						)
 			await this.suppressWorkspace(
 				workspaceId,
 				{

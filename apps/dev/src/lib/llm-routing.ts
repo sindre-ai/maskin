@@ -599,7 +599,7 @@ const TRIAL_NOT_STARTED_RETRY_MS = 5 * 60_000
 
 /**
  * A workspace that signed up through the card step has not put a card down, so nothing runs
- * (bet "A card to start a 7-day trial", task T2). Surfaces as HTTP 402 with
+ * (bet "A card to start a trial", task T2). Surfaces as HTTP 402 with
  * `{ code: 'TRIAL_NOT_STARTED' }`, and the client offers "Add card".
  *
  * It extends PlanCapExceededError on purpose: every place that already treats a plan cap as the
@@ -611,7 +611,7 @@ export class TrialNotStartedError extends PlanCapExceededError {
 	constructor() {
 		super({ plan: 'trial', used: 0, cap: 0, periodEnd: Date.now() + TRIAL_NOT_STARTED_RETRY_MS })
 		this.name = 'TrialNotStartedError'
-		this.message = 'Your trial has not started. Add a card to begin your 7 days.'
+		this.message = 'Your trial has not started. Add a card to begin your 14 days.'
 	}
 }
 
@@ -725,6 +725,11 @@ export async function checkPlanCap(params: {
 	 * lookup on the session-dispatch path and let the two disagree.
 	 */
 	enterprise: boolean
+	/**
+	 * True when a person started this (a chat turn, a manual run, a request they made). Only then
+	 * may the plan-used-up mail go out; a background run refused again every hour never mails.
+	 */
+	personStarted?: boolean
 }): Promise<void> {
 	const billing = params.wsSettings.billing
 	const plan = (billing?.plan ?? 'trial') as MaskinPlan | 'enterprise'
@@ -747,14 +752,50 @@ export async function checkPlanCap(params: {
 		plan,
 		typeof billing?.period_start === 'number' ? billing.period_start * 1000 : undefined,
 	)
-	const periodEndMs =
+	const explicitPeriodEndMs =
 		typeof billing?.period_end === 'number' ? billing.period_end * 1000 : undefined
 
 	const used = await getWorkspacePlanUsdCentsUsage(params.db, params.workspaceId, periodStartMs)
+
+	// The trial's 14 day clock: the clock and the 50 kr budget each stop the workspace, whichever
+	// ends first. Use the explicit period_end only (a trial with no end date has no clock, and the
+	// derived fallback is for a paid period, not a trial). A paid top-up keeps it running, the same
+	// carve-out the budget check makes: the clock is ours, the credits are the customer's.
+	if (
+		plan === 'trial' &&
+		billing?.trial_state === 'started' &&
+		explicitPeriodEndMs !== undefined &&
+		explicitPeriodEndMs <= Date.now()
+	) {
+		if (canUseCreditBalance(maskinPlan, billing)) return
+		void trackPlanLimitReached({
+			workspaceId: params.workspaceId,
+			plan: maskinPlan,
+			periodEnd: explicitPeriodEndMs,
+			usedCents: used,
+			capCents: cap,
+			readTokens: () => getWorkspacePlanTokenUsage(params.db, params.workspaceId, periodStartMs),
+		})
+		void notifyPlanLimitReached({
+			db: params.db,
+			workspaceId: params.workspaceId,
+			plan: maskinPlan,
+			periodEnd: explicitPeriodEndMs,
+		})
+		const ended = new PlanCapExceededError({
+			plan: maskinPlan,
+			used,
+			cap,
+			periodEnd: explicitPeriodEndMs,
+		})
+		ended.message = 'Your 14-day trial has ended. Pick a plan or buy a top-up to keep using Maskin.'
+		throw ended
+	}
+
 	if (used < cap) return
 	if (canUseCreditBalance(maskinPlan, billing)) return
 
-	const periodEnd = effectivePeriodEnd(periodStartMs, periodEndMs)
+	const periodEnd = effectivePeriodEnd(periodStartMs, explicitPeriodEndMs)
 	void trackPlanLimitReached({
 		workspaceId: params.workspaceId,
 		plan: maskinPlan,
@@ -768,6 +809,7 @@ export async function checkPlanCap(params: {
 		workspaceId: params.workspaceId,
 		plan: maskinPlan,
 		periodEnd,
+		personStarted: params.personStarted === true,
 	})
 	throw new PlanCapExceededError({
 		plan: maskinPlan,
@@ -1046,6 +1088,8 @@ export async function resolveLlmRoute(params: {
 	agent: AgentLlmConfig
 	/** Workspace entitlement to BYO LLM credentials. Defaults false. */
 	enterprise: boolean
+	/** A person started the session; passed to checkPlanCap for the plan-used-up mail. */
+	personStarted?: boolean
 	/**
 	 * The model a resumed session started on. When it is still runnable on the
 	 * route that resolves, it wins over the agent's current setting, so editing
@@ -1318,7 +1362,13 @@ export async function resolveLlmRoute(params: {
 		requested,
 	})
 	if (maskinPlan) {
-		await checkPlanCap({ db, workspaceId, wsSettings, enterprise })
+		await checkPlanCap({
+			db,
+			workspaceId,
+			wsSettings,
+			enterprise,
+			personStarted: params.personStarted,
+		})
 		return {
 			route: LLM_ROUTE_MASKIN_PLAN,
 			envVars: maskinPlan.env,

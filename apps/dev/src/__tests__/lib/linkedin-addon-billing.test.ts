@@ -15,7 +15,7 @@ const env: StripeEnv = {
 	webhookSecret: 'whsec_test',
 	pricePro: 'price_pro',
 	priceTeam: 'price_team',
-	priceDkk: { starter: null, pro: null, team: null, ultra: null },
+	priceDkk: { starter: null, standard: null, pro: null, team: null, ultra: null },
 	priceLinkedinIdentity: 'price_linkedin',
 }
 

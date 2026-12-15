@@ -1,7 +1,6 @@
 import { PageHeader } from '@/components/layout/page-header'
 import { SettingsPageTitle } from '@/components/settings/settings-page-title'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { cn } from '@/lib/cn'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, Outlet, createFileRoute, useMatchRoute } from '@tanstack/react-router'
@@ -56,7 +55,6 @@ const keychainNavItem: SettingsNavItem = {
 	to: '/$workspaceId/settings/keychain',
 }
 
-// Trash is listed only while its flag is on. The route reads the flag too.
 const trashNavItem: SettingsNavItem = {
 	label: 'Trash',
 	to: '/$workspaceId/settings/trash',
@@ -66,12 +64,11 @@ function SettingsLayout() {
 	useDocumentTitle('Settings')
 	const { workspace, workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
-	const trashEnabled = useFeatureFlag('trash-restore')
 	const isGeneral = !!matchRoute({ to: '/$workspaceId/settings', params: { workspaceId } })
 	const groups: { label: string; items: SettingsNavItem[] }[] = [
 		{
 			label: 'Workspace',
-			items: [...WORKSPACE_NAV, ...(trashEnabled ? [trashNavItem] : [])],
+			items: [...WORKSPACE_NAV, trashNavItem],
 		},
 		{ label: 'Agents', items: AGENTS_NAV },
 		{

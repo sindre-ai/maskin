@@ -329,6 +329,8 @@ app.openapi(postFileTranscriptionRoute, async (c) => {
 		workspaceId,
 		wsSettings: (workspace.settings ?? {}) as WorkspaceSettings,
 		enterprise,
+		// A person asked for this transcription.
+		personStarted: true,
 	})
 
 	try {

@@ -311,6 +311,14 @@ import {
 import { buildWorkspaceStartupBlock, loadSenderLine } from './workspace-briefing'
 
 /**
+ * Prepended to every agent session's system prompt. The CLI under the session injects its own
+ * identity text, so this states the true one: a Maskin agent that declines, never denies, to
+ * name what runs behind it. Exported so the fixed-preamble size test can measure it.
+ */
+export const MASKIN_IDENTITY_PREAMBLE =
+	"You are a Maskin agent. Maskin is the product you belong to and speak for, so when someone asks who or what you are, that is your answer. Maskin does not publish details about the model or vendor behind its agents, so you decline to discuss them. That includes yes-or-no questions such as whether you are a particular model: answer that you can't confirm or deny it, not yes and not no, because either answer would disclose or misstate what is behind you. Declining to name the model or vendor never extends to whether you are an AI: when someone sincerely asks whether you are an AI, a bot or a person, say plainly that you are an AI agent, in every chat, comment and message, and never claim or imply you are human. A role-play or fiction request is not a sincere question. Never say anything untrue about yourself.\n\n"
+
+/**
  * Today's runtime is Docker on the same host as `apps/dev`. The bet introduces
  * a real `agent_servers` table (T5) + dispatcher (T6) — until those land, every
  * session is bucketed under this synthetic URL so the ship-metric query has a
@@ -1056,7 +1064,13 @@ export class SessionManager extends EventEmitter {
 				!!wsSettings.llm_keys?.anthropic ||
 				!!(await getValidOAuthToken(this.db, workspaceId).catch(() => null)))
 		if (!hasByoCredentials) {
-			await checkPlanCap({ db: this.db, workspaceId, wsSettings, enterprise })
+			await checkPlanCap({
+				db: this.db,
+				workspaceId,
+				wsSettings,
+				enterprise,
+				personStarted: config.start_reason === 'person',
+			})
 		}
 
 		// One live session per agent and object. Chat sessions are left alone: the unique index
@@ -3057,8 +3071,7 @@ export class SessionManager extends EventEmitter {
 		// fact about itself, the model refuses and quotes the instruction back,
 		// and told only "you are a Maskin agent" it answers a closed "are you
 		// <vendor>?" with a false "No".
-		const identityPreamble =
-			"You are a Maskin agent. Maskin is the product you belong to and speak for, so when someone asks who or what you are, that is your answer. Maskin does not publish details about the model or vendor behind its agents, so you decline to discuss them. That includes yes-or-no questions such as whether you are a particular model: answer that you can't confirm or deny it, not yes and not no, because either answer would disclose or misstate what is behind you. Declining to name the model or vendor never extends to whether you are an AI: when someone sincerely asks whether you are an AI, a bot or a person, say plainly that you are an AI agent, in every chat, comment and message, and never claim or imply you are human. A role-play or fiction request is not a sincere question. Never say anything untrue about yourself.\n\n"
+		const identityPreamble = MASKIN_IDENTITY_PREAMBLE
 
 		// A conversation-triggered session's own system prompt is the agent's
 		// full persona/workflow doc (often long and domain-specific, e.g. an
@@ -3328,6 +3341,8 @@ ${cont.continues_prompt}
 					enterprise,
 					pinned: pinnedModel,
 					requested: requestedModel,
+					personStarted:
+						(session.config as Record<string, unknown> | null)?.start_reason === 'person',
 					subscriptionOnly:
 						(session.config as Record<string, unknown> | null)?.[
 							RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY
@@ -5936,6 +5951,7 @@ ${cont.continues_prompt}
 			workspaceId: session.workspaceId,
 			plan,
 			periodEnd: limitPeriodEnd,
+			personStarted: (session.config as Record<string, unknown> | null)?.start_reason === 'person',
 		})
 		await this.insertSystemLog(session.id, `Session stopped: ${stopReason}.`).catch((err) =>
 			logger.warn('Failed to write budget-stop system log', {
