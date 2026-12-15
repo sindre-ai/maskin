@@ -284,6 +284,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/billing/cancel',
 	'POST /api/billing/checkout',
 	'POST /api/billing/credits/checkout',
+	'POST /api/billing/portal',
 	'GET /api/billing/invoices',
 	'GET /api/billing/auto-top-up',
 	'PUT /api/billing/auto-top-up',

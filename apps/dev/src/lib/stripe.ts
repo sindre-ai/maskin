@@ -527,6 +527,30 @@ export async function createCheckoutSession(
 	return session
 }
 
+interface BillingPortalInputs {
+	customerId: string
+	returnUrl: string
+}
+
+/**
+ * Mint a Stripe customer-portal session for one workspace's customer. The
+ * portal is Stripe-hosted, so the address must be created per request and for
+ * the signed-in customer. A fixed `billing.stripe.com/p/login/<code>` link only
+ * resolves when the account has its portal login page switched on with that
+ * exact code; without it the address answers 404 for every customer.
+ */
+export async function createBillingPortalSession(
+	stripe: Stripe,
+	inputs: BillingPortalInputs,
+): Promise<Stripe.BillingPortal.Session> {
+	const session = await stripe.billingPortal.sessions.create({
+		customer: inputs.customerId,
+		return_url: inputs.returnUrl,
+	})
+	logger.info('Stripe billing portal session created', { customerId: inputs.customerId })
+	return session
+}
+
 /** Metadata discriminator the webhook uses to route a `mode: 'payment'` checkout.session.completed to the credit-topup branch instead of the subscription-mirroring branch. */
 export const CREDIT_TOPUP_METADATA_KIND = 'credit_topup'
 
