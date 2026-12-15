@@ -37,6 +37,7 @@ const { default: importsRoutes } = await import('../../routes/imports')
 const { default: voiceSessionsRoutes } = await import('../../routes/voice-sessions')
 const { default: notificationsRoutes } = await import('../../routes/notifications')
 const { default: briefingRoutes } = await import('../../routes/briefing')
+const { default: rehearsalRoutes } = await import('../../routes/rehearsal')
 
 // Real authMiddleware (the role comes from its membership lookup) in front of the
 // real routes, so a viewer API key goes through the same path as in production.
@@ -70,6 +71,7 @@ function createApp(storage: unknown = {}) {
 	app.route('/api/voice-sessions', voiceSessionsRoutes as never)
 	app.route('/api/notifications', notificationsRoutes as never)
 	app.route('/api/briefing', briefingRoutes as never)
+	app.route('/api/rehearsal', rehearsalRoutes as never)
 	return app
 }
 
@@ -117,6 +119,35 @@ describe('Viewer role is read-only', () => {
 			jsonRequest('POST', '/api/objects', buildCreateObjectBody(), auth(ownerKey)),
 		)
 		expect(asOwner.status).toBe(201)
+	})
+
+	it('returns 403 to a viewer and a member on the rehearsal switch and verdict', async () => {
+		const app = createApp()
+		const flow = await insertObject(db, workspaceId, getTestActorId(), {
+			type: 'loop',
+			title: 'Outreach',
+			status: 'active',
+		})
+
+		const switchBody = { flow_id: flow.id, on: true }
+		const asViewerSwitch = await app.request(
+			jsonRequest('POST', '/api/rehearsal/switch', switchBody, auth(viewerKey)),
+		)
+		expect(asViewerSwitch.status).toBe(403)
+		const asMemberSwitch = await app.request(
+			jsonRequest('POST', '/api/rehearsal/switch', switchBody, auth(memberKey)),
+		)
+		expect(asMemberSwitch.status).toBe(403)
+
+		const verdictBody = { decision_event_id: 1, verdict: 'good' }
+		const asViewerVerdict = await app.request(
+			jsonRequest('POST', '/api/rehearsal/verdict', verdictBody, auth(viewerKey)),
+		)
+		expect(asViewerVerdict.status).toBe(403)
+		const asMemberVerdict = await app.request(
+			jsonRequest('POST', '/api/rehearsal/verdict', verdictBody, auth(memberKey)),
+		)
+		expect(asMemberVerdict.status).toBe(403)
 	})
 
 	it('returns 403 to a viewer on by-ID writes, even without the workspace header', async () => {

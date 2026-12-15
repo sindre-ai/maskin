@@ -3,7 +3,7 @@ import { classifyLevel, classifyTool } from '../integrations/tool-kinds'
 import { decideAction } from './decide'
 import { detectFloor } from './floors'
 import { classifyUnplacedTool } from './tool-verb'
-import type { GateDecision, GroupLevel, MandateRowInput } from './types'
+import type { ActionDescription, GateDecision, GroupLevel, MandateRowInput } from './types'
 
 /**
  * The mandate decision for one call of an integration tool (not a send: sends pass the send gate).
@@ -65,6 +65,18 @@ export const toolRowKind = (provider: string): string => `tool:${provider}`
  * the tool's own name through detectFloor.
  */
 export function decideToolCallByRules(f: ToolCallFacts): GateDecision {
+	const { description, level } = describeToolCall(f)
+	return decideAction(description, f.rows, level)
+}
+
+/**
+ * The description the decision reads, and the level it reads it at. Shared with the rehearsal
+ * capture, so a rehearsed call is recorded with exactly the description a live call is judged on.
+ */
+export function describeToolCall(f: ToolCallFacts): {
+	description: ActionDescription
+	level: GroupLevel
+} {
 	const placed = levelOfTool(f.provider, f.toolName, f.access, f.groups)
 	// A tool that only needs Draft (saving a Gmail draft, a send tool that sends only an approved
 	// draft) is covered by an agent at Draft: that is the step Draft exists for, so it is not asked
@@ -88,8 +100,9 @@ export function decideToolCallByRules(f: ToolCallFacts): GateDecision {
 		audience: 'internal',
 		isSend: false,
 	})
-	return decideAction(
-		{
+	return {
+		level,
+		description: {
 			agentId: f.agentId,
 			kind: toolRowKind(f.provider),
 			write,
@@ -100,9 +113,7 @@ export function decideToolCallByRules(f: ToolCallFacts): GateDecision {
 			viaDraft: false,
 			approvalPath: f.approvalPath,
 		},
-		f.rows,
-		level,
-	)
+	}
 }
 
 const SECRET_KEY =

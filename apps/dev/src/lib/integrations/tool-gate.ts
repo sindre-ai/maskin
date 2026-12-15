@@ -8,6 +8,7 @@ import { loadMandateRows } from '../mandates/rows'
 import { decideToolCallByRules } from '../mandates/tool-call'
 import { wordDecision } from '../mandates/wording'
 import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
+import { RehearsalCapped, RehearsalUnavailable, rehearseTool } from '../rehearsal/capture'
 import { type AgentAccess, type AgentLevels, flatLevels, loadAgentLevels } from './agent-access'
 import { groupOfTool } from './tool-groups'
 import { type ToolKind, type ToolLevel, classifyLevel, classifyTool } from './tool-kinds'
@@ -288,6 +289,31 @@ export function gateMcpServer(server: McpServer, cfg: ToolGateConfig): void {
 				// A tool with no input schema is called with only the request extras.
 				const args = config.inputSchema ? cbArgs[0] : undefined
 				const tool = `${cfg.provider}__${name}`
+				// A flow set to rehearse captures this write instead of running it, before any card
+				// would be posted. Fail closed: a cap or a capture that cannot be written refuses.
+				if (kind === 'write' && sessionId) {
+					try {
+						const rehearsal = await rehearseTool(cfg.db, {
+							workspaceId: cfg.workspaceId,
+							agentId: cfg.actorId,
+							sessionId,
+							provider: cfg.provider,
+							providerLabel: cfg.providerLabel,
+							toolName: name,
+							args,
+							access,
+							annotations,
+						})
+						if (rehearsal.recorded) {
+							return { content: [{ type: 'text' as const, text: rehearsal.message }] }
+						}
+					} catch (err) {
+						if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
+							return { isError: true, content: [{ type: 'text' as const, text: err.message }] }
+						}
+						throw err
+					}
+				}
 				if (ruleChecked) {
 					const stopped = await ruleStopText(
 						{ ...cfg, access },

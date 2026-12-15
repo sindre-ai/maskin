@@ -1,8 +1,11 @@
+import { OpenAPIHono } from '@hono/zod-openapi'
+import type { Database } from '@maskin/db'
 import { events, files, objects, relationships } from '@maskin/db/schema'
 import { eq, inArray, sql } from 'drizzle-orm'
 import {
 	buildCreateObjectBody,
 	buildFile,
+	ensureWorkspaceMember,
 	insertActor,
 	insertObject,
 	insertWorkspace,
@@ -574,6 +577,164 @@ describe('Objects Integration', () => {
 			expect(res.status).toBe(200)
 			const [after] = await db.select().from(objects).where(eq(objects.id, obj.id))
 			expect(after.metadata).toEqual({ source: 'slack', priority: 'high' })
+		})
+	})
+
+	describe('rehearsal is a person’s switch', () => {
+		// The shared harness always acts as the test owner. These cases need an agent caller.
+		function appAs(actorId: string, actorType: 'human' | 'agent') {
+			const app = new OpenAPIHono<{
+				Variables: { db: Database; actorId: string; actorType: string; workspaceRole: string }
+			}>()
+			app.use('*', async (c, next) => {
+				c.set('db', db as Database)
+				c.set('actorId', actorId)
+				c.set('actorType', actorType)
+				c.set('workspaceRole', 'member')
+				await next()
+			})
+			app.route('/api/objects', objectsRoutes as never)
+			return app
+		}
+
+		async function anAgent() {
+			const agent = await insertActor(db, { type: 'agent', name: 'Rehearsal agent' })
+			await ensureWorkspaceMember(db, workspaceId, agent.id)
+			return agent
+		}
+
+		function bulkPatch(ids: string[], metadata: Record<string, unknown>) {
+			return jsonRequest(
+				'POST',
+				'/api/objects/bulk-update',
+				{ ids, patch: { metadata } },
+				{ 'x-workspace-id': workspaceId },
+			)
+		}
+
+		async function storedMetadata(id: string) {
+			const [row] = await db
+				.select({ metadata: objects.metadata })
+				.from(objects)
+				.where(eq(objects.id, id))
+			return (row.metadata ?? {}) as Record<string, unknown>
+		}
+
+		it('refuses an agent turning rehearsal off in a batch, per id, and still applies the rest', async () => {
+			const agent = await anAgent()
+			const rehearsing = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Rehearsing flow',
+				status: 'active',
+				metadata: { rehearsal: true },
+			})
+			const idle = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Idle flow',
+				status: 'active',
+				metadata: {},
+			})
+
+			const res = await appAs(agent.id, 'agent').request(
+				bulkPatch([rehearsing.id, idle.id], { rehearsal: false }),
+			)
+
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			const byId = new Map(
+				body.results.map((r: { id: string; ok: boolean; error?: string }) => [r.id, r]),
+			)
+			expect(byId.get(rehearsing.id)).toMatchObject({ ok: false })
+			expect(byId.get(rehearsing.id)).toMatchObject({
+				error: expect.stringContaining('Rehearsal is a setting only a person changes'),
+			})
+			// Already off, so writing it off writes nothing new and is not a flip.
+			expect(byId.get(idle.id)).toMatchObject({ ok: true })
+
+			expect((await storedMetadata(rehearsing.id)).rehearsal).toBe(true)
+		})
+
+		it('refuses an agent turning rehearsal on in a batch', async () => {
+			const agent = await anAgent()
+			const flow = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Idle flow',
+				status: 'active',
+				metadata: { owner_note: 'keep' },
+			})
+
+			const res = await appAs(agent.id, 'agent').request(bulkPatch([flow.id], { rehearsal: true }))
+
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			expect(body.results[0]).toMatchObject({ ok: false })
+			expect(await storedMetadata(flow.id)).toEqual({ owner_note: 'keep' })
+		})
+
+		it('lets an agent write other metadata on a rehearsing flow and keeps the switch on', async () => {
+			const agent = await anAgent()
+			const flow = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Rehearsing flow',
+				status: 'active',
+				metadata: { rehearsal: true },
+			})
+
+			const res = await appAs(agent.id, 'agent').request(
+				bulkPatch([flow.id], { public_tags: ['outreach'] }),
+			)
+
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			expect(body.results[0]).toMatchObject({ ok: true })
+			expect(await storedMetadata(flow.id)).toEqual({
+				rehearsal: true,
+				public_tags: ['outreach'],
+			})
+		})
+
+		it('lets a person turn rehearsal off in a batch', async () => {
+			const flow = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Rehearsing flow',
+				status: 'active',
+				metadata: { rehearsal: true },
+			})
+
+			const res = await appAs(getTestActorId(), 'human').request(
+				bulkPatch([flow.id], { rehearsal: false }),
+			)
+
+			expect(res.status).toBe(200)
+			const body = await res.json()
+			expect(body.results[0]).toMatchObject({ ok: true })
+			expect((await storedMetadata(flow.id)).rehearsal).toBe(false)
+		})
+
+		it('refuses an agent that flips the switch through a single update, and allows other keys', async () => {
+			const agent = await anAgent()
+			const flow = await insertObject(db, workspaceId, getTestActorId(), {
+				type: 'loop',
+				title: 'Rehearsing flow',
+				status: 'active',
+				metadata: { rehearsal: true },
+			})
+			const app = appAs(agent.id, 'agent')
+
+			const flip = await app.request(
+				jsonRequest('PATCH', `/api/objects/${flow.id}`, { metadata: { rehearsal: false } }),
+			)
+			expect(flip.status).toBe(403)
+			expect((await storedMetadata(flow.id)).rehearsal).toBe(true)
+
+			const other = await app.request(
+				jsonRequest('PATCH', `/api/objects/${flow.id}`, { metadata: { public_tags: ['x'] } }),
+			)
+			expect(other.status).toBe(200)
+			expect(await storedMetadata(flow.id)).toEqual({
+				rehearsal: true,
+				public_tags: ['x'],
+			})
 		})
 	})
 

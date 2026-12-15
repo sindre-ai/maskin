@@ -33,6 +33,7 @@ import { decideSendByRules, emailAudienceFacts } from '../lib/mandates/send-rule
 import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+import { RehearsalCapped, RehearsalUnavailable, rehearseSend } from '../lib/rehearsal/capture'
 import { recordSendOutcome } from '../lib/send-closure'
 import {
 	decideSend,
@@ -93,14 +94,17 @@ const sendRoute = createRoute({
 	},
 	responses: {
 		200: {
-			description: 'Sent',
+			description: 'Sent, or captured because the flow is rehearsing (recorded true, nothing sent)',
 			content: {
 				'application/json': {
-					schema: z.object({
-						email_id: z.string(),
-						from: z.string(),
-						mode: z.enum(['approved_draft', 'direct']),
-					}),
+					schema: z.union([
+						z.object({
+							email_id: z.string(),
+							from: z.string(),
+							mode: z.enum(['approved_draft', 'direct']),
+						}),
+						z.object({ recorded: z.boolean(), message: z.string() }),
+					]),
 				},
 			},
 		},
@@ -306,6 +310,36 @@ app.openapi(sendRoute, async (c) => {
 	// True when the mandate rules were already asked for this send (a Draft send a Check then do
 	// row released), so the block below must not ask them again and write a second record.
 	let rulesCleared = false
+	// A flow set to rehearse captures this send instead of executing it, before the Draft hold and
+	// before the approval is claimed: a rehearsal never asks a person about a send that will not
+	// run, and never spends a check or an approval on one. Fail closed on either error.
+	try {
+		const rehearsal = await rehearseSend(db, {
+			workspaceId,
+			agentId: actorId,
+			sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+			kind: 'agent_email',
+			tool: TOOL_NAME,
+			mode: decision === 'send_now' ? 'always_allow' : 'ask_first',
+			facts: await emailAudienceFacts(db, workspaceId, [
+				...loaded.email.to,
+				...(loaded.email.cc ?? []),
+			]),
+			text: `${loaded.email.subject}\n${loaded.email.body}`,
+			viaDraft: true,
+			objectId,
+			kindLabel: 'Email from your own address',
+		})
+		if (rehearsal.recorded) {
+			return c.json({ recorded: true, message: rehearsal.message }, 200)
+		}
+	} catch (err) {
+		if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
+			const f = fail(403, 'FORBIDDEN', err.message)
+			return c.json(f.body, f.status)
+		}
+		throw err
+	}
 	if (!loaded.approvalEventId && decision === 'needs_approval') {
 		// Draft with no person's yes. A Check then do row is the owner's standing approval here, so
 		// ask the rules and the check before the Draft hold: a passing result releases it.
@@ -358,6 +392,7 @@ app.openapi(sendRoute, async (c) => {
 		if (loaded.failure) return c.json(loaded.failure.body, loaded.failure.status)
 		rulesCleared = true
 	}
+
 	// No person has read this exact text (Always allow, nothing to claim). The mandate rules and the
 	// hard floors (first contact, price) apply on top of the agent's send setting, and can only
 	// tighten it. Skipped when a Draft send was already released above, so one decision writes one

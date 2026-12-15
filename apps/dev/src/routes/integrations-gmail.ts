@@ -62,6 +62,7 @@ import { decideSendByRules, emailAudienceFacts } from '../lib/mandates/send-rule
 import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+import { RehearsalCapped, RehearsalUnavailable, rehearseSend } from '../lib/rehearsal/capture'
 import { recordSendOutcome } from '../lib/send-closure'
 import {
 	decideSend,
@@ -154,14 +155,17 @@ const sendRoute = createRoute({
 	},
 	responses: {
 		200: {
-			description: 'Sent',
+			description: 'Sent, or captured because the flow is rehearsing (recorded true, nothing sent)',
 			content: {
 				'application/json': {
-					schema: z.object({
-						message_id: z.string(),
-						thread_id: z.string().nullable(),
-						mode: z.enum(['approved_draft', 'direct']),
-					}),
+					schema: z.union([
+						z.object({
+							message_id: z.string(),
+							thread_id: z.string().nullable(),
+							mode: z.enum(['approved_draft', 'direct']),
+						}),
+						z.object({ recorded: z.boolean(), message: z.string() }),
+					]),
 				},
 			},
 		},
@@ -746,6 +750,41 @@ app.openapi(sendRoute, async (c) => {
 		authorActorId: string | null
 		approvalEventId: number | null
 	} | null = null
+	/**
+	 * A flow set to rehearse captures this send instead of executing it. Asked before any approval
+	 * is claimed and before the check or the Draft hold, so a rehearsal never asks a person about a
+	 * send that will not run, and never spends a check or an approval on one. Fail closed on either
+	 * error. Returns the answer to give the agent, or null to carry on.
+	 */
+	const rehearsalStop = async (): Promise<
+		{ recorded: true; message: string } | { refused: string } | null
+	> => {
+		try {
+			const rehearsal = await rehearseSend(db, {
+				workspaceId,
+				agentId: actorId,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				kind: 'email',
+				tool: TOOL_NAME,
+				mode: decision === 'send_now' ? 'always_allow' : 'ask_first',
+				facts: await emailAudienceFacts(db, workspaceId, [
+					...email.to.map((r) => r.address),
+					...(email.cc ?? []).map((r) => r.address),
+				]),
+				text: `${email.subject}\n${email.body}`,
+				viaDraft: objectDraft !== null,
+				objectId: objectDraft?.id ?? null,
+				kindLabel: 'Email',
+			})
+			if (!rehearsal.recorded) return null
+			return { recorded: true, message: rehearsal.message }
+		} catch (err) {
+			if (err instanceof RehearsalCapped || err instanceof RehearsalUnavailable) {
+				return { refused: err.message }
+			}
+			throw err
+		}
+	}
 	if (input.object_id) {
 		let loaded = await loadObjectEmail(
 			db,
@@ -762,6 +801,16 @@ app.openapi(sendRoute, async (c) => {
 			hash: loaded.contentHash,
 			authorActorId: loaded.authorActorId,
 			approvalEventId: loaded.approvalEventId,
+		}
+		// Before the check, the Draft hold and any claim of an approval: a rehearsing flow records
+		// this draft instead of asking anyone about it.
+		const stop = await rehearsalStop()
+		if (stop) {
+			if ('refused' in stop) {
+				const f = fail(403, 'FORBIDDEN', stop.refused)
+				return c.json(f.body, f.status)
+			}
+			return c.json({ recorded: true, message: stop.message }, 200)
 		}
 		if (loaded.approvalEventId) {
 			mode = 'approved_draft'
@@ -882,6 +931,20 @@ app.openapi(sendRoute, async (c) => {
 	}
 
 	const hash = contentHash(email.to, email.cc ?? [], email.subject, email.body)
+
+	// An object draft captured above; every other path captures here, before the approval is
+	// claimed.
+	if (objectDraft === null) {
+		const stop = await rehearsalStop()
+		if (stop) {
+			if ('refused' in stop) {
+				const f = fail(403, 'FORBIDDEN', stop.refused)
+				return c.json(f.body, f.status)
+			}
+			return c.json({ recorded: true, message: stop.message }, 200)
+		}
+	}
+
 	if (mode === 'direct') {
 		// No person has read this exact text. The mandate rules and the hard floors (first contact,
 		// price) apply on top of the agent's send setting, and can only tighten it. Skipped when a

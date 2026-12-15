@@ -235,6 +235,18 @@ export function denialResult(id: JsonRpcId | undefined, text: string) {
 	}
 }
 
+/**
+ * The answer to a call a rehearsal captured: a normal result, not an error, so the agent reads
+ * "recorded, not sent" and carries on with the rest of the job. Nothing was forwarded upstream.
+ */
+export function recordedResult(id: JsonRpcId | undefined, text: string) {
+	return {
+		jsonrpc: '2.0' as const,
+		id: id ?? null,
+		result: { content: [{ type: 'text' as const, text }] },
+	}
+}
+
 /** Why a call was refused, as the code the usage event carries. Never text. */
 export const TOOL_NOT_LISTED_DENIED = 'TOOL_NOT_LISTED'
 
