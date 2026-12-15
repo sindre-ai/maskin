@@ -8,7 +8,9 @@ import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
  * Neither draws a background: content scrolls up under it and shows through, and the strip
  * lets clicks pass except on its own controls. At rest nothing sits under either, and
  * a thread stays pinned above its composer. The item page's comment bar is the exception: it
- * has a solid backing with a short fade, so body text never shows behind it.
+ * has a solid backing with a short fade, so body text never shows behind it. The chat composers
+ * (the message box and the reply pane's box) are the other exception: a solid backing, so a
+ * message never shows through under them.
  */
 
 type Account = {
@@ -239,7 +241,11 @@ test.describe('Floating composers — item, agent, reply pane and trial banner',
 			await expect(pane).toBeVisible({ timeout: 10_000 })
 			const footer = pane.locator('div.absolute.bottom-0')
 			const style = await footer.evaluate(clear)
-			expect(style).toEqual({ image: 'none', color: 'rgba(0, 0, 0, 0)', events: 'none' })
+			// The reply box keeps the transcript behind it from showing through: a solid backing,
+			// and it still lets clicks through apart from its own controls.
+			expect(style.image).toBe('none')
+			expect(style.color).not.toBe('rgba(0, 0, 0, 0)')
+			expect(style.events).toBe('none')
 			const scroller = pane.locator('[data-floating-scroller]')
 			const [pad, height] = await Promise.all([
 				scroller.evaluate((el) => Number.parseFloat(getComputedStyle(el).paddingBottom)),

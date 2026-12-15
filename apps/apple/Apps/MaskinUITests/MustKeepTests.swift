@@ -138,23 +138,32 @@ final class MustKeepTests: XCTestCase {
 
 	// MARK: MK-05 A long draft card opens in a chat without freezing
 
-	/// Priya Rao chat (not an agent chat, so a Live call record cannot fold it into a call card): a message links an email draft. Opening the card must leave the screen
-	/// responsive (Approve shows), and scrolling up must offer Jump to latest, which works. A button
-	/// that took room in the bottom inset once made opening a long card loop forever and froze the app.
+	/// Priya Rao chat (not an agent chat, so a Live call record cannot fold it into a call card): a message links an email draft. The one-card draft is open as it arrives, and its Send button must be
+	/// there (the screen stays responsive); Show full draft then opens the long text. Scrolling up must
+	/// offer Jump to latest, which works. A button that took room in the bottom inset once made opening
+	/// a long card loop forever and froze the app.
 	func testMK05_LongDraftCardOpensInChat() throws {
 		openChat("Priya Rao")
 		let notNow = app.buttons["Not now"]
 		if notNow.waitForExistence(timeout: 8) { notNow.tap() }
-		let head = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Email,'")).firstMatch
-		if !head.waitForExistence(timeout: 20) { dumpScreen("mk05-nocard") }
-		XCTAssertTrue(head.exists, "the chat shows the email draft card")
-		head.tap()
-		let approve = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Approve'")).firstMatch
-		if !approve.waitForExistence(timeout: 15) { dumpScreen("mk05-frozen") }
-		XCTAssertTrue(approve.exists, "the opened card shows Approve, so the screen did not freeze")
+		// The card is open on arrival and asks its question as the card's label (there is no folded head to tap).
+		let card = app.descendants(matching: .any)
+			.matching(NSPredicate(format: "label CONTAINS 'Send this email'")).firstMatch
+		if !card.waitForExistence(timeout: 20) { dumpScreen("mk05-nocard") }
+		XCTAssertTrue(card.exists, "the chat shows the email draft card")
+		// The one primary button names the action: Read full draft to send while the text is cut, Send email once it is open.
+		let send = app.buttons.matching(
+			NSPredicate(format: "label BEGINSWITH 'Read full draft' OR label BEGINSWITH 'Send email'")
+		).firstMatch
+		if !send.waitForExistence(timeout: 15) { dumpScreen("mk05-frozen") }
+		XCTAssertTrue(send.exists, "the open card shows its Send button, so the screen did not freeze")
 		// The card shows the first lines of the draft; Show full draft makes it the long card this row is about.
 		let showFull = app.buttons["Show full draft"].firstMatch
 		if showFull.waitForExistence(timeout: 5) { showFull.tap() }
+		XCTAssertTrue(
+			app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send email'")).firstMatch
+				.waitForExistence(timeout: 5),
+			"with the whole draft open, Send email is offered")
 		// Jump to latest shows once the chat is more than 420pt from the bottom. Three swipes land close to
 		// that line on this chat, so on a slow runner they sometimes stop short: swipe until it shows.
 		let jump = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Jump to latest'")).firstMatch
