@@ -43,10 +43,8 @@ import {
 import {
 	GmailSendError,
 	type OutgoingEmail,
-	type Recipient,
 	parseRecipients,
 	sendEmail,
-	splitSubject,
 } from '../lib/integrations/providers/gmail/send'
 import {
 	type ApprovalRef,
@@ -58,8 +56,7 @@ import { readContextFor } from '../lib/integrations/read-context'
 import { getProvider } from '../lib/integrations/registry'
 import { accessDeniedMessage, refusedGroupOf } from '../lib/integrations/tool-gate'
 import { logger } from '../lib/logger'
-import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
-import { buildObjectPreview } from '../lib/object-preview'
+import { DELIVERED_ACTION, hasDelivered } from '../lib/object-delivery'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { recordSendOutcome } from '../lib/send-closure'
 import {
