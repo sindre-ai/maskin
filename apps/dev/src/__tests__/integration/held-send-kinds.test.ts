@@ -54,7 +54,7 @@ async function setup(kind: string) {
 		access: 'read_write',
 		createdBy: human,
 	})
-	// Every kind gets its own object: holdSend keeps one live hold per draft text.
+	// Every kind gets its own workspace, object and mandate row, so each hold stands alone.
 	const draft = await insertObject(db, workspace.id, author.id, {
 		type: 'task',
 		status: 'todo',
