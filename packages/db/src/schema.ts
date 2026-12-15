@@ -728,6 +728,10 @@ export const heldSends = pgTable(
 		tier: text('tier').$type<'check_then_do' | 'do_and_tell'>().notNull(),
 		audience: text('audience').$type<MandateAudience>(),
 		initiator: text('initiator').$type<MandateInitiator>(),
+		// The integration (and, for a fan-out provider, the identity) that will send: a held send
+		// must go out through the same account the agent called from. No foreign key: it may go.
+		integrationId: uuid('integration_id'),
+		identitySlug: text('identity_slug'),
 		status: text('status').$type<HeldSendStatus>().notNull().default('held'),
 		windowSeconds: integer('window_seconds').notNull(),
 		releaseAt: timestamp('release_at', { withTimezone: true }).notNull(),

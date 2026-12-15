@@ -1,6 +1,6 @@
 import type { Database } from '@maskin/db'
 import { actors, objects, workspaceMembers } from '@maskin/db/schema'
-import type { MandateAudience } from '@maskin/shared'
+import type { MandateAudience, MandateInitiator } from '@maskin/shared'
 import { and, eq, inArray, notInArray, sql } from 'drizzle-orm'
 import { type CheckGateOutcome, checkGateOutcome, checkRefusalMessage } from '../check/results'
 import { logger } from '../logger'
@@ -164,11 +164,33 @@ export interface SendRuleCall {
 	check?: SendCheckSubject
 }
 
+/**
+ * What the undo window needs to hold a send the rules allowed: the row that allowed it, its tier,
+ * and the exact draft text a checker passed (for a Check then do row). Only a send that carries a
+ * saved draft object can be held, so every field here comes from the draft, never from the agent.
+ */
+export interface AllowedSendHold {
+	mandateId: string
+	tier: 'check_then_do' | 'do_and_tell'
+	audience: MandateAudience
+	initiator: MandateInitiator
+	objectId: string
+	contentHash: string
+	authorActorId: string | null
+}
+
 export interface SendRuleResult {
 	decision: SendDecisionWord
 	gate: GateDecision | null
 	/** What the agent is told: one fixed wording naming the cause and who can change it. */
 	message: string
+	/**
+	 * Set when the send may go out with no person's yes and a row allowed it, so the caller holds it
+	 * for the undo window instead of sending at once. Null when a person approved the text (a person
+	 * needs no window), when the level alone allowed it (a workspace with no row keeps today's
+	 * behaviour), or when nothing may be sent.
+	 */
+	hold: AllowedSendHold | null
 }
 
 const HELD_FOR_RULES =
@@ -187,7 +209,7 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 		// is today's behaviour. The hard floors apply from the first row on. (ASSUMED, the CTO can
 		// overrule: floors on every always-allow send of every workspace would tighten sends by
 		// surprise.)
-		if (rows.length === 0) return { decision: 'send_now', gate: null, message: '' }
+		if (rows.length === 0) return { decision: 'send_now', gate: null, message: '', hold: null }
 		const initiator = await resolveInitiator(db, call.sessionId)
 		const { description, decision } = evaluateSendRules(
 			{
@@ -235,6 +257,7 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 				decision: 'needs_approval',
 				gate: decision,
 				message: checkRefusalMessage(checkHold),
+				hold: null,
 			}
 		}
 		return {
@@ -243,6 +266,7 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 			decision: decision.outcome === 'check' ? 'send_now' : sendWordFor(decision.outcome),
 			gate: decision,
 			message: recorded.wording.text,
+			hold: allowedHold(call, decision, description),
 		}
 	} catch (err) {
 		logger.error('Could not apply the mandate rules to a send, holding it', {
@@ -250,6 +274,34 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 			agentId: call.agentId,
 			error: err instanceof Error ? err.name : 'unknown',
 		})
-		return { decision: 'needs_approval', gate: null, message: HELD_FOR_RULES }
+		return { decision: 'needs_approval', gate: null, message: HELD_FOR_RULES, hold: null }
+	}
+}
+
+/**
+ * The hold, when a row allowed this to go out with no person's yes. Only a saved draft can be held
+ * (a direct call with text cannot be re-sent from the row), and only a row carries a tier to hold
+ * under: a Full level with no row keeps today's behaviour and sends at once, and a workspace with
+ * no rows never reaches here. A Check then do row reaches this only once its result passed, which
+ * the caller above has already checked.
+ */
+function allowedHold(
+	call: SendRuleCall,
+	decision: GateDecision,
+	description: ActionDescription,
+): AllowedSendHold | null {
+	if (!call.viaDraft || !call.objectId || !call.check) return null
+	if (decision.outcome !== 'allow' && decision.outcome !== 'check') return null
+	const cause = decision.cause
+	if (!('rowId' in cause) || !cause.rowId || !('tier' in cause) || !cause.tier) return null
+	if (cause.tier !== 'check_then_do' && cause.tier !== 'do_and_tell') return null
+	return {
+		mandateId: cause.rowId,
+		tier: cause.tier,
+		audience: description.audience,
+		initiator: description.initiator,
+		objectId: call.objectId,
+		contentHash: call.check.contentHash,
+		authorActorId: call.check.authorActorId,
 	}
 }

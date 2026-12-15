@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { capturePosthogEvent } from '../../../analytics/posthog'
 import { trackSendExecuted } from '../../../analytics/send-events'
+import { HeldForWindowError, holdOrThrow } from '../../../held-sends/window'
 import { logger } from '../../../logger'
 import { checkReleaseAtDraft, refusalFromRules } from '../../../mandates/release-rules'
 import { decideSend, deniedMessage, pilotIsReason, withPilotReason } from '../../../send-gate'
@@ -111,7 +112,7 @@ function assertBotToken(ctx: SlackPostContext): void {
 	}
 }
 
-async function slackPostMessage(
+export async function slackPostMessage(
 	ctx: SlackPostContext,
 	args: { channel: string; text: string; thread_ts?: string },
 ): Promise<SlackPostMessageResponse> {
@@ -295,7 +296,7 @@ async function withScopeHint<T>(op: () => Promise<T>): Promise<T> {
  * name. True 1:1 DMs have no name and must be referenced by their D-prefixed
  * ID directly (which the regex above passes straight through).
  */
-async function resolveChannelId(ctx: SlackPostContext, ref: string): Promise<string> {
+export async function resolveChannelId(ctx: SlackPostContext, ref: string): Promise<string> {
 	const trimmed = ref.trim()
 	if (!trimmed) throw new Error('Channel reference is empty')
 	if (CHANNEL_ID_RE.test(trimmed)) return trimmed
@@ -366,6 +367,12 @@ async function applySlackRules(
 		authorActorId?: string | null
 	},
 	mode: 'always_allow' | 'ask_first',
+	/**
+	 * Whether the undo window can hold this send. A post can: everything it needs is on the draft
+	 * object. An edit cannot: the `ts` of the message it replaces is passed in the call, not stored on
+	 * the draft, so the sender at release has no target. An edit therefore goes at once, as today.
+	 */
+	holdable = true,
 ): Promise<boolean> {
 	if (!ctx.db) return false
 	const call = {
@@ -389,10 +396,30 @@ async function applySlackRules(
 	if (mode === 'ask_first') {
 		const release = await checkReleaseAtDraft(ctx.db, call)
 		if (release.refusal) throw new SlackSendRefusal(release.refusal)
+		if (release.hold && holdable) {
+			await holdOrThrow(ctx.db, {
+				workspaceId: ctx.workspaceId,
+				agentId: ctx.actorId,
+				kind: SLACK_MESSAGE_KIND,
+				hold: release.hold,
+				sessionId: ctx.sessionId,
+				integrationId: ctx.integrationId,
+			})
+		}
 		return release.released
 	}
-	const refusal = await refusalFromRules(ctx.db, call)
-	if (refusal) throw new SlackSendRefusal(refusal.text)
+	const answer = await refusalFromRules(ctx.db, call)
+	if (answer.refusal) throw new SlackSendRefusal(answer.refusal.text)
+	if (answer.hold && holdable) {
+		await holdOrThrow(ctx.db, {
+			workspaceId: ctx.workspaceId,
+			agentId: ctx.actorId,
+			kind: SLACK_MESSAGE_KIND,
+			hold: answer.hold,
+			sessionId: ctx.sessionId,
+			integrationId: ctx.integrationId,
+		})
+	}
 	return true
 }
 
@@ -566,6 +593,11 @@ export function createSlackMcpServer(
 					text = args.text
 				}
 			} catch (err) {
+				// Allowed on a row alone: it waits for the undo window instead of going now. Not an
+				// error, so the agent knows it was held and does not try another way to send it.
+				if (err instanceof HeldForWindowError) {
+					return { content: [{ type: 'text' as const, text: err.message }] }
+				}
 				if (!(err instanceof SlackSendRefusal)) throw err
 				logger.info('Slack post refused', {
 					workspaceId: ctx.workspaceId,
@@ -1071,6 +1103,9 @@ export function createSlackMcpServer(
 									authorActorId: draft.authorActorId,
 								},
 								ruleMode,
+								// An edit's target message id is passed in the call, not on the draft, so the
+								// sender at release cannot redo it. An edit goes at once, as today.
+								false,
 							),
 					})
 					channelId = await resolveChannelId(ctx, approved.channel)
@@ -1089,6 +1124,9 @@ export function createSlackMcpServer(
 					text = args.text
 				}
 			} catch (err) {
+				if (err instanceof HeldForWindowError) {
+					return { content: [{ type: 'text' as const, text: err.message }] }
+				}
 				if (!(err instanceof SlackSendRefusal)) throw err
 				logger.info('Slack edit refused', {
 					workspaceId: ctx.workspaceId,

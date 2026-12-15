@@ -5,6 +5,7 @@ import { toolName, toolsForIdentity } from '@maskin/mcp/linkedin'
 import type { StorageProvider } from '@maskin/storage'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { HeldForWindowError, holdOrThrow } from '../../../held-sends/window'
 import { logger } from '../../../logger'
 import type { AudienceFacts } from '../../../mandates/audience'
 import { checkReleaseAtDraft, refusalFromRules } from '../../../mandates/release-rules'
@@ -105,6 +106,11 @@ export interface LinkedInMcpContext {
  * A bare thrown exception would collapse all six into one opaque failure.
  */
 function toolError(operation: string, err: unknown) {
+	// Allowed on a row alone: the send waits for the undo window instead of going now. A normal
+	// result, so the agent knows it was held and does not look for another way to send it.
+	if (err instanceof HeldForWindowError) {
+		return jsonResult({ held: true, message: err.message })
+	}
 	if (isLinkedInIntegrationError(err)) {
 		logger.warn('LinkedIn MCP tool returned a terminal error', {
 			operation,
@@ -317,11 +323,33 @@ export function registerLinkedInMcpInstance(
 			if (release.refusal) {
 				throw new LinkedInActionRefusal('refused_rule', 'INVALID_INPUT', release.refusal)
 			}
+			if (release.hold) {
+				await holdOrThrow(ctx.db, {
+					workspaceId: ctx.workspaceId,
+					agentId: ctx.actorId,
+					kind,
+					hold: release.hold,
+					sessionId: ctx.sessionId,
+					integrationId: cfg.integrationId,
+					identitySlug: cfg.identitySlug,
+				})
+			}
 			return release.released
 		}
-		const refusal = await refusalFromRules(ctx.db, call)
-		if (refusal) {
-			throw new LinkedInActionRefusal('refused_rule', 'INVALID_INPUT', refusal.text)
+		const answer = await refusalFromRules(ctx.db, call)
+		if (answer.refusal) {
+			throw new LinkedInActionRefusal('refused_rule', 'INVALID_INPUT', answer.refusal.text)
+		}
+		if (answer.hold) {
+			await holdOrThrow(ctx.db, {
+				workspaceId: ctx.workspaceId,
+				agentId: ctx.actorId,
+				kind,
+				hold: answer.hold,
+				sessionId: ctx.sessionId,
+				integrationId: cfg.integrationId,
+				identitySlug: cfg.identitySlug,
+			})
 		}
 		return true
 	}

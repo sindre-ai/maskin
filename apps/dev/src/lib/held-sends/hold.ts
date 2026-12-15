@@ -36,6 +36,12 @@ export interface HoldSendParams {
 	tier: 'check_then_do' | 'do_and_tell'
 	audience?: MandateAudience | null
 	initiator?: MandateInitiator | null
+	/**
+	 * The provider identity that will send, for a fan-out provider (LinkedIn sends as one page or one
+	 * profile). Stored so the sender at release uses the same one the agent did.
+	 */
+	integrationId?: string | null
+	identitySlug?: string | null
 	/** Seconds to wait. Defaults to 15 minutes. */
 	windowSeconds?: number
 }
@@ -67,6 +73,8 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 				tier: p.tier,
 				audience: p.audience ?? null,
 				initiator: p.initiator ?? null,
+				integrationId: p.integrationId ?? null,
+				identitySlug: p.identitySlug ?? null,
 				windowSeconds,
 				// The database clock, the same one the sweep and the cancel read.
 				releaseAt: sql`now() + make_interval(secs => ${windowSeconds})`,
