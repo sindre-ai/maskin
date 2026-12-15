@@ -4,7 +4,7 @@ import { type HeldSendTarget, registerHeldSendSender } from '../release'
 import { gmailSender } from './gmail'
 import { linkedInSenders } from './linkedin'
 import { resendSender } from './resend'
-import { slackSender } from './slack'
+import { slackEditSender, slackSender } from './slack'
 
 /**
  * Every sender the undo window can release through, registered once at startup.
@@ -45,6 +45,11 @@ export function registerHeldSendSenders(deps: { storage?: StorageProvider } = {}
 		'slack_message',
 		slackSender,
 		singleIntegrationTarget('slack_send_message'),
+	)
+	registerHeldSendSender(
+		'slack_edit',
+		slackEditSender,
+		singleIntegrationTarget('slack_update_message'),
 	)
 	for (const [kind, sender] of linkedInSenders(deps.storage)) {
 		registerHeldSendSender(kind, sender, (db, held) => {

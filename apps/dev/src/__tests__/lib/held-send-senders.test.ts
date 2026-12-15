@@ -15,6 +15,7 @@ const KINDS = [
 	'email',
 	'agent_email',
 	'slack_message',
+	'slack_edit',
 	'linkedin_message',
 	'linkedin_inmail',
 	'linkedin_connection_request',

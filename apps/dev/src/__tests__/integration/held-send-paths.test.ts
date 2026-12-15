@@ -31,12 +31,14 @@ vi.mock('../../lib/analytics/posthog', () => ({
 
 const CHANNEL_ID = 'C0123456789'
 const THREAD_TS = '1717000000.000100'
+const MESSAGE_TS = '1717000000.000300'
 
 /** Every kind registerHeldSendSenders writes, so one test cannot leak a sender into the next. */
 const KINDS = [
 	'email',
 	'agent_email',
 	'slack_message',
+	'slack_edit',
 	'linkedin_message',
 	'linkedin_inmail',
 	'linkedin_connection_request',
@@ -188,5 +190,65 @@ describe('the Slack send tool with a Do and tell row', () => {
 		expect(await db.select().from(mandates).where(eq(mandates.workspaceId, s.ws.id))).toHaveLength(
 			0,
 		)
+	})
+})
+
+describe('the Slack edit tool with a Do and tell row', () => {
+	it('holds the edit instead of changing the message, and records the message to edit', async () => {
+		const s = await setup()
+		const mandateId = await setRow(s)
+		const result = await s.call('slack_update_message', {
+			object_id: s.draft.id,
+			ts: MESSAGE_TS,
+		})
+		expect(result.isError).toBeUndefined()
+		expect(result.content[0]?.text).toContain('Held for 15 minutes')
+		expect(fetchMock).not.toHaveBeenCalled()
+
+		const rows = await heldRows(s)
+		expect(rows).toHaveLength(1)
+		expect(rows[0]).toMatchObject({
+			kind: 'slack_edit',
+			objectId: s.draft.id,
+			agentId: s.agent.id,
+			integrationId: s.integration.id,
+			mandateId,
+			tier: 'do_and_tell',
+			target: MESSAGE_TS,
+			status: 'held',
+		})
+	})
+
+	it('releases the edit through the real Slack sender as a chat.update', async () => {
+		const s = await setup()
+		await setRow(s)
+		await s.call('slack_update_message', { object_id: s.draft.id, ts: MESSAGE_TS })
+		const [held] = await heldRows(s)
+		if (!held) throw new Error('the edit was not held')
+
+		registerHeldSendSenders()
+		await windowPasses(held.id)
+		expect(await releaseDueSends(db)).toMatchObject({ released: 1 })
+
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+		const [url, init] = fetchMock.mock.calls[0] as [string, { body: string }]
+		expect(url).toContain('/chat.update')
+		expect(JSON.parse(init.body)).toMatchObject({
+			channel: CHANNEL_ID,
+			ts: MESSAGE_TS,
+			text: 'Release 4.2 is out.',
+		})
+		expect((await heldRows(s))[0]).toMatchObject({ status: 'released' })
+	})
+
+	it('edits at once when the workspace has no row', async () => {
+		const s = await setup()
+		const result = await s.call('slack_update_message', {
+			object_id: s.draft.id,
+			ts: MESSAGE_TS,
+		})
+		expect(result.isError).toBeUndefined()
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+		expect(await heldRows(s)).toHaveLength(0)
 	})
 })

@@ -25,6 +25,7 @@ import {
 	slackSendState,
 } from './send-claim'
 import {
+	SLACK_EDIT_KIND,
 	SLACK_MESSAGE_KIND,
 	SlackSendRefusal,
 	loadApprovedSlackMessage,
@@ -185,6 +186,61 @@ export async function slackPostMessage(
 		throw new Error(`Slack chat.postMessage failed: ${json.error ?? 'unknown error'}`)
 	}
 	return json
+}
+
+/**
+ * Edit a message the bot posted. Same error shape as slackPostMessage, so the held-send sender can
+ * tell a refusal (Slack said no, nothing changed) from an unclear outcome (it may have changed).
+ */
+export async function slackUpdateMessage(
+	ctx: SlackPostContext,
+	args: { channel: string; ts: string; text: string },
+): Promise<{ channel: string; ts: string }> {
+	assertBotToken(ctx)
+
+	let res: Response
+	try {
+		res = await fetch(`${SLACK_API_BASE}/chat.update`, {
+			method: 'POST',
+			headers: {
+				Authorization: `Bearer ${ctx.botToken}`,
+				'Content-Type': 'application/json; charset=utf-8',
+			},
+			body: JSON.stringify({ channel: args.channel, ts: args.ts, text: args.text }),
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+		})
+	} catch (err) {
+		if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+			throw new SlackOutcomeUnclearError(
+				`Slack chat.update timed out after ${REQUEST_TIMEOUT_MS}ms`,
+			)
+		}
+		throw new SlackOutcomeUnclearError(
+			`Slack chat.update failed before an answer: ${err instanceof Error ? err.message : String(err)}`,
+		)
+	}
+
+	if (!res.ok) {
+		let bodySnippet = ''
+		try {
+			bodySnippet = (await res.text()).slice(0, 200)
+		} catch {
+			// ignore — the status alone is the useful signal
+		}
+		const message = `Slack chat.update HTTP ${res.status}${bodySnippet ? `: ${bodySnippet}` : ''}`
+		throw res.status >= 500 ? new SlackOutcomeUnclearError(message) : new Error(message)
+	}
+
+	let json: { ok?: boolean; error?: string; channel?: string; ts?: string }
+	try {
+		json = (await res.json()) as typeof json
+	} catch (err) {
+		throw new SlackOutcomeUnclearError(
+			`Slack chat.update answered with something unreadable: ${err instanceof Error ? err.message : String(err)}`,
+		)
+	}
+	if (!json.ok) throw new Error(`Slack chat.update failed: ${json.error ?? 'unknown error'}`)
+	return { channel: json.channel ?? args.channel, ts: json.ts ?? args.ts }
 }
 
 /**
@@ -369,22 +425,22 @@ async function applySlackRules(
 	mode: 'always_allow' | 'ask_first',
 	options: {
 		/**
-		 * Whether the undo window can hold this send. A post can: everything it needs is on the draft
-		 * object and the thread target passed alongside. An edit cannot: it goes out as an update of
-		 * the message whose `ts` it names, not as a post, and the sender registered for slack_message
-		 * only posts. An edit therefore goes at once, as today.
+		 * The held-send kind to record when the window holds this send. A post and an edit share the
+		 * slack_message draft kind but need different senders, so the edit path names slack_edit and
+		 * the release replays it with chat.update. Defaults to slack_message.
 		 */
-		holdable?: boolean
+		holdKind?: string
 		/**
-		 * The parent message ts of a thread reply. Passed in the call rather than written on the
-		 * draft, so it is recorded on the hold and replayed by the sender at release; without it a
-		 * released reply would land at the channel root.
+		 * The destination the tool call named rather than the draft: a reply's parent message ts, or
+		 * an edit's target message ts. Passed in the call, so it is recorded on the hold and replayed
+		 * by the sender at release; without it a released reply would land at the channel root and a
+		 * released edit would have nothing to update.
 		 */
 		target?: string | null
 	} = {},
 ): Promise<boolean> {
 	if (!ctx.db) return false
-	const holdable = options.holdable !== false
+	const holdKind = options.holdKind ?? SLACK_MESSAGE_KIND
 	const call = {
 		workspaceId: ctx.workspaceId,
 		agentId: ctx.actorId,
@@ -406,11 +462,11 @@ async function applySlackRules(
 	if (mode === 'ask_first') {
 		const release = await checkReleaseAtDraft(ctx.db, call)
 		if (release.refusal) throw new SlackSendRefusal(release.refusal)
-		if (release.hold && holdable) {
+		if (release.hold) {
 			await holdOrThrow(ctx.db, {
 				workspaceId: ctx.workspaceId,
 				agentId: ctx.actorId,
-				kind: SLACK_MESSAGE_KIND,
+				kind: holdKind,
 				hold: release.hold,
 				sessionId: ctx.sessionId,
 				integrationId: ctx.integrationId,
@@ -421,11 +477,11 @@ async function applySlackRules(
 	}
 	const answer = await refusalFromRules(ctx.db, call)
 	if (answer.refusal) throw new SlackSendRefusal(answer.refusal.text)
-	if (answer.hold && holdable) {
+	if (answer.hold) {
 		await holdOrThrow(ctx.db, {
 			workspaceId: ctx.workspaceId,
 			agentId: ctx.actorId,
-			kind: SLACK_MESSAGE_KIND,
+			kind: holdKind,
 			hold: answer.hold,
 			sessionId: ctx.sessionId,
 			integrationId: ctx.integrationId,
@@ -1118,9 +1174,9 @@ export function createSlackMcpServer(
 									authorActorId: draft.authorActorId,
 								},
 								ruleMode,
-								// An edit's target message id is passed in the call, not on the draft, so the
-								// sender at release cannot redo it. An edit goes at once, as today.
-								{ holdable: false },
+								// An edit's target message id is passed in the call, not on the draft, so it
+								// rides the hold; the slack_edit sender replays chat.update at release.
+								{ holdKind: SLACK_EDIT_KIND, target: args.ts },
 							),
 					})
 					channelId = await resolveChannelId(ctx, approved.channel)
