@@ -32,7 +32,9 @@ import { createMcpServer } from '../server'
 // now being separate schemas (no $ref).
 // Raised 8 Dec 2026 when the access levels bet branch met main: the same additions as the character
 // budget (about 2,600 bytes) on top of main's 233,617. Estimated, not measured by running the test.
-const WIRE_TOOL_LIST_BUDGET = 236_800
+// Raised 15 Dec 2026 for the desktop_recreate tool (admin reset of a stuck agent computer): 238,035
+// bytes measured by running the test on the PR branch.
+const WIRE_TOOL_LIST_BUDGET = 238_800
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {
