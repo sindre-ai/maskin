@@ -792,6 +792,54 @@ run_agent() {
   esac
 }
 
+# Hold the agent's start until the Maskin API answers, so a session that begins
+# during an app deploy keeps its tool servers.
+#
+# Why: the integration tool servers (Slack, Resend, ...) are HTTP servers on the
+# Maskin API. The CLI connects to every configured server once, at startup, waits
+# about 30s, and then reports whatever has not answered as pending. A pending
+# server is never retried and a running session cannot attach it later, so the
+# tools stay missing for the whole session. On 14 Dec a session started 4s before
+# a deploy finished (session 542e125b): Slack and Resend stayed pending for the
+# full 5 minutes and an approved reply to a prospect waited.
+#
+# One cheap probe before the CLI starts closes that window. It only waits when the
+# API is down; a healthy API answers the first probe and costs one request.
+# MASKIN_API_WAIT_SECS (default 60) bounds the wait, 0 turns it off. On timeout
+# the agent starts anyway: a session with some tools beats none.
+wait_for_maskin_api() {
+  # No tool servers configured, or no API to probe: nothing can be lost.
+  if [ -z "$MCP_CONFIG_FILE" ] || [ -z "$MASKIN_API_URL" ]; then
+    return 0
+  fi
+  local budget="${MASKIN_API_WAIT_SECS:-60}"
+  case "$budget" in
+    '' | *[!0-9]*) budget=60 ;;
+  esac
+  if [ "$budget" -eq 0 ]; then
+    return 0
+  fi
+
+  local started now deadline
+  started=$(date +%s)
+  deadline=$(( started + budget ))
+  while true; do
+    if curl -s -f -m 3 -o /dev/null "${MASKIN_API_URL}/api/health" 2>/dev/null; then
+      now=$(date +%s)
+      if [ $(( now - started )) -ge 2 ]; then
+        echo "[system] Maskin API answered after $(( now - started ))s, starting the agent with its tool servers"
+      fi
+      return 0
+    fi
+    now=$(date +%s)
+    if [ "$now" -ge "$deadline" ]; then
+      echo "[system] WARNING: Maskin API did not answer within ${budget}s, starting the agent anyway; tool servers on the API may be missing from this session" >&2
+      return 0
+    fi
+    sleep 1
+  done
+}
+
 echo "[system] Starting agent session: ${SESSION_ID:-unknown}"
 echo "[system] Runtime: $RUNTIME"
 
@@ -806,4 +854,5 @@ setup_claude_credentials
 setup_git_identity
 setup_github_credential_helper
 
+wait_for_maskin_api
 run_agent
