@@ -5,6 +5,7 @@ import { type DecisionDraft, commentDecisionSchema, readChanges } from '@maskin/
 import type { StorageProvider } from '@maskin/storage'
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm'
 import { trackSendExecuted } from '../lib/analytics/send-events'
+import { checkRefusalMessage } from '../lib/check/results'
 import {
 	EmailAttachmentError,
 	loadEmailAttachments,
@@ -880,6 +881,7 @@ app.openapi(sendRoute, async (c) => {
 				return c.json(f.body, f.status)
 			}
 			// A checker's pass released it: read the files as Full would, and send it directly.
+			const checkedHash = loaded.contentHash
 			loaded = await loadObjectEmail(
 				db,
 				c.get('storageProvider'),
@@ -888,6 +890,12 @@ app.openapi(sendRoute, async (c) => {
 				true,
 			)
 			if ('failure' in loaded) return c.json(loaded.failure.body, loaded.failure.status)
+			// An edit between the check and this reload (the author can make one while the send is
+			// in flight) means the text about to go is not the text the checker read: hold it.
+			if (loaded.contentHash !== checkedHash) {
+				const f = fail(403, 'FORBIDDEN', checkRefusalMessage('stale'))
+				return c.json(f.body, f.status)
+			}
 			email = loaded.email
 			mode = 'direct'
 			rulesCleared = true
