@@ -1,6 +1,9 @@
+import { integrations } from '@maskin/db/schema'
 import { getLinkedInMcpInstancesForIntegration, instanceSlug } from '@maskin/mcp/linkedin'
 import type { StorageProvider } from '@maskin/storage'
+import { eq } from 'drizzle-orm'
 import { isLinkedInIntegrationError } from '../../integrations/providers/linkedin-unipile/errors'
+import { selfHealLinkedInMcpCredential } from '../../integrations/providers/linkedin-unipile/mcp-registry-self-heal'
 import type { LinkedInOperationContext } from '../../integrations/providers/linkedin-unipile/operations'
 import {
 	commentOnApprovedLinkedInPost,
@@ -22,17 +25,40 @@ import type { HeldSendSender, SendResult } from '../release'
  * again above. The identity is the one recorded at hold time (a company page or the personal
  * profile), so a held send never goes out as a different page than the agent called from.
  */
-function linkedInContext(
+async function linkedInContext(
 	db: LinkedInOperationContext['db'],
 	held: HeldSendRow,
 	storage: StorageProvider | undefined,
-): LinkedInOperationContext {
-	const instances = held.integrationId
+): Promise<LinkedInOperationContext | null> {
+	let instances = held.integrationId
 		? getLinkedInMcpInstancesForIntegration(held.integrationId)
 		: []
+	// After a restart the in-process identity registry can be empty until an MCP request rebuilds
+	// it. Restore it before deciding, so a company page is never swapped for the personal profile.
+	if (held.integrationId && instances.length === 0) {
+		const [row] = await db
+			.select({
+				id: integrations.id,
+				workspaceId: integrations.workspaceId,
+				actorId: integrations.actorId,
+				createdBy: integrations.createdBy,
+				externalId: integrations.externalId,
+				status: integrations.status,
+			})
+			.from(integrations)
+			.where(eq(integrations.id, held.integrationId))
+			.limit(1)
+		if (row) {
+			await selfHealLinkedInMcpCredential(row)
+			instances = getLinkedInMcpInstancesForIntegration(held.integrationId)
+		}
+	}
 	const identity = held.identitySlug
 		? instances.find((cfg) => instanceSlug(cfg) === held.identitySlug)
 		: undefined
+	// A named identity that cannot be found is a refusal, not a fall back to the personal profile:
+	// sending a company page's draft as a person would attribute it to the wrong actor.
+	if (held.identitySlug && !identity) return null
 	return {
 		db,
 		actorId: held.agentId,
@@ -61,7 +87,14 @@ export function linkedInSenders(
 		(run: (ctx: LinkedInOperationContext, objectId: string) => Promise<unknown>): HeldSendSender =>
 		async (db, held) => {
 			try {
-				await run(linkedInContext(db, held, storage), held.objectId)
+				const ctx = await linkedInContext(db, held, storage)
+				if (!ctx) {
+					return {
+						outcome: 'refused',
+						reason: 'The LinkedIn identity that drafted this send is not connected any more.',
+					}
+				}
+				await run(ctx, held.objectId)
 				return { outcome: 'sent' }
 			} catch (err) {
 				logger.warn('Held LinkedIn send could not be released', {
