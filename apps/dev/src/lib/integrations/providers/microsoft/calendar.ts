@@ -274,7 +274,7 @@ export function buildUpdateEventRequest(
 /** The read before a change or a cancel: just what editBlocker needs. */
 export function buildGuardRequest(id: string): Built<{ url: string }> {
 	if (badId(id)) return { ok: false, message: ID_MESSAGE }
-	return { ok: true, url: `${eventUrl(id)}?$select=id,type,attendees,isOrganizer` }
+	return { ok: true, url: `${eventUrl(id)}?$select=id,type,attendees` }
 }
 
 export function buildCancelRequest(id: string): Built<{ url: string }> {
@@ -287,7 +287,7 @@ export function buildCancelRequest(id: string): Built<{ url: string }> {
  * else on it would send them a notice in the person's name, and a series master would change
  * every occurrence at once.
  */
-export function editBlocker(raw: GraphEvent & { isOrganizer?: boolean }): string | null {
+export function editBlocker(raw: GraphEvent): string | null {
 	if ((raw.attendees ?? []).length > 0) {
 		return "This event has other people on it, so changing or cancelling it would send them a notice in the connected person's name. Ask a person to do it in Outlook."
 	}

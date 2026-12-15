@@ -528,7 +528,7 @@ export function createMicrosoftMcpServer(
 	const guardEvent = async (id: string, token: string): Promise<Outcome | null> => {
 		const guard = buildGuardRequest(id)
 		if (!guard.ok) return failure('INVALID_INPUT', guard.message)
-		const raw = await graph<GraphEvent & { isOrganizer?: boolean }>(guard.url, token, {})
+		const raw = await graph<GraphEvent>(guard.url, token, {})
 		const blocker = editBlocker(raw)
 		return blocker ? failure('NEEDS_A_PERSON', blocker) : null
 	}

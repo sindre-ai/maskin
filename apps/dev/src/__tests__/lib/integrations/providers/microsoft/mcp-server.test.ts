@@ -659,7 +659,7 @@ describe('Microsoft MCP server: calendar writes', () => {
 		})
 		expect(fetchImpl).toHaveBeenCalledTimes(2)
 		const [guardUrl, guardInit] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
-		expect(guardUrl).toContain('/me/events/ev-1?$select=id,type,attendees,isOrganizer')
+		expect(guardUrl).toContain('/me/events/ev-1?$select=id,type,attendees')
 		expect(guardInit.method ?? 'GET').toBe('GET')
 		const [url, init] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit]
 		expect(url).toBe('https://graph.microsoft.com/v1.0/me/events/ev-1')
