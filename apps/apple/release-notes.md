@@ -1,3 +1,7 @@
+# 1.4.2
+
+- The notice before your trial starts now says 14 days.
+
 # 1.4.1
 
 - Fixes a case where the app could close a few seconds after opening.
