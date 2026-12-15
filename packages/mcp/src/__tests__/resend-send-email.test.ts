@@ -98,4 +98,23 @@ describe('resend_send_email', () => {
 		expect(result.content[0]?.text).toContain('Not sent.')
 		expect(result.content[0]?.text).toContain('A person has to approve this email first.')
 	})
+
+	it('says a held send waits in the undo window, not that it was sent', async () => {
+		fetchMock.mockResolvedValue(
+			jsonResponse({
+				held: true,
+				message:
+					'Held for 15 minutes so a person can cancel it. Nothing has been sent yet. It goes out on its own when the window ends unless it is cancelled. Do not call this tool again for the same draft.',
+				release_at: '2026-12-15T04:20:00.000Z',
+			}),
+		)
+
+		const result = await handler({ object_id: OBJECT_ID })
+
+		expect(result.isError).toBeUndefined()
+		const text = result.content[0]?.text ?? ''
+		expect(text).toContain('Held for 15 minutes')
+		expect(text).toContain('Nothing has been sent yet')
+		expect(text).not.toContain('Do not send it again')
+	})
 })
