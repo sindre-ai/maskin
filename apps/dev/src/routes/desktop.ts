@@ -339,13 +339,14 @@ app.openapi(recreateRoute, async (c) => {
 	// Fail closed: no role on the context (no workspace header) is not an admin.
 	const role = c.get('workspaceRole')
 	if (role !== 'owner' && role !== 'admin') {
+		// Same cast as the access-error branch below: the handler's return union must match one declared type.
 		return c.json(
 			createApiError(
 				'FORBIDDEN',
 				'Only a workspace owner or admin can recreate a computer. Ask one to do it, or to change your role.',
 			),
 			403,
-		)
+		) as never
 	}
 	const workspaceId = (c.req.header('x-workspace-id') ?? '').toLowerCase()
 	const actorId = c.get('actorId')
