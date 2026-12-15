@@ -155,6 +155,12 @@ describe('EditMessageCard', () => {
 		fireEvent.keyDown(box(), { key: 'Escape' })
 		await waitFor(() => expect(screen.queryByRole('option', { name: /CTO/ })).toBeNull())
 		expect(props.onCancel).not.toHaveBeenCalled()
+		// A real browser fires selectionchange as the popover closes. The `@` is still before the
+		// caret, so without a dismissal the picker reopens and the next Esc closes it again
+		// instead of cancelling the edit (verify-e2e shard 7 caught exactly that).
+		document.dispatchEvent(new Event('selectionchange'))
+		await new Promise((resolve) => setTimeout(resolve, 0))
+		expect(screen.queryByRole('option', { name: /CTO/ })).toBeNull()
 		fireEvent.keyDown(box(), { key: 'Escape' })
 		expect(props.onCancel).toHaveBeenCalledTimes(1)
 	})
