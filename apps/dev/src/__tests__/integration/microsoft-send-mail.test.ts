@@ -88,14 +88,17 @@ async function connect(s: Setup, fetchImpl: ReturnType<typeof vi.fn>) {
 	const client = new Client({ name: 'c', version: '0.0.0' })
 	const [a, b] = InMemoryTransport.createLinkedPair()
 	await Promise.all([server.connect(a), client.connect(b)])
+	type SendBody = { sent?: boolean; error: { code: string; message: string } }
 	const send = async (args: Record<string, unknown>) => {
 		const res = await client.callTool({ name: 'outlook_send_mail', arguments: args })
 		const text = (res.content as Array<{ text: string }>)[0]?.text ?? ''
-		return {
-			res,
-			text,
-			body: JSON.parse(text) as { sent?: boolean; error: { code: string; message: string } },
+		let body: SendBody = { error: { code: '', message: '' } }
+		try {
+			body = JSON.parse(text) as SendBody
+		} catch {
+			// The tool gate refuses in plain text before the handler's JSON envelope.
 		}
+		return { res, text, body }
 	}
 	return { send, trackToolCalled }
 }
@@ -121,7 +124,7 @@ async function insertApprovalCard(
 				destructive: true,
 				recommended: true,
 			},
-			{ label: 'Hold', consequences: ['Nothing goes out'] },
+			{ label: 'Hold', consequences: ['Nothing goes out', 'The draft stays open'] },
 		],
 		draft: {
 			object_id: draftObject.id,
