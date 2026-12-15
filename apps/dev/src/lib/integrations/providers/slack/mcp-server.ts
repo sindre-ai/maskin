@@ -367,14 +367,24 @@ async function applySlackRules(
 		authorActorId?: string | null
 	},
 	mode: 'always_allow' | 'ask_first',
-	/**
-	 * Whether the undo window can hold this send. A post can: everything it needs is on the draft
-	 * object. An edit cannot: the `ts` of the message it replaces is passed in the call, not stored on
-	 * the draft, so the sender at release has no target. An edit therefore goes at once, as today.
-	 */
-	holdable = true,
+	options: {
+		/**
+		 * Whether the undo window can hold this send. A post can: everything it needs is on the draft
+		 * object and the thread target passed alongside. An edit cannot: it goes out as an update of
+		 * the message whose `ts` it names, not as a post, and the sender registered for slack_message
+		 * only posts. An edit therefore goes at once, as today.
+		 */
+		holdable?: boolean
+		/**
+		 * The parent message ts of a thread reply. Passed in the call rather than written on the
+		 * draft, so it is recorded on the hold and replayed by the sender at release; without it a
+		 * released reply would land at the channel root.
+		 */
+		target?: string | null
+	} = {},
 ): Promise<boolean> {
 	if (!ctx.db) return false
+	const holdable = options.holdable !== false
 	const call = {
 		workspaceId: ctx.workspaceId,
 		agentId: ctx.actorId,
@@ -404,6 +414,7 @@ async function applySlackRules(
 				hold: release.hold,
 				sessionId: ctx.sessionId,
 				integrationId: ctx.integrationId,
+				target: options.target ?? null,
 			})
 		}
 		return release.released
@@ -418,6 +429,7 @@ async function applySlackRules(
 			hold: answer.hold,
 			sessionId: ctx.sessionId,
 			integrationId: ctx.integrationId,
+			target: options.target ?? null,
 		})
 	}
 	return true
@@ -576,6 +588,9 @@ export function createSlackMcpServer(
 									authorActorId: draft.authorActorId,
 								},
 								ruleMode,
+								// A held reply keeps its thread: the parent ts is passed in the call,
+								// not written on the draft, so it rides the hold to release.
+								{ target: args.thread_ts ?? null },
 							),
 					})
 					channel = await resolveChannelId(ctx, approved.channel)
@@ -1105,7 +1120,7 @@ export function createSlackMcpServer(
 								ruleMode,
 								// An edit's target message id is passed in the call, not on the draft, so the
 								// sender at release cannot redo it. An edit goes at once, as today.
-								false,
+								{ holdable: false },
 							),
 					})
 					channelId = await resolveChannelId(ctx, approved.channel)

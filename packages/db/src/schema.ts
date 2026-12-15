@@ -732,6 +732,9 @@ export const heldSends = pgTable(
 		// must go out through the same account the agent called from. No foreign key: it may go.
 		integrationId: uuid('integration_id'),
 		identitySlug: text('identity_slug'),
+		// The destination the tool call named rather than the draft: a Slack reply's parent message
+		// ts, so a held reply lands in its thread instead of at the channel root.
+		target: text('target'),
 		status: text('status').$type<HeldSendStatus>().notNull().default('held'),
 		windowSeconds: integer('window_seconds').notNull(),
 		releaseAt: timestamp('release_at', { withTimezone: true }).notNull(),

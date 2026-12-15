@@ -16,10 +16,11 @@ import type { HeldSendSender, SendResult } from '../release'
 /**
  * The slack_message sender: releases a held Slack post when its undo window ends.
  *
- * Everything the post needs is on the draft (its text and its Channel line), so the sender rebuilds
- * the same call the tool would have made: same channel, same agent subscript, same Maskin avatar.
- * Only the post itself is held; a Slack edit passes its target message id in the tool call, not on
- * the draft, so edits are not held (see applySlackRules).
+ * The draft carries the text and the Channel line, and the hold carries the thread target the call
+ * named, so the sender rebuilds the same call the tool would have made: same channel, same thread,
+ * same agent subscript, same Maskin avatar. Only the post itself is held; a Slack edit passes the
+ * message it replaces in the tool call, and an edit's target is the edit itself, so edits are not
+ * held (see applySlackRules).
  */
 export const slackSender: HeldSendSender = async (db, held): Promise<SendResult> => {
 	if (!held.integrationId) return { outcome: 'refused', reason: 'The Slack connection is gone.' }
@@ -94,7 +95,12 @@ export const slackSender: HeldSendSender = async (db, held): Promise<SendResult>
 
 	let result: Awaited<ReturnType<typeof slackPostMessage>>
 	try {
-		result = await slackPostMessage(ctx, { channel, text: preview.body })
+		result = await slackPostMessage(ctx, {
+			channel,
+			text: preview.body,
+			// A reply keeps the thread it was held in; only the call named it, so it rides the hold.
+			thread_ts: held.target ?? undefined,
+		})
 	} catch (err) {
 		return {
 			outcome: 'unknown',

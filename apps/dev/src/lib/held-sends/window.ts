@@ -44,6 +44,8 @@ export interface HoldWindowParams {
 	integrationId?: string | null
 	/** The provider identity that will send, for a fan-out provider (LinkedIn). */
 	identitySlug?: string | null
+	/** The destination the tool call named rather than the draft (a Slack reply's parent message ts). */
+	target?: string | null
 	windowSeconds?: number
 }
 
@@ -77,6 +79,7 @@ export async function holdAllowedSend(db: Database, p: HoldWindowParams): Promis
 		initiator: p.hold.initiator,
 		integrationId: p.integrationId ?? null,
 		identitySlug: p.identitySlug ?? null,
+		target: p.target ?? null,
 		windowSeconds: p.windowSeconds,
 	})
 }

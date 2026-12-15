@@ -42,6 +42,11 @@ export interface HoldSendParams {
 	 */
 	integrationId?: string | null
 	identitySlug?: string | null
+	/**
+	 * The destination the tool call named rather than the draft, when the send needs one: a Slack
+	 * reply's parent message ts. Stored so the sender at release makes the same call the tool would.
+	 */
+	target?: string | null
 	/** Seconds to wait. Defaults to 15 minutes. */
 	windowSeconds?: number
 }
@@ -75,6 +80,7 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 				initiator: p.initiator ?? null,
 				integrationId: p.integrationId ?? null,
 				identitySlug: p.identitySlug ?? null,
+				target: p.target ?? null,
 				windowSeconds,
 				// The database clock, the same one the sweep and the cancel read.
 				releaseAt: sql`now() + make_interval(secs => ${windowSeconds})`,
