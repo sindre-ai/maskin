@@ -23,6 +23,7 @@ import {
 	TEAM_HARD_CAP_DEFAULT_USD_CENTS,
 	ULTRA_HARD_CAP_DEFAULT_USD_CENTS,
 } from '../../lib/billing-defaults'
+import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import {
 	type PinnedModel,
 	type RequestedModel,
@@ -80,6 +81,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	process.env = { ...ORIGINAL_ENV }
+	_resetFeatureFlagConfig()
 })
 
 function emptySettings(): WorkspaceSettings {
@@ -266,6 +268,47 @@ describe('resolveLlmRoute priority order', () => {
 		const result = await resolveLlmRoute({ ...baseParams, wsSettings: settings, agent: {} })
 		expect(result?.route).toBe(LLM_ROUTE_CUSTOM)
 		expect(result?.envVars.ANTHROPIC_MODEL).toBe('some-local-model')
+	})
+
+	describe('3b. on-demand tool loading on the custom_llm route', () => {
+		async function resolveEnv(workspaceId = 'ws-1') {
+			const settings = emptySettings()
+			settings.custom_llm = {
+				enabled: true,
+				base_url: 'https://llm.example.com',
+				api_key: 'k',
+				model: 'some-local-model',
+			}
+			const result = await resolveLlmRoute({
+				...baseParams,
+				workspaceId,
+				wsSettings: settings,
+				agent: {},
+			})
+			expect(result?.route).toBe(LLM_ROUTE_CUSTOM)
+			return result?.envVars
+		}
+
+		it('is off by default', async () => {
+			expect(await resolveEnv()).not.toHaveProperty('MASKIN_TOOL_LOADER')
+		})
+
+		it('is on for a workspace named in FF_WORKSPACE_FEATURES', async () => {
+			process.env.FF_WORKSPACE_FEATURES = 'ws-1:custom-llm-tool-loader'
+			_resetFeatureFlagConfig()
+			expect((await resolveEnv())?.MASKIN_TOOL_LOADER).toBe('1')
+		})
+
+		it('stays off for every other workspace', async () => {
+			process.env.FF_WORKSPACE_FEATURES = 'ws-1:custom-llm-tool-loader'
+			_resetFeatureFlagConfig()
+			expect(await resolveEnv('ws-2')).not.toHaveProperty('MASKIN_TOOL_LOADER')
+		})
+
+		it('is not turned on by the funded route switch', async () => {
+			process.env.MASKIN_FALLBACK_TOOL_LOADER = 'true'
+			expect(await resolveEnv()).not.toHaveProperty('MASKIN_TOOL_LOADER')
+		})
 	})
 
 	it('skips custom_llm when enabled but missing fields', async () => {
