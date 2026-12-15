@@ -61,7 +61,7 @@ const chatCalls = () => fetchMock.mock.calls.filter(([input]) => String(input).i
 type Handler = (args: unknown, extra: unknown) => Promise<unknown>
 type Result = { isError?: boolean; content: Array<{ text: string }> }
 
-async function setup(withRow: boolean, tier: 'ask' | 'do_and_tell' = 'ask') {
+async function setup(withRow: boolean, tier: 'ask' | 'do_and_tell' | 'check_then_do' = 'ask') {
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
 	// The agent has Full on Slack, so a direct post goes out as given and only the rules can hold it.
@@ -123,6 +123,21 @@ describe('Slack sends with the mandate rules', () => {
 		expect(result.content[0]?.text).toContain('Not sent.')
 		// A regular channel of this workspace is internal, so the row causes the ask, not the floor.
 		expect(result.content[0]?.text).toContain('The rule for Slack message is Ask')
+		expect(chatCalls()).toHaveLength(0)
+	})
+
+	it('holds a Full agent on a Check row for the check, and names the checker tool and the chat yes', async () => {
+		const { call, object } = await setup(true, 'check_then_do')
+		const result = await call('slack_send_message', { object_id: object.id })
+		expect(result.isError).toBe(true)
+		const text = result.content[0]?.text ?? ''
+		expect(text).toContain('Not sent.')
+		expect(text).toContain('No checker has read this text yet')
+		expect(text).toContain('submit_check_result')
+		expect(text).toContain('approve_draft_from_chat')
+		// Full on Slack: the save-a-draft next step and the Draft access wording do not apply.
+		expect(text).not.toContain('Draft access')
+		expect(text).not.toContain('Save the exact text as an object')
 		expect(chatCalls()).toHaveLength(0)
 	})
 
