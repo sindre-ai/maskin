@@ -10,7 +10,7 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq } from 'drizzle-orm'
 import { trackDesktopFileMoved } from '../lib/analytics/file-events'
-import { resolveDesktopAgent } from '../lib/desktop-access'
+import { resolveDesktopAgent, resolveDesktopAgentForAdmin } from '../lib/desktop-access'
 import { buildRefreshHelperCommands } from '../lib/desktop-helper'
 import {
 	FETCH_FREE_HEADROOM_BYTES,
@@ -166,6 +166,42 @@ const deleteRoute = createRoute({
 	},
 })
 
+const recreateRoute = createRoute({
+	method: 'post',
+	path: '/recreate',
+	'x-viewer-policy': 'writer',
+	tags: ['Desktop'],
+	summary: "Delete an agent's computer and start a fresh one (workspace admins only)",
+	description:
+		"For a computer that is stuck. Deletes the agent's computer and starts a new one, so everything on it is lost: saved logins, open pages and files that were not saved to the workspace. Only a workspace owner or admin may call it, on any agent in the workspace, an agent with that role included. If the old computer cannot be deleted nothing changes and the answer says so.",
+	request: { headers: workspaceIdHeader, query: z.object({ agent_id: z.string().uuid() }) },
+	responses: {
+		200: {
+			description: 'A fresh computer is running',
+			content: {
+				'application/json': {
+					schema: z.object({
+						agent_id: z.string().uuid(),
+						removed: z
+							.boolean()
+							.openapi({ description: 'False when the agent had no computer to delete' }),
+						created: z.literal(true),
+					}),
+				},
+			},
+		},
+		...accessResponses,
+		502: {
+			description: 'The old computer could not be reached or deleted, so nothing was changed',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		503: {
+			description: 'The old computer was deleted but a new one could not start',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
 function serviceFor(c: { get: (k: 'desktopService' | 'db') => unknown }): WorkspaceDesktopService {
 	return (
 		(c.get('desktopService') as WorkspaceDesktopService | undefined) ??
@@ -297,6 +333,81 @@ app.openapi(deleteRoute, async (c) => {
 		}).catch((err) => logger.warn('desktop deleted event failed', { error: String(err) }))
 	}
 	return c.json({ removed }, 200)
+})
+
+app.openapi(recreateRoute, async (c) => {
+	// Fail closed: no role on the context (no workspace header) is not an admin.
+	const role = c.get('workspaceRole')
+	if (role !== 'owner' && role !== 'admin') {
+		return c.json(
+			createApiError(
+				'FORBIDDEN',
+				'Only a workspace owner or admin can recreate a computer. Ask one to do it, or to change your role.',
+			),
+			403,
+		)
+	}
+	const workspaceId = (c.req.header('x-workspace-id') ?? '').toLowerCase()
+	const actorId = c.get('actorId')
+	const access = await resolveDesktopAgentForAdmin(c.get('db') as Database, {
+		workspaceId,
+		requestedAgentId: c.req.query('agent_id'),
+	})
+	if (!access.ok) {
+		const code = access.status === 400 ? 'BAD_REQUEST' : 'NOT_FOUND'
+		return c.json(createApiError(code, access.message), access.status)
+	}
+	const { agentId } = access
+	const service = serviceFor(c)
+
+	let removed: boolean
+	let located: Awaited<ReturnType<WorkspaceDesktopService['ensure']>>
+	try {
+		removed = await service.remove(workspaceId, agentId)
+		located = await service.ensure(workspaceId, agentId)
+	} catch (err) {
+		logger.error('desktop recreate failed', { workspaceId, agentId, error: String(err) })
+		return c.json(createApiError('INTERNAL_ERROR', 'Desktop could not be reached'), 502)
+	}
+	if (located && !located.created) {
+		// ensure only reports `created` when no computer was found, so the old one is still there.
+		return c.json(
+			createApiError(
+				'INTERNAL_ERROR',
+				'The old computer could not be deleted. Nothing was changed.',
+			),
+			502,
+		)
+	}
+	const db = c.get('db')
+	if (removed) {
+		await recordEvent(db, {
+			workspaceId,
+			actorId,
+			action: 'deleted',
+			entityType: 'workspace_desktop',
+			entityId: workspaceId,
+			data: { agent_id: agentId, reason: 'recreate' },
+		}).catch((err) => logger.warn('desktop deleted event failed', { error: String(err) }))
+	}
+	if (!located) {
+		return c.json(
+			createApiError(
+				'INTERNAL_ERROR',
+				'The old computer was deleted but a new one could not start. The next desktop call from the agent starts one, or run this again.',
+			),
+			503,
+		)
+	}
+	await recordEvent(db, {
+		workspaceId,
+		actorId,
+		action: 'created',
+		entityType: 'workspace_desktop',
+		entityId: workspaceId,
+		data: { agent_id: agentId, agent_server_id: located.server.id, reason: 'recreate' },
+	}).catch((err) => logger.warn('desktop created event failed', { error: String(err) }))
+	return c.json({ agent_id: agentId, removed, created: true as const }, 200)
 })
 
 // Agent control. Same flag + access boundary as /connect: agents call these

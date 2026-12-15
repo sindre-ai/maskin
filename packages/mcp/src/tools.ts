@@ -3137,6 +3137,14 @@ export const tools = {
 			agent_id: optionalDesktopAgentId,
 		}),
 	},
+	desktop_recreate: {
+		description:
+			"Delete an agent's computer and start a fresh one, for a computer that is stuck (every desktop call fails while the host is fine). WARNING: everything on that computer is lost for good: saved logins and passwords in its browser, open pages and any file not saved to the workspace. The agent must sign in to its sites again afterwards, so try desktop_apply_settings or a browser restart first and use this as the last step. Only a workspace owner or admin may call it, and an agent only if it holds that role; anyone else gets 403. Works on any agent in the workspace, agent_id is required. If the old computer cannot be deleted, nothing is changed and you get an error. If it is deleted but the new one cannot start, you get a 503: run it again, or the agent's next desktop call starts one. Returns agent_id, removed (false when it had no computer) and created (true).",
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			agent_id: z.string().uuid().describe('Whose computer to delete and recreate.'),
+		}),
+	},
 	desktop_settings: {
 		description:
 			"Look at YOUR computer: its image_tag (null if it predates image tags), settings version against the current one, the file chooser's size and position, free and total disk in MB, and whether idle computers are suspended on this host. Does not wake it: while asleep only the host's answer comes back and the rest is null. If settings_version is null or below current_settings_version, run desktop_apply_settings.",
