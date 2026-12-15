@@ -355,7 +355,8 @@ app.openapi(recreateRoute, async (c) => {
 	})
 	if (!access.ok) {
 		const code = access.status === 400 ? 'BAD_REQUEST' : 'NOT_FOUND'
-		return c.json(createApiError(code, access.message), access.status)
+		// A union status does not match one declared response type, same cast as gate() callers.
+		return c.json(createApiError(code, access.message), access.status) as never
 	}
 	const { agentId } = access
 	const service = serviceFor(c)
