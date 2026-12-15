@@ -1,4 +1,4 @@
-import { events, integrations, mandates, objects } from '@maskin/db/schema'
+import { events, heldSends, integrations, mandates, objects } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSlackMcpServer } from '../../lib/integrations/providers/slack/mcp-server'
@@ -21,12 +21,33 @@ vi.mock('../../lib/analytics/posthog', () => ({
 const CHANNEL_ID = 'C0123456789'
 
 let fetchMock: ReturnType<typeof vi.fn>
+/** Whether the channel read answers as a Slack Connect channel, which reaches outside. */
+let channelShared = false
 
 beforeEach(() => {
-	fetchMock = vi.fn().mockResolvedValue({
-		ok: true,
-		json: async () => ({ ok: true, ts: '1717000000.000100', channel: CHANNEL_ID }),
-	} as Response)
+	channelShared = false
+	fetchMock = vi.fn(async (input: unknown) => {
+		const url = String(input)
+		if (url.includes('/conversations.info')) {
+			return {
+				ok: true,
+				json: async () => ({
+					ok: true,
+					channel: {
+						id: CHANNEL_ID,
+						is_shared: channelShared,
+						is_ext_shared: false,
+						is_org_shared: false,
+						is_pending_ext_shared: false,
+					},
+				}),
+			} as Response
+		}
+		return {
+			ok: true,
+			json: async () => ({ ok: true, ts: '1717000000.000100', channel: CHANNEL_ID }),
+		} as Response
+	})
 	vi.stubGlobal('fetch', fetchMock)
 })
 
@@ -34,10 +55,13 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
+/** The calls that actually post or edit, so the channel-audience read is not counted as a send. */
+const chatCalls = () => fetchMock.mock.calls.filter(([input]) => String(input).includes('/chat.'))
+
 type Handler = (args: unknown, extra: unknown) => Promise<unknown>
 type Result = { isError?: boolean; content: Array<{ text: string }> }
 
-async function setup(withRow: boolean) {
+async function setup(withRow: boolean, tier: 'ask' | 'do_and_tell' = 'ask') {
 	const actorId = getTestActorId()
 	const ws = await insertWorkspace(db, actorId)
 	// The agent has Full on Slack, so a direct post goes out as given and only the rules can hold it.
@@ -62,7 +86,7 @@ async function setup(withRow: boolean) {
 	if (withRow) {
 		await db
 			.insert(mandates)
-			.values({ workspaceId: ws.id, kind: 'slack_message', tier: 'ask', source: 'person' })
+			.values({ workspaceId: ws.id, kind: 'slack_message', tier, source: 'person' })
 	}
 	const object = await insertObject(db, ws.id, actorId, {
 		type: 'task',
@@ -97,8 +121,9 @@ describe('Slack sends with the mandate rules', () => {
 		const result = await call('slack_send_message', { channel: CHANNEL_ID, text: 'main is red' })
 		expect(result.isError).toBe(true)
 		expect(result.content[0]?.text).toContain('Not sent.')
-		expect(result.content[0]?.text).toContain('First contact')
-		expect(fetchMock).not.toHaveBeenCalled()
+		// A regular channel of this workspace is internal, so the row causes the ask, not the floor.
+		expect(result.content[0]?.text).toContain('The rule for Slack message is Ask')
+		expect(chatCalls()).toHaveLength(0)
 	})
 
 	it('holds an unapproved draft from the first row on, and does not log it as sent', async () => {
@@ -106,7 +131,7 @@ describe('Slack sends with the mandate rules', () => {
 		const result = await call('slack_send_message', { object_id: object.id })
 		expect(result.isError).toBe(true)
 		expect(result.content[0]?.text).toContain('Not sent.')
-		expect(fetchMock).not.toHaveBeenCalled()
+		expect(chatCalls()).toHaveLength(0)
 		const logged = await db
 			.select()
 			.from(events)
@@ -142,6 +167,19 @@ describe('Slack sends with the mandate rules', () => {
 		})
 		expect(result.isError).toBe(true)
 		expect(result.content[0]?.text).toContain('Not sent.')
-		expect(fetchMock).not.toHaveBeenCalled()
+		expect(chatCalls()).toHaveLength(0)
+	})
+
+	it('asks on a shared channel even with a Do and tell row, and holds nothing', async () => {
+		channelShared = true
+		const { call, object, ws } = await setup(true, 'do_and_tell')
+		const result = await call('slack_send_message', { object_id: object.id })
+		// A Slack Connect channel reaches outside, so first contact is a hard floor: no row holds it.
+		expect(result.isError).toBe(true)
+		expect(result.content[0]?.text).toContain('First contact')
+		expect(chatCalls()).toHaveLength(0)
+		expect(await db.select().from(heldSends).where(eq(heldSends.workspaceId, ws.id))).toHaveLength(
+			0,
+		)
 	})
 })

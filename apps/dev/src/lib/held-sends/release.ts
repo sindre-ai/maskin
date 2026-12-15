@@ -63,6 +63,16 @@ export function unregisterHeldSendSender(kind: string): void {
 	targets.delete(kind)
 }
 
+/** Whether a sender is registered for the kind. A kind with none goes back to Ask when due. */
+export function hasHeldSendSender(kind: string): boolean {
+	return senders.has(kind)
+}
+
+/** Whether the target (integration and tool) is registered, so release can re-check the level. */
+export function hasHeldSendTarget(kind: string): boolean {
+	return targets.has(kind)
+}
+
 export const HELD_SEND_RELEASED_ACTION = 'send_released'
 export const HELD_SEND_ASKED_ACTION = 'send_back_to_ask'
 

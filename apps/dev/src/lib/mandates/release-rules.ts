@@ -1,7 +1,7 @@
 import type { Database } from '@maskin/db'
 import { isSessionInPilot } from '../session-flow'
 import type { AudienceFacts } from './audience'
-import { type SendRuleCall, decideSendByRules } from './send-rules'
+import { type AllowedSendHold, type SendRuleCall, decideSendByRules } from './send-rules'
 
 /**
  * The mandate rules for a send that would go out with no person's yes on the exact text, in the
@@ -26,26 +26,40 @@ export interface ReleaseRefusal {
 const NEXT_STEP =
 	' Save the exact text as an object (task) with the right metadata.kind, show it to a person, and once it is approved call this tool again with only object_id.'
 
+export interface ReleaseRuleAnswer {
+	/** The fixed wording to give the agent, or null when the send may go. */
+	refusal: ReleaseRefusal | null
+	/**
+	 * Set when the send may go on a row alone: the caller holds it for the undo window instead of
+	 * sending at once (lib/held-sends/window.ts). Null when a person approved it or no row allowed
+	 * it, which keeps today's behaviour.
+	 */
+	hold: AllowedSendHold | null
+}
+
 export async function refusalFromRules(
 	db: Database,
 	call: ReleaseRuleCall,
-): Promise<ReleaseRefusal | null> {
+): Promise<ReleaseRuleAnswer> {
 	const ruled = await decideSendByRules(db, {
 		...call,
 		mode: 'always_allow',
 		facts: call.facts ?? {},
 	})
-	if (ruled.decision === 'send_now') return null
+	if (ruled.decision === 'send_now') return { refusal: null, hold: ruled.hold }
 	return {
-		decision: ruled.decision,
-		text:
-			ruled.decision === 'needs_approval'
-				? // A Check then do hold already names the checker's tool and the chat approval in its
-					// own wording, so the save-a-draft next step does not apply and would only mislead.
-					ruled.gate?.outcome === 'check'
-					? `Not sent. ${ruled.message}`
-					: `Not sent. ${ruled.message}${NEXT_STEP}`
-				: `Not sent. ${ruled.message}`,
+		refusal: {
+			decision: ruled.decision,
+			text:
+				ruled.decision === 'needs_approval'
+					? // A Check then do hold already names the checker's tool and the chat approval in its
+						// own wording, so the save-a-draft next step does not apply and would only mislead.
+						ruled.gate?.outcome === 'check'
+						? `Not sent. ${ruled.message}`
+						: `Not sent. ${ruled.message}${NEXT_STEP}`
+					: `Not sent. ${ruled.message}`,
+		},
+		hold: null,
 	}
 }
 
@@ -64,7 +78,7 @@ export async function refusalFromRules(
 export async function checkReleaseAtDraft(
 	db: Database,
 	call: ReleaseRuleCall,
-): Promise<{ released: boolean; refusal: string | null }> {
+): Promise<{ released: boolean; refusal: string | null; hold: AllowedSendHold | null }> {
 	if (
 		call.sessionId &&
 		(await isSessionInPilot(db, {
@@ -73,14 +87,16 @@ export async function checkReleaseAtDraft(
 			sessionId: call.sessionId,
 		}))
 	) {
-		return { released: false, refusal: null }
+		return { released: false, refusal: null, hold: null }
 	}
 	const ruled = await decideSendByRules(db, {
 		...call,
 		mode: 'ask_first',
 		facts: call.facts ?? {},
 	})
-	if (ruled.gate?.outcome !== 'check') return { released: false, refusal: null }
-	if (ruled.decision === 'send_now') return { released: true, refusal: null }
-	return { released: false, refusal: `Not sent. ${ruled.message}` }
+	if (ruled.gate?.outcome !== 'check') return { released: false, refusal: null, hold: null }
+	if (ruled.decision === 'send_now') {
+		return { released: true, refusal: null, hold: ruled.hold }
+	}
+	return { released: false, refusal: `Not sent. ${ruled.message}`, hold: null }
 }

@@ -13,6 +13,7 @@ import {
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
+import { heldSendMessage, holdAllowedSend } from '../lib/held-sends/window'
 import {
 	canDraft,
 	canRead,
@@ -58,7 +59,11 @@ import { getProvider } from '../lib/integrations/registry'
 import { accessDeniedMessage, refusedGroupOf } from '../lib/integrations/tool-gate'
 import { logger } from '../lib/logger'
 import { checkReleaseAtDraft } from '../lib/mandates/release-rules'
-import { decideSendByRules, emailAudienceFacts } from '../lib/mandates/send-rules'
+import {
+	type AllowedSendHold,
+	decideSendByRules,
+	emailAudienceFacts,
+} from '../lib/mandates/send-rules'
 import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
@@ -165,6 +170,11 @@ const sendRoute = createRoute({
 							mode: z.enum(['approved_draft', 'direct']),
 						}),
 						z.object({ recorded: z.boolean(), message: z.string() }),
+						z.object({
+							held: z.boolean(),
+							message: z.string(),
+							release_at: z.string().nullable(),
+						}),
 					]),
 				},
 			},
@@ -742,6 +752,9 @@ app.openapi(sendRoute, async (c) => {
 	// True when the mandate rules were already asked for this send (a Draft send a Check then do
 	// row released), so the direct branch must not ask them again and write a second record.
 	let rulesCleared = false
+	// Set when the rules allow this draft to go with no person's yes, on a row alone: the send is
+	// held for the undo window instead of going now (see lib/held-sends/window.ts).
+	let allowedHold: AllowedSendHold | null = null
 	// For an object draft: the approval event that unlocks it, and the hash it was approved at.
 	let objectDraft: {
 		id: string
@@ -843,6 +856,7 @@ app.openapi(sendRoute, async (c) => {
 				const f = fail(403, 'FORBIDDEN', release.refusal)
 				return c.json(f.body, f.status)
 			}
+			if (release.released) allowedHold = release.hold
 			if (!release.released) {
 				// Wording only: pilot is why a Full agent is capped at Draft here.
 				const pilot = await pilotIsReason(db, {
@@ -988,6 +1002,7 @@ app.openapi(sendRoute, async (c) => {
 				)
 				return c.json(f.body, f.status)
 			}
+			allowedHold = ruled.hold
 		}
 		// A draft that already went is not sent again, and neither is the same text within a day:
 		// an agent that retries after a timeout must not send the same email twice.
@@ -1019,6 +1034,28 @@ app.openapi(sendRoute, async (c) => {
 				'This exact email was already sent in the last 24 hours. Do not send it again.',
 			)
 			return c.json(f.body, f.status)
+		}
+		// A row allowed this draft with no person's yes (Do and tell, or Check then do whose check
+		// passed): it waits for the undo window and the sweep sends it through the email sender.
+		// Nothing is claimed or logged as sent yet, because nothing has gone.
+		if (objectDraft && allowedHold) {
+			const held = await holdAllowedSend(db, {
+				workspaceId,
+				agentId: actorId,
+				kind: 'email',
+				hold: allowedHold,
+				objectType: objectDraft.type,
+				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+				integrationId,
+			})
+			return c.json(
+				{
+					held: true,
+					message: heldSendMessage(),
+					release_at: held.releaseAt.toISOString(),
+				},
+				200,
+			)
 		}
 		// Released on Full with no approval: log it on the draft.
 		if (objectDraft) {

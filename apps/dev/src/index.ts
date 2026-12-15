@@ -47,6 +47,7 @@ import {
 	seedMarketplaceIfEmpty,
 } from './lib/dev-bootstrap'
 import { runDraftApprovalSkillBackfillOnBoot } from './lib/draft-approval-skill-boot'
+import { registerHeldSendSenders } from './lib/held-sends/senders'
 import { migrateAgentToolServers } from './lib/integrations/migrate-agent-tool-servers'
 import { migrateCustomServerToolLists } from './lib/integrations/migrate-custom-server-tool-lists'
 import { repopulateLinkedInMcpRegistryOnBoot } from './lib/integrations/providers/linkedin-unipile/boot-repopulation'
@@ -469,7 +470,9 @@ keychainUndoSweeperJob.start()
 logger.info('Keychain undo sweeper started')
 
 // The undo window: releases sends whose window has passed, once a minute, from the database
-// clock. A hold is a database row, so a deploy during the window loses nothing.
+// clock. A hold is a database row, so a deploy during the window loses nothing. The senders per
+// kind are registered first: a kind with no sender would go back to Ask instead of sending.
+registerHeldSendSenders({ storage: storageProvider })
 const heldSendSweeperJob = new HeldSendSweeperJob(db)
 heldSendSweeperJob.start()
 logger.info('Held send sweeper started')

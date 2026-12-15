@@ -9475,7 +9475,20 @@ export function createMcpServer(config: McpConfig) {
 						object_id: args.object_id,
 					},
 					{ workspaceId: args.workspace_id },
-				)) as { message_id: string; mode: 'approved_draft' | 'direct' }
+				)) as {
+					message_id?: string
+					mode?: 'approved_draft' | 'direct'
+					held?: boolean
+					message?: string
+				}
+				// A row allowed this draft with no person's yes: it waits in the undo window. Nothing
+				// went yet, so say so and do not let the agent report it as sent.
+				if (sent.held) {
+					return reply(
+						sent.message ??
+							'Held for the undo window so a person can cancel it. Nothing has been sent yet. Do not call this tool again for the same draft.',
+					)
+				}
 				return reply(
 					sent.mode === 'approved_draft'
 						? 'Sent: the email went out exactly as the person approved it. Do not send it again.'
@@ -9863,7 +9876,21 @@ export function createMcpServer(config: McpConfig) {
 					'/api/integrations/resend/send',
 					{ object_id: args.object_id },
 					{ workspaceId: args.workspace_id },
-				)) as { email_id: string; from: string; mode?: 'approved_draft' | 'direct' }
+				)) as {
+					email_id?: string
+					from?: string
+					mode?: 'approved_draft' | 'direct'
+					held?: boolean
+					message?: string
+				}
+				// A row allowed this draft with no person's yes: it waits in the undo window. Nothing
+				// went yet, so say so and do not let the agent report it as sent.
+				if (sent.held) {
+					return reply(
+						sent.message ??
+							'Held for the undo window so a person can cancel it. Nothing has been sent yet. Do not call this tool again for the same draft.',
+					)
+				}
 				return reply(
 					sent.mode === 'direct'
 						? `Sent from ${sent.from}. Do not send it again.`

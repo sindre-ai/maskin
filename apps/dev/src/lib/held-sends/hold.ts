@@ -5,7 +5,7 @@ import {
 	type MandateAudience,
 	type MandateInitiator,
 } from '@maskin/shared'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { recordEvent } from '../events/record-event'
 
 /**
@@ -36,6 +36,17 @@ export interface HoldSendParams {
 	tier: 'check_then_do' | 'do_and_tell'
 	audience?: MandateAudience | null
 	initiator?: MandateInitiator | null
+	/**
+	 * The provider identity that will send, for a fan-out provider (LinkedIn sends as one page or one
+	 * profile). Stored so the sender at release uses the same one the agent did.
+	 */
+	integrationId?: string | null
+	identitySlug?: string | null
+	/**
+	 * The destination the tool call named rather than the draft, when the send needs one: a Slack
+	 * reply's parent message ts. Stored so the sender at release makes the same call the tool would.
+	 */
+	target?: string | null
 	/** Seconds to wait. Defaults to 15 minutes. */
 	windowSeconds?: number
 }
@@ -43,8 +54,10 @@ export interface HoldSendParams {
 export const HELD_SEND_HELD_ACTION = 'send_held'
 
 /**
- * Holds one allowed send. Holding the same text of the same draft twice returns the first hold
- * (one live hold per draft text), so a retry by the agent cannot start a second window.
+ * Holds one allowed send. Holding the same send twice (the same draft text, kind, agent, account
+ * and target) returns the first hold, so a retry by the agent cannot start a second window. A send
+ * that differs in any of those is a different send and gets its own hold: a Slack edit is never
+ * answered with the post's hold, and a Resend send is never answered with the Gmail one.
  */
 export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSendRow> {
 	const windowSeconds = p.windowSeconds ?? DEFAULT_RELEASE_WINDOW_SECONDS
@@ -67,6 +80,9 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 				tier: p.tier,
 				audience: p.audience ?? null,
 				initiator: p.initiator ?? null,
+				integrationId: p.integrationId ?? null,
+				identitySlug: p.identitySlug ?? null,
+				target: p.target ?? null,
 				windowSeconds,
 				// The database clock, the same one the sweep and the cancel read.
 				releaseAt: sql`now() + make_interval(secs => ${windowSeconds})`,
@@ -91,6 +107,17 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 			})
 			return created
 		}
+		// The same send again returns its own row. Anything else on the same draft text (another
+		// kind, another agent, another account, another target) is a different send, and answering
+		// it with the first hold would release something else: a duplicate post instead of an edit,
+		// an email from the wrong account. Nullable parts match on null, like the index folds them.
+		const sameIntegration = p.integrationId
+			? eq(heldSends.integrationId, p.integrationId)
+			: isNull(heldSends.integrationId)
+		const sameIdentity = p.identitySlug
+			? eq(heldSends.identitySlug, p.identitySlug)
+			: isNull(heldSends.identitySlug)
+		const sameTarget = p.target ? eq(heldSends.target, p.target) : isNull(heldSends.target)
 		const [existing] = await tx
 			.select()
 			.from(heldSends)
@@ -99,6 +126,11 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 					eq(heldSends.workspaceId, p.workspaceId),
 					eq(heldSends.objectId, p.objectId),
 					eq(heldSends.contentHash, p.contentHash),
+					eq(heldSends.kind, p.kind),
+					eq(heldSends.agentId, p.agentId),
+					sameIntegration,
+					sameIdentity,
+					sameTarget,
 					inArray(heldSends.status, ['held', 'claimed']),
 				),
 			)

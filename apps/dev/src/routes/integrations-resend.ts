@@ -11,6 +11,7 @@ import {
 } from '../lib/email-attachments'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { heldSendMessage, holdAllowedSend } from '../lib/held-sends/window'
 import { canDraft, resolveEffectiveLevel } from '../lib/integrations/agent-access'
 import { IntegrationAuthRevokedError, ScopeDeniedError } from '../lib/integrations/errors'
 import { getIntegrationCredential } from '../lib/integrations/lookup'
@@ -29,7 +30,11 @@ import { getProvider } from '../lib/integrations/registry'
 import { accessDeniedMessage, refusedGroupOf } from '../lib/integrations/tool-gate'
 import { logger } from '../lib/logger'
 import { checkReleaseAtDraft } from '../lib/mandates/release-rules'
-import { decideSendByRules, emailAudienceFacts } from '../lib/mandates/send-rules'
+import {
+	type AllowedSendHold,
+	decideSendByRules,
+	emailAudienceFacts,
+} from '../lib/mandates/send-rules'
 import { DELIVERED_ACTION, findCurrentApproval, hasDelivered } from '../lib/object-delivery'
 import { buildObjectPreview } from '../lib/object-preview'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
@@ -104,6 +109,11 @@ const sendRoute = createRoute({
 							mode: z.enum(['approved_draft', 'direct']),
 						}),
 						z.object({ recorded: z.boolean(), message: z.string() }),
+						z.object({
+							held: z.boolean(),
+							message: z.string(),
+							release_at: z.string().nullable(),
+						}),
 					]),
 				},
 			},
@@ -310,6 +320,9 @@ app.openapi(sendRoute, async (c) => {
 	// True when the mandate rules were already asked for this send (a Draft send a Check then do
 	// row released), so the block below must not ask them again and write a second record.
 	let rulesCleared = false
+	// Set when the rules allow this draft to go with no person's yes, on a row alone: the send is
+	// held for the undo window instead of going now (see lib/held-sends/window.ts).
+	let allowedHold: AllowedSendHold | null = null
 	// A flow set to rehearse captures this send instead of executing it, before the Draft hold and
 	// before the approval is claimed: a rehearsal never asks a person about a send that will not
 	// run, and never spends a check or an approval on one. Fail closed on either error.
@@ -367,6 +380,7 @@ app.openapi(sendRoute, async (c) => {
 			const f = fail(403, 'FORBIDDEN', release.refusal)
 			return c.json(f.body, f.status)
 		}
+		if (release.released) allowedHold = release.hold
 		if (!release.released) {
 			// Wording only: pilot is why a Full agent is capped at Draft here.
 			const pilot = await pilotIsReason(db, {
@@ -431,6 +445,7 @@ app.openapi(sendRoute, async (c) => {
 			)
 			return c.json(f.body, f.status)
 		}
+		allowedHold = ruled.hold
 	}
 	// With no approval to claim, the draft itself is what is sent once: a draft that already went
 	// is refused, and the idempotency key is the content, so a retry of an unclear failure cannot
@@ -443,6 +458,28 @@ app.openapi(sendRoute, async (c) => {
 			'This draft was already sent. Do not send it again. Create a new task for a new email.',
 		)
 		return c.json(f.body, f.status)
+	}
+	// A row allowed this draft with no person's yes (Do and tell, or Check then do whose check
+	// passed): it waits for the undo window and the sweep sends it through the sender for
+	// agent_email. Nothing is claimed or logged as sent yet, because nothing has gone.
+	if (!approvalEventId && allowedHold) {
+		const held = await holdAllowedSend(db, {
+			workspaceId,
+			agentId: actorId,
+			kind: 'agent_email',
+			hold: allowedHold,
+			objectType: loaded.objectType,
+			sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
+			integrationId,
+		})
+		return c.json(
+			{
+				held: true,
+				message: heldSendMessage(),
+				release_at: held.releaseAt.toISOString(),
+			},
+			200,
+		)
 	}
 	// Released on Full with no approval: log it on the draft.
 	if (!approvalEventId) {

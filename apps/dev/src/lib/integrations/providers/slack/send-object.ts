@@ -7,6 +7,13 @@ import { type SendClosure, recordSendOutcome } from '../../../send-closure'
 import { recordAutoSent } from '../../../send-gate'
 
 export const SLACK_MESSAGE_KIND = 'slack_message'
+/**
+ * The held-send kind for a Slack *edit*, kept apart from the post kind so the undo window can wait
+ * and the release can replay it. An edit is not a draft kind: the object is still a slack_message
+ * draft, and the mandate rules key on slack_message. Only the send the window holds is an edit, and
+ * it needs its own sender (chat.update) and its own level check (slack_update_message).
+ */
+export const SLACK_EDIT_KIND = 'slack_edit'
 
 /** Thrown for a refusal the agent can act on. The message is shown to the agent as written. */
 export class SlackSendRefusal extends Error {
@@ -46,6 +53,8 @@ export async function loadApprovedSlackMessage(
 			text: string
 			contentHash: string
 			authorActorId: string | null
+			/** The draft's Channel line, so the rules can read the channel's audience. */
+			channel: string
 		}) => Promise<boolean>
 	},
 ) {
@@ -95,6 +104,7 @@ export async function loadApprovedSlackMessage(
 			text: preview.body,
 			contentHash: preview.content_hash,
 			authorActorId: object.createdBy,
+			channel,
 		})
 		if (params.requireApproval !== false && !released) {
 			throw new SlackSendRefusal(
