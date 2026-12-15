@@ -1,7 +1,9 @@
-import { integrations } from '@maskin/db/schema'
+import type { Database } from '@maskin/db'
+import { integrations, objects } from '@maskin/db/schema'
 import { getLinkedInMcpInstancesForIntegration, instanceSlug } from '@maskin/mcp/linkedin'
 import type { StorageProvider } from '@maskin/storage'
-import { eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
+import { postComment } from '../../comments'
 import { isLinkedInIntegrationError } from '../../integrations/providers/linkedin-unipile/errors'
 import { selfHealLinkedInMcpCredential } from '../../integrations/providers/linkedin-unipile/mcp-registry-self-heal'
 import type { LinkedInOperationContext } from '../../integrations/providers/linkedin-unipile/operations'
@@ -14,6 +16,7 @@ import {
 	sendApprovedLinkedInObject,
 } from '../../integrations/providers/linkedin-unipile/send-object'
 import { logger } from '../../logger'
+import { applyObjectUpdate } from '../../object-update'
 import type { HeldSendRow } from '../hold'
 import type { HeldSendSender, SendResult } from '../release'
 
@@ -80,11 +83,78 @@ function outcomeFor(err: unknown): SendResult {
 	}
 }
 
+/**
+ * A scheduled post released from its window is done, exactly as the publish-due-posts handler
+ * marks a post it sent itself: the LinkedIn stamp that stops a second post, then published, then
+ * live with the link, then the link comment. Only a scheduled social post is touched: a draft an
+ * agent holds keeps whatever status its own flow gives it. Bookkeeping never fails the release,
+ * since the post is already on LinkedIn; the held row stays released and the publisher will not
+ * post this text again (it skips a text that has a held row in any state).
+ */
+async function markScheduledPostPublished(
+	db: Database,
+	held: HeldSendRow,
+	published: unknown,
+): Promise<void> {
+	if (held.kind !== 'linkedin_post') return
+	try {
+		const [post] = await db
+			.select({ metadata: objects.metadata })
+			.from(objects)
+			.where(and(eq(objects.id, held.objectId), eq(objects.workspaceId, held.workspaceId)))
+			.limit(1)
+		const meta = (post?.metadata ?? {}) as Record<string, unknown>
+		if (meta.flow !== 'social_post') return
+		const postUrl =
+			typeof (published as { post_url?: unknown } | null)?.post_url === 'string'
+				? (published as { post_url: string }).post_url
+				: null
+		const now = new Date()
+		await db
+			.update(objects)
+			.set({
+				updatedAt: now,
+				metadata: sql`coalesce(${objects.metadata}, '{}'::jsonb) || ${JSON.stringify({
+					ship_posted_at: now.toISOString(),
+					...(postUrl ? { post_url: postUrl } : {}),
+				})}::jsonb`,
+			})
+			.where(and(eq(objects.id, held.objectId), eq(objects.workspaceId, held.workspaceId)))
+		const update = (body: Record<string, unknown>) =>
+			db.transaction((tx) =>
+				applyObjectUpdate(tx, { id: held.objectId, actorId: held.agentId, body }),
+			)
+		await update({
+			status: 'published',
+			metadata: { ...(postUrl ? { post_url: postUrl } : {}), live_at: now.toISOString() },
+		})
+		if (postUrl) await update({ status: 'live' })
+		await postComment(db, {
+			workspaceId: held.workspaceId,
+			actorId: held.agentId,
+			entityId: held.objectId,
+			content: postUrl
+				? `Posted to LinkedIn: ${postUrl}`
+				: 'Posted to LinkedIn. No link came back.',
+			attention: 1,
+		})
+	} catch (err) {
+		logger.error('Released a LinkedIn post, but saving its status failed', {
+			heldSendId: held.id,
+			objectId: held.objectId,
+			error: err instanceof Error ? err.message : String(err),
+		})
+	}
+}
+
 export function linkedInSenders(
 	storage: StorageProvider | undefined,
 ): Array<[string, HeldSendSender]> {
 	const sender =
-		(run: (ctx: LinkedInOperationContext, objectId: string) => Promise<unknown>): HeldSendSender =>
+		(
+			run: (ctx: LinkedInOperationContext, objectId: string) => Promise<unknown>,
+			after?: (db: Database, held: HeldSendRow, result: unknown) => Promise<void>,
+		): HeldSendSender =>
 		async (db, held) => {
 			try {
 				const ctx = await linkedInContext(db, held, storage)
@@ -94,7 +164,8 @@ export function linkedInSenders(
 						reason: 'The LinkedIn identity that drafted this send is not connected any more.',
 					}
 				}
-				await run(ctx, held.objectId)
+				const result = await run(ctx, held.objectId)
+				if (after) await after(db, held, result)
 				return { outcome: 'sent' }
 			} catch (err) {
 				logger.warn('Held LinkedIn send could not be released', {
@@ -124,8 +195,10 @@ export function linkedInSenders(
 		],
 		[
 			'linkedin_post',
-			sender((ctx, objectId) =>
-				publishApprovedLinkedInPost(ctx, { object_id: objectId, requireApproval: false }),
+			sender(
+				(ctx, objectId) =>
+					publishApprovedLinkedInPost(ctx, { object_id: objectId, requireApproval: false }),
+				markScheduledPostPublished,
 			),
 		],
 		[
