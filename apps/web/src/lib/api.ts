@@ -4455,7 +4455,7 @@ export interface MandateLadderCell {
 	level: 'none' | 'read' | 'draft' | 'read_write'
 	rung: MandateRung
 	rungLabel: string
-	cause: 'level' | 'default' | 'row' | 'read' | 'off' | 'refuse' | 'unknown'
+	cause: 'level' | 'default' | 'row' | 'read' | 'off' | 'refuse' | 'needs_full' | 'unknown'
 	causeLabel: string
 	rowId: string | null
 }

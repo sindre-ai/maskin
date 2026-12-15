@@ -48,6 +48,9 @@ export const RUNG_LABELS: Record<RungKey, string> = {
 	unknown: 'Not placed',
 }
 
+/** The cell text of a group with no draft path whose level is Draft: nothing asks a person there. */
+export const NEEDS_FULL_LABEL = 'Refused, needs Full'
+
 export const CAUSE_LABELS: Record<string, string> = {
 	level: 'Group level',
 	default: 'Draft by default',
@@ -55,6 +58,7 @@ export const CAUSE_LABELS: Record<string, string> = {
 	read: 'Read, and nothing lifts it',
 	off: 'No access',
 	refuse: 'Needs a saved draft, so a direct call is refused',
+	needs_full: 'No draft path here, so it acts as Read until the level is Full',
 	unknown: 'No group and no rule permits it',
 }
 
@@ -65,7 +69,7 @@ export interface LadderCell {
 	level: 'none' | 'read' | 'draft' | 'read_write'
 	rung: RungKey
 	rungLabel: string
-	cause: 'level' | 'default' | 'row' | 'read' | 'off' | 'refuse' | 'unknown'
+	cause: 'level' | 'default' | 'row' | 'read' | 'off' | 'refuse' | 'needs_full' | 'unknown'
 	causeLabel: string
 	/** The row that produced the tightening, when cause is row. */
 	rowId: string | null
@@ -358,7 +362,7 @@ function integrationName(row: ActorIntegrationAccess): string {
 }
 
 /** The integrations of a workspace, from any agent's access list (they all list the same rows). */
-function integrationShapes(agentAccess: ActorIntegrationAccess[][]): IntegrationShape[] {
+export function integrationShapes(agentAccess: ActorIntegrationAccess[][]): IntegrationShape[] {
 	const seen = new Map<string, ActorIntegrationAccess>()
 	for (const rows of agentAccess) {
 		for (const row of rows) if (!seen.has(row.integrationId)) seen.set(row.integrationId, row)
@@ -414,7 +418,7 @@ const RUNG_STRICTNESS: Record<RungKey, number> = {
  * cell; a row scoped to one audience or initiator tightens that case alone and is listed below with
  * its scope.
  */
-function buildLadder(
+export function buildLadder(
 	shapes: IntegrationShape[],
 	agents: AgentRow[],
 	accessByAgent: Map<string, ActorIntegrationAccess[]>,
@@ -458,7 +462,14 @@ function buildLadder(
 							picked = { row, answer }
 						}
 					}
-					const answer = picked?.answer ?? ladderRung(level, null, viaDraft)
+					const ladderAnswer = picked?.answer ?? ladderRung(level, null, viaDraft)
+					// A group with no draft path inherits its integration's Draft level but acts as Read:
+					// no saved draft exists for a person to approve, so the gate refuses and says to
+					// request Full. Say that instead of Ask, which promises an approval step.
+					const needsFull = group.onlyReadOrFull && level === 'draft'
+					const answer: typeof ladderAnswer = needsFull
+						? { rung: 'refuse', cause: 'needs_full' }
+						: ladderAnswer
 					const saved =
 						!own || own.access === 'none'
 							? 'none'
@@ -474,7 +485,7 @@ function buildLadder(
 						agentName: agent.name,
 						level,
 						rung: answer.rung,
-						rungLabel: RUNG_LABELS[answer.rung],
+						rungLabel: needsFull ? NEEDS_FULL_LABEL : RUNG_LABELS[answer.rung],
 						cause,
 						causeLabel: CAUSE_LABELS[cause] ?? cause,
 						rowId: answer.cause === 'row' ? (picked?.row?.id ?? null) : null,
