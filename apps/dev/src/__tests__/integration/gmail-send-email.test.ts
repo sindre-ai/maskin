@@ -1530,6 +1530,31 @@ describe('gmail_send_email: the mandate rules on the route', () => {
 		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
+	it('holds a Full agent on a Check row for the check, with no Draft access line', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'check_then_do')
+		const draft = await insertObject(db, s.workspace.id, s.agent.id, {
+			type: 'task',
+			status: 'todo',
+			content: 'Hi Ada, Thursday works.',
+			metadata: { kind: 'email', to: 'ada@example.com', subject: 'Thursday' },
+		})
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: draft.id })
+
+		expect(res.status).toBe(403)
+		const text = JSON.stringify(await res.json())
+		// The cause, the tool that reports a check result, and the chat yes as the other way out.
+		expect(text).toContain('No checker has read this text yet')
+		expect(text).toContain('submit_check_result')
+		expect(text).toContain('approve_draft_from_chat')
+		// The agent is on Full, so the Draft access line and its card steps would point the wrong way.
+		expect(text).not.toContain('Draft access')
+		expect(text).not.toContain('approval_comment_id')
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
 	it('refuses a direct call with text on a Do and tell row, because only a saved draft can be held', async () => {
 		const s = await setup({ sendMode: 'always_allow' })
 		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
