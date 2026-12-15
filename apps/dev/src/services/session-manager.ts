@@ -329,6 +329,20 @@ const LOCAL_RUNTIME_BUCKET = 'local-docker'
 /** A session in one of these states still owns its object: a second start for it is skipped. */
 const ACTIVE_OBJECT_SESSION_STATUSES = ['pending', 'starting', 'queued', 'running']
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Objects a session works besides the one it started from, from `config.covers_object_ids`. An
+ * @mention on a bet that points at a task starts from the bet but does the task's work: it lists the
+ * task here, so a wake that starts from the task is seen as the same job. Anything that is not a
+ * uuid is ignored.
+ */
+export function readCoveredObjectIds(config: Record<string, unknown> | null | undefined): string[] {
+	const raw = config?.covers_object_ids
+	if (!Array.isArray(raw)) return []
+	return [...new Set(raw.filter((v): v is string => typeof v === 'string' && UUID_RE.test(v)))]
+}
+
 /**
  * Technical reasons for a session whose container is gone / was never
  * assigned. These go to the system log and `result.error` only; users see
@@ -1078,10 +1092,29 @@ export class SessionManager extends EventEmitter {
 		// kind of work from the object's own run. The advisory lock makes the check and the insert one
 		// step, so two near-simultaneous starts cannot both see "no live session".
 		const dedupeObjectId = conversationId ? null : params.initiatedFromObjectId
+		// A start that works other objects too (config.covers_object_ids) is one job with a live
+		// session on any of them: sorted so two starts always take the locks in the same order.
+		const dedupeObjectIds = conversationId
+			? []
+			: [
+					...new Set([
+						...(dedupeObjectId ? [dedupeObjectId] : []),
+						...readCoveredObjectIds(config),
+					]),
+				].sort()
 		const created = await this.db.transaction(async (tx) => {
-			if (dedupeObjectId) {
-				await tx.execute(
-					sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_start:${workspaceId}:${params.actorId}:${dedupeObjectId}`}::text, 0))`,
+			if (dedupeObjectIds.length > 0) {
+				for (const objectId of dedupeObjectIds) {
+					await tx.execute(
+						sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_start:${workspaceId}:${params.actorId}:${objectId}`}::text, 0))`,
+					)
+				}
+				const onObject = or(
+					inArray(sessions.initiatedFromObjectId, dedupeObjectIds),
+					...dedupeObjectIds.map(
+						(objectId) =>
+							sql`${sessions.config}->'covers_object_ids' @> ${JSON.stringify([objectId])}::jsonb`,
+					),
 				)
 				const [live] = await tx
 					.select()
@@ -1090,7 +1123,7 @@ export class SessionManager extends EventEmitter {
 						and(
 							eq(sessions.workspaceId, workspaceId),
 							eq(sessions.actorId, params.actorId),
-							eq(sessions.initiatedFromObjectId, dedupeObjectId),
+							onObject,
 							isNull(sessions.conversationId),
 							inArray(sessions.status, ACTIVE_OBJECT_SESSION_STATUSES),
 						),
@@ -1129,6 +1162,7 @@ export class SessionManager extends EventEmitter {
 				workspaceId,
 				actorId: params.actorId,
 				objectId: dedupeObjectId,
+				objectIds: dedupeObjectIds,
 				existingSessionId: created.session.id,
 				existingStatus: created.session.status,
 				skippedTriggerSource: params.triggerSource ?? null,
