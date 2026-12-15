@@ -209,6 +209,26 @@ describe('the window', () => {
 		await Promise.all([releaseDueSends(db), releaseDueSends(db), releaseDueSends(db)])
 		expect(sender).toHaveBeenCalledTimes(1)
 	})
+
+	it('gives a different send on the same text its own live hold', async () => {
+		const s = await setup()
+		const first = await hold(s)
+
+		// Each of these would release something else than the first hold: a post instead of an
+		// edit, another agent's send, another account, another thread. None may be answered with
+		// the first hold, or the agent is told its send is waiting and it never goes.
+		const edit = await hold(s, { kind: 'slack_edit', target: '1717000000.000300' })
+		const otherAgent = await hold(s, { agentId: s.checker.id })
+		const otherAccount = await hold(s, { integrationId: s.integrationId })
+		const otherThread = await hold(s, { target: '1717000000.000400' })
+		expect(new Set([edit.id, otherAgent.id, otherAccount.id, otherThread.id]).size).toBe(4)
+		expect([edit.id, otherAgent.id, otherAccount.id, otherThread.id]).not.toContain(first.id)
+
+		// The same send again still returns its own row, so a retry cannot start a second window.
+		expect((await hold(s)).id).toBe(first.id)
+		const all = await db.select().from(heldSends).where(eq(heldSends.objectId, s.draft.id))
+		expect(all).toHaveLength(5)
+	})
 })
 
 describe('cancel', () => {

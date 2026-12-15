@@ -760,8 +760,23 @@ export const heldSends = pgTable(
 		index('held_sends_due_idx').on(t.releaseAt).where(sql`${t.status} = 'held'`),
 		index('held_sends_claimed_idx').on(t.claimedAt).where(sql`${t.status} = 'claimed'`),
 		index('held_sends_workspace_object_idx').on(t.workspaceId, t.objectId, t.createdAt),
+		// One live hold per send, not per draft text: the kind, the agent and the account that will
+		// send are part of the key, so a Slack edit is never folded into the post's hold and a
+		// Resend send is never folded into the Gmail one. The target is too, because two posts of
+		// the same text into two threads are two sends. Nulls are folded to one value each (the
+		// zero uuid, the empty string) so a retry with the same nulls still matches its own row;
+		// Postgres treats nulls as distinct in a unique index, which would let every retry insert.
 		uniqueIndex('held_sends_live_uniq')
-			.on(t.workspaceId, t.objectId, t.contentHash)
+			.on(
+				t.workspaceId,
+				t.objectId,
+				t.contentHash,
+				t.kind,
+				t.agentId,
+				sql`coalesce(${t.integrationId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+				sql`coalesce(${t.identitySlug}, '')`,
+				sql`coalesce(${t.target}, '')`,
+			)
 			.where(sql`${t.status} IN ('held', 'claimed')`),
 		check(
 			'held_sends_status_enum',

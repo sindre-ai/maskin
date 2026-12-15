@@ -4,6 +4,7 @@ import {
 	events,
 	agentChatGrants,
 	conversations,
+	heldSends,
 	integrations,
 	mandates,
 	objects,
@@ -13,6 +14,8 @@ import {
 import { and, eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
+import { releaseDueSends } from '../../lib/held-sends/release'
+import { registerHeldSendSenders } from '../../lib/held-sends/senders'
 import { approvedSendHashFor } from '../../lib/integrations/providers/gmail/approval-hash'
 import {
 	buildTrigger,
@@ -1536,5 +1539,52 @@ describe('gmail_send_email: the mandate rules on the route', () => {
 
 		expect(res.status).toBe(403)
 		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('holds a draft on a Do and tell row, then releases it through the Gmail sender', async () => {
+		const s = await setup({ sendMode: 'always_allow' })
+		await insertContact(s.workspace.id, s.human, { email: 'ada@example.com' })
+		await addRow(s, 'do_and_tell')
+		const draft = await insertObject(db, s.workspace.id, s.agent.id, {
+			type: 'task',
+			status: 'todo',
+			content: 'Hi Ada, Thursday works.',
+			metadata: { kind: 'email', to: 'ada@example.com', subject: 'Thursday' },
+		})
+
+		const res = await post(s.agent.id, s.workspace.id, { object_id: draft.id })
+
+		// The route held it instead of calling Gmail: this is the line that fails when the send path
+		// forgets to hold, which no per-kind test with a stubbed sender can catch.
+		expect(res.status).toBe(200)
+		expect(await res.json()).toMatchObject({ held: true })
+		expect(fetchMock).not.toHaveBeenCalled()
+		const rows = await db.select().from(heldSends).where(eq(heldSends.workspaceId, s.workspace.id))
+		expect(rows).toHaveLength(1)
+		expect(rows[0]).toMatchObject({
+			kind: 'email',
+			objectId: draft.id,
+			agentId: s.agent.id,
+			integrationId: s.gmail.id,
+			status: 'held',
+		})
+
+		// The window ends: the real sender rebuilds the email from the draft and sends it.
+		registerHeldSendSenders()
+		fetchMock.mockResolvedValueOnce(gmailOk())
+		await db
+			.update(heldSends)
+			.set({ releaseAt: sql`now() - interval '1 second'` })
+			.where(eq(heldSends.workspaceId, s.workspace.id))
+
+		expect(await releaseDueSends(db)).toMatchObject({ released: 1 })
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+		expect(sentMime()).toContain('Thursday works.')
+		expect(await gmailActions(s.workspace.id, s.gmail.id)).toContain('sent')
+		const [released] = await db
+			.select()
+			.from(heldSends)
+			.where(eq(heldSends.workspaceId, s.workspace.id))
+		expect(released).toMatchObject({ status: 'released' })
 	})
 })

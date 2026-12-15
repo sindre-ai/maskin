@@ -2,11 +2,8 @@ import { heldSends, integrations, mandates } from '@maskin/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '../../lib/crypto'
-import {
-	registerHeldSendSenders,
-	releaseDueSends,
-	unregisterHeldSendSender,
-} from '../../lib/held-sends/release'
+import { releaseDueSends, unregisterHeldSendSender } from '../../lib/held-sends/release'
+import { registerHeldSendSenders } from '../../lib/held-sends/senders'
 import { createSlackMcpServer } from '../../lib/integrations/providers/slack/mcp-server'
 import { setMandateRow } from '../../lib/mandates/rows'
 import {
