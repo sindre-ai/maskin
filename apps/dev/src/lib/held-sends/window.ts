@@ -18,7 +18,7 @@ import { type HeldSendRow, holdSend } from './hold'
 
 /** Thrown where the send happens inside a provider tool, so the handler can answer "held" instead. */
 export class HeldForWindowError extends Error {
-	constructor(readonly message: string) {
+	constructor(message: string) {
 		super(message)
 		this.name = 'HeldForWindowError'
 	}
