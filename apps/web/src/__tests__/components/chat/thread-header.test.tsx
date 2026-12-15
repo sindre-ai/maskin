@@ -340,6 +340,39 @@ describe('ThreadHeader — v4 actions', () => {
 		})
 	})
 
+	// Search opens a bar under the header, and its field focuses itself on mount. A menu that is
+	// still leaving the page takes focus back to itself, so the bar must mount after the menu
+	// has closed: opening it on the item's select put the field up first and left focus on the
+	// page body, and the first typed words went nowhere.
+	describe('Search in chat', () => {
+		it('opens the bar only once the menu has closed', async () => {
+			mockUseConversation.mockReturnValue({ data: buildConversation() })
+			let menuUpWhenOpened: boolean | null = null
+			const onSearch = vi.fn(() => {
+				menuUpWhenOpened = document.querySelector('[role="menu"]') !== null
+			})
+			renderHeader({ onSearch })
+
+			await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Search in chat' }))
+
+			await waitFor(() => expect(onSearch).toHaveBeenCalledTimes(1))
+			expect(menuUpWhenOpened).toBe(false)
+		})
+
+		it('leaves the bar closed when the menu is closed any other way', async () => {
+			mockUseConversation.mockReturnValue({ data: buildConversation() })
+			const onSearch = vi.fn()
+			renderHeader({ onSearch })
+
+			await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
+
+			await waitFor(() => expect(mockUpdateMe).toHaveBeenCalled())
+			expect(onSearch).not.toHaveBeenCalled()
+		})
+	})
+
 	describe('Rename conversation', () => {
 		async function startRename() {
 			mockUseConversation.mockReturnValue({ data: buildConversation() })

@@ -103,8 +103,8 @@ export function ThreadHeader({
 	const [isEditingTitle, setIsEditingTitle] = useState(false)
 	const [titleDraft, setTitleDraft] = useState('')
 	const renameButtonRef = useRef<HTMLButtonElement>(null)
-	// Set when the menu closes because Search in chat was picked: the menu would hand focus
-	// back to its button and the first typed words would go nowhere.
+	// Set when Search in chat is picked, and read once the menu has closed. The bar opens from
+	// there rather than from the item, so its field mounts after the menu has let go of focus.
 	const searchPickedRef = useRef(false)
 	// Set by Enter and Esc only, so a blur-commit never pulls focus back.
 	const returnFocusToTitle = useRef(false)
@@ -367,7 +367,11 @@ export function ThreadHeader({
 					onCloseAutoFocus={(e) => {
 						if (!searchPickedRef.current) return
 						searchPickedRef.current = false
+						// Keep focus off the trigger, and open the bar only now: while the menu is still
+						// up its focus handling takes focus back, so a field that mounted sooner lost it
+						// and the first typed words went nowhere.
 						e.preventDefault()
+						onSearch?.()
 					}}
 				>
 					<DropdownMenuItem onSelect={startEditingTitle}>
@@ -386,7 +390,6 @@ export function ThreadHeader({
 						<DropdownMenuItem
 							onSelect={() => {
 								searchPickedRef.current = true
-								onSearch()
 							}}
 						>
 							<Search size={14} />
