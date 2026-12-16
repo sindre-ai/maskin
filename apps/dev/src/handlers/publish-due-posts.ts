@@ -1,15 +1,18 @@
 import type { Database } from '@maskin/db'
-import { events, objects, relationships } from '@maskin/db/schema'
+import { events, heldSends, objects, relationships } from '@maskin/db/schema'
 import { type LinkedInMcpInstanceConfig, listLinkedInMcpInstances } from '@maskin/mcp/linkedin'
 import { type PublishSettings, publishSettingsSchema } from '@maskin/shared'
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm'
 import { postComment } from '../lib/comments'
+import { holdAllowedSend } from '../lib/held-sends/window'
 import {
 	LinkedInActionRefusal,
 	withActionLog,
 } from '../lib/integrations/providers/linkedin-unipile/action-log'
 import { publishLinkedInPost } from '../lib/integrations/providers/linkedin-unipile/operations'
 import { logger } from '../lib/logger'
+import { type SendRuleResult, decideSendByRules } from '../lib/mandates/send-rules'
+import { buildObjectPreview } from '../lib/object-preview'
 import { applyObjectUpdate } from '../lib/object-update'
 import { type SendDecision, decideSend } from '../lib/send-gate'
 import { PILOT_FLOW_STATUSES } from '../lib/session-flow'
@@ -28,6 +31,9 @@ import type { HandlerResult } from './types'
  *    or earlier, and nothing in needs_owner_yes;
  *  - the account owner wrote no hold, stop, wait or not yet in a comment since it was approved;
  *  - the agent's level for LinkedIn posts is Full (and not held by a pilot flow);
+ *  - the mandate rows allow it: a Do and tell row, or a Check then do row whose check passed,
+ *    holds it for the undo window instead of posting (lib/held-sends), and the sweep releases it
+ *    through the registered LinkedIn sender. With no row the level alone decides, as before;
  *  - post_time, when set and later today, has been reached;
  *  - no attempt was started in the last 60 minutes. The attempt is stamped before anything is sent,
  *    so a second run cannot post the same thing twice.
@@ -35,9 +41,9 @@ import type { HandlerResult } from './types'
  * edited. The LinkedIn call itself is the same operation the LinkedIn tool runs and is logged in
  * the same action log.
  *
- * It fails closed. If the hold check or the level check cannot run (an error, or no owner
- * set for the account), the post is skipped, the reason is logged, and the post goes on the model
- * list. Code never sends on a guess.
+ * It fails closed. If the hold check, the level check or the mandate rules cannot run (an error, or
+ * no owner set for the account), the post is skipped, the reason is logged, and the post goes on
+ * the model list. Code never sends on a guess.
  */
 
 const ATTEMPT_GUARD_MS = 60 * 60 * 1000
@@ -50,7 +56,20 @@ export interface DuePost {
 	title: string | null
 	content: string
 	metadata: Record<string, unknown>
+	/** Who created the post: the draft's author for a check result, never the agent asking. */
+	createdBy: string | null
 }
+
+/** What the mandate rows say about one due post, and what the publisher does next. */
+export type PostRuleAnswer =
+	/** A window is open for this exact text, or it was cancelled, released or asked already. */
+	| { outcome: 'already_handled' }
+	/** A row allowed it: it waits in the undo window and the sweep releases it. */
+	| { outcome: 'window' }
+	/** A person must see it: the row or the level said so, or the rules could not be read. */
+	| { outcome: 'ask'; message: string }
+	/** No row applies: the level alone decides, so it goes out now as before. */
+	| { outcome: 'send' }
 
 export interface PostComment {
 	actorId: string
@@ -88,6 +107,12 @@ export interface PublishDeps {
 	store: PublishStore
 	/** Whether this agent may send a LinkedIn post by itself right now. */
 	mayPostNow: () => Promise<boolean>
+	/**
+	 * The mandate rows for a post the level would send, asked only once the text is known, since a
+	 * Check then do row is satisfied by a checker's result for exactly this text. It holds the post
+	 * itself when a row allows it, so a retry cannot start a second window.
+	 */
+	decidePost: (post: DuePost, text: string, contentHash: string) => Promise<PostRuleAnswer>
 	linkedin: (post: { id: string; account: string; text: string }) => Promise<PublishOutcome>
 	now: () => Date
 }
@@ -155,6 +180,8 @@ export async function runPublishDuePosts(
 		due: due.length,
 		published: 0,
 		held: 0,
+		in_window: 0,
+		already_handled: 0,
 		not_yet: 0,
 		guarded: 0,
 		save_failed: 0,
@@ -273,6 +300,43 @@ export async function runPublishDuePosts(
 			continue
 		}
 
+		// The mandate rows decide what happens to a post the level would send: a Do and tell row, or a
+		// Check then do row whose check passed, holds it for the undo window instead. The hash is the
+		// preview's, over the text under the POST marker, so a checker's result for another text can
+		// never release this one. A post with no readable preview cannot be checked, so it asks.
+		const preview = buildObjectPreview(post)
+		if (!preview) {
+			toModel.push({
+				reason:
+					'the post has no readable preview (it needs metadata.content_type linkedin_post or metadata.kind linkedin_post), so the rules cannot be read',
+				post,
+			})
+			continue
+		}
+		let ruled: PostRuleAnswer
+		try {
+			ruled = await deps.decidePost(post, text, preview.content_hash)
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err)
+			logger.warn('Publish due posts: the mandate rules failed, post held for a person', {
+				postId: post.id,
+				error: message,
+			})
+			ruled = { outcome: 'ask', message: `Not sent. ${message.slice(0, 160)}` }
+		}
+		if (ruled.outcome === 'ask') {
+			toModel.push({ reason: ruled.message, post })
+			continue
+		}
+		if (ruled.outcome === 'already_handled') {
+			counts.already_handled++
+			continue
+		}
+		if (ruled.outcome === 'window') {
+			counts.in_window++
+			continue
+		}
+
 		if (!(await store.claimAttempt(post.id, now, ATTEMPT_GUARD_MS))) {
 			counts.guarded++
 			continue
@@ -326,7 +390,7 @@ export async function runPublishDuePosts(
 		: null
 	return {
 		status: 'done',
-		summary: `${counts.due} due, ${counts.published} posted, ${counts.held} on hold, ${counts.not_yet} not yet time, ${counts.to_model} left for a model.`,
+		summary: `${counts.due} due, ${counts.published} posted, ${counts.in_window} in the undo window, ${counts.already_handled} already handled, ${counts.held} on hold, ${counts.not_yet} not yet time, ${counts.to_model} left for a model.`,
 		counts,
 		session,
 	}
@@ -345,6 +409,7 @@ export function createPublishStore(db: Database, settings: PublishSettings): Pub
 					title: objects.title,
 					content: objects.content,
 					metadata: objects.metadata,
+					createdBy: objects.createdBy,
 				})
 				.from(objects)
 				.where(
@@ -363,6 +428,7 @@ export function createPublishStore(db: Database, settings: PublishSettings): Pub
 				title: r.title,
 				content: r.content ?? '',
 				metadata: (r.metadata ?? {}) as Record<string, unknown>,
+				createdBy: r.createdBy,
 			}))
 		},
 		async approvedAt(postId) {
@@ -615,6 +681,70 @@ export async function mayPostWithoutAsking(checks: {
 	return !PILOT_FLOW_STATUSES.includes(status)
 }
 
+/**
+ * The mandate rows for a due post, wired to the database. Holding is keyed on the exact draft text,
+ * so a second run finds the open window instead of starting another. A text that already has a row
+ * in any state is never sent or held again by code: held and claimed are the open window, released
+ * means it went out, and cancelled, asked and failed are a person's answer or an unknown outcome
+ * that a person must look at.
+ */
+export function createPostRuleCheck(
+	db: Database,
+	settings: PublishSettings,
+): PublishDeps['decidePost'] {
+	return async (post, text, contentHash) => {
+		const [existing] = await db
+			.select({ id: heldSends.id })
+			.from(heldSends)
+			.where(
+				and(
+					eq(heldSends.workspaceId, settings.workspaceId),
+					eq(heldSends.objectId, post.id),
+					eq(heldSends.kind, 'linkedin_post'),
+					eq(heldSends.contentHash, contentHash),
+				),
+			)
+			.limit(1)
+		if (existing) return { outcome: 'already_handled' }
+
+		const account = typeof post.metadata.account === 'string' ? post.metadata.account : ''
+		const identity = findLinkedInIdentity(
+			settings.workspaceId,
+			settings.linkedinIdentities[account],
+		)
+		if (!identity.ok) return { outcome: 'ask', message: `Not sent. ${identity.message}` }
+
+		const ruled: SendRuleResult = await decideSendByRules(db, {
+			workspaceId: settings.workspaceId,
+			agentId: settings.actorId,
+			kind: 'linkedin_post',
+			// Reached only once the level is Full and the flow is not in pilot (mayPostWithoutAsking),
+			// so the rows can only tighten: a Do and tell row holds, a Check then do row holds once its
+			// result for this exact text passed, and an Ask row goes to a person.
+			mode: 'always_allow',
+			facts: { public: true },
+			text,
+			viaDraft: true,
+			objectId: post.id,
+			check: { objectId: post.id, contentHash, authorActorId: post.createdBy },
+		})
+		if (ruled.decision !== 'send_now') {
+			return { outcome: 'ask', message: `Not sent. ${ruled.message}` }
+		}
+		if (!ruled.hold) return { outcome: 'send' }
+		await holdAllowedSend(db, {
+			workspaceId: settings.workspaceId,
+			agentId: settings.actorId,
+			kind: 'linkedin_post',
+			hold: ruled.hold,
+			objectType: 'content',
+			integrationId: identity.config.integrationId,
+			identitySlug: identity.config.identitySlug,
+		})
+		return { outcome: 'window' }
+	}
+}
+
 /** Entry point for the runner: settings come from the trigger. */
 export async function runPublishDuePostsHandler(
 	db: Database,
@@ -642,6 +772,7 @@ export async function runPublishDuePostsHandler(
 						return flow?.status ?? null
 					},
 				}),
+			decidePost: createPostRuleCheck(db, settings),
 			linkedin: createLinkedInPublisher(db, settings),
 			now: () => new Date(),
 		},
