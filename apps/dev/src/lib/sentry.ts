@@ -34,7 +34,7 @@ if (dsn && enabled) {
 			beforeSendLog: scrubLog,
 			// Repeats of the few messages that exhausted the free quota are sent at most
 			// once an hour per workspace (see sentry-dedupe.ts), then scrubbed.
-			// Then at most 8 events an hour in total, errors first (see sentry-hourly-cap.ts).
+			// Then at most 1 event an hour in total, errors only (see sentry-hourly-cap.ts).
 			beforeSend: (event) => {
 				const kept = dedupe(event)
 				const capped = kept && hourlyCap(kept)
