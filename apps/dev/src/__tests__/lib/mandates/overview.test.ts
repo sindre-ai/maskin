@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { ActorIntegrationAccess } from '../../../lib/integrations/agent-access'
 import { pickLadderRow } from '../../../lib/mandates/decide'
-import { kindLabel, ladderRung, levelForKind } from '../../../lib/mandates/overview'
+import {
+	buildLadder,
+	integrationShapes,
+	kindLabel,
+	ladderRung,
+	levelForKind,
+} from '../../../lib/mandates/overview'
 import type { MandateRowInput } from '../../../lib/mandates/types'
 
 const access = (over: Partial<ActorIntegrationAccess>): ActorIntegrationAccess => ({
@@ -147,5 +153,40 @@ describe('kindLabel', () => {
 
 	it('leaves an unknown kind as it is', () => {
 		expect(kindLabel('something_else')).toBe('something_else')
+	})
+})
+
+describe('buildLadder: a group with no draft path', () => {
+	const ladderFor = (provider: string, level: ActorIntegrationAccess['access']) => {
+		const own = access({ provider, access: level })
+		const agent = { id: 'agent-1', name: 'Agent' }
+		return buildLadder(integrationShapes([[own]]), [agent], new Map([[agent.id, [own]]]), [])[0]
+	}
+	const cellOf = (provider: string, groupKey: string, level: ActorIntegrationAccess['access']) =>
+		ladderFor(provider, level).groups.find((g) => g.key === groupKey)?.cells[0]
+
+	it('reads Refused, needs Full for LinkedIn withdraw and delete at Draft', () => {
+		const cell = cellOf('linkedin-unipile', 'withdraw_delete', 'draft')
+		expect(cell?.level).toBe('draft')
+		expect(cell?.rungLabel).toBe('Refused, needs Full')
+		expect(cell?.rung).toBe('refuse')
+		expect(cell?.cause).toBe('needs_full')
+	})
+
+	it('reads Refused, needs Full for Slack deletes at Draft', () => {
+		expect(cellOf('slack', 'deletes', 'draft')?.rungLabel).toBe('Refused, needs Full')
+	})
+
+	it('still shows Ask for a group that has a draft path', () => {
+		const cell = cellOf('linkedin-unipile', 'posts', 'draft')
+		expect(cell?.rungLabel).toBe('Ask')
+		expect(cell?.rung).toBe('ask')
+	})
+
+	it('leaves a no-draft group at Read and at Full as it was', () => {
+		expect(cellOf('linkedin-unipile', 'withdraw_delete', 'read')?.rungLabel).toBe('Read')
+		expect(cellOf('linkedin-unipile', 'withdraw_delete', 'read_write')?.rungLabel).toBe(
+			'Do and tell',
+		)
 	})
 })
