@@ -232,7 +232,13 @@
 				state: state, staleDate: Date().addingTimeInterval(FollowActivityState.staleAfter))
 		}
 
-		var isAvailable: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
+		/// Stored, because the chat screen reads it on every redraw and ActivityKit's own getter
+		/// waits on a system queue (see `offMainThread`). False until the first refresh.
+		private(set) var isAvailable = false
+
+		func refreshAvailability() async {
+			isAvailable = await offMainThread { ActivityAuthorizationInfo().areActivitiesEnabled }
+		}
 
 		func start(_ target: FollowTarget, state: FollowActivityState) -> Bool {
 			guard isAvailable else { return false }
