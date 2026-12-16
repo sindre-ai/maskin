@@ -1,6 +1,6 @@
 import type { Database } from '@maskin/db'
 import { integrations, objects } from '@maskin/db/schema'
-import { getLinkedInMcpInstancesForIntegration, instanceSlug } from '@maskin/mcp/linkedin'
+import { getLinkedInMcpInstancesForIntegration } from '@maskin/mcp/linkedin'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, sql } from 'drizzle-orm'
 import { postComment } from '../../comments'
@@ -56,8 +56,10 @@ async function linkedInContext(
 			instances = getLinkedInMcpInstancesForIntegration(held.integrationId)
 		}
 	}
+	// Both hold writers record the identity's own slug (cfg.identitySlug: personal or a page's public
+	// id), unique inside one integration, so that is what the recorded name is matched against.
 	const identity = held.identitySlug
-		? instances.find((cfg) => instanceSlug(cfg) === held.identitySlug)
+		? instances.find((cfg) => cfg.identitySlug === held.identitySlug)
 		: undefined
 	// A named identity that cannot be found is a refusal, not a fall back to the personal profile:
 	// sending a company page's draft as a person would attribute it to the wrong actor.
@@ -110,14 +112,15 @@ async function markScheduledPostPublished(
 				? (published as { post_url: string }).post_url
 				: null
 		const now = new Date()
+		const stamp = {
+			ship_posted_at: now.toISOString(),
+			...(postUrl ? { post_url: postUrl } : {}),
+		}
 		await db
 			.update(objects)
 			.set({
 				updatedAt: now,
-				metadata: sql`coalesce(${objects.metadata}, '{}'::jsonb) || ${JSON.stringify({
-					ship_posted_at: now.toISOString(),
-					...(postUrl ? { post_url: postUrl } : {}),
-				})}::jsonb`,
+				metadata: sql`coalesce(${objects.metadata}, '{}'::jsonb) || ${JSON.stringify(stamp)}::jsonb`,
 			})
 			.where(and(eq(objects.id, held.objectId), eq(objects.workspaceId, held.workspaceId)))
 		const update = (body: Record<string, unknown>) =>
