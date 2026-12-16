@@ -20,6 +20,7 @@ import {
 import { isClaudePlatformRefreshEnabled, readClaudeLaunchBufferMs } from './claude-oauth'
 import { type OAuthSlotKind, readSlots, resolveActiveSlot } from './claude-oauth-slots'
 import { isEnterprise } from './enterprise'
+import { FLAGS, isFlagEnabledForWorkspace } from './feature-flags'
 import { logger } from './logger'
 import {
 	type CatalogModel,
@@ -826,8 +827,15 @@ export async function checkPlanCap(params: {
  *
  * Required: enabled=true + base_url + api_key + model. small_fast_model is
  * optional and falls back to model.
+ *
+ * `toolLoader` sends MCP tools to the model by name only (see
+ * FLAGS.CUSTOM_LLM_TOOL_LOADER). The caller reads the flag for the workspace;
+ * false leaves the env exactly as it was.
  */
-function buildCustomLlmEnv(custom: WorkspaceSettings['custom_llm']): Record<string, string> | null {
+function buildCustomLlmEnv(
+	custom: WorkspaceSettings['custom_llm'],
+	toolLoader = false,
+): Record<string, string> | null {
 	if (!custom?.enabled) return null
 	const baseUrl = custom.base_url?.trim()
 	const storedKey = custom.api_key?.trim()
@@ -837,7 +845,7 @@ function buildCustomLlmEnv(custom: WorkspaceSettings['custom_llm']): Record<stri
 	// this route never needs the encryption key. Throws SecretUnreadableError.
 	const apiKey = openSecret(storedKey, 'custom_llm.api_key').trim()
 	const smallModel = custom.small_fast_model?.trim() || model
-	return {
+	const env: Record<string, string> = {
 		ANTHROPIC_BASE_URL: baseUrl,
 		ANTHROPIC_AUTH_TOKEN: apiKey,
 		// Force-clear ANTHROPIC_API_KEY so Claude Code uses ANTHROPIC_AUTH_TOKEN's
@@ -848,6 +856,8 @@ function buildCustomLlmEnv(custom: WorkspaceSettings['custom_llm']): Record<stri
 		ANTHROPIC_MODEL: withContextWindow(model),
 		ANTHROPIC_SMALL_FAST_MODEL: smallModel,
 	}
+	if (toolLoader) env.MASKIN_TOOL_LOADER = '1'
+	return env
 }
 
 interface ResolvedModel {
@@ -1306,7 +1316,10 @@ export async function resolveLlmRoute(params: {
 		// not choose, on a different bill.
 		try {
 			// 3. Workspace custom_llm
-			const customEnv = buildCustomLlmEnv(wsSettings.custom_llm)
+			const customEnv = buildCustomLlmEnv(
+				wsSettings.custom_llm,
+				isFlagEnabledForWorkspace(workspaceId, FLAGS.CUSTOM_LLM_TOOL_LOADER),
+			)
 			if (customEnv) {
 				return {
 					route: LLM_ROUTE_CUSTOM,

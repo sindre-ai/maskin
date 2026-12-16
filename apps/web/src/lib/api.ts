@@ -1496,6 +1496,16 @@ export const api = {
 			}),
 		usage: (workspaceId: string) =>
 			request<BillingUsageResponse>('/billing/usage', { workspaceId }),
+		/**
+		 * The Stripe customer portal for this workspace's customer. The address is
+		 * minted per request, so there is no fixed portal link anywhere in the browser.
+		 */
+		portal: (workspaceId: string, body: BillingPortalInput) =>
+			request<BillingPortalResponse>('/billing/portal', {
+				method: 'POST',
+				body,
+				workspaceId,
+			}),
 		trial: {
 			setup: (workspaceId: string) =>
 				request<TrialSetupResponse>('/billing/trial/setup', { method: 'POST', workspaceId }),
@@ -2332,6 +2342,15 @@ export interface BillingCheckoutInput {
 export interface BillingCheckoutResponse {
 	url: string
 	session_id: string
+}
+
+export interface BillingPortalInput {
+	/** Where Stripe returns the customer when they close the portal. */
+	return_url: string
+}
+
+export interface BillingPortalResponse {
+	url: string
 }
 
 export interface BillingBuyCreditsInput {

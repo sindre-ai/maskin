@@ -197,6 +197,7 @@
 		"desktop_key": ["agent_id", "keys", "workspace_id"],
 		"desktop_list_ports": ["agent_id", "workspace_id"],
 		"desktop_move": ["agent_id", "workspace_id", "x", "y"],
+		"desktop_recreate": ["agent_id", "workspace_id"],
 		"desktop_run": ["agent_id", "command", "timeout_s", "workspace_id"],
 		"desktop_save_file": ["agent_id", "name", "path", "workspace_id"],
 		"desktop_screenshot": ["agent_id", "workspace_id"],

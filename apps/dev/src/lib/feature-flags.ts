@@ -137,6 +137,16 @@ export const FLAGS = {
 	 * blocked and no stored skill changes. Retire once it is on for everyone.
 	 */
 	SKILL_DESCRIPTION_COST: 'skill-description-cost',
+	/**
+	 * Gates the on-demand MCP tool loader on the workspace custom_llm route (task Tool loader for
+	 * workspace custom LLM route). Backend only, workspace-scoped: read with
+	 * isFlagEnabledForWorkspace in lib/llm-routing.ts when the custom route's env is built. On
+	 * means the session gets MASKIN_TOOL_LOADER=1 and sends MCP tools by name, with load_tool to
+	 * bring in a definition. Off means the custom route env is exactly what it was. The funded
+	 * route keeps its own switch (MASKIN_FALLBACK_TOOL_LOADER). Retire once the loader is on for
+	 * every custom route workspace.
+	 */
+	CUSTOM_LLM_TOOL_LOADER: 'custom-llm-tool-loader',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

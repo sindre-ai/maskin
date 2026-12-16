@@ -151,6 +151,7 @@ const ALL_TOOL_NAMES = [
 	'desktop_run',
 	'desktop_put_file',
 	'desktop_apply_settings',
+	'desktop_recreate',
 	'desktop_settings',
 	'desktop_save_file',
 	'desktop_expose_port',

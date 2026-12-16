@@ -48,10 +48,11 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // Raised 8 Dec 2026 when the access levels bet branch met main: the Read, Draft and Full wording,
 // the action groups and the request_integration_owner tool (about 2,500 characters, measured on the bet
 // branch as 209,038 against a 206,5xx base), on top of main's 214,076. Estimated, not measured by running the test.
-// Raised 13 Dec 2026 when the chat redesign bet branch met main: the chat redesign additions to the message schemas
-// (including the sources key on agent messages). 217,479
-// characters measured by running the test on the merged bet branch, so 1,000 of room on top.
-const TOOL_LIST_BUDGET = 218_500
+// Raised 15 Dec 2026 for the desktop_recreate tool (admin reset of a stuck agent computer): 218,245
+// characters measured by running the test on the PR branch, about 1,250 of them the new tool's wording.
+// Raised 16 Dec 2026 when the chat redesign bet branch met main again: the bet's own additions (217,479 on the
+// bet branch) on top of main's desktop_recreate. About 218,730 estimated, not measured by running the test.
+const TOOL_LIST_BUDGET = 219_500
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

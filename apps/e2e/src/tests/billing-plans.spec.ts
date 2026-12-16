@@ -22,6 +22,7 @@ async function mockUsage(
 		period_resets_in_ms: number | null
 		credit_balance_cents?: number
 		credit_topup_available?: boolean
+		stripe_customer_id?: string | null
 	},
 ) {
 	await page.route('**/api/billing/usage*', async (route) => {
@@ -112,6 +113,44 @@ test.describe('Billing plans — Settings UI', () => {
 
 		await page.waitForURL((url) => url.toString().includes('billing=mock-checkout'))
 	})
+
+	for (const vp of SHIP_GATE_VIEWPORTS) {
+		test(`Manage in Stripe asks the server for a portal session and follows it — ${vp.label}`, async ({
+			page,
+			account,
+		}) => {
+			await mockUsage(page, {
+				plan: 'pro',
+				status: 'active',
+				usd_cents_used: 200,
+				hard_cap_usd_cents: 5_886,
+				period_resets_in_ms: 20 * 24 * 60 * 60 * 1000,
+				stripe_customer_id: 'cus_mock',
+			})
+
+			const mockPortalUrl = `${BASE}/${account.workspaceId}/settings/billing?portal=mock`
+			let askedForPortal = false
+			await page.route('**/api/billing/portal', async (route) => {
+				askedForPortal = true
+				await route.fulfill({
+					status: 200,
+					contentType: 'application/json',
+					body: JSON.stringify({ url: mockPortalUrl }),
+				})
+			})
+
+			await page.setViewportSize({ width: vp.width, height: vp.height })
+			await page.goto(`/${account.workspaceId}/settings/billing`)
+
+			await page
+				.getByTestId('usage-banner')
+				.getByRole('button', { name: /Manage in Stripe/ })
+				.click()
+
+			await page.waitForURL((url) => url.toString().includes('portal=mock'))
+			expect(askedForPortal).toBe(true)
+		})
+	}
 
 	test('usage banner switches to warning tokens in a near-cap/past_due state, in both light and dark mode', async ({
 		page,

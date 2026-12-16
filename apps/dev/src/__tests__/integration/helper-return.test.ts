@@ -520,6 +520,72 @@ describe('Helper return (integration)', () => {
 			expect(content).not.toContain('The answer is 42.')
 		})
 
+		it('says when the quoted session ended and that nothing newer has run', async () => {
+			const s = await senderSession()
+			const h = await flagged(s, { completedAt: new Date('2026-12-15T03:07:00Z') })
+			await logResult(h.id, 'Pass.')
+
+			await returnToSender(db, h.id)
+
+			const [row] = await commentsOn(objectId)
+			const content = (row.data as { content: string }).content
+			expect(content).toContain('It ended at 2026-12-15 03:07 UTC.')
+			expect(content).toContain('This is its complete result')
+			expect(content).not.toContain('out of date')
+		})
+
+		it('marks the quote as out of date when the same agent started a newer session on the object', async () => {
+			const s = await senderSession()
+			const older = await flagged(s, {
+				createdAt: new Date('2026-12-15T02:00:00Z'),
+				completedAt: new Date('2026-12-15T03:07:00Z'),
+			})
+			const newer = await helperSession(s, {
+				status: 'completed',
+				createdAt: new Date('2026-12-15T02:30:00Z'),
+				completedAt: new Date('2026-12-15T02:42:00Z'),
+			})
+			await logResult(older.id, 'Needs changes.')
+
+			await returnToSender(db, older.id)
+
+			const [row] = await commentsOn(objectId)
+			const content = (row.data as { content: string }).content
+			expect(content).toContain('may be out of date')
+			expect(content).toContain(`session id ${newer.id}, started at 2026-12-15 02:30 UTC`)
+			expect(content).not.toContain('complete result')
+			expect(content).toContain('> Needs changes.')
+		})
+
+		it('ignores a newer session of another agent, one on another object, and an older one', async () => {
+			const s = await senderSession()
+			const other = await insertObject(db, workspaceId, human, { type: 'task', title: 'o' })
+			const h = await flagged(s, { createdAt: new Date('2026-12-15T02:00:00Z') })
+			await insertSession(db, workspaceId, driver.id, sender.id, {
+				status: 'completed',
+				initiatedFromObjectId: objectId,
+				createdAt: new Date('2026-12-15T02:30:00Z'),
+			})
+			await insertSession(db, workspaceId, helper.id, sender.id, {
+				status: 'completed',
+				initiatedFromObjectId: other.id,
+				createdAt: new Date('2026-12-15T02:30:00Z'),
+			})
+			await insertSession(db, workspaceId, helper.id, sender.id, {
+				status: 'completed',
+				initiatedFromObjectId: objectId,
+				createdAt: new Date('2026-12-15T01:00:00Z'),
+			})
+			await logResult(h.id, 'Pass.')
+
+			await returnToSender(db, h.id)
+
+			const [row] = await commentsOn(objectId)
+			const content = (row.data as { content: string }).content
+			expect(content).toContain('This is its complete result')
+			expect(content).not.toContain('out of date')
+		})
+
 		it('a result under the limit is quoted whole and called complete', async () => {
 			const s = await senderSession()
 			const h = await flagged(s)

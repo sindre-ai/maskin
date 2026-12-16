@@ -11991,6 +11991,29 @@ ${claudeCredsBlock}`,
 
 	registerAppTool(
 		server,
+		'desktop_recreate',
+		{
+			description: tools.desktop_recreate.description,
+			inputSchema: tools.desktop_recreate.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const result = await apiCall(
+				config,
+				'POST',
+				desktopPath('/api/desktop/recreate', args.agent_id),
+				{},
+				{ workspaceId: args.workspace_id },
+			)
+			return {
+				_meta: meta('desktop_recreate', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'desktop_settings',
 		{
 			description: tools.desktop_settings.description,

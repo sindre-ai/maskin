@@ -21,12 +21,12 @@
 			"approx_tokens": 205
 		},
 		"tool_list": {
-			"chars": 237157,
-			"approx_tokens": 59290
+			"chars": 238553,
+			"approx_tokens": 59639
 		}
 	},
 	"tools": {
-		"count": 132,
+		"count": 133,
 		"names": [
 			"add_chat_participant",
 			"add_mcp_server",
@@ -69,6 +69,7 @@
 			"desktop_list_ports",
 			"desktop_move",
 			"desktop_put_file",
+			"desktop_recreate",
 			"desktop_run",
 			"desktop_save_file",
 			"desktop_screenshot",

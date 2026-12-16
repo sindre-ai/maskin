@@ -1517,7 +1517,7 @@ describe('Workspaces Integration', () => {
 			}
 		})
 
-		it('gives a fresh workspace the gmail, hubspot and wordpress skills, attached to no agent', async () => {
+		it('gives a fresh workspace the gmail, hubspot, microsoft and wordpress skills, attached to no agent', async () => {
 			const app = createApp()
 
 			const createRes = await app.request(
@@ -1525,7 +1525,7 @@ describe('Workspaces Integration', () => {
 			)
 			const ws = await createRes.json()
 
-			for (const name of ['gmail-mail', 'hubspot-crm', 'wordpress-site']) {
+			for (const name of ['gmail-mail', 'hubspot-crm', 'microsoft-365', 'wordpress-site']) {
 				const [skill] = await db
 					.select({ id: workspaceSkills.id, isValid: workspaceSkills.isValid })
 					.from(workspaceSkills)

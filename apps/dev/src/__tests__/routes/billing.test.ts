@@ -16,13 +16,18 @@ vi.mock('../../lib/stripe', async () => {
 		getStripeClient: vi.fn(() => ({}) as unknown),
 		createCheckoutSession: vi.fn(),
 		createCreditCheckoutSession: vi.fn(),
+		createBillingPortalSession: vi.fn(),
 	}
 })
 
 import { capturePosthogEvent } from '../../lib/analytics/posthog'
 import { TRIAL_HARD_CAP_DEFAULT_USD_CENTS } from '../../lib/billing-defaults'
 import { _resetBillingUsageCache } from '../../lib/billing-usage-cache'
-import { createCheckoutSession, createCreditCheckoutSession } from '../../lib/stripe'
+import {
+	createBillingPortalSession,
+	createCheckoutSession,
+	createCreditCheckoutSession,
+} from '../../lib/stripe'
 import billingRoutes from '../../routes/billing'
 import { jsonRequest } from '../helpers'
 import { createTestApp } from '../setup'
@@ -73,6 +78,7 @@ beforeEach(() => {
 	_resetBillingUsageCache()
 	vi.mocked(createCheckoutSession).mockReset()
 	vi.mocked(createCreditCheckoutSession).mockReset()
+	vi.mocked(createBillingPortalSession).mockReset()
 	vi.mocked(capturePosthogEvent).mockClear()
 	clearEnv()
 	setupEnv()
@@ -1473,5 +1479,98 @@ describe('/api/billing/daily-budget', () => {
 
 		expect(res.status).toBe(400)
 		expect(calls.updates).toHaveLength(0)
+	})
+})
+
+describe('POST /api/billing/portal', () => {
+	const jsonCreate = (workspaceId: string, body: { return_url?: string } = {}) =>
+		jsonRequest(
+			'POST',
+			'/api/billing/portal',
+			{ return_url: 'https://app.test/ws/settings/billing', ...body },
+			{ 'X-Workspace-Id': workspaceId },
+		)
+
+	const portalSession = (url: string) =>
+		({ id: 'bps_1', url }) as Awaited<ReturnType<typeof createBillingPortalSession>>
+
+	it('returns the portal address for the workspace customer', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [
+			{
+				id: workspaceId,
+				...OWNER_CALLER,
+				settings: { billing: { plan: 'pro', status: 'active', stripe_customer_id: 'cus_99' } },
+			},
+		]
+		vi.mocked(createBillingPortalSession).mockResolvedValue(
+			portalSession('https://billing.stripe.com/session/bps_1'),
+		)
+
+		const res = await app.request(jsonCreate(workspaceId))
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toEqual({ url: 'https://billing.stripe.com/session/bps_1' })
+		expect(createBillingPortalSession).toHaveBeenCalledWith(expect.anything(), {
+			customerId: 'cus_99',
+			returnUrl: 'https://app.test/ws/settings/billing',
+		})
+	})
+
+	it('returns 400 when the workspace has no Stripe customer', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.select = [{ id: workspaceId, ...OWNER_CALLER, settings: {} }]
+
+		const res = await app.request(jsonCreate(workspaceId))
+
+		expect(res.status).toBe(400)
+		expect(createBillingPortalSession).not.toHaveBeenCalled()
+	})
+
+	it('returns 403 for a human member who is not an admin or owner', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.selectQueue = [
+			[{ id: workspaceId, settings: { billing: { stripe_customer_id: 'cus_99' } } }],
+			[{ role: 'member', type: 'human' }],
+		]
+
+		const res = await app.request(jsonCreate(workspaceId))
+
+		expect(res.status).toBe(403)
+		expect(createBillingPortalSession).not.toHaveBeenCalled()
+	})
+
+	it('returns 403 for an agent holding an admin role', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		const workspaceId = randomUUID()
+		mockResults.selectQueue = [
+			[{ id: workspaceId, settings: { billing: { stripe_customer_id: 'cus_99' } } }],
+			[{ role: 'admin', type: 'agent' }],
+		]
+
+		const res = await app.request(jsonCreate(workspaceId))
+
+		expect(res.status).toBe(403)
+		expect(createBillingPortalSession).not.toHaveBeenCalled()
+	})
+
+	it('returns 404 when the workspace does not exist', async () => {
+		const { app, mockResults } = createTestApp(billingRoutes, '/api/billing')
+		mockResults.select = []
+
+		const res = await app.request(jsonCreate(randomUUID()))
+
+		expect(res.status).toBe(404)
+	})
+
+	it('returns 400 when return_url is not a URL', async () => {
+		const { app } = createTestApp(billingRoutes, '/api/billing')
+
+		const res = await app.request(jsonCreate(randomUUID(), { return_url: 'not a url' }))
+
+		expect(res.status).toBe(400)
 	})
 })

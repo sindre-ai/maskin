@@ -175,7 +175,7 @@ describe('BillingSection', () => {
 		await screen.findByText('Pro — 995 kr/user/mo')
 		expect(screen.getByText('4% of plan used')).toBeInTheDocument()
 		expect(screen.getByText(/resets in 23d/)).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /Manage in Stripe/ })).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /Manage in Stripe/ })).toBeInTheDocument()
 
 		// Paid+active plans start with the comparison grid collapsed.
 		expect(screen.queryByRole('button', { name: 'Upgrade to Ultra' })).not.toBeInTheDocument()
