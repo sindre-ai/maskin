@@ -17,7 +17,7 @@ import { buildObjectPreview } from './object-preview'
  */
 
 export const NO_MAILBOX_DRAFT_WARNING =
-	'You have no mailbox, so this email cannot be sent from your address. Ask a workspace admin to set one before you ask for approval.'
+	"You have no mailbox, so Maskin's send tool (resend_send_email) cannot send this draft. Resend's own send-email from a verified address needs no mailbox, but only works with Full access to Resend. If you rely on resend_send_email, ask a workspace admin to set a mailbox before you ask for approval."
 
 /** The tool that sends an email from the agent's own address, judged at the level for that group. */
 const OWN_ADDRESS_EMAIL_TOOL = 'resend_send_email'
