@@ -116,6 +116,10 @@ const createObjectsMissingKey = (key: string, where: 'call' | 'node') => ({
 	required_error: `Missing required key "${key}" on the ${where}. Correct call: ${CREATE_OBJECTS_EXAMPLE_CALL}`,
 })
 
+// A key that is present but empty or only spaces fails the same way, with the same example call.
+const createObjectsBlankKey = (key: string) =>
+	`The key "${key}" is empty. Give it a short name. Correct call: ${CREATE_OBJECTS_EXAMPLE_CALL}`
+
 // A missing-key message that names the key and, where it helps, shows a correct call. Static text:
 // it only fires when the key is absent, so it never echoes a received value.
 const requiredKey = (key: string, what: string, example?: string) => ({
@@ -402,7 +406,7 @@ export const tools = {
 	// ─── Objects ─────────────────────────────────────────────
 	create_objects: {
 		description:
-			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
+			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo", title: "Short title" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			full_reply: fullReplyField,
@@ -417,7 +421,11 @@ export const tools = {
 							.describe(
 								"Object type. Call get_workspace_schema first for this workspace's actual configured types; do not assume a fixed set.",
 							),
-						title: z.string().optional(),
+						title: z
+							.string(createObjectsMissingKey('title', 'node'))
+							.trim()
+							.min(1, createObjectsBlankKey('title'))
+							.describe('Required short name.'),
 						content: z
 							.string()
 							.optional()
