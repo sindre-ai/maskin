@@ -455,6 +455,51 @@ export function normalizePostAs(postAs: string): string {
 	return trimmed
 }
 
+/**
+ * The same post as multipart/form-data, for a body Unipile refused as too large. Each file goes
+ * out as an `attachments[n]` file part (Unipile's "Create a Post" multipart format) and every
+ * other field as a text part, nested values in bracket form (`mentions[0][name]`). Null when
+ * there is nothing to send as a file, or an attachment is not one of ours (base64 content, type
+ * and name), since that body could not be rebuilt faithfully.
+ */
+function buildPublishPostForm(body: Record<string, unknown>): FormData | null {
+	const { attachments, ...fields } = body
+	if (!Array.isArray(attachments) || attachments.length === 0) return null
+	const files: Array<{ blob: Blob; filename: string }> = []
+	for (const item of attachments) {
+		const a = item as Record<string, unknown> | null
+		if (
+			!a ||
+			typeof a.content !== 'string' ||
+			typeof a.content_type !== 'string' ||
+			typeof a.filename !== 'string'
+		) {
+			return null
+		}
+		files.push({
+			blob: new Blob([Buffer.from(a.content, 'base64')], { type: a.content_type }),
+			filename: a.filename,
+		})
+	}
+	const form = new FormData()
+	appendFormFields(form, fields)
+	files.forEach((f, i) => {
+		form.append(`attachments[${i}]`, f.blob, f.filename)
+	})
+	return form
+}
+
+function appendFormFields(form: FormData, value: unknown, prefix?: string): void {
+	if (value === undefined || value === null) return
+	if (typeof value === 'object') {
+		for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+			appendFormFields(form, inner, prefix ? `${prefix}[${key}]` : key)
+		}
+		return
+	}
+	if (prefix) form.append(prefix, String(value))
+}
+
 export interface LinkedInClient {
 	sendMessage(
 		payload: LinkedInSendMessagePayload,
@@ -562,14 +607,17 @@ export function createLinkedInHttpCall(options: LinkedInHttpClientOptions): Link
 		body?: unknown,
 	): Promise<LinkedInHttpResult<T>> {
 		const url = `${baseUrl}${path}`
+		// A FormData body goes out as multipart. No Content-Type is set, so fetch adds its own with
+		// the boundary; a hand-set one would break the body.
+		const isForm = typeof FormData !== 'undefined' && body instanceof FormData
 		const init: RequestInit = {
 			method,
 			headers: {
 				'X-API-KEY': options.apiKey,
 				Accept: 'application/json',
-				...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+				...(body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }),
 			},
-			body: body === undefined ? undefined : JSON.stringify(body),
+			body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
 		}
 		const response = await fetchFn(url, init)
 		const headers: Record<string, string> = {}
@@ -766,7 +814,15 @@ export function createLinkedInHttpClient(options: LinkedInHttpClientOptions): Li
 			const { account_id, post_as, mentions, ...rest } = payload
 			const withMentions = { ...rest, ...mentionsField(mentions) }
 			const body = post_as ? { ...withMentions, post_as: normalizePostAs(post_as) } : withMentions
-			return call('POST', `/v2/${encodeURIComponent(account_id)}/posts`, body)
+			const path = `/v2/${encodeURIComponent(account_id)}/posts`
+			return call<Record<string, unknown>>('POST', path, body).then(async (result) => {
+				// Unipile refuses a JSON body past about 1 MB with 413 "Use multipart body to send larger
+				// files", and nothing is posted. Only that answer is retried, as multipart, so a post that
+				// already goes through as JSON is sent exactly as before.
+				if (result.status !== 413) return result
+				const form = buildPublishPostForm(body)
+				return form ? call<Record<string, unknown>>('POST', path, form) : result
+			})
 		},
 		commentOnPost(payload) {
 			// POST /v2/{account_id}/posts/{post_id}/comments with {text}.

@@ -403,6 +403,18 @@ export async function callLinkedInWithRetry<T>(
 		if (code === null) {
 			return { status: result.status, body: result.body as T, headers: result.headers }
 		}
+		if (code === 'INVALID_INPUT' && result.status === 413) {
+			// Too large even as multipart: nothing was posted, so say what to change.
+			throw new LinkedInIntegrationError(
+				code,
+				'LinkedIn refused the post because its files are too large to send in one request. Nothing was posted. Try fewer or smaller images.',
+				{
+					httpStatus: 413,
+					upstreamStatus: 413,
+					upstreamReason: redactedUpstreamReason(result.body),
+				},
+			)
+		}
 		if (code === 'INVALID_INPUT') {
 			// Every upstream 4xx without a class of its own, and every 501, lands here. Keep the
 			// upstream status and a redacted reason so the next failure says which one it was.
