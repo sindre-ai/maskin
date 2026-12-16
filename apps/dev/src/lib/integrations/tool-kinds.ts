@@ -91,7 +91,7 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 	// tools are reads. `execute` runs any ability, read or write, so it is a write by omission and a
 	// read-only agent cannot use it. The server itself asks for confirmation on non-read abilities.
 	wordpress: new Set(['search', 'describe', 'docs']),
-	// Outlook calendar and mail, served by Maskin. Curated, so a tool added later (outlook_create_draft
+	// Outlook calendar and mail and OneDrive and SharePoint files, served by Maskin. Curated, so a tool added later (outlook_create_draft
 	// included) is a write until it is listed here.
 	microsoft: new Set([
 		'outlook_list_events',
@@ -100,6 +100,10 @@ const READ_TOOLS: Record<string, ReadonlySet<string>> = {
 		'outlook_list_messages',
 		'outlook_get_message',
 		'outlook_search_messages',
+		'sharepoint_search_sites',
+		'onedrive_list_files',
+		'onedrive_search_files',
+		'onedrive_get_file',
 	]),
 	// Azure DevOps (core, repos, wit and pipelines toolsets), from Microsoft's published tool list
 	// (19 Nov 2026, not yet checked against a live tools/list). Its tools are dispatchers that take an
