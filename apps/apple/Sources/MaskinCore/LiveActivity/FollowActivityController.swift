@@ -6,7 +6,10 @@ import Observation
 @MainActor
 public protocol FollowActivityHosting: AnyObject {
 	/// False when Live Activities are off for the app (the Follow button is then not offered).
+	/// Read while a screen draws, so it must be a stored answer, never a call into ActivityKit.
 	var isAvailable: Bool { get }
+	/// Asks ActivityKit again, off the main thread, and stores the answer for `isAvailable`.
+	func refreshAvailability() async
 	/// True when a card was actually started; false when the system refused it.
 	func start(_ target: FollowTarget, state: FollowActivityState) -> Bool
 	func update(sessionId: String, state: FollowActivityState) async
@@ -15,6 +18,10 @@ public protocol FollowActivityHosting: AnyObject {
 	/// Sessions that already have a card on this device (the app was relaunched with one up).
 	func activeSessionIds() async -> Set<String>
 	func endAll() async
+}
+
+extension FollowActivityHosting {
+	public func refreshAvailability() async {}
 }
 
 /// Starts, updates and ends the opt-in follow cards. Follow is the only way a card starts; it is
@@ -45,8 +52,12 @@ public final class FollowActivityController {
 		self.isStillRunning = isStillRunning
 	}
 
-	/// Whether Follow can be offered at all.
+	/// Whether Follow can be offered at all. Read on every redraw of a chat with an agent working,
+	/// so it answers from what `refreshAvailability()` stored.
 	public var canFollow: Bool { host.isAvailable }
+
+	/// Re-reads whether Live Activities are on. Call at sign-in and when the app comes to the front.
+	public func refreshAvailability() async { await host.refreshAvailability() }
 
 	public func isFollowing(_ sessionId: String) -> Bool { followedSessionIds.contains(sessionId) }
 
@@ -79,6 +90,7 @@ public final class FollowActivityController {
 			await host.endAll()
 		}
 		if id != nil {
+			await host.refreshAvailability()
 			let adopted = await host.activeSessionIds()
 			followedSessionIds.formUnion(adopted)
 		}
