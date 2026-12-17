@@ -119,25 +119,32 @@ describe('migration 0076_add_session_state (integration)', () => {
 		).rejects.toThrow(/foreign key|sessions_retry_of/i)
 	})
 
-	it('creates both partial indexes with the specified WHERE clauses', async () => {
+	it('keeps the retry partial index and swaps the reaper index for the covering one', async () => {
+		// 0076 created sessions_session_state_state_entered_at_idx (partial, three states).
+		// Migration 0192 adds sessions_state_entered_cover_idx (all states, INCLUDE) and
+		// 0194 drops the old partial index, so the old name must be gone.
 		const idx = await sql<{ indexname: string; indexdef: string }[]>`
 			SELECT indexname, indexdef FROM pg_indexes
 			WHERE schemaname = 'public'
 			  AND tablename = 'sessions'
-			  AND indexname IN ('sessions_session_state_state_entered_at_idx', 'sessions_retry_at_idx')
+			  AND indexname IN (
+			    'sessions_session_state_state_entered_at_idx',
+			    'sessions_state_entered_cover_idx',
+			    'sessions_retry_at_idx'
+			  )
 			ORDER BY indexname
 		`
 		expect(idx.map((r) => r.indexname).sort()).toEqual([
 			'sessions_retry_at_idx',
-			'sessions_session_state_state_entered_at_idx',
+			'sessions_state_entered_cover_idx',
 		])
 		const byName = Object.fromEntries(idx.map((r) => [r.indexname, r.indexdef]))
-		// Postgres normalises `WHERE col IN (...)` to `WHERE col = ANY (ARRAY[...])`
-		// in pg_indexes.indexdef, so the assertion has to match either shape.
-		expect(byName.sessions_session_state_state_entered_at_idx).toMatch(/session_state/)
-		expect(byName.sessions_session_state_state_entered_at_idx).toMatch(/'starting'/)
-		expect(byName.sessions_session_state_state_entered_at_idx).toMatch(/'running'/)
-		expect(byName.sessions_session_state_state_entered_at_idx).toMatch(/'waiting_for_machine'/)
+		// No state predicate, so the queued-rescue scan can use it too.
+		expect(byName.sessions_state_entered_cover_idx).toMatch(/\(session_state, state_entered_at\)/)
+		expect(byName.sessions_state_entered_cover_idx).toMatch(
+			/INCLUDE \(status, driver_heartbeat_at\)/,
+		)
+		expect(byName.sessions_state_entered_cover_idx).not.toMatch(/WHERE/i)
 		expect(byName.sessions_retry_at_idx).toMatch(
 			/retry_at.*IS NOT NULL.*retried_session_id.*IS NULL/i,
 		)
