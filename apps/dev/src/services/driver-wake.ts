@@ -6,9 +6,9 @@
  *   - every task its object breaks into has closed, or one of them failed or was discarded
  *     (child_tasks_closed);
  *   - the last open object that blocks it has closed (blocker_cleared);
- *   - its own object was moved to a new status by someone else (status_changed). Insights are left
- *     out: they move through triage (new, processing, clustered) and nearly every such wake ended
- *     with the driver changing nothing;
+ *   - its own task was moved to a new status by someone else (status_changed). Bets, insights and
+ *     other objects are left out: their status moves (insight triage, bet stages) nearly always
+ *     ended with the driver changing nothing;
  *   - a task it owns was moved to todo, or created at todo, by someone else (task_ready). The
  *     sweep adds the third way in, a task still in backlog that is due within 24 hours, because an
  *     agent's own change wakes nobody;
@@ -126,9 +126,9 @@ export function isFailedOrDiscarded(status: string): boolean {
 	return status === 'failed' || status === 'discarded'
 }
 
-/** Insights change status as part of triage, so a plain status change on one is not worth a run. */
-export function isRoutineTriageType(type: string): boolean {
-	return type === 'insight'
+/** Only a task is worth a run for a plain status change. On a bet, insight or other object it is routine. */
+export function wakesOnPlainStatusChange(type: string): boolean {
+	return type === 'task'
 }
 
 /** A task moved to todo, or created at todo, is ready for its owner to start. */
@@ -430,7 +430,7 @@ export class DriverWaker {
 
 		// A task moved to todo is ready for its owner: that is its own reason, not a plain status change.
 		if (isTaskReady(obj.type, newStatus)) add(obj, 'task_ready')
-		else if (!isClosedStatus(obj.type, newStatus) && !isRoutineTriageType(obj.type))
+		else if (!isClosedStatus(obj.type, newStatus) && wakesOnPlainStatusChange(obj.type))
 			add(obj, 'status_changed')
 
 		if (isClosedStatus(obj.type, newStatus) || isFailedOrDiscarded(newStatus)) {
