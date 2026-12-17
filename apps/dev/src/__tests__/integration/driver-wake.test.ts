@@ -228,12 +228,15 @@ describe('DriverWaker', () => {
 		})
 	})
 
-	it('wakes nobody when someone else moves an insight the driver owns through triage', async () => {
+	it('wakes nobody when someone else moves a bet or an insight the driver owns', async () => {
 		const insight = await makeObject('insight', 'new')
+		const bet = await makeObject('bet', 'define')
 
 		await moved(insight.id, 'insight', 'new', 'processing', otherAgentId)
 		await moved(insight.id, 'insight', 'processing', 'clustered', otherAgentId)
+		await moved(bet.id, 'bet', 'define', 'active', otherAgentId)
 		await flushAll(driverId, insight.id)
+		await flushAll(driverId, bet.id)
 
 		expect(startSessionMock).not.toHaveBeenCalled()
 		expect(wokenEvents()).toHaveLength(0)
