@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/node'
+import { createSentryHourlyCap } from './sentry-hourly-cap'
 
 // Imported first (before any route/service modules) so the client exists
 // before anything can log an error. No-ops safely when the DSN is unset —
@@ -11,6 +12,7 @@ import * as Sentry from '@sentry/node'
 // verifying the pipeline from a local box without setting NODE_ENV=production.
 const dsn = process.env.SENTRY_DSN_AGENT_SERVER
 const enabled = process.env.NODE_ENV === 'production' || process.env.SENTRY_FORCE_ENABLE === 'true'
+const hourlyCap = createSentryHourlyCap()
 if (dsn && enabled) {
 	// Guarded — this runs at module-import time, before the HTTP listener
 	// exists, so an uncaught throw here would crash the process on boot.
@@ -20,6 +22,9 @@ if (dsn && enabled) {
 			environment: process.env.NODE_ENV ?? 'development',
 			tracesSampleRate: 0.1,
 			sendDefaultPii: false,
+			// The shared monthly pool is 5,000 events, so this app sends at most 2 an hour
+			// (about 1,440 a month), errors only (see sentry-hourly-cap.ts).
+			beforeSend: (event) => hourlyCap(event),
 		})
 	} catch (err) {
 		process.stderr.write(`[sentry] init failed — error reporting is disabled: ${String(err)}\n`)
