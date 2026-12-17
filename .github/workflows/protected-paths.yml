@@ -1,0 +1,75 @@
+name: Protected paths
+
+# Fails a PR that changes a file listed in .maskin/protected-paths.yml (agent rule files,
+# CI workflows, auth, migrations). Those files must reach main through a person.
+#
+# pull_request_target, not pull_request, on purpose: the workflow, the list and the checker
+# all come from the BASE branch. A PR that edits .maskin/protected-paths.yml or this file
+# cannot loosen its own check. The job never checks out or runs PR code; it only reads the
+# PR's file list from the API.
+#
+# merge_group: the required check must also report on the merge queue's temporary branch, or
+# queued PRs wait for it until they time out. A PR only gets into the queue after this check
+# and a person have passed it on the PR, so the queue run has nothing left to judge.
+#
+# The job name below is the check name to mark as required on main:
+# Settings > Rules > Rulesets (or Branches > branch protection) > main > Require status checks > protected-paths.
+on:
+  pull_request_target:
+    branches: [main, 'bet/**']
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  protected-paths:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge queue run
+        if: github.event_name == 'merge_group'
+        run: echo "Checked on the pull request before it entered the queue."
+
+      # Default ref for pull_request_target is the base branch. Never switch it to the PR head.
+      - uses: actions/checkout@v6
+        if: github.event_name == 'pull_request_target'
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v5
+        if: github.event_name == 'pull_request_target'
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v7
+        if: github.event_name == 'pull_request_target'
+        with:
+          node-version: 20
+          cache: pnpm
+
+      # Only the checker's own dependencies (yaml, zod, typescript), no lifecycle scripts.
+      - name: Install and build the checker
+        if: github.event_name == 'pull_request_target'
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --filter @maskin/risk-classifier...
+          pnpm --filter @maskin/risk-classifier build
+
+      # Renames count both paths, so moving a protected file out of its folder is still caught.
+      - name: Check changed files against the protected list
+        if: github.event_name == 'pull_request_target'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
+          node packages/risk-classifier/bin/check-protected-paths.mjs --repo . --files "$RUNNER_TEMP/changed.txt"
