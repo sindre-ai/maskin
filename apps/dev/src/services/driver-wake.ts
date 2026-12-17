@@ -218,8 +218,27 @@ export function buildWakePrompt(input: WakePromptInput): string {
 		'',
 		'Read the object and what changed, then do the next safe step for this outcome and keep its next step current. If the change needs nothing from you, change nothing and end the run.',
 	)
+	if (input.reasons.some((r) => r.reason === 'task_ready')) {
+		lines.push('', ...TASK_READY_RULES)
+	}
 	return lines.join('\n')
 }
+
+/**
+ * What an agent does with a task that is ready for it, in order. These are the rules the per-agent
+ * "Drive the task" triggers carried, so a task assigned to any agent is handled the same way with
+ * no trigger of its own. The double-start guard (`run_already_started`) lives in the service, not here.
+ */
+const TASK_READY_RULES = [
+	'For a task that is ready for you (the object above, and any task listed as Changed), follow these steps in order, once per task:',
+	'1. Read the task fresh. If it is no longer at todo, or you are no longer its driver, stop silently on that task.',
+	'2. Blocker guard: if any task that blocks it (a blocks edge pointing at it) is not validated, done, discarded or archived, stop silently. It waits on purpose.',
+	'3. Parent guard: if its parent is an event in proposed or archived, stop silently.',
+	'4. Claim first: set the task to in_progress before you read deeply.',
+	'5. Audit first: check what is already done and do only the difference.',
+	'6. When done, write the result on the task and move it to in_review if a reviewer is named, otherwise to done. If you are blocked, say on the task what blocks it and who can clear it, and leave it in_progress.',
+	'7. Say nothing on success beyond that result.',
+]
 
 export interface QueueWakePromptInput {
 	items: {

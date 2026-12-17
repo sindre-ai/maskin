@@ -124,6 +124,51 @@ describe('buildWakePrompt for a ready task', () => {
 		expect(prompt).toContain('Send the newsletter')
 		expect(prompt).toContain('t1')
 	})
+
+	it('lists the claim, blocker and parent rules in order', () => {
+		const prompt = buildWakePrompt({
+			object: { id: 't1', type: 'task', title: 'Send the newsletter', status: 'todo' },
+			reasons: [{ reason: 'task_ready', changed: [] }],
+			nextStep: null,
+		})
+		const marks = [
+			'1. Read the task fresh',
+			'2. Blocker guard',
+			'3. Parent guard',
+			'4. Claim first',
+			'5. Audit first',
+			'6. When done',
+			'7. Say nothing on success',
+		].map((m) => prompt.indexOf(m))
+		expect(marks.every((i) => i >= 0)).toBe(true)
+		expect(marks).toEqual([...marks].sort((a, b) => a - b))
+		expect(prompt).toContain('not validated, done, discarded or archived')
+		expect(prompt).toContain('proposed or archived')
+		expect(prompt).toContain('in_review if a reviewer is named, otherwise to done')
+		expect(prompt).toContain('leave it in_progress')
+	})
+
+	it('adds the rules when a task_ready reason is folded in with another', () => {
+		const prompt = buildWakePrompt({
+			object: { id: 't1', type: 'task', title: 'Send the newsletter', status: 'todo' },
+			reasons: [
+				{ reason: 'blocker_cleared', changed: [] },
+				{ reason: 'task_ready', changed: [] },
+			],
+			nextStep: null,
+		})
+		expect(prompt).toContain('4. Claim first')
+	})
+
+	it('leaves the rules out for every other reason', () => {
+		const prompt = buildWakePrompt({
+			object: { id: 'b1', type: 'bet', title: 'A bet', status: 'active' },
+			reasons: [{ reason: 'status_changed', changed: [] }],
+			nextStep: null,
+		})
+		expect(prompt).not.toContain('Claim first')
+		expect(prompt).not.toContain('Blocker guard')
+	})
 })
 
 describe('buildQueueWakePrompt', () => {
