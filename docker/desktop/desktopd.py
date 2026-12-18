@@ -46,7 +46,10 @@ CDP_HOST, CDP_PORT = "127.0.0.1", int(os.environ.get("CHROMIUM_DEBUG_PORT", "922
 
 # Runs inside the page. Follows focus through open shadow roots and same-origin frames and
 # answers with a word, never with page content. Anything it cannot see into (a frame from
-# another site) is "frame", which counts as not confirmed.
+# another site) is "frame", which counts as not confirmed. A field counts as a password field
+# when it is an input of type password, or the page declares it as one by the web standard
+# (autocomplete current-password or new-password). How the field looks is never the signal: a
+# text input that only masks its characters with CSS answers "other".
 FOCUS_PROBE = """(() => {
   if (!document.hasFocus()) return 'unfocused';
   let el = document.activeElement;
@@ -61,7 +64,10 @@ FOCUS_PROBE = """(() => {
     }
     break;
   }
-  return el && el.tagName === 'INPUT' && String(el.type).toLowerCase() === 'password' ? 'password' : 'other';
+  if (!el || el.tagName !== 'INPUT') return 'other';
+  const type = String(el.type).toLowerCase();
+  const auto = String(el.autocomplete || '').toLowerCase().split(' ');
+  return type === 'password' || auto.includes('current-password') || auto.includes('new-password') ? 'password' : 'other';
 })()"""
 
 # Runs inside the page. Answers whether this page is the one on screen, as a word.
@@ -115,7 +121,12 @@ class BadRequest(Exception):
 
 
 class NotPasswordField(Exception):
-    """A saved password was about to be typed and the focus is not a confirmed password field."""
+    """A saved password was about to be typed and the focus is not a confirmed password field.
+    `reason` names the failing check in one word; it is never page content or a secret."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
 
 
 class AttachError(Exception):
@@ -218,10 +229,11 @@ def page_focus(ws_path):
         ws.close()
 
 
-def focused_field_is_password():
-    """True only when exactly one browser page has focus and its focused element is a password
-    input. Every failure (no debugging port, no page, a frame it cannot see into, more than one
-    page claiming focus) answers False: the caller types nothing."""
+def focus_refusal_reason():
+    """None only when exactly one browser page has focus and its focused element is a password
+    field. Otherwise a one-word reason that names the failing check, so the refusal is
+    diagnosable: 'no_debugging_port', 'no_page', 'several_pages', 'frame', 'unreadable' or
+    'not_password'. Never page content, never a secret."""
     try:
         conn = http.client.HTTPConnection(CDP_HOST, CDP_PORT, timeout=3)
         try:
@@ -229,20 +241,31 @@ def focused_field_is_password():
             targets = json.loads(conn.getresponse().read())
         finally:
             conn.close()
-        answers = []
-        for t in targets:
-            if t.get("type") != "page":
-                continue
-            ws = t.get("webSocketDebuggerUrl", "")
-            m = re.match(r"^ws://[^/]+(/devtools/page/[A-Za-z0-9-]+)$", ws)
-            if not m:
-                continue
-            answer = page_focus(m.group(1))
-            if answer != "unfocused":
-                answers.append(answer)
-        return answers == ["password"]
     except Exception:
-        return False
+        return "no_debugging_port"
+    answers = []
+    for t in targets:
+        if t.get("type") != "page":
+            continue
+        ws = t.get("webSocketDebuggerUrl", "")
+        m = re.match(r"^ws://[^/]+(/devtools/page/[A-Za-z0-9-]+)$", ws)
+        if not m:
+            continue
+        try:
+            answer = page_focus(m.group(1))
+        except Exception:
+            answer = "error"
+        if answer != "unfocused":
+            answers.append(answer)
+    if not answers:
+        return "no_page"
+    if "error" in answers or "unknown" in answers:
+        return "unreadable"
+    if "frame" in answers:
+        return "frame"
+    if len(answers) > 1:
+        return "several_pages"
+    return None if answers == ["password"] else "not_password"
 
 
 def cdp(ws, msg_id, method, params=None):
@@ -369,8 +392,9 @@ def run_input(body):
                 raise BadRequest("text must be a string of 1-2000 characters")
             if body.get("require") != "password_field":
                 raise BadRequest("require must be password_field")
-            if not focused_field_is_password():
-                raise NotPasswordField()
+            reason = focus_refusal_reason()
+            if reason:
+                raise NotPasswordField(reason)
             xdo("type", "--delay", "12", "--", text)
         elif action == "key":
             keys = body.get("keys")
@@ -477,8 +501,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": "invalid_request", "message": str(e)})
         except AttachError as e:
             self.reply(409, {"error": e.error, "message": e.message})
-        except NotPasswordField:
-            self.reply(409, {"error": "not_a_password_field"})
+        except NotPasswordField as e:
+            self.reply(409, {"error": "not_a_password_field", "reason": e.reason})
         except subprocess.CalledProcessError as e:
             self.reply(502, {"error": "desktop_command_failed",
                              "message": (e.stderr or b"").decode("utf-8", "replace")[:500]})

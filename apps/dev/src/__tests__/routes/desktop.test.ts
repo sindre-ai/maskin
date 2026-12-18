@@ -482,6 +482,63 @@ describe('agent control routes', () => {
 		expect(inserts).toHaveLength(0)
 	})
 
+	it.each<[string, RegExp]>([
+		['no_debugging_port', /debugging port/],
+		['no_page', /no browser page had focus/],
+		['several_pages', /more than one browser page had focus/],
+		['frame', /frame from another site/],
+		['unreadable', /could not read the page/],
+		['not_password', /not a password field/],
+	])('names the check that refused a saved password: %s', async (reason, phrase) => {
+		const SECRET = 'fake-pass-abcdefghij'
+		vi.mocked(resolveKeychainTyping).mockResolvedValueOnce({
+			kind: 'resolved',
+			text: SECRET,
+			credentialName: 'LinkedIn',
+			field: 'password',
+		})
+		const controlFn = vi.fn(async () => ({
+			status: 409,
+			body: { error: 'not_a_password_field', reason },
+		}))
+		const { app } = build({ control: controlFn })
+
+		const res = await control(app, 'input', {
+			action: 'type',
+			text: '{{keychain:LinkedIn.password}}',
+		})
+
+		expect(res.status).toBe(409)
+		const text = await res.text()
+		expect(text).toMatch(phrase)
+		expect(text).toContain('Nothing was typed')
+		expect(text).not.toContain(SECRET)
+	})
+
+	it('never repeats a reason the computer invents', async () => {
+		vi.mocked(resolveKeychainTyping).mockResolvedValueOnce({
+			kind: 'resolved',
+			text: 'fake-pass-abcdefghij',
+			credentialName: 'LinkedIn',
+			field: 'password',
+		})
+		const controlFn = vi.fn(async () => ({
+			status: 409,
+			body: { error: 'not_a_password_field', reason: '<b>invented</b>' },
+		}))
+		const { app } = build({ control: controlFn })
+
+		const res = await control(app, 'input', {
+			action: 'type',
+			text: '{{keychain:LinkedIn.password}}',
+		})
+
+		expect(res.status).toBe(409)
+		const text = await res.text()
+		expect(text).toContain('or the page could not confirm it')
+		expect(text).not.toContain('invented')
+	})
+
 	it('tells the agent how to refresh a computer that cannot check the field', async () => {
 		vi.mocked(resolveKeychainTyping).mockResolvedValueOnce({
 			kind: 'resolved',

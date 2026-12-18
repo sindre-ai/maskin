@@ -54,6 +54,69 @@ describe('desktop helper source', () => {
 	})
 })
 
+// The focus check runs inside the page. Run the same probe against fake documents, so the
+// words it answers with (and so which fields a saved password may go into) are checked
+// without a browser: a password field is accepted, an unfocused document, a plain text field
+// and a frame from another site are not.
+describe('desktop focus probe', () => {
+	const probe = () => {
+		const source = readFileSync(
+			new URL('../../../../../docker/desktop/desktopd.py', import.meta.url),
+			'utf8',
+		)
+		const match = source.match(/FOCUS_PROBE = """([\s\S]*?)"""/)
+		if (!match) throw new Error('FOCUS_PROBE not found in desktopd.py')
+		return match[1]
+	}
+	const run = (document: unknown) => {
+		const fn = new Function('document', `return ${probe()}`) as (d: unknown) => string
+		return fn(document)
+	}
+	const input = (fields: Record<string, unknown>) => ({ tagName: 'INPUT', ...fields })
+
+	it('accepts an input of type password', () => {
+		expect(run({ hasFocus: () => true, activeElement: input({ type: 'password' }) })).toBe(
+			'password',
+		)
+	})
+
+	it('accepts a field the page declares as a password field by autocomplete', () => {
+		const current = input({ type: 'text', autocomplete: 'current-password' })
+		const newOne = input({ type: 'text', autocomplete: 'new-password' })
+		expect(run({ hasFocus: () => true, activeElement: current })).toBe('password')
+		expect(run({ hasFocus: () => true, activeElement: newOne })).toBe('password')
+	})
+
+	it('refuses a plain text field, even one that only looks masked', () => {
+		expect(run({ hasFocus: () => true, activeElement: input({ type: 'text' }) })).toBe('other')
+		expect(
+			run({ hasFocus: () => true, activeElement: input({ type: 'text', autocomplete: 'off' }) }),
+		).toBe('other')
+	})
+
+	it('refuses an unfocused document', () => {
+		expect(run({ hasFocus: () => false, activeElement: input({ type: 'password' }) })).toBe(
+			'unfocused',
+		)
+	})
+
+	it('refuses a frame from another site it cannot read', () => {
+		expect(
+			run({ hasFocus: () => true, activeElement: { tagName: 'IFRAME', contentDocument: null } }),
+		).toBe('frame')
+	})
+
+	it('follows focus into a same-origin frame and a shadow root', () => {
+		const inFrame = {
+			tagName: 'IFRAME',
+			contentDocument: { activeElement: input({ type: 'password' }) },
+		}
+		const inShadow = { tagName: 'DIV', shadowRoot: { activeElement: input({ type: 'password' }) } }
+		expect(run({ hasFocus: () => true, activeElement: inFrame })).toBe('password')
+		expect(run({ hasFocus: () => true, activeElement: inShadow })).toBe('password')
+	})
+})
+
 describe('buildRefreshHelperCommands', () => {
 	it('keeps every command under the 10,000 character exec limit, with room to grow', () => {
 		for (const command of buildRefreshHelperCommands()) {
