@@ -39,6 +39,7 @@ import { markSlackMention } from '../lib/analytics/slack-attribution'
 import { decrypt, encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { dropRowForResendSignal } from '../lib/held-sends/signals'
 import { readToolServerHealth } from '../lib/integration-tool-health'
 import { levelForClient } from '../lib/integrations/access-level'
 import { recordConnectError } from '../lib/integrations/connect-error'
@@ -106,6 +107,7 @@ import {
 } from '../lib/integrations/providers/resend/domain-register'
 import {
 	type ResendEmailReceived,
+	resendDeliveryReportSchema,
 	resendEmailReceivedSchema,
 } from '../lib/integrations/providers/resend/schemas'
 import { verifyResendSvix } from '../lib/integrations/providers/resend/svix'
@@ -3917,6 +3919,24 @@ webhookApp.post('/resend/:token', async (c) => {
 		payload = JSON.parse(body)
 	} catch {
 		return c.json(createApiError('BAD_REQUEST', 'Invalid JSON'), 400)
+	}
+
+	// A delivery report on a mail we sent (a bounce or a complaint) drops the mandate row the held
+	// send came from, once per action. Not an inbound email, so it skips the claim and fetch below.
+	// A re-delivery finds the row already dropped and changes nothing.
+	const report = resendDeliveryReportSchema.safeParse(payload)
+	if (report.success) {
+		const outcome = await dropRowForResendSignal(db, {
+			workspaceId: integration.workspaceId,
+			emailId: report.data.data.email_id,
+			signal: report.data.type === 'email.bounced' ? 'bounced' : 'complained',
+		})
+		logger.info('resend.delivery_report', {
+			type: report.data.type,
+			workspace_id: integration.workspaceId,
+			result: outcome.result,
+		})
+		return c.json({ ok: true, result: outcome.result })
 	}
 
 	// Δ vs Skjald #3 — event type comes from the payload body, not a header.
