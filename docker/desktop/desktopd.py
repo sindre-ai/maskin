@@ -312,14 +312,17 @@ def type_secret(text):
     try:
         # Check again on the connection the text goes through, so a page that moved or lost
         # focus since the first read refuses instead of taking the password.
-        focus, on_screen = page_focus(ws)
+        try:
+            focus, on_screen = page_focus(ws)
+        except (AttachError, OSError):
+            raise NotPasswordField("unreadable")
         if focus != "password":
             raise NotPasswordField("not_password")
         if not on_screen:
             raise NotPasswordField("not_visible")
         try:
             cdp(ws, 2, "Input.insertText", {"text": text})
-        except AttachError:
+        except (AttachError, OSError):
             raise NotPasswordField("unreadable")
     finally:
         ws.close()

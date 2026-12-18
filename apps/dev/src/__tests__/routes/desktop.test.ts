@@ -485,7 +485,7 @@ describe('agent control routes', () => {
 	it.each<[string, RegExp]>([
 		['no_debugging_port', /debugging port/],
 		['no_page', /no browser page had focus/],
-		['several_pages', /more than one browser page had focus/],
+		['several_pages', /more than one browser page on screen/],
 		['frame', /frame from another site/],
 		['unreadable', /could not read the page/],
 		['not_visible', /not the page on screen/],
