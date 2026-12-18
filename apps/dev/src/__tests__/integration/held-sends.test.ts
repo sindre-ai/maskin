@@ -18,6 +18,7 @@ const { capturePosthogEventMock } = vi.hoisted(() => ({
 vi.mock('../../lib/analytics/posthog', () => ({ capturePosthogEvent: capturePosthogEventMock }))
 
 import { HeldSendSweeperJob } from '../../jobs/held-send-sweeper'
+import { recordEvent } from '../../lib/events/record-event'
 import {
 	cancelHeldSend,
 	dropRowForActionId,
@@ -33,8 +34,10 @@ import {
 	releaseDueSends,
 	unregisterHeldSendSender,
 } from '../../lib/held-sends/release'
+import { dropRowForResendSignal } from '../../lib/held-sends/signals'
 import { setMandateRow } from '../../lib/mandates/rows'
 import { buildObjectPreview } from '../../lib/object-preview'
+import { applyObjectUpdate } from '../../lib/object-update'
 import { insertActor, insertObject, insertResendSendAccess, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
 
@@ -820,6 +823,106 @@ describe('it should not have gone', () => {
 				actorId: other.human,
 			}),
 		).toEqual({ ok: false, reason: 'not_found' })
+		expect(await tierOf(s.rowId)).toBe('do_and_tell')
+	})
+})
+
+describe('a bounce, a complaint or an edit after release', () => {
+	async function released(s: Setup) {
+		useSender()
+		const held = await hold(s)
+		await windowPasses(held.id)
+		await releaseDueSends(db)
+		return held
+	}
+
+	/** What the Resend sender writes when a held mail leaves: the email id next to the held send. */
+	async function recordResendSend(s: Setup, heldSendId: string, emailId: string) {
+		await recordEvent(db, {
+			workspaceId: s.workspace.id,
+			actorId: s.author.id,
+			action: 'updated',
+			entityType: 'integration',
+			entityId: s.integrationId,
+			data: {
+				provider: 'resend',
+				resend_action: 'sent',
+				email_id: emailId,
+				held_send_id: heldSendId,
+				mode: 'held',
+			},
+		})
+	}
+
+	it.each(['bounced', 'complained'] as const)(
+		'drops the row of the held send once when Resend reports %s, and a repeat drops nothing',
+		async (signal) => {
+			const s = await setup('check_then_do')
+			await passCheck(s)
+			const held = await released(s)
+			await recordResendSend(s, held.id, `email-${signal}`)
+			const args = { workspaceId: s.workspace.id, emailId: `email-${signal}`, signal }
+			expect(await dropRowForResendSignal(db, args)).toEqual({
+				result: 'dropped',
+				from: 'check_then_do',
+				to: 'ask',
+			})
+			expect(await tierOf(s.rowId)).toBe('ask')
+			expect((await statusOf(held.id))?.droppedCause).toBe(signal)
+			expect(await dropRowForResendSignal(db, args)).toEqual({ result: 'already_dropped' })
+		},
+	)
+
+	it('drops nothing for an email id this workspace never sent, or from another workspace', async () => {
+		const s = await setup()
+		const held = await released(s)
+		await recordResendSend(s, held.id, 'email-known')
+		expect(
+			await dropRowForResendSignal(db, {
+				workspaceId: s.workspace.id,
+				emailId: 'email-unknown',
+				signal: 'bounced',
+			}),
+		).toEqual({ result: 'not_found' })
+		const other = await setup()
+		expect(
+			await dropRowForResendSignal(db, {
+				workspaceId: other.workspace.id,
+				emailId: 'email-known',
+				signal: 'bounced',
+			}),
+		).toEqual({ result: 'not_found' })
+		expect(await tierOf(s.rowId)).toBe('do_and_tell')
+	})
+
+	const editDraft = (s: Setup, body: Record<string, unknown>) =>
+		db.transaction((tx) =>
+			applyObjectUpdate(tx, { id: s.draft.id, actorId: s.human, body: body as never }),
+		)
+
+	it('drops the row when the text is edited after release, once', async () => {
+		const s = await setup()
+		const held = await released(s)
+		await editDraft(s, { content: 'Hi Ada,\n\nFriday works instead.' })
+		expect(await tierOf(s.rowId)).toBe('check_then_do')
+		expect((await statusOf(held.id))?.droppedCause).toBe('edited after release')
+		// A second edit finds the row already dropped and changes nothing more.
+		await editDraft(s, { content: 'Hi Ada,\n\nSaturday.' })
+		expect(await tierOf(s.rowId)).toBe('check_then_do')
+	})
+
+	it('does not drop the row for an edit that keeps what was sent, or for an edit before release', async () => {
+		const s = await setup()
+		const held = await hold(s)
+		// Before release the window is the place to change it, so the text may move freely.
+		await editDraft(s, { title: 'A new title' })
+		expect((await statusOf(held.id))?.droppedAt).toBeNull()
+		useSender()
+		await windowPasses(held.id)
+		await releaseDueSends(db)
+		// Status and title do not change what was sent.
+		await editDraft(s, { status: 'done', title: 'Sent to Ada' })
+		expect((await statusOf(held.id))?.droppedAt).toBeNull()
 		expect(await tierOf(s.rowId)).toBe('do_and_tell')
 	})
 })
