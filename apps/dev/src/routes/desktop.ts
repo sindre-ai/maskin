@@ -504,15 +504,17 @@ const NOT_A_PASSWORD_REASONS: Record<string, string> = {
 	no_debugging_port:
 		'The saved password was not typed: the browser did not answer the check the computer makes right before typing, so it could not confirm the field. Nothing was typed. The browser must run with its debugging port open, which needs one restart after desktop_apply_settings.',
 	no_page:
-		'The saved password was not typed: no browser page had focus when the computer checked. Nothing was typed. Click the page, click the password field, then send the reference again.',
+		'The saved password was not typed: no browser page had focus when the computer checked. Nothing was typed. Click the page, click the password field, then send the reference again. On some login pages a click leaves focus on the page body, so press Tab until the field takes focus.',
 	several_pages:
-		'The saved password was not typed: more than one browser page had focus when the computer checked, so it could not tell which to type into. Nothing was typed. Close or park the other windows, bring the login tab to the front, then send the reference again.',
+		'The saved password was not typed: more than one browser page on screen showed a focused password field when the computer checked, so it could not tell which one to type into. Nothing was typed. Close or park the other windows or tabs, bring the login page to the front, then send the reference again.',
 	frame:
 		'The saved password was not typed: the focused field sits inside a frame from another site, which the computer cannot check. Nothing was typed. Open the login page directly instead of inside another page, then send the reference again.',
 	unreadable:
 		'The saved password was not typed: the computer could not read the page it had focus on. Nothing was typed. Reload the login page, click the password field, then send the reference again.',
+	not_visible:
+		'The saved password was not typed: the page with a focused password field is not the page on screen, so the computer would not type into it. Nothing was typed. Switch to that browser window or tab, click the password field, then send the reference again.',
 	not_password:
-		'The saved password was not typed: the focused field is not a password field. Nothing was typed. A field counts when it is an input of type password, or the page declares it as a password field by the web standard (autocomplete current-password or new-password).',
+		'The saved password was not typed: the focused field is not a password field. Nothing was typed. A field counts when it is an input of type password, or the page declares it as a password field by the web standard (autocomplete current-password or new-password). On some login pages a click on the password box leaves focus on the page body, so press Tab until the field takes focus, then send the reference again.',
 }
 
 function notAPasswordMessage(reason: string | undefined): string {

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -114,6 +114,68 @@ describe('desktop focus probe', () => {
 		const inShadow = { tagName: 'DIV', shadowRoot: { activeElement: input({ type: 'password' }) } }
 		expect(run({ hasFocus: () => true, activeElement: inFrame })).toBe('password')
 		expect(run({ hasFocus: () => true, activeElement: inShadow })).toBe('password')
+	})
+})
+
+// Which page a saved password may go into. The decision runs in the helper under python3, so
+// run it here for real. Two pages answering focused where only one holds the password is the
+// case that refused a saved Facebook password on 18 Dec and hid the real field behind a
+// several-pages refusal; everything that is not one on-screen password field still refuses.
+describe('desktop saved-password page choice', () => {
+	const choose = (answers: [string, boolean][]) => {
+		const helper = join(dir, 'desktopd.py')
+		copyFileSync(new URL('../../../../../docker/desktop/desktopd.py', import.meta.url), helper)
+		const script = [
+			'import json, sys',
+			`sys.path.insert(0, ${JSON.stringify(dir)})`,
+			'import desktopd',
+			'print(json.dumps(desktopd.choose_secret_page(json.loads(sys.argv[1]))))',
+		].join('\n')
+		const out = execFileSync('python3', ['-I', '-c', script, JSON.stringify(answers)], {
+			encoding: 'utf8',
+		})
+		return JSON.parse(out)
+	}
+
+	it('picks the on-screen page holding the password when two pages answer focused', () => {
+		expect(
+			choose([
+				['password', true],
+				['other', true],
+			]),
+		).toEqual([0, null])
+		expect(
+			choose([
+				['other', true],
+				['password', true],
+			]),
+		).toEqual([1, null])
+	})
+
+	it('refuses when two pages on screen both hold a focused password field', () => {
+		expect(
+			choose([
+				['password', true],
+				['password', true],
+			]),
+		).toEqual([null, 'several_pages'])
+	})
+
+	it('refuses a password field on a page that is not on screen', () => {
+		expect(
+			choose([
+				['password', false],
+				['other', true],
+			]),
+		).toEqual([null, 'not_visible'])
+	})
+
+	it('refuses a focused text field, an unfocused page and a frame it cannot read', () => {
+		expect(choose([['other', true]])).toEqual([null, 'not_password'])
+		expect(choose([['unfocused', true]])).toEqual([null, 'no_page'])
+		expect(choose([['frame', true]])).toEqual([null, 'frame'])
+		expect(choose([['unreadable', true]])).toEqual([null, 'unreadable'])
+		expect(choose([])).toEqual([null, 'no_page'])
 	})
 })
 

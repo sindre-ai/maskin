@@ -488,6 +488,7 @@ describe('agent control routes', () => {
 		['several_pages', /more than one browser page had focus/],
 		['frame', /frame from another site/],
 		['unreadable', /could not read the page/],
+		['not_visible', /not the page on screen/],
 		['not_password', /not a password field/],
 	])('names the check that refused a saved password: %s', async (reason, phrase) => {
 		const SECRET = 'fake-pass-abcdefghij'
