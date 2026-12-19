@@ -22,6 +22,11 @@ export interface Outcome {
 	engineReason?: Reason
 	/** True when a search was answered from memory. */
 	cached?: true
+	/**
+	 * Reads and extracts only: yes when this address was already read in the last 10 minutes.
+	 * A yes or no, so a repeat share can be counted. Never the address itself.
+	 */
+	repeat?: boolean
 }
 
 /** Optional ids an agent may pass so real sessions can be counted. Only UUIDs are kept. */
@@ -63,6 +68,7 @@ export function eventProperties(outcome: Outcome, ids: CallerIds): Record<string
 	if (outcome.enginesFailed) props.engines_failed = outcome.enginesFailed
 	if (outcome.engineReason) props.engine_reason = outcome.engineReason
 	if (outcome.cached) props.cached = true
+	if (outcome.repeat !== undefined) props.repeat = outcome.repeat
 	if (ids.session_id) props.session_id = ids.session_id
 	if (ids.actor_id) props.actor_id = ids.actor_id
 	if (ids.workspace_id) props.workspace_id = ids.workspace_id

@@ -35,6 +35,7 @@ test('a page the robots.txt disallows is blocked with the reason, and never requ
 		ok: false,
 		blocked: true,
 		reason: 'robots',
+		repeat: false,
 	})
 	assert.equal(
 		r.seen.some((req) => req.url.pathname === '/private/a'),

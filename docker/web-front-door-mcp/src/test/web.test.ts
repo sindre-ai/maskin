@@ -415,6 +415,7 @@ test('read returns clean text with url, fetched_on and kind', async () => {
 		ok: true,
 		blocked: false,
 		reader: 'plain',
+		repeat: false,
 	})
 	assert.equal(out.reader, 'plain')
 })
@@ -522,6 +523,7 @@ test('a sign-in wall is blocked with its reason, the archive copy is labelled, a
 		blocked: true,
 		reader: 'plain',
 		reason: 'login_wall',
+		repeat: false,
 	})
 
 	// The next LinkedIn read, even for another person, never reaches LinkedIn.

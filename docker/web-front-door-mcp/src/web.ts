@@ -14,6 +14,9 @@ import { RefusedError, assertPublicUrl } from './guard.js'
 import type { Site, SiteLimiter } from './limiter.js'
 import {
 	CallBudget,
+	HostGate,
+	READ_BUSY,
+	ReadHistory,
 	SearchGate,
 	SearchMemory,
 	type Sleep,
@@ -85,6 +88,15 @@ const SEARCH_ATTEMPT_MS = 12_000
 /** A retry needs at least this much of the call's time left after its pause. */
 const MIN_RETRY_MS = 2_000
 const TOO_SLOW = 'The search took too long. Try again in a moment.'
+
+/** A read waits no longer than the rest of its time minus this share, which the read itself needs. */
+const PACING_RESERVE_SHARE = 0.3
+/** How long an address counts as already read, for the repeat flag on the event. */
+const READ_REPEAT_WINDOW_MS = 10 * 60_000
+/** Most addresses the repeat count keeps. The one read longest ago goes first. */
+const READ_REPEAT_MAX = 1000
+/** Most sites with a read gate at once. Idle gates are forgotten beyond this. */
+const READ_GATES_MAX = 500
 
 const DEFAULT_CHARS = 30_000
 const MAX_CHARS = 100_000
@@ -179,11 +191,24 @@ function snapshotIso(stamp: string): string | null {
 	return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : null
 }
 
+/** One key per address, whatever its fragment or letter case. Used only to count repeats. */
+function addressKey(raw: string): string {
+	try {
+		const url = new URL(raw)
+		url.hash = ''
+		return url.toString()
+	} catch {
+		return raw.trim()
+	}
+}
+
 export class WebFrontDoor {
 	private readonly robots = new Map<string, { rules: Robots; until: number }>()
 	private readonly robotsRunning = new Map<string, Promise<Robots>>()
 	private readonly robotsFailed = new Map<string, number>()
 	private readonly gate: SearchGate
+	private readonly readGate: HostGate
+	private readonly repeats: ReadHistory
 	private readonly memory: SearchMemory<Done<unknown>>
 	private readonly searching = new Map<string, Promise<Done<unknown>>>()
 	private readonly sleep: Sleep
@@ -195,6 +220,17 @@ export class WebFrontDoor {
 			gapMs: config.searchGapMs,
 			queueMax: config.searchQueueMax,
 		})
+		// Real time, like the search gate: a gap and a wait are really waited, whatever the clock
+		// a test hands in.
+		this.readGate = new HostGate(
+			{ inFlight: 1, gapMs: config.readGapMs, queueMax: config.readQueueMax },
+			READ_GATES_MAX,
+			Date.now,
+			READ_BUSY,
+		)
+		this.repeats = new ReadHistory(READ_REPEAT_WINDOW_MS, READ_REPEAT_MAX, () =>
+			deps.now().getTime(),
+		)
 		this.memory = new SearchMemory(config.searchMemoryMs, config.searchMemoryMax)
 		this.sleep = deps.sleep ?? realSleep
 	}
@@ -413,9 +449,10 @@ export class WebFrontDoor {
 	}
 
 	async read(args: { url: string; max_chars?: number; query?: string }): Promise<Done<unknown>> {
+		const repeat = this.noteRead(args.url)
 		const loaded = await this.load(args.url)
 		const max = Math.min(Math.max(Math.trunc(args.max_chars ?? DEFAULT_CHARS), 1), MAX_CHARS)
-		if (loaded.kind === 'none') return this.blockedDone('read', loaded)
+		if (loaded.kind === 'none') return this.blockedDone('read', loaded, repeat)
 		const blocked = loaded.blockedReason !== null
 		const base = {
 			url: loaded.url,
@@ -444,6 +481,7 @@ export class WebFrontDoor {
 				ok: loaded.live,
 				blocked,
 				reader: readerOf(loaded.rendered),
+				repeat,
 				...(loaded.blockedReason ? { reason: blockedReason(loaded.blockedReason) } : {}),
 			},
 		}
@@ -460,8 +498,9 @@ export class WebFrontDoor {
 				'A schema cannot be used on LinkedIn or Facebook, their fields are fixed',
 			)
 		}
+		const repeat = this.noteRead(args.url)
 		const loaded = await this.load(args.url)
-		if (loaded.kind === 'none') return this.blockedDone('extract', loaded)
+		if (loaded.kind === 'none') return this.blockedDone('extract', loaded, repeat)
 		const blocked = loaded.blockedReason !== null
 		let fields: FieldResult[] = []
 		let data: PageData | null = null
@@ -507,6 +546,7 @@ export class WebFrontDoor {
 				ok: loaded.live,
 				blocked,
 				reader: readerOf(rendered),
+				repeat,
 				...(loaded.blockedReason ? { reason: blockedReason(loaded.blockedReason) } : {}),
 			},
 		}
@@ -539,7 +579,7 @@ export class WebFrontDoor {
 		return { result, rendered }
 	}
 
-	private blockedDone(call: 'read' | 'extract', b: Blocked): Done<unknown> {
+	private blockedDone(call: 'read' | 'extract', b: Blocked, repeat: boolean): Done<unknown> {
 		return {
 			result: {
 				url: b.url,
@@ -558,11 +598,21 @@ export class WebFrontDoor {
 				ok: false,
 				blocked: true,
 				reason: blockedReason(b.blockedReason),
+				repeat,
 			},
 		}
 	}
 
-	/** Reads one address. Refusals throw; blocks come back as data. */
+	/** Records the read and says whether this address was already read in the last 10 minutes. */
+	private noteRead(rawUrl: string): boolean {
+		return this.repeats.note(addressKey(rawUrl))
+	}
+
+	/**
+	 * Reads one address. Refusals throw; blocks come back as data. Reads of one site take turns,
+	 * so several agents reading one site cannot trip its own cap, and a read that would wait
+	 * past its time limit is answered busy at once.
+	 */
 	private async load(rawUrl: string): Promise<Loaded | Blocked> {
 		const budget = new CallBudget(this.deps.config.callBudgetMs)
 		let parsed: URL
@@ -571,6 +621,17 @@ export class WebFrontDoor {
 		} catch {
 			throw new RefusedError('Not a valid web address')
 		}
+		const reserve = Math.floor(this.deps.config.callBudgetMs * PACING_RESERVE_SHARE)
+		const release = await this.readGate.acquire(parsed.hostname, budget.remaining() - reserve)
+		try {
+			return await this.loadPage(parsed, budget)
+		} finally {
+			release()
+		}
+	}
+
+	/** The read itself, with this site's turn already taken. */
+	private async loadPage(parsed: URL, budget: CallBudget): Promise<Loaded | Blocked> {
 		const site = socialSite(parsed) ?? undefined
 		if (site) {
 			const problem = socialScopeProblem(site, parsed)
