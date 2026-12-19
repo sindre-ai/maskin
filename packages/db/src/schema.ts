@@ -860,6 +860,10 @@ export const sessions = pgTable(
 		// Set by the log retention sweep once it has deleted this session's logs past the
 		// retention cutoff (or found none), so the sweep never reads the session again.
 		logsPrunedAt: timestamp('logs_pruned_at', { withTimezone: true }),
+		// Set by the YouTube retention sweep once it has checked this interactive session
+		// for youtube__ log lines past the cutoff (and deleted them, or found none), so the
+		// sweep never reads the session again. Migration 0199.
+		youtubeLogsPrunedAt: timestamp('youtube_logs_pruned_at', { withTimezone: true }),
 		timeoutAt: timestamp('timeout_at', { withTimezone: true }),
 		totalCostUsd: numeric('total_cost_usd', { precision: 12, scale: 6 }),
 		// OpenRouter model id that actually ran this session (e.g.
@@ -998,6 +1002,15 @@ export const sessions = pgTable(
 			.on(t.completedAt)
 			.where(
 				sql`${t.interactive} = false AND ${t.completedAt} IS NOT NULL AND ${t.logsPrunedAt} IS NULL`,
+			),
+		// The YouTube sweep's work list: interactive sessions whose logs the sweep has not
+		// checked yet, oldest first. The general prune exempts interactive sessions, so
+		// they are the only ones that can still hold logs past the cutoff. Built
+		// CONCURRENTLY in migration 0200.
+		index('sessions_youtube_logs_unpruned_idx')
+			.on(t.completedAt)
+			.where(
+				sql`${t.interactive} = true AND ${t.completedAt} IS NOT NULL AND ${t.youtubeLogsPrunedAt} IS NULL`,
 			),
 		// Reaper's live-session scan (Commit 6): only the states the reaper
 		// cares about, so the index carries a tiny slice of the table.
