@@ -263,6 +263,7 @@ export function createMockStorageProvider(overrides?: Record<string, unknown>) {
 		completeMultipartUpload: vi.fn().mockResolvedValue(undefined),
 		abortMultipartUpload: vi.fn().mockResolvedValue(undefined),
 		headObject: vi.fn().mockResolvedValue(null),
+		headBucket: vi.fn().mockResolvedValue(true),
 		presignDownload: vi.fn().mockResolvedValue('https://storage.test/download/file'),
 		presignUpload: vi.fn().mockResolvedValue('https://storage.test/upload/file'),
 		...overrides,

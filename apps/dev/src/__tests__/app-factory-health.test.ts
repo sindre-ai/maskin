@@ -23,7 +23,7 @@ const forbiddenDb = new Proxy(
 	},
 ) as unknown as Database
 
-function buildApp(db: Database, storageProvider = { headObject: async () => null }) {
+function buildApp(db: Database, storageProvider = { headBucket: async () => true }) {
 	const deps: AppDeps = {
 		db,
 		notifyBridge: {} as unknown as PgNotifyBridge,
@@ -63,11 +63,19 @@ describe('GET /api/health/db (database and storage readiness)', () => {
 	it('answers 503 when file storage is down and the database is fine', async () => {
 		const okDb = { execute: async () => [{ '?column?': 1 }] } as unknown as Database
 		const deadStorage = {
-			headObject: async () => {
+			headBucket: async () => {
 				throw new Error('connect ECONNREFUSED')
 			},
 		}
 		const res = await buildApp(okDb, deadStorage).request('/api/health/db')
+		expect(res.status).toBe(503)
+		expect((await res.json()).check).toBe('storage')
+	})
+
+	it('answers 503 when the storage bucket is missing and the database is fine', async () => {
+		const okDb = { execute: async () => [{ '?column?': 1 }] } as unknown as Database
+		const missingBucket = { headBucket: async () => false }
+		const res = await buildApp(okDb, missingBucket).request('/api/health/db')
 		expect(res.status).toBe(503)
 		expect((await res.json()).check).toBe('storage')
 	})

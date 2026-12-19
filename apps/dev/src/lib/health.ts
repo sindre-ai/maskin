@@ -11,16 +11,15 @@ import { logger } from './logger'
 export const HEALTH_DB_TIMEOUT_MS = 3_000
 
 /**
- * Key the storage check reads. It does not need to exist: a 404 from the storage service still
- * proves it is answering, so a HEAD against this key is enough and costs nothing to maintain.
- */
-const HEALTH_STORAGE_PROBE_KEY = 'health/probe'
-
-/**
- * GET /api/health/db. Answers 200 only when the app can run a query AND read file storage, so an
- * uptime monitor or alert sees a stall on either dependency (pool used up, connections hung,
- * storage unreachable). The database check runs on the same pool the requests use, so a pool
- * that is used up makes it wait and time out, which is the point.
+ * GET /api/health/db. Answers 200 only when the app can run a query AND reach its file storage
+ * bucket, so an uptime monitor or alert sees a stall on either dependency (pool used up,
+ * connections hung, storage unreachable) and a deleted or renamed bucket. The database check
+ * runs on the same pool the requests use, so a pool that is used up makes it wait and time out,
+ * which is the point.
+ *
+ * The storage check is a HEAD on the bucket itself, not on an object in it: a missing bucket and
+ * a missing object both answer 404, so only the bucket HEAD can tell a deleted bucket from a
+ * working store.
  *
  * Do NOT point the Docker/Coolify container healthcheck at this. An unhealthy container is
  * dropped by the proxy ("Site not available") and Docker does not restart it, so a database
@@ -42,7 +41,9 @@ export function createHealthHandler(
 					await db.execute(sql`SELECT 1`)
 					if (!storage) return
 					failingCheck = 'storage'
-					await storage.headObject(HEALTH_STORAGE_PROBE_KEY)
+					if (!(await storage.headBucket())) {
+						throw new Error('storage bucket does not exist')
+					}
 				})(),
 				new Promise<never>((_, reject) => {
 					timer = setTimeout(
