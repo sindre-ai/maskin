@@ -8,7 +8,9 @@ import { WebFrontDoor } from '../web.js'
 
 export const PUBLIC_IP = '93.184.216.34'
 
-export type Route = Partial<RawResponse> | ((req: TransportRequest) => Partial<RawResponse>)
+export type Route =
+	| Partial<RawResponse>
+	| ((req: TransportRequest) => Partial<RawResponse> | Promise<Partial<RawResponse>>)
 
 export function html(body: string, extra: Partial<RawResponse> = {}): Partial<RawResponse> {
 	return {
@@ -44,8 +46,14 @@ export function rig(
 		http?: typeof fetch
 	} = {},
 ): Rig {
-	// No gap between searches unless a test asks for one, so the fake clock is the only clock.
-	const config = loadConfig({ ACCESS_SECRET: 's', SEARCH_GAP_MS: '0', ...options.env })
+	// No gap between searches or reads unless a test asks for one, so the fake clock is the
+	// only clock.
+	const config = loadConfig({
+		ACCESS_SECRET: 's',
+		SEARCH_GAP_MS: '0',
+		READ_GAP_MS: '0',
+		...options.env,
+	})
 	const waits: number[] = []
 	const seen: TransportRequest[] = []
 	const clock = { now: Date.parse('2026-12-01T10:00:00Z') }
@@ -53,7 +61,7 @@ export function rig(
 		seen.push(req)
 		const route = routes[req.url.toString()]
 		if (!route) return { status: 404, headers: {}, body: new Uint8Array() }
-		const part = typeof route === 'function' ? route(req) : route
+		const part = typeof route === 'function' ? await route(req) : route
 		return { status: 200, headers: {}, body: new Uint8Array(), ...part }
 	}
 	const limiter = new SiteLimiter(config.socialLimits, config.lockoutMs, () => clock.now)
