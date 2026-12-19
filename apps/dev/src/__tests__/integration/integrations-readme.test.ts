@@ -138,6 +138,7 @@ describe('GET /api/integrations/:id/readme', () => {
 		expect(body.tools).toBeNull()
 		expect(body.note).toContain('never in the environment')
 		expect(body.note).toContain('desktop_type')
+		expect(body.note).toContain('{{keychain:e-conomic.username}}')
 		expect(sourcesMock).not.toHaveBeenCalled()
 	})
 

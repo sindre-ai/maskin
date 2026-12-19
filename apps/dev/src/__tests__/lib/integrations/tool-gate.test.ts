@@ -452,6 +452,7 @@ describe('buildAccessPreamble', () => {
 			providerMode,
 			displayName: null,
 			access,
+			exposed: true,
 		}) as Parameters<typeof buildAccessPreamble>[0][number]
 
 	it('is empty when nothing is connected, so a bare workspace adds no text', () => {
@@ -475,15 +476,25 @@ describe('buildAccessPreamble', () => {
 		expect(text).toContain('e-conomic: a saved login')
 		expect(text).toContain('never in your environment')
 		expect(text).toContain('desktop_type')
+		expect(text).toContain('{{keychain:e-conomic.username}}')
+		expect(text).toContain('{{keychain:e-conomic.password}}')
 		expect(text).not.toContain('KEYCHAIN_BYO_LOGIN')
 	})
 
-	it('leaves out a saved key the agent has no access to, and one whose name cannot be an env var', () => {
+	it('leaves out a saved key or login the agent has no access to, is not exposed, or cannot be named', () => {
 		expect(
 			buildAccessPreamble([{ ...row('custom', 'none', 'byo_apikey'), displayName: 'Visma' }]),
 		).toBe('')
 		expect(
+			buildAccessPreamble([
+				{ ...row('custom', 'read_write', 'byo_apikey'), displayName: 'Visma', exposed: false },
+			]),
+		).toBe('')
+		expect(
 			buildAccessPreamble([{ ...row('custom', 'read_write', 'byo_apikey'), displayName: '🔑' }]),
+		).toBe('')
+		expect(
+			buildAccessPreamble([{ ...row('custom', 'read_write', 'byo_login'), displayName: '🔑' }]),
 		).toBe('')
 	})
 

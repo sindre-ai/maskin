@@ -1,4 +1,9 @@
-import { AGENT_ACCESS_EFFECT, AGENT_ACCESS_LABELS, byoApiKeyEnvName } from '@maskin/shared'
+import {
+	AGENT_ACCESS_EFFECT,
+	AGENT_ACCESS_LABELS,
+	byoApiKeyEnvName,
+	byoLoginEnvNames,
+} from '@maskin/shared'
 import type { ActorIntegrationAccess, AgentAccess } from './agent-access'
 import { CUSTOM_MCP_PROVIDER } from './custom-mcp'
 import { getProvider } from './registry'
@@ -90,9 +95,12 @@ export function savedApiKeyText(label: string, envName: string): string {
 	return `${label}: a saved API key, in your environment as ${envName}. There are no tools for it: call the service's own API with the key.`
 }
 
-/** One line for a saved login: it is never in the environment, only typed on the agent's computer. */
+/**
+ * One line for a saved login: it is never in the environment. The agent types it on its computer
+ * through a reference Maskin swaps for the saved value, so it never sees the secret.
+ */
 export function savedLoginText(label: string): string {
-	return `${label}: a saved login, so it is never in your environment. When the service asks you to sign in, type the saved username and password on your computer with desktop_type.`
+	return `${label}: a saved login, so it is never in your environment. When the service asks you to sign in, call desktop_type with exactly {{keychain:${label}.username}} and then with {{keychain:${label}.password}} as the whole text: Maskin swaps in the saved values.`
 }
 
 /**
@@ -120,8 +128,12 @@ export function buildAccessPreamble(
 		// A saved key or login is not a tool list: it is a credential the agent uses itself.
 		if (row.providerMode === 'byo_apikey' || row.providerMode === 'byo_login') {
 			if (row.access === 'none') continue
+			// Switched off for agent sessions: the key is not injected and a login cannot be typed.
+			if (!row.exposed) continue
 			const label = row.displayName?.trim() || row.provider
 			if (row.providerMode === 'byo_login') {
+				// A name with no usable characters cannot be referenced, so it is not claimed here.
+				if (!row.displayName?.trim() || !byoLoginEnvNames(row.displayName)) continue
 				saved.push({ label, line: savedLoginText(label) })
 				continue
 			}

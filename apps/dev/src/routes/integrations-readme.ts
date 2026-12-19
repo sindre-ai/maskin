@@ -1,7 +1,7 @@
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { actors, integrations } from '@maskin/db/schema'
-import { byoApiKeyEnvName } from '@maskin/shared'
+import { byoApiKeyEnvName, byoLoginEnvNames } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { probeSource } from '../lib/capabilities/probe'
 import { enumerateSources } from '../lib/capabilities/sources'
@@ -93,8 +93,12 @@ app.openapi(route, (async (c) => {
 			? `A saved API key: it is in the agent's environment as ${envName}, and there are no tools for it. The agent calls the service's own API with the key.`
 			: 'A saved API key whose name has no characters an environment variable can use, so it is not in the environment. Rename it so the agent gets it.'
 	} else if (row.providerMode === 'byo_login') {
+		// A saved login is typed through a reference Maskin swaps for the value, so the agent
+		// never reads the secret. A name with no usable characters cannot be referenced.
 		note =
-			'A saved login: it is never in the environment. When the service asks for a sign-in, the agent types it on its own computer with desktop_type.'
+			row.displayName?.trim() && byoLoginEnvNames(row.displayName)
+				? `A saved login: it is never in the environment. When the service asks for a sign-in, the agent calls desktop_type with exactly {{keychain:${row.displayName.trim()}.username}} and then with {{keychain:${row.displayName.trim()}.password}} as the whole text, and Maskin swaps in the saved values.`
+				: 'A saved login whose name has no characters a reference can use, so the agent cannot type it. Rename it so the agent gets it.'
 	} else if (row.status === 'active') {
 		const sources = await enumerateSources(db, workspaceId)
 		const source = sources.find((s) => s.integrationId === id)
