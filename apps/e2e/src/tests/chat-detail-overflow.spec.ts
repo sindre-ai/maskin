@@ -240,15 +240,17 @@ async function assertWideTableContained(page: Page, viewport: NamedViewport) {
 async function assertLongUrlContained(page: Page, viewport: NamedViewport) {
 	const thread = page.getByTestId('thread-messages')
 	await expect(thread, `thread must render at ${viewport.label}`).toBeVisible({ timeout: 10_000 })
-	await expect(thread).toContainText(LONG_UNBROKEN_URL, { timeout: 10_000 })
+	// The address on its own line draws as a link card, which shows it without the scheme.
+	await expect(thread).toContainText(LONG_UNBROKEN_URL.replace('https://', ''), {
+		timeout: 10_000,
+	})
 
 	const report = await page.evaluate((url) => {
 		const scroller = document.querySelector('[data-testid="thread-messages"]')
 		if (!scroller) return null
-		// The bubble body is the deepest span whose trimmed text is exactly the
-		// URL — not the scroller wrapping it.
-		const span = Array.from(scroller.querySelectorAll('span')).find(
-			(el) => el.textContent?.trim() === url,
+		// The address on its own line is a link card: the link that opens exactly the URL.
+		const span = Array.from(scroller.querySelectorAll('[data-linked-card] a')).find(
+			(el) => el.getAttribute('href') === url,
 		)
 		if (!span) return null
 		const rect = span.getBoundingClientRect()

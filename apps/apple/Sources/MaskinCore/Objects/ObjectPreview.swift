@@ -40,6 +40,62 @@ public struct ObjectPreview: Sendable, Equatable, Hashable, Codable {
 		}
 	}
 
+	/// One picture or video of a post, as a workspace file. The server binds the list of file ids into
+	/// the content hash, so adding, removing, swapping or reordering a picture withdraws an approval.
+	public struct Media: Sendable, Equatable, Hashable, Codable, Identifiable {
+		public var fileId: String
+		public var name: String
+		public var mimeType: String
+
+		public var id: String { fileId }
+
+		public init(fileId: String, name: String, mimeType: String) {
+			self.fileId = fileId
+			self.name = name
+			self.mimeType = mimeType
+		}
+
+		public var isImage: Bool {
+			["image/png", "image/jpeg", "image/webp", "image/gif"].contains(
+				mimeType.lowercased().split(separator: ";").first.map(String.init) ?? "")
+		}
+
+		public var isVideo: Bool { mimeType.lowercased().hasPrefix("video/") }
+	}
+
+	/// The author line of a post: the name and the line under it. Not part of the approval.
+	public struct Author: Sendable, Equatable, Hashable, Codable {
+		public var name: String?
+		public var headline: String?
+
+		public init(name: String? = nil, headline: String? = nil) {
+			self.name = name
+			self.headline = headline
+		}
+	}
+
+	/// The network a social post is drawn for.
+	public enum PostNetwork: String, Sendable, Equatable, Hashable, CaseIterable {
+		case linkedin, instagram, facebook
+
+		public init?(kind: String) {
+			switch kind {
+			case "linkedin_post": self = .linkedin
+			case "instagram_post": self = .instagram
+			case "facebook_post": self = .facebook
+			default: return nil
+			}
+		}
+
+		public var displayName: String {
+			switch self {
+			case .linkedin: "LinkedIn"
+			case .instagram: "Instagram"
+			case .facebook: "Facebook"
+			}
+		}
+	}
+
 	/// Where the draft stands, read from the object's own events.
 	public enum Delivery: String, Sendable, Equatable, Hashable, Codable {
 		case draft, approved, sent
@@ -65,11 +121,20 @@ public struct ObjectPreview: Sendable, Equatable, Hashable, Codable {
 	/// it was shown is refused.
 	public var contentHash: String
 	public var delivery: Delivery?
+	/// The pictures and video of a post, in the order the network shows them. Nil for any other kind
+	/// (and for a server that does not send it yet). Bound into the content hash by the server.
+	public var media: [Media]?
+	/// Who a post is shown as, when the draft names one. Nil otherwise.
+	public var author: Author?
+	/// The longest text the network takes, in characters (LinkedIn 3,000, Instagram 2,200, Facebook
+	/// 63,206). Nil when the kind has no limit.
+	public var maxLength: Int?
 
 	public init(
 		kind: String, label: String, recipients: [Recipient] = [], subject: String? = nil,
 		details: [Detail] = [], context: String? = nil, body: String, missing: [String] = [], warnings: [String] = [],
-		contentHash: String, delivery: Delivery? = nil
+		contentHash: String, delivery: Delivery? = nil, media: [Media]? = nil, author: Author? = nil,
+		maxLength: Int? = nil
 	) {
 		self.kind = kind
 		self.label = label
@@ -82,6 +147,19 @@ public struct ObjectPreview: Sendable, Equatable, Hashable, Codable {
 		self.warnings = warnings
 		self.contentHash = contentHash
 		self.delivery = delivery
+		self.media = media
+		self.author = author
+		self.maxLength = maxLength
+	}
+
+	/// The network when this draft is a social post, else nil.
+	public var postNetwork: PostNetwork? { PostNetwork(kind: kind) }
+
+	/// The detail lines to draw above the text. A post draws its pictures itself, so the line that
+	/// lists their file ids is left out.
+	public var visibleMetaRows: [Detail] {
+		guard postNetwork != nil else { return metaRows }
+		return metaRows.filter { $0.label != "Images or video" }
 	}
 
 	/// The original message, trimmed; nil when the draft answers nothing.

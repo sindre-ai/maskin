@@ -9,6 +9,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ChatListGroupBy } from '@/lib/analytics'
 import { CHAT_GROUP_BY } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
@@ -27,30 +28,36 @@ function ChatListMenu({
 	filter,
 	onFilterChange,
 	iconOnly,
+	onSelect,
 }: {
 	groupBy: ChatListGroupBy
 	onGroupByChange: (next: ChatListGroupBy) => void
 	filter: ChatsFilter
 	onFilterChange: (next: ChatsFilter) => void
 	iconOnly?: boolean
+	onSelect?: () => void
 }) {
+	const trigger = (
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon"
+			aria-label="Group and filter chats"
+			className={cn(
+				'relative size-8 rounded-full bg-background shadow-[inset_0_0_0_1px_var(--border)] hover:bg-secondary touch-hit',
+				!iconOnly && 'max-md:size-11',
+			)}
+		>
+			<ListFilter className="size-3.5" aria-hidden />
+		</Button>
+	)
+	const menuTrigger = <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					title="Group and filter"
-					aria-label="Group and filter chats"
-					className={cn(
-						'relative size-8 rounded-full bg-background shadow-[inset_0_0_0_1px_var(--border)] hover:bg-secondary touch-hit',
-						!iconOnly && 'max-md:size-11',
-					)}
-				>
-					<ListFilter className="size-3.5" aria-hidden />
-				</Button>
-			</DropdownMenuTrigger>
+			<Tooltip>
+				<TooltipTrigger asChild>{menuTrigger}</TooltipTrigger>
+				<TooltipContent>Group and filter</TooltipContent>
+			</Tooltip>
 			<DropdownMenuContent align="end" className="w-48">
 				<DropdownMenuLabel>Group by</DropdownMenuLabel>
 				<DropdownMenuRadioGroup
@@ -69,6 +76,12 @@ function ChatListMenu({
 				) : null}
 				<DropdownMenuItem onSelect={() => onFilterChange('archived')}>Archived</DropdownMenuItem>
 				<DropdownMenuItem onSelect={() => onFilterChange('threads')}>Threads</DropdownMenuItem>
+				{onSelect ? (
+					<>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem onSelect={onSelect}>Select chats</DropdownMenuItem>
+					</>
+				) : null}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	)
@@ -89,6 +102,7 @@ export function ChatListHeader({
 	workspaceId,
 	titled,
 	pageTitle = true,
+	onSelect,
 	showSection,
 }: {
 	filter: ChatsFilter
@@ -102,6 +116,8 @@ export function ChatListHeader({
 	titled: boolean
 	/** The title is the page's h1. False on the new-chat screen. */
 	pageTitle?: boolean
+	/** Starts select-several mode; the menu then lists Select chats. */
+	onSelect?: () => void
 	/** The Show filter for the search's @ menu. */
 	showSection?: ListSection
 }) {
@@ -116,6 +132,7 @@ export function ChatListHeader({
 			filter={filter}
 			onFilterChange={onFilterChange}
 			iconOnly={titled}
+			onSelect={onSelect}
 		/>
 	)
 
@@ -135,6 +152,13 @@ export function ChatListHeader({
 			</div>
 		)
 	}
+	const newChat = (
+		<Button asChild size="icon" className="size-8 rounded-full" aria-label="New chat">
+			<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
+				<Plus size={14} strokeWidth={2.6} aria-hidden />
+			</Link>
+		</Button>
+	)
 	const Heading = pageTitle ? 'h1' : 'h2'
 	return (
 		<div className="flex flex-none items-center gap-2 pr-5 pb-4 pl-7">
@@ -159,17 +183,10 @@ export function ChatListHeader({
 			/>
 			<div className={cn('flex flex-none items-center gap-2', expanded && 'hidden')}>
 				{menu}
-				<Button
-					asChild
-					size="icon"
-					className="size-8 rounded-full"
-					aria-label="New chat"
-					title="New chat"
-				>
-					<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
-						<Plus size={14} strokeWidth={2.6} aria-hidden />
-					</Link>
-				</Button>
+				<Tooltip>
+					<TooltipTrigger asChild>{newChat}</TooltipTrigger>
+					<TooltipContent>New chat</TooltipContent>
+				</Tooltip>
 			</div>
 		</div>
 	)

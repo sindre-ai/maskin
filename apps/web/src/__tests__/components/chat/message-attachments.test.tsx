@@ -61,8 +61,12 @@ const file = (over: Partial<MessageAttachmentItem> = {}): MessageAttachmentItem 
 	...over,
 })
 
-function renderAttachments(items: MessageAttachmentItem[], align: 'start' | 'end' = 'end') {
-	return render(<MessageAttachments workspaceId="ws-1" items={items} align={align} />, {
+function renderAttachments(
+	items: MessageAttachmentItem[],
+	align: 'start' | 'end' = 'end',
+	extra: { sender?: string; sentAt?: string } = {},
+) {
+	return render(<MessageAttachments workspaceId="ws-1" items={items} align={align} {...extra} />, {
 		wrapper: TestWrapper,
 	})
 }
@@ -185,6 +189,70 @@ describe('ImageViewer', () => {
 		expect(screen.getByText('3 of 4')).toBeInTheDocument()
 		fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' })
 		expect(screen.getByText('2 of 4')).toBeInTheDocument()
+	})
+
+	it('stops at the first and last image instead of wrapping', () => {
+		openAt(3, 1)
+		expect(screen.getByRole('button', { name: 'Previous image' })).toBeDisabled()
+		fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' })
+		expect(screen.getByText('1 of 3')).toBeInTheDocument()
+		fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' })
+		fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' })
+		expect(screen.getByText('3 of 3')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Next image' })).toBeDisabled()
+		fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' })
+		expect(screen.getByText('3 of 3')).toBeInTheDocument()
+	})
+
+	it('names who sent the image under the file name', () => {
+		renderAttachments([image(1)], 'start', { sender: 'Developer' })
+		fireEvent.click(screen.getByRole('button', { name: 'Image 1, photo-1.png, open' }))
+		expect(screen.getByText('photo-1.png')).toBeInTheDocument()
+		expect(screen.getByText('Developer')).toBeInTheDocument()
+	})
+
+	it('zooms with + and -, and 0 puts it back to fit', () => {
+		openAt(1)
+		const dialog = screen.getByRole('dialog')
+		const picture = () => within(dialog).getByRole('img', { name: 'photo-1.png' })
+		expect(picture().style.transform).toContain('scale(1)')
+		fireEvent.keyDown(dialog, { key: '+' })
+		expect(picture().style.transform).toContain('scale(1.5)')
+		fireEvent.keyDown(dialog, { key: '+' })
+		expect(picture().style.transform).toContain('scale(2.25)')
+		fireEvent.keyDown(dialog, { key: '-' })
+		expect(picture().style.transform).toContain('scale(1.5)')
+		fireEvent.keyDown(dialog, { key: '0' })
+		expect(picture().style.transform).toContain('scale(1)')
+		fireEvent.keyDown(dialog, { key: '-' })
+		expect(picture().style.transform).toContain('scale(1)')
+	})
+
+	it('shows a filmstrip from three images, and not for two', () => {
+		openAt(3)
+		expect(screen.getByRole('button', { name: 'Show photo-3.png' })).toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Show photo-3.png' }))
+		expect(screen.getByText('3 of 3')).toBeInTheDocument()
+	})
+
+	it('has no filmstrip for two images', () => {
+		openAt(2)
+		expect(screen.queryByRole('button', { name: /^Show / })).not.toBeInTheDocument()
+	})
+
+	it('offers Retry and Download when the image cannot load', () => {
+		renderAttachments([image(1)])
+		fireEvent.click(screen.getByRole('button', { name: 'Image 1, photo-1.png, open' }))
+		fireEvent.error(within(screen.getByRole('dialog')).getByRole('img', { name: 'photo-1.png' }))
+		expect(screen.getByText("Can't load this image")).toBeInTheDocument()
+		expect(
+			within(screen.getByRole('dialog')).getByRole('button', { name: 'Retry' }),
+		).toBeInTheDocument()
+		// One Download in the toolbar, one beside Retry in the error panel.
+		const downloads = within(screen.getByRole('dialog')).getAllByRole('button', {
+			name: 'Download',
+		})
+		expect(downloads).toHaveLength(2)
 	})
 
 	it('has no counter or arrows for a single image', () => {

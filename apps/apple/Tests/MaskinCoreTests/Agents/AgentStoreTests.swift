@@ -13,7 +13,7 @@ struct AgentsStoreTests {
 			[agentRow("forge"), agentRow("relay")],
 			sessions: [
 				agentSession("s1", actor: "forge", status: "completed", at: 50),
-				agentSession("s2", actor: "forge", status: "running", at: 10),
+				agentSession("s2", actor: "forge", status: "running", at: 10, stepAt: 30),
 				agentSession("s3", actor: "relay", status: "completed", at: 5),
 			])
 		let store = AgentsStore(api: api, events: nil)
@@ -24,7 +24,25 @@ struct AgentsStoreTests {
 		#expect(forge?.sessionCount == 2)
 		#expect(forge?.status == .running)
 		#expect(store.agent(id: "relay")?.latestSession?.id == "s3")
-		#expect(store.workingCount == 1)
+		#expect(store.countWorking(now: agentT0.addingTimeInterval(60)) == 1)
+	}
+
+	@Test("counts an agent as working only while its running session logged a step in the last 60 seconds")
+	func workingNeedsARecentStep() async {
+		let api = FakeAgentsAPI(
+			[agentRow("fresh"), agentRow("quiet"), agentRow("unknown"), agentRow("done")],
+			sessions: [
+				agentSession("a", actor: "fresh", status: "running", stepAt: 100),
+				agentSession("b", actor: "quiet", status: "running", stepAt: 10),
+				agentSession("c", actor: "unknown", status: "running"),
+				agentSession("d", actor: "done", status: "completed", stepAt: 100),
+			])
+		let store = AgentsStore(api: api, events: nil)
+		await store.refresh()
+		#expect(store.countWorking(now: agentT0.addingTimeInterval(120)) == 1)
+		// 60 seconds after the last step still counts; a second later it does not.
+		#expect(store.countWorking(now: agentT0.addingTimeInterval(160)) == 1)
+		#expect(store.countWorking(now: agentT0.addingTimeInterval(161)) == 0)
 	}
 
 	@Test("groups by state in web order and sorts by name")

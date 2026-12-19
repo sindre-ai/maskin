@@ -85,6 +85,9 @@ function readBodyBlock(content: string, block: DeliverableBodyBlock): string {
 // metadata has none, so nothing already written needs rewriting.
 const SUBJECT_LINE = /^subject:[ \t]*(\S.*?)[ \t]*(?:\r?\n|$)/i
 
+// `**bold**` or `__bold__` around at least one word, on one line.
+const MARKDOWN_EMPHASIS = /(\*\*|__)(?=\S)[^\n]*?\S\1/
+
 function stringField(metadata: Record<string, unknown>, key: string): string {
 	const value = metadata[key]
 	// A list of ids (attachment_file_ids) reads like the comma separated string.
@@ -134,6 +137,8 @@ export function buildObjectPreview(object: {
 	const details: PreviewDetail[] = []
 	let subject: string | null = null
 	let context: string | null = null
+	let author: string | null = null
+	let headline: string | null = null
 	const missing: string[] = []
 	const warnings: string[] = []
 
@@ -169,6 +174,10 @@ export function buildObjectPreview(object: {
 			subject = value
 		} else if (field.slot === 'context') {
 			context = value
+		} else if (field.slot === 'author') {
+			author = value
+		} else if (field.slot === 'headline') {
+			headline = value
 		} else if (field.slot !== 'hidden') {
 			details.push({ label: field.label, value })
 		}
@@ -189,6 +198,14 @@ export function buildObjectPreview(object: {
 		warnings.push(`The text is ${body.length - maxLength} characters over the ${maxLength} limit.`)
 	}
 
+	// A post goes out as typed: **bold** is not formatting on any of the three networks, so the
+	// stars would be published. Said on the preview so every client shows the same warning.
+	if (deliverable.showsMedia && MARKDOWN_EMPHASIS.test(body)) {
+		warnings.push(
+			`Bold marks like **this** are not formatting on ${deliverable.label.replace(/ post$/i, '')}. They will be published as typed.`,
+		)
+	}
+
 	return {
 		kind: deliverable.kind,
 		label: deliverable.label,
@@ -198,6 +215,8 @@ export function buildObjectPreview(object: {
 		details,
 		context,
 		body,
+		// Only a post that names an author gets the key, so every other preview is unchanged.
+		...(author || headline ? { author: { name: author, headline } } : {}),
 		maxLength,
 		missing,
 		warnings,

@@ -19,17 +19,14 @@ struct LinkedObjectActions: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
 			if let content = object.content {
-				Button { editingText = true } label: {
-					Text(content)
-						.font(MaskinTypeface.sans(MaskinFontSize.t13, relativeTo: .footnote))
-						.foregroundStyle(MaskinColor.ink2)
-						.multilineTextAlignment(.leading)
-						.frame(maxWidth: .infinity, alignment: .leading)
-						.contentShape(Rectangle())
-				}
-				.buttonStyle(.maskinPressed)
-				.accessibilityLabel("Edit text")
-				.accessibilityHint("Opens the text to change")
+				// The text reads like the object's page, cut at about 12 lines. A tap on the text edits it.
+				// Not a Button: Show all is a button inside.
+				// One container, so the "Edit text" action attaches and Show all stays its own element.
+				LinkedMarkdownBody(text: content)
+					.accessibilityElement(children: .contain)
+					.contentShape(Rectangle())
+					.onTapGesture { editingText = true }
+					.accessibilityAction(named: "Edit text") { editingText = true }
 			}
 			HStack(spacing: MaskinSpace.s4) {
 				if let next { moveButton(to: next) }

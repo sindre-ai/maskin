@@ -5,7 +5,7 @@ import {
 	countSessionRequests,
 	openLiveChat,
 	seedLiveChatSession,
-	showSteps,
+	showLiveSteps,
 	userLine,
 	warmUpStream,
 } from '../helpers/chat-log-stream.helper'
@@ -63,8 +63,8 @@ test.describe('Chats — SSE log stream session completion', () => {
 				'mcp__maskin__warmup_tool',
 				'mcp__maskin__warmup_tool_b',
 			])
-			await showSteps(liveTurn)
-			await expect(activitySteps.getByRole('listitem').first()).toBeVisible({
+			await showLiveSteps(liveTurn)
+			await expect(activitySteps.getByText('warmup_tool', { exact: true })).toBeVisible({
 				timeout: 10_000,
 			})
 

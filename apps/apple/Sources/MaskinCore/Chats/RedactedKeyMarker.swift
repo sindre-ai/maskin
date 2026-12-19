@@ -1,0 +1,28 @@
+import Foundation
+
+/// Finds the marker a saved key leaves in a message (`sk_live_[REDACTED · vaulted as Stripe key]`,
+/// see `SecretScanner.redactionMarker`), so the chat can draw one calm row in its place instead of
+/// the raw marker text. Reading only: the server and the message box write the marker.
+public enum RedactedKeyMarker {
+	public struct Found: Equatable, Sendable {
+		/// The Keychain name inside the marker, for example "Stripe key".
+		public var name: String
+		/// True when the message holds nothing but the marker (and spaces), so the row can stand in for it.
+		public var onlyMarker: Bool
+	}
+
+	// An optional provider prefix (letters, digits, `_` and `-`, as in `sk-proj-`), then
+	// `[REDACTED · vaulted as NAME]` or `… · env VAR]`.
+	private static let pattern = #"(?:[A-Za-z0-9_-]{2,}[_-])?\[REDACTED · vaulted as ([^\]·]+?)(?: · env [^\]]+)?\]"#
+
+	public static func find(in text: String) -> Found? {
+		guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+		let whole = NSRange(text.startIndex..., in: text)
+		let found = regex.matches(in: text, range: whole)
+		guard let first = found.first, let nameRange = Range(first.range(at: 1), in: text) else { return nil }
+		let rest = regex.stringByReplacingMatches(in: text, range: whole, withTemplate: "")
+		return Found(
+			name: String(text[nameRange]).trimmingCharacters(in: .whitespaces),
+			onlyMarker: rest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+	}
+}

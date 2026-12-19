@@ -1,12 +1,12 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '../fixtures/auth.fixture'
 import { TestAPI } from '../helpers/api.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 /**
  * A handoff is the surface that lists the sub-agent sessions spawned from a
- * conversation message: a card in the chat timeline when the Threads pane is
- * available (the chat route), a strip under the message otherwise.
+ * conversation message: one grouped card in the chat timeline when the Threads
+ * pane is available (the chat route), a strip under the message otherwise.
  *
  * This spec is deliberately mock-free: it drives the real POST /api/sessions
  * route with `spawned_by_message_id` and `auto_start: false`, so the session
@@ -16,15 +16,18 @@ import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
  */
 
 /**
- * The chat route has the Threads pane, so each handoff renders as a card in the
- * timeline (the strip is only the fallback without the pane). The card has no
- * landmark role; find it through its "View background session" button.
+ * The chat route has the Threads pane, so the handoffs of one message render as
+ * one grouped card in the timeline (the strip is only the fallback without the
+ * pane). A queued row starts folded: its state shows on the row, and its
+ * "View session" button only once the row is opened.
  */
-function handoffCard(page: Page) {
-	return page
-		.locator('div.rounded-xl')
-		.filter({ has: page.getByRole('button', { name: 'View background session' }) })
-		.filter({ hasText: 'Do the handed-off work.' })
+function handoffCard(page: Page, task: string) {
+	return page.getByTestId('handoff-group-card').filter({ hasText: task })
+}
+
+/** The folded row of the card; a tap on it opens the whole task and View session. */
+function handoffRow(card: Locator) {
+	return card.getByRole('button', { name: /queued/i })
 }
 
 async function seedStrip(workspaceId: string, conversationId: string, agentApiKey: string) {
@@ -68,11 +71,15 @@ test.describe('Chats v2 — handed-off strip', () => {
 			const thread = page.getByTestId('thread-messages')
 			await expect(thread).toBeVisible({ timeout: 15_000 })
 
-			const card = handoffCard(page)
+			const card = handoffCard(page, 'Do the handed-off work.')
 			await expect(card).toBeVisible({ timeout: 15_000 })
 			await expect(card).toContainText(agentName)
-			await expect(card).toContainText('QUEUED')
-			await expect(card.getByRole('button', { name: 'View background session' })).toBeVisible()
+			await expect(card).toContainText(/queued/i)
+
+			// A queued row is folded, so View session shows once the row is opened.
+			await expect(card.getByRole('button', { name: 'View session' })).toBeHidden()
+			await handoffRow(card).click()
+			await expect(card.getByRole('button', { name: 'View session' })).toBeVisible()
 		})
 	}
 })
@@ -104,10 +111,10 @@ test.describe('Chats v2 — handed-off strip (light + dark)', () => {
 			})
 
 			await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
-			const card = handoffCard(page)
+			const card = handoffCard(page, 'Do the handed-off work.')
 			await expect(card).toBeVisible({ timeout: 15_000 })
 			await expect(card).toContainText(agentName)
-			await expect(card.getByText('QUEUED')).toBeVisible()
+			await expect(card.getByText(/queued/i)).toBeVisible()
 		})
 	}
 })
@@ -142,10 +149,8 @@ test.describe('Chats v2 — handed-off strip title', () => {
 			})
 
 			await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
-			const card = page
-				.locator('div.rounded-xl')
-				.filter({ has: page.getByRole('button', { name: 'View background session' }) })
-				.filter({ hasText: 'Draft the launch post' })
+			// The row is folded, so only its title line is in the card, not the whole task.
+			const card = handoffCard(page, 'Draft the launch post')
 			await expect(card).toBeVisible({ timeout: 15_000 })
 			await expect(card).not.toContainText('Sent by')
 		})

@@ -19,6 +19,8 @@ vi.mock('@/lib/api', () => ({
 			messages: vi.fn(),
 			updateMe: vi.fn(),
 			retryMessage: vi.fn(),
+			remove: vi.fn(),
+			removeParticipant: vi.fn(),
 		},
 		search: { query: vi.fn() },
 	},
@@ -96,6 +98,8 @@ describe('ChatListV2', () => {
 		vi.mocked(api.conversations.replyThreads).mockReset()
 		vi.mocked(api.conversations.replyThreads).mockResolvedValue({ threads: [] } as never)
 		trackOpened.mockReset()
+		vi.mocked(api.conversations.remove).mockReset()
+		vi.mocked(api.conversations.removeParticipant).mockReset()
 	})
 
 	it('groups by day with no counts in the headings', async () => {
@@ -148,8 +152,27 @@ describe('ChatListV2', () => {
 		expect(screen.queryByText('Visible')).not.toBeInTheDocument()
 	})
 
+	it('lists only direct chats under Direct and counts them on the pill', async () => {
+		mockList({
+			recent: [
+				chat({ id: 'dm', snippet: 'Direct preview', directPairKey: 'a1:me' }),
+				chat({ id: 'topic', title: 'Billing topic' }),
+			],
+		})
+		const { unmount } = renderList()
+		await screen.findByRole('heading', { name: 'Today' })
+		expect(screen.getByRole('button', { name: /Direct/, pressed: false }).textContent).toBe(
+			'Direct1',
+		)
+		unmount()
+		renderList({ pill: 'direct' })
+		expect(await screen.findByText('Direct preview')).toBeInTheDocument()
+		expect(screen.queryByText('Billing topic')).not.toBeInTheDocument()
+	})
+
 	it.each([
 		['all', 'No chats yet. Start one with an agent.'],
+		['direct', 'No direct chats yet.'],
 		['unread', 'You are all caught up.'],
 		['working', 'No agent is working right now.'],
 		['later', 'Nothing is on Later. Move a chat here to hide it until it gets a new message.'],
@@ -165,7 +188,7 @@ describe('ChatListV2', () => {
 		renderList()
 		expect(await screen.findByText('Chats did not load.')).toBeInTheDocument()
 		mockList({ recent: [chat({ title: 'Back again' })] })
-		await user.click(screen.getByRole('button', { name: 'Retry' }))
+		await user.click(screen.getByRole('button', { name: 'Try again' }))
 		expect(await screen.findByText('Back again')).toBeInTheDocument()
 	})
 
@@ -186,6 +209,53 @@ describe('ChatListV2', () => {
 			marker: 'error',
 			filter: 'all',
 			group_by: 'status',
+		})
+	})
+
+	describe('select several: Delete and Leave', () => {
+		const pickAll = async (user: ReturnType<typeof userEvent.setup>, titles: string[]) => {
+			for (const t of titles)
+				await user.click(await screen.findByRole('checkbox', { name: `Select ${t}` }))
+		}
+
+		it('deletes chats the person started, after a confirm', async () => {
+			const user = userEvent.setup()
+			vi.mocked(api.conversations.remove).mockResolvedValue(undefined)
+			mockList({
+				recent: [
+					chat({ id: 'a', title: 'Mine one' }),
+					chat({ id: 'b', title: 'Mine two', createdBy: 'me' }),
+				],
+			})
+			renderList({ selecting: true, onSelectingChange: vi.fn() })
+			await pickAll(user, ['Mine one', 'Mine two'])
+			await user.click(screen.getByRole('button', { name: 'Delete' }))
+			expect(api.conversations.remove).not.toHaveBeenCalled()
+			expect(await screen.findByText('Delete 2 chats?')).toBeInTheDocument()
+			await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+			await waitFor(() => expect(api.conversations.remove).toHaveBeenCalledTimes(2))
+			expect(api.conversations.remove).toHaveBeenCalledWith('a', 'ws-1')
+			expect(api.conversations.remove).toHaveBeenCalledWith('b', 'ws-1')
+			expect(api.conversations.removeParticipant).not.toHaveBeenCalled()
+		})
+
+		it('offers Leave, not Delete, when a picked chat was started by someone else', async () => {
+			const user = userEvent.setup()
+			vi.mocked(api.conversations.removeParticipant).mockResolvedValue(undefined)
+			mockList({
+				recent: [
+					chat({ id: 'a', title: 'Mine one' }),
+					chat({ id: 'x', title: 'Theirs', createdBy: 'someone-else' }),
+				],
+			})
+			renderList({ selecting: true, onSelectingChange: vi.fn() })
+			await pickAll(user, ['Mine one', 'Theirs'])
+			expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+			await user.click(screen.getByRole('button', { name: 'Leave' }))
+			await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave' }))
+			await waitFor(() => expect(api.conversations.removeParticipant).toHaveBeenCalledTimes(2))
+			expect(api.conversations.removeParticipant).toHaveBeenCalledWith('x', 'me', 'ws-1')
+			expect(api.conversations.remove).not.toHaveBeenCalled()
 		})
 	})
 })

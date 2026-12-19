@@ -97,7 +97,8 @@ struct ChatListPillTests {
 
 	@Test("the pills and their empty copy are the addendum's")
 	func copy() {
-		#expect(ChatListFilter.allCases.map(\.label) == ["All", "Unread", "Working", "Later"])
+		#expect(ChatListFilter.allCases.map(\.label) == ["All", "Direct", "Unread", "Working", "Later"])
+		#expect(ChatListFilter.direct.emptyText == "No direct chats yet.")
 		#expect(ChatListFilter.unread.emptyText == "You are all caught up.")
 		#expect(ChatListFilter.working.emptyText == "No agent is working right now.")
 		#expect(ChatListFilter.all.emptyText == "No chats yet. Start one with an agent.")
@@ -105,7 +106,7 @@ struct ChatListPillTests {
 			ChatListFilter.later.emptyText
 				== "Nothing is on Later. Move a chat here to hide it until it gets a new message.")
 		#expect(ChatListCopy.movedToLater == "Moved to Later. A new message brings it back.")
-		#expect(ChatListCopy.markedDone == "Marked done")
+		#expect(ChatListCopy.archived == "Archived")
 	}
 }
 

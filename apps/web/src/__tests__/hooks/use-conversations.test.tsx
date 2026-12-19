@@ -12,7 +12,11 @@ vi.mock('@/lib/api', () => ({
 	},
 }))
 
-import { useUpdateConversationMe } from '@/hooks/use-conversations'
+import {
+	WORKING_REFRESH_MS,
+	useUpdateConversationMe,
+	workingRefetchInterval,
+} from '@/hooks/use-conversations'
 import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 
@@ -122,5 +126,24 @@ describe('useUpdateConversationMe — onMutate optimistic behavior', () => {
 		await gate.capturePromise
 		await waitFor(() => expect(readUnreadCount(client, listKey)).toBe(0))
 		gate.release(true)
+	})
+})
+
+describe('workingRefetchInterval', () => {
+	const page = (working: { agent_id: string }[] | undefined) =>
+		({ conversations: [{ id: 'c', working }], has_more: false }) as never
+	const data = (...pages: never[]) => ({ pages, pageParams: pages.map((_, i) => i) })
+
+	it('asks again every 15 seconds while any loaded row is working', () => {
+		expect(workingRefetchInterval(data(page([]), page([{ agent_id: 'a' }])))).toBe(
+			WORKING_REFRESH_MS,
+		)
+		expect(WORKING_REFRESH_MS).toBe(15_000)
+	})
+
+	it('stops when no row is working, or the field is absent or nothing is loaded', () => {
+		expect(workingRefetchInterval(data(page([])))).toBe(false)
+		expect(workingRefetchInterval(data(page(undefined)))).toBe(false)
+		expect(workingRefetchInterval(undefined)).toBe(false)
 	})
 })

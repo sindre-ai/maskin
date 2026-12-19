@@ -66,23 +66,50 @@ struct IntroToolsView: View {
 	@Environment(AppRuntime.self) private var runtime: AppRuntime?
 	@State private var store: IntegrationsStore?
 
+	/// How many tools that still need setup are drawn before the rest are counted in one line.
+	static let shownLimit = 3
+
+	/// "2 more tools need setup": what is left once `shownLimit` cards are drawn. Nil when nothing is hidden.
+	static func moreLine(missing: Int) -> String? {
+		let hidden = missing - shownLimit
+		guard hidden > 0 else { return nil }
+		return "\(hidden) more \(hidden == 1 ? "tool needs" : "tools need") setup"
+	}
+
 	var body: some View {
 		Group {
 			if let store, store.phase == .loaded {
 				let known = providers.compactMap { store.provider(for: $0) }
 				if !known.isEmpty {
-					if known.allSatisfy({ isConnected($0.id, store) }) {
+					let missing = known.filter { !isConnected($0.id, store) }
+					if missing.isEmpty {
 						RequestCardSettled(
 							symbol: "checkmark.circle.fill",
 							text: "Connected to this workspace: " + known.map(\.displayName).joined(separator: ", "))
 					} else {
 						VStack(alignment: .leading, spacing: MaskinSpace.s2) {
 							Text("TOOLS FOR THIS JOB").maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)
-							ForEach(known) { provider in
+							ForEach(missing.prefix(Self.shownLimit)) { provider in
 								IntegrationConnectCard(request: IntegrationConnectRequest(provider: provider.id), store: store)
+							}
+							if let more = Self.moreLine(missing: missing.count) {
+								Text(more).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+							}
+							// Tools already connected fold into one line, not a card each.
+							if missing.count < known.count {
+								RequestCardSettled(
+									symbol: "checkmark.circle.fill",
+									text: "Connected to this workspace: "
+										+ known.filter { isConnected($0.id, store) }.map(\.displayName).joined(separator: ", "))
 							}
 						}
 					}
+				}
+			} else if let store, case .failed = store.phase {
+				// A failed check is said, not drawn as "no tools needed".
+				VStack(alignment: .leading, spacing: MaskinSpace.s2) {
+					Text("Couldn't check tools").maskinText(.subhead).foregroundStyle(MaskinColor.ink3)
+					RequestCardButton(title: "Try again") { Task { await store.load() } }
 				}
 			}
 		}

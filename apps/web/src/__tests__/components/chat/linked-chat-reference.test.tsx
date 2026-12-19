@@ -26,6 +26,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 import { ChatReferenceCard, ChatReferenceChip } from '@/components/chat/linked-object-reference'
+import { unfoldCards } from '../../unfold-cards'
 
 const WS = 'ws-1'
 const CHAT = 'c1'
@@ -57,8 +58,12 @@ beforeEach(() => {
 })
 
 describe('ChatReferenceCard', () => {
-	const renderCard = (preview = false) =>
-		render(<ChatReferenceCard workspaceId={WS} chatId={CHAT} preview={preview} />)
+	// A card starts folded; open it to test what is inside.
+	const renderCard = (preview = false) => {
+		const view = render(<ChatReferenceCard workspaceId={WS} chatId={CHAT} preview={preview} />)
+		unfoldCards()
+		return view
+	}
 
 	it('shows tile in the conversation colours, eyebrow, title, last message, people and footer', () => {
 		useLinkedChat.mockReturnValue(chat())

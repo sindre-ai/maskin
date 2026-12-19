@@ -5,7 +5,7 @@ import { MESSAGE_MAX_LENGTH, commentDecisionSchema } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { shownDraftHash, shownDraftText } from '../lib/integrations/providers/gmail/approval-hash'
 import { splitSubject } from '../lib/integrations/providers/gmail/send'
-import { buildObjectPreview } from '../lib/object-preview'
+import { buildApprovalPreview } from '../lib/preview-media'
 import { insertConversationMessage } from './conversation-messages'
 import { type VoiceSessionRow, ensureVoiceConversation } from './voice-transcript'
 
@@ -90,7 +90,7 @@ async function fromObject(
 				)
 			: null
 	}
-	const preview = buildObjectPreview(object)
+	const preview = await buildApprovalPreview(db, object)
 	if (!preview) {
 		return tool === 'gmail_send_email'
 			? fromText({

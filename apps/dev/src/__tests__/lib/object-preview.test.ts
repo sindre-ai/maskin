@@ -487,6 +487,8 @@ describe('deliverables declarations, matching', () => {
 				.sort(),
 		).toEqual([
 			'email',
+			'facebook_post',
+			'instagram_post',
 			'linkedin_comment',
 			'linkedin_comment_reply',
 			'linkedin_connection_request',
@@ -497,5 +499,69 @@ describe('deliverables declarations, matching', () => {
 			'manual_message',
 			'slack_message',
 		])
+	})
+})
+
+describe('social post previews', () => {
+	it('previews an Instagram post filed with content_type, with its limit and author line', () => {
+		const preview = buildObjectPreview({
+			content: 'A caption.',
+			metadata: {
+				content_type: 'instagram_post',
+				account: 'maskin',
+				author: 'Maskin',
+				headline: 'Digital employees',
+			},
+		})
+		expect(preview).toMatchObject({
+			kind: 'instagram_post',
+			label: 'Instagram post',
+			provider: 'custom-mcp',
+			maxLength: 2200,
+			author: { name: 'Maskin', headline: 'Digital employees' },
+			details: [{ label: 'Posting as', value: 'maskin' }],
+		})
+	})
+
+	it('warns when a Facebook post is over its limit and leaves the author off when none is filed', () => {
+		const preview = buildObjectPreview({
+			content: 'x'.repeat(63_207),
+			metadata: { kind: 'facebook_post' },
+		})
+		expect(preview?.maxLength).toBe(63_206)
+		expect(preview?.warnings.join(' ')).toContain('1 characters over the 63206 limit')
+		expect(preview && 'author' in preview).toBe(false)
+	})
+
+	it('keeps the author line out of the approved content', () => {
+		const metadata = { kind: 'linkedin_post', account: 'sebk_personal' }
+		const plain = buildObjectPreview({ content: 'Text', metadata })
+		const named = buildObjectPreview({
+			content: 'Text',
+			metadata: { ...metadata, author: 'Sebastian', headline: 'Founder' },
+		})
+		expect(named?.author).toEqual({ name: 'Sebastian', headline: 'Founder' })
+		expect(named?.details).toEqual(plain?.details)
+		expect(named?.content_hash).toBe(plain?.content_hash)
+	})
+
+	it('warns that bold marks are published as typed on a post, and not on other kinds', () => {
+		const post = buildObjectPreview({
+			content: 'We shipped **three things** today.',
+			metadata: { kind: 'linkedin_post' },
+		})
+		expect(post?.warnings).toContain(
+			'Bold marks like **this** are not formatting on LinkedIn. They will be published as typed.',
+		)
+		const plain = buildObjectPreview({
+			content: 'We shipped three things today.',
+			metadata: { kind: 'linkedin_post' },
+		})
+		expect(plain?.warnings).toEqual([])
+		const email = buildObjectPreview({
+			content: 'This is **fine** here.',
+			metadata: { kind: 'email', to: 'a@b.co', subject: 'Hi' },
+		})
+		expect(email?.warnings).toEqual([])
 	})
 })

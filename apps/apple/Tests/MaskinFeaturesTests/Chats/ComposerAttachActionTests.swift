@@ -30,7 +30,17 @@ struct ComposerAttachActionTests {
 		#expect(rows == [.photo, .camera, .file, .object, .person, .paste, .showFormatting])
 	}
 
-	@Test("the last row hides the formatting row while it is shown, and shows it while hidden")
+	@Test("Live conversation closes the list, only where a live conversation can start")
+	func liveRow() {
+		let withLive = ComposerAttachAction.available(
+			hasCamera: true, clipboardHasImage: false, showsFormatting: false, offersLive: true)
+		let without = ComposerAttachAction.available(hasCamera: true, clipboardHasImage: false, showsFormatting: false)
+		#expect(withLive == [.photo, .camera, .file, .object, .person, .showFormatting, .live])
+		#expect(!without.contains(.live))
+		#expect(ComposerAttachAction.live.label == "Live conversation")
+	}
+
+	@Test("the formatting row flips with its state: Hide while it is shown, Show while hidden")
 	func formattingToggle() {
 		let shown = ComposerAttachAction.available(hasCamera: false, clipboardHasImage: false, showsFormatting: true)
 		let hidden = ComposerAttachAction.available(hasCamera: false, clipboardHasImage: false, showsFormatting: false)

@@ -259,6 +259,39 @@ describe('parseChatLine', () => {
 	})
 })
 
+describe('parseChatLine with a sources line', () => {
+	const assistantText = (text: string) =>
+		JSON.stringify({
+			type: 'assistant',
+			message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text }] },
+		})
+
+	it('does not show the hidden sources line while the answer is live', () => {
+		const events = parseChatLine(
+			assistantText(
+				'21 tasks.\n<!--sources {"version":1,"items":[{"name":"Tasks","as_of":"2026-12-05T20:16:00Z"}]}-->',
+			),
+		)
+		expect(events).toHaveLength(1)
+		expect(events[0]).toMatchObject({ kind: 'text', text: '21 tasks.' })
+	})
+
+	it('does not show the sources line when a newline follows it', () => {
+		const events = parseChatLine(
+			assistantText(
+				'21 tasks.\n<!--sources {"version":1,"items":[{"name":"Tasks","as_of":"2026-12-05T20:16:00Z"}]}-->\n',
+			),
+		)
+		expect(events).toHaveLength(1)
+		expect(events[0]).toMatchObject({ kind: 'text', text: '21 tasks.' })
+	})
+
+	it('does not show a sources line that is cut off', () => {
+		const events = parseChatLine(assistantText('21 tasks.\n<!--sources {"version":1,"it'))
+		expect(events[0]).toMatchObject({ kind: 'text', text: '21 tasks.' })
+	})
+})
+
 describe('parseChatStream', () => {
 	it('parses a full transcript of newline-delimited envelopes end-to-end', () => {
 		const transcript = [

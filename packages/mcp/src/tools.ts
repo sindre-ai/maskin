@@ -86,6 +86,7 @@ const agentMessageMetadataSchema = messageMetadataSchema
 		context_notifications: true,
 		plan: true,
 		proposed_edit: true,
+		sources: true,
 	})
 	.passthrough()
 

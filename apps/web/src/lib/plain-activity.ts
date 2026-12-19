@@ -28,11 +28,26 @@ const VERB_LABELS: [prefix: string, label: string][] = [
 	['update_', 'Saving changes'],
 ]
 
-function baseToolName(name: string): string {
+export function baseToolName(name: string): string {
 	if (!name.startsWith('mcp__')) return name
 	const rest = name.slice('mcp__'.length)
 	const serverEnd = rest.indexOf('__')
 	return serverEnd === -1 ? rest : rest.slice(serverEnd + 2)
+}
+
+/**
+ * The tool's own name as the Steps list shows it, after the plain sentence: `list_objects`,
+ * `Read`. A tool from another connected service shows the service first
+ * (`github-sindre-ai search_code`); Maskin's own tools have no service prefix.
+ */
+export function toolDisplayName(name: string): string {
+	if (!name.startsWith('mcp__')) return name
+	const rest = name.slice('mcp__'.length)
+	const serverEnd = rest.indexOf('__')
+	if (serverEnd === -1) return rest
+	const server = rest.slice(0, serverEnd)
+	const tool = rest.slice(serverEnd + 2)
+	return server === 'maskin' ? tool : `${server} ${tool}`
 }
 
 /**
@@ -78,6 +93,10 @@ export function plainStateLine(steps: ActivityStep[]): string {
 		const step = steps[i]
 		if (step.kind === 'thinking') return 'Thinking'
 		const label = plainStepLabel(step)
+		// A tool with no plain line says its own name instead of a bare "Working".
+		if (label === WORKING && step.kind === 'tool_use' && step.tool) {
+			return `Using ${toolDisplayName(step.tool)}`
+		}
 		if (label) return label
 	}
 	return WORKING
@@ -128,11 +147,14 @@ const SENTENCE_ICONS: Record<string, StepIcon> = {
 }
 
 /**
- * One plain sentence and an icon for a step in the Steps list. Never the raw tool name or raw error
- * text: a tool with no friendly sentence reads "Used a tool", a failed step "Hit an error". `user` steps are messages from a person, not agent
- * work, so they have no row (null).
+ * One plain sentence, an icon and, for a tool call, the tool's own name for a step in the Steps
+ * list ("Looked things up", `list_objects`). A tool with no friendly sentence reads "Used" and its
+ * name; a failed step reads "Hit an error" and never shows the raw error text. `user` steps are
+ * messages from a person, not agent work, so they have no row (null).
  */
-export function plainStepRow(step: ActivityStep): { sentence: string; icon: StepIcon } | null {
+export function plainStepRow(
+	step: ActivityStep,
+): { sentence: string; icon: StepIcon; tool?: string } | null {
 	switch (step.kind) {
 		case 'user':
 			return null
@@ -150,8 +172,46 @@ export function plainStepRow(step: ActivityStep): { sentence: string; icon: Step
 					? 'Looked things up'
 					: tool.startsWith('create_') || tool.startsWith('update_')
 						? 'Saved changes'
-						: 'Used a tool')
-			return { sentence, icon: SENTENCE_ICONS[sentence] ?? 'tool' }
+						: 'Used')
+			return {
+				sentence,
+				icon: SENTENCE_ICONS[sentence] ?? 'tool',
+				tool: step.tool ? toolDisplayName(step.tool) : undefined,
+			}
 		}
 	}
+}
+
+/**
+ * One plain summary for a finished turn's line: what the agent did, counted by kind ("Looked up 2
+ * things, read a file"). Three or more kinds read as one count ("Used 7 tools"), the same as on the
+ * iPhone. Thoughts, replies and plans are not work worth naming, so a turn made only of those has
+ * no summary (null) and the line says "Worked".
+ */
+export function plainTurnSummary(icons: StepIcon[]): string | null {
+	const count = (icon: StepIcon) => icons.filter((i) => i === icon).length
+	const lookup = count('lookup')
+	const read = count('read')
+	const edit = count('edit')
+	const save = count('save')
+	const web = count('web')
+	const command = count('command')
+	const ask = count('ask')
+	const tool = count('tool')
+	const parts: string[] = []
+	if (lookup) parts.push(lookup === 1 ? 'looked something up' : `looked up ${lookup} things`)
+	if (read) parts.push(read === 1 ? 'read a file' : `read ${read} files`)
+	if (edit) parts.push(edit === 1 ? 'edited a file' : `edited ${edit} files`)
+	if (save) parts.push(save === 1 ? 'saved a change' : `saved ${save} changes`)
+	if (web) parts.push('searched the web')
+	if (command) parts.push(command === 1 ? 'ran a command' : `ran ${command} commands`)
+	if (ask) parts.push('asked you a question')
+	if (tool) parts.push(tool === 1 ? 'used a tool' : `used ${tool} tools`)
+	if (parts.length === 0) return null
+	if (parts.length >= 3) {
+		const total = lookup + read + edit + save + web + command + ask + tool
+		return `Used ${total} tools`
+	}
+	const [first = '', ...rest] = parts
+	return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(', ')
 }

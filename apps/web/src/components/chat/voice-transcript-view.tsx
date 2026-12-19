@@ -1,7 +1,8 @@
 /**
- * The full Transcript view a call's summary card opens: one row per spoken
- * line, with its time in the call, who said it, and the text. A right-hand
- * drawer from 700px up, a full-screen page below.
+ * The full Transcript view a call's summary card opens. The words come first: each line is
+ * the text in the body colour with its time in the call at the left, and the speaker's name
+ * sits once above a run of lines from the same person. A right-hand drawer from 700px up, a
+ * full-screen page below.
  */
 
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
@@ -9,20 +10,55 @@ import { formatCallClock } from '@/lib/voice-receipts'
 import type { VoiceTranscriptEntry } from '@/lib/voice-transcript'
 import type { RefObject } from 'react'
 
+/** "12 min" for the subtitle; a call under a minute says so rather than reading "0 min". */
+function formatCallLength(totalSeconds: number): string {
+	const minutes = Math.round(totalSeconds / 60)
+	return minutes < 1 ? 'under 1 min' : `${minutes} min`
+}
+
+/** Consecutive lines from the same speaker, so the name is shown once per run. */
+function groupBySpeaker(
+	lines: VoiceTranscriptEntry[],
+): { speaker: string; lines: VoiceTranscriptEntry[] }[] {
+	const runs: { speaker: string; lines: VoiceTranscriptEntry[] }[] = []
+	for (const line of lines) {
+		const last = runs[runs.length - 1]
+		if (last && last.speaker === line.speaker) last.lines.push(line)
+		else runs.push({ speaker: line.speaker, lines: [line] })
+	}
+	return runs
+}
+
 export function VoiceTranscriptView({
 	open,
 	onOpenChange,
 	lines,
 	durationSeconds,
+	agentName,
+	startedAt,
 	returnFocusTo,
 }: {
 	open: boolean
 	onOpenChange: (open: boolean) => void
 	lines: VoiceTranscriptEntry[]
 	durationSeconds?: number
+	/** The agent on the call, named in the subtitle. */
+	agentName?: string
+	/** When the call took place, shown as a short date in the subtitle. */
+	startedAt?: string
 	/** What opened the view: it gets focus back when the view closes. */
 	returnFocusTo?: RefObject<HTMLElement | null>
 }) {
+	const when = startedAt ? new Date(startedAt) : null
+	const subtitle = [
+		agentName ? `Call with ${agentName}` : 'Call',
+		durationSeconds ? formatCallLength(durationSeconds) : null,
+		when && !Number.isNaN(when.getTime())
+			? when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+			: null,
+	]
+		.filter(Boolean)
+		.join(' · ')
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
 			<SheetContent
@@ -38,29 +74,30 @@ export function VoiceTranscriptView({
 				}}
 			>
 				<header className="flex flex-col gap-1 px-5 pb-4 pt-6 pr-16">
-					<SheetTitle className="text-3xl font-extrabold tracking-tight">Transcript</SheetTitle>
-					<SheetDescription className="text-sm text-muted-foreground">
-						Live meeting{durationSeconds ? ` · ${formatCallClock(durationSeconds)}` : ''}
-					</SheetDescription>
+					<SheetTitle className="text-xl font-semibold tracking-tight">Transcript</SheetTitle>
+					<SheetDescription className="text-sm text-muted-foreground">{subtitle}</SheetDescription>
 				</header>
 				{lines.length === 0 ? (
 					<p className="px-5 py-6 text-sm text-muted-foreground">
 						No spoken lines were saved for this call.
 					</p>
 				) : (
-					<ol className="mx-5 flex flex-1 flex-col overflow-y-auto border-t border-border">
-						{lines.map((line) => (
-							<li
-								key={line.id}
-								className="flex items-start justify-between gap-4 border-b border-border py-3"
-							>
-								<div className="min-w-0">
-									<p className="text-base font-semibold text-foreground">{line.speaker}</p>
-									<p className="text-sm text-muted-foreground">{line.text}</p>
-								</div>
-								<span className="shrink-0 pt-0.5 font-mono text-sm text-muted-foreground">
-									{formatCallClock(line.t)}
-								</span>
+					<ol className="mx-5 flex flex-1 flex-col gap-4 overflow-y-auto border-t border-border pt-4 pb-6">
+						{groupBySpeaker(lines).map((run) => (
+							<li key={run.lines[0].id} className="flex flex-col gap-1">
+								<p className="text-xs font-semibold text-muted-foreground">{run.speaker}</p>
+								<ul className="flex flex-col gap-1.5">
+									{run.lines.map((line) => (
+										<li key={line.id} className="flex items-baseline gap-3">
+											<span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">
+												{formatCallClock(line.t)}
+											</span>
+											<p className="min-w-0 text-[15px] leading-snug text-foreground">
+												{line.text}
+											</p>
+										</li>
+									))}
+								</ul>
 							</li>
 						))}
 					</ol>

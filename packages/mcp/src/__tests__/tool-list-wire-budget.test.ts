@@ -34,7 +34,9 @@ import { createMcpServer } from '../server'
 // budget (about 2,600 bytes) on top of main's 233,617. Estimated, not measured by running the test.
 // Raised 15 Dec 2026 for the desktop_recreate tool (admin reset of a stuck agent computer): 238,035
 // bytes measured by running the test on the PR branch.
-const WIRE_TOOL_LIST_BUDGET = 238_800
+// Raised 16 Dec 2026 when the chat redesign bet branch met main again: the bet's own additions (237,191 on the
+// bet branch) on top of main's desktop_recreate. About 238,440 bytes estimated, not measured by running the test.
+const WIRE_TOOL_LIST_BUDGET = 239_300
 
 describe('tool list on the wire', () => {
 	it('stays under its byte budget', async () => {

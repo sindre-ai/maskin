@@ -38,6 +38,12 @@ async function openChatWithCards(
 	const thread = page.getByTestId('thread-messages')
 	const cards = thread.locator('[data-linked-card]')
 	await expect(cards).toHaveCount(count, { timeout: 10_000 })
+	// Every card starts folded as one row; the tests below open them.
+	for (let i = 0; i < count; i++) {
+		await expect(
+			cards.nth(i).getByRole('button', { name: `Unfold card: ${TITLES[i]}` }),
+		).toBeVisible()
+	}
 	return { ws, thread, cards, conversationUrl: page.url() }
 }
 
@@ -47,9 +53,10 @@ test.describe('Chat — a card on its own line folds to one row', () => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
 			const { cards, conversationUrl } = await openChatWithCards(account, page, 3)
 
-			// Every card starts open: one link and a fold button beside it, not inside it.
+			// A card opens on a tap: one link and a fold button beside it, not inside it.
 			for (const index of [0, 1, 2]) {
 				const card = cards.nth(index)
+				await card.getByRole('button', { name: `Unfold card: ${TITLES[index]}` }).click()
 				await expect(card.getByRole('link')).toHaveCount(1)
 				await expect(card.getByRole('button', { name: 'Fold card' })).toHaveAttribute(
 					'aria-expanded',
@@ -101,6 +108,7 @@ test.describe('Chat — a card on its own line folds to one row', () => {
 		await page.setViewportSize({ width: VIEWPORTS.desktop.width, height: VIEWPORTS.desktop.height })
 		const { cards, conversationUrl } = await openChatWithCards(account, page, 1)
 		const card = cards.first()
+		await card.getByRole('button', { name: `Unfold card: ${TITLES[0]}` }).click()
 		const link = card.getByRole('link')
 		const fold = card.getByRole('button', { name: 'Fold card' })
 
@@ -125,6 +133,10 @@ test.describe('Chat — a card on its own line folds to one row', () => {
 	test('the link still opens the object', async ({ page, account }) => {
 		await page.setViewportSize({ width: VIEWPORTS.desktop.width, height: VIEWPORTS.desktop.height })
 		const { ws, cards } = await openChatWithCards(account, page, 1)
+		await cards
+			.first()
+			.getByRole('button', { name: `Unfold card: ${TITLES[0]}` })
+			.click()
 		await cards.first().getByRole('link').click()
 		await expect(page).toHaveURL(new RegExp(`/${ws}/objects/`))
 	})

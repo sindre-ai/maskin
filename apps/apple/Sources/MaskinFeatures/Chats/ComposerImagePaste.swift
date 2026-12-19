@@ -13,10 +13,16 @@ import UniformTypeIdentifiers
 /// one the edit menu belongs to.
 /// UIKit's text field decides from the text on the clipboard whether Paste shows, so a paste configuration alone
 /// never offered Paste for a picture. `ComposerImagePasteOverride` covers that.
+/// Paste over selected words also goes through here: when words are selected and the clipboard holds one address,
+/// `onLinkPaste` links the words to it instead of replacing them. Anything else pastes as it always did.
 struct ComposerImagePasteHook: UIViewRepresentable {
 	var isFocused = false
 	let onImage: @MainActor (Data) -> Void
 	let onFile: @MainActor (URL) -> Void
+	/// Whether words are selected right now (a caret is not enough). Asked before the clipboard is read at all.
+	var hasSelection: @MainActor () -> Bool = { false }
+	/// Given the clipboard text; true when it linked the selection and the paste is done.
+	var onLinkPaste: @MainActor (String) -> Bool = { _ in false }
 
 	func makeCoordinator() -> ComposerImagePasteHandler { ComposerImagePasteHandler() }
 
@@ -30,6 +36,8 @@ struct ComposerImagePasteHook: UIViewRepresentable {
 	func updateUIView(_ view: HookView, context: Context) {
 		context.coordinator.onImage = onImage
 		context.coordinator.onFile = onFile
+		context.coordinator.hasSelection = hasSelection
+		context.coordinator.onLinkPaste = onLinkPaste
 		view.attach(focused: isFocused)
 	}
 
@@ -95,6 +103,8 @@ struct ComposerImagePasteHook: UIViewRepresentable {
 final class ComposerImagePasteHandler: NSObject, UITextPasteDelegate {
 	var onImage: @MainActor (Data) -> Void = { _ in }
 	var onFile: @MainActor (URL) -> Void = { _ in }
+	var hasSelection: @MainActor () -> Bool = { false }
+	var onLinkPaste: @MainActor (String) -> Bool = { _ in false }
 	private weak var installed: UIView?
 
 	func install(on view: UIView) {
@@ -129,6 +139,14 @@ final class ComposerImagePasteHandler: NSObject, UITextPasteDelegate {
 				}
 			}
 		}
+	}
+
+	/// Paste over selected words, with one address on the clipboard: links the words. False leaves the paste to the
+	/// field. The clipboard is read only when words are selected and it holds text, so an ordinary paste never
+	/// reads it here. On iOS 17 and earlier the field reports no selection, so this never links.
+	func pasteLinkOverSelection() -> Bool {
+		guard hasSelection(), UIPasteboard.general.hasStrings, let text = UIPasteboard.general.string else { return false }
+		return onLinkPaste(text)
 	}
 
 	private func deliver(_ provider: NSItemProvider) {
@@ -204,6 +222,11 @@ enum ComposerImagePasteOverride {
 			return superCanPerform(object, canPerformSelector, action, sender)
 		}
 		let paste: @convention(block) (AnyObject, Any?) -> Void = { object, sender in
+			if let handler = objc_getAssociatedObject(object, &handlerKey) as? ComposerImagePasteHandler,
+				MainActor.assumeIsolated({ handler.pasteLinkOverSelection() })
+			{
+				return
+			}
 			if clipboardHoldsOnlyAttachments,
 				let handler = objc_getAssociatedObject(object, &handlerKey) as? ComposerImagePasteHandler
 			{

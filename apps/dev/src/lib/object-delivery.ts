@@ -4,6 +4,7 @@ import type { ObjectPreview } from '@maskin/shared'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { withAttachmentNames } from './email-attachments'
 import { recordEventReturning } from './events/record-event'
+import { withPreviewMedia } from './preview-media'
 
 /**
  * Where a draft stands, read from the object's own `events` log, so nothing about it is
@@ -146,7 +147,13 @@ export async function withDeliveryState(
 	basePreview: ObjectPreview,
 ): Promise<ObjectPreview> {
 	// File names for display; the hash was computed from the ids and stays as it is.
-	const preview = await withAttachmentNames(db, workspaceId, basePreview)
+	// The pictures and video of a post, for the card. Display only, never hashed.
+	const preview = await withPreviewMedia(
+		db,
+		workspaceId,
+		objectId,
+		await withAttachmentNames(db, workspaceId, basePreview),
+	)
 	const delivered = await latestEvent(db, workspaceId, objectId, DELIVERED_ACTION, false)
 	if (delivered) {
 		const auto = await latestEvent(db, workspaceId, objectId, AUTO_SENT_ACTION, false)
@@ -218,7 +225,13 @@ export async function withDeliveryStates(
 		items.map(async ({ objectId, preview }) =>
 			applyDeliveryState(
 				// File names for display; the hash was computed from the ids and stays as it is.
-				await withAttachmentNames(db, workspaceId, preview),
+				// The pictures and video of a post, for the card (post kinds only, others unchanged).
+				await withPreviewMedia(
+					db,
+					workspaceId,
+					objectId,
+					await withAttachmentNames(db, workspaceId, preview),
+				),
 				byObject.get(objectId) ?? { delivered: null, auto: null, approved: null },
 			),
 		),

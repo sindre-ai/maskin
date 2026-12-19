@@ -229,3 +229,92 @@ struct ThreadLayoutStabilityTests {
 		#expect(ThreadLayout.sections(for: a).map(\.id) == ThreadLayout.sections(for: b).map(\.id))
 	}
 }
+
+@Suite("ThreadLayout question card after its words") struct ThreadLayoutQuestionOrderTests {
+	private let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+	private let questionMetadata: JSONValue = .object([
+		"question": .object([
+			"session_id": .string("s1"),
+			"questions": .array([
+				.object([
+					"header": .string("Pick"), "question": .string("Which one?"),
+					"options": .array([.object(["label": .string("A")]), .object(["label": .string("B")])]),
+				])
+			]),
+		])
+	])
+
+	private func agent(
+		_ id: Int, actor: String = "a", session: String? = "s1", text: String = "words", card: Bool = false,
+		at offset: TimeInterval
+	) -> ChatMessage {
+		var message = ChatMessage.confirmed(
+			serverID: id, conversationID: "c", actorID: actor, actorName: actor, author: .agent,
+			content: text, createdAt: t0.addingTimeInterval(offset), metadata: card ? questionMetadata : nil)
+		message.sessionID = session
+		return message
+	}
+
+	private func ids(_ items: [ThreadItem]) -> [String] {
+		items.compactMap { if case .message(let m, _) = $0 { m.id } else { nil } }
+	}
+
+	@Test func theCardSitsUnderTheWordsOfItsTurn() {
+		let items = ThreadLayout.items(for: [agent(1, text: "", card: true, at: 0), agent(2, at: 5)])
+		#expect(ids(items) == ["m2", "m1"])
+	}
+
+	@Test func oneHeaderForBothAndTheTimeUnderTheCard() {
+		let items = ThreadLayout.items(for: [agent(1, text: "", card: true, at: 0), agent(2, at: 5)])
+		let runs = ThreadLayout.runs(in: items)
+		#expect(runs["m2"] == .init(previousID: nil, endsRun: false))
+		#expect(runs["m1"] == .init(previousID: "m2", endsRun: true))
+	}
+
+	@Test func aCardWithNoWordsAfterItStaysAlone() {
+		let items = ThreadLayout.items(for: [agent(1, text: "", card: true, at: 0)])
+		#expect(ids(items) == ["m1"])
+	}
+
+	@Test func wordsFromAnotherSessionDoNotMove() {
+		let items = ThreadLayout.items(
+			for: [agent(1, text: "", card: true, at: 0), agent(2, session: "s2", at: 5)])
+		#expect(ids(items) == ["m1", "m2"])
+	}
+
+	@Test func wordsFromAnotherAgentDoNotMove() {
+		let items = ThreadLayout.items(
+			for: [agent(1, text: "", card: true, at: 0), agent(2, actor: "b", at: 5)])
+		#expect(ids(items) == ["m1", "m2"])
+	}
+
+	@Test func aMessageWithoutASessionDoesNotMove() {
+		let items = ThreadLayout.items(for: [agent(1, session: nil, text: "", card: true, at: 0), agent(2, session: nil, at: 5)])
+		#expect(ids(items) == ["m1", "m2"])
+	}
+
+	@Test func aPersonBetweenKeepsTheOrder() {
+		let person = ChatMessage.confirmed(
+			serverID: 2, conversationID: "c", actorID: "me", actorName: "me", author: .human, content: "ok",
+			createdAt: t0.addingTimeInterval(3))
+		let items = ThreadLayout.items(for: [agent(1, text: "", card: true, at: 0), person, agent(3, at: 5)])
+		#expect(ids(items) == ["m1", "m2", "m3"])
+	}
+
+	@Test func aFailureNoticeDoesNotMove() {
+		var failure = agent(2, at: 5)
+		failure.metadata = .object(["final_output": .object(["is_error": .bool(true)])])
+		let items = ThreadLayout.items(for: [agent(1, text: "", card: true, at: 0), failure])
+		#expect(ids(items) == ["m1", "m2"])
+	}
+
+	@Test func twoCardsInARowEachKeepTheirOwnWords() {
+		let items = ThreadLayout.items(
+			for: [
+				agent(1, text: "", card: true, at: 0), agent(2, at: 5),
+				agent(3, text: "", card: true, at: 400), agent(4, text: "more", at: 405),
+			])
+		#expect(ids(items) == ["m2", "m1", "m4", "m3"])
+	}
+}

@@ -4,6 +4,8 @@ import { useEditorLinkChips } from '@/components/shared/editor-link-chips'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useFile } from '@/hooks/use-files'
 import type { ActorListItem } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { doneWhenPlugin } from '@/lib/done-when-callout'
 import { captureEditorParseError, editorTelemetry } from '@/lib/editor-events'
 import {
 	type GithubTarget,
@@ -12,13 +14,16 @@ import {
 	type LinkedTarget,
 	type SettingsTarget,
 	type StandaloneCard,
+	type WebLink,
 	githubTargetOf,
 	placeLinkedCards,
 	settingsTargetOf,
 	targetOfHref,
+	webLinkOf,
 } from '@/lib/linked-objects'
 import {
 	type ComponentOverridesContext,
+	MARKDOWN_CARD_PROSE_CLASS,
 	MarkdownRenderer,
 	type MentionActor,
 	type RenderCodeBlockArgs,
@@ -221,6 +226,13 @@ export interface LinkedCardsOptions {
 	 * sentence or alone on a line. Without it such a link stays a plain link. Keep its identity stable.
 	 */
 	renderSettingsChip?: (target: SettingsTarget, context: { workspaceId: string }) => ReactNode
+	/**
+	 * Chat only: draws an address on the web that stands alone on a line as a page card. Without
+	 * it (and without `renderWebChip`) a web address stays the plain link it was. Keep its identity stable.
+	 */
+	renderWebCard?: (link: WebLink) => ReactNode
+	/** Chat only: draws an address on the web inside a sentence as a chip. Keep its identity stable. */
+	renderWebChip?: (link: WebLink) => ReactNode
 }
 
 // Decides where every linked card goes (see `placeLinkedCards`) before the tree is rendered.
@@ -229,9 +241,16 @@ function placeCardsPlugin(
 	workspaceId: string | undefined,
 	chipsOnly: boolean,
 	draftsAndFiles: boolean,
+	webLinks: boolean,
+	enterprise: boolean | undefined,
 ) {
 	return () => (tree: HastNode) =>
-		placeLinkedCards(tree, skipIds, workspaceId, { chipsOnly, draftsAndFiles })
+		placeLinkedCards(tree, skipIds, workspaceId, {
+			chipsOnly,
+			draftsAndFiles,
+			webLinks,
+			enterprise,
+		})
 }
 
 // A list item holding a card gives up its bullet (a numbered one keeps its number, so the
@@ -248,7 +267,7 @@ type MarkdownContentProps = {
 	/** `doc` is the v2 document scale a detail page's body renders at (mockup
 	 *  1105–1122): a 15px lead paragraph, 12.5px bold micro-headings, 14px/1.65
 	 *  running copy, and em-dash list markers. Read-only rendering only. */
-	size?: 'sm' | 'xs' | 'doc'
+	size?: 'sm' | 'xs' | 'doc' | 'card'
 	disallowedElements?: string[]
 	mentionActors?: ActorListItem[]
 	onMentionClick?: (actor: ActorListItem) => void
@@ -264,6 +283,13 @@ type MarkdownContentProps = {
 	renderVisuals?: boolean
 	/** Accessible name for the editing field. */
 	editorLabel?: string
+	/**
+	 * The one chat text style (design spec section 18): body-coloured text, dot bullets, a quote
+	 * with a rule, mono code on a chip, and a callout for a "Done when:" paragraph. `message` is
+	 * the 15px size of a message, `card` the 14px size of a card. Read-only rendering only; absent,
+	 * the markdown draws as before.
+	 */
+	chatStyle?: 'message' | 'card'
 	/**
 	 * Opt-in, for chat messages: links to drafts and previewable files become cards, in place
 	 * where the link stands alone and under the text where it sits in a sentence. Without it
@@ -291,6 +317,7 @@ function RenderedMarkdownContent({
 	taggedActorIds,
 	selfActorId,
 	renderVisuals = false,
+	chatStyle,
 	linkedCards: linkedCardsOption,
 }: Omit<
 	MarkdownContentProps,
@@ -306,6 +333,8 @@ function RenderedMarkdownContent({
 	const chipRenderer = linkedCardsOption?.renderChip
 	const githubChipRenderer = linkedCardsOption?.renderGithubChip
 	const settingsChipRenderer = linkedCardsOption?.renderSettingsChip
+	const webCardRenderer = linkedCardsOption?.renderWebCard
+	const webChipRenderer = linkedCardsOption?.renderWebChip
 	const cardsSkipIds = linkedCardsOption?.skipIds
 	const chipsOnly = linkedCardsOption?.mode === 'chips'
 	const draftsAndFiles = linkedCardsOption?.draftsAndFiles !== false
@@ -328,6 +357,8 @@ function RenderedMarkdownContent({
 						renderChip: chipRenderer,
 						renderGithubChip: githubChipRenderer,
 						renderSettingsChip: settingsChipRenderer,
+						renderWebCard: webCardRenderer,
+						renderWebChip: webChipRenderer,
 					}
 				: undefined,
 		[
@@ -342,6 +373,8 @@ function RenderedMarkdownContent({
 			cardsUpdatedKey,
 			githubChipRenderer,
 			settingsChipRenderer,
+			webCardRenderer,
+			webChipRenderer,
 		],
 	)
 	// With linkedCards on, a paragraph or list item that is only a link renders as its card, and
@@ -350,7 +383,10 @@ function RenderedMarkdownContent({
 	const getComponentOverrides = useMemo(() => {
 		if (!linkedCards) return undefined
 		const withCard = (node: unknown, original: ReactNode, bare: ReactNode): ReactNode => {
-			const card = (node as HastNode | undefined)?.data?.linkedCard as StandaloneCard | undefined
+			const data = (node as HastNode | undefined)?.data
+			const web = data?.webCard as WebLink | undefined
+			if (web && linkedCards.renderWebCard) return linkedCards.renderWebCard(web)
+			const card = data?.linkedCard as StandaloneCard | undefined
 			if (!card) return original
 			return linkedCards.renderCard(card.target, card.bare ? bare : original, {
 				...linkedCards,
@@ -361,8 +397,12 @@ function RenderedMarkdownContent({
 		}
 		return ({ wrap }: ComponentOverridesContext) =>
 			({
-				p: ({ node, children }: { node?: HastNode; children?: ReactNode }) =>
-					withCard(node, <p>{wrap(children)}</p>, wrap(children)),
+				p: ({
+					node,
+					children,
+					className,
+				}: { node?: HastNode; children?: ReactNode; className?: string }) =>
+					withCard(node, <p className={className}>{wrap(children)}</p>, wrap(children)),
 				li: ({ children }: { children?: ReactNode }) => (
 					<li className={CARD_ITEM_CLASS}>{wrap(children)}</li>
 				),
@@ -393,6 +433,12 @@ function RenderedMarkdownContent({
 							{wrap(children)}
 						</a>
 					)
+					if (node?.data?.webChip && linkedCards.renderWebChip && href) {
+						return linkedCards.renderWebChip({
+							address: href,
+							domain: webLinkOf(href)?.domain ?? href,
+						})
+					}
 					const target = node?.data?.linkedChip ? targetOfHref(href) : null
 					return target && linkedCards.renderChip
 						? linkedCards.renderChip(target, link, {
@@ -429,16 +475,44 @@ function RenderedMarkdownContent({
 				},
 			}) as unknown as Components
 	}, [linkedCards, draftsAndFiles])
-	const rehypePlugins = useMemo(
-		() =>
-			linkedCards
-				? [placeCardsPlugin(cardsSkipIds, cardsWorkspaceId, chipsOnly, draftsAndFiles)]
-				: undefined,
-		[linkedCards, cardsSkipIds, cardsWorkspaceId, chipsOnly, draftsAndFiles],
-	)
+	const rehypePlugins = useMemo(() => {
+		const plugins = [
+			...(linkedCards
+				? [
+						placeCardsPlugin(
+							cardsSkipIds,
+							cardsWorkspaceId,
+							chipsOnly,
+							draftsAndFiles,
+							!chipsOnly && draftsAndFiles && Boolean(webCardRenderer || webChipRenderer),
+							cardsEnterprise,
+						),
+					]
+				: []),
+			...(chatStyle ? [doneWhenPlugin] : []),
+		]
+		return plugins.length > 0 ? plugins : undefined
+	}, [
+		linkedCards,
+		cardsSkipIds,
+		cardsWorkspaceId,
+		cardsEnterprise,
+		chipsOnly,
+		draftsAndFiles,
+		chatStyle,
+		webCardRenderer,
+		webChipRenderer,
+	])
 
 	return (
-		<div className={className}>
+		<div
+			className={cn(
+				chatStyle === 'message' && 'chat-prose chat-prose-message',
+				chatStyle === 'card' && 'chat-prose chat-prose-card',
+				!chatStyle && webChipRenderer && 'chat-link-words',
+				className,
+			)}
+		>
 			<MarkdownRenderer
 				content={content}
 				size={size}
@@ -483,7 +557,14 @@ export function MarkdownContent({
 			<EditorAdapter
 				content={renderProps.content}
 				onChange={onChange}
-				className={renderProps.className}
+				// The card size is drawn by the same rules in the editor, so a body you can click to edit
+				// reads like the page too.
+				// Joined, not merged: cn() drops rules it takes for conflicting (a font size and a leading).
+				className={
+					renderProps.size === 'card'
+						? [renderProps.className, MARKDOWN_CARD_PROSE_CLASS].filter(Boolean).join(' ')
+						: renderProps.className
+				}
 				editorLabel={editorLabel}
 				disallowedElements={renderProps.disallowedElements}
 				preserveSource={preserveSource}

@@ -128,6 +128,10 @@ export function TagInput({
 	// the keydown arrives `trigger` is already null. This remembers, for the rest of that event,
 	// that the picker was closed: that Esc belongs to the picker, not to the parent.
 	const pickerJustClosed = useRef(false)
+	// The `@query` the person dismissed with Esc. While the caret stays in it the picker stays
+	// closed; a real browser fires selectionchange when the popover closes, and without this the
+	// `@` before the caret would reopen the picker at once. Typing clears it.
+	const dismissed = useRef<{ node: Text; atPos: number } | null>(null)
 
 	const { data: workspaceActors } = useActors(workspaceId, { enabled: true })
 	const pool = useMemo<MentionPickerActor[]>(
@@ -190,7 +194,14 @@ export function TagInput({
 		lastRange.current = sel.getRangeAt(0).cloneRange()
 		if (node.nodeType !== 3) return setTrigger(null)
 		const match = detectMentionTrigger((node as Text).data, sel.anchorOffset)
-		setTrigger(match ? { node: node as Text, atPos: match.atPos, query: match.query } : null)
+		if (!match) {
+			dismissed.current = null
+			return setTrigger(null)
+		}
+		const skip = dismissed.current
+		if (skip && skip.node === node && skip.atPos === match.atPos) return setTrigger(null)
+		dismissed.current = null
+		setTrigger({ node: node as Text, atPos: match.atPos, query: match.query })
 	}, [])
 	useEffect(() => {
 		document.addEventListener('selectionchange', syncTrigger)
@@ -200,6 +211,8 @@ export function TagInput({
 	const emit = useCallback(() => {
 		const root = rootRef.current
 		if (!root) return
+		// Typing in a dismissed `@query` brings the picker back.
+		dismissed.current = null
 		// Browsers leave a lone <br> behind when the last character goes; that is still empty.
 		if (!root.querySelector(`[${TAG_ID_ATTR}]`) && root.textContent === '') {
 			if (root.childNodes.length <= 1) root.replaceChildren()
@@ -370,7 +383,10 @@ export function TagInput({
 				else if (action?.type === 'commit') {
 					const target = flatRows[action.index]
 					if (target) commit(target)
-				} else if (action?.type === 'close') setTrigger(null)
+				} else if (action?.type === 'close') {
+					dismissed.current = { node: trigger.node, atPos: trigger.atPos }
+					setTrigger(null)
+				}
 				return
 			}
 		}
@@ -437,6 +453,9 @@ export function TagInput({
 				open={open}
 				onOpenChange={(next) => {
 					if (next) return
+					// The picker closed itself (Esc, or a tap outside): keep it closed while the caret
+					// stays in that `@query`, or the close's own selectionchange reopens it.
+					if (trigger) dismissed.current = { node: trigger.node, atPos: trigger.atPos }
 					setTrigger(null)
 					pickerJustClosed.current = true
 					setTimeout(() => {

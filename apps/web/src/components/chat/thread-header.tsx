@@ -18,8 +18,6 @@ import {
 import { useUpdateConversation, useUpdateConversationMe } from '@/hooks/use-conversations'
 import { useLoop } from '@/hooks/use-loops'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { useActiveSessionsForConversation } from '@/hooks/use-sessions'
-import { isRunning } from '@/lib/agent-status'
 import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -39,9 +37,11 @@ import {
 	PanelRight,
 	Pencil,
 	Pin,
+	Search,
+	Users,
 	X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ParticipantsPopover } from './participants-popover'
 
@@ -53,9 +53,11 @@ interface ThreadHeaderProps {
 	overviewOpen?: boolean
 	/** Something changed since the Overview was last open: pulses a dot. */
 	overviewHasNew?: boolean
+	/** How many reply threads in this chat have replies the person has not seen (the Threads tab and its unread dot). */
+	unreadThreadCount?: number
 	onToggleOverview?: () => void
-	/** The agent waiting on this person's answer, worked out by the thread (activity card flag on). */
-	waitingAgentId?: string | null
+	/** Opens the search bar under the header; the menu gets Search in chat. */
+	onSearch?: () => void
 }
 
 const LOOP_CHIP_MAX = 24
@@ -71,8 +73,9 @@ export function ThreadHeader({
 	conversationId,
 	overviewOpen = false,
 	overviewHasNew = false,
+	unreadThreadCount = 0,
 	onToggleOverview,
-	waitingAgentId = null,
+	onSearch,
 }: ThreadHeaderProps) {
 	const { data: conversation } = useConversation(conversationId, workspaceId)
 	const messagesQuery = useConversationMessages(conversationId, workspaceId)
@@ -97,10 +100,12 @@ export function ThreadHeader({
 	}, [conversation?.participants])
 	const liveCall = useVoiceCallView()
 	const { data: loop } = useLoop(loopId ?? '', workspaceId)
-	const { data: sessions } = useActiveSessionsForConversation(workspaceId, conversationId)
 	const [isEditingTitle, setIsEditingTitle] = useState(false)
 	const [titleDraft, setTitleDraft] = useState('')
 	const renameButtonRef = useRef<HTMLButtonElement>(null)
+	// Set when Search in chat is picked, and read once the menu has closed. The bar opens from
+	// there rather than from the item, so its field mounts after the menu has let go of focus.
+	const searchPickedRef = useRef(false)
 	// Set by Enter and Esc only, so a blur-commit never pulls focus back.
 	const returnFocusToTitle = useRef(false)
 
@@ -167,14 +172,14 @@ export function ThreadHeader({
 		updateMe.mutate(
 			{ id: conversationId, data: { mark_unread: true } },
 			{
-				onSuccess: () => toast.success('Marked as unread'),
-				onError: () => toast.error('Failed to mark as unread'),
+				onSuccess: () => toast.success('Marked unread'),
+				onError: () => toast.error("Couldn't mark unread. Try again."),
 			},
 		)
 	}
 
 	if (!conversation) {
-		return <div className="flex h-12 shrink-0 items-center px-[var(--chat-gut)]" />
+		return <div className="flex h-14 shrink-0 items-center px-[var(--chat-gut)]" />
 	}
 
 	const participants = conversation.participants
@@ -200,29 +205,40 @@ export function ThreadHeader({
 		: names.join(', ')
 	const agentCount = participants.filter((p) => p.actorType === 'agent').length
 	const tileLabel = String(agentCount || participants.length)
-	// With the activity card on, an agent that asked a question and sits idle is waiting, not
-	// working: the status says Waiting for you and the working count leaves that agent out.
-	const workingActorIds = new Set(
-		(sessions ?? []).filter((x) => isRunning(x.status)).map((x) => x.actorId),
-	)
-	if (waitingAgentId) workingActorIds.delete(waitingAgentId)
-	const working = workingActorIds.size
+	// A running agent is said once, on the working row in the thread: the line under the title
+	// shows people only, with no status word.
 	const iconButton =
-		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70'
+		'size-8 shrink-0 rounded-full bg-secondary text-foreground hover:bg-secondary/70 pointer-coarse:size-11'
+	const tip = (label: string, node: ReactNode) => (
+		<Tooltip>
+			<TooltipTrigger asChild>{node}</TooltipTrigger>
+			<TooltipContent>{label}</TooltipContent>
+		</Tooltip>
+	)
 
 	return (
-		<div className="flex min-h-[69px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 lg:flex-nowrap py-2 pr-4 pl-[var(--chat-gut)] md:pr-6">
+		<div
+			data-testid="thread-header"
+			className={cn(
+				'flex shrink-0 items-center gap-x-3 pr-4 pl-[var(--chat-gut)] md:pr-6',
+				// One 56px row at every width; the title and the people button wrap inside it, not the row.
+				'h-14 flex-nowrap',
+			)}
+		>
 			{/* Below lg the thread replaces the list, so the way back is always there. */}
-			<Button
-				type="button"
-				variant="ghost"
-				size="icon"
-				className="-ml-2 size-8 shrink-0 lg:hidden"
-				onClick={handleClose}
-				aria-label="Back to conversations"
-			>
-				<ArrowLeft size={16} />
-			</Button>
+			{tip(
+				'Back to chats',
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					className="-ml-2 size-8 shrink-0 pointer-coarse:size-11 lg:hidden"
+					onClick={handleClose}
+					aria-label="Back to conversations"
+				>
+					<ArrowLeft size={16} />
+				</Button>,
+			)}
 			<span className="hidden shrink-0 lg:block">
 				{singleAgent ? (
 					<ActorAvatar
@@ -278,9 +294,18 @@ export function ThreadHeader({
 						>
 							{conversation.title}
 						</button>
+						{conversation.pinned ? (
+							<Pin
+								size={12}
+								fill="currentColor"
+								aria-label="Pinned"
+								className="ml-1 inline shrink-0 text-muted-foreground"
+							/>
+						) : null}
 					</h2>
 				)}
 				<div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+					{/* On touch the tap area is 44px tall; the negative margins keep the header row at its height. */}
 					<ParticipantsPopover
 						workspaceId={workspaceId}
 						conversationId={conversationId}
@@ -289,18 +314,13 @@ export function ThreadHeader({
 					>
 						<button
 							type="button"
-							className="min-w-0 truncate text-left hover:text-foreground"
+							className="inline-flex min-w-0 items-center gap-1 truncate rounded-md text-left underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:-mt-1.5 pointer-coarse:-mb-[22px] pointer-coarse:min-h-11"
 							aria-label={`${participants.length} participants — manage`}
 						>
-							{roster}
+							<Users size={12} aria-hidden className="shrink-0" />
+							<span className="truncate">{roster}</span>
 						</button>
 					</ParticipantsPopover>
-					{waitingAgentId ? (
-						<span className="shrink-0 font-semibold text-foreground">Waiting for you</span>
-					) : null}
-					{working > 0 ? (
-						<span className="shrink-0 font-semibold text-success">{working} working</span>
-					) : null}
 					{loopId && loopLabel ? (
 						<Tooltip>
 							<TooltipTrigger asChild>
@@ -328,18 +348,32 @@ export function ThreadHeader({
 				)
 			) : null}
 			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className={iconButton}
-						aria-label="More actions"
-					>
-						<MoreHorizontal size={16} />
-					</Button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
+				{tip(
+					'More',
+					<DropdownMenuTrigger asChild>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							className={iconButton}
+							aria-label="More actions"
+						>
+							<MoreHorizontal size={16} />
+						</Button>
+					</DropdownMenuTrigger>,
+				)}
+				<DropdownMenuContent
+					align="end"
+					onCloseAutoFocus={(e) => {
+						if (!searchPickedRef.current) return
+						searchPickedRef.current = false
+						// Keep focus off the trigger, and open the bar only now: while the menu is still
+						// up its focus handling takes focus back, so a field that mounted sooner lost it
+						// and the first typed words went nowhere.
+						e.preventDefault()
+						onSearch?.()
+					}}
+				>
 					<DropdownMenuItem onSelect={startEditingTitle}>
 						<Pencil size={14} />
 						<span>Rename conversation</span>
@@ -352,6 +386,16 @@ export function ThreadHeader({
 						<Link2 size={14} />
 						<span>Copy link</span>
 					</DropdownMenuItem>
+					{onSearch ? (
+						<DropdownMenuItem
+							onSelect={() => {
+								searchPickedRef.current = true
+							}}
+						>
+							<Search size={14} />
+							<span>Search in chat</span>
+						</DropdownMenuItem>
+					) : null}
 					<DropdownMenuItem
 						onSelect={() =>
 							updateMe.mutate({ id: conversationId, data: { pinned: !conversation.pinned } })
@@ -362,7 +406,7 @@ export function ThreadHeader({
 					</DropdownMenuItem>
 					<DropdownMenuItem onSelect={handleMarkUnread}>
 						<EyeOff size={14} />
-						<span>Mark as unread</span>
+						<span>Mark unread</span>
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						onSelect={() =>
@@ -370,7 +414,7 @@ export function ThreadHeader({
 						}
 					>
 						{conversation.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-						<span>{conversation.archived ? 'Unarchive conversation' : 'Archive conversation'}</span>
+						<span>{conversation.archived ? 'Unarchive' : 'Archive'}</span>
 					</DropdownMenuItem>
 					{isMobile ? null : (
 						<DropdownMenuItem onSelect={toggleWide} className="max-lg:hidden">
@@ -394,7 +438,13 @@ export function ThreadHeader({
 							type="button"
 							onClick={onToggleOverview}
 							aria-pressed={overviewOpen}
-							aria-label={overviewOpen ? 'Close Overview' : 'Open Overview'}
+							aria-label={
+								overviewOpen
+									? 'Close Overview'
+									: unreadThreadCount > 0
+										? `Threads, ${unreadThreadCount} with new replies`
+										: 'Open Overview'
+							}
 							className={cn(
 								'relative inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
 								iconButton,
@@ -403,7 +453,13 @@ export function ThreadHeader({
 							)}
 						>
 							<PanelRight size={16} aria-hidden />
-							{overviewHasNew ? (
+							{unreadThreadCount > 0 && !overviewOpen ? (
+								<span
+									aria-hidden
+									data-testid="threads-unread-dot"
+									className="absolute top-1 right-1 h-2 w-2 rounded-full bg-brand"
+								/>
+							) : overviewHasNew ? (
 								<output className="absolute top-1 right-1 flex h-2 w-2" aria-label="New activity">
 									<span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75 motion-reduce:animate-none" />
 									<span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />

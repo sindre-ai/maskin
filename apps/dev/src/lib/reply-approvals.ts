@@ -4,7 +4,7 @@ import { type ObjectPreview, parseCommentDecision } from '@maskin/shared'
 import { and, eq, inArray } from 'drizzle-orm'
 import { checkApprovalOwner } from './approval-owner'
 import { findCurrentApproval } from './object-delivery'
-import { buildObjectPreview } from './object-preview'
+import { buildApprovalPreview } from './preview-media'
 
 /**
  * Which drafts a person approved by answering a decision card.
@@ -82,7 +82,7 @@ export async function resolveReplyApprovals(
 
 	const result: ReplyApproval[] = []
 	for (const row of rows) {
-		const preview = buildObjectPreview(row)
+		const preview = await buildApprovalPreview(db, row)
 		if (!preview || preview.missing.length > 0) continue
 		if (!(await checkApprovalOwner(db, { ...params, metadata: row.metadata })).ok) continue
 		// Already approved at exactly this text (the web's Approve call came first): nothing to add.

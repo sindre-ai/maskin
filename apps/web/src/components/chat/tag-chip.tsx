@@ -11,7 +11,7 @@ export function tagChipClass(surface: TagChipSurface, isSelf: boolean): string {
 		'rounded-md px-1 py-px',
 		surface === 'plate' ? 'font-medium' : 'font-semibold',
 		isSelf
-			? 'bg-warning/10 text-warning'
+			? 'bg-brand-subtle text-brand-subtle-foreground'
 			: surface === 'plate'
 				? 'bg-primary-foreground/15 text-primary-foreground'
 				: 'bg-brand/10 text-brand',

@@ -58,6 +58,8 @@ test.describe('Chat — a linked chat draws as a chat chip and card', () => {
 			// The link alone on its line is a card with the chat's own title and its last message.
 			const card = thread.locator('[data-linked-card]', { hasText: 'Launch plan' })
 			await expect(card).toBeVisible({ timeout: 10_000 })
+			// A card starts as one folded row; open it to read the chat's last message.
+			await card.getByRole('button', { name: /^Unfold card/ }).click()
 			await expect(card).toContainText('Chat')
 			await expect(card).toContainText('Pinned')
 			await expect(card).toContainText('The pricing page is live and the checkout works')

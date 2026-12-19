@@ -4,6 +4,8 @@ import {
 	HINT_PEOPLE_ONLY,
 	NEUTRAL_PLACEHOLDER,
 	deriveComposerCue,
+	deriveReplyLine,
+	isNoReplyLine,
 } from '@/lib/composer-cue'
 import { describe, expect, it } from 'vitest'
 
@@ -172,5 +174,47 @@ describe('deriveComposerCue', () => {
 			const result = cue({ messages: [say('me', 'human')], hasMoreMessages: false })
 			expect(result).toEqual({ placeholder: NEUTRAL_PLACEHOLDER, hint: HINT_NOBODY })
 		})
+	})
+})
+
+describe('deriveReplyLine', () => {
+	const line = (overrides: Partial<ComposerCueInput> = {}) =>
+		deriveReplyLine({
+			selfId: 'me',
+			participants: [ME, AGENT_A],
+			taggedIds: [],
+			messages: [],
+			hasMoreMessages: false,
+			isNewChat: true,
+			...overrides,
+		})
+
+	it('names the one agent that will reply, in a chat of two', () => {
+		expect(line()).toBe('Forge will reply')
+	})
+
+	it('names two agents', () => {
+		expect(line({ participants: [ME, AGENT_A, AGENT_B], taggedIds: ['agent-a', 'agent-b'] })).toBe(
+			'Forge and Sentinel will reply',
+		)
+	})
+
+	it('counts three or more agents', () => {
+		expect(
+			line({
+				participants: [ME, AGENT_A, AGENT_B, AGENT_C],
+				taggedIds: ['agent-a', 'agent-b', 'agent-c'],
+			}),
+		).toBe('3 agents will reply')
+	})
+
+	it('says nobody will reply when no agent is in the chat', () => {
+		expect(line({ participants: [ME, PERSON] })).toBe(HINT_NOBODY)
+		expect(isNoReplyLine(HINT_NOBODY)).toBe(true)
+		expect(isNoReplyLine('Forge will reply')).toBe(false)
+	})
+
+	it('says nothing while the thread is still loading', () => {
+		expect(line({ isNewChat: false, messages: null })).toBeNull()
 	})
 })
