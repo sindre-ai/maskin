@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { configureSessionLifecycle, startSession } from '../../services/session-lifecycle'
 import { SessionManager } from '../../services/session-manager'
+import { loadTasksNamedInComment } from '../../services/trigger-runner'
 import {
 	ensureWorkspaceMember,
 	insertActor,
@@ -170,6 +171,104 @@ describe('SessionManager.createSession: one live session per agent and object (I
 		})
 		expect(chat2.startDeduped).toBeUndefined()
 		expect(chat2.id).not.toBe(run.id)
+	})
+
+	describe('a mention on the parent that names the task, and a wake from the task', () => {
+		let bet: string
+		let ownedTask: string
+
+		beforeEach(async () => {
+			bet = (await insertObject(db, workspaceId, human, { type: 'bet', title: 'parent' })).id
+			ownedTask = (
+				await insertObject(db, workspaceId, human, {
+					type: 'task',
+					title: 'write it',
+					status: 'todo',
+					driver: agentA,
+				})
+			).id
+		})
+
+		const mention = (actorId: string) =>
+			start(actorId, bet, 'comment_fallback', {
+				config: { covers_object_ids: [ownedTask] },
+			})
+
+		it('the mention first and the created-at-todo wake second gives one session', async () => {
+			const first = await mention(agentA)
+			const second = await start(agentA, ownedTask, 'driver_wake')
+
+			expect(first.startDeduped).toBeUndefined()
+			expect(second.startDeduped).toBe(true)
+			expect(second.id).toBe(first.id)
+			expect(await rowsFor(agentA, ownedTask)).toHaveLength(0)
+		})
+
+		it('the wake first and the mention second gives one session', async () => {
+			const first = await start(agentA, ownedTask, 'driver_wake')
+			const second = await mention(agentA)
+
+			expect(second.startDeduped).toBe(true)
+			expect(second.id).toBe(first.id)
+			expect(await rowsFor(agentA, bet)).toHaveLength(0)
+		})
+
+		it('both starts at the same moment still give one session', async () => {
+			const results = await Promise.all([
+				mention(agentA),
+				start(agentA, ownedTask, 'driver_wake'),
+				mention(agentA),
+				start(agentA, ownedTask, 'driver_wake'),
+			])
+
+			expect(new Set(results.map((r) => r.id)).size).toBe(1)
+			expect(results.filter((r) => r.startDeduped)).toHaveLength(3)
+		})
+
+		it('a mention session that has ended no longer blocks the wake', async () => {
+			const first = await mention(agentA)
+			await db.update(sessions).set({ status: 'completed' }).where(eq(sessions.id, first.id))
+
+			const second = await start(agentA, ownedTask, 'driver_wake')
+
+			expect(second.startDeduped).toBeUndefined()
+			expect(second.id).not.toBe(first.id)
+		})
+
+		it('another agent, or a task the mention did not name, still starts', async () => {
+			const first = await mention(agentA)
+			const otherAgent = await start(agentB, ownedTask, 'driver_wake')
+			const otherTask = await start(agentA, task, 'driver_wake')
+
+			for (const s of [otherAgent, otherTask]) {
+				expect(s.startDeduped).toBeUndefined()
+				expect(s.id).not.toBe(first.id)
+			}
+		})
+
+		it("loadTasksNamedInComment keeps only the mentioned agent's own tasks the comment links", async () => {
+			const othersTask = (
+				await insertObject(db, workspaceId, human, {
+					type: 'task',
+					title: 'theirs',
+					driver: agentB,
+				})
+			).id
+			const content = [
+				`Content writer, please take https://maskin.io/${workspaceId}/objects/${ownedTask.toUpperCase()}`,
+				`and not https://maskin.io/${workspaceId}/objects/${othersTask}`,
+				`or the bet itself ${bet}, or ${task}, or a made-up id 11111111-1111-4111-8111-111111111111`,
+			].join('\n')
+
+			const covered = await loadTasksNamedInComment(db, {
+				workspaceId,
+				agentId: agentA,
+				commentObjectId: bet,
+				content,
+			})
+
+			expect(covered).toEqual([ownedTask])
+		})
 	})
 
 	it('startSession hands back the live session instead of making a second', async () => {

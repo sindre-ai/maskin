@@ -33,7 +33,7 @@ const baseUsage = {
 	plan: 'trial' as const,
 	status: 'active' as const,
 	usd_cents_used: 0,
-	hard_cap_usd_cents: 286,
+	hard_cap_usd_cents: 714,
 	period_start: null,
 	period_resets_in_ms: 30 * 24 * 60 * 60 * 1000,
 	stripe_customer_id: null,
@@ -90,9 +90,9 @@ describe('BillingSection', () => {
 			</TestWrapper>,
 		)
 
-		expect(await screen.findByText('44% of plan used')).toBeInTheDocument()
+		expect(await screen.findByText('18% of plan used')).toBeInTheDocument()
 		// Free (non-paid-active) plans start with the comparison grid expanded.
-		for (const plan of ['Starter', 'Pro', 'Ultra']) {
+		for (const plan of ['Starter', 'Standard', 'Pro', 'Ultra']) {
 			expect(screen.getByRole('button', { name: `Upgrade to ${plan}` })).toBeInTheDocument()
 		}
 		expect(screen.queryByRole('button', { name: 'Upgrade to Team' })).not.toBeInTheDocument()
@@ -139,7 +139,7 @@ describe('BillingSection', () => {
 		vi.mocked(api.billing.usage).mockResolvedValue({
 			...baseUsage,
 			plan: 'pro',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 		})
 
 		render(
@@ -159,7 +159,7 @@ describe('BillingSection', () => {
 			plan: 'pro',
 			status: 'active',
 			usd_cents_used: 250,
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			period_start: Date.now() - 7 * 24 * 60 * 60 * 1000,
 			period_resets_in_ms: 23 * 24 * 60 * 60 * 1000,
 			stripe_customer_id: 'cus_x',
@@ -173,9 +173,9 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Pro — 995 kr/user/mo')
-		expect(screen.getByText('35% of plan used')).toBeInTheDocument()
+		expect(screen.getByText('4% of plan used')).toBeInTheDocument()
 		expect(screen.getByText(/resets in 23d/)).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /Manage in Stripe/ })).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /Manage in Stripe/ })).toBeInTheDocument()
 
 		// Paid+active plans start with the comparison grid collapsed.
 		expect(screen.queryByRole('button', { name: 'Upgrade to Ultra' })).not.toBeInTheDocument()
@@ -211,8 +211,8 @@ describe('BillingSection', () => {
 		await screen.findByText('Team — 549 kr/mo')
 		await user.click(screen.getByRole('button', { name: 'Compare plans' }))
 
-		// Team is legacy: no Team card. Starter (349) is cheaper than the old
-		// Team price (549), so only Pro and Ultra are offered as upgrades.
+		// Team is legacy: no Team card. Starter (179) and Standard (349) are
+		// cheaper than the old Team price (549), so only Pro and Ultra are offered.
 		expect(screen.queryByRole('button', { name: 'Upgrade to Team' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Upgrade to Starter' })).not.toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Upgrade to Pro' })).toBeInTheDocument()
@@ -225,7 +225,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'starter',
 			status: 'active',
-			hard_cap_usd_cents: 286,
+			hard_cap_usd_cents: 529,
 			usd_cents_used: 100,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
@@ -237,8 +237,29 @@ describe('BillingSection', () => {
 			</TestWrapper>,
 		)
 
-		await screen.findByText('Starter — 349 kr/user/mo')
-		expect(screen.getByText('35% of plan used')).toBeInTheDocument()
+		await screen.findByText('Starter — 179 kr/user/mo')
+		expect(screen.getByText('19% of plan used')).toBeInTheDocument()
+	})
+
+	it('labels a Standard workspace and shows its cap', async () => {
+		vi.mocked(api.billing.usage).mockResolvedValue({
+			...baseUsage,
+			plan: 'standard',
+			status: 'active',
+			hard_cap_usd_cents: 1_043,
+			usd_cents_used: 100,
+			stripe_customer_id: 'cus_x',
+			stripe_subscription_id: 'sub_x',
+		})
+
+		render(
+			<TestWrapper>
+				<BillingSection workspaceId="ws-1" enterprise />
+			</TestWrapper>,
+		)
+
+		await screen.findByText('Standard — 349 kr/user/mo')
+		expect(screen.getByText('10% of plan used')).toBeInTheDocument()
 	})
 
 	it('labels an Ultra workspace, shows its cap and offers no upgrade', async () => {
@@ -247,7 +268,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'ultra',
 			status: 'active',
-			hard_cap_usd_cents: 4_286,
+			hard_cap_usd_cents: 14_800,
 			usd_cents_used: 100,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
@@ -260,7 +281,7 @@ describe('BillingSection', () => {
 		)
 
 		await screen.findByText('Ultra — 4.995 kr/mo')
-		expect(screen.getByText('2% of plan used')).toBeInTheDocument()
+		expect(screen.getByText('1% of plan used')).toBeInTheDocument()
 		await user.click(screen.getByRole('button', { name: 'Compare plans' }))
 		expect(screen.queryByRole('button', { name: /Upgrade/ })).not.toBeInTheDocument()
 	})
@@ -363,7 +384,7 @@ describe('BillingSection', () => {
 		vi.mocked(api.billing.usage).mockResolvedValue({
 			...baseUsage,
 			plan: 'pro',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 		})
@@ -386,7 +407,7 @@ describe('BillingSection', () => {
 		vi.mocked(api.billing.usage).mockResolvedValue({
 			...baseUsage,
 			plan: 'pro',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 		})
@@ -413,7 +434,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 		})
@@ -445,7 +466,7 @@ describe('BillingSection', () => {
 			</TestWrapper>,
 		)
 
-		await screen.findByText('44% of plan used')
+		await screen.findByText('18% of plan used')
 		const currentPlanButton = screen.getByRole('button', { name: 'Current plan' })
 		expect(currentPlanButton).toBeDisabled()
 	})
@@ -455,7 +476,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			usd_cents_used: 6_000,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
@@ -481,7 +502,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 			credit_balance_cents: 4_000,
@@ -504,7 +525,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 			credit_balance_cents: 0,
@@ -528,7 +549,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 		})
@@ -551,7 +572,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			usd_cents_used: 6_000,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
@@ -576,7 +597,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 			credit_balance_cents: 0,
@@ -624,7 +645,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 		})
@@ -671,7 +692,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 			linkedin_identity_addon: {
@@ -697,7 +718,7 @@ describe('BillingSection', () => {
 			...baseUsage,
 			plan: 'pro',
 			status: 'active',
-			hard_cap_usd_cents: 714,
+			hard_cap_usd_cents: 5_886,
 			stripe_customer_id: 'cus_x',
 			stripe_subscription_id: 'sub_x',
 			linkedin_identity_addon: {

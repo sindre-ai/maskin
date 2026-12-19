@@ -248,6 +248,7 @@ const ROWS: Record<string, Row> = {
 	desktop_run: row('Desktop run command'),
 	desktop_put_file: row('Desktop put file'),
 	desktop_apply_settings: row('Desktop apply settings'),
+	desktop_recreate: row('Desktop recreate'),
 	desktop_settings: row('Desktop settings'),
 	desktop_save_file: row('Desktop save file'),
 	desktop_expose_port: row('Desktop expose port'),

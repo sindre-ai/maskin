@@ -53,6 +53,7 @@ describe('SettingsLayout', () => {
 			'Integrations',
 			'Billing',
 			'Notifications',
+			'Trash',
 			'Skills',
 			'Item types',
 			'Keys and MCP',

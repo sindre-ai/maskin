@@ -77,6 +77,26 @@ export async function resolveDesktopAgent(
 }
 
 /**
+ * Whose computer an admin means. The caller's workspace role (owner or admin) is checked by the
+ * route before this runs; unlike resolveDesktopAgent it lets an agent caller name another agent,
+ * because recreating a stuck computer is the one thing that must work from outside it.
+ * The agent must be named and must be in the workspace.
+ */
+export async function resolveDesktopAgentForAdmin(
+	db: Database,
+	caller: Pick<DesktopCaller, 'workspaceId' | 'requestedAgentId'>,
+): Promise<DesktopAccess> {
+	const requested = caller.requestedAgentId?.toLowerCase()
+	if (requested === undefined || !UUID_RE.test(requested)) {
+		return { ok: false, status: 400, message: 'agent_id is required and must be a UUID' }
+	}
+	if (!(await isAgentInWorkspace(db, caller.workspaceId, requested))) {
+		return { ok: false, status: 404, message: 'Agent not found in this workspace' }
+	}
+	return { ok: true, agentId: requested }
+}
+
+/**
  * The stream relay's check, made at upgrade time from the ticket's claims: the
  * actor must still be allowed to reach that agent's desktop right now (agent:
  * itself; human: a workspace member and the agent still in the workspace).

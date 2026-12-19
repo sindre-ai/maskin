@@ -292,7 +292,7 @@ describe('Subscriptions Routes', () => {
 	describe('GET /api/subscriptions/unread', () => {
 		// The route first lists the entities that can have unread and only then aggregates, so those
 		// selects come off the queue first: the entities the person was mentioned on, then the
-		// onboarding threads.
+		// onboarding threads. The aggregate is then two selects, the mention query and the onboarding one.
 		const candidates = (entityId: string) => [[{ entityId }], []]
 
 		it('returns empty list when nothing unread', async () => {
@@ -310,7 +310,7 @@ describe('Subscriptions Routes', () => {
 			const sub = buildSubscription({ workspaceId: wsId, entityType: 'object', entityId: obj.id })
 			const { app, mockResults } = createTestApp(subscriptionsRoutes, '/api/subscriptions')
 			// After the two candidate selects: aggregate join query → returns the grouped row,
-			// then the inArray fetch for object summaries.
+			// then the onboarding query (nothing here), then the inArray fetch for object summaries.
 			mockResults.selectQueue = [
 				...candidates(obj.id),
 				[
@@ -323,6 +323,7 @@ describe('Subscriptions Routes', () => {
 						latestActivityAt: new Date('2026-01-01T00:00:00Z'),
 					},
 				],
+				[],
 				[obj],
 			]
 			// Suppress unused-var lint by referencing the sub factory
@@ -356,6 +357,7 @@ describe('Subscriptions Routes', () => {
 						latestActivityAt: new Date('2026-01-02T00:00:00Z'),
 					},
 				],
+				[],
 				[obj],
 			]
 
@@ -387,6 +389,7 @@ describe('Subscriptions Routes', () => {
 						latestActivityAt: new Date('2026-01-01T00:00:00Z'),
 					},
 				],
+				[],
 				[obj],
 			]
 
@@ -424,6 +427,7 @@ describe('Subscriptions Routes', () => {
 						latestActivityAt: new Date('2026-01-01T00:00:00Z'),
 					},
 				],
+				[],
 				[obj],
 			]
 

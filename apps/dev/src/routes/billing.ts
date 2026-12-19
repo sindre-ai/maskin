@@ -42,6 +42,7 @@ import { shouldSkipOnboardingKickoff } from '../lib/onboarding/chief-of-staff-ki
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import {
 	SELLABLE_PLANS,
+	createBillingPortalSession,
 	createCheckoutSession,
 	createCreditCheckoutSession,
 	getStripeClient,
@@ -281,6 +282,55 @@ const invoicesRoute = createRoute({
 		},
 		500: {
 			description: 'Stripe is not configured or the invoice list failed',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+const portalBodySchema = z.object({
+	// Where Stripe sends the customer when they close the portal. The browser
+	// passes its own settings address, so the return leg is never hard-coded.
+	return_url: z.string().url(),
+})
+
+const portalResponseSchema = z.object({
+	url: z.string().url(),
+})
+
+const portalRoute = createRoute({
+	method: 'post',
+	path: '/portal',
+	'x-viewer-policy': 'writer',
+	tags: ['billing'],
+	summary: "Open the workspace's Stripe customer portal",
+	description:
+		"Creates a Stripe customer-portal session for the customer stored in the workspace's own billing settings and returns its address. The portal is where a paid customer changes their card, downloads invoices and edits their VAT number. Only human workspace owners and admins can open it.",
+	request: {
+		headers: workspaceIdHeader,
+		body: {
+			content: { 'application/json': { schema: portalBodySchema } },
+			required: true,
+		},
+	},
+	responses: {
+		200: {
+			description: 'Portal session created',
+			content: { 'application/json': { schema: portalResponseSchema } },
+		},
+		400: {
+			description: 'The workspace has no Stripe customer yet',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		403: {
+			description: 'Caller is not a human workspace admin or owner',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		404: {
+			description: 'Workspace not found',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		500: {
+			description: 'Stripe is not configured or the portal session failed',
 			content: { 'application/json': { schema: errorSchema } },
 		},
 	},
@@ -553,6 +603,65 @@ app.openapi(invoicesRoute, async (c) => {
 			error: err instanceof Error ? err.message : String(err),
 		})
 		return c.json(createApiError('INTERNAL_ERROR', 'Failed to list invoices'), 500)
+	}
+})
+
+app.openapi(portalRoute, async (c) => {
+	const db = c.get('db')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	const { return_url } = c.req.valid('json')
+
+	const [workspace] = await db
+		.select({ settings: workspaces.settings })
+		.from(workspaces)
+		.where(eq(workspaces.id, workspaceId))
+		.limit(1)
+	if (!workspace) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+
+	// The portal shows and changes payment details, so it takes the same human
+	// admin/owner gate as checkout. Checked after the existence lookup so a
+	// missing workspace still 404s.
+	if (!(await isWorkspaceHumanAdminOrOwner(db, c.get('actorId'), workspaceId))) {
+		return c.json(
+			createApiError('FORBIDDEN', 'Only workspace owners/admins can manage billing'),
+			403,
+		)
+	}
+
+	// The customer always comes from this workspace's own settings, never from
+	// the request, so one workspace can't open another's portal.
+	const settingsParse = workspaceSettingsSchema.partial().safeParse(workspace.settings ?? {})
+	const customerId = settingsParse.success
+		? (settingsParse.data.billing?.stripe_customer_id ?? null)
+		: null
+	if (!customerId) {
+		return c.json(createApiError('BAD_REQUEST', 'This workspace has no Stripe customer yet'), 400)
+	}
+
+	let stripeEnv: ReturnType<typeof readStripeEnv>
+	try {
+		stripeEnv = readStripeEnv()
+	} catch (err) {
+		logger.error('Stripe is not configured', {
+			error: err instanceof Error ? err.message : String(err),
+		})
+		return c.json(createApiError('INTERNAL_ERROR', 'Stripe is not configured'), 500)
+	}
+
+	try {
+		const session = await createBillingPortalSession(getStripeClient(stripeEnv), {
+			customerId,
+			returnUrl: return_url,
+		})
+		return c.json({ url: session.url }, 200)
+	} catch (err) {
+		logger.error('Stripe portal session creation failed', {
+			workspaceId,
+			error: err instanceof Error ? err.message : String(err),
+		})
+		return c.json(createApiError('INTERNAL_ERROR', 'Failed to open the billing portal'), 500)
 	}
 })
 
@@ -852,6 +961,7 @@ app.openapi(trialSetupRoute, async (c) => {
 			db: c.get('db'),
 			stripe: getStripeClient(),
 			workspaceId,
+			actorId: c.get('actorId'),
 		})
 		return c.json({ client_secret: clientSecret, publishable_key: publishableKey }, 200)
 	} catch (err) {

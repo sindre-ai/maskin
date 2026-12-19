@@ -1534,6 +1534,100 @@ describe('TriggerRunner', () => {
 			expect(sessionManager.createSession).toHaveBeenCalled()
 		})
 
+		// A free trial has a one-time budget and often no period end. Only buying a plan helps, and
+		// that clears the pause by event, so the hourly retry was just refused starts.
+		it('keeps a used-up trial with no period end paused for a day', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			await startWithCron(
+				cronTrigger('ws-trial-full'),
+				new PlanCapExceededError({ plan: 'trial', used: 1054, cap: 1000, periodEnd: null }),
+			)
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockClear()
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockResolvedValue({
+				id: 'session-trial',
+			})
+
+			await vi.advanceTimersByTimeAsync(23 * 60 * 60 * 1000)
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+
+			await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000)
+			expect(sessionManager.createSession).toHaveBeenCalled()
+		})
+
+		// A 14 day trial whose clock has run out never resets on its own either, so it gets the
+		// same day-long pause even though it does carry a (past) period end.
+		it('keeps an ended trial with a past period end paused for a day', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			await startWithCron(
+				cronTrigger('ws-trial-ended'),
+				new PlanCapExceededError({
+					plan: 'trial',
+					used: 200,
+					cap: 714,
+					periodEnd: new Date('2025-12-31T00:00:00Z').getTime(),
+				}),
+			)
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockClear()
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockResolvedValue({
+				id: 'session-trial-ended',
+			})
+
+			await vi.advanceTimersByTimeAsync(23 * 60 * 60 * 1000)
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+
+			await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000)
+			expect(sessionManager.createSession).toHaveBeenCalled()
+		})
+
+		it('keeps an hour pause for a paid plan with no period end', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			await startWithCron(
+				cronTrigger('ws-pro-full'),
+				new PlanCapExceededError({ plan: 'pro', used: 5054, cap: 5000, periodEnd: null }),
+			)
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockClear()
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockResolvedValue({
+				id: 'session-pro',
+			})
+
+			await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+
+			await vi.advanceTimersByTimeAsync(40 * 60 * 1000)
+			expect(sessionManager.createSession).toHaveBeenCalled()
+		})
+
+		it('lifts a used-up trial pause when the plan is bought', async () => {
+			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+			const trigger = cronTrigger('ws-trial-buys')
+			await startWithCron(
+				trigger,
+				new PlanCapExceededError({ plan: 'trial', used: 1054, cap: 1000, periodEnd: null }),
+			)
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockClear()
+			;(sessionManager.createSession as ReturnType<typeof vi.fn>).mockResolvedValue({
+				id: 'session-bought',
+			})
+
+			await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000)
+			expect(sessionManager.createSession).not.toHaveBeenCalled()
+
+			mockResults.select = []
+			bridge.emit('event', {
+				workspace_id: 'ws-trial-buys',
+				entity_type: 'workspace',
+				entity_id: 'ws-trial-buys',
+				action: 'workspace_billing_updated',
+				actor_id: 'actor-1',
+				event_id: 'evt-trial-buys',
+			} as PgEvent)
+			await vi.advanceTimersByTimeAsync(0)
+
+			mockResults.selectQueue = [[trigger], []]
+			await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
+			expect(sessionManager.createSession).toHaveBeenCalled()
+		})
+
 		it('resumes a rejected-credential pause after an hour', async () => {
 			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
 			await startWithCron(

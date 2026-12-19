@@ -48,7 +48,7 @@ describe('buildPlanLimitEmail', () => {
 	})
 
 	it('keeps to the pricing rules: no token count, no top-up offer, no price', () => {
-		for (const plan of ['trial', 'starter', 'pro', 'team', 'ultra']) {
+		for (const plan of ['trial', 'starter', 'standard', 'pro', 'team', 'ultra']) {
 			const { subject, text, html } = buildPlanLimitEmail({ ...base, plan })
 			const all = `${subject}\n${text}\n${html}`.toLowerCase()
 			expect(all).not.toMatch(/token|top-up|top up|kr\b|dkk|\$/)

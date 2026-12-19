@@ -132,6 +132,44 @@ async function loadInitiatedFromObject(
 	return { initiatedFromObjectId: row.id }
 }
 
+/** Longest list of linked tasks one mention covers, so a comment full of links stays cheap. */
+const MENTION_COVERED_TASKS_LIMIT = 10
+
+/**
+ * The tasks a mention comment points at that the mentioned agent drives: uuids found in the comment
+ * text (an object link carries one), kept when they are tasks in the workspace owned by that agent.
+ * The mention session starts from the commented object (often the parent bet) but does these tasks'
+ * work, so it lists them in `config.covers_object_ids` and a wake that starts from one of them
+ * finds it instead of starting a second session for the same agent and task.
+ */
+export async function loadTasksNamedInComment(
+	db: Database,
+	ctx: { workspaceId: string; agentId: string; commentObjectId: string; content: string },
+): Promise<string[]> {
+	const ids = [
+		...new Set(
+			(
+				ctx.content.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) ?? []
+			).map((id) => id.toLowerCase()),
+		),
+	]
+		.filter((id) => id !== ctx.commentObjectId.toLowerCase())
+		.slice(0, MENTION_COVERED_TASKS_LIMIT)
+	if (ids.length === 0) return []
+	const rows = await db
+		.select({ id: objects.id })
+		.from(objects)
+		.where(
+			and(
+				eq(objects.workspaceId, ctx.workspaceId),
+				inArray(objects.id, ids),
+				eq(objects.type, 'task'),
+				eq(objects.driver, ctx.agentId),
+			),
+		)
+	return rows.map((r) => r.id)
+}
+
 /**
  * Guards the objects-table hydration lookup: `objects.id` is a uuid column, so
  * probing it with a non-UUID entity id (e.g. a slack channel key) would raise
@@ -231,6 +269,13 @@ const RETRY_AT_MAX_MS = QUEUE_RETENTION_MS
  * whole billing cycle on missing metadata.
  */
 const PLAN_CAP_FALLBACK_SUPPRESSION_MS = 60 * 60_000
+
+/**
+ * Fallback pause for a free trial that used up its one-time budget and has no period end. Nothing
+ * resets it but the owner picking a plan, and a purchase logs a workspace event that clears the
+ * pause at once (`SUPPRESSION_CLEARING_ACTIONS`), so an hourly retry only adds refused starts.
+ */
+const TRIAL_CAP_FALLBACK_SUPPRESSION_MS = 24 * 60 * 60_000
 
 /**
  * Pause for "this workspace has a credential, but it was rejected". It may come
@@ -640,7 +685,15 @@ export class TriggerRunner {
 			const until =
 				err.periodEnd !== null && err.periodEnd > now.getTime()
 					? new Date(err.periodEnd)
-					: new Date(now.getTime() + PLAN_CAP_FALLBACK_SUPPRESSION_MS)
+					: new Date(
+							now.getTime() +
+								// A trial with no future reset (no end date, or a 14 day clock that has
+								// already run out) never resets on its own, so it gets the day-long
+								// pause rather than retrying hourly; a paid plan keeps the hour.
+								(err.plan === 'trial'
+									? TRIAL_CAP_FALLBACK_SUPPRESSION_MS
+									: PLAN_CAP_FALLBACK_SUPPRESSION_MS),
+						)
 			await this.suppressWorkspace(
 				workspaceId,
 				{
@@ -3631,6 +3684,20 @@ export class CommentDispatcher {
 		}
 
 		const initiatedFrom = await loadInitiatedFromObject(this.db, ctx.objectId)
+		// A mention on a bet that links the agent's own task is that task's work: say so, so a wake
+		// that starts from the task (created at todo) does not start a second session.
+		const coveredTaskIds = await loadTasksNamedInComment(this.db, {
+			workspaceId: ctx.workspaceId,
+			agentId: ctx.actor.id,
+			commentObjectId: ctx.objectId,
+			content: ctx.content,
+		}).catch((err) => {
+			logger.warn('Could not read the tasks a mention names', {
+				objectId: ctx.objectId,
+				error: String(err),
+			})
+			return [] as string[]
+		})
 		startSession({
 			workspaceId: ctx.workspaceId,
 			actorId: ctx.actor.id,
@@ -3656,6 +3723,7 @@ export class CommentDispatcher {
 				...(hopDepth ? { hop_depth: hopDepth } : {}),
 				...(originConversationId ? { origin_conversation_id: originConversationId } : {}),
 				...(notifyOnComplete ? { notify_on_complete: true } : {}),
+				...(coveredTaskIds.length > 0 ? { covers_object_ids: coveredTaskIds } : {}),
 			},
 			spawnedBySessionId,
 			triggerSource: 'comment_fallback',

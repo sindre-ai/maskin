@@ -23,6 +23,7 @@ describe('objects-filter-model', () => {
 				sort: DEFAULT_SORT,
 				order: DEFAULT_ORDER,
 				metadata: {},
+				metadataNot: {},
 				includeArchived: false,
 			})
 		})
@@ -77,6 +78,31 @@ describe('objects-filter-model', () => {
 			const model = fromUrlSearch({ metadata: source })
 			source.priority = 'changed'
 			expect(model.metadata).toEqual({ priority: '5' })
+		})
+	})
+
+	describe('negated field filters', () => {
+		it('sends them as not.metadata.<field> next to the plain ones', () => {
+			const params = toListParams({
+				...baseModel(),
+				metadata: { segment: 'smb,enterprise' },
+				metadataNot: { business_type: 'retail,logistics' },
+			})
+			expect(params['metadata.segment']).toBe('smb,enterprise')
+			expect(params['not.metadata.business_type']).toBe('retail,logistics')
+		})
+
+		it('keeps them out of the saved display settings', () => {
+			const body = toDisplaySettingsBody({
+				...baseModel(),
+				metadataNot: { business_type: 'retail' },
+			})
+			expect(body.filters).toBeUndefined()
+		})
+
+		it('counts as display intent in the URL shape check', () => {
+			expect(urlIsInDefaultShape({}, {}, { business_type: 'retail' })).toBe(false)
+			expect(urlIsInDefaultShape({}, {}, {})).toBe(true)
 		})
 	})
 

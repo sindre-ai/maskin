@@ -120,12 +120,14 @@ const TOOLING_MESSAGE =
 	'Audio extraction is not available on this server (ffmpeg is not installed). Ask the operator to install ffmpeg.'
 
 /**
- * Reads the first audio stream and the container duration. A file with no audio
+ * Reads the audio streams and the container duration. A file with no audio
  * stream (a silent screen recording, an image renamed .mp4) is not transcribable;
  * a missing duration is allowed (some webm files omit it) and left to the
  * chunk-count limit.
  */
-async function probe(inputPath: string): Promise<{ durationSeconds: number | null }> {
+async function probe(
+	inputPath: string,
+): Promise<{ durationSeconds: number | null; audioStreams: number }> {
 	let stdout: string
 	try {
 		;({ stdout } = await run(
@@ -134,7 +136,7 @@ async function probe(inputPath: string): Promise<{ durationSeconds: number | nul
 				'-v',
 				'error',
 				'-select_streams',
-				'a:0',
+				'a',
 				'-show_entries',
 				'stream=codec_type:format=duration',
 				'-of',
@@ -167,7 +169,10 @@ async function probe(inputPath: string): Promise<{ durationSeconds: number | nul
 		)
 	}
 	const duration = Number(parsed.format?.duration)
-	return { durationSeconds: Number.isFinite(duration) && duration > 0 ? duration : null }
+	return {
+		durationSeconds: Number.isFinite(duration) && duration > 0 ? duration : null,
+		audioStreams: parsed.streams.length,
+	}
 }
 
 function tooLong(audioSeconds: number | null): FileTranscriptionError {
@@ -179,8 +184,30 @@ function tooLong(audioSeconds: number | null): FileTranscriptionError {
 	)
 }
 
-/** Decodes the first audio track to numbered 16 kHz mono WAV chunks and returns their paths in order. */
-async function extractChunks(inputPath: string, dir: string): Promise<string[]> {
+/**
+ * ffmpeg arguments that pick the audio. A file with one audio stream is read as
+ * is. A file with several (a Mac screen recording keeps system audio and the
+ * microphone as separate tracks, and the first can be digital silence) has all of
+ * them mixed into one, at full volume (`normalize=0`), so the voice is heard
+ * whichever track it is on.
+ */
+export function audioSelectionArgs(audioStreams: number): string[] {
+	if (audioStreams <= 1) return ['-map', '0:a:0']
+	const inputs = Array.from({ length: audioStreams }, (_, i) => `[0:a:${i}]`).join('')
+	return [
+		'-filter_complex',
+		`${inputs}amix=inputs=${audioStreams}:duration=longest:normalize=0[mix]`,
+		'-map',
+		'[mix]',
+	]
+}
+
+/** Decodes the audio to numbered 16 kHz mono WAV chunks and returns their paths in order. */
+async function extractChunks(
+	inputPath: string,
+	dir: string,
+	audioStreams: number,
+): Promise<string[]> {
 	try {
 		await run(
 			'ffmpeg',
@@ -193,8 +220,7 @@ async function extractChunks(inputPath: string, dir: string): Promise<string[]> 
 				// One second past the limit, so a file over it is seen as over it.
 				'-t',
 				String(MAX_TRANSCRIBE_AUDIO_SECONDS + 1),
-				'-map',
-				'0:a:0',
+				...audioSelectionArgs(audioStreams),
 				'-vn',
 				'-ac',
 				'1',
@@ -260,8 +286,14 @@ function failureFor(result: Extract<TranscribeResult, { ok: false }>): FileTrans
 
 function isRetryable(result: Extract<TranscribeResult, { ok: false }>): boolean {
 	if (result.reason === 'exception') return true
+	// A 401 or 402 is retried once as well: on 7 Dec a chunk was refused mid-file
+	// and the next request went through, so one refusal is not yet a key problem.
 	return (
-		result.reason === 'upstream_error' && (result.status === 429 || (result.status ?? 0) >= 500)
+		result.reason === 'upstream_error' &&
+		(result.status === 401 ||
+			result.status === 402 ||
+			result.status === 429 ||
+			(result.status ?? 0) >= 500)
 	)
 }
 
@@ -391,14 +423,14 @@ export async function transcribeStoredFile(
 			throw new FileTranscriptionError('storage_error', 'The file could not be read from storage.')
 		}
 
-		const { durationSeconds } = await probe(inputPath)
+		const { durationSeconds, audioStreams } = await probe(inputPath)
 		if (durationSeconds !== null && durationSeconds > MAX_TRANSCRIBE_AUDIO_SECONDS) {
 			throw tooLong(durationSeconds)
 		}
 
 		const chunkDir = join(dir, 'chunks')
 		await mkdir(chunkDir)
-		const chunks = await extractChunks(inputPath, chunkDir)
+		const chunks = await extractChunks(inputPath, chunkDir, audioStreams)
 		if (chunks.length === 0) {
 			throw new FileTranscriptionError('not_transcribable', 'This file has no audio to transcribe.')
 		}
@@ -447,7 +479,21 @@ export async function transcribeStoredFile(
 						offsetSeconds: index * TRANSCRIBE_CHUNK_SECONDS,
 					}
 				}
-				if (attempt >= 2 || !isRetryable(result)) throw failureFor(result)
+				const willRetry = attempt < 2 && isRetryable(result)
+				// The provider's own words go to the log, with the chunk, so a failure
+				// can be read afterwards; the person only gets the plain message.
+				logger[willRetry ? 'warn' : 'error']('file-transcription: the provider failed a chunk', {
+					fileId: input.file.id,
+					chunk: index + 1,
+					of: chunks.length,
+					attempt,
+					willRetry,
+					model,
+					reason: result.reason,
+					status: result.status,
+					providerMessage: result.providerMessage,
+				})
+				if (!willRetry) throw failureFor(result)
 				await sleep(RETRY_DELAY_MS)
 			}
 		})

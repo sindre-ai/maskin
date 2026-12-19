@@ -124,6 +124,9 @@ describe('saving an email draft as an agent with no mailbox', () => {
 		const s = await setup({ mailbox: null })
 		const node = await createDraft(s, 'agent', EMAIL_METADATA)
 		expect(node.warnings).toEqual([NO_MAILBOX_DRAFT_WARNING])
+		// It names the tool it blocks, so it cannot be read as "this email can never go out".
+		expect(NO_MAILBOX_DRAFT_WARNING).toContain('resend_send_email')
+		expect(NO_MAILBOX_DRAFT_WARNING).not.toContain('cannot be sent from your address')
 		expect(node.id).toBeTruthy()
 	})
 

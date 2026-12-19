@@ -2547,7 +2547,7 @@ function assertWriteStaysInSessionWorkspace(
 
 /**
  * Pilot flows hold the Maskin tools that leave the company or cannot be undone (delete_object,
- * delete_file, delete_loop, delete_trigger, create_notification) and any tool nobody classified,
+ * delete_file, delete_loop, delete_trigger, fork_loop) and any tool nobody classified,
  * such as an extension's. For those, with a session, the API is asked first: a session under a
  * flow in pilot is refused and a card goes to a person; after they approve that exact call, the
  * repeated call goes through once. A call with no session (a person's own chat) is not asked.
@@ -12103,6 +12103,29 @@ ${claudeCredsBlock}`,
 			)
 			return {
 				_meta: meta('desktop_apply_settings', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'desktop_recreate',
+		{
+			description: tools.desktop_recreate.description,
+			inputSchema: tools.desktop_recreate.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const result = await apiCall(
+				config,
+				'POST',
+				desktopPath('/api/desktop/recreate', args.agent_id),
+				{},
+				{ workspaceId: args.workspace_id },
+			)
+			return {
+				_meta: meta('desktop_recreate', config, args.workspace_id),
 				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
 			}
 		},

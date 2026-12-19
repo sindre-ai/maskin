@@ -1,4 +1,9 @@
-import { type BillingBuyCreditsInput, type BillingCheckoutInput, api } from '@/lib/api'
+import {
+	type BillingBuyCreditsInput,
+	type BillingCheckoutInput,
+	type BillingPortalInput,
+	api,
+} from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import type { DailyBudget } from '@maskin/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -29,6 +34,12 @@ export function useStripeCheckout(workspaceId: string) {
 export function useBuyCredits(workspaceId: string) {
 	return useMutation({
 		mutationFn: (input: BillingBuyCreditsInput) => api.billing.buyCredits(workspaceId, input),
+	})
+}
+
+export function useBillingPortal(workspaceId: string) {
+	return useMutation({
+		mutationFn: (input: BillingPortalInput) => api.billing.portal(workspaceId, input),
 	})
 }
 

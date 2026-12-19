@@ -23,6 +23,14 @@ describe('signup_to_first_result', () => {
 		expect(isFlowStep('signup_to_first_result', 'intro_shown')).toBe(true)
 		expect(isFlowStep('signup_to_first_result', 'intro_clicked')).toBe(true)
 	})
+
+	it('has the card steps before the first run', () => {
+		expect(isFlowStep('signup_to_first_result', 'card_shown')).toBe(true)
+		expect(isFlowStep('signup_to_first_result', 'card_saved')).toBe(true)
+		expect(FLOW_STEPS.signup_to_first_result.indexOf('card_saved')).toBeLessThan(
+			FLOW_STEPS.signup_to_first_result.indexOf('first_run_started'),
+		)
+	})
 })
 
 describe('integration_connect', () => {

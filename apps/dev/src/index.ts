@@ -57,6 +57,7 @@ import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
 import { withRunTiming } from './lib/run-timing'
 import { runSeededSkillSyncOnBoot } from './lib/seeded-skill-boot'
+import { warmStripeSeatPriceIds } from './lib/stripe'
 import { isWorkspaceMember } from './lib/workspace-auth'
 import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
 import { fetchServerHealth } from './services/agent-server-client'
@@ -516,6 +517,11 @@ if (stripeSyncWorkspaceId && stripeSyncActorId && stripeSyncLoopId) {
 	stripePaymentSyncJob.start()
 	logger.info('Stripe payment sync started')
 }
+
+// Resolve any seat price given as a Stripe lookup key at boot, without blocking
+// startup. A bad key is logged with its env var and key here rather than only on
+// the first buyer's checkout. Price ids pass through, so production makes no call.
+warmStripeSeatPriceIds()
 
 // Luma registrations: every 30 minutes reads the guest list of each Luma event between planned
 // and live and writes the approved count as a luma.registrations reading. No model in the path.

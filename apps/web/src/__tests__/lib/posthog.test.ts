@@ -292,6 +292,11 @@ describe('posthog helper', () => {
 					web_vitals_allowed_metrics: ['LCP', 'INP'],
 				},
 				autocapture: false,
+				capture_exceptions: {
+					capture_unhandled_errors: true,
+					capture_unhandled_rejections: true,
+					capture_console_errors: false,
+				},
 				before_send: beforeSend,
 			})
 			expect(isPosthogReady()).toBe(true)

@@ -62,7 +62,32 @@ describe('create_objects missing-key errors', () => {
 		expect(text).toContain('Missing required key "$id"')
 		expect(text).toContain('Missing required key "type"')
 		expect(text).toContain('Missing required key "status"')
+		expect(text).toContain('Missing required key "title"')
 		expect(text).toContain(CREATE_OBJECTS_EXAMPLE_CALL)
+	})
+
+	it('names title when a node has none, and never reaches the API', async () => {
+		const fetchSpy = vi.spyOn(globalThis, 'fetch')
+		const { isError, text: raw } = await callCreateObjects({
+			workspace_id: WS_ID,
+			nodes: [{ $id: 'n1', type: 'insight', status: 'new' }],
+		})
+		expect(isError).toBe(true)
+		const text = issueMessages(raw)
+		expect(text).toContain('Missing required key "title"')
+		expect(text).not.toContain('Missing required key "status"')
+		expect(fetchSpy).not.toHaveBeenCalled()
+	})
+
+	it('rejects an empty or whitespace-only title and says so', async () => {
+		for (const title of ['', '   ']) {
+			const { isError, text: raw } = await callCreateObjects({
+				workspace_id: WS_ID,
+				nodes: [{ $id: 'n1', type: 'task', status: 'todo', title }],
+			})
+			expect(isError, JSON.stringify(title)).toBe(true)
+			expect(issueMessages(raw)).toContain('The key "title" is empty')
+		}
 	})
 
 	it('names only the key that is missing', async () => {
