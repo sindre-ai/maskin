@@ -437,7 +437,11 @@ describe('Agent intro — agent creator (Chief of Staff style)', () => {
 			return rows.length > 0 ? rows : undefined
 		})
 		expect(chats).toHaveLength(1)
-		expect(capturesOf('agent_intro_sent')[0]?.[2]).toMatchObject({ resolved_via: 'person_started' })
+		const sent = await waitFor(() => {
+			const calls = capturesOf('agent_intro_sent')
+			return calls.length > 0 ? calls : undefined
+		})
+		expect(sent?.[0]?.[2]).toMatchObject({ resolved_via: 'person_started' })
 	})
 
 	it('skips unattended_origin for a session started by a trigger', async () => {
