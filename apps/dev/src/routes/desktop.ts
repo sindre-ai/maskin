@@ -493,11 +493,33 @@ const execRoute = createRoute({
 type ControlAction = 'screenshot' | 'input' | 'exec'
 
 // What an agent is told when a saved password was not typed. Fixed text: the computer's own
-// reply is never passed on, because it can sit next to the secret.
+// reply is never passed on, because it can sit next to the secret. The computer sends a
+// one-word reason that names the failing check; anything outside this list falls back to the
+// general message, so a compromised computer cannot put words in this text.
 const NOT_A_PASSWORD_FIELD_MESSAGE =
 	'The saved password was not typed: the focused field is not a password field, or the page could not confirm it. Nothing was typed.'
 const NOT_A_PASSWORD_FIELD_HINT =
 	'Click the password field, take a screenshot to see it has focus, then send the reference again. If the page shows the password as plain text, switch it back to hidden first.'
+const NOT_A_PASSWORD_REASONS: Record<string, string> = {
+	no_debugging_port:
+		'The saved password was not typed: the browser did not answer the check the computer makes right before typing, so it could not confirm the field. Nothing was typed. The browser must run with its debugging port open, which needs one restart after desktop_apply_settings.',
+	no_page:
+		'The saved password was not typed: no browser page had focus when the computer checked. Nothing was typed. Click the page, click the password field, then send the reference again. On some login pages a click leaves focus on the page body, so press Tab until the field takes focus.',
+	several_pages:
+		'The saved password was not typed: more than one browser page on screen showed a focused password field when the computer checked, so it could not tell which one to type into. Nothing was typed. Close or park the other windows or tabs, bring the login page to the front, then send the reference again.',
+	frame:
+		'The saved password was not typed: the focused field sits inside a frame from another site, which the computer cannot check. Nothing was typed. Open the login page directly instead of inside another page, then send the reference again.',
+	unreadable:
+		'The saved password was not typed: the computer could not read the page it had focus on. Nothing was typed. Reload the login page, click the password field, then send the reference again.',
+	not_visible:
+		'The saved password was not typed: the page with a focused password field is not the page on screen, so the computer would not type into it. Nothing was typed. Switch to that browser window or tab, click the password field, then send the reference again.',
+	not_password:
+		'The saved password was not typed: the focused field is not a password field. Nothing was typed. A field counts when it is an input of type password, or the page declares it as a password field by the web standard (autocomplete current-password or new-password). On some login pages a click on the password box leaves focus on the page body, so press Tab until the field takes focus, then send the reference again.',
+}
+
+function notAPasswordMessage(reason: string | undefined): string {
+	return NOT_A_PASSWORD_REASONS[reason ?? ''] ?? NOT_A_PASSWORD_FIELD_MESSAGE
+}
 const OLD_COMPUTER_MESSAGE =
 	'This computer is an older version that cannot check which field has focus, so the saved password was not typed. Nothing was typed. Run desktop_apply_settings to bring this computer up to date without losing its saved logins, then send the reference again. If that says chromium_restart_needed, the browser has to be restarted once first, which closes its open pages.'
 
@@ -624,12 +646,13 @@ async function forwardControl(c: Ctx, action: ControlAction, body: unknown) {
 			agentId,
 			status: result.status,
 		})
-		const refusal = (result.body as { error?: string; message?: string } | null) ?? {}
+		const refusal =
+			(result.body as { error?: string; message?: string; reason?: string } | null) ?? {}
 		if (result.status === 409 && refusal.error === 'not_a_password_field') {
 			return c.json(
 				createApiError(
 					'CONFLICT',
-					NOT_A_PASSWORD_FIELD_MESSAGE,
+					notAPasswordMessage(refusal.reason),
 					undefined,
 					NOT_A_PASSWORD_FIELD_HINT,
 				),

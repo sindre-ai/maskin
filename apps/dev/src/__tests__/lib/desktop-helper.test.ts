@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -51,6 +51,131 @@ describe('desktop helper source', () => {
 
 	it('knows the action an old computer lacks', () => {
 		expect(DESKTOP_HELPER_SOURCE).toContain('type_secret')
+	})
+})
+
+// The focus check runs inside the page. Run the same probe against fake documents, so the
+// words it answers with (and so which fields a saved password may go into) are checked
+// without a browser: a password field is accepted, an unfocused document, a plain text field
+// and a frame from another site are not.
+describe('desktop focus probe', () => {
+	const probe = () => {
+		const source = readFileSync(
+			new URL('../../../../../docker/desktop/desktopd.py', import.meta.url),
+			'utf8',
+		)
+		const match = source.match(/FOCUS_PROBE = """([\s\S]*?)"""/)
+		if (!match) throw new Error('FOCUS_PROBE not found in desktopd.py')
+		return match[1]
+	}
+	const run = (document: unknown) => {
+		const fn = new Function('document', `return ${probe()}`) as (d: unknown) => string
+		return fn(document)
+	}
+	const input = (fields: Record<string, unknown>) => ({ tagName: 'INPUT', ...fields })
+
+	it('accepts an input of type password', () => {
+		expect(run({ hasFocus: () => true, activeElement: input({ type: 'password' }) })).toBe(
+			'password',
+		)
+	})
+
+	it('accepts a field the page declares as a password field by autocomplete', () => {
+		const current = input({ type: 'text', autocomplete: 'current-password' })
+		const newOne = input({ type: 'text', autocomplete: 'new-password' })
+		expect(run({ hasFocus: () => true, activeElement: current })).toBe('password')
+		expect(run({ hasFocus: () => true, activeElement: newOne })).toBe('password')
+	})
+
+	it('refuses a plain text field, even one that only looks masked', () => {
+		expect(run({ hasFocus: () => true, activeElement: input({ type: 'text' }) })).toBe('other')
+		expect(
+			run({ hasFocus: () => true, activeElement: input({ type: 'text', autocomplete: 'off' }) }),
+		).toBe('other')
+	})
+
+	it('refuses an unfocused document', () => {
+		expect(run({ hasFocus: () => false, activeElement: input({ type: 'password' }) })).toBe(
+			'unfocused',
+		)
+	})
+
+	it('refuses a frame from another site it cannot read', () => {
+		expect(
+			run({ hasFocus: () => true, activeElement: { tagName: 'IFRAME', contentDocument: null } }),
+		).toBe('frame')
+	})
+
+	it('follows focus into a same-origin frame and a shadow root', () => {
+		const inFrame = {
+			tagName: 'IFRAME',
+			contentDocument: { activeElement: input({ type: 'password' }) },
+		}
+		const inShadow = { tagName: 'DIV', shadowRoot: { activeElement: input({ type: 'password' }) } }
+		expect(run({ hasFocus: () => true, activeElement: inFrame })).toBe('password')
+		expect(run({ hasFocus: () => true, activeElement: inShadow })).toBe('password')
+	})
+})
+
+// Which page a saved password may go into. The decision runs in the helper under python3, so
+// run it here for real. Two pages answering focused where only one holds the password is the
+// case that refused a saved Facebook password on 18 Dec and hid the real field behind a
+// several-pages refusal; everything that is not one on-screen password field still refuses.
+describe('desktop saved-password page choice', () => {
+	const choose = (answers: [string, boolean][]) => {
+		const helper = join(dir, 'desktopd.py')
+		copyFileSync(new URL('../../../../../docker/desktop/desktopd.py', import.meta.url), helper)
+		const script = [
+			'import json, sys',
+			`sys.path.insert(0, ${JSON.stringify(dir)})`,
+			'import desktopd',
+			'print(json.dumps(desktopd.choose_secret_page(json.loads(sys.argv[1]))))',
+		].join('\n')
+		const out = execFileSync('python3', ['-I', '-c', script, JSON.stringify(answers)], {
+			encoding: 'utf8',
+		})
+		return JSON.parse(out)
+	}
+
+	it('picks the on-screen page holding the password when two pages answer focused', () => {
+		expect(
+			choose([
+				['password', true],
+				['other', true],
+			]),
+		).toEqual([0, null])
+		expect(
+			choose([
+				['other', true],
+				['password', true],
+			]),
+		).toEqual([1, null])
+	})
+
+	it('refuses when two pages on screen both hold a focused password field', () => {
+		expect(
+			choose([
+				['password', true],
+				['password', true],
+			]),
+		).toEqual([null, 'several_pages'])
+	})
+
+	it('refuses a password field on a page that is not on screen', () => {
+		expect(
+			choose([
+				['password', false],
+				['other', true],
+			]),
+		).toEqual([null, 'not_visible'])
+	})
+
+	it('refuses a focused text field, an unfocused page and a frame it cannot read', () => {
+		expect(choose([['other', true]])).toEqual([null, 'not_password'])
+		expect(choose([['unfocused', true]])).toEqual([null, 'no_page'])
+		expect(choose([['frame', true]])).toEqual([null, 'frame'])
+		expect(choose([['unreadable', true]])).toEqual([null, 'unreadable'])
+		expect(choose([])).toEqual([null, 'no_page'])
 	})
 })
 
