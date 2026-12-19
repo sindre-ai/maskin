@@ -1816,6 +1816,7 @@ app.openapi(postMessageRoute, (async (c) => {
 			replyThreadRootId: body.thread_root_id ?? turnThreadRootId,
 			originMessageId: turnMessageId,
 			source: 'post',
+			contentLength: body.content.length,
 		})
 		shareReplyDigest(db, {
 			conversationId: id,

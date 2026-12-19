@@ -6,6 +6,7 @@ import { useState } from 'react'
 
 export const PLAN_NAME: Record<PaidPlan, string> = {
 	starter: 'Starter',
+	standard: 'Standard',
 	pro: 'Pro',
 	team: 'Team',
 	ultra: 'Ultra',

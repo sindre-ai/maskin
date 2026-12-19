@@ -305,7 +305,7 @@ describe('batch write tools reject bad input instead of returning an empty succe
 			if (!schema) throw new Error('create_objects not registered')
 			const parsed = schema.safeParse({
 				workspace_id: WS_ID,
-				nodes: [{ $id: 'a', type: 'bet', status: 'opportunity' }],
+				nodes: [{ $id: 'a', type: 'bet', status: 'opportunity', title: 'A bet' }],
 				harmless_extra: true,
 			})
 			expect(parsed.success).toBe(true)

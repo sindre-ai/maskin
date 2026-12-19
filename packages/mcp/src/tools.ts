@@ -117,6 +117,10 @@ const createObjectsMissingKey = (key: string, where: 'call' | 'node') => ({
 	required_error: `Missing required key "${key}" on the ${where}. Correct call: ${CREATE_OBJECTS_EXAMPLE_CALL}`,
 })
 
+// A key that is present but empty or only spaces fails the same way, with the same example call.
+const createObjectsBlankKey = (key: string) =>
+	`The key "${key}" is empty. Give it a short name. Correct call: ${CREATE_OBJECTS_EXAMPLE_CALL}`
+
 // A missing-key message that names the key and, where it helps, shows a correct call. Static text:
 // it only fires when the key is absent, so it never echoes a received value.
 const requiredKey = (key: string, what: string, example?: string) => ({
@@ -403,7 +407,7 @@ export const tools = {
 	// ─── Objects ─────────────────────────────────────────────
 	create_objects: {
 		description:
-			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
+			'Create objects with optional relationships in one atomic call. Call get_workspace_schema first (statuses, metadata fields and relationship types vary per workspace). To create a Loop use create_loop. Edges may use $id references to nodes in this call, or existing UUIDs. Attach files by uploading with create_file (or choosing from list_files) and passing `file_ids` on a node. In human-facing text use titles, not UUIDs; add a short id suffix only when two titles are near-identical. Example: create_objects({ nodes: [{ $id: "a", type: "task", status: "todo", title: "Short title" }], edges: [{ source: "<uuid>", target: "a", type: "relates_to" }] }).',
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			full_reply: fullReplyField,
@@ -418,7 +422,11 @@ export const tools = {
 							.describe(
 								"Object type. Call get_workspace_schema first for this workspace's actual configured types; do not assume a fixed set.",
 							),
-						title: z.string().optional(),
+						title: z
+							.string(createObjectsMissingKey('title', 'node'))
+							.trim()
+							.min(1, createObjectsBlankKey('title'))
+							.describe('Required short name.'),
 						content: z
 							.string()
 							.optional()
@@ -3178,6 +3186,14 @@ export const tools = {
 		inputSchema: z.object({
 			workspace_id: optionalWorkspaceId,
 			agent_id: optionalDesktopAgentId,
+		}),
+	},
+	desktop_recreate: {
+		description:
+			"Delete an agent's computer and start a fresh one, for a computer that is stuck (every desktop call fails while the host is fine). WARNING: everything on that computer is lost for good: saved logins and passwords in its browser, open pages and any file not saved to the workspace. The agent must sign in to its sites again afterwards, so try desktop_apply_settings or a browser restart first and use this as the last step. Only a workspace owner or admin may call it, and an agent only if it holds that role; anyone else gets 403. Works on any agent in the workspace, agent_id is required. If the old computer cannot be deleted, nothing is changed and you get an error. If it is deleted but the new one cannot start, you get a 503: run it again, or the agent's next desktop call starts one. Returns agent_id, removed (false when it had no computer) and created (true).",
+		inputSchema: z.object({
+			workspace_id: optionalWorkspaceId,
+			agent_id: z.string().uuid().describe('Whose computer to delete and recreate.'),
 		}),
 	},
 	desktop_settings: {

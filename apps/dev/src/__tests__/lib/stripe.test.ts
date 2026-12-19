@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
 	CREDIT_TOPUP_BOUNDS_MINOR,
 	CREDIT_TOPUP_METADATA_KIND,
+	MASKIN_ARCHIVED_STARTER_349_PRICE_ID,
 	createCheckoutSession,
 	createCreditCheckoutSession,
 	hardCapForPrice,
@@ -14,6 +15,8 @@ import {
 	priceIdsFromSubscription,
 	readStripeEnv,
 	resetStripeClientForTests,
+	resetStripeLookupKeyCacheForTests,
+	resolveSeatPriceIds,
 	resolveWorkspaceIdFromEvent,
 	seatPriceLines,
 	seatsForSubscription,
@@ -30,6 +33,7 @@ const VALID_ENV = {
 	STRIPE_PRICE_TEAM_DKK: 'price_team_dkk',
 	STRIPE_PRICE_ULTRA_DKK: 'price_ultra_dkk',
 	STRIPE_PRICE_STARTER_SEAT_DKK: 'price_starter_seat',
+	STRIPE_PRICE_STANDARD_SEAT_DKK: 'price_standard_seat',
 	STRIPE_PRICE_PRO_SEAT_DKK: 'price_pro_seat',
 	STRIPE_PRICE_ULTRA_BASE_DKK: 'price_ultra_base',
 	STRIPE_PRICE_ULTRA_SEAT_DKK: 'price_ultra_seat',
@@ -38,6 +42,7 @@ const VALID_ENV = {
 
 beforeEach(() => {
 	resetStripeClientForTests()
+	resetStripeLookupKeyCacheForTests()
 })
 
 afterEach(() => {
@@ -51,12 +56,14 @@ describe('readStripeEnv', () => {
 		expect(env.priceCreditsCustom).toBe('price_credits_custom_test')
 		expect(env.priceDkk).toEqual({
 			starter: 'price_starter_dkk',
+			standard: null,
 			pro: 'price_pro_dkk',
 			team: 'price_team_dkk',
 			ultra: 'price_ultra_dkk',
 		})
 		expect(env.priceSeat).toEqual({
 			starter: 'price_starter_seat',
+			standard: 'price_standard_seat',
 			pro: 'price_pro_seat',
 			ultraBase: 'price_ultra_base',
 			ultraSeat: 'price_ultra_seat',
@@ -99,7 +106,7 @@ describe('readStripeEnv', () => {
 				MASKIN_PRO_HARD_CAP_USD_CENTS: stale,
 				MASKIN_TEAM_HARD_CAP_USD_CENTS: stale,
 			})
-			expect(hardCapForPrice('pro', 'price_pro_dkk', env)).toBe(714)
+			expect(hardCapForPrice('pro', 'price_pro_dkk', env)).toBe(5_886)
 		}
 	})
 })
@@ -107,19 +114,25 @@ describe('readStripeEnv', () => {
 describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 	const env = readStripeEnv(VALID_ENV)
 
-	it('builds one seat-price line for Starter and Pro', () => {
+	it('builds one seat-price line for Starter, Standard and Pro', () => {
 		expect(seatPriceLines('starter', 1, env)).toEqual([
 			{ price: 'price_starter_seat', quantity: 1 },
 		])
 		expect(seatPriceLines('starter', 3, env)).toEqual([
 			{ price: 'price_starter_seat', quantity: 3 },
 		])
+		expect(seatPriceLines('standard', 3, env)).toEqual([
+			{ price: 'price_standard_seat', quantity: 3 },
+		])
 		expect(seatPriceLines('pro', 3, env)).toEqual([{ price: 'price_pro_seat', quantity: 3 }])
 	})
 
-	it('builds an Ultra base line plus extra-user lines, omitting the extra line at one seat', () => {
+	it('builds an Ultra base line for three included users, plus extra users beyond three', () => {
+		// Base covers three users, so 1 to 3 seats bill the base line only.
 		expect(seatPriceLines('ultra', 1, env)).toEqual([{ price: 'price_ultra_base', quantity: 1 }])
-		expect(seatPriceLines('ultra', 3, env)).toEqual([
+		expect(seatPriceLines('ultra', 3, env)).toEqual([{ price: 'price_ultra_base', quantity: 1 }])
+		// Five seats bill the base plus two extra users.
+		expect(seatPriceLines('ultra', 5, env)).toEqual([
 			{ price: 'price_ultra_base', quantity: 1 },
 			{ price: 'price_ultra_seat', quantity: 2 },
 		])
@@ -138,6 +151,7 @@ describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 
 	it('maps the per-seat prices, the old kroner prices and the two old dollar prices to a plan', () => {
 		expect(planForPriceId('price_starter_seat', env)).toBe('starter')
+		expect(planForPriceId('price_standard_seat', env)).toBe('standard')
 		expect(planForPriceId('price_pro_seat', env)).toBe('pro')
 		expect(planForPriceId('price_ultra_base', env)).toBe('ultra')
 		expect(planForPriceId('price_ultra_seat', env)).toBe('ultra')
@@ -147,6 +161,9 @@ describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 		expect(planForPriceId('price_ultra_dkk', env)).toBe('ultra')
 		expect(planForPriceId('price_pro', env)).toBe('pro')
 		expect(planForPriceId('price_team', env)).toBe('team')
+		// The one live trial subscription still sits on the archived Starter 349
+		// price; it must read as Standard, not Starter.
+		expect(planForPriceId(MASKIN_ARCHIVED_STARTER_349_PRICE_ID, env)).toBe('standard')
 	})
 
 	it('returns null for an unknown price id', () => {
@@ -154,15 +171,87 @@ describe('seatPriceLines / planForPriceId / hardCapForPrice', () => {
 	})
 
 	it('stores the kroner-derived cap for a kroner price', () => {
-		expect(hardCapForPrice('starter', 'price_starter_dkk', env)).toBe(286)
-		expect(hardCapForPrice('pro', 'price_pro_dkk', env)).toBe(714)
+		expect(hardCapForPrice('starter', 'price_starter_dkk', env)).toBe(529)
+		expect(hardCapForPrice('standard', 'price_standard_seat', env)).toBe(1_043)
+		expect(hardCapForPrice('standard', MASKIN_ARCHIVED_STARTER_349_PRICE_ID, env)).toBe(1_043)
+		expect(hardCapForPrice('pro', 'price_pro_dkk', env)).toBe(5_886)
 		expect(hardCapForPrice('team', 'price_team_dkk', env)).toBe(1_571)
-		expect(hardCapForPrice('ultra', 'price_ultra_dkk', env)).toBe(4_286)
+		expect(hardCapForPrice('ultra', 'price_ultra_dkk', env)).toBe(14_800)
 	})
 
 	it('keeps the old dollar cap while a subscription is on an old dollar price', () => {
 		expect(hardCapForPrice('pro', 'price_pro', env)).toBe(4_900)
 		expect(hardCapForPrice('team', 'price_team', env)).toBe(20_000)
+	})
+})
+
+describe('resolveSeatPriceIds (lookup keys)', () => {
+	const list = vi.fn()
+	const stripeWithPrices = { prices: { list } } as unknown as Stripe
+	const envWithLookupKey = readStripeEnv({
+		...VALID_ENV,
+		STRIPE_PRICE_PRO_SEAT_DKK: 'maskin_pro_995_user_monthly_dkk',
+	})
+
+	it('passes a price id through untouched without calling Stripe', async () => {
+		list.mockClear()
+		const env = readStripeEnv(VALID_ENV)
+		const resolved = await resolveSeatPriceIds(stripeWithPrices, env)
+		expect(resolved.priceSeat).toEqual(env.priceSeat)
+		expect(list).not.toHaveBeenCalled()
+	})
+
+	it('resolves a lookup key to the price id the client returns', async () => {
+		list.mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
+		const resolved = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)
+		expect(resolved.priceSeat.pro).toBe('price_resolved_pro')
+		expect(list).toHaveBeenCalledWith({
+			lookup_keys: ['maskin_pro_995_user_monthly_dkk'],
+			limit: 1,
+		})
+	})
+
+	it('caches the resolution across calls', async () => {
+		list.mockClear()
+		list.mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
+		const first = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)
+		const second = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)
+		expect(first.priceSeat.pro).toBe('price_resolved_pro')
+		expect(second.priceSeat.pro).toBe('price_resolved_pro')
+		expect(list).toHaveBeenCalledTimes(1)
+	})
+
+	it('fails loudly with the env var and key when a lookup key does not resolve', async () => {
+		list.mockResolvedValue({ data: [] })
+		await expect(resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)).rejects.toThrow(
+			/STRIPE_PRICE_PRO_SEAT_DKK.*maskin_pro_995_user_monthly_dkk/,
+		)
+	})
+
+	it('retries a lookup key after a transient Stripe error instead of caching the failure', async () => {
+		list.mockClear()
+		list.mockRejectedValueOnce(new Error('Stripe 500'))
+		await expect(resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)).rejects.toThrow(
+			'Stripe 500',
+		)
+		list.mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
+		const resolved = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)
+		expect(resolved.priceSeat.pro).toBe('price_resolved_pro')
+		expect(list).toHaveBeenCalledTimes(2)
+	})
+
+	it('maps a subscription on a resolved lookup-key price to its plan and seats', async () => {
+		list.mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
+		const resolved = await resolveSeatPriceIds(stripeWithPrices, envWithLookupKey)
+		expect(planForPriceId('price_resolved_pro', resolved)).toBe('pro')
+		const sub = {
+			items: { data: [{ price: { id: 'price_resolved_pro' }, quantity: 2 }] },
+		} as unknown as Stripe.Subscription
+		expect(planFromSubscription(sub, resolved)).toEqual({
+			plan: 'pro',
+			priceId: 'price_resolved_pro',
+		})
+		expect(seatsForSubscription(sub, resolved)).toBe(2)
 	})
 })
 
@@ -298,12 +387,14 @@ describe('seatsForSubscription', () => {
 			items: { data: items.map(({ id, quantity }) => ({ price: { id }, quantity })) },
 		}) as unknown as Stripe.Subscription
 
-	it('reads Starter and Pro seat quantity from their one line', () => {
+	it('reads Starter, Standard and Pro seat quantity from their one line', () => {
 		expect(seatsForSubscription(subWith({ id: 'price_starter_seat', quantity: 4 }), env)).toBe(4)
+		expect(seatsForSubscription(subWith({ id: 'price_standard_seat', quantity: 2 }), env)).toBe(2)
 		expect(seatsForSubscription(subWith({ id: 'price_pro_seat', quantity: 2 }), env)).toBe(2)
 	})
 
-	it('counts Ultra as base plus extra users, and ignores the add-on item', () => {
+	it('counts Ultra base as three users plus extra users, and ignores the add-on item', () => {
+		// Base line (quantity 1) covers three users; two extra-user units add two people.
 		expect(
 			seatsForSubscription(
 				subWith(
@@ -313,8 +404,21 @@ describe('seatsForSubscription', () => {
 				),
 				env,
 			),
-		).toBe(3)
-		expect(seatsForSubscription(subWith({ id: 'price_ultra_base', quantity: 1 }), env)).toBe(1)
+		).toBe(5)
+		expect(seatsForSubscription(subWith({ id: 'price_ultra_base', quantity: 1 }), env)).toBe(3)
+	})
+
+	it('counts the archived Starter 349 price as Standard seats', () => {
+		// The live trial subscription has two seats plus the LinkedIn add-on.
+		expect(
+			seatsForSubscription(
+				subWith(
+					{ id: 'price_linkedin', quantity: 1 },
+					{ id: MASKIN_ARCHIVED_STARTER_349_PRICE_ID, quantity: 2 },
+				),
+				env,
+			),
+		).toBe(2)
 	})
 
 	it('returns null for a legacy USD or old DKK price, so no seats are written', () => {
@@ -354,6 +458,38 @@ describe('createCheckoutSession', () => {
 		expect(params.line_items).toEqual([{ price: 'price_pro_seat', quantity: 1 }])
 	})
 
+	it('resolves a lookup key in the seat env before building the line item', async () => {
+		const create = vi
+			.fn()
+			.mockResolvedValue({ id: 'cs_lookup', url: 'https://stripe.test/cs_lookup' })
+		const list = vi.fn().mockResolvedValue({ data: [{ id: 'price_resolved_pro' }] })
+		const stripe = {
+			checkout: { sessions: { create } },
+			prices: { list },
+		} as unknown as Stripe
+		const lookupEnv = readStripeEnv({
+			...VALID_ENV,
+			STRIPE_PRICE_PRO_SEAT_DKK: 'maskin_pro_995_user_monthly_dkk',
+		})
+		await createCheckoutSession(
+			stripe,
+			{
+				workspaceId: 'ws-1',
+				plan: 'pro',
+				seatCount: 2,
+				successUrl: 'https://app.test/success',
+				cancelUrl: 'https://app.test/cancel',
+			},
+			lookupEnv,
+		)
+		expect(list).toHaveBeenCalledWith({
+			lookup_keys: ['maskin_pro_995_user_monthly_dkk'],
+			limit: 1,
+		})
+		const params = create.mock.calls[0][0] as Stripe.Checkout.SessionCreateParams
+		expect(params.line_items).toEqual([{ price: 'price_resolved_pro', quantity: 2 }])
+	})
+
 	it('reuses an existing Stripe customer when one is supplied', async () => {
 		const create = vi.fn().mockResolvedValue({ id: 'cs_2', url: 'https://stripe.test/cs_2' })
 		const stripe = { checkout: { sessions: { create } } } as unknown as Stripe
@@ -379,6 +515,7 @@ describe('createCheckoutSession', () => {
 	// the line items against the same kroner prices checkout sells.
 	const UNIT_DKK: Record<string, number> = {
 		price_starter_seat: PLAN_PRICE_DKK.starter,
+		price_standard_seat: PLAN_PRICE_DKK.standard,
 		price_pro_seat: PLAN_PRICE_DKK.pro,
 		price_ultra_base: PLAN_PRICE_DKK.ultra,
 		price_ultra_seat: ULTRA_EXTRA_USER_DKK,
@@ -387,12 +524,15 @@ describe('createCheckoutSession', () => {
 		lines.reduce((sum, line) => sum + (UNIT_DKK[String(line.price)] ?? 0) * (line.quantity ?? 1), 0)
 
 	it.each([
-		['starter', 1, 349],
-		['starter', 3, 1047],
+		['starter', 1, 179],
+		['starter', 3, 537],
+		['standard', 1, 349],
+		['standard', 3, 1047],
 		['pro', 1, 995],
 		['pro', 3, 2985],
 		['ultra', 1, 4995],
-		['ultra', 3, 7585],
+		['ultra', 3, 4995],
+		['ultra', 5, 7585],
 	] as const)('%s at %i seats bills %i kr', async (plan, seats, expected) => {
 		const create = vi.fn().mockResolvedValue({ id: 'cs_x', url: 'https://stripe.test/cs_x' })
 		const stripe = { checkout: { sessions: { create } } } as unknown as Stripe

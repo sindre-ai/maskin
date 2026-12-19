@@ -278,6 +278,13 @@ export const ROW_SCENARIOS: RowScenario[] = [
 		control: { workspace_id: WS },
 	},
 	{
+		covers: ['gmail_search_mail query'],
+		tool: 'gmail_search_mail',
+		old: { workspace_id: WS, query: 'from:noreply' },
+		canonical: { workspace_id: WS, q: 'from:noreply' },
+		control: { workspace_id: WS },
+	},
+	{
 		covers: ['list_triggers actor_id'],
 		tool: 'list_triggers',
 		old: { workspace_id: WS, actor_id: U1 },

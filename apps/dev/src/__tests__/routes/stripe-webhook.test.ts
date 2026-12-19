@@ -21,7 +21,7 @@ vi.mock('../../lib/stripe', async () => {
 
 import { capturePosthogEvent } from '../../lib/analytics/posthog'
 import { logger } from '../../lib/logger'
-import { verifyStripeWebhook } from '../../lib/stripe'
+import { MASKIN_ARCHIVED_STARTER_349_PRICE_ID, verifyStripeWebhook } from '../../lib/stripe'
 import stripeWebhookRoutes from '../../routes/stripe-webhook'
 import { createTestApp } from '../setup'
 
@@ -42,6 +42,7 @@ const VALID_ENV = {
 	STRIPE_PRICE_TEAM_DKK: 'price_team_dkk',
 	STRIPE_PRICE_ULTRA_DKK: 'price_ultra_dkk',
 	STRIPE_PRICE_STARTER_SEAT_DKK: 'price_starter_seat',
+	STRIPE_PRICE_STANDARD_SEAT_DKK: 'price_standard_seat',
 	STRIPE_PRICE_PRO_SEAT_DKK: 'price_pro_seat',
 	STRIPE_PRICE_ULTRA_BASE_DKK: 'price_ultra_base',
 	STRIPE_PRICE_ULTRA_SEAT_DKK: 'price_ultra_seat',
@@ -344,7 +345,7 @@ describe('POST /api/webhooks/stripe', () => {
 					current_period_start: 1_700_000_000,
 					current_period_end: 1_702_592_000,
 					metadata: { workspace_id: workspaceId },
-					// Ultra is base (one user) + two extra users = 3 paid seats.
+					// Ultra base (three users) + two extra users = 5 paid seats.
 					items: {
 						data: [
 							{ price: { id: 'price_ultra_base' }, quantity: 1 },
@@ -358,7 +359,7 @@ describe('POST /api/webhooks/stripe', () => {
 		const res = await postWebhook(app, {})
 		expect(res.status).toBe(200)
 		const update = findWorkspaceUpdate(calls.updates)
-		expect(update.settings.billing).toMatchObject({ plan: 'ultra', seats: 3 })
+		expect(update.settings.billing).toMatchObject({ plan: 'ultra', seats: 5 })
 	})
 
 	it('writes the code Pro cap even when MASKIN_PRO_HARD_CAP_USD_CENTS holds an old value', async () => {
@@ -1623,7 +1624,7 @@ describe('POST /api/webhooks/stripe', () => {
 	function subscriptionEvent(
 		workspaceId: string,
 		type: 'customer.subscription.created' | 'customer.subscription.updated',
-		items: Array<{ id?: string; price: { id: string } }>,
+		items: Array<{ id?: string; quantity?: number; price: { id: string } }>,
 	) {
 		return {
 			id: `evt_${type}_${items.map((i) => i.price.id).join('_')}`,
@@ -1643,10 +1644,10 @@ describe('POST /api/webhooks/stripe', () => {
 	}
 
 	it.each([
-		['price_starter_dkk', 'starter', 286],
-		['price_pro_dkk', 'pro', 714],
+		['price_starter_dkk', 'starter', 529],
+		['price_pro_dkk', 'pro', 5_886],
 		['price_team_dkk', 'team', 1_571],
-		['price_ultra_dkk', 'ultra', 4_286],
+		['price_ultra_dkk', 'ultra', 14_800],
 	])('maps the kroner price %s to %s with the new stored cap %i', async (priceId, plan, cap) => {
 		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
 		const workspaceId = randomUUID()
@@ -1666,6 +1667,32 @@ describe('POST /api/webhooks/stripe', () => {
 			status: 'active',
 			hard_cap_usd_cents: cap,
 			stripe_subscription_id: 'sub_dkk',
+		})
+	})
+
+	it('maps the archived Starter 349 price to Standard and writes its paid seats', async () => {
+		// The one live trial subscription still sits on the archived Starter 349
+		// price, with two seats plus the LinkedIn add-on. It must read as Standard
+		// (its invoices and seat cap) before the CCO moves it.
+		const { app, mockResults, calls } = createTestApp(stripeWebhookRoutes, '/api/webhooks/stripe')
+		const workspaceId = randomUUID()
+		mockResults.insertQueue = [[{ id: 'claim-archived-standard' }]]
+		mockResults.select = STRIPE_SYSTEM_ACTOR
+		mockResults.selectQueue = [[{ id: workspaceId, settings: {} }]]
+
+		vi.mocked(verifyStripeWebhook).mockReturnValue(
+			subscriptionEvent(workspaceId, 'customer.subscription.updated', [
+				{ price: { id: MASKIN_ARCHIVED_STARTER_349_PRICE_ID }, quantity: 2 },
+			]),
+		)
+
+		const res = await postWebhook(app, {})
+		expect(res.status).toBe(200)
+		const update = findWorkspaceUpdate(calls.updates)
+		expect(update.settings.billing).toMatchObject({
+			plan: 'standard',
+			seats: 2,
+			hard_cap_usd_cents: 1_043,
 		})
 	})
 
@@ -1717,7 +1744,7 @@ describe('POST /api/webhooks/stripe', () => {
 		const res = await postWebhook(app, {})
 		expect(res.status).toBe(200)
 		const update = findWorkspaceUpdate(calls.updates)
-		expect(update.settings.billing).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 714 })
+		expect(update.settings.billing).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 5_886 })
 	})
 
 	it('finds the plan item when it is the second item and the LinkedIn add-on comes first', async () => {
@@ -1741,7 +1768,7 @@ describe('POST /api/webhooks/stripe', () => {
 		// subscription id are all written, and the add-on id is not.
 		expect(billing).toMatchObject({
 			plan: 'ultra',
-			hard_cap_usd_cents: 4_286,
+			hard_cap_usd_cents: 14_800,
 			stripe_subscription_id: 'sub_dkk',
 		})
 		expect(billing.linkedin_addon_subscription_id).toBeUndefined()
@@ -1756,7 +1783,7 @@ describe('POST /api/webhooks/stripe', () => {
 			[
 				{
 					id: workspaceId,
-					settings: { billing: { plan: 'pro', status: 'active', hard_cap_usd_cents: 714 } },
+					settings: { billing: { plan: 'pro', status: 'active', hard_cap_usd_cents: 5_886 } },
 				},
 			],
 		]
@@ -1780,7 +1807,7 @@ describe('POST /api/webhooks/stripe', () => {
 				}),
 			)
 			const update = findWorkspaceUpdate(calls.updates)
-			expect(update.settings.billing).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 714 })
+			expect(update.settings.billing).toMatchObject({ plan: 'pro', hard_cap_usd_cents: 5_886 })
 		} finally {
 			errorSpy.mockRestore()
 		}

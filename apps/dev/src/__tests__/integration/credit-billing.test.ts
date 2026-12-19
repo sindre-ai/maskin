@@ -161,14 +161,15 @@ describe('checkPlanCap / canUseCreditBalance — soft cap matrix (Integration)',
 		).resolves.toBeUndefined()
 	})
 
-	// The five plans in kroner: no stored hard_cap_usd_cents, so the cap is the
-	// plan's own included amount (Starter 20 kr = 286 cents, Ultra 300 kr = 4286
-	// cents at 7 kr per dollar). Over that limit a workspace keeps starting
-	// sessions only while it holds credit; nothing new can be bought, but a
-	// balance that exists is still spent.
+	// The six plans in kroner: no stored hard_cap_usd_cents, so the cap is the
+	// plan's own included amount (Starter 37 kr = 529 cents, Standard 73 kr =
+	// 1,043 cents, Ultra 1,036 kr = 14,800 cents at 7 kr per dollar). Over that
+	// limit a workspace keeps starting sessions only while it holds credit;
+	// nothing new can be bought, but a balance that exists is still spent.
 	describe.each([
-		{ plan: 'starter', capCents: 286, overCost: '3.00', underCost: '2.00' },
-		{ plan: 'ultra', capCents: 4_286, overCost: '50.00', underCost: '40.00' },
+		{ plan: 'starter', capCents: 529, overCost: '6.00', underCost: '4.00' },
+		{ plan: 'standard', capCents: 1_043, overCost: '12.00', underCost: '10.00' },
+		{ plan: 'ultra', capCents: 14_800, overCost: '150.00', underCost: '140.00' },
 	] as const)('$plan plan over its kroner limit', ({ plan, capCents, overCost, underCost }) => {
 		async function seedUsage(totalCostUsd: string) {
 			await insertSession(db, workspaceId, actorId, actorId, {
@@ -615,8 +616,9 @@ describe('debitCreditForSession (Integration)', () => {
 		expect((afterB.settings as WorkspaceSettings).billing?.credit_balance_cents).toBe(9_500)
 	})
 	it.each([
-		['starter', 286, '3.00', 14],
-		['ultra', 4_286, '43.00', 14],
+		['starter', 529, '6.00', 71],
+		['standard', 1_043, '12.00', 157],
+		['ultra', 14_800, '150.00', 200],
 	])('debits a %s workspace for cost over its cap', async (plan, capCents, cost, over) => {
 		const ws = await insertWorkspace(db, actorId, {
 			enterpriseGranted: false,
@@ -641,7 +643,7 @@ describe('debitCreditForSession (Integration)', () => {
 			sessionId: session.id,
 			actorId,
 			wsSettings: billingSettings({
-				plan: plan as 'starter' | 'ultra',
+				plan: plan as 'starter' | 'standard' | 'ultra',
 				hard_cap_usd_cents: capCents,
 				credit_balance_cents: 10_000,
 			}),

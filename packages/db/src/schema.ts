@@ -2330,6 +2330,12 @@ export const notifications = pgTable(
 		index('notifications_object_id_idx')
 			.on(t.objectId)
 			.where(sql`${t.objectId} IS NOT NULL`),
+		// GET /api/for-you: one person's live For You cards. Built CONCURRENTLY in migration 0187.
+		index('notifications_for_you_idx')
+			.on(t.targetActorId, t.workspaceId)
+			.where(
+				sql`${t.type} = 'needs_input' AND ${t.status} IN ('pending', 'seen') AND (${t.metadata} ->> 'kind') = 'for_you'`,
+			),
 	],
 )
 

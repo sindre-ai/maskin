@@ -28,6 +28,8 @@ export interface ChatReplyPostedProps {
 	path: ChatReplyPath
 	/** The end-of-turn reply, or a post the agent made mid-turn. */
 	source: 'final_output' | 'post'
+	/** Characters in the reply text as stored. The length only, never the text. */
+	contentLength: number
 }
 
 /** The path is `session` when the answering session is the one for the origin message's place. */
@@ -41,7 +43,7 @@ export function chatReplyPath(
 /**
  * One event per reply an agent posts into a chat, so the thread-sessions bet can be judged: a
  * reply is in the right place when the session and reply thread ids match on the `session` path.
- * Ids and counts only, never message text. Best-effort: never throws or rejects, so callers fire
+ * Ids and counts only (including content_length), never message text. Best-effort: never throws or rejects, so callers fire
  * it without awaiting.
  */
 export async function trackChatReplyPosted(p: ChatReplyPostedProps): Promise<void> {
@@ -57,6 +59,7 @@ export async function trackChatReplyPosted(p: ChatReplyPostedProps): Promise<voi
 			latency_ms: p.latencyMs,
 			path: p.path,
 			source: p.source,
+			content_length: p.contentLength,
 		})
 	} catch (err) {
 		logger.warn('Failed to emit chat_reply_posted', {

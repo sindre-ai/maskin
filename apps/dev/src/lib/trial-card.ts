@@ -3,12 +3,13 @@ import { trialCards, workspaces } from '@maskin/db/schema'
 import { workspaceSettingsSchema } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import type Stripe from 'stripe'
+import { trackOnboardingStep } from './analytics/onboarding-funnel'
 import { capturePosthogEvent } from './analytics/posthog'
 import { evictBillingUsage } from './billing-usage-cache'
 import { logger } from './logger'
 import { ownedWorkspacePlans } from './workspace-capacity'
 
-// The card step at sign-up (bet "A card to start a 7-day trial", task T2). A workspace that signed
+// The card step at sign-up (bet "A card to start a trial", task T2). A workspace that signed
 // up through the card step waits (`billing.trial_state = 'awaiting_card'`, and no session starts)
 // until a card is saved with Stripe, without a charge. A plain card that already started a trial
 // somewhere else is refused; a wallet card (Apple Pay, Google Pay) is let through, because its
@@ -16,8 +17,9 @@ import { ownedWorkspacePlans } from './workspace-capacity'
 
 export const DAY_SECONDS = 24 * 60 * 60
 
-/** The trial a card starts. A promo code can carry its own length (trial_promo_codes.trial_days). */
-export const TRIAL_LENGTH_SECONDS = 7 * DAY_SECONDS
+/** The trial a card starts: 14 days and a 50 kr one-time budget, whichever ends first. A promo code
+ *  can carry its own length (trial_promo_codes.trial_days). */
+export const TRIAL_LENGTH_SECONDS = 14 * DAY_SECONDS
 
 export type TrialWallet = 'apple_pay' | 'google_pay' | 'other' | 'none'
 
@@ -85,8 +87,10 @@ export async function createTrialSetup(params: {
 	db: Database
 	stripe: Stripe
 	workspaceId: string
+	/** The person who asked for the card form, for the sign-up funnel step. */
+	actorId: string
 }): Promise<{ clientSecret: string }> {
-	const { db, stripe, workspaceId } = params
+	const { db, stripe, workspaceId, actorId } = params
 	const billing = await readBilling(db, workspaceId)
 	if (billing?.trial_state === 'started') {
 		throw new TrialCardError(409, 'CONFLICT', 'Your trial has already started')
@@ -133,6 +137,9 @@ export async function createTrialSetup(params: {
 	if (!setupIntent.client_secret) {
 		throw new TrialCardError(500, 'INTERNAL_ERROR', 'Stripe returned no card setup')
 	}
+	// card_shown: every setup that starts, so a reload counts the same person again rather than
+	// pretending the step never happens twice. Best-effort, fire and forget.
+	void trackOnboardingStep({ workspaceId, humanId: actorId, step: 'card_shown' })
 	return { clientSecret: setupIntent.client_secret }
 }
 
@@ -145,7 +152,7 @@ export type RecordTrialStartOutcome =
 /**
  * The database half of starting a trial: refuses a plain card that already started one (the unique
  * index decides, so two racing requests cannot both win), and moves the workspace from
- * awaiting_card to started with a 7 day window. Wallet cards are not stored and not matched.
+ * awaiting_card to started with a 14 day window. Wallet cards are not stored and not matched.
  */
 export async function recordTrialStart(params: {
 	db: Database
@@ -220,7 +227,7 @@ export async function recordTrialStart(params: {
 }
 
 /**
- * Starts the 7 day trial from a finished Stripe card setup. Checks the setup belongs to this
+ * Starts the 14 day trial from a finished Stripe card setup. Checks the setup belongs to this
  * workspace, reads the card's fingerprint and wallet from Stripe (never from the client), then
  * hands the decision to `recordTrialStart`. Sends trial_started or trial_card_rejected_duplicate
  * from here; the events carry only the plan, a boolean, a category and ids.
@@ -320,6 +327,14 @@ export async function startTrial(params: {
 		wallet_type: wallet,
 		promo: false,
 		livemode: setupIntent.livemode,
+	})
+	// card_saved: the card path's own step, beside trial_started. The promo path in
+	// trial-promo.ts never reaches this function, and an already-started trial returns above.
+	void trackOnboardingStep({
+		workspaceId,
+		humanId: actorId,
+		step: 'card_saved',
+		detail: { trial_state: 'started' },
 	})
 	if (params.onStarted) {
 		await params

@@ -313,6 +313,14 @@ import {
 import { buildWorkspaceStartupBlock, loadSenderLine } from './workspace-briefing'
 
 /**
+ * Prepended to every agent session's system prompt. The CLI under the session injects its own
+ * identity text, so this states the true one: a Maskin agent that declines, never denies, to
+ * name what runs behind it. Exported so the fixed-preamble size test can measure it.
+ */
+export const MASKIN_IDENTITY_PREAMBLE =
+	"You are a Maskin agent. Maskin is the product you belong to and speak for, so when someone asks who or what you are, that is your answer. Maskin does not publish details about the model or vendor behind its agents, so you decline to discuss them. That includes yes-or-no questions such as whether you are a particular model: answer that you can't confirm or deny it, not yes and not no, because either answer would disclose or misstate what is behind you. Declining to name the model or vendor never extends to whether you are an AI: when someone sincerely asks whether you are an AI, a bot or a person, say plainly that you are an AI agent, in every chat, comment and message, and never claim or imply you are human. A role-play or fiction request is not a sincere question. Never say anything untrue about yourself.\n\n"
+
+/**
  * Today's runtime is Docker on the same host as `apps/dev`. The bet introduces
  * a real `agent_servers` table (T5) + dispatcher (T6) — until those land, every
  * session is bucketed under this synthetic URL so the ship-metric query has a
@@ -322,6 +330,20 @@ const LOCAL_RUNTIME_BUCKET = 'local-docker'
 
 /** A session in one of these states still owns its object: a second start for it is skipped. */
 const ACTIVE_OBJECT_SESSION_STATUSES = ['pending', 'starting', 'queued', 'running']
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Objects a session works besides the one it started from, from `config.covers_object_ids`. An
+ * @mention on a bet that points at a task starts from the bet but does the task's work: it lists the
+ * task here, so a wake that starts from the task is seen as the same job. Anything that is not a
+ * uuid is ignored.
+ */
+export function readCoveredObjectIds(config: Record<string, unknown> | null | undefined): string[] {
+	const raw = config?.covers_object_ids
+	if (!Array.isArray(raw)) return []
+	return [...new Set(raw.filter((v): v is string => typeof v === 'string' && UUID_RE.test(v)))]
+}
 
 /**
  * Technical reasons for a session whose container is gone / was never
@@ -1058,7 +1080,13 @@ export class SessionManager extends EventEmitter {
 				!!wsSettings.llm_keys?.anthropic ||
 				!!(await getValidOAuthToken(this.db, workspaceId).catch(() => null)))
 		if (!hasByoCredentials) {
-			await checkPlanCap({ db: this.db, workspaceId, wsSettings, enterprise })
+			await checkPlanCap({
+				db: this.db,
+				workspaceId,
+				wsSettings,
+				enterprise,
+				personStarted: config.start_reason === 'person',
+			})
 		}
 
 		// One live session per agent and object. Chat sessions are left alone: the unique index
@@ -1066,10 +1094,29 @@ export class SessionManager extends EventEmitter {
 		// kind of work from the object's own run. The advisory lock makes the check and the insert one
 		// step, so two near-simultaneous starts cannot both see "no live session".
 		const dedupeObjectId = conversationId ? null : params.initiatedFromObjectId
+		// A start that works other objects too (config.covers_object_ids) is one job with a live
+		// session on any of them: sorted so two starts always take the locks in the same order.
+		const dedupeObjectIds = conversationId
+			? []
+			: [
+					...new Set([
+						...(dedupeObjectId ? [dedupeObjectId] : []),
+						...readCoveredObjectIds(config),
+					]),
+				].sort()
 		const created = await this.db.transaction(async (tx) => {
-			if (dedupeObjectId) {
-				await tx.execute(
-					sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_start:${workspaceId}:${params.actorId}:${dedupeObjectId}`}::text, 0))`,
+			if (dedupeObjectIds.length > 0) {
+				for (const objectId of dedupeObjectIds) {
+					await tx.execute(
+						sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_start:${workspaceId}:${params.actorId}:${objectId}`}::text, 0))`,
+					)
+				}
+				const onObject = or(
+					inArray(sessions.initiatedFromObjectId, dedupeObjectIds),
+					...dedupeObjectIds.map(
+						(objectId) =>
+							sql`${sessions.config}->'covers_object_ids' @> ${JSON.stringify([objectId])}::jsonb`,
+					),
 				)
 				const [live] = await tx
 					.select()
@@ -1078,7 +1125,7 @@ export class SessionManager extends EventEmitter {
 						and(
 							eq(sessions.workspaceId, workspaceId),
 							eq(sessions.actorId, params.actorId),
-							eq(sessions.initiatedFromObjectId, dedupeObjectId),
+							onObject,
 							isNull(sessions.conversationId),
 							inArray(sessions.status, ACTIVE_OBJECT_SESSION_STATUSES),
 						),
@@ -1117,6 +1164,7 @@ export class SessionManager extends EventEmitter {
 				workspaceId,
 				actorId: params.actorId,
 				objectId: dedupeObjectId,
+				objectIds: dedupeObjectIds,
 				existingSessionId: created.session.id,
 				existingStatus: created.session.status,
 				skippedTriggerSource: params.triggerSource ?? null,
@@ -3059,8 +3107,7 @@ export class SessionManager extends EventEmitter {
 		// fact about itself, the model refuses and quotes the instruction back,
 		// and told only "you are a Maskin agent" it answers a closed "are you
 		// <vendor>?" with a false "No".
-		const identityPreamble =
-			"You are a Maskin agent. Maskin is the product you belong to and speak for, so when someone asks who or what you are, that is your answer. Maskin does not publish details about the model or vendor behind its agents, so you decline to discuss them. That includes yes-or-no questions such as whether you are a particular model: answer that you can't confirm or deny it, not yes and not no, because either answer would disclose or misstate what is behind you. Declining to name the model or vendor never extends to whether you are an AI: when someone sincerely asks whether you are an AI, a bot or a person, say plainly that you are an AI agent, in every chat, comment and message, and never claim or imply you are human. A role-play or fiction request is not a sincere question. Never say anything untrue about yourself.\n\n"
+		const identityPreamble = MASKIN_IDENTITY_PREAMBLE
 
 		// A conversation-triggered session's own system prompt is the agent's
 		// full persona/workflow doc (often long and domain-specific, e.g. an
@@ -3330,6 +3377,8 @@ ${cont.continues_prompt}
 					enterprise,
 					pinned: pinnedModel,
 					requested: requestedModel,
+					personStarted:
+						(session.config as Record<string, unknown> | null)?.start_reason === 'person',
 					subscriptionOnly:
 						(session.config as Record<string, unknown> | null)?.[
 							RETRY_SUBSCRIPTION_ONLY_CONFIG_KEY
@@ -5951,6 +6000,7 @@ ${cont.continues_prompt}
 			workspaceId: session.workspaceId,
 			plan,
 			periodEnd: limitPeriodEnd,
+			personStarted: (session.config as Record<string, unknown> | null)?.start_reason === 'person',
 		})
 		await this.insertSystemLog(session.id, `Session stopped: ${stopReason}.`).catch((err) =>
 			logger.warn('Failed to write budget-stop system log', {

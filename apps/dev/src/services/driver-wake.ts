@@ -6,7 +6,9 @@
  *   - every task its object breaks into has closed, or one of them failed or was discarded
  *     (child_tasks_closed);
  *   - the last open object that blocks it has closed (blocker_cleared);
- *   - its own object was moved to a new status by someone else (status_changed);
+ *   - its own task was moved to a new status by someone else (status_changed). Bets, insights and
+ *     other objects are left out: their status moves (insight triage, bet stages) nearly always
+ *     ended with the driver changing nothing;
  *   - a task it owns was moved to todo, or created at todo, by someone else (task_ready). The
  *     sweep adds the third way in, a task still in backlog that is due within 24 hours, because an
  *     agent's own change wakes nobody;
@@ -124,6 +126,11 @@ export function isFailedOrDiscarded(status: string): boolean {
 	return status === 'failed' || status === 'discarded'
 }
 
+/** Only a task is worth a run for a plain status change. On a bet, insight or other object it is routine. */
+export function wakesOnPlainStatusChange(type: string): boolean {
+	return type === 'task'
+}
+
 /** A task moved to todo, or created at todo, is ready for its owner to start. */
 export function isTaskReady(type: string, status: string): boolean {
 	return type === 'task' && status === TASK_READY_STATUS
@@ -211,8 +218,27 @@ export function buildWakePrompt(input: WakePromptInput): string {
 		'',
 		'Read the object and what changed, then do the next safe step for this outcome and keep its next step current. If the change needs nothing from you, change nothing and end the run.',
 	)
+	if (input.reasons.some((r) => r.reason === 'task_ready')) {
+		lines.push('', ...TASK_READY_RULES)
+	}
 	return lines.join('\n')
 }
+
+/**
+ * What an agent does with a task that is ready for it, in order. These are the rules the per-agent
+ * "Drive the task" triggers carried, so a task assigned to any agent is handled the same way with
+ * no trigger of its own. The double-start guard (`run_already_started`) lives in the service, not here.
+ */
+const TASK_READY_RULES = [
+	'For a task that is ready for you (the object above, and any task listed as Changed), follow these steps in order, once per task:',
+	'1. Read the task fresh. If it is no longer at todo, or you are no longer its driver, stop silently on that task.',
+	'2. Blocker guard: if any task that blocks it (a blocks edge pointing at it) is not validated, done, discarded or archived, stop silently. It waits on purpose.',
+	'3. Parent guard: if its parent is an event in proposed or archived, stop silently.',
+	'4. Claim first: set the task to in_progress before you read deeply.',
+	'5. Audit first: check what is already done and do only the difference.',
+	'6. When done, write the result on the task and move it to in_review if a reviewer is named, otherwise to done. If you are blocked, say on the task what blocks it and who can clear it, and leave it in_progress.',
+	'7. Say nothing on success beyond that result.',
+]
 
 export interface QueueWakePromptInput {
 	items: {
@@ -404,7 +430,8 @@ export class DriverWaker {
 
 		// A task moved to todo is ready for its owner: that is its own reason, not a plain status change.
 		if (isTaskReady(obj.type, newStatus)) add(obj, 'task_ready')
-		else if (!isClosedStatus(obj.type, newStatus)) add(obj, 'status_changed')
+		else if (!isClosedStatus(obj.type, newStatus) && wakesOnPlainStatusChange(obj.type))
+			add(obj, 'status_changed')
 
 		if (isClosedStatus(obj.type, newStatus) || isFailedOrDiscarded(newStatus)) {
 			for (const parent of await this.related(obj.id, 'parents', 'breaks_into')) {

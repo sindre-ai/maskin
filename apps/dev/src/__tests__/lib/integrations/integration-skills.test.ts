@@ -27,10 +27,11 @@ function row(
 }
 
 describe('integration skills', () => {
-	it('ships gmail-mail, hubspot-crm and wordpress-site, each naming one provider', () => {
+	it('ships gmail-mail, hubspot-crm, microsoft-365 and wordpress-site, each naming one provider', () => {
 		expect(INTEGRATION_SKILLS.map((s) => [s.name, s.integration])).toEqual([
 			['gmail-mail', 'gmail'],
 			['hubspot-crm', 'hubspot'],
+			['microsoft-365', 'microsoft'],
 			['wordpress-site', 'wordpress-self-hosted'],
 		])
 		for (const skill of INTEGRATION_SKILLS) {
@@ -52,6 +53,15 @@ describe('integration skills', () => {
 		expect(integrationSkillsFor([row('gmail', 'read')])).toEqual(new Map([['gmail', 'gmail-mail']]))
 		expect(integrationSkillsFor([row('gmail', 'read_write')])).toEqual(
 			new Map([['gmail', 'gmail-mail']]),
+		)
+	})
+
+	it('names the skill for an agent with Microsoft access, at read and at read and write', () => {
+		expect(integrationSkillsFor([row('microsoft', 'read')])).toEqual(
+			new Map([['microsoft', 'microsoft-365']]),
+		)
+		expect(integrationSkillsFor([row('microsoft', 'read_write')])).toEqual(
+			new Map([['microsoft', 'microsoft-365']]),
 		)
 	})
 

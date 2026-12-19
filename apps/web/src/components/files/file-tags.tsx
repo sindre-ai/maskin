@@ -1,10 +1,12 @@
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { PopoverAnchor } from '@/components/ui/popover'
-import { ResponsivePopover, ResponsivePopoverContent } from '@/components/ui/responsive-popover'
+import {
+	ResponsivePopover,
+	ResponsivePopoverAnchor,
+	ResponsivePopoverContent,
+} from '@/components/ui/responsive-popover'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useFileTags, useUpdateFile } from '@/hooks/use-files'
-import { useIsMobile } from '@/hooks/use-mobile'
 import type { FileDetail } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import {
@@ -75,11 +77,10 @@ export function FileTagEditorPopover({
 	onOpenChange: (open: boolean) => void
 	children: React.ReactNode
 }) {
-	const isMobile = useIsMobile()
 	return (
 		<ResponsivePopover open={open} onOpenChange={onOpenChange}>
 			{/* A phone shows the editor as a bottom sheet, which needs no anchor. */}
-			{isMobile ? children : <PopoverAnchor asChild>{children}</PopoverAnchor>}
+			<ResponsivePopoverAnchor asChild>{children}</ResponsivePopoverAnchor>
 			<ResponsivePopoverContent
 				align="end"
 				accessibleTitle="Add a tag"

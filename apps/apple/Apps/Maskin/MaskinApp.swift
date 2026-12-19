@@ -141,6 +141,7 @@ struct MaskinApp: App {
 				if phase == .active {
 					Analytics.shared.appOpened()
 					Task { await AgentsActivityRuntime.shared?.refresh() }
+					Task { await FollowActivityController.shared?.refreshAvailability() }
 				}
 			}
 		#endif

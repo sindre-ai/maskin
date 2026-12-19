@@ -121,15 +121,18 @@ describe('buildGateCard', () => {
 })
 
 describe('what pilot holds', () => {
-	it('holds the six Maskin tools of the task', () => {
+	it('holds the five Maskin tools that leave the company or cannot be undone', () => {
 		expect([...PILOT_HELD_MASKIN_TOOLS].sort()).toEqual([
-			'create_notification',
 			'delete_file',
 			'delete_loop',
 			'delete_object',
 			'delete_trigger',
 			'fork_loop',
 		])
+	})
+
+	it('leaves a notification alone, so a held send cannot outrank the item it raises', () => {
+		expect(isPilotHeldMaskinTool('create_notification', true)).toBe(false)
 	})
 
 	it('holds a tool nobody classified, and leaves a classified inside write alone', () => {

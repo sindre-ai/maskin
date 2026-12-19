@@ -1,7 +1,7 @@
 import type * as PopoverPrimitive from '@radix-ui/react-popover'
 import * as React from 'react'
 
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/cn'
@@ -36,6 +36,18 @@ const ResponsivePopoverTrigger = React.forwardRef<
 	return <Trigger ref={ref} {...props} />
 })
 ResponsivePopoverTrigger.displayName = 'ResponsivePopoverTrigger'
+
+// A sheet has nothing to anchor to, and Radix throws if a PopoverAnchor renders outside a
+// Popover. The anchor reads the mode from the same context as the root, so the two always
+// agree, even when the viewport flips between two renders. Do not read the viewport yourself
+// to decide whether to render a PopoverAnchor inside a ResponsivePopover.
+function ResponsivePopoverAnchor({
+	children,
+	...props
+}: React.ComponentPropsWithoutRef<typeof PopoverAnchor>) {
+	if (useMode() === 'sheet') return <>{children}</>
+	return <PopoverAnchor {...props}>{children}</PopoverAnchor>
+}
 
 // Radix's Sheet (built on Dialog) requires a Title for screen readers. Popover
 // does not. We render a visually-hidden default in sheet mode so consumers
@@ -77,4 +89,9 @@ const ResponsivePopoverContent = React.forwardRef<
 })
 ResponsivePopoverContent.displayName = 'ResponsivePopoverContent'
 
-export { ResponsivePopover, ResponsivePopoverTrigger, ResponsivePopoverContent }
+export {
+	ResponsivePopover,
+	ResponsivePopoverAnchor,
+	ResponsivePopoverTrigger,
+	ResponsivePopoverContent,
+}

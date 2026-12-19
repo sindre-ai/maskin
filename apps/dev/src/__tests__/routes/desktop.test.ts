@@ -201,6 +201,135 @@ describe('DELETE /api/desktop', () => {
 	})
 })
 
+describe('POST /api/desktop/recreate', () => {
+	const fresh = { server: { id: 'server-1' }, password: 'pw', status: 'running', created: true }
+	const recreate = (app: TestApp, query = `?agent_id=${AGENT}`) =>
+		app.request(`/api/desktop/recreate${query}`, {
+			method: 'POST',
+			headers: { 'X-Workspace-Id': WS },
+		})
+
+	it.each([
+		['a member', { workspaceRole: 'member' }],
+		['a viewer', { workspaceRole: 'viewer' }],
+		['a caller with no role on the request', {}],
+		['an agent that is only a member', { workspaceRole: 'member', actorType: 'agent' }],
+		['an agent recreating its own computer without admin', { actorType: 'agent', actorId: AGENT }],
+	])('refuses %s and touches nothing', async (_who, opts) => {
+		const service = { remove: vi.fn(), ensure: vi.fn() }
+		const { app, inserts } = build(service, opts)
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(403)
+		expect(service.remove).not.toHaveBeenCalled()
+		expect(service.ensure).not.toHaveBeenCalled()
+		expect(inserts).toHaveLength(0)
+	})
+
+	it.each(['owner', 'admin'])(
+		'lets a person with the %s role delete and recreate any agent computer',
+		async (workspaceRole) => {
+			const service = { remove: vi.fn(async () => true), ensure: vi.fn(async () => fresh) }
+			const { app, inserts } = build(service, { workspaceRole })
+
+			const res = await recreate(app)
+
+			expect(res.status).toBe(200)
+			expect(await res.json()).toEqual({ agent_id: AGENT, removed: true, created: true })
+			expect(service.remove).toHaveBeenCalledWith(WS, AGENT)
+			expect(service.ensure).toHaveBeenCalledWith(WS, AGENT)
+			expect(inserts).toMatchObject([
+				{ action: 'deleted', entityType: 'workspace_desktop' },
+				{ action: 'created', entityType: 'workspace_desktop' },
+			])
+		},
+	)
+
+	it("lets an agent that holds the admin role recreate another agent's computer", async () => {
+		const service = { remove: vi.fn(async () => true), ensure: vi.fn(async () => fresh) }
+		const { app } = build(service, {
+			actorType: 'agent',
+			actorId: OTHER_AGENT,
+			workspaceRole: 'admin',
+		})
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(200)
+		expect(service.remove).toHaveBeenCalledWith(WS, AGENT)
+	})
+
+	it('starts a computer for an agent that had none', async () => {
+		const service = { remove: vi.fn(async () => false), ensure: vi.fn(async () => fresh) }
+		const { app, inserts } = build(service, { workspaceRole: 'admin' })
+
+		const res = await recreate(app)
+
+		expect(await res.json()).toEqual({ agent_id: AGENT, removed: false, created: true })
+		expect(inserts).toMatchObject([{ action: 'created' }])
+	})
+
+	it('404s an agent that is not in the workspace', async () => {
+		const service = { remove: vi.fn(), ensure: vi.fn() }
+		const { app } = build(service, { workspaceRole: 'admin', agentInWorkspace: false })
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(404)
+		expect(service.remove).not.toHaveBeenCalled()
+	})
+
+	it('400s when no agent is named', async () => {
+		const service = { remove: vi.fn(), ensure: vi.fn() }
+		const { app } = build(service, { workspaceRole: 'admin' })
+
+		const res = await recreate(app, '')
+
+		expect(res.status).toBe(400)
+		expect(service.remove).not.toHaveBeenCalled()
+	})
+
+	it('says nothing changed when the old computer could not be deleted', async () => {
+		// ensure finds the old computer still there, which it reports as not created.
+		const service = {
+			remove: vi.fn(async () => false),
+			ensure: vi.fn(async () => ({ ...fresh, created: undefined })),
+		}
+		const { app, inserts } = build(service, { workspaceRole: 'admin' })
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(502)
+		expect(inserts).toHaveLength(0)
+	})
+
+	it('502s when no agent-server can say where the computer is', async () => {
+		const service = {
+			remove: vi.fn(async () => {
+				throw new Error('could not tell')
+			}),
+			ensure: vi.fn(),
+		}
+		const { app } = build(service, { workspaceRole: 'admin' })
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(502)
+		expect(service.ensure).not.toHaveBeenCalled()
+	})
+
+	it('503s, recording the deletion, when the new computer cannot start', async () => {
+		const service = { remove: vi.fn(async () => true), ensure: vi.fn(async () => null) }
+		const { app, inserts } = build(service, { workspaceRole: 'admin' })
+
+		const res = await recreate(app)
+
+		expect(res.status).toBe(503)
+		expect(inserts).toMatchObject([{ action: 'deleted' }])
+	})
+})
+
 const control = (app: TestApp, path: string, body?: unknown, query = `?agent_id=${AGENT}`) =>
 	app.request(`/api/desktop/${path}${query}`, {
 		method: 'POST',

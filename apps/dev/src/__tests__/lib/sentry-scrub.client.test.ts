@@ -25,6 +25,17 @@ vi.mock('@sentry/node', async (importOriginal) => {
 	}
 })
 
+// This file tests scrubbing, not the hourly cap (see sentry-hourly-cap.test.ts). The real cap
+// lets one event an hour through, which would drop every event after the first test's.
+vi.mock('../../lib/sentry-hourly-cap', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../lib/sentry-hourly-cap')>()
+	return {
+		...actual,
+		createSentryHourlyCap: () =>
+			actual.createSentryHourlyCap(1_000, 1_000, actual.HOURLY_CAP_WINDOW_MS),
+	}
+})
+
 const SQL = 'insert into "tokens" ("hash", "token") values ($1, $2)'
 const FAKE_TOKEN = 'fake-token-0000'
 const FAKE_HASH = 'fake-hash-1111'

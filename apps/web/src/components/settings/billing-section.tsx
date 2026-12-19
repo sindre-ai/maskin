@@ -10,7 +10,12 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
-import { useBillingCancel, useBillingUsage, useStripeCheckout } from '@/hooks/use-billing'
+import {
+	useBillingCancel,
+	useBillingPortal,
+	useBillingUsage,
+	useStripeCheckout,
+} from '@/hooks/use-billing'
 import { useWorkspaceMembers } from '@/hooks/use-workspaces'
 import { trackUpgradeClicked } from '@/lib/analytics'
 import type {
@@ -29,6 +34,7 @@ import {
 	type PaidPlan,
 	SEAT_CAPS,
 	ULTRA_EXTRA_USER_DKK,
+	ULTRA_INCLUDED_USERS,
 	formatKroner,
 	isPaidPlan,
 } from '@maskin/shared'
@@ -39,14 +45,13 @@ import { type ReactNode, useEffect, useState } from 'react'
 const PLAN_LABEL: Record<BillingPlan, string> = {
 	trial: 'Free',
 	starter: `Starter — ${formatKroner(PLAN_PRICE_DKK.starter)}/user/mo`,
+	standard: `Standard — ${formatKroner(PLAN_PRICE_DKK.standard)}/user/mo`,
 	pro: `Pro — ${formatKroner(PLAN_PRICE_DKK.pro)}/user/mo`,
 	// Team is legacy: not sold, kept only so an existing Team workspace renders.
 	team: `Team — ${formatKroner(PLAN_PRICE_DKK.team)}/mo`,
 	ultra: `Ultra — ${formatKroner(PLAN_PRICE_DKK.ultra)}/mo`,
 	enterprise: 'Enterprise',
 }
-
-const STRIPE_BILLING_PORTAL = 'https://billing.stripe.com/p/login/maskin'
 
 export function formatCredits(cents: number): string {
 	return `$${(cents / 100).toFixed(2)}`
@@ -120,7 +125,7 @@ function paidPlanCard(
 ): PlanCardConfig {
 	const total =
 		plan === 'ultra'
-			? PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - 1)
+			? PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - ULTRA_INCLUDED_USERS)
 			: PLAN_PRICE_DKK[plan] * seats
 	return {
 		plan,
@@ -158,12 +163,16 @@ function planCardConfigs(seats: number): PlanCardConfig[] {
 			'For trying real workflows on a small budget.',
 			seats,
 		),
+		paidPlanCard('standard', 'STANDARD', '/user/mo', 'For a very small company.', seats),
 		paidPlanCard('pro', 'PRO', '/user/mo', 'For teams running real workflows day to day.', seats),
 		{
 			...paidPlanCard('ultra', 'ULTRA', '/mo', 'The most usage, for the busiest teams.', seats),
 			features: [
-				`Plus ${formatKroner(ULTRA_EXTRA_USER_DKK)} per extra user`,
-				seatSummary(seats, PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - 1)),
+				`${ULTRA_INCLUDED_USERS} users included, then ${formatKroner(ULTRA_EXTRA_USER_DKK)} per user`,
+				seatSummary(
+					seats,
+					PLAN_PRICE_DKK.ultra + ULTRA_EXTRA_USER_DKK * Math.max(0, seats - ULTRA_INCLUDED_USERS),
+				),
 				'Usage included each month',
 				'Hosted by Maskin — no API key needed',
 			],
@@ -292,6 +301,7 @@ export function BillingSection({
 	const usageQuery = useBillingUsage(workspaceId)
 	const membersQuery = useWorkspaceMembers(workspaceId)
 	const checkout = useStripeCheckout(workspaceId)
+	const portal = useBillingPortal(workspaceId)
 	const queryClient = useQueryClient()
 	const [switchOpen, setSwitchOpen] = useState(false)
 	const [buyCreditsOpen, setBuyCreditsOpen] = useState(false)
@@ -342,13 +352,28 @@ export function BillingSection({
 		const base = window.location.href.split('?')[0]
 		checkout.mutate(
 			{
-				plan: plan as 'starter' | 'pro' | 'ultra',
+				plan: plan as 'starter' | 'standard' | 'pro' | 'ultra',
 				// Let the server read the member count if the members query has
 				// not landed yet, so a quick click never bills too few seats.
 				seat_count: membersQuery.data ? seats : undefined,
 				success_url: `${base}?billing=success`,
 				cancel_url: `${base}?billing=cancel`,
 			},
+			{
+				onSuccess: ({ url }) => {
+					window.location.href = url
+				},
+			},
+		)
+	}
+
+	// The portal address is minted by the server for this workspace's customer
+	// (the old fixed billing.stripe.com/p/login link answered 404 for everyone).
+	// Fetch it, then hand the browser over to Stripe; the return leg comes back
+	// to the settings page the person is on.
+	const handleManagePortal = () => {
+		portal.mutate(
+			{ return_url: window.location.href },
 			{
 				onSuccess: ({ url }) => {
 					window.location.href = url
@@ -415,6 +440,8 @@ export function BillingSection({
 				periodMs={periodMs}
 				resetsIn={resetsIn}
 				onBuyCredits={() => setBuyCreditsOpen(true)}
+				onManagePortal={handleManagePortal}
+				portalPending={portal.isPending}
 			/>
 
 			{afterBanner && <div className="mt-4">{afterBanner}</div>}
@@ -422,6 +449,12 @@ export function BillingSection({
 			{checkout.isError && (
 				<p className="mt-2 text-xs text-error">
 					{checkout.error?.message ?? 'Could not start checkout.'}
+				</p>
+			)}
+
+			{portal.isError && (
+				<p className="mt-2 text-xs text-error">
+					{portal.error?.message ?? 'Could not open the billing portal.'}
 				</p>
 			)}
 
@@ -513,6 +546,8 @@ function UsageBanner({
 	periodMs,
 	resetsIn,
 	onBuyCredits,
+	onManagePortal,
+	portalPending,
 }: {
 	usage: BillingUsageResponse
 	badge: { label: string; tone: string }
@@ -524,6 +559,8 @@ function UsageBanner({
 	periodMs: number | null
 	resetsIn: string
 	onBuyCredits: () => void
+	onManagePortal: () => void
+	portalPending: boolean
 }) {
 	// While a prepaid credit balance is available, hitting/crossing the included
 	// allotment is an expected, already-paid-for event — not a problem — so it
@@ -569,14 +606,17 @@ function UsageBanner({
 					<span className={`rounded-full px-2 py-0.5 text-xs ${badge.tone}`}>{badge.label}</span>
 				</div>
 				{isPaid && usage.stripe_customer_id && (
-					<a
-						href={STRIPE_BILLING_PORTAL}
-						target="_blank"
-						rel="noreferrer"
-						className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+					// Opens the portal minted for this workspace's customer. It is a
+					// button, not a link, because the API needs the signed-in bearer
+					// token: the address is fetched first, then the browser follows it.
+					<button
+						type="button"
+						onClick={onManagePortal}
+						disabled={portalPending}
+						className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-60"
 					>
 						Manage in Stripe <ExternalLink size={12} />
-					</a>
+					</button>
 				)}
 			</div>
 

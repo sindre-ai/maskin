@@ -44,15 +44,6 @@ export const FLAGS = {
 	 */
 	INTEGRATION_OWNER_CARD: 'integration-owner-card',
 	/**
-	 * Gates the Daily budget setting in Settings, Billing (bet [A daily token budget,
-	 * spent on the right work first](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0f3ae096-7efc-4412-aba0-7a21a91ba040),
-	 * slice 1a). UI only: the route layout reads it once and mounts the section
-	 * under the usage banner. Off means Billing looks as it does today. The
-	 * storage and API behind it are additive and safe with the flag off. Retire
-	 * once the daily budget is on for everyone.
-	 */
-	DAILY_BUDGET: 'daily-budget',
-	/**
 	 * Gates the 0 to 10 recommend question (bet
 	 * [Product analytics for web and iPhone](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c190a11a-ca7f-4927-8a39-4dc066b0f4f7)).
 	 * Frontend only: read once, in the workspace layout. Off means the browser never sends
@@ -123,15 +114,6 @@ export const FLAGS = {
 	 */
 	TRIGGER_MODEL: 'trigger-model',
 	/**
-	 * Gates the Settings → Trash view, where a person restores a deleted object, flow,
-	 * file, trigger, link or workspace skill (task [Add undo for agent deletes]).
-	 * Frontend only: the settings layout reads it once and mounts the nav item and page.
-	 * Off means Settings looks as it does today. The delete handlers and the restore
-	 * route behind it are additive and safe with the flag off: deletes still delete, they
-	 * just also keep a restorable copy. Retire once the Trash view is on for everyone.
-	 */
-	TRASH_RESTORE: 'trash-restore',
-	/**
 	 * Gates the optional one-tap reason after a Skip or Hold on a decision card in For You (bet
 	 * [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
 	 * task Settle asks by rule first). Frontend only: read once, in the For You route. Off means the
@@ -178,6 +160,30 @@ export const FLAGS = {
 	 * Retire once it is on for everyone.
 	 */
 	AGENT_STARTUP_CHECKLIST: 'agent-startup-checklist',
+	/**
+	 * Gates the Filter button and editable filter pills on the Items page, and the slimmer Display
+	 * panel that goes with them (bet: Items filter bar). Actor-scoped, frontend only: the Items
+	 * route reads it once. Off means Items looks as it does today, with filters inside Display.
+	 * Retire once it is on for everyone.
+	 */
+	ITEMS_FILTER_BAR: 'items-filter-bar',
+	/**
+	 * Gates the description length warning in the skill editor and the token count on each row of
+	 * Settings, Skills (task Cap skill description length and show cost). Actor-scoped, frontend
+	 * only: the skills page reads it once. Off means the page looks as it does today. Nothing is
+	 * blocked and no stored skill changes. Retire once it is on for everyone.
+	 */
+	SKILL_DESCRIPTION_COST: 'skill-description-cost',
+	/**
+	 * Gates the on-demand MCP tool loader on the workspace custom_llm route (task Tool loader for
+	 * workspace custom LLM route). Backend only, workspace-scoped: read with
+	 * isFlagEnabledForWorkspace in lib/llm-routing.ts when the custom route's env is built. On
+	 * means the session gets MASKIN_TOOL_LOADER=1 and sends MCP tools by name, with load_tool to
+	 * bring in a definition. Off means the custom route env is exactly what it was. The funded
+	 * route keeps its own switch (MASKIN_FALLBACK_TOOL_LOADER). Retire once the loader is on for
+	 * every custom route workspace.
+	 */
+	CUSTOM_LLM_TOOL_LOADER: 'custom-llm-tool-loader',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]

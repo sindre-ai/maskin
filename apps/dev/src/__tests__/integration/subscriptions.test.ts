@@ -1247,6 +1247,74 @@ describe('Subscriptions Integration', () => {
 		expect(item.max_unread_attention).toBe(4)
 	})
 
+	it('counts a mention and a plain coach reply on one onboarding thread once each, in a single item', async () => {
+		// The unread route answers the mention part and the onboarding part with two queries and merges
+		// them. A thread that has both must come back as one item whose counts add up, with the mention
+		// counted only once, and a read pointer must still cut both parts off.
+		const appA = appAs(aId)
+		const appB = appAs(bId)
+		const headers = { 'x-workspace-id': workspaceId }
+
+		const session = await insertObject(db, workspaceId, aId, {
+			type: 'onboarding_session',
+			title: 'Getting started',
+			status: 'active',
+		})
+		await appA.request(
+			jsonRequest(
+				'POST',
+				'/api/subscriptions',
+				{ entity_type: 'object', entity_id: session.id },
+				headers,
+			),
+		)
+
+		const plain = await appB.request(
+			jsonRequest(
+				'POST',
+				'/api/events',
+				{ entity_id: session.id, content: 'Welcome', attention: 2 },
+				headers,
+			),
+		)
+		const mention = await appB.request(
+			jsonRequest(
+				'POST',
+				'/api/events',
+				{ entity_id: session.id, content: 'Over to you', mentions: [aId], attention: 5 },
+				headers,
+			),
+		)
+		expect(plain.status).toBe(201)
+		expect(mention.status).toBe(201)
+		const mentionBody = await mention.json()
+
+		const unread = await appA
+			.request(jsonGet('/api/subscriptions/unread', headers))
+			.then((r) => r.json())
+		const items = unread.items.filter((i: { entity_id: string }) => i.entity_id === session.id)
+		expect(items).toHaveLength(1)
+		expect(items[0].unread_count).toBe(2)
+		expect(items[0].mentioning_unread_count).toBe(1)
+		expect(items[0].max_unread_attention).toBe(5)
+		expect(items[0].latest_event_id).toBe(mentionBody.id)
+
+		await appA.request(
+			jsonRequest(
+				'POST',
+				'/api/subscriptions/read',
+				{ entity_type: 'object', entity_id: session.id, last_event_id: mentionBody.id },
+				headers,
+			),
+		)
+		const afterRead = await appA
+			.request(jsonGet('/api/subscriptions/unread', headers))
+			.then((r) => r.json())
+		expect(
+			afterRead.items.find((i: { entity_id: string }) => i.entity_id === session.id),
+		).toBeUndefined()
+	})
+
 	it('Loop status changes — paused, born, or recovered — never surface in the mentions-only unread feed', async () => {
 		// For You dropped the status_changed/created status arms once the feed
 		// became mentions-only. A watcher's unread feed no longer reacts to a

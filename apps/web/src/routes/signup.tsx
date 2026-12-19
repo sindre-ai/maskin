@@ -49,6 +49,13 @@ function SignupPage() {
 	const [error, setError] = useState('')
 	const [loading, setLoading] = useState(false)
 
+	// Wide screens keep the cursor on Name. On a phone it stays off, so the keyboard does not
+	// open on load and hide the other fields.
+	const nameRef = useRef<HTMLInputElement>(null)
+	useEffect(() => {
+		if (window.matchMedia('(min-width: 768px)').matches) nameRef.current?.focus()
+	}, [])
+
 	const startedRef = useRef(false)
 	useEffect(() => {
 		if (startedRef.current) return
@@ -208,7 +215,7 @@ function SignupPage() {
 	}
 
 	return (
-		<div className="flex min-h-screen items-center justify-center">
+		<div className="flex min-h-screen items-center justify-center px-4">
 			<div className="w-full max-w-sm space-y-6">
 				<div className="text-center">
 					<h1 className="text-2xl font-semibold tracking-tight">Create account</h1>
@@ -217,8 +224,13 @@ function SignupPage() {
 
 				<form onSubmit={handleSubmit} className="space-y-4">
 					<div>
-						<Label className="mb-1 text-muted-foreground">Name</Label>
+						<Label htmlFor="signup-name" className="mb-1 text-muted-foreground">
+							Name
+						</Label>
 						<Input
+							id="signup-name"
+							autoComplete="name"
+							ref={nameRef}
 							type="text"
 							value={name}
 							onChange={(e) => {
@@ -226,13 +238,16 @@ function SignupPage() {
 								setError('')
 							}}
 							placeholder="Your name"
-							autoFocus
 						/>
 					</div>
 
 					<div>
-						<Label className="mb-1 text-muted-foreground">Organization</Label>
+						<Label htmlFor="signup-organization" className="mb-1 text-muted-foreground">
+							Organization
+						</Label>
 						<Input
+							id="signup-organization"
+							autoComplete="organization"
 							type="text"
 							value={organization}
 							onChange={(e) => {
@@ -244,8 +259,12 @@ function SignupPage() {
 					</div>
 
 					<div>
-						<Label className="mb-1 text-muted-foreground">Role</Label>
+						<Label htmlFor="signup-role" className="mb-1 text-muted-foreground">
+							Role
+						</Label>
 						<Input
+							id="signup-role"
+							autoComplete="organization-title"
 							type="text"
 							value={role}
 							onChange={(e) => {
@@ -262,8 +281,12 @@ function SignupPage() {
 					</p>
 
 					<div>
-						<Label className="mb-1 text-muted-foreground">Email</Label>
+						<Label htmlFor="signup-email" className="mb-1 text-muted-foreground">
+							Email
+						</Label>
 						<Input
+							id="signup-email"
+							autoComplete="email"
 							type="email"
 							value={email}
 							onChange={(e) => {
@@ -275,8 +298,12 @@ function SignupPage() {
 					</div>
 
 					<div>
-						<Label className="mb-1 text-muted-foreground">Password</Label>
+						<Label htmlFor="signup-password" className="mb-1 text-muted-foreground">
+							Password
+						</Label>
 						<Input
+							id="signup-password"
+							autoComplete="new-password"
 							type="password"
 							value={password}
 							onChange={(e) => {
@@ -288,8 +315,12 @@ function SignupPage() {
 					</div>
 
 					<div>
-						<Label className="mb-1 text-muted-foreground">Confirm password</Label>
+						<Label htmlFor="signup-confirm-password" className="mb-1 text-muted-foreground">
+							Confirm password
+						</Label>
 						<Input
+							id="signup-confirm-password"
+							autoComplete="new-password"
 							type="password"
 							value={confirmPassword}
 							onChange={(e) => {

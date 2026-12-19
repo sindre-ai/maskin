@@ -55,7 +55,12 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 // the action groups and the request_integration_owner tool (about 2,500 characters, measured on the bet
 // branch as 209,038 against a 206,5xx base), on top of main's 214,076. Estimated, not measured by running the test.
 // Raised 13 Dec 2026 when the mandates bet branch met main: both bets' raises added together (main's TOOL_LIST_BUDGET plus the mandates bet's own raises over their shared base). CI measured the merged list at 220,118 characters, so the budget is 220,300.
-const TOOL_LIST_BUDGET = 220_300
+// Raised 15 Dec 2026 for the desktop_recreate tool (admin reset of a stuck agent computer): 218,245
+// characters measured by running the test on the PR branch, about 1,250 of them the new tool's wording.
+// Raised 19 Dec 2026 for the mandates bet branch meeting main again: set from both measured raises
+// over their shared 214,076 base (the bet's 6,042 and main's desktop_recreate 4,169). No fresh size
+// read was taken; the test passes at this number when run on the merged head.
+const TOOL_LIST_BUDGET = 224_600
 const PER_TOOL_BUDGET: Record<string, number> = {
 	create_comment: 12_100,
 	post_conversation_message: 7_000,

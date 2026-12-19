@@ -5,6 +5,10 @@
  * session is stopped at 100% (the two places that already call trackPlanLimitReached). That event
  * is analytics only and remembers in memory; this is a separate call beside it.
  *
+ * Only a refusal or stop a person started counts (config.start_reason 'person': a chat turn or a
+ * manual run). A background run on a dormant trial is refused again every hour and must never mail
+ * its owner, so the caller says whether a person started it and the default is no.
+ *
  * Off unless the workspace has the plan-limit-email flag. The flag is checked first, before a row
  * is stored or anything is sent, so a workspace that is already over its limit when this ships gets
  * nothing: only a refusal or stop after the flag is on counts.
@@ -167,6 +171,8 @@ export interface NotifyPlanLimitInput {
 	plan: string
 	/** Unix milliseconds of the period end, or null when none is known. */
 	periodEnd: number | null
+	/** True only when a person started the refused start or the stopped run. Anything else sends nothing. */
+	personStarted?: boolean
 }
 
 /**
@@ -182,8 +188,11 @@ export async function notifyPlanLimitReached(
 		send = sendEmail,
 	}: { env?: NodeJS.ProcessEnv; send?: typeof sendEmail } = {},
 ): Promise<void> {
-	const { db, workspaceId, plan, periodEnd } = input
+	const { db, workspaceId, plan, periodEnd, personStarted } = input
 	if (periodEnd === null) return
+	// Before the flag and before the in-memory mark: a background refusal must not use up the
+	// once-per-period slot a later person-started refusal needs.
+	if (personStarted !== true) return
 	// Cheapest checks first, before any query.
 	if (!isFlagEnabledForWorkspace(workspaceId, FLAGS.PLAN_LIMIT_EMAIL)) return
 	const key = `${workspaceId}:${periodEnd}`

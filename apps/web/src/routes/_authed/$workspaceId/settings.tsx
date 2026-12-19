@@ -63,7 +63,6 @@ const keychainNavItem: SettingsNavItem = {
 	to: '/$workspaceId/settings/keychain',
 }
 
-// Trash is listed only while its flag is on. The route reads the flag too.
 const trashNavItem: SettingsNavItem = {
 	label: 'Trash',
 	to: '/$workspaceId/settings/trash',
@@ -73,13 +72,12 @@ function SettingsLayout() {
 	useDocumentTitle('Settings')
 	const { workspace, workspaceId } = useWorkspace()
 	const matchRoute = useMatchRoute()
-	const trashEnabled = useFeatureFlag('trash-restore')
 	const autonomyEnabled = useFeatureFlag('mandates-page')
 	const isGeneral = !!matchRoute({ to: '/$workspaceId/settings', params: { workspaceId } })
 	const groups: { label: string; items: SettingsNavItem[] }[] = [
 		{
 			label: 'Workspace',
-			items: [...WORKSPACE_NAV, ...(trashEnabled ? [trashNavItem] : [])],
+			items: [...WORKSPACE_NAV, trashNavItem],
 		},
 		{ label: 'Agents', items: AGENTS_NAV },
 		{

@@ -2,7 +2,6 @@ import { SettingsPageTitle } from '@/components/settings/settings-page-title'
 import { RouteError } from '@/components/shared/route-error'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useRestoreFromTrash, useTrash } from '@/hooks/use-trash'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
@@ -19,13 +18,9 @@ function formatWhen(iso: string): string {
 
 /**
  * Settings → Trash. A person restores a row an agent deleted, inside the 30 day window.
- * Behind the trash-restore flag: the delete handlers already keep a restorable copy, but
- * only testers see this screen until it graduates.
  */
 function TrashPage() {
 	const { workspaceId } = useWorkspace()
-	const enabled = useFeatureFlag('trash-restore')
-	if (!enabled) return null
 	return <TrashView workspaceId={workspaceId} />
 }
 

@@ -27,9 +27,11 @@ describe('notifyPlanLimitReached', () => {
 
 	const rows = () =>
 		db.select().from(planLimitEmails).where(eq(planLimitEmails.workspaceId, workspaceId))
-	const notify = (over: Partial<{ plan: string; periodEnd: number | null }> = {}) =>
+	const notify = (
+		over: Partial<{ plan: string; periodEnd: number | null; personStarted: boolean }> = {},
+	) =>
 		notifyPlanLimitReached(
-			{ db, workspaceId, plan: 'pro', periodEnd: PERIOD_END, ...over },
+			{ db, workspaceId, plan: 'pro', periodEnd: PERIOD_END, personStarted: true, ...over },
 			{ env: { NODE_ENV: 'test' }, send: sendEmailMock },
 		)
 
@@ -66,6 +68,26 @@ describe('notifyPlanLimitReached', () => {
 		expect(sendEmailMock.mock.calls[0]?.[0].subject).toBe(
 			'Your Maskin plan is used up for this month',
 		)
+	})
+
+	it('sends nothing for a background-run refusal on an over-limit trial, and stores nothing', async () => {
+		await notify({ plan: 'trial', personStarted: false })
+		await notifyPlanLimitReached(
+			{ db, workspaceId, plan: 'trial', periodEnd: PERIOD_END },
+			{ env: { NODE_ENV: 'test' }, send: sendEmailMock },
+		)
+
+		expect(sendEmailMock).not.toHaveBeenCalled()
+		expect(await rows()).toHaveLength(0)
+	})
+
+	it('still sends for a person-started refusal after background refusals used the same period', async () => {
+		await notify({ plan: 'trial', personStarted: false })
+		await notify({ plan: 'trial', personStarted: true })
+
+		expect(sendEmailMock).toHaveBeenCalledTimes(1)
+		expect(sendEmailMock.mock.calls[0]?.[0].subject).toBe('Your Maskin trial usage is used up')
+		expect(await rows()).toHaveLength(1)
 	})
 
 	it('sends nothing, and stores nothing, with the flag off', async () => {
