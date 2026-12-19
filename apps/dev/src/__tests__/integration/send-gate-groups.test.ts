@@ -15,6 +15,8 @@ async function setup(
 	provider: string,
 	access: 'read' | 'draft' | 'read_write',
 	groups?: GroupLevels,
+	// The integration's setting for agents without a row (and its group policy).
+	defaultGroupLevels?: GroupLevels,
 ) {
 	const human = getTestActorId()
 	const ws = await insertWorkspace(db, human)
@@ -30,6 +32,7 @@ async function setup(
 			status: 'active',
 			credentials: 'x',
 			defaultAgentAccess: 'read',
+			defaultGroupLevels: defaultGroupLevels ?? null,
 			createdBy: human,
 		})
 		.returning()
@@ -97,6 +100,17 @@ describe("the send gate follows the level of the tool's group (Integration)", ()
 		]) {
 			expect(await decide(tool), tool).toBe('needs_approval')
 		}
+	})
+
+	it('a Full row with no group of its own inherits the default send group and cannot send directly', async () => {
+		const decide = await setup('gmail', 'read_write', undefined, { send: 'draft' })
+		expect(await decide('gmail_send_email')).toBe('needs_approval')
+		// An explicit Full on the agent's own row is the way to allow a direct send.
+		const full = await setup('gmail', 'read_write', { send: 'read_write' }, { send: 'draft' })
+		expect(await full('gmail_send_email')).toBe('send_now')
+		// And a default Full never raises a Read agent.
+		const read = await setup('gmail', 'read', undefined, { send: 'read_write' })
+		expect(await read('gmail_send_email')).toBe('denied')
 	})
 
 	it('a row with no groups decides by its level for every tool, as before', async () => {

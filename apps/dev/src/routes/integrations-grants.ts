@@ -15,6 +15,7 @@ import { recordEvent } from '../lib/events/record-event'
 import { accessCovers, levelForClient, levelNotAllowed } from '../lib/integrations/access-level'
 import {
 	actorsAreWorkspaceAgents,
+	groupsForGrant,
 	isKeychainMode,
 	resolveEffectiveLevel,
 } from '../lib/integrations/agent-access'
@@ -134,7 +135,11 @@ app.openapi(getGrantsRoute, (async (c) => {
 			grants: grants.map((g) => ({
 				...g,
 				access: levelForClient(g.access, client),
-				groupLevels: shownGroupLevels(row.provider, g.groupLevels),
+				// The groups as the gate reads them, including a default the row did not set.
+				groupLevels: shownGroupLevels(
+					row.provider,
+					groupsForGrant(row.provider, g.access, g.groupLevels, row.defaultGroupLevels),
+				),
 			})),
 		},
 		200,
