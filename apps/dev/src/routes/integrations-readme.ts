@@ -99,10 +99,10 @@ app.openapi(route, (async (c) => {
 		const envName = row.displayName?.trim() ? byoApiKeyEnvName(row.displayName) : null
 		if (!live) {
 			note =
-				'A saved API key that is not active, so it is not in the agent.s environment. Reconnect it and the agent gets it again.'
+				"A saved API key that is not active, so it is not in the agent's environment. Reconnect it and the agent gets it again."
 		} else if (!exposed) {
 			note =
-				'A saved API key that is switched off for agent sessions, so it is not in the agent.s environment. Switch it back on for agents and the agent gets it.'
+				"A saved API key that is switched off for agent sessions, so it is not in the agent's environment. Switch it back on for agents and the agent gets it."
 		} else if (envName) {
 			note = `A saved API key: it is in the agent's environment as ${envName}, and there are no tools for it. The agent calls the service's own API with the key.`
 		} else {
