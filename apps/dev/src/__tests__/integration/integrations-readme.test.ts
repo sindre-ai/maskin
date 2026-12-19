@@ -142,6 +142,30 @@ describe('GET /api/integrations/:id/readme', () => {
 		expect(sourcesMock).not.toHaveBeenCalled()
 	})
 
+	it('says a saved key is not in the environment when it is inactive or switched off', async () => {
+		const inactive = await setup({
+			provider: 'custom',
+			providerMode: 'byo_apikey',
+			displayName: 'danskcvrapi',
+			status: 'revoked',
+		})
+		const inactiveRes = await get(appFor(inactive.human), inactive.ws.id, inactive.row.id)
+		const inactiveBody = await inactiveRes.json()
+		expect(inactiveBody.note).toContain('not active')
+		expect(inactiveBody.note).not.toContain('KEYCHAIN_BYO_APIKEY_DANSKCVRAPI')
+
+		const off = await setup({
+			provider: 'custom',
+			providerMode: 'byo_apikey',
+			displayName: 'danskcvrapi',
+			config: { expose_to_agent_sessions: false },
+		})
+		const offRes = await get(appFor(off.human), off.ws.id, off.row.id)
+		const offBody = await offRes.json()
+		expect(offBody.note).toContain('switched off for agent sessions')
+		expect(offBody.note).not.toContain('KEYCHAIN_BYO_APIKEY_DANSKCVRAPI')
+	})
+
 	it('still answers 200 with a retry note when reading the tool list fails', async () => {
 		const { human, ws, row } = await setup()
 		sourcesMock.mockResolvedValue([
