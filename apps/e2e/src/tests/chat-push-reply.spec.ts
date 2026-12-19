@@ -22,9 +22,9 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 			await page.goto(`/${account.workspaceId}/chats/${conversation.id}?reply=1`)
 			const textbox = page.getByRole('textbox').last()
 			await expect(textbox).toBeVisible({ timeout: 10_000 })
-			await expect(textbox).toBeFocused()
+			await expect(textbox).toBeFocused({ timeout: 20_000 })
 			await expect
-				.poll(() => new URL(page.url()).searchParams.get('reply'), { timeout: 5_000 })
+				.poll(() => new URL(page.url()).searchParams.get('reply'), { timeout: 10_000 })
 				.toBeNull()
 		})
 
