@@ -43,8 +43,15 @@ const settings = publishSettingsSchema.parse({
 	workspaceId: WS,
 	actorId: ACTOR,
 	loopId: LOOP,
-	accountOwners: { magnus_personal: MAGNUS, sebk_personal: SEBASTIAN },
+	accountOwners: {
+		magnus_personal: MAGNUS,
+		sebk_personal: SEBASTIAN,
+		maskin_page: SEBASTIAN,
+	},
 	linkedinIdentities: { magnus_personal: 'magnus', sebk_personal: 'sebastian' },
+	facebookPages: {
+		maskin_page: { keyName: 'Facebook page token', pageId: '101544239' },
+	},
 	contentLeadActorId: LEAD,
 })
 
@@ -92,14 +99,49 @@ function fakeStore(posts: DuePost[], comments: PostComment[] = [], claim = true)
 }
 
 const ok: PublishOutcome = { ok: true, postUrl: 'https://linkedin.com/p/1', postId: '1' }
+const fbOk: PublishOutcome = {
+	ok: true,
+	postUrl: 'https://www.facebook.com/123_456',
+	postId: '123_456',
+}
 
-function run(store: PublishStore, linkedin = vi.fn(async () => ok), mayPost = true) {
+function run(
+	store: PublishStore,
+	linkedin = vi.fn(async () => ok),
+	mayPost = true,
+	facebook = vi.fn(async () => fbOk),
+	withFacebook = true,
+) {
+	const mayPostNow = vi.fn(async () => mayPost)
 	return {
 		linkedin,
+		facebook,
+		mayPostNow,
 		result: runPublishDuePosts(
-			{ store, mayPostNow: async () => mayPost, linkedin, now: () => NOW },
+			{
+				store,
+				mayPostNow,
+				linkedin,
+				...(withFacebook ? { facebook } : {}),
+				now: () => NOW,
+			},
 			settings,
 		),
+	}
+}
+
+function facebookPost(over: Partial<DuePost> & { meta?: Record<string, unknown> } = {}): DuePost {
+	const { meta: extra, ...rest } = over
+	const base = post({ id: 'fb1', title: 'A Facebook post' })
+	return {
+		...base,
+		...rest,
+		metadata: {
+			...base.metadata,
+			platform: 'facebook',
+			account: 'maskin_page',
+			...(extra ?? {}),
+		},
 	}
 }
 
@@ -143,6 +185,74 @@ describe('runPublishDuePosts', () => {
 		expect(log.linked).toEqual(['p1'])
 		expect(r.counts.published).toBe(1)
 		expect(r.session).toBeNull()
+	})
+
+	it('posts an approved Facebook post through the Graph publisher and records the link', async () => {
+		const { store, log } = fakeStore([facebookPost()])
+		const { facebook, linkedin, mayPostNow, result } = run(store)
+		const r = await result
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(mayPostNow).toHaveBeenCalledWith('facebook')
+		expect(facebook).toHaveBeenCalledWith({
+			id: 'fb1',
+			account: 'maskin_page',
+			text: 'Hello world.\n\nSecond line.',
+		})
+		expect(log.published).toEqual([{ id: 'fb1', postUrl: 'https://www.facebook.com/123_456' }])
+		expect(r.counts.published).toBe(1)
+		expect(r.session).toBeNull()
+	})
+
+	it('never posts a Facebook account that names no page in the settings', async () => {
+		const { store } = fakeStore([facebookPost({ meta: { account: 'other_page' } })])
+		const { facebook, result } = run(store)
+		const r = await result
+		expect(facebook).not.toHaveBeenCalled()
+		expect(r.session?.prompt).toContain('no Facebook page in the handler settings')
+	})
+
+	it('never posts Facebook when no publisher is wired', async () => {
+		const { store } = fakeStore([facebookPost()])
+		const { facebook, result } = run(store, undefined, true, undefined, false)
+		const r = await result
+		expect(facebook).not.toHaveBeenCalled()
+		expect(r.session?.prompt).toContain('Facebook publisher is not configured')
+	})
+
+	it('hands a Facebook post over when its key is refused, and never opens a browser', async () => {
+		const refused = vi.fn(
+			async (): Promise<PublishOutcome> => ({
+				ok: false,
+				reason: 'not_allowed',
+				message: 'the saved key Facebook page token could not be used',
+			}),
+		)
+		const { store } = fakeStore([facebookPost()])
+		const r = await run(store, undefined, true, refused).result
+		expect(r.session?.prompt).toContain('not_allowed')
+	})
+
+	it('does not post a Facebook post when the flow is in pilot', async () => {
+		const { store } = fakeStore([facebookPost()])
+		const facebook = vi.fn(async () => fbOk)
+		const r = await runPublishDuePosts(
+			{
+				store,
+				mayPostNow: (platform) =>
+					platform === 'facebook'
+						? mayPostWithoutAsking({
+								sendDecision: async () => 'send_now',
+								flowStatus: async () => 'pilot',
+							})
+						: Promise.resolve(true),
+				linkedin: vi.fn(async () => ok),
+				facebook,
+				now: () => NOW,
+			},
+			settings,
+		)
+		expect(facebook).not.toHaveBeenCalled()
+		expect(r.counts.to_model).toBe(1)
 	})
 
 	it('does nothing and starts no session when nothing is due', async () => {
