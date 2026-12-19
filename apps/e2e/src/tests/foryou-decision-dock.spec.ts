@@ -186,4 +186,82 @@ test.describe('For You — the decision answers dock', () => {
 			await expect(dock).toHaveAttribute('data-docked', 'false')
 		})
 	}
+
+	// The docked shadow is 6% of a near-black, and in dark mode the card behind it is
+	// near-black too, so the shadow alone cannot say "floating". While docked the bar
+	// must also lift to another surface and strengthen its top rule, and both must go
+	// back when it settles at the card's end. Light mode keeps the shadow as its only
+	// cue, so its surfaces must stay put.
+	async function readDockCue(page: Page, docked: 'true' | 'false') {
+		const dock = page.getByTestId('foryou-feed-card').getByTestId('foryou-decision-dock')
+		await expect(dock).toHaveAttribute('data-docked', docked)
+		// The cue cross-fades over 150ms; read the colours once that has settled.
+		await page.waitForTimeout(250)
+		return dock.evaluate((node) => {
+			const bar = getComputedStyle(node)
+			const card = getComputedStyle(node.closest('[data-testid="foryou-feed-card"]') as HTMLElement)
+			return {
+				docked: node.getAttribute('data-docked'),
+				barBackground: bar.backgroundColor,
+				cardBackground: card.backgroundColor,
+				barRule: bar.borderTopColor,
+				cardRule: card.borderTopColor,
+			}
+		})
+	}
+
+	async function scrollToCardEnd(page: Page) {
+		await page.getByTestId('foryou-feed-card').evaluate((node) => {
+			let ancestor: HTMLElement | null = node.parentElement
+			while (ancestor && getComputedStyle(ancestor).overflowY !== 'auto') {
+				ancestor = ancestor.parentElement
+			}
+			if (ancestor) ancestor.scrollTop = ancestor.scrollHeight
+		})
+	}
+
+	for (const vp of [
+		{ width: 375, height: 812 },
+		{ width: 1440, height: 900 },
+	]) {
+		test(`dark mode lifts the docked bar and drops the cue when it settles @ ${vp.width}`, async ({
+			page,
+			account,
+		}) => {
+			await page.setViewportSize(vp)
+			await page.emulateMedia({ colorScheme: 'dark' })
+			await mockFeed(page, decisionItem(account.workspaceId, account.actorId, longDraftBody()))
+			await page.goto(`/${account.workspaceId}`)
+
+			const docked = await readDockCue(page, 'true')
+			expect(docked.barBackground, 'dark: the docked bar must lift off the card surface').not.toBe(
+				docked.cardBackground,
+			)
+			expect(docked.barRule, 'dark: the docked bar needs a stronger top rule').not.toBe(
+				docked.cardRule,
+			)
+
+			await scrollToCardEnd(page)
+			const settled = await readDockCue(page, 'false')
+			expect(settled.barBackground, 'dark: no lift once the bar is back in flow').toBe(
+				settled.cardBackground,
+			)
+			expect(settled.barRule, 'dark: no stronger rule once the bar is back in flow').toBe(
+				settled.cardRule,
+			)
+		})
+	}
+
+	test("light mode keeps the shadow as the docked bar's only cue", async ({ page, account }) => {
+		await page.setViewportSize({ width: 375, height: 812 })
+		await page.emulateMedia({ colorScheme: 'light' })
+		await mockFeed(page, decisionItem(account.workspaceId, account.actorId, longDraftBody()))
+		await page.goto(`/${account.workspaceId}`)
+
+		const docked = await readDockCue(page, 'true')
+		expect(docked.barBackground, 'light: the bar sits on the card surface').toBe(
+			docked.cardBackground,
+		)
+		expect(docked.barRule, 'light: the top rule stays the resting hairline').toBe(docked.cardRule)
+	})
 })

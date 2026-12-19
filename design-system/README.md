@@ -19,7 +19,7 @@ patterns do not do the job. Reuse a pattern before adding one (see `.claude/rule
 
 ## For You: decision card
 
-- **Docked card footer** (`apps/web/src/components/foryou/feed-card.tsx`): the decision options, pinned to the bottom edge of the feed scroller while their card is on screen and back in flow after the draft at the card's end, with a shadow only while docked. The answers must stay after the draft, because approving text you could not read in full is not approving it, so the control cannot be moved above the message; and nothing else in the app makes a control visible without reordering the content it belongs to. The card shell uses `overflow-clip`, not `overflow-hidden`, so `position: sticky` resolves against the feed scroller instead of the card.
+- **Docked card footer** (`apps/web/src/components/foryou/feed-card.tsx`): the decision options, pinned to the bottom edge of the feed scroller while their card is on screen and back in flow after the draft at the card's end, with a shadow only while docked. In dark mode, where a shadow barely reads on a near-black card, the docked bar also lifts to the `popover` surface and strengthens its top rule to `border-strong`; light mode keeps the shadow alone. The answers must stay after the draft, because approving text you could not read in full is not approving it, so the control cannot be moved above the message; and nothing else in the app makes a control visible without reordering the content it belongs to. The card shell uses `overflow-clip`, not `overflow-hidden`, so `position: sticky` resolves against the feed scroller instead of the card.
 
 ## Agent change review
 
