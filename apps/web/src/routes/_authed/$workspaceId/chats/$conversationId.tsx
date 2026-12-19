@@ -54,6 +54,9 @@ const chatSearchSchema = z.object({
 	msg: z.coerce.number().int().positive().optional(),
 	// `?thread=<root message id>` opens that message's reply thread in the right rail.
 	thread: z.coerce.number().int().positive().optional(),
+	// `?reply=1` is the Reply button on a browser chat push (see public/sw.js): put the cursor in
+	// the box once, then drop the param. Only the value 1 counts, so a stray `?reply=yes` does nothing.
+	reply: z.coerce.number().int().optional(),
 })
 
 const SEEN_KEY = (conversationId: string) => `maskin-overview-seen:${conversationId}`
@@ -82,7 +85,11 @@ export const Route = createFileRoute('/_authed/$workspaceId/chats/$conversationI
 
 function ConversationThreadPage() {
 	const { conversationId } = Route.useParams()
-	const { msg: deepLinkMessageId, thread: openThreadRootId } = Route.useSearch()
+	const {
+		msg: deepLinkMessageId,
+		thread: openThreadRootId,
+		reply: replyRequested,
+	} = Route.useSearch()
 	const { workspaceId } = useWorkspace()
 	// New chat list (bet 57d0ac81): this page only adds the "agents are working" line to the thread.
 	const planPercent = usePlanPercentEnabled()
@@ -146,6 +153,15 @@ function ConversationThreadPage() {
 		setEditRequest(null)
 	}, [conversationId])
 	const navigate = useNavigate()
+	// A push's Reply button lands here with `?reply=1`: put the cursor in the box once, then take
+	// the param out with a replace navigation so a refresh or Back does not ask again. The draft is
+	// untouched, and the click on the push body (no param) focuses nothing.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: requestComposer is stable, and the param is the only trigger
+	useEffect(() => {
+		if (replyRequested !== 1) return
+		requestComposer()
+		navigate({ to: '.', search: (prev) => ({ ...prev, reply: undefined }), replace: true })
+	}, [replyRequested])
 	// The URL owns the open reply thread (Back and deep links work). Opening pushes; closing
 	// replaces so Back does not reopen a pane that was just closed.
 	const closeReplies = useCallback(() => {

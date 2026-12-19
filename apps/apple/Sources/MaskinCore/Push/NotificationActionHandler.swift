@@ -26,6 +26,8 @@ import MaskinAPI
 public enum NotificationActionOutcome: Sendable, Equatable {
 	/// The answer was posted and the thread marked read.
 	case answered(String)
+	/// A reply typed on a chat push was posted into the chat.
+	case sent(String)
 	/// No network (or the request timed out): saved, and sent the next time the app runs.
 	case queued(String)
 	/// The server refused it, or it could not even be saved. The notification stays.
@@ -53,14 +55,26 @@ public protocol DecisionQueueing: Sendable {
 	func enqueue(_ write: QueuedDecision) async throws
 }
 
+/// One chat message posted from a push Reply. The idempotency key travels with it, so a retry
+/// after a lost response is recognised by the server instead of posting the message twice.
+public protocol ChatReplySending: Sendable {
+	func sendMessage(conversationID: String, content: String, idempotencyKey: String) async throws
+}
+
 /// `UserDefaults` is thread-safe; this only says so to the compiler.
 private struct DefaultsBox: @unchecked Sendable { let value: UserDefaults }
 
 public struct NotificationActionHandler: Sendable {
 	public typealias BackendFactory = @Sendable (_ session: StoredSession, _ workspaceId: String) -> any DecisionBackend
+	/// A chat sender aimed at the notification's own workspace, built from the stored session.
+	/// `nil` where chat replies are not wired (the handler then reports it in the re-posted push).
+	public typealias ChatReplyFactory = @Sendable (
+		_ session: StoredSession, _ workspaceId: String
+	) -> any ChatReplySending
 
 	private let secrets: any SecretStore
 	private let backend: BackendFactory
+	private let chat: ChatReplyFactory?
 	private let queue: any DecisionQueueing
 	/// ONE budget for the whole tap (comment + mark-read), not per write: two sequential 20 s
 	/// attempts could outlast the ~30 s background window.
@@ -73,6 +87,7 @@ public struct NotificationActionHandler: Sendable {
 
 	public init(
 		secrets: any SecretStore, backend: @escaping BackendFactory, queue: any DecisionQueueing,
+		chat: ChatReplyFactory? = nil,
 		attemptTimeout: Duration = .seconds(20), now: @escaping @Sendable () -> Date = { Date() },
 		laterDefaults: UserDefaults = .standard,
 		waitForDeadline: @escaping @Sendable (ContinuousClock.Instant) async throws -> Void = {
@@ -84,6 +99,7 @@ public struct NotificationActionHandler: Sendable {
 		self.laterDefaults = DefaultsBox(value: laterDefaults)
 		self.secrets = secrets
 		self.backend = backend
+		self.chat = chat
 		self.queue = queue
 		self.attemptTimeout = attemptTimeout
 	}
@@ -149,6 +165,37 @@ public struct NotificationActionHandler: Sendable {
 		return .answered(content)
 	}
 
+	/// A reply typed on a chat push: one message into the chat the push names. It shares the
+	/// decision path's budget and its re-post-on-failure (the push comes back with the reason and
+	/// the Reply field still works), but not its outbox: a chat message has no card to clear, and a
+	/// "Later" or a rescope makes no sense for it, so a failure is reported rather than parked.
+	public func performChatReply(
+		text: String?, payload: PushChatReplyPayload
+	) async -> NotificationActionOutcome {
+		let content = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+		guard !content.isEmpty else { return .failed("Type a reply first.") }
+		guard let data = try? secrets.read(),
+			let session = try? JSONDecoder().decode(StoredSession.self, from: data)
+		else { return .notSignedIn }
+		guard let chat else { return .failed("Open Maskin to reply in this chat.") }
+
+		let sender = chat(session, payload.workspaceId)
+		let key = Self.chatIdempotencyKey(payload: payload, content: content)
+		let deadline = ContinuousClock.now.advanced(by: attemptTimeout)
+		do {
+			try await attempt(until: deadline) {
+				try await sender.sendMessage(
+					conversationID: payload.conversationId, content: content, idempotencyKey: key)
+			}
+		} catch {
+			// The reason the server gave is worth showing; anything else (offline, timeout) can
+			// only ask the person to open the app.
+			let reason = (error as? ChatsHTTPError)?.message ?? "Open Maskin to reply in this chat."
+			return .failed(reason)
+		}
+		return .sent(content)
+	}
+
 	private func fallback(
 		_ error: any Error, label: String, session: StoredSession, payload: PushDecisionPayload,
 		content: String
@@ -198,6 +245,28 @@ public struct NotificationActionHandler: Sendable {
 		let digest = SHA256.hash(data: Data(material.utf8))
 		return "push-" + digest.prefix(16).map { String(format: "%02x", $0) }.joined()
 	}
+
+	/// Stable for one (chat, reply text), so the same reasoning holds for a chat send.
+	static func chatIdempotencyKey(payload: PushChatReplyPayload, content: String) -> String {
+		let material = "\(payload.workspaceId)|\(payload.conversationId)|\(content)"
+		let digest = SHA256.hash(data: Data(material.utf8))
+		return "push-chat-" + digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+	}
+}
+
+/// Sends a push Reply into a chat through the same generated client the Chats screen uses.
+public struct APIChatReplySender: ChatReplySending, Sendable {
+	private let chats: APIChatsSource
+
+	public init(client: MaskinAPI.Client, workspaceID: String) {
+		self.chats = APIChatsSource(client: client, workspaceID: workspaceID)
+	}
+
+	public func sendMessage(conversationID: String, content: String, idempotencyKey: String) async throws {
+		_ = try await chats.send(
+			conversationID: conversationID, content: content, metadata: nil,
+			idempotencyKey: idempotencyKey)
+	}
 }
 
 // MARK: - Production wiring
@@ -215,9 +284,15 @@ extension NotificationActionHandler {
 				credentials: { MaskinCredentials(apiKey: session.apiKey, workspaceId: workspaceId) })
 			return APIForYouBackend(client: client, workspaceId: { workspaceId })
 		}
+		let chat: ChatReplyFactory = { session, workspaceId in
+			let client = MaskinClient.make(
+				serverURL: baseURL, clientSource: clientSource,
+				credentials: { MaskinCredentials(apiKey: session.apiKey, workspaceId: workspaceId) })
+			return APIChatReplySender(client: client, workspaceID: workspaceId)
+		}
 		return NotificationActionHandler(
-			secrets: secrets, backend: backend,
-			queue: OutboxDecisionQueue(backend: backend, directory: outboxDirectory))
+			secrets: secrets, backend: backend, queue: OutboxDecisionQueue(backend: backend, directory: outboxDirectory),
+			chat: chat)
 	}
 }
 

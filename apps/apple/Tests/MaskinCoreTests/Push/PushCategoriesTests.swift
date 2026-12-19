@@ -87,6 +87,26 @@ import Testing
 				existing: [PushCategories.fallback()], live: [], adding: dynamic("new"))
 			#expect(merged.filter { $0.identifier == PushDecisionPayload.category }.count == 1)
 		}
+
+		@Test func chatReplyIsOneTextFieldAndNothingElse() {
+			let category = PushCategories.chatReply()
+			#expect(category.identifier == PushChatReplyPayload.category)
+			#expect(category.actions.count == 1)
+			#expect(category.actions.first?.identifier == NotificationActionPlan.replyIdentifier)
+			#expect(category.actions.first?.title == "Reply")
+			#expect(category.actions.first is UNTextInputNotificationAction)
+		}
+
+		@Test func mergeEnsuresTheChatReplyCategoryExistsBeforeTheAppEverLaunched() {
+			let merged = PushCategories.merged(existing: [], live: [], adding: dynamic("new"))
+			#expect(merged.contains { $0.identifier == PushChatReplyPayload.category })
+		}
+
+		@Test func mergeDoesNotDuplicateAnExistingChatReplyCategory() {
+			let merged = PushCategories.merged(
+				existing: [PushCategories.chatReply()], live: [], adding: dynamic("new"))
+			#expect(merged.filter { $0.identifier == PushChatReplyPayload.category }.count == 1)
+		}
 	}
 #endif
 
@@ -109,9 +129,19 @@ struct NotificationRepostTests {
 		#expect(repost.level == .active)
 	}
 
+	@Test func aChatReplyConfirmationSaysSent() {
+		let repost = NotificationRepost(
+			outcome: .sent("On my way"), originalCategory: PushChatReplyPayload.category,
+			originalLevel: .active)
+		#expect(repost.body == "Sent \u{201C}On my way\u{201D}")
+		#expect(repost.categoryIdentifier == nil)
+		#expect(repost.success)
+	}
+
 	@Test func confirmationsAreSilentPassiveAndButtonless() {
 		for outcome in [
 			NotificationActionOutcome.answered("Ship it"), .queued("Ship it"), .deferred("tomorrow"),
+			.sent("Ship it"),
 		] {
 			let repost = NotificationRepost(
 				outcome: outcome, originalCategory: "decision.n-1", originalLevel: .timeSensitive)

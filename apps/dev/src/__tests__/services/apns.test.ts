@@ -6,6 +6,7 @@ import {
 	type ApnsRequest,
 	ApnsSender,
 	type ApnsTransport,
+	CHAT_REPLY_CATEGORY,
 	DECISION_CATEGORY,
 	buildApnsClearPayload,
 	buildApnsPayload,
@@ -158,6 +159,30 @@ describe('buildApnsPayload rich fields', () => {
 			'image_url',
 		)
 		expect(buildApnsPayload({ ...msg, imageUrl: 'nope' })).not.toHaveProperty('image_url')
+	})
+})
+
+describe('buildApnsPayload chat reply', () => {
+	const aps = (m: Record<string, unknown>) =>
+		buildApnsPayload({ ...msg, ...m }).aps as Record<string, unknown>
+
+	it('names the chat Reply category and carries the chat id', () => {
+		const p = buildApnsPayload({ ...msg, conversationId: 'c-1' })
+		expect((p.aps as Record<string, unknown>).category).toBe(CHAT_REPLY_CATEGORY)
+		expect(p.conversation_id).toBe('c-1')
+	})
+	it('gives a thread reply no Reply field', () => {
+		expect(aps({ conversationId: 'c-1', threadRootId: 42 }).category).toBeUndefined()
+	})
+	it('keeps the decision category for a decision push', () => {
+		const p = buildApnsPayload({
+			...msg,
+			decision: { eventId: 1, objectId: 'obj-1', options: [{ label: 'Ship' }] },
+		})
+		expect((p.aps as Record<string, unknown>).category).toBe(DECISION_CATEGORY)
+	})
+	it('gives an object push no Reply field', () => {
+		expect(aps({ objectId: 'obj-1' }).category).toBeUndefined()
 	})
 })
 
