@@ -20,6 +20,25 @@ export function useIsMobile() {
 	return !!isMobile
 }
 
+// True when the primary pointer is touch (`pointer: coarse`), whatever the
+// viewport width. A phone in landscape and an iPad both report coarse; a tablet
+// with a trackpad attached reports fine. This is the gate for keyboard
+// shortcuts that depend on whether the person has a Shift key and a mouse, not
+// on how wide the window is.
+export function useIsCoarsePointer() {
+	const [isCoarse, setIsCoarse] = React.useState<boolean | undefined>(undefined)
+
+	React.useEffect(() => {
+		const mql = window.matchMedia('(pointer: coarse)')
+		const onChange = () => setIsCoarse(mql.matches)
+		mql.addEventListener('change', onChange)
+		setIsCoarse(mql.matches)
+		return () => mql.removeEventListener('change', onChange)
+	}, [])
+
+	return !!isCoarse
+}
+
 // True at iPad-and-below viewports (≤1024 CSS px) — the viewport class where
 // iOS HIG / WCAG 2.5.5 AAA require ≥44×44 touch targets. Boundary is inclusive
 // of 1024 to cover iPad landscape (matches AC-T6).

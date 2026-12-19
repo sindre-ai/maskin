@@ -73,10 +73,10 @@ Specs are in `apps/e2e/src/tests/`. Viewports are the ship-gate three from `apps
 - **Check:** `object-description-safe-save.spec.ts`, tests "opening and blurring with no edit sends nothing and leaves the body unchanged", "a description with ... opens read-only and sends nothing" and "a rewrite that would drop a link title is refused and the stored text stays".
 - **Status:** live
 
-### PF-10 Enter in the chat composer follows the device
-- **Rule:** Below 768 wide, Enter inserts a newline. At 768 and wider, Enter sends.
-- **Why:** A phone keyboard has no Shift. Sending on Enter there sends half-written messages.
-- **Check:** `chat-mobile-enter.spec.ts`, tests "Enter inserts a newline" at 375 and "Enter sends" at 768 and 1024.
+### PF-10 Enter in the chat composer follows the pointer
+- **Rule:** On a touch-primary device (pointer: coarse), Enter inserts a newline and the Send button sends. With a fine pointer (mouse or trackpad) Enter sends. Viewport width does not decide.
+- **Why:** A touch keyboard has no Shift. Sending on Enter there sends half-written messages. Keying on width missed a phone in landscape, and would have taken Enter-to-send away from an iPad with a trackpad attached. Replaced by a product decision from Sebastian on 18 Dec 2026.
+- **Check:** `chat-mobile-enter.spec.ts`, tests "Enter inserts a newline at 768 wide" and "Enter inserts a newline at 810 wide" in a touch context, and "Enter sends at 1024 wide" with a fine pointer.
 - **Status:** live
 
 ## Design patterns that must not drift
