@@ -1,6 +1,7 @@
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { actors, integrations } from '@maskin/db/schema'
+import { byoApiKeyEnvName } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { probeSource } from '../lib/capabilities/probe'
 import { enumerateSources } from '../lib/capabilities/sources'
@@ -21,7 +22,7 @@ const readmeSchema = z.object({
 	name: z.string(),
 	owner: z.object({ actorId: z.string().uuid(), name: z.string() }).nullable(),
 	defaultAgentAccess: defaultAgentAccessSchema,
-	/** null: this provider has no tool list Maskin can read. [] with a note: reading it failed. */
+	/** null: this provider has no tool list Maskin can read (a saved key or login says what it is in the note). */
 	tools: z
 		.array(
 			z.object({
@@ -58,6 +59,7 @@ app.openapi(route, (async (c) => {
 	const [row] = await db
 		.select({
 			provider: integrations.provider,
+			providerMode: integrations.providerMode,
 			displayName: integrations.displayName,
 			status: integrations.status,
 			createdBy: integrations.createdBy,
@@ -78,10 +80,22 @@ app.openapi(route, (async (c) => {
 		if (actor) owner = { actorId: row.createdBy, name: actor.name }
 	}
 
+	const name = row.displayName?.trim() || row.provider
+
 	let tools: Array<{ name: string; kind: 'read' | 'write'; description: string | null }> | null =
 		null
 	let note: string | null = 'This tool has no tool list Maskin can read.'
-	if (row.status === 'active') {
+	if (row.providerMode === 'byo_apikey') {
+		// A saved key has no tools: it reaches the agent as an env var and the agent calls the
+		// service's own API. Say that, instead of "no tool list", which reads as broken.
+		const envName = row.displayName?.trim() ? byoApiKeyEnvName(row.displayName) : null
+		note = envName
+			? `A saved API key: it is in the agent's environment as ${envName}, and there are no tools for it. The agent calls the service's own API with the key.`
+			: 'A saved API key whose name has no characters an environment variable can use, so it is not in the environment. Rename it so the agent gets it.'
+	} else if (row.providerMode === 'byo_login') {
+		note =
+			'A saved login: it is never in the environment. When the service asks for a sign-in, the agent types it on its own computer with desktop_type.'
+	} else if (row.status === 'active') {
 		const sources = await enumerateSources(db, workspaceId)
 		const source = sources.find((s) => s.integrationId === id)
 		if (source && (source.probe === 'in_process' || source.probe === 'hosted_http')) {
@@ -109,7 +123,6 @@ app.openapi(route, (async (c) => {
 		note = 'Connect this tool to see what it offers.'
 	}
 
-	const name = row.displayName?.trim() || row.provider
 	const defaultAgentAccess = row.defaultAgentAccess
 	return c.json(
 		{

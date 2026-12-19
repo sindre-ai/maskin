@@ -109,6 +109,38 @@ describe('GET /api/integrations/:id/readme', () => {
 		expect(probeMock).not.toHaveBeenCalled()
 	})
 
+	it('explains a saved key instead of saying it has no tool list', async () => {
+		const { human, ws, row } = await setup({
+			provider: 'custom',
+			providerMode: 'byo_apikey',
+			displayName: 'danskcvrapi',
+		})
+		const res = await get(appFor(human), ws.id, row.id)
+		expect(res.status).toBe(200)
+		const body = await res.json()
+		expect(body.tools).toBeNull()
+		expect(body.note).toContain('KEYCHAIN_BYO_APIKEY_DANSKCVRAPI')
+		expect(body.note).toContain("service's own API")
+		expect(body.note).not.toContain('no tool list')
+		expect(body.markdown).toContain('KEYCHAIN_BYO_APIKEY_DANSKCVRAPI')
+		expect(sourcesMock).not.toHaveBeenCalled()
+	})
+
+	it('explains a saved login, and that it is never in the environment', async () => {
+		const { human, ws, row } = await setup({
+			provider: 'custom',
+			providerMode: 'byo_login',
+			displayName: 'e-conomic',
+		})
+		const res = await get(appFor(human), ws.id, row.id)
+		expect(res.status).toBe(200)
+		const body = await res.json()
+		expect(body.tools).toBeNull()
+		expect(body.note).toContain('never in the environment')
+		expect(body.note).toContain('desktop_type')
+		expect(sourcesMock).not.toHaveBeenCalled()
+	})
+
 	it('still answers 200 with a retry note when reading the tool list fails', async () => {
 		const { human, ws, row } = await setup()
 		sourcesMock.mockResolvedValue([
