@@ -61,10 +61,7 @@ describe('the 0197 Mesh Firm billing period migration', () => {
 		await inRolledBackTransaction(async (tx) => {
 			const base = await insertWorkspace(tx, getTestActorId(), { id: WORKSPACE_ID })
 			const original = { ...(base.settings as Record<string, unknown>), billing }
-			await tx
-				.update(workspaces)
-				.set({ settings: original })
-				.where(eq(workspaces.id, WORKSPACE_ID))
+			await tx.update(workspaces).set({ settings: original }).where(eq(workspaces.id, WORKSPACE_ID))
 
 			await tx.execute(sql.raw(migration))
 			const first = await readSettings(tx, WORKSPACE_ID)
@@ -100,10 +97,7 @@ describe('the 0197 Mesh Firm billing period migration', () => {
 		await inRolledBackTransaction(async (tx) => {
 			const base = await insertWorkspace(tx, getTestActorId(), { id: WORKSPACE_ID })
 			const original = { ...(base.settings as Record<string, unknown>), billing }
-			await tx
-				.update(workspaces)
-				.set({ settings: original })
-				.where(eq(workspaces.id, WORKSPACE_ID))
+			await tx.update(workspaces).set({ settings: original }).where(eq(workspaces.id, WORKSPACE_ID))
 
 			await tx.execute(sql.raw(migration))
 			await tx.execute(sql.raw(rollbackMigration))
