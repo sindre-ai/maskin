@@ -321,7 +321,7 @@ struct NotificationActionHandlerChatTests {
 		#expect(queue.writes.isEmpty)
 	}
 
-	@Test func chatReplyKeysAreStablePerChatAndText() async {
+	@Test func chatReplyKeysAreStablePerNotificationAndText() async {
 		let a = ChatCalls(), b = ChatCalls(), c = ChatCalls()
 		_ = await handler(FakeBackend(calls: Calls()), chat: FakeChatSender(calls: a))
 			.performChatReply(text: "On my way", payload: chatPayload)
@@ -333,5 +333,18 @@ struct NotificationActionHandlerChatTests {
 		#expect(ka != nil)
 		#expect(ka == (await b.sends.first?.key))
 		#expect(ka != (await c.sends.first?.key))
+	}
+
+	@Test func chatReplyKeysDifferPerNotification() async {
+		let a = ChatCalls(), b = ChatCalls()
+		_ = await handler(FakeBackend(calls: Calls()), chat: FakeChatSender(calls: a))
+			.performChatReply(text: "On my way", payload: chatPayload)
+		let secondPush = PushChatReplyPayload(
+			workspaceId: "ws-1", notificationId: "n-2", conversationId: "c-1")
+		_ = await handler(FakeBackend(calls: Calls()), chat: FakeChatSender(calls: b))
+			.performChatReply(text: "On my way", payload: secondPush)
+		let ka = await a.sends.first?.key
+		#expect(ka != nil)
+		#expect(ka != (await b.sends.first?.key))
 	}
 }

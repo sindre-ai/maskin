@@ -246,9 +246,12 @@ public struct NotificationActionHandler: Sendable {
 		return "push-" + digest.prefix(16).map { String(format: "%02x", $0) }.joined()
 	}
 
-	/// Stable for one (chat, reply text), so the same reasoning holds for a chat send.
+	/// Stable for one (notification, reply text), so the same reasoning holds for a chat send.
+	/// The notification id is part of the material: the same words sent from two different pushes
+	/// in one chat are two messages, and without it the server would replay the first one's answer.
 	static func chatIdempotencyKey(payload: PushChatReplyPayload, content: String) -> String {
-		let material = "\(payload.workspaceId)|\(payload.conversationId)|\(content)"
+		let material =
+			"\(payload.workspaceId)|\(payload.conversationId)|\(payload.notificationId)|\(content)"
 		let digest = SHA256.hash(data: Data(material.utf8))
 		return "push-chat-" + digest.prefix(16).map { String(format: "%02x", $0) }.joined()
 	}
