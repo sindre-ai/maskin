@@ -329,7 +329,7 @@ function createSupervisor(options) {
 					// The answer changes with every call (a card, then an approval): never replayed.
 					'Idempotency-Key': randomUUID(),
 				},
-				body: JSON.stringify({ tool: `github__${name}`, arguments: args }),
+				body: JSON.stringify({ tool: `github__${name}`, arguments: args, provider: 'github' }),
 				signal: AbortSignal.timeout(HOLD_CHECK_TIMEOUT_MS),
 			})
 			if (!res.ok) {
@@ -337,6 +337,11 @@ function createSupervisor(options) {
 				return { held: true, message: cannotCheckMessage(name) }
 			}
 			const body = await res.json()
+			// A flow set to rehearse: Maskin captured the call and nothing was sent. Hand it to the
+			// agent as a normal result, so it reads "recorded, not sent" and carries on.
+			if (body && body.recorded === true && typeof body.message === 'string') {
+				return { recorded: true, message: body.message }
+			}
 			if (body && body.held === false) return { held: false }
 			if (body && body.held === true && typeof body.message === 'string') {
 				return { held: true, message: body.message }
@@ -417,6 +422,19 @@ function createSupervisor(options) {
 			if (!readOnlyTools.has(name)) {
 				const verdict = await checkHold(name, message.params?.arguments)
 				if (stopped) return
+				if (verdict.recorded) {
+					output.write(
+						`${JSON.stringify({
+							jsonrpc: '2.0',
+							id: message.id,
+							result: {
+								resultType: 'complete',
+								content: [{ type: 'text', text: verdict.message }],
+							},
+						})}\n`,
+					)
+					return
+				}
 				if (verdict.held) {
 					output.write(
 						`${JSON.stringify({

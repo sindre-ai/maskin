@@ -60,6 +60,43 @@ describe('buildGateCard', () => {
 		expect(validateDecisionProse(card.decision).map((v) => v.path)).toEqual(['options'])
 	})
 
+	it('lists the call arguments on the card when it is given them', () => {
+		const card = buildGateCard({
+			agentName: 'Site editor',
+			flowTitle: 'Weekly site update',
+			tool: 'delete_object',
+			argLines: ['id: 7c1', 'force: true'],
+		})
+		expect(card.content).toContain('The call:\n- id: 7c1\n- force: true')
+	})
+
+	it('leaves the call block out when there are no arguments', () => {
+		const card = buildGateCard({
+			agentName: 'Site editor',
+			flowTitle: 'Weekly site update',
+			tool: 'delete_object',
+			argLines: [],
+		})
+		expect(card.content).not.toContain('The call:')
+	})
+
+	it('builds a rule card for a call outside a flow, in the house style, with the arguments', () => {
+		const card = buildGateCard({
+			agentName: 'Site editor',
+			flowTitle: 'Fix the footer',
+			tool: 'github__create_issue',
+			step: 'rule',
+			argLines: ['title: Footer overlaps'],
+		})
+		expect(validateDecisionProse(card.decision, new Date(), { allowNoRecommended: true })).toEqual(
+			[],
+		)
+		expect(card.content).toContain('A rule in this workspace asks')
+		expect(card.content).toContain('- title: Footer overlaps')
+		expect(card.content).not.toContain('pilot')
+		expect(card.decision.options.map((o) => o.label)).toEqual(['Approve', 'Reject'])
+	})
+
 	it('says how to stop being asked, with a link to the flow when there is one', () => {
 		const line =
 			'New flows ask before anything leaves the company. Move the flow to live to stop asking.'

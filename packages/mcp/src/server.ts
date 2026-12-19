@@ -9331,6 +9331,26 @@ export function createMcpServer(config: McpConfig) {
 		},
 	)
 
+	registerAppTool(
+		server,
+		'get_daily_digest',
+		{
+			description: tools.get_daily_digest.description,
+			inputSchema: tools.get_daily_digest.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const qs = args.timezone ? `?timezone=${encodeURIComponent(args.timezone)}` : ''
+			const result = await apiCall(config, 'GET', `/api/held-sends/digest${qs}`, undefined, {
+				workspaceId: args.workspace_id,
+			})
+			return {
+				_meta: meta('get_daily_digest', config, args.workspace_id),
+				content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+			}
+		},
+	)
+
 	// ─── Sessions ─────────────────────────────────────────────
 	// create_sub_chat returns straight away; the result comes back to the caller as a new
 	// turn when the agent finishes (always on, see createSubChat).
@@ -9455,7 +9475,20 @@ export function createMcpServer(config: McpConfig) {
 						object_id: args.object_id,
 					},
 					{ workspaceId: args.workspace_id },
-				)) as { message_id: string; mode: 'approved_draft' | 'direct' }
+				)) as {
+					message_id?: string
+					mode?: 'approved_draft' | 'direct'
+					held?: boolean
+					message?: string
+				}
+				// A row allowed this draft with no person's yes: it waits in the undo window. Nothing
+				// went yet, so say so and do not let the agent report it as sent.
+				if (sent.held) {
+					return reply(
+						sent.message ??
+							'Held for the undo window so a person can cancel it. Nothing has been sent yet. Do not call this tool again for the same draft.',
+					)
+				}
 				return reply(
 					sent.mode === 'approved_draft'
 						? 'Sent: the email went out exactly as the person approved it. Do not send it again.'
@@ -9752,6 +9785,78 @@ export function createMcpServer(config: McpConfig) {
 
 	registerAppTool(
 		server,
+		'reject_draft_from_chat',
+		{
+			description: tools.reject_draft_from_chat.description,
+			inputSchema: tools.reject_draft_from_chat.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('reject_draft_from_chat', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				await apiCall(
+					config,
+					'POST',
+					`/api/objects/${args.object_id}/chat-rejection`,
+					{ message_id: args.message_id, ...(args.reason ? { reason: args.reason } : {}) },
+					{ workspaceId: args.workspace_id },
+				)
+				return reply('Logged as a rejection of this draft. Do not send it.')
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not logged. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
+		'submit_check_result',
+		{
+			description: tools.submit_check_result.description,
+			inputSchema: tools.submit_check_result.inputSchema.shape,
+			_meta: {},
+		},
+		async (args) => {
+			const reply = (text: string, isError = false) => ({
+				_meta: meta('submit_check_result', config, args.workspace_id),
+				content: [{ type: 'text' as const, text }],
+				...(isError ? { isError: true } : {}),
+			})
+			try {
+				const stored = (await apiCall(
+					config,
+					'POST',
+					`/api/objects/${args.object_id}/check-result`,
+					{ content_hash: args.content_hash, checks: args.checks },
+					{ workspaceId: args.workspace_id },
+				)) as { result_id: string; verdict: string }
+				return reply(
+					`Stored. Verdict ${stored.verdict}. It counts only for this exact text; if the draft is edited, check it again.`,
+				)
+			} catch (err) {
+				// The server words every refusal for the agent, so pass it on as a result.
+				if (parseApiErrorStatus(err) === null) throw err
+				const detail = (err instanceof Error ? err.message : String(err)).replace(
+					/^API error \d{3}:\s*/,
+					'',
+				)
+				return reply(`Not stored. ${detail}`, true)
+			}
+		},
+	)
+
+	registerAppTool(
+		server,
 		'resend_send_email',
 		{
 			description: tools.resend_send_email.description,
@@ -9771,7 +9876,21 @@ export function createMcpServer(config: McpConfig) {
 					'/api/integrations/resend/send',
 					{ object_id: args.object_id },
 					{ workspaceId: args.workspace_id },
-				)) as { email_id: string; from: string; mode?: 'approved_draft' | 'direct' }
+				)) as {
+					email_id?: string
+					from?: string
+					mode?: 'approved_draft' | 'direct'
+					held?: boolean
+					message?: string
+				}
+				// A row allowed this draft with no person's yes: it waits in the undo window. Nothing
+				// went yet, so say so and do not let the agent report it as sent.
+				if (sent.held) {
+					return reply(
+						sent.message ??
+							'Held for the undo window so a person can cancel it. Nothing has been sent yet. Do not call this tool again for the same draft.',
+					)
+				}
 				return reply(
 					sent.mode === 'direct'
 						? `Sent from ${sent.from}. Do not send it again.`

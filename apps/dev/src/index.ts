@@ -18,6 +18,7 @@ import { S3StorageProvider } from '@maskin/storage'
 import { eq, sql } from 'drizzle-orm'
 import { createApp } from './app-factory'
 import { FileUploadReaperJob } from './jobs/file-upload-reaper'
+import { HeldSendSweeperJob } from './jobs/held-send-sweeper'
 import { ChainSnapshotJob } from './jobs/keychain-chain-snapshot'
 import { KeychainUndoSweeperJob } from './jobs/keychain-undo-sweeper'
 import { LumaRegistrationsSyncJob } from './jobs/luma-registrations-sync'
@@ -46,6 +47,7 @@ import {
 	seedMarketplaceIfEmpty,
 } from './lib/dev-bootstrap'
 import { runDraftApprovalSkillBackfillOnBoot } from './lib/draft-approval-skill-boot'
+import { registerHeldSendSenders } from './lib/held-sends/senders'
 import { migrateAgentToolServers } from './lib/integrations/migrate-agent-tool-servers'
 import { migrateCustomServerToolLists } from './lib/integrations/migrate-custom-server-tool-lists'
 import { repopulateLinkedInMcpRegistryOnBoot } from './lib/integrations/providers/linkedin-unipile/boot-repopulation'
@@ -96,6 +98,7 @@ import { configureSessionLifecycle } from './services/session-lifecycle'
 import { SessionManager } from './services/session-manager'
 import { SessionRetryScheduler } from './services/session-retry-scheduler'
 import { SessionSelfHealJob } from './services/session-self-heal-job'
+import { ShadowJudgeScheduler } from './services/shadow-judge-scheduler'
 import { StageTaskCreator } from './services/stage-tasks'
 import { SupportChatEmailScheduler } from './services/support-chat-email-scheduler'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
@@ -377,6 +380,10 @@ const briefCacheCleaner = new BriefCacheCleaner(storageProvider)
 briefCacheCleaner.start()
 logger.info('Brief cache cleaner started')
 
+const shadowJudgeScheduler = new ShadowJudgeScheduler(db)
+shadowJudgeScheduler.start()
+logger.info('Shadow judge scheduler started')
+
 const openRouterBalanceMonitor = new OpenRouterBalanceMonitor(db)
 openRouterBalanceMonitor.start()
 logger.info('OpenRouter balance monitor started')
@@ -462,6 +469,14 @@ logger.info('File upload reaper started')
 const keychainUndoSweeperJob = new KeychainUndoSweeperJob(db)
 keychainUndoSweeperJob.start()
 logger.info('Keychain undo sweeper started')
+
+// The undo window: releases sends whose window has passed, once a minute, from the database
+// clock. A hold is a database row, so a deploy during the window loses nothing. The senders per
+// kind are registered first: a kind with no sender would go back to Ask instead of sending.
+registerHeldSendSenders({ storage: storageProvider })
+const heldSendSweeperJob = new HeldSendSweeperJob(db)
+heldSendSweeperJob.start()
+logger.info('Held send sweeper started')
 
 // Telnyx call recordings: downloads every recording Telnyx holds and saves it as a Maskin
 // file linked to the person and the outbound loop. No model in the path. Off unless
@@ -737,6 +752,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	youtubeActionsSweepJob.stop()
 	oauthSweeper.stop()
 	keychainUndoSweeperJob.stop()
+	heldSendSweeperJob.stop()
 	fileUploadReaperJob.stop()
 	upgradeLegacyCredentialsJob.stop()
 	rotateDeksJob.stop()

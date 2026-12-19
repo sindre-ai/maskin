@@ -1,7 +1,7 @@
 import type { Database } from '@maskin/db'
 import { installedLoops, marketplaceLoops } from '@maskin/db/schema'
 import { and, eq, inArray } from 'drizzle-orm'
-import { parseSseData } from '../integrations/mcp-gateway'
+import { parseSseData } from '../integrations/sse'
 import { logger } from '../logger'
 import { flowsOfSession } from '../session-flow'
 import { capturePosthogEvent } from './posthog'

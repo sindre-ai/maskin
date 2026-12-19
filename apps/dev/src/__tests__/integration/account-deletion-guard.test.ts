@@ -60,6 +60,10 @@ const KEPT: Record<string, string> = {
 		'transient ledger of an in-flight upload; the reaper aborts the stored upload and settles the row when it expires, so erasing it here would strand the stored parts',
 	for_you_withdrawals:
 		'withdrawn_by is who retired a dead card (ON DELETE SET NULL); the row must stay, or the card comes back',
+	mandates:
+		'set_by is the person who set a rule (ON DELETE SET NULL); the rule stays when the person leaves, and the agent column cascades with the agent',
+	held_sends:
+		'cancelled_by and put_back_by are who tapped (ON DELETE SET NULL); the row holds ids and a content hash, no message text, and stays so what was held and how it ended can still be read',
 	saved_views:
 		'created_by on a shared workspace view (ON DELETE SET NULL); the view stays when its author leaves',
 	support_relay_pairs:
@@ -72,6 +76,10 @@ const KEPT: Record<string, string> = {
 	sessions: 'agent run history; actor is the agent or the person who started it',
 	trash:
 		'deleted_by is who deleted a restorable row in a kept workspace (ON DELETE SET NULL); the row stays, attributed to the deleted user',
+	check_results:
+		'checker and author are agents; the row holds ids, a content hash and check counts, no message text, and belongs to a kept draft',
+	check_eval_cases:
+		'answered_by is who approved a kept draft; the stored text is a copy of that draft, which account deletion keeps too, attributed to the deleted user',
 	voice_sessions: 'call record in a kept workspace',
 	imports: 'import record in a kept workspace',
 	orphan_thread_detections: 'internal detector state keyed on a kept thread',

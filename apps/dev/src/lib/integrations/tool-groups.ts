@@ -124,6 +124,49 @@ export const ACTION_GROUPS: Readonly<Record<string, readonly ActionGroup[]>> = {
 			defaultLevel: 'draft',
 		},
 	],
+	// GitHub's own server (the github-<owner> entry, tool names unprefixed), by exact name. Reads
+	// stay with the integration level. None of these has a draft path, so each group takes Read or
+	// Full only. Nothing here gates a call yet: the server runs in the agent's container, so the
+	// groups only say where a tool belongs for the gate that will read them.
+	github: [
+		{
+			key: 'issues_comments',
+			label: 'Issues and comments',
+			tools: [
+				'issue_write',
+				'sub_issue_write',
+				'add_issue_comment',
+				'update_issue_comment',
+				'add_reply_to_pull_request_comment',
+				'add_comment_to_pending_review',
+			],
+			draft: false,
+		},
+		{
+			key: 'branches_pushes',
+			label: 'Branches and pushes',
+			tools: ['create_branch', 'create_or_update_file', 'delete_file', 'push_files'],
+			draft: false,
+		},
+		{
+			key: 'pull_requests_merges',
+			label: 'Pull requests and merges',
+			tools: [
+				'create_pull_request',
+				'update_pull_request',
+				'update_pull_request_branch',
+				'pull_request_review_write',
+				'merge_pull_request',
+			],
+			draft: false,
+		},
+		{
+			key: 'admin',
+			label: 'Repository admin',
+			tools: ['create_repository', 'delete_repository', 'fork_repository', 'actions_run_trigger'],
+			draft: false,
+		},
+	],
 }
 
 /**
@@ -140,6 +183,7 @@ export const NO_GROUP_TOOLS: Readonly<Record<string, readonly string[]>> = {
 	// also lists send, reply and forward tools that are in no group and not behind the send gate.
 	gmail: ['gmail_change_labels'],
 	resend: [],
+	github: [],
 }
 
 /** The groups of a provider, empty when it has none. */

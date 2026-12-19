@@ -34,3 +34,14 @@ export const resendEmailReceivedSchema = z.object({
 })
 
 export type ResendEmailReceived = z.infer<typeof resendEmailReceivedSchema>
+
+/**
+ * Resend `email.bounced` and `email.complained` webhook payloads: a delivery report on one email
+ * we sent. Only the id is read, to find the held send the email came from.
+ */
+export const resendDeliveryReportSchema = z.object({
+	type: z.enum(['email.bounced', 'email.complained']),
+	data: z.object({ email_id: z.string().min(1) }).passthrough(),
+})
+
+export type ResendDeliveryReport = z.infer<typeof resendDeliveryReportSchema>

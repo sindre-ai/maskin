@@ -344,6 +344,8 @@ export async function loadObjectEmail(
 			contentHash: string
 			approvalEventId: number | null
 			objectType: string
+			/** The draft's author, so the check result on it can be proven to come from someone else. */
+			authorActorId: string | null
 	  }
 	| { failure: Fail }
 > {
@@ -410,5 +412,6 @@ export async function loadObjectEmail(
 		contentHash: preview.content_hash,
 		approvalEventId: approval?.id ?? null,
 		objectType: object.type,
+		authorActorId: object.createdBy,
 	}
 }

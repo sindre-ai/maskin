@@ -39,6 +39,7 @@ import { markSlackMention } from '../lib/analytics/slack-attribution'
 import { decrypt, encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { dropRowForResendSignal } from '../lib/held-sends/signals'
 import { readToolServerHealth } from '../lib/integration-tool-health'
 import { levelForClient } from '../lib/integrations/access-level'
 import { recordConnectError } from '../lib/integrations/connect-error'
@@ -106,6 +107,7 @@ import {
 } from '../lib/integrations/providers/resend/domain-register'
 import {
 	type ResendEmailReceived,
+	resendDeliveryReportSchema,
 	resendEmailReceivedSchema,
 } from '../lib/integrations/providers/resend/schemas'
 import { verifyResendSvix } from '../lib/integrations/providers/resend/svix'
@@ -2920,6 +2922,10 @@ const githubTokenRoute = createRoute({
 			description: 'Integration authorization revoked',
 			content: { 'application/json': { schema: errorSchema } },
 		},
+		403: {
+			description: 'The caller is an agent; only the Maskin server mints installation tokens',
+			content: { 'application/json': { schema: errorSchema } },
+		},
 		404: {
 			description: 'GitHub integration not found',
 			content: { 'application/json': { schema: errorSchema } },
@@ -2933,6 +2939,21 @@ app.openapi(githubTokenRoute, (async (c) => {
 	const { id } = c.req.valid('param')
 	const { repo, reason } = c.req.valid('query')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+
+	// An agent's container holds an API key this route used to accept, so retiring
+	// the git credential helper and the MCP supervisor was not enough on its own:
+	// anything inside the box could still fetch a live installation token. Only the
+	// Maskin server mints, in process, for the proxy that fronts git and the GitHub
+	// MCP server. See the mandates spec, task 11.
+	if (c.get('actorType') === 'agent') {
+		return c.json(
+			createApiError(
+				'FORBIDDEN',
+				'GitHub tokens are minted by the Maskin server only; agents reach GitHub through the proxy',
+			),
+			403,
+		)
+	}
 
 	const [integration] = await db
 		.select()
@@ -3898,6 +3919,24 @@ webhookApp.post('/resend/:token', async (c) => {
 		payload = JSON.parse(body)
 	} catch {
 		return c.json(createApiError('BAD_REQUEST', 'Invalid JSON'), 400)
+	}
+
+	// A delivery report on a mail we sent (a bounce or a complaint) drops the mandate row the held
+	// send came from, once per action. Not an inbound email, so it skips the claim and fetch below.
+	// A re-delivery finds the row already dropped and changes nothing.
+	const report = resendDeliveryReportSchema.safeParse(payload)
+	if (report.success) {
+		const outcome = await dropRowForResendSignal(db, {
+			workspaceId: integration.workspaceId,
+			emailId: report.data.data.email_id,
+			signal: report.data.type === 'email.bounced' ? 'bounced' : 'complained',
+		})
+		logger.info('resend.delivery_report', {
+			type: report.data.type,
+			workspace_id: integration.workspaceId,
+			result: outcome.result,
+		})
+		return c.json({ ok: true, result: outcome.result })
 	}
 
 	// Δ vs Skjald #3 — event type comes from the payload body, not a header.

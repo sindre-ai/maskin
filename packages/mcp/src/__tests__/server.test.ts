@@ -870,6 +870,32 @@ describe('tool handlers', () => {
 		})
 	})
 
+	describe('get_daily_digest handler', () => {
+		it('reads the digest route and forwards the timezone', async () => {
+			mockFetchSuccess({ done: [] })
+
+			const handler = getHandler('get_daily_digest')
+			await handler({ timezone: 'Europe/Copenhagen' })
+
+			const call = vi
+				.mocked(fetch)
+				.mock.calls.find((c) => (c[0] as string).includes('/api/held-sends/digest'))
+			expect(call?.[0] as string).toContain('timezone=Europe%2FCopenhagen')
+		})
+
+		it('asks without a timezone when none is given', async () => {
+			mockFetchSuccess({ done: [] })
+
+			const handler = getHandler('get_daily_digest')
+			await handler({})
+
+			const call = vi
+				.mocked(fetch)
+				.mock.calls.find((c) => (c[0] as string).includes('/api/held-sends/digest'))
+			expect(call?.[0] as string).not.toContain('timezone=')
+		})
+	})
+
 	describe('get_session_activity handler', () => {
 		const sid = '11111111-1111-4111-8111-111111111111'
 		const payload = {
@@ -7472,6 +7498,59 @@ describe('tool handlers', () => {
 				comment_id: 4242,
 				reason: 'Deadline passed',
 			})
+		})
+	})
+
+	describe('reject_draft_from_chat handler', () => {
+		const args = {
+			object_id: '11111111-1111-4111-8111-111111111111',
+			message_id: 42,
+			reason: 'not_now',
+		}
+
+		it('posts the message id and reason to the chat-rejection route', async () => {
+			mockFetchSuccess({ rejection_id: 1, already_rejected: false })
+
+			const result = (await getHandler('reject_draft_from_chat')(args)) as {
+				isError?: boolean
+				content: Array<{ text: string }>
+			}
+
+			expect(fetch).toHaveBeenCalledWith(
+				`http://localhost:3000/api/objects/${args.object_id}/chat-rejection`,
+				expect.objectContaining({
+					method: 'POST',
+					body: JSON.stringify({ message_id: 42, reason: 'not_now' }),
+				}),
+			)
+			expect(result.isError).toBeUndefined()
+			expect(result.content[0].text).toMatch(/rejection/)
+		})
+
+		it('leaves the reason out when none is given', async () => {
+			mockFetchSuccess({ rejection_id: 1, already_rejected: false })
+
+			await getHandler('reject_draft_from_chat')({ object_id: args.object_id, message_id: 42 })
+
+			expect(fetch).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({ body: JSON.stringify({ message_id: 42 }) }),
+			)
+		})
+
+		it('hands a refusal back to the agent as a result', async () => {
+			mockFetchError(
+				403,
+				JSON.stringify({ error: { message: 'You are not in the chat that message is in.' } }),
+			)
+
+			const result = (await getHandler('reject_draft_from_chat')(args)) as {
+				isError?: boolean
+				content: Array<{ text: string }>
+			}
+
+			expect(result.isError).toBe(true)
+			expect(result.content[0].text).toMatch(/^Not logged\./)
 		})
 	})
 

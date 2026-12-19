@@ -25,6 +25,7 @@ import {
 	ResponsiveDialogTitle,
 } from '@/components/ui/responsive-dialog'
 import { useDocumentTitle } from '@/hooks/use-document-title'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { dismissBodyFor, useDismissForYou, useForYou } from '@/hooks/use-for-you'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useMarkRead } from '@/hooks/use-subscriptions'
@@ -64,7 +65,7 @@ import {
 } from '@/lib/foryou-feed'
 import { queryKeys } from '@/lib/query-keys'
 import { useWorkspace } from '@/lib/workspace-context'
-import { CHROME_KEY } from '@maskin/shared'
+import { CHROME_KEY, isSkipOrHoldLabel } from '@maskin/shared'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { CheckCircle2 } from 'lucide-react'
@@ -434,6 +435,7 @@ function ForYouFeed() {
 	// Taking an option posts the reply and marks the thread read, which drops
 	// the card out of the feed on the next fetch. Until then it shows its green
 	// receipt in place.
+	const decisionReason = useFeatureFlag('decision-reason')
 	const handleDecide = useCallback(
 		(item: UnreadItem, option: DecidedOption) => {
 			const key = feedItemKey(item)
@@ -471,6 +473,19 @@ function ForYouFeed() {
 							}),
 				)
 				.then((result) => {
+					// A Skip or Hold can carry one optional reason: keep the answer's id so the receipt
+					// can offer it.
+					const answerId = (result as { id?: unknown } | undefined)?.id
+					if (decisionReason && isSkipOrHoldLabel(option.label) && typeof answerId === 'number') {
+						setDecided((prev) => {
+							const current = prev.get(key)
+							if (!current) return prev
+							return new Map(prev).set(key, {
+								...current,
+								option: { ...current.option, answerEventId: answerId },
+							})
+						})
+					}
 					// The tap was a status button and the status did not change: say so, or the
 					// card disappears and the person thinks it went through.
 					const statusAction = (
@@ -501,7 +516,7 @@ function ForYouFeed() {
 					)
 				})
 		},
-		[handleDraftAction, markItemRead, postReply, undoDecision],
+		[decisionReason, handleDraftAction, markItemRead, postReply, undoDecision],
 	)
 
 	// The last message has been dealt with: the card settles the way a taken option

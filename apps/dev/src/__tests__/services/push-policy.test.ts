@@ -50,7 +50,7 @@ const card = (over: Partial<RecentPush> = {}) =>
 
 const run = (
 	n: PolicyNotification,
-	opts: { prefs?: PushPrefs; recentPushes?: RecentPush[]; now?: Date } = {},
+	opts: { prefs?: PushPrefs; recentPushes?: RecentPush[]; now?: Date; dayCap?: boolean } = {},
 ) =>
 	evaluatePush({
 		notification: n,
@@ -58,6 +58,7 @@ const run = (
 		prefs: opts.prefs ?? DEFAULT_PUSH_PREFS,
 		now: opts.now ?? NOW,
 		recentPushes: opts.recentPushes ?? [],
+		dayCap: opts.dayCap,
 	})
 
 describe('pushCategoryOf', () => {
@@ -287,6 +288,62 @@ describe('rate limits', () => {
 		expect(run(tip, { recentPushes: tips(2) })).toMatchObject({
 			action: 'skip',
 			reason: 'rate-limit-day',
+		})
+	})
+
+	describe('day cap on pushes an agent starts on its own', () => {
+		const flow = note({ metadata: { push_category: 'flow_activity' } })
+		const flowOn = prefs({
+			categories: { ...DEFAULT_PUSH_PREFS.categories, flow_activity: true },
+		})
+		const sentToday = (n: number, category: RecentPush['category'] = 'flow_activity') =>
+			Array.from({ length: n }, (_, i) =>
+				recent({ category, at: NOW.getTime() - (i + 1) * 60 * MIN }),
+			)
+		const runFlow = (recentPushes: RecentPush[], dayCap = true) =>
+			run(flow, { dayCap, recentPushes, prefs: flowOn })
+
+		it('holds the sixth push in 24 hours', () => {
+			expect(runFlow(sentToday(4)).action).toBe('send')
+			expect(runFlow(sentToday(LIMITS.pushesPerDay))).toMatchObject({
+				action: 'skip',
+				reason: 'rate-limit-push-day',
+			})
+			const mixed = [...sentToday(3, 'flow_activity'), ...sentToday(2, 'tips')]
+			expect(runFlow(mixed)).toMatchObject({ reason: 'rate-limit-push-day' })
+		})
+
+		it('ignores pushes older than 24 hours', () => {
+			const old = Array.from({ length: 8 }, () => recent({ at: NOW.getTime() - 25 * 60 * MIN }))
+			expect(runFlow(old).action).toBe('send')
+		})
+
+		it('does nothing when the flag is off', () => {
+			expect(runFlow(sentToday(8), false).action).toBe('send')
+		})
+
+		it('never holds an Ask card and does not count one', () => {
+			const asks = sentToday(8, 'needs_you')
+			expect(run(note({ type: 'needs_input' }), { dayCap: true, recentPushes: asks }).action).toBe(
+				'send',
+			)
+			expect(runFlow(asks).action).toBe('send')
+		})
+
+		it('never holds an agent chat reply and does not count one', () => {
+			const conv = note({ metadata: { push_category: 'conversation' } })
+			const chatter = sentToday(8, 'conversation').slice(0, 8)
+			// Spread over the day so the hourly chat limit is not the thing under test.
+			const spread = chatter.map((r, i) => ({ ...r, at: NOW.getTime() - (i + 1) * 120 * MIN }))
+			expect(run(conv, { dayCap: true, recentPushes: spread }).action).toBe('send')
+			expect(runFlow(spread).action).toBe('send')
+		})
+
+		it('never holds a message a person wrote', () => {
+			const human = note({ metadata: { push_category: 'flow_activity', from_human: true } })
+			expect(run(human, { dayCap: true, recentPushes: sentToday(8), prefs: flowOn }).action).toBe(
+				'send',
+			)
 		})
 	})
 

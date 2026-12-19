@@ -644,7 +644,7 @@ function StepThreePending({
 					</p>
 					<p className="mt-1 text-xs text-muted-foreground">
 						In your Resend dashboard: <strong>Webhooks → Add Endpoint</strong>. Subscribe to
-						email.received.
+						email.received, email.bounced and email.complained.
 					</p>
 				</div>
 				<WebhookUrlTrough url={webhookUrl} />
