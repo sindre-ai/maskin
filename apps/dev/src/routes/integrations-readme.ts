@@ -62,6 +62,7 @@ app.openapi(route, (async (c) => {
 			providerMode: integrations.providerMode,
 			displayName: integrations.displayName,
 			status: integrations.status,
+			config: integrations.config,
 			createdBy: integrations.createdBy,
 			defaultAgentAccess: integrations.defaultAgentAccess,
 		})
@@ -81,6 +82,13 @@ app.openapi(route, (async (c) => {
 	}
 
 	const name = row.displayName?.trim() || row.provider
+	// The launch injects a key, and lets a login be typed, only for an active or pending-undo
+	// credential that is not switched off for agent sessions (buildKeychainEnv, keychain-typing).
+	// The note says what the agent really gets, so it follows the same rule.
+	const live = row.status === 'active' || row.status === 'pending_undo'
+	const exposed =
+		(row.config as { expose_to_agent_sessions?: boolean } | null)?.expose_to_agent_sessions !==
+		false
 
 	let tools: Array<{ name: string; kind: 'read' | 'write'; description: string | null }> | null =
 		null
@@ -89,16 +97,33 @@ app.openapi(route, (async (c) => {
 		// A saved key has no tools: it reaches the agent as an env var and the agent calls the
 		// service's own API. Say that, instead of "no tool list", which reads as broken.
 		const envName = row.displayName?.trim() ? byoApiKeyEnvName(row.displayName) : null
-		note = envName
-			? `A saved API key: it is in the agent's environment as ${envName}, and there are no tools for it. The agent calls the service's own API with the key.`
-			: 'A saved API key whose name has no characters an environment variable can use, so it is not in the environment. Rename it so the agent gets it.'
+		if (!live) {
+			note =
+				'A saved API key that is not active, so it is not in the agent.s environment. Reconnect it and the agent gets it again.'
+		} else if (!exposed) {
+			note =
+				'A saved API key that is switched off for agent sessions, so it is not in the agent.s environment. Switch it back on for agents and the agent gets it.'
+		} else if (envName) {
+			note = `A saved API key: it is in the agent's environment as ${envName}, and there are no tools for it. The agent calls the service's own API with the key.`
+		} else {
+			note =
+				'A saved API key whose name has no characters an environment variable can use, so it is not in the environment. Rename it so the agent gets it.'
+		}
 	} else if (row.providerMode === 'byo_login') {
 		// A saved login is typed through a reference Maskin swaps for the value, so the agent
 		// never reads the secret. A name with no usable characters cannot be referenced.
-		note =
-			row.displayName?.trim() && byoLoginEnvNames(row.displayName)
-				? `A saved login: it is never in the environment. When the service asks for a sign-in, the agent calls desktop_type with exactly {{keychain:${row.displayName.trim()}.username}} and then with {{keychain:${row.displayName.trim()}.password}} as the whole text, and Maskin swaps in the saved values.`
-				: 'A saved login whose name has no characters a reference can use, so the agent cannot type it. Rename it so the agent gets it.'
+		if (!live) {
+			note =
+				'A saved login that is not active, so the agent cannot sign in with it. Reconnect it and the agent can use it again.'
+		} else if (!exposed) {
+			note =
+				'A saved login that is switched off for agent sessions, so the agent cannot sign in with it. Switch it back on for agents and the agent can use it.'
+		} else if (row.displayName?.trim() && byoLoginEnvNames(row.displayName)) {
+			note = `A saved login: it is never in the environment. When the service asks for a sign-in, the agent calls desktop_type with exactly {{keychain:${row.displayName.trim()}.username}} and then with {{keychain:${row.displayName.trim()}.password}} as the whole text, and Maskin swaps in the saved values.`
+		} else {
+			note =
+				'A saved login whose name has no characters a reference can use, so the agent cannot type it. Rename it so the agent gets it.'
+		}
 	} else if (row.status === 'active') {
 		const sources = await enumerateSources(db, workspaceId)
 		const source = sources.find((s) => s.integrationId === id)
