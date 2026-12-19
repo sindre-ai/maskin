@@ -11,6 +11,33 @@
 		<meta name="mobile-web-app-capable" content="yes" />
 		<meta name="apple-mobile-web-app-capable" content="yes" />
 		<title>Maskin Workspace</title>
+		<!-- Default share card for app links. Crawlers read this static head and never run the
+		     page code, so every app URL unfurls with the same card. No og:url on purpose: a
+		     fixed value would tell LinkedIn every app link is the same page. The image lives on
+		     the marketing site and breaks if it is renamed. Copy matches maskin.io. -->
+		<meta
+			name="description"
+			content="Maskin is the AI workspace where you hire digital employees for one job, like following up with quiet leads. They run as Flows in the tools you use."
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="Maskin" />
+		<meta property="og:title" content="Hire digital employees. Get the work done." />
+		<meta
+			property="og:description"
+			content="Maskin is the AI workspace where you hire digital employees for one job, like following up with quiet leads. They run as Flows in the tools you use."
+		/>
+		<meta property="og:image" content="https://maskin.io/og-image-home.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content="Maskin" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content="Hire digital employees. Get the work done." />
+		<meta
+			name="twitter:description"
+			content="Maskin is the AI workspace where you hire digital employees for one job, like following up with quiet leads. They run as Flows in the tools you use."
+		/>
+		<meta name="twitter:image" content="https://maskin.io/og-image-home.png" />
+		<meta name="twitter:image:alt" content="Maskin" />
 		<link rel="preload" href="/fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
 		<link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
 		<script>
