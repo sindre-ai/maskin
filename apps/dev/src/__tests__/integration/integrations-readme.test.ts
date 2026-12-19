@@ -109,6 +109,63 @@ describe('GET /api/integrations/:id/readme', () => {
 		expect(probeMock).not.toHaveBeenCalled()
 	})
 
+	it('explains a saved key instead of saying it has no tool list', async () => {
+		const { human, ws, row } = await setup({
+			provider: 'custom',
+			providerMode: 'byo_apikey',
+			displayName: 'danskcvrapi',
+		})
+		const res = await get(appFor(human), ws.id, row.id)
+		expect(res.status).toBe(200)
+		const body = await res.json()
+		expect(body.tools).toBeNull()
+		expect(body.note).toContain('KEYCHAIN_BYO_APIKEY_DANSKCVRAPI')
+		expect(body.note).toContain("service's own API")
+		expect(body.note).not.toContain('no tool list')
+		expect(body.markdown).toContain('KEYCHAIN_BYO_APIKEY_DANSKCVRAPI')
+		expect(sourcesMock).not.toHaveBeenCalled()
+	})
+
+	it('explains a saved login, and that it is never in the environment', async () => {
+		const { human, ws, row } = await setup({
+			provider: 'custom',
+			providerMode: 'byo_login',
+			displayName: 'e-conomic',
+		})
+		const res = await get(appFor(human), ws.id, row.id)
+		expect(res.status).toBe(200)
+		const body = await res.json()
+		expect(body.tools).toBeNull()
+		expect(body.note).toContain('never in the environment')
+		expect(body.note).toContain('desktop_type')
+		expect(body.note).toContain('{{keychain:e-conomic.username}}')
+		expect(sourcesMock).not.toHaveBeenCalled()
+	})
+
+	it('says a saved key is not in the environment when it is inactive or switched off', async () => {
+		const inactive = await setup({
+			provider: 'custom',
+			providerMode: 'byo_apikey',
+			displayName: 'danskcvrapi',
+			status: 'revoked',
+		})
+		const inactiveRes = await get(appFor(inactive.human), inactive.ws.id, inactive.row.id)
+		const inactiveBody = await inactiveRes.json()
+		expect(inactiveBody.note).toContain('not active')
+		expect(inactiveBody.note).not.toContain('KEYCHAIN_BYO_APIKEY_DANSKCVRAPI')
+
+		const off = await setup({
+			provider: 'custom',
+			providerMode: 'byo_apikey',
+			displayName: 'danskcvrapi',
+			config: { expose_to_agent_sessions: false },
+		})
+		const offRes = await get(appFor(off.human), off.ws.id, off.row.id)
+		const offBody = await offRes.json()
+		expect(offBody.note).toContain('switched off for agent sessions')
+		expect(offBody.note).not.toContain('KEYCHAIN_BYO_APIKEY_DANSKCVRAPI')
+	})
+
 	it('still answers 200 with a retry note when reading the tool list fails', async () => {
 		const { human, ws, row } = await setup()
 		sourcesMock.mockResolvedValue([

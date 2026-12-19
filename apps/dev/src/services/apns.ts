@@ -29,6 +29,8 @@
  * mark for mark-read); `recommended` is the zero-based index into `options`. Labels travel
  * whole (never truncated: the app posts the label verbatim as the answer, so a decision with an
  * over-long label travels without actions), at most `DECISION_OPTIONS_MAX` options travel, and nothing secret is ever in it.
+ * Chat replies: a chat push with no thread and no decision adds `aps.category = CHAT_REPLY_CATEGORY`
+ * and a root `conversation_id`, so a long press shows a Reply field that sends into that chat.
  * Rich pushes: `aps.interruption-level` (`time-sensitive` for decisions, `active` otherwise,
  * `passive` when asked), `aps.badge` (the actor's pending-notification count) and an optional
  * root `image_url` (https only) the extension downloads and attaches. `buildApnsPayload` is the
@@ -99,6 +101,12 @@ const REQUEST_TIMEOUT_MS = 10_000
 export const APNS_PAYLOAD_MAX_BYTES = 3800
 /** Static category registered by the app as a fallback; the extension swaps in a per-push one. */
 export const DECISION_CATEGORY = 'maskin.decision'
+/**
+ * A chat push's category: one Reply field, as decisions have, and the message goes into the chat
+ * the push names. No per-push category is needed because the chat is the payload's
+ * `conversation_id`. Only a top-level chat push gets it; a thread reply or a rollup does not.
+ */
+export const CHAT_REPLY_CATEGORY = 'maskin.chat'
 /** One banner shows at most four actions; one slot is the Reply field. */
 export const DECISION_OPTIONS_MAX = 3
 export const DECISION_LABEL_MAX = 120
@@ -208,6 +216,9 @@ export function buildApnsPayload(msg: PushMessage): Record<string, unknown> {
 				? `object:${msg.objectId}`
 				: `workspace:${msg.workspaceId}`
 	const decision = msg.decision ? compactDecision(msg.decision) : null
+	// A reply typed on the push goes into the chat the push names, so only a top-level chat push
+	// gets the Reply field: a thread reply has its own box in the app, and a rollup names no chat.
+	const chatReply = !msg.decision && !!msg.conversationId && !isThreadRootId(msg.threadRootId)
 	const interruption = msg.interruption ?? (decision ? 'time-sensitive' : 'active')
 	const badge =
 		typeof msg.badge === 'number' && Number.isSafeInteger(msg.badge) && msg.badge >= 0
@@ -225,12 +236,17 @@ export function buildApnsPayload(msg: PushMessage): Record<string, unknown> {
 			...(interruption === 'passive' ? {} : { sound: 'default' }),
 			'interruption-level': interruption,
 			...(badge !== undefined ? { badge } : {}),
-			...(withDecision && decision ? { category: DECISION_CATEGORY } : {}),
+			...(withDecision && decision
+				? { category: DECISION_CATEGORY }
+				: chatReply
+					? { category: CHAT_REPLY_CATEGORY }
+					: {}),
 		},
 		deep_link: deepLinkFor(msg),
 		notification_id: msg.notificationId,
 		...(msg.notificationType ? { notification_type: msg.notificationType } : {}),
 		workspace_id: msg.workspaceId,
+		...(msg.conversationId ? { conversation_id: msg.conversationId } : {}),
 		...(imageUrl ? { image_url: imageUrl } : {}),
 		...(withDecision && decision ? { decision } : {}),
 	})

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CallerIds, Outcome } from '../events.js'
+import { type CallerIds, type Outcome, eventProperties } from '../events.js'
 import { networkFailure } from '../fetcher.js'
-import { SearchMemory, retryAfterMs } from '../pacing.js'
+import { ReadHistory, SearchMemory, retryAfterMs } from '../pacing.js'
 import { ReasonError, failureReason } from '../reasons.js'
 import { buildTools } from '../tools.js'
 import { html, rig } from './helpers.js'
@@ -531,4 +531,167 @@ test('a robots.txt that does not answer is a timeout for the read, not a blocked
 	r.clock.now += 61_000
 	await assert.rejects(() => call('web_read', { url: 'https://down.example/a' }))
 	assert.ok(r.seen.filter((q) => q.url.pathname === '/robots.txt').length > asked)
+})
+
+// 7. Reads are paced per site, and repeats are counted
+
+test('reads of one site go out one at a time, and another site is not held up', async () => {
+	let active = 0
+	let most = 0
+	let otherStarted = false
+	let release: () => void = () => {}
+	const hold = new Promise<void>((resolve) => {
+		release = resolve
+	})
+	const page = async () => {
+		active++
+		most = Math.max(most, active)
+		await sleepReal(15)
+		active--
+		return html(ARTICLE)
+	}
+	const r = rig({
+		'https://same.example/a': page,
+		'https://same.example/b': page,
+		'https://elsewhere.example/': async () => {
+			otherStarted = true
+			await hold
+			return html(ARTICLE)
+		},
+	})
+	const a = r.web.read({ url: 'https://same.example/a' })
+	await tick()
+	const other = r.web.read({ url: 'https://elsewhere.example/' })
+	await tick()
+	assert.equal(otherStarted, true, 'a read of another site does not wait')
+	const b = r.web.read({ url: 'https://same.example/b' })
+	const [first, second] = await Promise.all([a, b])
+	release()
+	assert.equal(most, 1, 'one read in flight to a site')
+	assert.equal(first.outcome.ok, true)
+	assert.equal(second.outcome.ok, true)
+	await other
+})
+
+test('there is a gap between the starts of two reads of one site', async () => {
+	const starts: number[] = []
+	const page = () => {
+		starts.push(Date.now())
+		return html(ARTICLE)
+	}
+	const r = rig(
+		{
+			'https://gap.example/a': page,
+			'https://gap.example/b': page,
+			'https://gap.example/c': page,
+		},
+		{ env: { READ_GAP_MS: '80' } },
+	)
+	await Promise.all(['a', 'b', 'c'].map((p) => r.web.read({ url: `https://gap.example/${p}` })))
+	assert.equal(starts.length, 3)
+	assert.ok((starts[1] ?? 0) - (starts[0] ?? 0) >= 75, 'second waited for the gap')
+	assert.ok((starts[2] ?? 0) - (starts[1] ?? 0) >= 75, 'third waited for the gap')
+})
+
+test('when a site has a full line of waiting reads, the answer is busy at once', async () => {
+	let release: () => void = () => {}
+	const hold = new Promise<void>((resolve) => {
+		release = resolve
+	})
+	const r = rig(
+		{
+			'https://line.example/a': async () => {
+				await hold
+				return html(ARTICLE)
+			},
+			'https://line.example/b': async () => {
+				await hold
+				return html(ARTICLE)
+			},
+			'https://line.example/c': html(ARTICLE),
+		},
+		{ env: { READ_QUEUE_MAX: '1' } },
+	)
+	const one = r.web.read({ url: 'https://line.example/a' })
+	await tick()
+	const two = r.web.read({ url: 'https://line.example/b' })
+	await tick()
+	const started = Date.now()
+	await assert.rejects(
+		() => r.web.read({ url: 'https://line.example/c' }),
+		(err) => failureReason(err) === 'busy' && /site is busy/i.test((err as Error).message),
+	)
+	assert.ok(Date.now() - started < 100, 'busy is answered at once, not after a wait')
+	release()
+	assert.equal((await one).outcome.ok, true)
+	assert.equal((await two).outcome.ok, true)
+})
+
+test('a read that cannot get its turn inside the call limit answers busy', async () => {
+	let release: () => void = () => {}
+	const hold = new Promise<void>((resolve) => {
+		release = resolve
+	})
+	const r = rig(
+		{
+			'https://slow.example/a': async () => {
+				await hold
+				return html(ARTICLE)
+			},
+			'https://slow.example/b': html(ARTICLE),
+		},
+		{ env: { CALL_BUDGET_MS: '1000' } },
+	)
+	const started = Date.now()
+	const one = r.web.read({ url: 'https://slow.example/a' })
+	await tick()
+	const two = r.web.read({ url: 'https://slow.example/b' }).then(
+		() => 'answered',
+		(err) => failureReason(err),
+	)
+	assert.equal(await two, 'busy')
+	assert.ok(Date.now() - started < 1000, 'the queued read gave up before its limit')
+	release()
+	assert.equal((await one).outcome.ok, true)
+})
+
+test('a repeat read within 10 minutes carries repeat true, and the event never carries the address', async () => {
+	const r = rig({
+		'https://news.example/story': html(ARTICLE),
+		// The fake network matches the whole address, fragment included, though the fragment is
+		// never sent on a real request.
+		'https://news.example/story#top': html(ARTICLE),
+		'https://news.example/other': html(ARTICLE),
+	})
+	const { events, call } = withTools(r)
+	await call('web_read', { url: 'https://news.example/story' })
+	r.clock.now += 5 * 60_000
+	await call('web_read', { url: 'https://news.example/story#top' })
+	await call('web_read', { url: 'https://news.example/other' })
+	r.clock.now += 11 * 60_000
+	await call('web_read', { url: 'https://news.example/story' })
+	assert.deepEqual(
+		events.map((e) => e.outcome.repeat),
+		[false, true, false, false],
+	)
+	const sent = events.map((e) => JSON.stringify(eventProperties(e.outcome, e.ids)))
+	assert.equal(
+		sent.some((props) => /news\.example|story/.test(props)),
+		false,
+		'never an address or page text',
+	)
+	assert.equal(Object.hasOwn(eventProperties(events[0]?.outcome as Outcome, {}), 'repeat'), true)
+})
+
+test('the repeat count keeps only the newest addresses and forgets the window', () => {
+	let now = 0
+	const history = new ReadHistory(60_000, 2, () => now)
+	assert.equal(history.note('a'), false)
+	assert.equal(history.note('b'), false)
+	assert.equal(history.note('c'), false)
+	assert.equal(history.size, 2)
+	assert.equal(history.note('a'), false, 'a was pushed out by the newer addresses')
+	now += 61_000
+	assert.equal(history.note('b'), false, 'the window has passed')
+	assert.equal(history.count('b'), 1)
 })

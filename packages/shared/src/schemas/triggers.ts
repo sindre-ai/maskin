@@ -91,9 +91,24 @@ export type SignupSyncSettings = z.infer<typeof signupSyncSettingsSchema>
 
 export const PUBLISH_DUE_POSTS_DEFAULT_LIMIT = 30
 
-// publish_due_posts: post the approved LinkedIn posts that are due, after a hold check on comments.
-// Fails closed: a check that cannot run skips the post and hands it to the session. Instagram,
-// Facebook, YouTube, posts with media, posts on hold and failed posts stay with the model.
+/**
+ * One Facebook Page a post account publishes to. The Page access token lives in the Keychain as
+ * a bring-your-own API key; only its display name is stored here, so the secret never sits in a
+ * trigger config. A Page token can post to `me`, but a Business Manager system user token cannot:
+ * `me` is then the system user. The Page id is resolved from the token's accounts edge when it is
+ * not set here, and setting it skips that lookup.
+ */
+export const facebookPageSchema = z.object({
+	/** Display name of the Page access token in the Keychain (a bring-your-own API key). */
+	keyName: z.string().min(1).default('Facebook page token'),
+	/** Numeric Graph id of the Page. Optional; needed only when the token reaches several Pages. */
+	pageId: z.string().regex(/^\d+$/, 'a Facebook Page id is numeric').optional(),
+})
+export type FacebookPage = z.infer<typeof facebookPageSchema>
+
+// publish_due_posts: post the approved LinkedIn and Facebook posts that are due, after a hold check
+// on comments. Fails closed: a check that cannot run skips the post and hands it to the session.
+// Instagram, YouTube, posts with media, posts on hold and failed posts stay with the model.
 export const publishSettingsSchema = z.object({
 	workspaceId: z.string().uuid(),
 	/** The agent the post is made as: its send setting decides, and its writes are logged. */
@@ -104,6 +119,8 @@ export const publishSettingsSchema = z.object({
 	accountOwners: z.record(z.string().uuid()),
 	/** content.account to the full LinkedIn instance name (linkedin-{account}-{identity}) of the connected profile or page. */
 	linkedinIdentities: z.record(z.string().min(1)),
+	/** content.account to the Facebook Page it publishes to. An account not named here is never posted by code. */
+	facebookPages: z.record(facebookPageSchema).default({}),
 	/** Mentioned when a post fails twice. */
 	contentLeadActorId: z.string().uuid().optional(),
 	timeZone: z.string().default('Europe/Copenhagen'),

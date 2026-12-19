@@ -136,4 +136,18 @@ describe('LoginPage', () => {
 		await user.type(screen.getByPlaceholderText('you@example.com'), 'a')
 		expect(screen.queryByText('Email is required')).not.toBeInTheDocument()
 	})
+
+	it('asks a member arriving from an email link to get an invite, with no Sign up link', () => {
+		mockSearch = { redirect: '/ws-1/objects/obj-1' }
+		render(<LoginPage />)
+		expect(screen.getByText('Ask your admin for an invite')).toBeInTheDocument()
+		expect(screen.queryByText('Sign up')).not.toBeInTheDocument()
+		expect(screen.queryByText("Don't have an account?")).not.toBeInTheDocument()
+	})
+
+	it('keeps the Sign up link pointing at /signup when there is no redirect', () => {
+		render(<LoginPage />)
+		expect(screen.queryByText('Ask your admin for an invite')).not.toBeInTheDocument()
+		expect(screen.getByText('Sign up').closest('a')).toHaveAttribute('href', '/signup')
+	})
 })

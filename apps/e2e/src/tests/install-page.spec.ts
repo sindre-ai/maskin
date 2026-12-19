@@ -15,9 +15,10 @@ test.describe('Install a flow from one short page', () => {
 		await page.goto(`/install/${SLUG}`)
 
 		await expect(page).toHaveURL(/\/login\?redirect=%2Finstall%2Fmarket-competitor-watch-loop/)
-		// Sign-up keeps the return path, so a new account also comes back here.
-		await page.getByRole('link', { name: 'Sign up' }).click()
-		await expect(page).toHaveURL(/\/signup\?redirect=%2Finstall%2Fmarket-competitor-watch-loop/)
+		// Someone arriving from a link is not offered Sign up, so a stranger's
+		// form cannot be reached with this page's return path attached.
+		await expect(page.getByText('Ask your admin for an invite')).toBeVisible()
+		await expect(page.getByRole('link', { name: 'Sign up' })).toHaveCount(0)
 		await context.close()
 	})
 

@@ -120,7 +120,7 @@ describe('group levels in the access row', () => {
 		})
 	})
 
-	it('takes the integration default groups for an agent with no row, and not for one with a row', async () => {
+	it('takes the integration default groups for an agent with no row, and keeps them under a row that sets no group', async () => {
 		const s = await setup({
 			defaultAgentAccess: 'read_write',
 			defaultGroupLevels: { messages: 'draft' },
@@ -131,9 +131,25 @@ describe('group levels in the access row', () => {
 			post: 'read_write',
 		})
 		expect((await s.listed())?.groups).toEqual({ messages: 'draft' })
-		// An agent with its own row follows that row, groups included: none here.
+		// A row that only sets its level still inherits the default's group, so a person's
+		// per-action policy is not dropped by an exception for one agent.
 		await s.grant('read_write')
+		expect(await s.levels()).toMatchObject({ message: 'draft', post: 'read_write' })
+		expect((await s.listed())?.groups).toEqual({ messages: 'draft' })
+		// Its own group wins over the default.
+		await s.grant('read_write', { messages: 'read_write' })
 		expect(await s.levels()).toMatchObject({ message: 'read_write' })
+		expect((await s.listed())?.groups).toEqual({ messages: 'read_write' })
+	})
+
+	it('never lets a default group open an agent above its own level', async () => {
+		const s = await setup({
+			defaultAgentAccess: 'read',
+			defaultGroupLevels: { messages: 'read_write', posts: 'draft' },
+		})
+		// A Read agent stays Read on every tool, whatever the default groups say.
+		await s.grant('read')
+		expect(await s.levels()).toMatchObject({ whole: 'read', message: 'read', post: 'read' })
 		expect((await s.listed())?.groups).toEqual({})
 	})
 

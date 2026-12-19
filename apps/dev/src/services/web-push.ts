@@ -11,9 +11,10 @@
  * Generate a pair with `npx web-push generate-vapid-keys`.
  *
  * The payload is the deliberately small shape `apps/web/public/sw.js` reads: title, body, a
- * same-origin `url` to open, and a `tag`. Browsers show at most two action buttons (Safari none)
- * and can't post a reply, so decision buttons stay native-only: a click on a decision opens the
- * object it belongs to, where the decision card is.
+ * same-origin `url` to open, a `tag` and, for a chat push, one `actions` button. Browsers show at
+ * most two action buttons (Safari none) and can't post a reply, so the button does not carry the
+ * text: **Reply** opens the chat with the cursor in the box. Decision buttons stay native-only: a
+ * click on a decision opens the object it belongs to, where the decision card is.
  *
  * A 404 or 410 from the push service means the subscription is gone (the user revoked
  * permission or the browser dropped it); the row is deleted so it stops being targeted.
@@ -56,6 +57,10 @@ export interface WebPushTransport {
 	): Promise<{ status: number }>
 }
 
+/** The one action a chat push carries: open the chat with the cursor in the box. */
+export const REPLY_ACTION = 'reply'
+export const REPLY_TITLE = 'Reply'
+
 /** What `sw.js` receives. Keep in sync with `apps/web/public/sw.js`. */
 export interface WebPushPayload {
 	title: string
@@ -67,6 +72,8 @@ export interface WebPushPayload {
 	silent: boolean
 	/** Decisions and anything waiting on the person stay on screen until acted on. */
 	requireInteraction: boolean
+	/** At most two; absent on every push except a top-level chat push. */
+	actions?: { action: string; title: string }[]
 }
 
 const TITLE_MAX = 100
@@ -113,6 +120,12 @@ export function webOpenUrlFor(msg: PushMessage): string {
 
 export function buildWebPushPayload(msg: PushMessage): WebPushPayload {
 	const interruption = msg.interruption ?? (msg.decision ? 'time-sensitive' : 'active')
+	// The same rule as APNs: only a top-level chat push gets Reply. A thread reply's box lives in a
+	// side pane this button does not open, and a rollup names no chat.
+	const chatReply =
+		!msg.decision &&
+		!!msg.conversationId &&
+		!(typeof msg.threadRootId === 'number' && msg.threadRootId > 0)
 	return {
 		title: truncate(msg.title, TITLE_MAX),
 		...(msg.body ? { body: truncate(msg.body, BODY_MAX) } : {}),
@@ -120,6 +133,7 @@ export function buildWebPushPayload(msg: PushMessage): WebPushPayload {
 		tag: msg.collapseKey?.trim() || msg.notificationId,
 		silent: interruption === 'passive',
 		requireInteraction: interruption === 'time-sensitive',
+		...(chatReply ? { actions: [{ action: REPLY_ACTION, title: REPLY_TITLE }] } : {}),
 	}
 }
 

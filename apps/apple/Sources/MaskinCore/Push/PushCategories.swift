@@ -30,8 +30,13 @@ public enum PushCategoryMerge {
 				$0.identifier != adding.identifier
 					&& PushCategoryMerge.keeps(identifier: $0.identifier, live: live)
 			}
-			if ensuringFallback, !merged.contains(where: { $0.identifier == PushDecisionPayload.category }) {
-				merged.insert(fallback())
+			if ensuringFallback {
+				if !merged.contains(where: { $0.identifier == PushDecisionPayload.category }) {
+					merged.insert(fallback())
+				}
+				if !merged.contains(where: { $0.identifier == PushChatReplyPayload.category }) {
+					merged.insert(chatReply())
+				}
 			}
 			merged.insert(adding)
 			return merged
@@ -50,6 +55,17 @@ public enum PushCategoryMerge {
 			return UNNotificationCategory(
 				identifier: PushDecisionPayload.category, actions: [reply, open], intentIdentifiers: [],
 				options: [])
+		}
+
+		/// The fixed category a top-level chat push names: a Reply field only. Tapping the
+		/// notification itself still opens the chat, so there is no Open button.
+		public static func chatReply() -> UNNotificationCategory {
+			let reply = UNTextInputNotificationAction(
+				identifier: NotificationActionPlan.replyIdentifier, title: "Reply", options: [],
+				textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
+			return UNNotificationCategory(
+				identifier: PushChatReplyPayload.category, actions: [reply], intentIdentifiers: [],
+				hiddenPreviewsBodyPlaceholder: "Maskin has a message", options: [])
 		}
 
 		/// The buttons of one decision notification.

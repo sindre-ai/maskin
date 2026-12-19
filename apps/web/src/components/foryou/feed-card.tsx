@@ -479,14 +479,17 @@ export function FeedCard({
 						    card frame is overflow-clip (not overflow-hidden) so sticky resolves
 						    against the feed scroller instead of the card. -bottom-14 cancels the
 						    scroller's own pb-14, so the bar sits flush with the feed's bottom
-						    edge; bottom-0 leaves it floating 56px above it. */}
+						    edge; bottom-0 leaves it floating 56px above it. The shadow that
+						    marks the dock is invisible on a near-black card, so in dark mode the
+						    docked bar also lifts to the popover surface and strengthens its top
+						    rule; light mode keeps the shadow on its own. */}
 						{/* biome-ignore lint/a11y/useSemanticElements: a docked bar of answer buttons is a group, not a form fieldset */}
 						<div
 							role="group"
 							aria-label="Answer this decision"
 							data-testid="foryou-decision-dock"
 							data-docked={docked ? 'true' : 'false'}
-							className="sticky -bottom-14 z-10 -mx-[22px] border-t border-border bg-card px-[22px] pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-3 transition-shadow duration-150 ease-brand data-[docked=true]:shadow-md"
+							className="sticky -bottom-14 z-10 -mx-[22px] border-t border-border bg-card px-[22px] pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-3 transition-[box-shadow,background-color,border-color] duration-150 ease-brand data-[docked=true]:shadow-md dark:data-[docked=true]:border-border-strong dark:data-[docked=true]:bg-popover"
 						>
 							<DecisionOptions
 								variant="row"

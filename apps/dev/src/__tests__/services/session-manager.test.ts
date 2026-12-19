@@ -22,6 +22,14 @@ vi.mock('../../lib/analytics/onboarding-funnel', () => ({
 	trackFirstRunSettled: vi.fn().mockResolvedValue(undefined),
 }))
 
+// The YouTube retention sweep runs inside pruneSessionLogs and reads the sessions table in
+// bounded slices. These tests script the mock DB's selects one by one, so the sweep is stubbed
+// here to keep the queues as written; its own queries are covered against real Postgres in
+// integration/youtube-session-logs-purge.test.ts.
+vi.mock('../../lib/integrations/providers/youtube/purge', () => ({
+	sweepYoutubeSessionLogs: vi.fn().mockResolvedValue(0),
+}))
+
 vi.mock('node:fs/promises', () => ({
 	mkdtemp: vi.fn().mockResolvedValue('/tmp/anko-session-test'),
 	mkdir: vi.fn().mockResolvedValue(undefined),

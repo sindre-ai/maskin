@@ -1,0 +1,11 @@
+-- The YouTube retention sweep now processes interactive sessions in bounded slices and
+-- marks each one it has checked, so an hourly run reads only the sessions that crossed
+-- the 30 day cutoff since the last run. Without the mark the sweep re-read the whole
+-- session_logs table every hour, timed out at 45 s, and repeated forever.
+--
+-- Nullable, no default: metadata-only on Postgres, no table rewrite, and every existing
+-- row reads NULL ("not checked yet"), which is the correct first pass for the sweep.
+-- sessions is not on the hot-tables list in packages/db/MIGRATIONS.md; the only hot
+-- table touched by this work is session_logs, and this migration only deletes from it
+-- at run time through an indexed path.
+ALTER TABLE "sessions" ADD COLUMN IF NOT EXISTS "youtube_logs_pruned_at" timestamp with time zone;

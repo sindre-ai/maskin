@@ -46,7 +46,10 @@ CDP_HOST, CDP_PORT = "127.0.0.1", int(os.environ.get("CHROMIUM_DEBUG_PORT", "922
 
 # Runs inside the page. Follows focus through open shadow roots and same-origin frames and
 # answers with a word, never with page content. Anything it cannot see into (a frame from
-# another site) is "frame", which counts as not confirmed.
+# another site) is "frame", which counts as not confirmed. A field counts as a password field
+# when it is an input of type password, or the page declares it as one by the web standard
+# (autocomplete current-password or new-password). How the field looks is never the signal: a
+# text input that only masks its characters with CSS answers "other".
 FOCUS_PROBE = """(() => {
   if (!document.hasFocus()) return 'unfocused';
   let el = document.activeElement;
@@ -61,11 +64,18 @@ FOCUS_PROBE = """(() => {
     }
     break;
   }
-  return el && el.tagName === 'INPUT' && String(el.type).toLowerCase() === 'password' ? 'password' : 'other';
+  if (!el || el.tagName !== 'INPUT') return 'other';
+  const type = String(el.type).toLowerCase();
+  const auto = String(el.autocomplete || '').toLowerCase().split(' ');
+  return type === 'password' || auto.includes('current-password') || auto.includes('new-password') ? 'password' : 'other';
 })()"""
 
 # Runs inside the page. Answers whether this page is the one on screen, as a word.
 VISIBLE_PROBE = "document.visibilityState + ':' + document.hasFocus()"
+
+# Runs inside the page. Answers what has focus and whether the tab is showing, as
+# "<focus>@<visibility>", so one call per page says both things the saved-password check needs.
+TARGET_PROBE = FOCUS_PROBE + " + '@' + document.visibilityState"
 
 # Runs inside the page and answers with the one file input to use, or a word that says why
 # there is none. The agent's selector (a JSON string, or null) is spliced in as the argument.
@@ -115,7 +125,12 @@ class BadRequest(Exception):
 
 
 class NotPasswordField(Exception):
-    """A saved password was about to be typed and the focus is not a confirmed password field."""
+    """A saved password was about to be typed and the focus is not a confirmed password field.
+    `reason` names the failing check in one word; it is never page content or a secret."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
 
 
 class AttachError(Exception):
@@ -203,46 +218,114 @@ class WebSocket:
         self.sock.close()
 
 
-def page_focus(ws_path):
-    """Asks one page what has focus: 'password', 'other', 'frame' or 'unfocused'."""
-    ws = WebSocket(ws_path)
+def list_page_paths():
+    """The debugging-port websocket path of every browser page, in the browser's own order."""
+    conn = http.client.HTTPConnection(CDP_HOST, CDP_PORT, timeout=3)
     try:
-        ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
-                            "params": {"expression": FOCUS_PROBE, "returnByValue": True}}))
-        while True:
-            reply = json.loads(ws.recv())
-            if reply.get("id") == 1:
-                value = (reply.get("result") or {}).get("result", {}).get("value")
-                return value if isinstance(value, str) else "unknown"
+        conn.request("GET", "/json/list")
+        targets = json.loads(conn.getresponse().read())
+    finally:
+        conn.close()
+    paths = []
+    for t in targets:
+        if t.get("type") != "page":
+            continue
+        m = re.match(r"^ws://[^/]+(/devtools/page/[A-Za-z0-9-]+)$", t.get("webSocketDebuggerUrl", ""))
+        if m:
+            paths.append(m.group(1))
+    return paths
+
+
+def page_focus(ws):
+    """Asks the page open on this connection what has focus and whether it is on screen.
+    Answers (focus, on_screen): focus is 'password', 'other', 'frame' or 'unfocused', and says
+    'unreadable' when the reply is not one of those. Never page content, never a secret."""
+    reply = cdp(ws, 1, "Runtime.evaluate", {"expression": TARGET_PROBE, "returnByValue": True})
+    value = str((reply.get("result") or {}).get("value", ""))
+    focus, _, visibility = value.partition("@")
+    if focus not in ("password", "other", "frame", "unfocused"):
+        focus = "unreadable"
+    return focus, visibility == "visible"
+
+
+def choose_secret_page(answers):
+    """Picks the one page a saved password may be typed into, or says why there is none.
+
+    `answers` is one (focus, on_screen) pair per browser page, in the browser's order. Exactly
+    one page on screen must report a focused password field; a second one is ambiguous, so it
+    refuses rather than guesses between them. Answers (index, None) or (None, reason), where
+    reason names the failing check in one word: 'several_pages', 'frame', 'unreadable',
+    'not_visible', 'not_password' or 'no_page'. Never page content, never a secret."""
+    shown = [i for i, (focus, on_screen) in enumerate(answers) if on_screen and focus == "password"]
+    if len(shown) == 1:
+        return shown[0], None
+    if len(shown) > 1:
+        return None, "several_pages"
+    if any(focus == "frame" for focus, _ in answers):
+        return None, "frame"
+    if any(focus == "unreadable" for focus, _ in answers):
+        return None, "unreadable"
+    if any(focus == "password" for focus, _ in answers):
+        return None, "not_visible"
+    if any(focus == "other" for focus, _ in answers):
+        return None, "not_password"
+    return None, "no_page"
+
+
+def secret_page():
+    """The websocket path of the one page on screen that confirms a focused password field, or a
+    one-word reason it cannot be decided. Never page content, never a secret."""
+    try:
+        paths = list_page_paths()
+    except Exception:
+        return None, "no_debugging_port"
+    if not paths:
+        return None, "no_page"
+    answers = []
+    for path in paths:
+        focus, on_screen = "unreadable", False
+        try:
+            ws = WebSocket(path)
+            try:
+                focus, on_screen = page_focus(ws)
+            finally:
+                ws.close()
+        except Exception:
+            pass
+        answers.append((focus, on_screen))
+    index, reason = choose_secret_page(answers)
+    return (paths[index], None) if index is not None else (None, reason)
+
+
+def type_secret(text):
+    """Types a saved password into the one page on screen that confirms a focused password
+    field, through that page's own debugging session, so the text lands in that field and
+    nowhere else however the windows are stacked. Raises NotPasswordField, typing nothing, when
+    no single page can be confirmed."""
+    path, reason = secret_page()
+    if reason:
+        raise NotPasswordField(reason)
+    try:
+        ws = WebSocket(path)
+    except Exception:
+        raise NotPasswordField("no_page")
+    try:
+        # Check again on the connection the text goes through, so a page that moved or lost
+        # focus since the first read refuses instead of taking the password.
+        try:
+            focus, on_screen = page_focus(ws)
+        except (AttachError, OSError):
+            raise NotPasswordField("unreadable")
+        if focus != "password":
+            raise NotPasswordField("not_password")
+        if not on_screen:
+            raise NotPasswordField("not_visible")
+        try:
+            cdp(ws, 2, "Input.insertText", {"text": text})
+        except (AttachError, OSError):
+            raise NotPasswordField("unreadable")
     finally:
         ws.close()
-
-
-def focused_field_is_password():
-    """True only when exactly one browser page has focus and its focused element is a password
-    input. Every failure (no debugging port, no page, a frame it cannot see into, more than one
-    page claiming focus) answers False: the caller types nothing."""
-    try:
-        conn = http.client.HTTPConnection(CDP_HOST, CDP_PORT, timeout=3)
-        try:
-            conn.request("GET", "/json/list")
-            targets = json.loads(conn.getresponse().read())
-        finally:
-            conn.close()
-        answers = []
-        for t in targets:
-            if t.get("type") != "page":
-                continue
-            ws = t.get("webSocketDebuggerUrl", "")
-            m = re.match(r"^ws://[^/]+(/devtools/page/[A-Za-z0-9-]+)$", ws)
-            if not m:
-                continue
-            answer = page_focus(m.group(1))
-            if answer != "unfocused":
-                answers.append(answer)
-        return answers == ["password"]
-    except Exception:
-        return False
 
 
 def cdp(ws, msg_id, method, params=None):
@@ -258,27 +341,16 @@ def cdp(ws, msg_id, method, params=None):
 
 def page_to_use():
     """The websocket path of the one page that is on screen. Raises when there is not exactly one."""
-    conn = http.client.HTTPConnection(CDP_HOST, CDP_PORT, timeout=3)
-    try:
-        conn.request("GET", "/json/list")
-        targets = json.loads(conn.getresponse().read())
-    finally:
-        conn.close()
     shown = []  # (path, has_focus) of every page whose tab is visible
-    for t in targets:
-        if t.get("type") != "page":
-            continue
-        m = re.match(r"^ws://[^/]+(/devtools/page/[A-Za-z0-9-]+)$", t.get("webSocketDebuggerUrl", ""))
-        if not m:
-            continue
-        ws = WebSocket(m.group(1))
+    for path in list_page_paths():
+        ws = WebSocket(path)
         try:
             state = cdp(ws, 1, "Runtime.evaluate", {"expression": VISIBLE_PROBE, "returnByValue": True})
         finally:
             ws.close()
         visibility, _, focus = str((state.get("result") or {}).get("value", "")).partition(":")
         if visibility == "visible":
-            shown.append((m.group(1), focus == "true"))
+            shown.append((path, focus == "true"))
     if len(shown) > 1:
         shown = [p for p in shown if p[1]]  # several windows: the one with focus
     if len(shown) != 1:
@@ -362,16 +434,15 @@ def run_input(body):
             # `--` so text starting with '-' is data, not an option.
             xdo("type", "--delay", "12", "--", text)
         elif action == "type_secret":
-            # A saved password, typed only into a password field. The check and the typing
-            # happen under the same lock, so another call cannot move focus between them.
+            # A saved password, typed only into a page whose focused field is a password field.
+            # The check and the typing happen under the same lock, so another call cannot move
+            # focus between them.
             text = body.get("text")
             if not isinstance(text, str) or not 1 <= len(text) <= 2000:
                 raise BadRequest("text must be a string of 1-2000 characters")
             if body.get("require") != "password_field":
                 raise BadRequest("require must be password_field")
-            if not focused_field_is_password():
-                raise NotPasswordField()
-            xdo("type", "--delay", "12", "--", text)
+            type_secret(text)
         elif action == "key":
             keys = body.get("keys")
             if (not isinstance(keys, list) or not 1 <= len(keys) <= 20
@@ -477,8 +548,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": "invalid_request", "message": str(e)})
         except AttachError as e:
             self.reply(409, {"error": e.error, "message": e.message})
-        except NotPasswordField:
-            self.reply(409, {"error": "not_a_password_field"})
+        except NotPasswordField as e:
+            self.reply(409, {"error": "not_a_password_field", "reason": e.reason})
         except subprocess.CalledProcessError as e:
             self.reply(502, {"error": "desktop_command_failed",
                              "message": (e.stderr or b"").decode("utf-8", "replace")[:500]})
