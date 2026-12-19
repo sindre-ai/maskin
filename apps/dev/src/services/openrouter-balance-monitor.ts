@@ -60,6 +60,7 @@ export class OpenRouterBalanceMonitor {
 	private running = false
 	private lastWarnedAt = 0
 	private failureReported = false
+	private failureLogged = false
 
 	constructor(
 		private db: Database,
@@ -89,7 +90,15 @@ export class OpenRouterBalanceMonitor {
 
 			const reading = await readOpenRouterBalance(apiKey, baseUrl, this.fetchImpl)
 			if (!reading.ok) {
-				logger.error('OpenRouter balance check failed', { reason: reading.reason })
+				// One Sentry event per outage, not one per hourly tick: the Slack post already
+				// says it, and a key that cannot read the balance fails every hour until it is
+				// replaced. Warnings after the first carry no new information.
+				if (this.failureLogged) {
+					logger.warn('OpenRouter balance check still failing', { reason: reading.reason })
+				} else {
+					logger.error('OpenRouter balance check failed', { reason: reading.reason })
+					this.failureLogged = true
+				}
 				if (!this.failureReported) {
 					const posted = await this.post(
 						`Could not read the OpenRouter balance (${reading.reason}). Chats paid by Maskin could run dry without a warning. Check openrouter.ai/credits.`,
@@ -99,6 +108,7 @@ export class OpenRouterBalanceMonitor {
 				return
 			}
 			this.failureReported = false
+			this.failureLogged = false
 			if (reading.balanceUsd >= LOW_BALANCE_USD) return
 			if (now.getTime() - this.lastWarnedAt < WARN_EVERY_MS) return
 
