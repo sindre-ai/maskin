@@ -5,7 +5,11 @@ import { type LinkedInMcpInstanceConfig, listLinkedInMcpInstances } from '@maski
 import { type PublishSettings, publishSettingsSchema } from '@maskin/shared'
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm'
 import { postComment } from '../lib/comments'
-import { FacebookPublishError, publishFacebookPagePost } from '../lib/facebook-page-publish'
+import {
+	FacebookPublishError,
+	publishFacebookPagePost,
+	resolveFacebookPageId,
+} from '../lib/facebook-page-publish'
 import { ScopeDeniedError } from '../lib/integrations/errors'
 import { getCredential } from '../lib/integrations/lookup'
 import {
@@ -25,7 +29,8 @@ import type { HandlerResult } from './types'
  * post to LinkedIn or a Facebook Page, record the link. A model is started only for what needs a
  * person or a login: Instagram (posted through a saved login on a computer), YouTube (a person taps
  * to approve the change), a post with media, a post whose text cannot be read, and any post that
- * could not go out (the hand-over to the account owner).
+ * could not go out (the hand-over to the account owner). Single-photo publishing is not built:
+ * an image post goes to its account owner with a Post by hand task, never to a browser.
  *
  * Facebook goes through Meta's Graph API with a Page access token kept in the Keychain, so it needs
  * no browser and no sign-in. An account that names no Facebook page in the settings is never posted
@@ -684,7 +689,8 @@ async function readFacebookPageToken(
 /**
  * Posts to a Facebook Page through the Graph API with the Page access token in the Keychain. A key
  * the agent has not been granted, or a key that is missing, hands the post back as not allowed or
- * not connected; it is never worked around through a browser.
+ * not connected; it is never worked around through a browser. The Page id from the settings is
+ * passed through so a Business Manager system user token posts as the Page and not as itself.
  */
 export function createFacebookPublisher(
 	db: Database,
@@ -711,7 +717,14 @@ export function createFacebookPublisher(
 			}
 		}
 		try {
-			const published = await publishFacebookPagePost({ accessToken: token, text })
+			// A Page token posts to `me`. A system user token needs the Page's id, from the
+			// setting when set, otherwise from the token's accounts edge.
+			const pageId = page.pageId ?? (await resolveFacebookPageId({ accessToken: token }))
+			const published = await publishFacebookPagePost({
+				accessToken: token,
+				text,
+				pageId: pageId ?? undefined,
+			})
 			return { ok: true, postUrl: published.postUrl, postId: published.postId }
 		} catch (err) {
 			if (err instanceof FacebookPublishError) {

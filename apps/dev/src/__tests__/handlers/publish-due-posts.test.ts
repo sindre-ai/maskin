@@ -49,7 +49,9 @@ const settings = publishSettingsSchema.parse({
 		maskin_page: SEBASTIAN,
 	},
 	linkedinIdentities: { magnus_personal: 'magnus', sebk_personal: 'sebastian' },
-	facebookPages: { maskin_page: { keyName: 'Facebook page token' } },
+	facebookPages: {
+		maskin_page: { keyName: 'Facebook page token', pageId: '101544239' },
+	},
 	contentLeadActorId: LEAD,
 })
 

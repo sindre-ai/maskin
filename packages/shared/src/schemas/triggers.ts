@@ -94,11 +94,15 @@ export const PUBLISH_DUE_POSTS_DEFAULT_LIMIT = 30
 /**
  * One Facebook Page a post account publishes to. The Page access token lives in the Keychain as
  * a bring-your-own API key; only its display name is stored here, so the secret never sits in a
- * trigger config. `me` in the Graph call is the Page the token belongs to, so no page id is kept.
+ * trigger config. A Page token can post to `me`, but a Business Manager system user token cannot:
+ * `me` is then the system user. The Page id is resolved from the token's accounts edge when it is
+ * not set here, and setting it skips that lookup.
  */
 export const facebookPageSchema = z.object({
 	/** Display name of the Page access token in the Keychain (a bring-your-own API key). */
 	keyName: z.string().min(1).default('Facebook page token'),
+	/** Numeric Graph id of the Page. Optional; needed only when the token reaches several Pages. */
+	pageId: z.string().regex(/^\d+$/, 'a Facebook Page id is numeric').optional(),
 })
 export type FacebookPage = z.infer<typeof facebookPageSchema>
 
