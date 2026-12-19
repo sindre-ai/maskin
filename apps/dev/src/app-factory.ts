@@ -457,10 +457,10 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 
 	// Liveness: the process is up and answering. It never touches the database, so a database
 	// stall cannot make Docker/Coolify mark the container unhealthy and drop the whole site
-	// (a stalled pool is shed by dbLoadShed, and the site keeps answering). The database-aware
-	// check is /api/health/db, for monitoring.
+	// (a stalled pool is shed by dbLoadShed, and the site keeps answering). The dependency-aware
+	// check is /api/health/db (database and file storage), for monitoring.
 	app.get('/api/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOString() }))
-	app.get('/api/health/db', createHealthHandler(db))
+	app.get('/api/health/db', createHealthHandler(db, storageProvider))
 
 	// Auth allowlist — each exemption has a distinct reason; do not tighten
 	// without checking the corresponding flow:

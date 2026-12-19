@@ -9,8 +9,9 @@ import type { SessionManager } from '../services/session-manager'
  * The container healthcheck (Docker and Coolify) probes GET /api/health. If that touched the
  * database, a stalled pool would mark the container unhealthy and the proxy would drop the whole
  * site ("Site not available"), and Docker never restarts an unhealthy container. So /api/health is
- * liveness only; the database-aware check is /api/health/db. The db handed to createApp throws on
- * any access (or never answers), so a /api/health that reached it would fail here.
+ * liveness only; the dependency-aware check is /api/health/db (database and file storage). The db
+ * handed to createApp throws on any access (or never answers), so a /api/health that reached it
+ * would fail here.
  */
 
 const forbiddenDb = new Proxy(
@@ -22,13 +23,13 @@ const forbiddenDb = new Proxy(
 	},
 ) as unknown as Database
 
-function buildApp(db: Database) {
+function buildApp(db: Database, storageProvider = { headObject: async () => null }) {
 	const deps: AppDeps = {
 		db,
 		notifyBridge: {} as unknown as PgNotifyBridge,
 		sessionManager: {} as unknown as SessionManager,
 		agentStorage: {} as unknown as AgentStorageManager,
-		storageProvider: {} as unknown as StorageProvider,
+		storageProvider: storageProvider as unknown as StorageProvider,
 	}
 	return createApp(deps, { includeExtensions: false })
 }
@@ -41,7 +42,7 @@ describe('GET /api/health (container liveness)', () => {
 	})
 })
 
-describe('GET /api/health/db (database readiness)', () => {
+describe('GET /api/health/db (database and storage readiness)', () => {
 	it('answers 503 when the database fails, with no API key needed', async () => {
 		const failingDb = {
 			execute: async () => {
@@ -57,5 +58,17 @@ describe('GET /api/health/db (database readiness)', () => {
 		const okDb = { execute: async () => [{ '?column?': 1 }] } as unknown as Database
 		const res = await buildApp(okDb).request('/api/health/db')
 		expect(res.status).toBe(200)
+	})
+
+	it('answers 503 when file storage is down and the database is fine', async () => {
+		const okDb = { execute: async () => [{ '?column?': 1 }] } as unknown as Database
+		const deadStorage = {
+			headObject: async () => {
+				throw new Error('connect ECONNREFUSED')
+			},
+		}
+		const res = await buildApp(okDb, deadStorage).request('/api/health/db')
+		expect(res.status).toBe(503)
+		expect((await res.json()).check).toBe('storage')
 	})
 })
