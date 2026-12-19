@@ -118,6 +118,26 @@ describe('buildWebPushPayload', () => {
 		const decision = { eventId: 1, options: [{ label: 'Yes' }] }
 		expect(JSON.stringify(buildWebPushPayload({ ...msg, decision }))).not.toContain('Yes')
 	})
+
+	it('gives a top-level chat push one Reply button', () => {
+		expect(buildWebPushPayload({ ...msg, conversationId: 'c1' }).actions).toEqual([
+			{ action: 'reply', title: 'Reply' },
+		])
+	})
+
+	it('gives a thread reply, an object push and a decision no Reply button', () => {
+		expect(
+			buildWebPushPayload({ ...msg, conversationId: 'c1', threadRootId: 42 }),
+		).not.toHaveProperty('actions')
+		expect(buildWebPushPayload({ ...msg, objectId: 'o1' })).not.toHaveProperty('actions')
+		expect(
+			buildWebPushPayload({
+				...msg,
+				conversationId: 'c1',
+				decision: { eventId: 1, options: [{ label: 'Yes' }] },
+			}),
+		).not.toHaveProperty('actions')
+	})
 })
 
 describe('buildWebPushOptions', () => {

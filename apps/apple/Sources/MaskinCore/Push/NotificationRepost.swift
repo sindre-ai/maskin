@@ -31,6 +31,8 @@ public struct NotificationRepost: Sendable, Equatable {
 		switch outcome {
 		case .answered(let text):
 			self.init(body: "You chose \u{201C}\(Self.excerpt(text))\u{201D}")
+		case .sent(let text):
+			self.init(body: "Sent \u{201C}\(Self.excerpt(text))\u{201D}")
 		case .deferred(let when):
 			self.init(body: "Later \u{00B7} \(when). It comes back to For you then.")
 		case .queued(let text):

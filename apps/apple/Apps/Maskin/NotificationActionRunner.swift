@@ -51,7 +51,7 @@ struct NotificationActionRunner: Sendable {
 		let request = response.notification.request
 		guard let payload = PushDecisionPayload(userInfo: request.content.userInfo),
 			let kind = NotificationActionPlan.choice(for: response.actionIdentifier, in: payload)
-		else { return .notHandled }
+		else { return await runChatReply(response) }
 		if case .open = kind { return .open }
 
 		let text = (response as? UNTextInputNotificationResponse)?.userText
@@ -62,6 +62,20 @@ struct NotificationActionRunner: Sendable {
 		#if os(iOS) || os(watchOS)
 			SystemWidgetReloader().reload()
 		#endif
+		return .handled
+	}
+
+	/// A reply typed on a chat push (category `maskin.chat`): the same handler, the same budget and
+	/// the same re-post-on-failure as a decision reply, sending into the chat the push names.
+	private func runChatReply(_ response: UNNotificationResponse) async -> Resolution {
+		let request = response.notification.request
+		guard request.content.categoryIdentifier == PushChatReplyPayload.category,
+			response.actionIdentifier == NotificationActionPlan.replyIdentifier,
+			let payload = PushChatReplyPayload(userInfo: request.content.userInfo)
+		else { return .notHandled }
+		let text = (response as? UNTextInputNotificationResponse)?.userText
+		let outcome = await handler.performChatReply(text: text, payload: payload)
+		await present(outcome, original: request)
 		return .handled
 	}
 
@@ -107,35 +121,41 @@ struct NotificationActionRunner: Sendable {
 		#endif
 	}
 
-	/// The fixed category every decision push names in `aps.category`. If the service extension
-	/// could not swap in the per-notification one (it was killed, or it is a Mac), the user still
-	/// gets a Reply field. It is MERGED into the registered set because
+	/// The fixed categories the server names in `aps.category`: the one every decision push names
+	/// (if the service extension could not swap in the per-notification one, the user still gets a
+	/// Reply field) and the chat push's Reply field. They are MERGED into the registered set because
 	/// `setNotificationCategories` replaces everything, including the extension's dynamic ones.
 	static func registerFallbackCategory() {
 		let center = UNUserNotificationCenter.current()
 		#if os(watchOS)
-			// `PushCategories` is not built for watchOS (its category initialiser is unavailable).
-			let fallback = UNNotificationCategory(
-				identifier: PushDecisionPayload.category,
-				actions: [
-					UNTextInputNotificationAction(
-						identifier: NotificationActionPlan.replyIdentifier, title: "Reply", options: [],
-						textInputButtonTitle: "Send", textInputPlaceholder: "Reply"),
-					UNNotificationAction(
-						identifier: NotificationActionPlan.openIdentifier, title: "Open", options: [.foreground]),
-				], intentIdentifiers: [], options: [])
+			// `PushCategories` is not built for watchOS (its category initialiser is unavailable),
+			// and a chat reply is not on the watch: the decision fallback alone.
+			let fixed = [
+				UNNotificationCategory(
+					identifier: PushDecisionPayload.category,
+					actions: [
+						UNTextInputNotificationAction(
+							identifier: NotificationActionPlan.replyIdentifier, title: "Reply", options: [],
+							textInputButtonTitle: "Send", textInputPlaceholder: "Reply"),
+						UNNotificationAction(
+							identifier: NotificationActionPlan.openIdentifier, title: "Open",
+							options: [.foreground]),
+					], intentIdentifiers: [], options: [])
+			]
 		#else
-			let fallback = PushCategories.fallback()
+			let fixed = [PushCategories.fallback(), PushCategories.chatReply()]
 		#endif
 		center.getNotificationCategories { existing in
-			// Already registered: do not write at all. `set` replaces the whole set, so every write
-			// is a chance to clobber a dynamic category the extension registered between our read
-			// and our write; skipping it narrows that race to the very first launch.
-			if existing.contains(where: { $0.identifier == fallback.identifier }) { return }
+			// Nothing missing: do not write at all. `set` replaces the whole set, so every write is a
+			// chance to clobber a dynamic category the extension registered between our read and our
+			// write; skipping it narrows that race to the very first launch.
 			var merged = existing
-			merged.remove(fallback)
-			merged.insert(fallback)
-			center.setNotificationCategories(merged)
+			var missing = false
+			for category in fixed where !merged.contains(where: { $0.identifier == category.identifier }) {
+				merged.insert(category)
+				missing = true
+			}
+			if missing { center.setNotificationCategories(merged) }
 		}
 	}
 }
