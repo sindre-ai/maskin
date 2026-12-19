@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { events } from '@maskin/db/schema'
 import { PILOT_REFUSAL } from '@maskin/shared'
 import { and, desc, eq, sql } from 'drizzle-orm'
+import { type CheckGateOutcome, checkGateOutcome } from './check/results'
 import { recordEventReturning } from './events/record-event'
 import { type AgentAccess, resolveEffectiveLevel } from './integrations/agent-access'
 import { resolveCallerChat } from './integrations/chat-lift'
@@ -63,11 +64,47 @@ async function conversationOf(db: Database, params: SendParams): Promise<string 
 	return chat?.conversationId ?? null
 }
 
+/**
+ * The text a caller wants released without a person's tap, so the gate can ask whether a
+ * checker read exactly this text. `authorActorId` is the draft's creator, read from the
+ * object by the caller and never taken from the agent.
+ */
+export interface SendCheckSubject {
+	objectId: string
+	contentHash: string
+	authorActorId: string | null
+}
+
+export interface DecideSendParams extends SendParams {
+	/**
+	 * Set by a caller whose row says a check replaces the person's tap. A send that would go
+	 * out (send_now) then also needs a passing check result for exactly this text: a fail, an
+	 * unknown, a stale result or no result at all makes it needs_approval. Never loosens: a
+	 * needs_approval or denied decision is returned as it is.
+	 */
+	check?: SendCheckSubject
+}
+
 export async function decideSend(
 	db: Database | undefined,
-	params: SendParams,
+	params: DecideSendParams,
 ): Promise<SendDecision> {
-	if (!db) return 'needs_approval'
+	return (await decideSendWithCause(db, params)).decision
+}
+
+/**
+ * The decision, and when a missing check is why a send waits, which part of the check failed.
+ * The level decides first (Read and No access refuse, Draft waits for a person, Full goes on). Only
+ * a send that would go out is then asked for its check, so the check can only make it stricter.
+ */
+export async function decideSendWithCause(
+	db: Database | undefined,
+	params: DecideSendParams,
+): Promise<{
+	decision: SendDecision
+	checkHold?: Exclude<CheckGateOutcome, { ok: true }>['reason']
+}> {
+	if (!db) return { decision: 'needs_approval' }
 	const level = await resolveEffectiveLevel(
 		db,
 		params.workspaceId,
@@ -79,7 +116,10 @@ export async function decideSend(
 			forSendSessionId: params.sessionId ?? null,
 		},
 	)
-	return decisionForLevel(level)
+	const decision = decisionForLevel(level)
+	if (decision !== 'send_now' || !params.check) return { decision }
+	const outcome = await checkGateOutcome(db, { workspaceId: params.workspaceId, ...params.check })
+	return outcome.ok ? { decision } : { decision: 'needs_approval', checkHold: outcome.reason }
 }
 
 /**

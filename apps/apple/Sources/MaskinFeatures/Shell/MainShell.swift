@@ -459,6 +459,14 @@ private struct PresentationContent: View {
 						session: AgentSession(id: id, actorID: "", status: ""))
 				}
 			}
+		case .why(let id):
+			DetailSheet {
+				if let id {
+					WhyScreen(environment: environment, entityId: id)
+				} else {
+					WhyListScreen(environment: environment)
+				}
+			}
 		case .profile:
 			ProfileSheet(environment: environment, runtime: runtime)
 		case .files:

@@ -142,7 +142,7 @@ Post ONE comment on the task, @mentioning the human who approves (or the agent t
 - Several messages at once: one card with \`drafts\`, each with its own \`id\`, \`object_id\`, \`label\` and \`to\`; the send reply is \`Send: <label> to <to> (<id>)\`.
 - Set \`only_while_status: ["todo"]\` so the card disappears when the task moves on.
 
-A person choosing the send option is what approves the text. So is a person's yes in a chat: show them the draft there (link the task on its own line), and once they say yes, call \`approve_draft_from_chat\` with the task id and the id of their message. You cannot approve it, and a reply from an agent never does.
+A person choosing the send option is what approves the text. So is a person's yes in a chat: show them the draft there (link the task on its own line), and once they say yes, call \`approve_draft_from_chat\` with the task id and the id of their message. You cannot approve it, and a reply from an agent never does. If they say no in the chat instead, call \`reject_draft_from_chat\` with the same ids (and a \`reason\` if they gave one that fits) so the no is kept, and do not send.
 
 ## After the human decides
 

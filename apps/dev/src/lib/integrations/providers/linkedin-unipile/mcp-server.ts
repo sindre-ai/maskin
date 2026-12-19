@@ -5,7 +5,10 @@ import { toolName, toolsForIdentity } from '@maskin/mcp/linkedin'
 import type { StorageProvider } from '@maskin/storage'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { HeldForWindowError, holdOrThrow } from '../../../held-sends/window'
 import { logger } from '../../../logger'
+import type { AudienceFacts } from '../../../mandates/audience'
+import { checkReleaseAtDraft, refusalFromRules } from '../../../mandates/release-rules'
 import { decideSend, deniedMessage, pilotIsReason, withPilotReason } from '../../../send-gate'
 import {
 	type ActionFields,
@@ -103,6 +106,11 @@ export interface LinkedInMcpContext {
  * A bare thrown exception would collapse all six into one opaque failure.
  */
 function toolError(operation: string, err: unknown) {
+	// Allowed on a row alone: the send waits for the undo window instead of going now. A normal
+	// result, so the agent knows it was held and does not look for another way to send it.
+	if (err instanceof HeldForWindowError) {
+		return jsonResult({ held: true, message: err.message })
+	}
 	if (isLinkedInIntegrationError(err)) {
 		logger.warn('LinkedIn MCP tool returned a terminal error', {
 			operation,
@@ -144,6 +152,16 @@ const sendObjectIdSchema = z
 	.describe(
 		'Optional. A task or draft this send carries out. Once LinkedIn accepts it, the server records the send on the object and moves a task to done, so do not update it yourself. Required when this agent has Draft access: then the text, recipient and files are read from the object and nothing goes out until a person has approved it, again after any edit, and once it was sent. Refused, with nothing sent, if the object was already sent.',
 	)
+
+/** What the records can say about who a LinkedIn send reaches, by kind. */
+function linkedInAudienceFacts(kind: string): AudienceFacts {
+	if (kind === 'linkedin_post' || kind === 'linkedin_post_edit') return { public: true }
+	if (kind === 'linkedin_comment' || kind === 'linkedin_comment_reply') return { public: true }
+	if (kind === 'linkedin_connection_request' || kind === 'linkedin_inmail') {
+		return { isConnectionRequest: true }
+	}
+	return {}
+}
 
 /**
  * What a caller gets for a send, post or invitation with no `object_id` when this agent is set
@@ -206,12 +224,37 @@ export function registerLinkedInMcpInstance(
 	ctx: LinkedInMcpContext,
 ): void {
 	const allowed = new Set<LinkedInVerb>(toolsForIdentity(cfg))
+	// Set by sendDecision: whether pilot is why the send in hand waits, read only to word a
+	// refusal. The check release holds on its own for a session under a flow in pilot.
+	let pilotHeld = false
 	const opCtx = {
 		db: ctx.db,
 		actorId: ctx.actorId,
 		workspaceId: ctx.workspaceId,
 		identity: cfg,
 		storage: ctx.storage,
+		beforeAutoRelease: (
+			draft: {
+				objectId: string
+				kind: string
+				text: string
+				contentHash: string
+				authorActorId: string | null
+			},
+			mode: 'always_allow' | 'ask_first',
+		) =>
+			// applyRules holds on its own when the session runs under a flow in pilot, so a pilot
+			// send waits for a person, never a check.
+			applyRules(
+				draft.kind,
+				{
+					text: draft.text,
+					objectId: draft.objectId,
+					contentHash: draft.contentHash,
+					authorActorId: draft.authorActorId,
+				},
+				mode,
+			),
 	}
 	/**
 	 * What this agent's level on LinkedIn says for a send, read now: Full sends at once, Draft
@@ -219,8 +262,6 @@ export function registerLinkedInMcpInstance(
 	 * refusal. `tool` is the tool's own name (its verb), so the group it is in (posts, messages) and
 	 * that group's level decide.
 	 */
-	// Set by sendDecision: whether pilot is why the send in hand waits, for the refusal's wording.
-	let pilotHeld = false
 	const sendDecision = async (
 		tool: string,
 		what: string,
@@ -238,6 +279,79 @@ export function registerLinkedInMcpInstance(
 		}
 		pilotHeld = decision === 'needs_approval' && (await pilotIsReason(ctx.db, params))
 		return decision
+	}
+	/**
+	 * The mandate rules for a send that goes out with no person's yes on the exact text: a direct call
+	 * with text, or a saved draft with no approval. Throws the refusal when a row or a hard floor holds
+	 * it. `mode` is the agent's send setting: at Draft (ask_first) a Check then do row is the owner's
+	 * standing approval, so it returns true only when that row's result passed; at Full (always_allow)
+	 * the rules can only tighten. A post or a comment is public, an invitation or an InMail is a first
+	 * contact whatever the records say, and a message is first contact until the records can show the
+	 * person wrote first.
+	 */
+	const applyRules = async (
+		kind: string,
+		send: {
+			text: string
+			objectId?: string | null
+			contentHash?: string
+			authorActorId?: string | null
+		},
+		mode: 'always_allow' | 'ask_first' = 'always_allow',
+	): Promise<boolean> => {
+		const call = {
+			workspaceId: ctx.workspaceId,
+			agentId: ctx.actorId,
+			sessionId: ctx.sessionId,
+			kind,
+			text: send.text,
+			viaDraft: Boolean(send.objectId),
+			objectId: send.objectId ?? null,
+			facts: linkedInAudienceFacts(kind),
+			...(send.objectId && send.contentHash
+				? {
+						check: {
+							objectId: send.objectId,
+							contentHash: send.contentHash,
+							authorActorId: send.authorActorId ?? null,
+						},
+					}
+				: {}),
+		}
+		if (mode === 'ask_first') {
+			const release = await checkReleaseAtDraft(ctx.db, call)
+			if (release.refusal) {
+				throw new LinkedInActionRefusal('refused_rule', 'INVALID_INPUT', release.refusal)
+			}
+			if (release.hold) {
+				await holdOrThrow(ctx.db, {
+					workspaceId: ctx.workspaceId,
+					agentId: ctx.actorId,
+					kind,
+					hold: release.hold,
+					sessionId: ctx.sessionId,
+					integrationId: cfg.integrationId,
+					identitySlug: cfg.identitySlug,
+				})
+			}
+			return release.released
+		}
+		const answer = await refusalFromRules(ctx.db, call)
+		if (answer.refusal) {
+			throw new LinkedInActionRefusal('refused_rule', 'INVALID_INPUT', answer.refusal.text)
+		}
+		if (answer.hold) {
+			await holdOrThrow(ctx.db, {
+				workspaceId: ctx.workspaceId,
+				agentId: ctx.actorId,
+				kind,
+				hold: answer.hold,
+				sessionId: ctx.sessionId,
+				integrationId: cfg.integrationId,
+				identitySlug: cfg.identitySlug,
+			})
+		}
+		return true
 	}
 	const logCtx: ActionLogContext = {
 		db: ctx.db,
@@ -353,6 +467,7 @@ export function registerLinkedInMcpInstance(
 								'Give text, or object_id for a draft.',
 							)
 						}
+						await applyRules('linkedin_post', { text: args.text })
 						const result = await publishLinkedInPost(opCtx, { ...args, text: args.text })
 						return jsonResult(learned(rec, result, { refId: result.post_id }))
 					})
@@ -428,6 +543,7 @@ export function registerLinkedInMcpInstance(
 								'Give post_id and text, or object_id for a draft.',
 							)
 						}
+						await applyRules('linkedin_comment', { text: args.text })
 						const result = await commentOnLinkedInPost(opCtx, {
 							post_id: args.post_id,
 							text: args.text,
@@ -485,6 +601,7 @@ export function registerLinkedInMcpInstance(
 								'Give comment_id and text, or object_id for a draft.',
 							)
 						}
+						await applyRules('linkedin_comment_reply', { text: args.text })
 						const result = await replyToLinkedInComment(opCtx, {
 							comment_id: args.comment_id,
 							text: args.text,
@@ -539,6 +656,7 @@ export function registerLinkedInMcpInstance(
 								'Give post_id and text or can_comment, or object_id for a draft.',
 							)
 						}
+						await applyRules('linkedin_post_edit', { text: args.text ?? '' })
 						const edited = await editLinkedInPost(opCtx, { ...args, post_id: args.post_id })
 						return jsonResult(learned(rec, edited, {}))
 					})
@@ -641,6 +759,7 @@ export function registerLinkedInMcpInstance(
 						}
 						if (decision === 'needs_approval')
 							throw heldForApproval('A message', 'linkedin_message', pilotHeld)
+						await applyRules('linkedin_message', { text: args.body ?? '' })
 						const sent = await sendLinkedInMessage(opCtx, args)
 						return jsonResult(learned(rec, sent, { refId: sent.message_id }))
 					})
@@ -702,6 +821,7 @@ export function registerLinkedInMcpInstance(
 						}
 						if (decision === 'needs_approval')
 							throw heldForApproval('A reply', 'linkedin_message', pilotHeld)
+						await applyRules('linkedin_message', { text: args.body ?? '' })
 						const sent = await replyToLinkedInThread(opCtx, args)
 						return jsonResult(learned(rec, sent, { refId: sent.message_id }))
 					})
@@ -942,6 +1062,7 @@ export function registerLinkedInMcpInstance(
 							)
 						}
 						await assertNotRecentlyWithdrawn(args.user_id.trim())
+						await applyRules('linkedin_connection_request', { text: args.message ?? '' })
 						const sent = await sendLinkedInConnectionRequest(opCtx, {
 							user_id: args.user_id,
 							message: args.message,

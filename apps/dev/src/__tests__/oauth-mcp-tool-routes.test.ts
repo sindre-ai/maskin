@@ -31,7 +31,8 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'GET /api/conversations', // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/conversations/x/files', // list_files with conversation_id: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/data/query', // newer MCP tool, route not yet checked for the token's workspace pin
-	'GET /api/for-you', // newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/for-you',
+	'GET /api/held-sends/digest', // get_daily_digest: newer MCP tool, route not yet checked for the token's workspace pin // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/installed-loops', // list_marketplace: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/integrations/gmail/search', // gmail_search_mail: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/integrations/gmail/thread', // gmail_read_thread: newer MCP tool, route not yet checked for the token's workspace pin
@@ -59,6 +60,8 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'POST /api/objects/bulk-update', // bulk_update_objects: writes up to 200 records at once, route not yet checked for the token's workspace pin
 	'POST /api/objects/x/approval', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/objects/x/chat-approval', // approve_draft_from_chat: an approval gate, never through a person's own AI tool
+	'POST /api/objects/x/chat-rejection', // reject_draft_from_chat: same family as approve_draft_from_chat, a person's no logged by an agent
+	'POST /api/objects/x/check-result', // submit_check_result: only the workspace checker agent, never a person's own AI tool
 	'POST /api/objects/x/done-when/skip', // skip_done_when: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/objects/x/go-ahead', // record_go_ahead: a go-ahead is a person's own say-so, never through their AI tool
 	'POST /api/objects/x/next-step', // set_next_step: newer MCP tool, route not yet checked for the token's workspace pin

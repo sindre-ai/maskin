@@ -7,6 +7,7 @@ import {
 	agentGrants,
 	apiKeys,
 	conversations,
+	integrations,
 	notifications,
 	objects,
 	relationships,
@@ -712,6 +713,50 @@ export async function insertAgentGrant(
 		})
 		.returning()
 	return rows[0]
+}
+
+/**
+ * Gives an agent a level on a Resend integration of the workspace and returns the integration id,
+ * for a test that sends through the send gate (tool resend_send_email). Call again with another
+ * level to change it.
+ */
+export async function insertResendSendAccess(
+	db: Database,
+	params: {
+		workspaceId: string
+		actorId: string
+		access: AgentGrantAccess
+		createdBy: string
+		integrationId?: string
+	},
+): Promise<string> {
+	let integrationId = params.integrationId
+	if (!integrationId) {
+		const [integration] = await db
+			.insert(integrations)
+			.values({
+				workspaceId: params.workspaceId,
+				provider: 'resend',
+				status: 'active',
+				credentials: 'x',
+				defaultAgentAccess: 'read',
+				createdBy: params.createdBy,
+			})
+			.returning()
+		if (!integration) throw new Error('integration was not inserted')
+		integrationId = integration.id
+	}
+	await insertAgentGrant(db, {
+		workspaceId: params.workspaceId,
+		integrationId,
+		actorId: params.actorId,
+		access: params.access,
+		// Full on the integration alone sends from the own address only after approval: sending
+		// directly takes a saved Full on the group, so Full here saves it and any other level clears it.
+		groupLevels: params.access === 'read_write' ? { own_address_email: 'read_write' } : {},
+		createdBy: params.createdBy,
+	})
+	return integrationId
 }
 
 /** The actor ids holding a grant on an integration, sorted. */

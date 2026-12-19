@@ -26,6 +26,7 @@ const {
 import type {
 	DuePost,
 	PostComment,
+	PostRuleAnswer,
 	PublishOutcome,
 	PublishStore,
 } from '../../handlers/publish-due-posts'
@@ -63,11 +64,13 @@ function post(over: Partial<DuePost> & { meta?: Record<string, unknown> } = {}):
 		id: 'p1',
 		title: 'A post',
 		content: BODY,
+		createdBy: MAGNUS,
 		...over,
 		metadata: {
 			flow: 'social_post',
 			platform: 'linkedin',
 			account: 'magnus_personal',
+			content_type: 'linkedin_post',
 			scheduled_date: '2026-12-04',
 			post_time: '08:00',
 			...(over.meta ?? {}),
@@ -111,16 +114,19 @@ function run(
 	mayPost = true,
 	facebook = vi.fn(async () => fbOk),
 	withFacebook = true,
+	decidePost = vi.fn(async (): Promise<PostRuleAnswer> => ({ outcome: 'send' as const })),
 ) {
 	const mayPostNow = vi.fn(async () => mayPost)
 	return {
 		linkedin,
 		facebook,
 		mayPostNow,
+		decidePost,
 		result: runPublishDuePosts(
 			{
 				store,
 				mayPostNow,
+				decidePost,
 				linkedin,
 				...(withFacebook ? { facebook } : {}),
 				now: () => NOW,
@@ -245,6 +251,7 @@ describe('runPublishDuePosts', () => {
 								flowStatus: async () => 'pilot',
 							})
 						: Promise.resolve(true),
+				decidePost: async () => ({ outcome: 'send' as const }),
 				linkedin: vi.fn(async () => ok),
 				facebook,
 				now: () => NOW,
@@ -386,6 +393,7 @@ describe('runPublishDuePosts', () => {
 				mayPostNow: async () => {
 					throw new Error('settings unavailable')
 				},
+				decidePost: async () => ({ outcome: 'send' as const }),
 				linkedin,
 				now: () => NOW,
 			},
@@ -406,6 +414,7 @@ describe('runPublishDuePosts', () => {
 						sendDecision: async () => 'send_now',
 						flowStatus: async () => 'pilot',
 					}),
+				decidePost: async () => ({ outcome: 'send' as const }),
 				linkedin,
 				now: () => NOW,
 			},
@@ -428,6 +437,7 @@ describe('runPublishDuePosts', () => {
 							throw new Error('database unavailable')
 						},
 					}),
+				decidePost: async () => ({ outcome: 'send' as const }),
 				linkedin,
 				now: () => NOW,
 			},
@@ -448,6 +458,7 @@ describe('runPublishDuePosts', () => {
 						sendDecision: async () => 'send_now',
 						flowStatus: async () => 'live',
 					}),
+				decidePost: async () => ({ outcome: 'send' as const }),
 				linkedin,
 				now: () => NOW,
 			},
@@ -466,5 +477,84 @@ describe('runPublishDuePosts', () => {
 			await mayPostWithoutAsking({ sendDecision: async () => 'needs_approval', flowStatus }),
 		).toBe(false)
 		expect(flowStatus).not.toHaveBeenCalled()
+	})
+})
+
+describe('runPublishDuePosts and the mandate rows', () => {
+	it('holds a post a Do and tell row allows instead of posting it', async () => {
+		const { store, log } = fakeStore([post()])
+		const decidePost = vi.fn(async (): Promise<PostRuleAnswer> => ({ outcome: 'window' as const }))
+		const { linkedin, result } = run(store, undefined, true, undefined, undefined, decidePost)
+		const r = await result
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(log.published).toHaveLength(0)
+		expect(r.counts.in_window).toBe(1)
+		expect(r.counts.published).toBe(0)
+		expect(r.session).toBeNull()
+	})
+
+	it('asks the rules for the kind with the text under POST and its preview hash', async () => {
+		const { store } = fakeStore([post()])
+		const decidePost = vi.fn(async (): Promise<PostRuleAnswer> => ({ outcome: 'send' as const }))
+		await run(store, undefined, true, undefined, undefined, decidePost).result
+		expect(decidePost).toHaveBeenCalledTimes(1)
+		const [askedPost, text, hash] = decidePost.mock.calls[0] as unknown as [DuePost, string, string]
+		expect(askedPost.id).toBe('p1')
+		expect(text).toBe('Hello world.\n\nSecond line.')
+		expect(hash).toMatch(/^[0-9a-f]{64}$/)
+	})
+
+	it('sends at once when no row applies and the level is Full', async () => {
+		const { store } = fakeStore([post()])
+		const { linkedin, result } = run(store)
+		await result
+		expect(linkedin).toHaveBeenCalledTimes(1)
+	})
+
+	it('hands a post the rows ask a person about to the model, with the rule wording', async () => {
+		const { store } = fakeStore([post()])
+		const decidePost = vi.fn(
+			async (): Promise<PostRuleAnswer> => ({
+				outcome: 'ask' as const,
+				message: 'Not sent. A person approves LinkedIn posts for this agent.',
+			}),
+		)
+		const { linkedin, result } = run(store, undefined, true, undefined, undefined, decidePost)
+		const r = await result
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(r.counts.to_model).toBe(1)
+		expect(r.session?.prompt).toContain('A person approves LinkedIn posts for this agent.')
+	})
+
+	it('does not send or hold again a text that already has a window', async () => {
+		const { store } = fakeStore([post()])
+		const decidePost = vi.fn(
+			async (): Promise<PostRuleAnswer> => ({ outcome: 'already_handled' as const }),
+		)
+		const { linkedin, result } = run(store, undefined, true, undefined, undefined, decidePost)
+		const r = await result
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(r.counts.already_handled).toBe(1)
+		expect(r.counts.in_window).toBe(0)
+	})
+
+	it('fails closed when the rules cannot be read', async () => {
+		const { store } = fakeStore([post()])
+		const decidePost = vi.fn(async (): Promise<PostRuleAnswer> => {
+			throw new Error('mandates unavailable')
+		})
+		const { linkedin, result } = run(store, undefined, true, undefined, undefined, decidePost)
+		const r = await result
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(r.session?.prompt).toContain('mandates unavailable')
+	})
+
+	it('asks a person when the post has no readable preview, since no check can bind to it', async () => {
+		const noPreview = post({ meta: { content_type: undefined } })
+		const { store } = fakeStore([noPreview])
+		const { linkedin, result } = run(store)
+		const r = await result
+		expect(linkedin).not.toHaveBeenCalled()
+		expect(r.session?.prompt).toContain('no readable preview')
 	})
 })

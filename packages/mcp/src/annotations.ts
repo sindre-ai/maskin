@@ -51,6 +51,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 	'list_loops',
 	'get_loop',
 	'query_data',
+	'get_daily_digest',
 	'list_unread',
 	'list_sessions',
 	'get_session',
@@ -181,6 +182,7 @@ const ROWS: Record<string, Row> = {
 	// Subscriptions
 	mark_read: row('Mark read', { idempotent: true }),
 	list_unread: row('List unread'),
+	get_daily_digest: row('Get daily digest'),
 	// Sessions
 	create_sub_chat: row('Create sub-chat', { openWorld: true }),
 	list_sessions: row('List sessions'),
@@ -211,7 +213,9 @@ const ROWS: Record<string, Row> = {
 	// Session activity, drafts, mail and access
 	get_session_activity: row('Get session activity'),
 	approve_draft_from_chat: row('Approve draft from chat', { openWorld: true }),
+	reject_draft_from_chat: row('Reject draft from chat'),
 	approve_object_draft: row('Approve object draft', { openWorld: true }),
+	submit_check_result: row('Submit check result'),
 	gmail_send_email: row('Send Gmail email', { openWorld: true }),
 	gmail_save_attachment: row('Save Gmail attachment', { openWorld: true }),
 	gmail_search_mail: row('Search Gmail', { openWorld: true }),
