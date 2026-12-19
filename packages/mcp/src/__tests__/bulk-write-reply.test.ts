@@ -20,6 +20,7 @@ const wsId = '00000000-0000-0000-0000-0000000000aa'
 const loopId = '11111111-1111-1111-1111-111111111111'
 const BATCH = 42
 const BIG_BODY = 'x'.repeat(5000)
+const MAILBOX_WARNING = 'You have no mailbox, so Maskin cannot send this draft.'
 
 const uuid = (n: number) => `33333333-3333-3333-3333-${String(n).padStart(12, '0')}`
 const ids = Array.from({ length: BATCH }, (_, i) => uuid(i + 1))
@@ -76,6 +77,8 @@ describe('bulk write replies', () => {
 							$id: n.$id,
 							type: n.type,
 							title: n.title,
+							// The API warns on an email draft an agent with no mailbox saved.
+							...(n.title.startsWith('Mailbox draft') ? { warnings: [MAILBOX_WARNING] } : {}),
 						})),
 						edges: [],
 					}),
@@ -200,6 +203,24 @@ describe('bulk write replies', () => {
 				edges: [],
 			})
 			expect(parse(reply).nodes[0].content).toBe(BIG_BODY)
+		})
+
+		it('keeps the mailbox warning on every draft in a 42-item batch', async () => {
+			const reply = await handlers.create_objects({
+				workspace_id: wsId,
+				nodes: Array.from({ length: BATCH }, (_, i) => ({
+					...node(i),
+					title: `Mailbox draft ${i}`,
+				})),
+				edges: [],
+			})
+			const body = parse(reply)
+
+			expect(body.nodes).toHaveLength(BATCH)
+			for (const n of body.nodes) expect(n.warnings).toEqual([MAILBOX_WARNING])
+			// The warning is the only extra field; the 5k bodies are still dropped.
+			for (const n of body.nodes) expect(n).not.toHaveProperty('content')
+			expect(tokens(reply)).toBeLessThan(responseCap.getMaxResponseTokens())
 		})
 	})
 })

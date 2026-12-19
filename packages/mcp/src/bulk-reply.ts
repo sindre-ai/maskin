@@ -26,9 +26,16 @@ function pick(row: unknown, keys: readonly string[]): Record<string, unknown> {
 	return out
 }
 
-/** create_objects: id, $id, type, title, status and url per created object, no bodies. */
+/**
+ * create_objects: id, $id, type, title, status, url and any warnings per created object,
+ * no bodies. A warning is what the API says about the row it just saved (an email draft an
+ * agent with no mailbox cannot send, for example), so dropping it in a big batch would silently
+ * lose the one thing the caller needs to act on. It is short and usually absent.
+ */
 export function slimCreatedNodes(nodes: unknown[]): Array<Record<string, unknown>> {
-	return nodes.map((node) => pick(node, ['id', '$id', 'type', 'title', 'status', 'url']))
+	return nodes.map((node) =>
+		pick(node, ['id', '$id', 'type', 'title', 'status', 'url', 'warnings']),
+	)
 }
 
 /** create_objects: the ends of each created edge, no titles or metadata. */
