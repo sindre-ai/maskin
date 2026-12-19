@@ -84,8 +84,11 @@ private func handler(
 	chat: FakeChatSender? = nil, timeout: Duration = .seconds(5),
 	waitForDeadline: (@Sendable (ContinuousClock.Instant) async throws -> Void)? = nil
 ) -> NotificationActionHandler {
-	let chatFactory: NotificationActionHandler.ChatReplyFactory? = chat.map { sender in
-		{ _, _ in sender }
+	let chatFactory: NotificationActionHandler.ChatReplyFactory?
+	if let chat {
+		chatFactory = { (_: StoredSession, _: String) in chat }
+	} else {
+		chatFactory = nil
 	}
 	if let waitForDeadline {
 		return NotificationActionHandler(
