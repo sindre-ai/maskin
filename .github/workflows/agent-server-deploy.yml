@@ -13,7 +13,91 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Decide whether this push needs a deploy at all.
+  #
+  # The paths filter above matches every change under apps/agent-server/,
+  # tests included, so a test-only merge rebuilt and restarted the live
+  # dispatcher for nothing. On 20 Dec 2026 one did exactly that while the host
+  # was busy with another build, the restart missed its health window, and
+  # main went red over a test (run 50571333998, PR 4433).
+  #
+  # `paths` and `paths-ignore` cannot be combined on one event, so the filter
+  # cannot say "not a test" and this job says it instead. It only skips when
+  # every changed file under the watched paths is a test, and it fails safe:
+  # anything it cannot resolve as test-only deploys.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.diff.outputs.deploy }}
+    steps:
+      - name: Skip the deploy when every changed file is a test
+        id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+
+          # Deliberately not `set -e`: a step that fails takes the deploy job
+          # with it, and a check that cannot decide must never be the reason a
+          # real change goes undeployed. deploy defaults to true and only the
+          # last branch below can turn it off.
+          deploy=true
+          reason="no parent commit on this event"
+
+          if [ -n "$BEFORE" ]; then
+            reason="could not make a scratch repo to diff in"
+            scratch="$RUNNER_TEMP/deploy-diff"
+
+            # A scratch repo holding only the two commits the push spans, not
+            # the history, so this stays cheap next to the deploy it guards.
+            # A --name-only diff needs their trees, no blobs.
+            if git init --quiet "$scratch" && cd "$scratch"; then
+              reason="could not fetch the pushed commits"
+              git remote add origin "https://github.com/$REPO"
+
+              if git fetch --quiet --depth=1 origin "$BEFORE" \
+                && git fetch --quiet --depth=1 origin "$AFTER"; then
+                # --no-renames reports a rename as a delete plus an add, so a
+                # file moved out of the source tree still shows its old path
+                # and deploys. Name-only would otherwise show only the new path.
+                files=$(git diff --name-only --no-renames "$BEFORE" "$AFTER" || true)
+                echo "files changed in this push:"
+                printf '%s\n' "$files"
+
+                # Files outside the watched paths cannot deploy on their own;
+                # they only rode along in the same push.
+                watched=$(printf '%s\n' "$files" | grep -E '^(apps/agent-server/|packages/storage/)' || true)
+
+                # Anything under the watched paths that is NOT an agent-server
+                # test: packages/storage, any non-test agent-server file, or a
+                # test living outside src/__tests__.
+                non_test=$(printf '%s\n' "$watched" | grep -vE '^apps/agent-server/src/__tests__/' || true)
+
+                if [ -z "$files" ]; then
+                  reason="the diff came back empty"
+                elif [ -z "$watched" ]; then
+                  reason="nothing under the watched paths is in this diff"
+                elif [ -n "$non_test" ]; then
+                  reason="a changed file is not a test"
+                else
+                  deploy=false
+                  reason="every changed file is an agent-server test"
+                fi
+              fi
+            fi
+          fi
+
+          echo "deploy=$deploy ($reason)"
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+
   deploy:
+    needs: scope
+    # Deploy unless the scope job positively said to skip. A missing output and
+    # a failed scope job both fall through to deploying, because an undecided
+    # check must never be the reason a real change is not deployed.
+    if: always() && needs.scope.outputs.deploy != 'false'
     runs-on: ubuntu-latest
     steps:
       - name: git pull, build, restart on agent-server host
@@ -158,17 +242,25 @@ jobs:
               exit 1
             fi
 
+            # 3 minutes, not 30 seconds. The restart itself is instant, but the
+            # service is not ready until the build it loads is in place and it
+            # has bound the port, and this host also builds other apps. On
+            # 20 Dec 2026 a deploy restarted the service while Coolify was
+            # building on the same box and the 30 second window expired on a
+            # restart that was merely slow, turning main red over nothing.
+            # Nothing else on this host waits on us, so a longer window costs
+            # only the failed-deploy case.
             HEALTHY=0
-            for i in $(seq 1 15); do
+            for i in $(seq 1 60); do
               if curl -sf http://localhost:3001/health > /dev/null; then
                 HEALTHY=1
                 break
               fi
-              sleep 2
+              sleep 3
             done
 
             if [ "$HEALTHY" != 1 ]; then
-              echo "maskin-agent-server did not become healthy within 30s after restart" >&2
+              echo "maskin-agent-server did not become healthy within 3 minutes after restart" >&2
               restore_unit || echo "no previous unit to restore" >&2
               exit 1
             fi
