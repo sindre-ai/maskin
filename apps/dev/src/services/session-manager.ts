@@ -4022,17 +4022,19 @@ ${cont.continues_prompt}
 		if (primaryGithubToken) {
 			envVars.GITHUB_TOKEN = primaryGithubToken
 		}
-		// GITHUB_INTEGRATION_ID lets the container's git credential helper
-		// (docker/agent-base/github-credential-helper.sh) mint a fresh installation
-		// token via GET /api/integrations/:id/github-token on every git operation,
-		// instead of relying on the GITHUB_TOKEN value above going stale after
-		// GitHub's 1-hour installation-token TTL for sessions that outlive it.
+		// GITHUB_INTEGRATION_ID is what tells agent-run.sh that this session has GitHub
+		// at all, so it wires the git credential helper
+		// (docker/agent-base/github-credential-helper.sh). The helper no longer mints
+		// through GET /api/integrations/:id/github-token: that route refuses agent
+		// callers now, and the helper answers from the per-owner GITHUB_TOKEN_<OWNER>
+		// variables above (mandates spec, task 11).
 		const primaryGithubIntegrationId = resolvedGithubInstalls[0]?.integrationId
 		if (primaryGithubIntegrationId) {
 			envVars.GITHUB_INTEGRATION_ID = primaryGithubIntegrationId
-			// Owner (lowercase login) -> integration id for every install, so the helper can
-			// pick the install that owns the repo being pushed to. GITHUB_INTEGRATION_ID above
-			// stays the first install: it is the fallback when the owner has no entry here.
+			// Owner (lowercase login) -> integration id for every install. The helper no
+			// longer reads this (it maps the owner to GITHUB_TOKEN_<OWNER> itself), but an
+			// agent image built before that change still does, so it stays until the
+			// proxy replaces the helper.
 			envVars.GITHUB_INTEGRATION_IDS = JSON.stringify(
 				Object.fromEntries(
 					[...resolvedGithubInstalls]

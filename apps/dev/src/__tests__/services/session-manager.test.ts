@@ -2372,10 +2372,10 @@ describe('SessionManager', () => {
 			expect(createArgs.env.GITHUB_TOKEN_VAERKSTED_AI).toBe('ghs_token_vaerksted_ai')
 			// bare GITHUB_TOKEN is aliased from the first installation
 			expect(createArgs.env.GITHUB_TOKEN).toBe('ghs_token_sindre_ai')
-			// GITHUB_INTEGRATION_ID lets the container's credential helper mint fresh
-			// tokens mid-session; it's also aliased from the first installation
+			// GITHUB_INTEGRATION_ID tells agent-run.sh this session has GitHub, so it
+			// wires the credential helper; it's also aliased from the first installation
 			expect(createArgs.env.GITHUB_INTEGRATION_ID).toBe(integrationA.id)
-			// the helper picks the install by the owner of the repo being pushed to
+			// the helper no longer reads this; an image built before that change still does
 			expect(JSON.parse(createArgs.env.GITHUB_INTEGRATION_IDS as string)).toEqual({
 				'sindre-ai': integrationA.id,
 				'vaerksted-ai': integrationB.id,
