@@ -113,6 +113,7 @@ WORKDIR /agent/workspace
 COPY entrypoint.sh /entrypoint.sh
 COPY agent-run.sh /agent-run.sh
 COPY github-credential-helper.sh /agent-github-credential-helper.sh
+COPY github-proxy-forwarder.cjs /github-proxy-forwarder.cjs
 COPY mcp-scrub-env.jq /mcp-scrub-env.jq
 COPY github-mcp-supervisor.cjs /github-mcp-supervisor.cjs
 COPY strip-images-proxy.js /strip-images-proxy.js

@@ -553,6 +553,42 @@ setup_github_credential_helper() {
   echo "[system] GitHub credential helper configured for github.com"
 }
 
+# GitHub behind the Maskin proxy (mandates spec, task 11). The launcher names each install as
+# owner=port in MASKIN_GITHUB_PROXY_INSTALLS. One loopback forwarder per install holds no GitHub
+# token and forwards to Maskin, which mints the token and decides every write. Git's github.com
+# URLs are rewritten per owner to that install's forwarder, so a session with two installs still
+# pushes to the right one. No credential helper is needed: the forwarder carries the agent key.
+# The rollback switch is the launcher's MASKIN_GITHUB_PROXY: when it is off, this is never
+# called and the session runs the credential-helper path as before.
+setup_github_proxy() {
+  if [ -z "$MASKIN_GITHUB_PROXY_INSTALLS" ]; then
+    return
+  fi
+  if [ ! -f /github-proxy-forwarder.cjs ]; then
+    echo "[system] WARNING: GitHub proxy is on but the image has no forwarder; GitHub tools and git will fail until the agent image rebuilds" >&2
+    return
+  fi
+
+  # The proxy replaces the helper's job: clear any chain an older configuration left behind.
+  git config --global --unset-all credential."https://github.com".helper || true
+  export GIT_TERMINAL_PROMPT=0
+
+  for pair in $MASKIN_GITHUB_PROXY_INSTALLS; do
+    owner="${pair%%=*}"
+    port="${pair##*=}"
+    case "$owner" in
+      '' | *[!A-Za-z0-9-]*) echo "[system] WARNING: skipping malformed GitHub proxy install" >&2; continue ;;
+    esac
+    case "$port" in
+      '' | *[!0-9]*) echo "[system] WARNING: skipping malformed GitHub proxy port" >&2; continue ;;
+    esac
+    node /github-proxy-forwarder.cjs --port "$port" --owner "$owner" &
+    # Longest-prefix rewrite for this owner only, so two installs never share a port.
+    git config --global url."http://127.0.0.1:${port}/git/${owner}/".insteadOf "https://github.com/${owner}/"
+    git config --global credential."http://127.0.0.1:${port}".helper ""
+  done
+}
+
 # Run the agent
 run_agent() {
   # Agent output leaves the VM over HTTP: bind mounts from the microVM to the
@@ -852,6 +888,7 @@ setup_strip_images_proxy
 add_tool_loader_server
 setup_claude_credentials
 setup_git_identity
+setup_github_proxy
 setup_github_credential_helper
 
 wait_for_maskin_api

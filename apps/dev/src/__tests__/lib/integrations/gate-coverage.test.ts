@@ -5,6 +5,7 @@ import {
 	CANNOT_REACH_PROVIDERS,
 	GATE_LIMITS,
 	HOSTED_GATED_PROVIDERS,
+	PROXIED_GATED_PROVIDERS,
 	gatePathsOf,
 	hostedRouteFile,
 } from '../../../lib/integrations/gate-coverage'
@@ -27,7 +28,7 @@ describe('gate coverage', () => {
 		(provider) => {
 			expect(
 				gatePathsOf(provider),
-				`${provider} has a tool server that no gate path covers. Put it behind the gateway (GATEWAY_PROVIDERS), serve it with toolGateFor and list it in HOSTED_GATED_PROVIDERS, or list it in CANNOT_REACH_PROVIDERS with its limit.`,
+				`${provider} has a tool server that no gate path covers. Put it behind the gateway (GATEWAY_PROVIDERS), serve it with toolGateFor and list it in HOSTED_GATED_PROVIDERS, front it with a token-holding proxy (PROXIED_GATED_PROVIDERS), or list it in CANNOT_REACH_PROVIDERS with its limit.`,
 			).toHaveLength(1)
 		},
 	)
@@ -37,6 +38,7 @@ describe('gate coverage', () => {
 		for (const provider of [
 			...GATEWAY_PROVIDERS,
 			...HOSTED_GATED_PROVIDERS,
+			...PROXIED_GATED_PROVIDERS,
 			...CANNOT_REACH_PROVIDERS.keys(),
 		]) {
 			expect(known.has(provider), `${provider} has no tool server in the registry`).toBe(true)
@@ -63,7 +65,6 @@ describe('gate coverage', () => {
 
 	it('publishes the limits a person is told about', () => {
 		expect(GATE_LIMITS.map((l) => l.id)).toEqual([
-			'github',
 			'saved-keys',
 			'shell-commands',
 			'command-line-servers',

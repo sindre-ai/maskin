@@ -66,6 +66,7 @@ import fileProposalsRoutes from './routes/file-proposals'
 import filesRoutes from './routes/files'
 import forYouRoutes from './routes/for-you'
 import gateRecordsRoutes from './routes/gate-records'
+import githubProxyRoutes from './routes/github-proxy'
 import graphRoutes from './routes/graph'
 import guardrailsRoutes from './routes/guardrails'
 import heldSendsRoutes, { objectHeldSendsRoutes } from './routes/held-sends'
@@ -702,6 +703,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// Who may send what without a person approving it; human admins and owners write.
 	// Pilot flows hold outbound steps: the MCP server and the GitHub relay ask here before one runs.
 	app.route('/api/pilot-gate', pilotGateRoutes)
+	// The one path from an agent container to GitHub: holds the installation token and runs the
+	// gate on writes (mandates spec, task 11).
+	app.route('/api/github-proxy', githubProxyRoutes)
 	app.route('/api/rehearsal', rehearsalRoutes)
 	// The records of every gate decision, the Why view and the Replay. Reads only.
 	app.route('/api/gate-records', gateRecordsRoutes)
